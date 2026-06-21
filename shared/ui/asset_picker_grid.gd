@@ -100,7 +100,7 @@ func _build_header() -> void:
 
 	# Type filter — only meaningful when more than one type is in scope.
 	if _configured_types.size() > 1:
-		_type_opt = OptionButton.new()
+		_type_opt = ThemedDropdown.new()
 		_type_opt.add_item("All Types", -1)
 		for t: int in _configured_types:
 			_type_opt.add_item(_type_label(t), t)
@@ -110,7 +110,7 @@ func _build_header() -> void:
 	# Source (context) filter — the headline feature: scope the grid to a layer or to mods.
 	var sources: Array[int] = _allowed_sources if not _allowed_sources.is_empty() else _present_sources()
 	if sources.size() > 1:
-		_source_opt = OptionButton.new()
+		_source_opt = ThemedDropdown.new()
 		_source_opt.add_item("All Sources", -1)
 		for s: int in sources:
 			_source_opt.add_item(AssetCatalog.source_label(s), s)
@@ -118,7 +118,7 @@ func _build_header() -> void:
 		bar.add_child(_source_opt)
 
 	# Category filter.
-	_category_opt = OptionButton.new()
+	_category_opt = ThemedDropdown.new()
 	_rebuild_category_options()
 	_category_opt.item_selected.connect(_on_category_selected)
 	bar.add_child(_category_opt)

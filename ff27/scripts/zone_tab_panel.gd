@@ -91,7 +91,7 @@ func _build_static_ui() -> void:
 	select_row.add_theme_constant_override("separation", 10)
 	col.add_child(select_row)
 	select_row.add_child(_make_label("Territory:", 16, Color.WHITE))
-	_territory_select = OptionButton.new()
+	_territory_select = ThemedDropdown.new()
 	_territory_select.focus_mode = Control.FOCUS_NONE
 	_territory_select.add_theme_font_size_override("font_size", 15)
 	_territory_ids.clear()
@@ -227,7 +227,7 @@ func _build_structure_row(entry: Dictionary, total_weight: float) -> HBoxContain
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 
-	var select := OptionButton.new()
+	var select := ThemedDropdown.new()
 	select.focus_mode = Control.FOCUS_NONE
 	select.add_theme_font_size_override("font_size", 13)
 	var selected: int = -1
@@ -308,7 +308,7 @@ func _build_entry_row(layer: int, entry: Dictionary, total_weight: float) -> HBo
 		# 0–2 plants; only their density (sprout chance) and cluster (link reach) tune.
 		row.add_child(_make_label("Vine", 14, Color.WHITE))
 	else:
-		var species := OptionButton.new()
+		var species := ThemedDropdown.new()
 		species.focus_mode = Control.FOCUS_NONE
 		species.add_theme_font_size_override("font_size", 13)
 		var selected: int = -1

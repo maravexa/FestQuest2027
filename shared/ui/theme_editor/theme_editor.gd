@@ -155,7 +155,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	ctx_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	bar.add_child(ctx_label)
 
-	_context_dropdown = OptionButton.new()
+	_context_dropdown = ThemedDropdown.new()
 	_context_dropdown.custom_minimum_size = Vector2(260, 0)
 	for ctx: StringName in _context_ids:
 		_context_dropdown.add_item(UIThemeMgr.get_context_display_name(ctx))
@@ -380,6 +380,12 @@ func _build_general_fields() -> void:
 	_add_int_field("Padding — Horizontal", _working.content_margin_h, 0, 80, func(v: int) -> void: _working.content_margin_h = v)
 	_add_int_field("Padding — Vertical", _working.content_margin_v, 0, 80, func(v: int) -> void: _working.content_margin_v = v)
 	_add_int_field("Item Separation", _working.separation, 0, 80, func(v: int) -> void: _working.separation = v)
+
+	# Dropdowns — the shared ThemedDropdown's face + popup look (a UITextStyle) plus the item icon cap.
+	_add_section("Dropdowns")
+	_ensure_text_style(&"dropdown")
+	_build_text_style_group("Dropdown", &"dropdown", true)
+	_add_int_field("Item Icon Max (0 = auto)", _working.dropdown_icon_max, 0, 128, func(v: int) -> void: _working.dropdown_icon_max = v)
 
 
 # ──────────────────────────────────────────────────────────────────────────

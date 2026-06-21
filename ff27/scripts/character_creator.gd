@@ -480,7 +480,7 @@ func _build_left_panel() -> Control:
 	anim_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
 	anim_row.add_child(anim_label)
 
-	_anim_dropdown = OptionButton.new()
+	_anim_dropdown = ThemedDropdown.new()
 	_anim_dropdown.add_theme_font_size_override("font_size", 16)
 	_anim_dropdown.custom_minimum_size = Vector2(200, 36)
 	_anim_dropdown.fit_to_longest_item = false
@@ -588,7 +588,7 @@ func _build_identity_section() -> Control:
 	base_lbl.add_theme_font_size_override("font_size", 16)
 	base_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
 	base_row.add_child(base_lbl)
-	_base_dropdown = OptionButton.new()
+	_base_dropdown = ThemedDropdown.new()
 	_base_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_base_dropdown.add_theme_font_size_override("font_size", 16)
 	_base_ids.clear()

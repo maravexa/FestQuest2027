@@ -71,7 +71,7 @@ func _build() -> Control:
 	box.custom_minimum_size = Vector2(260, 0)
 
 	box.add_child(_section("Paint tool"))
-	var tool_opt := OptionButton.new()
+	var tool_opt := ThemedDropdown.make(&"td_menu")
 	tool_opt.add_item("Path / Tower square")
 	tool_opt.add_item("Cell color")
 	tool_opt.add_item("Cell texture")

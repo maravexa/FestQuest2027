@@ -347,7 +347,7 @@ func _build_slot_row(i: int) -> Control:
 		base_lbl.add_theme_color_override("font_color", Color(0.7, 0.8, 0.7))
 		row.add_child(base_lbl)
 	else:
-		var join_opt := OptionButton.new()
+		var join_opt := ThemedDropdown.new()
 		join_opt.custom_minimum_size = Vector2(78, 0)
 		for j: int in JOIN_OPTIONS.size():
 			join_opt.add_item(JOIN_OPTIONS[j], j)

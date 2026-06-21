@@ -182,7 +182,7 @@ func _build_top_bar() -> Control:
 	bar.add_child(_spacer())
 
 	bar.add_child(_mini_label("Faction:"))
-	_faction_opt = OptionButton.new()
+	_faction_opt = ThemedDropdown.make(&"empire_menu")
 	_faction_opt.custom_minimum_size = Vector2(190, 0)
 	_faction_opt.item_selected.connect(_on_faction_selected)
 	bar.add_child(_faction_opt)
@@ -221,7 +221,7 @@ func _build_left_pane() -> Control:
 
 	col.add_child(_section("Research tree"))
 
-	_building_opt = OptionButton.new()
+	_building_opt = ThemedDropdown.make(&"empire_menu")
 	_building_opt.item_selected.connect(_on_building_selected)
 	col.add_child(_labeled("Building", _building_opt))
 
@@ -511,7 +511,7 @@ func _show_item_form(item: EIResearchItem) -> void:
 	_form_box.add_child(remove_btn)
 
 	# Source: new custom item, or seeded from a GEAR / SPECIAL card.
-	var source_opt := OptionButton.new()
+	var source_opt := ThemedDropdown.make(&"empire_menu")
 	source_opt.add_item("New custom item")
 	source_opt.set_item_metadata(0, EIResearchItem.Source.CUSTOM)
 	source_opt.add_item("From Gear card")
@@ -530,7 +530,7 @@ func _show_item_form(item: EIResearchItem) -> void:
 	if item.source != EIResearchItem.Source.CUSTOM:
 		var card_class: int = Constants.CardClass.GEAR if item.source == EIResearchItem.Source.GEAR_CARD else Constants.CardClass.SPECIAL
 		var cards: Array = _cards_of_class(card_class)
-		var card_opt := OptionButton.new()
+		var card_opt := ThemedDropdown.make(&"empire_menu")
 		if cards.is_empty():
 			card_opt.add_item("(no %s cards for this faction)" % _kind_word(card_class))
 			card_opt.disabled = true
@@ -729,7 +729,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	box.add_child(head)
 
 	# Effect type (rebuilds the row group, since conditional fields depend on it).
-	var type_opt := OptionButton.new()
+	var type_opt := ThemedDropdown.make(&"empire_menu")
 	for t: int in EIResearchEffect.EffectType.values():
 		var pos: int = type_opt.item_count
 		type_opt.add_item(String(EIResearchEffect.TYPE_NAMES.get(t, "Effect")))
@@ -744,7 +744,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 
 	# Element parameter.
 	if EIResearchEffect.type_needs_element(effect.effect_type):
-		var el_opt := OptionButton.new()
+		var el_opt := ThemedDropdown.make(&"empire_menu")
 		var el_keys: Array = Constants.ElementType.keys()
 		for e: int in el_keys.size():
 			el_opt.add_item(String(el_keys[e]).capitalize())
@@ -758,7 +758,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 
 	# Keyword parameter.
 	if EIResearchEffect.type_needs_keyword(effect.effect_type):
-		var kw_opt := OptionButton.new()
+		var kw_opt := ThemedDropdown.make(&"empire_menu")
 		kw_opt.add_item("(none)")
 		kw_opt.set_item_metadata(0, &"")
 		var kws: Array = Constants.KEYWORDS
@@ -775,7 +775,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 
 	# Operation + magnitude (skipped for presence-only effects: keyword grants and god-ability unlocks).
 	if EIResearchEffect.type_has_magnitude(effect.effect_type):
-		var op_opt := OptionButton.new()
+		var op_opt := ThemedDropdown.make(&"empire_menu")
 		for o: int in EIResearchEffect.Operation.values():
 			var pos: int = op_opt.item_count
 			op_opt.add_item(String(EIResearchEffect.OP_NAMES.get(o, "Op")))
@@ -805,7 +805,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 		box.add_child(fw)
 		return panel
 
-	var scope_opt := OptionButton.new()
+	var scope_opt := ThemedDropdown.make(&"empire_menu")
 	for s: int in EIResearchEffect.TargetScope.values():
 		var pos: int = scope_opt.item_count
 		scope_opt.add_item(String(EIResearchEffect.SCOPE_NAMES.get(s, "Scope")))
@@ -821,7 +821,7 @@ func _effect_row(item: EIResearchItem, effect: EIResearchEffect, idx: int) -> Co
 	if effect.target_scope == EIResearchEffect.TargetScope.SPECIFIC_UNITS:
 		box.add_child(_unit_picker(effect))
 	elif effect.target_scope == EIResearchEffect.TargetScope.BY_RARITY:
-		var rar_opt := OptionButton.new()
+		var rar_opt := ThemedDropdown.make(&"empire_menu")
 		for r: int in _unit_rarities():
 			var pos: int = rar_opt.item_count
 			rar_opt.add_item(_rarity_label(r))

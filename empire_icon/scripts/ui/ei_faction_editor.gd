@@ -207,13 +207,13 @@ func _build_top_bar() -> Control:
 	bar.add_child(_spacer())
 
 	bar.add_child(_mini_label("Faction:"))
-	_faction_opt = OptionButton.new()
+	_faction_opt = ThemedDropdown.make(&"empire_menu")
 	_faction_opt.custom_minimum_size = Vector2(190, 0)
 	_faction_opt.item_selected.connect(_on_faction_selected)
 	bar.add_child(_faction_opt)
 
 	bar.add_child(_mini_label("Object:"))
-	_object_opt = OptionButton.new()
+	_object_opt = ThemedDropdown.make(&"empire_menu")
 	_object_opt.custom_minimum_size = Vector2(240, 0)
 	_object_opt.item_selected.connect(_on_object_selected)
 	bar.add_child(_object_opt)
@@ -567,7 +567,7 @@ func _build_identity_form(fd: EIFactionDef) -> void:
 	edge_pick.color_changed.connect(func(c: Color) -> void: fd.edge_color = c)
 	_form_box.add_child(_labeled("Edge color (EI-local)", edge_pick))
 
-	var art_opt := OptionButton.new()
+	var art_opt := ThemedDropdown.make(&"empire_menu")
 	art_opt.add_item("IL")
 	art_opt.add_item("TF")
 	art_opt.selected = 1 if fd.art_code == "TF" else 0
@@ -647,7 +647,7 @@ func _build_asset_sections(get_model: Callable, set_model: Callable, get_thumb: 
 	model_lbl.text = _short_path(String(get_model.call()))
 	model_lbl.add_theme_color_override("font_color", Color(0.7, 0.72, 0.8))
 	model_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var model_opt := OptionButton.new()
+	var model_opt := ThemedDropdown.make(&"empire_menu")
 	_fill_model_dropdown(model_opt, String(get_model.call()))
 	model_opt.item_selected.connect(func(idx: int) -> void:
 		set_model.call(String(model_opt.get_item_metadata(idx)))

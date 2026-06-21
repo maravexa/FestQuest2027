@@ -148,7 +148,7 @@ func _build_top_bar() -> Control:
 	bar.add_child(title)
 
 	bar.add_child(_mini_label("Map:"))
-	_map_opt = OptionButton.new()
+	_map_opt = ThemedDropdown.make(&"td_menu")
 	_map_opt.custom_minimum_size = Vector2(220, 0)
 	_map_opt.item_selected.connect(_on_map_selected)
 	bar.add_child(_map_opt)

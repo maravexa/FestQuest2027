@@ -165,7 +165,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	cat_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	bar.add_child(cat_label)
 
-	_category_dropdown = OptionButton.new()
+	_category_dropdown = ThemedDropdown.new()
 	_category_dropdown.custom_minimum_size = Vector2(170, 0)
 	_category_dropdown.add_item("All")
 	_category_dropdown.set_item_metadata(0, "")
@@ -322,7 +322,7 @@ func _build_anim_row() -> Control:
 	anim_label.add_theme_color_override("font_color", Color(0.8, 0.84, 0.92))
 	row.add_child(anim_label)
 
-	_anim_dropdown = OptionButton.new()
+	_anim_dropdown = ThemedDropdown.new()
 	_anim_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_anim_dropdown.item_selected.connect(_on_anim_selected)
 	row.add_child(_anim_dropdown)

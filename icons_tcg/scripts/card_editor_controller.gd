@@ -1251,7 +1251,7 @@ func _build_identity_section() -> VBoxContainer:
 
 	# --- Left column ---
 	# Guild — value text reads in the guild's primary faction color (see _refresh_dynamic_colors).
-	_guild_dropdown = OptionButton.new()
+	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_reg_option(_guild_dropdown, 26)
@@ -1271,7 +1271,7 @@ func _build_identity_section() -> VBoxContainer:
 	left_col.add_child(_make_labeled_row("Guild:", _guild_dropdown))
 
 	# Card type
-	_type_dropdown = OptionButton.new()
+	_type_dropdown = ThemedDropdown.new()
 	_type_dropdown.add_item("Minion", Constants.CardClass.MINION)
 	_type_dropdown.add_item("Icon", Constants.CardClass.ICON)
 	_type_dropdown.add_item("Gear", Constants.CardClass.GEAR)
@@ -1284,7 +1284,7 @@ func _build_identity_section() -> VBoxContainer:
 	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
 
 	# Rarity — value text reads in the rarity color (see _refresh_dynamic_colors).
-	_rarity_dropdown = OptionButton.new()
+	_rarity_dropdown = ThemedDropdown.new()
 	_rarity_dropdown.add_item("Common", Constants.Rarity.COMMON)
 	_rarity_dropdown.add_item("Odd", Constants.Rarity.ODD)
 	_rarity_dropdown.add_item("Rare", Constants.Rarity.RARE)
@@ -1297,7 +1297,7 @@ func _build_identity_section() -> VBoxContainer:
 	left_col.add_child(_make_labeled_row("Rarity:", _rarity_dropdown))
 
 	# Living type
-	_living_dropdown = OptionButton.new()
+	_living_dropdown = ThemedDropdown.new()
 	_living_dropdown.add_item("Living", Constants.LivingType.LIVING)
 	_living_dropdown.add_item("Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
@@ -1311,7 +1311,7 @@ func _build_identity_section() -> VBoxContainer:
 
 	# --- Right column ---
 	# Season — custom cards are MOD; other values usable for specialized mods
-	_season_dropdown = OptionButton.new()
+	_season_dropdown = ThemedDropdown.new()
 	for s: int in Constants.Season.values():
 		_season_dropdown.add_item(Constants.Season.keys()[s], s)
 	_reg_option(_season_dropdown, 26)
@@ -1488,7 +1488,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	section.add_child(data.description_input)
 
 	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
-	data.element = OptionButton.new()
+	data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
 	_reg_option(data.element, 24)
@@ -1506,7 +1506,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
 
 	# Attack type
-	data.atk_type = OptionButton.new()
+	data.atk_type = ThemedDropdown.new()
 	data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
 	data.atk_type.add_item("Spell", Constants.AttackType.SPELL)
@@ -1534,7 +1534,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 		spin_data.spin.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Keyword
-	data.keyword = OptionButton.new()
+	data.keyword = ThemedDropdown.new()
 	data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
@@ -1627,7 +1627,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	section.add_child(_class_data.description_input)
 
 	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
-	_class_data.element = OptionButton.new()
+	_class_data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
 	_reg_option(_class_data.element, 24)
@@ -1645,7 +1645,7 @@ func _build_class_ability_section() -> VBoxContainer:
 	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
 
 	# Attack type
-	_class_data.atk_type = OptionButton.new()
+	_class_data.atk_type = ThemedDropdown.new()
 	_class_data.atk_type.add_item("Melee", Constants.AttackType.MELEE)
 	_class_data.atk_type.add_item("Ranged", Constants.AttackType.RANGED)
 	_class_data.atk_type.add_item("Spell", Constants.AttackType.SPELL)
@@ -1670,7 +1670,7 @@ func _build_class_ability_section() -> VBoxContainer:
 		spin_data.spin.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
 
 	# Keyword
-	_class_data.keyword = OptionButton.new()
+	_class_data.keyword = ThemedDropdown.new()
 	_class_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
@@ -1813,6 +1813,11 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 	ob.clip_text = true
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ob.custom_minimum_size.x = 0
+	# The form dropdowns are ThemedDropdowns: bind them to the Icons TCG menu theme, but let the card
+	# editor's own responsive font system (_reg_font / _apply_responsive_fonts) own the font size.
+	if ob is ThemedDropdown:
+		(ob as ThemedDropdown).manage_font_size = false
+		(ob as ThemedDropdown).theme_context = &"tcg_menu"
 	_reg_font(ob, base_size)
 	return ob
 

@@ -92,6 +92,11 @@ extends Resource
 ## Gap between items in a container (px).
 @export var separation: int = 8
 
+@export_group("Dropdown")
+## Max width (px) for a dropdown item's icon thumbnail (the shared ThemedDropdown component). 0 = auto
+## (derived from the dropdown font size). Keeps a full-resolution item icon from rendering huge.
+@export var dropdown_icon_max: int = 0
+
 @export_group("Text Overrides")
 ## Optional per-widget text replacements: StringName theme_key -> String.
 ## A themeable Button/Label tagged with `set_meta("theme_key", &"...")` looks up its

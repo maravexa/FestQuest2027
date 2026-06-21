@@ -124,7 +124,7 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 	stance_lbl.add_theme_font_size_override("font_size", 11)
 	stance_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(stance_lbl)
-	_stance_dropdown = OptionButton.new()
+	_stance_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_stance_dropdown.add_item("ATTACK", 0)
 	_stance_dropdown.add_item("DEFENSE", 1)
 	_stance_dropdown.add_theme_font_size_override("font_size", 11)
@@ -135,7 +135,7 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 	st_lbl.add_theme_font_size_override("font_size", 11)
 	st_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(st_lbl)
-	_state_dropdown = OptionButton.new()
+	_state_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_state_dropdown.add_item("SLEEPING", 0)
 	_state_dropdown.add_item("AWAKENING", 1)
 	_state_dropdown.add_item("ACTIVE", 2)
@@ -147,7 +147,7 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 	lt_lbl.add_theme_font_size_override("font_size", 11)
 	lt_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(lt_lbl)
-	_living_type_dropdown = OptionButton.new()
+	_living_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_living_type_dropdown.add_item("LIVING", 0)
 	_living_type_dropdown.add_item("UNDEAD", 1)
 	_living_type_dropdown.add_item("MECH", 2)
@@ -288,7 +288,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	atk_row.add_child(_atk_s_spin)
 	atk_row.add_child(_atk_t_spin)
 
-	_atk_type_dropdown = OptionButton.new()
+	_atk_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_atk_type_dropdown.custom_minimum_size = Vector2(80, 0)
 	_atk_type_dropdown.add_theme_font_size_override("font_size", 11)
 	atk_row.add_child(_atk_type_dropdown)
@@ -314,7 +314,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	def_row.add_child(_def_s_spin)
 	def_row.add_child(_def_t_spin)
 
-	_def_type_dropdown = OptionButton.new()
+	_def_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_def_type_dropdown.custom_minimum_size = Vector2(80, 0)
 	_def_type_dropdown.add_theme_font_size_override("font_size", 11)
 	def_row.add_child(_def_type_dropdown)
@@ -334,7 +334,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	atk_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	atk_kw_row.add_child(atk_kw_lbl)
 
-	_atk_keyword_dropdown = OptionButton.new()
+	_atk_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_atk_keyword_dropdown.add_theme_font_size_override("font_size", 11)
 	_atk_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	atk_kw_row.add_child(_atk_keyword_dropdown)
@@ -374,7 +374,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	def_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	def_kw_row.add_child(def_kw_lbl)
 
-	_def_keyword_dropdown = OptionButton.new()
+	_def_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_def_keyword_dropdown.add_theme_font_size_override("font_size", 11)
 	_def_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	def_kw_row.add_child(_def_keyword_dropdown)
@@ -416,7 +416,7 @@ func _build_class_ability_section(vbox: VBoxContainer) -> void:
 	kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	class_row.add_child(kw_lbl)
 
-	_class_keyword_dropdown = OptionButton.new()
+	_class_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_class_keyword_dropdown.add_theme_font_size_override("font_size", 11)
 	_class_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	class_row.add_child(_class_keyword_dropdown)
