@@ -92,7 +92,13 @@ func get_attack_type() -> Constants.AttackType:
 
 ## Range in grid cells, by the attack type tier (melee short, ranged far, spell farthest).
 func get_range_cells() -> float:
-	match get_attack_type():
+	return range_cells_for(definition)
+
+
+## Range tier for a card without building a tower — used by the placement-preview range ring, which
+## ran every frame while a card is armed and previously allocated a throwaway TDTower just to read this.
+static func range_cells_for(card_def: CardDefinition) -> float:
+	match CardStatProfile.attack_type(card_def):
 		Constants.AttackType.MELEE:
 			return Constants.TD_RANGE_MELEE_CELLS
 		Constants.AttackType.SPELL:
@@ -100,9 +106,13 @@ func get_range_cells() -> float:
 		_:
 			return Constants.TD_RANGE_RANGED_CELLS
 
+
+static func range_px_for(card_def: CardDefinition, cell_size: float) -> float:
+	return range_cells_for(card_def) * cell_size
+
 ## Range in pixels, derived from the attack type tier and the field's cell size.
 func get_range_px(cell_size: float) -> float:
-	return get_range_cells() * cell_size
+	return range_px_for(definition, cell_size)
 
 func get_element() -> Constants.ElementType:
 	return CardStatProfile.element(definition)

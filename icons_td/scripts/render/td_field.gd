@@ -18,18 +18,12 @@ signal tower_placed
 signal tower_selected(tower: TDTower)
 signal placement_rejected(reason: String)
 
-# In-world colors are defined once in TDPalette (shared with the Map Editor's TDMapGrid) and
-# aliased here so the _draw routines (and the few external readers of COLOR_VIBRANT_RED /
-# COLOR_DEFENSE) keep their familiar names while the literals live in a single place.
-const COLOR_BG: Color = TDPalette.BG
-const COLOR_GRID: Color = TDPalette.GRID
-const COLOR_BUILD: Color = TDPalette.BUILD
-const COLOR_PATH: Color = TDPalette.PATH
-const COLOR_PATH_EDGE: Color = TDPalette.PATH_EDGE
+# In-world colors are defined once in TDPalette (shared with the Map Editor's TDMapGrid) and aliased
+# here so the dynamic _draw routines keep their familiar names while the literals live in a single
+# place. (The static board's own colors — BG/GRID/BUILD/PATH/PATH_EDGE/SPAWN/BASE — now live with its
+# drawing in TDBoardLayer, which reads TDPalette directly.)
 const COLOR_VIBRANT_GREEN: Color = TDPalette.VIBRANT_GREEN
 const COLOR_VIBRANT_RED: Color = TDPalette.VIBRANT_RED
-const COLOR_BASE: Color = TDPalette.BASE          # the base you defend (path exit)
-const COLOR_SPAWN: Color = TDPalette.SPAWN        # where creeps enter (path entry)
 const COLOR_RANGE: Color = TDPalette.RANGE
 const COLOR_DEFENSE: Color = TDPalette.DEFENSE    # DEFENSE-stance tower border / marker
 const COLOR_VALID: Color = TDPalette.VALID
@@ -73,16 +67,31 @@ var _cell_tex_cache: Dictionary = {}
 ## The hover/click info popup (its node, target bookkeeping, hit-testing, and positioning) is owned
 ## by TDPreviewController — TDField just forwards the cursor + armed state to it each frame.
 var _preview: TDPreviewController = null
+## The static board (background, grid, path) drawn behind us; repaints only on relayout, so an active
+## wave's per-frame redraw doesn't re-rasterize the whole grid. See TDBoardLayer.
+var _board_layer: TDBoardLayer = null
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_on_resized)
-	# Combat-feedback overlays first, then the info popup last so the popup draws on top of the
-	# tracers/numbers (tree order; all three are mouse-transparent so placement still reaches us).
+	# Static board first (drawn behind us via show_behind_parent), then the combat-feedback overlays,
+	# then the info popup last so the popup draws on top of the tracers/numbers (tree order; all are
+	# mouse-transparent so placement still reaches us).
+	_build_board_layer()
 	_build_overlays()
 	_preview = TDPreviewController.new()
 	_preview.attach(self)
+
+## Builds the static board layer as a full-rect, mouse-transparent child drawn behind this control.
+func _build_board_layer() -> void:
+	_board_layer = TDBoardLayer.new()
+	_board_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_board_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_board_layer.show_behind_parent = true
+	_board_layer.field = self
+	_board_layer.engine = engine  # may already be set if attach() ran before _ready; attach() also sets it
+	add_child(_board_layer)
 
 ## Builds the shared tracer + floating-text overlays as full-rect, mouse-transparent children.
 func _build_overlays() -> void:
@@ -97,6 +106,8 @@ func _build_overlays() -> void:
 
 func attach(td_engine: TDEngine) -> void:
 	engine = td_engine
+	if _board_layer != null:
+		_board_layer.engine = td_engine
 	if engine != null and not engine.hit_landed.is_connected(_on_hit_landed):
 		engine.hit_landed.connect(_on_hit_landed)
 	_relayout()
@@ -150,10 +161,20 @@ func _on_resized() -> void:
 func _relayout() -> void:
 	if engine != null and size.x > 0.0 and size.y > 0.0:
 		engine.set_layout(size)
+		if _board_layer != null:
+			_board_layer.queue_redraw()  # the static board only needs repainting when the layout changes
 		queue_redraw()
 
 func _process(delta: float) -> void:
 	if engine == null:
+		return
+	# Only tick + repaint when something is actually moving: time isn't paused (time_scale > 0) AND a
+	# wave is in progress or creeps are still on the field. When paused or idle between waves nothing
+	# animates, so we skip the sim tick and the full-board redraw entirely — input handlers
+	# (_gui_input / set_selected_card / placement) queue their own redraw when the cursor or board
+	# state changes, so hover/selection stay responsive. The static grid/path lives on _board_layer
+	# (drawn once per relayout), so this per-frame redraw only re-rasterizes towers/creeps/preview.
+	if time_scale <= 0.0 or not (engine.is_wave_active() or not engine.enemies.is_empty()):
 		return
 	engine.update(delta * time_scale)
 	_preview.refresh(self, engine, selected_card != null)
@@ -236,57 +257,15 @@ func set_selected_card(card: CardDefinition) -> void:
 # Rendering
 # ---------------------------------------------------------------------------
 
+## Per-frame paint: only the DYNAMIC content (towers, creeps, placement preview). The static board
+## (background, grid, path) is painted once per relayout by _board_layer, which sits behind us.
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), COLOR_BG, true)
 	if engine == null or engine.cell_size <= 0.0:
 		return
 	var cs: float = engine.cell_size
-	_draw_grid(cs)
-	_draw_path(cs)
 	_draw_towers(cs)
 	_draw_enemies(cs)
 	_draw_placement_preview(cs)
-
-func _draw_grid(cs: float) -> void:
-	var colors: Dictionary = engine.cell_colors()
-	var textures: Dictionary = engine.cell_textures()
-	var default_build: Color = engine.map_tower_color()
-	if default_build.a <= 0.0:
-		default_build = COLOR_BUILD
-	for y: int in range(engine.rows):
-		for x: int in range(engine.cols):
-			var cell: Vector2i = Vector2i(x, y)
-			if engine.is_path_cell(cell):
-				continue
-			var r: Rect2 = Rect2(engine.cell_to_world(cell) - Vector2(cs, cs) * 0.5, Vector2(cs, cs))
-			_draw_styled_cell(r, cell, default_build, colors, textures)
-			draw_rect(r, COLOR_GRID, false, 1.0)
-
-func _draw_path(cs: float) -> void:
-	var colors: Dictionary = engine.cell_colors()
-	var textures: Dictionary = engine.cell_textures()
-	var default_path: Color = engine.map_path_color()
-	if default_path.a <= 0.0:
-		default_path = COLOR_PATH
-	for cell: Vector2i in engine.get_path_cells():
-		var r: Rect2 = Rect2(engine.cell_to_world(cell) - Vector2(cs, cs) * 0.5, Vector2(cs, cs))
-		_draw_styled_cell(r, cell, default_path, colors, textures)
-		draw_rect(r, COLOR_PATH_EDGE, false, 1.0)
-	var pts: Array[Vector2] = engine.get_path_points()
-	if pts.size() >= 2:
-		draw_circle(pts[0], cs * 0.32, COLOR_SPAWN)              # creep spawn
-		draw_circle(pts[pts.size() - 1], cs * 0.36, COLOR_BASE)  # the base
-
-## Fills a cell with its authored color/texture override, falling back to the supplied default color.
-func _draw_styled_cell(r: Rect2, cell: Vector2i, default_color: Color, colors: Dictionary, textures: Dictionary) -> void:
-	var key: String = "%d,%d" % [cell.x, cell.y]
-	var fill: Color = colors.get(key, default_color)
-	draw_rect(r, fill, true)
-	var tex_path: String = String(textures.get(key, ""))
-	if tex_path != "":
-		var tex: Texture2D = _cell_texture(tex_path)
-		if tex != null:
-			draw_texture_rect(tex, r, false)
 
 ## Loads (and caches) a per-cell texture by res:// path; tolerant of raw images written by the editor.
 func _cell_texture(path: String) -> Texture2D:
@@ -392,9 +371,8 @@ func _draw_placement_preview(cs: float) -> void:
 	var valid: bool = engine.is_buildable(_hover_cell)
 	draw_rect(Rect2(center - Vector2(half, half), Vector2(cs, cs)), COLOR_VALID if valid else COLOR_INVALID, true)
 	if valid:
-		# Preview the range a tower of this card would project.
-		var preview: TDTower = TDTower.new(selected_card)
-		draw_arc(center, preview.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 1.5)
+		# Preview the range a tower of this card would project (no throwaway tower per frame).
+		draw_arc(center, TDTower.range_px_for(selected_card, cs), 0.0, TAU, 48, COLOR_RANGE, 1.5)
 
 # ---------------------------------------------------------------------------
 # Helpers
