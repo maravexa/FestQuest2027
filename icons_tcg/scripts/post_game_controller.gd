@@ -3,12 +3,7 @@
 class_name PostGameController
 extends Control
 
-signal play_again_requested
-signal change_guild_requested
 signal back_requested
-## Emitted when the player clicks "Proceed to Next Match" after winning a non-final
-## Tournament gauntlet match. The host (TCGMainController) launches the next match.
-signal proceed_requested
 
 var _title_label: Label = null
 var _subtitle_label: Label = null

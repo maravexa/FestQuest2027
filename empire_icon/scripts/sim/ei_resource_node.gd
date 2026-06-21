@@ -21,8 +21,10 @@ var ore_name: String = ""
 ## longer distance-culled. (0.0 is Godot's "no end-range check" sentinel for
 ## GeometryInstance3D.visibility_range_end — the _apply_culling pass sets it but it has no effect.)
 const CULL_DISTANCE: float = 0.0
-## Trees follow the same no-cull policy as the other resources (kept as a separate constant so the
-## forest could be re-capped independently if a future perf pass needs it — e.g. a MultiMesh forest).
+## Trees normally render through the batched MultiMesh forest (see EIForest), which is a handful of
+## draw calls for the whole map regardless of distance — so they need no cull. This constant only
+## affects the rare per-node fallback tree (forest unavailable / GLB failed to load); kept at 0.0
+## (no cull) to match the other resources rather than reintroduce the reported far-distance pop-in.
 const TREE_CULL_DISTANCE: float = 0.0
 
 ## Shared cached meshes/materials for the lightweight trees (one set for the whole match, not one
@@ -33,6 +35,11 @@ static var _tree_trunk_mat: StandardMaterial3D = null
 static var _tree_foliage_mats: Dictionary = {}  # foliage Color (as int rgba) → StandardMaterial3D
 
 var _model: Node3D = null
+## The batched tree forest (set by EIWorld before setup). When present, wood/tree nodes register their
+## visual in the shared MultiMesh instead of building per-node meshes; null → self-build (fallback).
+var forest: EIForest = null
+## Handle into `forest` for this tree ({path, idx}), empty if not batched. Used to hide it on deplete.
+var _forest_handle: Dictionary = {}
 ## Visual config from the map biome: {scene, rock, mineral_color, scale} or {tree, foliage_color}.
 var _visual_cfg: Dictionary = {}
 ## Transient harvest-highlight ring (built lazily on first flash) + its fade tween.
@@ -65,10 +72,30 @@ func _build_visual() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_tree_visual() -> void:
-	# Prefer the real Quaternius tree model; fall back to the built trunk+foliage if it won't load.
+	# Prefer registering in the batched forest (one MultiMesh per GLB sub-mesh for the whole map);
+	# if that's unavailable, fall back to a real per-node Quaternius model, then the built trunk+foliage.
+	if _register_in_forest():
+		return
 	if _build_tree_model_visual():
 		return
 	_build_fallback_tree_visual()
+
+
+## Register this tree's transform in the shared MultiMesh forest. Returns true when the forest took
+## it (no per-node visual needed); false → caller builds its own model/fallback.
+func _register_in_forest() -> bool:
+	if forest == null:
+		return false
+	var scene_path: String = String(_visual_cfg.get("tree_scene", ""))
+	if scene_path.is_empty():
+		return false
+	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
+	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
+		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
+	var s: float = lerpf(0.85, 1.5, t)
+	var basis := Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * s)
+	_forest_handle = forest.add_tree(scene_path, Transform3D(basis, global_position))
+	return not _forest_handle.is_empty()
 
 
 ## Instantiate the biome's real tree GLB, scaled by the node's wood yield, distance-culled.
@@ -320,7 +347,9 @@ func harvest(want: float) -> float:
 
 
 func _deplete() -> void:
-	# Shrink the model to signal depletion, then remove.
+	# Hide the batched tree instance (if any), shrink a self-built model to signal depletion, then remove.
+	if not _forest_handle.is_empty() and forest != null:
+		forest.remove(_forest_handle)
 	if _model != null:
 		_model.scale *= 0.3
 	queue_free()

@@ -11,41 +11,75 @@ const SPEED: float = 24.0
 const LIFETIME: float = 3.0
 const HIT_DISTANCE: float = 0.5
 
+## One bolt mesh + one material per bolt color, shared across every projectile (the geometry is
+## identical and the color material never animates), so firing a bolt allocates no RenderingServer
+## resources — only reuses a pooled node. See EIWorld's projectile pool.
+static var _shared_mesh: SphereMesh = null
+static var _mats: Dictionary = {}  # color rgba32 int → StandardMaterial3D
+
 var _target = null            # EIUnit
 var _damage: int = 0
 var _life: float = LIFETIME
 var _last_target_pos: Vector3 = Vector3.ZERO
+var _mi: MeshInstance3D = null
+## Set by EIWorld so a spent bolt returns to the pool instead of freeing; null → queue_free.
+var recycler: Callable = Callable()
 
 
 func setup(target, damage: int, color: Color) -> void:
 	_target = target
 	_damage = damage
+	_life = LIFETIME  # reset for pooled reuse
 	if target != null and is_instance_valid(target):
 		_last_target_pos = target.global_position + Vector3(0.0, 0.6, 0.0)
 	_build_visual(color)
 
 
 func _build_visual(color: Color) -> void:
-	var sph := SphereMesh.new()
-	sph.radius = 0.18
-	sph.height = 0.36
-	sph.radial_segments = 8
-	sph.rings = 4
-	var mi := MeshInstance3D.new()
-	mi.mesh = sph
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = color
-	mat.emission_enabled = true
-	mat.emission = color
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mi.material_override = mat
-	add_child(mi)
+	if _mi == null:
+		_mi = MeshInstance3D.new()
+		_mi.mesh = _bolt_mesh()
+		add_child(_mi)
+	_mi.material_override = _bolt_mat(color)
+
+
+static func _bolt_mesh() -> SphereMesh:
+	if _shared_mesh == null:
+		var sph := SphereMesh.new()
+		sph.radius = 0.18
+		sph.height = 0.36
+		sph.radial_segments = 8
+		sph.rings = 4
+		_shared_mesh = sph
+	return _shared_mesh
+
+
+static func _bolt_mat(color: Color) -> StandardMaterial3D:
+	var key: int = color.to_rgba32()
+	var mat: StandardMaterial3D = _mats.get(key, null)
+	if mat == null:
+		mat = StandardMaterial3D.new()
+		mat.albedo_color = color
+		mat.emission_enabled = true
+		mat.emission = color
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_mats[key] = mat
+	return mat
+
+
+## Spent (hit / expired): return to the pool if EIWorld gave us a recycler, else free.
+func _expire() -> void:
+	_target = null
+	if recycler.is_valid():
+		recycler.call(self)
+	else:
+		queue_free()
 
 
 func _physics_process(delta: float) -> void:
 	_life -= delta
 	if _life <= 0.0:
-		queue_free()
+		_expire()
 		return
 
 	var tpos: Vector3 = _last_target_pos
@@ -60,7 +94,7 @@ func _physics_process(delta: float) -> void:
 	if d <= maxf(step, HIT_DISTANCE):
 		if target_live:
 			_target.take_hit(_damage, self)
-		queue_free()
+		_expire()
 		return
 	global_position += to / d * step
 

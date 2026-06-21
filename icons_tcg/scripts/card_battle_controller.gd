@@ -293,10 +293,7 @@ func _build_layout() -> void:
 	_post_game = PostGameController.new()
 	_post_game.z_index = 200
 	_post_game.visible = false
-	_post_game.play_again_requested.connect(_on_play_again)
-	_post_game.change_guild_requested.connect(_on_change_guild)
 	_post_game.back_requested.connect(_on_back_to_menu)
-	_post_game.proceed_requested.connect(_on_proceed_to_next_match)
 	add_child(_post_game)
 
 	# Attack arrows overlay — full-rect, passes mouse events through, draws above the board
@@ -2307,18 +2304,8 @@ func _toggle_hand() -> void:
 # Post-game actions
 # ---------------------------------------------------------------------------
 
-func _on_play_again() -> void:
-	match_finished.emit("done", "play_again")
-
-func _on_change_guild() -> void:
-	match_finished.emit("done", "change_guild")
-
 func _on_back_to_menu() -> void:
 	match_finished.emit("done", "back")
-
-## "Proceed to Next Match" on a mid-gauntlet Tournament win — the host launches the next leg.
-func _on_proceed_to_next_match() -> void:
-	match_finished.emit("done", "proceed")
 
 # ---------------------------------------------------------------------------
 # Sandbox dev mode — command dispatch (the tools themselves live in BattleSandboxController)

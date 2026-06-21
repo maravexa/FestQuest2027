@@ -38,6 +38,13 @@ var _blocking_nodes: Array[EIResourceNode] = []
 ## queries (gather target, cursor hover/pick) stay cheap with 12 000+ trees instead of O(n).
 const NODE_CELL: float = 8.0
 var _node_grid: Dictionary = {}
+## Uniform spatial hash over LIVE units (cell → Array[EIUnit]), rebuilt at most once per physics frame
+## (keyed by frame number, so the first query that frame rebuilds it and the rest reuse it). Units
+## move, so unlike the static resource grid it can't be maintained incrementally — but rebuilding it
+## once and reading it turns the per-unit separation/target-acquisition queries from O(n) each (O(n²)
+## across all units) into a local-cell scan.
+var _unit_grid: Dictionary = {}
+var _unit_grid_frame: int = -1
 var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
@@ -48,6 +55,9 @@ var _terrain_mesh: MeshInstance3D = null
 var _map_seed: int = 12345
 var _fog: EIFogOfWar = null
 var _fog_t: float = 0.0
+## Batches the wood-resource trees into a few MultiMeshes (built from the scatter plan) so the forest
+## costs ~4–8 draw calls instead of one-per-tree. See EIForest.
+var _forest: EIForest = null
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
 var _map_type: int = EITerrain.MapType.ISLAND
 var _over: bool = false
@@ -99,6 +109,12 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	# loading veil — whose spinner keeps animating because we yield each batch — exactly like the FF27
 	# overworld defers a finite map's WorldBuilder pass across frames.
 	var plan: Array = await _plan_scatter_threaded(map, [p_hq, e_hq])
+	# Presize the batched forest from the plan (one MultiMesh per tree-GLB sub-mesh) before the nodes
+	# are instantiated, so each tree can register its visual instead of building its own meshes.
+	_forest = EIForest.new()
+	_forest.name = "Forest"
+	_content_root.add_child(_forest)
+	_forest.build_from_plan(plan)
 	await _instantiate_scatter(plan)
 
 	_setup_faction(player_faction, true, hero_deck, p_hq)
@@ -294,6 +310,7 @@ func _instantiate_node(entry: Dictionary) -> void:
 	var x: float = float(entry["x"])
 	var z: float = float(entry["z"])
 	var node := EIResourceNode.new()
+	node.forest = _forest  # tree nodes register their visual in the batched forest instead of self-building
 	_content_root.add_child(node)
 	node.global_position = Vector3(x, get_height_at(x, z), z)
 	node.setup(res, int(entry["amount"]), entry["visual"])
@@ -684,68 +701,110 @@ func fishing_spot_clear(asker, pos: Vector3, radius: float) -> bool:
 	return true
 
 
+## Rebuild the unit spatial hash if it hasn't been built yet this physics frame. Cheap (one O(n) pass)
+## and amortized across every unit query that frame.
+func _ensure_unit_grid() -> void:
+	var frame: int = Engine.get_physics_frames()
+	if _unit_grid_frame == frame:
+		return
+	_unit_grid_frame = frame
+	_unit_grid.clear()
+	for u in _units:
+		if not is_instance_valid(u):
+			continue
+		var cell: Vector2i = _cell_of(u.global_position)
+		var arr: Array = _unit_grid.get(cell, null)
+		if arr == null:
+			arr = []
+			_unit_grid[cell] = arr
+		arr.append(u)
+
+
 ## Living, non-garrisoned LAND units within `radius` of `pos`, excluding `exclude` — for unit-vs-unit
-## separation steering. O(n) over the unit list (RTS-scale counts); ships are excluded (water domain).
+## separation steering. Reads the per-frame unit grid (local cells only), not the whole unit list, so
+## per-unit separation stays cheap at RTS counts; ships are excluded (water domain).
 func units_near(pos: Vector3, radius: float, exclude = null) -> Array:
+	_ensure_unit_grid()
 	var out: Array = []
 	var r_sq: float = radius * radius
-	for u in _units:
-		if u == exclude or not is_instance_valid(u) or not u.is_alive() or u.garrisoned or u.is_ship:
-			continue
-		var dx: float = u.global_position.x - pos.x
-		var dz: float = u.global_position.z - pos.z
-		if dx * dx + dz * dz <= r_sq:
-			out.append(u)
+	var cr: int = int(ceil(radius / NODE_CELL))
+	var cc: Vector2i = _cell_of(pos)
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			for u in _unit_grid.get(Vector2i(cc.x + dx, cc.y + dz), []):
+				if u == exclude or not is_instance_valid(u) or not u.is_alive() or u.garrisoned or u.is_ship:
+					continue
+				var ddx: float = u.global_position.x - pos.x
+				var ddz: float = u.global_position.z - pos.z
+				if ddx * ddx + ddz * ddz <= r_sq:
+					out.append(u)
 	return out
 
 
 ## Nearest enemy unit to `unit` within radius (no buildings — keeps villagers from being hunted).
+## Local-cell scan over the per-frame unit grid.
 func acquire_target(unit: EIUnit, radius: float):
-	var best = null
-	var best_d: float = radius
-	for u in _units:
-		if not is_instance_valid(u) or not u.is_targetable() or u.faction == unit.faction:
-			continue
-		var d: float = u.global_position.distance_to(unit.global_position)
-		if d < best_d:
-			best_d = d
-			best = u
-	return best
+	return acquire_enemy_unit(unit.faction, unit.global_position, radius)
 
 
-## Nearest enemy unit to a world position within radius (used by garrisoned-outpost projectile fire).
+## Nearest enemy (non-`faction`) targetable unit to a world position within radius. Used by idle-unit
+## auto-aggro and garrisoned-outpost projectile fire. Local-cell scan over the per-frame unit grid.
 func acquire_enemy_unit(faction: int, from_pos: Vector3, radius: float):
+	_ensure_unit_grid()
 	var best = null
-	var best_d: float = radius
-	for u in _units:
-		if not is_instance_valid(u) or not u.is_targetable() or u.faction == faction:
-			continue
-		var d: float = u.global_position.distance_to(from_pos)
-		if d < best_d:
-			best_d = d
-			best = u
+	var best_d_sq: float = radius * radius
+	var cr: int = int(ceil(radius / NODE_CELL))
+	var cc: Vector2i = _cell_of(from_pos)
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			for u in _unit_grid.get(Vector2i(cc.x + dx, cc.y + dz), []):
+				if not is_instance_valid(u) or not u.is_targetable() or u.faction == faction:
+					continue
+				# Full 3D squared distance (matches the original distance_to test); the planar cell
+				# range above is a safe superset since 3D distance >= planar distance.
+				var d_sq: float = u.global_position.distance_squared_to(from_pos)
+				if d_sq < best_d_sq:
+					best_d_sq = d_sq
+					best = u
 	return best
 
 
-## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival.
+## Free list of spent projectiles, reused so continuous ranged/ship/outpost fire doesn't churn nodes.
+var _projectile_pool: Array[EIProjectile] = []
+
+
+## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival. Reuses a pooled
+## bolt when one is free (mesh + color material are shared statically, so this allocates nothing in
+## the common case).
 func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> void:
-	var p := EIProjectile.new()
-	_content_root.add_child(p)
+	var p: EIProjectile
+	if _projectile_pool.is_empty():
+		p = EIProjectile.new()
+		p.recycler = Callable(self, "_recycle_projectile")
+		_content_root.add_child(p)
+	else:
+		p = _projectile_pool.pop_back()
+		p.visible = true
+		p.set_physics_process(true)
 	p.global_position = from_pos
 	p.setup(target, damage, color)
+
+
+## Return a spent bolt to the pool (called by EIProjectile._expire) instead of freeing it.
+func _recycle_projectile(p: EIProjectile) -> void:
+	if not is_instance_valid(p):
+		return
+	p.visible = false
+	p.set_physics_process(false)
+	_projectile_pool.append(p)
 
 
 ## A brief RED "hit spark" sphere at pos — shown wherever a unit or building takes damage so the
 ## player can see combat actually landing (called from EIUnit/EIBuilding.take_hit). Cheap: one
 ## low-poly unshaded sphere that scales up and fades, then frees itself.
 func spawn_hit_spark(pos: Vector3) -> void:
-	var sph := SphereMesh.new()
-	sph.radius = 0.5
-	sph.height = 1.0
-	sph.radial_segments = 8
-	sph.rings = 4
 	var mi := MeshInstance3D.new()
-	mi.mesh = sph
+	mi.mesh = _hit_spark_mesh()  # shared geometry; only the fading material is per-instance
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(1.0, 0.22, 0.18, 0.85)
@@ -761,6 +820,21 @@ func spawn_hit_spark(pos: Vector3) -> void:
 	tw.tween_property(mi, "scale", Vector3.ONE * 1.6, 0.25)
 	tw.parallel().tween_property(mat, "albedo_color:a", 0.0, 0.25)
 	tw.tween_callback(mi.queue_free)
+
+
+## Shared hit-spark sphere (radius 0.5, low-poly), built once. The spark's material can't be shared
+## (its alpha is tweened per spark, and the Compatibility renderer doesn't support per-instance
+## GeometryInstance3D.transparency), but the geometry is identical every time.
+static var _spark_mesh: SphereMesh = null
+static func _hit_spark_mesh() -> SphereMesh:
+	if _spark_mesh == null:
+		var sph := SphereMesh.new()
+		sph.radius = 0.5
+		sph.height = 1.0
+		sph.radial_segments = 8
+		sph.rings = 4
+		_spark_mesh = sph
+	return _spark_mesh
 
 
 ## Brief floating world text (resource name on harvest, garrison confirmation, etc.).

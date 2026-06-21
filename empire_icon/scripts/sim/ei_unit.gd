@@ -32,6 +32,12 @@ const BUILD_CONTINUE_RADIUS: float = 18.0
 ## stacking on one point. Tuned gentle so workers spread without violent jitter.
 const SEPARATION_RADIUS: float = 1.1
 const SEPARATION_SPEED: float = 2.4
+## Distance past which a primitive unit sheds its inverted-hull outline (the body stays). The outline
+## is a second MeshInstance3D that doubles a primitive unit's draw calls; dropping it far from the
+## camera roughly halves the cost of a distant crowd, and an edge border fading at this range is
+## imperceptible — unlike body pop-in, which is why the body itself is left visible at all distances
+## (EI has no depth fog to hide a hard cut, the reason scenery culling was also disabled).
+const OUTLINE_CULL_DISTANCE: float = 45.0
 
 # --- identity / stats ---
 var definition: CardDefinition = null
@@ -96,6 +102,9 @@ var garrison_target = null  # EIBuilding
 ## Friendly under-construction building this unit is helping build.
 var build_target = null     # EIBuilding
 var _attack_cd: float = 0.0
+## Cooldown gating idle auto-aggro target acquisition to ~5 Hz (instead of a full enemy scan every
+## physics frame); seeded with a per-unit jitter so a freshly-spawned army doesn't all scan in lockstep.
+var _aggro_cd: float = 0.0
 var selected: bool = false
 ## True while garrisoned inside an outpost/farm/ship: hidden, frozen, and invulnerable until released.
 var garrisoned: bool = false
@@ -182,6 +191,12 @@ func _build_visual() -> void:
 	# _build_ship_visual(). Harmless for the symmetric primitives (their 180° flip is invisible).
 	_model.rotation.y += PI
 	add_child(_model)
+	# Cull just the inverted-hull outline of distant primitive units (halves their draw calls far from
+	# the camera); the body stays. No-op for humanoid GLB units, which carry no "Outline".
+	var outline := _model.get_node_or_null("Outline") as GeometryInstance3D
+	if outline != null:
+		outline.visibility_range_end = OUTLINE_CULL_DISTANCE
+		outline.visibility_range_end_margin = 6.0
 	# If the card supplies a real humanoid model (CardDefinition.model_scene), drive its baked clips
 	# with the shared HumanoidAnimator. Primitive models have no AnimationPlayer, so attach() returns
 	# null and every animator hook below is skipped — the current primitive units are unaffected.
@@ -858,6 +873,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
+	if _aggro_cd > 0.0:
+		_aggro_cd -= delta
 
 	# Sustained "work" animation (harvest / build) the active state wants THIS frame; &"" means none,
 	# so the animator falls back to idle/locomotion. GATHER/BUILD return it only while actually working
@@ -941,9 +958,13 @@ func _apply_separation(delta: float) -> void:
 
 
 func _tick_idle() -> void:
-	# Fighters / heroes auto-acquire a nearby enemy.
+	# Fighters / heroes auto-acquire a nearby enemy. Throttled to ~5 Hz (a found target flips us out of
+	# IDLE immediately, so the only thing the rate limits is the "nothing nearby" scan).
 	if role == Role.VILLAGER:
 		return
+	if _aggro_cd > 0.0:
+		return
+	_aggro_cd = 0.2 + randf() * 0.05  # ~5 Hz, jittered so units don't scan in lockstep
 	if world != null and world.has_method("acquire_target"):
 		var t = world.acquire_target(self, AGGRO_RADIUS)
 		if t != null:
