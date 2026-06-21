@@ -23,6 +23,15 @@ extends PanelContainer
 ## drive its context-sensitive edit panel from clicks on the live preview.
 signal region_clicked(region: StringName)
 
+## Emitted in EDITABLE mode (off by default) when an inline edit on the card face is committed. The
+## card editor connects this and writes the value back into the live card definition. `path` names the
+## field:
+##   "card_name" · "hp" · "attack" · "defense" · "speed" · "flavor_text" · "subclass" (text/int)
+##   "faction" · "card_class" · "season" · "living_type" (enum id)
+##   "<slot>.name" · "<slot>.description" · "<slot>.attack_type" where <slot> is atk/def/class/gear/special
+## `value` is a String for text, or an int for stats / enum ids / attack types.
+signal edit_committed(path: StringName, value: Variant)
+
 # ---------------------------------------------------------------------------
 # UI references
 # ---------------------------------------------------------------------------
@@ -39,6 +48,9 @@ var _card_name_label: Label = null
 var _living_type_icon: TextureRect = null
 var _living_type_icon_bg: PanelContainer = null
 var _living_type_spacer: Control = null
+var _season_badge_bg: PanelContainer = null
+var _season_label: Label = null
+var _season_spacer: Control = null
 var _art_rect: TextureRect = null
 var _art_fallback: ColorRect = null
 var _atk_ability_cell: PanelContainer = null
@@ -68,6 +80,18 @@ var _art_container: PanelContainer = null
 ## Interactive (editor) mode: when on, the card regions emit region_clicked on a left click.
 var _interactive_regions: bool = false
 var _interactive_wired: bool = false
+
+## EDITABLE (card-editor) mode — strictly gated; OFF for every read-only consumer (shop / hover /
+## detail views), so their rendering is byte-for-byte unchanged. When ON, the text/stat/footer/badge
+## elements catch left-clicks and open an inline editor (golden border) right on the card; the ability
+## cells wrap their name/description in clickable BBCode meta so those edit in place too.
+var _editable: bool = false
+var _editable_wired: bool = false
+## The card currently shown — inline editors read the BASE field values from its definition (the visible
+## stat text is effective cur/max, so we can't parse the edit target out of the label).
+var _current_card: TCGCardInstance = null
+## The active transient inline editor overlay (a LineEdit / TextEdit / OptionButton), or null.
+var _inline_editor: Control = null
 
 # ---------------------------------------------------------------------------
 # Lifecycle
@@ -173,6 +197,318 @@ func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		region_clicked.emit(region)
 		accept_event()
+
+# ---------------------------------------------------------------------------
+# Inline editing on the card face (editor only)
+# ---------------------------------------------------------------------------
+
+## Turn the card face into a live-edit surface (off by default — read-only consumers never call this).
+## Clicking a text / stat / footer element or a badge opens an inline editor with a golden border right
+## on the card; the ability cells' name/description edit via clickable BBCode meta. Each committed edit
+## is reported through edit_committed(path, value) for the card editor to apply to the live definition.
+func set_editable(on: bool) -> void:
+	_editable = on
+	# Wire the stable editable elements once (the ability cells re-wire their own meta each populate).
+	if on and not _editable_wired:
+		_editable_wired = true
+		for path: StringName in _editable_targets():
+			var c: Control = _editable_targets()[path]
+			if c != null:
+				c.gui_input.connect(_on_editable_gui_input.bind(path))
+		if _atk_attack_icon != null and _atk_attack_icon.get_parent() != null:
+			_atk_attack_icon.get_parent().gui_input.connect(_on_attack_badge_gui_input.bind("atk"))
+		if _def_attack_icon != null and _def_attack_icon.get_parent() != null:
+			_def_attack_icon.get_parent().gui_input.connect(_on_attack_badge_gui_input.bind("def"))
+	# Toggle hit-testing + cursor on every editable element (and the ability RTLs, for meta clicks).
+	var filter: int = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	for path: StringName in _editable_targets():
+		var c: Control = _editable_targets()[path]
+		if c != null:
+			c.mouse_filter = filter
+			if on:
+				c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _class_ability_text]:
+		if rtl != null:
+			rtl.mouse_filter = filter
+	for icon: TextureRect in [_atk_attack_icon, _def_attack_icon]:
+		if icon != null:
+			var bg: Control = icon.get_parent() as Control
+			if bg != null:
+				bg.mouse_filter = filter
+				if on:
+					bg.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+
+## The stable click-to-edit elements keyed by the edit path. (Ability name/description/attack-type are
+## handled separately — they re-render every populate, so they wire their own meta / badge clicks.)
+func _editable_targets() -> Dictionary:
+	return {
+		&"card_name": _card_name_label,
+		&"hp": _hp_stat,
+		&"attack": _dmg_stat,
+		&"defense": _shd_stat,
+		&"speed": _spd_stat,
+		&"flavor_text": _flavor_text_label,
+		&"subclass": _subclass_label,
+		&"faction": _guild_label,
+		&"card_class": _type_label,
+		&"season": _season_badge_bg,
+		&"living_type": _living_type_icon_bg,
+	}
+
+func _on_editable_gui_input(event: InputEvent, path: StringName) -> void:
+	if not _editable:
+		return
+	if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_open_edit_for_path(path)
+		accept_event()
+
+## Opens the right inline editor for a stable field, seeded from the live definition (so a stat reads its
+## BASE value, not the effective cur/max shown on the card).
+func _open_edit_for_path(path: StringName) -> void:
+	if _current_card == null:
+		return
+	var d: CardDefinition = _current_card.definition
+	match path:
+		&"card_name":
+			_begin_inline_edit(path, "text", _card_name_label, d.card_name, [])
+		&"hp":
+			_begin_inline_edit(path, "int", _hp_stat, d.hp, [])
+		&"attack":
+			_begin_inline_edit(path, "int", _dmg_stat, d.attack, [])
+		&"defense":
+			_begin_inline_edit(path, "int", _shd_stat, d.defense, [])
+		&"speed":
+			_begin_inline_edit(path, "int", _spd_stat, d.speed, [])
+		&"flavor_text":
+			_begin_inline_edit(path, "multiline", _flavor_text_label, d.flavor_text, [])
+		&"subclass":
+			_begin_inline_edit(path, "text", _subclass_label, d.subclass, [])
+		&"faction":
+			_begin_inline_edit(path, "enum", _guild_label, d.faction, _guild_options())
+		&"card_class":
+			_begin_inline_edit(path, "enum", _type_label, d.card_class, _class_options())
+		&"season":
+			_begin_inline_edit(path, "enum", _season_badge_bg, d.season, _season_options())
+		&"living_type":
+			_begin_inline_edit(path, "badge", _living_type_icon_bg, d.living_type, _living_options())
+
+## A clickable ability name / description (BBCode meta) was clicked → edit it in place over the cell.
+func _on_ability_meta_clicked(meta: Variant) -> void:
+	if not _editable or _current_card == null:
+		return
+	var parts: PackedStringArray = str(meta).split(".")
+	if parts.size() < 2:
+		return
+	var slot: String = parts[0]
+	var field: String = parts[1]
+	var ability: CardAbility = _ability_for_slot(slot)
+	var anchor: Control = _cell_for_slot(slot)
+	if anchor == null:
+		return
+	var current: String = ""
+	if ability != null:
+		current = ability.ability_name if field == "name" else ability.description
+	var kind: String = "text" if field == "name" else "multiline"
+	_begin_inline_edit(StringName("%s.%s" % [slot, field]), kind, anchor, current, [])
+
+## The attack-type corner badge was clicked → open the melee/ranged/spell badge dropdown for that cell's
+## active ability (gear/special reuse the ATK cell, so resolve the slot from the card class at click time).
+func _on_attack_badge_gui_input(event: InputEvent, which: String) -> void:
+	if not _editable or _current_card == null:
+		return
+	if not (event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT):
+		return
+	accept_event()
+	var slot: String = which
+	if which == "atk":
+		match _current_card.definition.card_class:
+			Constants.CardClass.GEAR:
+				slot = "gear"
+			Constants.CardClass.SPECIAL:
+				slot = "special"
+	var ability: CardAbility = _ability_for_slot(slot)
+	var current: int = ability.attack_type if ability != null else Constants.AttackType.MELEE
+	var anchor: Control = null
+	if which == "atk" and _atk_attack_icon != null:
+		anchor = _atk_attack_icon.get_parent() as Control
+	elif _def_attack_icon != null:
+		anchor = _def_attack_icon.get_parent() as Control
+	if anchor == null:
+		return
+	_begin_inline_edit(StringName("%s.attack_type" % slot), "badge", anchor, current, _attack_type_options())
+
+func _ability_for_slot(slot: String) -> CardAbility:
+	if _current_card == null:
+		return null
+	var d: CardDefinition = _current_card.definition
+	match slot:
+		"atk":
+			return d.attack_ability
+		"def":
+			return d.defense_ability
+		"class":
+			return d.class_ability
+		"gear":
+			return d.get_gear_ability()
+		"special":
+			return d.get_special_ability()
+	return null
+
+func _cell_for_slot(slot: String) -> Control:
+	match slot:
+		"atk", "gear", "special":
+			return _atk_ability_cell
+		"def":
+			return _def_ability_cell
+		"class":
+			return _class_ability_cell
+	return null
+
+# ── Option builders (id + text, plus an icon for badge dropdowns) ──────────────────────────────────
+
+func _guild_options() -> Array:
+	var out: Array = []
+	for g: int in Constants.GuildFaction.values():
+		out.append({"id": g, "text": Constants.GUILD_DISPLAY_NAMES.get(g, "Unknown")})
+	return out
+
+func _class_options() -> Array:
+	return [
+		{"id": Constants.CardClass.MINION, "text": "Minion"},
+		{"id": Constants.CardClass.ICON, "text": "Icon"},
+		{"id": Constants.CardClass.GEAR, "text": "Gear"},
+		{"id": Constants.CardClass.SPECIAL, "text": "Special"},
+	]
+
+func _season_options() -> Array:
+	var out: Array = []
+	for s: int in Constants.Season.values():
+		out.append({"id": s, "text": Constants.Season.keys()[s]})
+	return out
+
+func _living_options() -> Array:
+	return [
+		{"id": Constants.LivingType.LIVING, "text": "Living", "icon": Constants.get_living_type_icon(Constants.LivingType.LIVING)},
+		{"id": Constants.LivingType.UNDEAD, "text": "Undead", "icon": Constants.get_living_type_icon(Constants.LivingType.UNDEAD)},
+		{"id": Constants.LivingType.MECH, "text": "Mech", "icon": Constants.get_living_type_icon(Constants.LivingType.MECH)},
+	]
+
+func _attack_type_options() -> Array:
+	return [
+		{"id": Constants.AttackType.MELEE, "text": "Melee", "icon": Constants.get_attack_type_icon(Constants.AttackType.MELEE)},
+		{"id": Constants.AttackType.RANGED, "text": "Ranged", "icon": Constants.get_attack_type_icon(Constants.AttackType.RANGED)},
+		{"id": Constants.AttackType.SPELL, "text": "Spell", "icon": Constants.get_attack_type_icon(Constants.AttackType.SPELL)},
+	]
+
+# ── The transient inline editor overlay ───────────────────────────────────────────────────────────
+
+## Spawns an inline editor (LineEdit / TextEdit / OptionButton) positioned over `anchor`, with a golden
+## border. Any open editor is committed first. Commit reports edit_committed(path, value); the editor is
+## a top_level child so it is excluded from container layout and floats over the card.
+func _begin_inline_edit(path: StringName, kind: String, anchor: Control, current: Variant, options: Array) -> void:
+	_close_inline_editor(true)
+	if anchor == null:
+		return
+	var ed: Control = _make_inline_editor(kind, current, options)
+	ed.set_meta("edit_path", path)
+	ed.set_meta("edit_kind", kind)
+	ed.top_level = true
+	add_child(ed)
+	var r: Rect2 = anchor.get_global_rect()
+	ed.global_position = r.position
+	ed.size = Vector2(maxf(r.size.x, 90.0), maxf(r.size.y, 24.0))
+	_inline_editor = ed
+	ed.grab_focus()
+	if ed is OptionButton:
+		(ed as OptionButton).show_popup()
+	elif ed is LineEdit:
+		(ed as LineEdit).select_all()
+
+func _make_inline_editor(kind: String, current: Variant, options: Array) -> Control:
+	match kind:
+		"multiline":
+			var te: TextEdit = TextEdit.new()
+			te.text = str(current)
+			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+			_style_inline_editor(te)
+			te.focus_exited.connect(func() -> void: _commit_editor_if_current(te))
+			return te
+		"enum", "badge":
+			var ob: OptionButton = OptionButton.new()
+			for opt: Dictionary in options:
+				var icon: Texture2D = opt.get("icon", null)
+				if kind == "badge" and icon != null:
+					ob.add_icon_item(icon, str(opt["text"]), int(opt["id"]))
+				else:
+					ob.add_item(str(opt["text"]), int(opt["id"]))
+			for i: int in ob.item_count:
+				if ob.get_item_id(i) == int(current):
+					ob.selected = i
+					break
+			_style_inline_editor(ob)
+			ob.item_selected.connect(func(_i: int) -> void: _commit_editor_if_current(ob))
+			ob.get_popup().popup_hide.connect(func() -> void: _commit_editor_if_current(ob))
+			return ob
+		_:
+			var le: LineEdit = LineEdit.new()
+			le.text = str(current)
+			_style_inline_editor(le)
+			le.text_submitted.connect(func(_t: String) -> void: _commit_editor_if_current(le))
+			le.focus_exited.connect(func() -> void: _commit_editor_if_current(le))
+			return le
+
+## Golden-bordered, dark, readable styling for the inline editor (applied to every relevant theme slot;
+## extra slots a given control doesn't use are simply ignored).
+func _style_inline_editor(ctrl: Control) -> void:
+	ctrl.add_theme_font_size_override("font_size", maxi(11, int(size.y * 0.03)))
+	var box: StyleBoxFlat = StyleBoxFlat.new()
+	box.bg_color = Color(0.06, 0.06, 0.09, 0.98)
+	box.border_color = Color("#FFC23B")  # golden highlight border around the element being edited
+	box.set_border_width_all(2)
+	box.set_corner_radius_all(3)
+	box.set_content_margin_all(3)
+	for slot_name: String in ["normal", "focus", "hover", "pressed", "read_only"]:
+		ctrl.add_theme_stylebox_override(slot_name, box)
+	ctrl.add_theme_color_override("font_color", Color.WHITE)
+
+## Commit + tear down the open editor, but only if `ed` is still the active one (a stale editor losing
+## focus during teardown is ignored, so it can't clobber a newly opened editor).
+func _commit_editor_if_current(ed: Control) -> void:
+	if ed != _inline_editor:
+		return
+	_close_inline_editor(true)
+
+func _close_inline_editor(commit: bool) -> void:
+	if _inline_editor == null or not is_instance_valid(_inline_editor):
+		_inline_editor = null
+		return
+	var ed: Control = _inline_editor
+	_inline_editor = null  # clear first so a focus_exited re-entry no-ops
+	if commit:
+		_emit_editor_value(ed)
+	ed.queue_free()
+
+func _emit_editor_value(ed: Control) -> void:
+	var path: StringName = ed.get_meta("edit_path", &"")
+	var kind: String = str(ed.get_meta("edit_kind", "text"))
+	if path == &"":
+		return
+	var value: Variant = null
+	match kind:
+		"multiline":
+			value = (ed as TextEdit).text
+		"enum", "badge":
+			value = (ed as OptionButton).get_selected_id()
+		"int":
+			var t: String = (ed as LineEdit).text.strip_edges()
+			if t.is_valid_int():
+				value = int(t)
+		_:
+			value = (ed as LineEdit).text
+	if value != null:
+		edit_committed.emit(path, value)
 
 # ---------------------------------------------------------------------------
 # Build
@@ -319,6 +655,31 @@ func _build_detail_vbox() -> VBoxContainer:
 	name_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_name_panel.add_child(name_row)
 
+	# Season badge: a grey chip docked at the far LEFT of the name line showing S25 / S26 / S27 in
+	# black text (mirroring the Living badge on the right). Same light-grey background as the Living /
+	# attack-type icons. Its width is set in _scale_fonts(). The name stays centered because the two
+	# mirror spacers below balance both badges (left spacer ↔ living badge, right spacer ↔ season chip).
+	_season_badge_bg = PanelContainer.new()
+	_season_badge_bg.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_season_badge_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_season_badge_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var season_bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	season_bg_style.bg_color = Color(0.82, 0.82, 0.82, 0.9)
+	season_bg_style.set_corner_radius_all(3)
+	season_bg_style.set_content_margin_all(2)
+	_season_badge_bg.add_theme_stylebox_override("panel", season_bg_style)
+	_season_badge_bg.visible = false
+	name_row.add_child(_season_badge_bg)
+
+	_season_label = Label.new()
+	_season_label.add_theme_color_override("font_color", Color.BLACK)
+	_season_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_season_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_season_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_season_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_season_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_badge_bg.add_child(_season_label)
+
 	# Left spacer mirrors the Living Type badge's width so the centered name stays
 	# centered in the full line rather than in the leftover space beside the icon.
 	# Width is matched to the badge in _scale_fonts(); visibility tracks the badge.
@@ -342,9 +703,19 @@ func _build_detail_vbox() -> VBoxContainer:
 	_card_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_row.add_child(_card_name_label)
 
-	# Living Type badge: heart glyph for Living, skull glyph for Undead. Light-grey background
-	# panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures and
-	# Mech. Square size set in _scale_fonts(). Sits flush against the right edge of the name line.
+	# Right spacer mirrors the season chip's width so the centered name stays centered across the full
+	# line (the left spacer above mirrors the living badge). Width set in _scale_fonts(); visibility
+	# tracks the season chip.
+	_season_spacer = Control.new()
+	_season_spacer.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_season_spacer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_season_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_season_spacer.visible = false
+	name_row.add_child(_season_spacer)
+
+	# Living Type badge: heart glyph for Living, skull glyph for Undead, cog for Mech. Light-grey
+	# background panel (matching the ATK/DEF attack-type icons) for contrast. Hidden for non-creatures
+	# with no subclass glyph. Square size set in _scale_fonts(). Sits flush against the right edge.
 	_living_type_icon_bg = PanelContainer.new()
 	_living_type_icon_bg.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_living_type_icon_bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -534,6 +905,15 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		_living_type_icon_bg.custom_minimum_size = Vector2(lt_box, lt_box)
 		if _living_type_spacer:
 			_living_type_spacer.custom_minimum_size = Vector2(lt_box, 0.0)
+		# Season chip — a wider grey rectangle (fits "S25") at the same height as the living badge,
+		# with its mirror spacer matched to its width so the centered name reads centered overall.
+		var season_w: float = lt_box * 1.7
+		if _season_badge_bg:
+			_season_badge_bg.custom_minimum_size = Vector2(season_w, lt_box)
+		if _season_label:
+			_season_label.add_theme_font_size_override("font_size", maxi(8, int(float(name_size) * 0.62)))
+		if _season_spacer:
+			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)
 
 	# Ability text (RichTextLabel uses normal_font_size)
 	var ability_size: int = int(card_height * 0.022)
@@ -576,6 +956,7 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 # ---------------------------------------------------------------------------
 
 func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
+	_current_card = card
 	# Ensure guild accent is set before styling ability cells (in case apply_guild_style wasn't called first)
 	_current_guild_accent = Constants.GUILD_ALT_COLORS.get(card.definition.faction, _current_guild_accent)
 
@@ -588,6 +969,7 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Card name
 	_card_name_label.text = card.definition.card_name
 	_update_living_type_icon(card)
+	_update_season_badge(card)
 
 	# Art — resolve the player's active variant theme for this card (variants change art only, so the
 	# DEFAULT theme returns the original base art unchanged).
@@ -608,18 +990,18 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	#   Creatures (ICON / MINION) show ATK/DEF side by side with CLASS full width below.
 	match card.definition.card_class:
 		Constants.CardClass.GEAR:
-			_style_gear_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition)
+			_style_gear_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition, "gear")
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
 			_class_ability_cell.visible = false
 		Constants.CardClass.SPECIAL:
-			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL")
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL", "special")
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
 			_class_ability_cell.visible = false
 		_:
 			# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
-			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK")
-			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF")
-			_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction)
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK", "atk")
+			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF", "def")
+			_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction, "class")
 
 	_update_flavor_text(card)
 	_update_type_rarity(card)
@@ -638,6 +1020,19 @@ func _update_living_type_icon(card: TCGCardInstance) -> void:
 	_living_type_icon_bg.visible = tex != null
 	if _living_type_spacer != null:
 		_living_type_spacer.visible = tex != null
+
+## Sets the season chip at the far left of the name line (S25 / S26 / S27 / MOD). Its mirror spacer's
+## visibility tracks the chip so the centered card name stays centered across the whole line.
+func _update_season_badge(card: TCGCardInstance) -> void:
+	if _season_label == null or _season_badge_bg == null:
+		return
+	var season: int = card.definition.season
+	var keys: Array = Constants.Season.keys()
+	var label: String = str(keys[season]) if season >= 0 and season < keys.size() else ""
+	_season_label.text = label
+	_season_badge_bg.visible = label != ""
+	if _season_spacer != null:
+		_season_spacer.visible = label != ""
 
 func _populate_aura_info(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
 	if board_state == null or _aura_section == null:
@@ -767,13 +1162,20 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	rtl.add_theme_font_size_override("normal_font_size", 11)
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Editable mode wraps the ability name/description in [url=…] meta so they catch clicks; the meta
+	# never renders underlined, and no urls are emitted in read-only mode (so the look is unchanged).
+	rtl.meta_underlined = false
+	rtl.meta_clicked.connect(_on_ability_meta_clicked)
 	return rtl
 
 ## Show or hide the ATK/DEF ability cell.
 ## Hidden when ability is null or has neither a name nor a description.
 ## Special cards (ability_name == "") show their description directly under the label prefix.
-func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, ability: CardAbility, label_prefix: String) -> void:
-	if ability == null or (ability.ability_name == "" and ability.description == ""):
+func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, ability: CardAbility, label_prefix: String, slot: String = "") -> void:
+	# In editable mode a non-null but empty ability still shows (with click-to-edit placeholders) so it
+	# can be filled in on the card; read-only mode keeps hiding the empty cell.
+	var editable_slot: bool = _editable and slot != ""
+	if ability == null or (not editable_slot and ability.ability_name == "" and ability.description == ""):
 		cell.visible = false
 		if attack_icon != null:
 			var hidden_bg: Control = attack_icon.get_parent() as Control
@@ -802,7 +1204,10 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 		if icon_bg != null:
 			icon_bg.visible = tex != null
 	var lines: String
-	if ability.ability_name != "":
+	if editable_slot:
+		var name_shown: String = ability.ability_name if ability.ability_name != "" else "(name)"
+		lines = "[b]%s[/b]: [url=%s.name]%s[/url]\n" % [label_prefix, slot, name_shown]
+	elif ability.ability_name != "":
 		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
 	else:
 		lines = "[b]%s[/b]\n" % label_prefix
@@ -815,7 +1220,10 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	lines += "%s" % elem_name
 	if ability.elemental_chance > 0:
 		lines += " [%d%%]" % ability.elemental_chance
-	if ability.description != "" and ability.description != ability.ability_name:
+	if editable_slot:
+		var desc_shown: String = ability.description if ability.description != "" else "(add description…)"
+		lines += "\n[url=%s.description]%s[/url]" % [slot, desc_shown]
+	elif ability.description != "" and ability.description != ability.ability_name:
 		lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines
 
@@ -830,8 +1238,9 @@ func _hide_ability_cell(cell: PanelContainer, attack_icon: TextureRect) -> void:
 ## Render a GEAR card's cell. The stat boost comes from the card's Stats section
 ## (the source of truth); the gear ability only contributes element, keyword, and
 ## descriptive text.
-func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, card_def: CardDefinition) -> void:
+func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, card_def: CardDefinition, slot: String = "") -> void:
 	cell.visible = true
+	var editable_slot: bool = _editable and slot != ""
 	var ability: CardAbility = card_def.get_gear_ability()
 	var element: Constants.ElementType = ability.element if ability != null else Constants.ElementType.PHYSICAL
 
@@ -872,17 +1281,21 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		if ability != null and ability.elemental_chance > 0:
 			elem_line += " [%d%%]" % ability.elemental_chance
 		lines += "%s\n" % elem_line
-	if ability != null and ability.description != "":
+	if editable_slot:
+		var gear_desc: String = ability.description if (ability != null and ability.description != "") else "(add description…)"
+		lines += "[url=%s.description]%s[/url]" % [slot, gear_desc]
+	elif ability != null and ability.description != "":
 		lines += ability.description
 	text_label.bbcode_text = lines.strip_edges()
 
 ## Show or hide the CLASS ability cell.
 ## Hidden when ability is null — class ability is optional per the card schema.
-func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, guild: Constants.GuildFaction) -> void:
+func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, guild: Constants.GuildFaction, slot: String = "") -> void:
 	if ability == null:
 		cell.visible = false
 		return
 	cell.visible = true
+	var editable_slot: bool = _editable and slot != ""
 
 	var muted_color: Color = Constants.GUILD_COLORS.get(guild, Color(0.08, 0.08, 0.12))
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
@@ -905,7 +1318,14 @@ func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, 
 	style.content_margin_right = 6
 	cell.add_theme_stylebox_override("panel", style)
 
-	var lines: String = "[b]CLASS[/b]: %s" % ability.ability_name
-	if ability.description != "":
-		lines += "\n%s" % ability.description
+	var lines: String
+	if editable_slot:
+		var cname: String = ability.ability_name if ability.ability_name != "" else "(name)"
+		lines = "[b]CLASS[/b]: [url=%s.name]%s[/url]" % [slot, cname]
+		var cdesc: String = ability.description if ability.description != "" else "(add description…)"
+		lines += "\n[url=%s.description]%s[/url]" % [slot, cdesc]
+	else:
+		lines = "[b]CLASS[/b]: %s" % ability.ability_name
+		if ability.description != "":
+			lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines

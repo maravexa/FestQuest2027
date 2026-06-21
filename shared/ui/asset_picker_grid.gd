@@ -33,6 +33,10 @@ var _source_opt: OptionButton = null
 var _category_opt: OptionButton = null
 var _search_edit: LineEdit = null
 
+# Lazily-built renderer for 3D-model cells (a GLB can't load() to a Texture2D, so it is rendered into an
+# off-screen viewport and cached). Built only when the grid actually shows model entries.
+var _model_thumbs: ModelThumbnailer = null
+
 
 ## Configure by SEMANTICS instead of raw roots: which asset type(s) to show (AssetCatalog.AssetType
 ## values), which sources to scope to (AssetCatalog.Source values; empty = every source present), and
@@ -71,6 +75,22 @@ func _empty_text() -> String:
 ## A cell was clicked — re-emit it as the richer entry_selected (image_selected already fired in the base).
 func _on_entry_selected(entry: AssetEntry) -> void:
 	entry_selected.emit(entry)
+
+
+## 3D-model cells render their thumbnail through ModelThumbnailer (off-screen viewport → cached
+## ImageTexture) instead of the base's load()-to-Texture2D path, which a GLB can't satisfy.
+func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
+	if entry.asset_type != AssetCatalog.AssetType.MODEL or entry.path == "":
+		return false
+	# _build() frees the grid's children on every (re)build, so the thumbnailer may have been torn down
+	# since last time — recreate it when missing/freed. The render cache is static, so it survives.
+	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
+		_model_thumbs = ModelThumbnailer.new()
+		add_child(_model_thumbs)
+	_model_thumbs.request(entry.path, func(tex: Texture2D) -> void:
+		if is_instance_valid(btn) and tex != null:
+			btn.icon = tex)
+	return true
 
 
 ## Build the filter bar above the grid.

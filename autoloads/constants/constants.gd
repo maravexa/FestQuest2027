@@ -224,8 +224,41 @@ func get_living_type_icon(living_type: int) -> Texture2D:
 		tex = load(path) as Texture2D
 		if tex == null:
 			push_warning("Constants.get_living_type_icon: failed to load '%s'" % path)
+	elif living_type == LivingType.MECH:
+		# No Mech glyph ships on disk, so build one procedurally (a cog) — keeps the Living/Undead/Mech
+		# badge family complete on the card detail name line and in the editor's living-type dropdown.
+		tex = _generate_mech_icon()
 	_living_type_icon_cache[living_type] = tex
 	return tex
+
+## Procedurally builds the Mech living-type glyph (a cog) once. Dark ink on transparency so it reads on
+## the light-grey badge background exactly like the shipped heart (Living) / skull (Undead) glyphs.
+func _generate_mech_icon() -> Texture2D:
+	var size: int = 64
+	var img: Image = Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var c: Vector2 = Vector2(size, size) * 0.5
+	var r_teeth: float = size * 0.46
+	var r_body: float = size * 0.34
+	var r_hole: float = size * 0.13
+	var tooth_count: int = 8
+	var ink: Color = Color(0.12, 0.13, 0.16, 1.0)
+	for y: int in size:
+		for x: int in size:
+			var p: Vector2 = Vector2(float(x) + 0.5, float(y) + 0.5) - c
+			var d: float = p.length()
+			if d <= r_hole:
+				continue  # center hole stays transparent
+			var inside: bool = d <= r_body
+			if not inside and d <= r_teeth:
+				# Tooth band: opaque only over the middle ~52% of each evenly spaced angular segment.
+				var seg: float = TAU / float(tooth_count)
+				var within: float = fposmod(atan2(p.y, p.x), seg) / seg
+				if absf(within - 0.5) <= 0.26:
+					inside = true
+			if inside:
+				img.set_pixel(x, y, ink)
+	return ImageTexture.create_from_image(img)
 
 # ---------------------------------------------------------------------------
 # Card detail name-line badge (cached). Resolves the glyph shown at the far right
