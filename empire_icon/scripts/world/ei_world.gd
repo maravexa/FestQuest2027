@@ -48,6 +48,9 @@ var _terrain_mesh: MeshInstance3D = null
 var _map_seed: int = 12345
 var _fog: EIFogOfWar = null
 var _fog_t: float = 0.0
+## Batches the wood-resource trees into a few MultiMeshes (built from the scatter plan) so the forest
+## costs ~4–8 draw calls instead of one-per-tree. See EIForest.
+var _forest: EIForest = null
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
 var _map_type: int = EITerrain.MapType.ISLAND
 var _over: bool = false
@@ -99,6 +102,12 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	# loading veil — whose spinner keeps animating because we yield each batch — exactly like the FF27
 	# overworld defers a finite map's WorldBuilder pass across frames.
 	var plan: Array = await _plan_scatter_threaded(map, [p_hq, e_hq])
+	# Presize the batched forest from the plan (one MultiMesh per tree-GLB sub-mesh) before the nodes
+	# are instantiated, so each tree can register its visual instead of building its own meshes.
+	_forest = EIForest.new()
+	_forest.name = "Forest"
+	_content_root.add_child(_forest)
+	_forest.build_from_plan(plan)
 	await _instantiate_scatter(plan)
 
 	_setup_faction(player_faction, true, hero_deck, p_hq)
@@ -294,6 +303,7 @@ func _instantiate_node(entry: Dictionary) -> void:
 	var x: float = float(entry["x"])
 	var z: float = float(entry["z"])
 	var node := EIResourceNode.new()
+	node.forest = _forest  # tree nodes register their visual in the batched forest instead of self-building
 	_content_root.add_child(node)
 	node.global_position = Vector3(x, get_height_at(x, z), z)
 	node.setup(res, int(entry["amount"]), entry["visual"])
