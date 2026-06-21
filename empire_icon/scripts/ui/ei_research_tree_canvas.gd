@@ -2,14 +2,18 @@
 ##
 ## Renders ONE building's research as a top-to-bottom tech tree: four rarity rows (Common, Odd, Rare,
 ## Exotic = building levels 1..4), each tinted a muted version of its rarity color as a backdrop. A
-## building's level-N research items render as square buttons in row N; dependency edges
+## building's level-N research items render as square buttons in row N, at their authored COLUMN
+## (EIResearchItem.column, left→right; -1 auto-flows into the first free columns). Dependency edges
 ## (EIResearchItem.prerequisites, lower level → higher level) are drawn as connecting lines BEHIND the
 ## squares in _draw(). Rows beyond the building's research-level span are dimmed and accept no new items.
+## The rows GROW to fill the canvas's available height (no blank space below the last row).
 ##
-## Authoring: clicking a square (outside link mode) selects it for editing; the per-row "+" adds an item
-## at that level. In link mode, clicking a prerequisite square then a dependent square (strictly higher
-## level) toggles an edge. The editor owns the data (EIFactionDef.research_items); this widget only reads
-## it and emits intents.
+## Authoring (left pane editor): LEFT-CLICK a square to select it for editing; DRAG a square horizontally
+## to set its column (live); the per-row "+" adds an item at that level. RIGHT-CLICK a square to begin a
+## dependency link (it becomes the source, ringed), then RIGHT-CLICK a square on another row to toggle the
+## edge — the dependent stacks into the prerequisite's column so links stay vertical and don't cross.
+## Right-clicking empty space (or the source again) cancels the pending link. The editor owns the data
+## (EIFactionDef.research_items); this widget only reads it and emits intents.
 class_name EIResearchTreeCanvas
 extends Control
 
@@ -30,24 +34,18 @@ signal item_unhovered
 enum NodeState { LOCKED, AVAILABLE, UNAFFORDABLE, ACTIVE, DONE }
 
 const ROW_COUNT: int = 4
-const ROW_HEIGHT: float = 168.0
+const ROW_HEIGHT: float = 168.0  # the MINIMUM row height; rows grow past this to fill the canvas height
 const LEFT_MARGIN: float = 138.0
 const RIGHT_PAD: float = 24.0
 const SQUARE: Vector2 = Vector2(116, 116)
 const SQUARE_GAP: float = 28.0
+const COLUMN_WIDTH: float = SQUARE.x + SQUARE_GAP  # horizontal pitch of one column
 const ROW_TOP_PAD: float = 30.0  # space at the top of each band for its label
-
-## When on, clicks wire dependencies instead of selecting.
-var link_mode: bool = false:
-	set(value):
-		link_mode = value
-		_link_source_id = &""
-		_restyle_squares()
-		queue_redraw()
+const DRAG_THRESHOLD: float = 8.0  # px of horizontal travel before a left-press becomes a column drag
 
 ## When true the canvas is a read-only viewer (the in-match research popup): no "+" add affordances and
-## no link mode — squares are styled by their NodeState (via state_resolver), clicks emit item_activated,
-## and hovering emits item_hovered / item_unhovered.
+## no link / drag authoring — squares are styled by their NodeState (via state_resolver), clicks emit
+## item_activated, and hovering emits item_hovered / item_unhovered.
 var read_only: bool = false
 ## In read-only mode: item (EIResearchItem) -> NodeState int. Set by the popup, which knows the faction
 ## state. When unset, every square renders as AVAILABLE.
@@ -58,17 +56,32 @@ var _building_id: StringName = &""
 var _levels: int = ROW_COUNT  # rows that accept items for this building
 
 var _selected_id: StringName = &""
+## The pending dependency-link SOURCE (set by a right-click on a square). While non-empty the canvas is
+## "linking": the next right-click on a square on another row toggles the edge. "" = not linking.
 var _link_source_id: StringName = &""
+
+## Current row height (>= ROW_HEIGHT), recomputed from the control's height so the four rows always span
+## the full available vertical space (Issue: no blank gap under the last row).
+var _row_height: float = ROW_HEIGHT
+
+# Left-drag (column reposition) state.
+var _press_item: EIResearchItem = null  # the square a left-press landed on (drag/click candidate)
+var _press_x: float = 0.0               # canvas-space mouse x at press (drag-threshold origin)
+var _drag_grab_dx: float = 0.0          # offset of the press point within the square (for smooth drag)
+var _dragging: bool = false
 
 # Per-rebuild geometry / lookups.
 var _squares: Dictionary = {}      # StringName id -> Button
 var _rects: Dictionary = {}        # StringName id -> Rect2 (in this Control's space)
 var _items_by_id: Dictionary = {}  # StringName id -> EIResearchItem
+var _resolved_col: Dictionary = {} # StringName id -> int (the laid-out column, after auto-flow)
+var _add_buttons: Array = []       # [{ "btn": Button, "level": int }] the per-row "+" widgets (for reflow)
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = false
+	resized.connect(_on_resized)
 
 
 # ---------------------------------------------------------------------------
@@ -114,21 +127,27 @@ func rebuild() -> void:
 	_squares.clear()
 	_rects.clear()
 	_items_by_id.clear()
+	_add_buttons.clear()
+	_resolved_col.clear()
 	if _faction < 0 or _building_id == &"":
 		queue_redraw()
 		return
 
 	var def: EIBuildingDef = EILibrary.building_def(_building_id)
 	_levels = EILibrary.research_levels_for(def)
+	_row_height = _compute_row_height()
+	_resolve_columns()
 
 	var widest: float = 0.0
 	for r: int in ROW_COUNT:
 		var level: int = r + 1
 		var active: bool = level <= _levels
-		var row_y: float = r * ROW_HEIGHT + ROW_TOP_PAD + (ROW_HEIGHT - ROW_TOP_PAD - SQUARE.y) * 0.5
-		var x: float = LEFT_MARGIN
+		var row_y: float = _row_y(r)
+		var max_col: int = -1
 		if active:
 			for item: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, level):
+				var col: int = int(_resolved_col.get(item.id, 0))
+				var x: float = LEFT_MARGIN + col * COLUMN_WIDTH
 				var btn: Button = _make_square(item)
 				add_child(btn)
 				btn.position = Vector2(x, row_y)
@@ -136,18 +155,107 @@ func rebuild() -> void:
 				_squares[item.id] = btn
 				_rects[item.id] = Rect2(Vector2(x, row_y), SQUARE)
 				_items_by_id[item.id] = item
-				x += SQUARE.x + SQUARE_GAP
-			# Per-row "+" add affordance (authoring only — hidden in the read-only in-match viewer).
+				max_col = maxi(max_col, col)
+			# Per-row "+" add affordance (authoring only — hidden in the read-only in-match viewer); it
+			# sits one column past the row's rightmost item.
 			if not read_only:
+				var add_x: float = LEFT_MARGIN + (max_col + 1) * COLUMN_WIDTH
 				var add_btn: Button = _make_add_button(level)
 				add_child(add_btn)
-				add_btn.position = Vector2(x, row_y + (SQUARE.y - SQUARE.y * 0.5) * 0.5)
+				add_btn.position = Vector2(add_x, row_y + SQUARE.y * 0.25)
 				add_btn.size = Vector2(SQUARE.y * 0.5, SQUARE.y * 0.5)
-				x += SQUARE.y * 0.5 + SQUARE_GAP
-		widest = maxf(widest, x)
+				_add_buttons.append({"btn": add_btn, "level": level})
+				widest = maxf(widest, add_x + SQUARE.y * 0.5)
+		widest = maxf(widest, LEFT_MARGIN + (max_col + 1) * COLUMN_WIDTH)
 
 	custom_minimum_size = Vector2(widest + RIGHT_PAD, ROW_COUNT * ROW_HEIGHT)
 	_restyle_squares()
+	queue_redraw()
+
+
+## Lay out each row's items into columns: items with an authored column (>= 0) claim it first (bumped to
+## the next free slot on a collision), then any "unassigned" (column < 0) items auto-flow into the lowest
+## free columns in their existing order — so legacy/freshly-added items keep the old left→right flow while
+## authored columns (from a drag or a prerequisite link) are honored. Fills _resolved_col (id -> column).
+func _resolve_columns() -> void:
+	_resolved_col.clear()
+	for r: int in ROW_COUNT:
+		var level: int = r + 1
+		var items: Array = EILibrary.research_items_for(_faction, _building_id, level)
+		var used: Dictionary = {}
+		var explicit: Array = []
+		var auto: Array = []
+		for it: EIResearchItem in items:
+			if it == null:
+				continue
+			if it.column >= 0:
+				explicit.append(it)
+			else:
+				auto.append(it)
+		# Authored columns claim their slot first (bumped to the next free slot on a collision)...
+		explicit.sort_custom(func(a: EIResearchItem, b: EIResearchItem) -> bool:
+			if a.column != b.column:
+				return a.column < b.column
+			return String(a.id) < String(b.id))
+		for ex: EIResearchItem in explicit:
+			var ec: int = maxi(ex.column, 0)
+			while used.has(ec):
+				ec += 1
+			used[ec] = true
+			_resolved_col[ex.id] = ec
+		# ...then unassigned items auto-flow into the lowest remaining free columns, in their array order.
+		for au: EIResearchItem in auto:
+			var ac: int = 0
+			while used.has(ac):
+				ac += 1
+			used[ac] = true
+			_resolved_col[au.id] = ac
+
+
+## Row height that makes the four rows fill the canvas's current height (never below the ROW_HEIGHT floor),
+## so there's no blank space under the last row when the editor gives the canvas more vertical room.
+func _compute_row_height() -> float:
+	return maxf(ROW_HEIGHT, size.y / float(ROW_COUNT))
+
+
+## Top-of-square Y for row index `r` (0-based), centered within the band beneath its label.
+func _row_y(r: int) -> float:
+	return r * _row_height + ROW_TOP_PAD + (_row_height - ROW_TOP_PAD - SQUARE.y) * 0.5
+
+
+## Nearest column index for a canvas-space X (used when a drag is released).
+func _column_from_x(x: float) -> int:
+	return maxi(0, int(round((x - LEFT_MARGIN) / COLUMN_WIDTH)))
+
+
+## Re-derive the row height on resize and reflow the existing squares vertically (no full rebuild), so the
+## rows keep filling the available height as the editor panel grows/shrinks.
+func _on_resized() -> void:
+	if _faction < 0 or _building_id == &"":
+		return
+	var rh: float = _compute_row_height()
+	if is_equal_approx(rh, _row_height):
+		return
+	_row_height = rh
+	_reflow_y()
+
+
+func _reflow_y() -> void:
+	for id_any in _squares.keys():
+		var id: StringName = id_any
+		var item: EIResearchItem = _items_by_id.get(id, null)
+		var b: Button = _squares[id]
+		if item == null or not is_instance_valid(b):
+			continue
+		var y: float = _row_y(item.building_level - 1)
+		b.position.y = y
+		var r: Rect2 = _rects.get(id, Rect2(b.position, SQUARE))
+		r.position.y = y
+		_rects[id] = r
+	for entry: Dictionary in _add_buttons:
+		var btn: Button = entry.get("btn", null)
+		if is_instance_valid(btn):
+			btn.position.y = _row_y(int(entry.get("level", 1)) - 1) + SQUARE.y * 0.25
 	queue_redraw()
 
 
@@ -162,7 +270,7 @@ func _draw() -> void:
 		var level: int = r + 1
 		var active: bool = level <= _levels
 		var rarity: int = EILibrary.CIV_TIERS[r]
-		var band := Rect2(0, r * ROW_HEIGHT, w, ROW_HEIGHT - 4.0)
+		var band := Rect2(0, r * _row_height, w, _row_height - 4.0)
 		var base: Color = Constants.RARITY_COLORS.get(rarity, Color(0.3, 0.3, 0.3))
 		# Muted backdrop: darken the vibrant rarity color and keep it semi-transparent so squares pop.
 		var bg: Color = base.darkened(0.55)
@@ -171,13 +279,13 @@ func _draw() -> void:
 		# A brighter top edge stripe per row keeps the tiers visually separated.
 		var stripe: Color = base.darkened(0.25)
 		stripe.a = 0.55 if active else 0.22
-		draw_rect(Rect2(0, r * ROW_HEIGHT, w, 3.0), stripe, true)
+		draw_rect(Rect2(0, r * _row_height, w, 3.0), stripe, true)
 		# Row label (tier name + level).
 		var label: String = "%s — Level %d" % [_tier_name(r), level]
 		if not active:
 			label += "  (n/a)"
 		var lc := Color(0.92, 0.94, 0.98, 1.0 if active else 0.45)
-		draw_string(font, Vector2(14, r * ROW_HEIGHT + 22), label,
+		draw_string(font, Vector2(14, r * _row_height + 22), label,
 			HORIZONTAL_ALIGNMENT_LEFT, LEFT_MARGIN - 18, 15, lc)
 
 	# Dependency edges: prerequisite (lower row, bottom-center) → dependent (higher row, top-center).
@@ -207,8 +315,8 @@ func _draw() -> void:
 				tip - dir * 11.0 - perp * 5.0,
 			]), col)
 
-	# Link-mode hint: ring the pending source square.
-	if link_mode and _link_source_id != &"" and _rects.has(_link_source_id):
+	# Pending-link hint: ring the right-clicked source square while it waits for a target.
+	if _link_source_id != &"" and _rects.has(_link_source_id):
 		var sr: Rect2 = _rects[_link_source_id]
 		draw_rect(sr.grow(4.0), Color("#3FE0B0"), false, 3.0)
 
@@ -262,7 +370,10 @@ func _make_square(item: EIResearchItem) -> Button:
 		b.mouse_exited.connect(func() -> void: item_unhovered.emit())
 		b.pressed.connect(func() -> void: item_activated.emit(item))
 	else:
-		b.pressed.connect(_on_square_pressed.bind(item))
+		# Authoring: route ALL mouse handling through gui_input so we can tell a click (select) from a
+		# horizontal drag (set column) and handle right-click (dependency linking) — see _on_square_gui_input.
+		b.focus_mode = Control.FOCUS_NONE
+		b.gui_input.connect(_on_square_gui_input.bind(item))
 	return b
 
 
@@ -276,13 +387,20 @@ func _make_add_button(level: int) -> Button:
 
 
 func _icon_for(item: EIResearchItem) -> Texture2D:
-	# Mirror EIResearchTreeEditor._item_texture: explicit icon overrides source card art.
+	# A SQUARE, focus-framed crop of the source picture — the same profile-pic framing the HUD's player
+	# avatar uses (ArtFocus.make_atlas), NOT the full widescreen card art. An explicit icon overrides the
+	# source card art (a picked/uploaded image has no authored focus → centered square crop); a card-seeded
+	# item honors the card's authored art_focus.
 	if item.icon_path != "":
 		var t: Texture2D = EILibrary.load_image_texture(item.icon_path)
 		if t != null:
-			return t
+			return ArtFocus.make_atlas(t, null, 1.0)
 	if item.source_card_id != &"":
-		return CardDatabase.get_card_texture(item.source_card_id)
+		var tex: Texture2D = CardDatabase.get_card_texture(item.source_card_id)
+		if tex != null:
+			var card: CardDefinition = CardDatabase.get_card(item.source_card_id)
+			var focus: ArtFocus = card.art_focus if card != null else null
+			return ArtFocus.make_atlas(tex, focus, 1.0)
 	return null
 
 
@@ -290,34 +408,123 @@ func _icon_for(item: EIResearchItem) -> Texture2D:
 # Interaction
 # ---------------------------------------------------------------------------
 
-func _on_square_pressed(item: EIResearchItem) -> void:
-	if item == null:
+## Right-clicking EMPTY canvas space (not on a square) cancels a pending dependency link.
+func _gui_input(event: InputEvent) -> void:
+	if read_only:
 		return
-	if link_mode:
-		_handle_link_click(item)
-		return
-	set_selected(item.id)
-	item_selected.emit(item)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+		if _link_source_id != &"":
+			_link_source_id = &""
+			_restyle_squares()
+			queue_redraw()
+			accept_event()
 
 
-## Two-click edge authoring. First click picks the source; the second forms/toggles the edge between the
-## lower-level item (prerequisite) and the higher-level item (dependent). Same-level clicks are ignored.
+## All authoring interaction for a square funnels through here (connected to the Button's gui_input, so we
+## consume the event before the Button's own press handling). LEFT: a press starts a click/drag candidate,
+## a release with no travel selects the item, a release after travel commits the dragged column. RIGHT:
+## toggles the dependency-link source / target (see _handle_link_click).
+func _on_square_gui_input(event: InputEvent, item: EIResearchItem) -> void:
+	if read_only or item == null:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				var b: Button = _squares.get(item.id, null)
+				_press_item = item
+				_dragging = false
+				_press_x = get_local_mouse_position().x
+				_drag_grab_dx = _press_x - (b.position.x if b != null else 0.0)
+				accept_event()
+			else:
+				if _dragging:
+					_finish_drag(item)
+				elif _press_item == item:
+					if _link_source_id != &"":
+						_link_source_id = &""  # a plain click also cancels a pending link
+						_restyle_squares()
+						queue_redraw()
+					set_selected(item.id)
+					item_selected.emit(item)
+				_press_item = null
+				_dragging = false
+				accept_event()
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			_press_item = null  # abandon any half-started left drag
+			_dragging = false
+			_handle_link_click(item)
+			accept_event()
+	elif event is InputEventMouseMotion and _press_item == item:
+		var mx: float = get_local_mouse_position().x
+		if not _dragging and absf(mx - _press_x) > DRAG_THRESHOLD:
+			_dragging = true
+		if _dragging:
+			_drag_move(item, mx)
+			accept_event()
+
+
+## Live-move the dragged square's X (and its dependency-line endpoints) while a column drag is in progress.
+func _drag_move(item: EIResearchItem, mx: float) -> void:
+	var b: Button = _squares.get(item.id, null)
+	if b == null:
+		return
+	var x: float = maxf(LEFT_MARGIN, mx - _drag_grab_dx)
+	b.position.x = x
+	var r: Rect2 = _rects.get(item.id, Rect2(b.position, SQUARE))
+	r.position.x = x
+	_rects[item.id] = r
+	queue_redraw()
+
+
+## Snap a released drag to the nearest column, pull any single-prerequisite dependents along (so a chain
+## stays vertical), relay out, and mark the tree dirty for Save-to-Core.
+func _finish_drag(item: EIResearchItem) -> void:
+	var b: Button = _squares.get(item.id, null)
+	if b == null:
+		return
+	item.column = _column_from_x(b.position.x)
+	_align_dependents(item, {})
+	rebuild()
+	tree_changed.emit()
+
+
+## Recursively pull every dependent that hangs SOLELY off `item` into item's column, so dragging the root
+## of a clean chain keeps the whole vertical line aligned. A node that merges several prerequisites is left
+## alone (its column is ambiguous). `visited` guards against cycles.
+func _align_dependents(item: EIResearchItem, visited: Dictionary) -> void:
+	if item == null or visited.has(item.id):
+		return
+	visited[item.id] = true
+	var col: int = maxi(item.column, 0)
+	for other_id in _items_by_id.keys():
+		var other: EIResearchItem = _items_by_id[other_id]
+		if other == null:
+			continue
+		if other.prerequisites.size() == 1 and other.prerequisites[0] == item.id:
+			other.column = col
+			_align_dependents(other, visited)
+
+
+## Right-click edge authoring. The first right-click picks the source (ringed); the second forms/toggles
+## the edge between the lower-level item (prerequisite) and the higher-level item (dependent). Same-level
+## clicks are ignored. Creating an edge STACKS the dependent into the prerequisite's column (pinning both),
+## so the new link is a clean vertical line that doesn't cross its neighbors.
 func _handle_link_click(item: EIResearchItem) -> void:
 	if _link_source_id == &"":
 		_link_source_id = item.id
+		_restyle_squares()
 		queue_redraw()
 		return
 	if item.id == _link_source_id:
-		_link_source_id = &""  # clicking the source again cancels
+		_link_source_id = &""  # right-clicking the source again cancels
+		_restyle_squares()
 		queue_redraw()
 		return
 	var src: EIResearchItem = _items_by_id.get(_link_source_id, null)
 	_link_source_id = &""
-	if src == null:
-		queue_redraw()
-		return
-	if src.building_level == item.building_level:
-		queue_redraw()  # no horizontal edges
+	if src == null or src.building_level == item.building_level:
+		_restyle_squares()
+		queue_redraw()  # no source, or a same-level target (no horizontal edges)
 		return
 	# Lower level is the prerequisite; higher level is the dependent.
 	var prereq: EIResearchItem = src if src.building_level < item.building_level else item
@@ -326,8 +533,13 @@ func _handle_link_click(item: EIResearchItem) -> void:
 		dependent.prerequisites.erase(prereq.id)
 	else:
 		dependent.prerequisites.append(prereq.id)
+		# Stack the dependent directly beneath its prerequisite (pin both columns), so the new edge reads
+		# as a vertical line and the prereqs visibly stack in one column.
+		var col: int = int(_resolved_col.get(prereq.id, maxi(prereq.column, 0)))
+		prereq.column = col
+		dependent.column = col
+	rebuild()
 	tree_changed.emit()
-	queue_redraw()
 
 
 # ---------------------------------------------------------------------------
@@ -351,7 +563,7 @@ func _restyle_squares() -> void:
 			_apply_state_style(id, b)
 			continue
 		var selected: bool = id == _selected_id
-		var is_link_src: bool = link_mode and id == _link_source_id
+		var is_link_src: bool = id == _link_source_id
 		_style_square(b, selected, is_link_src)
 
 

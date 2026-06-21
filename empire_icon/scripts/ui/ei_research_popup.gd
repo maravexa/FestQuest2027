@@ -234,7 +234,9 @@ func _rebuild_tabs() -> void:
 		tab.text = label
 		tab.focus_mode = Control.FOCUS_NONE
 		tab.add_theme_font_size_override("font_size", 15)
-		tab.clip_text = true
+		# NOTE: do NOT clip_text here — a clipped Button excludes its label from its minimum width, so in
+		# the HBoxContainer the tab collapses to just its margins and the building name vanishes. Let each
+		# tab size to its label; the tab row's horizontal ScrollContainer handles a long row.
 		tab.pressed.connect(_select_building.bind(bid))
 		_tab_bar.add_child(tab)
 		_tab_ids.append(bid)

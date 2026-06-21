@@ -21,8 +21,15 @@ enum Source {
 @export var id: StringName = &""
 ## The building this research hangs off (an EIBuildingDef id, e.g. &"command_center", &"barracks").
 @export var building_id: StringName = &""
-## The building LEVEL that unlocks this research (1-based).
+## The building LEVEL that unlocks this research (1-based). Drives which RARITY ROW the item renders on
+## in the tech-tree canvas.
 @export var building_level: int = 1
+## The COLUMN this item occupies within its row (0-based, left→right). The companion to building_level
+## (the row): together they place the square on the 2D tree grid. `-1` means "unassigned" — the canvas
+## auto-flows such items left→right into the first free columns (so legacy items, and freshly added ones,
+## keep the old append-at-the-end behavior). Authored live in the Research Tree Editor by dragging a
+## square horizontally, and auto-set when a prerequisite link stacks a dependent under its prerequisite.
+@export var column: int = -1
 @export var display_name: String = ""
 @export var description: String = ""
 ## How the item was sourced (CUSTOM, or populated from a GEAR / SPECIAL card).

@@ -35,8 +35,6 @@ var _confirm_dialog: ConfirmationDialog = null
 
 # Left pane.
 var _building_opt: OptionButton = null
-var _link_toggle: CheckButton = null
-var _remove_btn: Button = null
 
 # Centre pane (the 2D tech-tree view of the selected building's research).
 var _canvas: EIResearchTreeCanvas = null
@@ -230,19 +228,14 @@ func _build_left_pane() -> Control:
 	var note := Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
-	note.text = "The tree shows this building's research as four rarity rows (Common→Exotic = levels 1→4). Press a row's “+” to add an item, click a square to edit it on the right."
+	note.text = "The tree shows this building's research as four rarity rows (Common→Exotic = levels 1→4) that fill the height. Press a row's “+” to add an item; LEFT-CLICK a square to edit it on the right; DRAG a square sideways to set its column."
 	col.add_child(note)
 
-	_link_toggle = CheckButton.new()
-	_link_toggle.text = "Link mode (wire dependencies)"
-	_link_toggle.tooltip_text = "When on, click a prerequisite square then a higher-row square to add/remove a dependency line (instead of selecting)."
-	_link_toggle.toggled.connect(_on_link_toggled)
-	col.add_child(_link_toggle)
-
-	_remove_btn = Button.new()
-	_remove_btn.text = "Remove selected item"
-	_remove_btn.pressed.connect(_on_remove_item)
-	col.add_child(_remove_btn)
+	var link_note := Label.new()
+	link_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	link_note.add_theme_color_override("font_color", Color(0.62, 0.72, 0.8))
+	link_note.text = "RIGHT-CLICK a square to start a prerequisite link (it rings), then RIGHT-CLICK a square on another row to wire/unwire the dependency. The unlocked research stacks into its prerequisite's column. Right-click empty space to cancel."
+	col.add_child(link_note)
 
 	col.add_child(_rarity_legend())
 
@@ -337,25 +330,19 @@ func _rebuild_canvas() -> void:
 	else:
 		_current_item = null
 		_clear_form()
-	_update_remove_button()
 
 
 func _on_canvas_item_selected(item: EIResearchItem) -> void:
 	_current_item = item
 	_show_item_form(item)
-	_update_remove_button()
 
 
 func _on_canvas_tree_changed() -> void:
-	# An edge was wired/cleared on the canvas; keep the form's prerequisite checklist in sync.
+	# A dependency edge was wired/cleared or a square was dragged to a new column on the canvas; keep the
+	# form's prerequisite checklist in sync with the new structure.
 	if _current_item != null:
 		_show_item_form(_current_item)
-	_set_status("Dependency updated — Save to Core to persist.", true)
-
-
-func _on_link_toggled(on: bool) -> void:
-	if _canvas != null:
-		_canvas.link_mode = on
+	_set_status("Tree updated — Save to Core to persist.", true)
 
 
 ## Add a new research item at `level` on the current building (driven by a row's "+" on the canvas).
@@ -402,11 +389,6 @@ func _new_item_id_for(building_id: StringName, level: int) -> StringName:
 	while existing.has(StringName("%s_%d" % [base, n])):
 		n += 1
 	return StringName("%s_%d" % [base, n])
-
-
-func _update_remove_button() -> void:
-	if _remove_btn != null:
-		_remove_btn.disabled = _current_item == null
 
 
 # ---------------------------------------------------------------------------
@@ -518,6 +500,15 @@ func _show_item_form(item: EIResearchItem) -> void:
 	var bname: String = EILibrary.display_name_for(def, _faction) if def != null else String(item.building_id)
 	_form_box.add_child(_section("Research item"))
 	_form_box.add_child(_read_row("Attached to", "%s · Level %d" % [bname, item.building_level]))
+
+	# Destructive: delete this item entirely (also scrubs it from other items' prerequisites). Lives here
+	# in the item panel so there's an obvious way to remove a research item once it's been selected.
+	var remove_btn := Button.new()
+	remove_btn.text = "🗑  Remove Research Item"
+	remove_btn.tooltip_text = "Delete this research item from the tree (removes any dependency links to it). Save to Core to persist."
+	_style_remove_button(remove_btn)
+	remove_btn.pressed.connect(_on_remove_item)
+	_form_box.add_child(remove_btn)
 
 	# Source: new custom item, or seeded from a GEAR / SPECIAL card.
 	var source_opt := OptionButton.new()
@@ -1090,6 +1081,26 @@ func _section(text: String) -> Label:
 	l.add_theme_font_size_override("font_size", 16)
 	l.add_theme_color_override("font_color", Color("#3FE0B0"))
 	return l
+
+
+## Red destructive styling for the "Remove Research Item" button.
+func _style_remove_button(btn: Button) -> void:
+	btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.92))
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
+	var bgs: Dictionary = {
+		"normal": Color(0.52, 0.16, 0.16),
+		"hover": Color(0.64, 0.22, 0.22),
+		"pressed": Color(0.44, 0.12, 0.12),
+	}
+	for state: String in bgs.keys():
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bgs[state]
+		sb.set_corner_radius_all(6)
+		sb.set_content_margin_all(8)
+		sb.border_color = Color(0.82, 0.36, 0.36)
+		sb.set_border_width_all(1)
+		btn.add_theme_stylebox_override(state, sb)
 
 
 func _labeled(text: String, control: Control) -> HBoxContainer:

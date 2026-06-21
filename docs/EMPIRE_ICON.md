@@ -690,26 +690,38 @@ host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEAR
 **Faction Editor** and **Card Editor**.
 
 It authors each faction's **research tree**: **every building at every level holds a research array**.
-The layout is three columns: a small **left controls** pane (Faction + Building pickers, a **Link mode**
-toggle, a Remove button, a rarity-row legend, and Auto-populate), a centre **2D tech-tree canvas**
-(`EIResearchTreeCanvas`, `empire_icon/scripts/ui/ei_research_tree_canvas.gd`), and the right **item edit
-form**. The Level dropdown + flat item list were replaced by the canvas — you now see the whole selected
-building's research at once. The research tree is the **canonical Empire Icon tech tree** (replacing the
-old gear-card-by-rarity grouping); building levels come from `EILibrary.research_levels_for(def)` — the
-command center spans the four civ tiers, every other building spans its own `1..max_level`.
+The layout is three columns: a small **left controls** pane (Faction + Building pickers, a rarity-row
+legend, and Auto-populate), a centre **2D tech-tree canvas** (`EIResearchTreeCanvas`,
+`empire_icon/scripts/ui/ei_research_tree_canvas.gd`), and the right **item edit form**. The Level dropdown
++ flat item list were replaced by the canvas — you now see the whole selected building's research at once.
+The research tree is the **canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity
+grouping); building levels come from `EILibrary.research_levels_for(def)` — the command center spans the
+four civ tiers, every other building spans its own `1..max_level`.
 
 **The canvas** draws four top-to-bottom rows by rarity tier — **Common, Odd, Rare, Exotic** = building
 levels **1→4** — each tinted a *muted* (darkened, semi-transparent) version of its `Constants.RARITY_COLORS`
-shade so it reads as a backdrop, not a vibrant chip. A building's level-N research items render as
-**square buttons** in row N (icon + name); rows beyond the building's level span are dimmed and accept no
-new items. Each row has a **"+"** that adds an item at that level; **clicking a square** selects it for
-the right-hand form. **Dependencies** (`EIResearchItem.prerequisites` — ids of same-building, strictly
-lower-level items) are drawn as **connecting lines** (with an arrow head at the dependent end) behind the
-squares via `Control._draw()` / `draw_line`. Edges are authored two interchangeable ways, kept in sync:
-**Link mode** on the canvas (click a prerequisite square, then a higher-row square, to toggle a line), or
-a **Prerequisites** checklist in the item form. Dependencies are **enforced in-match** (see "Runtime:
-research items ARE the in-match tech tree" — an item with unmet prerequisites is locked); removing an item
-also scrubs its id from every other item's `prerequisites` so no dangling edges remain. The same
+shade so it reads as a backdrop, not a vibrant chip. The four rows **grow to fill the canvas's available
+height** (`_row_height = max(ROW_HEIGHT, size.y / 4)`, reflowed on resize), so there's no blank gap under
+the Exotic row. A building's level-N research items render as **square buttons** in row N at their authored
+**column** (`EIResearchItem.column`, a grid coordinate alongside the row; `-1` = unassigned, auto-flowed
+left→right into the first free columns so legacy/new items keep the old append behavior). Square art is a
+**square, focus-framed crop** (`ArtFocus.make_atlas`, the same profile-pic framing the HUD player avatar
+uses — honoring a seeded card's `art_focus`), not the full widescreen image. Rows beyond the building's
+level span are dimmed and accept no new items. Each row has a **"+"** that adds an item at that level.
+
+**Authoring on the canvas** (editor only — the in-match popup is read-only): **LEFT-CLICK** a square to
+select it for the right-hand form; **DRAG** a square sideways to set its **column** (live — dragging the
+root of a single-prerequisite chain pulls its dependents along so the line stays vertical); **RIGHT-CLICK**
+a square to begin a dependency link (it rings), then **RIGHT-CLICK** a square on another row to wire/unwire
+the edge — the dependent **stacks into the prerequisite's column** (both pinned) so links read as clean
+vertical lines that don't cross. Right-clicking the source again, or empty canvas space, cancels the
+pending link. **Dependencies** (`EIResearchItem.prerequisites` — ids of same-building, strictly lower-level
+items) are drawn as **connecting lines** (with an arrow head at the dependent end) behind the squares via
+`Control._draw()` / `draw_line`. Edges are authored two interchangeable ways, kept in sync: the right-click
+linking above, or a **Prerequisites** checklist in the item form. Dependencies are **enforced in-match**
+(see "Runtime: research items ARE the in-match tech tree" — an item with unmet prerequisites is locked).
+The selected item's form carries a red **"Remove Research Item"** button (the only delete path); removing
+an item also scrubs its id from every other item's `prerequisites` so no dangling edges remain. The same
 `EIResearchTreeCanvas` renders both this editor and the in-match read-only research popup.
 
 Each **research item** (`EIResearchItem`, `empire_icon/types/ei_research_item.gd`) is either authored
@@ -794,7 +806,10 @@ selected building's tree with `EIResearchTreeCanvas` in **read-only mode** (no "
 tabs are plain `Button`s (`_rebuild_tabs` / `_select_building`), **not** an `OptionButton`: an
 `OptionButton` opens its list as a subwindow `PopupMenu`, whose selection did not route back inside this
 nested match HUD (the old dropdown "did nothing" when picked), so the switcher is a tabbed panel that
-handles its own clicks. The popup **(re)opens on the Command Center tab** every time. Squares are styled by
+handles its own clicks. Each tab's text is the building's faction-resolved name (`display_name_for`); the
+tabs **must not** set `clip_text` — a clipped `Button` drops its label from its minimum width, so in the
+`HBoxContainer` each tab collapses to its margins and the building name vanishes (the row's own horizontal
+`ScrollContainer` already handles a long tab row). The popup **(re)opens on the Command Center tab** every time. Squares are styled by
 **NodeState** — **Locked** (greyed, prerequisites/building unmet), **Available** (click to research),
 **Unaffordable** (can't pay yet), **Active** (researching, …), **Done** (✓) — and **hovering** a node
 shows a detail card (icon, cost via `EIWidgets.cost_markup`, time, each buff's `EIResearchEffect.describe()`,
