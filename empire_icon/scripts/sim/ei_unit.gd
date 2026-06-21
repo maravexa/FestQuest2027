@@ -96,6 +96,9 @@ var garrison_target = null  # EIBuilding
 ## Friendly under-construction building this unit is helping build.
 var build_target = null     # EIBuilding
 var _attack_cd: float = 0.0
+## Cooldown gating idle auto-aggro target acquisition to ~5 Hz (instead of a full enemy scan every
+## physics frame); seeded with a per-unit jitter so a freshly-spawned army doesn't all scan in lockstep.
+var _aggro_cd: float = 0.0
 var selected: bool = false
 ## True while garrisoned inside an outpost/farm/ship: hidden, frozen, and invulnerable until released.
 var garrisoned: bool = false
@@ -858,6 +861,8 @@ func _physics_process(delta: float) -> void:
 		return
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
+	if _aggro_cd > 0.0:
+		_aggro_cd -= delta
 
 	# Sustained "work" animation (harvest / build) the active state wants THIS frame; &"" means none,
 	# so the animator falls back to idle/locomotion. GATHER/BUILD return it only while actually working
@@ -941,9 +946,13 @@ func _apply_separation(delta: float) -> void:
 
 
 func _tick_idle() -> void:
-	# Fighters / heroes auto-acquire a nearby enemy.
+	# Fighters / heroes auto-acquire a nearby enemy. Throttled to ~5 Hz (a found target flips us out of
+	# IDLE immediately, so the only thing the rate limits is the "nothing nearby" scan).
 	if role == Role.VILLAGER:
 		return
+	if _aggro_cd > 0.0:
+		return
+	_aggro_cd = 0.2 + randf() * 0.05  # ~5 Hz, jittered so units don't scan in lockstep
 	if world != null and world.has_method("acquire_target"):
 		var t = world.acquire_target(self, AGGRO_RADIUS)
 		if t != null:

@@ -38,6 +38,13 @@ var _blocking_nodes: Array[EIResourceNode] = []
 ## queries (gather target, cursor hover/pick) stay cheap with 12 000+ trees instead of O(n).
 const NODE_CELL: float = 8.0
 var _node_grid: Dictionary = {}
+## Uniform spatial hash over LIVE units (cell → Array[EIUnit]), rebuilt at most once per physics frame
+## (keyed by frame number, so the first query that frame rebuilds it and the rest reuse it). Units
+## move, so unlike the static resource grid it can't be maintained incrementally — but rebuilding it
+## once and reading it turns the per-unit separation/target-acquisition queries from O(n) each (O(n²)
+## across all units) into a local-cell scan.
+var _unit_grid: Dictionary = {}
+var _unit_grid_frame: int = -1
 var _faction_states: Dictionary = {}  # faction int → EIFactionState
 var _ai: EIAIController = null
 var _content_root: Node3D = null
@@ -694,46 +701,71 @@ func fishing_spot_clear(asker, pos: Vector3, radius: float) -> bool:
 	return true
 
 
+## Rebuild the unit spatial hash if it hasn't been built yet this physics frame. Cheap (one O(n) pass)
+## and amortized across every unit query that frame.
+func _ensure_unit_grid() -> void:
+	var frame: int = Engine.get_physics_frames()
+	if _unit_grid_frame == frame:
+		return
+	_unit_grid_frame = frame
+	_unit_grid.clear()
+	for u in _units:
+		if not is_instance_valid(u):
+			continue
+		var cell: Vector2i = _cell_of(u.global_position)
+		var arr: Array = _unit_grid.get(cell, null)
+		if arr == null:
+			arr = []
+			_unit_grid[cell] = arr
+		arr.append(u)
+
+
 ## Living, non-garrisoned LAND units within `radius` of `pos`, excluding `exclude` — for unit-vs-unit
-## separation steering. O(n) over the unit list (RTS-scale counts); ships are excluded (water domain).
+## separation steering. Reads the per-frame unit grid (local cells only), not the whole unit list, so
+## per-unit separation stays cheap at RTS counts; ships are excluded (water domain).
 func units_near(pos: Vector3, radius: float, exclude = null) -> Array:
+	_ensure_unit_grid()
 	var out: Array = []
 	var r_sq: float = radius * radius
-	for u in _units:
-		if u == exclude or not is_instance_valid(u) or not u.is_alive() or u.garrisoned or u.is_ship:
-			continue
-		var dx: float = u.global_position.x - pos.x
-		var dz: float = u.global_position.z - pos.z
-		if dx * dx + dz * dz <= r_sq:
-			out.append(u)
+	var cr: int = int(ceil(radius / NODE_CELL))
+	var cc: Vector2i = _cell_of(pos)
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			for u in _unit_grid.get(Vector2i(cc.x + dx, cc.y + dz), []):
+				if u == exclude or not is_instance_valid(u) or not u.is_alive() or u.garrisoned or u.is_ship:
+					continue
+				var ddx: float = u.global_position.x - pos.x
+				var ddz: float = u.global_position.z - pos.z
+				if ddx * ddx + ddz * ddz <= r_sq:
+					out.append(u)
 	return out
 
 
 ## Nearest enemy unit to `unit` within radius (no buildings — keeps villagers from being hunted).
+## Local-cell scan over the per-frame unit grid.
 func acquire_target(unit: EIUnit, radius: float):
-	var best = null
-	var best_d: float = radius
-	for u in _units:
-		if not is_instance_valid(u) or not u.is_targetable() or u.faction == unit.faction:
-			continue
-		var d: float = u.global_position.distance_to(unit.global_position)
-		if d < best_d:
-			best_d = d
-			best = u
-	return best
+	return acquire_enemy_unit(unit.faction, unit.global_position, radius)
 
 
-## Nearest enemy unit to a world position within radius (used by garrisoned-outpost projectile fire).
+## Nearest enemy (non-`faction`) targetable unit to a world position within radius. Used by idle-unit
+## auto-aggro and garrisoned-outpost projectile fire. Local-cell scan over the per-frame unit grid.
 func acquire_enemy_unit(faction: int, from_pos: Vector3, radius: float):
+	_ensure_unit_grid()
 	var best = null
-	var best_d: float = radius
-	for u in _units:
-		if not is_instance_valid(u) or not u.is_targetable() or u.faction == faction:
-			continue
-		var d: float = u.global_position.distance_to(from_pos)
-		if d < best_d:
-			best_d = d
-			best = u
+	var best_d_sq: float = radius * radius
+	var cr: int = int(ceil(radius / NODE_CELL))
+	var cc: Vector2i = _cell_of(from_pos)
+	for dz in range(-cr, cr + 1):
+		for dx in range(-cr, cr + 1):
+			for u in _unit_grid.get(Vector2i(cc.x + dx, cc.y + dz), []):
+				if not is_instance_valid(u) or not u.is_targetable() or u.faction == faction:
+					continue
+				# Full 3D squared distance (matches the original distance_to test); the planar cell
+				# range above is a safe superset since 3D distance >= planar distance.
+				var d_sq: float = u.global_position.distance_squared_to(from_pos)
+				if d_sq < best_d_sq:
+					best_d_sq = d_sq
+					best = u
 	return best
 
 
