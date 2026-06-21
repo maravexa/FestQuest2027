@@ -82,7 +82,9 @@ func _on_entry_selected(entry: AssetEntry) -> void:
 func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 	if entry.asset_type != AssetCatalog.AssetType.MODEL or entry.path == "":
 		return false
-	if _model_thumbs == null:
+	# _build() frees the grid's children on every (re)build, so the thumbnailer may have been torn down
+	# since last time — recreate it when missing/freed. The render cache is static, so it survives.
+	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
 		_model_thumbs = ModelThumbnailer.new()
 		add_child(_model_thumbs)
 	_model_thumbs.request(entry.path, func(tex: Texture2D) -> void:

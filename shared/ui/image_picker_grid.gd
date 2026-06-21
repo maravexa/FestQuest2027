@@ -87,10 +87,12 @@ func refresh() -> void:
 func _build() -> void:
 	if _loader != null:
 		_loader.reset()
+	# Free only the visual (Control) children — the rebuilt header / upload / grid. Non-Control helper
+	# nodes (the LazyLoader, a subclass's ModelThumbnailer, the FileDialog) persist across rebuilds so
+	# their caches and in-flight work survive a filter change.
 	for c: Node in get_children():
-		if c == _loader:
-			continue
-		c.queue_free()
+		if c is Control:
+			c.queue_free()
 	_cells.clear()
 
 	# Subclass seam: AssetPickerGrid builds its filter bar here, above the grid. No-op in the base.
