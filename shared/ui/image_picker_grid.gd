@@ -138,6 +138,10 @@ func _fill_grid() -> void:
 		btn.pressed.connect(_on_cell_pressed.bind(entry))
 		_grid.add_child(btn)
 		_cells.append({"button": btn, "path": entry.path, "entry": entry})
+		# Some entries (3D models) can't decode to a Texture2D via load(); a subclass renders those a
+		# different way (off-screen viewport) and takes over the cell's icon. Skip the lazy path for them.
+		if _apply_special_thumbnail(entry, btn):
+			continue
 		# Lazy thumbnail via the shared AssetEntry contract: `produce` is PURE (decode / pass-through, safe
 		# off-thread on a JobSystem worker); `texture_from_result` runs on the MAIN thread. Both closures
 		# capture only locals (entry / btn), so they stay safe if this picker is freed mid-load — the apply
@@ -174,6 +178,13 @@ func _empty_text() -> String:
 ## Override seam: build a header (e.g. a filter bar) above the grid. No-op in the base.
 func _build_header() -> void:
 	pass
+
+
+## Override seam: render a cell's thumbnail a non-decode way (e.g. a 3D model into an off-screen
+## viewport) and assign btn.icon. Return true to take over the cell (the base then skips its lazy
+## texture-load path for it). No-op in the base.
+func _apply_special_thumbnail(_entry: AssetEntry, _btn: Button) -> bool:
+	return false
 
 
 ## Override seam: notified with the full AssetEntry when a cell is clicked (the base emits only the path
