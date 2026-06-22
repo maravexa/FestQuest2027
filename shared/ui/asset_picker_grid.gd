@@ -25,6 +25,9 @@ var _configured_types: Array[int] = [AssetCatalog.AssetType.IMAGE]
 # The sources this picker is allowed to show (its scope). "All" in the Source dropdown means this set;
 # empty means "every source present across the configured types".
 var _allowed_sources: Array[int] = []
+# The TYPE filter the grid opens on: a single configured type (e.g. Images) the Type dropdown starts
+# selected, or -1 for "All Types". Lets a host default the view to one type within a multi-type scope.
+var _default_type: int = -1
 var _query := AssetCatalog.AssetQuery.new()
 
 # Filter-bar widgets (rebuilt by _build_header on each _build()).
@@ -44,15 +47,23 @@ var _model_thumbs: ModelThumbnailer = null
 ## untyped Arrays and copied into typed int arrays here, so plain `[AssetCatalog.AssetType.IMAGE]`
 ## literals at the call site are always accepted. Safe before or after _ready().
 func configure_catalog(types: Array, default_sources: Array = [],
-		show_upload: bool = true, upload_dir: String = "", upload_base: String = "asset") -> void:
+		show_upload: bool = true, upload_dir: String = "", upload_base: String = "asset",
+		default_type: int = -1) -> void:
 	_configured_types = []
 	for t: Variant in types:
 		_configured_types.append(int(t))
 	_allowed_sources = []
 	for s: Variant in default_sources:
 		_allowed_sources.append(int(s))
+	# Default active TYPE filter: a single configured type to open on (e.g. Images), or -1 for "All
+	# Types". The card editor's 2D panel passes Images so it opens on images from all sources.
+	_default_type = default_type
 	_query = AssetCatalog.AssetQuery.new()
-	_query.types = _configured_types.duplicate()
+	if _default_type >= 0 and _default_type in _configured_types:
+		var single: Array[int] = [_default_type]
+		_query.types = single
+	else:
+		_query.types = _configured_types.duplicate()
 	_query.sources = _allowed_sources.duplicate()
 	_show_upload = show_upload
 	_upload_dir = upload_dir
@@ -104,6 +115,12 @@ func _build_header() -> void:
 		_type_opt.add_item("All Types", -1)
 		for t: int in _configured_types:
 			_type_opt.add_item(_type_label(t), t)
+		# Reflect the active type filter so a configured default_type (e.g. Images) opens selected.
+		if _query.types.size() == 1:
+			for i: int in range(_type_opt.get_item_count()):
+				if _type_opt.get_item_id(i) == _query.types[0]:
+					_type_opt.selected = i
+					break
 		_type_opt.item_selected.connect(_on_type_selected)
 		bar.add_child(_type_opt)
 
