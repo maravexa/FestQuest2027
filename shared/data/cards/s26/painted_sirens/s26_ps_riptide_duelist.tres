@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Riptide Slash"
 description = "SHRED damage. Deals double damage if target is already Charmed."
-keyword = &"NOTE_C"
+keyword = &""
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -57,7 +57,7 @@ hp = 3
 attack = 3
 defense = 1
 speed = 3
-keywords = Array[StringName]([&"NOTE_C", &"CHARM"])
+keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

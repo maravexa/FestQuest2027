@@ -13,7 +13,6 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Healing Potion"
-keyword = &"HEAL"
 damage_modifier = 3
 attack_type = 2
 element = 6
@@ -45,7 +44,7 @@ faction = 1
 hp = 6
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"HEAL", &"DODGE", &"ANTIDOTE"])
+keywords = Array[StringName]([&"DODGE", &"ANTIDOTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

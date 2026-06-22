@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Resonance Blast"
 description = "MAGIC damage + apply CHARM to target and one adjacent enemy."
-keyword = &"CHARM"
+keyword = &""
 damage_modifier = 3
 shield_modifier = 0
 speed_modifier = 0

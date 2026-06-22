@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Breaking Story"
 description = "Target enemy loses all keyword buffs for 1 turn"
-keyword = &"MASS_DISPEL"
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

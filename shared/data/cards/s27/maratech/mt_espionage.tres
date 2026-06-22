@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Espionage"
 description = "Remove 1 Gear card from target enemy unit"
-keyword = &"STEAL_GEAR"
+keyword = &""
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
