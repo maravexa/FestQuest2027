@@ -234,10 +234,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Special effect keywords. Specials are dispatched by card id (SpecialResolver.resolve_special),
 	# never by keyword, so a keyword that only labels a SPECIAL card does nothing at runtime. The
 	# inert SPECIAL_EFFECT labels (CHAIN_DAMAGE / AOE_MAX_HP / AOE_CLEANSE_HEAL / STUN_AND_HEAL /
-	# EXECUTE / SACRIFICE_DAMAGE) were removed in the keyword audit cleanup. GRAVE_ROB is a real
-	# creature-action keyword (read via has_keyword); MASS_DISPEL is kept only because a card still
-	# lists it (the special itself works by id).
-	{"id": &"MASS_DISPEL", "group": &"SPECIAL_EFFECT"},
+	# EXECUTE / SACRIFICE_DAMAGE / MASS_DISPEL) were removed in the keyword audit cleanup. GRAVE_ROB
+	# is a real creature-action keyword (read via has_keyword).
 	{"id": &"GRAVE_ROB", "group": &"SPECIAL_EFFECT"},
 	# Graveyard recycle — like GRAVE_ROB but returns a card from a graveyard to hand instead of
 	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
@@ -261,23 +259,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"HASTE", "group": &"CRIMSON_ARMADA"},
 	# S26 — Crescent Academy
 	{"id": &"RESEARCH", "group": &"CRESCENT_ACADEMY"},
-	# S26 — Painted Sirens
-	{"id": &"NOTE_A", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_B", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_C", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_D", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_E", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_F", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_G", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_H", "group": &"PAINTED_SIRENS"},
-	{"id": &"NOTE_I", "group": &"PAINTED_SIRENS"},
-	{"id": &"CHARM", "group": &"PAINTED_SIRENS"},
-	# S26 — Motley Flotilla / ScrapHaulers / Gilded Galley keyword stubs (VANISH, PERFORMER,
-	# STAGEHAND, SALVAGE, RETROFIT, ELEMENTAL_SCRAPPER, DEVOUR) were never implemented or authored
-	# onto any card and were removed in the keyword audit cleanup.
-	# S26 — Black Banner. STEAL_GEAR is kept only because a card still lists it (the steal special
-	# works by id); the unused STEAL_STATS / STEAL_ABILITY stubs were removed.
-	{"id": &"STEAL_GEAR", "group": &"BLACK_BANNER"},
+	# S26 — Painted Sirens (NOTE_A..NOTE_I + CHARM), Motley Flotilla (VANISH, PERFORMER, STAGEHAND),
+	# ScrapHaulers (SALVAGE, RETROFIT, ELEMENTAL_SCRAPPER), Gilded Galley (DEVOUR) and Black Banner
+	# (STEAL_GEAR, STEAL_STATS, STEAL_ABILITY) were keyword stubs for unfinished S26-guild mechanics.
+	# No engine path ever read them; they were stripped from their cards and removed in the keyword
+	# audit cleanup.
 	# Deprecated alias — INSPIRATION is still honored as an INSPIRE alias (read by AuraCalculator),
 	# so it stays. The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by
 	# the HEAL element, not a keyword) were removed in the keyword audit cleanup.

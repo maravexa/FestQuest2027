@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Siren's Mark"
 description = "Marked creature takes +50% damage from Sirens for 3 turns."
-keyword = &"CHARM"
+keyword = &""
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 2
 defense = 0
 speed = 0
-keywords = Array[StringName]([&"CHARM"])
+keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
 class_ability = null

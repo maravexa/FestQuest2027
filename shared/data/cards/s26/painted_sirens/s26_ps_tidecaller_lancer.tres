@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Tide Lance"
 description = "STORM damage + target's next attack is redirected to a random target."
-keyword = &"NOTE_B"
+keyword = &""
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -57,7 +57,7 @@ hp = 2
 attack = 2
 defense = 1
 speed = 2
-keywords = Array[StringName]([&"NOTE_B", &"CHARM"])
+keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

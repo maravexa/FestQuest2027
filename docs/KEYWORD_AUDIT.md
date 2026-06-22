@@ -28,8 +28,8 @@ Two facts shaped the audit:
 | Deprecated aliases **still honored** (functional) | 2 — `INSPIRATION`, `LOOT!` |
 | **Nonfunctional** (no engine code reads them) | **40** |
 
-> **Cleanup status (2026-06-21):** Group A (24) and Group C (4) were removed — registry now holds
-> **78** entries. Group B's 14 card-referenced keywords were left in place pending a content decision.
+> **Cleanup status (2026-06-21):** all 40 nonfunctional keywords were removed — Group A (24),
+> Group B (12, with their cards stripped), and Group C (4). Registry dropped from **106 → 66** entries.
 > See "Cleanup performed" at the bottom.
 
 ---
@@ -55,7 +55,7 @@ No `.gd` reads them and no `.tres` uses them. Pure dead registry entries from ea
 
 > These are S26-guild keyword stubs that were planned but never implemented and never authored onto a card. Deleting them touches nothing but the registry.
 
-### B. Nonfunctional but still referenced by shipped cards — need a card edit before removal (14)
+### B. Nonfunctional but still referenced by shipped cards — need a card edit before removal (12)
 
 The keyword does nothing at runtime, **but cards still list it**, so removing the registry entry will fail mod/card validation (`Constants.is_keyword_known()`) for those cards. Strip the keyword from the listed cards first, or migrate it to a real mechanic.
 
@@ -66,7 +66,10 @@ The keyword does nothing at runtime, **but cards still list it**, so removing th
 | `MASS_DISPEL` | SPECIAL_EFFECT | 1 (`lw_jessamy_wren`) | Card's special works via its `id` dispatch; the keyword label is inert. |
 | `STEAL_GEAR` | BLACK_BANNER | 1 (`mt_espionage`) | Steal handled by special-`id` dispatch + `GEAR_STEAL_CHANCES`; the keyword itself is never read. |
 
-> **Recommendation:** `CHARM` and the `NOTE_*` family represent an unfinished Painted Sirens mechanic. Decide whether to (a) implement it or (b) strip the keywords from those 9 cards and delete the registry entries. `MASS_DISPEL` / `STEAL_GEAR` can be stripped from their two special cards with no gameplay change (the specials are unaffected).
+> **Resolved (2026-06-21):** option (b) was taken — all 12 Group B keywords were stripped from their
+> cards and removed from the registry. The `CHARM` / `NOTE_*` chord descriptions remain as flavour text on
+> the cards (the cards never charmed/chorded anything, so behaviour is unchanged); `MASS_DISPEL` and
+> `STEAL_GEAR` specials are unaffected (they dispatch by id). See "Cleanup performed".
 
 ### C. Deprecated aliases no longer honored by the engine (4)
 
@@ -162,8 +165,8 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 
 ## Recommended cleanup order
 
-1. **Delete Group A (26 keywords)** from `KEYWORD_REGISTRY` — zero blast radius.
-2. **Strip Group B keywords from their cards** (9 Painted Sirens + `lw_jessamy_wren` + `mt_espionage`), then delete those 14 registry entries — *or* decide to actually implement the Painted Sirens charm/note mechanic.
+1. **Delete Group A (24 keywords)** from `KEYWORD_REGISTRY` — zero blast radius.
+2. **Strip Group B keywords from their cards** (Painted Sirens cards + `lw_jessamy_wren` + `mt_espionage`), then delete those 12 registry entries — *or* decide to actually implement the Painted Sirens charm/note mechanic.
 3. **Drop Group C (4 deprecated aliases)** when ready to break external-mod back-compat.
 4. **Fix the stale comment** on the `CRIMSON_ARMADA` block — `HASTE` is functional; only the `BLOODLUST_*` / `RAID_*` siblings are dead.
 
@@ -173,7 +176,8 @@ Because the public `KEYWORDS` / `ALL_KEYWORDS` arrays are **derived** from `KEYW
 
 ## Cleanup performed (2026-06-21)
 
-Steps 1, 3, and 4 of the recommended order were executed. The registry dropped from **106 → 78** entries.
+All four steps of the recommended order were executed across two passes. The registry dropped from
+**106 → 66** entries (all 40 nonfunctional keywords removed).
 
 **Group A removed (24)** — `CHAIN_DAMAGE`, `AOE_MAX_HP`, `AOE_CLEANSE_HEAL`, `STUN_AND_HEAL`, `EXECUTE`,
 `SACRIFICE_DAMAGE`, `BLOODLUST_FURY`, `BLOODLUST_FRENZY`, `BLOODLUST_ARMOR`, `BLOODLUST_RESILIENCE`,
@@ -185,12 +189,16 @@ Steps 1, 3, and 4 of the recommended order were executed. The registry dropped f
 the inert keyword from `nc_head_chef_davi.tres` and `mg_alchemist_alicia.tres` (heal behaviour unchanged —
 driven by the HEAL element).
 
+**Group B removed (12)** — `CHARM`, `NOTE_A`–`NOTE_I` (9), `MASS_DISPEL`, `STEAL_GEAR`. Each was stripped
+from the cards that listed it first: the keyword was cleared on the ability sub-resources (set to the
+conventional empty `&""`) and removed from the card-level `keywords` arrays across 17 cards —
+14 Painted Sirens cards plus `lw_jessamy_wren` (`MASS_DISPEL`) and `mt_espionage` (`STEAL_GEAR`). The
+specials are unaffected (they dispatch by `card_def.id`), and the Painted Sirens creatures behave exactly
+as before (nothing ever read `CHARM`/`NOTE_*`). The cards' description/flavour text still references the
+intended chord/charm fantasy; only the inert keyword data was removed.
+
 **Stale comment fixed** — the `CRIMSON_ARMADA` registry comment no longer claims its keywords are unused;
 `HASTE` is correctly noted as the one implemented keyword in that block.
 
-**Deliberately kept** — `MASS_DISPEL` and `STEAL_GEAR` (still listed on one special card each; the specials
-work by id, but removing the registry entry would orphan those cards — they belong to the Group B
-card-edit workflow), plus the still-honored aliases `INSPIRATION` and `LOOT!`.
-
-**Group B not done** — the Painted Sirens `CHARM` / `NOTE_*` keywords and the two special-card labels above
-remain pending a content decision (implement the mechanic, or strip from cards then remove).
+**Still honored / kept** — the deprecated-but-live aliases `INSPIRATION` (INSPIRE alias, read by
+AuraCalculator) and `LOOT!` (LOOT alias, read in the combat loop) remain registered.
