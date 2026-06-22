@@ -8,7 +8,6 @@
 script = ExtResource("2_ability")
 ability_name = "Catering Contract"
 description = "Heal target ally for 3 HP"
-keyword = &"HEAL"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

@@ -23,10 +23,14 @@ Two facts shaped the audit:
 
 | | Count |
 |---|---|
-| Total registry entries | 106 |
+| Total registry entries (at audit time) | 106 |
 | **Functional** (engine reads them) | 64 + the parametric `REFLECT_MELEE_<N>` family |
 | Deprecated aliases **still honored** (functional) | 2 — `INSPIRATION`, `LOOT!` |
 | **Nonfunctional** (no engine code reads them) | **40** |
+
+> **Cleanup status (2026-06-21):** Group A (24) and Group C (4) were removed — registry now holds
+> **78** entries. Group B's 14 card-referenced keywords were left in place pending a content decision.
+> See "Cleanup performed" at the bottom.
 
 ---
 
@@ -34,7 +38,7 @@ Two facts shaped the audit:
 
 These 40 keywords are registered but **no engine code consumes them**. Grouped by cleanup risk.
 
-### A. Safe to delete outright — registered but on **zero** cards (26)
+### A. Safe to delete outright — registered but on **zero** cards (24)
 
 No `.gd` reads them and no `.tres` uses them. Pure dead registry entries from earlier design iterations.
 
@@ -66,13 +70,14 @@ The keyword does nothing at runtime, **but cards still list it**, so removing th
 
 ### C. Deprecated aliases no longer honored by the engine (4)
 
-Marked `DEPRECATED` in the registry and kept "for mod validation," but the migration is complete — **no code path reads them anymore** and no shipped card uses them.
+Marked `DEPRECATED` in the registry and kept "for mod validation," but the migration is complete — **no code path reads them anymore**.
 
-`DODGE_50`, `DODGE_25` — migrated to parameterized `DODGE` (`get_dodge_pct()`); `get_dodge_chance()` only reads `&"DODGE"`.
-`HEAL` — healing is driven by the HEAL **element**, not a keyword.
-`FORAGER` — superseded by `FORAGE`.
-
-> These can be dropped once you're willing to break back-compat for any external mod that still authors them (the stated reason they were retained). They are functionally dead today.
+`DODGE_50`, `DODGE_25` — migrated to parameterized `DODGE` (`get_dodge_pct()`); `get_dodge_chance()` only reads `&"DODGE"`. No card uses them.
+`FORAGER` — superseded by `FORAGE`. No card uses it.
+`HEAL` — healing is driven by the HEAL **element** (`element = 6`), not a keyword. ⚠ **Correction to the
+original audit:** `HEAL` *was* still authored as a redundant label on 2 cards (`nc_head_chef_davi`,
+`mg_alchemist_alicia`). The cleanup stripped the inert keyword from both cards (their heal is unchanged —
+it runs off the HEAL element) before removing the registry entry.
 
 ---
 
@@ -163,3 +168,29 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 4. **Fix the stale comment** on the `CRIMSON_ARMADA` block — `HASTE` is functional; only the `BLOODLUST_*` / `RAID_*` siblings are dead.
 
 Because the public `KEYWORDS` / `ALL_KEYWORDS` arrays are **derived** from `KEYWORD_REGISTRY`, removing an entry there automatically removes it from the authoring dropdowns and mod validation — no other file needs editing for the deletions themselves (only the card `.tres` edits in step 2).
+
+---
+
+## Cleanup performed (2026-06-21)
+
+Steps 1, 3, and 4 of the recommended order were executed. The registry dropped from **106 → 78** entries.
+
+**Group A removed (24)** — `CHAIN_DAMAGE`, `AOE_MAX_HP`, `AOE_CLEANSE_HEAL`, `STUN_AND_HEAL`, `EXECUTE`,
+`SACRIFICE_DAMAGE`, `BLOODLUST_FURY`, `BLOODLUST_FRENZY`, `BLOODLUST_ARMOR`, `BLOODLUST_RESILIENCE`,
+`BLOODLUST_HUNGER`, `RAID_PLUNDER`, `RAID_BURN`, `RAID_CRIMSON_TIDE`, `RAID_TERROR`, `VANISH`, `PERFORMER`,
+`STAGEHAND`, `SALVAGE`, `RETROFIT`, `ELEMENTAL_SCRAPPER`, `DEVOUR`, `STEAL_STATS`, `STEAL_ABILITY`.
+*(The original audit header said "26" — the enumerated list was always 24; the count was a typo, now corrected.)*
+
+**Group C removed (4)** — `DODGE_50`, `DODGE_25`, `FORAGER`, `HEAL`. Removing `HEAL` also required stripping
+the inert keyword from `nc_head_chef_davi.tres` and `mg_alchemist_alicia.tres` (heal behaviour unchanged —
+driven by the HEAL element).
+
+**Stale comment fixed** — the `CRIMSON_ARMADA` registry comment no longer claims its keywords are unused;
+`HASTE` is correctly noted as the one implemented keyword in that block.
+
+**Deliberately kept** — `MASS_DISPEL` and `STEAL_GEAR` (still listed on one special card each; the specials
+work by id, but removing the registry entry would orphan those cards — they belong to the Group B
+card-edit workflow), plus the still-honored aliases `INSPIRATION` and `LOOT!`.
+
+**Group B not done** — the Painted Sirens `CHARM` / `NOTE_*` keywords and the two special-card labels above
+remain pending a content decision (implement the mechanic, or strip from cards then remove).

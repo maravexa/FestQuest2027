@@ -231,15 +231,14 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BONEHUNTER", "group": &"SHADOW_LEGION"},
 	{"id": &"LIFESTEAL", "group": &"SHADOW_LEGION"},
 	{"id": &"PICKPOCKET", "group": &"SHADOW_LEGION"},
-	# Special effect keywords
+	# Special effect keywords. Specials are dispatched by card id (SpecialResolver.resolve_special),
+	# never by keyword, so a keyword that only labels a SPECIAL card does nothing at runtime. The
+	# inert SPECIAL_EFFECT labels (CHAIN_DAMAGE / AOE_MAX_HP / AOE_CLEANSE_HEAL / STUN_AND_HEAL /
+	# EXECUTE / SACRIFICE_DAMAGE) were removed in the keyword audit cleanup. GRAVE_ROB is a real
+	# creature-action keyword (read via has_keyword); MASS_DISPEL is kept only because a card still
+	# lists it (the special itself works by id).
 	{"id": &"MASS_DISPEL", "group": &"SPECIAL_EFFECT"},
-	{"id": &"CHAIN_DAMAGE", "group": &"SPECIAL_EFFECT"},
-	{"id": &"AOE_MAX_HP", "group": &"SPECIAL_EFFECT"},
-	{"id": &"AOE_CLEANSE_HEAL", "group": &"SPECIAL_EFFECT"},
-	{"id": &"STUN_AND_HEAL", "group": &"SPECIAL_EFFECT"},
-	{"id": &"EXECUTE", "group": &"SPECIAL_EFFECT"},
 	{"id": &"GRAVE_ROB", "group": &"SPECIAL_EFFECT"},
-	{"id": &"SACRIFICE_DAMAGE", "group": &"SPECIAL_EFFECT"},
 	# Graveyard recycle — like GRAVE_ROB but returns a card from a graveyard to hand instead of
 	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
 	{"id": &"RECYCLE", "group": &"SPECIAL_EFFECT"},
@@ -253,23 +252,13 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"REFLECT_MELEE_2", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
 	{"id": &"ARMOR_BREAK", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
 	{"id": &"AOE_HEAL", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
-	# Deprecated aliases — migrated to parameterized DODGE (dodge_chance), kept for mod validation.
-	{"id": &"DODGE_50", "status": &"DEPRECATED", "group": &"DEPRECATED"},
-	{"id": &"DODGE_25", "status": &"DEPRECATED", "group": &"DEPRECATED"},
 	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
 	# combat still treats it as a LOOT alias, kept for mod validation only.
 	{"id": &"LOOT!", "status": &"DEPRECATED", "group": &"DEPRECATED"},
-	# S26 — Crimson Armada (legacy keywords — defined but not used by current cards)
-	{"id": &"BLOODLUST_FURY", "group": &"CRIMSON_ARMADA"},
-	{"id": &"BLOODLUST_FRENZY", "group": &"CRIMSON_ARMADA"},
-	{"id": &"BLOODLUST_ARMOR", "group": &"CRIMSON_ARMADA"},
-	{"id": &"BLOODLUST_RESILIENCE", "group": &"CRIMSON_ARMADA"},
-	{"id": &"BLOODLUST_HUNGER", "group": &"CRIMSON_ARMADA"},
+	# S26 — Crimson Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
+	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
+	# removed in the keyword audit cleanup.
 	{"id": &"HASTE", "group": &"CRIMSON_ARMADA"},
-	{"id": &"RAID_PLUNDER", "group": &"CRIMSON_ARMADA"},
-	{"id": &"RAID_BURN", "group": &"CRIMSON_ARMADA"},
-	{"id": &"RAID_CRIMSON_TIDE", "group": &"CRIMSON_ARMADA"},
-	{"id": &"RAID_TERROR", "group": &"CRIMSON_ARMADA"},
 	# S26 — Crescent Academy
 	{"id": &"RESEARCH", "group": &"CRESCENT_ACADEMY"},
 	# S26 — Painted Sirens
@@ -283,23 +272,15 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"NOTE_H", "group": &"PAINTED_SIRENS"},
 	{"id": &"NOTE_I", "group": &"PAINTED_SIRENS"},
 	{"id": &"CHARM", "group": &"PAINTED_SIRENS"},
-	# S26 — Motley Flotilla
-	{"id": &"VANISH", "group": &"MOTLEY_FLOTILLA"},
-	{"id": &"PERFORMER", "group": &"MOTLEY_FLOTILLA"},
-	{"id": &"STAGEHAND", "group": &"MOTLEY_FLOTILLA"},
-	# S26 — ScrapHaulers
-	{"id": &"SALVAGE", "group": &"SCRAPHAULERS"},
-	{"id": &"RETROFIT", "group": &"SCRAPHAULERS"},
-	{"id": &"ELEMENTAL_SCRAPPER", "group": &"SCRAPHAULERS"},
-	# S26 — Gilded Galley
-	{"id": &"DEVOUR", "group": &"GILDED_GALLEY"},
-	# S26 — Black Banner
+	# S26 — Motley Flotilla / ScrapHaulers / Gilded Galley keyword stubs (VANISH, PERFORMER,
+	# STAGEHAND, SALVAGE, RETROFIT, ELEMENTAL_SCRAPPER, DEVOUR) were never implemented or authored
+	# onto any card and were removed in the keyword audit cleanup.
+	# S26 — Black Banner. STEAL_GEAR is kept only because a card still lists it (the steal special
+	# works by id); the unused STEAL_STATS / STEAL_ABILITY stubs were removed.
 	{"id": &"STEAL_GEAR", "group": &"BLACK_BANNER"},
-	{"id": &"STEAL_STATS", "group": &"BLACK_BANNER"},
-	{"id": &"STEAL_ABILITY", "group": &"BLACK_BANNER"},
-	# Deprecated aliases — kept for mod compatibility, will be removed next release.
-	{"id": &"HEAL", "status": &"DEPRECATED", "group": &"DEPRECATED"},
-	{"id": &"FORAGER", "status": &"DEPRECATED", "group": &"DEPRECATED"},
+	# Deprecated alias — INSPIRATION is still honored as an INSPIRE alias (read by AuraCalculator),
+	# so it stays. The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by
+	# the HEAL element, not a keyword) were removed in the keyword audit cleanup.
 	{"id": &"INSPIRATION", "status": &"DEPRECATED", "group": &"DEPRECATED"},
 ]
 
