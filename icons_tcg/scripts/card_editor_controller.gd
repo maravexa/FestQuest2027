@@ -2185,12 +2185,13 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 		(ob as ThemedDropdown).theme_context = &"tcg_menu"
 		(ob as ThemedDropdown).list_scale = 2.0
 		# Park the golden region highlight while this dropdown's popup is open, so the popup (which can
-		# otherwise sit under the top_level highlight) always draws on top.
+		# otherwise sit under the top_level highlight) always draws on top. has_signal guards keep this
+		# from hard-failing if a signal name ever changes.
 		var pop: PopupMenu = ob.get_popup()
 		if pop != null:
-			if not pop.about_to_popup.is_connected(_push_highlight_suppress):
+			if pop.has_signal("about_to_popup") and not pop.about_to_popup.is_connected(_push_highlight_suppress):
 				pop.about_to_popup.connect(_push_highlight_suppress)
-			if not pop.popup_hide.is_connected(_pop_highlight_suppress):
+			if pop.has_signal("popup_hide") and not pop.popup_hide.is_connected(_pop_highlight_suppress):
 				pop.popup_hide.connect(_pop_highlight_suppress)
 	_reg_font(ob, base_size)
 	return ob
