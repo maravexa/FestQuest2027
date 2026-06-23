@@ -51,14 +51,10 @@ var _summary_panel: CardSummaryPanel = null
 var _overlay_layer: CanvasLayer = null
 
 # -- Asset fullscreen overlay: a box (2D crop editor / 3D turntable) reparented to a near-full-screen
-#    panel, then reparented back on exit (so all its wiring is preserved). --
-var _fullscreen_overlay: Control = null
-var _fullscreen_host: VBoxContainer = null        # where the box is reparented while enlarged
-var _fullscreen_box: PanelContainer = null        # the box currently enlarged, or null
-var _fullscreen_box_parent: Node = null           # its home parent, to restore on exit
-var _fullscreen_box_index: int = -1
-var _fullscreen_box_hflags: int = 0
-var _fullscreen_box_vflags: int = 0
+#    panel, then reparented back on exit (so all its wiring is preserved). The reparent bookkeeping
+#    lives in the reusable FullscreenReparentOverlay; the controller keeps the highlight suppression
+#    + box-chrome reassert around open/close. --
+var _fullscreen_overlay: FullscreenReparentOverlay = null
 
 ## Golden region-highlight suppression. The highlight is a top_level overlay that can otherwise sit
 ## over a dropdown popup / overlay; while any of those are open it is parked. `_active_region` is the
@@ -1005,7 +1001,7 @@ func _on_summary_compare_requested() -> void:
 ## reparenting the box itself, so all its wiring (crop overlay, turntable viewport) is preserved. The
 ## box is made the active asset mode first so its editor / turntable is live while enlarged.
 func _open_asset_fullscreen(mode: int) -> void:
-	if _fullscreen_box != null:
+	if _fullscreen_overlay != null and _fullscreen_overlay.is_enlarged():
 		return
 	if _asset_mode != mode:
 		_set_asset_mode(mode)
@@ -1013,86 +1009,26 @@ func _open_asset_fullscreen(mode: int) -> void:
 	if box == null:
 		return
 	_ensure_fullscreen_overlay()
-	_fullscreen_box = box
-	_fullscreen_box_parent = box.get_parent()
-	_fullscreen_box_index = box.get_index()
-	_fullscreen_box_hflags = box.size_flags_horizontal
-	_fullscreen_box_vflags = box.size_flags_vertical
-	# keep_global_transform = false: the destination container owns the box's layout.
-	box.reparent(_fullscreen_host, false)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_fullscreen_overlay.visible = true
+	_fullscreen_overlay.enlarge(box)
 	_push_highlight_suppress()
 
 ## Returns the enlarged box to its home slot and hides the overlay.
 func _close_asset_fullscreen() -> void:
-	if _fullscreen_box == null:
+	if _fullscreen_overlay == null or not _fullscreen_overlay.is_enlarged():
 		return
-	var box: PanelContainer = _fullscreen_box
-	_fullscreen_box = null
-	if _fullscreen_box_parent != null and is_instance_valid(_fullscreen_box_parent):
-		box.reparent(_fullscreen_box_parent, false)
-		var parent: Node = _fullscreen_box_parent
-		parent.move_child(box, clampi(_fullscreen_box_index, 0, parent.get_child_count() - 1))
-		box.size_flags_horizontal = _fullscreen_box_hflags
-		box.size_flags_vertical = _fullscreen_box_vflags
-	if _fullscreen_overlay != null:
-		_fullscreen_overlay.visible = false
+	_fullscreen_overlay.restore()
 	_pop_highlight_suppress()
 	# Re-assert the box chrome / interactivity now that it is home again.
 	_highlight_asset_box()
 	_apply_asset_box_interactivity()
 
-## Builds the fullscreen overlay shell once (dim backdrop + framed panel + Exit button + a host the box
-## is reparented into).
+## Builds the reusable fullscreen overlay once and wires its Exit button to close.
 func _ensure_fullscreen_overlay() -> void:
 	if _fullscreen_overlay != null and is_instance_valid(_fullscreen_overlay):
 		return
-	_fullscreen_overlay = Control.new()
-	_fullscreen_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_fullscreen_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_fullscreen_overlay.visible = false
+	_fullscreen_overlay = FullscreenReparentOverlay.new()
+	_fullscreen_overlay.close_requested.connect(_close_asset_fullscreen)
 	_ensure_overlay_layer().add_child(_fullscreen_overlay)
-
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.72)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_fullscreen_overlay.add_child(dim)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for m: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(m, 24)
-	_fullscreen_overlay.add_child(margin)
-
-	var panel := PanelContainer.new()
-	MenuStyle.apply_popup_panel(panel)
-	margin.add_child(panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 8)
-	panel.add_child(vbox)
-
-	var header := HBoxContainer.new()
-	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(spacer)
-	var exit_btn := Button.new()
-	exit_btn.text = "Exit Fullscreen"
-	MenuStyle.style_menu_button(exit_btn, 15, 0, 36)
-	exit_btn.pressed.connect(_close_asset_fullscreen)
-	header.add_child(exit_btn)
-	vbox.add_child(header)
-
-	_fullscreen_host = VBoxContainer.new()
-	_fullscreen_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fullscreen_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_fullscreen_host)
 
 # ===========================================================================
 # Preview refresh
@@ -2638,7 +2574,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
 		return
-	if _fullscreen_box != null:
+	if _fullscreen_overlay != null and _fullscreen_overlay.is_enlarged():
 		_close_asset_fullscreen()
 		get_viewport().set_input_as_handled()
 	elif _card_picker_overlay != null and _card_picker_overlay.visible:
