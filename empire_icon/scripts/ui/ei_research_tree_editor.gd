@@ -22,6 +22,9 @@ var _tab_host: Node = null
 var _host: Node = null
 
 var _faction: int = Constants.GuildFaction.IMPERIAL_LEGION
+## The selected research SUBJECT: a building or a unit. `_building_id` holds the subject id (a building id
+## or a unit card id) — kept for continuity; `_subject_kind` disambiguates.
+var _subject_kind: int = EIResearchItem.SubjectKind.BUILDING
 var _building_id: StringName = &""
 var _current_item: EIResearchItem = null
 
@@ -71,7 +74,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_ui()
 	_populate_factions()
-	_populate_buildings()
+	_populate_subjects()
 	_rebuild_canvas()
 
 
@@ -222,13 +225,13 @@ func _build_left_pane() -> Control:
 	col.add_child(_section("Research tree"))
 
 	_building_opt = ThemedDropdown.make(&"empire_menu")
-	_building_opt.item_selected.connect(_on_building_selected)
-	col.add_child(_labeled("Building", _building_opt))
+	_building_opt.item_selected.connect(_on_subject_selected)
+	col.add_child(_labeled("Subject", _building_opt))
 
 	var note := Label.new()
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
-	note.text = "The tree shows this building's research as four rarity rows (Common→Exotic = levels 1→4) that fill the height. Press a row's “+” to add an item; LEFT-CLICK a square to edit it on the right; DRAG a square sideways to set its column."
+	note.text = "Pick a BUILDING or a UNIT. The tree shows its research as four rarity rows (Common→Exotic = building/unit levels 1→4) that fill the height. Press a row's “+” to add an item; LEFT-CLICK a square to edit it on the right; DRAG a square sideways to set its column."
 	col.add_child(note)
 
 	var link_note := Label.new()
@@ -277,7 +280,7 @@ func _populate_factions() -> void:
 func _on_faction_selected(idx: int) -> void:
 	_faction = int(_faction_opt.get_item_metadata(idx))
 	_current_item = null
-	_populate_buildings()
+	_populate_subjects()
 	_rebuild_canvas()
 
 
@@ -288,27 +291,48 @@ func _on_new_faction_pressed() -> void:
 	_faction = d.faction
 	_current_item = null
 	_populate_factions()
-	_populate_buildings()
+	_populate_subjects()
 	_rebuild_canvas()
 	_set_status("Created \"%s\" — edit its tree and Save to Core to persist." % d.display_name, true)
 
 
-func _populate_buildings() -> void:
+## Populate the Subject dropdown: every building first (grouped), then the faction's unit cards. Each
+## entry's metadata is a {kind, id} dict so the canvas knows whether to render a building or a unit tree.
+func _populate_subjects() -> void:
 	_building_opt.clear()
-	var defs: Array[EIBuildingDef] = EILibrary.building_defs()
-	for i: int in defs.size():
-		var def: EIBuildingDef = defs[i]
+	_building_opt.add_separator("Buildings")
+	for def: EIBuildingDef in EILibrary.building_defs():
+		var i: int = _building_opt.item_count
 		_building_opt.add_item(EILibrary.display_name_for(def, _faction))
-		_building_opt.set_item_metadata(i, def.id)
-	if defs.is_empty():
-		_building_id = &""
+		_building_opt.set_item_metadata(i, {"kind": EIResearchItem.SubjectKind.BUILDING, "id": def.id})
+	var units: Array = _faction_unit_cards()
+	if not units.is_empty():
+		_building_opt.add_separator("Units")
+		for c: CardDefinition in units:
+			var ui: int = _building_opt.item_count
+			_building_opt.add_item("%s  (%s)" % [c.card_name if c.card_name != "" else String(c.id), RarityBadge.get_rarity_display_name(c.rarity)])
+			_building_opt.set_item_metadata(ui, {"kind": EIResearchItem.SubjectKind.UNIT, "id": c.id})
+	# Select the first real (non-separator) entry — the first building.
+	for i: int in _building_opt.item_count:
+		if _building_opt.is_item_separator(i):
+			continue
+		_building_opt.selected = i
+		_apply_subject_meta(_building_opt.get_item_metadata(i))
 		return
-	_building_opt.selected = 0
-	_building_id = StringName(_building_opt.get_item_metadata(0))
+	_building_id = &""
 
 
-func _on_building_selected(idx: int) -> void:
-	_building_id = StringName(_building_opt.get_item_metadata(idx))
+## Read a Subject dropdown entry's {kind, id} metadata into _subject_kind / _building_id.
+func _apply_subject_meta(meta: Variant) -> void:
+	if meta is Dictionary:
+		_subject_kind = int(meta.get("kind", EIResearchItem.SubjectKind.BUILDING))
+		_building_id = StringName(meta.get("id", &""))
+
+
+func _on_subject_selected(idx: int) -> void:
+	if _building_opt.is_item_separator(idx):
+		return
+	_apply_subject_meta(_building_opt.get_item_metadata(idx))
 	_current_item = null
 	_rebuild_canvas()
 
@@ -322,8 +346,9 @@ func _on_building_selected(idx: int) -> void:
 func _rebuild_canvas() -> void:
 	if _canvas == null:
 		return
-	_canvas.set_building(_faction, _building_id)
+	_canvas.set_subject(_faction, _subject_kind, _building_id)
 	if _current_item != null and _current_item.building_id == _building_id \
+			and _current_item.subject_kind == _subject_kind \
 			and _current_item in EILibrary.faction_research_items(_faction):
 		_canvas.set_selected(_current_item.id)
 		_show_item_form(_current_item)
@@ -345,13 +370,14 @@ func _on_canvas_tree_changed() -> void:
 	_set_status("Tree updated — Save to Core to persist.", true)
 
 
-## Add a new research item at `level` on the current building (driven by a row's "+" on the canvas).
+## Add a new research item at `level` on the current subject (building or unit), driven by a row's "+".
 func _on_add_item(level: int) -> void:
 	if _building_id == &"":
 		return
 	var fd: EIFactionDef = EILibrary.faction_def(_faction)
 	var item := EIResearchItem.new()
 	item.id = _new_item_id_for(_building_id, level)
+	item.subject_kind = _subject_kind
 	item.building_id = _building_id
 	item.building_level = level
 	item.display_name = "New Research"
@@ -478,11 +504,16 @@ func _rarity_research_level(rarity: int) -> int:
 		_: return 1
 
 
-## Point the Building dropdown (and the level + items view) at `building_id` after auto-populate.
+## Point the Subject dropdown (and the canvas) at a BUILDING `building_id` after auto-populate.
 func _select_building_in_dropdown(building_id: StringName) -> void:
 	for i: int in _building_opt.item_count:
-		if StringName(_building_opt.get_item_metadata(i)) == building_id:
+		if _building_opt.is_item_separator(i):
+			continue
+		var meta: Variant = _building_opt.get_item_metadata(i)
+		if meta is Dictionary and int(meta.get("kind", -1)) == EIResearchItem.SubjectKind.BUILDING \
+				and StringName(meta.get("id", &"")) == building_id:
 			_building_opt.select(i)
+			_subject_kind = EIResearchItem.SubjectKind.BUILDING
 			_building_id = building_id
 			return
 
@@ -496,10 +527,9 @@ func _show_item_form(item: EIResearchItem) -> void:
 	if item == null:
 		return
 
-	var def: EIBuildingDef = EILibrary.building_def(item.building_id)
-	var bname: String = EILibrary.display_name_for(def, _faction) if def != null else String(item.building_id)
 	_form_box.add_child(_section("Research item"))
-	_form_box.add_child(_read_row("Attached to", "%s · Level %d" % [bname, item.building_level]))
+	_form_box.add_child(_read_row("Attached to", "%s · Level %d (%s)" % [_subject_display_name(item),
+		item.building_level, RarityBadge.get_rarity_display_name(EILibrary.level_rarity(item.building_level))]))
 
 	# Destructive: delete this item entirely (also scrubs it from other items' prerequisites). Lives here
 	# in the item panel so there's an obvious way to remove a research item once it's been selected.
@@ -876,7 +906,8 @@ func _prerequisites_picker(item: EIResearchItem) -> Control:
 	var box := VBoxContainer.new()
 	var candidates: Array[EIResearchItem] = []
 	for it: EIResearchItem in EILibrary.faction_research_items(_faction):
-		if it != null and it != item and it.building_id == item.building_id and it.building_level < item.building_level:
+		if it != null and it != item and it.subject_kind == item.subject_kind \
+				and it.building_id == item.building_id and it.building_level < item.building_level:
 			candidates.append(it)
 	if candidates.is_empty():
 		box.add_child(_mini_label("No lower-level research on this building yet — add items on the rows above to depend on them."))
@@ -898,7 +929,7 @@ func _prerequisites_picker(item: EIResearchItem) -> Control:
 			else:
 				item.prerequisites.erase(it.id)
 			if _canvas != null:
-				_canvas.set_building(_faction, _building_id)
+				_canvas.set_subject(_faction, _subject_kind, _building_id)
 				_canvas.set_selected(item.id)
 			_set_status("Dependency updated — Save to Core to persist.", true))
 		grid.add_child(cb)
@@ -1008,6 +1039,16 @@ func _cards_of_class(card_class: int) -> Array:
 			return a.rarity < b.rarity
 		return a.card_name.naturalnocasecmp_to(b.card_name) < 0)
 	return out
+
+
+## The display name of a research item's subject — the unit card name for a UNIT subject, else the
+## faction-resolved building name.
+func _subject_display_name(item: EIResearchItem) -> String:
+	if item.is_unit_subject():
+		var c: CardDefinition = CardDatabase.get_card(item.building_id)
+		return c.card_name if c != null and c.card_name != "" else String(item.building_id)
+	var def: EIBuildingDef = EILibrary.building_def(item.building_id)
+	return EILibrary.display_name_for(def, _faction) if def != null else String(item.building_id)
 
 
 func _faction_unit_cards() -> Array:

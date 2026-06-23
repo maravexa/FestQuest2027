@@ -77,6 +77,27 @@ var _base_build_rate: float = 1.0
 ## Fishing rate baseline (ships only; 0 for land units). The GATHER_RATE research buff scales this too,
 ## so "gather rate +X / ×N" speeds up fishing boats — the EI-specific units players asked to be buffable.
 var _base_fish_rate: float = 0.0
+## The active research effects last applied to this unit (cached so a level-up can recompute stats from
+## base × research × level without the faction state re-supplying them).
+var _active_effects: Array = []
+
+# --- per-unit progression (level / XP) + contribution counters --------------------------------------
+# Every unit levels 1→4 by EARNING XP doing tasks (never by paying a resource cost). The level maps onto
+# the rarity tiers (Common→Exotic) and grants a modest per-level HP/attack bonus (EILibrary.UNIT_LEVEL_
+# STAT_BONUS), folded into apply_research_buffs so it stacks with research. Kills + resources harvested
+# are surfaced in the unit popup so the player can see how each unit is contributing.
+var level: int = 1
+## XP accumulated toward the NEXT level (resets, carrying the remainder, on each level-up).
+var xp: int = 0
+var kills: int = 0
+var resources_harvested: int = 0
+var structures_built: int = 0
+## Fractional XP carried between awards so small/continuous payouts (per-frame harvest, sub-10 damage)
+## accumulate into whole XP instead of being lost to int truncation.
+var _xp_frac: float = 0.0
+## A per-match RENAME alias the player can give this unit (""=use the default name). Lives only on the
+## live unit instance, so it naturally resets every new skirmish — a lightweight in-match label.
+var alias: String = ""
 
 # --- runtime ---
 var world = null  # EIWorld (untyped to avoid a cyclic class_name dependency)
@@ -545,7 +566,7 @@ func is_selectable() -> bool:
 	return is_alive() and not garrisoned and visible
 
 
-func take_hit(dmg: int, _attacker = null) -> void:
+func take_hit(dmg: int, attacker = null) -> void:
 	if not is_alive() or garrisoned:
 		return
 	# DEFENSE research subtracts armor (never below 1 so armor can't make a unit invincible).
@@ -554,9 +575,25 @@ func take_hit(dmg: int, _attacker = null) -> void:
 		net = maxi(dmg - armor, 1)
 	if net > 0 and world != null and world.has_method("spawn_hit_spark"):
 		world.spawn_hit_spark(global_position + Vector3(0.0, 0.7, 0.0))
+	var dealt: int = clampi(net, 0, maxi(current_hp, 0))  # credit damage actually inflicted (no overkill)
 	current_hp -= maxi(net, 0)
+	_credit_combat_xp(attacker, dealt, current_hp <= 0)
 	if current_hp <= 0:
 		_die()
+
+
+## Award damage XP (and, on the killing blow, kill XP) to an ENEMY unit attacker. Building attackers
+## (an outpost / the source on a building-fired projectile) never level, so they are skipped; friendly
+## fire grants nothing.
+func _credit_combat_xp(attacker, dealt: int, killed: bool) -> void:
+	if attacker == null or not is_instance_valid(attacker) or not (attacker is EIUnit):
+		return
+	if not attacker.earns_xp() or attacker.faction == faction:
+		return
+	if dealt > 0:
+		attacker.record_damage(dealt)
+	if killed:
+		attacker.record_kill()
 
 
 # ---------------------------------------------------------------------------
@@ -579,8 +616,11 @@ func _capture_base_stats() -> void:
 
 
 ## Recompute effective stats from the base values plus the supplied research effects (those whose scope
-## matches this unit). ADD effects sum, MULTIPLY effects multiply, per affected stat channel.
+## matches this unit). ADD effects sum, MULTIPLY effects multiply, per affected stat channel. The unit's
+## LEVEL bonus is then multiplied in on top (so research + leveling stack); the effect list is cached so a
+## later level-up can recompute without the faction state re-supplying it.
 func apply_research_buffs(effects: Array) -> void:
+	_active_effects = effects
 	var add: Dictionary = {}  # channel(StringName) -> float
 	var mul: Dictionary = {}  # channel(StringName) -> float
 	granted_keywords = []
@@ -598,6 +638,11 @@ func apply_research_buffs(effects: Array) -> void:
 			mul[chan] = float(mul.get(chan, 1.0)) * e.magnitude
 		else:
 			add[chan] = float(add.get(chan, 0.0)) + e.magnitude
+	# Per-level stat bonus (HP + attack), multiplied in so it stacks cleanly with research and the HP-buff
+	# helper preserves the unit's current HP fraction across the recompute.
+	var lvl_mult: float = level_stat_mult()
+	mul[&"hp"] = float(mul.get(&"hp", 1.0)) * lvl_mult
+	mul[&"attack"] = float(mul.get(&"attack", 1.0)) * lvl_mult
 	attack_damage = _buffed_int(_base_attack, add, mul, &"attack", 0)
 	move_speed = _buffed_float(_base_move_speed, add, mul, &"move", 0.0)
 	attack_range = _buffed_float(_base_attack_range, add, mul, &"range", 0.0)
@@ -684,6 +729,107 @@ func _research_effect_targets_me(e) -> bool:
 			return not is_ship and definition != null and definition.rarity == e.target_rarity
 		_:
 			return true
+
+
+# ---------------------------------------------------------------------------
+# Per-unit level / XP (earned by doing tasks; never bought)
+# ---------------------------------------------------------------------------
+
+## The rarity tier this unit's current level maps to (Common→Exotic), for the popup border + tier label.
+func level_rarity() -> int:
+	return EILibrary.level_rarity(level)
+
+
+## XP still needed to reach the next level (0 once at the cap).
+func xp_to_next() -> int:
+	return EILibrary.unit_xp_to_next(level)
+
+
+func is_max_level() -> bool:
+	return level >= EILibrary.UNIT_MAX_LEVEL
+
+
+## The HP/attack multiplier from this unit's level (1.0 at level 1, +UNIT_LEVEL_STAT_BONUS per level).
+func level_stat_mult() -> float:
+	return 1.0 + EILibrary.UNIT_LEVEL_STAT_BONUS * float(level - 1)
+
+
+## Award whole XP and advance the level while the threshold is met (carrying the remainder). On a level-up
+## the unit recomputes its stats (base × research × new level) and floats a "Level Up!" note. Ignored at
+## the cap. Returns the number of levels gained.
+func gain_xp(amount: int) -> int:
+	if amount <= 0 or is_max_level():
+		return 0
+	xp += amount
+	var gained: int = 0
+	while not is_max_level() and xp >= xp_to_next():
+		xp -= xp_to_next()
+		level += 1
+		gained += 1
+	if gained > 0:
+		_on_level_up()
+	return gained
+
+
+## Award fractional XP (per-frame harvest, sub-10 damage), banking it until a whole XP accrues.
+func _gain_xp_frac(amount: float) -> void:
+	if amount <= 0.0 or is_max_level():
+		return
+	_xp_frac += amount
+	if _xp_frac >= 1.0:
+		var whole: int = int(floor(_xp_frac))
+		_xp_frac -= float(whole)
+		gain_xp(whole)
+
+
+func _on_level_up() -> void:
+	# Recompute effective stats from base × research × the new level (HP fraction preserved by the buff
+	# helper), then refill HP a touch so a fresh level reads as a reward.
+	apply_research_buffs(_active_effects)
+	current_hp = mini(max_hp, current_hp + int(round(float(max_hp) * 0.25)))
+	if world != null and world.has_method("spawn_floating_text"):
+		world.spawn_floating_text(global_position + Vector3(0.0, 1.8, 0.0),
+			"Level %d!" % level, EILibrary.level_rarity_color(level))
+
+
+# --- XP payout hooks (called from the task sites) ---------------------------------------------------
+
+## Resources harvested (gathering OR fishing): tally the counter + award 1 XP per 5 resources.
+func record_harvest(amount: float) -> void:
+	if amount <= 0.0:
+		return
+	resources_harvested += int(round(amount))
+	_gain_xp_frac(amount * EILibrary.XP_PER_RESOURCE_HARVESTED)
+
+
+## Damage actually inflicted on an enemy (any source): 1 XP per 10 damage.
+func record_damage(amount: int) -> void:
+	if amount <= 0:
+		return
+	_gain_xp_frac(float(amount) * EILibrary.XP_PER_DAMAGE_DEALT)
+
+
+## Scored an enemy unit kill: tally + 10 XP.
+func record_kill() -> void:
+	kills += 1
+	gain_xp(EILibrary.XP_PER_UNIT_KILL)
+
+
+## Helped a friendly building finish construction: tally + 5 XP.
+func record_build_help() -> void:
+	structures_built += 1
+	gain_xp(EILibrary.XP_HELP_BUILD)
+
+
+## Helped destroy an enemy building: 10 XP.
+func record_destroy_help() -> void:
+	gain_xp(EILibrary.XP_HELP_DESTROY)
+
+
+## True if this unit accrues XP / kills (every real unit does; kept as a seam in case a future unit type
+## opts out). Used by the damage/kill attribution so a building attacker (which never levels) is skipped.
+func earns_xp() -> bool:
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -787,8 +933,14 @@ func _prune_hosted() -> void:
 # Hover-panel info
 # ---------------------------------------------------------------------------
 
-## Short name shown in the hover panel (villagers read "Villager"; fighters/heroes show their card).
+## Short name shown in the hover panel + popup: the player's per-match RENAME alias when set, else the
+## default name for the role/card.
 func display_name() -> String:
+	return alias if alias != "" else base_name()
+
+
+## The default (un-aliased) name (villagers read "Villager"; fighters/heroes show their card).
+func base_name() -> String:
 	match role:
 		Role.VILLAGER:
 			return "Villager"
@@ -993,7 +1145,9 @@ func _tick_gather(delta: float) -> StringName:
 		state = State.RETURN
 		return &""
 	var kind: int = gather_node.resource_type
-	_add_carried(kind, gather_node.harvest(minf(gather_rate * delta, room)))
+	var got: float = gather_node.harvest(minf(gather_rate * delta, room))
+	_add_carried(kind, got)
+	record_harvest(got)  # XP + harvest counter for resources gathered
 	if carried_total() >= float(carry_capacity):
 		state = State.RETURN
 	return _work_action_for_kind(kind)
@@ -1115,7 +1269,7 @@ func _deal_attack(target) -> void:
 	if is_ranged_attacker and world != null and world.has_method("spawn_projectile"):
 		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
-		world.spawn_projectile(muzzle, target, attack_damage, color)
+		world.spawn_projectile(muzzle, target, attack_damage, color, self)
 	else:
 		target.take_hit(attack_damage, self)
 
@@ -1155,6 +1309,7 @@ func _tick_build(delta: float) -> StringName:
 		_move_toward(bpos, delta)
 		return &""
 	if b.under_construction:
+		b.register_builder(self)  # so this unit earns construct XP when the building finishes
 		b.add_build_progress(delta * build_rate)
 	else:
 		b.add_repair(EILibrary.REPAIR_RATE * delta * build_rate)
@@ -1229,7 +1384,7 @@ func _fire_ship_projectile() -> bool:
 	if world.has_method("spawn_projectile"):
 		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, _ship_height + 0.4, 0.0)
-		world.spawn_projectile(muzzle, target, attack_damage, color)
+		world.spawn_projectile(muzzle, target, attack_damage, color, self)
 	return true
 
 
@@ -1243,8 +1398,10 @@ func _tick_fish(delta: float) -> void:
 	if to_spot.length() > 1.2:
 		_move_toward(fish_point, delta)
 		return
-	var caught: float = minf(carried_amount(EILibrary.ResourceKind.FOOD) + fish_rate * delta, float(fish_capacity))
+	var before: float = carried_amount(EILibrary.ResourceKind.FOOD)
+	var caught: float = minf(before + fish_rate * delta, float(fish_capacity))
 	carried[EILibrary.ResourceKind.FOOD] = caught
+	record_harvest(caught - before)  # XP + harvest counter for fish caught
 	if caught >= float(fish_capacity):
 		state = State.RETURN
 

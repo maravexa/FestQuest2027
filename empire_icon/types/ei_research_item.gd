@@ -18,11 +18,26 @@ enum Source {
 	SPECIAL_CARD = 2,  ## seeded from a CardClass.SPECIAL card
 }
 
+## What a research item hangs off: a BUILDING (the original behavior) or an individual UNIT (a unit
+## card). Research now attaches to "every building at every level" AND "every unit at every level"; the
+## subject kind tells which the building_id / building_level fields below refer to. Defaults to BUILDING
+## so every previously-authored item (which had no subject_kind) keeps working unchanged.
+enum SubjectKind {
+	BUILDING = 0,
+	UNIT = 1,
+}
+
 @export var id: StringName = &""
-## The building this research hangs off (an EIBuildingDef id, e.g. &"command_center", &"barracks").
+## Whether this item is attached to a building or to a unit (see SubjectKind). Additive + defaults to
+## BUILDING, so legacy .tres data loads as building research exactly as before.
+@export var subject_kind: int = SubjectKind.BUILDING
+## The SUBJECT this research hangs off. For a BUILDING subject it is an EIBuildingDef id (e.g.
+## &"command_center"); for a UNIT subject it is the unit's CardDefinition id. (The field keeps its
+## original name for .tres back-compat; use subject_id() for clarity.)
 @export var building_id: StringName = &""
-## The building LEVEL that unlocks this research (1-based). Drives which RARITY ROW the item renders on
-## in the tech-tree canvas.
+## The subject LEVEL that unlocks this research (1-based). For a building it's the building level; for a
+## unit it's the unit's level (1→4, the rarity tiers). Drives which RARITY ROW the item renders on in the
+## tech-tree canvas. (Field keeps its original name for back-compat; use subject_level() for clarity.)
 @export var building_level: int = 1
 ## The COLUMN this item occupies within its row (0-based, left→right). The companion to building_level
 ## (the row): together they place the square on the 2D tree grid. `-1` means "unassigned" — the canvas
@@ -51,6 +66,22 @@ enum Source {
 ## in the editor + the in-match research popup, and ENFORCED in-match: an item with unmet prerequisites
 ## is locked (excluded from EIFactionState.available_research_items and refused by try_research_item).
 @export var prerequisites: Array[StringName] = []
+
+
+## True when this item is attached to a unit (rather than a building).
+func is_unit_subject() -> bool:
+	return subject_kind == SubjectKind.UNIT
+
+
+## The subject id this research hangs off (a building id or a unit card id) — a readable alias for the
+## back-compat-named `building_id` field.
+func subject_id() -> StringName:
+	return building_id
+
+
+## The subject level (building level, or unit level 1→4) — a readable alias for `building_level`.
+func subject_level() -> int:
+	return building_level
 
 
 ## Effective research time, falling back to the library default when unset.

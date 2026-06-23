@@ -19,6 +19,9 @@ static var _mats: Dictionary = {}  # color rgba32 int → StandardMaterial3D
 
 var _target = null            # EIUnit
 var _damage: int = 0
+## Who fired this bolt (an EIUnit or EIBuilding), passed to the target's take_hit so combat XP is
+## credited to the shooter — not to the projectile. null when no source was supplied.
+var _source = null
 var _life: float = LIFETIME
 var _last_target_pos: Vector3 = Vector3.ZERO
 var _mi: MeshInstance3D = null
@@ -26,9 +29,10 @@ var _mi: MeshInstance3D = null
 var recycler: Callable = Callable()
 
 
-func setup(target, damage: int, color: Color) -> void:
+func setup(target, damage: int, color: Color, source = null) -> void:
 	_target = target
 	_damage = damage
+	_source = source
 	_life = LIFETIME  # reset for pooled reuse
 	if target != null and is_instance_valid(target):
 		_last_target_pos = target.global_position + Vector3(0.0, 0.6, 0.0)
@@ -70,6 +74,7 @@ static func _bolt_mat(color: Color) -> StandardMaterial3D:
 ## Spent (hit / expired): return to the pool if EIWorld gave us a recycler, else free.
 func _expire() -> void:
 	_target = null
+	_source = null
 	if recycler.is_valid():
 		recycler.call(self)
 	else:
@@ -93,7 +98,10 @@ func _physics_process(delta: float) -> void:
 	var step: float = SPEED * delta
 	if d <= maxf(step, HIT_DISTANCE):
 		if target_live:
-			_target.take_hit(_damage, self)
+			# Credit the hit to the ORIGINAL shooter (for XP), not the bolt; fall back to the bolt when the
+			# source is gone so take_hit still gets a non-null attacker arg.
+			var src: Variant = _source if _source != null and is_instance_valid(_source) else self
+			_target.take_hit(_damage, src)
 		_expire()
 		return
 	global_position += to / d * step

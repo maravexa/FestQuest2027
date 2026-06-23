@@ -203,7 +203,7 @@ func try_research_next() -> bool:
 func try_research_item(item: EIResearchItem) -> bool:
 	if item == null or civ.is_researching() or civ.is_researched(item.id):
 		return false
-	if not _owns_building_at_level(item.building_id, item.building_level):
+	if not _owns_subject_at_level(item):
 		return false
 	if not prerequisites_met(item):
 		return false
@@ -227,7 +227,7 @@ func available_research_items() -> Array:
 	for it in EILibrary.faction_research_items(faction):
 		if it == null or civ.is_researched(it.id):
 			continue
-		if _owns_building_at_level(it.building_id, it.building_level) and prerequisites_met(it):
+		if _owns_subject_at_level(it) and prerequisites_met(it):
 			out.append(it)
 	out.sort_custom(func(a, b): return a.building_level < b.building_level)
 	return out
@@ -249,6 +249,29 @@ func prerequisites_met(item: EIResearchItem) -> bool:
 func next_research_item() -> EIResearchItem:
 	var avail: Array = available_research_items()
 	return avail[0] if not avail.is_empty() else null
+
+
+## True if the faction owns the research item's SUBJECT at (or above) its required level — a finished
+## building at that building level, OR a living unit of that card at that unit level (units reach higher
+## levels by earning XP, so a level-2+ unit research only unlocks once a unit has levelled that far).
+func _owns_subject_at_level(item: EIResearchItem) -> bool:
+	if item == null:
+		return false
+	if item.is_unit_subject():
+		return _owns_unit_at_level(item.building_id, item.building_level)
+	return _owns_building_at_level(item.building_id, item.building_level)
+
+
+## True if the faction has a living (non-ship) unit of card `card_id` at level ≥ `level`.
+func _owns_unit_at_level(card_id: StringName, level: int) -> bool:
+	if world == null or not world.has_method("get_units"):
+		return false
+	for u in world.get_units(faction):
+		if u == null or not is_instance_valid(u) or not u.is_alive() or u.is_ship:
+			continue
+		if u.definition != null and u.definition.id == card_id and u.level >= level:
+			return true
+	return false
 
 
 ## True if the faction owns a finished building of `building_id` at level ≥ `level`. The command center

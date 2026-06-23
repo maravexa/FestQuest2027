@@ -52,8 +52,11 @@ var read_only: bool = false
 var state_resolver: Callable = Callable()
 
 var _faction: int = -1
+## The SUBJECT this canvas renders: a building or a unit. `_building_id` holds the subject id (a building
+## id or a unit card id) — the name is kept for continuity; `_subject_kind` disambiguates.
+var _subject_kind: int = EIResearchItem.SubjectKind.BUILDING
 var _building_id: StringName = &""
-var _levels: int = ROW_COUNT  # rows that accept items for this building
+var _levels: int = ROW_COUNT  # rows that accept items for this subject
 
 var _selected_id: StringName = &""
 ## The pending dependency-link SOURCE (set by a right-click on a square). While non-empty the canvas is
@@ -89,8 +92,15 @@ func _ready() -> void:
 # ---------------------------------------------------------------------------
 
 func set_building(faction: int, building_id: StringName) -> void:
+	set_subject(faction, EIResearchItem.SubjectKind.BUILDING, building_id)
+
+
+## Point the canvas at a research SUBJECT — a building OR a unit (its card id). A unit subject renders the
+## four rarity-tier rows as unit levels 1→4; a building defers to its own research-level span.
+func set_subject(faction: int, subject_kind: int, subject_id: StringName) -> void:
 	_faction = faction
-	_building_id = building_id
+	_subject_kind = subject_kind
+	_building_id = subject_id
 	rebuild()
 
 
@@ -133,8 +143,7 @@ func rebuild() -> void:
 		queue_redraw()
 		return
 
-	var def: EIBuildingDef = EILibrary.building_def(_building_id)
-	_levels = EILibrary.research_levels_for(def)
+	_levels = EILibrary.research_levels_for_subject(_subject_kind, _building_id)
 	_row_height = _compute_row_height()
 	_resolve_columns()
 
@@ -145,7 +154,7 @@ func rebuild() -> void:
 		var row_y: float = _row_y(r)
 		var max_col: int = -1
 		if active:
-			for item: EIResearchItem in EILibrary.research_items_for(_faction, _building_id, level):
+			for item: EIResearchItem in EILibrary.research_items_for_subject(_faction, _subject_kind, _building_id, level):
 				var col: int = int(_resolved_col.get(item.id, 0))
 				var x: float = LEFT_MARGIN + col * COLUMN_WIDTH
 				var btn: Button = _make_square(item)
@@ -181,7 +190,7 @@ func _resolve_columns() -> void:
 	_resolved_col.clear()
 	for r: int in ROW_COUNT:
 		var level: int = r + 1
-		var items: Array = EILibrary.research_items_for(_faction, _building_id, level)
+		var items: Array = EILibrary.research_items_for_subject(_faction, _subject_kind, _building_id, level)
 		var used: Dictionary = {}
 		var explicit: Array = []
 		var auto: Array = []

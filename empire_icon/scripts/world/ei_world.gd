@@ -774,7 +774,7 @@ var _projectile_pool: Array[EIProjectile] = []
 ## Spawn an outpost projectile that homes to `target` and deals `damage` on arrival. Reuses a pooled
 ## bolt when one is free (mesh + color material are shared statically, so this allocates nothing in
 ## the common case).
-func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> void:
+func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color, source = null) -> void:
 	var p: EIProjectile
 	if _projectile_pool.is_empty():
 		p = EIProjectile.new()
@@ -785,7 +785,7 @@ func spawn_projectile(from_pos: Vector3, target, damage: int, color: Color) -> v
 		p.visible = true
 		p.set_physics_process(true)
 	p.global_position = from_pos
-	p.setup(target, damage, color)
+	p.setup(target, damage, color, source)
 
 
 ## Return a spent bolt to the pool (called by EIProjectile._expire) instead of freeing it.

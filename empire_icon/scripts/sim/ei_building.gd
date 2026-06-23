@@ -20,6 +20,15 @@ var faction: int = 0
 var is_player: bool = false
 var world = null  # EIWorld
 
+## A per-match RENAME alias the player can give this building (""=use the faction-resolved name). Lives
+## only on the live instance, so it resets every new skirmish — a lightweight in-match label.
+var alias: String = ""
+## Units that contributed labour while this building was under construction (id → EIUnit). Each earns
+## construct XP when the building finishes. Cleared on completion.
+var _build_contributors: Dictionary = {}
+## Enemy units that have damaged this building (id → EIUnit). Each earns destroy XP when it falls.
+var _damage_contributors: Dictionary = {}
+
 var max_hp: int = 400
 var current_hp: int = 400
 ## Accumulated unrepaired damage; current HP = (progress-scaled ceiling) − this.
@@ -132,6 +141,13 @@ func _build_visual() -> void:
 	add_child(_select_ring)
 	_select_ring.visible = false
 	_apply_model_skin()
+
+
+## The level used to pick this building's rarity TIER (popup border color, art tier): its own level
+## normally, or — for the command center, which advances the whole CIVILIZATION rather than levelling as
+## a building — the current civilization level.
+func rarity_level() -> int:
+	return _skin_level()
 
 
 ## The art tier to show: the building's own level normally, or — for the command center, which advances
@@ -273,6 +289,7 @@ func _update_construction_visual() -> void:
 func _finish_construction() -> void:
 	under_construction = false
 	build_progress = build_cost
+	_award_build_xp()  # every unit that helped build it earns construct XP
 	if _body != null:
 		_body.material_override = _orig_body_mat
 	if _outline != null:
@@ -343,13 +360,60 @@ func is_alive() -> bool:
 	return current_hp > 0
 
 
-func take_hit(dmg: int, _attacker = null) -> void:
+func take_hit(dmg: int, attacker = null) -> void:
 	if dmg > 0 and world != null and world.has_method("spawn_hit_spark"):
 		world.spawn_hit_spark(global_position + Vector3(0.0, _model_height * 0.5, 0.0))
+	var dealt: int = clampi(maxi(dmg, 0), 0, maxi(current_hp, 0))  # damage that actually landed (no overkill)
 	_damage += maxi(dmg, 0)
+	_credit_attacker(attacker, dealt)
 	_apply_hp()
 	if current_hp <= 0:
 		_die()
+
+
+## Credit an ENEMY unit attacker with damage XP now, and remember it as a destroy contributor (it earns
+## the destroy bonus when this building falls). Building attackers (an outpost) never level → skipped.
+func _credit_attacker(attacker, dealt: int) -> void:
+	if attacker == null or not is_instance_valid(attacker) or not (attacker is EIUnit):
+		return
+	if not attacker.earns_xp() or attacker.faction == faction:
+		return
+	if dealt > 0:
+		attacker.record_damage(dealt)
+	_damage_contributors[attacker.get_instance_id()] = attacker
+
+
+## Register a unit as a construction contributor (called each frame a builder adds labour while this
+## building is a ghost) so it earns construct XP when the building finishes.
+func register_builder(unit) -> void:
+	if under_construction and unit != null and is_instance_valid(unit) and unit is EIUnit:
+		_build_contributors[unit.get_instance_id()] = unit
+
+
+## Award the construct-help XP to every still-living unit that helped build this building (called once on
+## completion), then clear the set.
+func _award_build_xp() -> void:
+	for id in _build_contributors:
+		var u = _build_contributors[id]
+		if u != null and is_instance_valid(u) and u.is_alive():
+			u.record_build_help()
+	_build_contributors.clear()
+
+
+## Award the destroy-help XP to every still-living enemy unit that damaged this building (called when it
+## falls), then clear the set.
+func _award_destroy_xp() -> void:
+	for id in _damage_contributors:
+		var u = _damage_contributors[id]
+		if u != null and is_instance_valid(u) and u.is_alive():
+			u.record_destroy_help()
+	_damage_contributors.clear()
+
+
+## The building's display label: the player's per-match RENAME alias when set, else its faction-resolved
+## name.
+func display_name() -> String:
+	return alias if alias != "" else EILibrary.display_name_for(def, faction)
 
 
 ## True if this finished building has taken damage a unit could repair (not while still building).
@@ -391,6 +455,7 @@ func _update_damage_overlay() -> void:
 
 
 func _die() -> void:
+	_award_destroy_xp()  # every enemy unit that damaged it earns destroy XP
 	_release_garrison()
 	if world != null and world.has_method("report_building_died"):
 		world.report_building_died(self)
@@ -915,7 +980,7 @@ func _fire_one_projectile() -> bool:
 	if world.has_method("spawn_projectile"):
 		var color: Color = EILibrary.faction_fill_color(faction)
 		var muzzle: Vector3 = global_position + Vector3(0.0, _model_height, 0.0)
-		world.spawn_projectile(muzzle, target, def.projectile_damage, color)
+		world.spawn_projectile(muzzle, target, def.projectile_damage, color, self)
 	return true
 
 
