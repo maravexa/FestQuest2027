@@ -329,7 +329,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
 	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
-	_apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	MenuStyle.apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 	actions.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
@@ -347,7 +347,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_clear_button.text = "Clear All"
 	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
 	# Clear All blanks every field — color it red so it reads as destructive.
-	_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	actions.add_child(_clear_button)
 
 	_new_btn = Button.new()
@@ -359,7 +359,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_delete_btn.text = "Delete"
 	MenuStyle.style_menu_button(_delete_btn, 15, 0, 40)
 	# Delete removes the custom card — color it red so it reads as destructive.
-	_apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	actions.add_child(_delete_btn)
 
 	bar.add_child(actions)
@@ -749,7 +749,7 @@ func _setup_focus_editor(parent: Control) -> void:
 	_focus_apply_btn.add_theme_font_size_override("font_size", 13)
 	_focus_apply_btn.clip_text = true
 	_focus_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_palette(_focus_apply_btn,
+	MenuStyle.apply_button_palette(_focus_apply_btn,
 		Color(0.18, 0.42, 0.22), Color(0.24, 0.54, 0.28), Color(0.13, 0.32, 0.16), Color(0.16, 0.18, 0.16))
 	_focus_apply_btn.pressed.connect(_on_focus_apply)
 	button_row.add_child(_focus_apply_btn)
@@ -862,30 +862,6 @@ func _setup_bottom_bar(parent: VBoxContainer) -> void:
 	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
 	_nav_bar.back_requested.connect(func() -> void: back_requested.emit())
 	parent.add_child(_nav_bar)
-
-## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
-## Ported from the Deck Editor so the save/clear/delete actions read as commit / destructive.
-func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
-	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
-		var s := StyleBoxFlat.new()
-		s.bg_color = bg
-		s.border_color = bg.lightened(0.25)
-		s.set_border_width_all(1)
-		s.set_corner_radius_all(6)
-		s.content_margin_left = 12
-		s.content_margin_right = 12
-		s.content_margin_top = 6
-		s.content_margin_bottom = 6
-		return s
-	button.add_theme_stylebox_override("normal", make_style.call(normal_col))
-	button.add_theme_stylebox_override("hover", make_style.call(hover_col))
-	button.add_theme_stylebox_override("pressed", make_style.call(pressed_col))
-	button.add_theme_stylebox_override("focus", make_style.call(hover_col))
-	button.add_theme_stylebox_override("disabled", make_style.call(disabled_col))
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 # ===========================================================================
 # Preview setup

@@ -718,3 +718,29 @@ static func apply_themed_background(panel: Control, t: UITheme) -> void:
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = t.bg_solid
 	panel.add_theme_stylebox_override("panel", sb)
+
+
+## Paints a button's normal/hover/pressed/focus/disabled fills from four colours (rounded, lightly
+## bordered), keeping white text in every state. The commit / destructive action buttons in the card
+## editor and deck editor share this look; it lived as a private copy in each.
+static func apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
+	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
+		var s := StyleBoxFlat.new()
+		s.bg_color = bg
+		s.border_color = bg.lightened(0.25)
+		s.set_border_width_all(1)
+		s.set_corner_radius_all(6)
+		s.content_margin_left = 12
+		s.content_margin_right = 12
+		s.content_margin_top = 6
+		s.content_margin_bottom = 6
+		return s
+	button.add_theme_stylebox_override("normal", make_style.call(normal_col))
+	button.add_theme_stylebox_override("hover", make_style.call(hover_col))
+	button.add_theme_stylebox_override("pressed", make_style.call(pressed_col))
+	button.add_theme_stylebox_override("focus", make_style.call(hover_col))
+	button.add_theme_stylebox_override("disabled", make_style.call(disabled_col))
+	button.add_theme_color_override("font_color", Color.WHITE)
+	button.add_theme_color_override("font_hover_color", Color.WHITE)
+	button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
