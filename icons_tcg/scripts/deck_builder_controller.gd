@@ -353,14 +353,14 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 		_save_button = Button.new()
 		_save_button.text = "Save Roster"
 		MenuStyle.style_menu_button(_save_button, 15, 0, 40)
-		_apply_button_palette(_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+		MenuStyle.apply_button_palette(_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 		_save_button.pressed.connect(_on_save_pressed)
 		_deck_controls_row.add_child(_save_button)
 
 		_clear_button = Button.new()
 		_clear_button.text = "Clear All"
 		MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
-		_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+		MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 		_clear_button.disabled = true
 		_clear_button.pressed.connect(_on_clear_pressed)
 		_deck_controls_row.add_child(_clear_button)
@@ -398,7 +398,7 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_clear_button.text = "Clear All"
 	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
 	# Clear All wipes the whole deck — color it red so it reads as destructive.
-	_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	_clear_button.disabled = true
 	_clear_button.pressed.connect(_on_clear_pressed)
 	_deck_controls_row.add_child(_clear_button)
@@ -817,29 +817,6 @@ func _tab_to_view(tab: int) -> int:
 			return EditorNavBar.View.DECK_EDITOR
 		_:
 			return EditorNavBar.View.DECK_BUILDER
-
-## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
-func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
-	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
-		var s: StyleBoxFlat = StyleBoxFlat.new()
-		s.bg_color = bg
-		s.border_color = bg.lightened(0.25)
-		s.set_border_width_all(1)
-		s.set_corner_radius_all(6)
-		s.content_margin_left = 12
-		s.content_margin_right = 12
-		s.content_margin_top = 6
-		s.content_margin_bottom = 6
-		return s
-	button.add_theme_stylebox_override("normal", make_style.call(normal_col))
-	button.add_theme_stylebox_override("hover", make_style.call(hover_col))
-	button.add_theme_stylebox_override("pressed", make_style.call(pressed_col))
-	button.add_theme_stylebox_override("focus", make_style.call(hover_col))
-	button.add_theme_stylebox_override("disabled", make_style.call(disabled_col))
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 ## Switches the active tab: swaps the right panel (Deck Builder deck grid / Buy-Sell / Deck Editor
 ## deck grid), shows/hides the matching controls row, repartitions the three columns (20/40/40 for
@@ -1369,7 +1346,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	_editor_save_button.text = "Save to .tres"
 	MenuStyle.style_menu_button(_editor_save_button, 15, 0, 40)
 	# Saving writes to disk — color it green so it reads as the commit action.
-	_apply_button_palette(_editor_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	MenuStyle.apply_button_palette(_editor_save_button, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 	_editor_save_button.disabled = true
 	_editor_save_button.pressed.connect(_on_editor_save_pressed)
 	_editor_controls_row.add_child(_editor_save_button)
@@ -1386,7 +1363,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	_editor_clear_button.text = "Clear All"
 	MenuStyle.style_menu_button(_editor_clear_button, 15, 0, 40)
 	# Clear All wipes the whole deck — color it red so it reads as destructive.
-	_apply_button_palette(_editor_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_editor_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	_editor_clear_button.disabled = true
 	_editor_clear_button.pressed.connect(_on_editor_clear_pressed)
 	_editor_controls_row.add_child(_editor_clear_button)

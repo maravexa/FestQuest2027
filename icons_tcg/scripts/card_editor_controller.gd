@@ -33,11 +33,9 @@ var _preview_instance: TCGCardInstance
 # -- Right-panel top bar (Load card) --
 var _load_card_btn: Button            # green "Load card" — opens the card-grid picker popup
 
-# -- Load-card picker popup (a filtered card grid like the shop / deck builder) --
-const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-var _card_picker_overlay: Control = null          # full-screen dim + centered popup panel
-var _card_picker_panel: PanelContainer = null     # the centered framed popup (sized on open)
-var _card_picker_browser: CardBrowserController = null
+# -- Load-card picker popup: the reusable CardPickerPopup (a filtered card grid like the shop / deck
+#    builder). The controller owns what a pick MEANS (load vs compare) + the highlight suppression. --
+var _card_picker: CardPickerPopup = null
 ## What a picked card does: "load" (default) loads it into the editor; "compare" feeds it to the
 ## summary panel as the second card without disturbing the card being edited.
 var _picker_mode: String = "load"
@@ -51,14 +49,10 @@ var _summary_panel: CardSummaryPanel = null
 var _overlay_layer: CanvasLayer = null
 
 # -- Asset fullscreen overlay: a box (2D crop editor / 3D turntable) reparented to a near-full-screen
-#    panel, then reparented back on exit (so all its wiring is preserved). --
-var _fullscreen_overlay: Control = null
-var _fullscreen_host: VBoxContainer = null        # where the box is reparented while enlarged
-var _fullscreen_box: PanelContainer = null        # the box currently enlarged, or null
-var _fullscreen_box_parent: Node = null           # its home parent, to restore on exit
-var _fullscreen_box_index: int = -1
-var _fullscreen_box_hflags: int = 0
-var _fullscreen_box_vflags: int = 0
+#    panel, then reparented back on exit (so all its wiring is preserved). The reparent bookkeeping
+#    lives in the reusable FullscreenReparentOverlay; the controller keeps the highlight suppression
+#    + box-chrome reassert around open/close. --
+var _fullscreen_overlay: FullscreenReparentOverlay = null
 
 ## Golden region-highlight suppression. The highlight is a top_level overlay that can otherwise sit
 ## over a dropdown popup / overlay; while any of those are open it is parked. `_active_region` is the
@@ -111,27 +105,11 @@ var _mode_class: ScrollContainer
 var _nav_bar: EditorNavBar
 
 # -- Card3D (3D-object editor) state --
-## A small orbit/turntable SubViewport that renders the card's 3D model (UnitModelFactory output —
-## the same Empire Icon units use). The 3D object is now chosen by clicking a thumbnail in the shared
-## asset grid (no more "Select Object" menu). Mirrors the Empire Icon Faction Editor's 3D preview feel.
-var _v3d_viewport: SubViewport = null
-var _v3d_cam: Camera3D = null
-var _v3d_model_root: Node3D = null
-var _v3d_model: Node3D = null
-var _v3d_yaw: float = 0.6
-var _v3d_pitch: float = -0.32
-var _v3d_distance: float = 4.0
-var _v3d_dist_min: float = 0.5
-var _v3d_dist_max: float = 40.0
-var _v3d_focus: Vector3 = Vector3.ZERO
-var _v3d_turntable: bool = true
-## Orbit / zoom / pan tuning (mirrors the shared Object Editor + EI faction editor viewer feel).
-const V3D_ORBIT_SENS: float = 0.01
-const V3D_ZOOM_STEP: float = 0.9
-const V3D_PAN_SENS: float = 0.0016
-const V3D_PITCH_MIN: float = -1.4
-const V3D_PITCH_MAX: float = 1.4
-const V3D_TURNTABLE_SPEED: float = 0.35
+## The orbit/turntable 3D preview that renders the card's model (UnitModelFactory output — the same
+## Empire Icon units use), chosen by clicking a thumbnail in the shared asset grid. The viewport,
+## camera, orbit input and turntable now live in the reusable ModelTurntableViewer; this controller
+## just feeds it a model (_refresh_card3d_preview) and toggles it active with the 3D asset box.
+var _turntable_viewer: ModelTurntableViewer = null
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -220,17 +198,12 @@ var _creature_tag_input: LineEdit = null
 var _flavor_input: TextEdit
 
 # -- Responsive fonts --
-## Form-column controls whose font scales with the column's live width. Each entry is
-## {node, base}: base is the font size at REFERENCE_FORM_WIDTH (the form's width at 1920×1080),
-## and _apply_responsive_fonts scales it linearly with the current width so all form text stays
-## "twice as large" at the design resolution and proportional as the window resizes.
-const REFERENCE_FORM_WIDTH: float = 740.0
-## A flat shrink applied on top of the width scale so the form text reads a notch smaller and the
-## rows (dropdowns, stat spinners, labels) fit inside the 40% form column without clipping off its
-## right edge. Tuned down from the original full-size fit, which overflowed the column.
-const FORM_FONT_SCALE: float = 0.74
-var _font_registry: Array[Dictionary] = []
-var _last_font_scale: float = -1.0
+## Form-column controls' fonts scale with the column's live width via the reusable ResponsiveFontGroup.
+## Reference width 740 = the form's width at 1920×1080 (registered controls show their base size there);
+## the 0.74 flat shrink makes the rows (dropdowns, stat spinners, labels) fit inside the 40% form column
+## without clipping off its right edge. _reg_font / _reg_option register into it; _apply_responsive_fonts
+## drives it from the live edit-host width.
+var _fonts := ResponsiveFontGroup.new(740.0, 0.74)
 
 func _ready() -> void:
 	_build_layout()
@@ -345,7 +318,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
 	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
-	_apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	MenuStyle.apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 	actions.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
@@ -363,7 +336,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_clear_button.text = "Clear All"
 	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
 	# Clear All blanks every field — color it red so it reads as destructive.
-	_apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	actions.add_child(_clear_button)
 
 	_new_btn = Button.new()
@@ -375,7 +348,7 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	_delete_btn.text = "Delete"
 	MenuStyle.style_menu_button(_delete_btn, 15, 0, 40)
 	# Delete removes the custom card — color it red so it reads as destructive.
-	_apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	MenuStyle.apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
 	actions.add_child(_delete_btn)
 
 	bar.add_child(actions)
@@ -552,7 +525,7 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	# Control, so it honours anchors) ABOVE everything, so it stays clickable whether the box is active
 	# (catcher IGNORE) or inactive (catcher STOP) — a child button is hit-tested before its parent.
 	var fullscreen_btn := Button.new()
-	fullscreen_btn.icon = _make_fullscreen_icon()  # procedural glyph (no font dependency)
+	fullscreen_btn.icon = DropdownBadgeFactory.fullscreen_icon()  # procedural glyph (no font dependency)
 	fullscreen_btn.expand_icon = true
 	fullscreen_btn.tooltip_text = "Fullscreen this panel"
 	fullscreen_btn.focus_mode = Control.FOCUS_NONE
@@ -600,11 +573,8 @@ func _set_asset_mode(mode: int) -> void:
 	var run_3d: bool = mode == 1 and _edit_mode == EditMode.ASSETS
 	if run_3d:
 		_refresh_card3d_preview()
-	if _v3d_viewport != null:
-		_v3d_viewport.render_target_update_mode = \
-			SubViewport.UPDATE_ALWAYS if run_3d else SubViewport.UPDATE_DISABLED
-	_v3d_turntable = run_3d
-	set_process(run_3d)
+	if _turntable_viewer != null:
+		_turntable_viewer.set_active(run_3d)
 
 ## Paints the active asset box with a golden border, the inactive one with the plain sub-panel border.
 func _highlight_asset_box() -> void:
@@ -768,7 +738,7 @@ func _setup_focus_editor(parent: Control) -> void:
 	_focus_apply_btn.add_theme_font_size_override("font_size", 13)
 	_focus_apply_btn.clip_text = true
 	_focus_apply_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_apply_button_palette(_focus_apply_btn,
+	MenuStyle.apply_button_palette(_focus_apply_btn,
 		Color(0.18, 0.42, 0.22), Color(0.24, 0.54, 0.28), Color(0.13, 0.32, 0.16), Color(0.16, 0.18, 0.16))
 	_focus_apply_btn.pressed.connect(_on_focus_apply)
 	button_row.add_child(_focus_apply_btn)
@@ -869,15 +839,6 @@ func _normalize_art_focus() -> void:
 	if f != null and f.focal_point == Vector2(0.5, 0.5) and is_equal_approx(f.zoom, 1.0):
 		_preview_definition.art_focus = null
 
-## Builds an ArtFocus from a cards.json "art_focus" block (mirrors ModLoader's loader).
-func _art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
-	var focus := ArtFocus.new()
-	var fp: Variant = json_focus.get("focal_point", [0.5, 0.5])
-	if fp is Array and fp.size() >= 2:
-		focus.focal_point = Vector2(float(fp[0]), float(fp[1]))
-	focus.zoom = float(json_focus.get("zoom", 1.0))
-	return focus
-
 ## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
 ## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
 ## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
@@ -890,30 +851,6 @@ func _setup_bottom_bar(parent: VBoxContainer) -> void:
 	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
 	_nav_bar.back_requested.connect(func() -> void: back_requested.emit())
 	parent.add_child(_nav_bar)
-
-## Paints a button's normal/hover/pressed/disabled fills (keeping white text in every state).
-## Ported from the Deck Editor so the save/clear/delete actions read as commit / destructive.
-func _apply_button_palette(button: Button, normal_col: Color, hover_col: Color, pressed_col: Color, disabled_col: Color) -> void:
-	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
-		var s := StyleBoxFlat.new()
-		s.bg_color = bg
-		s.border_color = bg.lightened(0.25)
-		s.set_border_width_all(1)
-		s.set_corner_radius_all(6)
-		s.content_margin_left = 12
-		s.content_margin_right = 12
-		s.content_margin_top = 6
-		s.content_margin_bottom = 6
-		return s
-	button.add_theme_stylebox_override("normal", make_style.call(normal_col))
-	button.add_theme_stylebox_override("hover", make_style.call(hover_col))
-	button.add_theme_stylebox_override("pressed", make_style.call(pressed_col))
-	button.add_theme_stylebox_override("focus", make_style.call(hover_col))
-	button.add_theme_stylebox_override("disabled", make_style.call(disabled_col))
-	button.add_theme_color_override("font_color", Color.WHITE)
-	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_pressed_color", Color.WHITE)
-	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
 
 # ===========================================================================
 # Preview setup
@@ -1057,7 +994,7 @@ func _on_summary_compare_requested() -> void:
 ## reparenting the box itself, so all its wiring (crop overlay, turntable viewport) is preserved. The
 ## box is made the active asset mode first so its editor / turntable is live while enlarged.
 func _open_asset_fullscreen(mode: int) -> void:
-	if _fullscreen_box != null:
+	if _fullscreen_overlay != null and _fullscreen_overlay.is_enlarged():
 		return
 	if _asset_mode != mode:
 		_set_asset_mode(mode)
@@ -1065,86 +1002,26 @@ func _open_asset_fullscreen(mode: int) -> void:
 	if box == null:
 		return
 	_ensure_fullscreen_overlay()
-	_fullscreen_box = box
-	_fullscreen_box_parent = box.get_parent()
-	_fullscreen_box_index = box.get_index()
-	_fullscreen_box_hflags = box.size_flags_horizontal
-	_fullscreen_box_vflags = box.size_flags_vertical
-	# keep_global_transform = false: the destination container owns the box's layout.
-	box.reparent(_fullscreen_host, false)
-	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_fullscreen_overlay.visible = true
+	_fullscreen_overlay.enlarge(box)
 	_push_highlight_suppress()
 
 ## Returns the enlarged box to its home slot and hides the overlay.
 func _close_asset_fullscreen() -> void:
-	if _fullscreen_box == null:
+	if _fullscreen_overlay == null or not _fullscreen_overlay.is_enlarged():
 		return
-	var box: PanelContainer = _fullscreen_box
-	_fullscreen_box = null
-	if _fullscreen_box_parent != null and is_instance_valid(_fullscreen_box_parent):
-		box.reparent(_fullscreen_box_parent, false)
-		var parent: Node = _fullscreen_box_parent
-		parent.move_child(box, clampi(_fullscreen_box_index, 0, parent.get_child_count() - 1))
-		box.size_flags_horizontal = _fullscreen_box_hflags
-		box.size_flags_vertical = _fullscreen_box_vflags
-	if _fullscreen_overlay != null:
-		_fullscreen_overlay.visible = false
+	_fullscreen_overlay.restore()
 	_pop_highlight_suppress()
 	# Re-assert the box chrome / interactivity now that it is home again.
 	_highlight_asset_box()
 	_apply_asset_box_interactivity()
 
-## Builds the fullscreen overlay shell once (dim backdrop + framed panel + Exit button + a host the box
-## is reparented into).
+## Builds the reusable fullscreen overlay once and wires its Exit button to close.
 func _ensure_fullscreen_overlay() -> void:
 	if _fullscreen_overlay != null and is_instance_valid(_fullscreen_overlay):
 		return
-	_fullscreen_overlay = Control.new()
-	_fullscreen_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_fullscreen_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	_fullscreen_overlay.visible = false
+	_fullscreen_overlay = FullscreenReparentOverlay.new()
+	_fullscreen_overlay.close_requested.connect(_close_asset_fullscreen)
 	_ensure_overlay_layer().add_child(_fullscreen_overlay)
-
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.72)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	_fullscreen_overlay.add_child(dim)
-
-	var margin := MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for m: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(m, 24)
-	_fullscreen_overlay.add_child(margin)
-
-	var panel := PanelContainer.new()
-	MenuStyle.apply_popup_panel(panel)
-	margin.add_child(panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 8)
-	panel.add_child(vbox)
-
-	var header := HBoxContainer.new()
-	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var spacer := Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(spacer)
-	var exit_btn := Button.new()
-	exit_btn.text = "Exit Fullscreen"
-	MenuStyle.style_menu_button(exit_btn, 15, 0, 36)
-	exit_btn.pressed.connect(_close_asset_fullscreen)
-	header.add_child(exit_btn)
-	vbox.add_child(header)
-
-	_fullscreen_host = VBoxContainer.new()
-	_fullscreen_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_fullscreen_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(_fullscreen_host)
 
 # ===========================================================================
 # Preview refresh
@@ -1174,7 +1051,7 @@ func _refresh_all_previews() -> void:
 
 	# Keep the 3D preview in step while the 3D box is the active selection (a load, or a faction / rarity
 	# / shape edit, changes the rendered model). Guarded so ordinary text edits stay cheap.
-	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _v3d_model_root != null:
+	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _turntable_viewer != null:
 		_refresh_card3d_preview()
 
 func _update_detail_preview() -> void:
@@ -1282,11 +1159,9 @@ func _show_edit_mode(mode: int) -> void:
 		# Re-apply the active 2D/3D sub-mode (configures the grid + drives the turntable on/off).
 		_set_asset_mode(_asset_mode)
 	else:
-		# Leaving the assets panel — stop the turntable so it isn't rendering off-screen.
-		if _v3d_viewport != null:
-			_v3d_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		_v3d_turntable = false
-		set_process(false)
+		# Leaving the assets panel — park the turntable so it isn't rendering off-screen.
+		if _turntable_viewer != null:
+			_turntable_viewer.set_active(false)
 
 # ===========================================================================
 # Card3D — the 3D-object turntable (inside the ASSETS panel's 3D box)
@@ -1297,27 +1172,13 @@ func _show_edit_mode(mode: int) -> void:
 ## is no Select Object menu. Mirrors the EI Faction Editor viewer.
 func _build_card3d_viewer(parent: Control) -> void:
 	# The live 3D preview (the object is chosen from the asset grid, so there is no Select Object menu).
-	var viewer := Panel.new()
-	viewer.custom_minimum_size = Vector2(0, 160)
-	viewer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	viewer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	viewer.clip_contents = true
-	viewer.gui_input.connect(_on_card3d_viewer_input)
-	parent.add_child(viewer)
-
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	viewer.add_child(svc)
-
-	_v3d_viewport = SubViewport.new()
-	_v3d_viewport.own_world_3d = true
-	_v3d_viewport.transparent_bg = false
-	_v3d_viewport.msaa_3d = Viewport.MSAA_2X
-	_v3d_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	svc.add_child(_v3d_viewport)
-	_build_card3d_viewport_scene()
+	# A plain left-click on the pane selects the 3D asset box (the pane sits over the box's own catcher,
+	# so the box's click-to-select never sees it — the viewer forwards the click instead).
+	_turntable_viewer = ModelTurntableViewer.new()
+	_turntable_viewer.clicked.connect(func() -> void:
+		if _asset_mode != 1:
+			_set_asset_mode(1))
+	parent.add_child(_turntable_viewer)
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
@@ -1325,103 +1186,13 @@ func _build_card3d_viewer(parent: Control) -> void:
 	_reg_font(hint, 18)
 	parent.add_child(hint)
 
-## The SubViewport contents: environment, key + fill lights, an orbit camera, and the model root.
-func _build_card3d_viewport_scene() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.11, 0.14)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.52, 0.58)
-	env.ambient_light_energy = 1.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	_v3d_viewport.add_child(we)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
-	key.light_energy = 1.15
-	_v3d_viewport.add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
-	fill.light_energy = 0.45
-	_v3d_viewport.add_child(fill)
-
-	_v3d_cam = Camera3D.new()
-	_v3d_cam.fov = 45.0
-	_v3d_cam.current = true
-	_v3d_viewport.add_child(_v3d_cam)
-
-	_v3d_model_root = Node3D.new()
-	_v3d_model_root.name = "ModelRoot"
-	_v3d_viewport.add_child(_v3d_model_root)
-	_update_card3d_camera()
-
-## (Re)builds the previewed model from the current card definition and frames the camera on it. Built
-## via UnitModelFactory.build_fresh so faction / rarity / shape changes aren't masked by its cache.
+## (Re)builds the previewed model from the current card definition and hands it to the turntable
+## viewer, which frames the camera. Built via UnitModelFactory.build_fresh so faction / rarity / shape
+## changes aren't masked by its cache.
 func _refresh_card3d_preview() -> void:
-	if _v3d_model_root == null:
+	if _turntable_viewer == null:
 		return
-	if _v3d_model != null and is_instance_valid(_v3d_model):
-		_v3d_model.queue_free()
-	_v3d_model = UnitModelFactory.build_fresh(_preview_definition)
-	_v3d_model_root.add_child(_v3d_model)
-	_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
-
-## Frames the orbit camera on a model's bounds (mirrors the EI faction editor's _frame_model).
-func _frame_card3d_model(aabb: AABB) -> void:
-	var diag: float = maxf(aabb.size.length(), 0.5)
-	_v3d_focus = aabb.position + aabb.size * 0.5
-	_v3d_distance = diag * 1.5
-	_v3d_dist_min = diag * 0.15
-	_v3d_dist_max = diag * 8.0
-	_v3d_yaw = 0.6
-	_v3d_pitch = -0.32
-	_update_card3d_camera()
-
-func _update_card3d_camera() -> void:
-	if _v3d_cam == null:
-		return
-	var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
-	_v3d_cam.position = _v3d_focus + basis * Vector3(0.0, 0.0, _v3d_distance)
-	_v3d_cam.look_at(_v3d_focus, Vector3.UP)
-	_v3d_cam.near = maxf(0.01, _v3d_distance * 0.01)
-	_v3d_cam.far = _v3d_distance * 4.0 + 100.0
-
-func _on_card3d_viewer_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if not mb.pressed:
-			return
-		# A click on the 3D preview also selects the 3D box (the viewer sits on top of the box, so the
-		# box's own click-to-select never sees it). A plain click won't orbit (that needs drag), so this
-		# is a safe place to switch.
-		if mb.button_index == MOUSE_BUTTON_LEFT and _asset_mode != 1:
-			_set_asset_mode(1)
-		if mb.double_click:
-			if _v3d_model != null:
-				_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_v3d_distance = clampf(_v3d_distance * V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
-			_update_card3d_camera()
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_v3d_distance = clampf(_v3d_distance / V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
-			_update_card3d_camera()
-	elif event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if mm.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			_v3d_turntable = false
-			_v3d_yaw -= mm.relative.x * V3D_ORBIT_SENS
-			_v3d_pitch = clampf(_v3d_pitch - mm.relative.y * V3D_ORBIT_SENS, V3D_PITCH_MIN, V3D_PITCH_MAX)
-			_update_card3d_camera()
-		elif mm.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
-			_v3d_focus += basis * Vector3(-mm.relative.x, mm.relative.y, 0.0) * _v3d_distance * V3D_PAN_SENS
-			_update_card3d_camera()
-
-func _process(delta: float) -> void:
-	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _v3d_turntable and _v3d_cam != null:
-		_v3d_yaw += V3D_TURNTABLE_SPEED * delta
-		_update_card3d_camera()
+	_turntable_viewer.set_model(UnitModelFactory.build_fresh(_preview_definition))
 
 # ---------------------------------------------------------------------------
 # Card Identity section
@@ -1458,13 +1229,13 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_icon_item(
-			_make_color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
+			DropdownBadgeFactory.color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
 			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_reg_option(_guild_dropdown, 26)
 	_guild_dropdown.use_custom_popup = true
 	for i: int in range(_guild_dropdown.get_item_count()):
 		_guild_dropdown.set_item_text_color(i,
-			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
+			ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -1498,13 +1269,13 @@ func _build_identity_section() -> VBoxContainer:
 	_rarity_dropdown = ThemedDropdown.new()
 	for rarity: int in [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]:
 		_rarity_dropdown.add_icon_item(
-			_make_color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
+			DropdownBadgeFactory.color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
 			Constants.Rarity.keys()[rarity].capitalize(), rarity)
 	_reg_option(_rarity_dropdown, 26)
 	_rarity_dropdown.use_custom_popup = true
 	for i: int in range(_rarity_dropdown.get_item_count()):
 		_rarity_dropdown.set_item_text_color(i,
-			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
+			ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -1514,10 +1285,10 @@ func _build_identity_section() -> VBoxContainer:
 	# Living type — each item carries the same name-line badge the card detail view shows (heart = Living,
 	# skull = Undead, cog = Mech), composited onto its light-grey backing so it reads as a thumbnail.
 	_living_dropdown = ThemedDropdown.new()
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.LIVING)), "Living", Constants.LivingType.LIVING)
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.LIVING)), "Living", Constants.LivingType.LIVING)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
 	_reg_option(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
@@ -1710,9 +1481,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	data.atk_type = ThemedDropdown.new()
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
@@ -1868,9 +1639,9 @@ func _build_class_ability_section() -> VBoxContainer:
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	_class_data.atk_type = ThemedDropdown.new()
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
@@ -2058,102 +1829,6 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 # Shared UI builder helpers
 # ===========================================================================
 
-## Background colour of a dropdown badge thumbnail — the same light grey the card detail view paints
-## behind its name-line / attack-type glyphs (Color(0.82, 0.82, 0.82)).
-const BADGE_THUMB_BG: Color = Color(0.82, 0.82, 0.82, 1.0)
-
-## Composites a badge `glyph` onto the same light-grey rounded panel the card detail view draws behind it,
-## so the glyph reads as a dropdown thumbnail. The raw glyphs are black ink on transparency (built to sit
-## on a light badge) — dropped straight into a dropdown item they'd be invisible on the dark fill, so the
-## dropdown badges must reproduce the card's light-grey backing. Returns a square badge texture, or null.
-func _make_badge_thumbnail(glyph: Texture2D) -> Texture2D:
-	if glyph == null:
-		return null
-	var box: int = 64
-	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	# Rounded-rect light-grey background (matches the card detail badge; small radius reads as soft corners).
-	var radius: float = float(box) * 0.18
-	for y: int in box:
-		for x: int in box:
-			if _in_rounded_rect(x, y, box, box, radius):
-				img.set_pixel(x, y, BADGE_THUMB_BG)
-	# Centre the glyph with padding and blend it on (its alpha keeps the dark ink, light-grey shows through).
-	var g: Image = glyph.get_image()
-	if g != null:
-		if g.is_compressed():
-			g.decompress()
-		if g.get_format() != Image.FORMAT_RGBA8:
-			g.convert(Image.FORMAT_RGBA8)
-		var inset: int = int(round(float(box) * 0.14))
-		var target: int = box - inset * 2
-		g.resize(target, target, Image.INTERPOLATE_LANCZOS)
-		img.blend_rect(g, Rect2i(0, 0, target, target), Vector2i(inset, inset))
-	return ImageTexture.create_from_image(img)
-
-## A procedural "expand to fullscreen" glyph (four corner brackets) so the fullscreen button needs no
-## font dingbat (the UI font may not carry one) and no shipped asset. Light strokes on transparency.
-func _make_fullscreen_icon() -> Texture2D:
-	var s: int = 64
-	var img: Image = Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var col: Color = Color(0.92, 0.92, 0.96, 1.0)
-	var m: int = 12   # inset from the edge
-	var arm: int = 18 # bracket arm length
-	var th: int = 6   # stroke thickness
-	var rects: Array[Rect2i] = [
-		Rect2i(m, m, arm, th), Rect2i(m, m, th, arm),                                   # top-left
-		Rect2i(s - m - arm, m, arm, th), Rect2i(s - m - th, m, th, arm),                # top-right
-		Rect2i(m, s - m - th, arm, th), Rect2i(m, s - m - arm, th, arm),                # bottom-left
-		Rect2i(s - m - arm, s - m - th, arm, th), Rect2i(s - m - th, s - m - arm, th, arm),  # bottom-right
-	]
-	for r: Rect2i in rects:
-		for y: int in range(r.position.y, r.position.y + r.size.y):
-			for x: int in range(r.position.x, r.position.x + r.size.x):
-				if x >= 0 and y >= 0 and x < s and y < s:
-					img.set_pixel(x, y, col)
-	return ImageTexture.create_from_image(img)
-
-## Perceptual luminance (0..1) — picks a contrasting swatch border so dark colours read on the dark popup.
-func _luminance(c: Color) -> float:
-	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-
-## Lifts a dark colour toward white so coloured dropdown TEXT (a dark guild/rarity colour) stays legible
-## on the dark dropdown face / popup, while leaving already-bright colours as their true hue.
-func _readable_on_dark(c: Color) -> Color:
-	return c.lightened(0.45) if _luminance(c) < 0.45 else c
-
-## A rounded-square colour swatch thumbnail for a dropdown item (guild fill / rarity colour), with a
-## contrasting ring so even dark colours read on the dark popup. PopupMenu can't tint per-item text, so
-## the swatch is how each line carries its guild/rarity colour — on the button face AND in the list.
-func _make_color_swatch(color: Color) -> Texture2D:
-	var box: int = 64
-	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var radius: float = float(box) * 0.22
-	var b: int = 5  # ring thickness
-	var border: Color = Color(0.95, 0.95, 0.95, 0.95) if _luminance(color) < 0.5 else Color(0.08, 0.08, 0.08, 0.95)
-	for y: int in box:
-		for x: int in box:
-			if not _in_rounded_rect(x, y, box, box, radius):
-				continue
-			# Inner pixels (the same shape inset by b) get the colour; the b-px ring gets the border.
-			if x >= b and y >= b and x < box - b and y < box - b \
-					and _in_rounded_rect(x - b, y - b, box - 2 * b, box - 2 * b, maxf(1.0, radius - float(b))):
-				img.set_pixel(x, y, color)
-			else:
-				img.set_pixel(x, y, border)
-	return ImageTexture.create_from_image(img)
-
-## True when pixel (x, y) lies inside a w×h rounded rectangle with corner radius `r` — used to mask the
-## badge thumbnail's corners.
-func _in_rounded_rect(x: int, y: int, w: int, h: int, r: float) -> bool:
-	var fx: float = float(x) + 0.5
-	var fy: float = float(y) + 0.5
-	var cx: float = clampf(fx, r, float(w) - r)
-	var cy: float = clampf(fy, r, float(h) - r)
-	return Vector2(fx - cx, fy - cy).length() <= r
-
 ## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
 ## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
 func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
@@ -2170,13 +1845,11 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 # Responsive fonts + dynamic color coding
 # ---------------------------------------------------------------------------
 
-## Registers a form control so its font scales with the form column's width, and applies the base
-## size right away. Returns the node so calls can be chained. base_size is the size at
-## REFERENCE_FORM_WIDTH (the form's width at 1920×1080).
+## Registers a form control with the responsive font group so its font scales with the form column's
+## width (and applies the base size right away). Returns the node so calls can be chained. base_size is
+## the size at the group's reference width (the form's width at 1920×1080).
 func _reg_font(node: Control, base_size: int) -> Control:
-	_font_registry.append({"node": node, "base": base_size})
-	node.add_theme_font_size_override("font_size", base_size)
-	return node
+	return _fonts.register(node, base_size)
 
 ## Registers a form OptionButton for responsive sizing AND makes it shrink to its column instead of
 ## reserving the width of its longest item. By default an OptionButton sizes itself to fit_to_longest_item,
@@ -2214,17 +1887,7 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 func _apply_responsive_fonts() -> void:
 	if _edit_host == null:
 		return
-	var w: float = _edit_host.size.x
-	if w <= 0.0:
-		return
-	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0) * FORM_FONT_SCALE
-	if is_equal_approx(scale, _last_font_scale):
-		return
-	_last_font_scale = scale
-	for entry: Dictionary in _font_registry:
-		var node: Control = entry["node"]
-		if is_instance_valid(node):
-			node.add_theme_font_size_override("font_size", maxi(8, int(round(float(entry["base"]) * scale))))
+	_fonts.apply(_edit_host.size.x)
 
 ## Pixel thickness of the white legibility border drawn around element-coloured text. Several element
 ## colours are very dark (POISON is pure black, plus HEX / SANGUINE / SHRED), so without an outline they
@@ -2248,10 +1911,10 @@ func _refresh_dynamic_colors() -> void:
 	# matches the selected row even after a programmatic selection (load / clear).
 	if _guild_dropdown != null:
 		_guild_dropdown.add_theme_color_override("font_color",
-			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
+			ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
 	if _rarity_dropdown != null:
 		_rarity_dropdown.add_theme_color_override("font_color",
-			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
+			ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
 	for d: Dictionary in [_atk_data, _def_data, _class_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
@@ -2347,7 +2010,7 @@ func _on_save_pressed() -> void:
 
 	# Build card JSON and upsert into cards.json
 	_normalize_art_focus()
-	var card_json := _definition_to_json(card_id)
+	var card_json := CustomCardCodec.definition_to_json(_preview_definition, card_id)
 	var all_cards: Array = _load_existing_custom_cards()
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
 	all_cards.append(card_json)
@@ -2378,109 +2041,6 @@ func _on_save_pressed() -> void:
 	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
 
-
-func _definition_to_json(card_id: String) -> Dictionary:
-	var json: Dictionary = {
-		"id": card_id,
-		"name": _preview_definition.card_name,
-		"guild": Constants.GuildFaction.keys()[_preview_definition.faction],
-		"card_class": Constants.CardClass.keys()[_preview_definition.card_class],
-		"rarity": Constants.Rarity.keys()[_preview_definition.rarity],
-		"season": Constants.Season.keys()[_preview_definition.season],
-		"base_health": _preview_definition.hp,
-		"base_damage": _preview_definition.attack,
-		"base_shield": _preview_definition.defense,
-		"base_speed": _preview_definition.speed,
-		"default_life_state": Constants.LivingType.keys()[_preview_definition.living_type],
-		"flavor_text": _preview_definition.flavor_text,
-		"subclass": _preview_definition.subclass,
-		"creature_tag": str(_preview_definition.creature_tag),
-		"keywords": [],
-	}
-
-	if _preview_definition.attack_ability:
-		json["attack_ability"] = _ability_to_json(_preview_definition.attack_ability)
-	if _preview_definition.defense_ability:
-		json["defense_ability"] = _ability_to_json(_preview_definition.defense_ability)
-	if _preview_definition.class_ability:
-		json["class_ability"] = _ability_to_json(_preview_definition.class_ability)
-	# GEAR / SPECIAL cards' driving ability (edited inline on the card). ModLoader re-reads these keys.
-	if _preview_definition.gear_ability:
-		json["gear_ability"] = _ability_to_json(_preview_definition.gear_ability)
-	if _preview_definition.special_ability:
-		json["special_ability"] = _ability_to_json(_preview_definition.special_ability)
-
-	# Authored crop framing — write the block only when one exists, keeping
-	# unframed cards' JSON clean (omitted == centered identity crop).
-	if _preview_definition.art_focus != null:
-		var focus: ArtFocus = _preview_definition.art_focus
-		json["art_focus"] = {
-			"focal_point": [focus.focal_point.x, focus.focal_point.y],
-			"zoom": focus.zoom,
-		}
-
-	# 3D object mapping (Card3D editor) — the primitive shape plus, when a GLB is mapped, its res://
-	# path, or when a saved character is mapped, its id (ModLoader re-loads either on the way back in).
-	# Omit both when on the default primitive.
-	json["model_shape"] = _preview_definition.model_shape
-	if _preview_definition.model_character_id != &"":
-		json["model_character_id"] = String(_preview_definition.model_character_id)
-	elif _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
-		json["model_scene"] = _preview_definition.model_scene.resource_path
-
-	# Collect keywords from all abilities
-	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
-		if ability and ability.keyword != &"":
-			var kw_str := str(ability.keyword)
-			if kw_str not in json["keywords"]:
-				json["keywords"].append(kw_str)
-
-	return json
-
-
-func _ability_to_json(ability: CardAbility) -> Dictionary:
-	return {
-		"name": ability.ability_name,
-		"description": ability.description,
-		"keyword": str(ability.keyword) if ability.keyword != &"" else "",
-		"keyword_value": ability.keyword_value,
-		"damage_modifier": ability.damage_modifier,
-		"shield_modifier": ability.shield_modifier,
-		"speed_modifier": ability.speed_modifier,
-		"health_modifier": ability.health_modifier,
-		"attack_type": Constants.AttackType.keys()[ability.attack_type],
-		"element": Constants.ElementType.keys()[ability.element],
-		"elemental_chance": ability.elemental_chance,
-		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
-	}
-
-## Rebuilds a CardAbility from a cards.json ability block (the reverse of _ability_to_json) — used for
-## the GEAR / SPECIAL abilities, which have no form widgets. Returns null for an empty/missing block.
-func _ability_from_json(d: Dictionary) -> CardAbility:
-	if d == null or d.is_empty():
-		return null
-	var a := CardAbility.new()
-	a.ability_name = d.get("name", "")
-	a.description = d.get("description", "")
-	var kw: String = d.get("keyword", "")
-	a.keyword = StringName(kw) if kw != "" else &""
-	a.keyword_value = int(d.get("keyword_value", -1))
-	a.damage_modifier = int(d.get("damage_modifier", 0))
-	a.shield_modifier = int(d.get("shield_modifier", 0))
-	a.speed_modifier = int(d.get("speed_modifier", 0))
-	a.health_modifier = int(d.get("health_modifier", 0))
-	var at: String = d.get("attack_type", "MELEE")
-	if ModLoader.ATTACK_TYPE_MAP.has(at):
-		a.attack_type = ModLoader.ATTACK_TYPE_MAP[at]
-	var el: String = d.get("element", "PHYSICAL")
-	if ModLoader.ELEMENT_MAP.has(el):
-		a.element = ModLoader.ELEMENT_MAP[el]
-	a.elemental_chance = int(d.get("elemental_chance", 0))
-	a.elemental_resistances.clear()
-	for r: Variant in d.get("elemental_resistances", []):
-		if ModLoader.ELEMENT_MAP.has(str(r)):
-			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
-	return a
 
 # ===========================================================================
 # File I/O helpers
@@ -2574,15 +2134,15 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_load_ability_data(card_data.get("class_ability", {}), _class_data)
 
 	# GEAR / SPECIAL abilities (no form widgets) — carry them on the preview definition.
-	_preview_definition.gear_ability = _ability_from_json(card_data.get("gear_ability", {}))
-	_preview_definition.special_ability = _ability_from_json(card_data.get("special_ability", {}))
+	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
+	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
 
 	# Authored crop framing (omitted/null -> centered identity crop).
 	if card_data.has("art_focus") and card_data["art_focus"] is Dictionary:
-		_preview_definition.art_focus = _art_focus_from_json(card_data["art_focus"])
+		_preview_definition.art_focus = CustomCardCodec.art_focus_from_json(card_data["art_focus"])
 	else:
 		_preview_definition.art_focus = null
 
@@ -2893,88 +2453,24 @@ func _on_load_card_pressed() -> void:
 ## Shows the card picker (built lazily) and parks the golden highlight beneath it.
 func _show_card_picker() -> void:
 	_ensure_card_picker()
-	var vp: Vector2 = get_viewport_rect().size
-	_card_picker_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.86)
-	_card_picker_overlay.visible = true
+	_card_picker.open()
 	_push_highlight_suppress()
 
-## Builds the picker overlay + card browser the first time it's needed (the grid of ~400 cards is
-## expensive, so it isn't instantiated until the user asks to load a card). The browser shows the full
-## catalogue — core cards plus every loaded mod, including the player's custom cards — and its filter
-## bar is lifted into a narrow left column via SideFilterLayout, matching the sandbox card pickers.
+## Builds the picker popup the first time it's needed (the grid of ~400 cards is expensive, so it isn't
+## instantiated until the user asks to load a card). card_picked routes the choice to the editor;
+## dismissed (Close / click-away) closes it.
 func _ensure_card_picker() -> void:
-	if _card_picker_overlay != null:
+	if _card_picker != null:
 		return
-
-	_card_picker_overlay = Control.new()
-	_card_picker_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_card_picker_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	# Dim backdrop — clicking it (outside the panel) closes the picker.
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.6)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
-				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			_close_card_picker())
-	_card_picker_overlay.add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card_picker_overlay.add_child(center)
-
-	_card_picker_panel = PanelContainer.new()
-	MenuStyle.apply_popup_panel(_card_picker_panel)
-	_card_picker_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_card_picker_panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 6)
-	_card_picker_panel.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "Load Card"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color("#3FBF3F"))
-	vbox.add_child(title)
-
-	var close_btn := Button.new()
-	close_btn.text = "Close"
-	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	MenuStyle.style_menu_button(close_btn, 15, 0, 36)
-	close_btn.pressed.connect(_close_card_picker)
-	vbox.add_child(close_btn)
-
-	# Add the overlay into the tree BEFORE installing the browser. SideFilterLayout.install() lifts the
-	# browser's filter bar into the narrow left column, but that bar only exists once the browser has run
-	# its _ready() / _build_ui() — which only fires when the browser is INSIDE the tree. If we installed
-	# while the overlay was still detached, _build_ui() wouldn't have run, get_filter_bar_container()
-	# would return null, the lift would silently no-op, and the filter bar would later build full-width
-	# across the TOP of the grid (vertical, since the pending flag is set) — i.e. the "filters fill the
-	# whole panel / sidebar shown as a top bar" bug. (This is why the sandbox pickers, whose menu is
-	# already in the tree before install runs, work and this one didn't.)
-	_card_picker_overlay.visible = false
-	add_child(_card_picker_overlay)
-
-	# The card browser (full catalogue) + its lifted left filter column. A single click loads + closes
-	# (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid + filter column above Close.
-	_card_picker_browser = _CARD_BROWSER_SCENE.instantiate()
-	_card_picker_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_picker_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_picker_browser.card_selected.connect(_on_picker_card_selected)
-	SideFilterLayout.install(vbox, _card_picker_browser, close_btn)
-	_card_picker_browser.set_compact_mode(true)
+	_card_picker = CardPickerPopup.new()
+	_card_picker.card_picked.connect(_on_picker_card_selected)
+	_card_picker.dismissed.connect(_close_card_picker)
+	add_child(_card_picker)
 
 func _close_card_picker() -> void:
-	if _card_picker_overlay == null or not _card_picker_overlay.visible:
+	if _card_picker == null or not _card_picker.is_open():
 		return
-	_card_picker_overlay.visible = false
+	_card_picker.close()
 	_pop_highlight_suppress()
 	# A cancelled compare brings the tucked-away summary back (card A only). The successful compare path
 	# flips _picker_mode to "load" before closing, so this branch won't fire there.
@@ -2986,8 +2482,8 @@ func _close_card_picker() -> void:
 ## No-op until the picker has been built. (Save Mod / Delete also reload the mod, but Save to Core
 ## doesn't, so we always rebuild to be safe.)
 func _refresh_card_picker() -> void:
-	if _card_picker_browser != null:
-		_card_picker_browser.rebuild_pool()
+	if _card_picker != null:
+		_card_picker.refresh()
 
 ## ESC closes the open transient overlay (handled here since these overlays are plain Controls). The
 ## summary panel handles its own ESC; here we cover the asset fullscreen and the card picker.
@@ -2995,10 +2491,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
 		return
-	if _fullscreen_box != null:
+	if _fullscreen_overlay != null and _fullscreen_overlay.is_enlarged():
 		_close_asset_fullscreen()
 		get_viewport().set_input_as_handled()
-	elif _card_picker_overlay != null and _card_picker_overlay.visible:
+	elif _card_picker != null and _card_picker.is_open():
 		_close_card_picker()
 		get_viewport().set_input_as_handled()
 
