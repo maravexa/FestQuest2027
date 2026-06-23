@@ -869,15 +869,6 @@ func _normalize_art_focus() -> void:
 	if f != null and f.focal_point == Vector2(0.5, 0.5) and is_equal_approx(f.zoom, 1.0):
 		_preview_definition.art_focus = null
 
-## Builds an ArtFocus from a cards.json "art_focus" block (mirrors ModLoader's loader).
-func _art_focus_from_json(json_focus: Dictionary) -> ArtFocus:
-	var focus := ArtFocus.new()
-	var fp: Variant = json_focus.get("focal_point", [0.5, 0.5])
-	if fp is Array and fp.size() >= 2:
-		focus.focal_point = Vector2(float(fp[0]), float(fp[1]))
-	focus.zoom = float(json_focus.get("zoom", 1.0))
-	return focus
-
 ## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
 ## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
 ## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
@@ -2251,7 +2242,7 @@ func _on_save_pressed() -> void:
 
 	# Build card JSON and upsert into cards.json
 	_normalize_art_focus()
-	var card_json := _definition_to_json(card_id)
+	var card_json := CustomCardCodec.definition_to_json(_preview_definition, card_id)
 	var all_cards: Array = _load_existing_custom_cards()
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
 	all_cards.append(card_json)
@@ -2282,109 +2273,6 @@ func _on_save_pressed() -> void:
 	_set_save_status("Saved mod card '%s'." % _name_input.text, true)
 	push_warning("Card Editor: Saved card '%s' (id: %s)" % [_name_input.text, card_id])
 
-
-func _definition_to_json(card_id: String) -> Dictionary:
-	var json: Dictionary = {
-		"id": card_id,
-		"name": _preview_definition.card_name,
-		"guild": Constants.GuildFaction.keys()[_preview_definition.faction],
-		"card_class": Constants.CardClass.keys()[_preview_definition.card_class],
-		"rarity": Constants.Rarity.keys()[_preview_definition.rarity],
-		"season": Constants.Season.keys()[_preview_definition.season],
-		"base_health": _preview_definition.hp,
-		"base_damage": _preview_definition.attack,
-		"base_shield": _preview_definition.defense,
-		"base_speed": _preview_definition.speed,
-		"default_life_state": Constants.LivingType.keys()[_preview_definition.living_type],
-		"flavor_text": _preview_definition.flavor_text,
-		"subclass": _preview_definition.subclass,
-		"creature_tag": str(_preview_definition.creature_tag),
-		"keywords": [],
-	}
-
-	if _preview_definition.attack_ability:
-		json["attack_ability"] = _ability_to_json(_preview_definition.attack_ability)
-	if _preview_definition.defense_ability:
-		json["defense_ability"] = _ability_to_json(_preview_definition.defense_ability)
-	if _preview_definition.class_ability:
-		json["class_ability"] = _ability_to_json(_preview_definition.class_ability)
-	# GEAR / SPECIAL cards' driving ability (edited inline on the card). ModLoader re-reads these keys.
-	if _preview_definition.gear_ability:
-		json["gear_ability"] = _ability_to_json(_preview_definition.gear_ability)
-	if _preview_definition.special_ability:
-		json["special_ability"] = _ability_to_json(_preview_definition.special_ability)
-
-	# Authored crop framing — write the block only when one exists, keeping
-	# unframed cards' JSON clean (omitted == centered identity crop).
-	if _preview_definition.art_focus != null:
-		var focus: ArtFocus = _preview_definition.art_focus
-		json["art_focus"] = {
-			"focal_point": [focus.focal_point.x, focus.focal_point.y],
-			"zoom": focus.zoom,
-		}
-
-	# 3D object mapping (Card3D editor) — the primitive shape plus, when a GLB is mapped, its res://
-	# path, or when a saved character is mapped, its id (ModLoader re-loads either on the way back in).
-	# Omit both when on the default primitive.
-	json["model_shape"] = _preview_definition.model_shape
-	if _preview_definition.model_character_id != &"":
-		json["model_character_id"] = String(_preview_definition.model_character_id)
-	elif _preview_definition.model_scene != null and _preview_definition.model_scene.resource_path != "":
-		json["model_scene"] = _preview_definition.model_scene.resource_path
-
-	# Collect keywords from all abilities
-	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
-		if ability and ability.keyword != &"":
-			var kw_str := str(ability.keyword)
-			if kw_str not in json["keywords"]:
-				json["keywords"].append(kw_str)
-
-	return json
-
-
-func _ability_to_json(ability: CardAbility) -> Dictionary:
-	return {
-		"name": ability.ability_name,
-		"description": ability.description,
-		"keyword": str(ability.keyword) if ability.keyword != &"" else "",
-		"keyword_value": ability.keyword_value,
-		"damage_modifier": ability.damage_modifier,
-		"shield_modifier": ability.shield_modifier,
-		"speed_modifier": ability.speed_modifier,
-		"health_modifier": ability.health_modifier,
-		"attack_type": Constants.AttackType.keys()[ability.attack_type],
-		"element": Constants.ElementType.keys()[ability.element],
-		"elemental_chance": ability.elemental_chance,
-		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
-	}
-
-## Rebuilds a CardAbility from a cards.json ability block (the reverse of _ability_to_json) — used for
-## the GEAR / SPECIAL abilities, which have no form widgets. Returns null for an empty/missing block.
-func _ability_from_json(d: Dictionary) -> CardAbility:
-	if d == null or d.is_empty():
-		return null
-	var a := CardAbility.new()
-	a.ability_name = d.get("name", "")
-	a.description = d.get("description", "")
-	var kw: String = d.get("keyword", "")
-	a.keyword = StringName(kw) if kw != "" else &""
-	a.keyword_value = int(d.get("keyword_value", -1))
-	a.damage_modifier = int(d.get("damage_modifier", 0))
-	a.shield_modifier = int(d.get("shield_modifier", 0))
-	a.speed_modifier = int(d.get("speed_modifier", 0))
-	a.health_modifier = int(d.get("health_modifier", 0))
-	var at: String = d.get("attack_type", "MELEE")
-	if ModLoader.ATTACK_TYPE_MAP.has(at):
-		a.attack_type = ModLoader.ATTACK_TYPE_MAP[at]
-	var el: String = d.get("element", "PHYSICAL")
-	if ModLoader.ELEMENT_MAP.has(el):
-		a.element = ModLoader.ELEMENT_MAP[el]
-	a.elemental_chance = int(d.get("elemental_chance", 0))
-	a.elemental_resistances.clear()
-	for r: Variant in d.get("elemental_resistances", []):
-		if ModLoader.ELEMENT_MAP.has(str(r)):
-			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
-	return a
 
 # ===========================================================================
 # File I/O helpers
@@ -2478,15 +2366,15 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_load_ability_data(card_data.get("class_ability", {}), _class_data)
 
 	# GEAR / SPECIAL abilities (no form widgets) — carry them on the preview definition.
-	_preview_definition.gear_ability = _ability_from_json(card_data.get("gear_ability", {}))
-	_preview_definition.special_ability = _ability_from_json(card_data.get("special_ability", {}))
+	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
+	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
 
 	# Authored crop framing (omitted/null -> centered identity crop).
 	if card_data.has("art_focus") and card_data["art_focus"] is Dictionary:
-		_preview_definition.art_focus = _art_focus_from_json(card_data["art_focus"])
+		_preview_definition.art_focus = CustomCardCodec.art_focus_from_json(card_data["art_focus"])
 	else:
 		_preview_definition.art_focus = null
 
