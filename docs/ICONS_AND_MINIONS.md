@@ -517,11 +517,11 @@ refresh):
 | **DEF** cell | ABILITY_DEF | the defense stance editor |
 | **Class** cell | CLASS | class ability + flavor text |
 
-All six mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
+All mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
 visibility (`_show_edit_mode`) — every section builder still runs so the whole load / apply / save pipeline
 (and every form-widget reference) is unchanged; only *where* the sections live moved. STATS/IDENTITY/ATK/
-DEF/CLASS are vertical scrolls; ASSETS fills the bounded container. Responsive form fonts scale off
-`_edit_host` width.
+DEF/CLASS are vertical scrolls; ASSETS and the inline **SUMMARY** (below) fill the bounded container.
+Responsive form fonts scale off `_edit_host` width.
 
 **Form dropdowns mirror the card's badges.** The IDENTITY **Living** dropdown and each ability section's
 **Type** (attack-type) dropdown carry the same glyphs the card detail view shows — Living/Undead/Mech
@@ -541,11 +541,21 @@ panel + highlight (the whole top bar reads as one region). Everything else on th
 mouse-transparent so clicks fall through to its region container — name/abilities/identity are edited only
 in the dynamic panel.
 
-**Top bar:** just the green **Load card** button (it opens the card-grid picker — the dynamic panel's
-contents are switched by clicking card regions, not from here). **Bottom bar:** the action buttons in a
-wrapping `FlowContainer` — Save to Core, Save Mod, Reload, Clear All, + New, Delete — with the transient
-save-status line beneath. `_apply_all_fields()` calls `_apply_identity_fields()` first so programmatically
-set identity widgets (loading a card) propagate into the live preview definition, not just user edits.
+**Top bar:** the green **Load card** button (opens the card-grid picker) beside the gold **Summary**
+button. The dynamic panel's contents are otherwise switched by clicking card regions, not from here.
+**Bottom bar:** the action buttons in a wrapping `FlowContainer` — Save to Core, Save Mod, Reload, Clear
+All, + New, Delete — with the transient save-status line beneath. `_apply_all_fields()` calls
+`_apply_identity_fields()` first so programmatically set identity widgets (loading a card) propagate into
+the live preview definition, not just user edits.
+
+**Summary panel (inline `SUMMARY` mode).** The **Summary** button swaps the dynamic panel to the
+`SUMMARY` edit mode — the stat overview / 1-vs-1 comparison (`CardSummaryPanel`) shown *inline in the
+dynamic panel*, not as a popup overlay. `CardSummaryPanel.embedded = true` drops the popup chrome (dim
+backdrop, centring, Close button, Escape-to-close) and lets it fill `_edit_host` like the other mode
+panels; it carries the same charts and the **Compare…** action (which opens the Load-card picker in
+`compare` mode and feeds back a second `CardSummaryProfile` for the side-by-side view). The summary maps
+to no card region, so opening it clears the golden region highlight; clicking any card region leaves it
+for that region's editor. (`CardSummaryPanel` keeps its standalone popup mode for any non-embedded host.)
 
 - **Load card popup** is a **filtered card grid** — the same `CardBrowserController` the shop and deck
   builder use, complete with the Source/Type/Rarity/Guild/Sort filter buttons — hosted in a large centred
@@ -609,8 +619,18 @@ heroes, not mass units) with its feet at y=0.
 The mapping persists through **both** saves: Save to Core writes `model_scene` / `model_shape` /
 `model_character_id` onto the `.tres` (ResourceSaver stores the GLB as an ExtResource and the character id
 as a plain StringName, so Empire Icon picks them up on reload); Save Mod writes the GLB's res:// path **or**
-the character id + `model_shape` into `cards.json`, which `ModLoader._convert_mod_card` re-loads. The
-viewport only renders (and the turntable only `_process`es) while CARD3D is the visible mode.
+the character id + `model_shape` into `cards.json`, which `ModLoader._convert_mod_card` re-loads.
+
+**Live with every card load.** The 2D crop box and the 3D-object box sit side by side in the ASSETS
+panel, so both must reflect the card being edited. The turntable therefore stays LIVE (rendering its
+current model) whenever ASSETS is the visible edit mode — not only when the 3D box is the active
+selection — and `_refresh_all_previews` rebuilds the model whenever ASSETS is showing, so loading a card
+(or a faction / rarity / shape edit) updates the 3D box immediately even while the 2D box is selected.
+It only auto-**spins** (`_process`) while the 3D box itself is the active selection, via
+`ModelTurntableViewer.set_active(active, spin)` (a one-arg call keeps the original render-and-spin
+behaviour); the viewport parks (`UPDATE_DISABLED`) when ASSETS is left. The shared asset grid that picks
+the art (2D) / object (3D) sits in a vertical `ScrollContainer`, so the mouse wheel scrolls its thumbnails
+instead of clipping at the top.
 
 ## Hotkeys
 

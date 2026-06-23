@@ -25,6 +25,12 @@ const TITLE_GOLD: Color = Color("#FFC23B")
 
 const STAT_AXES: Array[String] = ["DMG", "SHD", "SPD", "HP"]
 
+## When true the panel renders INLINE inside a host container (the Card Editor's dynamic settings
+## panel) instead of as a full-screen popup: it drops the dim backdrop, the centring, the Close button,
+## and the Escape-to-close handling, and fills its parent. The host owns its visibility (which edit mode
+## is shown) and frames it. Set before add_child() so _ready() sees it.
+var embedded: bool = false
+
 var _panel: PanelContainer = null
 var _content: VBoxContainer = null
 var _compare_btn: Button = null
@@ -32,32 +38,47 @@ var _profile_a: CardSummaryProfile = null
 var _profile_b: CardSummaryProfile = null
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	if embedded:
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+	else:
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_chrome()
 	visible = false
 
-## Builds the dim backdrop + centred framed panel once. The content VBox is refilled per show.
+## Builds the framed panel once. The content VBox is refilled per show. Popup mode adds a dim,
+## click-away backdrop with the panel centred over it; embedded mode skips both and lets the panel fill
+## the host slot (the dynamic settings area frames it).
 func _build_chrome() -> void:
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.62)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
-				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			_close())
-	add_child(dim)
+	if embedded:
+		_panel = PanelContainer.new()
+		_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		# No popup chrome inline — let the editor's own background show through, matching the other
+		# dynamic-panel edit modes (plain scrolls with no framed panel).
+		_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		add_child(_panel)
+	else:
+		var dim := ColorRect.new()
+		dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+		dim.color = Color(0.0, 0.0, 0.0, 0.62)
+		dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		dim.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+					and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				_close())
+		add_child(dim)
 
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
+		var center := CenterContainer.new()
+		center.set_anchors_preset(Control.PRESET_FULL_RECT)
+		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(center)
 
-	_panel = PanelContainer.new()
-	MenuStyle.apply_popup_panel(_panel)
-	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_panel)
+		_panel = PanelContainer.new()
+		MenuStyle.apply_popup_panel(_panel)
+		_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		center.add_child(_panel)
 
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -71,14 +92,18 @@ func _build_chrome() -> void:
 	_content.add_theme_constant_override("separation", 14)
 	scroll.add_child(_content)
 
-## Show one card (b == null) or a comparison of two. Re-sizes to the viewport and rebuilds content.
+## Show one card (b == null) or a comparison of two, rebuilding the content. The popup mode sizes the
+## framed panel to a fraction of the viewport and shows itself; the embedded mode fills the host slot and
+## leaves visibility to the host (which edit mode is selected).
 func show_profiles(a: CardSummaryProfile, b: CardSummaryProfile = null) -> void:
 	_profile_a = a
 	_profile_b = b
-	var vp: Vector2 = get_viewport_rect().size
-	_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.84)
+	if not embedded:
+		var vp: Vector2 = get_viewport_rect().size
+		_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.84)
 	_rebuild()
-	visible = true
+	if not embedded:
+		visible = true
 
 func _rebuild() -> void:
 	for child: Node in _content.get_children():
@@ -118,11 +143,14 @@ func _build_header() -> Control:
 		clear_btn.pressed.connect(func() -> void: show_profiles(_profile_a, null))
 		row.add_child(clear_btn)
 
-	var close_btn := Button.new()
-	close_btn.text = "Close"
-	MenuStyle.style_menu_button(close_btn, 15, 0, 36)
-	close_btn.pressed.connect(_close)
-	row.add_child(close_btn)
+	# Popup mode carries a Close button; embedded mode has no overlay to close (the host switches away
+	# from the summary edit mode by clicking another card region).
+	if not embedded:
+		var close_btn := Button.new()
+		close_btn.text = "Close"
+		MenuStyle.style_menu_button(close_btn, 15, 0, 36)
+		close_btn.pressed.connect(_close)
+		row.add_child(close_btn)
 	return row
 
 # ---------------------------------------------------------------------------
@@ -452,7 +480,8 @@ func _fmt(v: float) -> String:
 	return str(int(round(v))) if is_equal_approx(v, round(v)) else "%.1f" % v
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible:
+	# Embedded mode has no overlay to dismiss, so it never claims Escape (the card editor handles it).
+	if embedded or not visible:
 		return
 	var key: InputEventKey = event as InputEventKey
 	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
