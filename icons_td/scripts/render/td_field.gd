@@ -110,6 +110,8 @@ func attach(td_engine: TDEngine) -> void:
 		_board_layer.engine = td_engine
 	if engine != null and not engine.hit_landed.is_connected(_on_hit_landed):
 		engine.hit_landed.connect(_on_hit_landed)
+	if engine != null and not engine.tower_leveled.is_connected(_on_tower_leveled):
+		engine.tower_leveled.connect(_on_tower_leveled)
 	_relayout()
 	# Also relayout once after the control has been sized by its parent, in case the size
 	# was not yet resolved (and resized() therefore won't fire) at attach time.
@@ -154,6 +156,15 @@ func _on_hit_landed(info: Dictionary) -> void:
 	# tracer still reads as "hit, no damage" rather than a silent line.
 	if hp_lost == 0 and shield_abs == 0 and resisted == 0:
 		_floating_text.spawn_text(to_g, "0", col, 0.8)
+
+## Floats a rarity-coloured "LV N" note on a tower the moment it levels up (field-local → global for
+## the overlay's own crop math, like _on_hit_landed). The new tier's colour matches the popup XP bar.
+func _on_tower_leveled(pos: Vector2, new_level: int) -> void:
+	if _floating_text == null:
+		return
+	var to_g: Vector2 = get_global_transform() * pos
+	_floating_text.spawn_text(to_g + Vector2(0, -40), "LV %d" % new_level,
+		RarityXPBar.rarity_color_for_level(new_level), 1.2)
 
 func _on_resized() -> void:
 	_relayout()
@@ -300,6 +311,17 @@ func _draw_towers(cs: float) -> void:
 		if defending:
 			# Corner marker so a DEFENSE-stance (control) tower reads at a glance.
 			draw_circle(t.world_pos + Vector2(half, -half) * 0.72, cs * 0.10, COLOR_DEFENSE)
+		# Level pips along the bottom edge (one per level above 1), tier-coloured, so a levelled tower
+		# reads on the board at a glance — matching the rarity colour of its info-popup XP bar.
+		if t.level > 1:
+			var pip_col: Color = RarityXPBar.rarity_color_for_level(t.level)
+			var pip_r: float = cs * 0.055
+			var gap: float = pip_r * 2.6
+			var total_w: float = gap * float(t.level - 2)
+			var start_x: float = t.world_pos.x - total_w * 0.5
+			var pip_y: float = t.world_pos.y + half - pip_r * 1.4
+			for i: int in range(t.level - 1):
+				draw_circle(Vector2(start_x + gap * float(i), pip_y), pip_r, pip_col)
 	# Range ring for the selected tower.
 	if _selected_tower != null:
 		draw_arc(_selected_tower.world_pos, _selected_tower.get_range_px(cs), 0.0, TAU, 48, COLOR_RANGE, 2.0)

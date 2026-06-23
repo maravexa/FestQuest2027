@@ -32,8 +32,8 @@ var _unit = null      # EIUnit (land unit)
 var _sig: String = ""
 ## Live-updated labels in the land-unit popup (refreshed each tick without a full rebuild).
 var _unit_hp_label: Label = null
-var _unit_xp_bar: ProgressBar = null
-var _unit_xp_label: Label = null
+## The shared rarity-coloured level + XP bar (its own level / XP captions live inside it).
+var _xp_widget: RarityXPBar = null
 var _unit_body_label: Label = null
 ## The active rename modal (a holder Control under the HUD), if open.
 var _rename_modal: Control = null
@@ -141,8 +141,7 @@ func close() -> void:
 	_ship_fish_label = null
 	_ship_fish_btn = null
 	_unit_hp_label = null
-	_unit_xp_bar = null
-	_unit_xp_label = null
+	_xp_widget = null
 	_unit_body_label = null
 	_sig = ""
 	_actions.clear()
@@ -812,21 +811,9 @@ func _build_progression_section(vb: VBoxContainer, unit) -> void:
 	_unit_hp_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 	vb.add_child(_unit_hp_label)
 
-	var lvl := Label.new()
-	lvl.add_theme_font_size_override("font_size", 14)
-	lvl.add_theme_color_override("font_color", EILibrary.level_rarity_color(unit.level))
-	lvl.text = "Level %d — %s" % [unit.level, RarityBadge.get_rarity_display_name(unit.level_rarity())]
-	vb.add_child(lvl)
-
-	_unit_xp_bar = ProgressBar.new()
-	_unit_xp_bar.custom_minimum_size = Vector2(200, 12)
-	_unit_xp_bar.show_percentage = false
-	vb.add_child(_unit_xp_bar)
-
-	_unit_xp_label = Label.new()
-	_unit_xp_label.add_theme_font_size_override("font_size", 11)
-	_unit_xp_label.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
-	vb.add_child(_unit_xp_label)
+	# The shared rarity-coloured level + XP bar (level + XP captions are built into the component).
+	_xp_widget = RarityXPBar.new()
+	vb.add_child(_xp_widget)
 
 	_unit_body_label = Label.new()
 	_unit_body_label.add_theme_font_size_override("font_size", 13)
@@ -843,15 +830,8 @@ func _update_progression_live(unit) -> void:
 		return
 	if _unit_hp_label != null and is_instance_valid(_unit_hp_label):
 		_unit_hp_label.text = "HP: %d/%d" % [maxi(unit.current_hp, 0), unit.max_hp]
-	if _unit_xp_bar != null and is_instance_valid(_unit_xp_bar):
-		if unit.is_max_level():
-			_unit_xp_bar.max_value = 1.0
-			_unit_xp_bar.value = 1.0
-		else:
-			_unit_xp_bar.max_value = float(maxi(unit.xp_to_next(), 1))
-			_unit_xp_bar.value = float(unit.xp)
-	if _unit_xp_label != null and is_instance_valid(_unit_xp_label):
-		_unit_xp_label.text = "Max level" if unit.is_max_level() else "XP: %d / %d" % [unit.xp, unit.xp_to_next()]
+	if _xp_widget != null and is_instance_valid(_xp_widget):
+		_xp_widget.set_progress(unit.level, unit.xp, unit.xp_to_next(), unit.is_max_level())
 	if _unit_body_label != null and is_instance_valid(_unit_body_label):
 		_unit_body_label.text = _progression_body_text(unit)
 

@@ -38,6 +38,8 @@ var _map_opt: OptionButton = null
 var _grid: TDMapGrid = null
 ## The left-hand tools sidebar (paint tool, colors, textures, map settings).
 var _tools: TDMapToolsPanel = null
+## The right-hand wave editor (creep faction + per-wave creep groups).
+var _wave_editor: TDWaveEditorPanel = null
 var _status: Label = null
 var _file_dialog: FileDialog = null
 
@@ -97,8 +99,12 @@ func _build_ui() -> void:
 	_tools.name_changed.connect(_on_name_changed)
 	body.add_child(_tools)
 
-	# Right: the grid.
+	# Middle: the grid.
 	body.add_child(_grid)
+
+	# Right: the wave editor (creep faction + per-wave creep groups).
+	_wave_editor = TDWaveEditorPanel.new()
+	body.add_child(_wave_editor)
 
 
 ## Builds the editor's outer container and returns the node the content VBox should be parented to.
@@ -227,6 +233,9 @@ func _load_map(level_id: StringName) -> void:
 	# Reflect settings into the tools panel.
 	_tools.bind(_def, _grid)
 	_tools.reflect()
+	# Reflect the wave table + creep faction into the wave editor (normalizes legacy flat waves).
+	if _wave_editor != null:
+		_wave_editor.bind(_def)
 	_refresh_path_markers()
 	_set_status("")
 	_grid.queue_redraw()

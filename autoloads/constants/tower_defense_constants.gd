@@ -16,6 +16,28 @@ const _Core = preload("res://autoloads/constants/core_enums.gd")
 const RANGE_MELEE_CELLS: float = 2.0
 const RANGE_RANGED_CELLS: float = 3.5
 const RANGE_SPELL_CELLS: float = 5.0
+## DEFENSE stance trades reach for control: a defending tower covers only HALF its attack-type range
+## (the range ring + the engine's targeting both honour this, so flipping a tower live shrinks its ring).
+const DEFENSE_RANGE_MULT: float = 0.5
+
+# --- Tower leveling (per-tower XP progression, mirrors Empire Icon's unit levels) -----------
+## Towers level 1→4 on the rarity ladder (Common→Exotic) by EARNING XP in the field — dealing damage
+## and landing the killing blow — never by paying Essence. Each level above 1 multiplies the tower's
+## per-hit damage by +DAMAGE_BONUS (so a level-4 tower deals +45%). The rarity-coloured XP bar (the
+## shared RarityXPBar) surfaces it in the tower's info popup, and a level-up floats a tier-coloured note.
+const TOWER_MAX_LEVEL: int = 4
+## XP needed to advance FROM a (1-based) level. Past the cap there's no next level (treated as maxed).
+const TOWER_XP_TO_NEXT: Dictionary = {
+	1: 100,
+	2: 250,
+	3: 500,
+}
+## Per-hit damage bonus per tower level above 1 (additive fraction): +15% each, +45% at level 4.
+const TOWER_LEVEL_DAMAGE_BONUS: float = 0.15
+## XP a tower banks per point of damage it inflicts (1 XP per 10 damage, via a fractional accumulator).
+const TOWER_XP_PER_DAMAGE: float = 0.1
+## XP a tower banks for the killing blow on a creep (a "last hit").
+const TOWER_XP_PER_KILL: int = 10
 
 # --- Fire cadence --------------------------------------------------------------------------
 ## Base fire cooldown (seconds) at card speed 1, before the per-type and speed adjustments.

@@ -48,6 +48,10 @@ var _status_value: Label = null
 var _atk_heading: Label = null
 var _def_heading: Label = null
 var _kills_value: Label = null
+## The shared rarity-coloured level + XP bar for a shown tower, and the level it was built at (a change
+## triggers a full rebuild so the per-stance damage columns pick up the new level multiplier).
+var _xp_widget: RarityXPBar = null
+var _shown_level: int = 0
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,6 +97,8 @@ func display_tower(t: TDTower) -> void:
 	_atk_heading = null
 	_def_heading = null
 	_kills_value = null
+	_xp_widget = null
+	_shown_level = t.level
 	var def: CardDefinition = t.definition
 	if def == null:
 		return
@@ -102,9 +108,11 @@ func display_tower(t: TDTower) -> void:
 
 	# Shared, stance-independent weapon facts (element · attack type · range · splash) above the
 	# columns, since they don't change with stance.
+	# Range is shown per-stance in the columns (DEFENSE covers half), so the shared facts line lists the
+	# stance-independent base reach off the attack type.
 	var facts: PackedStringArray = [
 		TDFormat.element_name(element),
-		"%s · %.1f cells" % [TDFormat.attack_type_name(t.get_attack_type()), t.get_range_cells()],
+		"%s · %.1f cells" % [TDFormat.attack_type_name(t.get_attack_type()), TDTower.range_cells_for(def)],
 	]
 	if t.has_splash():
 		facts.append("splash %d" % t.get_splash_radius_cells())
@@ -131,6 +139,16 @@ func display_tower(t: TDTower) -> void:
 	_rows.add_child(foot_sep)
 	_add_row("Cost", "%d ⬡" % t.get_cost(), Color("#9CE0FF"))
 	_kills_value = _add_row("Kills", str(t.kills), Color("#FFE08A"))
+
+	# Per-tower progression: the shared rarity-coloured level + XP bar (earned by dealing damage and
+	# landing killing blows). Its level / XP captions live inside the component.
+	var xp_sep: HSeparator = HSeparator.new()
+	xp_sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rows.add_child(xp_sep)
+	_xp_widget = RarityXPBar.new()
+	_rows.add_child(_xp_widget)
+	_xp_widget.set_progress(t.level, t.xp, t.xp_to_next(), t.is_max_level())
+
 	_add_keywords(def.keywords)
 	_update_tower_active(t)
 
@@ -140,8 +158,15 @@ func display_tower(t: TDTower) -> void:
 func update_tower_dynamic(t: TDTower) -> void:
 	if t == null:
 		return
+	# A level-up changes the per-stance damage columns (level multiplier folds into damage_for_stance),
+	# so rebuild the whole tower view when the level moves; otherwise just refresh the live fields.
+	if t.level != _shown_level:
+		display_tower(t)
+		return
 	if _kills_value != null:
 		_kills_value.text = str(t.kills)
+	if _xp_widget != null and is_instance_valid(_xp_widget):
+		_xp_widget.set_progress(t.level, t.xp, t.xp_to_next(), t.is_max_level())
 	_update_tower_active(t)
 
 ## Builds one stance column (a bordered PanelContainer) for stance `s` and returns its heading Label
@@ -184,8 +209,9 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# Per-stance stats: damage, shield, fire rate, and the damage-triangle special (stun/crit).
+	# Per-stance stats: damage, range (DEFENSE = half), shield, fire rate, and the special (stun/crit).
 	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_FONT_SIZE)
+	_add_row_to(col, "RNG", "%.1f" % t.range_cells_for_stance(s), Color("#9CE0FF"), COL_ROW_FONT_SIZE)
 	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_FONT_SIZE)
 	var cd: float = t.cooldown_for_stance(s)
 	var rate: String = ("%.2f/s" % (1.0 / cd)) if cd > 0.0 else "—"
@@ -233,6 +259,8 @@ func display_creep(e: TDEnemy) -> void:
 	_atk_heading = null
 	_def_heading = null
 	_kills_value = null
+	_xp_widget = null  # freed by _clear_rows below (it lived under _rows)
+	_shown_level = 0
 	var inst: TCGCardInstance = e.inst
 	if inst == null or inst.definition == null:
 		return
