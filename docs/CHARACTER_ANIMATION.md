@@ -60,6 +60,7 @@ ten are byte-for-byte unaffected.
 |--------|------|
 | `humanoid_clip_map.gd` | `HumanoidClipMap` — maps **logical states** (`IDLE`/`WALK`/`RUN`/`ROLL`/`ATTACK`/…) to the rig's **actual clip names** by fuzzy keyword match + caller overrides + fallback chains. The rig-agnostic layer. |
 | `humanoid_animator.gd` | `HumanoidAnimator` — the driver. Discovers the model's `AnimationPlayer`/`Skeleton3D`, plays/crossfades clips from a per-frame `tick()`, fires one-shot actions, holds death, and can hot-merge supplemental clip libraries. **This is the component both the overworld and minigames use.** |
+| `character_motor.gd` | `CharacterMotor` — the **shared locomotion core** for any `CharacterBody3D` humanoid (see §below). Walk / sprint / crouch / jump / dodge-roll / asymmetric-gravity + slope/floor-snap + facing (movement- or aim-mode) + `HumanoidAnimator` driving, with injected stamina hooks. Used by the overworld player **and** the Icon Arena shooter pawn. |
 | `humanoid_ik.gd` | `HumanoidIK` — optional head look-at + two-bone foot placement, wired by bone name, **off by default**. |
 | `humanoid_attachments.gd` | `HumanoidAttachments` — builds `BoneAttachment3D` mount points on the skeleton (hand/head/chest/…) so worn equipment follows the animated bones. |
 | `humanoid_body_mask.gd` | `HumanoidBodyMask` — hides the base body's below-neck skin while a full outfit is worn (swaps the single body-skin mesh for one clipped at the rig's neck line) so the body can't poke through the cloth. Replaces the old `OUTFIT_GROW` cloth-inflation hack; pairs with `shared/util/skinned_mesh_util.gd`. |
@@ -75,6 +76,38 @@ directly and scales `speed_scale` to movement: this is path-unambiguous, never p
 speed per clip. Upgrading the **ground-locomotion sub-state** to an `AnimationNodeBlendSpace1D` for a
 true simultaneous walk⇄run blend is an isolated future enhancement that does **not** change the
 `HumanoidAnimator` public API (see §8).
+
+### Shared locomotion (`CharacterMotor`)
+
+`HumanoidAnimator` animates; `CharacterMotor` (`shared/3d/character_motor.gd`, RefCounted) **moves**.
+It is the reusable body-locomotion half — extracted from the overworld player so the same feel backs
+both the overworld and the Icon Arena shooter pawn. A caller owns one and drives it from its own
+`_physics_process`:
+
+```gdscript
+# Wiring (once). facing_node = the node turned to face movement/aim; crouch_node = the model to squash
+# (null = no squash; never the body when the body is the facing node — scaling it squashes the collider).
+motor.setup(body: CharacterBody3D, facing_node: Node3D, animator: HumanoidAnimator, crouch_node := null)
+motor.facing_mode = CharacterMotor.FacingMode.MOVEMENT   # overworld: turn toward travel
+# motor.facing_mode = CharacterMotor.FacingMode.AIM       # shooter: face aim_yaw + strafe
+motor.get_stamina  = func() -> int: ...                   # default: unlimited (arcade)
+motor.spend_stamina = func(n: int) -> bool: ...           # overworld → PlayerVitals
+
+# Per frame:
+motor.aim_yaw = camera_yaw          # AIM mode only
+motor.sitting = mounted             # context flags relayed to the animator
+motor.speed_mult = 0.5              # transient caller-modelled slow (e.g. wading)
+motor.step(world_move_dir, sprint, crouch, jump_pressed, delta)   # gravity/jump/roll/move/rotate/slide
+motor.sync_animator(delta)          # drive the HumanoidAnimator (call after any movement path)
+# One-shots: motor.try_roll(dir) (stamina-gated, locks movement for roll_duration); is_rolling().
+```
+
+Tuning fields (`move_speed`, `sprint_multiplier`, `gravity`/`fall_gravity_mult`, `jump_velocity`,
+`crouch_*`, `roll_*`, `rotation_speed`, floor config) default to the overworld's hand-tuned constants.
+`world_move_dir` is the caller's already-resolved camera-relative direction (the overworld uses its
+camera gimbal; the shooter the aim yaw), keeping the motor camera-agnostic. Game-specific systems
+(water/horse/fly/camera, weapons) stay in the caller. See `ICON_BRAWL_ARENA.md` (shooter) and
+`FESTQUEST_2027.md` (overworld) for each integration.
 
 ---
 

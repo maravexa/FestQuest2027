@@ -149,15 +149,15 @@ var _underwater_depth: float = 0.0        # how far the head sits below the surf
 ## diving under, false on surfacing. A screen-tint consumer (OverworldHUD) reads underwater_depth()
 ## each frame for the fade intensity; this signal is the bounded enter/exit event.
 signal underwater_changed(submerged: bool, depth: float)
-var _sprint_accum: float = 0.0            # fractional sprint-stamina spend carried between frames
-var _crouching: bool = false              # crouch pose active (half height, half speed)
+# Shared locomotion core: the CharacterMotor owns walk / sprint / crouch / jump / dodge-roll / gravity
+# and drives the animator — the SAME component the Icon Arena shooter pawn uses. The overworld feeds it
+# a camera-relative move direction each frame and layers water / horse / fly / camera on top.
+var _motor: CharacterMotor = null
 # Animation rig — drives the GLB body's baked clips (idle/walk/run/roll/…) from movement state. Null
 # for the procedural placeholder body (which renders unanimated). _ik is the optional IK rig (head
-# look-at + foot placement), off by default. _roll_timer / _roll_dir drive the active dodge roll.
+# look-at + foot placement), off by default.
 var _animator: HumanoidAnimator = null
 var _ik: HumanoidIK = null
-var _roll_timer: float = 0.0
-var _roll_dir: Vector3 = Vector3.FORWARD
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -195,6 +195,7 @@ func _ready() -> void:
 	camera_gimbal.rotation.y = PI / 2.0
 
 	_build_player_model()
+	_setup_motor()
 
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
@@ -221,6 +222,41 @@ func _build_player_model() -> void:
 	_ik = null
 	if _animator != null and _animator.get_skeleton() != null:
 		_ik = HumanoidIK.attach(_animator.get_skeleton())
+	# Keep the motor driving the freshly-built animator (on a character rebuild the model node persists,
+	# so only the animator changes). Null before _setup_motor runs the first time (handled there).
+	if _motor != null:
+		_motor.animator = _animator
+
+
+## Build + configure the shared locomotion motor in MOVEMENT facing mode (the body never rotates — the
+## motor turns PlayerModel toward the travel direction, and squashes the same model on crouch). The
+## constant feel is mirrored from this controller's tuning constants (kept as the single source of
+## truth); state-dependent knobs (mounted / wading speeds) are set per-frame in _configure_motor_for_context.
+func _setup_motor() -> void:
+	_motor = CharacterMotor.new()
+	_motor.facing_mode = CharacterMotor.FacingMode.MOVEMENT
+	_motor.move_speed = MOVE_SPEED
+	_motor.sprint_multiplier = SPRINT_MULTIPLIER
+	_motor.sprint_stamina_drain = SPRINT_STAMINA_DRAIN
+	_motor.gravity = GRAVITY
+	_motor.fall_gravity_mult = FALL_GRAVITY_MULT
+	_motor.jump_velocity = JUMP_VELOCITY
+	_motor.jump_stamina_cost = JUMP_STAMINA_COST
+	_motor.crouch_speed_mult = CROUCH_SPEED_MULT
+	_motor.crouch_model_scale = CROUCH_MODEL_SCALE
+	_motor.crouch_model_drop = CROUCH_MODEL_DROP
+	_motor.roll_speed = ROLL_SPEED
+	_motor.roll_duration = ROLL_DURATION
+	_motor.roll_stamina_cost = ROLL_STAMINA_COST
+	_motor.rotation_speed = ROTATION_SPEED
+	_motor.floor_max_angle_deg = FLOOR_MAX_ANGLE
+	_motor.floor_snap_length = FLOOR_SNAP_LENGTH
+	# Sprinting / jumping / rolling spend the overworld's PlayerVitals stamina (the shooter, with no
+	# vitals system, leaves these hooks at their unlimited defaults).
+	_motor.get_stamina = func() -> int: return PlayerVitals.current_stamina
+	_motor.spend_stamina = func(amount: int) -> bool: return PlayerVitals.spend_stamina(amount)
+	# Facing + crouch-squash node is the PlayerModel; the CharacterBody3D (self) is the physics body.
+	_motor.setup(self, player_model, _animator, player_model)
 
 ## Rebuilds the player model when the chosen character changes (PlayerCharacter.selection_changed):
 ## clears the old body, builds the new one, and re-applies the worn equipment.
@@ -398,93 +434,42 @@ func _physics_process(delta: float) -> void:
 		_breath_accum = 0.0
 		_set_underwater(false, 0.0)
 
-	# Crouch: half height + half speed. Skipped while mounted (and forced off on mount) so the
-	# squash/drop never fights the horse-seat model lift. Driven by the held crouch action.
-	_update_crouch(Input.is_action_pressed("crouch") and _mounted_horse == null)
-
-	# Dodge roll: start a quick grounded evade on the dodge key (on foot, costs stamina).
-	if _roll_timer <= 0.0 and Input.is_action_just_pressed("dodge_roll") \
+	# Dodge roll: start a quick grounded evade on the dodge key (on foot, costs stamina). The shared
+	# motor owns the roll (and spends the stamina); _roll_direction() supplies the camera-relative heading.
+	if not _motor.is_rolling() and Input.is_action_just_pressed("dodge_roll") \
 			and is_on_floor() and _mounted_horse == null and not _swimming:
-		_try_start_roll()
+		_motor.try_roll(_roll_direction())
 
-	# While a dodge roll is active, lock horizontal movement to the roll direction (still applying
-	# gravity) and let the animator hold the roll clip — bypassing the normal input-driven movement.
-	if _roll_timer > 0.0:
-		_roll_timer -= delta
-		if not is_on_floor():
-			velocity.y -= GRAVITY * delta
-		velocity.x = _roll_dir.x * ROLL_SPEED
-		velocity.z = _roll_dir.z * ROLL_SPEED
-		move_and_slide()
-		_drive_animator(delta)
-		return
-
-	# Gravity — falling pulls harder than rising (FALL_GRAVITY_MULT) so the jump doesn't float.
-	if not is_on_floor():
-		var g := GRAVITY
-		if velocity.y < 0.0:
-			g *= FALL_GRAVITY_MULT
-		velocity.y -= g * delta
-	# Jump: only from the ground (no double / air jumps), and spends stamina — no jump when the
-	# pool is too low (spend_stamina spends nothing and returns false). Build-mode fly handles
-	# Space itself (and returns above), so there's no collision.
-	elif Input.is_action_just_pressed("jump") and PlayerVitals.spend_stamina(JUMP_STAMINA_COST):
-		velocity.y = JUMP_VELOCITY
-
-	# Read WASD / arrows (shared with the fly path).
+	# Resolve the camera-relative move direction (the motor is camera-agnostic, so this stays here).
 	var input_dir := _read_move_input()
-
+	var move_dir := Vector3.ZERO
 	if input_dir.length_squared() > 0.01:
-		# Movement is always camera-relative
 		var forward := -camera_gimbal.global_basis.z
 		forward.y = 0.0
 		forward = forward.normalized()
 		var right := camera_gimbal.global_basis.x
 		right.y = 0.0
 		right = right.normalized()
-
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
-		var move_dir := (forward * (-input_dir.y) + right * input_dir.x).normalized()
+		move_dir = (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-		# Sprint: hold the (rebindable) sprint action to move at SPRINT_MULTIPLIER× speed — but
-		# sprinting burns stamina, and once the pool is empty (or while crouched) you drop back to
-		# a walk. While mounted the horse gallops at MOUNT_SPRINT_MULT× (vs MOUNT_WALK_MULT× at a
-		# walk), the gallop spending the rider's stamina the same way.
-		var wants_sprint := Input.is_action_pressed("sprint")
-		var can_sprint := wants_sprint and not _crouching and PlayerVitals.current_stamina > 0
-		var speed := MOVE_SPEED
-		if _mounted_horse != null:
-			if can_sprint:
-				speed = MOVE_SPEED * MOUNT_SPRINT_MULT
-				_spend_sprint_stamina(MOUNT_SPRINT_STAMINA_DRAIN, delta)
-			else:
-				speed = MOVE_SPEED * MOUNT_WALK_MULT
-				_sprint_accum = 0.0
-		elif can_sprint:
-			speed *= SPRINT_MULTIPLIER
-			_spend_sprint_stamina(SPRINT_STAMINA_DRAIN, delta)
-		else:
-			_sprint_accum = 0.0
+	# Hand the frame to the shared motor: it applies crouch (squash + speed), sprint (stamina-gated),
+	# crouch/wade/mount speed via the context knobs, gravity + jump, the roll, model rotation, and
+	# move_and_slide. The overworld layers the horse-seat carry + auto-center camera on top below.
+	_configure_motor_for_context()
+	var want_crouch := Input.is_action_pressed("crouch") and _mounted_horse == null
+	var jump_pressed := Input.is_action_just_pressed("jump")
+	_motor.step(move_dir, Input.is_action_pressed("sprint"), want_crouch, jump_pressed, delta)
 
-		# Crouching halves speed (applied after sprint so it always wins). On foot only.
-		if _crouching and _mounted_horse == null:
-			speed *= CROUCH_SPEED_MULT
+	# A roll owns the body for its duration — skip the auto-center + horse carry (mirrors the old
+	# early-return while the roll plays out).
+	if _motor.is_rolling():
+		_drive_animator(delta)
+		return
 
-		# Wading through shallow water drags the player down to a slow walk.
-		if _in_water and _mounted_horse == null:
-			speed *= WADE_SPEED_MULT
-
-		velocity.x = move_dir.x * speed
-		velocity.z = move_dir.z * speed
-
-		# Rotate PlayerModel to face movement direction (CharacterBody3D itself never rotates)
-		var target_angle := atan2(move_dir.x, move_dir.z)
-		player_model.rotation.y = lerp_angle(
-			player_model.rotation.y, target_angle, ROTATION_SPEED * delta
-		)
-
-		# --- Auto-center: only after sustained steady movement ---
-		# Skipped in RTS mode, where the camera orientation is intentionally fixed.
+	# --- Auto-center: only after sustained steady movement (reads the model yaw the motor just set) ---
+	# Skipped in RTS mode, where the camera orientation is intentionally fixed.
+	if move_dir.length_squared() > 0.0:
 		if _camera_mode == CameraMode.ORBIT and _mouse_cooldown <= 0.0:
 			# Check if the player's heading has been stable (not turning)
 			var yaw_rate: float = abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
@@ -501,11 +486,8 @@ func _physics_process(delta: float) -> void:
 			_steady_move_timer = 0.0
 			_auto_center_active = false
 	else:
-		velocity.x = 0.0
-		velocity.z = 0.0
 		_steady_move_timer = 0.0
 		_auto_center_active = false
-		_sprint_accum = 0.0
 
 	# Apply auto-center rotation separately
 	if _auto_center_active:
@@ -514,8 +496,6 @@ func _physics_process(delta: float) -> void:
 			player_model.rotation.y,
 			AUTO_CENTER_SPEED * delta
 		)
-
-	move_and_slide()
 
 	# Carry the ridden horse: seat it on the ground under the rider, facing the rider's heading.
 	if _mounted_horse != null and is_instance_valid(_mounted_horse):
@@ -527,6 +507,27 @@ func _physics_process(delta: float) -> void:
 		_dismount()
 
 	_drive_animator(delta)
+
+
+## Sets the motor's per-frame, state-dependent tuning before stepping it: mounted (horse gallop speeds,
+## crouch suppressed, sitting pose) or on foot (normal speeds, wading slowdown). Expresses the horse's
+## "walk MOUNT_WALK_MULT× / gallop MOUNT_SPRINT_MULT×" as a higher base speed with the sprint multiplier
+## scaled to land the gallop on MOUNT_SPRINT_MULT×. The constant feel was set once in _setup_motor.
+func _configure_motor_for_context() -> void:
+	if _mounted_horse != null:
+		_motor.move_speed = MOVE_SPEED * MOUNT_WALK_MULT
+		_motor.sprint_multiplier = MOUNT_SPRINT_MULT / MOUNT_WALK_MULT
+		_motor.sprint_stamina_drain = MOUNT_SPRINT_STAMINA_DRAIN
+		_motor.speed_mult = 1.0
+		_motor.allow_crouch = false
+		_motor.sitting = true
+	else:
+		_motor.move_speed = MOVE_SPEED
+		_motor.sprint_multiplier = SPRINT_MULTIPLIER
+		_motor.sprint_stamina_drain = SPRINT_STAMINA_DRAIN
+		_motor.speed_mult = WADE_SPEED_MULT if _in_water else 1.0
+		_motor.allow_crouch = true
+		_motor.sitting = false
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -667,28 +668,6 @@ func _read_move_input() -> Vector2:
 	return input_dir.normalized()
 
 
-## Spends sprint stamina at `rate` per second, carrying the fractional remainder between frames so
-## a small per-frame cost isn't lost to int truncation. Drives both on-foot sprinting and the horse
-## gallop; the caller gates this on having stamina to spend.
-func _spend_sprint_stamina(rate: float, delta: float) -> void:
-	_sprint_accum += rate * delta
-	var whole: int = int(_sprint_accum)
-	if whole > 0:
-		_sprint_accum -= float(whole)
-		PlayerVitals.spend_stamina(whole)
-
-
-## Applies or clears the crouch pose: squashes the player model to half height and drops it so the
-## feet stay on the ground, and records the state so the movement code halves the speed. No-op when
-## the state is unchanged.
-func _update_crouch(want_crouch: bool) -> void:
-	if want_crouch == _crouching:
-		return
-	_crouching = want_crouch
-	player_model.scale.y = CROUCH_MODEL_SCALE if want_crouch else 1.0
-	player_model.position.y = CROUCH_MODEL_DROP if want_crouch else 0.0
-
-
 ## Casts a spell: spends a fixed chunk of magic, fizzling (spending nothing) when the pool is too
 ## low. Stub — the spell's projectile / buff effect lands in a later pass; spending magic now makes
 ## the blue pool live and drives the HUD's magic bar. On a successful cast the animator plays the cast
@@ -739,29 +718,15 @@ func _process_fly(delta: float) -> void:
 ## ticks foot IK when enabled. Called from every movement path (ground / swim / fly / roll). No-op for
 ## the procedural placeholder body, which has no animator.
 func _drive_animator(delta: float) -> void:
-	if _animator == null:
+	if _motor == null:
 		return
-	_animator.set_crouching(_crouching)
-	_animator.set_swimming(_swimming)
-	_animator.set_sitting(_mounted_horse != null)
-	var planar: float = Vector2(velocity.x, velocity.z).length()
-	_animator.tick(planar, is_on_floor(), velocity.y, delta)
+	# The motor relays the crouch/swim/sit flags to the animator and ticks it from the body velocity;
+	# the overworld owns the swim/sit context, so set those before driving. IK ticks after the animator.
+	_motor.swimming = _swimming
+	_motor.sitting = _mounted_horse != null
+	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)
-
-
-## Begins a dodge roll if there's stamina for it: spends stamina, snaps the model to the roll
-## direction, starts the roll timer, and fires the roll action on the animator (locked for the roll
-## duration). Gated by the caller to on-foot, grounded, non-swimming states.
-func _try_start_roll() -> void:
-	if not PlayerVitals.spend_stamina(ROLL_STAMINA_COST):
-		return
-	var dir: Vector3 = _roll_direction()
-	_roll_dir = dir
-	_roll_timer = ROLL_DURATION
-	player_model.rotation.y = atan2(dir.x, dir.z)
-	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ROLL, ROLL_DURATION)
 
 
 ## The horizontal direction a roll should travel: the camera-relative move input when one is held,
@@ -992,9 +957,11 @@ func is_mounted() -> bool:
 func _mount(horse: Node3D) -> void:
 	if _mounted_horse != null or horse == null or not is_instance_valid(horse):
 		return
-	# Stand up before mounting so the crouch squash/drop doesn't fight the horse-seat model lift.
-	if _crouching:
-		_update_crouch(false)
+	# Stand up before mounting so the crouch squash/drop doesn't fight the horse-seat model lift. The
+	# motor writes the model squash only on a crouch toggle, so cancelling it here keeps the mount lift
+	# (which also writes player_model.position.y) from being clobbered by a later un-squash.
+	if _motor != null:
+		_motor.cancel_crouch()
 	_mounted_horse = horse
 	player_model.position.y += MOUNT_MODEL_LIFT
 	if horse.has_method("on_mounted"):

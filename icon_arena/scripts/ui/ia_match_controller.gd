@@ -34,6 +34,11 @@ var _pause_overlay: Control = null
 var _ended: bool = false
 var _ended_won: bool = false
 
+## Camera perspective (third- vs first-person), flipped from the pause-menu Perspective toggle.
+var _view_mode: IATPSCameraRig.ViewMode = IATPSCameraRig.ViewMode.THIRD_PERSON
+## The hold-TAB scoreboard overlay while a key is held; null otherwise.
+var _scoreboard: Control = null
+
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -78,6 +83,7 @@ func setup(cfg: Dictionary) -> void:
 	add_child(_input)
 	_input.setup(_world.player_pawn, _rig)
 	_input.set_active(true)
+	_apply_view_mode()
 
 	if _world.player_pawn != null:
 		_world.player_pawn.fired.connect(_on_player_fired)
@@ -273,7 +279,8 @@ func _map_id_value() -> StringName:
 func _show_pause_menu() -> void:
 	if _pause_overlay != null:
 		return
-	# Release mouse capture + freeze the world while paused.
+	# Drop the scoreboard if it was up, release mouse capture, and freeze the world while paused.
+	_hide_scoreboard()
 	if _input != null:
 		_input.set_active(false)
 	if _world != null:
@@ -312,6 +319,13 @@ func _show_pause_menu() -> void:
 	resume.pressed.connect(_resume_from_pause)
 	vb.add_child(resume)
 
+	# Perspective toggle (third- ⇄ first-person), per the Icon Arena brief.
+	var perspective := _make_menu_button(_perspective_label())
+	perspective.pressed.connect(func() -> void:
+		_toggle_view_mode()
+		perspective.text = _perspective_label())
+	vb.add_child(perspective)
+
 	var theme := _make_menu_button("Theme")
 	theme.pressed.connect(func() -> void: ThemeEditor.open_for(&"arena_play", self))
 	vb.add_child(theme)
@@ -331,6 +345,129 @@ func _resume_from_pause() -> void:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT
 	if _input != null:
 		_input.set_active(true)
+
+
+# ---------------------------------------------------------------------------
+# Perspective (third- / first-person)
+# ---------------------------------------------------------------------------
+
+func _perspective_label() -> String:
+	return "View: First-Person" if _view_mode == IATPSCameraRig.ViewMode.FIRST_PERSON else "View: Third-Person"
+
+
+func _toggle_view_mode() -> void:
+	if _view_mode == IATPSCameraRig.ViewMode.THIRD_PERSON:
+		_view_mode = IATPSCameraRig.ViewMode.FIRST_PERSON
+	else:
+		_view_mode = IATPSCameraRig.ViewMode.THIRD_PERSON
+	_apply_view_mode()
+
+
+## Push the current perspective to the camera rig and hide the local model in first-person (so the
+## camera at the eyes isn't looking through the operative's own head).
+func _apply_view_mode() -> void:
+	if _rig != null:
+		_rig.set_view_mode(_view_mode)
+	if _world != null and _world.player_pawn != null:
+		_world.player_pawn.set_model_visible(_view_mode == IATPSCameraRig.ViewMode.THIRD_PERSON)
+
+
+# ---------------------------------------------------------------------------
+# Scoreboard (hold TAB)
+# ---------------------------------------------------------------------------
+
+## TAB is a hold-to-view scoreboard: shown while the key is down, hidden on release. Handled in _input
+## (before the UI focus system) and marked handled so TAB doesn't walk focus between controls.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventKey) or (event as InputEventKey).echo:
+		return
+	var key := event as InputEventKey
+	if key.keycode != KEY_TAB:
+		return
+	if key.pressed:
+		_show_scoreboard()
+	else:
+		_hide_scoreboard()
+	get_viewport().set_input_as_handled()
+
+
+func _show_scoreboard() -> void:
+	if _scoreboard != null or _world == null or _pause_overlay != null or _ended:
+		return
+	var pawns: Array[IAPawn] = _world.all_pawns()
+	pawns.sort_custom(func(a: IAPawn, b: IAPawn) -> bool: return a.kills > b.kills)
+
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+	_scoreboard = overlay
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-220.0, -180.0)
+	panel.custom_minimum_size = Vector2(440.0, 0.0)
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	MenuStyle.apply_popup_panel(panel)
+	overlay.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(vb)
+
+	var title := _hud_label(26, Color(0.85, 0.95, 0.7), "SCOREBOARD")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	for p: IAPawn in pawns:
+		vb.add_child(_scoreboard_row(p))
+
+
+## One scoreboard row: the operative's card portrait + name + kill score.
+func _scoreboard_row(p: IAPawn) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var portrait := TextureRect.new()
+	portrait.custom_minimum_size = Vector2(52.0, 52.0)
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex: Texture2D = _portrait_for(p)
+	if tex != null:
+		portrait.texture = tex
+	row.add_child(portrait)
+
+	var name_label := _hud_label(20, Color(0.92, 0.94, 0.98), _pawn_name(p))
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(name_label)
+
+	var score := _hud_label(24, Color(0.95, 0.92, 0.7), str(p.kills))
+	score.custom_minimum_size = Vector2(48.0, 0.0)
+	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(score)
+	return row
+
+
+func _portrait_for(p: IAPawn) -> Texture2D:
+	if p == null or p.definition == null:
+		return null
+	return CardDatabase.get_card_texture(p.definition.id)
+
+
+func _pawn_name(p: IAPawn) -> String:
+	var base: String = p.definition.card_name if p != null and p.definition != null else "Operative"
+	return "%s (You)" % base if p != null and p.is_player else base
+
+
+func _hide_scoreboard() -> void:
+	if _scoreboard == null:
+		return
+	_scoreboard.queue_free()
+	_scoreboard = null
 
 
 func _make_menu_button(text: String) -> Button:
