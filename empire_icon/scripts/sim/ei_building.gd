@@ -106,7 +106,6 @@ var _body: MeshInstance3D = null
 var _outline: MeshInstance3D = null
 var _orig_body_mat: Material = null
 var _construct_mat: ShaderMaterial = null
-var _build_label: Label3D = null
 var _damage_overlay: MeshInstance3D = null
 var _select_ring: MeshInstance3D = null
 ## Translucent faction-colored ring on the ground at the interaction border. Hidden by default; the
@@ -280,15 +279,7 @@ func _begin_construction_visual() -> void:
 		_outline.visible = false
 	if _damage_overlay != null:
 		_damage_overlay.visible = false
-	_build_label = Label3D.new()
-	_build_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_build_label.font_size = 40
-	_build_label.outline_size = 10
-	_build_label.modulate = Color(0.85, 0.95, 1.0)
-	_build_label.fixed_size = true
-	_build_label.no_depth_test = true
-	_build_label.position = Vector3(0.0, _model_height + 1.4, 0.0)
-	add_child(_build_label)
+	# No % text label — the in-world progress donut (orange, _refresh_world_progress) shows build progress.
 	_update_construction_visual()
 
 
@@ -298,8 +289,6 @@ func _update_construction_visual() -> void:
 		_construct_mat.set_shader_parameter("progress", frac)
 	if _skin != null:
 		_skin.scale.y = maxf(frac, 0.001)  # the art rises from the ground as the building is built
-	if _build_label != null:
-		_build_label.text = "%d%%" % int(round(frac * 100.0))
 
 
 func _finish_construction() -> void:
@@ -310,9 +299,6 @@ func _finish_construction() -> void:
 		_body.material_override = _orig_body_mat
 	if _outline != null:
 		_outline.visible = true
-	if _build_label != null:
-		_build_label.queue_free()
-		_build_label = null
 	_construct_mat = null
 	# With authored art, the primitive body/outline stay hidden (the GLB replaces them) and the art
 	# snaps to full height; otherwise the primitive (just un-hidden above) is the finished look.

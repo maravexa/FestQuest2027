@@ -234,8 +234,9 @@ the default HQ (use its popup's "Set as Default HQ").
 
 **Construction is builder-driven** (no autobuild). A placed building starts as a **translucent ghost
 at 1 HP**; every unit (villager / fighter / hero, no cap) told to build it adds **1 progress/sec**.
-As progress climbs, the model **wipes up from the ground** (an inline construction shader) with a
-**% label**, and its HP scales from 1 → full. Per-building labour cost (`EIBuildingDef.build_cost`):
+As progress climbs, the model **wipes up from the ground** (an inline construction shader) — the
+**orange progress donut** over the building shows the % (no separate text label) — and its HP scales
+from 1 → full. Per-building labour cost (`EIBuildingDef.build_cost`):
 command center 100, barracks 30, outpost 25, camp 20, farm 18, tent 15. Damaged buildings fade under
 a **black overlay** (0 → 80 % opacity as HP drops). Research a gear node now takes **20 s**.
 
@@ -577,7 +578,10 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
     collide with the camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera
     ignore those keys while SHIFT is held) or the 1–8 ability keys. **Hovering** a button opens a details
     popup (see "Picture build buttons"). The whole grid is wrapped in a **rarity-tier-bordered panel**
-    (the same civ-tier border as the resource table / profile, recolored by `_update_rarity_borders`).
+    (the same civ-tier border as the resource table / profile, recolored by `_update_rarity_borders`),
+    and that panel's civ-colored **fill also shows through the gaps BETWEEN the buttons** — so every
+    button reads as individually framed by a thick civ-tier border, not just the grid's outer edge
+    (`_make_button_grid_panel_style`; the opaque buttons cover their cells, only the gaps show the fill).
   - **Center cluster** — the **player's profile picture** at the **EXACT center** of the bar (so it lands
     on the screen center): the resource table and the research/level-up panel live in **equal-width
     expanders** flanking the **fixed-width** picture, so it never drifts off-center, and **both flanking
@@ -599,7 +603,8 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   - **God-ability buttons (far RIGHT)** — a **2×4 grid** of card-art buttons (the **FULL widescreen card
     art anchored to the RIGHT**, the **special name spans the bottom edge**), each with an **enlarged hotkey
     number at the top-left** and a greyed-out **circular cooldown countdown** while cooling down, the whole
-    grid wrapped in the same **rarity-tier-bordered panel** as the other bottom-bar sections (see "God
+    grid wrapped in the same **rarity-tier-bordered panel** as the other bottom-bar sections — with the
+    same civ-colored fill showing **between the buttons** so each is individually framed (see "God
     abilities").
 - **Cost captions** are **per-resource colored** (each "N Resource" component green when affordable, red
   when not): inside every build button, and under every economy button (summon, level up, research,

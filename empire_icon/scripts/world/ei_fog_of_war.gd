@@ -123,11 +123,11 @@ func _make_material() -> ShaderMaterial:
 	mat.set_shader_parameter("world_min", Vector2(-half_size, -half_size))
 	mat.set_shader_parameter("world_inv_size", Vector2(1.0 / (2.0 * half_size), 1.0 / (2.0 * half_size)))
 	# Unexplored ground is OPAQUE BLACK (you see nothing until you explore); explored-but-unseen ground
-	# is a translucent GREY haze (the last-seen snapshot shows through, greyed out); ground in current
-	# sight is fully clear.
+	# is a translucent DARK GREY haze (the last-seen snapshot shows through, heavily greyed out); ground
+	# in current sight is fully clear.
 	mat.set_shader_parameter("unexplored_color", Color(0.0, 0.0, 0.0))
-	mat.set_shader_parameter("explored_color", Color(0.34, 0.35, 0.38))
-	mat.set_shader_parameter("explored_alpha", 0.55)
+	mat.set_shader_parameter("explored_color", Color(0.11, 0.12, 0.14))
+	mat.set_shader_parameter("explored_alpha", 0.62)
 	mat.set_shader_parameter("unexplored_alpha", 1.0)
 	return mat
 
@@ -139,8 +139,8 @@ uniform sampler2D vision_tex : filter_linear;
 uniform vec2 world_min;
 uniform vec2 world_inv_size;
 uniform vec3 unexplored_color : source_color = vec3(0.0, 0.0, 0.0);
-uniform vec3 explored_color : source_color = vec3(0.34, 0.35, 0.38);
-uniform float explored_alpha = 0.55;
+uniform vec3 explored_color : source_color = vec3(0.11, 0.12, 0.14);
+uniform float explored_alpha = 0.62;
 uniform float unexplored_alpha = 1.0;
 
 varying vec3 v_world;

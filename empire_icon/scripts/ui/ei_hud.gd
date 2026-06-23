@@ -34,6 +34,9 @@ const CENTER_SIDE_W: float = 170.0
 ## Rarity-tinted borders, recolored to the civ tier (profile picture / resource table / info buttons).
 const PROFILE_BORDER_W: int = 4
 const RARITY_PANEL_BORDER_W: int = 4
+## Gap between buttons in the building / god-ability grids. The grid panel's civ-colored fill shows
+## through these gaps, so this is also the thickness of the civ-tier border BETWEEN buttons.
+const BTN_GRID_SEP: int = 6
 ## Resource-readout font size (the 5-row table flanking the profile picture).
 const RES_FONT_SIZE: int = 18
 ## Height of the translucent name strip along the BOTTOM of a build / ability button.
@@ -306,13 +309,15 @@ func _build_building_grid(parent: Control) -> void:
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_build_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	_build_panel_style = _make_button_grid_panel_style()
 	panel.add_theme_stylebox_override("panel", _build_panel_style)
 	parent.add_child(panel)
 	var grid := GridContainer.new()
 	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	# Separation gaps + the panel's content margin show the civ-colored fill → a thick civ border between
+	# every button (see _make_button_grid_panel_style).
+	grid.add_theme_constant_override("h_separation", BTN_GRID_SEP)
+	grid.add_theme_constant_override("v_separation", BTN_GRID_SEP)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -427,6 +432,16 @@ func _make_rarity_panel_style(width: int) -> StyleBoxFlat:
 	sb.set_border_width_all(width)
 	sb.border_color = Constants.RARITY_COLORS.get(Constants.Rarity.COMMON, Color.WHITE)
 	sb.set_content_margin_all(6)
+	return sb
+
+
+## Panel style for the button GRIDS (building buttons / god abilities): the rarity-tier border PLUS a
+## civ-colored FILL. The buttons are opaque and fill their cells, so only the grid's separation gaps and
+## inner margin show this fill — painting a thick civ-tier border BETWEEN every button to match the outer
+## frame. Recolored (border + fill together) by _update_rarity_borders as the civ levels up.
+func _make_button_grid_panel_style() -> StyleBoxFlat:
+	var sb := _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	sb.bg_color = Constants.RARITY_COLORS.get(Constants.Rarity.COMMON, Color.WHITE)
 	return sb
 
 
@@ -650,13 +665,14 @@ func _build_ability_bar(parent: Control) -> void:
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ability_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	_ability_panel_style = _make_button_grid_panel_style()
 	panel.add_theme_stylebox_override("panel", _ability_panel_style)
 	parent.add_child(panel)
 	var grid := GridContainer.new()
 	grid.columns = 4
-	grid.add_theme_constant_override("h_separation", 6)
-	grid.add_theme_constant_override("v_separation", 6)
+	# Civ-colored fill shows through these gaps → a thick civ border between every ability button.
+	grid.add_theme_constant_override("h_separation", BTN_GRID_SEP)
+	grid.add_theme_constant_override("v_separation", BTN_GRID_SEP)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -825,10 +841,14 @@ func _update_rarity_borders(tier: int) -> void:
 		_res_panel_style.border_color = col
 	if _info_panel_style != null:
 		_info_panel_style.border_color = col
+	# The building / god-ability grids carry a civ-colored FILL too (not just a border): the fill shows
+	# through the inter-button gaps, so recolor border + fill together to keep those dividers on-tier.
 	if _build_panel_style != null:
 		_build_panel_style.border_color = col
+		_build_panel_style.bg_color = col
 	if _ability_panel_style != null:
 		_ability_panel_style.border_color = col
+		_ability_panel_style.bg_color = col
 
 
 # ---------------------------------------------------------------------------
