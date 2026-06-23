@@ -1,0 +1,115 @@
+## IBShieldRing — the blue Smash-style shield bubble drawn around an Icon Brawl fighter.
+##
+## Mirrors EIUnit._make_select_ring's ring-drawing approach (a low-poly TorusMesh + an unshaded
+## material), but here the ring is BLUE and its size encodes the fighter's CURRENT shield: a fighter
+## starts with shield = card.defense (its base), the ring is sized from that, and it SHRINKS as the
+## shield absorbs hits. While the fighter is not being hit the shield slowly REGENERATES back toward
+## full and the ring grows again. At zero shield the ring hides entirely (hits then land on the
+## damage-percent accumulator).
+##
+## Owned by the fighter as a child Node3D. The fighter calls absorb()/regenerate() and the ring keeps
+## its own mesh in sync. Cheap: one torus, rebuilt only when the radius bucket actually changes.
+class_name IBShieldRing
+extends Node3D
+
+## Largest ring radius (at full shield). Scales down to MIN_RADIUS as shield drains.
+const MAX_RADIUS: float = 1.15
+const MIN_RADIUS: float = 0.55
+## Torus tube thickness at full shield (thins as the shield drops, so a low shield reads as a thin ring).
+const MAX_THICKNESS: float = 0.16
+const MIN_THICKNESS: float = 0.05
+## Shield regenerated per second while NOT taking damage (slow — a hit should matter for a while).
+const REGEN_PER_SEC: float = 6.0
+## Seconds after a hit before regeneration resumes (so a combo keeps the shield suppressed).
+const REGEN_DELAY: float = 1.2
+## Blue shield colour (translucent, unshaded — like the EI select ring but blue).
+const SHIELD_COLOR: Color = Color(0.35, 0.65, 1.0, 0.55)
+
+## Base (full) shield from card.defense. Set in configure(); the regen target.
+var max_shield: float = 1.0
+## Current shield value (0 .. max_shield). Drains on hits, regenerates while idle.
+var current_shield: float = 1.0
+## Countdown after a hit before regen resumes.
+var _regen_cd: float = 0.0
+
+var _mesh: MeshInstance3D = null
+var _material: StandardMaterial3D = null
+## Last radius the torus mesh was rebuilt for, so we only regenerate geometry on a visible change.
+var _built_radius: float = -1.0
+
+
+## Configure the shield from the fighter's base defense (shield_base). A defense of 0 still gives a tiny
+## shield so the ring has something to show; the fighter can always be hit once shield drains.
+func configure(shield_base: int) -> void:
+	max_shield = float(maxi(shield_base, 1))
+	current_shield = max_shield
+	_ensure_mesh()
+	_rebuild_for_shield()
+
+
+func _ensure_mesh() -> void:
+	if _mesh != null:
+		return
+	_mesh = MeshInstance3D.new()
+	_mesh.position = Vector3(0.0, 0.9, 0.0)  # centred on the fighter's torso
+	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_material = StandardMaterial3D.new()
+	_material.albedo_color = SHIELD_COLOR
+	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mesh.material_override = _material
+	add_child(_mesh)
+
+
+## Absorb `amount` of incoming damage into the shield, returning the OVERFLOW that the shield could not
+## soak (which the fighter then routes to its damage-percent accumulator). Each absorb suppresses regen
+## for REGEN_DELAY so a sustained beating keeps the shield down.
+func absorb(amount: float) -> float:
+	if amount <= 0.0:
+		return 0.0
+	_regen_cd = REGEN_DELAY
+	var soaked: float = minf(amount, current_shield)
+	current_shield -= soaked
+	_rebuild_for_shield()
+	return amount - soaked
+
+
+## True while the shield still has charge (the ring is showing / soaking hits).
+func has_shield() -> bool:
+	return current_shield > 0.01
+
+
+## Advance regeneration: after the post-hit delay elapses, the shield refills toward max at REGEN_PER_SEC.
+func tick(delta: float) -> void:
+	if _regen_cd > 0.0:
+		_regen_cd -= delta
+		return
+	if current_shield < max_shield:
+		current_shield = minf(max_shield, current_shield + REGEN_PER_SEC * delta)
+		_rebuild_for_shield()
+
+
+## Resize / show-hide the ring for the current shield fraction. Rebuilds the torus only when the radius
+## bucket actually changes (so per-frame regen doesn't churn meshes).
+func _rebuild_for_shield() -> void:
+	_ensure_mesh()
+	var frac: float = clampf(current_shield / maxf(max_shield, 0.001), 0.0, 1.0)
+	_mesh.visible = frac > 0.01
+	if not _mesh.visible:
+		return
+	var radius: float = lerpf(MIN_RADIUS, MAX_RADIUS, frac)
+	# Only rebuild the mesh on a meaningful radius change (~2% of the range).
+	if absf(radius - _built_radius) < 0.012:
+		return
+	_built_radius = radius
+	var thickness: float = lerpf(MIN_THICKNESS, MAX_THICKNESS, frac)
+	var torus := TorusMesh.new()
+	torus.inner_radius = maxf(radius - thickness, 0.02)
+	torus.outer_radius = radius + thickness
+	torus.rings = 16
+	torus.ring_segments = 6
+	_mesh.mesh = torus
+	# Fade the ring out a touch as it weakens so a near-broken shield reads as faint.
+	if _material != null:
+		_material.albedo_color = Color(SHIELD_COLOR.r, SHIELD_COLOR.g, SHIELD_COLOR.b, 0.20 + 0.45 * frac)

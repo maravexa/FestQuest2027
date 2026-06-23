@@ -26,6 +26,8 @@ const CONTEXTS: Array[StringName] = [
 	&"tcg_menu", &"tcg_play", &"tcg_profile",
 	&"td_menu", &"td_play", &"td_profile",
 	&"empire_menu", &"empire_play", &"empire_profile",
+	&"arena_menu", &"arena_play", &"arena_profile",
+	&"brawl_menu", &"brawl_play", &"brawl_profile",
 ]
 
 ## Display names for the editor dropdown.
@@ -41,6 +43,12 @@ const CONTEXT_NAMES: Dictionary = {
 	&"empire_menu": "Empire Icon — Menus",
 	&"empire_play": "Empire Icon — Play",
 	&"empire_profile": "Empire Icon — Profile Bar",
+	&"arena_menu": "Icon Arena — Menus",
+	&"arena_play": "Icon Arena — Play",
+	&"arena_profile": "Icon Arena — Profile Bar",
+	&"brawl_menu": "Icon Brawl — Menus",
+	&"brawl_play": "Icon Brawl — Play",
+	&"brawl_profile": "Icon Brawl — Profile Bar",
 }
 
 ## Per-menu-context TITLE WORDS — the heading glyph-tiles each mini-game menu shows, with the
@@ -62,6 +70,16 @@ const TITLE_WORDS: Dictionary = {
 	&"empire_menu": [
 		{"text": "EMPIRE", "color": Color("#E0C341"), "outline": Color("#6B5A12")},
 		{"text": "ICON", "color": Color("#3FE0B0"), "outline": Color(1, 1, 1, 1)},
+	],
+	# ICON in the Icons & Minions purple/gold; ARENA in green.
+	&"arena_menu": [
+		{"text": "ICON", "color": Color("#8E44AD"), "outline": Color("#FFD24A")},
+		{"text": "ARENA", "color": Color("#2ECC71"), "outline": Color(1, 1, 1, 1)},
+	],
+	# ICON in the Icons & Minions purple/gold; BRAWL in orange.
+	&"brawl_menu": [
+		{"text": "ICON", "color": Color("#8E44AD"), "outline": Color("#FFD24A")},
+		{"text": "BRAWL", "color": Color("#E67E22"), "outline": Color(1, 1, 1, 1)},
 	],
 }
 

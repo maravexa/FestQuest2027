@@ -1,0 +1,121 @@
+## IBStageLibrary — the Icon Brawl stage catalogue.
+##
+## Mirrors EILibrary / TDLevelLibrary's "code default + saved .tres" pattern: it always offers at least
+## one code-built stage (so the bootstrap runs with no authored assets), then layers any .tres stages
+## found under icon_brawl/data/stages/ (written by the IBStageEditor's Save-to-Core) on top. Mod stages
+## can be registered at runtime via register_mod_stage (stubbed: just appends to the in-memory list).
+##
+## Static-only (no autoload): callers use IBStageLibrary.stages() / get_stage(id) / stage_def_path(id).
+class_name IBStageLibrary
+extends RefCounted
+
+## Directory the stage editor writes saved .tres stages into (and this library scans on reload).
+const STAGE_DIR: String = "res://icon_brawl/data/stages/"
+
+## Session cache of the resolved stage list (code default + saved .tres + registered mods). Rebuilt by
+## reload(); built lazily on first access.
+static var _cache: Array[IBStageDef] = []
+static var _built: bool = false
+## Runtime-registered mod stages (kept across a reload so a mod's stage isn't dropped when the on-disk
+## set is rescanned). Keyed by id so a re-register replaces rather than duplicates.
+static var _mod_stages: Dictionary = {}
+
+
+## Every available stage (code default first, then saved .tres, then registered mods). Never empty.
+static func stages() -> Array[IBStageDef]:
+	if not _built:
+		reload()
+	return _cache
+
+
+## The stage with `id`, or the first stage (the default) when not found. Never null once stages() is
+## non-empty (it always is — the code default is unconditional).
+static func get_stage(id: StringName) -> IBStageDef:
+	for s: IBStageDef in stages():
+		if s != null and s.id == id:
+			return s
+	var all: Array[IBStageDef] = stages()
+	return all[0] if not all.is_empty() else null
+
+
+## The on-disk path the editor saves stage `id` to (and reload() scans for).
+static func stage_def_path(id: StringName) -> String:
+	return STAGE_DIR + String(id) + ".tres"
+
+
+## Register (or replace) a mod-supplied stage in memory. Stub for the modding pipeline: it does not
+## persist to disk (that is the editor's Save-to-Core job) — it just makes the stage selectable this
+## session. Ignored for a null def or an empty id.
+static func register_mod_stage(def: IBStageDef) -> void:
+	if def == null or def.id == &"":
+		return
+	_mod_stages[def.id] = def
+	# Fold it into the live cache immediately (replacing a same-id entry) so it shows up without a reload.
+	if not _built:
+		reload()
+		return
+	for i: int in _cache.size():
+		if _cache[i] != null and _cache[i].id == def.id:
+			_cache[i] = def
+			return
+	_cache.append(def)
+
+
+## Rebuild the stage list from the code default + every .tres under STAGE_DIR + the registered mods.
+## A saved .tres with the same id as the code default REPLACES it (so an author can re-tune the default).
+static func reload() -> void:
+	_built = true
+	_cache = []
+	_cache.append(_build_default_stage())
+	_scan_disk_stages()
+	for id: StringName in _mod_stages:
+		_merge_stage(_mod_stages[id])
+
+
+## Scan STAGE_DIR for saved stage resources, merging each (by id) over the code default.
+static func _scan_disk_stages() -> void:
+	if not DirAccess.dir_exists_absolute(STAGE_DIR):
+		return
+	var dir := DirAccess.open(STAGE_DIR)
+	if dir == null:
+		return
+	dir.list_dir_begin()
+	var fname: String = dir.get_next()
+	while fname != "":
+		if not dir.current_is_dir() and fname.ends_with(".tres"):
+			var res: Resource = ResourceLoader.load(STAGE_DIR + fname)
+			if res is IBStageDef:
+				_merge_stage(res)
+		fname = dir.get_next()
+	dir.list_dir_end()
+
+
+## Add `def` to the cache, replacing any existing entry with the same id (so disk/mod overrides default).
+static func _merge_stage(def: IBStageDef) -> void:
+	if def == null or def.id == &"":
+		return
+	for i: int in _cache.size():
+		if _cache[i] != null and _cache[i].id == def.id:
+			_cache[i] = def
+			return
+	_cache.append(def)
+
+
+## The always-present 3-platform "Skybridge": a wide main floor + two smaller side platforms + a top
+## respawn platform, with generous blast bounds. Built in code so Phase 3 runs with no authored .tres.
+static func _build_default_stage() -> IBStageDef:
+	var s := IBStageDef.new()
+	s.id = &"ib_skybridge"
+	s.display_name = "Skybridge"
+	# (center_x, center_y, half_width, half_height). The main floor sits at y=0; two side ledges above it.
+	s.platforms = [
+		Vector4(0.0, 0.0, 9.0, 0.5),     # main floor (solid)
+		Vector4(-6.5, 4.0, 2.6, 0.35),   # left ledge (pass-through)
+		Vector4(6.5, 4.0, 2.6, 0.35),    # right ledge (pass-through)
+		Vector4(0.0, 11.5, 3.0, 0.4),    # top respawn platform (solid)
+	]
+	s.pass_through = [false, true, true, false]
+	s.blast_min = Vector2(-26.0, -16.0)
+	s.blast_max = Vector2(26.0, 20.0)
+	s.respawn_center = Vector2(0.0, 13.0)
+	return s

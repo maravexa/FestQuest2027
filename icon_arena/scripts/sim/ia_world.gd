@@ -1,0 +1,177 @@
+## IAWorld — the Icon Arena 3D match field (land-only): flat ground, box cover, the player pawn, a
+## couple of dummy pawns, the active game mode, and the data-only command-post / flag markers.
+##
+## Built entirely in code from an IAMapDef (the editor isn't available to author a .tscn): one ground
+## plane, one StaticBody3D box per obstacle, and pawns spawned from Icon cards via IconUnitProfile. The
+## world owns the IAGameMode and routes kills into it. Bootstrap geometry is tiny (well under the
+## Compatibility-renderer budget), so there is no streaming / culling pass here.
+class_name IAWorld
+extends Node3D
+
+## A roomy floor light so the flat-shaded models read without authored lighting.
+const GROUND_Y: float = 0.0
+
+var map: IAMapDef = null
+var mode: IAGameMode = null
+
+## The local human player's pawn.
+var player_pawn: IAPawn = null
+## The non-player dummy pawns.
+var dummies: Array[IAPawn] = []
+
+
+## Build the arena from a map + a roster of Icon cards + a game mode. `player_card` is the card the
+## human deploys; `dummy_cards` seed the dummy pawns (cycled if fewer than the spawn count).
+func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, game_mode: IAGameMode) -> void:
+	map = map_def
+	mode = game_mode
+
+	_build_environment()
+	_build_ground()
+	_build_obstacles()
+	_spawn_player(player_card)
+	_spawn_dummies(dummy_cards)
+
+	if mode != null:
+		mode.setup(self, map)
+
+
+# ---------------------------------------------------------------------------
+# Environment
+# ---------------------------------------------------------------------------
+
+func _build_environment() -> void:
+	# A single directional light + ambient so the flat models are visible without shadows (budget: sun
+	# shadows stay disabled by default).
+	var sun := DirectionalLight3D.new()
+	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(40.0), 0.0)
+	sun.light_energy = 1.1
+	sun.shadow_enabled = false
+	add_child(sun)
+
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color(0.10, 0.12, 0.16)
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color(0.45, 0.47, 0.52)
+	e.ambient_light_energy = 1.0
+	env.environment = e
+	add_child(env)
+
+
+func _build_ground() -> void:
+	var size: Vector2 = map.ground_size if map != null else Vector2(60.0, 60.0)
+	var plane := PlaneMesh.new()
+	plane.size = size
+	var mi := MeshInstance3D.new()
+	mi.mesh = plane
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = map.ground_color if map != null else Color(0.30, 0.34, 0.28)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mi.material_override = mat
+	mi.position = Vector3(0.0, GROUND_Y, 0.0)
+	add_child(mi)
+
+	# A static floor body so pawns stand on the ground.
+	var body := StaticBody3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(size.x, 0.4, size.y)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	col.position = Vector3(0.0, GROUND_Y - 0.2, 0.0)  # top face flush with y=0
+	body.add_child(col)
+	add_child(body)
+
+
+func _build_obstacles() -> void:
+	if map == null:
+		return
+	for spec: Dictionary in map.obstacles:
+		var pos: Vector3 = spec.get("pos", Vector3.ZERO)
+		var box_size: Vector3 = spec.get("size", Vector3(2.0, 2.0, 2.0))
+		_build_cover_box(pos, box_size)
+
+
+## One box-cover StaticBody3D (a visible BoxMesh + a matching collider). Box meshes need no explicit
+## tessellation (they are 12 triangles), so this stays within the per-prop budget.
+func _build_cover_box(pos: Vector3, box_size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.position = pos
+
+	var mesh := BoxMesh.new()
+	mesh.size = box_size
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.40, 0.42, 0.46)
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(mi)
+
+	var shape := BoxShape3D.new()
+	shape.size = box_size
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	body.add_child(col)
+
+	add_child(body)
+
+
+# ---------------------------------------------------------------------------
+# Pawns
+# ---------------------------------------------------------------------------
+
+func _spawn_player(card: CardDefinition) -> void:
+	player_pawn = _spawn_pawn(card, map.player_spawn() if map != null else Vector3.ZERO, true)
+
+
+func _spawn_dummies(dummy_cards: Array) -> void:
+	if map == null:
+		return
+	var spawns: Array[Vector3] = map.dummy_spawns()
+	for i: int in spawns.size():
+		var card: CardDefinition = null
+		if not dummy_cards.is_empty():
+			card = dummy_cards[i % dummy_cards.size()]
+		var p: IAPawn = _spawn_pawn(card, spawns[i], false)
+		if p != null:
+			dummies.append(p)
+
+
+func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
+	var p := IAPawn.new()
+	p.is_player = is_player
+	add_child(p)
+	p.setup(card)
+	p.global_position = Vector3(pos.x, GROUND_Y, pos.z)
+	# Equip the map's default loadout (active + holstered).
+	var loadout: Array[IAWeapon] = _resolve_loadout()
+	p.equip(loadout[0], loadout[1])
+	return p
+
+
+## Resolve the map's default loadout ids to fresh weapon instances; falls back to the library default.
+func _resolve_loadout() -> Array[IAWeapon]:
+	if map != null and map.default_loadout.size() >= 2:
+		var active: IAWeapon = IAWeaponLibrary.make(map.default_loadout[0])
+		var holstered: IAWeapon = IAWeaponLibrary.make(map.default_loadout[1])
+		if active != null and holstered != null:
+			return [active, holstered]
+	return IAWeaponLibrary.default_loadout()
+
+
+# ---------------------------------------------------------------------------
+# Mode events
+# ---------------------------------------------------------------------------
+
+## Route a kill into the active mode (so deathmatch tallies it).
+func report_kill(killer, victim) -> void:
+	if mode != null:
+		mode.on_kill(killer, victim)
+
+
+func _physics_process(delta: float) -> void:
+	if mode != null:
+		mode.tick(delta)
