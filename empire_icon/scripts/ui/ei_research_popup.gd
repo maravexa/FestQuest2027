@@ -27,12 +27,15 @@ var _state: EIFactionState = null
 var _eco: EIEconomy = null
 
 var _built: bool = false
+## The active research SUBJECT: a building or a unit (its card id). _building_id holds the subject id.
+var _subject_kind: int = EIResearchItem.SubjectKind.BUILDING
 var _building_id: StringName = &"command_center"
 var _avail_ids: Dictionary = {}  # id -> true, the currently-available items (rebuilt each refresh)
 
 var _backdrop: ColorRect = null
 var _tab_bar: HBoxContainer = null
-var _tab_ids: Array[StringName] = []     # the building each tab drives (parallel to _tab_buttons)
+var _tab_ids: Array[StringName] = []     # the subject id each tab drives (parallel to _tab_buttons)
+var _tab_kinds: Array[int] = []          # the subject KIND of each tab (building / unit)
 var _tab_buttons: Array[Button] = []     # the live tab buttons (kept so styling never indexes stale nodes)
 var _canvas: EIResearchTreeCanvas = null
 var _scroll: ScrollContainer = null
@@ -64,15 +67,16 @@ func open(w: EIWorld) -> void:
 	_canvas.read_only = true
 	_canvas.state_resolver = Callable(self, "_node_state")
 	# Always (re)open on the Command Center tab. Make the popup visible FIRST so _refresh() (called by
-	# _select_building) isn't skipped by its own `not visible` guard — _select_building then drives the
+	# _select_subject) isn't skipped by its own `not visible` guard — _select_subject then drives the
 	# canvas and populates node states before the player sees it.
+	_subject_kind = EIResearchItem.SubjectKind.BUILDING
 	_building_id = &"command_center"
 	visible = true
 	# Force a full-rect fill of the HUD now that we're shown — guards against the anchor rect not having
 	# resolved to the parent size while the popup sat hidden (which would shrink-wrap the framed panel).
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_rebuild_tabs()
-	_select_building(_building_id)
+	_select_subject(_subject_kind, _building_id)
 	_hide_detail()
 
 
@@ -208,62 +212,102 @@ func _rebuild_tabs() -> void:
 		_tab_bar.remove_child(c)
 		c.queue_free()
 	_tab_ids.clear()
+	_tab_kinds.clear()
 	_tab_buttons.clear()
 
 	var faction: int = _state.faction
+	# BUILDINGS first: Command Center + Barracks forced (so the row is never empty), then any other
+	# building carrying authored research (mods / future buildings).
 	var ordered: Array[StringName] = []
 	var seen: Dictionary = {}
-	# Force the canonical research hosts first, in order, so Command Center always leads and the row is
-	# never empty even before any research is authored.
 	for forced: StringName in [&"command_center", &"barracks"]:
 		if not seen.has(forced) and EILibrary.building_def(forced) != null:
 			ordered.append(forced)
 			seen[forced] = true
-	# Then any other building that carries authored research for this faction (mods / future buildings).
 	for def: EIBuildingDef in EILibrary.building_defs():
 		if def == null or seen.has(def.id):
 			continue
-		if _faction_building_has_research(faction, def.id) or def.is_command_center or def.is_barracks:
+		if _faction_subject_has_research(faction, EIResearchItem.SubjectKind.BUILDING, def.id) or def.is_command_center or def.is_barracks:
 			ordered.append(def.id)
 			seen[def.id] = true
-
 	for bid: StringName in ordered:
 		var def: EIBuildingDef = EILibrary.building_def(bid)
-		var label: String = EILibrary.display_name_for(def, faction) if def != null else String(bid)
-		var tab := Button.new()
-		tab.text = label
-		tab.focus_mode = Control.FOCUS_NONE
-		tab.add_theme_font_size_override("font_size", 15)
-		# NOTE: do NOT clip_text here — a clipped Button excludes its label from its minimum width, so in
-		# the HBoxContainer the tab collapses to just its margins and the building name vanishes. Let each
-		# tab size to its label; the tab row's horizontal ScrollContainer handles a long row.
-		tab.pressed.connect(_select_building.bind(bid))
-		_tab_bar.add_child(tab)
-		_tab_ids.append(bid)
-		_tab_buttons.append(tab)
+		_add_tab(EIResearchItem.SubjectKind.BUILDING, bid, EILibrary.display_name_for(def, faction) if def != null else String(bid))
 
-	# Make sure the remembered building is one of the tabs; otherwise fall back to the first (Command
-	# Center). _select_building (called by open()) applies it and styles the active tab.
-	if not _tab_ids.has(_building_id):
-		_building_id = _tab_ids[0] if not _tab_ids.is_empty() else &""
+	# Then a tab per UNIT that carries authored research (units only show when they have research).
+	for card_id: StringName in _research_unit_ids(faction):
+		var c: CardDefinition = CardDatabase.get_card(card_id)
+		_add_tab(EIResearchItem.SubjectKind.UNIT, card_id, c.card_name if c != null and c.card_name != "" else String(card_id))
+
+	# Make sure the remembered subject is one of the tabs; otherwise fall back to the first (Command
+	# Center). _select_subject (called by open()) applies it and styles the active tab.
+	if not _has_tab(_subject_kind, _building_id):
+		if _tab_ids.is_empty():
+			_subject_kind = EIResearchItem.SubjectKind.BUILDING
+			_building_id = &""
+		else:
+			_subject_kind = _tab_kinds[0]
+			_building_id = _tab_ids[0]
 
 
-func _faction_building_has_research(faction: int, building_id: StringName) -> bool:
-	for it: EIResearchItem in EILibrary.faction_research_items(faction):
-		if it != null and it.building_id == building_id:
+## Add one subject tab (building or unit). NOTE: do NOT clip_text — a clipped Button excludes its label
+## from its minimum width, so in the HBoxContainer the tab collapses to just its margins and the name
+## vanishes. Let each tab size to its label; the tab row's horizontal ScrollContainer handles a long row.
+func _add_tab(kind: int, id: StringName, label: String) -> void:
+	var tab := Button.new()
+	tab.text = label
+	tab.focus_mode = Control.FOCUS_NONE
+	tab.add_theme_font_size_override("font_size", 15)
+	tab.pressed.connect(_select_subject.bind(kind, id))
+	_tab_bar.add_child(tab)
+	_tab_ids.append(id)
+	_tab_kinds.append(kind)
+	_tab_buttons.append(tab)
+
+
+func _has_tab(kind: int, id: StringName) -> bool:
+	for i: int in _tab_ids.size():
+		if _tab_kinds[i] == kind and _tab_ids[i] == id:
 			return true
 	return false
 
 
-## Switch the tree to `building_id`: drive the canvas, restyle the tabs (active highlighted), and refresh
-## node states. The shared entry point for both the tab buttons and open()'s initial selection.
-func _select_building(building_id: StringName) -> void:
+## Unit card ids (sorted by rarity then name) that carry authored research for this faction.
+func _research_unit_ids(faction: int) -> Array:
+	var ids: Array = []
+	var seen: Dictionary = {}
+	for it: EIResearchItem in EILibrary.faction_research_items(faction):
+		if it != null and it.is_unit_subject() and not seen.has(it.building_id):
+			seen[it.building_id] = true
+			ids.append(it.building_id)
+	ids.sort_custom(func(a, b) -> bool:
+		var ca: CardDefinition = CardDatabase.get_card(a)
+		var cb: CardDefinition = CardDatabase.get_card(b)
+		var ra: int = ca.rarity if ca != null else 0
+		var rb: int = cb.rarity if cb != null else 0
+		if ra != rb:
+			return ra < rb
+		return String(a) < String(b))
+	return ids
+
+
+func _faction_subject_has_research(faction: int, subject_kind: int, subject_id: StringName) -> bool:
+	for it: EIResearchItem in EILibrary.faction_research_items(faction):
+		if it != null and it.subject_kind == subject_kind and it.building_id == subject_id:
+			return true
+	return false
+
+
+## Switch the tree to a subject (building or unit): drive the canvas, restyle the tabs (active
+## highlighted), and refresh node states. The shared entry point for the tab buttons and open().
+func _select_subject(subject_kind: int, subject_id: StringName) -> void:
 	if _state == null:
 		return
-	_building_id = building_id
+	_subject_kind = subject_kind
+	_building_id = subject_id
 	_hide_detail()
 	if _canvas != null:
-		_canvas.set_building(_state.faction, _building_id)
+		_canvas.set_subject(_state.faction, _subject_kind, _building_id)
 	_style_tabs()
 	_refresh()
 
@@ -274,7 +318,7 @@ func _style_tabs() -> void:
 		var tab: Button = _tab_buttons[i]
 		if not is_instance_valid(tab):
 			continue
-		_apply_tab_style(tab, _tab_ids[i] == _building_id)
+		_apply_tab_style(tab, _tab_kinds[i] == _subject_kind and _tab_ids[i] == _building_id)
 
 
 func _apply_tab_style(tab: Button, active: bool) -> void:
@@ -311,9 +355,9 @@ func _refresh() -> void:
 			_avail_ids[it.id] = true
 	if _canvas != null:
 		_canvas.refresh_states()
-	# Swap the tree for the empty-state hint when the selected building has no authored research (a bare
+	# Swap the tree for the empty-state hint when the selected subject has no authored research (a bare
 	# tree). Exactly one of the two is visible, each filling the body, so neither can collapse the panel.
-	var has_research: bool = _building_id != &"" and _faction_building_has_research(_state.faction, _building_id)
+	var has_research: bool = _building_id != &"" and _faction_subject_has_research(_state.faction, _subject_kind, _building_id)
 	if _scroll != null:
 		_scroll.visible = has_research
 	if _empty_hint != null:

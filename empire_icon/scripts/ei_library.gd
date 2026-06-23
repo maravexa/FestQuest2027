@@ -381,13 +381,19 @@ static func _next_custom_faction_id() -> int:
 			next_id = cid + 1
 	return next_id
 
-## The research items attached to one building at one level (the per-building-level "research array").
-static func research_items_for(faction: int, building_id: StringName, level: int) -> Array:
+## The research items attached to one SUBJECT (a building or a unit) at one level — the per-level
+## "research array". The subject kind disambiguates a building id from a unit card id (they never collide
+## in practice, but matching the kind keeps the two trees independent).
+static func research_items_for_subject(faction: int, subject_kind: int, subject_id: StringName, level: int) -> Array:
 	var out: Array = []
 	for it: EIResearchItem in faction_research_items(faction):
-		if it != null and it.building_id == building_id and it.building_level == level:
+		if it != null and it.subject_kind == subject_kind and it.building_id == subject_id and it.building_level == level:
 			out.append(it)
 	return out
+
+## Back-compat: the research items attached to one BUILDING at one level.
+static func research_items_for(faction: int, building_id: StringName, level: int) -> Array:
+	return research_items_for_subject(faction, EIResearchItem.SubjectKind.BUILDING, building_id, level)
 
 ## How many research-tree levels a building exposes: the command center spans the four civ tiers
 ## (COMMON→EXOTIC); every other building spans its own 1..max_level.
@@ -397,6 +403,13 @@ static func research_levels_for(def: EIBuildingDef) -> int:
 	if def.is_command_center:
 		return CIV_TIERS.size()
 	return maxi(def.max_level, 1)
+
+## How many research-tree levels a SUBJECT exposes. A unit spans the four rarity-tier levels (1→4); a
+## building defers to research_levels_for. Drives the canvas's row count for the selected subject.
+static func research_levels_for_subject(subject_kind: int, subject_id: StringName) -> int:
+	if subject_kind == EIResearchItem.SubjectKind.UNIT:
+		return UNIT_MAX_LEVEL
+	return research_levels_for(building_def(subject_id))
 
 # Canonical lowercase key per guild, used for faction .tres filenames + thumbnail names.
 static func faction_key(faction: int) -> String:
@@ -490,6 +503,54 @@ static func next_tier(current: int) -> int:
 	if idx < 0 or idx >= CIV_TIERS.size() - 1:
 		return -1
 	return CIV_TIERS[idx + 1]
+
+# ---------------------------------------------------------------------------
+# Unit levels (per-unit XP progression, mirroring the civ rarity tiers)
+# ---------------------------------------------------------------------------
+# Every individual unit levels up 1→4 by EARNING XP in the field (it is never bought with resources).
+# The four levels map onto the same rarity tiers the civilization + buildings use (Common→Exotic), so a
+# unit's level reads with the same copper/silver/gold/purple language everywhere (popup borders, etc.).
+
+## Max unit level (= the four rarity tiers).
+const UNIT_MAX_LEVEL: int = 4
+
+## XP required to advance FROM a given (1-based) unit level to the next. A unit at level L needs
+## UNIT_XP_TO_NEXT[L] XP (accumulated since its last level-up) to reach L+1. Level 4 is the cap, so its
+## entry is the documented ceiling but is never actually consumed (there is no level 5).
+const UNIT_XP_TO_NEXT: Dictionary = {
+	1: 100,
+	2: 250,
+	3: 500,
+	4: 1000,
+}
+
+## XP payouts for the tasks a unit performs (the deliberate design: units level by DOING, not paying).
+const XP_PER_RESOURCE_HARVESTED: float = 0.2   # 1 XP per 5 resources (2 XP for a typical 10 harvest)
+const XP_PER_DAMAGE_DEALT: float = 0.1          # 1 XP per 10 points of damage inflicted (any source)
+const XP_PER_UNIT_KILL: int = 10                # 10 XP per enemy unit killed
+const XP_HELP_BUILD: int = 5                    # 5 XP for helping construct a building
+const XP_HELP_DESTROY: int = 10                 # 10 XP for helping destroy an enemy building
+
+## Stat bonus per unit level above 1 (additive fraction): each level grants +15% max HP and +15% attack,
+## so a level-4 unit is +45% on both. Applied multiplicatively on top of research buffs (see
+## EIUnit.apply_research_buffs), so leveling and research stack cleanly.
+const UNIT_LEVEL_STAT_BONUS: float = 0.15
+
+## XP needed to advance from `level` (0 at / past the cap, so callers can treat 0 as "maxed").
+static func unit_xp_to_next(level: int) -> int:
+	if level >= UNIT_MAX_LEVEL:
+		return 0
+	return int(UNIT_XP_TO_NEXT.get(level, 0))
+
+## The rarity tier a (1-based) unit/building level maps to (Common→Exotic), clamped to the valid range.
+static func level_rarity(level: int) -> int:
+	var idx: int = clampi(level - 1, 0, CIV_TIERS.size() - 1)
+	return int(CIV_TIERS[idx])
+
+## The rarity COLOR for a (1-based) level — copper / silver / gold / purple. Used to tint every popup
+## border by the building's / unit's level so the menu reads its tier at a glance.
+static func level_rarity_color(level: int) -> Color:
+	return Constants.RARITY_COLORS.get(level_rarity(level), Color("#A38A00"))
 
 ## Resource cost to research a single gear (tech) node, scaling with its rarity.
 static func gear_research_cost(rarity: int) -> Dictionary:

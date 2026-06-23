@@ -22,12 +22,21 @@ var _open_research: Callable = Callable()  # () -> void  (opens the research tre
 ## () -> void, fired after an action so the host can refresh the bottom-bar HUD (resource readout, etc.).
 var _on_action: Callable = Callable()
 
-## The popup hosts EITHER a building OR a selected ship; the other ref stays null. _sig caches the
-## entity's dynamic state so the content only rebuilds on a real change (membership / level / queue / …).
+## The popup hosts EITHER a building, a selected ship, OR a single selected land unit; the others stay
+## null. _sig caches the entity's dynamic state so the content only rebuilds on a real change (membership
+## / level / queue / alias / …).
 var _panel: PanelContainer = null
 var _building = null  # EIBuilding
 var _ship = null      # EIUnit (is_ship)
+var _unit = null      # EIUnit (land unit)
 var _sig: String = ""
+## Live-updated labels in the land-unit popup (refreshed each tick without a full rebuild).
+var _unit_hp_label: Label = null
+var _unit_xp_bar: ProgressBar = null
+var _unit_xp_label: Label = null
+var _unit_body_label: Label = null
+## The active rename modal (a holder Control under the HUD), if open.
+var _rename_modal: Control = null
 ## Cost-bearing buttons refreshed for affordability each tick: {button, cost, [enabled: Callable]}.
 var _actions: Array = []
 ## Cost captions refreshed per-resource each tick so green/red affordability tracks the stockpile live.
@@ -99,14 +108,36 @@ func open_ship(ship) -> void:
 	_refresh_ship()
 
 
+## Open the action popup for a single selected LAND unit (villager / fighter / hero): name, level + XP,
+## HP, contribution counters (kills / harvested), current activity, and a Rename control. Replaces the
+## old non-interactive pinned preview for a single unit so the player can rename it and read its stats.
+func open_unit(unit) -> void:
+	close()
+	if unit == null or not is_instance_valid(unit) or hud == null:
+		return
+	_unit = unit
+	_panel = PanelContainer.new()
+	MenuStyle.apply_popup_panel(_panel)
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud.add_child(_panel)
+	_sig = ""
+	_refresh_unit()
+
+
 func close() -> void:
+	_close_rename()
 	if _panel != null and is_instance_valid(_panel):
 		_panel.queue_free()
 	_panel = null
 	_building = null
 	_ship = null
+	_unit = null
 	_ship_fish_label = null
 	_ship_fish_btn = null
+	_unit_hp_label = null
+	_unit_xp_bar = null
+	_unit_xp_label = null
+	_unit_body_label = null
 	_sig = ""
 	_actions.clear()
 	_cost_labels.clear()
@@ -124,6 +155,9 @@ func tick() -> void:
 		return
 	if _ship != null:
 		_refresh_ship()
+		return
+	if _unit != null:
+		_refresh_unit()
 		return
 	var b = _building
 	if b == null or not is_instance_valid(b) or not b.is_alive() or not b.visible \
@@ -163,8 +197,9 @@ func _panel_signature_for(b) -> String:
 	# Level Up button flips between "Queue"/"Queued ✓"/immediate as production starts and the queue toggles.
 	# The default-HQ flag rebuilds the CC's "Set as Default HQ" control when the default changes.
 	var is_default: bool = world != null and world.player_state() != null and world.player_state().hq == b
-	return "%s|%d|%d|%d|%d|%s|%s|%s" % [str(b.under_construction), b.level, int(b.leveling),
-		b.effective_max_level(), b.queue_size(), str(b.queued_task), str(is_default), ",".join(ids)]
+	return "%s|%d|%d|%d|%d|%d|%s|%s|%s|%s" % [str(b.under_construction), b.level, b.rarity_level(),
+		int(b.leveling), b.effective_max_level(), b.queue_size(), str(b.queued_task), str(is_default),
+		b.alias, ",".join(ids)]
 
 
 ## Refresh every cost caption in the open popup so each resource's green/red affordability tracks the
@@ -188,6 +223,9 @@ func _rebuild_building_content() -> void:
 	for child in _panel.get_children():
 		child.queue_free()
 	var b = _building
+	# Color the popup border by the building's rarity tier (copper / silver / gold / purple), so the menu
+	# reads its level at a glance instead of always being gold.
+	_apply_border(EILibrary.level_rarity_color(b.rarity_level()))
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	vb.custom_minimum_size = Vector2(220, 0)
@@ -199,7 +237,7 @@ func _rebuild_building_content() -> void:
 	vb.add_child(header)
 	header.add_child(_portrait_rect(EIBuildingIcon.building_texture(b.def, b.faction), 52))
 	var title := Label.new()
-	title.text = EILibrary.display_name_for(b.def, b.faction)
+	title.text = b.display_name()
 	title.add_theme_font_size_override("font_size", 18)
 	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -210,6 +248,9 @@ func _rebuild_building_content() -> void:
 	hp.add_theme_font_size_override("font_size", 13)
 	hp.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 	vb.add_child(hp)
+
+	# Rename: a temporary per-match alias the player can give this building (resets next skirmish).
+	vb.add_child(_make_rename_button(b, EILibrary.display_name_for(b.def, b.faction)))
 
 	if b.under_construction:
 		var c := Label.new()
@@ -314,6 +355,8 @@ func _refresh_ship() -> void:
 	if sig != _sig:
 		_sig = sig
 		_rebuild_ship_content()
+	# Live HP / XP / contribution counters (change without a panel-signature change).
+	_update_progression_live(s)
 	# Live fishing readout + Fish-button state (updated without a full rebuild — the spot can free up or
 	# get crowded as boats move, which doesn't change the panel signature).
 	if _ship_fish_label != null and is_instance_valid(_ship_fish_label):
@@ -343,12 +386,12 @@ func _update_fish_button(s) -> void:
 			_ship_fish_btn.remove_theme_color_override("font_color")
 
 
-## Membership + fishing toggle drive the rebuild; the live fish count is shown by a separate label.
+## Membership + fishing toggle + level + alias drive the rebuild; live HP/XP/counts update separately.
 func _ship_panel_signature(s) -> String:
 	var ids := PackedStringArray()
 	for u in s.hosted:
 		ids.append(str(u.get_instance_id()) if is_instance_valid(u) else "x")
-	return "%d|%s" % [int(s.is_fishing()), ",".join(ids)]
+	return "%d|%d|%s|%s" % [int(s.is_fishing()), s.level, s.alias, ",".join(ids)]
 
 
 func _rebuild_ship_content() -> void:
@@ -360,6 +403,8 @@ func _rebuild_ship_content() -> void:
 	for child in _panel.get_children():
 		child.queue_free()
 	var s = _ship
+	# Border tinted by the ship's level rarity tier (ships level by XP like any unit).
+	_apply_border(EILibrary.level_rarity_color(s.level))
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 6)
 	vb.custom_minimum_size = Vector2(220, 0)
@@ -378,11 +423,10 @@ func _rebuild_ship_content() -> void:
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(title)
 
-	var hp := Label.new()
-	hp.text = "HP: %d/%d" % [maxi(s.current_hp, 0), s.max_hp]
-	hp.add_theme_font_size_override("font_size", 13)
-	hp.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
-	vb.add_child(hp)
+	# HP + level/XP + contribution counters (the shared progression section, live-updated).
+	_build_progression_section(vb, s)
+	# Rename: a temporary per-match alias (resets next skirmish).
+	vb.add_child(_make_rename_button(s, s.base_name()))
 
 	var cap := Label.new()
 	cap.text = "Garrison: %d/%d  (%d shots/2s)" % [s.garrison_count(), s.garrison_capacity(), 1 + s.garrison_count()]
@@ -651,6 +695,235 @@ func _on_ungarrison(host, unit) -> void:
 	_sig = ""  # membership changed → force a rebuild
 	tick()
 	_notify()
+
+
+# ---------------------------------------------------------------------------
+# Land-unit popup (a single selected villager / fighter / hero) + shared progression UI
+# ---------------------------------------------------------------------------
+
+## Per-tick refresh for the land-unit popup: rebuild on a level / alias change, live-update HP / XP /
+## counters / activity, and close when the unit dies, fogs out, or is deselected.
+func _refresh_unit() -> void:
+	var u = _unit
+	if u == null or not is_instance_valid(u) or not u.is_alive() or not u.visible \
+			or u.faction != world.player_faction or u.is_ship or not u.selected:
+		close()
+		return
+	var sig: String = _unit_panel_signature(u)
+	if sig != _sig:
+		_sig = sig
+		_rebuild_unit_content()
+	_update_progression_live(u)
+	_position(u)
+
+
+## Level + alias drive the (rare) rebuild; HP / XP / counters / activity update live each tick.
+func _unit_panel_signature(u) -> String:
+	return "%d|%s" % [u.level, u.alias]
+
+
+func _rebuild_unit_content() -> void:
+	if _panel == null:
+		return
+	_actions.clear()
+	_cost_labels.clear()
+	for child in _panel.get_children():
+		child.queue_free()
+	var u = _unit
+	# Border tinted by the unit's level rarity tier (copper / silver / gold / purple).
+	_apply_border(EILibrary.level_rarity_color(u.level))
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 6)
+	vb.custom_minimum_size = Vector2(220, 0)
+	_panel.add_child(vb)
+
+	# Header: the unit's focus-cropped card-art portrait beside its name (alias when renamed).
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 8)
+	vb.add_child(header)
+	header.add_child(_portrait_rect(_unit_portrait(u), 52))
+	var title := Label.new()
+	title.text = u.display_name()
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(title)
+
+	# HP + level/XP + contribution counters (+ activity for land units).
+	_build_progression_section(vb, u)
+	# Rename: a temporary per-match alias (resets next skirmish).
+	vb.add_child(_make_rename_button(u, u.base_name()))
+
+
+## The focus-cropped card art for a land unit (null → guild-colored swatch fallback in portrait_rect).
+func _unit_portrait(u) -> Texture2D:
+	if u != null and u.definition != null:
+		var src: Texture2D = CardDatabase.get_card_texture(u.definition.id)
+		if src != null:
+			return ArtFocus.make_atlas(src, u.definition.art_focus, 1.0)
+	return null
+
+
+# --- Shared progression UI (HP + level/XP bar + contribution counters), used by the unit + ship popups -
+
+## Build the HP line, the level + XP-bar block, and the kills / harvested (+ activity, land units only)
+## counters into `vb`, storing the live labels so _update_progression_live can refresh them each tick.
+func _build_progression_section(vb: VBoxContainer, unit) -> void:
+	_unit_hp_label = Label.new()
+	_unit_hp_label.add_theme_font_size_override("font_size", 13)
+	_unit_hp_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	vb.add_child(_unit_hp_label)
+
+	var lvl := Label.new()
+	lvl.add_theme_font_size_override("font_size", 14)
+	lvl.add_theme_color_override("font_color", EILibrary.level_rarity_color(unit.level))
+	lvl.text = "Level %d — %s" % [unit.level, RarityBadge.get_rarity_display_name(unit.level_rarity())]
+	vb.add_child(lvl)
+
+	_unit_xp_bar = ProgressBar.new()
+	_unit_xp_bar.custom_minimum_size = Vector2(200, 12)
+	_unit_xp_bar.show_percentage = false
+	vb.add_child(_unit_xp_bar)
+
+	_unit_xp_label = Label.new()
+	_unit_xp_label.add_theme_font_size_override("font_size", 11)
+	_unit_xp_label.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
+	vb.add_child(_unit_xp_label)
+
+	_unit_body_label = Label.new()
+	_unit_body_label.add_theme_font_size_override("font_size", 13)
+	_unit_body_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	vb.add_child(_unit_body_label)
+
+	_update_progression_live(unit)
+
+
+## Refresh the live HP / XP / counters labels for whichever unit-or-ship popup is open. Cheap; called
+## each tick so the bars track combat, harvesting, and leveling without a full rebuild.
+func _update_progression_live(unit) -> void:
+	if unit == null or not is_instance_valid(unit):
+		return
+	if _unit_hp_label != null and is_instance_valid(_unit_hp_label):
+		_unit_hp_label.text = "HP: %d/%d" % [maxi(unit.current_hp, 0), unit.max_hp]
+	if _unit_xp_bar != null and is_instance_valid(_unit_xp_bar):
+		if unit.is_max_level():
+			_unit_xp_bar.max_value = 1.0
+			_unit_xp_bar.value = 1.0
+		else:
+			_unit_xp_bar.max_value = float(maxi(unit.xp_to_next(), 1))
+			_unit_xp_bar.value = float(unit.xp)
+	if _unit_xp_label != null and is_instance_valid(_unit_xp_label):
+		_unit_xp_label.text = "Max level" if unit.is_max_level() else "XP: %d / %d" % [unit.xp, unit.xp_to_next()]
+	if _unit_body_label != null and is_instance_valid(_unit_body_label):
+		_unit_body_label.text = _progression_body_text(unit)
+
+
+## The counters line(s): kills + resources harvested, plus the current activity / carried load for a land
+## unit (a ship shows its garrison / fishing state in its own controls below).
+func _progression_body_text(unit) -> String:
+	var lines := PackedStringArray()
+	lines.append("Kills: %d    Harvested: %d" % [unit.kills, unit.resources_harvested])
+	if not unit.is_ship:
+		lines.append(unit.activity_text())
+		var carry: String = unit.carry_text()
+		if carry != "":
+			lines.append(carry)
+	return "\n".join(lines)
+
+
+# --- Rename (a per-match alias, resets next skirmish) ------------------------------------------------
+
+## A "Rename" button that opens the alias editor for `entity` (a unit or building). `default_name` is the
+## un-aliased fallback, shown as the field's placeholder + the Reset target.
+func _make_rename_button(entity, default_name: String) -> Button:
+	var btn := EIWidgets.make_button("✎ Rename")
+	btn.custom_minimum_size = Vector2(200, 28)
+	btn.tooltip_text = "Give this a temporary name for this match (it resets next skirmish)."
+	btn.pressed.connect(func() -> void: _open_rename(entity, default_name))
+	return btn
+
+
+## A small centered modal (backdrop + panel) to edit `entity.alias`. Apply commits the typed text, Reset
+## clears the alias (back to default_name), Cancel / backdrop-click dismisses. Parented under the HUD.
+func _open_rename(entity, default_name: String) -> void:
+	if hud == null or entity == null or not is_instance_valid(entity):
+		return
+	_close_rename()
+	var holder := Control.new()
+	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
+	holder.mouse_filter = Control.MOUSE_FILTER_STOP
+	hud.add_child(holder)
+	_rename_modal = holder
+
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.0, 0.0, 0.0, 0.5)
+	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_rename())
+	holder.add_child(backdrop)
+
+	var dlg := PanelContainer.new()
+	MenuStyle.apply_popup_panel(dlg)
+	dlg.set_anchors_preset(Control.PRESET_CENTER)
+	dlg.mouse_filter = Control.MOUSE_FILTER_STOP
+	holder.add_child(dlg)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.custom_minimum_size = Vector2(300, 0)
+	dlg.add_child(box)
+
+	var heading := Label.new()
+	heading.text = "Rename (this match only)"
+	heading.add_theme_font_size_override("font_size", 16)
+	heading.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	box.add_child(heading)
+
+	var edit := LineEdit.new()
+	edit.text = entity.alias
+	edit.placeholder_text = default_name
+	edit.max_length = 24
+	edit.custom_minimum_size = Vector2(280, 0)
+	box.add_child(edit)
+
+	var commit := func(value: String) -> void:
+		if is_instance_valid(entity):
+			entity.alias = value.strip_edges()
+		_close_rename()
+		_sig = ""  # force the popup title to rebuild with the new alias
+		tick()
+	edit.text_submitted.connect(func(t: String) -> void: commit.call(t))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	var apply_btn := EIWidgets.make_button("Apply")
+	apply_btn.pressed.connect(func() -> void: commit.call(edit.text))
+	row.add_child(apply_btn)
+	var reset_btn := EIWidgets.make_button("Reset")
+	reset_btn.pressed.connect(func() -> void: commit.call(""))
+	row.add_child(reset_btn)
+	var cancel_btn := EIWidgets.make_button("Cancel")
+	cancel_btn.pressed.connect(func() -> void: _close_rename())
+	row.add_child(cancel_btn)
+
+	edit.grab_focus()
+	edit.select_all()
+
+
+func _close_rename() -> void:
+	if _rename_modal != null and is_instance_valid(_rename_modal):
+		_rename_modal.queue_free()
+	_rename_modal = null
+
+
+## (Re)apply the popup-panel stylebox with a rarity-tier border color. Called on each content rebuild so
+## the border tracks the building's / unit's current level.
+func _apply_border(color: Color) -> void:
+	if _panel != null and is_instance_valid(_panel):
+		MenuStyle.apply_popup_panel(_panel, color)
 
 
 # ---------------------------------------------------------------------------

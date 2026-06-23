@@ -412,6 +412,63 @@ Four tiers × 2 = **8 god abilities** → bound to keys **1–8**. The civilizat
 the **default command center** (see below), surfaced both in its popup and as the always-on bottom-bar
 Level Up button.
 
+## Unit levels & XP (per-unit progression)
+
+Beyond buildings, **every individual unit levels up 1→4** on the same rarity ladder (Common → Odd → Rare
+→ Exotic). A unit levels by **earning XP doing tasks in the field — never by paying a resource cost**
+(the deliberate design contrast with the building/civ level-ups, which are bought). Lives on `EIUnit`
+(`level` / `xp` / `kills` / `resources_harvested` / `structures_built`); applies to land units **and**
+dock ships (both are `EIUnit`s). All tuning is in `EILibrary`.
+
+| XP to advance | from level |
+|---|---|
+| 100 | 1 → 2 |
+| 250 | 2 → 3 |
+| 500 | 3 → 4 |
+| (1000) | cap — 4 is max, so this ceiling is defined but unused |
+
+XP is tracked **toward the next level** (the remainder carries on a level-up). Payouts (`EILibrary.XP_*`,
+banked through a fractional accumulator so sub-whole awards aren't lost):
+
+| Task | XP |
+|---|---|
+| Harvest resources | **1 per 5** gathered (so a typical 10-resource haul = 2 XP) — gathering **and** ship fishing |
+| Help **construct** a building | **5** (to every unit that contributed labour, on completion) |
+| Kill an enemy unit | **10** (to the unit that lands the killing blow) |
+| Inflict damage (any source) | **1 per 10** damage dealt — melee, ranged bolts, ship/outpost fire |
+| Help **destroy** an enemy building | **10** (to every enemy unit that damaged it, when it falls) |
+
+- **Attribution seam:** `EIUnit/EIBuilding.take_hit(dmg, attacker)` credits the attacker; ranged combat
+  threads the original shooter through `EIProjectile._source` (and `EIWorld.spawn_projectile(..., source)`)
+  so XP goes to the unit, not the bolt. Building damagers/builders are tracked in
+  `EIBuilding._damage_contributors` / `_build_contributors` and paid out on destroy / finish. God-ability
+  area damage passes a `null` attacker (the deity isn't a unit), so it credits no XP.
+- **Leveling effect:** each level above 1 multiplies **max HP and attack by +`UNIT_LEVEL_STAT_BONUS`
+  (15%)** (so a level-4 unit is +45%). It is folded into `EIUnit.apply_research_buffs` as a final
+  multiply so **leveling and research stack cleanly** (`level_stat_mult()`), and the effect list is cached
+  so a level-up recomputes stats without the faction state re-supplying it. A level-up also tops HP up
+  ~25% and floats a rarity-colored "Level N!" note.
+- **Counters:** the unit popup surfaces **Kills** + **Harvested** so the player can see how each unit is
+  contributing; unit research availability is also gated on a unit reaching the required level (see the
+  Research Tree Editor — unit subjects).
+
+## Renaming units & buildings (per-match alias)
+
+Every unit and building can be given a **temporary alias** for the current skirmish via a **Rename**
+button in its popup (`EIBuildingPanel._open_rename` → a small modal). The alias lives only on the live
+`EIUnit` / `EIBuilding` instance (`alias` field, surfaced by `display_name()`), so it **resets every new
+match** automatically — a lightweight label to keep track of your units mid-battle. It changes the
+display name only (popup title + hover preview); nothing mechanical.
+
+## Rarity-colored popup borders
+
+Every action/preview popup's **border is tinted by its subject's rarity tier** instead of the old flat
+gold (`EILibrary.level_rarity_color(level)` → copper / silver / gold / purple): a **building** by its
+level (the command center by its civ level, `EIBuilding.rarity_level()`), a **unit / ship** by its unit
+level, and the **hover preview** likewise (neutral for resource nodes). Gold now correctly means only the
+**Rare** tier. Re-applied on each content rebuild via `EIBuildingPanel._apply_border`, so the border
+tracks a level-up live.
+
 ## God abilities (the deity)
 
 `EIGodAbilities` owns the 8 ability slots (sourced from the faction's SPECIAL cards), each with a
@@ -528,12 +585,14 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
   Only entities the player can currently see (not fogged) are hoverable. Every preview carries the
   **asset's portrait in its TOP-LEFT** — card art for units, a pictograph for buildings/ships, a color
   swatch for resources.
-  - **The preview doubles as the left-click popup.** Left-clicking (single-selecting) a land unit, or
-    clicking a resource node, **pins** this same panel to that entity (`_set_pinned` → `_pinned_entity`):
-    it stays shown — locked beside the entity, not following the cursor — until the unit is deselected /
-    a different entity is picked. Single-clicking a **ship** opens its richer ship action popup, and
-    clicking a **building** opens its action popup (both now also carry the asset portrait top-left);
-    those keep their own controls rather than the bare preview.
+  - **Single-selecting opens an action popup.** Left-clicking (single-selecting) a **land unit** opens
+    its **unit popup** (`EIBuildingPanel.open_unit`): portrait + name, **HP, level + XP bar, Kills /
+    Harvested counters, current activity**, and a **Rename** button — rarity-bordered by the unit's level
+    (it replaced the old non-interactive pinned preview, which couldn't host the Rename / stats controls).
+    Single-clicking a **ship** opens its ship action popup (now also carrying level / XP / counters /
+    Rename), and clicking a **building** opens its action popup (with Rename). Clicking a **resource node**
+    still pins the bare hover preview (`_set_pinned` → `_pinned_entity`). Each popup's border is tinted by
+    its subject's rarity tier (see "Rarity-colored popup borders").
 - **Placement error text** follows the ghost when a build is invalid (see Buildings, above).
 
 ## Fog of war
@@ -689,14 +748,28 @@ generalized to host extra tabs (`extra_editors = [{editor, label}]`, default emp
 host is unchanged), and `EIMainController._open_faction_editor` adds a **"RESEARCH TREES"** tab beside
 **Faction Editor** and **Card Editor**.
 
-It authors each faction's **research tree**: **every building at every level holds a research array**.
-The layout is three columns: a small **left controls** pane (Faction + Building pickers, a rarity-row
-legend, and Auto-populate), a centre **2D tech-tree canvas** (`EIResearchTreeCanvas`,
+It authors each faction's **research tree**: **every building AND every unit, at every level, holds a
+research array**. The layout is three columns: a small **left controls** pane (Faction + **Subject**
+pickers, a rarity-row legend, and Auto-populate), a centre **2D tech-tree canvas** (`EIResearchTreeCanvas`,
 `empire_icon/scripts/ui/ei_research_tree_canvas.gd`), and the right **item edit form**. The Level dropdown
-+ flat item list were replaced by the canvas — you now see the whole selected building's research at once.
++ flat item list were replaced by the canvas — you now see the whole selected subject's research at once.
 The research tree is the **canonical Empire Icon tech tree** (replacing the old gear-card-by-rarity
-grouping); building levels come from `EILibrary.research_levels_for(def)` — the command center spans the
-four civ tiers, every other building spans its own `1..max_level`.
+grouping); a building's levels come from `EILibrary.research_levels_for(def)` (the command center spans the
+four civ tiers, every other building its own `1..max_level`).
+
+**Subject = building OR unit.** The left-pane picker (the old "Building" dropdown) is now a **Subject**
+dropdown grouped into **Buildings** and **Units** (the faction's MINION/ICON cards). Selecting a unit
+renders that unit's research tree exactly like a building's — **four rarity rows = unit levels 1→4** —
+and the row "+" adds research to that unit level. Each `EIResearchItem` carries a `subject_kind`
+(`BUILDING` / `UNIT`, defaulting to `BUILDING` so legacy `.tres` data is unchanged); for a unit subject
+its `building_id` holds the **unit card id** and `building_level` the **unit level**. The library/canvas
+go through `research_items_for_subject` / `research_levels_for_subject` / `EIResearchTreeCanvas.set_subject`.
+**In-match**, a unit research item is **available once the faction owns a living unit of that card at (or
+above) its level** (`EIFactionState._owns_unit_at_level` — and since units level by XP, a level-2+ unit
+research only unlocks once a unit has leveled that far); it researches through the same one-at-a-time
+timer + cost as building research, and the in-match research popup grows a **tab per unit** that carries
+authored research (after the building tabs). Buffs apply through the existing `target_scope` (all /
+specific-card / by-tier), unchanged.
 
 **The canvas** draws four top-to-bottom rows by rarity tier — **Common, Odd, Rare, Exotic** = building
 levels **1→4** — each tinted a *muted* (darkened, semi-transparent) version of its `Constants.RARITY_COLORS`
@@ -800,10 +873,11 @@ was retired). The canonical in-match surface is the **research popup** (`EIResea
 `empire_icon/scripts/ui/ei_research_popup.gd`): the bottom-bar **Research** button and the command-center
 popup's copy are now **plain "Research" buttons that open it** (the bar button keeps its progress ring,
 filled from `EICivCommands.research_fraction`; both route through the controller's `_open_research`). The
-popup is a single global overlay with a **row of building tabs** — one per building, **Command Center
-always first**, then the Barracks, then any other building carrying authored research — that renders the
-selected building's tree with `EIResearchTreeCanvas` in **read-only mode** (no "+"/link authoring). The
-tabs are plain `Button`s (`_rebuild_tabs` / `_select_building`), **not** an `OptionButton`: an
+popup is a single global overlay with a **row of subject tabs** — one per building (**Command Center
+always first**, then the Barracks, then any other building carrying authored research), **then one per
+unit that carries authored research** — that renders the selected subject's tree with
+`EIResearchTreeCanvas` in **read-only mode** (no "+"/link authoring). The
+tabs are plain `Button`s (`_rebuild_tabs` / `_select_subject`), **not** an `OptionButton`: an
 `OptionButton` opens its list as a subwindow `PopupMenu`, whose selection did not route back inside this
 nested match HUD (the old dropdown "did nothing" when picked), so the switcher is a tabbed panel that
 handles its own clicks. Each tab's text is the building's faction-resolved name (`display_name_for`); the
@@ -825,9 +899,10 @@ the prerequisite list with ✓/✗, and a status line). **Clicking** an availabl
 > the nested match HUD, which shrink-wrapped the framed panel to just its title + tab row ("small panel,
 > no content"). Keep the scroll a direct VBox child with a min-size floor.
 
-A research item is **available** when the faction owns its building at (or above) its level
-(`EIFactionState._owns_building_at_level`; the command center's "level" is the civ level) **AND all of its
-`prerequisites` are researched** (`EIFactionState.prerequisites_met`) — the authored dependency tree is
+A research item is **available** when the faction owns its **subject** at (or above) its level
+(`EIFactionState._owns_subject_at_level` → `_owns_building_at_level` for a building, the command center's
+"level" being the civ level; `_owns_unit_at_level` for a unit — a living unit of that card at the required
+level) **AND all of its `prerequisites` are researched** (`EIFactionState.prerequisites_met`) — the authored dependency tree is
 now **enforced**: `available_research_items` excludes locked items and `try_research_item` refuses them. A
 dangling prerequisite simply leaves an item unreachable (it never enters `available`), so it cannot
 deadlock the level-up gate. The civ **level-up is gated** on having researched everything currently

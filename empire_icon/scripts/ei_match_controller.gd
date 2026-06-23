@@ -326,8 +326,9 @@ func _on_idle_villager_pressed() -> void:
 	_hide_hover()
 	_selection.select_only(pick)
 	_rig.set_focus(pick.global_position)
-	# Single unit now selected → pin its preview (same as a single-click selection).
-	_set_pinned(pick)
+	# Single unit now selected → open its action popup (same as a single-click selection).
+	_set_pinned(null)
+	_building_panel.open_unit(pick)
 
 
 # ---------------------------------------------------------------------------
@@ -461,10 +462,11 @@ func _handle_mouse_button(event: InputEventMouseButton, camera: Camera3D, mouse_
 				if sel.size() == 1 and sel[0] is EIUnit and sel[0].is_ship:
 					_set_pinned(null)
 					_building_panel.open_ship(sel[0])
-				# A single selected LAND unit pins its preview popup (same panel as the hover preview) —
-				# it stays on until the unit is deselected.
+				# A single selected LAND unit opens its action popup (level / XP / kills / harvested +
+				# Rename), rarity-bordered by its level — replacing the old non-interactive pinned preview.
 				elif sel.size() == 1 and sel[0] is EIUnit:
-					_set_pinned(sel[0])
+					_set_pinned(null)
+					_building_panel.open_unit(sel[0])
 				# A click that grabbed no unit → a friendly building opens its popup; else a resource node
 				# pins its preview; else clear any pin.
 				elif was_click and sel.is_empty():
@@ -743,6 +745,8 @@ func _refresh_hover_text() -> void:
 		var ptex: Texture2D = _entity_portrait_texture(e)
 		_hover_portrait.texture = ptex
 		_hover_portrait.visible = ptex != null
+		# Recolor the preview border by the entity's rarity tier (units/buildings); neutral for resources.
+		_apply_hover_border(_hover_border_color(e))
 	if e is EIUnit:
 		_hover_title.text = e.display_name()
 		var lines: PackedStringArray = PackedStringArray()
@@ -756,7 +760,7 @@ func _refresh_hover_text() -> void:
 		_hover_title.text = e.resource_name()
 		_hover_body.text = "Remaining: %d" % e.amount_left()
 	elif e is EIBuilding:
-		_hover_title.text = EILibrary.display_name_for(e.def, e.faction)
+		_hover_title.text = e.display_name()
 		var blines: PackedStringArray = PackedStringArray()
 		blines.append("HP: %d/%d" % [maxi(e.current_hp, 0), e.max_hp])
 		if e.under_construction:
@@ -766,6 +770,20 @@ func _refresh_hover_text() -> void:
 		_hover_body.text = "\n".join(blines)
 	else:
 		_hide_hover()
+
+
+## Rarity-tier color for the hover preview border: by level for a unit / building, neutral for a resource.
+func _hover_border_color(e) -> Color:
+	if e is EIUnit:
+		return EILibrary.level_rarity_color(e.level)
+	if e is EIBuilding:
+		return EILibrary.level_rarity_color(e.rarity_level())
+	return Color(0.5, 0.52, 0.6)
+
+
+func _apply_hover_border(color: Color) -> void:
+	if _hover_panel != null:
+		MenuStyle.apply_popup_panel(_hover_panel, color)
 
 
 func _position_hover(mouse_local: Vector2) -> void:
