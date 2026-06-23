@@ -20,7 +20,7 @@ var _vp_container: SubViewportContainer = null
 var _vp: SubViewport = null
 var _world: IAWorld = null
 var _rig: IATPSCameraRig = null
-var _input: IAPlayerInput = null
+var _player_input: IAPlayerInput = null
 
 var _hud: Control = null
 var _crosshair: Control = null
@@ -79,10 +79,10 @@ func setup(cfg: Dictionary) -> void:
 	_world.add_child(_rig)
 
 	# Wire player input to the player pawn + camera.
-	_input = IAPlayerInput.new()
-	add_child(_input)
-	_input.setup(_world.player_pawn, _rig)
-	_input.set_active(true)
+	_player_input = IAPlayerInput.new()
+	add_child(_player_input)
+	_player_input.setup(_world.player_pawn, _rig)
+	_player_input.set_active(true)
 	_apply_view_mode()
 
 	if _world.player_pawn != null:
@@ -281,8 +281,8 @@ func _show_pause_menu() -> void:
 		return
 	# Drop the scoreboard if it was up, release mouse capture, and freeze the world while paused.
 	_hide_scoreboard()
-	if _input != null:
-		_input.set_active(false)
+	if _player_input != null:
+		_player_input.set_active(false)
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_DISABLED
 
@@ -343,8 +343,8 @@ func _resume_from_pause() -> void:
 	_pause_overlay = null
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT
-	if _input != null:
-		_input.set_active(true)
+	if _player_input != null:
+		_player_input.set_active(true)
 
 
 # ---------------------------------------------------------------------------
