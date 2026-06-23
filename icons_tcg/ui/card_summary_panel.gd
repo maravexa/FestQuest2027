@@ -288,13 +288,13 @@ func _build_identity_row(p: CardSummaryProfile, _accent: Color) -> Control:
 	var faction_lbl := Label.new()
 	faction_lbl.text = Constants.GUILD_DISPLAY_NAMES.get(p.faction, "")
 	faction_lbl.add_theme_color_override("font_color",
-		_readable(Constants.GUILD_FILL_COLORS.get(p.faction, Color.GRAY)))
+		ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(p.faction, Color.GRAY), 0.4, 0.4))
 	row.add_child(faction_lbl)
 
 	var rarity_lbl := Label.new()
 	rarity_lbl.text = Constants.Rarity.keys()[p.rarity].capitalize()
 	rarity_lbl.add_theme_color_override("font_color",
-		_readable(Constants.RARITY_COLORS.get(p.rarity, Color.GRAY)))
+		ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(p.rarity, Color.GRAY), 0.4, 0.4))
 	row.add_child(rarity_lbl)
 
 	var type_lbl := Label.new()
@@ -368,7 +368,7 @@ func _make_element_chip(elem: Dictionary) -> Control:
 	dot_style.bg_color = col
 	dot_style.set_corner_radius_all(8)
 	dot_style.set_border_width_all(1)
-	dot_style.border_color = Color(0.9, 0.9, 0.9, 0.9) if _luminance(col) < 0.5 else Color(0.1, 0.1, 0.1, 0.9)
+	dot_style.border_color = Color(0.9, 0.9, 0.9, 0.9) if ColorUtil.luminance(col) < 0.5 else Color(0.1, 0.1, 0.1, 0.9)
 	dot.add_theme_stylebox_override("panel", dot_style)
 	row.add_child(dot)
 	var lbl := Label.new()
@@ -450,13 +450,6 @@ func _legend(items: Array) -> Control:
 
 func _fmt(v: float) -> String:
 	return str(int(round(v))) if is_equal_approx(v, round(v)) else "%.1f" % v
-
-func _luminance(c: Color) -> float:
-	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-
-## Lifts a dark colour toward white so faction/rarity names stay legible on the dark popup.
-func _readable(c: Color) -> Color:
-	return c.lightened(0.4) if _luminance(c) < 0.4 else c
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible:

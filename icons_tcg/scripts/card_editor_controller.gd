@@ -552,7 +552,7 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	# Control, so it honours anchors) ABOVE everything, so it stays clickable whether the box is active
 	# (catcher IGNORE) or inactive (catcher STOP) — a child button is hit-tested before its parent.
 	var fullscreen_btn := Button.new()
-	fullscreen_btn.icon = _make_fullscreen_icon()  # procedural glyph (no font dependency)
+	fullscreen_btn.icon = DropdownBadgeFactory.fullscreen_icon()  # procedural glyph (no font dependency)
 	fullscreen_btn.expand_icon = true
 	fullscreen_btn.tooltip_text = "Fullscreen this panel"
 	fullscreen_btn.focus_mode = Control.FOCUS_NONE
@@ -1458,13 +1458,13 @@ func _build_identity_section() -> VBoxContainer:
 	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_icon_item(
-			_make_color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
+			DropdownBadgeFactory.color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
 			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_reg_option(_guild_dropdown, 26)
 	_guild_dropdown.use_custom_popup = true
 	for i: int in range(_guild_dropdown.get_item_count()):
 		_guild_dropdown.set_item_text_color(i,
-			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
+			ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -1498,13 +1498,13 @@ func _build_identity_section() -> VBoxContainer:
 	_rarity_dropdown = ThemedDropdown.new()
 	for rarity: int in [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]:
 		_rarity_dropdown.add_icon_item(
-			_make_color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
+			DropdownBadgeFactory.color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
 			Constants.Rarity.keys()[rarity].capitalize(), rarity)
 	_reg_option(_rarity_dropdown, 26)
 	_rarity_dropdown.use_custom_popup = true
 	for i: int in range(_rarity_dropdown.get_item_count()):
 		_rarity_dropdown.set_item_text_color(i,
-			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
+			ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -1514,10 +1514,10 @@ func _build_identity_section() -> VBoxContainer:
 	# Living type — each item carries the same name-line badge the card detail view shows (heart = Living,
 	# skull = Undead, cog = Mech), composited onto its light-grey backing so it reads as a thumbnail.
 	_living_dropdown = ThemedDropdown.new()
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.LIVING)), "Living", Constants.LivingType.LIVING)
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.LIVING)), "Living", Constants.LivingType.LIVING)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
-	_living_dropdown.add_icon_item(_make_badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
+	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
 	_reg_option(_living_dropdown, 26)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
@@ -1710,9 +1710,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	data.atk_type = ThemedDropdown.new()
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
-	data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(data.atk_type, 24)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
@@ -1868,9 +1868,9 @@ func _build_class_ability_section() -> VBoxContainer:
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
 	_class_data.atk_type = ThemedDropdown.new()
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
-	_class_data.atk_type.add_icon_item(_make_badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
 	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
@@ -2058,102 +2058,6 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 # Shared UI builder helpers
 # ===========================================================================
 
-## Background colour of a dropdown badge thumbnail — the same light grey the card detail view paints
-## behind its name-line / attack-type glyphs (Color(0.82, 0.82, 0.82)).
-const BADGE_THUMB_BG: Color = Color(0.82, 0.82, 0.82, 1.0)
-
-## Composites a badge `glyph` onto the same light-grey rounded panel the card detail view draws behind it,
-## so the glyph reads as a dropdown thumbnail. The raw glyphs are black ink on transparency (built to sit
-## on a light badge) — dropped straight into a dropdown item they'd be invisible on the dark fill, so the
-## dropdown badges must reproduce the card's light-grey backing. Returns a square badge texture, or null.
-func _make_badge_thumbnail(glyph: Texture2D) -> Texture2D:
-	if glyph == null:
-		return null
-	var box: int = 64
-	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	# Rounded-rect light-grey background (matches the card detail badge; small radius reads as soft corners).
-	var radius: float = float(box) * 0.18
-	for y: int in box:
-		for x: int in box:
-			if _in_rounded_rect(x, y, box, box, radius):
-				img.set_pixel(x, y, BADGE_THUMB_BG)
-	# Centre the glyph with padding and blend it on (its alpha keeps the dark ink, light-grey shows through).
-	var g: Image = glyph.get_image()
-	if g != null:
-		if g.is_compressed():
-			g.decompress()
-		if g.get_format() != Image.FORMAT_RGBA8:
-			g.convert(Image.FORMAT_RGBA8)
-		var inset: int = int(round(float(box) * 0.14))
-		var target: int = box - inset * 2
-		g.resize(target, target, Image.INTERPOLATE_LANCZOS)
-		img.blend_rect(g, Rect2i(0, 0, target, target), Vector2i(inset, inset))
-	return ImageTexture.create_from_image(img)
-
-## A procedural "expand to fullscreen" glyph (four corner brackets) so the fullscreen button needs no
-## font dingbat (the UI font may not carry one) and no shipped asset. Light strokes on transparency.
-func _make_fullscreen_icon() -> Texture2D:
-	var s: int = 64
-	var img: Image = Image.create(s, s, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var col: Color = Color(0.92, 0.92, 0.96, 1.0)
-	var m: int = 12   # inset from the edge
-	var arm: int = 18 # bracket arm length
-	var th: int = 6   # stroke thickness
-	var rects: Array[Rect2i] = [
-		Rect2i(m, m, arm, th), Rect2i(m, m, th, arm),                                   # top-left
-		Rect2i(s - m - arm, m, arm, th), Rect2i(s - m - th, m, th, arm),                # top-right
-		Rect2i(m, s - m - th, arm, th), Rect2i(m, s - m - arm, th, arm),                # bottom-left
-		Rect2i(s - m - arm, s - m - th, arm, th), Rect2i(s - m - th, s - m - arm, th, arm),  # bottom-right
-	]
-	for r: Rect2i in rects:
-		for y: int in range(r.position.y, r.position.y + r.size.y):
-			for x: int in range(r.position.x, r.position.x + r.size.x):
-				if x >= 0 and y >= 0 and x < s and y < s:
-					img.set_pixel(x, y, col)
-	return ImageTexture.create_from_image(img)
-
-## Perceptual luminance (0..1) — picks a contrasting swatch border so dark colours read on the dark popup.
-func _luminance(c: Color) -> float:
-	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114
-
-## Lifts a dark colour toward white so coloured dropdown TEXT (a dark guild/rarity colour) stays legible
-## on the dark dropdown face / popup, while leaving already-bright colours as their true hue.
-func _readable_on_dark(c: Color) -> Color:
-	return c.lightened(0.45) if _luminance(c) < 0.45 else c
-
-## A rounded-square colour swatch thumbnail for a dropdown item (guild fill / rarity colour), with a
-## contrasting ring so even dark colours read on the dark popup. PopupMenu can't tint per-item text, so
-## the swatch is how each line carries its guild/rarity colour — on the button face AND in the list.
-func _make_color_swatch(color: Color) -> Texture2D:
-	var box: int = 64
-	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var radius: float = float(box) * 0.22
-	var b: int = 5  # ring thickness
-	var border: Color = Color(0.95, 0.95, 0.95, 0.95) if _luminance(color) < 0.5 else Color(0.08, 0.08, 0.08, 0.95)
-	for y: int in box:
-		for x: int in box:
-			if not _in_rounded_rect(x, y, box, box, radius):
-				continue
-			# Inner pixels (the same shape inset by b) get the colour; the b-px ring gets the border.
-			if x >= b and y >= b and x < box - b and y < box - b \
-					and _in_rounded_rect(x - b, y - b, box - 2 * b, box - 2 * b, maxf(1.0, radius - float(b))):
-				img.set_pixel(x, y, color)
-			else:
-				img.set_pixel(x, y, border)
-	return ImageTexture.create_from_image(img)
-
-## True when pixel (x, y) lies inside a w×h rounded rectangle with corner radius `r` — used to mask the
-## badge thumbnail's corners.
-func _in_rounded_rect(x: int, y: int, w: int, h: int, r: float) -> bool:
-	var fx: float = float(x) + 0.5
-	var fy: float = float(y) + 0.5
-	var cx: float = clampf(fx, r, float(w) - r)
-	var cy: float = clampf(fy, r, float(h) - r)
-	return Vector2(fx - cx, fy - cy).length() <= r
-
 ## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
 ## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
 func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
@@ -2248,10 +2152,10 @@ func _refresh_dynamic_colors() -> void:
 	# matches the selected row even after a programmatic selection (load / clear).
 	if _guild_dropdown != null:
 		_guild_dropdown.add_theme_color_override("font_color",
-			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
+			ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
 	if _rarity_dropdown != null:
 		_rarity_dropdown.add_theme_color_override("font_color",
-			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
+			ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
 	for d: Dictionary in [_atk_data, _def_data, _class_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
