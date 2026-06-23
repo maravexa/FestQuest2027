@@ -127,18 +127,23 @@ func _synth_villager() -> CardDefinition:
 # Actions
 # ---------------------------------------------------------------------------
 
-func try_spawn_villager() -> bool:
-	if hq == null or not is_instance_valid(hq):
+## Spawn a villager FROM a specific command center (the one whose popup was used), so a second command
+## center spawns its own villagers instead of routing them to the first/default HQ. `cc` defaults to the
+## default HQ (the bottom-bar / AI path). The villager queues — and is produced — at `cc`.
+func try_spawn_villager(cc = null) -> bool:
+	var center = cc if cc != null and is_instance_valid(cc) else hq
+	if center == null or not is_instance_valid(center) or not center.is_command_center():
 		return false
-	# One timed task per building: the command center can't spawn while it is researching a gear node
-	# or advancing the civilization (those own its single progress bar).
-	if civ.is_researching() or civ.leveling:
+	# One timed task per building: the DEFAULT HQ also hosts research + the civ level-up, so it can't
+	# spawn while one of those owns its single progress bar. A non-default command center only produces
+	# villagers, so it is never blocked by faction-wide research/leveling.
+	if center == hq and (civ.is_researching() or civ.leveling):
 		return false
 	var cost: int = EILibrary.pop_cost_for(Constants.Rarity.COMMON)
 	if not economy.has_pop_room(cost) or not economy.spend(EILibrary.VILLAGER_COST):
 		return false
 	economy.add_pop_used(cost)
-	hq.enqueue(villager_card(), EILibrary.VILLAGER_BUILD_TIME, cost)
+	center.enqueue(villager_card(), EILibrary.VILLAGER_BUILD_TIME, cost)
 	return true
 
 
@@ -190,6 +195,17 @@ func try_upgrade_building(building) -> bool:
 	if not economy.spend(building.upgrade_cost()):
 		return false
 	return building.start_upgrade()
+
+
+## Pay for and BEGIN a camp → command-center conversion (a max-level camp upgrades into a command center
+## over 60 s; see EIBuilding.start_cc_conversion / EIWorld.convert_camp_to_command_center). Returns true
+## if the conversion started.
+func try_convert_camp_to_cc(camp) -> bool:
+	if camp == null or not is_instance_valid(camp) or not camp.can_convert_to_cc():
+		return false
+	if not economy.spend(EILibrary.CAMP_TO_CC_COST):
+		return false
+	return camp.start_cc_conversion()
 
 
 ## Research the next available research item (used by a building's queued-research task firing when

@@ -87,6 +87,9 @@ func open_building(building) -> void:
 	if building == null or not is_instance_valid(building) or hud == null:
 		return
 	_building = building
+	# Mark the building selected while its popup is open — this is what shows its rally flag (and select
+	# ring); deselecting on close() hides the flag again.
+	building.set_selected(true)
 	_panel = PanelContainer.new()
 	MenuStyle.apply_popup_panel(_panel)
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -126,6 +129,9 @@ func open_unit(unit) -> void:
 
 func close() -> void:
 	_close_rename()
+	# Deselect the building (hides its rally flag + select ring) when its popup closes.
+	if _building != null and is_instance_valid(_building):
+		_building.set_selected(false)
 	if _panel != null and is_instance_valid(_panel):
 		_panel.queue_free()
 	_panel = null
@@ -197,9 +203,11 @@ func _panel_signature_for(b) -> String:
 	# Level Up button flips between "Queue"/"Queued ✓"/immediate as production starts and the queue toggles.
 	# The default-HQ flag rebuilds the CC's "Set as Default HQ" control when the default changes.
 	var is_default: bool = world != null and world.player_state() != null and world.player_state().hq == b
-	return "%s|%d|%d|%d|%d|%d|%s|%s|%s|%s" % [str(b.under_construction), b.level, b.rarity_level(),
+	# converting_to_cc is included so the camp's "Upgrade to Command Center" control rebuilds (button →
+	# progress) the moment the conversion starts.
+	return "%s|%d|%d|%d|%d|%d|%s|%s|%s|%d|%s" % [str(b.under_construction), b.level, b.rarity_level(),
 		int(b.leveling), b.effective_max_level(), b.queue_size(), str(b.queued_task), str(is_default),
-		b.alias, ",".join(ids)]
+		b.alias, int(b.converting_to_cc), ",".join(ids)]
 
 
 ## Refresh every cost caption in the open popup so each resource's green/red affordability tracks the
@@ -282,6 +290,9 @@ func _rebuild_building_content() -> void:
 	# civilization instead, which is its own level-up). Building level is capped at the civ level.
 	if not b.is_command_center():
 		_build_building_levelup(vb, b)
+		# A max-level camp can additionally UPGRADE into a command center (a 60 s timed conversion).
+		if b.def != null and b.def.id == &"camp":
+			_build_camp_conversion(vb, b)
 
 
 ## Dock: big square buttons (a picture per ship) to summon its water units, + a rally hint. The three
@@ -622,6 +633,33 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
 
 
+## Camp-only: the "Upgrade to Command Center" control, shown once the camp reaches its max level. The
+## conversion is a 60 s timed task (a purple progress donut over the camp); on completion the camp becomes
+## a brand-new level-1 command center (with the larger command-center aura). While converting, the button
+## shows the progress and is disabled.
+func _build_camp_conversion(vb: VBoxContainer, b) -> void:
+	if b.converting_to_cc:
+		vb.add_child(HSeparator.new())
+		var pb := EIWidgets.make_progress_button("Upgrading to Command Center…",
+			func() -> float: return b.cc_conversion_fraction() if is_instance_valid(b) and b.converting_to_cc else 0.0)
+		pb.custom_minimum_size = Vector2(200, 30)
+		pb.disabled = true
+		vb.add_child(pb)
+		return
+	if b.level < b.def.max_level:
+		return  # only offered at the camp's max level
+	vb.add_child(HSeparator.new())
+	var note := Label.new()
+	note.text = "Upgrade this camp into a Command Center (60s)."
+	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size = Vector2(210, 0)
+	vb.add_child(note)
+	_add_action(vb, "Upgrade to Command Center", EILibrary.CAMP_TO_CC_COST,
+		Callable(self, "_begin_camp_conversion").bind(b))
+
+
 ## Barracks: the three Odd-minion entries (level-gated). The Level Up control is added generically
 ## (see _build_building_levelup), so the roster is all that's barracks-specific here.
 func _build_barracks_panel(vb: VBoxContainer, b) -> void:
@@ -930,9 +968,10 @@ func _apply_border(color: Color) -> void:
 # Popup-action handlers (queue production / summon / level-up), bound as Callables
 # ---------------------------------------------------------------------------
 
-## Command-center popup: queue a villager and refresh the HUD.
+## Command-center popup: queue a villager AT THIS command center (so a second command center spawns its
+## own villagers instead of routing them to the default HQ), then refresh the HUD.
 func _cc_spawn_villager() -> void:
-	world.player_state().try_spawn_villager()
+	world.player_state().try_spawn_villager(_building)
 	_notify()
 
 
@@ -945,6 +984,14 @@ func _summon_fighter(card, barracks) -> void:
 ## Any building popup: begin the timed level-up for `building`, then refresh the popup + HUD.
 func _begin_building_upgrade(building) -> void:
 	world.player_state().try_upgrade_building(building)
+	_sig = ""
+	tick()
+	_notify()
+
+
+## Camp popup: begin the 60 s camp → command-center conversion for `building`, then refresh.
+func _begin_camp_conversion(building) -> void:
+	world.player_state().try_convert_camp_to_cc(building)
 	_sig = ""
 	tick()
 	_notify()

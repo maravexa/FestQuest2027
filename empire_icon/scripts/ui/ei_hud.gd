@@ -101,6 +101,10 @@ var _profile_applied: bool = false
 var _profile_border_style: StyleBoxFlat = null
 var _res_panel_style: StyleBoxFlat = null
 var _info_panel_style: StyleBoxFlat = null
+## Same rarity-tier border on the LEFT building-button grid + the RIGHT god-ability grid, so all the
+## bottom-bar sections share the civ-tier border (matching the resource table / info / profile).
+var _build_panel_style: StyleBoxFlat = null
+var _ability_panel_style: StyleBoxFlat = null
 var _border_tier: int = -1
 ## Idle Villager finder (grid's 8th slot): "IDLE: N"; press jumps to the nearest idle villager (callback).
 var _idle_btn: Button = null
@@ -296,7 +300,15 @@ func _make_ability_btn_content(b: Button) -> Dictionary:
 
 
 ## The building buttons: two rows of four filling the LEFT section; the 8th slot is the IDLE finder.
+## Wrapped in a rarity-tier-bordered panel so it matches the resource table / info / profile borders.
 func _build_building_grid(parent: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_build_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	panel.add_theme_stylebox_override("panel", _build_panel_style)
+	parent.add_child(panel)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
@@ -304,7 +316,7 @@ func _build_building_grid(parent: Control) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(grid)
+	panel.add_child(grid)
 	for spec: Dictionary in BUILDING_GRID:
 		if spec["id"] == &"_idle":
 			grid.add_child(_make_idle_cell(spec["badge"]))
@@ -634,6 +646,13 @@ func _apply_profile_picture() -> void:
 ## God-ability bar (1–8), filling the RIGHT section: a 2×4 grid showing each special's FULL widescreen
 ## card art + name (filled by _refresh_ability_bar), each with a top-left hotkey number + cooldown overlay.
 func _build_ability_bar(parent: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ability_panel_style = _make_rarity_panel_style(RARITY_PANEL_BORDER_W)
+	panel.add_theme_stylebox_override("panel", _ability_panel_style)
+	parent.add_child(panel)
 	var grid := GridContainer.new()
 	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 6)
@@ -641,7 +660,7 @@ func _build_ability_bar(parent: Control) -> void:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(grid)
+	panel.add_child(grid)
 	for i in range(EIGodAbilities.SLOT_COUNT):
 		grid.add_child(_make_ability_cell(i))
 
@@ -806,6 +825,10 @@ func _update_rarity_borders(tier: int) -> void:
 		_res_panel_style.border_color = col
 	if _info_panel_style != null:
 		_info_panel_style.border_color = col
+	if _build_panel_style != null:
+		_build_panel_style.border_color = col
+	if _ability_panel_style != null:
+		_ability_panel_style.border_color = col
 
 
 # ---------------------------------------------------------------------------

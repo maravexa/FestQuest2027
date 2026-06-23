@@ -122,9 +122,13 @@ func _make_material() -> ShaderMaterial:
 	mat.set_shader_parameter("vision_tex", _tex)
 	mat.set_shader_parameter("world_min", Vector2(-half_size, -half_size))
 	mat.set_shader_parameter("world_inv_size", Vector2(1.0 / (2.0 * half_size), 1.0 / (2.0 * half_size)))
-	mat.set_shader_parameter("fog_color", Color(0.02, 0.03, 0.06))
-	mat.set_shader_parameter("explored_alpha", 0.62)
-	mat.set_shader_parameter("unexplored_alpha", 0.97)
+	# Unexplored ground is OPAQUE BLACK (you see nothing until you explore); explored-but-unseen ground
+	# is a translucent GREY haze (the last-seen snapshot shows through, greyed out); ground in current
+	# sight is fully clear.
+	mat.set_shader_parameter("unexplored_color", Color(0.0, 0.0, 0.0))
+	mat.set_shader_parameter("explored_color", Color(0.34, 0.35, 0.38))
+	mat.set_shader_parameter("explored_alpha", 0.55)
+	mat.set_shader_parameter("unexplored_alpha", 1.0)
 	return mat
 
 
@@ -134,9 +138,10 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_dis
 uniform sampler2D vision_tex : filter_linear;
 uniform vec2 world_min;
 uniform vec2 world_inv_size;
-uniform vec3 fog_color : source_color = vec3(0.02, 0.03, 0.06);
-uniform float explored_alpha = 0.62;
-uniform float unexplored_alpha = 0.97;
+uniform vec3 unexplored_color : source_color = vec3(0.0, 0.0, 0.0);
+uniform vec3 explored_color : source_color = vec3(0.34, 0.35, 0.38);
+uniform float explored_alpha = 0.55;
+uniform float unexplored_alpha = 1.0;
 
 varying vec3 v_world;
 
@@ -149,10 +154,11 @@ void fragment() {
 	vec4 s = texture(vision_tex, uv);
 	float cur = s.r;   // currently visible
 	float seen = s.g;  // ever explored
-	float a = unexplored_alpha;
-	a = mix(a, explored_alpha, seen);
+	// Unexplored → opaque black; explored-but-unseen → translucent grey snapshot; in sight → clear.
+	float a = mix(unexplored_alpha, explored_alpha, seen);
 	a = mix(a, 0.0, cur);
-	ALBEDO = fog_color;
+	vec3 col = mix(unexplored_color, explored_color, seen);
+	ALBEDO = col;
 	ALPHA = clamp(a, 0.0, 1.0);
 }
 """
