@@ -123,7 +123,13 @@ func _finish(cb: Callable, tex: Texture2D) -> void:
 	if cb.is_valid():
 		cb.call(tex)
 	_busy = false
-	_drain()
+	# Defer the next drain instead of calling _drain() directly. A cached job finishes synchronously
+	# (_render_job hits the cache → _finish with no await), so a direct call here recurses
+	# _finish → _drain → _render_job → _finish once per queued cache-hit. On a large model grid whose
+	# queue is re-filled while still draining (e.g. a picker rebuild), that cascade runs in a single
+	# frame and blows the stack — and frees grid cells out from under in-flight callbacks. Deferring
+	# processes each remaining job on a fresh frame/stack, keeping the chain flat.
+	_drain.call_deferred()
 
 
 func _instance_model(path: String) -> Node3D:

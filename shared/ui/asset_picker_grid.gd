@@ -98,9 +98,14 @@ func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
 		_model_thumbs = ModelThumbnailer.new()
 		add_child(_model_thumbs)
+	# Capture a WeakRef, not the Button itself: the request resolves a frame or more later (models
+	# render one at a time), by which point a grid rebuild may have freed this cell. A raw captured
+	# Node dangles and logs "Lambda capture … was freed"; a WeakRef resolves to null cleanly.
+	var btn_ref: WeakRef = weakref(btn)
 	_model_thumbs.request(entry.path, func(tex: Texture2D) -> void:
-		if is_instance_valid(btn) and tex != null:
-			btn.icon = tex)
+		var b: Button = btn_ref.get_ref() as Button
+		if b != null and tex != null:
+			b.icon = tex)
 	return true
 
 
