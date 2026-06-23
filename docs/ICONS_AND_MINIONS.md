@@ -20,6 +20,29 @@ A round = two game-turns (one per player). Temp stat/dodge buffs tick once per g
 - Card aspect ratio: 5:7 portrait (attack), 7:5 landscape (defense)
 - Square slot bounding box. Card frame sits inside.
 
+### Board sizing invariant (DO NOT REGRESS)
+
+Every board square — both the arc-wrapped creature slots (front **and** back) and the un-wrapped
+identity/deck/graveyard squares — MUST carry a `custom_minimum_size.y` floor, applied in the single
+`GameBoardController._apply_slot_square_heights()` pass on first layout and on every `resized`, with a
+permanent `CardSlot.MIN_SLOT_PX` floor baked in at construction (`CardSlot._build_ui` and
+`GameBoardController._wrap_slot_in_arc`).
+
+Why: creature slots are wrapped in an `AspectRatioContainer` (`STRETCH_WIDTH_CONTROLS_HEIGHT`,
+`SIZE_SHRINK_CENTER`) which does **not** report a width-driven *minimum height*. Without an explicit
+height pin the wrapper takes only its content's minimum height — ~0 px for an empty slot, tiny for an
+occupied one — so the board collapses to flat lines on exported builds (observed repeatedly on **Linux
+x86_64**: empty slots become un-droppable, field cards render tiny/squished with cropped art). Only the
+height is pinned; width stays driven by `SIZE_EXPAND_FILL`, so the pin can never overflow the row.
+
+Pinning creature-slot height is safe **because the card frame is layout-driven** via `CardSlot._frame_arc`
+and no longer reads `custom_minimum_size.y` — this is why the befc199 removal of the creature-slot height
+pin (see `docs/CARD_POSITIONING_REFRESH_AUDIT.md`) must **not** be re-applied. A dev-build self-check
+(`GameBoardController._check_slot_collapse()`) warns if a slot ever resolves below the floor, so a
+re-introduced regression is caught in QA. Display-side: `project.godot` pins `window/stretch/scale=1.0`
+and `ResponsiveUI` scales fonts off the **logical** viewport height (not the physical window size), so
+Linux fractional DPI can't desync font size from layout.
+
 ## Card Instance Display (Board)
 
 Top: Stats bar (HP green, DMG red, SHD blue, SPD purple) — white outline, size 16. Stat-colored circles (●) replace default values (0 for HP/DMG/SHD, 1 for SPD).
