@@ -20,13 +20,16 @@ class_name DevCheats
 extends RefCounted
 
 ## Which mini-game a console is running under. Drives command filtering.
-enum Game { ICONS_MINIONS, ICONS_TD, EMPIRE_ICON }
+## New games are appended at the END so existing serialized int values never shift.
+enum Game { ICONS_MINIONS, ICONS_TD, EMPIRE_ICON, ICON_ARENA, ICON_BRAWL }
 
 ## Display names, used in "only available in …" messages.
 const GAME_NAMES: Dictionary = {
 	Game.ICONS_MINIONS: "Icons & Minions",
 	Game.ICONS_TD: "IconsTD",
 	Game.EMPIRE_ICON: "Empire Icon",
+	Game.ICON_ARENA: "Icon Arena",
+	Game.ICON_BRAWL: "Icon Brawl",
 }
 
 ## Commands available in every mini-game.

@@ -192,6 +192,8 @@ func _profile_context() -> StringName:
 	match game_context:
 		DevCheats.Game.ICONS_TD: return &"td_profile"
 		DevCheats.Game.EMPIRE_ICON: return &"empire_profile"
+		DevCheats.Game.ICON_ARENA: return &"arena_profile"
+		DevCheats.Game.ICON_BRAWL: return &"brawl_profile"
 		_: return &"tcg_profile"
 
 
