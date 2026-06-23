@@ -43,6 +43,39 @@ extends OptionButton
 		if is_inside_tree():
 			_apply_dropdown_theme()
 
+## Multiplier applied to the POPUP LIST only (not the button face): its font size, row height, and
+## item thumbnail cap. 1.0 leaves the list matching the face (the default everywhere). The card editor
+## sets this to 2.0 so its dropdown lines are twice as tall with twice-as-large text and thumbnails for
+## easy scanning, while the compact button face keeps its own responsive font.
+@export var list_scale: float = 1.0:
+	set(value):
+		list_scale = maxf(0.5, value)
+		if is_inside_tree():
+			_apply_dropdown_theme()
+
+## When true, clicking opens a CUSTOM popup (a Control on a high CanvasLayer) whose rows render each
+## item's TEXT in that item's own colour — something the native PopupMenu can't do (its font colour is
+## uniform). Opt in where colour-coded rows matter (the card editor's Guild / Rarity dropdowns); set
+## per-item colours with set_item_text_color(). The native popup is suppressed in this mode. Because the
+## custom popup lives on a high CanvasLayer it always draws above top_level overlays (e.g. the editor's
+## golden highlight), so it needs no extra z-order handling.
+@export var use_custom_popup: bool = false:
+	set(value):
+		use_custom_popup = value
+		if is_inside_tree():
+			_refresh_custom_face_color()
+
+## Per-item TEXT colours for the custom popup + the button face, keyed by item index. Set via
+## set_item_text_color(); ignored unless use_custom_popup is on.
+var _item_text_colors: Dictionary = {}
+
+## Custom-popup nodes, built lazily and freed with this control (the layer is a child of self).
+var _custom_layer: CanvasLayer = null
+var _custom_root: Control = null
+var _custom_panel: PanelContainer = null
+var _custom_rows: VBoxContainer = null
+var _custom_popup_open: bool = false
+
 ## Design resolution height the responsive scale is measured against (matches the project's 1080p base).
 const REFERENCE_VIEWPORT_HEIGHT: float = 1080.0
 const BASE_FONT_SIZE: int = 18
@@ -146,13 +179,29 @@ func _apply_dropdown_theme() -> void:
 		pop.add_theme_color_override("font_hover_color", t.text_hover)
 		pop.add_theme_color_override("font_accelerator_color", t.text_dim)
 		pop.add_theme_color_override("font_disabled_color", t.text_disabled)
-		if manage_font_size:
-			pop.add_theme_font_size_override("font_size", font_size)
+		var scaled_list: bool = not is_equal_approx(list_scale, 1.0)
+		# Popup list font. With list_scale > 1 the list reads larger than the compact button face, basing
+		# its size on the live face font so it stays proportional even when a host (the card editor) owns
+		# the face size. Default behaviour is unchanged: face font, only when this component manages it.
+		if manage_font_size or scaled_list:
+			var face_fs: int = font_size if manage_font_size else get_theme_font_size(&"font_size")
+			if face_fs <= 0:
+				face_fs = font_size
+			var list_fs: int = clampi(int(round(float(face_fs) * list_scale)), MIN_FONT_SIZE, MAX_FONT_SIZE)
+			pop.add_theme_font_size_override("font_size", list_fs)
+		# Taller rows for a scaled list (the "twice as tall" ask) via extra vertical item separation.
+		if scaled_list:
+			pop.add_theme_constant_override("v_separation", maxi(2, int(round(8.0 * scale * list_scale))))
 		if enforce_icon_thumbnails:
 			var icon_max: int = t.dropdown_icon_max if t.dropdown_icon_max > 0 else int(round(float(font_size) * 1.4))
 			icon_max = maxi(8, icon_max)
-			pop.add_theme_constant_override("icon_max_width", icon_max)
+			# The list thumbnails scale with the list; the button face icon keeps the compact cap.
+			pop.add_theme_constant_override("icon_max_width", maxi(8, int(round(float(icon_max) * list_scale))))
 			add_theme_constant_override("icon_max_width", icon_max)
+
+	# In custom-popup mode keep the face tinted to the selected item's colour (theming would otherwise
+	# reset it to the theme text colour).
+	_refresh_custom_face_color()
 
 
 ## Builds a StyleBoxFlat from explicit fill/border/width/radius + padding (the one box shape this
@@ -168,3 +217,186 @@ func _box(fill: Color, border: Color, width: int, radius: int, pad_h: int, pad_v
 	sb.content_margin_top = pad_v
 	sb.content_margin_bottom = pad_v
 	return sb
+
+
+# ===========================================================================
+# Custom popup — per-item coloured TEXT rows (use_custom_popup)
+# ===========================================================================
+
+## Sets the text colour of item `idx` for the custom popup + (when it is the selection) the button face.
+## No visible effect until use_custom_popup is enabled.
+func set_item_text_color(idx: int, color: Color) -> void:
+	_item_text_colors[idx] = color
+	if idx == selected:
+		_refresh_custom_face_color()
+
+func clear_item_text_colors() -> void:
+	_item_text_colors.clear()
+
+## Tints the button FACE to the selected item's custom colour so the face matches its row. Custom mode
+## only; leaves the face to the theme when the colour is unset.
+func _refresh_custom_face_color() -> void:
+	if not use_custom_popup or not _item_text_colors.has(selected):
+		return
+	var col: Color = _item_text_colors[selected]
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		add_theme_color_override(state, col)
+
+## In custom mode, intercept the click (and keyboard activation) so the native PopupMenu never opens —
+## accept_event() stops the built-in OptionButton handling — and drive the custom popup instead.
+func _gui_input(event: InputEvent) -> void:
+	if not use_custom_popup:
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			accept_event()
+			_toggle_custom_popup()
+	elif event is InputEventKey:
+		var k: InputEventKey = event
+		if k.pressed and not k.echo and k.keycode in [KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, KEY_DOWN]:
+			accept_event()
+			_show_custom_popup()
+
+## ESC closes the open custom popup (listener armed only while it is open).
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not _custom_popup_open:
+		return
+	var k: InputEventKey = event as InputEventKey
+	if k != null and k.pressed and not k.echo and k.keycode == KEY_ESCAPE:
+		_hide_custom_popup()
+		get_viewport().set_input_as_handled()
+
+func _toggle_custom_popup() -> void:
+	if _custom_popup_open:
+		_hide_custom_popup()
+	else:
+		_show_custom_popup()
+
+func _show_custom_popup() -> void:
+	_ensure_custom_nodes()
+	_populate_custom_panel()
+	_layout_custom_popup()
+	_custom_root.visible = true
+	_custom_popup_open = true
+	set_process_unhandled_key_input(true)
+
+func _hide_custom_popup() -> void:
+	if _custom_root != null:
+		_custom_root.visible = false
+	_custom_popup_open = false
+	set_process_unhandled_key_input(false)
+
+## Lazily builds the popup's CanvasLayer (high layer → always above top_level overlays) + a full-screen
+## click-catcher (click outside closes) + the framed panel the rows live in.
+func _ensure_custom_nodes() -> void:
+	if _custom_layer != null and is_instance_valid(_custom_layer):
+		return
+	_custom_layer = CanvasLayer.new()
+	_custom_layer.layer = 100
+	add_child(_custom_layer)
+
+	_custom_root = Control.new()
+	_custom_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_custom_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_custom_root.visible = false
+	_custom_root.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and (e as InputEventMouseButton).pressed:
+			_hide_custom_popup())
+	_custom_layer.add_child(_custom_root)
+
+	_custom_panel = PanelContainer.new()
+	_custom_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_custom_root.add_child(_custom_panel)
+
+	# The scroll + row list are built once; _populate_custom_panel only swaps the rows.
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_custom_panel.add_child(scroll)
+
+	_custom_rows = VBoxContainer.new()
+	_custom_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_custom_rows.add_theme_constant_override("separation", 0)
+	scroll.add_child(_custom_rows)
+
+## Rebuilds the popup rows + chrome from the live items / colours each time it opens.
+func _populate_custom_panel() -> void:
+	for c: Node in _custom_rows.get_children():
+		c.free()  # immediate so the list never shows old + new rows for a frame
+	var t: UITheme = UIThemeMgr.get_theme(theme_context)
+	var ds: UITextStyle = UIThemeMgr.get_text_style(theme_context, &"dropdown")
+	if ds == null:
+		ds = UITextStyle.new()
+	var fill: Color = ds.fill_color
+	fill.a = maxf(fill.a, 0.98)  # solid so the rows read over the content behind
+	_custom_panel.add_theme_stylebox_override("panel",
+		_box(fill, ds.border_color, maxi(1, ds.border_width), ds.corner_radius, 4, 4))
+
+	var list_fs: int = _custom_list_font_size()
+	var icon_cap: int = _custom_icon_cap()
+	for i: int in range(get_item_count()):
+		_custom_rows.add_child(_build_custom_row(i, ds, t, list_fs, icon_cap))
+
+## One row: a flat Button carrying the item's icon (swatch) + its text in the item's colour, sized to
+## the scaled list metrics (twice as tall / large when list_scale is 2). Picking it selects + emits.
+func _build_custom_row(idx: int, ds: UITextStyle, t: UITheme, list_fs: int, icon_cap: int) -> Button:
+	var row: Button = Button.new()
+	row.text = get_item_text(idx)
+	row.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	row.focus_mode = Control.FOCUS_NONE
+	row.clip_text = true
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var icon: Texture2D = get_item_icon(idx)
+	if icon != null:
+		row.icon = icon
+		row.add_theme_constant_override("icon_max_width", icon_cap)
+	row.add_theme_font_size_override("font_size", list_fs)
+	var col: Color = _item_text_colors.get(idx, ds.text_color)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		row.add_theme_color_override(state, col)
+
+	var pad_h: int = 10
+	var pad_v: int = maxi(4, int(round(float(list_fs) * 0.35)))  # taller rows track the list font
+	var normal_bg: Color = ds.fill_color.lightened(0.06) if idx == selected else Color(0, 0, 0, 0)
+	var hover_box: StyleBoxFlat = _box(t.bg_hover, Color(0, 0, 0, 0), 0, maxi(0, ds.corner_radius - 2), pad_h, pad_v)
+	row.add_theme_stylebox_override("normal", _box(normal_bg, Color(0, 0, 0, 0), 0, maxi(0, ds.corner_radius - 2), pad_h, pad_v))
+	row.add_theme_stylebox_override("hover", hover_box)
+	row.add_theme_stylebox_override("pressed", hover_box)
+	row.add_theme_stylebox_override("focus", hover_box)
+	row.pressed.connect(func() -> void:
+		select(idx)
+		_refresh_custom_face_color()
+		item_selected.emit(idx)
+		_hide_custom_popup())
+	return row
+
+## Sizes + positions the panel under (or, if it would overflow, above) the button face, matching the
+## face width, capped to 60% of the viewport with the row list scrolling when longer.
+func _layout_custom_popup() -> void:
+	var face: Rect2 = get_global_rect()
+	var vp: Vector2 = get_viewport_rect().size
+	var width: float = maxf(face.size.x, 96.0)
+	var list_fs: int = _custom_list_font_size()
+	var row_h: float = float(list_fs) + 2.0 * maxf(4.0, float(list_fs) * 0.35)
+	var content_h: float = row_h * float(get_item_count()) + 12.0
+	var panel_h: float = minf(content_h, vp.y * 0.6)
+	_custom_panel.custom_minimum_size = Vector2(width, panel_h)
+	_custom_panel.size = Vector2(width, panel_h)
+	var pos: Vector2 = Vector2(face.position.x, face.position.y + face.size.y)
+	if pos.y + panel_h > vp.y:
+		pos.y = maxf(0.0, face.position.y - panel_h)  # flip above when it would run off the bottom
+	pos.x = clampf(pos.x, 0.0, maxf(0.0, vp.x - width))
+	_custom_panel.position = pos
+
+## Popup list font size: the face font scaled by list_scale (so it can read larger than the face).
+func _custom_list_font_size() -> int:
+	var face_fs: int = get_theme_font_size(&"font_size")
+	if face_fs <= 0:
+		face_fs = BASE_FONT_SIZE
+	return clampi(int(round(float(face_fs) * maxf(list_scale, 1.0))), MIN_FONT_SIZE, MAX_FONT_SIZE)
+
+## Thumbnail cap for the row icon (swatch), scaled with the list font.
+func _custom_icon_cap() -> int:
+	return maxi(10, int(round(float(_custom_list_font_size()) * 1.2)))

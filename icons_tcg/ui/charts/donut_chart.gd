@@ -88,6 +88,14 @@ func set_segments(segments: Array, center_text: String, center_color: Color) -> 
 	_hover_index = -1  # Old index may not map onto the new segment list.
 	queue_redraw()
 
+## Standard chart-family entry point (mirrors BarChart / WindroseChart / LineChart). `entries` is an
+## Array of { "label": String, "value": float, "color": Color } — the donut reads value + color (the
+## label feeds an external ChartLegend). `options` keys: "center_text" (String, the big hole number)
+## and "center_color" (Color). This is the parameterized API the card-summary panel uses; the older
+## set_segments() stays for the Player Profile stats screen.
+func set_data(entries: Array, options: Dictionary = {}) -> void:
+	set_segments(entries, String(options.get("center_text", "")), options.get("center_color", Color.WHITE))
+
 func _draw() -> void:
 	var radius: float = minf(size.x, size.y) * 0.5 - 2.0
 	if radius <= 0.0:

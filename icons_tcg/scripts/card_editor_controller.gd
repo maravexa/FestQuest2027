@@ -38,6 +38,33 @@ const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browse
 var _card_picker_overlay: Control = null          # full-screen dim + centered popup panel
 var _card_picker_panel: PanelContainer = null     # the centered framed popup (sized on open)
 var _card_picker_browser: CardBrowserController = null
+## What a picked card does: "load" (default) loads it into the editor; "compare" feeds it to the
+## summary panel as the second card without disturbing the card being edited.
+var _picker_mode: String = "load"
+
+# -- Summary panel (the card stat-overview + 1-vs-1 comparison) --
+var _summary_btn: Button                          # right side of the split top bar — opens the summary
+var _summary_panel: CardSummaryPanel = null
+
+## Transient overlays (summary panel + asset fullscreen) live on this CanvasLayer so they draw ABOVE
+## the card preview's top_level golden highlight and inline editor, and any popup composes over them.
+var _overlay_layer: CanvasLayer = null
+
+# -- Asset fullscreen overlay: a box (2D crop editor / 3D turntable) reparented to a near-full-screen
+#    panel, then reparented back on exit (so all its wiring is preserved). --
+var _fullscreen_overlay: Control = null
+var _fullscreen_host: VBoxContainer = null        # where the box is reparented while enlarged
+var _fullscreen_box: PanelContainer = null        # the box currently enlarged, or null
+var _fullscreen_box_parent: Node = null           # its home parent, to restore on exit
+var _fullscreen_box_index: int = -1
+var _fullscreen_box_hflags: int = 0
+var _fullscreen_box_vflags: int = 0
+
+## Golden region-highlight suppression. The highlight is a top_level overlay that can otherwise sit
+## over a dropdown popup / overlay; while any of those are open it is parked. `_active_region` is the
+## region the editor wants highlighted when nothing is suppressing it.
+var _active_region: StringName = &""
+var _highlight_suppress: int = 0
 
 # -- Right-panel bottom action bar (the former top-bar actions) --
 var _save_core_btn: Button
@@ -212,6 +239,7 @@ func _ready() -> void:
 	_reload_button.pressed.connect(_on_reload_pressed)
 	_clear_button.pressed.connect(_on_clear_pressed)
 	_load_card_btn.pressed.connect(_on_load_card_pressed)
+	_summary_btn.pressed.connect(_on_summary_pressed)
 	_delete_btn.pressed.connect(_on_delete_pressed)
 	_new_btn.pressed.connect(_on_new_pressed)
 	_init_preview_data()
@@ -222,7 +250,8 @@ func _ready() -> void:
 	# The right "dynamic" panel lands on the 2D/3D selector; clicking a card region swaps it. Highlight
 	# the matching region once the card has been laid out (deferred so its rect is valid).
 	_show_edit_mode(EditMode.ASSETS)
-	_card_preview.set_highlighted_region.call_deferred(&"art")
+	_active_region = &"art"
+	_apply_region_highlight.call_deferred()
 	# Size the form text to the edit container's first laid-out width (resized keeps it proportional).
 	_apply_responsive_fonts.call_deferred()
 	# Hand-off from another tool (e.g. the Empire Icon Faction Editor): open already focused on a card.
@@ -269,9 +298,9 @@ func _build_layout() -> void:
 		profile_bar.shop_navigation_enabled = false
 		add_child(profile_bar)
 
-## Right-panel TOP bar: just the green "Load card" button, which opens the card-grid picker popup
-## (a filtered grid like the shop / deck builder). The right panel's contents are no longer switched
-## from here — clicking a region on the card preview swaps which settings show.
+## Right-panel TOP bar: split into the green "Load card" button (left, opens the card-grid picker) and
+## the gold "Summary" button (right, opens the stat-overview / comparison panel). The right panel's
+## contents are still switched by clicking a region on the card preview, not from here.
 func _setup_editor_top_bar(parent: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -280,11 +309,20 @@ func _setup_editor_top_bar(parent: VBoxContainer) -> void:
 	_load_card_btn = Button.new()
 	_load_card_btn.text = "Load card"
 	MenuStyle.style_menu_button(_load_card_btn, 16, 0, 40)
-	# style_menu_button sets SHRINK_CENTER + min size; set EXPAND_FILL after so the button fills the row.
+	# style_menu_button sets SHRINK_CENTER + min size; set EXPAND_FILL after so the button fills its half.
 	_load_card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_load_card_btn.add_theme_color_override(state, Color("#3FBF3F"))
 	row.add_child(_load_card_btn)
+
+	_summary_btn = Button.new()
+	_summary_btn.text = "Summary"
+	_summary_btn.tooltip_text = "Stat overview — damage / defense potential, stance profile, and card comparison."
+	MenuStyle.style_menu_button(_summary_btn, 16, 0, 40)
+	_summary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		_summary_btn.add_theme_color_override(state, Color("#FFC23B"))
+	row.add_child(_summary_btn)
 
 	parent.add_child(row)
 
@@ -444,10 +482,10 @@ func _build_assets_panel(parent: Control) -> void:
 	_asset_grid.size_flags_stretch_ratio = 1.1
 	_asset_grid.entry_selected.connect(_on_asset_entry_selected)
 	# Configure BEFORE entering the tree so the grid's _ready builds the 2D card-art view directly,
-	# instead of the default all-asset-types scan.
+	# instead of the default all-asset-types scan. Default the view to Images from All Sources.
 	_asset_grid.configure_catalog(
 		[AssetCatalog.AssetType.CARD, AssetCatalog.AssetType.IMAGE], [], true,
-		_custom_art_dir(), "card_art")
+		_custom_art_dir(), "card_art", AssetCatalog.AssetType.IMAGE)
 	_mode_assets.add_child(_asset_grid)
 
 	# Default to 2D; the grid is configured when the ASSETS panel is first shown (_show_edit_mode →
@@ -493,6 +531,7 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 	header.text = title
 	header.flat = true
 	header.focus_mode = Control.FOCUS_NONE
+	header.clip_text = true
 	header.add_theme_font_size_override("font_size", 15)
 	header.pressed.connect(func() -> void: _set_asset_mode(mode))
 	body.add_child(header)
@@ -508,6 +547,20 @@ func _make_asset_box(title: String, parent: HBoxContainer, mode: int) -> PanelCo
 				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 			_set_asset_mode(mode))
 	box.add_child(catcher)
+
+	# Fullscreen button docked at the box's top-right corner. It lives on the catcher (a non-container
+	# Control, so it honours anchors) ABOVE everything, so it stays clickable whether the box is active
+	# (catcher IGNORE) or inactive (catcher STOP) — a child button is hit-tested before its parent.
+	var fullscreen_btn := Button.new()
+	fullscreen_btn.icon = _make_fullscreen_icon()  # procedural glyph (no font dependency)
+	fullscreen_btn.expand_icon = true
+	fullscreen_btn.tooltip_text = "Fullscreen this panel"
+	fullscreen_btn.focus_mode = Control.FOCUS_NONE
+	fullscreen_btn.custom_minimum_size = Vector2(28, 28)
+	fullscreen_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	fullscreen_btn.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	fullscreen_btn.pressed.connect(func() -> void: _open_asset_fullscreen(mode))
+	catcher.add_child(fullscreen_btn)
 
 	if mode == 0:
 		_box_2d_body = body
@@ -536,10 +589,10 @@ func _set_asset_mode(mode: int) -> void:
 	if _asset_grid != null:
 		if mode == 0:
 			# Card art: the game's cards (their art via CardDatabase) plus raw images; uploads land in the
-			# per-profile custom-art dir so "My Art" imports still work.
+			# per-profile custom-art dir so "My Art" imports still work. Default to Images from All Sources.
 			_asset_grid.configure_catalog(
 				[AssetCatalog.AssetType.CARD, AssetCatalog.AssetType.IMAGE], [], true,
-				_custom_art_dir(), "card_art")
+				_custom_art_dir(), "card_art", AssetCatalog.AssetType.IMAGE)
 		else:
 			# 3D objects: every GLB/GLTF in the project, rendered to thumbnails by ModelThumbnailer.
 			_asset_grid.configure_catalog([AssetCatalog.AssetType.MODEL], [], false)
@@ -932,7 +985,166 @@ func _on_preview_region_clicked(region: StringName) -> void:
 			_show_edit_mode(EditMode.IDENTITY)
 		_:
 			return
-	_card_preview.set_highlighted_region(region)
+	_active_region = region
+	_apply_region_highlight()
+
+# ===========================================================================
+# Golden region-highlight suppression + transient-overlay CanvasLayer
+# ===========================================================================
+
+## Applies the desired region highlight unless something (a popup / overlay) is suppressing it, in
+## which case the highlight is parked so it can never draw over the top of that popup/overlay.
+func _apply_region_highlight() -> void:
+	if _card_preview == null:
+		return
+	_card_preview.set_highlighted_region(&"" if _highlight_suppress > 0 else _active_region)
+
+## Begins suppressing the golden highlight (a dropdown popup opened, or an overlay shown). Reference-
+## counted so overlapping suppressors each release cleanly.
+func _push_highlight_suppress() -> void:
+	_highlight_suppress += 1
+	_apply_region_highlight()
+
+func _pop_highlight_suppress() -> void:
+	_highlight_suppress = maxi(0, _highlight_suppress - 1)
+	_apply_region_highlight()
+
+## The CanvasLayer transient overlays mount on, built lazily. A high layer keeps them above the card
+## preview's top_level golden highlight (canvas layer 0) so the overlay/its popups always win.
+func _ensure_overlay_layer() -> CanvasLayer:
+	if _overlay_layer == null or not is_instance_valid(_overlay_layer):
+		_overlay_layer = CanvasLayer.new()
+		_overlay_layer.layer = 50
+		add_child(_overlay_layer)
+	return _overlay_layer
+
+# ===========================================================================
+# Summary panel (stat overview + card comparison)
+# ===========================================================================
+
+## Opens the summary panel for the card currently being edited. Syncs the form into the preview
+## definition first so the overview reflects unsaved edits.
+func _on_summary_pressed() -> void:
+	_card_preview.cancel_inline_edit()
+	_apply_all_fields()
+	_ensure_summary_panel()
+	_summary_panel.show_profiles(CardSummaryProfile.from_definition(_preview_definition))
+	_push_highlight_suppress()
+
+## Builds the summary overlay once, on the transient CanvasLayer (so it sits above the card preview's
+## golden highlight). Compare opens the card picker in "compare" mode; closing pops the suppression.
+func _ensure_summary_panel() -> void:
+	if _summary_panel != null and is_instance_valid(_summary_panel):
+		return
+	_summary_panel = CardSummaryPanel.new()
+	_summary_panel.compare_requested.connect(_on_summary_compare_requested)
+	_summary_panel.closed.connect(_pop_highlight_suppress)
+	_ensure_overlay_layer().add_child(_summary_panel)
+
+## The summary asked for a second card to compare: tuck the summary under the picker (it lives on the
+## CanvasLayer, which would otherwise draw over the picker), then open the picker in compare mode.
+func _on_summary_compare_requested() -> void:
+	_picker_mode = "compare"
+	if _summary_panel != null:
+		_summary_panel.visible = false
+	_show_card_picker()
+
+# ===========================================================================
+# Asset fullscreen overlay (enlarge the 2D crop editor / 3D turntable)
+# ===========================================================================
+
+## Enlarges the chosen asset box (0 = 2D crop framing, 1 = 3D object) to a near-full-screen overlay by
+## reparenting the box itself, so all its wiring (crop overlay, turntable viewport) is preserved. The
+## box is made the active asset mode first so its editor / turntable is live while enlarged.
+func _open_asset_fullscreen(mode: int) -> void:
+	if _fullscreen_box != null:
+		return
+	if _asset_mode != mode:
+		_set_asset_mode(mode)
+	var box: PanelContainer = _box_2d if mode == 0 else _box_3d
+	if box == null:
+		return
+	_ensure_fullscreen_overlay()
+	_fullscreen_box = box
+	_fullscreen_box_parent = box.get_parent()
+	_fullscreen_box_index = box.get_index()
+	_fullscreen_box_hflags = box.size_flags_horizontal
+	_fullscreen_box_vflags = box.size_flags_vertical
+	# keep_global_transform = false: the destination container owns the box's layout.
+	box.reparent(_fullscreen_host, false)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_fullscreen_overlay.visible = true
+	_push_highlight_suppress()
+
+## Returns the enlarged box to its home slot and hides the overlay.
+func _close_asset_fullscreen() -> void:
+	if _fullscreen_box == null:
+		return
+	var box: PanelContainer = _fullscreen_box
+	_fullscreen_box = null
+	if _fullscreen_box_parent != null and is_instance_valid(_fullscreen_box_parent):
+		box.reparent(_fullscreen_box_parent, false)
+		var parent: Node = _fullscreen_box_parent
+		parent.move_child(box, clampi(_fullscreen_box_index, 0, parent.get_child_count() - 1))
+		box.size_flags_horizontal = _fullscreen_box_hflags
+		box.size_flags_vertical = _fullscreen_box_vflags
+	if _fullscreen_overlay != null:
+		_fullscreen_overlay.visible = false
+	_pop_highlight_suppress()
+	# Re-assert the box chrome / interactivity now that it is home again.
+	_highlight_asset_box()
+	_apply_asset_box_interactivity()
+
+## Builds the fullscreen overlay shell once (dim backdrop + framed panel + Exit button + a host the box
+## is reparented into).
+func _ensure_fullscreen_overlay() -> void:
+	if _fullscreen_overlay != null and is_instance_valid(_fullscreen_overlay):
+		return
+	_fullscreen_overlay = Control.new()
+	_fullscreen_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fullscreen_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fullscreen_overlay.visible = false
+	_ensure_overlay_layer().add_child(_fullscreen_overlay)
+
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(0.0, 0.0, 0.0, 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_fullscreen_overlay.add_child(dim)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for m: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(m, 24)
+	_fullscreen_overlay.add_child(margin)
+
+	var panel := PanelContainer.new()
+	MenuStyle.apply_popup_panel(panel)
+	margin.add_child(panel)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+
+	var header := HBoxContainer.new()
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(spacer)
+	var exit_btn := Button.new()
+	exit_btn.text = "Exit Fullscreen"
+	MenuStyle.style_menu_button(exit_btn, 15, 0, 36)
+	exit_btn.pressed.connect(_close_asset_fullscreen)
+	header.add_child(exit_btn)
+	vbox.add_child(header)
+
+	_fullscreen_host = VBoxContainer.new()
+	_fullscreen_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fullscreen_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_child(_fullscreen_host)
 
 # ===========================================================================
 # Preview refresh
@@ -1241,11 +1453,18 @@ func _build_identity_section() -> VBoxContainer:
 	cols.add_child(right_col)
 
 	# --- Left column ---
-	# Guild — value text reads in the guild's primary faction color (see _refresh_dynamic_colors).
+	# Guild — custom popup so each row's TEXT reads in that guild's primary (fill) colour (lifted for
+	# legibility on the dark popup), with a matching colour swatch; the selected face is tinted to match.
 	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
-		_guild_dropdown.add_item(Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
+		_guild_dropdown.add_icon_item(
+			_make_color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
+			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_reg_option(_guild_dropdown, 26)
+	_guild_dropdown.use_custom_popup = true
+	for i: int in range(_guild_dropdown.get_item_count()):
+		_guild_dropdown.set_item_text_color(i,
+			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -1274,13 +1493,18 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
 
-	# Rarity — value text reads in the rarity color (see _refresh_dynamic_colors).
+	# Rarity — custom popup so each row's TEXT reads in its rarity colour (lifted for legibility), with a
+	# matching swatch; the selected face is tinted to match.
 	_rarity_dropdown = ThemedDropdown.new()
-	_rarity_dropdown.add_item("Common", Constants.Rarity.COMMON)
-	_rarity_dropdown.add_item("Odd", Constants.Rarity.ODD)
-	_rarity_dropdown.add_item("Rare", Constants.Rarity.RARE)
-	_rarity_dropdown.add_item("Exotic", Constants.Rarity.EXOTIC)
+	for rarity: int in [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]:
+		_rarity_dropdown.add_icon_item(
+			_make_color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
+			Constants.Rarity.keys()[rarity].capitalize(), rarity)
 	_reg_option(_rarity_dropdown, 26)
+	_rarity_dropdown.use_custom_popup = true
+	for i: int in range(_rarity_dropdown.get_item_count()):
+		_rarity_dropdown.set_item_text_color(i,
+			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -1518,8 +1742,22 @@ func _build_ability_section(is_attack: bool) -> Control:
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
 	_reg_option(data.keyword, 24)
-	data.keyword.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
+	data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(data); _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
+
+	# Keyword parameter — the percentage a parametric keyword takes (DODGE / STUN / RESIST*). Hidden
+	# until such a keyword is selected (see _update_keyword_param_row); written to ability.keyword_value.
+	data.kw_value = SpinBox.new()
+	data.kw_value.min_value = 0
+	data.kw_value.max_value = 100
+	data.kw_value.suffix = "%"
+	data.kw_value.custom_minimum_size.x = 78
+	_reg_font(data.kw_value, 24)
+	data.kw_value.value_changed.connect(func(_v: float): _apply_ability(is_attack, data); _refresh_all_previews())
+	data.kw_value_row = _make_labeled_row("Dodge %:", data.kw_value)
+	data.kw_value_label = data.kw_value_row.get_child(0) as Label
+	data.kw_value_row.visible = false
+	section.add_child(data.kw_value_row)
 
 	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
 	var resist_label := Label.new()
@@ -1564,6 +1802,9 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	ability.elemental_chance = int(data.ele_chance.value)
 	var kw_idx: int = data.keyword.selected
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	# Standardized keyword parameter (0-100), only for parametric keywords; -1 (unset) otherwise so a
+	# non-parametric keyword never carries a stray value.
+	ability.keyword_value = int(data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and data.has("kw_value")) else -1
 	ability.elemental_resistances.clear()
 	for i: int in range(data.resist_checks.size()):
 		if data.resist_checks[i].button_pressed:
@@ -1656,8 +1897,22 @@ func _build_class_ability_section() -> VBoxContainer:
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
 		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
 	_reg_option(_class_data.keyword, 24)
-	_class_data.keyword.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
+	_class_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_class_data); _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
+
+	# Keyword parameter — the percentage a parametric keyword takes (DODGE / STUN / RESIST*). Hidden
+	# until such a keyword is selected (see _update_keyword_param_row); written to ability.keyword_value.
+	_class_data.kw_value = SpinBox.new()
+	_class_data.kw_value.min_value = 0
+	_class_data.kw_value.max_value = 100
+	_class_data.kw_value.suffix = "%"
+	_class_data.kw_value.custom_minimum_size.x = 78
+	_reg_font(_class_data.kw_value, 24)
+	_class_data.kw_value.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
+	_class_data.kw_value_row = _make_labeled_row("Dodge %:", _class_data.kw_value)
+	_class_data.kw_value_label = _class_data.kw_value_row.get_child(0) as Label
+	_class_data.kw_value_row.visible = false
+	section.add_child(_class_data.kw_value_row)
 
 	# Elemental resistances — each CheckBox labelled in its element's color.
 	var resist_label := Label.new()
@@ -1699,6 +1954,7 @@ func _apply_class_ability() -> void:
 	ability.elemental_chance = int(_class_data.ele_chance.value)
 	var kw_idx: int = _class_data.keyword.selected
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	ability.keyword_value = int(_class_data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and _class_data.has("kw_value")) else -1
 	ability.elemental_resistances.clear()
 	for i: int in range(_class_data.resist_checks.size()):
 		if _class_data.resist_checks[i].button_pressed:
@@ -1743,6 +1999,48 @@ func _update_keywords_display() -> void:
 		return
 	var kws: Array = _preview_definition.keywords
 	_keywords_display.text = " · ".join(kws.map(func(k: StringName) -> String: return str(k))) if not kws.is_empty() else "(none)"
+
+# ---------------------------------------------------------------------------
+# Keyword parameter (the percentage a parametric keyword takes — keyword_value)
+# ---------------------------------------------------------------------------
+
+## Keywords whose single numeric argument is authored via CardAbility.keyword_value (a 0-100 percentage)
+## — the parametric set the engine reads through the get_*_pct accessors. BURROW and the rest are
+## flag-only; the CODE_ONLY REFLECT_MELEE_<N> family isn't offered in the dropdown.
+const PARAMETRIC_KEYWORDS: Array[StringName] = [&"DODGE", &"STUN", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE"]
+
+func _keyword_is_parametric(kw: StringName) -> bool:
+	return kw in PARAMETRIC_KEYWORDS
+
+## Names what the parameter controls, for the row's label.
+func _keyword_param_label(kw: StringName) -> String:
+	match kw:
+		&"DODGE": return "Dodge %:"
+		&"STUN": return "Stun %:"
+		_: return "Resist %:"
+
+## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
+## a percentage, and (re)labels it. `data` is an _atk_data / _def_data / _class_data dict.
+func _update_keyword_param_row(data: Dictionary) -> void:
+	if not data.has("kw_value_row") or data["kw_value_row"] == null:
+		return
+	var kw_idx: int = data.keyword.selected
+	var kw: StringName = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	var parametric: bool = _keyword_is_parametric(kw)
+	data.kw_value_row.visible = parametric
+	if parametric and data.has("kw_value_label") and data["kw_value_label"] != null:
+		(data["kw_value_label"] as Label).text = _keyword_param_label(kw)
+
+## The 0-100 value to seed the keyword-parameter spin when loading an ability: the standardized
+## keyword_value if set, else derived from the matching legacy float via the CardAbility accessors.
+func _display_keyword_value(ability: CardAbility) -> int:
+	if ability == null:
+		return 0
+	match ability.keyword:
+		&"DODGE": return ability.get_dodge_pct()
+		&"STUN": return ability.get_stun_pct()
+		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE": return ability.get_resist_pct()
+	return maxi(0, ability.keyword_value)
 
 # ===========================================================================
 # Art selector
@@ -1793,6 +2091,60 @@ func _make_badge_thumbnail(glyph: Texture2D) -> Texture2D:
 		img.blend_rect(g, Rect2i(0, 0, target, target), Vector2i(inset, inset))
 	return ImageTexture.create_from_image(img)
 
+## A procedural "expand to fullscreen" glyph (four corner brackets) so the fullscreen button needs no
+## font dingbat (the UI font may not carry one) and no shipped asset. Light strokes on transparency.
+func _make_fullscreen_icon() -> Texture2D:
+	var s: int = 64
+	var img: Image = Image.create(s, s, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var col: Color = Color(0.92, 0.92, 0.96, 1.0)
+	var m: int = 12   # inset from the edge
+	var arm: int = 18 # bracket arm length
+	var th: int = 6   # stroke thickness
+	var rects: Array[Rect2i] = [
+		Rect2i(m, m, arm, th), Rect2i(m, m, th, arm),                                   # top-left
+		Rect2i(s - m - arm, m, arm, th), Rect2i(s - m - th, m, th, arm),                # top-right
+		Rect2i(m, s - m - th, arm, th), Rect2i(m, s - m - arm, th, arm),                # bottom-left
+		Rect2i(s - m - arm, s - m - th, arm, th), Rect2i(s - m - th, s - m - arm, th, arm),  # bottom-right
+	]
+	for r: Rect2i in rects:
+		for y: int in range(r.position.y, r.position.y + r.size.y):
+			for x: int in range(r.position.x, r.position.x + r.size.x):
+				if x >= 0 and y >= 0 and x < s and y < s:
+					img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+## Perceptual luminance (0..1) — picks a contrasting swatch border so dark colours read on the dark popup.
+func _luminance(c: Color) -> float:
+	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114
+
+## Lifts a dark colour toward white so coloured dropdown TEXT (a dark guild/rarity colour) stays legible
+## on the dark dropdown face / popup, while leaving already-bright colours as their true hue.
+func _readable_on_dark(c: Color) -> Color:
+	return c.lightened(0.45) if _luminance(c) < 0.45 else c
+
+## A rounded-square colour swatch thumbnail for a dropdown item (guild fill / rarity colour), with a
+## contrasting ring so even dark colours read on the dark popup. PopupMenu can't tint per-item text, so
+## the swatch is how each line carries its guild/rarity colour — on the button face AND in the list.
+func _make_color_swatch(color: Color) -> Texture2D:
+	var box: int = 64
+	var img: Image = Image.create(box, box, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var radius: float = float(box) * 0.22
+	var b: int = 5  # ring thickness
+	var border: Color = Color(0.95, 0.95, 0.95, 0.95) if _luminance(color) < 0.5 else Color(0.08, 0.08, 0.08, 0.95)
+	for y: int in box:
+		for x: int in box:
+			if not _in_rounded_rect(x, y, box, box, radius):
+				continue
+			# Inner pixels (the same shape inset by b) get the colour; the b-px ring gets the border.
+			if x >= b and y >= b and x < box - b and y < box - b \
+					and _in_rounded_rect(x - b, y - b, box - 2 * b, box - 2 * b, maxf(1.0, radius - float(b))):
+				img.set_pixel(x, y, color)
+			else:
+				img.set_pixel(x, y, border)
+	return ImageTexture.create_from_image(img)
+
 ## True when pixel (x, y) lies inside a w×h rounded rectangle with corner radius `r` — used to mask the
 ## badge thumbnail's corners.
 func _in_rounded_rect(x: int, y: int, w: int, h: int, r: float) -> bool:
@@ -1838,10 +2190,21 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ob.custom_minimum_size.x = 0
 	# The form dropdowns are ThemedDropdowns: bind them to the Icons TCG menu theme, but let the card
-	# editor's own responsive font system (_reg_font / _apply_responsive_fonts) own the font size.
+	# editor's own responsive font system (_reg_font / _apply_responsive_fonts) own the FACE font size.
+	# list_scale = 2 makes the popup LINES twice as tall with twice-as-large text + thumbnails.
 	if ob is ThemedDropdown:
 		(ob as ThemedDropdown).manage_font_size = false
 		(ob as ThemedDropdown).theme_context = &"tcg_menu"
+		(ob as ThemedDropdown).list_scale = 2.0
+		# Park the golden region highlight while this dropdown's popup is open, so the popup (which can
+		# otherwise sit under the top_level highlight) always draws on top. has_signal guards keep this
+		# from hard-failing if a signal name ever changes.
+		var pop: PopupMenu = ob.get_popup()
+		if pop != null:
+			if pop.has_signal("about_to_popup") and not pop.about_to_popup.is_connected(_push_highlight_suppress):
+				pop.about_to_popup.connect(_push_highlight_suppress)
+			if pop.has_signal("popup_hide") and not pop.popup_hide.is_connected(_pop_highlight_suppress):
+				pop.popup_hide.connect(_pop_highlight_suppress)
 	_reg_font(ob, base_size)
 	return ob
 
@@ -1881,12 +2244,14 @@ func _apply_element_text_style(node: Control, element: int) -> void:
 ## dark element colours stay legible). Called from _refresh_all_previews so it tracks both live edits
 ## and programmatic loads.
 func _refresh_dynamic_colors() -> void:
+	# Guild / rarity faces use the same legibility-lifted colour as their custom-popup rows, so the face
+	# matches the selected row even after a programmatic selection (load / clear).
 	if _guild_dropdown != null:
 		_guild_dropdown.add_theme_color_override("font_color",
-			Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE))
+			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
 	if _rarity_dropdown != null:
 		_rarity_dropdown.add_theme_color_override("font_color",
-			Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE))
+			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
 	for d: Dictionary in [_atk_data, _def_data, _class_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
@@ -2078,6 +2443,7 @@ func _ability_to_json(ability: CardAbility) -> Dictionary:
 		"name": ability.ability_name,
 		"description": ability.description,
 		"keyword": str(ability.keyword) if ability.keyword != &"" else "",
+		"keyword_value": ability.keyword_value,
 		"damage_modifier": ability.damage_modifier,
 		"shield_modifier": ability.shield_modifier,
 		"speed_modifier": ability.speed_modifier,
@@ -2098,6 +2464,7 @@ func _ability_from_json(d: Dictionary) -> CardAbility:
 	a.description = d.get("description", "")
 	var kw: String = d.get("keyword", "")
 	a.keyword = StringName(kw) if kw != "" else &""
+	a.keyword_value = int(d.get("keyword_value", -1))
 	a.damage_modifier = int(d.get("damage_modifier", 0))
 	a.shield_modifier = int(d.get("shield_modifier", 0))
 	a.speed_modifier = int(d.get("speed_modifier", 0))
@@ -2256,6 +2623,8 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		ui_data.spd_mod.spin.value = 0
 		ui_data.ele_chance.value = 0
 		_select_keyword_in_dropdown(ui_data.keyword, "")
+		ui_data.kw_value.value = 0
+		_update_keyword_param_row(ui_data)
 		for cb: CheckBox in ui_data.resist_checks:
 			cb.button_pressed = false
 		return
@@ -2286,6 +2655,17 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	ui_data.spd_mod.spin.value = ability_data.get("speed_modifier", 0)
 	ui_data.ele_chance.value = ability_data.get("elemental_chance", 0)
 	_select_keyword_in_dropdown(ui_data.keyword, ability_data.get("keyword", ""))
+
+	# Keyword parameter: prefer the standardized keyword_value, else fall back to the legacy floats an
+	# external mod might carry (0.0-1.0 → 0-100).
+	var kwv: int = int(ability_data.get("keyword_value", -1))
+	if kwv < 0:
+		for legacy_key: String in ["dodge_chance", "stun_chance", "resist_percent"]:
+			if ability_data.has(legacy_key):
+				kwv = int(round(float(ability_data[legacy_key]) * 100.0))
+				break
+	ui_data.kw_value.value = maxi(0, kwv)
+	_update_keyword_param_row(ui_data)
 
 	# Elemental resistances
 	var resist_keys: Array = ability_data.get("elemental_resistances", [])
@@ -2402,6 +2782,8 @@ func _on_new_pressed() -> void:
 	_atk_data.spd_mod.spin.value = 0
 	_atk_data.ele_chance.value = 0
 	_atk_data.keyword.selected = 0
+	_atk_data.kw_value.value = 0
+	_update_keyword_param_row(_atk_data)
 	for cb: CheckBox in _atk_data.resist_checks:
 		cb.button_pressed = false
 
@@ -2415,6 +2797,8 @@ func _on_new_pressed() -> void:
 	_def_data.spd_mod.spin.value = 0
 	_def_data.ele_chance.value = 0
 	_def_data.keyword.selected = 0
+	_def_data.kw_value.value = 0
+	_update_keyword_param_row(_def_data)
 	for cb: CheckBox in _def_data.resist_checks:
 		cb.button_pressed = false
 
@@ -2428,6 +2812,8 @@ func _on_new_pressed() -> void:
 	_class_data.spd_mod.spin.value = 0
 	_class_data.ele_chance.value = 0
 	_class_data.keyword.selected = 0
+	_class_data.kw_value.value = 0
+	_update_keyword_param_row(_class_data)
 	for cb: CheckBox in _class_data.resist_checks:
 		cb.button_pressed = false
 
@@ -2501,10 +2887,16 @@ func _on_delete_pressed() -> void:
 ## the card we're about to replace.
 func _on_load_card_pressed() -> void:
 	_card_preview.cancel_inline_edit()
+	_picker_mode = "load"
+	_show_card_picker()
+
+## Shows the card picker (built lazily) and parks the golden highlight beneath it.
+func _show_card_picker() -> void:
 	_ensure_card_picker()
 	var vp: Vector2 = get_viewport_rect().size
 	_card_picker_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.86)
 	_card_picker_overlay.visible = true
+	_push_highlight_suppress()
 
 ## Builds the picker overlay + card browser the first time it's needed (the grid of ~400 cards is
 ## expensive, so it isn't instantiated until the user asks to load a card). The browser shows the full
@@ -2580,8 +2972,15 @@ func _ensure_card_picker() -> void:
 	_card_picker_browser.set_compact_mode(true)
 
 func _close_card_picker() -> void:
-	if _card_picker_overlay != null:
-		_card_picker_overlay.visible = false
+	if _card_picker_overlay == null or not _card_picker_overlay.visible:
+		return
+	_card_picker_overlay.visible = false
+	_pop_highlight_suppress()
+	# A cancelled compare brings the tucked-away summary back (card A only). The successful compare path
+	# flips _picker_mode to "load" before closing, so this branch won't fire there.
+	if _picker_mode == "compare" and _summary_panel != null:
+		_picker_mode = "load"
+		_summary_panel.visible = true
 
 ## Refreshes the picker's grid after a save / delete so new or removed cards show on the next open.
 ## No-op until the picker has been built. (Save Mod / Delete also reload the mod, but Save to Core
@@ -2590,18 +2989,31 @@ func _refresh_card_picker() -> void:
 	if _card_picker_browser != null:
 		_card_picker_browser.rebuild_pool()
 
-## ESC closes the open picker (handled here since the overlay is a plain Control with no script).
+## ESC closes the open transient overlay (handled here since these overlays are plain Controls). The
+## summary panel handles its own ESC; here we cover the asset fullscreen and the card picker.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if _card_picker_overlay == null or not _card_picker_overlay.visible:
-		return
 	var key: InputEventKey = event as InputEventKey
-	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+		return
+	if _fullscreen_box != null:
+		_close_asset_fullscreen()
+		get_viewport().set_input_as_handled()
+	elif _card_picker_overlay != null and _card_picker_overlay.visible:
 		_close_card_picker()
 		get_viewport().set_input_as_handled()
 
-## A card was clicked in the picker grid → load it and close.
+## A card was clicked in the picker grid. In "load" mode it loads into the editor; in "compare" mode
+## it becomes the summary panel's second card (leaving the edited card untouched).
 func _on_picker_card_selected(card_def: CardDefinition) -> void:
 	if card_def == null:
+		return
+	if _picker_mode == "compare":
+		_picker_mode = "load"  # set before closing so _close_card_picker doesn't re-show the single card
+		_close_card_picker()
+		_ensure_summary_panel()
+		_summary_panel.show_profiles(
+			CardSummaryProfile.from_definition(_preview_definition),
+			CardSummaryProfile.from_definition(card_def))
 		return
 	_load_card_from_browser(card_def)
 	_close_card_picker()
@@ -2695,6 +3107,8 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 		ui_data.spd_mod.spin.value = 0
 		ui_data.ele_chance.value = 0
 		_select_keyword_in_dropdown(ui_data.keyword, "")
+		ui_data.kw_value.value = 0
+		_update_keyword_param_row(ui_data)
 		for cb: CheckBox in ui_data.resist_checks:
 			cb.button_pressed = false
 		return
@@ -2708,6 +3122,8 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 	ui_data.spd_mod.spin.value = ability.speed_modifier
 	ui_data.ele_chance.value = ability.elemental_chance
 	_select_keyword_in_dropdown(ui_data.keyword, str(ability.keyword) if ability.keyword != &"" else "")
+	ui_data.kw_value.value = _display_keyword_value(ability)
+	_update_keyword_param_row(ui_data)
 	for i: int in range(ui_data.resist_checks.size()):
 		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.values()[i] in ability.elemental_resistances)
 
@@ -2835,6 +3251,7 @@ func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardA
 	a.elemental_chance = int(ui_data.ele_chance.value)
 	var kw_idx: int = ui_data.keyword.selected
 	a.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
+	a.keyword_value = int(ui_data.kw_value.value) if (_keyword_is_parametric(a.keyword) and ui_data.has("kw_value")) else -1
 	a.elemental_resistances.clear()
 	for i: int in range(ui_data.resist_checks.size()):
 		if ui_data.resist_checks[i].button_pressed:
