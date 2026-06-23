@@ -50,28 +50,54 @@ Each game mirrors the Empire Icon / IconsTD template:
   `CONTEXT_NAMES`; `arena_menu`/`brawl_menu` are in `TITLE_WORDS`. `DevCheats.Game` gained
   `ICON_ARENA`/`ICON_BRAWL` (appended), and `ProfileBar._profile_context()` maps them.
 
-## Phase 2 — Icon Arena match bootstrap (TODO, parallel)
+## Phase 2 — Icon Arena match (DONE — shared controller, TPS/FPS, debug FX)
 
-Touch **only** `icon_arena/` + `addons/icon_arena/`. Bootstrap, not full game modes.
+Lives entirely in `icon_arena/` + `addons/icon_arena/`. A playable bootstrap: real hitscan, a
+toggleable third-/first-person camera, and the shared overworld locomotion feel.
 
-- `scenes/ia_match.tscn` + `scripts/ui/ia_match_controller.gd` (`IAMatchController`): SubViewport
-  world (copy `ei_match_controller` viewport pattern), HUD with **health bar + shield bar from card
-  values**, crosshair, ammo, ESC pause (`arena_play`); `setup(config)`/`match_finished`/`handle_back()`.
-- `scripts/render/ia_tps_camera_rig.gd` (`IATPSCameraRig`): over-the-shoulder follow + mouse-look +
-  spring-arm + `set_zoom_fov` (RTSCameraRig is overhead-only, not reusable).
-- `scripts/sim/ia_pawn.gd` (`IAPawn extends CharacterBody3D`): `setup(card)` via `IconUnitProfile`;
-  two weapon slots (active + **holstered model on a back attachment**) + dual-wield flag; placeholder hitscan.
-- `scripts/input/ia_player_input.gd`: WASD + mouse-look + jump; **LEFT-CLICK = zoom (disabled while
-  dual-wielding)**; fire; R = reload; swap.
+### Shared character controller (`CharacterMotor`)
+
+Movement is **not** re-implemented here — it runs through `shared/3d/character_motor.gd`
+(`CharacterMotor`, RefCounted), the SAME locomotion core the FF27 overworld player uses. It owns
+walk / sprint / crouch / jump / dodge-roll / asymmetric-gravity, slope + floor-snap config, turning a
+facing node toward either the movement heading (`FacingMode.MOVEMENT`, overworld) or a fixed aim yaw
+(`FacingMode.AIM`, shooter — body faces the crosshair and strafes), and driving the HumanoidAnimator.
+Stamina is injected (`get_stamina` / `spend_stamina` Callables) — the overworld points them at
+PlayerVitals; the shooter leaves them at "unlimited". `IAPawn._build_motor()` wires it in AIM mode
+with `move_speed` from the card; `step_locomotion()` hands it the per-frame move dir + intents. The
+overworld (`ff27/scripts/player_controller.gd`) configures it per-frame for mounted / wading and layers
+water / horse / fly / the 3-mode camera on top. See `CHARACTER_ANIMATION.md` → "Shared locomotion".
+
+### Match pieces
+
+- `scripts/ui/ia_match_controller.gd` (`IAMatchController`): SubViewport world + HUD (health/shield
+  bars, crosshair, ammo) + ESC pause (`arena_play`). The pause menu carries a **Perspective toggle
+  (third- ⇄ first-person)**; a **hold-TAB scoreboard** overlays each operative's card portrait + name +
+  kill score (sorted). `setup(config)`/`match_finished`/`handle_back()`.
+- `scripts/render/ia_tps_camera_rig.gd` (`IATPSCameraRig`): switchable **THIRD_PERSON** (spring-arm
+  over-the-shoulder) / **FIRST_PERSON** (boom + shoulder collapse to the eyes; the controller hides the
+  local model) via `set_view_mode()`; mouse-look (**non-inverted pitch** — mouse up looks up);
+  `set_zoom_fov`; `get_aim_direction()` (the camera forward shots trace along).
+- `scripts/sim/ia_pawn.gd` (`IAPawn extends CharacterBody3D`): `setup(card)` via `IconUnitProfile` +
+  `CharacterMotor`; two weapon slots (active + **holstered model on a back attachment**); a
+  dual-wieldable active weapon auto-enters dual-wield (right + left hand). `fire()` / `fire_offhand()`
+  emit a hitscan ray (`fired`); `kills`/`deaths` + `respawn()` keep the loop testable; `set_model_visible`.
+- `scripts/input/ia_player_input.gd`: **LEFT-CLICK = shoot** (hold = auto-fire); **RIGHT-CLICK = zoom,
+  or off-hand fire while dual-wielding**; R = reload, Q = swap. Move / **sprint (Shift)** / **crouch
+  (Ctrl)** / jump / dodge-roll read the **shared project actions** (so keybinds match the overworld and
+  rebinding in the overworld Controls panel rebinds them here), with a physical-key fallback.
+- `scripts/sim/ia_world.gd` (`IAWorld`, **land-only** map): resolves every `fired` into a real hitscan
+  — a **red laser tracer** (`IADebugFx.spawn_tracer`) along the shot and, on a pawn hit, a **red damage
+  sphere** (`IADebugFx.spawn_hit_marker`) + the weapon's damage; a kill scores the killer + schedules a
+  respawn. `scripts/render/ia_debug_fx.gd` (`IADebugFx`) is the throwaway-FX factory (unshaded, low-poly,
+  self-freeing). Dummies idle-tick through the motor.
 - `types/ia_weapon.gd` (`IAWeapon extends Resource`): `clip_size`, `reserve`, `fire_rate`, `damage`,
   `range`, `zoom_fov` (0 = none), `dual_wieldable`; `reload()` **discards the remaining clip** then
   refills `min(clip_size, reserve)`; `can_zoom()`. + `data/ia_weapon_library.gd` (pistol/rifle/sniper).
-- **GameMode stubs**: `scripts/sim/ia_game_mode.gd` (`IAGameMode`) + `modes/ia_mode_{deathmatch,ctf,control}.gd`
-  + `scripts/sim/ia_mode_registry.gd`. Deathmatch counts toward 25 kills but does not end yet.
-- `scripts/sim/ia_world.gd` (`IAWorld`, **land-only** map), `types/ia_map_def.gd` +
-  `data/ia_map_library.gd` (code-default map), `scripts/ui/ia_map_editor.gd` (`IAMapEditor`, mirror
-  `icons_td/scripts/ui/td_map_editor.gd`, Save-to-Core → `icon_arena/data/maps/<id>.tres`). Wire the
-  MAP EDITOR button (currently a stub in `IAMainController._open_map_editor`) to it via `EditorTabHost`.
+- **GameMode**: `scripts/sim/ia_game_mode.gd` (`IAGameMode`) + `modes/ia_mode_{deathmatch,ctf,control}.gd`
+  + `scripts/sim/ia_mode_registry.gd`. Deathmatch counts toward 25 kills but does not auto-end yet.
+- `types/ia_map_def.gd` + `data/ia_map_library.gd` (code-default map); `scripts/ui/ia_map_editor.gd`
+  (`IAMapEditor`, Save-to-Core → `icon_arena/data/maps/<id>.tres`).
 
 ## Phase 3 — Icon Brawl match bootstrap (TODO, parallel)
 

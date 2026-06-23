@@ -10,6 +10,8 @@ extends Node3D
 
 ## A roomy floor light so the flat-shaded models read without authored lighting.
 const GROUND_Y: float = 0.0
+## Seconds a downed pawn waits before respawning at its spawn point (keeps the shooting loop testable).
+const RESPAWN_DELAY: float = 3.0
 
 var map: IAMapDef = null
 var mode: IAGameMode = null
@@ -145,11 +147,26 @@ func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
 	p.is_player = is_player
 	add_child(p)
 	p.setup(card)
-	p.global_position = Vector3(pos.x, GROUND_Y, pos.z)
+	var spawn: Vector3 = Vector3(pos.x, GROUND_Y, pos.z)
+	p.global_position = spawn
+	p.spawn_point = spawn
 	# Equip the map's default loadout (active + holstered).
 	var loadout: Array[IAWeapon] = _resolve_loadout()
 	p.equip(loadout[0], loadout[1])
+	# The world resolves every pawn's shots into a tracer + damage trace (the shooter is bound in).
+	p.fired.connect(_on_pawn_fired.bind(p))
 	return p
+
+
+## Every live pawn (player first, then dummies) — read by the match controller's TAB scoreboard.
+func all_pawns() -> Array[IAPawn]:
+	var out: Array[IAPawn] = []
+	if player_pawn != null:
+		out.append(player_pawn)
+	for d: IAPawn in dummies:
+		if d != null:
+			out.append(d)
+	return out
 
 
 ## Resolve the map's default loadout ids to fresh weapon instances; falls back to the library default.
@@ -172,6 +189,62 @@ func report_kill(killer, victim) -> void:
 		mode.on_kill(killer, victim)
 
 
+# ---------------------------------------------------------------------------
+# Hitscan (tracer + damage trace)
+# ---------------------------------------------------------------------------
+
+## A pawn fired: raycast the shot, draw the red laser tracer, and — if it struck another pawn — mark
+## the hit with a red sphere, apply the weapon's damage, and on a kill score it + schedule a respawn.
+func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IAPawn) -> void:
+	var range_m: float = weapon.range if weapon != null else 60.0
+	var damage: int = weapon.damage if weapon != null else 1
+	var endpoint: Vector3 = origin + dir.normalized() * range_m
+
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if get_world_3d() != null else null
+	if space != null:
+		var q := PhysicsRayQueryParameters3D.create(origin, endpoint)
+		q.collide_with_areas = false
+		if shooter != null and is_instance_valid(shooter):
+			q.exclude = [shooter.get_rid()]   # never shoot yourself at point-blank
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			endpoint = hit.get("position", endpoint)
+			var collider: Object = hit.get("collider", null)
+			if collider is IAPawn and collider != shooter:
+				var victim: IAPawn = collider as IAPawn
+				IADebugFx.spawn_hit_marker(self, endpoint)
+				if victim.take_damage(damage):
+					_on_pawn_killed(shooter, victim)
+
+	IADebugFx.spawn_tracer(self, origin, endpoint)
+
+
+## Tally a kill on the killer / death on the victim, route it into the mode, and respawn the victim.
+func _on_pawn_killed(killer: IAPawn, victim: IAPawn) -> void:
+	if killer != null and is_instance_valid(killer):
+		killer.kills += 1
+	if victim != null and is_instance_valid(victim):
+		victim.deaths += 1
+	report_kill(killer, victim)
+	_schedule_respawn(victim)
+
+
+func _schedule_respawn(victim: IAPawn) -> void:
+	if victim == null:
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null:
+		return
+	var timer: SceneTreeTimer = tree.create_timer(RESPAWN_DELAY)
+	timer.timeout.connect(func() -> void:
+		if is_instance_valid(victim):
+			victim.respawn())
+
+
 func _physics_process(delta: float) -> void:
 	if mode != null:
 		mode.tick(delta)
+	# The dummies have no input driver, so tick their animators here to play the idle clip.
+	for d: IAPawn in dummies:
+		if d != null:
+			d.idle_tick(delta)

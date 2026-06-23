@@ -1,15 +1,19 @@
 ## IAPlayerInput — translates raw keyboard/mouse into the local player pawn's movement, aim, and actions.
 ##
-## A Node owned by the match controller, given the pawn + camera rig. It reads WASD (physical keys, so it
-## works regardless of the project input map, which this layer can't extend), drives the pawn's strafe/
-## move + jump each physics frame, feeds mouse-look to the camera rig (and the pawn's aim yaw), and maps:
-##   LEFT-CLICK  → ZOOM (aim-down-sights), DISABLED while dual-wielding
-##   RIGHT-CLICK / fire key → FIRE the placeholder hitscan
-##   R           → reload (discards the partial clip)
-##   Q           → swap to the back-holstered weapon
+## A Node owned by the match controller, given the pawn + camera rig. It drives the pawn's shared
+## CharacterMotor each physics frame (move dir from the aim yaw + the held sprint/crouch intents + a
+## jump edge) and feeds mouse-look to the camera rig. Controls (remapped per the Icon Arena brief):
+##   LEFT-CLICK   → SHOOT (hold to auto-fire the primary)
+##   RIGHT-CLICK  → ZOOM (aim-down-sights), OR off-hand fire while DUAL-WIELDING (the sidearm)
+##   MOUSE        → look (yaw + pitch; pitch is non-inverted — mouse up looks up)
+##   R            → reload (discards the partial clip)        Q → swap to the back-holstered weapon
+##   SPRINT/CROUCH/JUMP/MOVE → the SHARED project actions (sprint, crouch, jump, move_*), so the
+##                  keybinds match the overworld by default (Shift / Ctrl / Space / WASD) and rebinding
+##                  them in the overworld Controls panel rebinds them here too. Dodge-roll on `dodge_roll`.
 ##
-## Mouse-look only runs while the OS mouse is captured; capture is toggled here so a paused match (or an
-## open HUD overlay) releases the cursor. The controller calls set_active(false) while paused.
+## Movement reads the project actions when present (the KeybindManager autoload seeds them before any
+## scene loads) and falls back to physical keys otherwise, so the layer never has to edit the input map.
+## Mouse-look only runs while the OS mouse is captured; the controller calls set_active(false) while paused.
 class_name IAPlayerInput
 extends Node
 
@@ -18,10 +22,12 @@ var rig: IATPSCameraRig = null
 
 ## When false (paused / menu open) input is ignored and the mouse is released.
 var _active: bool = true
-## Whether the player is currently holding the zoom (left mouse) — gated by can_zoom().
+## LEFT mouse held → auto-fire the primary weapon each frame (gated by the weapon's fire rate).
+var _fire_held: bool = false
+## RIGHT mouse held WHILE dual-wielding → auto-fire the off-hand weapon.
+var _offhand_held: bool = false
+## RIGHT mouse held while NOT dual-wielding → aim-down-sights zoom.
 var _zoom_held: bool = false
-## Buffered jump press, consumed on the next physics step.
-var _jump_buffered: bool = false
 
 
 func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
@@ -29,13 +35,15 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 	rig = rig_ref
 
 
-## Enable/disable input. Disabling releases the mouse + drops any held zoom; enabling re-captures it.
+## Enable/disable input. Disabling releases the mouse + drops held fire/zoom; enabling re-captures it.
 func set_active(on: bool) -> void:
 	_active = on
 	if on:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_fire_held = false
+		_offhand_held = false
 		_zoom_held = false
 		_apply_zoom()
 
@@ -61,31 +69,32 @@ func _input(event: InputEvent) -> void:
 func _handle_mouse_button(mb: InputEventMouseButton) -> void:
 	match mb.button_index:
 		MOUSE_BUTTON_LEFT:
-			# LEFT-CLICK = zoom (aim-down-sights). Disabled while dual-wielding.
-			_zoom_held = mb.pressed and pawn.can_zoom()
-			_apply_zoom()
+			# LEFT-CLICK = shoot (hold to keep firing).
+			_fire_held = mb.pressed
 		MOUSE_BUTTON_RIGHT:
-			if mb.pressed:
-				pawn.fire()
+			# RIGHT-CLICK = off-hand fire while dual-wielding, otherwise aim-down-sights zoom.
+			if pawn.dual_wield:
+				_offhand_held = mb.pressed
+				_zoom_held = false
+			else:
+				_zoom_held = mb.pressed and pawn.can_zoom()
+			_apply_zoom()
 
 
 func _handle_key(key: InputEventKey) -> void:
 	if not key.pressed or key.echo:
 		return
 	match key.keycode:
-		KEY_SPACE:
-			_jump_buffered = true
 		KEY_R:
 			pawn.reload()
 		KEY_Q:
 			pawn.swap_weapon()
-			# A swap may change whether zoom is available; re-evaluate the held zoom.
+			# A swap can change whether zoom / dual-wield apply; re-evaluate the held states.
 			if _zoom_held and not pawn.can_zoom():
 				_zoom_held = false
+			if _offhand_held and not pawn.dual_wield:
+				_offhand_held = false
 			_apply_zoom()
-		KEY_F:
-			# Fire on F as well (keyboard fallback alongside right-click).
-			pawn.fire()
 
 
 ## Push the current zoom state to the camera rig (the active weapon's zoom FOV, or hip when not zoomed).
@@ -99,30 +108,75 @@ func _apply_zoom() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Per-frame movement (physics step)
+# Per-frame movement + fire (physics step)
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
-	if not _active or pawn == null:
+	if not _active or pawn == null or not pawn.is_alive():
 		return
-	# Face where the camera looks, then move in that frame.
+
+	# Face where the camera looks and aim shots down the camera ray.
 	if rig != null:
 		pawn.set_aim_yaw(rig.get_yaw())
-	var move := _read_move_axis()
-	pawn.step_movement(move, _jump_buffered, delta)
-	_jump_buffered = false
+		pawn.set_aim_dir(rig.get_aim_direction())
+
+	var move_dir: Vector3 = _world_move_dir()
+
+	# Dodge roll on the shared keybind (default C, same as the overworld).
+	if _action_just_pressed(&"dodge_roll"):
+		pawn.try_roll(move_dir)
+
+	var sprint: bool = _action_pressed(&"sprint", KEY_SHIFT)
+	var crouch: bool = _action_pressed(&"crouch", KEY_CTRL)
+	var jump: bool = _jump_just_pressed()
+	pawn.step_locomotion(move_dir, sprint, crouch, jump, delta)
+
+	# Continuous fire while the buttons are held (each gated by its own cooldown in the pawn).
+	if _fire_held:
+		pawn.fire()
+	if _offhand_held and pawn.dual_wield:
+		pawn.fire_offhand()
 
 
-## WASD → a Vector2 (x = strafe right, y = forward), read from physical keys so it works without the
-## project input map (which this layer must not edit).
+## The world-space horizontal move direction: WASD in the aim-yaw frame (so forward follows the camera).
+func _world_move_dir() -> Vector3:
+	var axis: Vector2 = _read_move_axis()
+	if axis.length_squared() < 0.01:
+		return Vector3.ZERO
+	var yaw: float = rig.get_yaw() if rig != null else pawn.rotation.y
+	var basis := Basis(Vector3.UP, yaw)
+	var dir: Vector3 = basis * Vector3(axis.x, 0.0, -axis.y)  # axis.y = +forward → local -Z
+	dir.y = 0.0
+	return dir
+
+
+## WASD → a Vector2 (x = strafe right, y = forward) via the shared move_* actions (physical fallback).
 func _read_move_axis() -> Vector2:
 	var v := Vector2.ZERO
-	if Input.is_physical_key_pressed(KEY_W):
+	if _action_pressed(&"move_forward", KEY_W):
 		v.y += 1.0
-	if Input.is_physical_key_pressed(KEY_S):
+	if _action_pressed(&"move_backward", KEY_S):
 		v.y -= 1.0
-	if Input.is_physical_key_pressed(KEY_D):
+	if _action_pressed(&"move_right", KEY_D):
 		v.x += 1.0
-	if Input.is_physical_key_pressed(KEY_A):
+	if _action_pressed(&"move_left", KEY_A):
 		v.x -= 1.0
 	return v
+
+
+## Prefer the shared project action (so keybinds match the overworld); fall back to the physical key
+## when the action isn't registered (defensive — the KeybindManager autoload normally seeds them).
+func _action_pressed(action: StringName, fallback_key: Key) -> bool:
+	if InputMap.has_action(action):
+		return Input.is_action_pressed(action)
+	return Input.is_physical_key_pressed(fallback_key)
+
+
+func _action_just_pressed(action: StringName) -> bool:
+	return InputMap.has_action(action) and Input.is_action_just_pressed(action)
+
+
+func _jump_just_pressed() -> bool:
+	if InputMap.has_action(&"jump"):
+		return Input.is_action_just_pressed(&"jump")
+	return false
