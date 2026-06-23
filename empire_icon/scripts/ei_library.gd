@@ -641,7 +641,8 @@ const REPAIR_RATE: float = 3.0
 const CAMP_AURA_BONUS: float = 0.10
 const COMMAND_CENTER_AURA_BONUS: float = 0.20
 const AURA_BASE_RADIUS: float = 9.0
-const AURA_RADIUS_PER_LEVEL: float = 3.5
+## Doubled (was 3.5) so the aura field grows twice as much with every level (camp 1–4 / command-center 5–8).
+const AURA_RADIUS_PER_LEVEL: float = 7.0
 
 ## Aura radius (world units) for a 1–8 "aura level" (camp levels 1–4 → command-center levels 5–8).
 static func aura_radius_for_level(aura_level: int) -> float:
