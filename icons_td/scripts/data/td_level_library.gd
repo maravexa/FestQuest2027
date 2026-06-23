@@ -19,17 +19,37 @@
 ##   base_hp       : int          — lives; reaches-end leaks subtract from this
 ##   start_essence : int          — placement currency the player starts with (10 = one tower; all
 ##                                  Icons cost Constants.TD_TOWER_COST, so the opener is one tower)
+##   creep_faction : int          — Constants.GuildFaction the creeps are drawn from (-1 = any). Each
+##                                  campaign map locks to one guild (Imperial, then Mages, …).
 ##   waves         : Array[Dictionary]
 ##
-## Wave dictionary schema:
-##   rarity   : Constants.Rarity — creature rarity to draw from the S25 pool
-##   count    : int             — number of creeps in the wave
-##   hp_mult  : float           — HP scalar applied on spawn
+## Wave dictionary schema (a wave is a SEQUENCE of spawn groups so an "icon wave" can mix minions and
+## icons; a legacy flat wave with top-level rarity/count/boss is read as a single group):
+##   hp_mult  : float           — HP scalar applied to every creep in the wave on spawn
 ##   interval : float           — seconds between spawns
-##   boss     : bool (optional) — draw an ICON instead of a MINION, single tough creep
 ##   reward   : int (optional)  — essence granted when the wave is fully cleared
+##   groups   : Array[Dictionary] — ordered spawn groups, each:
+##       rarity : Constants.Rarity — creature rarity to draw from the faction's S25 pool
+##       count  : int             — number of creeps in the group
+##       boss   : bool (optional) — draw ICONs instead of MINIONs (the icon creeps)
+##
+## Every campaign map shares one generated 40-wave shape (_standard_waves): 9 minion waves then an icon
+## wave, ×4. Minion counts climb each wave, every 10 waves adds +30% creep HP, and the icon waves carry
+## one icon per completed block (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4) atop their minions.
 class_name TDLevelLibrary
 extends RefCounted
+
+# --- Standard 40-wave generation knobs -----------------------------------------------------
+const WAVE_COUNT: int = 40
+## Minions in wave 1, plus this many more per wave thereafter (rounded) — the count ramp.
+const MINION_BASE: int = 6
+const MINION_PER_WAVE: float = 0.9
+## Spawn cadence: wave 1's gap, shrinking by STEP per wave down to MIN (later waves arrive faster).
+const WAVE_INTERVAL_BASE: float = 1.1
+const WAVE_INTERVAL_STEP: float = 0.01
+const WAVE_INTERVAL_MIN: float = 0.5
+## Creep HP grows 30% per 10-wave block (block 0 = waves 1–10 at ×1.0, block 1 = ×1.3, …).
+const HP_GROWTH_PER_BLOCK: float = 1.3
 
 ## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
 const DATA_MAPS: String = "res://icons_td/data/maps/"
@@ -151,6 +171,7 @@ static func _level_to_def(d: Dictionary) -> TDMapDef:
 	def.path.assign(d.get("path", []))
 	def.base_hp = int(d.get("base_hp", 20))
 	def.start_essence = int(d.get("start_essence", 10))
+	def.creep_faction = int(d.get("creep_faction", -1))
 	var w: Array[Dictionary] = []
 	w.assign((d.get("waves", []) as Array).duplicate(true))
 	def.waves = w
@@ -191,7 +212,38 @@ static func _serpentine(cols: int, lane_rows: Array[int]) -> Array[Vector2i]:
 	return path
 
 # ---------------------------------------------------------------------------
-# Levels
+# Standard 40-wave generation (shared by every campaign map)
+# ---------------------------------------------------------------------------
+
+## Builds the shared 40-wave table: 9 minion waves then an icon wave, repeated to wave 40. Minion
+## counts climb each wave; creep HP grows 30% every 10-wave block; the minion rarity steps up a tier
+## each block (Common → Odd → Rare → Exotic); and each icon wave (10/20/30/40) appends one icon per
+## completed block (1, 2, 3, 4) after its minions. The faction is applied per map via creep_faction —
+## the rarity is the only knob here, so the same shape fields whichever guild the map locks to.
+static func _standard_waves() -> Array[Dictionary]:
+	var waves: Array[Dictionary] = []
+	for w: int in range(1, WAVE_COUNT + 1):
+		var block: int = (w - 1) / 10   # 0..3 across the four 10-wave blocks
+		var hp_mult: float = pow(HP_GROWTH_PER_BLOCK, block)
+		var rarity: int = clampi(block, Constants.Rarity.COMMON, Constants.Rarity.EXOTIC)
+		var minion_count: int = MINION_BASE + int(round(float(w - 1) * MINION_PER_WAVE))
+		var interval: float = maxf(WAVE_INTERVAL_MIN, WAVE_INTERVAL_BASE - float(w) * WAVE_INTERVAL_STEP)
+		var groups: Array = [{"rarity": rarity, "count": minion_count, "boss": false}]
+		var is_icon_wave: bool = (w % 10) == 0
+		if is_icon_wave:
+			# wave 10 → 1 icon, 20 → 2, 30 → 3, 40 → 4 (one per completed 10-wave block).
+			groups.append({"rarity": rarity, "count": w / 10, "boss": true})
+		var reward: int = 3 + block + (4 if is_icon_wave else 0)
+		waves.append({
+			"hp_mult": hp_mult,
+			"interval": interval,
+			"reward": reward,
+			"groups": groups,
+		})
+	return waves
+
+# ---------------------------------------------------------------------------
+# Levels — each locks to a single guild (creep_faction); all share _standard_waves().
 # ---------------------------------------------------------------------------
 
 static func _level_one() -> Dictionary:
@@ -204,12 +256,8 @@ static func _level_one() -> Dictionary:
 		"path": _serpentine(14, [1, 4, 7]),
 		"base_hp": 20,
 		"start_essence": 10,
-		"waves": [
-			{"rarity": Constants.Rarity.COMMON, "count": 6, "hp_mult": 0.9, "interval": 1.1, "reward": 3},
-			{"rarity": Constants.Rarity.COMMON, "count": 8, "hp_mult": 1.0, "interval": 1.0, "reward": 3},
-			{"rarity": Constants.Rarity.COMMON, "count": 10, "hp_mult": 1.15, "interval": 0.9, "reward": 4},
-			{"rarity": Constants.Rarity.ODD, "count": 1, "hp_mult": 2.5, "interval": 1.0, "boss": true, "reward": 6},
-		],
+		"creep_faction": Constants.GuildFaction.IMPERIAL_LEGION,
+		"waves": _standard_waves(),
 	}
 
 static func _level_two() -> Dictionary:
@@ -222,12 +270,8 @@ static func _level_two() -> Dictionary:
 		"path": _serpentine(14, [1, 3, 5, 7]),
 		"base_hp": 20,
 		"start_essence": 10,
-		"waves": [
-			{"rarity": Constants.Rarity.COMMON, "count": 8, "hp_mult": 1.1, "interval": 0.95, "reward": 3},
-			{"rarity": Constants.Rarity.ODD, "count": 8, "hp_mult": 1.0, "interval": 0.9, "reward": 4},
-			{"rarity": Constants.Rarity.ODD, "count": 12, "hp_mult": 1.15, "interval": 0.8, "reward": 4},
-			{"rarity": Constants.Rarity.RARE, "count": 1, "hp_mult": 3.0, "interval": 1.0, "boss": true, "reward": 8},
-		],
+		"creep_faction": Constants.GuildFaction.MAGES_GUILD,
+		"waves": _standard_waves(),
 	}
 
 static func _level_three() -> Dictionary:
@@ -240,12 +284,8 @@ static func _level_three() -> Dictionary:
 		"path": _serpentine(16, [1, 3, 5, 7]),
 		"base_hp": 18,
 		"start_essence": 10,
-		"waves": [
-			{"rarity": Constants.Rarity.ODD, "count": 10, "hp_mult": 1.1, "interval": 0.85, "reward": 4},
-			{"rarity": Constants.Rarity.RARE, "count": 8, "hp_mult": 1.0, "interval": 0.8, "reward": 5},
-			{"rarity": Constants.Rarity.RARE, "count": 12, "hp_mult": 1.2, "interval": 0.75, "reward": 5},
-			{"rarity": Constants.Rarity.RARE, "count": 1, "hp_mult": 3.5, "interval": 1.0, "boss": true, "reward": 10},
-		],
+		"creep_faction": Constants.GuildFaction.TRASHFIGHTERS,
+		"waves": _standard_waves(),
 	}
 
 static func _level_four() -> Dictionary:
@@ -258,12 +298,8 @@ static func _level_four() -> Dictionary:
 		"path": _serpentine(16, [1, 3, 5, 7, 9]),
 		"base_hp": 16,
 		"start_essence": 10,
-		"waves": [
-			{"rarity": Constants.Rarity.RARE, "count": 12, "hp_mult": 1.15, "interval": 0.8, "reward": 5},
-			{"rarity": Constants.Rarity.RARE, "count": 14, "hp_mult": 1.3, "interval": 0.7, "reward": 5},
-			{"rarity": Constants.Rarity.EXOTIC, "count": 10, "hp_mult": 1.2, "interval": 0.7, "reward": 6},
-			{"rarity": Constants.Rarity.EXOTIC, "count": 2, "hp_mult": 4.0, "interval": 1.5, "boss": true, "reward": 14},
-		],
+		"creep_faction": Constants.GuildFaction.BARDS_COLLEGE,
+		"waves": _standard_waves(),
 	}
 
 static func _level_five() -> Dictionary:
@@ -276,10 +312,6 @@ static func _level_five() -> Dictionary:
 		"path": _serpentine(18, [1, 3, 5, 7, 9]),
 		"base_hp": 15,
 		"start_essence": 10,
-		"waves": [
-			{"rarity": Constants.Rarity.RARE, "count": 14, "hp_mult": 1.3, "interval": 0.7, "reward": 5},
-			{"rarity": Constants.Rarity.EXOTIC, "count": 12, "hp_mult": 1.3, "interval": 0.65, "reward": 6},
-			{"rarity": Constants.Rarity.EXOTIC, "count": 16, "hp_mult": 1.5, "interval": 0.6, "reward": 7},
-			{"rarity": Constants.Rarity.EXOTIC, "count": 3, "hp_mult": 4.5, "interval": 1.5, "boss": true, "reward": 20},
-		],
+		"creep_faction": Constants.GuildFaction.GOURMET_GUILD,
+		"waves": _standard_waves(),
 	}

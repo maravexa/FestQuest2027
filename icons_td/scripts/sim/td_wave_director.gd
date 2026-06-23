@@ -9,10 +9,17 @@ class_name TDWaveDirector
 extends RefCounted
 
 ## The wave dictionaries (see TDLevelLibrary schema). Index -1 means no wave has started yet.
+##
+## A wave is a SEQUENCE of spawn groups (so an "icon wave" can spawn minions and then a few icons):
+##   { hp_mult, interval, reward, groups: [ {rarity, count, boss}, … ] }
+## A legacy flat wave ({rarity, count, boss, …} with no `groups`) is read as a single group, so old
+## authored maps keep working. start_next() flattens the active wave into a per-creep spawn queue.
 var _waves: Array = []
 var wave_index: int = -1
 var _wave_active: bool = false
-var _spawn_remaining: int = 0
+## The flattened per-creep spawn order for the active wave, and how many have been released.
+var _spawn_queue: Array[Dictionary] = []
+var _spawn_index: int = 0
 var _spawn_timer: float = 0.0
 var _current_wave: Dictionary = {}
 
@@ -21,7 +28,8 @@ func setup(waves: Array) -> void:
 	_waves = waves
 	wave_index = -1
 	_wave_active = false
-	_spawn_remaining = 0
+	_spawn_queue = []
+	_spawn_index = 0
 	_spawn_timer = 0.0
 	_current_wave = {}
 
@@ -41,30 +49,53 @@ func start_next() -> Dictionary:
 		return {}
 	wave_index += 1
 	_current_wave = _waves[wave_index]
-	_spawn_remaining = int(_current_wave.get("count", 1))
+	_spawn_queue = _build_spawn_queue(_current_wave)
+	_spawn_index = 0
 	_spawn_timer = 0.0
 	_wave_active = true
 	return _current_wave
+
+## Flattens a wave's groups into one creep-spec per creep, in spawn order (group 0's creeps first, …).
+## Each spec carries the wave-wide hp_mult so the engine can scale durability at spawn.
+func _build_spawn_queue(wave: Dictionary) -> Array[Dictionary]:
+	var queue: Array[Dictionary] = []
+	var hp_mult: float = float(wave.get("hp_mult", 1.0))
+	var groups: Array = wave.get("groups", [])
+	if groups.is_empty():
+		# Legacy flat wave — treat the whole wave as a single group.
+		groups = [{
+			"rarity": wave.get("rarity", Constants.Rarity.COMMON),
+			"count": wave.get("count", 1),
+			"boss": wave.get("boss", false),
+		}]
+	for g: Dictionary in groups:
+		var rarity: int = int(g.get("rarity", Constants.Rarity.COMMON))
+		var boss: bool = bool(g.get("boss", false))
+		var count: int = maxi(0, int(g.get("count", 0)))
+		for _i: int in count:
+			queue.append({"rarity": rarity, "boss": boss, "hp_mult": hp_mult})
+	return queue
 
 ## The wave currently spawning (or the most recent one).
 func current_wave() -> Dictionary:
 	return _current_wave
 
-## Advances the spawn timer by delta; returns true exactly once each time a creep is due (consuming
-## one from the wave's remaining count). The engine creates the creep on a true result.
-func tick(delta: float) -> bool:
-	if not _wave_active or _spawn_remaining <= 0:
-		return false
+## Advances the spawn timer by delta; returns the next creep's spec dict each time one is due (else an
+## empty dict). The engine creates the creep from the returned spec.
+func tick(delta: float) -> Dictionary:
+	if not _wave_active or _spawn_index >= _spawn_queue.size():
+		return {}
 	_spawn_timer -= delta
 	if _spawn_timer <= 0.0:
-		_spawn_remaining -= 1
+		var spec: Dictionary = _spawn_queue[_spawn_index]
+		_spawn_index += 1
 		_spawn_timer = float(_current_wave.get("interval", 1.0))
-		return true
-	return false
+		return spec
+	return {}
 
 ## True once every creep in the active wave has been released (none left to spawn).
 func spawn_done() -> bool:
-	return _spawn_remaining <= 0
+	return _spawn_index >= _spawn_queue.size()
 
 ## Marks the active wave cleared and returns its completion reward (essence).
 func mark_cleared() -> int:

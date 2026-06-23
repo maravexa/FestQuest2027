@@ -21,6 +21,9 @@ signal level_lost
 ## shield_absorbed, resisted, stunned, crit). TDField listens and drives the shared Icons & Minions
 ## tracer + floating-combat-text overlays from it, so the simulation never renders projectiles itself.
 signal hit_landed(info: Dictionary)
+## Emitted when a placed tower gains a level from earned XP (field-local position + the new level), so
+## TDField can float a rarity-coloured "LV N" note on it. Tower stats update through towers_changed.
+signal tower_leveled(pos: Vector2, new_level: int)
 
 # Tuning (kill essence, splash fraction, tick interval, …) lives in the Constants facade as
 # Constants.TD_* (autoloads/constants/tower_defense_constants.gd).
@@ -72,7 +75,10 @@ func setup(def: TDMapDef) -> void:
 	_path_cell_set.clear()
 	for c: Vector2i in _path_cells:
 		_path_cell_set[c] = true
-	_enemy_pool.build()
+	# Each map draws its creeps from a single guild (def.creep_faction; -1 = any) so a level fields one
+	# faction's roster end to end — Imperial, then Mages, etc. The pool falls back to unfiltered if the
+	# faction has no S25 creatures.
+	_enemy_pool.build(def.creep_faction)
 
 ## Recomputes pixel layout for a given field size, centring the grid. Call on setup and
 ## whenever the field resizes. Rebuilds path world-points and re-pins tower positions.
@@ -251,19 +257,20 @@ func update(delta: float) -> void:
 	_check_wave_completion()
 
 func _update_spawning(delta: float) -> void:
-	# The director owns the cadence; it returns true when a creep is due and we release one.
-	if _wave_director.tick(delta):
-		_spawn_one()
+	# The director owns the cadence; it returns the next creep's spec dict when one is due (a wave is
+	# now a sequence of groups — minions then any icons — flattened into a per-creep spawn queue).
+	var spec: Dictionary = _wave_director.tick(delta)
+	if not spec.is_empty():
+		_spawn_one(spec)
 
-func _spawn_one() -> void:
-	var wave: Dictionary = _wave_director.current_wave()
-	var is_boss: bool = bool(wave.get("boss", false))
-	var rarity: int = int(wave.get("rarity", Constants.Rarity.COMMON))
+func _spawn_one(spec: Dictionary) -> void:
+	var is_boss: bool = bool(spec.get("boss", false))
+	var rarity: int = int(spec.get("rarity", Constants.Rarity.COMMON))
 	var card_def: CardDefinition = _enemy_pool.pick(rarity, is_boss)
 	if card_def == null:
 		return
-	var speed_cells: float = float(wave.get("speed", 1.0 if is_boss else 1.7))
-	var hp_mult: float = float(wave.get("hp_mult", 1.0))
+	var speed_cells: float = float(spec.get("speed", 1.0 if is_boss else 1.7))
+	var hp_mult: float = float(spec.get("hp_mult", 1.0))
 	var enemy: TDEnemy = TDEnemy.new(card_def, _path_points, speed_cells, hp_mult)
 	enemy.leak_damage = 3 if is_boss else 1
 	enemies.append(enemy)
@@ -328,9 +335,11 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var impact: Vector2 = target.world_pos
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance)
 	_emit_hit(t.world_pos, impact, element, primary, is_crit)
+	_award_tower_damage_xp(t, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
 		t.kills += 1
+		_level_tower(t, t.add_kill_xp())
 
 	if t.has_splash():
 		var splash_px: float = t.get_splash_radius_px(cell_size)
@@ -345,8 +354,11 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
 				_emit_hit(impact, splash_impact, element, hit)
+				_award_tower_damage_xp(t, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
+					t.kills += 1
+					_level_tower(t, t.add_kill_xp())
 
 ## Packages a resolved hit's positions + breakdown and emits hit_landed for the field overlays.
 ## `crit` flags a RANGED critical shot so the field floats a CRIT callout on the target.
@@ -357,6 +369,21 @@ func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: 
 	info["element"] = element
 	info["crit"] = crit
 	hit_landed.emit(info)
+
+## Banks XP on `t` for the damage a hit actually inflicted (HP lost + shield absorbed), leveling it up
+## if the award crosses a threshold. Called for both the primary hit and each splash hit.
+func _award_tower_damage_xp(t: TDTower, hit: Dictionary) -> void:
+	var dealt: int = int(hit.get("hp_lost", 0)) + int(hit.get("shield_absorbed", 0))
+	if dealt > 0:
+		_level_tower(t, t.add_damage_xp(dealt))
+
+## Announces a tower level-up (when `gained` > 0): a float on the board + a tower refresh so the HUD /
+## info popup pick up the higher stats.
+func _level_tower(t: TDTower, gained: int) -> void:
+	if gained <= 0:
+		return
+	tower_leveled.emit(t.world_pos, t.level)
+	towers_changed.emit()
 
 # ---------------------------------------------------------------------------
 # Kills, leaks, cleanup, win/lose

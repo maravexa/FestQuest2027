@@ -15,12 +15,24 @@ var _minion_pool_by_rarity: Dictionary = {}   # Rarity → Array[CardDefinition]
 var _icon_pool: Array[CardDefinition] = []
 
 ## Builds the minion (by rarity) and icon pools from the season's card pool. Call once at setup.
-func build() -> void:
+##
+## `faction` (a Constants.GuildFaction; -1 = any) locks a level to a single guild's creeps so a map
+## fields one faction end to end. If the requested faction has no S25 creatures (a stripped/modded
+## pool) the build retries unfiltered so a level never spawns nothing.
+func build(faction: int = -1) -> void:
+	_collect(faction)
+	if faction >= 0 and _minion_pool_by_rarity.is_empty() and _icon_pool.is_empty():
+		_collect(-1)
+
+## Buckets every S25 MINION (by rarity) and collects the ICONs, optionally filtered to one guild.
+func _collect(faction: int) -> void:
 	_minion_pool_by_rarity.clear()
 	_icon_pool.clear()
 	var all: Array = CardDatabase.query(SEASON, [], &"")
 	for card: CardDefinition in all:
 		if card == null:
+			continue
+		if faction >= 0 and int(card.faction) != faction:
 			continue
 		match card.card_class:
 			Constants.CardClass.MINION:

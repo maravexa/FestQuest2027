@@ -21,6 +21,9 @@ extends Resource
 @export var path: Array[Vector2i] = []
 
 @export_group("Economy / waves")
+## The guild this map's creeps are drawn from (a Constants.GuildFaction). -1 = any faction. Each
+## campaign map locks to one guild so a level fields a single faction's roster end to end.
+@export var creep_faction: int = -1
 @export var base_hp: int = 20
 ## Essence the player starts a match with. 10 = exactly one tower (every Icon costs the same flat
 ## Constants.TD_TOWER_COST), so the opening move is to deploy a single tower.

@@ -35,6 +35,14 @@ var cooldown_remaining: float = 0.0
 ## Lifetime kills, for a little post-match flavour / scoring.
 var kills: int = 0
 
+## Per-tower progression (1→4 on the rarity ladder), mirroring Empire Icon's unit levels. A tower
+## EARNS XP in the field — dealing damage + landing killing blows — and each level above 1 multiplies
+## its per-hit damage by Constants.TD_TOWER_LEVEL_DAMAGE_BONUS. Surfaced via the shared RarityXPBar in
+## the tower's info popup. `_xp_accum` banks fractional damage XP so sub-whole awards aren't lost.
+var level: int = 1
+var xp: int = 0
+var _xp_accum: float = 0.0
+
 ## Current stance, mirroring the card game's ATTACK/DEFENSE split. The tower FIRES in both stances;
 ## the stance only reshapes its profile (ATTACK = more damage / weaker control; DEFENSE = base damage
 ## / doubled control). Towers spawn in ATTACK (a tower should shoot the moment it's placed);
@@ -90,9 +98,17 @@ func get_defense_name() -> String:
 func get_attack_type() -> Constants.AttackType:
 	return CardStatProfile.attack_type(definition)
 
-## Range in grid cells, by the attack type tier (melee short, ranged far, spell farthest).
+## Range in grid cells in the tower's current stance (DEFENSE covers only half — see range_mult).
 func get_range_cells() -> float:
-	return range_cells_for(definition)
+	return range_cells_for_stance(stance)
+
+## Range multiplier for a stance: full in ATTACK, halved in DEFENSE (trades reach for control).
+func range_mult_for_stance(s: Constants.Stance) -> float:
+	return Constants.TD_DEFENSE_RANGE_MULT if s == Constants.Stance.DEFENSE else 1.0
+
+## Range in grid cells for a given stance: the attack-type tier scaled by the stance's range multiplier.
+func range_cells_for_stance(s: Constants.Stance) -> float:
+	return range_cells_for(definition) * range_mult_for_stance(s)
 
 
 ## Range tier for a card without building a tower — used by the placement-preview range ring, which
@@ -110,9 +126,9 @@ static func range_cells_for(card_def: CardDefinition) -> float:
 static func range_px_for(card_def: CardDefinition, cell_size: float) -> float:
 	return range_cells_for(card_def) * cell_size
 
-## Range in pixels, derived from the attack type tier and the field's cell size.
+## Range in pixels in the tower's current stance (DEFENSE halves it), from the field's cell size.
 func get_range_px(cell_size: float) -> float:
-	return range_px_for(definition, cell_size)
+	return get_range_cells() * cell_size
 
 func get_element() -> Constants.ElementType:
 	return CardStatProfile.element(definition)
@@ -146,9 +162,11 @@ func get_splash_radius_px(cell_size: float) -> float:
 # ---------------------------------------------------------------------------
 
 ## Per-hit damage for a given stance. ATTACK adds the attack ability's damage_modifier (the offensive
-## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. Floored at 1.
+## bonus is attack-stance-only, like the card game); DEFENSE fires for base attack only. The tower's
+## level multiplier is folded in last (so leveling scales whichever stance is active), floored at 1.
 func damage_for_stance(s: Constants.Stance) -> int:
-	return CardStatProfile.attack_for_stance(definition, s)
+	var base: int = CardStatProfile.attack_for_stance(definition, s)
+	return maxi(1, int(round(float(base) * level_damage_mult())))
 
 ## Per-hit damage in the tower's current stance.
 func get_damage() -> int:
@@ -234,3 +252,53 @@ func tick_cooldown(delta: float) -> void:
 
 func reset_cooldown() -> void:
 	cooldown_remaining = get_cooldown()
+
+# ---------------------------------------------------------------------------
+# Leveling (per-tower XP progression; the engine credits XP, the popup reads it)
+# ---------------------------------------------------------------------------
+
+## Damage multiplier from the tower's level: +Constants.TD_TOWER_LEVEL_DAMAGE_BONUS per level above 1.
+func level_damage_mult() -> float:
+	return 1.0 + float(level - 1) * Constants.TD_TOWER_LEVEL_DAMAGE_BONUS
+
+## True once the tower has reached the max level (no further XP is banked).
+func is_max_level() -> bool:
+	return level >= Constants.TD_TOWER_MAX_LEVEL
+
+## XP needed to advance from the current level (0 at the cap, so callers treat 0 as "maxed").
+func xp_to_next() -> int:
+	if is_max_level():
+		return 0
+	return int(Constants.TD_TOWER_XP_TO_NEXT.get(level, 0))
+
+## Banks XP for damage inflicted (1 per Constants.TD_TOWER_XP_PER_DAMAGE⁻¹ via a fractional
+## accumulator so sub-whole awards aren't lost). Returns the number of levels gained this call.
+func add_damage_xp(damage_dealt: int) -> int:
+	if damage_dealt <= 0 or is_max_level():
+		return 0
+	_xp_accum += float(damage_dealt) * Constants.TD_TOWER_XP_PER_DAMAGE
+	var whole: int = int(_xp_accum)
+	if whole <= 0:
+		return 0
+	_xp_accum -= float(whole)
+	return _gain_xp(whole)
+
+## Banks the XP for landing a killing blow (a "last hit"). Returns the number of levels gained.
+func add_kill_xp() -> int:
+	if is_max_level():
+		return 0
+	return _gain_xp(Constants.TD_TOWER_XP_PER_KILL)
+
+## Adds `amount` XP, advancing through as many levels as it covers (the remainder carries). Returns
+## how many levels were gained (0 if none / already maxed).
+func _gain_xp(amount: int) -> int:
+	var gained: int = 0
+	xp += amount
+	while not is_max_level() and xp >= xp_to_next():
+		xp -= xp_to_next()
+		level += 1
+		gained += 1
+	if is_max_level():
+		xp = 0
+		_xp_accum = 0.0
+	return gained

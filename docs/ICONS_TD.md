@@ -90,8 +90,25 @@ Towers carry the same `Constants.Stance` as card-game creatures and **fire in bo
 stance reshapes the profile, not whether the tower shoots. **ATTACK** (the default — a freshly placed
 tower fires immediately) keeps the attack ability's damage bonus for more raw damage and the weaker
 control roll; **DEFENSE** fires for base attack only but with the doubled control (100% stun / 50%
-crit) and the defense ability's shield/speed. Right-click a tower to toggle. A DEFENSE-stance tower is
-drawn with a cyan border and a corner marker.
+crit), the defense ability's shield/speed, and **HALF range** (`Constants.TD_DEFENSE_RANGE_MULT`, 0.5 —
+trades reach for control). Right-click a tower to toggle. A DEFENSE-stance tower is drawn with a cyan
+border and a corner marker. **Range is stance-dependent now** — `TDTower.get_range_cells()` /
+`get_range_px()` scale by `range_mult_for_stance()`, so both the engine's targeting and the selected
+tower's **range ring update live the instant you flip the stance** (the ring shrinks to the half-range
+in DEFENSE), and the info popup shows a per-stance **RNG** row in each stance column.
+
+### Tower leveling (per-tower XP, 1→4)
+
+Every placed tower **levels 1→4 on the rarity ladder** (Common→Exotic), mirroring Empire Icon's unit
+levels: it **earns XP in the field** — **1 XP per 10 damage** inflicted (`TD_TOWER_XP_PER_DAMAGE`, via a
+fractional accumulator) and **10 XP for each killing blow / "last hit"** (`TD_TOWER_XP_PER_KILL`, primary
+*and* splash kills) — never by paying Essence. Thresholds: **100 / 250 / 500** (`TD_TOWER_XP_TO_NEXT`).
+Each level above 1 multiplies the tower's per-hit damage by **+15%** (`TD_TOWER_LEVEL_DAMAGE_BONUS`,
+folded into `TDTower.damage_for_stance` so it scales whichever stance is active; +45% at level 4).
+`TDEngine` credits the firing tower in `_fire` (`_award_tower_damage_xp` / `add_kill_xp`) and emits
+`tower_leveled(pos, level)`; `TDField` floats a tier-coloured **"LV N"** note and draws **level pips**
+along the tower's bottom edge, and the tower's info popup carries the **shared `RarityXPBar`** (the
+rarity-coloured level + XP bar, `shared/ui/rarity_xp_bar.gd`, also used by Empire Icon's unit popup).
 
 ### Beams + damage numbers (shared Icons & Minions overlays)
 
@@ -182,8 +199,26 @@ like any card-game creature) and runs the same resistance → shields → procs 
 `.tres` and there is no parallel level Dictionary to keep in sync. `get_levels()` loads an authored
 `TDMapDef` override from `icons_td/data/maps/<id>.tres` when present, else converts a code-default
 builder Dictionary once via `_level_to_def`, and caches the result; `reload()` refreshes it after a
-save. The built-in defaults are still authored as plain Dictionaries (serpentine paths, wave tables by
-rarity tier) for easy hand-verification. Five levels ship, one per campaign tier (Common → Exotic).
+save. The built-in defaults are still authored as plain Dictionaries (serpentine paths) for easy
+hand-verification. Five levels ship, one per campaign tier (Common → Exotic).
+
+**Faction-locked creeps.** Each map carries a `creep_faction` (a `Constants.GuildFaction`; `-1` = any),
+so a level fields **one guild's roster end to end**: L1 Imperial Legion → L2 Mages Guild → L3
+Trashfighters → L4 Bards College → L5 Gourmet Guild. `TDEnemyPool.build(faction)` filters the S25 pool
+to that guild (falling back to unfiltered if a guild has no S25 creatures), and the engine passes
+`def.creep_faction` at `setup`.
+
+**The standard 40-wave shape.** Every campaign map shares one generated wave table
+(`TDLevelLibrary._standard_waves`): **40 waves**, as **9 minion waves then 1 icon wave, ×4**. Minion
+**counts climb each wave** (`MINION_BASE` + `MINION_PER_WAVE`·wave), creep **HP grows +30% every 10-wave
+block** (`HP_GROWTH_PER_BLOCK`, ×1.0/1.3/1.69/2.197), the minion **rarity steps up a tier each block**
+(Common→Odd→Rare→Exotic), and each **icon wave** (10/20/30/40) appends **one icon per completed block**
+after its minions (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4). A **wave is now a sequence of spawn
+groups** — `{hp_mult, interval, reward, groups:[{rarity, count, boss}, …]}` — so a single wave mixes
+minions and icons; `TDWaveDirector` flattens the active wave into a per-creep spawn queue
+(`_build_spawn_queue`) and `tick()` returns each creep's spec when due. A **legacy flat wave**
+(top-level `rarity`/`count`/`boss`, no `groups`) is read as a single group, so old authored maps still
+load.
 
 Two optional per-cell styling channels were added to the level Dictionary (and `TDMapDef`):
 `cell_colors` and `cell_textures`, each keyed `"x,y"`, plus map-wide `path_color` / `tower_color`
@@ -213,11 +248,20 @@ Close button (the host owns the chrome) and fills the tab. Its **Save to Core** 
 - The painted path cells are a *set*; on save `_order_path` traces them into the ordered entry→exit lane
   the engine needs (greedy walk from the top-left endpoint), warning when the cells don't form a single
   connected lane. An unchanged path keeps its original order (no creep-direction flips).
+- A **third column, the wave editor** (`TDWaveEditorPanel`, `icons_td/scripts/ui/td_wave_editor_panel.gd`)
+  edits the map's **creep faction** (Any + the six guilds) and its **full wave table**: a **Wave count**
+  spinbox adds/removes trailing waves, and each wave is a card with **HP mult** / **spawn gap** spins plus
+  a row per **spawn group** — a **rarity dropdown** (Common…Exotic), an **Icon** (boss) checkbox, a
+  **count** spinbox, and a remove (✕) button, with **+ Add creep group**. It writes straight onto the
+  bound `TDMapDef` (the arrays Save-to-Core persists) and normalizes any legacy flat wave to the group
+  form on bind. So a modder can author **exactly how many waves** and **which creeps + how many of each**
+  spawn per wave.
 - **Save to Core** `ResourceSaver.save()`s the `TDMapDef` to `icons_td/data/maps/<id>.tres` then
   `TDLevelLibrary.reload()`s so the change is live.
 
-> **Towers are Icons** — there's no unit editing in the Map Editor; edit tower cards in the shared Card
-> Editor / deck builder reachable from the TD menu, exactly as before.
+> **Towers are Icons** — there's no tower-card editing in the Map Editor (the waves are edited there now,
+> but not the tower stats); edit tower cards in the shared Card Editor / deck builder reachable from the
+> TD menu, exactly as before.
 
 ## Not yet done / follow-ups
 
