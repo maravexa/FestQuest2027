@@ -33,11 +33,9 @@ var _preview_instance: TCGCardInstance
 # -- Right-panel top bar (Load card) --
 var _load_card_btn: Button            # green "Load card" — opens the card-grid picker popup
 
-# -- Load-card picker popup (a filtered card grid like the shop / deck builder) --
-const _CARD_BROWSER_SCENE: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
-var _card_picker_overlay: Control = null          # full-screen dim + centered popup panel
-var _card_picker_panel: PanelContainer = null     # the centered framed popup (sized on open)
-var _card_picker_browser: CardBrowserController = null
+# -- Load-card picker popup: the reusable CardPickerPopup (a filtered card grid like the shop / deck
+#    builder). The controller owns what a pick MEANS (load vs compare) + the highlight suppression. --
+var _card_picker: CardPickerPopup = null
 ## What a picked card does: "load" (default) loads it into the editor; "compare" feeds it to the
 ## summary panel as the second card without disturbing the card being edited.
 var _picker_mode: String = "load"
@@ -2472,88 +2470,24 @@ func _on_load_card_pressed() -> void:
 ## Shows the card picker (built lazily) and parks the golden highlight beneath it.
 func _show_card_picker() -> void:
 	_ensure_card_picker()
-	var vp: Vector2 = get_viewport_rect().size
-	_card_picker_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.86)
-	_card_picker_overlay.visible = true
+	_card_picker.open()
 	_push_highlight_suppress()
 
-## Builds the picker overlay + card browser the first time it's needed (the grid of ~400 cards is
-## expensive, so it isn't instantiated until the user asks to load a card). The browser shows the full
-## catalogue — core cards plus every loaded mod, including the player's custom cards — and its filter
-## bar is lifted into a narrow left column via SideFilterLayout, matching the sandbox card pickers.
+## Builds the picker popup the first time it's needed (the grid of ~400 cards is expensive, so it isn't
+## instantiated until the user asks to load a card). card_picked routes the choice to the editor;
+## dismissed (Close / click-away) closes it.
 func _ensure_card_picker() -> void:
-	if _card_picker_overlay != null:
+	if _card_picker != null:
 		return
-
-	_card_picker_overlay = Control.new()
-	_card_picker_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_card_picker_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-
-	# Dim backdrop — clicking it (outside the panel) closes the picker.
-	var dim := ColorRect.new()
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.0, 0.0, 0.0, 0.6)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
-				and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-			_close_card_picker())
-	_card_picker_overlay.add_child(dim)
-
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_card_picker_overlay.add_child(center)
-
-	_card_picker_panel = PanelContainer.new()
-	MenuStyle.apply_popup_panel(_card_picker_panel)
-	_card_picker_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	center.add_child(_card_picker_panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 6)
-	_card_picker_panel.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "Load Card"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 20)
-	title.add_theme_color_override("font_color", Color("#3FBF3F"))
-	vbox.add_child(title)
-
-	var close_btn := Button.new()
-	close_btn.text = "Close"
-	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	MenuStyle.style_menu_button(close_btn, 15, 0, 36)
-	close_btn.pressed.connect(_close_card_picker)
-	vbox.add_child(close_btn)
-
-	# Add the overlay into the tree BEFORE installing the browser. SideFilterLayout.install() lifts the
-	# browser's filter bar into the narrow left column, but that bar only exists once the browser has run
-	# its _ready() / _build_ui() — which only fires when the browser is INSIDE the tree. If we installed
-	# while the overlay was still detached, _build_ui() wouldn't have run, get_filter_bar_container()
-	# would return null, the lift would silently no-op, and the filter bar would later build full-width
-	# across the TOP of the grid (vertical, since the pending flag is set) — i.e. the "filters fill the
-	# whole panel / sidebar shown as a top bar" bug. (This is why the sandbox pickers, whose menu is
-	# already in the tree before install runs, work and this one didn't.)
-	_card_picker_overlay.visible = false
-	add_child(_card_picker_overlay)
-
-	# The card browser (full catalogue) + its lifted left filter column. A single click loads + closes
-	# (the sandbox spawn-menu pattern). SideFilterLayout inserts the grid + filter column above Close.
-	_card_picker_browser = _CARD_BROWSER_SCENE.instantiate()
-	_card_picker_browser.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_picker_browser.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_picker_browser.card_selected.connect(_on_picker_card_selected)
-	SideFilterLayout.install(vbox, _card_picker_browser, close_btn)
-	_card_picker_browser.set_compact_mode(true)
+	_card_picker = CardPickerPopup.new()
+	_card_picker.card_picked.connect(_on_picker_card_selected)
+	_card_picker.dismissed.connect(_close_card_picker)
+	add_child(_card_picker)
 
 func _close_card_picker() -> void:
-	if _card_picker_overlay == null or not _card_picker_overlay.visible:
+	if _card_picker == null or not _card_picker.is_open():
 		return
-	_card_picker_overlay.visible = false
+	_card_picker.close()
 	_pop_highlight_suppress()
 	# A cancelled compare brings the tucked-away summary back (card A only). The successful compare path
 	# flips _picker_mode to "load" before closing, so this branch won't fire there.
@@ -2565,8 +2499,8 @@ func _close_card_picker() -> void:
 ## No-op until the picker has been built. (Save Mod / Delete also reload the mod, but Save to Core
 ## doesn't, so we always rebuild to be safe.)
 func _refresh_card_picker() -> void:
-	if _card_picker_browser != null:
-		_card_picker_browser.rebuild_pool()
+	if _card_picker != null:
+		_card_picker.refresh()
 
 ## ESC closes the open transient overlay (handled here since these overlays are plain Controls). The
 ## summary panel handles its own ESC; here we cover the asset fullscreen and the card picker.
@@ -2577,7 +2511,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if _fullscreen_overlay != null and _fullscreen_overlay.is_enlarged():
 		_close_asset_fullscreen()
 		get_viewport().set_input_as_handled()
-	elif _card_picker_overlay != null and _card_picker_overlay.visible:
+	elif _card_picker != null and _card_picker.is_open():
 		_close_card_picker()
 		get_viewport().set_input_as_handled()
 
