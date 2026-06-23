@@ -518,10 +518,10 @@ const UNIT_MAX_LEVEL: int = 4
 ## UNIT_XP_TO_NEXT[L] XP (accumulated since its last level-up) to reach L+1. Level 4 is the cap, so its
 ## entry is the documented ceiling but is never actually consumed (there is no level 5).
 const UNIT_XP_TO_NEXT: Dictionary = {
-	1: 100,
-	2: 250,
-	3: 500,
-	4: 1000,
+	1: 50,
+	2: 125,
+	3: 250,
+	4: 500,
 }
 
 ## XP payouts for the tasks a unit performs (the deliberate design: units level by DOING, not paying).
@@ -535,6 +535,10 @@ const XP_HELP_DESTROY: int = 10                 # 10 XP for helping destroy an e
 ## so a level-4 unit is +45% on both. Applied multiplicatively on top of research buffs (see
 ## EIUnit.apply_research_buffs), so leveling and research stack cleanly.
 const UNIT_LEVEL_STAT_BONUS: float = 0.15
+
+## How long after a hero dies it respawns. A hero comes back fresh at level 1 (death wipes all of its
+## levels/XP — see EIWorld.report_unit_died → EIFactionState.respawn_hero). Only heroes respawn.
+const HERO_RESPAWN_SECONDS: float = 60.0
 
 ## XP needed to advance from `level` (0 at / past the cap, so callers can treat 0 as "maxed").
 static func unit_xp_to_next(level: int) -> int:
@@ -800,10 +804,10 @@ static func _default_building_defs() -> Array[EIBuildingDef]:
 	dock.display_name = "Dock"
 	dock.cost = {ResourceKind.WOOD: 150, ResourceKind.STONE: 60}
 	dock.build_cost = 30.0
-	dock.footprint = 2.4  # match the barracks footprint (was 2.6) — docks were tiny
+	dock.footprint = 4.8  # 2× larger (was 2.4) — the dock was undersized for a ship yard
 	dock.hp = 600
 	dock.model_shape = 2  # BOX
-	dock.model_height = 0.0  # auto = footprint * 1.2, so the dock renders the same size as the barracks
+	dock.model_height = 0.0  # auto = footprint * 1.2, so the model size tracks the 2× footprint
 	dock.is_dock = true
 	dock.requires_shoreline = true
 	dock.spawns_ships = true

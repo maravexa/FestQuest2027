@@ -95,6 +95,11 @@ var structures_built: int = 0
 ## Fractional XP carried between awards so small/continuous payouts (per-frame harvest, sub-10 damage)
 ## accumulate into whole XP instead of being lost to int truncation.
 var _xp_frac: float = 0.0
+## Fractional harvested-resource carry, banked exactly like _xp_frac. Harvest lands in tiny per-frame
+## slivers (gather_rate ~1/sec → ~0.017 per 60 fps frame), so adding int(round(sliver)) each frame
+## truncated to 0 every time and resources_harvested stayed frozen at zero — bank the fraction and add
+## whole resources only as they accrue.
+var _harvest_frac: float = 0.0
 ## A per-match RENAME alias the player can give this unit (""=use the default name). Lives only on the
 ## live unit instance, so it naturally resets every new skirmish — a lightweight in-match label.
 var alias: String = ""
@@ -794,11 +799,17 @@ func _on_level_up() -> void:
 
 # --- XP payout hooks (called from the task sites) ---------------------------------------------------
 
-## Resources harvested (gathering OR fishing): tally the counter + award 1 XP per 5 resources.
+## Resources harvested (gathering OR fishing): tally the counter + award 1 XP per 5 resources. The amount
+## arrives as a tiny per-frame sliver, so the counter banks fractions and adds whole resources as they
+## accrue (rounding each sliver kept it pinned at 0 — the bug this fixes).
 func record_harvest(amount: float) -> void:
 	if amount <= 0.0:
 		return
-	resources_harvested += int(round(amount))
+	_harvest_frac += amount
+	if _harvest_frac >= 1.0:
+		var whole: int = int(floor(_harvest_frac))
+		_harvest_frac -= float(whole)
+		resources_harvested += whole
 	_gain_xp_frac(amount * EILibrary.XP_PER_RESOURCE_HARVESTED)
 
 

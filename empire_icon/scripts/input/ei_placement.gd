@@ -108,7 +108,11 @@ func update(pos: Vector3, can_afford: bool) -> void:
 	if not is_armed() or _ghost == null:
 		return
 	ground_pos = pos
-	_ghost.global_position = Vector3(pos.x, _world.get_height_at(pos.x, pos.z), pos.z)
+	# Seat a dock ghost where place_building seats the real dock — just above the waterline — so the
+	# preview matches the placed building instead of showing it at water level. Everything else previews
+	# on the sampled ground.
+	var gy: float = (EITerrain.WATER_LEVEL + EITerrain.LAND_MARGIN) if armed_def.is_dock else _world.get_height_at(pos.x, pos.z)
+	_ghost.global_position = Vector3(pos.x, gy, pos.z)
 	var site_reason: String = _world.placement_reason(pos, armed_def.footprint, armed_def.requires_shoreline)
 	if site_reason != "":
 		reason = site_reason
