@@ -198,17 +198,12 @@ var _creature_tag_input: LineEdit = null
 var _flavor_input: TextEdit
 
 # -- Responsive fonts --
-## Form-column controls whose font scales with the column's live width. Each entry is
-## {node, base}: base is the font size at REFERENCE_FORM_WIDTH (the form's width at 1920×1080),
-## and _apply_responsive_fonts scales it linearly with the current width so all form text stays
-## "twice as large" at the design resolution and proportional as the window resizes.
-const REFERENCE_FORM_WIDTH: float = 740.0
-## A flat shrink applied on top of the width scale so the form text reads a notch smaller and the
-## rows (dropdowns, stat spinners, labels) fit inside the 40% form column without clipping off its
-## right edge. Tuned down from the original full-size fit, which overflowed the column.
-const FORM_FONT_SCALE: float = 0.74
-var _font_registry: Array[Dictionary] = []
-var _last_font_scale: float = -1.0
+## Form-column controls' fonts scale with the column's live width via the reusable ResponsiveFontGroup.
+## Reference width 740 = the form's width at 1920×1080 (registered controls show their base size there);
+## the 0.74 flat shrink makes the rows (dropdowns, stat spinners, labels) fit inside the 40% form column
+## without clipping off its right edge. _reg_font / _reg_option register into it; _apply_responsive_fonts
+## drives it from the live edit-host width.
+var _fonts := ResponsiveFontGroup.new(740.0, 0.74)
 
 func _ready() -> void:
 	_build_layout()
@@ -1850,13 +1845,11 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 # Responsive fonts + dynamic color coding
 # ---------------------------------------------------------------------------
 
-## Registers a form control so its font scales with the form column's width, and applies the base
-## size right away. Returns the node so calls can be chained. base_size is the size at
-## REFERENCE_FORM_WIDTH (the form's width at 1920×1080).
+## Registers a form control with the responsive font group so its font scales with the form column's
+## width (and applies the base size right away). Returns the node so calls can be chained. base_size is
+## the size at the group's reference width (the form's width at 1920×1080).
 func _reg_font(node: Control, base_size: int) -> Control:
-	_font_registry.append({"node": node, "base": base_size})
-	node.add_theme_font_size_override("font_size", base_size)
-	return node
+	return _fonts.register(node, base_size)
 
 ## Registers a form OptionButton for responsive sizing AND makes it shrink to its column instead of
 ## reserving the width of its longest item. By default an OptionButton sizes itself to fit_to_longest_item,
@@ -1894,17 +1887,7 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 func _apply_responsive_fonts() -> void:
 	if _edit_host == null:
 		return
-	var w: float = _edit_host.size.x
-	if w <= 0.0:
-		return
-	var scale: float = clampf(w / REFERENCE_FORM_WIDTH, 0.6, 2.0) * FORM_FONT_SCALE
-	if is_equal_approx(scale, _last_font_scale):
-		return
-	_last_font_scale = scale
-	for entry: Dictionary in _font_registry:
-		var node: Control = entry["node"]
-		if is_instance_valid(node):
-			node.add_theme_font_size_override("font_size", maxi(8, int(round(float(entry["base"]) * scale))))
+	_fonts.apply(_edit_host.size.x)
 
 ## Pixel thickness of the white legibility border drawn around element-coloured text. Several element
 ## colours are very dark (POISON is pure black, plus HEX / SANGUINE / SHRED), so without an outline they
