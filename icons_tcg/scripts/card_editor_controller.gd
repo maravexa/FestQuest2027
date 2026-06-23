@@ -1453,15 +1453,18 @@ func _build_identity_section() -> VBoxContainer:
 	cols.add_child(right_col)
 
 	# --- Left column ---
-	# Guild — each item carries a swatch in the guild's primary (fill) colour so every line reads in its
-	# guild colour on the dark popup (PopupMenu can't tint per-item text); the face value text is also
-	# tinted in _refresh_dynamic_colors.
+	# Guild — custom popup so each row's TEXT reads in that guild's primary (fill) colour (lifted for
+	# legibility on the dark popup), with a matching colour swatch; the selected face is tinted to match.
 	_guild_dropdown = ThemedDropdown.new()
 	for guild: int in Constants.GuildFaction.values():
 		_guild_dropdown.add_icon_item(
 			_make_color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
 			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
 	_reg_option(_guild_dropdown, 26)
+	_guild_dropdown.use_custom_popup = true
+	for i: int in range(_guild_dropdown.get_item_count()):
+		_guild_dropdown.set_item_text_color(i,
+			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
 	_guild_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
 		# Auto-set season based on guild using GUILD_SEASON_MAP
@@ -1490,14 +1493,18 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
 
-	# Rarity — each item carries a swatch in its rarity colour (per-line colour cue on the dark popup);
-	# the face value text is also tinted in _refresh_dynamic_colors.
+	# Rarity — custom popup so each row's TEXT reads in its rarity colour (lifted for legibility), with a
+	# matching swatch; the selected face is tinted to match.
 	_rarity_dropdown = ThemedDropdown.new()
 	for rarity: int in [Constants.Rarity.COMMON, Constants.Rarity.ODD, Constants.Rarity.RARE, Constants.Rarity.EXOTIC]:
 		_rarity_dropdown.add_icon_item(
 			_make_color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
 			Constants.Rarity.keys()[rarity].capitalize(), rarity)
 	_reg_option(_rarity_dropdown, 26)
+	_rarity_dropdown.use_custom_popup = true
+	for i: int in range(_rarity_dropdown.get_item_count()):
+		_rarity_dropdown.set_item_text_color(i,
+			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_item_id(i), Color.GRAY)))
 	_rarity_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.rarity = _rarity_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -2111,6 +2118,11 @@ func _make_fullscreen_icon() -> Texture2D:
 func _luminance(c: Color) -> float:
 	return c.r * 0.299 + c.g * 0.587 + c.b * 0.114
 
+## Lifts a dark colour toward white so coloured dropdown TEXT (a dark guild/rarity colour) stays legible
+## on the dark dropdown face / popup, while leaving already-bright colours as their true hue.
+func _readable_on_dark(c: Color) -> Color:
+	return c.lightened(0.45) if _luminance(c) < 0.45 else c
+
 ## A rounded-square colour swatch thumbnail for a dropdown item (guild fill / rarity colour), with a
 ## contrasting ring so even dark colours read on the dark popup. PopupMenu can't tint per-item text, so
 ## the swatch is how each line carries its guild/rarity colour — on the button face AND in the list.
@@ -2232,12 +2244,14 @@ func _apply_element_text_style(node: Control, element: int) -> void:
 ## dark element colours stay legible). Called from _refresh_all_previews so it tracks both live edits
 ## and programmatic loads.
 func _refresh_dynamic_colors() -> void:
+	# Guild / rarity faces use the same legibility-lifted colour as their custom-popup rows, so the face
+	# matches the selected row even after a programmatic selection (load / clear).
 	if _guild_dropdown != null:
 		_guild_dropdown.add_theme_color_override("font_color",
-			Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE))
+			_readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_selected_id(), Color.WHITE)))
 	if _rarity_dropdown != null:
 		_rarity_dropdown.add_theme_color_override("font_color",
-			Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE))
+			_readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
 	for d: Dictionary in [_atk_data, _def_data, _class_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
