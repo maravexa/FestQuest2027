@@ -114,15 +114,18 @@ func set_model(model: Node3D) -> void:
 		_frame(GlbLibrary.merged_aabb(_model))
 
 
-## Activates (UPDATE_ALWAYS + turntable + processing) or parks (UPDATE_DISABLED + stop) the pane.
-## Re-arms the idle turntable on activate, matching the card editor's prior behaviour.
-func set_active(active: bool) -> void:
+## Activates (UPDATE_ALWAYS + processing) or parks (UPDATE_DISABLED + stop) the pane. `spin` (default
+## = active) gates the idle turntable rotation independently of rendering, so a host can keep the pane
+## LIVE (rendering the current model) WITHOUT the auto-spin — e.g. the card editor's 3D box stays
+## visible and up to date while the 2D crop box is the active selection, only spinning once the 3D box
+## itself is selected. A one-arg call (active only) keeps the original render-and-spin behaviour.
+func set_active(active: bool, spin: bool = active) -> void:
 	_active = active
-	_turntable = active
+	_turntable = active and spin
 	if _viewport != null:
 		_viewport.render_target_update_mode = \
 			SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	set_process(active)
+	set_process(_turntable)
 
 
 ## Re-frames the camera on the current model (the double-click reset, exposed for hosts that add a

@@ -41,11 +41,13 @@ var _card_picker: CardPickerPopup = null
 var _picker_mode: String = "load"
 
 # -- Summary panel (the card stat-overview + 1-vs-1 comparison) --
-var _summary_btn: Button                          # right side of the split top bar — opens the summary
+## The Summary button (top bar) swaps the dynamic panel to the SUMMARY edit mode; the panel itself is a
+## CardSummaryPanel in embedded mode, built into _edit_host alongside the other mode panels (not a popup).
+var _summary_btn: Button                          # right side of the split top bar — shows the summary
 var _summary_panel: CardSummaryPanel = null
 
-## Transient overlays (summary panel + asset fullscreen) live on this CanvasLayer so they draw ABOVE
-## the card preview's top_level golden highlight and inline editor, and any popup composes over them.
+## Transient overlay (the asset fullscreen box) lives on this CanvasLayer so it draws ABOVE the card
+## preview's top_level golden highlight and inline editor, and any popup composes over it.
 var _overlay_layer: CanvasLayer = null
 
 # -- Asset fullscreen overlay: a box (2D crop editor / 3D turntable) reparented to a near-full-screen
@@ -91,8 +93,9 @@ var _asset_mode: int = 0                # 0 = 2D (card art), 1 = 3D (models)
 ##              ← name row beneath the art, and the type/guild footer bar
 ##   ABILITY_ATK / ABILITY_DEF — one stance editor each.              ← the ATK / DEF cells
 ##   CLASS    — the class-ability editor + flavor text.                ← the CLASS cell
+##   SUMMARY  — the stat overview / comparison (opened by the top-bar Summary button, not a card region).
 ## Base stats are ALSO edited inline on the card's top bar (compact stat-coloured textboxes + −/+).
-enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, CLASS }
+enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, CLASS, SUMMARY }
 var _edit_mode: int = EditMode.ASSETS
 var _mode_stats: ScrollContainer
 var _mode_identity: ScrollContainer
@@ -448,18 +451,27 @@ func _build_assets_panel(parent: Control) -> void:
 	_box_3d = _make_asset_box("3D — Object", boxes, 1)
 	_build_card3d_viewer(_box_3d_body)
 
-	# Row 2 — the shared asset grid. Loads card art (2D) or model thumbnails (3D) per the active box.
+	# Row 2 — the shared asset grid, wrapped in a vertical ScrollContainer so the mouse wheel scrolls
+	# through the (often hundreds of) thumbnails instead of being clipped at the top. The grid is itself a
+	# VBox (filter bar + a wrapping thumbnail FlowContainer); horizontal scroll is DISABLED so the flow
+	# wraps to the column width and only grows downward. The scroll claims row 2's height (stretch 1.1);
+	# the grid inside it takes its natural content height and overflows into the scroll.
+	var grid_scroll := ScrollContainer.new()
+	grid_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	grid_scroll.size_flags_stretch_ratio = 1.1
+	_mode_assets.add_child(grid_scroll)
+
 	_asset_grid = AssetPickerGrid.new()
 	_asset_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_asset_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_asset_grid.size_flags_stretch_ratio = 1.1
 	_asset_grid.entry_selected.connect(_on_asset_entry_selected)
 	# Configure BEFORE entering the tree so the grid's _ready builds the 2D card-art view directly,
 	# instead of the default all-asset-types scan. Default the view to Images from All Sources.
 	_asset_grid.configure_catalog(
 		[AssetCatalog.AssetType.CARD, AssetCatalog.AssetType.IMAGE], [], true,
 		_custom_art_dir(), "card_art", AssetCatalog.AssetType.IMAGE)
-	_mode_assets.add_child(_asset_grid)
+	grid_scroll.add_child(_asset_grid)
 
 	# Default to 2D; the grid is configured when the ASSETS panel is first shown (_show_edit_mode →
 	# _set_asset_mode), so it isn't built twice at startup.
@@ -569,12 +581,16 @@ func _set_asset_mode(mode: int) -> void:
 		else:
 			# 3D objects: every GLB/GLTF in the project, rendered to thumbnails by ModelThumbnailer.
 			_asset_grid.configure_catalog([AssetCatalog.AssetType.MODEL], [], false)
-	# The turntable only renders/spins while the 3D box is the active selection (and ASSETS is shown).
-	var run_3d: bool = mode == 1 and _edit_mode == EditMode.ASSETS
-	if run_3d:
+	# Both the 2D and 3D boxes are visible together in the ASSETS panel, so the 3D box stays LIVE
+	# (rendering the current card's model) whenever ASSETS is shown — not only when it is the active
+	# selection. That is what lets a card load refresh the 3D object even though the 2D box is the
+	# default selection. It only auto-SPINS while the 3D box itself is active (mode == 1), so the
+	# turntable doesn't distract while the 2D crop box is being edited.
+	var show_3d: bool = _edit_mode == EditMode.ASSETS
+	if show_3d:
 		_refresh_card3d_preview()
 	if _turntable_viewer != null:
-		_turntable_viewer.set_active(run_3d)
+		_turntable_viewer.set_active(show_3d, mode == 1)
 
 ## Paints the active asset box with a golden border, the inactive one with the plain sub-panel border.
 func _highlight_asset_box() -> void:
@@ -959,31 +975,21 @@ func _ensure_overlay_layer() -> CanvasLayer:
 # Summary panel (stat overview + card comparison)
 # ===========================================================================
 
-## Opens the summary panel for the card currently being edited. Syncs the form into the preview
-## definition first so the overview reflects unsaved edits.
+## Shows the summary INLINE in the dynamic settings panel (the SUMMARY edit mode) for the card being
+## edited, rather than a popup overlay. Syncs the form into the preview definition first so the overview
+## reflects unsaved edits, then clears the golden region highlight (the summary maps to no card region).
 func _on_summary_pressed() -> void:
 	_card_preview.cancel_inline_edit()
 	_apply_all_fields()
-	_ensure_summary_panel()
 	_summary_panel.show_profiles(CardSummaryProfile.from_definition(_preview_definition))
-	_push_highlight_suppress()
+	_show_edit_mode(EditMode.SUMMARY)
+	_active_region = &""
+	_apply_region_highlight()
 
-## Builds the summary overlay once, on the transient CanvasLayer (so it sits above the card preview's
-## golden highlight). Compare opens the card picker in "compare" mode; closing pops the suppression.
-func _ensure_summary_panel() -> void:
-	if _summary_panel != null and is_instance_valid(_summary_panel):
-		return
-	_summary_panel = CardSummaryPanel.new()
-	_summary_panel.compare_requested.connect(_on_summary_compare_requested)
-	_summary_panel.closed.connect(_pop_highlight_suppress)
-	_ensure_overlay_layer().add_child(_summary_panel)
-
-## The summary asked for a second card to compare: tuck the summary under the picker (it lives on the
-## CanvasLayer, which would otherwise draw over the picker), then open the picker in compare mode.
+## The summary asked for a second card to compare: open the card picker in compare mode. The inline
+## summary stays put in the dynamic panel behind the picker; the pick feeds back a second profile.
 func _on_summary_compare_requested() -> void:
 	_picker_mode = "compare"
-	if _summary_panel != null:
-		_summary_panel.visible = false
 	_show_card_picker()
 
 # ===========================================================================
@@ -1049,9 +1055,10 @@ func _refresh_all_previews() -> void:
 	# covers both live edits and programmatic loads.
 	_refresh_dynamic_colors()
 
-	# Keep the 3D preview in step while the 3D box is the active selection (a load, or a faction / rarity
-	# / shape edit, changes the rendered model). Guarded so ordinary text edits stay cheap.
-	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _turntable_viewer != null:
+	# Keep the 3D preview in step whenever the ASSETS panel is showing — both the 2D and 3D boxes are
+	# visible there, so the 3D box must reflect the current card too (a load, or a faction / rarity /
+	# shape edit, changes the rendered model). Guarded to ASSETS so text edits in other modes stay cheap.
+	if _edit_mode == EditMode.ASSETS and _turntable_viewer != null:
 		_refresh_card3d_preview()
 
 func _update_detail_preview() -> void:
@@ -1106,7 +1113,16 @@ func _build_edit_modes() -> void:
 	# ASSETS — the static 2D/3D selector (crop framing + 3D object on top, the shared asset grid below).
 	_build_assets_panel(_edit_host)
 
-	for panel: Control in [_mode_stats, _mode_identity, _mode_atk, _mode_def, _mode_class, _mode_assets]:
+	# SUMMARY — the stat overview / comparison shown INLINE (not a popup). A CardSummaryPanel in embedded
+	# mode: the same charts, minus the overlay chrome (dim / centring / Close). Opened by the top-bar
+	# Summary button; Compare opens the card picker in compare mode and feeds back a second profile.
+	_summary_panel = CardSummaryPanel.new()
+	_summary_panel.embedded = true
+	_summary_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_summary_panel.compare_requested.connect(_on_summary_compare_requested)
+	_edit_host.add_child(_summary_panel)
+
+	for panel: Control in [_mode_stats, _mode_identity, _mode_atk, _mode_def, _mode_class, _mode_assets, _summary_panel]:
 		panel.visible = false
 
 ## A live-edit mode panel: a vertical ScrollContainer (h-scroll disabled so responsive fonts shrink the
@@ -1154,6 +1170,8 @@ func _show_edit_mode(mode: int) -> void:
 		_mode_class.visible = mode == EditMode.CLASS
 	if _mode_assets != null:
 		_mode_assets.visible = mode == EditMode.ASSETS
+	if _summary_panel != null:
+		_summary_panel.visible = mode == EditMode.SUMMARY
 	if mode == EditMode.ASSETS:
 		_refresh_focus_editor()
 		# Re-apply the active 2D/3D sub-mode (configures the grid + drives the turntable on/off).
@@ -2472,11 +2490,10 @@ func _close_card_picker() -> void:
 		return
 	_card_picker.close()
 	_pop_highlight_suppress()
-	# A cancelled compare brings the tucked-away summary back (card A only). The successful compare path
-	# flips _picker_mode to "load" before closing, so this branch won't fire there.
-	if _picker_mode == "compare" and _summary_panel != null:
+	# A cancelled compare leaves the inline summary as it was (card A only) — just reset the picker mode.
+	# The successful compare path flips _picker_mode to "load" before closing, so it skips this too.
+	if _picker_mode == "compare":
 		_picker_mode = "load"
-		_summary_panel.visible = true
 
 ## Refreshes the picker's grid after a save / delete so new or removed cards show on the next open.
 ## No-op until the picker has been built. (Save Mod / Delete also reload the mod, but Save to Core
@@ -2504,12 +2521,12 @@ func _on_picker_card_selected(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return
 	if _picker_mode == "compare":
-		_picker_mode = "load"  # set before closing so _close_card_picker doesn't re-show the single card
+		_picker_mode = "load"  # reset before closing so _close_card_picker's compare branch is a no-op
 		_close_card_picker()
-		_ensure_summary_panel()
 		_summary_panel.show_profiles(
 			CardSummaryProfile.from_definition(_preview_definition),
 			CardSummaryProfile.from_definition(card_def))
+		_show_edit_mode(EditMode.SUMMARY)
 		return
 	_load_card_from_browser(card_def)
 	_close_card_picker()
