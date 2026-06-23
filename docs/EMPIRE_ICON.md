@@ -189,12 +189,12 @@ remainder a drop-off can't take (a dock only takes food) keeps returning until i
 | **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
 | **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits **25 food per garrisoned villager** |
 | **House** | raises the population cap by `pop_provided` (5) — and grants **another +5 per level-up**, so a levelled house is worth 5 × its level. (Data id stays `&"tent"`; only the display name is "House".) |
-| **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water, sits half-submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
+| **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water), seated just **above the waterline** (raised out of the water, not submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
 
 Building footprints/sizes (tuned in `EILibrary.building_defs`): the **command center is 50% larger**
 (footprint 5.25), **houses/tents are twice as large** (2.4), **farms are 3× larger** (6.6, low/flat
-model height kept proportional), and the **dock matches the barracks** (footprint 2.4, auto model
-height) — it was previously tiny. Footprint drives the placeholder model size, the (auto) model height,
+model height kept proportional), and the **dock is 2× larger** (footprint 4.8, auto model
+height) — it was previously undersized. Footprint drives the placeholder model size, the (auto) model height,
 placement spacing, the garrison radius, and the interaction border, so a building's logical and visual
 size stay in step. Spawn offsets for the command center's starting villagers / barracks / heroes are
 footprint-relative so nothing spawns inside the enlarged HQ.
@@ -341,8 +341,9 @@ the task, driven by a progress callable (`research_fraction` / `level_up_fractio
 
 The **Dock** (`EILibrary.building_def(&"dock")`, `EIBuildingDef.is_dock`/`requires_shoreline`/
 `spawns_ships`) is the only **shoreline** building: placement requires a coast cell — some land AND
-some water under the footprint (`EITerrain.is_shoreline`) — instead of solid land, and it seats
-half-submerged at the waterline. On placement the world faces it toward the sea
+some water under the footprint (`EITerrain.is_shoreline`) — instead of solid land, and it seats just
+**above the waterline** (`EITerrain.WATER_LEVEL + LAND_MARGIN`, the dry-land threshold) so the larger
+dock stands clear of the water rather than half-submerged. On placement the world faces it toward the sea
 (`EITerrain.water_direction`) and remembers a seaward `water_spawn` point (`EITerrain.nearest_water`)
 where produced ships appear.
 
@@ -447,10 +448,10 @@ dock ships (both are `EIUnit`s). All tuning is in `EILibrary`.
 
 | XP to advance | from level |
 |---|---|
-| 100 | 1 → 2 |
-| 250 | 2 → 3 |
-| 500 | 3 → 4 |
-| (1000) | cap — 4 is max, so this ceiling is defined but unused |
+| 50 | 1 → 2 |
+| 125 | 2 → 3 |
+| 250 | 3 → 4 |
+| (500) | cap — 4 is max, so this ceiling is defined but unused |
 
 XP is tracked **toward the next level** (the remainder carries on a level-up). Payouts (`EILibrary.XP_*`,
 banked through a fractional accumulator so sub-whole awards aren't lost):
@@ -475,7 +476,14 @@ banked through a fractional accumulator so sub-whole awards aren't lost):
   ~25% and floats a rarity-colored "Level N!" note.
 - **Counters:** the unit popup surfaces **Kills** + **Harvested** so the player can see how each unit is
   contributing; unit research availability is also gated on a unit reaching the required level (see the
-  Research Tree Editor — unit subjects).
+  Research Tree Editor — unit subjects). (The Harvested counter banks the per-frame fractional harvest
+  through `EIUnit._harvest_frac` — exactly like XP — since a single frame's gather is a sub-1 sliver.)
+- **Hero respawn:** when a **Hero** unit dies it **respawns fresh at level 1** (all accumulated levels/XP
+  lost) after `EILibrary.HERO_RESPAWN_SECONDS` (**60 s**). `EIWorld.report_unit_died` queues the dead
+  hero's card on `_hero_respawns`; `EIWorld._tick_hero_respawns` (in `_process`, so it freezes when the
+  match is over) counts it down and calls `EIFactionState.respawn_hero`, which re-summons the same card
+  at the HQ (re-charging `pop_used` only — the pop-cap headroom from the first summon persists). Only
+  heroes respawn; villagers, fighters, and ships do not.
 
 ## Renaming units & buildings (per-match alias)
 

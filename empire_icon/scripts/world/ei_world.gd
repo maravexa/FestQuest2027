@@ -61,6 +61,11 @@ var _forest: EIForest = null
 ## EITerrain.MapType for the active map — selects which biome props the resource nodes render as.
 var _map_type: int = EITerrain.MapType.ISLAND
 var _over: bool = false
+## Dead HERO units queued to respawn after EILibrary.HERO_RESPAWN_SECONDS. Each entry is
+## {faction:int, card:CardDefinition, remaining:float}; ticked down in _process and, on expiry,
+## re-summoned fresh at level 1 via EIFactionState.respawn_hero. Only heroes respawn (villagers /
+## fighters / ships do not). Frozen once the match ends (_process early-returns on _over).
+var _hero_respawns: Array = []
 
 
 # ---------------------------------------------------------------------------
@@ -468,8 +473,10 @@ func place_building(def: EIBuildingDef, faction: int, is_player: bool, pos: Vect
 	_clear_vegetation_at(pos, def.footprint + 0.8)
 	var b := EIBuilding.new()
 	_content_root.add_child(b)
-	# Docks sit half-submerged at the waterline; everything else stands on the sampled ground.
-	var by: float = (EITerrain.WATER_LEVEL - 0.3) if def.is_dock else get_height_at(pos.x, pos.z)
+	# The dock sits at the shoreline: seat its base at the dry-land threshold (just ABOVE the waterline,
+	# the same level as the lowest coastal land) so the dock is fully out of the water rather than
+	# half-submerged. Everything else stands on the sampled ground.
+	var by: float = (EITerrain.WATER_LEVEL + EITerrain.LAND_MARGIN) if def.is_dock else get_height_at(pos.x, pos.z)
 	b.global_position = Vector3(pos.x, by, pos.z)
 	b.setup(def, faction, is_player, self, instant)
 	if def.is_dock and _terrain != null:
@@ -998,6 +1005,31 @@ func report_unit_died(unit: EIUnit) -> void:
 	var eco: EIEconomy = economy(unit.faction)
 	if eco != null:
 		eco.add_pop_used(-unit.pop_cost)
+	# Heroes come back: queue a fresh (level-1) respawn on a cooldown. Skipped once the match is over, so
+	# a hero dying on the final blow doesn't schedule a respawn into a finished match. Ships are Role.SHIP
+	# (never HERO), and only card-backed heroes can be re-summoned, so the guards cover both.
+	if not _over and unit.role == EIUnit.Role.HERO and unit.definition != null:
+		_hero_respawns.append({
+			"faction": unit.faction,
+			"card": unit.definition,
+			"remaining": EILibrary.HERO_RESPAWN_SECONDS,
+		})
+
+
+## Tick down queued hero respawns; when one elapses, re-summon that hero fresh at level 1 near its
+## faction's HQ (a death wipes all of the hero's levels/XP). Iterates back-to-front so finished entries
+## can be removed in place. The respawn is dropped if the faction no longer exists.
+func _tick_hero_respawns(delta: float) -> void:
+	var i: int = _hero_respawns.size() - 1
+	while i >= 0:
+		var entry: Dictionary = _hero_respawns[i]
+		entry["remaining"] = float(entry["remaining"]) - delta
+		if entry["remaining"] <= 0.0:
+			_hero_respawns.remove_at(i)
+			var fs: EIFactionState = faction_state(int(entry["faction"]))
+			if fs != null:
+				fs.respawn_hero(entry["card"])
+		i -= 1
 
 
 func report_building_died(b: EIBuilding) -> void:
@@ -1086,6 +1118,7 @@ func _process(delta: float) -> void:
 		fs.god.tick(delta)
 	if _ai != null:
 		_ai.tick(delta)
+	_tick_hero_respawns(delta)
 	_fog_t -= delta
 	if _fog_t <= 0.0:
 		_fog_t = EIFogOfWar.UPDATE_INTERVAL

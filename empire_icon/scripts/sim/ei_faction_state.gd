@@ -421,13 +421,31 @@ func summon_hero_for_tier(tier: int) -> void:
 	var cost: int = EILibrary.pop_cost_for(card.rarity)
 	economy.add_pop_cap(cost)  # heroes never blocked by pop; grant headroom
 	economy.add_pop_used(cost)
-	# Spawn clear of the command center's footprint (it's larger now) so the hero isn't inside it.
+	_spawn_hero_near_hq(card)
+	_heroes_summoned += 1
+
+
+## Respawn a hero (its card) after it died — fresh at LEVEL 1, since spawn_unit always builds a level-1
+## unit, so a death wipes all of the hero's accumulated levels/XP. Called by EIWorld once the hero's
+## EILibrary.HERO_RESPAWN_SECONDS cooldown elapses. Unlike the first summon this re-charges pop_used
+## ONLY: the pop-cap headroom granted at the original summon is never reclaimed on death
+## (report_unit_died frees only pop_used), so adding cap again would inflate it on every respawn. It
+## also does not advance _heroes_summoned — it's the same hero returning, not a new deck slot.
+func respawn_hero(card: CardDefinition) -> void:
+	if card == null or world == null or not world.has_method("spawn_unit"):
+		return
+	economy.add_pop_used(EILibrary.pop_cost_for(card.rarity))
+	_spawn_hero_near_hq(card)
+
+
+## Spawn a hero unit just clear of the (enlarged) command-center footprint so it never appears inside
+## the HQ. Shared by the per-tier summon and the post-death respawn.
+func _spawn_hero_near_hq(card: CardDefinition) -> void:
 	var off: float = 3.0
 	if hq != null and is_instance_valid(hq) and hq.def != null:
 		off = hq.def.footprint + 2.5
 	var pos: Vector3 = global_hq_pos() + Vector3(0.0, 0.0, off)
 	world.spawn_unit(card, faction, is_player, pos)
-	_heroes_summoned += 1
 	hero_summoned.emit(card)
 
 
