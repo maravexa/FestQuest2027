@@ -4,15 +4,19 @@
 ## deck builder / shop the TCG uses, here in roster mode limited to an 8-Icon squad). PLAY opens the
 ## mode/map setup; MODS opens the shared Mods screen.
 ##
-## PHASE 1 SCAFFOLD: PLAY's launch and the MAP EDITOR open placeholder "bootstrap pending" screens —
-## the real IAMatchController and IAMapEditor land in Phase 2. The menu, theming, ProfileBar roster,
-## Mods, and dev console are fully wired now. Back-navigation contract matches EI: setup(context),
-## GameLayerMgr.pop_layer() to leave, never queue_free()s itself.
+## PHASE 2: PLAY launches the real IAMatchController (a nested SubViewport TPS match) and MAP EDITOR
+## opens the real IAMapEditor through the shared EditorTabHost. The menu, theming, ProfileBar roster,
+## Mods, and dev console were wired in Phase 1. Back-navigation contract matches EI: setup(context),
+## GameLayerMgr.pop_layer() to leave, never queue_free()s itself; handle_back() delegates into the live
+## match while one is open.
 class_name IAMainController
 extends PanelContainer
 
-## Game modes Icon Arena will ship (Phase 2 implements them; here they populate the setup dropdown).
+## Game modes Icon Arena ships (display order matches IAModeRegistry.mode_ids()).
 const MODES: Array[String] = ["Deathmatch", "Capture the Flag", "Control"]
+
+## The match scene PLAY instantiates (mirrors EIMainController.MATCH_PATH).
+const MATCH_PATH: String = "res://icon_arena/scenes/ia_match.tscn"
 
 var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
@@ -23,7 +27,10 @@ var _mode_opt: OptionButton = null
 var _map_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
-var _stub_instance: Control = null
+## The live match instance (IAMatchController) while a match is running; null otherwise.
+var _match_instance: Node = null
+## The full-screen tabbed Map/Card Editor (EditorTabHost) while open; null otherwise.
+var _editor_instance: Control = null
 ## Main-menu plain buttons (play / mods / map editor), re-themed from the arena_menu UITheme.
 var _main_buttons: Array[Button] = []
 ## The title row's word-tiles (ICON / ARENA), themed from the arena_menu UITheme in _apply_theme().
@@ -160,10 +167,21 @@ func _make_mode_option() -> OptionButton:
 
 func _make_map_option() -> OptionButton:
 	_map_opt = ThemedDropdown.make(&"arena_menu")
-	# Phase 1 placeholder; Phase 2's ia_map_library populates this from real land maps.
-	_map_opt.add_item("Proving Ground", 0)
-	_map_opt.selected = 0
+	_populate_map_option()
 	return _map_opt
+
+
+## Fill the map dropdown from IAMapLibrary (each item carries its map id as metadata). Called on build
+## and again after the editor closes so a freshly authored map appears.
+func _populate_map_option() -> void:
+	if _map_opt == null:
+		return
+	_map_opt.clear()
+	for m: IAMapDef in IAMapLibrary.get_maps():
+		_map_opt.add_item(m.display_name)
+		_map_opt.set_item_metadata(_map_opt.item_count - 1, m.id)
+	if _map_opt.item_count > 0:
+		_map_opt.selected = 0
 
 
 # ---------------------------------------------------------------------------
@@ -210,67 +228,72 @@ func _on_mods_back() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Phase-1 stub screens (replaced by IAMatchController / IAMapEditor in Phase 2)
+# Launch the match
 # ---------------------------------------------------------------------------
 
+## DEPLOY: launch the real IAMatchController with the selected mode + map (mirrors EI's _start_match).
 func _on_deploy_pressed() -> void:
-	var mode_name: String = MODES[clampi(_mode_opt.selected, 0, MODES.size() - 1)]
-	_show_stub("MATCH BOOTSTRAP",
-		"Icon Arena match code arrives in Phase 2.\nSelected mode: %s." % mode_name)
+	if _match_instance != null:
+		return
+	var scene: PackedScene = load(MATCH_PATH)
+	if scene == null:
+		push_warning("IAMainController: could not load ia_match.tscn")
+		return
+	var mode_id: StringName = IAModeRegistry.mode_id_at(_mode_opt.selected)
+	var map_id: StringName = _selected_map_id()
+	_menu.visible = false
+	_setup.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	_match_instance = scene.instantiate()
+	add_child(_match_instance)
+	_match_instance.setup({"mode_id": mode_id, "map_id": map_id, "season_filter": season_filter})
+	_match_instance.match_finished.connect(_on_match_finished)
 
 
+## The map id selected in the setup dropdown (falls back to the library default).
+func _selected_map_id() -> StringName:
+	if _map_opt != null and _map_opt.selected >= 0:
+		return StringName(_map_opt.get_item_metadata(_map_opt.selected))
+	var def: IAMapDef = IAMapLibrary.default_map()
+	return def.id if def != null else IAMapLibrary.PROVING_GROUND_ID
+
+
+func _on_match_finished(map_id: StringName, won: bool) -> void:
+	IconArenaSaveManager.record_result(map_id, won)
+	if _match_instance != null:
+		_match_instance.queue_free()
+		_match_instance = null
+	_show_main()
+
+
+# ---------------------------------------------------------------------------
+# Map editor (full-screen tabbed sub-screen, mirrors TD / EI)
+# ---------------------------------------------------------------------------
+
+## Opens the Map Editor as a full-screen sub-screen with two tabs (Map Editor + the shared Card
+## Editor), replacing the menu like the other sub-screens do.
 func _open_map_editor() -> void:
-	_show_stub("MAP EDITOR",
-		"The Icon Arena map editor arrives in Phase 2.")
-
-
-## Full-screen placeholder with a title, a body line, and a BACK button. Replaces the menu like the
-## real sub-screens will, so the navigation flow is already correct before Phase 2 fills it in.
-func _show_stub(title: String, body: String) -> void:
-	if _stub_instance != null:
+	if _editor_instance != null:
 		return
 	_menu.visible = false
 	_setup.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
-
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	MenuStyle.apply_black_background(panel)
-	add_child(panel)
-	_stub_instance = panel
-
-	var column := VBoxContainer.new()
-	column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 24)
-	panel.add_child(column)
-
-	var heading := Label.new()
-	MenuStyle.style_heading(heading, title, 64)
-	column.add_child(heading)
-
-	var body_label := Label.new()
-	body_label.text = body
-	body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body_label.add_theme_font_size_override("font_size", 24)
-	body_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	column.add_child(body_label)
-
-	var back := Button.new()
-	back.text = "BACK"
-	MenuStyle.style_menu_button(back, 26, 240, 60)
-	MenuStyle.style_back_button(back)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(_close_stub)
-	column.add_child(back)
+	var host := EditorTabHost.new()
+	host.primary_editor = IAMapEditor.new()
+	host.primary_label = "MAP EDITOR"
+	_editor_instance = host
+	add_child(host)
+	host.closed.connect(_on_editor_closed)
 
 
-func _close_stub() -> void:
-	if _stub_instance != null:
-		_stub_instance.queue_free()
-		_stub_instance = null
+func _on_editor_closed() -> void:
+	if _editor_instance != null:
+		_editor_instance.queue_free()
+		_editor_instance = null
+	# A map may have been authored — refresh the setup dropdown so it shows up.
+	_populate_map_option()
 	_show_main()
 
 
@@ -291,8 +314,14 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Esc/back hook from the CyberGIRL. Drills out the deepest open screen first; returns false only at
 ## the bare main menu so the caller pops the whole Icon Arena layer.
 func handle_back() -> bool:
-	if _stub_instance != null:
-		_close_stub()
+	# A live match owns its own Esc / pause flow (delegate; it leaves via match_finished, not here).
+	if _match_instance != null:
+		if _match_instance.has_method("handle_back"):
+			return _match_instance.handle_back()
+		return true
+	# The tabbed Map/Card Editor is a full-screen sub-screen; Esc closes it back to the menu.
+	if _editor_instance != null:
+		_editor_instance.request_close()
 		return true
 	if _profile_bar != null and _profile_bar.handle_back():
 		return true

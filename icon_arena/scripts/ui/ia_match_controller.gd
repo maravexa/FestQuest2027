@@ -1,0 +1,345 @@
+## IAMatchController — the Icon Arena match: a nested SubViewport (own_world_3d) holding the 3D arena
+## (IAWorld + IATPSCameraRig), with a 2D HUD drawn over it (crosshair, health + shield bars read from
+## the player's card values, ammo readout, a mode/event log line). ESC toggles an in-match pause menu
+## (the arena_play theme context); only its Exit button (or ESC at an end screen) actually leaves.
+##
+## Mirrors EIMatchController's contract: setup(config), match_finished(map_id, won) signal, and
+## handle_back() (the CyberGIRL / menu route ESC through it). The scene tree is built in code, so
+## ia_match.tscn is just a bare Control with this script attached.
+class_name IAMatchController
+extends Control
+
+signal match_finished(map_id: StringName, won: bool)
+
+
+var config: Dictionary = {}
+var map: IAMapDef = null
+var _mode_id: StringName = &"deathmatch"
+
+var _vp_container: SubViewportContainer = null
+var _vp: SubViewport = null
+var _world: IAWorld = null
+var _rig: IATPSCameraRig = null
+var _input: IAPlayerInput = null
+
+var _hud: Control = null
+var _crosshair: Control = null
+var _health_bar: ProgressBar = null
+var _shield_bar: ProgressBar = null
+var _ammo_label: Label = null
+var _log_label: Label = null
+var _mode_label: Label = null
+
+var _pause_overlay: Control = null
+var _ended: bool = false
+var _ended_won: bool = false
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_build_viewport()
+	_build_hud()
+
+
+func _build_viewport() -> void:
+	_vp_container = SubViewportContainer.new()
+	_vp_container.stretch = true
+	_vp_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vp_container.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_vp_container)
+
+	_vp = SubViewport.new()
+	_vp.own_world_3d = true
+	_vp.handle_input_locally = false
+	_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_vp_container.add_child(_vp)
+
+
+## Called by IAMainController after instantiation (mirrors EI's setup contract).
+func setup(cfg: Dictionary) -> void:
+	config = cfg
+	map = IAMapLibrary.get_map_def(StringName(cfg.get("map_id", IAMapLibrary.PROVING_GROUND_ID)))
+	if map == null:
+		map = IAMapLibrary.default_map()
+	_mode_id = StringName(cfg.get("mode_id", map.default_mode if map != null else &"deathmatch"))
+
+	# Build the 3D world + camera in the SubViewport.
+	_world = IAWorld.new()
+	_vp.add_child(_world)
+	var game_mode: IAGameMode = IAModeRegistry.make(_mode_id)
+	_world.build(map, _resolve_player_card(), _resolve_dummy_cards(), game_mode)
+
+	_rig = IATPSCameraRig.new()
+	_world.add_child(_rig)
+
+	# Wire player input to the player pawn + camera.
+	_input = IAPlayerInput.new()
+	add_child(_input)
+	_input.setup(_world.player_pawn, _rig)
+	_input.set_active(true)
+
+	if _world.player_pawn != null:
+		_world.player_pawn.fired.connect(_on_player_fired)
+
+	_set_log("%s — deploy!" % game_mode.display_name())
+	_refresh_hud()
+
+
+## Resolve the human player's deployed Icon: the first rostered card, else any S25 Icon, else null
+## (the world spawns a primitive fallback for a null card).
+func _resolve_player_card() -> CardDefinition:
+	var roster: Array = IconArenaSaveManager.get_deck()
+	for id: Variant in roster:
+		var card: CardDefinition = CardDatabase.get_card(StringName(str(id)))
+		if card != null:
+			return card
+	var icons: Array[CardDefinition] = IconUnitProfile.icon_cards([Constants.Season.S25])
+	if not icons.is_empty():
+		return icons[0]
+	return null
+
+
+## Dummy opponents: the rest of the roster, then fill from the S25 Icon pool so there are always a couple.
+func _resolve_dummy_cards() -> Array:
+	var out: Array = []
+	var roster: Array = IconArenaSaveManager.get_deck()
+	for i: int in range(1, roster.size()):
+		var card: CardDefinition = CardDatabase.get_card(StringName(str(roster[i])))
+		if card != null:
+			out.append(card)
+	if out.is_empty():
+		var icons: Array[CardDefinition] = IconUnitProfile.icon_cards([Constants.Season.S25])
+		for c: CardDefinition in icons:
+			out.append(c)
+	return out
+
+
+# ---------------------------------------------------------------------------
+# HUD
+# ---------------------------------------------------------------------------
+
+func _build_hud() -> void:
+	_hud = Control.new()
+	_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_hud)
+
+	_build_crosshair()
+
+	# Top-left: mode + a one-line event log.
+	var top := VBoxContainer.new()
+	top.position = Vector2(20.0, 16.0)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(top)
+	_mode_label = _hud_label(22, Color(0.85, 0.95, 0.7))
+	top.add_child(_mode_label)
+	_log_label = _hud_label(16, Color(0.8, 0.84, 0.9))
+	top.add_child(_log_label)
+
+	# Bottom-left: health bar + shield bar (read from the player card's values).
+	var bars := VBoxContainer.new()
+	bars.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	bars.position = Vector2(20.0, -86.0)
+	bars.add_theme_constant_override("separation", 6)
+	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(bars)
+	bars.add_child(_hud_label(14, Color(0.9, 0.5, 0.5), "HEALTH"))
+	_health_bar = _make_bar(Color(0.85, 0.25, 0.25))
+	bars.add_child(_health_bar)
+	bars.add_child(_hud_label(14, Color(0.5, 0.7, 0.95), "SHIELD"))
+	_shield_bar = _make_bar(Color(0.3, 0.55, 0.95))
+	bars.add_child(_shield_bar)
+
+	# Bottom-right: ammo readout.
+	_ammo_label = _hud_label(28, Color(0.95, 0.92, 0.7))
+	_ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_ammo_label.position = Vector2(-180.0, -56.0)
+	_ammo_label.custom_minimum_size = Vector2(160.0, 0.0)
+	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hud.add_child(_ammo_label)
+
+
+## A simple plus-shaped crosshair in the screen centre (two thin ColorRects).
+func _build_crosshair() -> void:
+	_crosshair = Control.new()
+	_crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	_crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud.add_child(_crosshair)
+	var col := Color(0.9, 0.95, 0.9, 0.85)
+	var h := ColorRect.new()
+	h.color = col
+	h.size = Vector2(16.0, 2.0)
+	h.position = Vector2(-8.0, -1.0)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crosshair.add_child(h)
+	var v := ColorRect.new()
+	v.color = col
+	v.size = Vector2(2.0, 16.0)
+	v.position = Vector2(-1.0, -8.0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_crosshair.add_child(v)
+
+
+func _make_bar(fill: Color) -> ProgressBar:
+	var bar := ProgressBar.new()
+	bar.custom_minimum_size = Vector2(220.0, 16.0)
+	bar.min_value = 0.0
+	bar.max_value = 1.0
+	bar.value = 1.0
+	bar.show_percentage = false
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color(0.08, 0.09, 0.12, 0.8)
+	bg.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("background", bg)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = fill
+	fg.set_corner_radius_all(3)
+	bar.add_theme_stylebox_override("fill", fg)
+	return bar
+
+
+func _hud_label(font_size: int, color: Color, text: String = "") -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+
+func _set_log(text: String) -> void:
+	if _log_label != null:
+		_log_label.text = text
+
+
+## Refresh the live HUD readouts from the player pawn (health / shield fractions + ammo).
+func _refresh_hud() -> void:
+	var pawn: IAPawn = _world.player_pawn if _world != null else null
+	if _mode_label != null and _world != null and _world.mode != null:
+		var line: String = _world.mode.hud_line()
+		_mode_label.text = _world.mode.display_name() if line == "" else "%s — %s" % [_world.mode.display_name(), line]
+	if pawn == null:
+		return
+	if _health_bar != null:
+		_health_bar.value = float(pawn.current_hp) / float(maxi(pawn.max_hp, 1))
+	if _shield_bar != null:
+		_shield_bar.value = float(pawn.current_shield) / float(maxi(pawn.max_shield, 1)) if pawn.max_shield > 0 else 0.0
+	if _ammo_label != null and pawn.active_weapon != null:
+		_ammo_label.text = "%s\n%s" % [pawn.active_weapon.display_name, pawn.active_weapon.ammo_text()]
+
+
+func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void:
+	_set_log("Fired %s." % (weapon.display_name if weapon != null else "weapon"))
+	_refresh_hud()
+
+
+# ---------------------------------------------------------------------------
+# Tick
+# ---------------------------------------------------------------------------
+
+func _process(_delta: float) -> void:
+	_refresh_hud()
+	# Keep the camera following the player's head each frame (rig lives in the world, but the follow is
+	# driven here so it tracks the pawn position even while the world is paused-but-rendering).
+	if _rig != null and _world != null and _world.player_pawn != null:
+		var head: Vector3 = _world.player_pawn.global_position + Vector3(0.0, 1.6, 0.0)
+		_rig.follow(head, _delta)
+
+
+# ---------------------------------------------------------------------------
+# Pause / back
+# ---------------------------------------------------------------------------
+
+## ESC/back hook from the CyberGIRL (or the menu's _unhandled_input). A stray ESC must NOT drop the
+## player out of the match: it toggles an in-match pause menu first. Only the menu's Exit (or ESC at
+## an end screen) actually leaves.
+func handle_back() -> bool:
+	if _ended:
+		match_finished.emit(_map_id_value(), _ended_won)
+		return true
+	if _pause_overlay != null:
+		_resume_from_pause()
+	else:
+		_show_pause_menu()
+	return true
+
+
+func _map_id_value() -> StringName:
+	return map.id if map != null else &""
+
+
+func _show_pause_menu() -> void:
+	if _pause_overlay != null:
+		return
+	# Release mouse capture + freeze the world while paused.
+	if _input != null:
+		_input.set_active(false)
+	if _world != null:
+		_world.process_mode = Node.PROCESS_MODE_DISABLED
+
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_pause_overlay = overlay
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.position = Vector2(-170.0, -110.0)
+	panel.custom_minimum_size = Vector2(340.0, 220.0)
+	MenuStyle.apply_popup_panel(panel)
+	overlay.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = "PAUSED"
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+
+	var resume := _make_menu_button("Resume")
+	resume.pressed.connect(_resume_from_pause)
+	vb.add_child(resume)
+
+	var theme := _make_menu_button("Theme")
+	theme.pressed.connect(func() -> void: ThemeEditor.open_for(&"arena_play", self))
+	vb.add_child(theme)
+
+	var exit := _make_menu_button("Exit Match")
+	MenuStyle.style_exit_button(exit)
+	exit.pressed.connect(func() -> void: match_finished.emit(_map_id_value(), false))
+	vb.add_child(exit)
+
+
+func _resume_from_pause() -> void:
+	if _pause_overlay == null:
+		return
+	_pause_overlay.queue_free()
+	_pause_overlay = null
+	if _world != null:
+		_world.process_mode = Node.PROCESS_MODE_INHERIT
+	if _input != null:
+		_input.set_active(true)
+
+
+func _make_menu_button(text: String) -> Button:
+	var b := Button.new()
+	b.text = text
+	MenuStyle.style_menu_button(b, 24, 260, 48)
+	return b
+
+
+## Release the OS mouse when this match leaves the tree (defensive — the menu re-shows after).
+func _exit_tree() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE

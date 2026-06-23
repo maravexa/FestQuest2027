@@ -1,0 +1,78 @@
+## IBPlayerInput — reads the keyboard each frame into a flat intent struct for an IBFighter.
+##
+## Keeps raw input out of the fighter so the fighter's _physics_process is just "consume intent". The
+## fighter game has no dedicated InputMap actions added (Phase 3 must not edit project.godot), so this
+## reads physical keys directly via Input.is_key_pressed / a small edge-detector for the press-once
+## buttons (jump / the three attacks). The movement keys (W/S = up/down) double as the attack DIRECTION
+## modifier: an attack with up held aims up, with down held aims down, otherwise side (neutral).
+##
+## Controls (single local player; a second fighter is AI in the bootstrap):
+##   A / D            move left / right
+##   W                jump (press again in the air → double jump)
+##   S                drop / aim attacks downward
+##   J                weak attack (fast jab)
+##   K                strong attack (hold to charge, release to fire)
+##   L                special (elemental)
+## The attack direction is taken from W (up) / S (down) held at the moment the attack fires; neutral = side.
+class_name IBPlayerInput
+extends RefCounted
+
+## Movement axis this frame (-1 left, +1 right, 0 none).
+var move_x: float = 0.0
+## Edge-triggered jump request (true only on the frame W goes down).
+var jump_pressed: bool = false
+## Held this frame: down (S) — used both for fast-fall and as the "down" attack-direction modifier.
+var down_held: bool = false
+## Held this frame: up (W) — the "up" attack-direction modifier (W is also the jump key; held counts as up-aim).
+var up_held: bool = false
+
+## Edge-triggered weak / special requests, and strong charge state.
+var weak_pressed: bool = false
+var special_pressed: bool = false
+## Strong attack: pressed edge (start charging), held (keep charging), released edge (fire).
+var strong_held: bool = false
+var strong_released: bool = false
+
+## Previous-frame key states for edge detection.
+var _prev_jump: bool = false
+var _prev_weak: bool = false
+var _prev_special: bool = false
+var _prev_strong: bool = false
+
+
+## Sample the keyboard into this frame's intent. Call once per physics frame before the fighter consumes it.
+func poll() -> void:
+	var left: bool = Input.is_key_pressed(KEY_A)
+	var right: bool = Input.is_key_pressed(KEY_D)
+	move_x = (1.0 if right else 0.0) - (1.0 if left else 0.0)
+
+	up_held = Input.is_key_pressed(KEY_W)
+	down_held = Input.is_key_pressed(KEY_S)
+
+	var jump_now: bool = Input.is_key_pressed(KEY_W)
+	jump_pressed = jump_now and not _prev_jump
+	_prev_jump = jump_now
+
+	var weak_now: bool = Input.is_key_pressed(KEY_J)
+	weak_pressed = weak_now and not _prev_weak
+	_prev_weak = weak_now
+
+	var special_now: bool = Input.is_key_pressed(KEY_L)
+	special_pressed = special_now and not _prev_special
+	_prev_special = special_now
+
+	var strong_now: bool = Input.is_key_pressed(KEY_K)
+	strong_held = strong_now
+	strong_released = (not strong_now) and _prev_strong
+	_prev_strong = strong_now
+
+
+## The attack direction the player is aiming this frame: up (W) wins, then down (S), else side (neutral).
+## Returns an IBFighter.AttackDir value (kept as an int so this RefCounted needn't import the fighter).
+func attack_direction() -> int:
+	# 0 = SIDE, 1 = UP, 2 = DOWN (must match IBFighter.AttackDir).
+	if up_held:
+		return 1
+	if down_held:
+		return 2
+	return 0

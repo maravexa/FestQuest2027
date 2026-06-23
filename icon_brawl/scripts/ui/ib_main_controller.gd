@@ -4,12 +4,16 @@
 ## SAME deck builder / shop the TCG uses, here in roster mode limited to an 8-Icon fighter roster).
 ## PLAY opens the stage setup; MODS opens the shared Mods screen.
 ##
-## PHASE 1 SCAFFOLD: PLAY's launch and the STAGE EDITOR open placeholder "bootstrap pending" screens —
-## the real IBMatchController and IBStageEditor land in Phase 3. The menu, theming, ProfileBar roster,
-## Mods, and dev console are fully wired now. Back-navigation contract matches EI: setup(context),
-## GameLayerMgr.pop_layer() to leave, never queue_free()s itself.
+## PHASE 3: PLAY launches the real IBMatchController (a nested-SubViewport 2.5D platform fighter) and
+## the STAGE EDITOR opens the real IBStageEditor inside the shared EditorTabHost. The menu, theming,
+## ProfileBar roster, Mods, and dev console were wired in Phase 1. Back-navigation contract matches EI:
+## setup(context), GameLayerMgr.pop_layer() to leave, delegate Esc into the live match / editor, never
+## queue_free()s itself.
 class_name IBMainController
 extends PanelContainer
+
+## The Phase-3 match scene (a bare Control + IBMatchController; the world is built in code).
+const MATCH_PATH: String = "res://icon_brawl/scenes/ib_match.tscn"
 
 var season_filter: Array = [Constants.Season.S25]
 var context: Dictionary = {}
@@ -19,7 +23,10 @@ var _setup: Control = null
 var _stage_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
-var _stub_instance: Control = null
+## The live match (IBMatchController) while a fight is in progress; null at the menu.
+var _match_instance: Control = null
+## The tabbed Stage/Card editor (EditorTabHost) while the editor is open; null at the menu.
+var _editor_instance: Control = null
 ## Main-menu plain buttons (play / mods / stage editor), re-themed from the brawl_menu UITheme.
 var _main_buttons: Array[Button] = []
 ## The title row's word-tiles (ICON / BRAWL), themed from the brawl_menu UITheme in _apply_theme().
@@ -147,9 +154,13 @@ func _build_setup_screen() -> void:
 
 func _make_stage_option() -> OptionButton:
 	_stage_opt = ThemedDropdown.make(&"brawl_menu")
-	# Phase 1 placeholder; Phase 3's ib_stage_library populates this from real floating stages.
-	_stage_opt.add_item("Skybridge", 0)
-	_stage_opt.selected = 0
+	# Populate from the real stage library (code default + any Save-to-Core stages). Each item carries
+	# its stage id as metadata so FIGHT can launch the chosen stage.
+	for s: IBStageDef in IBStageLibrary.stages():
+		_stage_opt.add_item(s.display_name)
+		_stage_opt.set_item_metadata(_stage_opt.item_count - 1, s.id)
+	if _stage_opt.item_count > 0:
+		_stage_opt.selected = 0
 	return _stage_opt
 
 
@@ -197,67 +208,69 @@ func _on_mods_back() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Phase-1 stub screens (replaced by IBMatchController / IBStageEditor in Phase 3)
+# Match launch (FIGHT → the live IBMatchController over a nested SubViewport)
 # ---------------------------------------------------------------------------
 
 func _on_fight_pressed() -> void:
-	var stage_name: String = _stage_opt.get_item_text(_stage_opt.selected) if _stage_opt != null else "Skybridge"
-	_show_stub("MATCH BOOTSTRAP",
-		"Icon Brawl match code arrives in Phase 3.\nSelected stage: %s." % stage_name)
+	var stage_id: StringName = &"ib_skybridge"
+	if _stage_opt != null and _stage_opt.selected >= 0:
+		var meta: Variant = _stage_opt.get_item_metadata(_stage_opt.selected)
+		if meta != null:
+			stage_id = StringName(meta)
+	_start_match({
+		"stage_id": stage_id,
+		"season_filter": season_filter,
+	})
 
 
-func _open_stage_editor() -> void:
-	_show_stub("STAGE EDITOR",
-		"The Icon Brawl stage editor arrives in Phase 3.")
-
-
-## Full-screen placeholder with a title, a body line, and a BACK button. Replaces the menu like the
-## real sub-screens will, so the navigation flow is already correct before Phase 3 fills it in.
-func _show_stub(title: String, body: String) -> void:
-	if _stub_instance != null:
+func _start_match(config: Dictionary) -> void:
+	if _match_instance != null:
+		return
+	var scene: PackedScene = load(MATCH_PATH)
+	if scene == null:
+		push_warning("IBMainController: could not load ib_match.tscn")
 		return
 	_menu.visible = false
 	_setup.visible = false
 	if _profile_bar != null:
 		_profile_bar.visible = false
-
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
-	MenuStyle.apply_black_background(panel)
-	add_child(panel)
-	_stub_instance = panel
-
-	var column := VBoxContainer.new()
-	column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 24)
-	panel.add_child(column)
-
-	var heading := Label.new()
-	MenuStyle.style_heading(heading, title, 64)
-	column.add_child(heading)
-
-	var body_label := Label.new()
-	body_label.text = body
-	body_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	body_label.add_theme_font_size_override("font_size", 24)
-	body_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	column.add_child(body_label)
-
-	var back := Button.new()
-	back.text = "BACK"
-	MenuStyle.style_menu_button(back, 26, 240, 60)
-	MenuStyle.style_back_button(back)
-	back.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back.pressed.connect(_close_stub)
-	column.add_child(back)
+	_match_instance = scene.instantiate()
+	add_child(_match_instance)
+	_match_instance.setup(config)
+	_match_instance.match_finished.connect(_on_match_finished)
 
 
-func _close_stub() -> void:
-	if _stub_instance != null:
-		_stub_instance.queue_free()
-		_stub_instance = null
+func _on_match_finished(stage_id: StringName, won: bool) -> void:
+	IconBrawlSaveManager.record_result(stage_id, won)
+	if _match_instance != null:
+		_match_instance.queue_free()
+		_match_instance = null
+	_show_main()
+
+
+# ---------------------------------------------------------------------------
+# Stage editor (the real IBStageEditor inside the shared EditorTabHost)
+# ---------------------------------------------------------------------------
+
+func _open_stage_editor() -> void:
+	if _editor_instance != null:
+		return
+	_menu.visible = false
+	_setup.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false
+	var host := EditorTabHost.new()
+	host.primary_editor = IBStageEditor.new()
+	host.primary_label = "STAGE EDITOR"
+	_editor_instance = host
+	add_child(host)
+	host.closed.connect(_on_editor_closed)
+
+
+func _on_editor_closed() -> void:
+	if _editor_instance != null:
+		_editor_instance.queue_free()
+		_editor_instance = null
 	_show_main()
 
 
@@ -278,8 +291,18 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Esc/back hook from the CyberGIRL. Drills out the deepest open screen first; returns false only at
 ## the bare main menu so the caller pops the whole Icon Brawl layer.
 func handle_back() -> bool:
-	if _stub_instance != null:
-		_close_stub()
+	# A live match owns Esc first: delegate so it closes its pause menu / end screen rather than
+	# dropping the player straight out of the fight.
+	if _match_instance != null:
+		if _match_instance.has_method("handle_back"):
+			return _match_instance.handle_back()
+		return true
+	# The tabbed Stage/Card editor is a full-screen sub-screen; Esc closes it back to the menu.
+	if _editor_instance != null:
+		if _editor_instance.has_method("request_close"):
+			_editor_instance.request_close()
+		else:
+			_on_editor_closed()
 		return true
 	if _profile_bar != null and _profile_bar.handle_back():
 		return true
