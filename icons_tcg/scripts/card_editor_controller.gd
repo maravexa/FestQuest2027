@@ -111,27 +111,11 @@ var _mode_class: ScrollContainer
 var _nav_bar: EditorNavBar
 
 # -- Card3D (3D-object editor) state --
-## A small orbit/turntable SubViewport that renders the card's 3D model (UnitModelFactory output —
-## the same Empire Icon units use). The 3D object is now chosen by clicking a thumbnail in the shared
-## asset grid (no more "Select Object" menu). Mirrors the Empire Icon Faction Editor's 3D preview feel.
-var _v3d_viewport: SubViewport = null
-var _v3d_cam: Camera3D = null
-var _v3d_model_root: Node3D = null
-var _v3d_model: Node3D = null
-var _v3d_yaw: float = 0.6
-var _v3d_pitch: float = -0.32
-var _v3d_distance: float = 4.0
-var _v3d_dist_min: float = 0.5
-var _v3d_dist_max: float = 40.0
-var _v3d_focus: Vector3 = Vector3.ZERO
-var _v3d_turntable: bool = true
-## Orbit / zoom / pan tuning (mirrors the shared Object Editor + EI faction editor viewer feel).
-const V3D_ORBIT_SENS: float = 0.01
-const V3D_ZOOM_STEP: float = 0.9
-const V3D_PAN_SENS: float = 0.0016
-const V3D_PITCH_MIN: float = -1.4
-const V3D_PITCH_MAX: float = 1.4
-const V3D_TURNTABLE_SPEED: float = 0.35
+## The orbit/turntable 3D preview that renders the card's model (UnitModelFactory output — the same
+## Empire Icon units use), chosen by clicking a thumbnail in the shared asset grid. The viewport,
+## camera, orbit input and turntable now live in the reusable ModelTurntableViewer; this controller
+## just feeds it a model (_refresh_card3d_preview) and toggles it active with the 3D asset box.
+var _turntable_viewer: ModelTurntableViewer = null
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -600,11 +584,8 @@ func _set_asset_mode(mode: int) -> void:
 	var run_3d: bool = mode == 1 and _edit_mode == EditMode.ASSETS
 	if run_3d:
 		_refresh_card3d_preview()
-	if _v3d_viewport != null:
-		_v3d_viewport.render_target_update_mode = \
-			SubViewport.UPDATE_ALWAYS if run_3d else SubViewport.UPDATE_DISABLED
-	_v3d_turntable = run_3d
-	set_process(run_3d)
+	if _turntable_viewer != null:
+		_turntable_viewer.set_active(run_3d)
 
 ## Paints the active asset box with a golden border, the inactive one with the plain sub-panel border.
 func _highlight_asset_box() -> void:
@@ -1165,7 +1146,7 @@ func _refresh_all_previews() -> void:
 
 	# Keep the 3D preview in step while the 3D box is the active selection (a load, or a faction / rarity
 	# / shape edit, changes the rendered model). Guarded so ordinary text edits stay cheap.
-	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _v3d_model_root != null:
+	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _turntable_viewer != null:
 		_refresh_card3d_preview()
 
 func _update_detail_preview() -> void:
@@ -1273,11 +1254,9 @@ func _show_edit_mode(mode: int) -> void:
 		# Re-apply the active 2D/3D sub-mode (configures the grid + drives the turntable on/off).
 		_set_asset_mode(_asset_mode)
 	else:
-		# Leaving the assets panel — stop the turntable so it isn't rendering off-screen.
-		if _v3d_viewport != null:
-			_v3d_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		_v3d_turntable = false
-		set_process(false)
+		# Leaving the assets panel — park the turntable so it isn't rendering off-screen.
+		if _turntable_viewer != null:
+			_turntable_viewer.set_active(false)
 
 # ===========================================================================
 # Card3D — the 3D-object turntable (inside the ASSETS panel's 3D box)
@@ -1288,27 +1267,13 @@ func _show_edit_mode(mode: int) -> void:
 ## is no Select Object menu. Mirrors the EI Faction Editor viewer.
 func _build_card3d_viewer(parent: Control) -> void:
 	# The live 3D preview (the object is chosen from the asset grid, so there is no Select Object menu).
-	var viewer := Panel.new()
-	viewer.custom_minimum_size = Vector2(0, 160)
-	viewer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	viewer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	viewer.clip_contents = true
-	viewer.gui_input.connect(_on_card3d_viewer_input)
-	parent.add_child(viewer)
-
-	var svc := SubViewportContainer.new()
-	svc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	svc.stretch = true
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	viewer.add_child(svc)
-
-	_v3d_viewport = SubViewport.new()
-	_v3d_viewport.own_world_3d = true
-	_v3d_viewport.transparent_bg = false
-	_v3d_viewport.msaa_3d = Viewport.MSAA_2X
-	_v3d_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	svc.add_child(_v3d_viewport)
-	_build_card3d_viewport_scene()
+	# A plain left-click on the pane selects the 3D asset box (the pane sits over the box's own catcher,
+	# so the box's click-to-select never sees it — the viewer forwards the click instead).
+	_turntable_viewer = ModelTurntableViewer.new()
+	_turntable_viewer.clicked.connect(func() -> void:
+		if _asset_mode != 1:
+			_set_asset_mode(1))
+	parent.add_child(_turntable_viewer)
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
@@ -1316,103 +1281,13 @@ func _build_card3d_viewer(parent: Control) -> void:
 	_reg_font(hint, 18)
 	parent.add_child(hint)
 
-## The SubViewport contents: environment, key + fill lights, an orbit camera, and the model root.
-func _build_card3d_viewport_scene() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.11, 0.14)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.52, 0.58)
-	env.ambient_light_energy = 1.0
-	var we := WorldEnvironment.new()
-	we.environment = env
-	_v3d_viewport.add_child(we)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
-	key.light_energy = 1.15
-	_v3d_viewport.add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
-	fill.light_energy = 0.45
-	_v3d_viewport.add_child(fill)
-
-	_v3d_cam = Camera3D.new()
-	_v3d_cam.fov = 45.0
-	_v3d_cam.current = true
-	_v3d_viewport.add_child(_v3d_cam)
-
-	_v3d_model_root = Node3D.new()
-	_v3d_model_root.name = "ModelRoot"
-	_v3d_viewport.add_child(_v3d_model_root)
-	_update_card3d_camera()
-
-## (Re)builds the previewed model from the current card definition and frames the camera on it. Built
-## via UnitModelFactory.build_fresh so faction / rarity / shape changes aren't masked by its cache.
+## (Re)builds the previewed model from the current card definition and hands it to the turntable
+## viewer, which frames the camera. Built via UnitModelFactory.build_fresh so faction / rarity / shape
+## changes aren't masked by its cache.
 func _refresh_card3d_preview() -> void:
-	if _v3d_model_root == null:
+	if _turntable_viewer == null:
 		return
-	if _v3d_model != null and is_instance_valid(_v3d_model):
-		_v3d_model.queue_free()
-	_v3d_model = UnitModelFactory.build_fresh(_preview_definition)
-	_v3d_model_root.add_child(_v3d_model)
-	_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
-
-## Frames the orbit camera on a model's bounds (mirrors the EI faction editor's _frame_model).
-func _frame_card3d_model(aabb: AABB) -> void:
-	var diag: float = maxf(aabb.size.length(), 0.5)
-	_v3d_focus = aabb.position + aabb.size * 0.5
-	_v3d_distance = diag * 1.5
-	_v3d_dist_min = diag * 0.15
-	_v3d_dist_max = diag * 8.0
-	_v3d_yaw = 0.6
-	_v3d_pitch = -0.32
-	_update_card3d_camera()
-
-func _update_card3d_camera() -> void:
-	if _v3d_cam == null:
-		return
-	var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
-	_v3d_cam.position = _v3d_focus + basis * Vector3(0.0, 0.0, _v3d_distance)
-	_v3d_cam.look_at(_v3d_focus, Vector3.UP)
-	_v3d_cam.near = maxf(0.01, _v3d_distance * 0.01)
-	_v3d_cam.far = _v3d_distance * 4.0 + 100.0
-
-func _on_card3d_viewer_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb := event as InputEventMouseButton
-		if not mb.pressed:
-			return
-		# A click on the 3D preview also selects the 3D box (the viewer sits on top of the box, so the
-		# box's own click-to-select never sees it). A plain click won't orbit (that needs drag), so this
-		# is a safe place to switch.
-		if mb.button_index == MOUSE_BUTTON_LEFT and _asset_mode != 1:
-			_set_asset_mode(1)
-		if mb.double_click:
-			if _v3d_model != null:
-				_frame_card3d_model(GlbLibrary.merged_aabb(_v3d_model))
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP:
-			_v3d_distance = clampf(_v3d_distance * V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
-			_update_card3d_camera()
-		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			_v3d_distance = clampf(_v3d_distance / V3D_ZOOM_STEP, _v3d_dist_min, _v3d_dist_max)
-			_update_card3d_camera()
-	elif event is InputEventMouseMotion:
-		var mm := event as InputEventMouseMotion
-		if mm.button_mask & MOUSE_BUTTON_MASK_LEFT:
-			_v3d_turntable = false
-			_v3d_yaw -= mm.relative.x * V3D_ORBIT_SENS
-			_v3d_pitch = clampf(_v3d_pitch - mm.relative.y * V3D_ORBIT_SENS, V3D_PITCH_MIN, V3D_PITCH_MAX)
-			_update_card3d_camera()
-		elif mm.button_mask & MOUSE_BUTTON_MASK_RIGHT:
-			var basis := Basis.from_euler(Vector3(_v3d_pitch, _v3d_yaw, 0.0))
-			_v3d_focus += basis * Vector3(-mm.relative.x, mm.relative.y, 0.0) * _v3d_distance * V3D_PAN_SENS
-			_update_card3d_camera()
-
-func _process(delta: float) -> void:
-	if _edit_mode == EditMode.ASSETS and _asset_mode == 1 and _v3d_turntable and _v3d_cam != null:
-		_v3d_yaw += V3D_TURNTABLE_SPEED * delta
-		_update_card3d_camera()
+	_turntable_viewer.set_model(UnitModelFactory.build_fresh(_preview_definition))
 
 # ---------------------------------------------------------------------------
 # Card Identity section
