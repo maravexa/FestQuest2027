@@ -628,6 +628,27 @@ const BUILDING_LEVEL_SECONDS: float = 20.0
 ## builder exactly like construction labour, so N units repairing heal the structure at 3·N HP/sec.
 const REPAIR_RATE: float = 3.0
 
+# --- Resource-drop-off AURA (camps + command centers speed nearby harvesting) -----------------------
+# A camp / command center projects a translucent circular AURA (like a fishing circle) that speeds up
+# harvesting for friendly units gathering within it. The field GROWS with the building's level. Camps
+# give +10% and are sized as "aura levels" 1–4 (their own building level); command centers give +20% and
+# are sized as aura levels 5–8 (a command center's aura starts as a level-5 camp and grows with the civ
+# level). Only the single strongest aura covering a worker applies (they don't stack).
+const CAMP_AURA_BONUS: float = 0.10
+const COMMAND_CENTER_AURA_BONUS: float = 0.20
+const AURA_BASE_RADIUS: float = 9.0
+const AURA_RADIUS_PER_LEVEL: float = 3.5
+
+## Aura radius (world units) for a 1–8 "aura level" (camp levels 1–4 → command-center levels 5–8).
+static func aura_radius_for_level(aura_level: int) -> float:
+	return AURA_BASE_RADIUS + AURA_RADIUS_PER_LEVEL * float(maxi(aura_level, 1) - 1)
+
+# --- Camp → Command Center upgrade ------------------------------------------------------------------
+# A camp at its max level can UPGRADE into a command center: a 60 s timed conversion that, on completion,
+# replaces the camp with a fresh level-1 command center (which then carries the larger command-center aura).
+const CAMP_TO_CC_SECONDS: float = 60.0
+const CAMP_TO_CC_COST: Dictionary = {ResourceKind.WOOD: 200, ResourceKind.STONE: 150, ResourceKind.METAL: 80}
+
 ## Cost to upgrade a building from its current level to the next ({} if not upgradeable / maxed). The
 ## barracks keeps its hand-tuned table; every other building scales its own base cost by the target
 ## level so all buildings can be levelled up (capped at the civ level — see EIBuilding).

@@ -8,9 +8,13 @@
 ## Two-phase, matching EIWorld's threaded-plan → main-thread-instantiate flow:
 ##   1. build_from_plan(plan) — tally trees per GLB, extract each GLB's sub-meshes once, and presize
 ##      one MultiMesh per sub-mesh to its exact instance count (all slots start hidden).
-##   2. add_tree(scene_path, xform) — write one instance per sub-mesh for that tree, return a handle.
-## Depletion calls remove(handle), which collapses that tree's instances to a zero transform (no
-## buffer resize / re-index — trees only ever deplete during a match, never spawn).
+##   2. add_tree(scene_path, xform) — REMEMBER that tree's world transform (its slot stays hidden),
+##      return a handle.
+## Trees start HIDDEN and are revealed by the fog of war: reveal(handle) writes the stored transform into
+## the MultiMesh once the cell is explored, so trees don't show through unexplored fog (and stay as a
+## sticky map-memory snapshot once seen). Depletion calls remove(handle), which collapses that tree's
+## instances back to a zero transform (no buffer resize / re-index — trees only ever deplete during a
+## match, never spawn).
 class_name EIForest
 extends Node3D
 
@@ -41,8 +45,12 @@ func build_from_plan(plan: Array) -> void:
 
 
 ## Register one tree's visual in the batched forest. `xform` is the tree's world transform (position,
-## y-rotation, yield-scaled size). Returns a handle {path, idx} to pass to remove() on depletion, or
-## an empty dict if this GLB isn't batched (caller should build its own per-node tree instead).
+## y-rotation, yield-scaled size). Returns a handle {path, idx} to pass to reveal()/remove(), or an empty
+## dict if this GLB isn't batched (caller should build its own per-node tree instead).
+##
+## The tree starts HIDDEN: its world transform is stored but not written into the MultiMesh until the fog
+## of war reveals the cell (see reveal()). So trees are invisible in unexplored fog and pop in — as a
+## sticky map-memory snapshot — only once explored.
 func add_tree(scene_path: String, xform: Transform3D) -> Dictionary:
 	var group: Dictionary = _groups.get(scene_path, {})
 	if group.is_empty() or bool(group.get("fallback", false)):
@@ -51,12 +59,30 @@ func add_tree(scene_path: String, xform: Transform3D) -> Dictionary:
 	if idx >= int(group["capacity"]):
 		return {}  # plan/instantiate count drifted — fall back rather than overflow the buffer
 	group["cursor"] = idx + 1
+	(group["xforms"] as Array)[idx] = xform  # remembered; written into the MultiMesh on reveal()
+	return {"path": scene_path, "idx": idx}
+
+
+## Reveal a tree the fog of war has now explored: write its stored world transform into every sub-mesh
+## instance so it draws. Sticky — once revealed it stays (explored is sticky map memory). Safe with an
+## empty handle / an unbatched group / an out-of-range slot.
+func reveal(handle: Dictionary) -> void:
+	if handle.is_empty():
+		return
+	var group: Dictionary = _groups.get(String(handle.get("path", "")), {})
+	if group.is_empty() or bool(group.get("fallback", false)):
+		return
+	var idx: int = int(handle.get("idx", -1))
+	if idx < 0 or idx >= int(group["capacity"]):
+		return
+	var xform: Variant = (group["xforms"] as Array)[idx]
+	if not (xform is Transform3D):
+		return
 	var submeshes: Array = group["submeshes"]
 	var mmis: Array = group["mmis"]
 	for i: int in range(submeshes.size()):
 		var local: Transform3D = submeshes[i]["xform"]
-		(mmis[i] as MultiMeshInstance3D).multimesh.set_instance_transform(idx, xform * local)
-	return {"path": scene_path, "idx": idx}
+		(mmis[i] as MultiMeshInstance3D).multimesh.set_instance_transform(idx, (xform as Transform3D) * local)
 
 
 ## Hide a depleted tree's instances (collapse to a zero transform). Safe with an empty handle.
@@ -78,7 +104,8 @@ func remove(handle: Dictionary) -> void:
 ## Load a GLB once, extract its sub-meshes, and create one presized MultiMesh per sub-mesh. On any
 ## failure (missing scene / no meshes) the group is flagged `fallback` so add_tree declines it.
 func _build_group(scene_path: String, count: int) -> void:
-	var group: Dictionary = {"submeshes": [], "mmis": [], "cursor": 0, "capacity": count, "fallback": true}
+	# `xforms` holds each tree's world transform (written by add_tree, applied to the MultiMesh on reveal).
+	var group: Dictionary = {"submeshes": [], "mmis": [], "cursor": 0, "capacity": count, "fallback": true, "xforms": []}
 	_groups[scene_path] = group
 	if count <= 0:
 		return
@@ -98,8 +125,8 @@ func _build_group(scene_path: String, count: int) -> void:
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = sm["mesh"]
 		mm.instance_count = count
-		# Start every slot hidden; add_tree overwrites the ones that get a tree (and the tail stays
-		# hidden if the instantiate count comes in under plan).
+		# Start every slot hidden; reveal() writes a tree's transform when the fog of war explores it
+		# (and the tail stays hidden if the instantiate count comes in under plan).
 		for i: int in range(count):
 			mm.set_instance_transform(i, HIDDEN)
 		var mmi := MultiMeshInstance3D.new()
@@ -110,6 +137,7 @@ func _build_group(scene_path: String, count: int) -> void:
 		mmis.append(mmi)
 	group["submeshes"] = submeshes
 	group["mmis"] = mmis
+	(group["xforms"] as Array).resize(count)  # per-tree world transform, set by add_tree, applied on reveal
 	group["fallback"] = false
 
 

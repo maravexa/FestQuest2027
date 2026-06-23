@@ -214,6 +214,23 @@ center advances the civ, nothing else can level up** — the popup shows "Level 
 raise the cap". The command center itself has no generic Level Up button; *its* level-up is the
 **civilization advance** (Level Up in its popup, see below).
 
+**Harvest aura (camps + command centers).** A camp / command center projects a translucent circular
+**aura** on the ground (a fishing-circle-style disc, `EIBuilding._make_aura_disc`) — friendly units
+gathering **anywhere inside it** harvest faster (`EIUnit._tick_gather` multiplies its rate by
+`EIWorld.harvest_multiplier_at(faction, pos)`, the strongest covering aura; they don't stack). **Camps
+give +10%, command centers +20%** (`EILibrary.CAMP_AURA_BONUS` / `COMMAND_CENTER_AURA_BONUS`). The
+field **grows with the building's level** — `EIBuilding.aura_level()` is a camp's own level **1–4** and
+a command center's `civ_level + 4` (sized as a **level-5–8 camp**, so a command-center aura starts
+bigger and keeps growing with the civ), fed through `EILibrary.aura_radius_for_level`.
+
+**Camp → Command Center upgrade.** A camp at its **max level (4)** grows an **"Upgrade to Command
+Center"** button in its popup (`EIBuildingPanel._build_camp_conversion`). It is a **60 s timed task**
+(`EILibrary.CAMP_TO_CC_SECONDS`, cost `CAMP_TO_CC_COST`, shown as a purple progress donut over the camp
+via `EIBuilding.converting_to_cc` / `cc_conversion_fraction`); on completion `EIWorld.
+convert_camp_to_command_center` **replaces the camp with a fresh level-1 command center** at the same
+spot (which then carries the larger command-center aura). The new command center is **not** auto-made
+the default HQ (use its popup's "Set as Default HQ").
+
 **Construction is builder-driven** (no autobuild). A placed building starts as a **translucent ghost
 at 1 HP**; every unit (villager / fighter / hero, no cap) told to build it adds **1 progress/sec**.
 As progress climbs, the model **wipes up from the ground** (an inline construction shader) with a
@@ -307,7 +324,11 @@ building** to open its popup: garrison buildings show **portrait thumbnails (car
 garrisoned units — click one to release it**; a barracks shows its three Odd-minion summon entries; the
 command center shows **Spawn Villager + Research + Level Up** (civ advance). Every non-CC popup also
 gets the generic **Level Up** control. **Spawn Villager is now ONLY in the command-center popup** — it
-was removed from the main HUD.
+was removed from the main HUD. Spawn Villager **produces the villager at THAT command center**, not the
+default HQ — `EIFactionState.try_spawn_villager(cc)` enqueues on the specific command center whose popup
+was used (the popup passes its own `_building`), so a **second command center spawns its own villagers**
+instead of routing them all to the first one. (A no-arg call still defaults to the default HQ for the
+bottom bar / AI.)
 
 **Progress bars on buttons.** Any button that kicks off a timed task — Research, the civ Level Up,
 building Level Up, and unit/ship production (Spawn Villager / Summon / ship summon) — is an
@@ -371,7 +392,10 @@ rate, the **Fish** toggle (light boat) with a live count, and portrait thumbnail
 Every producer building (`EIBuilding.produces_units()` — command center, barracks, **dock**) supports
 a rally point. Open the building's popup, then **right-click the ground** to set it
 (`set_rally_point`); freshly produced units (and ships, snapped to water) immediately move there on
-spawn. The rally point is marked by a billboarded **triangle** (`EIRallyFlag`).
+spawn. The rally point is marked by a billboarded **triangle** (`EIRallyFlag`) that is **only visible
+while the building is SELECTED** (its popup open) — `EIBuilding._update_rally_flag` /
+`set_selected` gate it on `selected`, and `EIBuildingPanel.open_building`/`close` drive the building's
+selection — so flags don't clutter the field permanently; the flag pops back in on reselect.
 
 ## Picture build buttons
 
@@ -543,14 +567,16 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
     **⇧A** Barracks, **⇧S** Dock, **⇧D** Outpost, **⇧F** IDLE. The hotkeys require **SHIFT** so they never
     collide with the camera's WASD/Q/E (the `RTSCameraRig.suspend_keys_on_shift` opt-in makes the camera
     ignore those keys while SHIFT is held) or the 1–8 ability keys. **Hovering** a button opens a details
-    popup (see "Picture build buttons").
+    popup (see "Picture build buttons"). The whole grid is wrapped in a **rarity-tier-bordered panel**
+    (the same civ-tier border as the resource table / profile, recolored by `_update_rarity_borders`).
   - **Center cluster** — the **player's profile picture** at the **EXACT center** of the bar (so it lands
     on the screen center): the resource table and the research/level-up panel live in **equal-width
     expanders** flanking the **fixed-width** picture, so it never drifts off-center, and **both flanking
     panels FILL their column** so they reach out to the build / ability clusters with **no awkward gap** on
-    either side. All three carry the **SAME thick border in the civilization tier's rarity color**
-    (common = copper, odd = silver, rare = gold, exotic = purple — recolored as the command center levels
-    up, `_update_rarity_borders`). The picture **fills the bar's full height**, shows the focus-framed
+    either side. **All FIVE bottom-bar panels** — the building grid, resource table, profile picture,
+    research/level-up panel, and the god-ability grid — carry the **SAME thick border in the civilization
+    tier's rarity color** (common = copper, odd = silver, rare = gold, exotic = purple — recolored as the
+    command center levels up, `_update_rarity_borders`). The picture **fills the bar's full height**, shows the focus-framed
     avatar (`ArtFocus.make_atlas`, guild-colored fallback) **cover-cropped to fill**, and has a
     **translucent black name strip** along its bottom with the **player name** (inspired by the Icons &
     Minions `IdentitySquare`). To its **left**, the **resource readout** is a **TABLE** (name |
@@ -563,7 +589,8 @@ drives a rival faction (economy → army → attack loop, flavored by `AIPersona
     advance the civ without opening a popup.
   - **God-ability buttons (far RIGHT)** — a **2×4 grid** of card-art buttons (the **FULL widescreen card
     art anchored to the RIGHT**, the **special name spans the bottom edge**), each with an **enlarged hotkey
-    number at the top-left** and a greyed-out **circular cooldown countdown** while cooling down (see "God
+    number at the top-left** and a greyed-out **circular cooldown countdown** while cooling down, the whole
+    grid wrapped in the same **rarity-tier-bordered panel** as the other bottom-bar sections (see "God
     abilities").
 - **Cost captions** are **per-resource colored** (each "N Resource" component green when affordable, red
   when not): inside every build button, and under every economy button (summon, level up, research,
@@ -603,11 +630,20 @@ is now a true RTS fog of war: you see only around your own units and buildings.
 - A tiny RGBA **vision texture** (R = currently visible, recomputed each ~0.2 s from friendly sight
   radii; G = ever-explored, sticky) is stamped on the CPU and uploaded via `ImageTexture.update`.
 - A **terrain-conforming overlay mesh** with an inline spatial shader samples that texture by world
-  XZ: unexplored ground is near-opaque dark, explored-but-unseen ground is a dimmer haze (map
-  memory), and ground inside a friendly sight radius is fully clear.
+  XZ: **unexplored ground is OPAQUE BLACK** (you see nothing until you explore), **explored-but-unseen
+  ground is a translucent GREY haze** (the last-seen snapshot shows through, greyed — map memory), and
+  ground inside a friendly sight radius is fully clear. Two shader colors drive it: `unexplored_color`
+  (black, `unexplored_alpha = 1.0`) and `explored_color` (grey, `explored_alpha`).
 - `EIWorld._apply_fog_visibility` hides what you can't see: enemy **units** only while currently in
-  sight; enemy **buildings** and **resource nodes** until first explored (then remembered). Sight
-  radii: `VISION_UNIT`/`VISION_HERO`/`VISION_BUILDING`/`VISION_HQ` on `EIWorld`.
+  sight; enemy **buildings** and **resource nodes** until first explored (then remembered as a static
+  snapshot). Sight radii: `VISION_UNIT`/`VISION_HERO`/`VISION_BUILDING`/`VISION_HQ` on `EIWorld`.
+- **Trees (the batched forest) are fog-gated through the forest, not the node.** A tree's geometry lives
+  in the `EIForest` MultiMesh and pokes UP through the ground-plane fog overlay, so toggling
+  `EIResourceNode.visible` never hid it (trees showed straight through the fog). Trees now start
+  **HIDDEN** (`EIForest.add_tree` only *remembers* each tree's transform) and are **revealed once
+  explored**: `EIResourceNode.set_fog_visible(true)` calls `EIForest.reveal(handle)`, which writes the
+  stored transform into the MultiMesh. Reveal is **sticky** (a revealed tree stays as the snapshot).
+  Non-batched props (rocks / food / the fallback per-node tree) still toggle their own node visibility.
 
 ## Engine layout
 

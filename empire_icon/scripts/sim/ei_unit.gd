@@ -1145,7 +1145,10 @@ func _tick_gather(delta: float) -> StringName:
 		state = State.RETURN
 		return &""
 	var kind: int = gather_node.resource_type
-	var got: float = gather_node.harvest(minf(gather_rate * delta, room))
+	# A friendly camp / command-center AURA covering this spot speeds harvesting (camp +10%, command
+	# center +20%); auras don't stack — the world returns the single strongest covering the worker.
+	var aura_mult: float = world.harvest_multiplier_at(faction, global_position) if world != null and world.has_method("harvest_multiplier_at") else 1.0
+	var got: float = gather_node.harvest(minf(gather_rate * aura_mult * delta, room))
 	_add_carried(kind, got)
 	record_harvest(got)  # XP + harvest counter for resources gathered
 	if carried_total() >= float(carry_capacity):

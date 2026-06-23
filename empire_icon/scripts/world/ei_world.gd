@@ -642,6 +642,23 @@ func deposit(faction: int, res: int, amount: int) -> void:
 		eco.add(res, amount)
 
 
+## Harvest-speed multiplier for a `faction` unit gathering at `pos`: 1.0 normally, boosted by the
+## strongest friendly camp / command-center AURA whose field covers the point (camps +10%, command
+## centers +20%). Auras don't stack — only the single best one applies. Cheap: one pass over the
+## (few) buildings, filtered to the faction's aura buildings.
+func harvest_multiplier_at(faction: int, pos: Vector3) -> float:
+	var best_bonus: float = 0.0
+	for b in _buildings:
+		if not is_instance_valid(b) or b.faction != faction or b.under_construction:
+			continue
+		var bonus: float = b.aura_bonus()
+		if bonus <= best_bonus:
+			continue  # can't beat the best aura found so far (or this building has none)
+		if b.global_position.distance_to(pos) <= b.aura_radius():
+			best_bonus = bonus
+	return 1.0 + best_bonus
+
+
 ## Nearest finished friendly drop-off (a camp or the command center) that accepts at least ONE of the
 ## given resource kinds (to from_pos). A carrying worker returns its (possibly mixed) load here — camps
 ## / command centers accept all four, a dock only food — so this lands the load somewhere valid.
@@ -1007,6 +1024,23 @@ func best_command_center(faction: int) -> EIBuilding:
 	return best
 
 
+## Convert a finished, max-level camp into a brand-new (level-1) command center at the same spot — the
+## camp's "Upgrade to Command Center" 60 s task completing. The camp is removed and a command center
+## placed in its place (instant). The new command center is NOT made the default HQ (the player can pick
+## it via its popup's "Set as Default HQ"); it carries the larger command-center aura automatically.
+func convert_camp_to_command_center(camp: EIBuilding) -> void:
+	if camp == null or not is_instance_valid(camp):
+		return
+	var fac: int = camp.faction
+	var is_player: bool = camp.is_player
+	var pos: Vector3 = camp.global_position
+	# Drop the camp first so the new (larger) command center can occupy the same footprint cleanly.
+	_buildings.erase(camp)
+	camp.queue_free()
+	place_building(EILibrary.building_def(&"command_center"), fac, is_player, pos, true)
+	spawn_floating_text(pos + Vector3(0.0, 4.0, 0.0), "Command Center!", EILibrary.faction_fill_color(fac))
+
+
 func on_building_finished(b: EIBuilding) -> void:
 	grant_building_pop(b)
 
@@ -1094,11 +1128,11 @@ func _apply_fog_visibility() -> void:
 			b.visible = true
 		else:
 			b.visible = _fog.explored_at(b.global_position)  # AoE-style building memory
+	# Resource nodes (incl. the batched-forest trees) reveal once explored, then stay as a map-memory
+	# snapshot. Trees live in the MultiMesh forest, so set_fog_visible reveals THAT, not the node.
 	for n in _resource_nodes:
 		if is_instance_valid(n):
-			var vis: bool = _fog.explored_at(n.global_position)
-			if n.visible != vis:
-				n.visible = vis
+			n.set_fog_visible(_fog.explored_at(n.global_position))
 
 
 ## Read-only fog accessor (the match controller uses it to filter hover/target picks).

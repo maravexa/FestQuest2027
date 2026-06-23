@@ -70,8 +70,21 @@ var queued_task: StringName = &""
 var rally_point: Vector3 = Vector3.ZERO
 ## Dock only: the seaward water point where produced ships appear.
 var water_spawn: Vector3 = Vector3.ZERO
-## Triangle marker shown at a custom rally point (lazily created).
+## Triangle marker shown at a custom rally point (lazily created). Only shown while this building is
+## SELECTED (its popup is open) — it pops back in on reselect, instead of staying permanently visible.
 var _rally_flag = null  # EIRallyFlag
+
+## Camp → Command Center conversion: a max-level camp can UPGRADE into a command center over
+## EILibrary.CAMP_TO_CC_SECONDS (60 s). On completion the world replaces this camp with a fresh level-1
+## command center (EIWorld.convert_camp_to_command_center). Blocks other timed tasks while it runs.
+var converting_to_cc: bool = false
+var cc_convert_remaining: float = 0.0
+var _cc_convert_total: float = 0.0
+
+## Translucent faction-colored AURA disc (a fishing-circle-style ring on the ground) for camps / command
+## centers; its radius grows with the building's aura level. Lazily built; -1 = not yet sized.
+var _aura_disc: MeshInstance3D = null
+var _aura_level_applied: int = -1
 
 ## Units garrisoned inside (outpost = fighters, farm = villagers).
 var garrisoned: Array = []
@@ -231,6 +244,9 @@ func set_selected(v: bool) -> void:
 	selected = v
 	if _select_ring != null:
 		_select_ring.visible = v
+	# The rally flag is only shown while the building is selected — it pops back in on reselect.
+	if _rally_flag != null:
+		_rally_flag.visible = has_rally() and selected
 
 
 # ---------------------------------------------------------------------------
@@ -539,6 +555,84 @@ func _make_perimeter_ring() -> MeshInstance3D:
 
 
 # ---------------------------------------------------------------------------
+# Harvest aura (camps + command centers speed nearby gathering)
+# ---------------------------------------------------------------------------
+
+## Harvest-speed bonus this building's aura grants friendly units gathering within it: camps +10%,
+## command centers +20%, everything else none.
+func aura_bonus() -> float:
+	if def == null:
+		return 0.0
+	if def.is_command_center:
+		return EILibrary.COMMAND_CENTER_AURA_BONUS
+	if def.id == &"camp":
+		return EILibrary.CAMP_AURA_BONUS
+	return 0.0
+
+
+## The 1–8 "aura level" sizing the field: a camp's own building level (1–4); a command center is sized as
+## a level-5–8 camp, tracking the civilization level (so its aura grows with the civ). 0 = no aura.
+func aura_level() -> int:
+	if def == null:
+		return 0
+	if def.is_command_center:
+		return _civ_level() + 4
+	if def.id == &"camp":
+		return level
+	return 0
+
+
+func has_aura() -> bool:
+	return aura_bonus() > 0.0
+
+
+## The aura field radius (world units), grown from the aura level. 0 when the building has no aura.
+func aura_radius() -> float:
+	return EILibrary.aura_radius_for_level(aura_level()) if has_aura() else 0.0
+
+
+## Keep the translucent ground aura disc present + sized to the current aura level (rebuilt only when the
+## level changes). Hidden while the building has no aura or is still under construction.
+func _refresh_aura_visual() -> void:
+	if not has_aura() or under_construction:
+		if _aura_disc != null:
+			_aura_disc.visible = false
+		return
+	if _aura_disc == null:
+		_aura_disc = _make_aura_disc()
+		add_child(_aura_disc)
+	_aura_disc.visible = true
+	var lv: int = aura_level()
+	if lv != _aura_level_applied:
+		_aura_level_applied = lv
+		var r: float = aura_radius()
+		_aura_disc.scale = Vector3(r, 1.0, r)  # a unit-radius disc scaled to the aura radius
+
+
+## A flat, translucent faction-colored disc (radius 1, scaled to the aura radius) lying on the ground —
+## the fishing-circle-style aura field. One low-poly unshaded cylinder, no shadow.
+func _make_aura_disc() -> MeshInstance3D:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 1.0
+	cyl.bottom_radius = 1.0
+	cyl.height = 0.05
+	cyl.radial_segments = 16
+	cyl.rings = 1
+	var mi := MeshInstance3D.new()
+	mi.mesh = cyl
+	mi.position = Vector3(0.0, 0.07, 0.0)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fill: Color = EILibrary.faction_fill_color(faction)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(fill.r, fill.g, fill.b, 0.12)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	return mi
+
+
+# ---------------------------------------------------------------------------
 # Rally point (producer buildings: command center / barracks / dock)
 # ---------------------------------------------------------------------------
 
@@ -559,7 +653,9 @@ func _update_rally_flag() -> void:
 		add_child(_rally_flag)
 		_rally_flag.set_color(Color(0.2, 1.0, 0.4) if is_player else Color(1.0, 0.4, 0.2))
 	_rally_flag.global_position = rally_point
-	_rally_flag.visible = has_rally()
+	# Only visible while selected (popup open) — so setting a rally point shows the flag immediately, and
+	# deselecting hides it.
+	_rally_flag.visible = has_rally() and selected
 
 
 # ---------------------------------------------------------------------------
@@ -590,7 +686,7 @@ func _civ_level() -> int:
 ## civ-wide state.)
 func can_upgrade() -> bool:
 	return def != null and not def.is_command_center and not under_construction \
-		and not leveling and not is_producing() and level < effective_max_level()
+		and not leveling and not converting_to_cc and not is_producing() and level < effective_max_level()
 
 
 ## True if this building may START producing a unit right now: finished, and not mid level-up (so a
@@ -641,6 +737,44 @@ func _finish_upgrade() -> void:
 	_apply_hp()
 	if def.pop_provided > 0 and world != null and world.has_method("grant_building_pop"):
 		world.grant_building_pop(self)
+
+
+# ---------------------------------------------------------------------------
+# Camp → Command Center conversion (a max-level camp upgrades into a command center over 60 s)
+# ---------------------------------------------------------------------------
+
+## True if this is a finished, max-level camp that can begin converting into a command center. One timed
+## task at a time, so not while building / levelling / producing / already converting.
+func can_convert_to_cc() -> bool:
+	return def != null and def.id == &"camp" and not under_construction \
+		and not leveling and not converting_to_cc and not is_producing() \
+		and level >= def.max_level
+
+
+## Begin the timed camp → command-center conversion (the caller spends the resources first). The camp is
+## replaced by a fresh command center when the timer completes (see _finish_cc_conversion).
+func start_cc_conversion() -> bool:
+	if not can_convert_to_cc():
+		return false
+	converting_to_cc = true
+	cc_convert_remaining = EILibrary.CAMP_TO_CC_SECONDS
+	_cc_convert_total = EILibrary.CAMP_TO_CC_SECONDS
+	return true
+
+
+## 0 → 1 fraction of the in-progress camp → command-center conversion (0 when not converting).
+func cc_conversion_fraction() -> float:
+	if not converting_to_cc or _cc_convert_total <= 0.0:
+		return 0.0
+	return clampf(1.0 - cc_convert_remaining / _cc_convert_total, 0.0, 1.0)
+
+
+## Conversion complete: ask the world to swap this camp for a fresh level-1 command center at the same
+## spot (this node is freed by the world during the swap).
+func _finish_cc_conversion() -> void:
+	converting_to_cc = false
+	if world != null and world.has_method("convert_camp_to_command_center"):
+		world.convert_camp_to_command_center(self)
 
 
 # ---------------------------------------------------------------------------
@@ -840,6 +974,14 @@ func _process(delta: float) -> void:
 		if level_remaining <= 0.0:
 			_finish_upgrade()
 
+	# Timed camp → command-center conversion: on completion the world swaps this camp for a command
+	# center (which frees this node), so stop processing it this frame.
+	if converting_to_cc:
+		cc_convert_remaining -= delta
+		if cc_convert_remaining <= 0.0:
+			_finish_cc_conversion()
+			return
+
 	# A secondary task (research / level-up) queued while producing fires once the building is free
 	# again (production finished, not mid level-up) — one progress bar at a time.
 	if queued_task != &"" and not leveling and not is_producing():
@@ -862,6 +1004,9 @@ func _process(delta: float) -> void:
 			_spawn_produced(entry)
 			_advance_queue()
 
+	# Keep the harvest aura (camps / command centers) present + sized to the current aura level.
+	_refresh_aura_visual()
+
 	# One donut per building shows whichever timed task is active (build/repair/level/research/produce/harvest).
 	_refresh_world_progress()
 
@@ -881,6 +1026,9 @@ func _refresh_world_progress() -> void:
 	elif _is_repairing():
 		frac = float(maxi(current_hp, 0)) / float(maxi(max_hp, 1))
 		color = EIRadialProgress.COLOR_BUILD
+	elif converting_to_cc:
+		frac = cc_conversion_fraction()
+		color = EIRadialProgress.COLOR_LEVEL  # purple, like a level-up — a camp upgrading into a command center
 	elif _levelup_active():
 		frac = _levelup_active_fraction()
 		color = EIRadialProgress.COLOR_LEVEL

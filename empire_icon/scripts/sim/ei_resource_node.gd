@@ -40,6 +40,8 @@ var _model: Node3D = null
 var forest: EIForest = null
 ## Handle into `forest` for this tree ({path, idx}), empty if not batched. Used to hide it on deplete.
 var _forest_handle: Dictionary = {}
+## True once the fog of war has revealed this (batched) tree, so set_fog_visible reveals it only once.
+var _fog_revealed: bool = false
 ## Visual config from the map biome: {scene, rock, mineral_color, scale} or {tree, foliage_color}.
 var _visual_cfg: Dictionary = {}
 ## Transient harvest-highlight ring (built lazily on first flash) + its fade tween.
@@ -278,6 +280,21 @@ func _apply_culling(node: Node) -> void:
 		(node as GeometryInstance3D).visibility_range_end_margin = 8.0
 	for child: Node in node.get_children():
 		_apply_culling(child)
+
+
+## Fog-of-war visibility: a batched tree REVEALS its forest instance once explored (sticky — it stays as
+## a map-memory snapshot, since explored is sticky), so toggling this node's own `visible` (which the
+## batched tree's MultiMesh geometry doesn't follow) would never have hidden it. Non-batched props (rocks,
+## food, the fallback per-node tree) toggle their own node visibility. Called every fog update from
+## EIWorld._apply_fog_visibility.
+func set_fog_visible(vis: bool) -> void:
+	if not _forest_handle.is_empty() and forest != null:
+		if vis and not _fog_revealed:
+			_fog_revealed = true
+			forest.reveal(_forest_handle)
+		return
+	if visible != vis:
+		visible = vis
 
 
 func has_amount() -> bool:
