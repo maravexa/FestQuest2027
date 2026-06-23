@@ -166,6 +166,11 @@ func _wrap_slot_in_arc(slot: CardSlot) -> AspectRatioContainer:
 	arc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	arc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	arc.size_flags_stretch_ratio = 1.0
+	# Height floor (DO NOT REMOVE): STRETCH_WIDTH_CONTROLS_HEIGHT does not contribute a
+	# width-driven minimum height, so without this the wrapper collapses to ~0 px on exported
+	# builds (the Linux x86_64 regression). _apply_slot_square_heights() raises it to the real
+	# square side once the board is laid out. See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+	arc.custom_minimum_size.y = CardSlot.MIN_SLOT_PX
 	arc.add_child(slot)
 	return arc
 
@@ -870,21 +875,63 @@ func _on_board_resized() -> void:
 	await get_tree().process_frame
 	_resquare_queued = false
 	_apply_slot_square_heights()
+	_check_slot_collapse()
 
-## Squares the un-wrapped back-row support squares (identity/deck/graveyard) by pinning their
-## minimum height to the current back-row slot width. The creature slots themselves are squared by
-## their wrapping AspectRatioContainer (see _wrap_slot_in_arc) and no longer need a manual height pin
-## — and pinning them would only feed a lagging value into layout, so we leave them to the arc.
-## Synchronous and idempotent — safe to call from the `resized` signal. Guards on a non-zero width
-## so a premature call (board not yet sized) is a harmless no-op until the real layout arrives.
+## Dev-only safety net: after the board has a real size and the squaring pass has run, warn loudly
+## if any creature slot still resolved below half the minimum square. Catches a re-introduced sizing
+## regression in QA/dev runs instead of letting it ship. See docs/ICONS_AND_MINIONS.md.
+func _check_slot_collapse() -> void:
+	if not OS.is_debug_build() or size.x <= 0.0:
+		return
+	for slot: CardSlot in _player_front_slots + _opp_front_slots:
+		if slot != null and slot.size.y < CardSlot.MIN_SLOT_PX * 0.5:
+			push_warning("Icons TCG board: creature slot %d collapsed to %.0f px height (sizing floor failed)" % [slot.slot_index, slot.size.y])
+			break
+
+## Pins an explicit square HEIGHT on every board square — both the arc-wrapped creature slots
+## (front and back) and the un-wrapped identity/deck/graveyard squares.
+##
+## Why creature slots need this pin: their AspectRatioContainer wrapper (STRETCH_WIDTH_CONTROLS_HEIGHT,
+## SIZE_SHRINK_CENTER) does NOT report a width-driven minimum height, so the wrapper takes only its
+## content's minimum height — ~0 px for an empty slot, tiny for an occupied one. That is the recurring
+## Linux x86_64 regression (empty slots un-droppable, field cards tiny/squished). Pinning the height
+## to the current slot WIDTH makes each one a real square. Only the height is pinned; width stays
+## driven by EXPAND_FILL, so this can never overflow the row horizontally.
+##
+## Pinning creature slots is safe now that the card frame is layout-driven (CardSlot._frame_arc) and
+## no longer reads custom_minimum_size.y — befc199's reason for removing the pin no longer applies.
+## See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+##
+## Synchronous and idempotent — safe to call from the `resized` signal. Falls back to CardSlot.MIN_SLOT_PX
+## while the board has no real size yet, so a premature call is a harmless (still non-collapsing) no-op.
 func _apply_slot_square_heights() -> void:
-	# Back-row slots share their row width with the identity/deck/graveyard squares, so the slot
-	# width is the side length those un-wrapped squares need to read as squares too.
-	if _player_back_slots.size() > 0 and _player_back_slots[0].size.x > 0:
-		var back_height: float = _player_back_slots[0].size.x
-		for square: Control in [_player_identity, _opp_identity, _player_deck, _opp_deck, _player_graveyard, _opp_graveyard]:
-			if square != null:
-				square.custom_minimum_size.y = back_height
+	# Reference width = a front-row slot's current allotted width (already accounts for HBox
+	# separation), used as the square side for the whole board. Clamp to the row height so an
+	# ultra-wide window can't pin squares taller than their row and overflow the board vertically.
+	var ref_w: float = 0.0
+	var row_h: float = 0.0
+	if not _player_front_slots.is_empty():
+		var arc0: Control = _player_front_slots[0].get_parent() as Control  # AspectRatioContainer wrapper
+		if arc0 != null:
+			ref_w = arc0.size.x
+			var row: Control = arc0.get_parent() as Control  # HBox row
+			if row != null:
+				row_h = row.size.y
+	var side: float = maxf(CardSlot.MIN_SLOT_PX, ref_w)
+	if row_h > CardSlot.MIN_SLOT_PX:
+		side = minf(side, row_h)
+	# Arc-wrapped creature slots: pin both the slot and its wrapper so neither can collapse.
+	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:
+		if slot == null:
+			continue
+		slot.custom_minimum_size.y = side
+		var arc: AspectRatioContainer = slot.get_parent() as AspectRatioContainer
+		if arc != null:
+			arc.custom_minimum_size.y = side
+	# Un-wrapped support squares share the same side length to read as squares.
+	for square: Control in [_player_identity, _opp_identity, _player_deck, _opp_deck, _player_graveyard, _opp_graveyard]:
+		if square != null:
+			square.custom_minimum_size.y = side
 
 func _force_slot_transparency() -> void:
 	for slot: CardSlot in _player_front_slots + _opp_front_slots + _player_back_slots + _opp_back_slots:

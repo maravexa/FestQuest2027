@@ -38,6 +38,15 @@ const FROZEN_COLOR := Color("#44DDFF")
 # ATTACK is a portrait card (taller than wide); DEFENSE is the same card laid on its side.
 const PORTRAIT_RATIO := 5.0 / 7.0   # ATTACK stance (tall)
 const LANDSCAPE_RATIO := 7.0 / 5.0  # DEFENSE stance (wide)
+# Minimum square side (px) every board square is floored to. DO NOT REMOVE.
+# A slot's height is NOT self-supporting: it is driven by the AspectRatioContainer wrapper
+# (GameBoardController._wrap_slot_in_arc), which does NOT report a width-driven minimum height.
+# So an empty or content-light slot can collapse to ~0 px on exported builds — observed
+# repeatedly on Linux x86_64: empty slots become un-droppable, occupied ones go tiny/squished.
+# This floor guarantees a usable square even before the first squaring pass runs; the proper
+# per-layout square height is then pinned by GameBoardController._apply_slot_square_heights().
+# See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
+const MIN_SLOT_PX: float = 48.0
 
 # ---------------------------------------------------------------------------
 # UI references — card frame (aspect-ratio card rectangle inside square slot)
@@ -151,6 +160,9 @@ func _build_ui() -> void:
 
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Permanent height floor so the slot can never collapse to 0 px before the board's squaring
+	# pass pins its real square height (see MIN_SLOT_PX). Width stays driven by EXPAND_FILL.
+	custom_minimum_size.y = MIN_SLOT_PX
 
 	# AspectRatioContainer fills the slot and sizes the card frame to the card's aspect ratio,
 	# centered. The board lays each slot out as a square (GameBoardController._wrap_slot_in_arc),
