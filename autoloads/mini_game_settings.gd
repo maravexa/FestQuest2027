@@ -1,0 +1,493 @@
+## MiniGameSettings — per-mini-game registry and persistence for the controls (key rebinds)
+## and video (graphics) options edited from the shared mini-game pause menu's Settings popup
+## (MiniGameSettingsPopup). Audio is a deliberate stub: sound is not yet implemented, so the
+## Audio tab is disabled and this manager exposes no audio state.
+##
+## The unifying rule is ISOLATION: every setting is scoped to a single mini-game (identified by
+## its short id — "tcg", "td", "empire", "arena", "brawl"), and changing one game's binding or
+## graphics option never touches another's. That isolation holds on three layers:
+##   1. State is stored per game (a separate _bindings/_video bucket and a separate save file).
+##   2. Rebind conflict resolution (action_using / displacement) only looks within one game.
+##   3. The InputMap actions a game's controls map to are namespaced to that game (e.g.
+##      "arena_move_forward", "brawl_attack_weak"), so no two games share an action — the empire
+##      abilities reuse the pre-existing real "ei_ability_1..8" actions, which only empire reads.
+##
+## Mirrors the shape of the overworld's KeybindManager + VideoSettings (a const-driven registry,
+## seeded from defaults, overlaid with per-user overrides, persisted on every change, signalled to
+## any open panel) — but every public call takes a `game` id so one manager serves all mini-games.
+##
+## CONTROLS are real InputMap actions: this manager seeds them into InputMap on startup and rewrites
+## them on rebind, so a mini-game can read its bindings with Input.is_action_pressed(&"<action>")
+## the moment it adopts them. The empire abilities are already consumed by EIMatchController; the
+## other games still read hardcoded keycodes today, so their rows are wired-up-ready (rebinding
+## persists and updates InputMap; the game starts honouring it once it switches to the action).
+##
+## VIDEO settings are plain per-game values (enum index or bool) with a typed read API; each game's
+## renderer pulls the value it cares about through video_value() / the `video_changed` signal.
+##
+## Persisted to:  user://settings/minigame/<game>.json  → { "controls": {...}, "video": {...} }
+extends Node
+
+## Emitted when a control binding changes (rebind, reset, or reset-all) so an open Controls tab can
+## refresh the affected row(s). An empty `action` (&"") means "every row in that game changed".
+signal controls_changed(game: StringName, action: StringName)
+
+## Emitted when a video setting changes. An empty `key` (&"") means "every row in that game changed".
+signal video_changed(game: StringName, key: StringName)
+
+const SETTINGS_DIR: String = "user://settings/minigame/"
+
+## Keycode sentinel meaning "no key bound" (Godot's KEY_NONE is 0).
+const UNBOUND: int = 0
+
+## The mini-games this manager serves, in display order. `id` is the short game key used by every
+## public call and matched against the pause-menu context's prefix (e.g. "tcg_play" → "tcg").
+const GAMES: Array[Dictionary] = [
+	{"id": &"tcg",    "name": "Icons TCG"},
+	{"id": &"td",     "name": "Icons TD"},
+	{"id": &"empire", "name": "Empire Icon"},
+	{"id": &"arena",  "name": "Icon Arena"},
+	{"id": &"brawl",  "name": "Icon Brawl"},
+]
+
+## Per-game rebindable controls, in display order. Each entry is a real InputMap action namespaced
+## to its game (empire reuses the pre-existing "ei_ability_*" actions). `default` is the keycode the
+## action ships with; `category` groups the rows in the Controls tab.
+const CONTROLS: Dictionary = {
+	&"tcg": [
+		{"action": &"tcg_end_turn",     "label": "End Turn",          "category": "Battle", "default": KEY_SPACE},
+		{"action": &"tcg_inspect_card", "label": "Inspect Card",      "category": "Battle", "default": KEY_TAB},
+		{"action": &"tcg_confirm",      "label": "Confirm Selection", "category": "Battle", "default": KEY_ENTER},
+	],
+	&"td": [
+		{"action": &"td_start_wave",   "label": "Start / Skip Wave",  "category": "Battle", "default": KEY_SPACE},
+		{"action": &"td_toggle_speed", "label": "Toggle Game Speed",  "category": "Battle", "default": KEY_TAB},
+	],
+	&"empire": [
+		{"action": &"ei_ability_1", "label": "God Ability 1", "category": "Abilities", "default": KEY_1},
+		{"action": &"ei_ability_2", "label": "God Ability 2", "category": "Abilities", "default": KEY_2},
+		{"action": &"ei_ability_3", "label": "God Ability 3", "category": "Abilities", "default": KEY_3},
+		{"action": &"ei_ability_4", "label": "God Ability 4", "category": "Abilities", "default": KEY_4},
+		{"action": &"ei_ability_5", "label": "God Ability 5", "category": "Abilities", "default": KEY_5},
+		{"action": &"ei_ability_6", "label": "God Ability 6", "category": "Abilities", "default": KEY_6},
+		{"action": &"ei_ability_7", "label": "God Ability 7", "category": "Abilities", "default": KEY_7},
+		{"action": &"ei_ability_8", "label": "God Ability 8", "category": "Abilities", "default": KEY_8},
+	],
+	&"arena": [
+		{"action": &"arena_move_forward",  "label": "Move Forward",  "category": "Movement", "default": KEY_W},
+		{"action": &"arena_move_backward", "label": "Move Backward", "category": "Movement", "default": KEY_S},
+		{"action": &"arena_move_left",     "label": "Move Left",     "category": "Movement", "default": KEY_A},
+		{"action": &"arena_move_right",    "label": "Move Right",    "category": "Movement", "default": KEY_D},
+		{"action": &"arena_jump",          "label": "Jump",          "category": "Movement", "default": KEY_SPACE},
+		{"action": &"arena_sprint",        "label": "Sprint",        "category": "Movement", "default": KEY_SHIFT},
+		{"action": &"arena_crouch",        "label": "Crouch",        "category": "Movement", "default": KEY_CTRL},
+		{"action": &"arena_reload",        "label": "Reload",        "category": "Combat",   "default": KEY_R},
+		{"action": &"arena_ability",       "label": "Use Ability",   "category": "Combat",   "default": KEY_Q},
+		{"action": &"arena_scoreboard",    "label": "Scoreboard",    "category": "Combat",   "default": KEY_TAB},
+	],
+	&"brawl": [
+		{"action": &"brawl_move_left",     "label": "Move Left",     "category": "Movement", "default": KEY_A},
+		{"action": &"brawl_move_right",    "label": "Move Right",    "category": "Movement", "default": KEY_D},
+		{"action": &"brawl_jump",          "label": "Jump",          "category": "Movement", "default": KEY_W},
+		{"action": &"brawl_drop",          "label": "Drop / Crouch", "category": "Movement", "default": KEY_S},
+		{"action": &"brawl_attack_weak",   "label": "Weak Attack",   "category": "Combat",   "default": KEY_J},
+		{"action": &"brawl_attack_strong", "label": "Strong Attack", "category": "Combat",   "default": KEY_K},
+		{"action": &"brawl_special",       "label": "Special",       "category": "Combat",   "default": KEY_L},
+	],
+}
+
+## Per-game video settings, in display order. Each spec is { key, label, type, default } plus
+## `options` for an enum. `type` is "enum" (value = int index into `options`) or "toggle"
+## (value = bool). The set is tailored to each game: the 3D games (empire/arena/brawl) carry the
+## shadow/fog/AA knobs, the 2D card game (tcg) carries its presentation knobs, and TD sits between.
+const VIDEO: Dictionary = {
+	&"tcg": [
+		{"key": &"card_animations",  "label": "Card Animations",  "type": "toggle", "default": true},
+		{"key": &"board_fx",         "label": "Board Effects",    "type": "toggle", "default": true},
+		{"key": &"particle_density", "label": "Particle Density", "type": "enum",   "options": ["Low", "Medium", "High"], "default": 1},
+	],
+	&"td": [
+		{"key": &"shadow_quality",  "label": "Shadow Quality",     "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
+		{"key": &"fog",             "label": "Fog",                "type": "toggle", "default": false},
+		{"key": &"projectile_fx",   "label": "Projectile Effects", "type": "enum",   "options": ["Low", "Medium", "High"], "default": 1},
+		{"key": &"damage_numbers",  "label": "Damage Numbers",     "type": "toggle", "default": true},
+	],
+	&"empire": [
+		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
+		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": false},
+		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": true},
+		{"key": &"antialiasing",   "label": "Anti-Aliasing",  "type": "enum",   "options": ["Off", "FXAA", "MSAA 2×", "MSAA 4×"], "default": 1},
+		{"key": &"glow",           "label": "Glow / Bloom",   "type": "toggle", "default": false},
+	],
+	&"arena": [
+		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 1},
+		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": true},
+		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": true},
+		{"key": &"antialiasing",   "label": "Anti-Aliasing",  "type": "enum",   "options": ["Off", "FXAA", "MSAA 2×", "MSAA 4×"], "default": 1},
+		{"key": &"motion_blur",    "label": "Motion Blur",    "type": "toggle", "default": false},
+	],
+	&"brawl": [
+		{"key": &"shadow_quality", "label": "Shadow Quality", "type": "enum",   "options": ["Off", "Low", "High"], "default": 1},
+		{"key": &"object_shadows", "label": "Object Shadows", "type": "toggle", "default": true},
+		{"key": &"fog",            "label": "Fog",            "type": "toggle", "default": false},
+		{"key": &"antialiasing",   "label": "Anti-Aliasing",  "type": "enum",   "options": ["Off", "FXAA", "MSAA 2×", "MSAA 4×"], "default": 1},
+		{"key": &"glow",           "label": "Glow / Bloom",   "type": "toggle", "default": false},
+	],
+}
+
+## game(StringName) → { action(StringName) → keycode(int) }. The live control source of truth,
+## mirrored into InputMap.
+var _bindings: Dictionary = {}
+
+## game(StringName) → { key(StringName) → value(int|bool) }. The live video source of truth.
+var _video: Dictionary = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_seed_defaults()
+	_load_all_overrides()
+	_apply_all_bindings()
+
+
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
+
+## Seeds _bindings + _video from the per-game defaults, ensuring every control action exists in
+## InputMap. Run before any override load so a missing/partial save file still has every key.
+func _seed_defaults() -> void:
+	for game: StringName in _game_ids():
+		var binds: Dictionary = {}
+		for entry: Dictionary in _controls_for(game):
+			var action: StringName = entry["action"]
+			binds[action] = int(entry["default"])
+			if not InputMap.has_action(action):
+				InputMap.add_action(action)
+		_bindings[game] = binds
+
+		var vid: Dictionary = {}
+		for spec: Dictionary in _video_specs(game):
+			vid[spec["key"]] = spec["default"]
+		_video[game] = vid
+
+
+## Overlays each game's saved bindings + video values on top of the defaults. Silently ignores
+## unknown games/actions/keys and malformed data so a hand-edited or corrupt file can't crash startup.
+func _load_all_overrides() -> void:
+	for game: StringName in _game_ids():
+		_load_overrides(game)
+
+
+func _load_overrides(game: StringName) -> void:
+	var path: String = _save_path(game)
+	if not FileAccess.file_exists(path):
+		return
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("MiniGameSettings: cannot read '%s'" % path)
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed as Dictionary
+
+	var saved_controls: Variant = data.get("controls")
+	if saved_controls is Dictionary:
+		var binds: Dictionary = _bindings[game]
+		for key: Variant in (saved_controls as Dictionary):
+			var action: StringName = StringName(str(key))
+			if binds.has(action):
+				binds[action] = int((saved_controls as Dictionary)[key])
+
+	var saved_video: Variant = data.get("video")
+	if saved_video is Dictionary:
+		var vid: Dictionary = _video[game]
+		for key: Variant in (saved_video as Dictionary):
+			var k: StringName = StringName(str(key))
+			if vid.has(k):
+				vid[k] = _coerce_video(game, k, (saved_video as Dictionary)[key])
+
+
+## Coerces a loaded video value to the type its spec declares (toggles stay bools; enums become
+## ints clamped to the option range), so a JSON-roundtripped or hand-edited file lands back safely.
+func _coerce_video(game: StringName, key: StringName, value: Variant) -> Variant:
+	var spec: Dictionary = _video_spec(game, key)
+	if spec.is_empty():
+		return value
+	if spec["type"] == "toggle":
+		return bool(value)
+	var options: Array = spec.get("options", [])
+	return clampi(int(value), 0, maxi(0, options.size() - 1))
+
+
+## Rewrites every game's control actions into InputMap from _bindings.
+func _apply_all_bindings() -> void:
+	for game: StringName in _game_ids():
+		for action: StringName in (_bindings[game] as Dictionary):
+			_apply_binding(game, action)
+
+
+## Rewrites a single action's InputMap event to its current keycode, clearing prior events. An
+## UNBOUND action is left with no events so it never fires.
+func _apply_binding(game: StringName, action: StringName) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	InputMap.action_erase_events(action)
+	var keycode: int = int((_bindings[game] as Dictionary).get(action, UNBOUND))
+	if keycode != UNBOUND:
+		var event := InputEventKey.new()
+		event.keycode = keycode as Key
+		InputMap.action_add_event(action, event)
+
+
+# ---------------------------------------------------------------------------
+# Registry queries
+# ---------------------------------------------------------------------------
+
+## The mini-games this manager serves (deep copy — safe to keep and iterate).
+func get_games() -> Array[Dictionary]:
+	return GAMES.duplicate(true)
+
+## True when `game` is a managed mini-game id.
+func has_game(game: StringName) -> bool:
+	return CONTROLS.has(game) or VIDEO.has(game)
+
+## Display name for `game` ("" when unknown).
+func game_name(game: StringName) -> String:
+	for entry: Dictionary in GAMES:
+		if entry["id"] == game:
+			return str(entry["name"])
+	return ""
+
+## The control descriptors for `game`, in display order (deep copy — safe to iterate and keep). Each
+## element is a Dictionary; the Array is untyped because it is sliced out of an untyped const map.
+func controls_for(game: StringName) -> Array:
+	return _controls_for(game).duplicate(true)
+
+## The video setting specs for `game`, in display order (deep copy — safe to iterate and keep). Each
+## element is a Dictionary; the Array is untyped because it is sliced out of an untyped const map.
+func video_specs_for(game: StringName) -> Array:
+	return _video_specs(game).duplicate(true)
+
+
+# ---------------------------------------------------------------------------
+# Controls — read
+# ---------------------------------------------------------------------------
+
+## Current keycode bound to `action` in `game` (UNBOUND when none / unmanaged).
+func get_keycode(game: StringName, action: StringName) -> int:
+	return int((_bindings.get(game, {}) as Dictionary).get(action, UNBOUND))
+
+## Human-readable label for the key currently bound to `action` ("Unbound" when none).
+func get_key_label(game: StringName, action: StringName) -> String:
+	return keycode_label(get_keycode(game, action))
+
+## Human-readable label for any keycode ("Unbound" for UNBOUND / 0).
+static func keycode_label(keycode: int) -> String:
+	if keycode == UNBOUND:
+		return "Unbound"
+	return OS.get_keycode_string(keycode as Key)
+
+## The action within `game` (other than `except`) that currently holds `keycode`, or &"" when none.
+## Scoped to one game so a key used in another mini-game is never treated as a conflict here.
+func action_using(game: StringName, keycode: int, except: StringName = &"") -> StringName:
+	if keycode == UNBOUND:
+		return &""
+	for action: StringName in (_bindings.get(game, {}) as Dictionary):
+		if action != except and int((_bindings[game] as Dictionary)[action]) == keycode:
+			return action
+	return &""
+
+
+# ---------------------------------------------------------------------------
+# Controls — write
+# ---------------------------------------------------------------------------
+
+## Binds `keycode` to `action` in `game`. If another action in the SAME game already holds that key,
+## that other action is unbound first so a key is never double-assigned within one game (the
+## displaced row then reads "Unbound" until rebound). Persists and signals every affected action.
+func rebind(game: StringName, action: StringName, keycode: int) -> void:
+	var binds: Dictionary = _bindings.get(game, {})
+	if not binds.has(action):
+		return
+	var displaced: StringName = action_using(game, keycode, action)
+	if displaced != &"":
+		binds[displaced] = UNBOUND
+		_apply_binding(game, displaced)
+	binds[action] = keycode
+	_apply_binding(game, action)
+	_save(game)
+	if displaced != &"":
+		controls_changed.emit(game, displaced)
+	controls_changed.emit(game, action)
+
+## Clears `action`'s binding (sets it Unbound). Persists and signals.
+func unbind(game: StringName, action: StringName) -> void:
+	var binds: Dictionary = _bindings.get(game, {})
+	if not binds.has(action):
+		return
+	binds[action] = UNBOUND
+	_apply_binding(game, action)
+	_save(game)
+	controls_changed.emit(game, action)
+
+## Restores a single action to its shipped default. Persists and signals.
+func reset_action(game: StringName, action: StringName) -> void:
+	var default: int = _control_default(game, action)
+	if default < 0:
+		return
+	(_bindings[game] as Dictionary)[action] = default
+	_apply_binding(game, action)
+	_save(game)
+	controls_changed.emit(game, action)
+
+## Restores every control in `game` to its shipped default. Persists, then signals once with an
+## empty action so a listening Controls tab rebuilds every row in one pass.
+func reset_controls(game: StringName) -> void:
+	if not CONTROLS.has(game):
+		return
+	var binds: Dictionary = _bindings[game]
+	for entry: Dictionary in _controls_for(game):
+		binds[entry["action"]] = int(entry["default"])
+		_apply_binding(game, entry["action"])
+	_save(game)
+	controls_changed.emit(game, &"")
+
+
+# ---------------------------------------------------------------------------
+# Video — read
+# ---------------------------------------------------------------------------
+
+## Current value for `key` in `game` (an enum's int index or a toggle's bool); null when unmanaged.
+func video_value(game: StringName, key: StringName) -> Variant:
+	return (_video.get(game, {}) as Dictionary).get(key, null)
+
+## Convenience bool read for a toggle setting (false when unmanaged / not a toggle).
+func video_enabled(game: StringName, key: StringName) -> bool:
+	return bool(video_value(game, key))
+
+## Convenience int read for an enum setting, clamped to its option range (0 when unmanaged).
+func video_index(game: StringName, key: StringName) -> int:
+	var spec: Dictionary = _video_spec(game, key)
+	if spec.is_empty() or spec["type"] != "enum":
+		return 0
+	var options: Array = spec.get("options", [])
+	return clampi(int(video_value(game, key)), 0, maxi(0, options.size() - 1))
+
+## Human label shown for a video row.
+func video_label(game: StringName, key: StringName) -> String:
+	var spec: Dictionary = _video_spec(game, key)
+	return str(spec.get("label", str(key)))
+
+## The current value rendered for a video row's button.
+func video_display(game: StringName, key: StringName) -> String:
+	var spec: Dictionary = _video_spec(game, key)
+	if spec.is_empty():
+		return str(video_value(game, key))
+	if spec["type"] == "toggle":
+		return "On" if bool(video_value(game, key)) else "Off"
+	var options: Array = spec.get("options", [])
+	var idx: int = clampi(int(video_value(game, key)), 0, maxi(0, options.size() - 1))
+	return str(options[idx]) if not options.is_empty() else ""
+
+
+# ---------------------------------------------------------------------------
+# Video — write
+# ---------------------------------------------------------------------------
+
+## Sets `key` to `value` in `game` (coerced to the spec's type), persists and signals. No-op for an
+## unmanaged key or a value that doesn't change anything.
+func set_video(game: StringName, key: StringName, value: Variant) -> void:
+	var vid: Dictionary = _video.get(game, {})
+	if not vid.has(key):
+		return
+	value = _coerce_video(game, key, value)
+	if vid[key] == value:
+		return
+	vid[key] = value
+	_save(game)
+	video_changed.emit(game, key)
+
+## Advances `key` to its next option (enums wrap; toggles flip) — the one interaction a video row offers.
+func cycle_video(game: StringName, key: StringName) -> void:
+	var spec: Dictionary = _video_spec(game, key)
+	if spec.is_empty():
+		return
+	if spec["type"] == "toggle":
+		set_video(game, key, not bool(video_value(game, key)))
+		return
+	var options: Array = spec.get("options", [])
+	if options.is_empty():
+		return
+	set_video(game, key, (int(video_value(game, key)) + 1) % options.size())
+
+## Restores every video setting in `game` to its shipped default. Persists, then signals once with
+## an empty key so a listening Video tab rebuilds every row in one pass.
+func reset_video(game: StringName) -> void:
+	if not VIDEO.has(game):
+		return
+	var vid: Dictionary = _video[game]
+	for spec: Dictionary in _video_specs(game):
+		vid[spec["key"]] = spec["default"]
+	_save(game)
+	video_changed.emit(game, &"")
+
+
+# ---------------------------------------------------------------------------
+# Internal registry helpers
+# ---------------------------------------------------------------------------
+
+func _game_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for entry: Dictionary in GAMES:
+		ids.append(entry["id"])
+	return ids
+
+func _controls_for(game: StringName) -> Array:
+	return CONTROLS.get(game, [])
+
+func _video_specs(game: StringName) -> Array:
+	return VIDEO.get(game, [])
+
+## The shipped default keycode for a control, or -1 when it isn't a managed action.
+func _control_default(game: StringName, action: StringName) -> int:
+	for entry: Dictionary in _controls_for(game):
+		if entry["action"] == action:
+			return int(entry["default"])
+	return -1
+
+## The video spec dictionary for `key` in `game`, or an empty dictionary when unmanaged.
+func _video_spec(game: StringName, key: StringName) -> Dictionary:
+	for spec: Dictionary in _video_specs(game):
+		if spec["key"] == key:
+			return spec
+	return {}
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+func _save_path(game: StringName) -> String:
+	return SETTINGS_DIR + str(game) + ".json"
+
+## Writes one game's full state ({ controls, video }) to its own file. Small file, fully rewritten
+## each save, so the on-disk copy is always the complete current state for that game.
+func _save(game: StringName) -> void:
+	DirAccess.make_dir_recursive_absolute(SETTINGS_DIR)
+	var path: String = _save_path(game)
+	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_warning("MiniGameSettings: cannot write '%s'" % path)
+		return
+	var controls_out: Dictionary = {}
+	for action: StringName in (_bindings.get(game, {}) as Dictionary):
+		controls_out[str(action)] = int((_bindings[game] as Dictionary)[action])
+	var video_out: Dictionary = {}
+	for key: StringName in (_video.get(game, {}) as Dictionary):
+		video_out[str(key)] = (_video[game] as Dictionary)[key]
+	file.store_string(JSON.stringify({"controls": controls_out, "video": video_out}, "\t"))
+	file.close()
