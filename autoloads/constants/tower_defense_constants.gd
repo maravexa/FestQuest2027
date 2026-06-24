@@ -67,9 +67,18 @@ const START_ESSENCE: int = 100
 ## the sell refund + the info popup's Cost row.
 const TOWER_COST_BASE: int = 100
 const TOWER_COST_STEP: int = 50
-## Essence granted per creep killed (wave-completion bonuses come from the wave's reward). Scaled up
-## alongside the larger tower costs so the build economy keeps pace with the escalating placement price.
-const KILL_ESSENCE: int = 10
+## Essence granted per creep KILLED, split by creep kind and scaling every KILL_ESSENCE_BLOCK_WAVES
+## (10) waves (wave-completion bonuses come separately from the wave's reward — see TDLevelLibrary).
+## A minion starts at MINION_KILL_ESSENCE_BASE (1) and an icon (boss creep) at ICON_KILL_ESSENCE_BASE
+## (10); each 10-wave block steps the payout up — +MINION_KILL_ESSENCE_PER_BLOCK (1) for minions,
+## +ICON_KILL_ESSENCE_PER_BLOCK (10) for icons. TDEngine._kill_essence applies it as
+## base + per_block × (wave_number / 10) with a 1-based wave (wave 10 is the first step), so by wave 30
+## a minion pays 4 and an icon 40.
+const MINION_KILL_ESSENCE_BASE: int = 1
+const MINION_KILL_ESSENCE_PER_BLOCK: int = 1
+const ICON_KILL_ESSENCE_BASE: int = 10
+const ICON_KILL_ESSENCE_PER_BLOCK: int = 10
+const KILL_ESSENCE_BLOCK_WAVES: int = 10
 
 # --- Damage triangle: per-stance control (stun) + crit -------------------------------------
 ## The attack ability's AttackType drives a stance-modulated special on every connecting hit. Both
