@@ -34,10 +34,18 @@ var _fighters: Array[IBFighter] = []
 var _stocks: Array[int] = []
 
 var _hud: Control = null
-## Per-fighter damage-% readout labels (parallel to _fighters).
+## Per-fighter HUD widgets (all parallel to _fighters).
+var _name_labels: Array[Label] = []
+var _portraits: Array[TextureRect] = []
 var _percent_labels: Array[Label] = []
 var _stock_labels: Array[Label] = []
+## Per-fighter shield rows: an HBox of little blue squares (one per shield point), below the stocks line.
+var _shield_rows: Array[HBoxContainer] = []
 var _status_label: Label = null
+
+## Whether the AI opponent is active. Toggled from the pause menu; mirrored onto every non-player fighter
+## (false → the AI idles and does nothing, a stationary practice dummy).
+var _ai_enabled: bool = true
 
 var _pause_overlay: Control = null
 var _end_overlay: Control = null
@@ -182,7 +190,8 @@ func _build_hud() -> void:
 	add_child(hud)
 	_hud = hud
 
-	# Two damage readouts along the bottom (player left, AI right) — the Smash percent display.
+	# Two readouts along the bottom (player left, AI right): a card-art portrait square to the LEFT of the
+	# stacked stats (name / percent / stocks / shield squares).
 	for i: int in 2:
 		var panel := PanelContainer.new()
 		var sb := StyleBoxFlat.new()
@@ -192,7 +201,7 @@ func _build_hud() -> void:
 		panel.add_theme_stylebox_override("panel", sb)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# Anchor each readout to its bottom corner and grow UPWARD from a safe margin, so the stacked
-		# name / percent / stock lines always fit on-screen instead of spilling off the bottom.
+		# lines always fit on-screen instead of spilling off the bottom.
 		panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if i == 0 else Control.PRESET_BOTTOM_RIGHT)
 		panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 		panel.offset_bottom = -HUD_SAFE_BOTTOM
@@ -203,15 +212,42 @@ func _build_hud() -> void:
 			panel.offset_right = -48.0
 		hud.add_child(panel)
 
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		panel.add_child(row)
+
+		# Card-art portrait square (framed) to the LEFT of the stats. The texture is filled in by
+		# _refresh_hud once the fighter (and its card) exists.
+		var frame := PanelContainer.new()
+		var fsb := StyleBoxFlat.new()
+		fsb.bg_color = Color(0.10, 0.12, 0.18)
+		fsb.set_corner_radius_all(6)
+		fsb.set_border_width_all(2)
+		fsb.border_color = Color(0.40, 0.45, 0.60)
+		frame.add_theme_stylebox_override("panel", fsb)
+		frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(frame)
+
+		var portrait := TextureRect.new()
+		portrait.custom_minimum_size = Vector2(72.0, 72.0)
+		portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		portrait.clip_contents = true
+		portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		frame.add_child(portrait)
+		_portraits.append(portrait)
+
 		var col := VBoxContainer.new()
 		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		panel.add_child(col)
+		row.add_child(col)
 
 		var name_label := Label.new()
 		name_label.text = "Fighter %d" % (i + 1)
 		name_label.add_theme_font_size_override("font_size", 16)
 		name_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 		col.add_child(name_label)
+		_name_labels.append(name_label)
 
 		var pct := Label.new()
 		pct.text = "0%"
@@ -226,6 +262,13 @@ func _build_hud() -> void:
 		stock.add_theme_color_override("font_color", Color(0.7, 0.78, 0.9))
 		col.add_child(stock)
 		_stock_labels.append(stock)
+
+		# Shield as little blue squares (one per shield point) BELOW the stocks line.
+		var shield_row := HBoxContainer.new()
+		shield_row.add_theme_constant_override("separation", 3)
+		shield_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(shield_row)
+		_shield_rows.append(shield_row)
 
 	_status_label = Label.new()
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
@@ -246,22 +289,38 @@ func _refresh_hud() -> void:
 		if i < _percent_labels.size():
 			var pct: float = f.damage_model.damage_percent
 			_percent_labels[i].text = "%d%%" % int(round(pct))
-			# Red zone (hp*10): the readout glows red as a danger cue (any non-basic hit now KOs).
-			_percent_labels[i].add_theme_color_override("font_color",
-				Color(1.0, 0.3, 0.25) if f.damage_model.is_red_zone() else _percent_color(pct))
+			# The readout is tinted by the damage zone: blue → green → yellow → orange → red as it climbs.
+			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
 			_stock_labels[i].text = "Stocks: %d" % _stocks[i]
-		if i < _percent_labels.size() and is_instance_valid(f) and f.definition != null:
-			# Name the readout panel after the fighter's card (parent VBox → name label is child 0).
-			var col: Node = _percent_labels[i].get_parent()
-			if col != null and col.get_child_count() > 0 and col.get_child(0) is Label:
-				(col.get_child(0) as Label).text = f.definition.card_name
+		if i < _name_labels.size() and f.definition != null:
+			_name_labels[i].text = f.definition.card_name
+		# Fill the portrait once (the card art doesn't change mid-match).
+		if i < _portraits.size() and f.definition != null and _portraits[i].texture == null:
+			var tex: Texture2D = CardDatabase.get_card_texture(f.definition.id)
+			if tex != null:
+				_portraits[i].texture = tex
+		if i < _shield_rows.size():
+			_update_shield_row(_shield_rows[i], f.shield_points(), f.shield_capacity())
 
 
-## White → yellow → orange as damage climbs (before the red-zone flip handled in _refresh_hud).
-func _percent_color(pct: float) -> Color:
-	var t: float = clampf(pct / 150.0, 0.0, 1.0)
-	return Color(1.0, lerpf(1.0, 0.55, t), lerpf(1.0, 0.2, t))
+## Draw the shield as `capacity` little squares, the first `lit` of them blue (current shield points) and
+## the rest a dim empty slot. The square widgets are (re)built only when the capacity changes (once, when
+## the fighter is first known); thereafter only their colour is updated.
+func _update_shield_row(row: HBoxContainer, lit: int, capacity: int) -> void:
+	if row.get_child_count() != capacity:
+		for c: Node in row.get_children():
+			row.remove_child(c)
+			c.queue_free()
+		for _j: int in capacity:
+			var sq := ColorRect.new()
+			sq.custom_minimum_size = Vector2(10.0, 10.0)
+			sq.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			row.add_child(sq)
+	for j: int in row.get_child_count():
+		var sq: Node = row.get_child(j)
+		if sq is ColorRect:
+			(sq as ColorRect).color = Color(0.32, 0.65, 1.0, 0.95) if j < lit else Color(0.18, 0.20, 0.28, 0.7)
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +354,10 @@ func apply_hitbox(attacker: IBFighter, world_pos: Vector3, radius: float, streng
 		if world_pos.distance_to(target) <= radius + 0.5:
 			f.take_hit(strength, element, knock_dir)
 			_flash_element(world_pos, element)
+			# Drop a red debug sphere where the hitbox connected (the stage is at world origin, so the
+			# hitbox world position is also its local position under the stage).
+			if _stage != null:
+				IBDebugFx.spawn_hit_marker(_stage, world_pos)
 
 
 ## A brief coloured note at the hit point (the bootstrap's stand-in for an element proc VFX).
@@ -438,10 +501,26 @@ func _show_pause_menu() -> void:
 	resume.pressed.connect(_resume_from_pause)
 	vb.add_child(resume)
 
+	# AI on/off toggle: when off the AI opponent idles and does nothing (a practice dummy).
+	var ai_toggle := CheckButton.new()
+	ai_toggle.text = "AI Opponent"
+	ai_toggle.button_pressed = _ai_enabled
+	ai_toggle.add_theme_font_size_override("font_size", 20)
+	ai_toggle.toggled.connect(_set_ai_enabled)
+	vb.add_child(ai_toggle)
+
 	var quit := _menu_button("Exit Match")
 	MenuStyle.style_exit_button(quit)
 	quit.pressed.connect(func() -> void: _emit_finished(false))
 	vb.add_child(quit)
+
+
+## Enable/disable the AI opponent (mirrored onto every non-player fighter). Off → the AI idles.
+func _set_ai_enabled(on: bool) -> void:
+	_ai_enabled = on
+	for f: IBFighter in _fighters:
+		if is_instance_valid(f) and not f.is_player:
+			f.ai_enabled = on
 
 
 func _resume_from_pause() -> void:

@@ -13,9 +13,11 @@ extends Node3D
 
 ## Collision layer bits (1-based as Godot's inspector shows them; the mask uses 0-based shifts below).
 ## Solid platforms live on layer 1; pass-through (soft) platforms on layer 2 so a fighter can mask them
-## out while jumping up and mask them in while falling.
+## out while jumping up and mask them in while falling. Fighters live on layer 3 and mask each other so
+## two bodies can crowd but never occupy the exact same space (a little overlap is still allowed).
 const LAYER_SOLID: int = 1 << 0
 const LAYER_PASS_THROUGH: int = 1 << 1
+const LAYER_FIGHTER: int = 1 << 2
 ## Fixed half-depth (Z) of every platform box — enough to read in 3D, thin enough to stay "2.5D".
 const PLATFORM_HALF_DEPTH: float = 1.2
 ## Thickness floor for a platform box so a hand-authored zero-height platform still has a collidable body.
