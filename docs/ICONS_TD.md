@@ -142,8 +142,11 @@ like any card-game creature) and runs the same resistance → shields → procs 
   tower and enforces **one of each Icon on the field at a time** (`has_tower_with_card`) — so the opener
   is exactly one tower, and the board caps at the 8 Icons in the roster. Selling (`placed_card_ids` drops
   it) refunds 50% of `paid_cost`, frees an Icon to redeploy, AND lowers the field count so the next
-  placement is cheaper again. Kills pay `TD_KILL_ESSENCE` (10) and wave clears pay the wave's reward,
-  both scaled up so income keeps pace with the escalating placement price.
+  placement is cheaper again. Kills pay a **per-kill bounty that scales every 10 waves**
+  (`TDEngine._kill_essence`): a **minion** pays `TD_MINION_KILL_ESSENCE_BASE` (1) and an **icon** (boss
+  creep) `TD_ICON_KILL_ESSENCE_BASE` (10), each stepping up per 10-wave block (+1 / +10) — so by wave 30
+  a minion pays 4 and an icon 40 (`TD_KILL_ESSENCE_BLOCK_WAVES` = 10, wave 10 is the first step). Wave
+  clears pay the wave's reward on top.
 - `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`) **fixed in DEFENSE
   stance**: its HP/shield are the defense-stance effective stats (the ward's `shield_modifier`, any
   DEFENSE `health_modifier`), and the wave's `hp_mult` scales **both HP and shield** so creeps get
