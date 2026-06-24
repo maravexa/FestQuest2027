@@ -318,6 +318,8 @@ func _resolve_tower_deck() -> Array[CardDefinition]:
 func _on_battle_finished(level_id: StringName, won: bool, stars: int) -> void:
 	if won:
 		IconsTDSaveManager.record_clear(level_id, stars)
+		# Re-evaluate achievements so a first campaign win pops its unlock immediately.
+		get_node("/root/AchievementMgr").check_all()
 	if _battle_instance:
 		_battle_instance.queue_free()
 		_battle_instance = null

@@ -26,7 +26,10 @@ const ROW_HEIGHT: int = 110
 ## `row_height` lets callers (e.g. the popup) size the row; it defaults to the list row height.
 ## `icon_texture` overrides the placeholder sword on the left — the unlock popup passes a card's
 ## art so a "profile picture unlocked" row showcases the actual picture; null keeps the sword.
-static func build(title: String, description: String, unlocked: bool, row_height: int = ROW_HEIGHT, icon_texture: Texture2D = null) -> Button:
+## `game_label`, when non-empty, adds a small gold-bordered mini-game badge to the right of the
+## title (the Achievements tab passes it so each row shows which mini-game it belongs to); the
+## unlock popup leaves it empty so its single-game notifications carry no badge.
+static func build(title: String, description: String, unlocked: bool, row_height: int = ROW_HEIGHT, icon_texture: Texture2D = null, game_label: String = "") -> Button:
 	var btn: Button = Button.new()
 	MenuStyle.style_menu_button(btn, 22, 0, row_height)
 	# style_menu_button shrink-centres the button; the rows fill the column width instead.
@@ -82,7 +85,20 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	title_lbl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	title_lbl.size_flags_stretch_ratio = 1.0
 	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_col.add_child(title_lbl)
+	# With a mini-game badge, the title shares its line with the badge: wrap both in an HBox that
+	# takes the title's place (and its top-third stretch). Without one, the title sits alone as before.
+	if game_label != "":
+		var title_row: HBoxContainer = HBoxContainer.new()
+		title_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		title_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		title_row.size_flags_stretch_ratio = 1.0
+		title_row.add_theme_constant_override("separation", 10)
+		title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title_row.add_child(title_lbl)
+		title_row.add_child(_build_game_badge(game_label))
+		text_col.add_child(title_row)
+	else:
+		text_col.add_child(title_lbl)
 
 	var desc_lbl: Label = Label.new()
 	desc_lbl.text = description
@@ -96,6 +112,32 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	text_col.add_child(desc_lbl)
 
 	return btn
+
+## Builds the small mini-game badge shown to the right of an achievement's title on the
+## Achievements tab: the mini-game's name in gold inside a gold-bordered pill. Mouse-transparent
+## and shrink-centred so it sits cleanly on the title line without stealing the row's hover.
+static func _build_game_badge(game_label: String) -> Control:
+	var badge: PanelContainer = PanelContainer.new()
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.16, 0.16, 0.22, 0.9)
+	style.border_color = HIGHLIGHT_GOLD
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 10
+	style.content_margin_right = 10
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
+	badge.add_theme_stylebox_override("panel", style)
+
+	var lbl: Label = Label.new()
+	lbl.text = game_label
+	lbl.add_theme_font_size_override("font_size", 16)
+	lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(lbl)
+	return badge
 
 ## Recolours every state's border to gold so an unlocked row's whole border reads gold, while
 ## keeping the shared menu-button fill/hover behaviour underneath.
