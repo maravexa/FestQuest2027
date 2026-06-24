@@ -43,12 +43,17 @@ func build(map_def: IAMapDef, player_card: CardDefinition, dummy_cards: Array, g
 # ---------------------------------------------------------------------------
 
 func _build_environment() -> void:
-	# A single directional light + ambient so the flat models are visible without shadows (budget: sun
-	# shadows stay disabled by default).
+	# A single directional sun. Basic shadows are ON here — an explicit opt-in for the arena (the global
+	# default stays off per the scene budget). A single orthogonal cascade over a short distance keeps
+	# the cost trivial for this small land-only arena while grounding the operatives with a cast shadow.
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(40.0), 0.0)
 	sun.light_energy = 1.1
-	sun.shadow_enabled = false
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL  # cheapest single-split cascade
+	sun.directional_shadow_max_distance = 55.0
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
 	add_child(sun)
 
 	var env := WorldEnvironment.new()
@@ -109,7 +114,8 @@ func _build_cover_box(pos: Vector3, box_size: Vector3) -> void:
 	mat.albedo_color = Color(0.40, 0.42, 0.46)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Cover casts a shadow too (basic shadows are enabled for the arena); a 12-tri box is cheap to cast.
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	body.add_child(mi)
 
 	var shape := BoxShape3D.new()
