@@ -19,12 +19,18 @@ signal resumed
 signal quit_requested
 
 var _context: StringName = &""
+## The mini-game id derived from the context prefix (e.g. "tcg_play" → "tcg"), used to scope the
+## Settings popup to this game. &"" when the context isn't a managed mini-game (Settings is hidden).
+var _game: StringName = &""
 var _panel: PanelContainer
 var _title_label: Label
 var _resume_btn: Button
+var _settings_btn: Button
 var _theme_btn: Button
 var _objects_btn: Button
 var _quit_btn: Button
+## The per-game Settings popup while it is open (Controls / Audio / Video), else null.
+var _settings_popup: MiniGameSettingsPopup = null
 
 
 func _init() -> void:
@@ -68,6 +74,11 @@ func _build_ui() -> void:
 	_resume_btn = _make_button(vbox, "Resume")
 	_resume_btn.pressed.connect(_on_resume)
 
+	# Per-game Controls / Audio / Video settings. Hidden until setup() resolves a managed mini-game.
+	_settings_btn = _make_button(vbox, "Settings")
+	_settings_btn.pressed.connect(_on_settings)
+	_settings_btn.visible = false
+
 	_theme_btn = _make_button(vbox, "Theme")
 	_theme_btn.pressed.connect(_on_theme)
 
@@ -94,11 +105,28 @@ func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool 
 	_context = context_id
 	_quit_btn.text = quit_label
 	_quit_btn.visible = show_quit
+	# The context's prefix is the mini-game id ("tcg_play" → "tcg"). Show Settings only when that
+	# game actually has settings registered, so a context without a settings slice hides the button.
+	_game = StringName(str(context_id).get_slice("_", 0))
+	_settings_btn.visible = MiniGameSettings.has_game(_game)
 
 
 func _on_resume() -> void:
 	resumed.emit()
 	queue_free()
+
+
+## Opens the per-game Settings popup (Controls / Audio / Video) over the pause panel, scoped to this
+## mini-game. It floats on top of this overlay and runs while the tree is paused; this overlay stays
+## underneath. Reuses the existing popup if it is somehow still around.
+func _on_settings() -> void:
+	if _settings_popup != null and is_instance_valid(_settings_popup):
+		return
+	var popup := MiniGameSettingsPopup.new()
+	popup.closed.connect(func() -> void: _settings_popup = null)
+	add_child(popup)
+	popup.open(_game)
+	_settings_popup = popup
 
 
 func _on_theme() -> void:
@@ -120,6 +148,10 @@ func _on_quit() -> void:
 ## (Hosts additionally guard their Esc handler while an overlay is open — see the play
 ## controllers — which covers the _input phase that runs before this _unhandled_input.)
 func _unhandled_input(event: InputEvent) -> void:
+	# While the Settings popup is open it consumes Esc itself (in _input, before this runs), so this
+	# guard is just belt-and-braces: never resume out from under an open popup.
+	if _settings_popup != null and is_instance_valid(_settings_popup):
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		accept_event()
 		_on_resume()
