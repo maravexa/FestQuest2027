@@ -1,0 +1,183 @@
+[gd_resource type="Resource" script_class="EIFactionDef" format=3]
+
+[ext_resource type="Script" path="res://empire_icon/types/ei_research_item.gd" id="1_uhtko"]
+[ext_resource type="Script" path="res://empire_icon/types/ei_research_effect.gd" id="2_2t377"]
+[ext_resource type="Script" path="res://empire_icon/types/ei_faction_def.gd" id="3_an108"]
+
+[sub_resource type="Resource" id="Resource_hnmca"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l1_1"
+building_id = &"command_center"
+display_name = "Health Poison"
+source = 1
+source_card_id = &"sl_health_poison"
+
+[sub_resource type="Resource" id="Resource_4v734"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_xg7rc"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l1_2"
+building_id = &"command_center"
+display_name = "Eclipse"
+source = 2
+source_card_id = &"sl_special_eclipse"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_4v734")])
+
+[sub_resource type="Resource" id="Resource_7cw4o"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_5mv5f"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l1_3"
+building_id = &"command_center"
+display_name = "Fog of War"
+source = 2
+source_card_id = &"sl_special_fog_of_war"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_7cw4o")])
+
+[sub_resource type="Resource" id="Resource_2c3uy"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_anlqm"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l2_1"
+building_id = &"command_center"
+building_level = 2
+display_name = "Poison Cloud"
+source = 2
+source_card_id = &"sl_special_poison_cloud"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_2c3uy")])
+
+[sub_resource type="Resource" id="Resource_8ypq0"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_1h6sm"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l2_2"
+building_id = &"command_center"
+building_level = 2
+display_name = "Assassinate"
+source = 2
+source_card_id = &"sl_special_assassinate"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_8ypq0")])
+
+[sub_resource type="Resource" id="Resource_qlear"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_mqxty"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l3_1"
+building_id = &"command_center"
+building_level = 3
+display_name = "Blood Ritual"
+source = 2
+source_card_id = &"sl_special_blood_ritual"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_qlear")])
+
+[sub_resource type="Resource" id="Resource_febym"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_uo36e"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l3_2"
+building_id = &"command_center"
+building_level = 3
+display_name = "Grave Robbing"
+source = 2
+source_card_id = &"sl_special_grave_robbing"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_febym")])
+
+[sub_resource type="Resource" id="Resource_swu3g"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_43ali"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l4_1"
+building_id = &"command_center"
+building_level = 4
+display_name = "Steal"
+source = 2
+source_card_id = &"sl_special_steal"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_swu3g")])
+
+[sub_resource type="Resource" id="Resource_hbebe"]
+script = ExtResource("2_2t377")
+effect_type = 17
+
+[sub_resource type="Resource" id="Resource_q54fn"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_command_center_l4_2"
+building_id = &"command_center"
+building_level = 4
+display_name = "Necromancy"
+source = 2
+source_card_id = &"sl_special_necromancy"
+effects = Array[ExtResource("2_2t377")]([SubResource("Resource_hbebe")])
+
+[sub_resource type="Resource" id="Resource_sys58"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_barracks_l2_1"
+building_id = &"barracks"
+building_level = 2
+display_name = "Bone Shield"
+source = 1
+source_card_id = &"sl_bone_shield"
+
+[sub_resource type="Resource" id="Resource_v1as5"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_barracks_l2_2"
+building_id = &"barracks"
+building_level = 2
+display_name = "Pirate Cutlass"
+source = 1
+source_card_id = &"sl_pirate_cutlass"
+
+[sub_resource type="Resource" id="Resource_8di4o"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_barracks_l2_3"
+building_id = &"barracks"
+building_level = 2
+display_name = "Poison Knives"
+source = 1
+source_card_id = &"sl_poison_knives"
+
+[sub_resource type="Resource" id="Resource_hqiwh"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_barracks_l2_4"
+building_id = &"barracks"
+building_level = 2
+display_name = "Ring of Shadows"
+source = 1
+source_card_id = &"sl_ring_of_shadows"
+
+[sub_resource type="Resource" id="Resource_n5e4i"]
+script = ExtResource("1_uhtko")
+id = &"res_shadow_legion_barracks_l2_5"
+building_id = &"barracks"
+building_level = 2
+display_name = "Shadow Cloak"
+source = 1
+source_card_id = &"sl_shadow_cloak"
+
+[resource]
+script = ExtResource("3_an108")
+faction = 5
+display_name = "Shadow Legion"
+fill_color = Color(0.133, 0.133, 0.133, 1)
+secondary_color = Color(0.733, 0.733, 0.733, 1)
+edge_color = Color(0.075, 0.078, 0.086, 1)
+art_code = "TF"
+building_names = {
+"barracks": "Smugglers' Den",
+"camp": "Bandit Camp",
+"outpost": "Pirate Outpost"
+}
+research_items = Array[ExtResource("1_uhtko")]([SubResource("Resource_hnmca"), SubResource("Resource_xg7rc"), SubResource("Resource_5mv5f"), SubResource("Resource_anlqm"), SubResource("Resource_1h6sm"), SubResource("Resource_mqxty"), SubResource("Resource_uo36e"), SubResource("Resource_43ali"), SubResource("Resource_q54fn"), SubResource("Resource_sys58"), SubResource("Resource_v1as5"), SubResource("Resource_8di4o"), SubResource("Resource_hqiwh"), SubResource("Resource_n5e4i")])

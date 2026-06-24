@@ -3,12 +3,12 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_8361h"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/creatures/Fox.glb" id="3_k5rqc"]
 
 [sub_resource type="Resource" id="Resource_k5rqc"]
 script = ExtResource("1_8361h")
-focal_point = Vector2(0.38529956, 0.4516)
-zoom = 1.1
+focal_point = Vector2(0.36183718, 0.43313444)
+zoom = 1.3
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -47,6 +47,6 @@ class_ability = SubResource("CardAbility_3")
 unlock_source = &"il_lucy_furr"
 creature_tag = &"il_lucy_furr"
 art_focus = SubResource("Resource_k5rqc")
+model_scene = ExtResource("3_k5rqc")
 flavor_text = "Empress Rachel's Personal War Kitty. Can be launched by trebuchets unharmed."
 original_csv_id = "2"
-model_scene = ExtResource("3_superhero_model")

@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="CharacterDef" format=3]
+
+[ext_resource type="Script" path="res://shared/types/character_def.gd" id="1_krcby"]
+
+[resource]
+script = ExtResource("1_krcby")
+id = &"demontwink"
+display_name = "DemonTwink1"
+description = "Morph-target base body — full BUILD sliders. Requires body_v1.glb (see tools/blender/export_body_v1.py)."
+base_id = &"makehuman"
+cosmetics = {
+"body_age": 0.5,
+"body_arm": 0.5,
+"body_bust": 1.0,
+"body_chest": 0.75,
+"body_height": 0.5,
+"body_hips": 0.5,
+"body_leg": 0.5,
+"body_masc": 1.0,
+"body_muscle": 0.5,
+"body_scale": 0.5,
+"body_shoulders": 0.74,
+"body_weight": 0.5,
+"brows": &"default",
+"eth_african": 0.0,
+"eth_asian": 0.0,
+"eth_caucasian": 0.0,
+"eye_color": 1,
+"eye_color_hex": "#000000",
+"eye_style": &"human",
+"face_brow_height": 0.5,
+"face_brow_width": 0.5,
+"face_cheek": 0.5,
+"face_chin_length": 0.5,
+"face_ear_pointiness": 0.0,
+"face_ear_size": 0.5,
+"face_eye_size": 0.5,
+"face_eye_spacing": 0.5,
+"face_jaw_width": 0.5,
+"face_lip_fullness": 0.5,
+"face_mouth_width": 0.5,
+"face_nose_length": 0.5,
+"face_nose_width": 0.5,
+"hair": &"short",
+"hair_color": 3,
+"hair_color_hex": "#000000",
+"skin": 4,
+"skin_hex": "#660000"
+}
