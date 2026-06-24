@@ -155,6 +155,12 @@ SWIM, SWIM_IDLE, SIT, ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INT
 `set_loop_action`. They resolve to the UAL clips the Universal Base rig carries; a rig lacking them
 just skips that action (CHOP/GATHER/BUILD have no fallback; THROW degrades to the rig's ATTACK clip).
 
+The Icon Brawl platform fighter appends five more one-shots: `PUNCH_JAB` / `PUNCH_CROSS` (the alternating
+neutral jab), `MELEE_HOOK` / `MELEE_HOOK_REC` (the committed heavy swing + its recovery beat) and
+`HIT_CHEST` (the stagger when struck mid-hook). They match a boxing / melee clip pack by base name and
+otherwise fall back to the generic attack / hit clips (`MELEE_HOOK_REC` has no fallback, like jump/fall —
+the fighter's own timer paces the recovery). See `docs/ICON_BRAWL_ARENA.md` → "Phase 3".
+
 ---
 
 ## 4. Overworld integration (third-person player)

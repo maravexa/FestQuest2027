@@ -62,6 +62,17 @@ const BUILD: StringName = &"build"
 ## worker carries resources. Resolves to the Quaternius UAL "Walk_Carry_Loop"; a rig without it falls
 ## back to the ordinary WALK clip (so carrying still reads as a normal walk).
 const CARRY: StringName = &"carry"
+# Platform-fighter (Icon Brawl) attack one-shots. The neutral light attack alternates PUNCH_JAB →
+# PUNCH_CROSS (a two-hit boxing combo); the heavy attack is a committed MELEE_HOOK followed by a
+# MELEE_HOOK_REC recovery; HIT_CHEST is the stagger played when a fighter is struck mid-hook. They
+# resolve to a boxing / melee clip pack when the rig carries one, else fall back to the generic
+# attack / hit clips (so a fighter on the shipped rig still reads). MELEE_HOOK_REC has no fallback —
+# a rig without a recovery clip simply holds (the fighter's own timer still paces the recovery).
+const PUNCH_JAB: StringName = &"punch_jab"
+const PUNCH_CROSS: StringName = &"punch_cross"
+const MELEE_HOOK: StringName = &"melee_hook"
+const MELEE_HOOK_REC: StringName = &"melee_hook_rec"
+const HIT_CHEST: StringName = &"hit_chest"
 
 ## All logical states, in a stable order — used by the animator to build its resolved table.
 const ALL_STATES: Array[StringName] = [
@@ -70,6 +81,7 @@ const ALL_STATES: Array[StringName] = [
 	SWIM, SWIM_IDLE, SIT,
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
 	THROW, CHOP, GATHER, BUILD, CARRY,
+	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST,
 ]
 
 ## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
@@ -123,6 +135,15 @@ const _CANDIDATES: Dictionary = {
 	&"build":        ["fixing_kneeling", "build", "building", "construct", "repair", "hammer", "kneeling"],
 	# Carry-walk: the UAL "Walk_Carry_Loop" pinned first, then generic synonyms for other rigs.
 	&"carry":        ["walk_carry_loop", "carry_walk", "walk_carry", "carrying", "carry_loop", "carry", "pack_walk", "haul"],
+	# Icon Brawl boxing / melee clips. The exact base-name pass tries every keyword before any substring
+	# match, so the spaced / underscored variants the user authored ("Punch Jab", "Melee Hook Rec", …)
+	# pin their intended clip; "melee hook rec" is listed before the bare "hook" so the recovery clip is
+	# never grabbed by MELEE_HOOK and vice-versa.
+	&"punch_jab":      ["punch jab", "punch_jab", "jab"],
+	&"punch_cross":    ["punch cross", "punch_cross", "cross punch", "cross"],
+	&"melee_hook":     ["melee hook", "melee_hook", "hook punch", "hook"],
+	&"melee_hook_rec": ["melee hook rec", "melee_hook_rec", "melee hook recovery", "hook recovery", "hook rec"],
+	&"hit_chest":      ["hit chest", "hit_chest", "hitchest", "chest hit"],
 }
 
 ## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
@@ -148,6 +169,14 @@ const _FALLBACK: Dictionary = {
 	&"throw": &"attack",
 	# A carried load degrades to the ordinary WALK clip on a rig without a dedicated carry-walk clip.
 	&"carry": &"walk",
+	# Icon Brawl punches degrade to the generic attack clips; the chest stagger to the generic hit
+	# reaction — so a fighter on the shipped Quaternius rig (no boxing pack) still swings and flinches.
+	&"punch_jab": &"attack",
+	&"punch_cross": &"attack_2",
+	&"melee_hook": &"attack_2",
+	&"hit_chest": &"hit",
+	# melee_hook_rec deliberately has NO fallback (like jump / fall / roll): a rig without a recovery
+	# clip just holds its pose while the fighter's own phase timer paces the recovery beat.
 	# jump / fall / land / roll / hit / death / wave / interact / chop / gather / build deliberately
 	# have NO fallback: if the rig lacks them the action is simply not played rather than mimicked by
 	# a wrong clip (a worker just keeps its idle pose while it harvests / builds).
