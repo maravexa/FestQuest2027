@@ -1,12 +1,30 @@
 ## ProfileAchievementsPanel — the Achievements tab of the Player Profile screen, extracted from
 ## PlayerProfileController. A self-building Control that renders a scrolling list of achievement rows
-## (via the shared AchievementButton): each carries its icon, an all-caps title, and how to unlock
-## it. Unlocked rows read gold (title + border); locked rows read white-on-grey.
+## (via the shared AchievementButton): each carries its icon, an all-caps title, a mini-game badge,
+## and how to unlock it. Unlocked rows read gold (title + border); locked rows read white-on-grey.
 ##
-## Read-only: it resolves AchievementMgr via the same /root/ lookup the host uses (in _ready, once
-## it's in the tree), re-checks unlocks on open, and builds rows. No state, no signals.
+## A filter-tab bar across the top scopes the list to one mini-game (Icons & Minions, Icons TD, Empire
+## Icon, Icon Arena, Icon Brawl) or to "All". The tabs and per-row badges come from AchievementMgr's
+## game taxonomy (game_for / get_game_label / get_game_order), so adding a mini-game's achievements
+## needs no change here.
+##
+## Read-only against AchievementMgr (resolved via the same /root/ lookup the host uses), re-checks
+## unlocks on open, and rebuilds the list when the active filter changes.
 class_name ProfileAchievementsPanel
 extends Control
+
+## Gold used for the active filter tab's text (mirrors the profile sub-tab bar's selected colour).
+const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
+
+## Synthetic filter id for the "All" tab (not a real GAME_* id) — shows every mini-game's roster.
+const FILTER_ALL: StringName = &"all"
+
+## Active filter: FILTER_ALL or one of AchievementMgr's GAME_* ids.
+var _filter: StringName = FILTER_ALL
+## The VBox the achievement rows are rebuilt into when the filter changes.
+var _list_column: VBoxContainer = null
+## filter id (FILTER_ALL / GAME_* ) -> its tab Button, so _update_tab_colours can recolour them.
+var _tab_buttons: Dictionary = {}
 
 ## Reach AchievementMgr through the scene tree rather than its global autoload identifier (its cyclic
 ## ProfileMgr-cluster dependency makes the compile-time global resolve non-deterministically). The
@@ -15,12 +33,21 @@ func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
 
 func _ready() -> void:
-	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is
-	# disabled so the rows stretch to the tab width (matching the Stats tab).
+	var root: VBoxContainer = VBoxContainer.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 12)
+	add_child(root)
+
+	# Filter tabs across the top (All + one per mini-game), then the scrolling row list beneath.
+	root.add_child(_build_filter_bar())
+
+	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is disabled
+	# so the rows stretch to the tab width (matching the Stats tab).
 	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
+	root.add_child(scroll)
 
 	var margin: MarginContainer = MarginContainer.new()
 	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -29,18 +56,79 @@ func _ready() -> void:
 	margin.add_theme_constant_override("margin_bottom", 24)
 	scroll.add_child(margin)
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override("separation", 14)
-	margin.add_child(column)
+	_list_column = VBoxContainer.new()
+	_list_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list_column.add_theme_constant_override("separation", 14)
+	margin.add_child(_list_column)
 
-	# Re-check unlocks on open so anything newly earned this session reads as unlocked, then
-	# render each roster entry with its locked/unlocked styling (gold title + gold border once
-	# unlocked, white title + grey border while still locked).
+	# Re-check unlocks on open so anything newly earned this session (e.g. a fresh mini-game win)
+	# reads as unlocked, then render the active filter's rows.
 	_achievements().check_all()
+	_rebuild_list()
+	_update_tab_colours()
+
+## Builds the horizontal filter-tab bar: an "All" tab followed by one tab per mini-game, in
+## AchievementMgr's display order. Wrapped in a horizontal ScrollContainer so the row of tabs scrolls
+## rather than overflowing at narrow widths.
+func _build_filter_bar() -> Control:
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 54)
+
+	var bar: HBoxContainer = HBoxContainer.new()
+	bar.add_theme_constant_override("separation", 10)
+	scroll.add_child(bar)
+
+	_tab_buttons.clear()
+	var filters: Array[StringName] = [FILTER_ALL]
+	filters.append_array(_achievements().get_game_order())
+	for f: StringName in filters:
+		var btn: Button = Button.new()
+		btn.text = "All" if f == FILTER_ALL else _achievements().get_game_label(f)
+		btn.focus_mode = Control.FOCUS_NONE
+		# Shared menu-button shape (grey fill + grey border), sized to match the profile sub-tabs.
+		MenuStyle.style_menu_button(btn, 18, 0, 44)
+		btn.clip_text = true
+		btn.add_theme_constant_override("outline_size", 3)
+		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+		var key: StringName = f
+		btn.pressed.connect(func() -> void: _set_filter(key))
+		_tab_buttons[f] = btn
+		bar.add_child(btn)
+	return scroll
+
+## Switches the active mini-game filter and rebuilds the list. No-op when the filter is unchanged.
+func _set_filter(f: StringName) -> void:
+	if f == _filter:
+		return
+	_filter = f
+	_rebuild_list()
+	_update_tab_colours()
+
+## Clears and rebuilds the row list for the active filter. Each roster entry whose mini-game matches
+## the filter (every entry under FILTER_ALL) becomes one AchievementButton row carrying its bespoke
+## photo (null keeps the placeholder sword), locked/unlocked styling, and its mini-game badge.
+func _rebuild_list() -> void:
+	for child: Node in _list_column.get_children():
+		child.queue_free()
 	for entry: Dictionary in _achievements().get_roster():
+		var game: StringName = _achievements().game_for(entry["id"])
+		if _filter != FILTER_ALL and game != _filter:
+			continue
 		var unlocked: bool = _achievements().is_unlocked(entry["id"])
-		# Show the achievement's bespoke photo where one exists (null keeps the placeholder sword).
 		var icon: Texture2D = _achievements().get_icon_texture(entry["id"])
-		column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked, \
-			AchievementButton.ROW_HEIGHT, icon))
+		var label: String = _achievements().get_game_label(game)
+		_list_column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked, \
+			AchievementButton.ROW_HEIGHT, icon, label))
+
+## Recolours the filter tabs so the active one reads gold and the rest light grey, matching the
+## profile sub-tab bar's selected/idle treatment.
+func _update_tab_colours() -> void:
+	for f: Variant in _tab_buttons:
+		var active: bool = (f == _filter)
+		var btn: Button = _tab_buttons[f]
+		var colour: Color = HIGHLIGHT_GOLD if active else Color(0.78, 0.78, 0.82)
+		btn.add_theme_color_override("font_color", colour)
+		btn.add_theme_color_override("font_hover_color", HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
+		btn.add_theme_color_override("font_pressed_color", colour)

@@ -242,6 +242,9 @@ func _start_match(config: Dictionary) -> void:
 
 func _on_match_finished(stage_id: StringName, won: bool) -> void:
 	IconBrawlSaveManager.record_result(stage_id, won)
+	if won:
+		# Re-evaluate achievements so a first campaign win pops its unlock immediately.
+		get_node("/root/AchievementMgr").check_all()
 	if _match_instance != null:
 		_match_instance.queue_free()
 		_match_instance = null

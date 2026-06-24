@@ -75,6 +75,35 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards", "icon": "achievement_i_like_my_cards_rare.png"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards", "icon": "achievement_collector_exotica.png"},
 	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card", "icon": "achievement_card_collector.png"},
+	# --- Other mini-games. Tagged with a "game" id so the Achievements tab can filter by mini-game and
+	# badge each row. Roster entries WITHOUT a "game" field default to GAME_ICONS_TCG (see game_for). ---
+	{"id": &"td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": &"icons_td"},
+	{"id": &"empire_campaign_win", "title": "Conqueror", "description": "Win a campaign match in Empire Icon", "game": &"empire_icon"},
+	{"id": &"arena_campaign_win", "title": "First Frag", "description": "Win a campaign match in Icon Arena", "game": &"icon_arena"},
+	{"id": &"brawl_campaign_win", "title": "Last One Standing", "description": "Win a campaign match in Icon Brawl", "game": &"icon_brawl"},
+]
+
+## Mini-game ids that tag a roster entry's `game` field. The Achievements tab filters by these and
+## badges each row with the matching GAME_LABELS name. Icons & Minions (the original roster) is the
+## default game for any entry without an explicit `game` field, so those entries stay untouched.
+const GAME_ICONS_TCG: StringName = &"icons_tcg"
+const GAME_ICONS_TD: StringName = &"icons_td"
+const GAME_EMPIRE_ICON: StringName = &"empire_icon"
+const GAME_ICON_ARENA: StringName = &"icon_arena"
+const GAME_ICON_BRAWL: StringName = &"icon_brawl"
+
+## Display name shown on each mini-game's filter tab and on the per-row badge.
+const GAME_LABELS: Dictionary = {
+	GAME_ICONS_TCG: "Icons & Minions",
+	GAME_ICONS_TD: "Icons TD",
+	GAME_EMPIRE_ICON: "Empire Icon",
+	GAME_ICON_ARENA: "Icon Arena",
+	GAME_ICON_BRAWL: "Icon Brawl",
+}
+
+## Display order of the mini-game filter tabs (the synthetic "All" tab is prepended by the panel).
+const GAME_ORDER: Array[StringName] = [
+	GAME_ICONS_TCG, GAME_ICONS_TD, GAME_EMPIRE_ICON, GAME_ICON_ARENA, GAME_ICON_BRAWL,
 ]
 
 ## Campaign wins required against a single faction to earn that faction's "FactionBeat" achievement.
@@ -108,6 +137,20 @@ func _collection() -> Node:
 
 func _card_db() -> Node:
 	return get_node("/root/CardDatabase")
+
+# The per-mini-game save managers back the "win a campaign match" achievements. Each is registered
+# before this autoload, so the /root/ lookups always resolve (matching the StatsMgr access above).
+func _td_save() -> Node:
+	return get_node("/root/IconsTDSaveManager")
+
+func _empire_save() -> Node:
+	return get_node("/root/EmpireIconSaveManager")
+
+func _arena_save() -> Node:
+	return get_node("/root/IconArenaSaveManager")
+
+func _brawl_save() -> Node:
+	return get_node("/root/IconBrawlSaveManager")
 
 ## Clears unlocked achievements for a freshly created (or deleted) profile and persists the
 ## empty state. Called by ProfileMgr.
@@ -153,6 +196,21 @@ func get_icon_texture(id: StringName) -> Texture2D:
 	if not ResourceLoader.exists(path):
 		return null
 	return load(path) as Texture2D
+
+## The mini-game an achievement belongs to (one of the GAME_* ids). Entries without an explicit
+## `game` field are original Icons & Minions achievements, so they default to GAME_ICONS_TCG.
+## Safe for unknown ids (returns GAME_ICONS_TCG).
+func game_for(id: StringName) -> StringName:
+	return StringName(str(_roster_entry(id).get("game", GAME_ICONS_TCG)))
+
+## Human-readable label for a mini-game id, used by the Achievements tab's filter tabs and the
+## per-row badge. Unknown ids fall back to GAME_ICONS_TCG's label.
+func get_game_label(game: StringName) -> String:
+	return str(GAME_LABELS.get(game, GAME_LABELS[GAME_ICONS_TCG]))
+
+## Display order of the mini-game filter tabs. Copy, safe to mutate.
+func get_game_order() -> Array[StringName]:
+	return GAME_ORDER.duplicate()
 
 ## The roster entry with the given id, or an empty dictionary when no such achievement exists.
 func _roster_entry(id: StringName) -> Dictionary:
@@ -314,6 +372,15 @@ func _is_condition_met(id: StringName) -> bool:
 			return _faction_wins(Constants.GuildFaction.GOURMET_GUILD) >= FACTION_BEAT_WINS
 		&"faction_beat_shadow_legion":
 			return _faction_wins(Constants.GuildFaction.SHADOW_LEGION) >= FACTION_BEAT_WINS
+		&"td_campaign_win":
+			# A cleared IconsTD level is a won campaign match.
+			return _td_save().get_cleared_count() >= 1
+		&"empire_campaign_win":
+			return _empire_save().get_wins() >= 1
+		&"arena_campaign_win":
+			return _arena_save().get_wins() >= 1
+		&"brawl_campaign_win":
+			return _brawl_save().get_wins() >= 1
 	return false
 
 ## Campaign wins the player has tallied against one faction this profile (GuildFaction enum int →
