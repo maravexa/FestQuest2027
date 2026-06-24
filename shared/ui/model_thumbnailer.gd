@@ -1,4 +1,6 @@
-## ModelThumbnailer — renders a 3D model file (.glb / .gltf) to a flat ImageTexture for thumbnail grids.
+## ModelThumbnailer — renders a 3D model to a flat ImageTexture for thumbnail grids, either from a model
+## FILE (.glb / .gltf, via request) or from a Node3D BUILT on demand (via request_built — e.g. a
+## character assembled from cosmetics, which has no file path).
 ##
 ## The AssetPickerGrid can LIST 3D models, but a GLB loads as a PackedScene (not a Texture2D), so model
 ## cells would otherwise render blank. This fills that gap the way Empire Icon's build-button thumbnails
@@ -14,6 +16,7 @@
 ## Usage:
 ##   var t := ModelThumbnailer.new(); add_child(t)
 ##   t.request("res://…/foo.glb", func(tex): if tex: button.icon = tex)
+##   t.request_built("character:hero", func(): return build_character(), func(tex): if tex: button.icon = tex)
 class_name ModelThumbnailer
 extends Node
 
@@ -28,7 +31,7 @@ static var _cache: Dictionary = {}
 var _viewport: SubViewport = null
 var _cam: Camera3D = null
 var _root: Node3D = null
-var _queue: Array[Dictionary] = []  # {path, cb}
+var _queue: Array[Dictionary] = []  # {key: String, make: Callable -> Node3D, cb: Callable}
 var _busy: bool = false
 
 
@@ -45,7 +48,23 @@ func request(path: String, cb: Callable) -> void:
 	if _cache.has(path):
 		cb.call(_cache[path])
 		return
-	_queue.append({"path": path, "cb": cb})
+	var p: String = path
+	_queue.append({"key": path, "make": func() -> Node3D: return _instance_model(p), "cb": cb})
+	_drain()
+
+
+## Like request(), but for a model that has no source file — a Node3D BUILT on demand (e.g. a character
+## assembled from cosmetics via the avatar pipeline). `key` namespaces the render cache (pass a stable
+## per-model string); `build` is invoked once on a cache miss to produce the node to render. Same
+## render-once / read-back / free / cache flow as the path-based request.
+func request_built(key: String, build: Callable, cb: Callable) -> void:
+	if key == "" or not build.is_valid():
+		cb.call(null)
+		return
+	if _cache.has(key):
+		cb.call(_cache[key])
+		return
+	_queue.append({"key": key, "make": build, "cb": cb})
 	_drain()
 
 
@@ -91,12 +110,15 @@ func _drain() -> void:
 
 
 func _render_job(job: Dictionary) -> void:
-	var path: String = job["path"]
+	var key: String = job["key"]
 	var cb: Callable = job["cb"]
-	if _cache.has(path):
-		_finish(cb, _cache[path])
+	if _cache.has(key):
+		_finish(cb, _cache[key])
 		return
-	var model: Node3D = _instance_model(path)
+	var maker: Callable = job["make"]
+	var model: Node3D = null
+	if maker.is_valid():
+		model = maker.call() as Node3D
 	if model == null:
 		_finish(cb, null)
 		return
@@ -112,7 +134,7 @@ func _render_job(job: Dictionary) -> void:
 	var img: Image = _viewport.get_texture().get_image()
 	if img != null:
 		tex = ImageTexture.create_from_image(img)
-		_cache[path] = tex
+		_cache[key] = tex
 	if is_instance_valid(model):
 		model.queue_free()
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED

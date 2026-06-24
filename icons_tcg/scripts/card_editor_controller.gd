@@ -427,8 +427,8 @@ func _setup_editor_panel(parent: HBoxContainer) -> void:
 ## ASSETS panel — the static 2D/3D selector that replaced the old card-click mode switching. Row 1 is
 ## two side-by-side selectable boxes: the Crop Framing editor (labelled "2D") on the left and the 3D
 ## object turntable (labelled "3D") on the right. Row 2 is the shared AssetPickerGrid, which loads card
-## art when the 2D box is active and 3D-model thumbnails when the 3D box is active. Clicking a box (or
-## its header) selects which the grid shows; clicking a grid cell assigns it to the card.
+## art when the 2D box is active and Save-to-Core character thumbnails when the 3D box is active. Clicking
+## a box (or its header) selects which the grid shows; clicking a grid cell assigns it to the card.
 func _build_assets_panel(parent: Control) -> void:
 	_mode_assets = VBoxContainer.new()
 	_mode_assets.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -447,8 +447,8 @@ func _build_assets_panel(parent: Control) -> void:
 	_box_2d = _make_asset_box("2D — Card Art", boxes, 0)
 	_setup_focus_editor(_box_2d_body)
 
-	# 3D box — header + the turntable viewer.
-	_box_3d = _make_asset_box("3D — Object", boxes, 1)
+	# 3D box — header + the turntable viewer. Lists the developer's Save-to-Core characters.
+	_box_3d = _make_asset_box("3D — Character", boxes, 1)
 	_build_card3d_viewer(_box_3d_body)
 
 	# Row 2 — the shared asset grid, wrapped in a vertical ScrollContainer so the mouse wheel scrolls
@@ -579,8 +579,11 @@ func _set_asset_mode(mode: int) -> void:
 				[AssetCatalog.AssetType.CARD, AssetCatalog.AssetType.IMAGE], [], true,
 				_custom_art_dir(), "card_art", AssetCatalog.AssetType.IMAGE)
 		else:
-			# 3D objects: every GLB/GLTF in the project, rendered to thumbnails by ModelThumbnailer.
-			_asset_grid.configure_catalog([AssetCatalog.AssetType.MODEL], [], false)
+			# 3D objects: ONLY the developer's Save-to-Core characters (CharacterDef .tres under
+			# res://shared/data/characters/), each rendered to a thumbnail by building it through the
+			# avatar pipeline. NOT raw GLBs (witch.glb, suit.glb, hairstyles, …) — a card maps to a
+			# saved character via model_character_id, not an arbitrary mesh.
+			_asset_grid.configure_catalog([AssetCatalog.AssetType.CHARACTER], [], false)
 	# Both the 2D and 3D boxes are visible together in the ASSETS panel, so the 3D box stays LIVE
 	# (rendering the current card's model) whenever ASSETS is shown — not only when it is the active
 	# selection. That is what lets a card load refresh the 3D object even though the 2D box is the
@@ -614,7 +617,8 @@ func _apply_asset_box_interactivity() -> void:
 	if _box_3d_catcher != null:
 		_box_3d_catcher.mouse_filter = Control.MOUSE_FILTER_IGNORE if _asset_mode == 1 else Control.MOUSE_FILTER_STOP
 
-## A grid cell was chosen: in 2D it becomes the card's art; in 3D it becomes the card's model_scene.
+## A grid cell was chosen: in 2D it becomes the card's art; in 3D (a Save-to-Core character) it becomes
+## the card's model_character_id.
 func _on_asset_entry_selected(entry: AssetEntry) -> void:
 	if entry == null:
 		return
@@ -633,18 +637,20 @@ func _on_asset_entry_selected(entry: AssetEntry) -> void:
 		if tex != null:
 			_select_art(aid, tex)
 	else:
-		_set_card_model_from_path(entry.path)
+		# 3D mode lists Save-to-Core characters; a pick maps the card to that character.
+		_set_card_character(entry.character_id, entry.name)
 
-## Maps a chosen GLB onto the card (clearing any character override), or reverts to the procedural
-## primitive when the path is empty/invalid. Refreshes the 3D preview.
-func _set_card_model_from_path(path: String) -> void:
-	if path != "" and ResourceLoader.exists(path):
-		_preview_definition.model_scene = load(path) as PackedScene
-		_preview_definition.model_character_id = &""
-		_set_save_status("Mapped 3D object '%s' — Save to persist." % path.get_file(), true)
-	else:
+## Maps a chosen Save-to-Core character onto the card by its CharacterDef id, clearing any GLB scene
+## override (the two are mutually exclusive, and a character wins in UnitModelFactory). An empty id
+## clears the mapping back to the procedural primitive. Refreshes the 3D turntable preview.
+func _set_card_character(character_id: StringName, display_name: String) -> void:
+	if character_id != &"":
+		_preview_definition.model_character_id = character_id
 		_preview_definition.model_scene = null
-		_set_save_status("Could not load 3D object '%s'." % path.get_file(), false)
+		_set_save_status("Mapped character '%s' — Save to persist." % display_name, true)
+	else:
+		_preview_definition.model_character_id = &""
+		_set_save_status("Could not map character.", false)
 	_refresh_card3d_preview()
 
 # ===========================================================================

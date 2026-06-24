@@ -207,7 +207,9 @@ static func _scan_type(t: int) -> Array[AssetEntry]:
 			return _scan_models()
 		AssetType.CARD:
 			return _scan_cards()
-		AssetType.CUTSCENE, AssetType.THEME, AssetType.CHARACTER, AssetType.DECK:
+		AssetType.CHARACTER:
+			return _scan_characters()
+		AssetType.CUTSCENE, AssetType.THEME, AssetType.DECK:
 			return _scan_data(t)
 		_:
 			return []  # TD_MAP / EI_FACTION reserved; OTHER has no source
@@ -316,8 +318,9 @@ static func _scan_cards() -> Array[AssetEntry]:
 	return out
 
 
-## Authored .tres data (cutscenes / themes / characters / decks). Remap-safe scan via ResourceLibrary;
+## Authored .tres data (cutscenes / themes / decks). Remap-safe scan via ResourceLibrary;
 ## name is the file stem and category the immediate parent folder (no .tres is loaded here — stays cheap).
+## CHARACTER has its own scanner (_scan_characters) because its rows need the loaded def's id + name.
 static func _scan_data(t: int) -> Array[AssetEntry]:
 	var out: Array[AssetEntry] = []
 	var dir: String = String(DATA_DIRS.get(t, ""))
@@ -328,6 +331,35 @@ static func _scan_data(t: int) -> Array[AssetEntry]:
 		e.asset_type = t
 		e.path = p
 		e.name = p.get_file().get_basename()
+		e.category = p.get_base_dir().get_file()
+		e.source = source_for(p)
+		e.mod_id = mod_id_for(p)
+		out.append(e)
+	out.sort_custom(func(a: AssetEntry, b: AssetEntry) -> bool: return a.name.naturalnocasecmp_to(b.name) < 0)
+	return out
+
+
+## Save-to-Core characters (CharacterDef .tres under res://shared/data/characters/) — what the Card
+## Editor's 3D box lists so a card can map to a saved character via `model_character_id`. Unlike the
+## other .tres types these rows ARE loaded so each carries the character's real id + display name (an id
+## may differ from the file stem, and the display name reads nicer than a stem). Few in number (a dev's
+## saved roster), so the one-time load stays cheap and is session-cached like every other type. Loading a
+## CharacterDef is pure data (no rig build), so this works even without the ff27 avatar pipeline present.
+static func _scan_characters() -> Array[AssetEntry]:
+	var out: Array[AssetEntry] = []
+	var dir: String = String(DATA_DIRS.get(AssetType.CHARACTER, ""))
+	if dir == "":
+		return out
+	for p: String in ResourceLibrary.list_resource_paths(dir, true, PackedStringArray([".tres"])):
+		var def: CharacterDef = load(p) as CharacterDef
+		if def == null:
+			continue
+		var e := AssetEntry.new()
+		e.asset_type = AssetType.CHARACTER
+		e.path = p
+		# CharacterRegistry defaults an empty id to the file stem; mirror that so the mapped id matches.
+		e.character_id = def.id if def.id != &"" else StringName(p.get_file().get_basename())
+		e.name = def.display_name if def.display_name != "" else String(e.character_id)
 		e.category = p.get_base_dir().get_file()
 		e.source = source_for(p)
 		e.mod_id = mod_id_for(p)

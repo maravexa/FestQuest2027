@@ -89,15 +89,14 @@ func _on_entry_selected(entry: AssetEntry) -> void:
 
 
 ## 3D-model cells render their thumbnail through ModelThumbnailer (off-screen viewport → cached
-## ImageTexture) instead of the base's load()-to-Texture2D path, which a GLB can't satisfy.
+## ImageTexture) instead of the base's load()-to-Texture2D path, which a GLB can't satisfy. CHARACTER
+## cells render the same off-screen way but from a BUILT character node (see _apply_character_thumbnail).
 func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
+	if entry.asset_type == AssetCatalog.AssetType.CHARACTER:
+		return _apply_character_thumbnail(entry, btn)
 	if entry.asset_type != AssetCatalog.AssetType.MODEL or entry.path == "":
 		return false
-	# _build() frees the grid's children on every (re)build, so the thumbnailer may have been torn down
-	# since last time — recreate it when missing/freed. The render cache is static, so it survives.
-	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
-		_model_thumbs = ModelThumbnailer.new()
-		add_child(_model_thumbs)
+	_ensure_model_thumbs()
 	# Capture a WeakRef, not the Button itself: the request resolves a frame or more later (models
 	# render one at a time), by which point a grid rebuild may have freed this cell. A raw captured
 	# Node dangles and logs "Lambda capture … was freed"; a WeakRef resolves to null cleanly.
@@ -107,6 +106,35 @@ func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 		if b != null and tex != null:
 			b.icon = tex)
 	return true
+
+
+## CHARACTER cells (.tres CharacterDef rows) can never decode to a Texture2D, so they ALWAYS take the
+## cell (return true → the base skips its image-load path). When the avatar pipeline is present the
+## assembled character (base rig + cosmetics + loadout) is rendered off-screen, keyed by character id;
+## without a builder (e.g. ff27 stripped) the cell stays icon-less (its name is still the tooltip).
+func _apply_character_thumbnail(entry: AssetEntry, btn: Button) -> bool:
+	if entry.character_id != &"" and UnitModelFactory.has_character_builder():
+		_ensure_model_thumbs()
+		var cid: StringName = entry.character_id
+		var btn_ref: WeakRef = weakref(btn)
+		# Closures assigned to vars (not passed inline) to avoid the single-line-lambda-then-comma parse
+		# ambiguity — the same build/apply shape image_picker_grid uses for its LazyLoader enqueue.
+		var build := func() -> Node3D: return UnitModelFactory.build_character_by_id(cid)
+		var apply := func(tex: Texture2D) -> void:
+			var b: Button = btn_ref.get_ref() as Button
+			if b != null and tex != null:
+				b.icon = tex
+		_model_thumbs.request_built("character:" + String(cid), build, apply)
+	return true
+
+
+## (Re)create the model thumbnailer when missing — _build() frees the grid's Control children on every
+## rebuild, but the thumbnailer is a non-Control helper that persists; recreate it if it was torn down.
+## The render cache is static, so cached thumbnails survive a rebuild either way.
+func _ensure_model_thumbs() -> void:
+	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
+		_model_thumbs = ModelThumbnailer.new()
+		add_child(_model_thumbs)
 
 
 ## Build the filter bar above the grid.

@@ -623,13 +623,18 @@ on any mini-game layer — so any layer that renders a card as a world object re
 The panel is a turntable `SubViewport` (orbit-drag / wheel-zoom / double-click-reframe, mirroring the EI
 Faction Editor viewer) rendering `UnitModelFactory.build_fresh(_preview_definition)` — the *uncached*
 sibling of `build()`, so faction / rarity / shape edits aren't masked by its `(id, shape)` cache — framed
-to the model's `GlbLibrary.merged_aabb`. Beneath it a **Select Object** `MenuButton` lists, in order:
-"(Default — primitive)"; a **"My Characters"** group **first** — the developer's Save-to-Core characters
-(`CharacterRegistry.core_entries()`); then every GLB from `GlbLibrary.scan_models()` grouped by category.
-Choosing a GLB sets `model_scene = load(path)` (instantiated as a `PackedScene`); choosing a character sets
-`model_character_id` (the CharacterDef id); "(Default)" clears both back to the procedural primitive. The
-three are **mutually exclusive** (each choice clears the others), and a character takes precedence over a
-`model_scene`.
+to the model's `GlbLibrary.merged_aabb`. Beneath it the shared **AssetPickerGrid**, scoped to
+`AssetCatalog.AssetType.CHARACTER`, lists **only the developer's Save-to-Core characters** (the
+`CharacterDef` `.tres` under `res://shared/data/characters/`) — **not** raw GLBs (witch.glb, suit.glb,
+hairstyles, …). Each cell is a live thumbnail: the grid renders the *built* character (base rig +
+cosmetics + loadout) off-screen via `ModelThumbnailer.request_built`, keyed by character id, through
+`UnitModelFactory.build_character_by_id` (the public seam over the same injected avatar builder). Picking a
+cell sets `model_character_id` (the CharacterDef id, resolved from the `.tres` so it survives an id ≠ file
+stem) and clears any `model_scene`; an unmapped card renders the procedural primitive. `model_scene` /
+`model_shape` remain valid `CardDefinition` fields — a card authored with a GLB still renders and
+round-trips through both saves — but the editor's picker no longer assigns GLBs, and a character takes
+precedence over a `model_scene` in `UnitModelFactory`. The grid re-scans after a Save-to-Core (the creator
+calls `AssetCatalog.invalidate(CHARACTER)`), so a newly saved character appears without a restart.
 
 A character maps the **base rig + cosmetics + worn loadout**, not a GLB, so it can't be a `PackedScene`.
 `UnitModelFactory` builds it through a **dependency-injection seam** — `register_character_builder(cb)`

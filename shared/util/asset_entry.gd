@@ -24,6 +24,10 @@ var source: int = 0
 var mod_id: String = ""
 ## For CARD entries: the card id, resolved to a texture through CardDatabase on the main thread.
 var card_id: StringName = &""
+## For CHARACTER entries: the CharacterDef id a card maps to via `model_character_id` (resolved from the
+## .tres so it survives an id that differs from the file stem). Its thumbnail is rendered by BUILDING the
+## character through UnitModelFactory's avatar seam (see AssetPickerGrid), never decoded from a file.
+var character_id: StringName = &""
 ## In-memory texture (runtime mod art that has no scannable source path). Wins over `path`/`card_id`.
 var runtime_texture: Texture2D = null
 
