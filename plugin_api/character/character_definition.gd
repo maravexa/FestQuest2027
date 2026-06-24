@@ -25,10 +25,11 @@ const SCHEMA_VERSION: int = 3
 
 ## Skeletal-scale keys (the `skeletal` dict — STRING keys, matching the .tres + cosmetics serialisation).
 ## Stores NORMALIZED values (0–1, 0.5 = neutral) to match the morph-channel convention: `body_scale` (uniform
-## overall size), `body_height` (VERTICAL-only stretch), and `body_arm` / `body_leg` (the split limb length).
-## These drive BONES/skeleton only. HumanoidBodyShape converts them to scale. The Phase-0 multiplier keys
-## (`height`/`arm_length`/`leg_length`, 1.0 neutral) and the pre-split `body_limb` are still read for back-compat.
-const SKELETAL_KEYS: Array[String] = ["body_scale", "body_height", "body_arm", "body_leg"]
+## overall size), `body_height` (VERTICAL-only stretch), `body_arm` / `body_leg` (the split limb length),
+## and `head_size` (Head-bone scale only — up to 5× for big-head mode). These drive BONES/skeleton only.
+## HumanoidBodyShape converts them to scale. The Phase-0 multiplier keys (`height`/`arm_length`/`leg_length`,
+## 1.0 neutral) and the pre-split `body_limb` are still read for back-compat.
+const SKELETAL_KEYS: Array[String] = ["body_scale", "body_height", "body_arm", "body_leg", "head_size"]
 const SKELETAL_DEFAULT: float = 0.5
 ## Pre-split normalized key (0.5 neutral): the single "Limb Length" before it split into arm + leg. Read for
 ## back-compat — migrated to body_arm/body_leg on load, and passed through to HumanoidBodyShape if still present.

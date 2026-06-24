@@ -339,24 +339,39 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 		hair_path = CosmeticsCatalog.fitted_cosmetic_path(hair_path)
 	if hair_path != "":
 		HumanoidCosmetics.attach(skel, hair_path, "Hair")
-	# Eyebrows: keep the built-in brows for "default", hide them otherwise; attach a swap mesh when one
-	# is chosen (Arched / Soft).
+	# Eyebrows. "default" = the base body's natural brows: on the Quaternius bases that's their built-in
+	# brow surface (shown here, attaching nothing); on the MakeHuman body_v1 — which has NO baked brows — it
+	# is the conformed MH brow attached below. "none" omits brows. (The old Arched/Soft swaps were removed.)
 	var brow_id: StringName = cos["brows"]
 	_set_builtin_brows_visible(model_root, brow_id == &"default")
 	var brow_path: String = CosmeticsCatalog.brow_path(brow_id)
-	if is_mh_body:
+	if is_mh_body and brow_id == &"default":
+		# body_v1 ships no built-in brows, so its "default" resolves to the conformed MakeHuman brow.
+		brow_path = CosmeticsCatalog.mh_default_brow_path()
+	elif is_mh_body:
 		brow_path = CosmeticsCatalog.fitted_cosmetic_path(brow_path)
 	if brow_path != "":
 		HumanoidCosmetics.attach(skel, brow_path, "Brows")
+	# Lips / lipstick. "nude" = bare lips (attach nothing). Any other style attaches the conformed lip overlay
+	# (MakeHuman body only); it carries the mouth/face morph blendshapes so HumanoidBodyShape drives it in
+	# lockstep with the lips. _apply_lips (below) tints + finishes it per the chosen style.
+	if is_mh_body and cos["lip_style"] != &"nude":
+		var lip_path: String = CosmeticsCatalog.mh_lips_path()
+		if lip_path != "":
+			HumanoidCosmetics.attach(skel, lip_path, "Lips")
 	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass. Each
 	# axis honours its custom hex override (Character Creator colour picker) when set, else its preset.
 	_tint_cosmetics(model_root,
 			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_brow_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
 	# body_v1's procedural eyeballs (MH_Eye): style + colour from the cosmetics (overrides the generic tint).
 	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
+	# Lipstick: tint + finish the lip overlay (no-op when the style is Nude / the overlay isn't attached).
+	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
+			CosmeticsCatalog.lip_finish(cos["lip_style"]))
 	# Body proportions: the interim gender-slider keys (body_shoulders/chest/hips) now route through the
 	# morph compat shim to blendshape weights, and bones carry only height/limb skeletal scale (see
 	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
@@ -375,10 +390,13 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
 	_tint_cosmetics(model_root,
 			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_brow_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
 	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
+	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
+			CosmeticsCatalog.lip_finish(cos["lip_style"]))
 
 
 ## Re-applies ONLY the body-shape bone scaling (the granular gender slider) to an already-built model —
@@ -424,7 +442,7 @@ static func _set_builtin_brows_visible(model_root: Node3D, vis: bool) -> void:
 ## MI_Eyes for eyes, MI_Superhero_* for skin), so one pass recolours the body, the built-in brows, and
 ## any attached cosmetic meshes. Re-runnable: it tints a fresh duplicate and sets albedo absolutely, so
 ## repeated applies don't compound.
-static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: Color) -> void:
+static func _tint_cosmetics(model_root: Node3D, hair: Color, brow: Color, eye: Color, skin: Color) -> void:
 	var meshes: Array[Node] = model_root.find_children("*", "MeshInstance3D", true, false)
 	for m: Node in meshes:
 		var mi: MeshInstance3D = m as MeshInstance3D
@@ -440,10 +458,15 @@ static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: C
 				continue
 			var mat_name: String = str(src.resource_name).to_lower()
 			var col: Color
-			if mat_name.contains("eye"):
-				col = eye
+			# Brows tint with their OWN colour. Match the SPECIFIC brow material names ("mh_brow" / "eyebrow")
+			# — NOT a bare "brow" substring, which also matches unrelated colours like "DarkBrown" (the amulet
+			# chain). Checked BEFORE "eye" since "eyebrow" contains "eye".
+			if mat_name.contains("mh_brow") or mat_name.contains("eyebrow"):
+				col = brow
 			elif mat_name.contains("hair"):
 				col = hair
+			elif mat_name.contains("eye"):
+				col = eye
 			elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
 				col = skin
 			else:
@@ -470,6 +493,25 @@ static func _apply_eyes(model_root: Node3D, eye_color: Color, eye_mode: int) -> 
 			mat.shader = EYE_SHADER
 			mat.set_shader_parameter("eye_mode", eye_mode)
 			mat.set_shader_parameter("eye_color", eye_color)
+			mi.set_surface_override_material(s, mat)
+
+
+## Tints + finishes body_v1's lip overlay (material 'MH_Lips' ONLY). `lip_color` is the lipstick colour;
+## `finish` is { roughness, metallic } from the chosen lip style. No-op when no lip overlay is attached (the
+## Nude style, or a non-MakeHuman body), so it's always safe to call.
+static func _apply_lips(model_root: Node3D, lip_color: Color, finish: Dictionary) -> void:
+	for n: Node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var src: Material = mi.mesh.surface_get_material(s)
+			if src == null or not str(src.resource_name).to_lower().contains("mh_lips"):
+				continue
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = lip_color
+			mat.roughness = float(finish.get("roughness", 0.5))
+			mat.metallic = float(finish.get("metallic", 0.0))
 			mi.set_surface_override_material(s, mat)
 
 

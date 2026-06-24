@@ -98,6 +98,7 @@ var _clothing_content: Control = null
 var _hair_value: Label = null
 var _brows_value: Label = null
 var _eyes_value: Label = null
+var _lips_value: Label = null
 ## axis ("hair_color" / "eye_color" / "skin") → { "value": Label, "picker": ColorPickerButton, "hex": Label }.
 var _color_refs: Dictionary = {}
 ## Guards the colour pickers / body sliders from echoing a programmatic set back as a user edit.
@@ -108,9 +109,13 @@ var _body_refs: Dictionary = {}
 var _body_master: HSlider = null
 
 # ── Clothing controls ────────────────────────────────────────────────────────────────────────────
-## One entry per gear button: { "btn": Button, "slot": int, "id": String, "color": Color }.
-## "id" == "" marks the per-slot "None" button.
-var _clothing_buttons: Array[Dictionary] = []
+## Clothing-tab slot rows: slot (int) → { "thumb": TextureButton, "name": Label }. Each row shows the worn
+## item's thumbnail + name; clicking the thumbnail opens the grid picker. Refreshed on equip / character load.
+var _clothing_rows: Dictionary = {}
+## The shared 3D thumbnail renderer for clothing previews (lazily created, kept under this node).
+var _outfit_thumbs: OutfitThumbnailRenderer = null
+## The open clothing grid picker, if any (so we don't stack two).
+var _active_clothing_picker: ClothingPickerPopup = null
 
 # ── Tattoo paint mode (character Phase 4) ──────────────────────────────────────────────────────────
 ## Resolution for the live, low-res paint PREVIEW baked on the main thread during a drag (the full-res
@@ -627,14 +632,21 @@ func _build_appearance_content() -> Control:
 	col.add_theme_constant_override("separation", 8)
 	scroll.add_child(col)
 
-	col.add_child(_subheading("STYLE"))
-	_hair_value = _add_style_cycler(col, "Hair", &"hair")
-	_brows_value = _add_style_cycler(col, "Eyebrows", &"brows")
-	_eyes_value = _add_style_cycler(col, "Eyes", &"eye_style")
-
-	col.add_child(_subheading("COLORS"))
-	_color_refs["hair_color"] = _add_color_axis(col, "Hair", "hair_color")
-	_color_refs["eye_color"] = _add_color_axis(col, "Eyes", "eye_color")
+	# STYLE + COLOUR on one line per feature (style cycler first, then its colour). Eyebrow colour is its
+	# own axis, decoupled from hair. Skin has no style, so it stays a colour-only row.
+	col.add_child(_subheading("APPEARANCE"))
+	var hair_row: Dictionary = _add_appearance_row(col, "Hair", &"hair", "hair_color")
+	_hair_value = hair_row["style"]
+	_color_refs["hair_color"] = hair_row["color"]
+	var brow_row: Dictionary = _add_appearance_row(col, "Brows", &"brows", "brow_color")
+	_brows_value = brow_row["style"]
+	_color_refs["brow_color"] = brow_row["color"]
+	var eye_row: Dictionary = _add_appearance_row(col, "Eyes", &"eye_style", "eye_color")
+	_eyes_value = eye_row["style"]
+	_color_refs["eye_color"] = eye_row["color"]
+	var lip_row: Dictionary = _add_appearance_row(col, "Lips", &"lip_style", "lip_color")
+	_lips_value = lip_row["style"]
+	_color_refs["lip_color"] = lip_row["color"]
 	_color_refs["skin"] = _add_color_axis(col, "Skin", "skin")
 
 	col.add_child(_subheading("BUILD"))
@@ -939,47 +951,146 @@ func _build_clothing_content() -> Control:
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var col: VBoxContainer = VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.add_theme_constant_override("separation", 8)
+	col.add_theme_constant_override("separation", 6)
 	scroll.add_child(col)
 
 	var intro: Label = Label.new()
-	intro.text = "Equip a piece to see it worn on your character."
+	intro.text = "Tap a slot's preview to choose what your character wears."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.add_theme_font_size_override("font_size", 14)
 	intro.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
 	col.add_child(intro)
 
-	# Bucket every wearable id by its slot, preserving catalogue order.
-	var buckets: Dictionary = {}
-	for id: String in EquipmentData.all_ids():
-		var slot: int = EquipmentData.slot_for(id)
-		if not buckets.has(slot):
-			buckets[slot] = []
-		buckets[slot].append(id)
-
-	# Body slots in display order: head → torso → hands → legs → feet, then weapons / neck / back.
+	# One row per slot: a clickable thumbnail of the worn item + its name. The grid picker (opened on tap)
+	# carries the full per-category choices, so the tab itself stays compact and readable. Slots in display
+	# order: head → torso → hands → legs → feet, then weapons / neck / back.
 	var slot_order: Array[int] = [
 		EquipmentData.Slot.HELMET, EquipmentData.Slot.ARMOR, EquipmentData.Slot.HANDS,
 		EquipmentData.Slot.LEGS, EquipmentData.Slot.FEET,
 		EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND,
 		EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER,
 	]
+	_clothing_rows.clear()
 	for slot: int in slot_order:
-		col.add_child(_subheading(str(EquipmentData.SLOT_NAMES.get(slot, ""))))
-
-		var flow: HFlowContainer = HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", 6)
-		flow.add_theme_constant_override("v_separation", 6)
-		col.add_child(flow)
-
-		# A "None" toggle that clears the slot, then one per piece.
-		flow.add_child(_make_gear_button(slot, "", "— None —", Color(0.72, 0.74, 0.8)))
-		for id: String in buckets.get(slot, []):
-			var item: Dictionary = ItemDatabase.get_item(id)
-			var nm: String = str(item.get("name", id))
-			var rarity_col: Color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
-			flow.add_child(_make_gear_button(slot, id, nm, rarity_col))
+		col.add_child(_make_clothing_row(slot))
 
 	return scroll
+
+
+## One Clothing-tab slot row: a framed thumbnail of the worn item (click → grid picker) with the slot name
+## and worn-item name to its right. Registered in _clothing_rows so equip / character-load refreshes it.
+func _make_clothing_row(slot: int) -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+
+	var frame: PanelContainer = PanelContainer.new()
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(0.12, 0.12, 0.16, 0.95)
+	sb.set_corner_radius_all(6)
+	sb.set_border_width_all(2)
+	sb.border_color = Color(0.4, 0.42, 0.52)
+	frame.add_theme_stylebox_override("panel", sb)
+	frame.custom_minimum_size = Vector2(72, 72)
+	var thumb: TextureButton = TextureButton.new()
+	thumb.custom_minimum_size = Vector2(68, 68)
+	thumb.ignore_texture_size = true
+	thumb.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	thumb.pressed.connect(_open_clothing_picker.bind(slot))
+	frame.add_child(thumb)
+	row.add_child(frame)
+
+	var txt: VBoxContainer = VBoxContainer.new()
+	txt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	txt.add_theme_constant_override("separation", 2)
+	var slot_lbl: Label = Label.new()
+	slot_lbl.text = str(EquipmentData.SLOT_NAMES.get(slot, ""))
+	slot_lbl.add_theme_font_size_override("font_size", 12)
+	slot_lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	txt.add_child(slot_lbl)
+	var item_lbl: Label = Label.new()
+	item_lbl.add_theme_font_size_override("font_size", 16)
+	item_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	item_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	txt.add_child(item_lbl)
+	row.add_child(txt)
+
+	_clothing_rows[slot] = {"thumb": thumb, "name": item_lbl}
+	_refresh_clothing_row(slot)
+	return row
+
+
+## The shared outfit-thumbnail renderer, created on first use and parented here so its SubViewport ticks.
+func _thumb_renderer() -> OutfitThumbnailRenderer:
+	if _outfit_thumbs == null or not is_instance_valid(_outfit_thumbs):
+		_outfit_thumbs = OutfitThumbnailRenderer.new()
+		add_child(_outfit_thumbs)
+	return _outfit_thumbs
+
+
+## Syncs one slot row to the working loadout: the worn item's name (rarity-coloured) + its thumbnail, or a
+## "None" tile when the slot is empty. The thumbnail render is async (fire-and-forget; cached after first).
+func _refresh_clothing_row(slot: int) -> void:
+	if not _clothing_rows.has(slot):
+		return
+	var refs: Dictionary = _clothing_rows[slot]
+	var item_lbl: Label = refs["name"]
+	var thumb: TextureButton = refs["thumb"]
+	var id: String = str(_working_loadout.get(slot, ""))
+	if id == "":
+		item_lbl.text = "— None —"
+		item_lbl.add_theme_color_override("font_color", Color(0.62, 0.64, 0.72))
+		thumb.texture_normal = null
+		return
+	var item: Dictionary = ItemDatabase.get_item(id)
+	item_lbl.text = str(item.get("name", id))
+	item_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
+	_assign_thumbnail(thumb, id)
+
+
+## Awaits the renderer and swaps the rendered thumbnail in (guards against the row being freed mid-render).
+func _assign_thumbnail(target: TextureButton, id: String) -> void:
+	var tex: Texture2D = await _thumb_renderer().render_thumbnail(id, 68)
+	if is_instance_valid(target):
+		target.texture_normal = tex
+
+
+## Opens the grid picker for `slot`: every item whose slot matches, plus a leading "None". Picking an item
+## equips it (or clears the slot) and refreshes the row.
+func _open_clothing_picker(slot: int) -> void:
+	if _active_clothing_picker != null and is_instance_valid(_active_clothing_picker):
+		return
+	var entries: Array = [{"id": "", "name": "None", "color": Color(0.7, 0.72, 0.8)}]
+	for id: String in EquipmentData.all_ids():
+		if EquipmentData.slot_for(id) != slot:
+			continue
+		var item: Dictionary = ItemDatabase.get_item(id)
+		entries.append({"id": id, "name": str(item.get("name", id)),
+				"color": ItemDatabase.get_rarity_color(item.get("rarity", 0))})
+	var popup: ClothingPickerPopup = ClothingPickerPopup.new()
+	popup.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_active_clothing_picker = popup
+	add_child(popup)
+	popup.item_picked.connect(_on_clothing_item_picked.bind(slot))
+	popup.dismissed.connect(_close_clothing_picker)
+	popup.setup(str(EquipmentData.SLOT_NAMES.get(slot, "")), entries,
+			str(_working_loadout.get(slot, "")), _thumb_renderer())
+
+
+func _on_clothing_item_picked(id: String, slot: int) -> void:
+	if id == "":
+		_working_loadout.erase(slot)
+	else:
+		_working_loadout[slot] = id
+	_close_clothing_picker()
+	_apply_preview_loadout()
+	_refresh_clothing_row(slot)
+
+
+func _close_clothing_picker() -> void:
+	if _active_clothing_picker != null and is_instance_valid(_active_clothing_picker):
+		_active_clothing_picker.queue_free()
+	_active_clothing_picker = null
 
 
 ## A small section sub-heading label.
@@ -1107,15 +1218,66 @@ func _add_color_axis(parent: VBoxContainer, title: String, axis: String) -> Dict
 	return {"value": value, "picker": picker, "hex": hex}
 
 
-## Builds one gear toggle for the Clothing tab and registers it for highlight refresh.
-func _make_gear_button(slot: int, id: String, label: String, color: Color) -> Button:
-	var b: Button = Button.new()
-	b.text = label
-	b.clip_text = true
-	MenuStyle.style_menu_button(b, 15, 132, 38)
-	b.pressed.connect(_on_gear_pressed.bind(slot, id))
-	_clothing_buttons.append({"btn": b, "slot": slot, "id": id, "color": color})
-	return b
+## Builds one APPEARANCE row: a STYLE cycler (◀ value ▶) then a COLOUR control (◀ value ▶ + swatch) on the
+## SAME line, style first. `style_axis` is the style cycler's axis (hair / brows / eye_style); `color_axis`
+## the colour axis (hair_color / brow_color / eye_color). Returns { "style": <Label>, "color": <refs> } so
+## refresh can sync both. (Compact — no inline hex label; the swatch popup still carries the hex field.)
+func _add_appearance_row(parent: VBoxContainer, title: String, style_axis: StringName, color_axis: String) -> Dictionary:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 5)
+	parent.add_child(row)
+
+	var name_lbl: Label = Label.new()
+	name_lbl.text = title
+	name_lbl.custom_minimum_size = Vector2(64, 0)
+	name_lbl.add_theme_font_size_override("font_size", 15)
+	name_lbl.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
+	row.add_child(name_lbl)
+
+	# Style cycler: ◀ value ▶
+	var sprev: Button = Button.new()
+	sprev.text = "◀"
+	MenuStyle.style_menu_button(sprev, 14, 28, 28)
+	sprev.pressed.connect(_on_style_cycle.bind(style_axis, -1))
+	row.add_child(sprev)
+	var sval: Label = Label.new()
+	sval.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sval.custom_minimum_size = Vector2(74, 0)
+	sval.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sval.add_theme_font_size_override("font_size", 13)
+	sval.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(sval)
+	var snext: Button = Button.new()
+	snext.text = "▶"
+	MenuStyle.style_menu_button(snext, 14, 28, 28)
+	snext.pressed.connect(_on_style_cycle.bind(style_axis, 1))
+	row.add_child(snext)
+
+	# Colour control: ◀ value ▶ + swatch (the swatch's popup carries the hex field).
+	var cprev: Button = Button.new()
+	cprev.text = "◀"
+	MenuStyle.style_menu_button(cprev, 14, 26, 28)
+	cprev.pressed.connect(_on_color_cycle.bind(color_axis, -1))
+	row.add_child(cprev)
+	var cval: Label = Label.new()
+	cval.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cval.custom_minimum_size = Vector2(58, 0)
+	cval.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cval.add_theme_font_size_override("font_size", 13)
+	cval.add_theme_color_override("font_color", Color.WHITE)
+	row.add_child(cval)
+	var cnext: Button = Button.new()
+	cnext.text = "▶"
+	MenuStyle.style_menu_button(cnext, 14, 26, 28)
+	cnext.pressed.connect(_on_color_cycle.bind(color_axis, 1))
+	row.add_child(cnext)
+	var picker: ColorPickerButton = ColorPickerButton.new()
+	picker.custom_minimum_size = Vector2(44, 26)
+	picker.edit_alpha = false
+	picker.color_changed.connect(_on_color_picked.bind(color_axis))
+	row.add_child(picker)
+
+	return {"style": sval, "color": {"value": cval, "picker": picker, "hex": null}}
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1347,8 +1509,12 @@ func _refresh_cosmetics_ui() -> void:
 	_brows_value.text = str(CosmeticsCatalog.BROWS[brow_idx]["display_name"])
 	var eye_idx: int = CosmeticsCatalog.eye_style_index_of(_working.get("eye_style", &"human"))
 	_eyes_value.text = str(CosmeticsCatalog.EYE_STYLES[eye_idx]["display_name"])
+	var lip_idx: int = CosmeticsCatalog.lip_style_index_of(_working.get("lip_style", &"nude"))
+	_lips_value.text = str(CosmeticsCatalog.LIP_STYLES[lip_idx]["display_name"])
 	_refresh_color_axis("hair_color")
+	_refresh_color_axis("brow_color")
 	_refresh_color_axis("eye_color")
+	_refresh_color_axis("lip_color")
 	_refresh_color_axis("skin")
 	_refresh_body_sliders()
 
@@ -1373,7 +1539,7 @@ func _refresh_color_axis(axis: String) -> void:
 	var refs: Dictionary = _color_refs[axis]
 	var value: Label = refs["value"]
 	var picker: ColorPickerButton = refs["picker"]
-	var hex_lbl: Label = refs["hex"]
+	var hex_lbl: Label = refs["hex"]  # null on the compact appearance rows (no inline hex label)
 
 	var eff: Color
 	if hex != "" and Color.html_is_valid(hex):
@@ -1386,34 +1552,14 @@ func _refresh_color_axis(axis: String) -> void:
 	_syncing = true
 	picker.color = eff
 	_syncing = false
-	hex_lbl.text = "#" + eff.to_html(false)
+	if hex_lbl != null:
+		hex_lbl.text = "#" + eff.to_html(false)
 
 
-## Updates every gear button's highlight to the current worn loadout (active = the piece in that slot,
-## or "None" when the slot is empty).
+## Re-syncs every Clothing-tab slot row to the working loadout (worn item name + thumbnail, or None).
 func _refresh_clothing_ui() -> void:
-	for e: Dictionary in _clothing_buttons:
-		var slot: int = e["slot"]
-		var id: String = e["id"]
-		var active: bool = (not _working_loadout.has(slot)) if id == "" else (_working_loadout.get(slot, "") == id)
-		_style_gear_button(e["btn"], active, e["color"])
-
-
-## Styles a gear toggle: a gold-bordered "lit" look when it's the active choice for its slot, else the
-## plain menu-button style tinted by the piece's rarity colour.
-func _style_gear_button(b: Button, active: bool, base_color: Color) -> void:
-	MenuStyle.style_menu_button(b, 15, 132, 38)
-	if active:
-		var sb: StyleBoxFlat = (b.get_theme_stylebox("normal") as StyleBoxFlat).duplicate() as StyleBoxFlat
-		sb.bg_color = Color(0.22, 0.20, 0.10, 0.95)
-		sb.border_color = Color(1.0, 0.82, 0.35)
-		sb.set_border_width_all(2)
-		b.add_theme_stylebox_override("normal", sb)
-		b.add_theme_stylebox_override("hover", sb)
-		b.add_theme_stylebox_override("focus", sb)
-		b.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
-	else:
-		b.add_theme_color_override("font_color", base_color)
+	for slot: Variant in _clothing_rows:
+		_refresh_clothing_row(int(slot))
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1442,6 +1588,8 @@ func _on_style_cycle(axis: StringName, dir: int) -> void:
 			_working["brows"] = _cycle_id(CosmeticsCatalog.BROWS, _working.get("brows", &"default"), dir)
 		&"eye_style":
 			_working["eye_style"] = _cycle_id(CosmeticsCatalog.EYE_STYLES, _working.get("eye_style", &"human"), dir)
+		&"lip_style":
+			_working["lip_style"] = _cycle_id(CosmeticsCatalog.LIP_STYLES, _working.get("lip_style", &"nude"), dir)
 	_refresh_cosmetics_ui()
 	_apply_preview_cosmetics()
 
@@ -1480,19 +1628,6 @@ func _on_body_slider(value: float, key: String) -> void:
 	_apply_preview_body()
 
 
-## Equips / unequips a gear piece in the working loadout and live-applies it to the preview. The "None"
-## button (id == "") clears the slot; equipping a piece replaces whatever shared its slot.
-func _on_gear_pressed(slot: int, id: String) -> void:
-	if id == "":
-		_working_loadout.erase(slot)
-	elif _working_loadout.get(slot, "") == id:
-		_working_loadout.erase(slot)
-	else:
-		_working_loadout[slot] = id
-	_apply_preview_loadout()
-	_refresh_clothing_ui()
-
-
 ## Plays the dropdown-selected clip on the preview model.
 func _on_anim_selected(index: int) -> void:
 	if _animator == null:
@@ -1528,8 +1663,12 @@ func _palette_for(axis: String) -> Array[Dictionary]:
 	match axis:
 		"hair_color":
 			return CosmeticsCatalog.HAIR_COLORS
+		"brow_color":
+			return CosmeticsCatalog.HAIR_COLORS  # brows reuse the natural hair-colour range, own index
 		"eye_color":
 			return CosmeticsCatalog.EYE_COLORS
+		"lip_color":
+			return CosmeticsCatalog.LIPSTICK_COLORS
 		"skin":
 			return CosmeticsCatalog.SKIN_TONES
 	return []
@@ -1852,6 +1991,13 @@ func _on_delete() -> void:
 
 ## Re-pulls the roster and highlights the just-saved character (by id) so it shows as the selection.
 func _reselect_after_save(id: StringName) -> void:
+	# Make the just-saved look authoritative. PlayerCharacter.get_cosmetics() prefers a per-id cosmetics
+	# OVERRIDE over the CharacterDef's cosmetics, so a stale override (written by an earlier Select with a
+	# different look) would otherwise shadow what we just saved — both here on reselect AND in the overworld
+	# (the character would load full-masc / neutral-face / neutral-proportions regardless of the saved .tres).
+	# Syncing the override to the saved working set keeps the two single-sourced. (Persistence bug fix.)
+	if CharacterRoster.is_playable(id):
+		PlayerCharacter.set_cosmetics(id, _working)
 	_entries = CharacterRoster.playable()
 	for i: int in range(_entries.size()):
 		if _entries[i].get("id", &"") == id:

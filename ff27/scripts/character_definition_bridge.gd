@@ -17,8 +17,9 @@ class_name CharacterDefinitionBridge
 ## The cosmetics keys that are NOT body shape (so they belong to `skin`). Everything in
 ## CosmeticsCatalog.ALL_BODY_KEYS is body shape and is split out into body morphs / skeletal.
 const SKIN_KEYS: Array[String] = [
-	"hair", "hair_color", "hair_color_hex", "brows",
-	"eye_color", "eye_color_hex", "skin", "skin_hex",
+	"hair", "hair_color", "hair_color_hex", "brows", "brow_color", "brow_color_hex",
+	"eye_color", "eye_color_hex", "eye_style", "skin", "skin_hex",
+	"lip_style", "lip_color", "lip_color_hex",
 ]
 
 
@@ -33,8 +34,20 @@ static func from_cosmetics(id: StringName, display_name: String, cosmetics: Dict
 	def.display_name = display_name
 	def.tattoo = tattoo
 
-	# Body morphs: the gender macro + region + comp channels (skeletal keys are excluded — those are bones).
-	def.body = BodyShapeCompat.to_morph_set(_morph_subset(cos))
+	# Body + face morphs: split the non-skeletal channel values by NAMESPACE — body.* (gender macro + regions
+	# + comp + ethnicity) into def.body, face.* (the FACE-tab sculpt morphs + elf ears) into def.face. The
+	# split matters because a portrait reconstructs from face + skin alone, so face morphs MUST live on
+	# def.face. (Skeletal keys are excluded — those drive bones, not blendshapes.)
+	var channels: Dictionary = BodyShapeCompat.to_channel_values(_morph_subset(cos))
+	def.body = MorphSet.new()
+	def.face = MorphSet.new()
+	for ch: Variant in channels:
+		var cid: StringName = StringName(str(ch))
+		var v: float = float(channels[ch])
+		if str(cid).begins_with("face."):
+			def.face.set_weight(cid, v)
+		else:
+			def.body.set_weight(cid, v)
 
 	# Skeletal: the normalized bone/skeleton scale axes (String keys, matching the .tres + cosmetics
 	# serialisation). Excluded from the morph subset above — these drive bones/skeleton, not blendshapes.
@@ -49,7 +62,6 @@ static func from_cosmetics(id: StringName, display_name: String, cosmetics: Dict
 			skin[key] = cos[key]
 	def.skin = skin
 
-	def.face = MorphSet.new()  # face channels exist but the BUILD tab drives none yet (Phase 1 scope).
 	return def
 
 
@@ -62,6 +74,8 @@ static func to_cosmetics(def: CharacterDefinition) -> Dictionary:
 	for key: Variant in def.skin:
 		out[str(key)] = def.skin[key]
 	out.merge(BodyShapeCompat.to_cosmetics(def.body_morphs().resolved()), true)
+	# Face morphs live on def.face (split out in from_cosmetics) — merge them back so the round-trip is lossless.
+	out.merge(BodyShapeCompat.to_cosmetics(def.face_morphs().resolved()), true)
 	for key: String in CharacterDefinition.SKELETAL_KEYS:
 		out[key] = def.skeletal_norm(key)
 	return CosmeticsCatalog.normalize(out)
