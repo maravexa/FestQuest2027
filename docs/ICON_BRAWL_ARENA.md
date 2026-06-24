@@ -99,12 +99,19 @@ water / horse / fly / the 3-mode camera on top. See `CHARACTER_ANIMATION.md` →
 - `types/ia_map_def.gd` + `data/ia_map_library.gd` (code-default map); `scripts/ui/ia_map_editor.gd`
   (`IAMapEditor`, Save-to-Core → `icon_arena/data/maps/<id>.tres`).
 
-## Phase 3 — Icon Brawl match bootstrap (TODO, parallel)
+## Phase 3 — Icon Brawl match bootstrap (DONE)
 
-Touch **only** `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the XY plane, side camera.
+Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the XY plane, side camera.
 
 - `scenes/ib_match.tscn` + `scripts/ui/ib_match_controller.gd` (`IBMatchController`): SubViewport +
-  side camera; HUD with per-fighter **damage-% readout**; ESC pause (`brawl_play`).
+  side camera; ESC pause (`brawl_play`). The HUD draws a per-fighter readout along each bottom corner:
+  a **card-art portrait square** (via `CardDatabase.get_card_texture`) to the LEFT of the stacked
+  **name / damage-% / stocks**, with the shield rendered **below stocks as little blue squares (one per
+  shield point)** — `_update_shield_row` lights `shield_points()` of `shield_capacity()`. The % readout
+  is tinted by the damage **zone colour** (`IBDamageModel.zone_color()`). The pause menu carries an **AI
+  On/Off toggle** (`_set_ai_enabled` → every non-player fighter's `ai_enabled`; off = the AI idles). The
+  controller's `apply_hitbox` drops a **red debug damage sphere** at each connect via
+  `scripts/render/ib_debug_fx.gd` (`IBDebugFx`, mirrors Arena's `IADebugFx`).
 - `scripts/render/ib_side_camera.gd` (`IBSideCamera`), `scripts/sim/ib_fighter.gd`
   (`IBFighter extends CharacterBody3D`, `setup(card)` via `IconUnitProfile`): **double jump**; three
   attacks in **3 directions up/down/side** (side = neutral default), read by `scripts/input/ib_player_input.gd`:
@@ -122,14 +129,25 @@ Touch **only** `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the XY
   The five clips resolve through new `HumanoidClipMap` states (jab / cross / hook / hook-rec / hit-chest),
   each falling back to the generic attack / hit clips (`MELEE_HOOK_REC` has no fallback), so a fighter on
   the shipped rig still reads.
-- `scripts/sim/ib_damage_model.gd` (`IBDamageModel`): per-fighter `damage_percent`; knockback scales
-  with %; **red-zone threshold = `card.hp * 10`** → instant-KO above a basic hit; KO past blast bounds.
-- `scripts/render/ib_shield_ring.gd` (`IBShieldRing`): a **blue bubble shield** — a torus **stood up 90°
-  about X** so the side camera reads a circular **outline framing the fighter head-to-feet** (a hula-hoop
-  bubble; it is a sibling of the model, so it never inherits the left/right facing flip). It is **up only
-  while the shield button (Space) is held** (`set_raised`) and **down otherwise**; a committed hook also
-  forces it down (vulnerability). While raised it **soaks hits** — its size encodes the current shield
-  (`card.defense`), shrinking on absorb and regenerating between hits.
+- `scripts/sim/ib_damage_model.gd` (`IBDamageModel`): per-fighter `damage_percent` read as **5 equidistant
+  zones** between 0 and the **red-zone threshold (`card.hp * 10`)** — BLUE → GREEN → YELLOW → ORANGE → RED.
+  `zone_color()` drives the HUD tint; `zone_knockback_mult()` scales knockback **1× (blue) up to 10× (red)**.
+  There is **no damage-threshold instant KO** — `knockback_for()` returns a finite, zone-scaled impulse and
+  a fighter is KO'd **only by being launched past the stage blast bounds** (off the screen). To make that
+  read, the fighter applies **hit-stun** on any unshielded hit (`_apply_hitstun`): it is locked out of
+  acting and its launch momentum is **preserved** (no idle damping) for as long as the hit animation runs —
+  scaled by the knockback taken so a clean red-zone hit carries it off-screen before it can recover. (This
+  fixed the old bug where a hit either did nothing or teleported the fighter out instantly.)
+- `scripts/render/ib_shield_ring.gd` (`IBShieldRing`): a **blue bubble shield** drawn as **countable tick
+  rings** — concentric torus lines **stood up 90° about X** (a sibling of the model, so it never inherits
+  the facing flip) framing the fighter head-to-feet. **One thin ring line per remaining shield point** (each
+  line 33% the old single bubble's thickness, with half-a-line padding between), so the player can count
+  ticks left; a ring drops as the shield drains and returns as it regenerates. **Up only while the shield
+  button (Space) is held** (`set_raised`); a committed hook forces it down (vulnerability). While raised it
+  **soaks hits** (`card.defense` capacity). `points_remaining()` / `max_shield` feed the HUD squares.
+- Fighters sit on a **fighter collision layer** (`IBStage.LAYER_FIGHTER`) so the two bodies crowd but never
+  share the exact same space; the AI keeps a **stop-distance** + **facing dead zone** and the model yaw
+  **eases** (`_update_facing_visual`) so a foe at the same X can't make it flip-flop into "two mirror ghosts".
 - `scripts/sim/ib_stage.gd` (`IBStage`, floating platforms + blast bounds + **top respawn platform**),
   `types/ib_stage_def.gd` + `data/ib_stage_library.gd` (code-default stage), `scripts/ui/ib_stage_editor.gd`
   (`IBStageEditor`, mirror `td_map_editor.gd`, Save-to-Core → `icon_brawl/data/stages/<id>.tres`). Wire

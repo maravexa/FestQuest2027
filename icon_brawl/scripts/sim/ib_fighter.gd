@@ -4,10 +4,11 @@
 ## red-zone threshold, shield_base for the blue shield ring, attack for hit strength, the special's
 ## element), so it never re-implements the card→unit translation. Movement is a classic 2.5D platformer:
 ## horizontal run on X, gravity + jump on Y, Z pinned to 0. It supports a DOUBLE jump (the jump counter
-## resets the moment the body lands), and three attacks — WEAK (fast jab), STRONG (charge-and-release,
-## strength scaled by how long it was held), and SPECIAL (the card special's element) — each in three
-## DIRECTIONS (up / down / side, side being the neutral default) that pick the hitbox offset + the
-## humanoid animation state.
+## resets the moment the body lands), and three attacks — WEAK (fast jab), STRONG (a committed melee hook),
+## and SPECIAL (the card special's element) — each in three DIRECTIONS (up / down / side, side being the
+## neutral default) that pick the hitbox offset + the humanoid animation state. Any unshielded hit puts the
+## fighter into hit-stun (locked out + launched), and it is KO'd only when knocked past the stage's blast
+## bounds (off the screen).
 ##
 ## Hitboxes are short Area3D pulses spawned in front of / above / below the fighter; whatever opposing
 ## fighter they overlap takes the hit (routed through its shield ring, then its damage-percent model,
@@ -22,9 +23,10 @@ enum AttackDir { SIDE = 0, UP = 1, DOWN = 2 }
 enum AttackKind { WEAK, STRONG, SPECIAL }
 ## The committed strong-attack state machine. NONE = free to act. HOOK = throwing the melee hook (no
 ## shield — vulnerable — while the hitbox is live). HOOK_REC = the recovery tempo pause after a clean
-## hook. STUNNED = struck mid-hook (Hit Chest stagger), locked out for STRONG_STUN_TIME. While the
-## phase is anything but NONE the fighter is rooted and cannot start another attack (no spamming).
-enum StrongPhase { NONE, HOOK, HOOK_REC, STUNNED }
+## hook. While the phase is anything but NONE the fighter is rooted and cannot start another attack (no
+## spamming). Being struck mid-hook no longer needs its own phase — it routes through the shared hit-stun
+## (a Hit Chest stagger) like any other hit, which also interrupts the hook.
+enum StrongPhase { NONE, HOOK, HOOK_REC }
 
 ## Gravity (units/s^2) pulling the fighter down the Y axis.
 const GRAVITY: float = 38.0
@@ -66,6 +68,31 @@ const HITBOX_LIFETIME: float = 0.12
 const HITBOX_REACH: float = 1.3
 const HITBOX_RADIUS: float = 1.0
 
+## Hit stun: when a fighter is struck (and not fully shielded) it is locked out of moving / attacking
+## while it plays its hit reaction, and its launch momentum is preserved (no input damping) so it actually
+## flies. The stun lasts at least HIT_STUN_BASE (so the hit animation reads) and grows with the knockback
+## it took (a big launch keeps it stunned through the whole arc, so a clean hit carries it off the screen
+## before it can recover), capped at HIT_STUN_MAX. The same duration is handed to the animator so the
+## fighter is stunned for exactly as long as the hit animation runs.
+const HIT_STUN_BASE: float = 0.3
+const HIT_STUN_PER_KNOCK: float = 0.012
+const HIT_STUN_MAX: float = 1.2
+## A tiny air-drag bleed applied to launch momentum while stunned, so a knocked fighter coasts and slowly
+## settles instead of sliding forever — small enough that a real launch still clears the blast bounds.
+const KNOCKBACK_AIR_DRAG: float = 3.0
+
+## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
+## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
+const AI_STOP_DISTANCE: float = 1.2
+## AI: only re-face the target once it is clearly to one side (a dead zone), so a foe hovering at the same
+## X doesn't make the AI flip-flop its facing every frame (the "two mirror ghosts" jitter).
+const AI_FACE_DEADZONE: float = 0.35
+
+## How fast (radians/sec-ish lerp weight) the model eases toward its target facing yaw. Fast enough that a
+## real turn reads as instant, but it smooths out any single-frame flip so a brief facing wobble can never
+## render as a 180° mirror snap.
+const FACE_TURN_SPEED: float = 18.0
+
 # --- identity / derived stats ---
 var definition: CardDefinition = null
 var profile: IconUnitProfile = null
@@ -79,6 +106,11 @@ var _special_element: int = Constants.ElementType.PHYSICAL
 # --- runtime ---
 ## +1 facing right, -1 facing left (the side-attack + model yaw use it).
 var _facing: int = 1
+## The model's target facing yaw (radians); the visible yaw eases toward it so a turn never snaps 180°.
+var _target_yaw: float = PI * 0.5
+## Seconds of hit-stun left. While > 0 the fighter cannot move / attack / shield and its launch momentum
+## is preserved (it is being knocked back). Set in take_hit, ticked down each frame, cleared on respawn.
+var _hitstun_time: float = 0.0
 var _jumps_left: int = MAX_JUMPS
 ## Cooldown gating the quick attacks (weak / special) so a held key doesn't machine-gun hitboxes.
 var _attack_cd: float = 0.0
@@ -103,6 +135,9 @@ var _shield: IBShieldRing = null
 var damage_model: IBDamageModel = null
 ## Input driver (player only); AI fighters leave this null and run _ai_tick instead.
 var input: IBPlayerInput = null
+## When false the built-in AI idles (does nothing) — toggled from the pause menu's AI On/Off control so a
+## tester can practise against a dummy. Only meaningful on AI fighters (the player ignores it).
+var ai_enabled: bool = true
 ## Simple AI retarget/attack jitter timer.
 var _ai_cd: float = 0.0
 
@@ -127,9 +162,11 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 	# Constrain to the XY plane: the body never moves in Z (we pin it each frame anyway).
 	axis_lock_linear_z = true
-	# Collide with solid platforms always; pass-through platforms are masked in only while falling.
-	collision_layer = 0
-	collision_mask = IBStage.LAYER_SOLID
+	# Sit on the fighter layer so the two bodies collide with each other (they can crowd but never share
+	# the exact same space). Collide with solid platforms + other fighters always; pass-through platforms
+	# are masked in only while falling.
+	collision_layer = IBStage.LAYER_FIGHTER
+	collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER
 
 	damage_model = IBDamageModel.new()
 	damage_model.configure(profile.hp)
@@ -153,7 +190,7 @@ func _build_visual() -> void:
 	add_child(_shield)
 	_shield.configure(profile.shield_base)
 
-	_apply_facing()
+	_apply_facing(true)
 
 
 ## A capsule body collider so the fighter rests on platforms. Low tessellation per the scene budget.
@@ -178,40 +215,47 @@ func _physics_process(delta: float) -> void:
 		_weak_chain_timer -= delta
 	_update_strong_phase(delta)
 
+	# Hit-stun runs alongside the strong-attack FSM: while it ticks down the fighter is a launched ragdoll —
+	# no input, no shield, momentum preserved (see the horizontal block below).
+	var stunned: bool = _hitstun_time > 0.0
+	if stunned:
+		_hitstun_time -= delta
+
+	# Free to act only when NOT stunned and NOT mid committed-strong-move. Otherwise no movement intent and
+	# no attacks are read — gravity and any knockback still apply below.
+	var can_act: bool = not stunned and _strong_phase == StrongPhase.NONE
+
 	var move_dir: float = 0.0
 	var want_jump: bool = false
 	var fast_fall: bool = false
+	if can_act:
+		if input != null:
+			input.poll()
+			move_dir = input.move_x
+			want_jump = input.jump_pressed
+			fast_fall = input.down_held and not is_on_floor()
+			_consume_attack_input()
+		else:
+			move_dir = _ai_tick(delta)
+			want_jump = _ai_want_jump
 
-	if input != null:
-		input.poll()
-		move_dir = input.move_x
-		want_jump = input.jump_pressed
-		fast_fall = input.down_held and not is_on_floor()
-		_consume_attack_input()
-	else:
-		move_dir = _ai_tick(delta)
-		want_jump = _ai_want_jump
-
-	# A committed strong attack (hook / recovery) or a chest-hit stun roots the fighter and swallows
-	# its movement inputs until the move finishes — gravity and any knockback still apply below.
-	if _strong_phase != StrongPhase.NONE:
-		move_dir = 0.0
-		want_jump = false
-		fast_fall = false
-
-	# The shield bubble is raised only while its button is held AND the fighter is free (a committed
-	# strong move keeps the shield DOWN so the fighter is vulnerable, per the design).
-	_shield_active = (input != null and input.shield_held) and _strong_phase == StrongPhase.NONE
+	# The shield bubble is raised only while the fighter is free (a committed strong move or hit-stun keeps
+	# it DOWN so the fighter is vulnerable) and the button is held.
+	_shield_active = can_act and input != null and input.shield_held
 	if _shield != null:
 		_shield.set_raised(_shield_active)
 
-	# Horizontal: full control on the ground, reduced in the air.
+	# Horizontal movement. While stunned the launch momentum is PRESERVED (only a faint air drag bleeds it
+	# off) so a knocked fighter actually flies off — it is no longer snapped to a stop by the idle damping.
+	# Otherwise: full ground control / reduced air control, easing to a stop when no direction is held.
 	var control: float = 1.0 if is_on_floor() else AIR_CONTROL
-	velocity.x = move_dir * _run_speed * control if move_dir != 0.0 else lerpf(velocity.x, 0.0, 0.2)
-	if move_dir > 0.01:
-		_set_facing(1)
-	elif move_dir < -0.01:
-		_set_facing(-1)
+	if stunned:
+		velocity.x = move_toward(velocity.x, 0.0, KNOCKBACK_AIR_DRAG * delta)
+	elif move_dir != 0.0:
+		velocity.x = move_dir * _run_speed * control
+		_set_facing(1 if move_dir > 0.0 else -1)
+	else:
+		velocity.x = lerpf(velocity.x, 0.0, 0.2)
 
 	# Jumps (double): reset count on the ground; spend one per press while any remain.
 	if is_on_floor():
@@ -226,18 +270,20 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= FAST_FALL_BONUS * delta
 	velocity.y = maxf(velocity.y, -MAX_FALL_SPEED)
 
-	# Soft (pass-through) platforms: only collide with them while descending and not holding down, so the
-	# fighter can jump up THROUGH them and drop down by holding S.
+	# Always collide with solid platforms + the other fighter; only collide with soft (pass-through)
+	# platforms while descending and not holding down, so a fighter can jump up THROUGH them and drop down
+	# by holding S.
 	if velocity.y <= 0.0 and not fast_fall:
-		collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_PASS_THROUGH
+		collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER | IBStage.LAYER_PASS_THROUGH
 	else:
-		collision_mask = IBStage.LAYER_SOLID
+		collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER
 
 	move_and_slide()
 
 	# Pin to the XY plane (z = 0) so nothing drifts in depth.
 	global_position.z = 0.0
 
+	_update_facing_visual(delta)
 	if _shield != null:
 		_shield.tick(delta)
 	_drive_animator(delta)
@@ -335,9 +381,6 @@ func _enter_strong_phase(phase: int) -> void:
 		StrongPhase.HOOK_REC:
 			_strong_phase_time = STRONG_HOOK_REC_TIME
 			anim = HumanoidClipMap.MELEE_HOOK_REC
-		StrongPhase.STUNNED:
-			_strong_phase_time = STRONG_STUN_TIME
-			anim = HumanoidClipMap.HIT_CHEST
 		_:
 			_strong_phase = StrongPhase.NONE
 			return
@@ -346,8 +389,8 @@ func _enter_strong_phase(phase: int) -> void:
 
 
 ## Advance the committed strong-attack timer. A clean hook (survived its window without being hit) flows
-## into the recovery pause; finishing the recovery — or the chest-hit stun — returns the fighter to NONE
-## so it can attack and move again.
+## into the recovery pause; finishing the recovery returns the fighter to NONE so it can attack and move
+## again. (Being struck mid-move is handled by take_hit, which clears the phase into hit-stun.)
 func _update_strong_phase(delta: float) -> void:
 	if _strong_phase == StrongPhase.NONE:
 		return
@@ -418,34 +461,44 @@ func _knockback_direction(dir: int) -> Vector3:
 # Taking a hit (called by the match controller when an opponent's hitbox lands)
 # ---------------------------------------------------------------------------
 
-## Receive a hit. While mid-hook the fighter has no shield, so a connecting hit lands in full and cancels
-## the committed swing into a Hit Chest stagger (stunned for STRONG_STUN_TIME). Otherwise the shield —
-## only up while its button is held — soaks what it can; the overflow accrues to the damage percent and
-## launches the body with knockback scaled by the accumulated %. A hit during the recovery pause breaks
-## it out of recovery. `element` tints the on-screen note (a full build would proc it through EffectElements).
-func take_hit(strength: float, element: int, knock_dir: Vector3) -> void:
-	# Struck mid-hook: no shield, full damage, and the committed swing is punished with a chest-hit stun.
-	if _strong_phase == StrongPhase.HOOK:
-		damage_model.add_damage(strength)
-		_launch(knock_dir, damage_model.knockback_for(strength))
-		_enter_strong_phase(StrongPhase.STUNNED)
-		return
+## Receive a hit. While mid-hook the fighter has no shield, so a connecting hit lands in full and punishes
+## the committed swing with a Hit Chest stagger. Otherwise the shield — only up while its button is held —
+## soaks what it can; a fully-soaked hit does nothing, otherwise the overflow accrues to the damage percent
+## and launches the body with knockback scaled by the current zone (1×→10×). Any unshielded hit also puts
+## the fighter into hit-stun (locked out of acting while it plays the hit reaction and is knocked back), so
+## a hard hit carries it off the screen. `_element` is unused here (the controller tints the element note).
+func take_hit(strength: float, _element: int, knock_dir: Vector3) -> void:
+	var mid_hook: bool = _strong_phase == StrongPhase.HOOK
 
-	# The shield soaks the hit only while it is actively raised (button held) and still has charge.
-	var overflow: float = strength
-	if _shield_active and _shield != null and _shield.has_shield():
-		overflow = _shield.absorb(strength)
-	if overflow <= 0.0:
-		return  # fully shielded: no damage and no knockback
+	# The shield soaks the hit only while actively raised (button held) and still charged — and never
+	# mid-hook (a committed hook keeps the shield down, the design's vulnerability window).
+	var applied: float = strength
+	if not mid_hook and _shield_active and _shield != null and _shield.has_shield():
+		applied = _shield.absorb(strength)
+		if applied <= 0.0:
+			return  # fully shielded: no damage, no knockback, no stun
 
-	damage_model.add_damage(overflow)
-	_launch(knock_dir, damage_model.knockback_for(strength))
-	# A hit during the recovery pause interrupts it — the fighter doesn't get the clean "act again" beat.
-	if _strong_phase == StrongPhase.HOOK_REC:
-		_strong_phase = StrongPhase.NONE
-		_strong_phase_time = 0.0
+	damage_model.add_damage(applied)
+	var magnitude: float = damage_model.knockback_for(strength)
+	_launch(knock_dir, magnitude)
+	_apply_hitstun(magnitude, mid_hook)
+
+
+## Put the fighter into hit-stun: interrupt any committed strong move, lock out movement / attacks / shield
+## for the computed duration, and play the matching hit reaction for exactly that long (so it is stunned for
+## as long as the animation runs). A mid-hook punish uses the Hit Chest stagger and lasts at least
+## STRONG_STUN_TIME; the duration otherwise grows with the knockback taken (capped) so a big launch keeps
+## the fighter stunned through its whole arc — it cannot recover and arrest the launch before flying off.
+func _apply_hitstun(magnitude: float, mid_hook: bool) -> void:
+	var stun: float = clampf(HIT_STUN_BASE + magnitude * HIT_STUN_PER_KNOCK, HIT_STUN_BASE, HIT_STUN_MAX)
+	if mid_hook:
+		stun = maxf(stun, STRONG_STUN_TIME)
+	_hitstun_time = stun
+	# Being hit interrupts any committed strong move (hook or its recovery) — no clean "act again" beat.
+	_strong_phase = StrongPhase.NONE
+	_strong_phase_time = 0.0
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.HIT, 0.18)
+		_animator.request_action(HumanoidClipMap.HIT_CHEST if mid_hook else HumanoidClipMap.HIT, stun)
 
 
 ## Launch the body along `knock_dir` at `magnitude`, kept on the XY plane. Shared by every hit that gets
@@ -475,6 +528,7 @@ func respawn() -> void:
 	_jumps_left = MAX_JUMPS
 	_strong_phase = StrongPhase.NONE
 	_strong_phase_time = 0.0
+	_hitstun_time = 0.0
 	_weak_combo_step = 0
 	_weak_chain_timer = 0.0
 	_attack_cd = 0.0
@@ -488,6 +542,20 @@ func respawn() -> void:
 
 
 # ---------------------------------------------------------------------------
+# HUD queries (read by the match controller's per-fighter readout)
+# ---------------------------------------------------------------------------
+
+## Whole shield points remaining — the number of blue HUD squares (and 3D tick rings) lit right now.
+func shield_points() -> int:
+	return _shield.points_remaining() if _shield != null else 0
+
+
+## Total shield capacity in whole points — how many HUD squares to draw (filled + empty).
+func shield_capacity() -> int:
+	return int(round(_shield.max_shield)) if _shield != null else 0
+
+
+# ---------------------------------------------------------------------------
 # Facing + animation
 # ---------------------------------------------------------------------------
 
@@ -498,12 +566,22 @@ func _set_facing(f: int) -> void:
 	_apply_facing()
 
 
-## Yaw the model so it faces along the X axis in the side view. The model was built facing -Z (with the
-## IconUnitProfile +PI flip); rotating ±90° about Y turns it to face screen-left / screen-right.
-func _apply_facing() -> void:
+## Set the model's TARGET facing yaw along the X axis in the side view. The model was built facing -Z (with
+## the IconUnitProfile +PI flip); rotating ±90° about Y turns it to face screen-left / screen-right. The
+## visible yaw eases toward this target in _update_facing_visual so a turn never snaps a full 180° (which
+## read as "two mirror ghosts"); `immediate` is true only at spawn so the first pose isn't an ease-in.
+func _apply_facing(immediate: bool = false) -> void:
+	_target_yaw = (PI * 0.5) if _facing > 0 else (-PI * 0.5)
+	if immediate and _model != null:
+		_model.rotation.y = _target_yaw
+
+
+## Ease the model's yaw toward the current facing target. Fast enough that a real turn reads as instant,
+## but a single-frame facing flip-flop can never render as an abrupt 180° mirror.
+func _update_facing_visual(delta: float) -> void:
 	if _model == null:
 		return
-	_model.rotation.y = (PI * 0.5) if _facing > 0 else (-PI * 0.5)
+	_model.rotation.y = lerp_angle(_model.rotation.y, _target_yaw, clampf(FACE_TURN_SPEED * delta, 0.0, 1.0))
 
 
 ## Feed the humanoid animator this frame's locomotion (no-op when the model is a primitive / null rig).
@@ -522,6 +600,9 @@ var _ai_want_jump: bool = false
 
 func _ai_tick(delta: float) -> float:
 	_ai_want_jump = false
+	# Toggled off from the pause menu: idle and do nothing (a stationary practice dummy).
+	if not ai_enabled:
+		return 0.0
 	if match_ctrl == null or not match_ctrl.has_method("opponent_of"):
 		return 0.0
 	var foe = match_ctrl.opponent_of(self)
@@ -530,7 +611,13 @@ func _ai_tick(delta: float) -> float:
 	var dx: float = foe.global_position.x - global_position.x
 	var dy: float = foe.global_position.y - global_position.y
 	_ai_cd -= delta
-	# Close the gap; jab when in reach.
+
+	# Face the foe only once it is clearly to one side (a dead zone), so a foe hovering at the same X can't
+	# make the AI flip-flop its facing every frame (the rapid 180° mirror jitter).
+	if absf(dx) > AI_FACE_DEADZONE:
+		_set_facing(1 if dx > 0.0 else -1)
+
+	# Jab when in reach.
 	if absf(dx) <= HITBOX_REACH + 0.4 and _ai_cd <= 0.0:
 		_ai_cd = 0.5
 		_do_attack(AttackKind.WEAK, AttackDir.SIDE)
@@ -538,4 +625,8 @@ func _ai_tick(delta: float) -> float:
 	# Hop toward a foe standing above us.
 	if dy > 2.5 and is_on_floor():
 		_ai_want_jump = true
+	# Advance only until about a body's width away — never try to walk into / through the player (the
+	# fighter collision layer also keeps them from sharing the exact same space).
+	if absf(dx) <= AI_STOP_DISTANCE:
+		return 0.0
 	return signf(dx)
