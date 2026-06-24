@@ -25,9 +25,10 @@ extends Resource
 ## campaign map locks to one guild so a level fields a single faction's roster end to end.
 @export var creep_faction: int = -1
 @export var base_hp: int = 20
-## Essence the player starts a match with. 10 = exactly one tower (every Icon costs the same flat
-## Constants.TD_TOWER_COST), so the opening move is to deploy a single tower.
-@export var start_essence: int = 10
+## Essence the player starts a match with. 100 = exactly one tower (the first tower costs
+## Constants.TD_TOWER_COST_BASE; each subsequent tower costs TOWER_COST_STEP more), so the opening
+## move is to deploy a single tower.
+@export var start_essence: int = 100
 ## Wave dictionaries (see TDLevelLibrary schema). Edited in the card/wave tooling, preserved here.
 @export var waves: Array[Dictionary] = []
 

@@ -34,6 +34,10 @@ var world_pos: Vector2 = Vector2.ZERO
 var cooldown_remaining: float = 0.0
 ## Lifetime kills, for a little post-match flavour / scoring.
 var kills: int = 0
+## Essence actually paid to place this tower, banked at placement (the price escalates with how many
+## towers are already on the field — see TDEngine.next_tower_cost), so the sell refund + the info
+## popup's Cost row reflect what THIS tower cost rather than a flat number. 0 until placed.
+var paid_cost: int = 0
 
 ## Per-tower progression (1→4 on the rarity ladder), mirroring Empire Icon's unit levels. A tower
 ## EARNS XP in the field — dealing damage + landing killing blows — and each level above 1 multiplies
@@ -130,14 +134,43 @@ static func range_px_for(card_def: CardDefinition, cell_size: float) -> float:
 func get_range_px(cell_size: float) -> float:
 	return get_range_cells() * cell_size
 
+## The ability the tower FIRES WITH in a given stance — its element + proc drive the on-hit effects.
+## ATTACK uses the attack ability (the weapon). DEFENSE uses the defense ability's element ONLY when
+## the ward declares a real (non-PHYSICAL) element — e.g. a frost/fire ward fires that element while
+## defending; a plain ward keeps the attack ability's element, so a defending tower never silently
+## loses its weapon's element. Mirrors TCGCardInstance.get_active_element's non-PHYSICAL override,
+## completing the per-stance model for the element the same way damage/shield/speed already vary.
+func _firing_ability_for_stance(s: Constants.Stance) -> CardAbility:
+	if s == Constants.Stance.DEFENSE:
+		var dfn: CardAbility = _defense_ability()
+		if dfn != null and dfn.element != Constants.ElementType.PHYSICAL:
+			return dfn
+	return _attack_ability()
+
+## On-hit element for a stance (see _firing_ability_for_stance). PHYSICAL when the tower has no attack.
+func element_for_stance(s: Constants.Stance) -> Constants.ElementType:
+	var ab: CardAbility = _firing_ability_for_stance(s)
+	return ab.element if ab != null else Constants.ElementType.PHYSICAL
+
+## Element proc chance (0–100) for a stance.
+func proc_chance_for_stance(s: Constants.Stance) -> int:
+	var ab: CardAbility = _firing_ability_for_stance(s)
+	return ab.elemental_chance if ab != null else 0
+
+## Element stacks applied per proc (≥1) for a stance.
+func stack_count_for_stance(s: Constants.Stance) -> int:
+	var ab: CardAbility = _firing_ability_for_stance(s)
+	return maxi(ab.stack_count, 1) if ab != null else 1
+
+## Element / proc / stacks in the tower's CURRENT stance (what the engine fires with).
 func get_element() -> Constants.ElementType:
-	return CardStatProfile.element(definition)
+	return element_for_stance(stance)
 
 func get_proc_chance() -> int:
-	return CardStatProfile.proc_chance(definition)
+	return proc_chance_for_stance(stance)
 
 func get_stack_count() -> int:
-	return CardStatProfile.stack_count(definition)
+	return stack_count_for_stance(stance)
 
 func is_melee() -> bool:
 	return get_attack_type() == Constants.AttackType.MELEE
@@ -234,14 +267,10 @@ func get_cooldown() -> float:
 # Economy / cooldown
 # ---------------------------------------------------------------------------
 
-## Essence cost to place this Icon. Flat for every Icon now (see Constants.TD_TOWER_COST).
+## Essence paid to place this Icon (banked at placement; 0 until placed). The cost escalates with the
+## board, so it lives on the engine (TDEngine.next_tower_cost) — this just reports what THIS tower cost.
 func get_cost() -> int:
-	return Constants.TD_TOWER_COST
-
-## Static cost lookup so menus can price an Icon without instancing a tower. The card is accepted
-## for API symmetry (and a future per-card cost) but every Icon currently costs the same.
-static func cost_for(_card_def: CardDefinition) -> int:
-	return Constants.TD_TOWER_COST
+	return paid_cost
 
 func can_fire() -> bool:
 	return cooldown_remaining <= 0.0

@@ -41,6 +41,7 @@ var shown_ref: Object = null
 
 ## Live-updating value labels for a shown creep (null while a tower is shown).
 var _hp_value: Label = null
+var _shield_value: Label = null
 var _status_value: Label = null
 
 ## Live-updating handles for a shown tower (null while a creep is shown): the two stance-column
@@ -93,6 +94,7 @@ func _init() -> void:
 func display_tower(t: TDTower) -> void:
 	shown_ref = t
 	_hp_value = null
+	_shield_value = null
 	_status_value = null
 	_atk_heading = null
 	_def_heading = null
@@ -102,16 +104,14 @@ func display_tower(t: TDTower) -> void:
 	var def: CardDefinition = t.definition
 	if def == null:
 		return
-	var element: Constants.ElementType = t.get_element()
 	_set_header(def.card_name, def.rarity, def.living_type, "Tower")
 	_clear_rows()
 
-	# Shared, stance-independent weapon facts (element · attack type · range · splash) above the
-	# columns, since they don't change with stance.
-	# Range is shown per-stance in the columns (DEFENSE covers half), so the shared facts line lists the
-	# stance-independent base reach off the attack type.
+	# Shared, stance-independent weapon facts (attack type · range · splash) above the columns. The
+	# on-hit ELEMENT is shown per-stance INSIDE each column instead (a stance can fire a different
+	# element — e.g. an elemental ward in DEFENSE), so range and element both live in the columns and
+	# only the attack type + base reach + splash sit up here.
 	var facts: PackedStringArray = [
-		TDFormat.element_name(element),
 		"%s · %.1f cells" % [TDFormat.attack_type_name(t.get_attack_type()), TDTower.range_cells_for(def)],
 	]
 	if t.has_splash():
@@ -120,7 +120,7 @@ func display_tower(t: TDTower) -> void:
 	facts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	facts_label.text = " · ".join(facts)
 	facts_label.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
-	facts_label.add_theme_color_override("font_color", TDFormat.element_color(element))
+	facts_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
 	facts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rows.add_child(facts_label)
@@ -209,8 +209,12 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(sep)
 
-	# Per-stance stats: damage, range (DEFENSE = half), shield, fire rate, and the special (stun/crit).
+	# Per-stance stats: damage, the on-hit element, range (DEFENSE = half), shield, fire rate, and the
+	# special (stun/crit). The element row is the element THIS stance fires with (ATTACK uses the weapon;
+	# DEFENSE an elemental ward, else the weapon) — the per-stance elements the player asked to see.
 	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_FONT_SIZE)
+	var el: Constants.ElementType = t.element_for_stance(s)
+	_add_row_to(col, "ELEM", TDFormat.element_name(el), TDFormat.element_color(el), COL_ROW_FONT_SIZE)
 	_add_row_to(col, "RNG", "%.1f" % t.range_cells_for_stance(s), Color("#9CE0FF"), COL_ROW_FONT_SIZE)
 	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_FONT_SIZE)
 	var cd: float = t.cooldown_for_stance(s)
@@ -259,6 +263,7 @@ func display_creep(e: TDEnemy) -> void:
 	_atk_heading = null
 	_def_heading = null
 	_kills_value = null
+	_shield_value = null
 	_xp_widget = null  # freed by _clear_rows below (it lived under _rows)
 	_shown_level = 0
 	var inst: TCGCardInstance = e.inst
@@ -270,7 +275,12 @@ func display_creep(e: TDEnemy) -> void:
 	_clear_rows()
 	_hp_value = _add_row("HP", _hp_text(inst), Constants.STAT_COLORS["hp"])
 	_add_row("Attack", str(def.attack), Constants.STAT_COLORS["dmg"])
-	_add_row("Defense", str(def.defense), Constants.STAT_COLORS["shd"])
+	# Creeps fight in DEFENSE stance, so a shielded creep shows its live ward (current / spawn-max, which
+	# grows with the wave durability mult); an unshielded creep just shows its base Defense.
+	if e.has_shield():
+		_shield_value = _add_row("Shield", _shield_text(e), Constants.STAT_COLORS["shd"])
+	else:
+		_add_row("Defense", str(def.defense), Constants.STAT_COLORS["shd"])
 	_add_row("Speed", str(def.speed), Constants.STAT_COLORS["spd"])
 	_add_row("Element", TDFormat.element_name(element), TDFormat.element_color(element))
 	_add_row("Leak dmg", str(e.leak_damage), Color("#FF8080"))
@@ -286,6 +296,8 @@ func update_creep_dynamic(e: TDEnemy) -> void:
 		_hp_value.text = _hp_text(e.inst)
 		_hp_value.add_theme_color_override("font_color",
 			Color(0.30, 0.85, 0.35).lerp(Color(0.90, 0.30, 0.30), 1.0 - e.hp_fraction()))
+	if _shield_value != null:
+		_shield_value.text = _shield_text(e)
 	if _status_value != null:
 		_status_value.text = _creep_status_text(e)
 
@@ -357,6 +369,13 @@ func _add_keywords(keywords: Array[StringName]) -> void:
 
 func _hp_text(inst: TCGCardInstance) -> String:
 	return "%d / %d" % [maxi(inst.current_hp, 0), inst.max_hp]
+
+## A shown creep's live shield readout: remaining / spawn-capacity (the DEFENSE-stance shield, scaled
+## by the wave durability mult). Only used for creeps that spawned with a shield (e.has_shield()).
+func _shield_text(e: TDEnemy) -> String:
+	if e.inst == null:
+		return "0 / 0"
+	return "%d / %d" % [maxi(e.inst.current_shield, 0), e.shield_max()]
 
 ## A short readout of a creep's active control / element status, or "—" if none.
 func _creep_status_text(e: TDEnemy) -> String:

@@ -38,12 +38,23 @@ func _init(card_def: CardDefinition, path_points: Array[Vector2], move_speed_cel
 	# Creeps are never "summoning sick" in TD — they march immediately.
 	inst.creature_state = Constants.CreatureState.AWAKE
 	inst.turns_until_active = 0
-	# Scale durability for wave difficulty.
+	# Creeps fight from DEFENSE stance — they lead with the card's ward, so their stats are the
+	# DEFENSE-stance effective stats: the shield gains the defense_ability's shield_modifier, any
+	# DEFENSE health_modifier raises max HP, and the defense-ability keyword is the active stance one.
+	# create_from_definition already spawns in DEFENSE; we re-assert it so the TD layer never depends on
+	# that shared default, then re-derive HP + shield from the DEFENSE-stance effective stats.
+	inst.stance = Constants.Stance.DEFENSE
+	inst.max_hp = inst.get_effective_max_hp()
+	inst.current_hp = inst.max_hp
+	inst.current_shield = inst.get_effective_shield()
+	# Scale durability for wave difficulty — BOTH HP and the defense shield grow each block, so the
+	# creeps get tankier and tougher as the waves climb (the wave's hp_mult carries that scalar).
 	if hp_mult != 1.0:
 		inst.max_hp = maxi(1, int(round(float(inst.max_hp) * hp_mult)))
 		inst.current_hp = inst.max_hp
-	# create_from_definition seeds current_shield from the card's defense (effective shield); capture
-	# it as the bar's maximum (shields only deplete from here in TD).
+		inst.current_shield = int(round(float(inst.current_shield) * hp_mult))
+	# Capture the (scaled) defense shield as the bar's maximum — shields only deplete from here in TD
+	# (they never reset mid-match like the card game's per-turn reset).
 	_max_shield = inst.current_shield
 	_path_points = path_points
 	speed_cells = move_speed_cells
@@ -80,6 +91,11 @@ func shield_fraction() -> float:
 	if _max_shield <= 0 or inst == null:
 		return 0.0
 	return clampf(float(inst.current_shield) / float(_max_shield), 0.0, 1.0)
+
+## The shield capacity captured at spawn (the DEFENSE-stance shield, scaled by the wave's durability
+## mult). The info popup reads it for the creep's "current / max" shield line.
+func shield_max() -> int:
+	return _max_shield
 
 func is_halted() -> bool:
 	return inst != null and (inst.is_stunned or inst.is_frozen)

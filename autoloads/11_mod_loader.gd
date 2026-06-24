@@ -454,7 +454,7 @@ func _convert_td_level(data: Dictionary, mod_id: String) -> TDMapDef:
 	def.path = path
 
 	def.base_hp = int(data.get("base_hp", 20))
-	def.start_essence = int(data.get("start_essence", 10))
+	def.start_essence = int(data.get("start_essence", Constants.TD_START_ESSENCE))
 
 	var waves: Array[Dictionary] = []
 	for w: Variant in data.get("waves", []):

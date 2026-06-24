@@ -56,12 +56,11 @@ Every tower derives its behaviour from the card's existing `CardDefinition` / `C
 |---|---|---|
 | Range | `attack_ability.attack_type` | MELEE = short, RANGED = long, **SPELL = longest** |
 | Damage | `card.attack` (+ `attack_ability.damage_modifier` in ATTACK stance) | DEFENSE fires for base attack only; floored at 1 |
-| Element | `attack_ability.element` | drives DoT/procs via the shared pipeline |
-| Proc / stacks | `elemental_chance` / `stack_count` | reused by `EffectElements.apply_element_on_hit` |
+| Element / proc / stacks | active stance's firing ability (`element` / `elemental_chance` / `stack_count`) | **per-stance now** — ATTACK fires the weapon's element; DEFENSE fires the ward's element when it declares a non-PHYSICAL one (an elemental ward), else keeps the weapon's. `TDTower.element_for_stance()`; the info popup shows the element in EACH stance column |
 | Splash | `card.splash_radius`; SPELL gains inherent AoE | secondary targets take 50% |
 | Fire cadence | base × type multiplier ÷ effective speed | speed = `card.speed` + active stance ability's `speed_modifier`; melee fastest, spell slowest |
 | **DEFENSE-stance shield / speed** | `defense_ability.shield_modifier` / `speed_modifier` | both stances fire; DEFENSE swaps the attack ability's damage bonus for the ward's shield (informational — towers aren't attacked) + speed, plus doubled control |
-| Place cost (Essence) | `Constants.TD_TOWER_COST` | **flat 10 for every Icon**, regardless of rarity |
+| Place cost (Essence) | `TDEngine.next_tower_cost()` | **escalating**: `TD_TOWER_COST_BASE` (100) for the first tower, +`TD_TOWER_COST_STEP` (50) per tower already on the field (100 → 150 → 200 → …). The price paid is banked on the tower (`paid_cost`) for the 50% sell refund |
 
 ### Damage triangle (per attack type, scaled by stance)
 
@@ -137,11 +136,18 @@ like any card-game creature) and runs the same resistance → shields → procs 
 - `TDEngine` (RefCounted) — grid layout, wave spawning, creep movement, tower targeting
   ("first"/most-advanced in range), the per-stance stun/crit rolls, the Essence economy, win/lose. Enemy
   CardDefinitions are resolved from `CardDatabase.query([S25], [rarity])` at runtime, so
-  wave tables never hard-code card ids. **Economy:** a match starts with `start_essence` (10), every
-  Icon costs a flat `Constants.TD_TOWER_COST` (10), and `try_place_tower` enforces **one of each Icon
-  on the field at a time** (`has_tower_with_card`) — so the opener is exactly one tower, and the board
-  caps at the 8 Icons in the roster. Selling (`placed_card_ids` drops it) frees an Icon to redeploy.
-- `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`). Tower hits go
+  wave tables never hard-code card ids. **Economy:** a match starts with `start_essence` (100), and the
+  next Icon costs `next_tower_cost()` = `TD_TOWER_COST_BASE` (100) + `TD_TOWER_COST_STEP` (50) × towers
+  already placed (**100 → 150 → 200 → …**, escalating). `try_place_tower` banks the paid price on the
+  tower and enforces **one of each Icon on the field at a time** (`has_tower_with_card`) — so the opener
+  is exactly one tower, and the board caps at the 8 Icons in the roster. Selling (`placed_card_ids` drops
+  it) refunds 50% of `paid_cost`, frees an Icon to redeploy, AND lowers the field count so the next
+  placement is cheaper again. Kills pay `TD_KILL_ESSENCE` (10) and wave clears pay the wave's reward,
+  both scaled up so income keeps pace with the escalating placement price.
+- `TDEnemy` (RefCounted) — wraps a `TCGCardInstance` (`create_from_definition`) **fixed in DEFENSE
+  stance**: its HP/shield are the defense-stance effective stats (the ward's `shield_modifier`, any
+  DEFENSE `health_modifier`), and the wave's `hp_mult` scales **both HP and shield** so creeps get
+  tankier each block. Tower hits go
   through `resolve_incoming_damage` → `take_damage`; element procs/DoT reuse `EffectElements`
   on a 1s real-time tick. **STORM shock / FROST freeze** halt the creep on the path.
 - `TDField` (Control) — draws grid/path/towers/creeps in `_draw`, drives the sim in `_process`, and
@@ -162,12 +168,14 @@ like any card-game creature) and runs the same resistance → shields → procs 
   parks next to a tower or creep. **Hovering** a tower/creep (when no Icon is armed) shows a
   transient popup; **left-clicking** one pins it until you click elsewhere. A **tower** is shown as a
   **side-by-side stance comparison** — a **red-bordered ATTACK** column (left) and a **blue-bordered
-  DEFENSE** column (right), each spelling out that stance's **damage / shield / fire-rate** and the
-  damage-triangle special (**stun** for melee, **crit** for ranged) — over a shared header (name /
-  rarity / type, element · attack type · range · splash) and footer (cost, kills). The **live stance's
-  column is highlighted** (a ● heading, full-bright accent) and tracks right-click toggles live
-  (`update_tower_dynamic`). **Creeps** read name / rarity / type, **live HP**, attack/defense/speed,
-  element, leak damage, and live status (Frozen / Shocked / element stacks). All fields
+  DEFENSE** column (right), each spelling out that stance's **damage / element / range / shield /
+  fire-rate** and the damage-triangle special (**stun** for melee, **crit** for ranged) — over a shared
+  header (name / rarity / type, attack type · base range · splash) and footer (cost, kills). The
+  per-stance **element row** is the element that stance fires with, so both stances' elements read at a
+  glance. The **live stance's column is highlighted** (a ● heading, full-bright accent) and tracks
+  right-click toggles live (`update_tower_dynamic`). **Creeps** read name / rarity / type, **live HP**,
+  attack, **live Shield** (current / spawn-max, when shielded) or base defense, speed, element, leak
+  damage, and live status (Frozen / Shocked / element stacks). All fields
   come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
 - `td_battle.tscn` / `TDBattleController` — the match HUD + the end-of-match overlay; reports
@@ -210,10 +218,14 @@ to that guild (falling back to unfiltered if a guild has no S25 creatures), and 
 
 **The standard 40-wave shape.** Every campaign map shares one generated wave table
 (`TDLevelLibrary._standard_waves`): **40 waves**, as **9 minion waves then 1 icon wave, ×4**. Minion
-**counts climb each wave** (`MINION_BASE` + `MINION_PER_WAVE`·wave), creep **HP grows +30% every 10-wave
-block** (`HP_GROWTH_PER_BLOCK`, ×1.0/1.3/1.69/2.197), the minion **rarity steps up a tier each block**
-(Common→Odd→Rare→Exotic), and each **icon wave** (10/20/30/40) appends **one icon per completed block**
-after its minions (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4). A **wave is now a sequence of spawn
+**counts climb +5% every wave** (`COUNT_GROWTH_PER_WAVE`, compounding: `round(MINION_BASE × 1.05^(w-1))`),
+the **spawn interval tightens 5% every wave** (`INTERVAL_SPEEDUP_PER_WAVE`, `× 0.95^(w-1)`, floored at a
+small safety `WAVE_INTERVAL_MIN`), creep **durability — HP *and* defense shield — grows +50% every 5-wave
+block** (`DURABILITY_GROWTH_PER_BLOCK`/`DURABILITY_BLOCK_WAVES`, compounding ×1.5 per 5 waves, applied via
+the wave's `hp_mult`), the minion **rarity steps up a tier each 10-wave block** (Common→Odd→Rare→Exotic),
+and each **icon wave** (10/20/30/40) appends **one icon per completed block** after its minions (wave 10 =
+1 icon, 20 = 2, 30 = 3, 40 = 4). Net effect: creeps get **more numerous, faster, and much tankier** as the
+match runs, balancing the escalating tower cost. A **wave is a sequence of spawn
 groups** — `{hp_mult, interval, reward, groups:[{rarity, count, boss}, …]}` — so a single wave mixes
 minions and icons; `TDWaveDirector` flattens the active wave into a per-creep spawn queue
 (`_build_spawn_queue`) and `tick()` returns each creep's spec when due. A **legacy flat wave**
