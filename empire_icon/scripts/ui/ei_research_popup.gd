@@ -66,6 +66,7 @@ func open(w: EIWorld) -> void:
 		_build()
 	_canvas.read_only = true
 	_canvas.state_resolver = Callable(self, "_node_state")
+	_canvas.progress_resolver = Callable(self, "_node_progress")
 	# Always (re)open on the Command Center tab. Make the popup visible FIRST so _refresh() (called by
 	# _select_subject) isn't skipped by its own `not visible` guard — _select_subject then drives the
 	# canvas and populates node states before the player sees it.
@@ -378,6 +379,17 @@ func _node_state(item: EIResearchItem) -> int:
 	if _eco != null and not _eco.can_afford(item.effective_cost()):
 		return Canvas.NodeState.UNAFFORDABLE
 	return Canvas.NodeState.AVAILABLE
+
+
+## item (EIResearchItem) -> 0..1 research progress, but only for the item currently being researched (so
+## the on-square donut fills only on the ACTIVE node). Anything else returns 0 (no ring).
+func _node_progress(item: EIResearchItem) -> float:
+	if _state == null or item == null:
+		return 0.0
+	var civ: EICivProgression = _state.civ
+	if civ.is_researching() and civ.researching_item_id() == item.id:
+		return civ.research_fraction()
+	return 0.0
 
 
 func _on_item_activated(item: EIResearchItem) -> void:

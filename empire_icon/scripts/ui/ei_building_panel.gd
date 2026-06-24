@@ -269,13 +269,14 @@ func _rebuild_building_content() -> void:
 
 	if b.is_command_center():
 		_build_cc_default_button(vb, b)
-		_add_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, Callable(self, "_cc_spawn_villager"),
+		var villager_btn := _add_action(vb, "Spawn Villager", EILibrary.VILLAGER_COST, Callable(self, "_cc_spawn_villager"),
 			func() -> float: return b.production_fraction() if is_instance_valid(b) and b.is_producing() else 0.0)
 		# Grey Spawn Villager out while the CC is researching or advancing the civ (one task at a time;
 		# queueing more villagers is still fine — that's still the one production progress bar).
 		_gate_last_action(func() -> bool:
 			var s := world.player_state()
 			return s != null and not (s.civ.is_researching() or s.civ.leveling))
+		_tag_queue_count(villager_btn, b.queue_size())  # the command center only ever produces villagers
 		_build_cc_research(vb)
 		_build_cc_levelup(vb)
 	elif b.is_barracks():
@@ -339,6 +340,7 @@ func _make_ship_summon_entry(sdef: EIShipDef, dock, unlocked: bool) -> Control:
 		world.player_state().try_spawn_ship(sdef, dock)
 		_notify())
 	entry.add_child(btn)
+	_tag_queue_count(btn, dock.queued_count(sdef.id))
 	entry.add_child(EIWidgets.make_small_center_label(sdef.display_name))
 	var cl := EIWidgets.make_cost_label()
 	EIWidgets.set_cost_label(cl, sdef.cost, world.player_economy())
@@ -678,10 +680,11 @@ func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 		nm.add_theme_font_size_override("font_size", 13)
 		col.add_child(nm)
 		if i < b.level:
-			_add_action(col, "Summon", EILibrary.FIGHTER_COST, _summon_fighter.bind(card, b),
+			var summon_btn := _add_action(col, "Summon", EILibrary.FIGHTER_COST, _summon_fighter.bind(card, b),
 				func() -> float: return b.production_fraction() if is_instance_valid(b) and b.producing_id() == card.id else 0.0)
 			# Can't summon while the barracks is mid level-up (one progress bar at a time).
 			_gate_last_action(func() -> bool: return is_instance_valid(b) and b.can_produce())
+			_tag_queue_count(summon_btn, b.queued_count(card.id))
 		else:
 			var locked := EIWidgets.make_button("Locked (Lv %d)" % (i + 1))
 			locked.custom_minimum_size = Vector2(160, 28)
@@ -1011,6 +1014,29 @@ func _add_action(parent: Control, text: String, cost: Dictionary, on_press: Call
 func _gate_last_action(enabled: Callable) -> void:
 	if not _actions.is_empty():
 		_actions[-1]["enabled"] = enabled
+
+
+## Tag a summon button with a small "×N" badge in its TOP-RIGHT when N≥2 units of that kind are queued,
+## so the player can see exactly how many are stacked up (the in-world donut shows the building's TOTAL
+## queue; this badge is per-unit). Recomputed with the popup, which rebuilds whenever the queue size
+## changes (queue_size is in _panel_signature_for), so the count stays live as units are queued/finish.
+func _tag_queue_count(btn: Button, count: int) -> void:
+	if btn == null or not is_instance_valid(btn) or count < 2:
+		return
+	var badge := Label.new()
+	badge.text = "×%d" % count
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.offset_left = -34.0
+	badge.offset_top = 1.0
+	badge.offset_right = -3.0
+	badge.offset_bottom = 23.0
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	badge.add_theme_font_size_override("font_size", 15)
+	badge.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
+	badge.add_theme_constant_override("outline_size", 4)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(badge)
 
 
 ## A fixed-size square portrait (used in the top-left of popups), guild-colored fallback when `tex` is

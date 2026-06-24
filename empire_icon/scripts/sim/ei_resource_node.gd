@@ -292,6 +292,12 @@ func set_fog_visible(vis: bool) -> void:
 		if vis and not _fog_revealed:
 			_fog_revealed = true
 			forest.reveal(_forest_handle)
+		# Keep the node's own `visible` flag tracking fog state too. The batched forest geometry is
+		# revealed once above (sticky), but the NODE's `visible` is what hover/target picks test — without
+		# this it stays true from birth, so a tree under unexplored BLACK fog was still hoverable. Explored
+		# is sticky, so a revealed tree is never re-hidden here.
+		if visible != vis:
+			visible = vis
 		return
 	if visible != vis:
 		visible = vis
