@@ -1,7 +1,7 @@
 ## tower_defense_constants.gd — Tower-defense (IconsTD) tuning constants.
 ## Imported by the Constants facade autoload and re-exported as Constants.TD_*.
 ## Never import this directly; access everything through the Constants autoload
-## (e.g. Constants.TD_RANGE_SPELL_CELLS, Constants.TD_TOWER_COST).
+## (e.g. Constants.TD_RANGE_SPELL_CELLS, Constants.TD_TOWER_COST_BASE).
 ##
 ## These are the IconsTD balance knobs, gathered in one place so a balance pass or a
 ## mod can find them without hunting through TDTower / TDEngine / TDEnemy. Tower behaviour
@@ -56,12 +56,20 @@ const SPLASH_FRACTION: float = 0.5
 const SPELL_INHERENT_SPLASH_CELLS: int = 1
 
 # --- Economy -------------------------------------------------------------------------------
-## Flat placement cost in Essence (the in-match currency) for EVERY Icon, regardless of rarity.
-## A match starts with exactly this much Essence (see each level's start_essence), so the player
-## can deploy exactly one tower at the opening before earning more from kills / wave rewards.
-const TOWER_COST: int = 10
-## Essence granted per creep killed (wave-completion bonuses come from the wave's reward).
-const KILL_ESSENCE: int = 1
+## Essence (the in-match currency) a match starts with — equals TOWER_COST_BASE, so the opener is
+## exactly one tower before the player earns more from kills / wave rewards. Authored per level as
+## start_essence; this is the shared baseline every campaign map uses.
+const START_ESSENCE: int = 100
+## Escalating placement cost: the NEXT tower costs BASE + STEP × (towers already on the field), so the
+## first tower is 100, the second 150, the third 200, … Each additional tower is pricier — that, with
+## the tankier creeps, is the core balance lever. Selling a tower drops the field count, so the next
+## placement is cheaper again. The price actually paid is banked on the tower (TDTower.paid_cost) for
+## the sell refund + the info popup's Cost row.
+const TOWER_COST_BASE: int = 100
+const TOWER_COST_STEP: int = 50
+## Essence granted per creep killed (wave-completion bonuses come from the wave's reward). Scaled up
+## alongside the larger tower costs so the build economy keeps pace with the escalating placement price.
+const KILL_ESSENCE: int = 10
 
 # --- Damage triangle: per-stance control (stun) + crit -------------------------------------
 ## The attack ability's AttackType drives a stance-modulated special on every connecting hit. Both

@@ -306,7 +306,7 @@ func _refresh_labels() -> void:
 	var shown: int = clampi(_engine.wave_index + 1, 0, total)
 	_wave_label.text = "WAVE %d / %d" % [shown, total]
 	if _palette != null:
-		_palette.update_state(_engine.essence, _engine.placed_card_ids())
+		_palette.update_state(_engine.essence, _engine.placed_card_ids(), _engine.next_tower_cost())
 
 func _on_status(text: String) -> void:
 	# Mirror every engine status line into the combat log so the match has a timestamped event trail.

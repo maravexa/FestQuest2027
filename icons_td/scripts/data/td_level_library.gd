@@ -17,8 +17,8 @@
 ##   cols, rows    : int          — grid dimensions
 ##   path          : Array[Vector2i] — ordered cells the creep walks (entry → exit)
 ##   base_hp       : int          — lives; reaches-end leaks subtract from this
-##   start_essence : int          — placement currency the player starts with (10 = one tower; all
-##                                  Icons cost Constants.TD_TOWER_COST, so the opener is one tower)
+##   start_essence : int          — placement currency the player starts with (100 = exactly one tower;
+##                                  the first tower costs TOWER_COST_BASE, each next +TOWER_COST_STEP)
 ##   creep_faction : int          — Constants.GuildFaction the creeps are drawn from (-1 = any). Each
 ##                                  campaign map locks to one guild (Imperial, then Mages, …).
 ##   waves         : Array[Dictionary]
@@ -34,22 +34,29 @@
 ##       boss   : bool (optional) — draw ICONs instead of MINIONs (the icon creeps)
 ##
 ## Every campaign map shares one generated 40-wave shape (_standard_waves): 9 minion waves then an icon
-## wave, ×4. Minion counts climb each wave, every 10 waves adds +30% creep HP, and the icon waves carry
-## one icon per completed block (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4) atop their minions.
+## wave, ×4. Minion counts climb +5% per wave and the spawn interval tightens 5% per wave; creep
+## durability (HP + defense shield) grows +50% every 5 waves; and the icon waves carry one icon per
+## completed block (wave 10 = 1 icon, 20 = 2, 30 = 3, 40 = 4) atop their minions.
 class_name TDLevelLibrary
 extends RefCounted
 
 # --- Standard 40-wave generation knobs -----------------------------------------------------
 const WAVE_COUNT: int = 40
-## Minions in wave 1, plus this many more per wave thereafter (rounded) — the count ramp.
+## Minions in wave 1. The count then climbs COUNT_GROWTH_PER_WAVE (compounding) EVERY wave, so the
+## creeps get steadily more numerous: wave N spawns round(MINION_BASE × 1.05^(N-1)).
 const MINION_BASE: int = 6
-const MINION_PER_WAVE: float = 0.9
-## Spawn cadence: wave 1's gap, shrinking by STEP per wave down to MIN (later waves arrive faster).
+const COUNT_GROWTH_PER_WAVE: float = 0.05
+## Spawn cadence: wave 1's gap, tightening INTERVAL_SPEEDUP_PER_WAVE (compounding) EVERY wave so later
+## waves spawn faster — wave N's gap is WAVE_INTERVAL_BASE × 0.95^(N-1), floored at MIN (a small safety
+## floor only; across the 40 waves the compounding never actually reaches it).
 const WAVE_INTERVAL_BASE: float = 1.1
-const WAVE_INTERVAL_STEP: float = 0.01
-const WAVE_INTERVAL_MIN: float = 0.5
-## Creep HP grows 30% per 10-wave block (block 0 = waves 1–10 at ×1.0, block 1 = ×1.3, …).
-const HP_GROWTH_PER_BLOCK: float = 1.3
+const INTERVAL_SPEEDUP_PER_WAVE: float = 0.05
+const WAVE_INTERVAL_MIN: float = 0.1
+## Creep durability (HP *and* defense shield) grows +50% every 5-wave block, compounding: block 0 =
+## waves 1–5 ×1.0, block 1 = waves 6–10 ×1.5, block 2 ×2.25, … so the creeps get markedly tankier as
+## the match runs. Applied per creep at spawn via the wave's hp_mult (TDEnemy scales HP + shield by it).
+const DURABILITY_GROWTH_PER_BLOCK: float = 1.5
+const DURABILITY_BLOCK_WAVES: int = 5
 
 ## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
 const DATA_MAPS: String = "res://icons_td/data/maps/"
@@ -170,7 +177,7 @@ static func _level_to_def(d: Dictionary) -> TDMapDef:
 	def.rows = int(d.get("rows", 9))
 	def.path.assign(d.get("path", []))
 	def.base_hp = int(d.get("base_hp", 20))
-	def.start_essence = int(d.get("start_essence", 10))
+	def.start_essence = int(d.get("start_essence", Constants.TD_START_ESSENCE))
 	def.creep_faction = int(d.get("creep_faction", -1))
 	var w: Array[Dictionary] = []
 	w.assign((d.get("waves", []) as Array).duplicate(true))
@@ -216,24 +223,30 @@ static func _serpentine(cols: int, lane_rows: Array[int]) -> Array[Vector2i]:
 # ---------------------------------------------------------------------------
 
 ## Builds the shared 40-wave table: 9 minion waves then an icon wave, repeated to wave 40. Minion
-## counts climb each wave; creep HP grows 30% every 10-wave block; the minion rarity steps up a tier
-## each block (Common → Odd → Rare → Exotic); and each icon wave (10/20/30/40) appends one icon per
+## counts climb +5% per wave (compounding) and the spawn interval tightens 5% per wave; creep
+## durability (HP + shield) grows +50% every 5-wave block; the minion rarity steps up a tier each
+## 10-wave block (Common → Odd → Rare → Exotic); and each icon wave (10/20/30/40) appends one icon per
 ## completed block (1, 2, 3, 4) after its minions. The faction is applied per map via creep_faction —
-## the rarity is the only knob here, so the same shape fields whichever guild the map locks to.
+## rarity/counts are the only knobs here, so the same shape fields whichever guild the map locks to.
 static func _standard_waves() -> Array[Dictionary]:
 	var waves: Array[Dictionary] = []
 	for w: int in range(1, WAVE_COUNT + 1):
-		var block: int = (w - 1) / 10   # 0..3 across the four 10-wave blocks
-		var hp_mult: float = pow(HP_GROWTH_PER_BLOCK, block)
+		var block: int = (w - 1) / 10   # 0..3 across the four 10-wave blocks → minion rarity tier
+		# Durability (HP + defense shield) climbs +50% every 5 waves, compounding per 5-wave block.
+		var durability_block: int = (w - 1) / DURABILITY_BLOCK_WAVES
+		var hp_mult: float = pow(DURABILITY_GROWTH_PER_BLOCK, durability_block)
 		var rarity: int = clampi(block, Constants.Rarity.COMMON, Constants.Rarity.EXOTIC)
-		var minion_count: int = MINION_BASE + int(round(float(w - 1) * MINION_PER_WAVE))
-		var interval: float = maxf(WAVE_INTERVAL_MIN, WAVE_INTERVAL_BASE - float(w) * WAVE_INTERVAL_STEP)
+		# Count climbs +5% per wave (compounding) — the creeps get more numerous each wave.
+		var minion_count: int = maxi(1, int(round(float(MINION_BASE) * pow(1.0 + COUNT_GROWTH_PER_WAVE, w - 1))))
+		# Interval tightens 5% per wave (compounding) — the creeps spawn faster each wave.
+		var interval: float = maxf(WAVE_INTERVAL_MIN, WAVE_INTERVAL_BASE * pow(1.0 - INTERVAL_SPEEDUP_PER_WAVE, w - 1))
 		var groups: Array = [{"rarity": rarity, "count": minion_count, "boss": false}]
 		var is_icon_wave: bool = (w % 10) == 0
 		if is_icon_wave:
 			# wave 10 → 1 icon, 20 → 2, 30 → 3, 40 → 4 (one per completed 10-wave block).
 			groups.append({"rarity": rarity, "count": w / 10, "boss": true})
-		var reward: int = 3 + block + (4 if is_icon_wave else 0)
+		# Wave-clear reward scales with the larger tower costs so income keeps pace with placement price.
+		var reward: int = 30 + block * 10 + (40 if is_icon_wave else 0)
 		waves.append({
 			"hp_mult": hp_mult,
 			"interval": interval,
@@ -255,7 +268,7 @@ static func _level_one() -> Dictionary:
 		"rows": 9,
 		"path": _serpentine(14, [1, 4, 7]),
 		"base_hp": 20,
-		"start_essence": 10,
+		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.IMPERIAL_LEGION,
 		"waves": _standard_waves(),
 	}
@@ -269,7 +282,7 @@ static func _level_two() -> Dictionary:
 		"rows": 9,
 		"path": _serpentine(14, [1, 3, 5, 7]),
 		"base_hp": 20,
-		"start_essence": 10,
+		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.MAGES_GUILD,
 		"waves": _standard_waves(),
 	}
@@ -283,7 +296,7 @@ static func _level_three() -> Dictionary:
 		"rows": 9,
 		"path": _serpentine(16, [1, 3, 5, 7]),
 		"base_hp": 18,
-		"start_essence": 10,
+		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.TRASHFIGHTERS,
 		"waves": _standard_waves(),
 	}
@@ -297,7 +310,7 @@ static func _level_four() -> Dictionary:
 		"rows": 11,
 		"path": _serpentine(16, [1, 3, 5, 7, 9]),
 		"base_hp": 16,
-		"start_essence": 10,
+		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.BARDS_COLLEGE,
 		"waves": _standard_waves(),
 	}
@@ -311,7 +324,7 @@ static func _level_five() -> Dictionary:
 		"rows": 11,
 		"path": _serpentine(18, [1, 3, 5, 7, 9]),
 		"base_hp": 15,
-		"start_essence": 10,
+		"start_essence": Constants.TD_START_ESSENCE,
 		"creep_faction": Constants.GuildFaction.GOURMET_GUILD,
 		"waves": _standard_waves(),
 	}

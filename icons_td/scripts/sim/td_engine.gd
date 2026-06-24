@@ -176,6 +176,13 @@ func start_next_wave() -> void:
 # Tower placement
 # ---------------------------------------------------------------------------
 
+## Essence cost of the NEXT tower to place. Escalates with the board: TOWER_COST_BASE for the first
+## tower, then +TOWER_COST_STEP for each tower already deployed (100 → 150 → 200 → …). Selling drops
+## the field count, so the next placement is cheaper again. The HUD palette reads this to price + grey
+## the Icons, and try_place_tower banks it on the placed tower (paid_cost) for the sell refund.
+func next_tower_cost() -> int:
+	return Constants.TD_TOWER_COST_BASE + Constants.TD_TOWER_COST_STEP * towers.size()
+
 ## Attempts to place an Icon tower on a cell. Returns true on success (cell buildable and
 ## the player can afford it). Spends Essence.
 func try_place_tower(cell: Vector2i, card_def: CardDefinition) -> bool:
@@ -186,13 +193,14 @@ func try_place_tower(cell: Vector2i, card_def: CardDefinition) -> bool:
 	if has_tower_with_card(card_def):
 		status_message.emit("%s is already deployed" % card_def.card_name)
 		return false
-	var cost: int = TDTower.cost_for(card_def)
+	var cost: int = next_tower_cost()
 	if essence < cost:
 		status_message.emit("Not enough Essence (need %d)" % cost)
 		return false
 	var tower: TDTower = TDTower.new(card_def)
 	tower.cell = cell
 	tower.world_pos = cell_to_world(cell)
+	tower.paid_cost = cost
 	towers.append(tower)
 	_add_essence(-cost)
 	towers_changed.emit()

@@ -19,6 +19,10 @@ var _grid: GridContainer = null
 var _cards: Array[CardDefinition] = []
 var _buttons: Array[Button] = []
 var _cells: Array[Control] = []
+## The blue Essence-cost label on each button, parallel to _buttons — updated live each frame to the
+## engine's escalating next-tower cost (all Icons share it; the cost depends on the board count, not
+## which Icon), so every button shows the current price.
+var _cost_labels: Array[Label] = []
 var _selected_index: int = -1
 
 func _init() -> void:
@@ -39,6 +43,7 @@ func setup(deck: Array[CardDefinition]) -> void:
 	_cards.clear()
 	_buttons.clear()
 	_cells.clear()
+	_cost_labels.clear()
 	_selected_index = -1
 	var seen: Dictionary = {}
 	for card: CardDefinition in deck:
@@ -59,15 +64,20 @@ func setup(deck: Array[CardDefinition]) -> void:
 		_buttons.append(btn)
 		_cells.append(cell)
 
-## Refreshes each Icon's availability. An Icon already on the field (its id in [placed_ids]) is
-## disabled and greyed — one of each per match, so it can't be armed again until sold; an Icon the
-## player can't currently afford is greyed too. Everything else is full-bright and armable.
-func update_state(essence: int, placed_ids: Dictionary = {}) -> void:
+## Refreshes each Icon's availability + the live next-tower price. An Icon already on the field (its id
+## in [placed_ids]) is disabled and greyed — one of each per match, so it can't be armed again until
+## sold; an Icon the player can't currently afford (essence < next_cost) is greyed too; everything else
+## is full-bright and armable. [next_cost] is the engine's escalating next-tower cost (100 → 150 → …) —
+## the same for every Icon — so every button's cost label is set to it (-1 falls back to the base cost).
+func update_state(essence: int, placed_ids: Dictionary = {}, next_cost: int = -1) -> void:
+	var cost: int = next_cost if next_cost >= 0 else Constants.TD_TOWER_COST_BASE
 	for i: int in range(_cards.size()):
 		var placed: bool = placed_ids.has(_cards[i].id)
-		var affordable: bool = essence >= TDTower.cost_for(_cards[i])
+		var affordable: bool = essence >= cost
 		_buttons[i].disabled = placed
 		_cells[i].modulate = Color.WHITE if (affordable and not placed) else Color(0.55, 0.55, 0.55)
+		if i < _cost_labels.size():
+			_cost_labels[i].text = "⬡%d" % cost
 	# If the armed Icon just hit the field, drop the armed highlight (the field already disarmed it).
 	if _selected_index >= 0 and _selected_index < _cards.size() and placed_ids.has(_cards[_selected_index].id):
 		_buttons[_selected_index].button_pressed = false
@@ -97,7 +107,9 @@ func _make_tower_button(card: CardDefinition) -> Button:
 	)
 	var ab: CardAbility = card.attack_ability
 	var range_label: String = TDFormat.attack_type_name(ab.attack_type if ab != null else Constants.AttackType.MELEE)
-	btn.tooltip_text = "%s · %s · %d Essence" % [card.card_name, range_label, TDTower.cost_for(card)]
+	# Cost is omitted from the tooltip — it escalates with the board, so the live blue corner label
+	# (refreshed in update_state) is the single source of truth instead of a baked-in number here.
+	btn.tooltip_text = "%s · %s" % [card.card_name, range_label]
 	var faction: Color = Constants.GUILD_FILL_COLORS.get(card.faction, Color(0.55, 0.55, 0.65))
 	btn.add_theme_stylebox_override("normal", _tower_btn_style(faction, 2))
 	btn.add_theme_stylebox_override("hover", _tower_btn_style(faction.lightened(0.2), 3))
@@ -127,8 +139,9 @@ func _make_tower_button(card: CardDefinition) -> Button:
 	btn.add_child(fill_child)
 
 	# Blue Essence-cost number pinned to the bottom-right corner, heavy black outline for legibility.
+	# Seeded with the base cost; update_state refreshes it to the live escalating next-tower price.
 	var cost: Label = Label.new()
-	cost.text = "⬡%d" % TDTower.cost_for(card)
+	cost.text = "⬡%d" % Constants.TD_TOWER_COST_BASE
 	cost.add_theme_font_size_override("font_size", 22)
 	cost.add_theme_color_override("font_color", Color("#9CE0FF"))
 	cost.add_theme_constant_override("outline_size", 7)
@@ -145,6 +158,7 @@ func _make_tower_button(card: CardDefinition) -> Button:
 	cost.offset_right = -4
 	cost.offset_bottom = -2
 	btn.add_child(cost)
+	_cost_labels.append(cost)
 	return btn
 
 ## The Icon's name, labelled beneath its portrait button. Centered, outlined for legibility, and
