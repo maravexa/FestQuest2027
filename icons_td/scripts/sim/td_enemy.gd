@@ -26,6 +26,10 @@ var _target_index: int = 1
 ## Base HP this creep subtracts if it reaches the end (bosses leak more).
 var leak_damage: int = 1
 
+## True when this creep is an ICON (a boss creep) rather than a minion — it leaks more and pays the
+## higher icon kill-essence bounty. Set by TDEngine at spawn from the wave group's `boss` flag.
+var is_boss: bool = false
+
 var _tick_accum: float = 0.0
 var _reached_end: bool = false
 

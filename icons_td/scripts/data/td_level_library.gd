@@ -57,6 +57,10 @@ const WAVE_INTERVAL_MIN: float = 0.1
 ## the match runs. Applied per creep at spawn via the wave's hp_mult (TDEnemy scales HP + shield by it).
 const DURABILITY_GROWTH_PER_BLOCK: float = 1.5
 const DURABILITY_BLOCK_WAVES: int = 5
+## Wave-clear reward multiplier: the base reward curve (30 + block×10, +40 on icon waves) is scaled by
+## this. Tuned to 0.25 so wave clears are a modest top-up rather than the dominant income, now that
+## per-kill essence is small (minions pay 1–5, icons 10–50 across the 40 waves). Lower to tighten further.
+const WAVE_REWARD_MULT: float = 0.25
 
 ## Where the Map Editor writes authored map overrides (loaded over the code defaults below).
 const DATA_MAPS: String = "res://icons_td/data/maps/"
@@ -245,8 +249,9 @@ static func _standard_waves() -> Array[Dictionary]:
 		if is_icon_wave:
 			# wave 10 → 1 icon, 20 → 2, 30 → 3, 40 → 4 (one per completed 10-wave block).
 			groups.append({"rarity": rarity, "count": w / 10, "boss": true})
-		# Wave-clear reward scales with the larger tower costs so income keeps pace with placement price.
-		var reward: int = 30 + block * 10 + (40 if is_icon_wave else 0)
+		# Wave-clear reward: a base curve (30 + block×10, +40 on icon waves) scaled by WAVE_REWARD_MULT
+		# (0.25) so it's a modest top-up, not the main income, now that per-kill essence is small.
+		var reward: int = int(round(float(30 + block * 10 + (40 if is_icon_wave else 0)) * WAVE_REWARD_MULT))
 		waves.append({
 			"hp_mult": hp_mult,
 			"interval": interval,

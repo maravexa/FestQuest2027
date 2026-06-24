@@ -281,6 +281,7 @@ func _spawn_one(spec: Dictionary) -> void:
 	var hp_mult: float = float(spec.get("hp_mult", 1.0))
 	var enemy: TDEnemy = TDEnemy.new(card_def, _path_points, speed_cells, hp_mult)
 	enemy.leak_damage = 3 if is_boss else 1
+	enemy.is_boss = is_boss
 	enemies.append(enemy)
 
 func _update_enemies(delta: float) -> void:
@@ -403,7 +404,19 @@ func _on_enemy_killed(e: TDEnemy) -> void:
 		return
 	e.set_meta("td_credited", true)
 	kills += 1
-	_add_essence(Constants.TD_KILL_ESSENCE)
+	_add_essence(_kill_essence(e.is_boss))
+
+## Essence a killed creep pays, scaling every TD_KILL_ESSENCE_BLOCK_WAVES (10) waves: a minion starts
+## at TD_MINION_KILL_ESSENCE_BASE (1) and an icon (boss creep) at TD_ICON_KILL_ESSENCE_BASE (10), each
+## stepping up per 10-wave block (+1 / +10) — so by wave 30 a minion pays 4 and an icon 40. wave_index
+## is 0-based, so its 1-based wave number drives the block (wave 10 is the first step). A creep can only
+## be killed during its own active wave, so wave_index is the wave it spawned in. The wave-clear bonus
+## comes separately from the wave's reward.
+func _kill_essence(is_boss: bool) -> int:
+	var block: int = (wave_index + 1) / Constants.TD_KILL_ESSENCE_BLOCK_WAVES
+	if is_boss:
+		return Constants.TD_ICON_KILL_ESSENCE_BASE + Constants.TD_ICON_KILL_ESSENCE_PER_BLOCK * block
+	return Constants.TD_MINION_KILL_ESSENCE_BASE + Constants.TD_MINION_KILL_ESSENCE_PER_BLOCK * block
 
 func _leak(e: TDEnemy) -> void:
 	if e.has_meta("td_leaked"):
