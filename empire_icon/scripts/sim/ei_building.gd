@@ -29,6 +29,12 @@ var _build_contributors: Dictionary = {}
 ## Enemy units that have damaged this building (id → EIUnit). Each earns destroy XP when it falls.
 var _damage_contributors: Dictionary = {}
 
+## Fog of war: set true the first time this building enters the player's CURRENT vision. An enemy
+## building is only revealed (and then kept as a sticky map-memory snapshot) once it has actually been
+## SEEN — not merely because the ground under it was explored before the enemy built it there. See
+## EIWorld._apply_fog_visibility.
+var ever_seen: bool = false
+
 var max_hp: int = 400
 var current_hp: int = 400
 ## Accumulated unrepaired damage; current HP = (progress-scaled ceiling) − this.
@@ -898,6 +904,22 @@ func enqueue_ship(sdef: EIShipDef, build_time: float, pop: int) -> void:
 
 func queue_size() -> int:
 	return _queue.size()
+
+
+## How many entries in the production queue (including the one currently producing) are for `id` — a
+## card id (villager / fighter) or ship def id. Lets a summon button show how many of THAT unit are
+## queued. Pass &"" to count every entry (e.g. a command center only ever produces villagers).
+func queued_count(id: StringName) -> int:
+	if id == &"":
+		return _queue.size()
+	var n: int = 0
+	for entry: Dictionary in _queue:
+		var c: CardDefinition = entry.get("card", null)
+		var s: EIShipDef = entry.get("ship", null)
+		var eid: StringName = c.id if c != null else (s.id if s != null else &"")
+		if eid == id:
+			n += 1
+	return n
 
 
 ## True while a unit is being produced (drives the production progress ring + countdown).

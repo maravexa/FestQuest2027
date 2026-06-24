@@ -600,30 +600,31 @@ func _build_profile_pic() -> Control:
 	panel.add_theme_stylebox_override("panel", _profile_border_style)
 	_profile_panel_style = _profile_border_style
 
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 0)
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(vbox)
+	# A single content wrapper fills the panel; the avatar COVERS it (centered, cover-cropped) and the
+	# translucent name strip FLOATS over its bottom edge — so the picture stays perfectly centered and
+	# the label sits on top of it, instead of the strip stealing vertical space and pushing the pic up.
+	var content := Control.new()
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(content)
 
 	_profile_pic = TextureRect.new()
+	_profile_pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_profile_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_profile_pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(_profile_pic)
+	content.add_child(_profile_pic)
 
 	var strip := PanelContainer.new()
-	strip.custom_minimum_size = Vector2(0, PROFILE_NAME_H)
-	strip.size_flags_vertical = Control.SIZE_SHRINK_END
+	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.offset_top = -PROFILE_NAME_H
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var strip_style := StyleBoxFlat.new()
 	strip_style.bg_color = Color(0.0, 0.0, 0.0, 0.55)
 	strip_style.set_content_margin_all(2)
 	strip.add_theme_stylebox_override("panel", strip_style)
-	vbox.add_child(strip)
+	content.add_child(strip)
 	_profile_name_label = Label.new()
 	_profile_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -821,7 +822,8 @@ func _refresh_ability_bar(st: EIFactionState) -> void:
 		if not st.god.is_unlocked(slot):
 			btn.disabled = true
 			content.modulate = Color(1.0, 1.0, 1.0, 0.4)
-			nl.text = "%s (Locked)" % def.display_name
+			# The greyed-out/dimmed button already communicates "locked" — no redundant "(Locked)" text.
+			nl.text = def.display_name
 		else:
 			btn.disabled = false
 			content.modulate = Color(1.0, 1.0, 1.0, 1.0)

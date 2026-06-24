@@ -805,10 +805,10 @@ static func _default_building_defs() -> Array[EIBuildingDef]:
 	dock.display_name = "Dock"
 	dock.cost = {ResourceKind.WOOD: 150, ResourceKind.STONE: 60}
 	dock.build_cost = 30.0
-	dock.footprint = 4.8  # 2× larger (was 2.4) — the dock was undersized for a ship yard
+	dock.footprint = 3.84  # 20% smaller than the previous 4.8 (still 1.6× the original 2.4)
 	dock.hp = 600
 	dock.model_shape = 2  # BOX
-	dock.model_height = 0.0  # auto = footprint * 1.2, so the model size tracks the 2× footprint
+	dock.model_height = 0.0  # auto = footprint * 1.2, so the model size tracks the footprint (down 20% too)
 	dock.is_dock = true
 	dock.requires_shoreline = true
 	dock.spawns_ships = true

@@ -1160,7 +1160,13 @@ func _apply_fog_visibility() -> void:
 		if b.faction == player_faction:
 			b.visible = true
 		else:
-			b.visible = _fog.explored_at(b.global_position)  # AoE-style building memory
+			# Reveal an enemy building only once it has actually been in the player's CURRENT vision, then
+			# keep it as a sticky snapshot. Gating on explored_at(pos) alone leaked buildings the enemy
+			# raised on previously-explored-but-now-fogged ground — the player could hover/see a structure
+			# they never actually witnessed. ever_seen latches on first sighting (AoE-style memory).
+			if not b.ever_seen and _fog.is_visible_now(b.global_position):
+				b.ever_seen = true
+			b.visible = b.ever_seen
 	# Resource nodes (incl. the batched-forest trees) reveal once explored, then stay as a map-memory
 	# snapshot. Trees live in the MultiMesh forest, so set_fog_visible reveals THAT, not the node.
 	for n in _resource_nodes:

@@ -41,7 +41,12 @@ const SQUARE: Vector2 = Vector2(116, 116)
 const SQUARE_GAP: float = 28.0
 const COLUMN_WIDTH: float = SQUARE.x + SQUARE_GAP  # horizontal pitch of one column
 const ROW_TOP_PAD: float = 30.0  # space at the top of each band for its label
+const SQUARE_LABEL_H: float = 34.0  # height of the translucent name strip overlaid on a square's bottom
 const DRAG_THRESHOLD: float = 8.0  # px of horizontal travel before a left-press becomes a column drag
+
+## Blue research ring (matches the in-world research donut) over a dark track, drawn on the ACTIVE square.
+const RING_FILL: Color = Color(0.55, 0.72, 1.0, 0.95)
+const RING_TRACK: Color = Color(0.0, 0.0, 0.0, 0.5)
 
 ## When true the canvas is a read-only viewer (the in-match research popup): no "+" add affordances and
 ## no link / drag authoring — squares are styled by their NodeState (via state_resolver), clicks emit
@@ -50,6 +55,10 @@ var read_only: bool = false
 ## In read-only mode: item (EIResearchItem) -> NodeState int. Set by the popup, which knows the faction
 ## state. When unset, every square renders as AVAILABLE.
 var state_resolver: Callable = Callable()
+## In read-only mode: item (EIResearchItem) -> float (0..1) research progress for the ACTIVE item. Fills
+## the on-square progress donut so the player can watch research progress without leaving the tree to
+## look at the in-world donut over the command center. Unset or 0 → no ring drawn.
+var progress_resolver: Callable = Callable()
 
 var _faction: int = -1
 ## The SUBJECT this canvas renders: a building or a unit. `_building_id` holds the subject id (a building
@@ -120,13 +129,10 @@ func refresh_item(item: EIResearchItem) -> void:
 	if not is_instance_valid(b) or b.get_child_count() == 0:
 		return
 	b.tooltip_text = item.description if item.description != "" else String(item.id)
-	var vb: Node = b.get_child(0)
-	if vb == null or vb.get_child_count() < 2:
-		return
-	var tex := vb.get_child(0) as TextureRect
+	var tex := b.get_node_or_null("art") as TextureRect
 	if tex != null:
 		tex.texture = _icon_for(item)
-	var lbl := vb.get_child(1) as Label
+	var lbl := b.get_node_or_null("strip/namelbl") as Label
 	if lbl != null:
 		lbl.text = item.display_name if item.display_name != "" else String(item.id)
 
@@ -337,32 +343,56 @@ func _draw() -> void:
 func _make_square(item: EIResearchItem) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = SQUARE
-	b.clip_text = true
+	b.clip_contents = true  # keep the art + name strip inside the button rect
 	b.tooltip_text = item.description if item.description != "" else String(item.id)
 
-	var vb := VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_FULL_RECT)
-	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_theme_constant_override("separation", 2)
-
+	# The art FILLS the button, CENTERED (a small inset off the border) — it's no longer pushed up by the
+	# label. A translucent black strip FLOATS over the bottom edge so the name reads over any image.
 	var tex := TextureRect.new()
+	tex.name = "art"
+	tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tex.offset_left = 4.0
+	tex.offset_top = 4.0
+	tex.offset_right = -4.0
+	tex.offset_bottom = -4.0
 	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	tex.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.texture = _icon_for(item)
-	vb.add_child(tex)
+	b.add_child(tex)
 
+	var strip := PanelContainer.new()
+	strip.name = "strip"
+	strip.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	strip.offset_top = -SQUARE_LABEL_H
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var strip_style := StyleBoxFlat.new()
+	strip_style.bg_color = Color(0.0, 0.0, 0.0, 0.5)
+	strip_style.set_content_margin_all(2)
+	strip.add_theme_stylebox_override("panel", strip_style)
+	b.add_child(strip)
 	var lbl := Label.new()
+	lbl.name = "namelbl"
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lbl.text = item.display_name if item.display_name != "" else String(item.id)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.add_theme_font_size_override("font_size", 11)
-	vb.add_child(lbl)
+	strip.add_child(lbl)
 
-	b.add_child(vb)
 	if read_only:
+		# Progress DONUT shown over the square while THIS item is the one being researched, so the player
+		# can watch progress right here instead of leaving the tree to read the in-world donut. Mostly
+		# transparent (only the thin ring band draws), so it doesn't obscure the art. Driven in
+		# _apply_state_style from progress_resolver.
+		var ring := ColorRect.new()
+		ring.name = "ring"
+		ring.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ring.material = _make_ring_material()
+		ring.visible = false
+		b.add_child(ring)
 		# In-match viewer: a corner state badge (✓ / …), hover → detail popup, click → research intent.
 		var badge := Label.new()
 		badge.name = "badge"
@@ -384,6 +414,49 @@ func _make_square(item: EIResearchItem) -> Button:
 		b.focus_mode = Control.FOCUS_NONE
 		b.gui_input.connect(_on_square_gui_input.bind(item))
 	return b
+
+
+## The on-square research progress donut material (a canvas_item ring shader). `progress` (0..1) fills
+## the blue arc clockwise from 12 o'clock as research advances; `rect_size` keeps it a true circle on a
+## non-square button (the squares are ~square, so it's ≈1). Mirrors EIAbilityCooldown's ring, but fills
+## UP with progress instead of counting a cooldown down.
+func _make_ring_material() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = _RING_SHADER_CODE
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("progress", 0.0)
+	mat.set_shader_parameter("rect_size", Vector2(1.0, 1.0))
+	mat.set_shader_parameter("fill_color", RING_FILL)
+	mat.set_shader_parameter("track_color", RING_TRACK)
+	return mat
+
+
+const _RING_SHADER_CODE := """shader_type canvas_item;
+
+uniform float progress = 0.0;
+uniform vec2 rect_size = vec2(1.0, 1.0);
+uniform vec4 fill_color : source_color = vec4(0.55, 0.72, 1.0, 0.95);
+uniform vec4 track_color : source_color = vec4(0.0, 0.0, 0.0, 0.5);
+
+void fragment() {
+	float aspect = rect_size.x / max(rect_size.y, 1.0);
+	vec2 p = UV - vec2(0.5);
+	p.x *= aspect;  // express both axes in half-height units so the ring stays circular
+	float r = length(p);
+	if (r > 0.40 || r < 0.26) {
+		COLOR.a = 0.0;
+	} else {
+		float ang = atan(p.x, -p.y) / (2.0 * PI);  // 0 at top, clockwise
+		ang = fract(ang);
+		if (ang <= progress) {
+			COLOR = fill_color;
+		} else {
+			COLOR = track_color;
+		}
+	}
+}
+"""
 
 
 func _make_add_button(level: int) -> Button:
@@ -622,6 +695,16 @@ func _apply_state_style(id: StringName, b: Button) -> void:
 	if badge != null:
 		badge.text = badge_text
 		badge.add_theme_color_override("font_color", badge_col)
+	# Progress donut: fill it from progress_resolver while THIS item is actively researching; else hide it.
+	var ring := b.get_node_or_null("ring") as ColorRect
+	if ring != null:
+		var rmat := ring.material as ShaderMaterial
+		if state == NodeState.ACTIVE and rmat != null and progress_resolver.is_valid():
+			rmat.set_shader_parameter("progress", clampf(float(progress_resolver.call(item)), 0.0, 1.0))
+			rmat.set_shader_parameter("rect_size", b.size if b.size.x > 0.0 else SQUARE)
+			ring.visible = true
+		else:
+			ring.visible = false
 
 
 func _style_square(b: Button, selected: bool, is_link_src: bool) -> void:
