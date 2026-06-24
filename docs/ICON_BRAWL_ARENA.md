@@ -106,15 +106,30 @@ Touch **only** `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the XY
 - `scenes/ib_match.tscn` + `scripts/ui/ib_match_controller.gd` (`IBMatchController`): SubViewport +
   side camera; HUD with per-fighter **damage-% readout**; ESC pause (`brawl_play`).
 - `scripts/render/ib_side_camera.gd` (`IBSideCamera`), `scripts/sim/ib_fighter.gd`
-  (`IBFighter extends CharacterBody3D`, `setup(card)` via `IconUnitProfile`): **double jump**;
-  **weak** (fast jab → `ATTACK`), **strong** (~1.0s charge → `ATTACK_2`/`KICK`, scaled by charge),
-  **special** (card `special_ability` element → `CAST` via `DamagePipeline`/`EffectElements`); each
-  in **3 directions up/down/side** (side = neutral default). + `scripts/input/ib_player_input.gd`.
+  (`IBFighter extends CharacterBody3D`, `setup(card)` via `IconUnitProfile`): **double jump**; three
+  attacks in **3 directions up/down/side** (side = neutral default), read by `scripts/input/ib_player_input.gd`:
+  - **weak** neutral jab (**J**) — **alternates `PUNCH_JAB` → `PUNCH_CROSS`**: the first punch (or the
+    first after a > 1 s gap) is the jab; each further punch inside the 1 s chain window (`WEAK_CHAIN_WINDOW`)
+    toggles to the next.
+  - **strong** melee hook (**K**) — a **committed two-phase move, no charge** (`StrongPhase` FSM): the
+    `MELEE_HOOK` swing is the attack / **vulnerable** window (the fighter **cannot raise its shield** and
+    the hitbox lands during it); surviving it cleanly flows into a `MELEE_HOOK_REC` **recovery tempo
+    pause**; the fighter is **rooted** and **locked out of attacking until the whole move completes** (no
+    spam). Struck mid-hook → **`HIT_CHEST` stagger, stunned `STRONG_STUN_TIME` (0.5 s)**; a hit during the
+    recovery interrupts it.
+  - **special** (**L**) — card `special_ability` element → `CAST` (via `DamagePipeline`/`EffectElements`).
+
+  The five clips resolve through new `HumanoidClipMap` states (jab / cross / hook / hook-rec / hit-chest),
+  each falling back to the generic attack / hit clips (`MELEE_HOOK_REC` has no fallback), so a fighter on
+  the shipped rig still reads.
 - `scripts/sim/ib_damage_model.gd` (`IBDamageModel`): per-fighter `damage_percent`; knockback scales
   with %; **red-zone threshold = `card.hp * 10`** → instant-KO above a basic hit; KO past blast bounds.
-- `scripts/render/ib_shield_ring.gd` (`IBShieldRing`): **blue circular ring** (mirror
-  `EIUnit._make_select_ring`), thickness from current shield (`card.defense`), shrinks on damage,
-  regenerates while idle.
+- `scripts/render/ib_shield_ring.gd` (`IBShieldRing`): a **blue bubble shield** — a torus **stood up 90°
+  about X** so the side camera reads a circular **outline framing the fighter head-to-feet** (a hula-hoop
+  bubble; it is a sibling of the model, so it never inherits the left/right facing flip). It is **up only
+  while the shield button (Space) is held** (`set_raised`) and **down otherwise**; a committed hook also
+  forces it down (vulnerability). While raised it **soaks hits** — its size encodes the current shield
+  (`card.defense`), shrinking on absorb and regenerating between hits.
 - `scripts/sim/ib_stage.gd` (`IBStage`, floating platforms + blast bounds + **top respawn platform**),
   `types/ib_stage_def.gd` + `data/ib_stage_library.gd` (code-default stage), `scripts/ui/ib_stage_editor.gd`
   (`IBStageEditor`, mirror `td_map_editor.gd`, Save-to-Core → `icon_brawl/data/stages/<id>.tres`). Wire

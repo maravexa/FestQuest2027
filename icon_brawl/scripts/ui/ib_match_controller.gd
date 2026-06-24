@@ -234,7 +234,7 @@ func _build_hud() -> void:
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
-	_status_label.text = "A/D move · W jump (×2) · J weak · K strong (hold) · L special · S down/drop"
+	_status_label.text = "A/D move · W jump (×2) · J jab (jab→cross) · K hook · L special · Space shield · S down/drop"
 	hud.add_child(_status_label)
 
 

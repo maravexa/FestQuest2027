@@ -20,6 +20,11 @@ extends CharacterBody3D
 enum AttackDir { SIDE = 0, UP = 1, DOWN = 2 }
 ## Which attack a hitbox pulse came from (drives strength + which element/anim it used).
 enum AttackKind { WEAK, STRONG, SPECIAL }
+## The committed strong-attack state machine. NONE = free to act. HOOK = throwing the melee hook (no
+## shield — vulnerable — while the hitbox is live). HOOK_REC = the recovery tempo pause after a clean
+## hook. STUNNED = struck mid-hook (Hit Chest stagger), locked out for STRONG_STUN_TIME. While the
+## phase is anything but NONE the fighter is rooted and cannot start another attack (no spamming).
+enum StrongPhase { NONE, HOOK, HOOK_REC, STUNNED }
 
 ## Gravity (units/s^2) pulling the fighter down the Y axis.
 const GRAVITY: float = 38.0
@@ -39,15 +44,21 @@ const MAX_FALL_SPEED: float = 45.0
 ## Weak jab: short lock, modest strength multiplier off the card's attack.
 const WEAK_LOCK: float = 0.18
 const WEAK_STRENGTH_MULT: float = 0.6
-## Strong: charges up to STRONG_MAX_CHARGE seconds; released strength scales 1× → STRONG_MAX_MULT×.
-const STRONG_MAX_CHARGE: float = 1.0
-const STRONG_BASE_MULT: float = 1.0
-const STRONG_MAX_MULT: float = 2.4
-const STRONG_LOCK: float = 0.34
+## The neutral jab alternates Punch Jab → Punch Cross while punches keep landing inside this window;
+## a gap longer than this resets the next punch back to the jab.
+const WEAK_CHAIN_WINDOW: float = 1.0
+## Strong (committed melee hook): a flat heavy multiplier off the card's attack.
+const STRONG_STRENGTH_MULT: float = 2.0
+## The hook's active / vulnerable window — the fighter cannot shield and the hit lands during it.
+const STRONG_HOOK_TIME: float = 0.45
+## The recovery tempo pause played after a clean hook before the fighter can act again.
+const STRONG_HOOK_REC_TIME: float = 0.40
+## Stun (Hit Chest) when the fighter is struck mid-hook.
+const STRONG_STUN_TIME: float = 0.5
 ## Special: elemental, a flat strong multiplier, longer lock (the "cast").
 const SPECIAL_STRENGTH_MULT: float = 1.8
 const SPECIAL_LOCK: float = 0.42
-## Cooldown shared between attacks so a held key doesn't machine-gun hitboxes.
+## Cooldown shared between the quick attacks (weak / special) so a held key doesn't machine-gun hitboxes.
 const ATTACK_COOLDOWN: float = 0.22
 ## How long a hitbox pulse stays live (a single overlap window).
 const HITBOX_LIFETIME: float = 0.12
@@ -69,11 +80,18 @@ var _special_element: int = Constants.ElementType.PHYSICAL
 ## +1 facing right, -1 facing left (the side-attack + model yaw use it).
 var _facing: int = 1
 var _jumps_left: int = MAX_JUMPS
-## Seconds left on the current attack lock (movement still works; new attacks are gated by cooldown).
+## Cooldown gating the quick attacks (weak / special) so a held key doesn't machine-gun hitboxes.
 var _attack_cd: float = 0.0
-## True while charging a strong attack; the charge timer grows until release.
-var _charging: bool = false
-var _charge_time: float = 0.0
+## Neutral-jab combo: 0 → next punch is the jab, 1 → next punch is the cross. Reset to the jab whenever
+## the chain window lapses. `_weak_chain_timer` counts down the window after each punch.
+var _weak_combo_step: int = 0
+var _weak_chain_timer: float = 0.0
+## The committed strong-attack state machine (StrongPhase) + the seconds left in the current phase.
+var _strong_phase: int = StrongPhase.NONE
+var _strong_phase_time: float = 0.0
+## True this frame while the shield button is held AND the fighter is free to shield (no committed move).
+## Drives whether take_hit routes through the shield and whether the bubble ring is raised.
+var _shield_active: bool = false
 ## Lives in the shared match world so it can find the opponent + the stage for KO checks.
 var match_ctrl = null  # IBMatchController (untyped to avoid a cyclic class_name dependency)
 var stage: IBStage = null
@@ -156,6 +174,9 @@ func _build_body_collider() -> void:
 func _physics_process(delta: float) -> void:
 	if _attack_cd > 0.0:
 		_attack_cd -= delta
+	if _weak_chain_timer > 0.0:
+		_weak_chain_timer -= delta
+	_update_strong_phase(delta)
 
 	var move_dir: float = 0.0
 	var want_jump: bool = false
@@ -170,6 +191,19 @@ func _physics_process(delta: float) -> void:
 	else:
 		move_dir = _ai_tick(delta)
 		want_jump = _ai_want_jump
+
+	# A committed strong attack (hook / recovery) or a chest-hit stun roots the fighter and swallows
+	# its movement inputs until the move finishes — gravity and any knockback still apply below.
+	if _strong_phase != StrongPhase.NONE:
+		move_dir = 0.0
+		want_jump = false
+		fast_fall = false
+
+	# The shield bubble is raised only while its button is held AND the fighter is free (a committed
+	# strong move keeps the shield DOWN so the fighter is vulnerable, per the design).
+	_shield_active = (input != null and input.shield_held) and _strong_phase == StrongPhase.NONE
+	if _shield != null:
+		_shield.set_raised(_shield_active)
 
 	# Horizontal: full control on the ground, reduced in the air.
 	var control: float = 1.0 if is_on_floor() else AIR_CONTROL
@@ -204,67 +238,126 @@ func _physics_process(delta: float) -> void:
 	# Pin to the XY plane (z = 0) so nothing drifts in depth.
 	global_position.z = 0.0
 
-	_shield.tick(delta)
+	if _shield != null:
+		_shield.tick(delta)
 	_drive_animator(delta)
 	_check_blast_ko()
 
 
-## Translate the player input's edge events into attacks (weak / strong charge-release / special).
+## Translate the player input's edge events into attacks. The strong attack is a single committed
+## press — it runs its whole hook + recovery before the fighter can act again (no charge, no spam).
 func _consume_attack_input() -> void:
 	if input == null:
 		return
 	var dir: int = input.attack_direction()
 	if input.weak_pressed:
 		_do_attack(AttackKind.WEAK, dir)
+	if input.strong_pressed:
+		_start_strong(dir)
 	if input.special_pressed:
 		_do_attack(AttackKind.SPECIAL, dir)
-	# Strong: hold to charge, release to fire (strength scaled by charge).
-	if input.strong_held:
-		_charging = true
-		_charge_time = minf(_charge_time + get_physics_process_delta_time(), STRONG_MAX_CHARGE)
-	if input.strong_released and _charging:
-		_do_attack(AttackKind.STRONG, dir)
-		_charging = false
-		_charge_time = 0.0
+
+
+## True when the fighter may begin a new attack: no committed strong move is in progress (its phase is
+## NONE) and the quick-attack cooldown has elapsed.
+func _can_attack() -> bool:
+	return _strong_phase == StrongPhase.NONE and _attack_cd <= 0.0
 
 
 # ---------------------------------------------------------------------------
 # Attacks
 # ---------------------------------------------------------------------------
 
-## Fire an attack of `kind` in `dir`. Spawns a hitbox pulse, plays the matching animator state, and
-## starts the shared cooldown. The hit's strength (and, for the special, its element) is carried on the
-## hitbox so whatever it overlaps applies the right knockback.
+## Fire a quick attack (weak jab or special) in `dir`: spawn a hitbox pulse, play the matching animator
+## state, and start the shared cooldown. The weak jab alternates its punch clip (jab / cross). The
+## committed strong attack runs through _start_strong instead. Gated by _can_attack() (no spam, and no
+## quick attack mid-hook).
 func _do_attack(kind: int, dir: int) -> void:
-	if _attack_cd > 0.0:
+	if not _can_attack():
 		return
 	_attack_cd = ATTACK_COOLDOWN
 
-	var strength: float = _attack_strength
+	var strength: float
 	var element: int = Constants.ElementType.PHYSICAL
-	var lock: float = WEAK_LOCK
-	var anim: StringName = HumanoidClipMap.ATTACK
-	match kind:
-		AttackKind.WEAK:
-			strength = _attack_strength * WEAK_STRENGTH_MULT
-			lock = WEAK_LOCK
-			anim = HumanoidClipMap.ATTACK
-		AttackKind.STRONG:
-			var charge_frac: float = clampf(_charge_time / STRONG_MAX_CHARGE, 0.0, 1.0)
-			strength = _attack_strength * lerpf(STRONG_BASE_MULT, STRONG_MAX_MULT, charge_frac)
-			lock = STRONG_LOCK
-			# A down-strong reads as a kick; up/side as the heavier second attack swing.
-			anim = HumanoidClipMap.KICK if dir == AttackDir.DOWN else HumanoidClipMap.ATTACK_2
-		AttackKind.SPECIAL:
-			strength = _attack_strength * SPECIAL_STRENGTH_MULT
-			element = _special_element
-			lock = SPECIAL_LOCK
-			anim = HumanoidClipMap.CAST
+	var lock: float
+	var anim: StringName
+	if kind == AttackKind.SPECIAL:
+		strength = _attack_strength * SPECIAL_STRENGTH_MULT
+		element = _special_element
+		lock = SPECIAL_LOCK
+		anim = HumanoidClipMap.CAST
+	else:
+		# Weak neutral jab — alternates Punch Jab / Punch Cross (only this branch advances the combo).
+		strength = _attack_strength * WEAK_STRENGTH_MULT
+		lock = WEAK_LOCK
+		anim = _next_weak_anim()
 
 	_spawn_hitbox(dir, strength, element, kind)
 
 	if _animator != null:
 		_animator.request_action(anim, lock)
+
+
+## The neutral jab alternates Punch Jab → Punch Cross. The first punch — or the first after the chain
+## window lapses — is always the jab; each further punch inside the window toggles to the next. Advances
+## the combo step and re-opens the 1-second window. Returns the clip-map state to play for this punch.
+func _next_weak_anim() -> StringName:
+	if _weak_chain_timer <= 0.0:
+		_weak_combo_step = 0  # fresh combo — start on the jab
+	var anim: StringName = HumanoidClipMap.PUNCH_CROSS if _weak_combo_step == 1 else HumanoidClipMap.PUNCH_JAB
+	_weak_combo_step = 1 - _weak_combo_step
+	_weak_chain_timer = WEAK_CHAIN_WINDOW
+	return anim
+
+
+## Begin the committed strong attack — throw the melee hook. The hitbox lands now (full strong strength);
+## the fighter then holds the vulnerable hook (no shield) for STRONG_HOOK_TIME, after which
+## _update_strong_phase carries it into the recovery pause. Gated by _can_attack() (no spamming).
+func _start_strong(dir: int) -> void:
+	if not _can_attack():
+		return
+	_attack_cd = ATTACK_COOLDOWN
+	var strength: float = _attack_strength * STRONG_STRENGTH_MULT
+	_spawn_hitbox(dir, strength, Constants.ElementType.PHYSICAL, AttackKind.STRONG)
+	_enter_strong_phase(StrongPhase.HOOK)
+
+
+## Enter a strong-attack phase: set its timer and play its animation, locked to the phase length so the
+## clip and the gameplay phase stay in lock-step. The animator may be null (primitive model) — the phase
+## timing still runs, it just isn't shown.
+func _enter_strong_phase(phase: int) -> void:
+	_strong_phase = phase
+	var anim: StringName = &""
+	match phase:
+		StrongPhase.HOOK:
+			_strong_phase_time = STRONG_HOOK_TIME
+			anim = HumanoidClipMap.MELEE_HOOK
+		StrongPhase.HOOK_REC:
+			_strong_phase_time = STRONG_HOOK_REC_TIME
+			anim = HumanoidClipMap.MELEE_HOOK_REC
+		StrongPhase.STUNNED:
+			_strong_phase_time = STRONG_STUN_TIME
+			anim = HumanoidClipMap.HIT_CHEST
+		_:
+			_strong_phase = StrongPhase.NONE
+			return
+	if _animator != null:
+		_animator.request_action(anim, _strong_phase_time)
+
+
+## Advance the committed strong-attack timer. A clean hook (survived its window without being hit) flows
+## into the recovery pause; finishing the recovery — or the chest-hit stun — returns the fighter to NONE
+## so it can attack and move again.
+func _update_strong_phase(delta: float) -> void:
+	if _strong_phase == StrongPhase.NONE:
+		return
+	_strong_phase_time -= delta
+	if _strong_phase_time > 0.0:
+		return
+	if _strong_phase == StrongPhase.HOOK:
+		_enter_strong_phase(StrongPhase.HOOK_REC)
+	else:
+		_strong_phase = StrongPhase.NONE
 
 
 ## Spawn a short-lived Area3D hitbox at the offset for `dir`, carrying the hit's strength + element +
@@ -325,21 +418,41 @@ func _knockback_direction(dir: int) -> Vector3:
 # Taking a hit (called by the match controller when an opponent's hitbox lands)
 # ---------------------------------------------------------------------------
 
-## Receive a hit: the shield soaks what it can, the overflow accrues to the damage percent, and the
-## resulting knockback (scaled by accumulated %) launches the body. `element` tints the on-screen note
-## (and, in a full build, would proc through EffectElements); the bootstrap applies it as flat damage.
+## Receive a hit. While mid-hook the fighter has no shield, so a connecting hit lands in full and cancels
+## the committed swing into a Hit Chest stagger (stunned for STRONG_STUN_TIME). Otherwise the shield —
+## only up while its button is held — soaks what it can; the overflow accrues to the damage percent and
+## launches the body with knockback scaled by the accumulated %. A hit during the recovery pause breaks
+## it out of recovery. `element` tints the on-screen note (a full build would proc it through EffectElements).
 func take_hit(strength: float, element: int, knock_dir: Vector3) -> void:
-	# Shield first: a fighter with shield charge soaks (part of) the hit before any percent accrues.
-	var overflow: float = _shield.absorb(strength)
-	if overflow <= 0.0:
+	# Struck mid-hook: no shield, full damage, and the committed swing is punished with a chest-hit stun.
+	if _strong_phase == StrongPhase.HOOK:
+		damage_model.add_damage(strength)
+		_launch(knock_dir, damage_model.knockback_for(strength))
+		_enter_strong_phase(StrongPhase.STUNNED)
 		return
+
+	# The shield soaks the hit only while it is actively raised (button held) and still has charge.
+	var overflow: float = strength
+	if _shield_active and _shield != null and _shield.has_shield():
+		overflow = _shield.absorb(strength)
+	if overflow <= 0.0:
+		return  # fully shielded: no damage and no knockback
+
 	damage_model.add_damage(overflow)
-	var magnitude: float = damage_model.knockback_for(strength)
-	# Launch: set the vertical impulse directly and add the horizontal as velocity so it carries.
-	velocity = knock_dir.normalized() * magnitude
-	velocity.z = 0.0
+	_launch(knock_dir, damage_model.knockback_for(strength))
+	# A hit during the recovery pause interrupts it — the fighter doesn't get the clean "act again" beat.
+	if _strong_phase == StrongPhase.HOOK_REC:
+		_strong_phase = StrongPhase.NONE
+		_strong_phase_time = 0.0
 	if _animator != null:
 		_animator.request_action(HumanoidClipMap.HIT, 0.18)
+
+
+## Launch the body along `knock_dir` at `magnitude`, kept on the XY plane. Shared by every hit that gets
+## through the shield (and the mid-hook punish).
+func _launch(knock_dir: Vector3, magnitude: float) -> void:
+	velocity = knock_dir.normalized() * magnitude
+	velocity.z = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -354,16 +467,22 @@ func _check_blast_ko() -> void:
 		respawn()
 
 
-## Reset the fighter at the top respawn platform: zero velocity, refilled shield, cleared damage percent.
+## Reset the fighter at the top respawn platform: zero velocity, refilled shield, cleared damage percent,
+## and every attack / combo / shield state back to neutral.
 func respawn() -> void:
 	global_position = stage.respawn_point()
 	velocity = Vector3.ZERO
 	_jumps_left = MAX_JUMPS
-	_charging = false
-	_charge_time = 0.0
+	_strong_phase = StrongPhase.NONE
+	_strong_phase_time = 0.0
+	_weak_combo_step = 0
+	_weak_chain_timer = 0.0
+	_attack_cd = 0.0
+	_shield_active = false
 	damage_model.reset()
 	if _shield != null:
 		_shield.configure(profile.shield_base)
+		_shield.set_raised(false)
 	if match_ctrl != null and match_ctrl.has_method("on_fighter_ko"):
 		match_ctrl.on_fighter_ko(self)
 

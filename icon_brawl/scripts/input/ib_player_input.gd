@@ -10,9 +10,10 @@
 ##   A / D            move left / right
 ##   W                jump (press again in the air → double jump)
 ##   S                drop / aim attacks downward
-##   J                weak attack (fast jab)
-##   K                strong attack (hold to charge, release to fire)
+##   J                weak attack (neutral jab — alternates jab / cross)
+##   K                strong attack (commit a melee hook; vulnerable during it)
 ##   L                special (elemental)
+##   Space            raise the bubble shield (only up while held)
 ## The attack direction is taken from W (up) / S (down) held at the moment the attack fires; neutral = side.
 class_name IBPlayerInput
 extends RefCounted
@@ -26,12 +27,13 @@ var down_held: bool = false
 ## Held this frame: up (W) — the "up" attack-direction modifier (W is also the jump key; held counts as up-aim).
 var up_held: bool = false
 
-## Edge-triggered weak / special requests, and strong charge state.
+## Edge-triggered attack requests (true only on the frame the key goes down). The strong attack is a
+## single committed press (no charge): the fighter plays the whole hook + recovery before it can act again.
 var weak_pressed: bool = false
+var strong_pressed: bool = false
 var special_pressed: bool = false
-## Strong attack: pressed edge (start charging), held (keep charging), released edge (fire).
-var strong_held: bool = false
-var strong_released: bool = false
+## Held this frame: the shield button (Space). The shield bubble is only raised while this is down.
+var shield_held: bool = false
 
 ## Previous-frame key states for edge detection.
 var _prev_jump: bool = false
@@ -62,9 +64,10 @@ func poll() -> void:
 	_prev_special = special_now
 
 	var strong_now: bool = Input.is_key_pressed(KEY_K)
-	strong_held = strong_now
-	strong_released = (not strong_now) and _prev_strong
+	strong_pressed = strong_now and not _prev_strong
 	_prev_strong = strong_now
+
+	shield_held = Input.is_key_pressed(KEY_SPACE)
 
 
 ## The attack direction the player is aiming this frame: up (W) wins, then down (S), else side (neutral).
