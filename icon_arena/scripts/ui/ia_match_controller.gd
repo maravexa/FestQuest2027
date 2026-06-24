@@ -11,6 +11,10 @@ extends Control
 
 signal match_finished(map_id: StringName, won: bool)
 
+## Clearance kept between the bottom-anchored HUD clusters and the screen edge so multi-line readouts
+## (the two-line ammo label, the stacked health/shield bars) never spill off the bottom of the screen.
+const HUD_SAFE_BOTTOM: float = 32.0
+
 
 var config: Dictionary = {}
 var map: IAMapDef = null
@@ -77,6 +81,10 @@ func setup(cfg: Dictionary) -> void:
 
 	_rig = IATPSCameraRig.new()
 	_world.add_child(_rig)
+	# Never let the over-the-shoulder boom collapse onto the player's own collider (that would hide the
+	# operative entirely — the "no character in third-person" bug).
+	if _world.player_pawn != null:
+		_rig.exclude_body(_world.player_pawn)
 
 	# Wire player input to the player pawn + camera.
 	_player_input = IAPlayerInput.new()
@@ -143,10 +151,13 @@ func _build_hud() -> void:
 	_log_label = _hud_label(16, Color(0.8, 0.84, 0.9))
 	top.add_child(_log_label)
 
-	# Bottom-left: health bar + shield bar (read from the player card's values).
+	# Bottom-left: health bar + shield bar (read from the player card's values). Anchored to the bottom
+	# and grown UPWARD from a safe margin so the stacked bars always sit fully on-screen.
 	var bars := VBoxContainer.new()
 	bars.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	bars.position = Vector2(20.0, -86.0)
+	bars.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bars.offset_left = 24.0
+	bars.offset_bottom = -HUD_SAFE_BOTTOM
 	bars.add_theme_constant_override("separation", 6)
 	bars.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud.add_child(bars)
@@ -157,12 +168,17 @@ func _build_hud() -> void:
 	_shield_bar = _make_bar(Color(0.3, 0.55, 0.95))
 	bars.add_child(_shield_bar)
 
-	# Bottom-right: ammo readout.
+	# Bottom-right: ammo readout (weapon name + ammo on two lines). Pinned to the bottom-right corner and
+	# grown UP/LEFT from the safe margin so the second line is never clipped off the bottom.
 	_ammo_label = _hud_label(28, Color(0.95, 0.92, 0.7))
 	_ammo_label.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_ammo_label.position = Vector2(-180.0, -56.0)
-	_ammo_label.custom_minimum_size = Vector2(160.0, 0.0)
+	_ammo_label.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_ammo_label.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_ammo_label.offset_right = -28.0
+	_ammo_label.offset_bottom = -HUD_SAFE_BOTTOM
+	_ammo_label.custom_minimum_size = Vector2(220.0, 0.0)
 	_ammo_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ammo_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	_hud.add_child(_ammo_label)
 
 
@@ -247,11 +263,11 @@ func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void
 
 func _process(_delta: float) -> void:
 	_refresh_hud()
-	# Keep the camera following the player's head each frame (rig lives in the world, but the follow is
-	# driven here so it tracks the pawn position even while the world is paused-but-rendering).
+	# Keep the camera following the player each frame (rig lives in the world, but the follow is driven
+	# here so it tracks the pawn position even while the world is paused-but-rendering).
 	if _rig != null and _world != null and _world.player_pawn != null:
-		var head: Vector3 = _world.player_pawn.global_position + Vector3(0.0, 1.6, 0.0)
-		_rig.follow(head, _delta)
+		# The rig owns the eye/shoulder framing now, so it only needs the pawn's FEET position.
+		_rig.follow(_world.player_pawn.global_position, _delta)
 
 
 # ---------------------------------------------------------------------------
@@ -363,13 +379,14 @@ func _toggle_view_mode() -> void:
 	_apply_view_mode()
 
 
-## Push the current perspective to the camera rig and hide the local model in first-person (so the
-## camera at the eyes isn't looking through the operative's own head).
+## Push the current perspective to the camera rig. The local model stays VISIBLE in BOTH views: the
+## rig nudges the first-person camera forward of the face so it clears the operative's own head, which
+## means looking down in first-person now shows the player's own body (the requested fix).
 func _apply_view_mode() -> void:
 	if _rig != null:
 		_rig.set_view_mode(_view_mode)
 	if _world != null and _world.player_pawn != null:
-		_world.player_pawn.set_model_visible(_view_mode == IATPSCameraRig.ViewMode.THIRD_PERSON)
+		_world.player_pawn.set_model_visible(true)
 
 
 # ---------------------------------------------------------------------------
@@ -403,35 +420,108 @@ func _show_scoreboard() -> void:
 	add_child(overlay)
 	_scoreboard = overlay
 
+	# Dim the live match behind the board so it reads as a focused overlay.
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(dim)
+
+	# The board fills MOST of the screen, centred via fractional anchors (resolution-independent — no
+	# hand-tuned pixel offsets that drift off-centre at other resolutions).
 	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-220.0, -180.0)
-	panel.custom_minimum_size = Vector2(440.0, 0.0)
+	panel.anchor_left = 0.1
+	panel.anchor_right = 0.9
+	panel.anchor_top = 0.08
+	panel.anchor_bottom = 0.92
+	panel.offset_left = 0.0
+	panel.offset_right = 0.0
+	panel.offset_top = 0.0
+	panel.offset_bottom = 0.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	MenuStyle.apply_popup_panel(panel)
 	overlay.add_child(panel)
 
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 8)
-	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(vb)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 48)
+	margin.add_theme_constant_override("margin_right", 48)
+	margin.add_theme_constant_override("margin_top", 32)
+	margin.add_theme_constant_override("margin_bottom", 32)
+	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(margin)
 
-	var title := _hud_label(26, Color(0.85, 0.95, 0.7), "SCOREBOARD")
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(vb)
+
+	var title := _hud_label(42, Color(0.85, 0.95, 0.7), "SCOREBOARD")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 
+	if _world.mode != null:
+		var sub := _hud_label(20, Color(0.7, 0.74, 0.82), _world.mode.display_name())
+		sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vb.add_child(sub)
+
+	# Column headers.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 18)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h_pad := Control.new()
+	h_pad.custom_minimum_size = Vector2(96.0, 0.0)
+	h_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(h_pad)
+	var h_name := _hud_label(18, Color(0.6, 0.64, 0.72), "OPERATIVE")
+	h_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(h_name)
+	var h_kills := _hud_label(18, Color(0.6, 0.64, 0.72), "KILLS")
+	h_kills.custom_minimum_size = Vector2(80.0, 0.0)
+	h_kills.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	header.add_child(h_kills)
+	vb.add_child(header)
+
+	# Operative rows, vertically centred in the remaining space via expanding pads.
+	vb.add_child(_v_expand_pad())
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 10)
+	rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vb.add_child(rows)
 	for p: IAPawn in pawns:
-		vb.add_child(_scoreboard_row(p))
+		rows.add_child(_scoreboard_row(p))
+	vb.add_child(_v_expand_pad())
 
 
-## One scoreboard row: the operative's card portrait + name + kill score.
+## A vertically-expanding spacer (used to centre the row block inside the tall board).
+func _v_expand_pad() -> Control:
+	var pad := Control.new()
+	pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return pad
+
+
+## One scoreboard row: the operative's zoomed profile portrait + name + kill score, on a faint panel
+## (the local player's row is tinted + bordered so you can pick yourself out).
 func _scoreboard_row(p: IAPawn) -> Control:
+	var is_you: bool = p != null and p.is_player
+	var frame := PanelContainer.new()
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.16, 0.20, 0.14, 0.7) if is_you else Color(0.10, 0.11, 0.15, 0.6)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(10)
+	if is_you:
+		sb.set_border_width_all(2)
+		sb.border_color = Color(0.55, 0.85, 0.45)
+	frame.add_theme_stylebox_override("panel", sb)
+
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+	row.add_theme_constant_override("separation", 18)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	frame.add_child(row)
 
 	var portrait := TextureRect.new()
-	portrait.custom_minimum_size = Vector2(52.0, 52.0)
+	portrait.custom_minimum_size = Vector2(96.0, 96.0)
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var tex: Texture2D = _portrait_for(p)
@@ -439,23 +529,28 @@ func _scoreboard_row(p: IAPawn) -> Control:
 		portrait.texture = tex
 	row.add_child(portrait)
 
-	var name_label := _hud_label(20, Color(0.92, 0.94, 0.98), _pawn_name(p))
+	var name_label := _hud_label(30, Color(0.92, 0.94, 0.98), _pawn_name(p))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(name_label)
 
-	var score := _hud_label(24, Color(0.95, 0.92, 0.7), str(p.kills))
-	score.custom_minimum_size = Vector2(48.0, 0.0)
+	var score := _hud_label(36, Color(0.95, 0.92, 0.7), str(p.kills))
+	score.custom_minimum_size = Vector2(80.0, 0.0)
 	score.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(score)
-	return row
+	return frame
 
 
+## The operative's ZOOMED SQUARE profile crop (the focus-framed portrait the profile system shows), not
+## the full landscape card art — built from the card's art_focus via ArtFocus.make_atlas.
 func _portrait_for(p: IAPawn) -> Texture2D:
 	if p == null or p.definition == null:
 		return null
-	return CardDatabase.get_card_texture(p.definition.id)
+	var source: Texture2D = CardDatabase.get_card_texture(p.definition.id)
+	if source == null:
+		return null
+	return ArtFocus.make_atlas(source, p.definition.art_focus, 1.0)
 
 
 func _pawn_name(p: IAPawn) -> String:

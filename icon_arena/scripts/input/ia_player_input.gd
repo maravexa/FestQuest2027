@@ -115,10 +115,11 @@ func _physics_process(delta: float) -> void:
 	if not _active or pawn == null or not pawn.is_alive():
 		return
 
-	# Face where the camera looks and aim shots down the camera ray.
+	# Face where the camera looks, and aim shots so they CONVERGE on the crosshair (not merely parallel
+	# to the camera): see _aim_at_crosshair.
 	if rig != null:
 		pawn.set_aim_yaw(rig.get_yaw())
-		pawn.set_aim_dir(rig.get_aim_direction())
+		_aim_at_crosshair()
 
 	var move_dir: Vector3 = _world_move_dir()
 
@@ -136,6 +137,24 @@ func _physics_process(delta: float) -> void:
 		pawn.fire()
 	if _offhand_held and pawn.dual_wield:
 		pawn.fire_offhand()
+
+
+## Aim the pawn's shots at the world point under the centre crosshair. The rig raycasts from the CAMERA
+## through the crosshair; we then aim from the MUZZLE to that point so the round lands on the crosshair
+## regardless of the third-person camera/muzzle offset (the parallax that made third-person aim miss).
+## In first-person the camera sits at the muzzle, so this reduces to the camera forward. Falls back to
+## the raw camera forward when the physics space isn't available.
+func _aim_at_crosshair() -> void:
+	var reach: float = pawn.active_weapon.range if pawn.active_weapon != null else 80.0
+	var world: World3D = pawn.get_world_3d()
+	var space: PhysicsDirectSpaceState3D = world.direct_space_state if world != null else null
+	var muzzle: Vector3 = pawn.global_position + Vector3(0.0, 1.5, 0.0)
+	var target: Vector3 = rig.get_aim_point(space, reach, [pawn.get_rid()])
+	var to_target: Vector3 = target - muzzle
+	if to_target.length_squared() > 0.0001:
+		pawn.set_aim_dir(to_target.normalized())
+	else:
+		pawn.set_aim_dir(rig.get_aim_direction())
 
 
 ## The world-space horizontal move direction: WASD in the aim-yaw frame (so forward follows the camera).

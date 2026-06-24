@@ -16,6 +16,10 @@ signal match_finished(stage_id: StringName, won: bool)
 ## A KO past these many times ends the match (best-of: first to deplete the opponent's stocks wins).
 const START_STOCKS: int = 3
 
+## Clearance kept between the bottom damage-% panels and the screen edge so their stacked lines (name /
+## percent / stocks) never spill off the bottom of the screen.
+const HUD_SAFE_BOTTOM: float = 32.0
+
 var config: Dictionary = {}
 var stage_def: IBStageDef = null
 
@@ -102,7 +106,13 @@ func _build_world() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(20.0), 0.0)
 	sun.light_energy = 0.9
-	sun.shadow_enabled = false  # shadows stay off per the scene budget
+	# Basic shadows ON — an explicit opt-in for the brawl stage (the global default stays off per the
+	# scene budget). One cheap orthogonal cascade over a short distance grounds the fighters + platforms.
+	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 45.0
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.2
 	_vp.add_child(sun)
 
 	_stage = IBStage.new()
@@ -181,8 +191,16 @@ func _build_hud() -> void:
 		sb.set_content_margin_all(10)
 		panel.add_theme_stylebox_override("panel", sb)
 		panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Anchor each readout to its bottom corner and grow UPWARD from a safe margin, so the stacked
+		# name / percent / stock lines always fit on-screen instead of spilling off the bottom.
 		panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT if i == 0 else Control.PRESET_BOTTOM_RIGHT)
-		panel.position = Vector2(48.0, -110.0) if i == 0 else Vector2(-220.0, -110.0)
+		panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		panel.offset_bottom = -HUD_SAFE_BOTTOM
+		if i == 0:
+			panel.offset_left = 48.0
+		else:
+			panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+			panel.offset_right = -48.0
 		hud.add_child(panel)
 
 		var col := VBoxContainer.new()
