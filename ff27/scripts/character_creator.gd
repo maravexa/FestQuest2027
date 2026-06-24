@@ -1770,6 +1770,9 @@ func _on_save_core() -> void:
 		return
 
 	CharacterRegistry.register_core(def)
+	# Drop the catalog's CHARACTER index so the Card Editor's 3D grid (AssetCatalog-backed) re-includes
+	# this character on its next open without a restart — mirrors how an image Upload invalidates IMAGE.
+	AssetCatalog.invalidate(AssetCatalog.AssetType.CHARACTER)
 	_reselect_after_save(StringName(id))
 	_set_action_status("Saved core character '%s' → %s" % [def.display_name, path.get_file()], true)
 

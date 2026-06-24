@@ -397,7 +397,9 @@ character borrows its base rig's body, so the whole feature is runtime-only. See
 `docs/CORE_DATA_SPINE.md` → "Character Modding". Cosmetic pieces:
 
 **Saved characters as a card's 3D object.** A Save-to-Core character can be picked as an Icons & Minions
-card's 3D model in the **Card Editor → Card3D** "My Characters" group (`CardDefinition.model_character_id`).
+card's 3D model in the **Card Editor → Card3D** box, whose grid lists **only** the Save-to-Core characters
+(the shared `AssetPickerGrid` scoped to `AssetCatalog.AssetType.CHARACTER` — never raw GLBs), setting
+`CardDefinition.model_character_id`.
 `PlayerAvatar.build_card_model(id)` is the builder — it instances the base rig, applies the def's cosmetics
 + loadout, and seats the feet at y=0 — exposed to the shared `UnitModelFactory` through its
 `register_character_builder` seam (wired in the `PlayerCharacter` autoload, so `UnitModelFactory`/`GlbLibrary`

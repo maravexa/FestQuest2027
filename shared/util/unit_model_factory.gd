@@ -44,14 +44,21 @@ static func has_character_builder() -> bool:
 	return _character_builder.is_valid()
 
 
+## Builds the character with `id` via the injected builder (the ff27 avatar pipeline), or null when no
+## builder is registered / the id is empty. Public seam for tools that hold a character id but no
+## CardDefinition — the Card Editor's "My Characters" grid renders its thumbnails through this. Never
+## cached: a character is a hero-tier model and the build pulls its live cosmetics + loadout.
+static func build_character_by_id(id: StringName) -> Node3D:
+	if id == &"" or not _character_builder.is_valid():
+		return null
+	return _character_builder.call(id) as Node3D
+
+
 ## Builds the character mapped onto `card` (model_character_id) via the injected builder, or null when
 ## the card maps no character / no builder is registered / the id is unknown — so callers fall through
-## to model_scene / primitive. Never cached: a character is a hero-tier model built per spawn, and the
-## build pulls the character's live cosmetics + loadout.
+## to model_scene / primitive.
 static func _build_character(card: CardDefinition) -> Node3D:
-	if card.model_character_id == &"" or not _character_builder.is_valid():
-		return null
-	return _character_builder.call(card.model_character_id) as Node3D
+	return build_character_by_id(card.model_character_id)
 
 
 ## Build (or fetch a cached) 3D model for a card. shape_override picks the primitive when
