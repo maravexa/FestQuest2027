@@ -44,21 +44,10 @@ static func reload_core() -> void:
 
 
 static func _seed_builtin() -> void:
+	# No hardcoded built-in outfits: the Peasant/Ranger sets were removed (curation), and all clothing
+	# now comes from core OutfitDefinition .tres (shared/data/outfits/, including the MakeHuman wardrobe)
+	# or mods. Kept as a seam so a future curated built-in can be re-added here.
 	_builtin.clear()
-	_builtin.append(_mk("outfit_peasant_m", "Peasant Garb",
-		"A humble set of commoner's clothes — tunic, sleeves, trousers and worn shoes.",
-		["Male_Peasant_Body", "Male_Peasant_Arms", "Male_Peasant_Legs", "Male_Peasant_Feet"]))
-	_builtin.append(_mk("outfit_peasant_f", "Peasant Dress",
-		"A humble set of commoner's clothes — bodice, sleeves, skirt and worn shoes.",
-		["Female_Peasant_Body", "Female_Peasant_Arms", "Female_Peasant_Legs", "Female_Peasant_Feet"]))
-	_builtin.append(_mk("outfit_ranger_m", "Ranger's Attire",
-		"A wanderer's outfit: hooded jerkin, pauldrons, gloves, leggings and travelling boots.",
-		["Male_Ranger_Body", "Male_Ranger_Arms", "Male_Ranger_Legs", "Male_Ranger_Feet_Boots",
-			"Male_Ranger_Head_Hood", "Male_Ranger_Acc_Pauldron"]))
-	_builtin.append(_mk("outfit_ranger_f", "Ranger's Attire",
-		"A wanderer's outfit: hooded jerkin, pauldrons, gloves, leggings and travelling boots.",
-		["Female_Ranger_Body", "Female_Ranger_Arms", "Female_Ranger_Legs", "Female_Ranger_Feet",
-			"Female_Ranger_Head_Hood", "Female_Ranger_Acc_Pauldrons"]))
 
 
 ## Builds a built-in OutfitDefinition: full-body (hides BELOW_NECK), parts resolved under _MODULAR_DIR.

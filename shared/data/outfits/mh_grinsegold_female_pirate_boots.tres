@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_grinsegold_female_pirate_boots"
+display_name = "Female Pirate Boots"
+description = "Adaptation from a blendswap mesh quick and durty more like a test. The knees shouldn't be covered that much i guess but as i said - quick and dirty. This is far from being low poly but he made nice textures. The last texture the displacement texture is a bump map for scratches."
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_grinsegold_female_pirate_boots.glb"])
+hides = 32
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

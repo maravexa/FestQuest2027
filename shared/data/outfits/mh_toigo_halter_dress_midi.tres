@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_halter_dress_midi"
+display_name = "Toigo Halter Dress Midi"
+description = "This is a midi-length halter dress that was made with Blender cloth sim. One diffuse texture is included. Illustration shows dress with subsurf of two. Whitney is also wearing my Medium Gloves http://www.makehumancommunity.org/clothes/medium_gloves.html and my Ballet Flats http://www.makehumancommunity.org/clothes/ballet_flats.html ."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_halter_dress_midi.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

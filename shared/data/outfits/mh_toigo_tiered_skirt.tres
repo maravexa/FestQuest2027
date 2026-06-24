@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_tiered_skirt"
+display_name = "Toigo Tiered Skirt"
+description = "This is a tiered skirt that was made using Blender's cloth sim. It will fit most female humans and even some males. The waistband may need slight adjusting on toddler senior and/or plus-size humans. There is a Turtleneck Halter Top that goes with the skirt http://www.makehumancommunity.org/clothes/turtleneck_halter_top.html . Both the skirt and top use the same diffuse texture. Six other colors are available in Materials. Yvonne is also wearing my Heels with Lace Frill Socks http://www.makehumancommunity.org/clothes/heels_with_lace_frill_socks.html in White and Pink http://www.makehumancommunity.org/content/heels_with_lace_frill_socks_white_and_pink.html"
+slot = 7
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_tiered_skirt.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

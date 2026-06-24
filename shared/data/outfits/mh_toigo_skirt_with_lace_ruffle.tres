@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_skirt_with_lace_ruffle"
+display_name = "Toigo Skirt With Lace Ruffle"
+description = "This is a lace ruffle trimmed skirt which was made with Blender's cloth simulator. It will fit female and mostly female humans but some adjustments may be needed for toddler senior and plus-size humans. A diffuse texture is included. Illustration shows skirt with subsurf of two. Kira is also wearing Sleeveless Crop Top by punkduck http://www.makehumancommunity.org/clothes/sleeveless_crop_top.html which was color adjusted in Blender Red 1.2 Blue 1.2 Brightness 0.8 Saturation 0.7"
+slot = 7
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_skirt_with_lace_ruffle.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

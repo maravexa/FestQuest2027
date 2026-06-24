@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_turtleneck_halter_top"
+display_name = "Toigo Turtleneck Halter Top"
+description = "This is turtleneck halter top which is meant to be matched with my tiered skirt http://www.makehumancommunity.org/clothes/tiered_skirt.html but can be worn with any kind of bottoms or none at all if that's your thing . It will fit most female humans and even some males. The neck area may need slight adjusting on toddler senior and/or plus-size humans. Both the skirt and top use the same diffuse texture. Six other colors are available in Materials."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_turtleneck_halter_top.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

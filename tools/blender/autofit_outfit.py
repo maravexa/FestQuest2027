@@ -57,7 +57,14 @@ except ImportError:
 # Each is (blendshape_name, morph_registry_id). The blendshape names MUST match the body's shape keys
 # (tools/blender/export_body_v1.py) and the MorphRegistry blend_shape fields; the ids are what the runtime
 # records in OutfitItem.driven_channels. Sorted at use for determinism.
+# EVERY morph channel the body_v1 mesh carries (shape-key name -> MorphRegistry id). The cloth bake
+# drives each in turn and records how the wrapped garment follows; bake_blendshapes() then PRUNES the
+# ones that barely move THIS garment. So a torso garment auto-keeps the body-silhouette + age + heritage
+# channels (and drops the face ones), while hair/eyebrows keep the head channels (age, heritage, brow,
+# …) and drop the body ones — clothes and hair follow age/heritage/face morphs with no clipping, and no
+# dead blendshapes bloat the file. (face.ear_pointiness has no body shape key, so it's absent here.)
 CLOTH_CHANNELS = [
+    # body silhouette
     ("gender",         "body.gender"),
     ("shoulder_width", "body.shoulder_width"),
     ("chest",          "body.chest"),
@@ -67,7 +74,29 @@ CLOTH_CHANNELS = [
     ("weight",         "body.weight"),
     ("muscle",         "body.muscle"),
     ("belly",          "body.belly"),
+    # body age + heritage (these reshape the whole body — clothes MUST follow or they clip)
+    ("age",            "body.age"),
+    ("eth_african",    "body.eth_african"),
+    ("eth_asian",      "body.eth_asian"),
+    ("eth_caucasian",  "body.eth_caucasian"),
+    # face / head (these reshape the head — hair + eyebrows MUST follow or they detach)
+    ("brow_height",    "face.brow_height"),
+    ("brow_width",     "face.brow_width"),
+    ("cheek_fullness", "face.cheek_fullness"),
+    ("chin_length",    "face.chin_length"),
+    ("ear_size",       "face.ear_size"),
+    ("eye_size",       "face.eye_size"),
+    ("eye_spacing",    "face.eye_spacing"),
+    ("jaw_width",      "face.jaw_width"),
+    ("lip_fullness",   "face.lip_fullness"),
+    ("mouth_width",    "face.mouth_width"),
+    ("nose_length",    "face.nose_length"),
+    ("nose_width",     "face.nose_width"),
 ]
+
+# A channel that moves the garment less than this (metres) is dropped — imperceptible (sub-3 mm), not
+# worth a full-mesh blendshape. Keeps each asset carrying only the morphs that actually deform it.
+PRUNE_THRESHOLD_M = 0.003
 
 # BodyRegion bit values — mirror shared/types/body_region.gd. Used to pack --hide into hide_mask.
 REGION_BITS = {
@@ -110,11 +139,20 @@ def parse_args(argv):
     p.add_argument("--slots", default="body", help="comma SlotRegistry ids, e.g. body,arms")
     p.add_argument("--hide", default="", help="comma BodyRegion names, e.g. torso,arms")
     p.add_argument("--fit-mode", default="autofit", choices=["autofit", "ships_morphs"])
+    p.add_argument("--no-morphs", action="store_true",
+                   help="skip the Surface-Deform wrap + per-morph blendshape bake; just skin the cloth "
+                        "and export. For HEAD cosmetics (hair/eyebrows) that ride the Head bone and don't "
+                        "follow body-silhouette morphs — keeps them tiny (no wasted blendshape geometry). "
+                        "The mesh must already be conformed (mhclo_to_glb.py fits MakeHuman cosmetics).")
     p.add_argument("--tex-size", type=int, default=1024,
                    help="Downscale cloth textures so their longest side is <= this many px before export "
                         "(source garment textures are often 4K — too heavy for the modest-hardware budget). "
                         "0 disables.")
     p.add_argument("--skin-offset", type=float, default=-1.0)
+    p.add_argument("--inflate", type=float, default=0.0,
+                   help="push every cloth vertex this many METRES out along its normal before wrap/bake "
+                        "— enlarges a too-tight garment so the body can't poke through (e.g. a boot shaft "
+                        "on the calf). Applied pre-bake so the morph blendshapes inherit the inflation.")
     p.add_argument("--out-glb", default="")
     p.add_argument("--out-tres", default="")
     p.add_argument("--print-contract", action="store_true")
@@ -189,6 +227,16 @@ def _import_cloth(paths):
     return cloth
 
 
+def inflate_cloth(cloth, dist):
+    """Push every vertex `dist` metres along its (recomputed) normal — uniformly enlarges the garment so
+    a too-tight piece clears the body. Called before the wrap so the baked morphs inherit it."""
+    me = cloth.data
+    normals = [v.normal.copy() for v in me.vertices]  # auto-computed smooth vertex normals
+    for v, n in zip(me.vertices, normals):
+        v.co = v.co + n * dist
+    _log("  inflated cloth by %.1f mm along normals" % (dist * 1000.0))
+
+
 def _find_body_mesh():
     for o in bpy.data.objects:
         if o.type == "MESH" and ("human" in o.name.lower() or "body" in o.name.lower()):
@@ -229,23 +277,34 @@ def bind_wrap(cloth, body):
 
 
 def bake_blendshapes(cloth, body):
-    """Bakes one cloth shape key per body morph channel by driving the body and reading the wrapped cloth.
-    Channels are sorted for determinism. Leaves the cloth carrying Basis + the channel shapes."""
+    """Bake a cloth shape key per body morph channel (drive the body to that channel, read the wrapped
+    cloth), then PRUNE the channels that barely move THIS garment. So a torso garment auto-keeps the
+    body-silhouette + age + heritage channels and drops the face ones, while hair/eyebrows keep the
+    head channels and drop the body ones — every garment follows the morphs that actually reshape the
+    body under it, with no dead full-mesh blendshapes. Channels are sorted for determinism. Returns the
+    surviving [(name, morph_id)] for the .tres driven_channels list."""
     if cloth.data.shape_keys is None:
         cloth.shape_key_add(name="Basis", from_mix=False)
     body_keys = body.data.shape_keys.key_blocks
-    for name, _mid in sorted(CLOTH_CHANNELS):
+    neutral = _evaluated_coords(cloth)  # the wrapped cloth on the NEUTRAL body — the prune baseline
+    survived = []
+    for name, mid in sorted(CLOTH_CHANNELS):
         if name not in body_keys:
-            _log("  ! body has no shape key '%s' — skipping that cloth channel" % name)
-            continue
+            continue  # body doesn't carry this morph (e.g. ear_pointiness) — nothing to follow
         body_keys[name].value = 1.0
         coords = _evaluated_coords(cloth)
         body_keys[name].value = 0.0
+        max_delta = max((c - n).length for c, n in zip(coords, neutral)) if neutral else 0.0
+        if max_delta < PRUNE_THRESHOLD_M:
+            continue  # this garment doesn't move for this channel — don't carry a dead blendshape
         key = cloth.shape_key_add(name=name, from_mix=False)
         for i, co in enumerate(coords):
             key.data[i].co = co
         key.value = 0.0
-        _log("  baked cloth shape '%s' (%d verts)" % (name, len(coords)))
+        survived.append((name, mid))
+        _log("  baked cloth shape '%s' (max %.1f mm)" % (name, max_delta * 1000.0))
+    _log("  kept %d/%d morph channels for this garment" % (len(survived), len(CLOTH_CHANNELS)))
+    return survived
 
 
 def _evaluated_coords(obj):
@@ -331,11 +390,12 @@ def hide_mask_from(names):
     return mask
 
 
-def write_tres(args, glb_res_paths):
+def write_tres(args, glb_res_paths, baked_channels):
     slots = [s.strip() for s in args.slots.split(",") if s.strip()]
     hide_mask = hide_mask_from(args.hide)
     fit_mode = 1 if args.fit_mode == "autofit" else 0
-    driven = [mid for _name, mid in sorted(CLOTH_CHANNELS)]
+    # Only the channels actually baked onto THIS garment (post-prune) are driven at runtime.
+    driven = sorted(mid for _name, mid in baked_channels)
 
     def sn_array(items):
         return "Array[StringName]([%s])" % ", ".join('&"%s"' % i for i in items)
@@ -402,16 +462,22 @@ def main():
     cloth = _import_cloth(part_files)
     if cloth is None:
         raise SystemExit("autofit_outfit: could not import any cloth from %s." % part_files)
-    if args.fit_mode == "autofit":
+    if args.inflate > 0.0:
+        inflate_cloth(cloth, args.inflate)
+    baked_channels = []
+    if args.no_morphs:
+        _log("no-morphs: skinning the (already-conformed) cloth as-is, no blendshapes")
+    elif args.fit_mode == "autofit":
         mod = bind_wrap(cloth, body)
-        bake_blendshapes(cloth, body)
+        baked_channels = bake_blendshapes(cloth, body)
         remove_wrap(cloth, mod)
     else:
         _log("ships_morphs: using the cloth's authored shape keys as-is")
+        baked_channels = list(CLOTH_CHANNELS)  # cloth ships its own morph-id shape keys
     transfer_weights(cloth, body, arm)
     downscale_textures(args.tex_size)
     export(cloth, arm, args.out_glb)
-    write_tres(args, [_res_path(args.out_glb)])
+    write_tres(args, [_res_path(args.out_glb)], baked_channels)
 
 
 if __name__ == "__main__":

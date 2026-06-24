@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_mindfront_kimono"
+display_name = "Kimono"
+description = "Tags: Female Robe Casual A very simple robe. It will deform very badly when posing because this time I made no effort to create special vertex binding groups. The robe was meant to use cloth simulator for the final fittness and creating folds. Preview from MakeHuman viewport."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_mindfront_kimono.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

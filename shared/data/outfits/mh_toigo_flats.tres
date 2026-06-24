@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_flats"
+display_name = "Toigo Flats"
+description = "Classic flat shoes for women. Five more colors are available in Materials."
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_flats.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

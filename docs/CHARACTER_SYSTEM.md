@@ -248,6 +248,37 @@ array so morph deltas stay valid — so tight cloth wins the z-fight without a v
 AUTOFIT vs SHIPS_MORPHS, running the tool, troubleshooting). Tests: `tools/character_phase2_test.gd`
 (region clip, blendshape preservation, inward offset, outfit metadata, baked-channel detection).
 
+### Sourcing CC0 MakeHuman wardrobe assets (bulk content for the creator)
+The auto-fit pipeline above takes any cloth/hair GLB; this is the **acquisition front-end** that fills it
+from the **CC0 MakeHuman community asset packs** (hair, eyebrows, clothes). Three author-time tools under
+`tools/blender/`, chained by `import_makehuman_assets.sh` (run from the repo root; `BLENDER` env override):
+
+1. **`fetch_makehuman_assets.py`** (pure Python) — downloads each pack's CC0-only zip
+   (`https://files.makehumancommunity.org/asset_packs/<pack>/<pack>_cc0.zip`) into the **gitignored**
+   `tools/blender/mh_assets_staging/`, re-asserts `license == CC0` per asset (skips any CC-BY/other that
+   slip in), and writes `manifest.json` (id, pack, asset_type, slot/hide hint, author, source). `--list`
+   shows the known packs; `--packs a,b` restricts the set.
+2. **`mhclo_to_glb.py`** (headless Blender + MPFB) — for each staged `.mhclo`: `HumanService.create_human()`
+   → `HumanService.add_mhclo_asset(path, basemesh, asset_type=…)` to fit the garment on a neutral human,
+   then applies the **same human→body transform** `build_body_v1_base.fit_mesh_to_donor` uses (uniform
+   scale to `body_v1`'s height ×`body_v1_morph_scale`, then centre/feet align) so the exported plain GLB
+   overlaps `body_v1` exactly. Weights/rig are dropped (autofit re-transfers). Per-asset try/except;
+   writes `_converted/convert_report.json`.
+3. **`wardrobe_register.py`** (Python; subprocess-launches Blender for `autofit_outfit.py` per asset) —
+   runs the §11 auto-fit, then emits the **registration resources** under an `mh_` id namespace:
+   - **hair / eyebrows** → conformed glb in `shared/3d/bodies/hair_fitted/mh_<id>.glb` + a **`CosmeticItem`**
+     `.tres` in `shared/data/cosmetics/` (`category` = `hair`/`brow`).
+   - **clothes** → `OutfitItem` glb+`.tres` in `shared/data/outfits/items/` (by autofit) + an
+     **`OutfitDefinition`** `.tres` in `shared/data/outfits/` so the Clothing tab lists it.
+   - provenance → committed `shared/data/CREDITS_makehuman.json` (every asset's CC0 license + source).
+
+Registration is **data-driven**: `CosmeticsCatalog._static_init()` (`ff27/scripts/cosmetics_catalog.gd`)
+folds every `CosmeticItem` under `shared/data/cosmetics/` into its `HAIR`/`BROWS` lists on top of the
+built-in seed (stable ids win), and `OutfitRegistry._scan_core()` already picks up the new
+`OutfitDefinition`s — so a new asset needs **no code edit**, only a re-run of Godot's import. Only the
+conformed GLBs + `.tres` are committed; the raw `.mhclo`/zip staging stays gitignored. See the
+`makehuman-asset-acquisition` project note for the MPFB API + scale details.
+
 ## 12. Phase 3 — head/face split + portraits
 
 Isolates the head so faces can be authored, swapped, and morphed independently of the body, and renders

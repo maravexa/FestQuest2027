@@ -11,16 +11,22 @@
 class_name EquipmentData
 
 ## One worn slot per body location. WEAPON (right hand) is shared by the sword and the bow —
-## you hold one or the other — and OFFHAND (left hand) is the shield. The remaining four are
-## the head, chest, neck and back.
-enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER }
+## you hold one or the other — and OFFHAND (left hand) is the shield. HELMET/ARMOR/HANDS/LEGS/FEET
+## are the worn-clothing locations (a hat, a top, gloves, bottoms and footwear can all be worn at
+## once — distinct slots so they don't evict each other), and AMULET/QUIVER are neck and back.
+## NOTE: HANDS/LEGS/FEET are appended at the end so existing saved loadouts (keyed by slot int) keep
+## their meaning.
+enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET }
 
 ## Human-readable slot names (with the body location), surfaced in the inventory UI.
 const SLOT_NAMES: Dictionary = {
 	Slot.WEAPON: "Weapon — Right Hand",
 	Slot.OFFHAND: "Off-Hand — Left Hand",
-	Slot.HELMET: "Helmet — Head",
-	Slot.ARMOR: "Armor — Chest",
+	Slot.HELMET: "Hat / Helmet — Head",
+	Slot.ARMOR: "Top / Armor — Chest",
+	Slot.HANDS: "Gloves — Hands",
+	Slot.LEGS: "Bottoms — Legs",
+	Slot.FEET: "Shoes / Boots — Feet",
 	Slot.AMULET: "Amulet — Neck",
 	Slot.QUIVER: "Quiver — Back",
 }

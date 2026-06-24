@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_aethelraed_unraed_cloche_hat"
+display_name = "Cloche Hat"
+description = "20s inspired women's hat. Made this for a project of mine and releasing it to the public on what happens to be the day of the Women's March against Trump. What coincidence Warning: mesh uses both tris and quads. The current release of MakeHuman doesn't seem to have a problem with it: it shows up correctly and exports correctly to Blender including rigging. It may not work for everyone's system/MH release though so use with caution. It may export incorrectly crash MakeHuman fry your computer or release the nuclear codes to a bloke called Donald. Oh wait that last one's already been done nevermind Known issues: - Using Blender Subsurf modifier after importing from mhx2 may crash Blender or cause other issues. Doing a degenerate dissolve on the dress after import seems to fix this issue although Blender says nothing happened . - The model was made using a Caucasian adult female base mesh. Other races/ages/genders may need some very minor manual touch-up. Two additional materials are available at the materials page: http://www.makehumancommunity.org/materials.html. Attribution not required but always appreciated"
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_aethelraed_unraed_cloche_hat.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

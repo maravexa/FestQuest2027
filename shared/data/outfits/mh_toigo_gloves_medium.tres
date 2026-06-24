@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_gloves_medium"
+display_name = "Toigo Gloves Medium"
+description = "This is a pair of medium-length gloves that will fit most humans. One diffuse texture is included. Illustration shows gloves with subsurf of two."
+slot = 6
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_gloves_medium.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

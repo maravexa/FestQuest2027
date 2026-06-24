@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CosmeticItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/cosmetic_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_rehmanpolanski_hair_bun_brown"
+display_name = "Hair Bun Brown"
+category = &"hair"
+file = "mh_rehmanpolanski_hair_bun_brown.glb"
+license = "CC0"
+author = "RehmanPolanski"
+source = "http://www.makehumancommunity.org/node/2477"

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="OutfitItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/outfit_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 2
+id = &"mh_toigo_cut_out_dress"
+display_name = "Toigo Cut Out Dress"
+target_body_version = &"body_v1"
+occupied_slots = Array[StringName]([&"body", &"arms", &"legs"])
+hide_mask = 0
+skin_offset = -1.0
+fit_mode = 1
+driven_channels = Array[StringName]([&"body.age", &"body.belly", &"body.bust", &"body.chest", &"body.eth_african", &"body.eth_asian", &"body.eth_caucasian", &"body.gender", &"body.hips", &"body.muscle", &"body.shoulder_width", &"body.waist", &"body.weight"])
+rigid_attach_bones = Array[StringName]([])
+mesh_paths = Array[String](["res://shared/data/outfits/items/mh_toigo_cut_out_dress.glb"])
+material_maps = {}

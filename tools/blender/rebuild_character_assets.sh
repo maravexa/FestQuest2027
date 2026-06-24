@@ -49,12 +49,9 @@ if [ "$OUTFITS_ONLY" -eq 0 ]; then
 fi
 
 # id | display name | comma-separated part basenames (under PARTS_DIR). MUST match OutfitRegistry._seed_builtin.
-OUTFITS=(
-	"outfit_ranger_m|Ranger's Attire|Male_Ranger_Body,Male_Ranger_Arms,Male_Ranger_Legs,Male_Ranger_Feet_Boots,Male_Ranger_Head_Hood,Male_Ranger_Acc_Pauldron"
-	"outfit_ranger_f|Ranger's Attire|Female_Ranger_Body,Female_Ranger_Arms,Female_Ranger_Legs,Female_Ranger_Feet,Female_Ranger_Head_Hood,Female_Ranger_Acc_Pauldrons"
-	"outfit_peasant_m|Peasant Garb|Male_Peasant_Body,Male_Peasant_Arms,Male_Peasant_Legs,Male_Peasant_Feet"
-	"outfit_peasant_f|Peasant Dress|Female_Peasant_Body,Female_Peasant_Arms,Female_Peasant_Legs,Female_Peasant_Feet"
-)
+# The Peasant/Ranger built-in outfits were removed during curation; the wardrobe is now the MakeHuman
+# set built by tools/blender/import_makehuman_assets.sh. Add curated built-ins here if ever needed.
+OUTFITS=()
 
 mkdir -p "$ITEMS_DIR"
 echo "== 3/4  bake outfits (tex-size $TEX_SIZE)"

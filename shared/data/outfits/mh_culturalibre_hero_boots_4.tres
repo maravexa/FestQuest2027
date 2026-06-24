@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_culturalibre_hero_boots_4"
+display_name = "Hero Boots 4"
+description = "Hero boots.Get more textures here: http://www.makehumancommunity.org/content/hero_boots_4_material_set.html"
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_culturalibre_hero_boots_4.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

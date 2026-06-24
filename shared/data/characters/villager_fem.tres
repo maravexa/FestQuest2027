@@ -1,0 +1,53 @@
+[gd_resource type="Resource" script_class="CharacterDef" format=3]
+
+[ext_resource type="Script" path="res://shared/types/character_def.gd" id="1_gctci"]
+
+[resource]
+script = ExtResource("1_gctci")
+id = &"villager_fem"
+display_name = "Villager_Fem"
+description = "Morph-target base body — full BUILD sliders. Requires body_v1.glb (see tools/blender/export_body_v1.py)."
+base_id = &"makehuman"
+cosmetics = {
+"body_age": 0.47,
+"body_arm": 0.5,
+"body_bust": 0.51,
+"body_chest": 0.77,
+"body_height": 0.5,
+"body_hips": 0.45,
+"body_leg": 0.5,
+"body_masc": 0.0,
+"body_muscle": 0.68,
+"body_scale": 0.5,
+"body_shoulders": 0.51,
+"body_weight": 0.36,
+"brows": &"default",
+"eth_african": 0.0,
+"eth_asian": 0.0,
+"eth_caucasian": 0.0,
+"eye_color": 5,
+"eye_color_hex": "#76b3ff",
+"eye_style": &"human",
+"face_brow_height": 0.5,
+"face_brow_width": 0.5,
+"face_cheek": 0.5,
+"face_chin_length": 0.5,
+"face_ear_pointiness": 0.0,
+"face_ear_size": 0.5,
+"face_eye_size": 0.5,
+"face_eye_spacing": 0.5,
+"face_jaw_width": 0.5,
+"face_lip_fullness": 0.5,
+"face_mouth_width": 0.5,
+"face_nose_length": 0.5,
+"face_nose_width": 0.5,
+"hair": &"mh_faydaen_hair_1",
+"hair_color": 0,
+"hair_color_hex": "",
+"skin": 2,
+"skin_hex": ""
+}
+loadout = {
+3: "mh_wdg_mycenaean_tunic",
+8: "mh_culturalibre_male_boots"
+}

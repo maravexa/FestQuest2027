@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_stiletto_booties"
+display_name = "Toigo Stiletto Booties"
+description = "This is a pair of booties with stiletto heels. They will fit average female -- age weight muscle height and proportions -- humans. I have included diffuse specular and normal maps and the .mhmat file should get them all imported into Blender where their properties can be adjusted according to preference and render engine. Four additional colors are available in Materials."
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_stiletto_booties.glb"])
+hides = 32
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

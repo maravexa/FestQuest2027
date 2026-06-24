@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_fisherman_sweater"
+display_name = "Toigo Fisherman Sweater"
+description = "This is a fisherman knit sweater designed for adult males but will fit other average humans. The texture comes with a normal map which is essential to make the sweater look more sweater-like. Five other colors are available in Materials. Illustration model Hal is also wearing Mindfront's M Trousers 01 which can be found here: http://www.makehumancommunity.org/clothes/m_trousers_01.html"
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_fisherman_sweater.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

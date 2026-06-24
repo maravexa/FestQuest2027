@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_dress_with_tiered_skirt"
+display_name = "Toigo Dress With Tiered Skirt"
+description = "This is a dress with a tiered skirt. It was made with Blender cloth sim. It will fit most female humans and even some males without much distortion. The neck may need slight adjusting on senior humans. The illustration is toon shaded because that's how I roll these days but the .mhmat file is configured for default shading."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_dress_with_tiered_skirt.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

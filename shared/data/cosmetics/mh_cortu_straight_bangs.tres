@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CosmeticItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/cosmetic_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_cortu_straight_bangs"
+display_name = "Straight Bangs"
+category = &"hair"
+file = "mh_cortu_straight_bangs.glb"
+license = "CC0"
+author = "Cortu"
+source = "http://www.makehumancommunity.org/node/2810"

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CosmeticItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/cosmetic_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_sonntag78_blond_with_headband"
+display_name = "Blond With Headband"
+category = &"hair"
+file = "mh_sonntag78_blond_with_headband.glb"
+license = "CC0"
+author = "sonntag78"
+source = "http://www.makehumancommunity.org/node/207"

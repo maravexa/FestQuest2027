@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CosmeticItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/cosmetic_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_elvs_unkempt_french_braid"
+display_name = "Elvs Unkempt French Braid"
+category = &"hair"
+file = "mh_elvs_unkempt_french_braid.glb"
+license = "CC0"
+author = "Elvaerwyn"
+source = "http://www.makehumancommunity.org/node/1334"

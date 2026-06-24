@@ -85,9 +85,17 @@ static func clear(model_root: Node3D) -> void:
 
 # ── Body-region hiding ────────────────────────────────────────────────────────────────────────────────
 
+## Fraction of the body's height (measured up from the feet) that counts as the FOOT. A FEET hide drops
+## everything below this line GEOMETRICALLY (mesh AABB), so closed footwear never shows the bare foot
+## poking through. Geometry-based on purpose: it never relies on the per-vertex region vertex-colour,
+## which some glTF imports drop or quantise (the region-colour clip silently no-ops there) — the bare
+## foot is always the lowest part of the body, so a height cut is robust on any import.
+const FOOT_CLIP_FRACTION: float = 0.075
+
+
 ## Clips the body skin to drop the regions in `hide_mask` (and shrink the boundary skin inward by
 ## `skin_offset`). Idempotent: restores first, then re-clips, so changing the worn set re-derives cleanly.
-## No-op when there's no body mesh with region data (legacy / placeholder body), leaving it whole.
+## No-op when there's no body mesh, leaving it whole.
 static func _apply_hide(model_root: Node3D, hide_mask: int, skin_offset: float) -> void:
 	_restore_body(model_root)
 	if hide_mask == BodyRegion.NONE:
@@ -95,16 +103,35 @@ static func _apply_hide(model_root: Node3D, hide_mask: int, skin_offset: float) 
 	var mi: MeshInstance3D = _body_mesh(model_root)
 	if mi == null or mi.mesh == null:
 		return
-	var orig: Mesh = mi.mesh
+	var orig: Mesh = mi.get_meta(_ORIG_BODY_META) if mi.has_meta(_ORIG_BODY_META) else mi.mesh
 	var key: String = "%d:%d:%d" % [orig.get_instance_id(), hide_mask, int(round(skin_offset * 1000.0))]
-	var clipped: ArrayMesh = _clip_cache.get(key, null)
+	var clipped: Mesh = _clip_cache.get(key, null)
 	if clipped == null:
-		clipped = SkinnedMeshUtil.clip_by_region(orig, hide_mask, skin_offset)
+		clipped = _clip_body(orig, hide_mask, skin_offset)
 		if clipped == null:
-			return  # couldn't safely clip — leave the body whole rather than risk a hole.
+			return  # nothing to drop — leave the body whole.
 		_clip_cache[key] = clipped
 	mi.set_meta(_ORIG_BODY_META, orig)
 	mi.mesh = clipped
+
+
+## Builds the clipped body mesh: the FEET region is removed GEOMETRICALLY (below the ankle line, robust to
+## a missing region colour); every OTHER hidden region goes through the per-vertex region-colour clip.
+## Returns null when nothing was dropped.
+static func _clip_body(orig: Mesh, hide_mask: int, skin_offset: float) -> Mesh:
+	var result: Mesh = orig
+	if (hide_mask & BodyRegion.FEET) != 0:
+		var aabb: AABB = orig.get_aabb()
+		var cut_y: float = aabb.position.y + FOOT_CLIP_FRACTION * aabb.size.y
+		var feet_clipped: ArrayMesh = SkinnedMeshUtil.clip_below_y(result, cut_y)
+		if feet_clipped != null:
+			result = feet_clipped
+	var region_mask: int = hide_mask & ~BodyRegion.FEET
+	if region_mask != BodyRegion.NONE:
+		var region_clipped: ArrayMesh = SkinnedMeshUtil.clip_by_region(result, region_mask, skin_offset)
+		if region_clipped != null:
+			result = region_clipped
+	return result if result != orig else null
 
 
 ## Swaps the stashed pristine body mesh back (per-instance, so it never touches another character built from
@@ -122,16 +149,49 @@ static func _resolved_offset(item: OutfitItem) -> float:
 	return DEFAULT_SKIN_OFFSET if item.skin_offset < 0.0 else item.skin_offset
 
 
-## The body skin MeshInstance3D — the one carrying the body_v1 per-vertex region tag. Falls back to null
-## (no hiding) when no tagged body is present.
+## The body skin MeshInstance3D. Prefers the one carrying the body_v1 per-vertex region tag, but falls
+## back to the NON-worn mesh with the most vertices (the body dwarfs any garment) — so the body is still
+## found, and the geometric FEET clip still fires, even when a glTF import drops the region vertex-colour.
 static func _body_mesh(model_root: Node3D) -> MeshInstance3D:
+	var best: MeshInstance3D = null
+	var best_verts: int = -1
 	for mi: MeshInstance3D in _all_meshes(model_root):
 		# A previously-clipped instance stashes the ORIGINAL on meta; read that so detection is stable
 		# whether or not we're mid-clip.
 		var m: Mesh = mi.get_meta(_ORIG_BODY_META, mi.mesh) if mi.has_meta(_ORIG_BODY_META) else mi.mesh
-		if m != null and BodyRegionMap.has_region_data(m):
-			return mi
-	return null
+		if m == null:
+			continue
+		if BodyRegionMap.has_region_data(m):
+			return mi  # the tagged body — definitive
+		if _is_worn(mi):
+			continue  # a garment / hair, never the body
+		var vc: int = _total_verts(m)
+		if vc > best_verts:
+			best_verts = vc
+			best = mi
+	return best
+
+
+## True when `mi` is a worn garment / cosmetic attachment (its node or an ancestor carries OUTFIT_PREFIX
+## or HumanoidCosmetics' prefix) rather than the base body.
+static func _is_worn(mi: Node) -> bool:
+	var n: Node = mi
+	while n != null:
+		var nm: String = n.name
+		if nm.begins_with(OUTFIT_PREFIX) or nm.begins_with(HumanoidCosmetics.COSMETIC_PREFIX):
+			return true
+		n = n.get_parent()
+	return false
+
+
+static func _total_verts(mesh: Mesh) -> int:
+	var n: int = 0
+	for s: int in range(mesh.get_surface_count()):
+		var arrays: Array = mesh.surface_get_arrays(s)
+		var verts: Variant = arrays[Mesh.ARRAY_VERTEX] if arrays.size() > Mesh.ARRAY_VERTEX else null
+		if verts is PackedVector3Array:
+			n += (verts as PackedVector3Array).size()
+	return n
 
 
 static func _all_meshes(model_root: Node3D) -> Array[MeshInstance3D]:

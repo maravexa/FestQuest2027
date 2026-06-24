@@ -233,7 +233,9 @@ func _apply_morphs(shape: Dictionary) -> void:
 		return
 	for n: Node in _model_root.find_children("*", "MeshInstance3D", true, false):
 		var mi: MeshInstance3D = n as MeshInstance3D
-		if mi == null or mi.mesh == null or mi.mesh.get_blend_shape_count() == 0:
+		# get_blend_shape_count() lives on ArrayMesh, not the base Mesh — primitive meshes (a rigid
+		# CylinderMesh quiver, capsule placeholders, …) have no blendshapes, so skip them outright.
+		if mi == null or not (mi.mesh is ArrayMesh) or (mi.mesh as ArrayMesh).get_blend_shape_count() == 0:
 			continue
 		# Per-mesh morph ROUTING (character Phase 3): a mesh tagged MORPH_NS_META = "face" (the head) only
 		# takes face.* blendshapes, "body" only body.*, untagged takes everything (back-compat). This is what

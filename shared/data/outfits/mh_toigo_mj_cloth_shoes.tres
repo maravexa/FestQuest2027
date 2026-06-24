@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_mj_cloth_shoes"
+display_name = "Toigo Mj Cloth Shoes"
+description = "This is a pair of very low poly shoes 556 vertices 278 per shoe that will fit a wide range of humans but fit best on mostly female humans above age four. Of course the shoes will need a subdivision surface of at least two three or four is even better and creasing on key edge loops -- as shown in the illustration. I have created a forum thread with a more detailed explanation of the edge loops... http://www.makehumancommunity.org/forum/viewtopic.php?f=4&t=16689 I have included diffuse specular and normal maps and the .mhmat file should get them all imported into Blender where their properties can be adjusted according to preference and render engine. Two additional colors are available in Materials."
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_mj_cloth_shoes.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

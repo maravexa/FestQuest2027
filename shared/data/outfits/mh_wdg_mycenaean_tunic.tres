@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_wdg_mycenaean_tunic"
+display_name = "Mycenaean Tunic"
+description = "This tunic is based off of the tunics depicted in a fresco of charioteers in Pylos from the Mycenaean period of the Greek Bronze Age."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_wdg_mycenaean_tunic.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_halter_dress_knee_length"
+display_name = "Toigo Halter Dress Knee Length"
+description = "This is a knee-length halter dress that was made with Blender cloth sim. One diffuse texture is included. Illustration shows dress with subsurf of two. Whitney is also wearing my Hand Gloves http://www.makehumancommunity.org/clothes/hand_gloves.html and my Heels with Lace Frill Socks http://www.makehumancommunity.org/clothes/heels_with_lace_frill_socks.html in Black and White http://www.makehumancommunity.org/content/heels_with_lace_frill_socks_black_and_white.html ."
+slot = 3
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_halter_dress_knee_length.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

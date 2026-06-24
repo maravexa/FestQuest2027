@@ -20,9 +20,10 @@ class_name CosmeticsCatalog
 ## bone) so the reskin in HumanoidCosmetics binds them to the character's own skeleton.
 const COSMETIC_DIR: String = "res://ff27/assets/characters/Universal Base Characters[Standard]/Hairstyles/Rigged to Head Bone/glTF (Godot -Unreal)/"
 
-## Hairstyle options. `id` is the saved key (keep ids stable); `file` is the mesh under COSMETIC_DIR
-## ("" = no hair mesh, i.e. bald). `display_name` is free to edit.
-const HAIR: Array[Dictionary] = [
+## Built-in hairstyle options (the Quaternius "Universal Base" cosmetics). `id` is the saved key
+## (keep ids stable); `file` is the mesh under COSMETIC_DIR ("" = no hair mesh, i.e. bald).
+## The public HAIR list below is this seed PLUS any data-driven CosmeticItem .tres (sourced assets).
+const _HAIR_BUILTIN: Array[Dictionary] = [
 	{"id": &"none",    "display_name": "Bald",          "file": ""},
 	{"id": &"short",   "display_name": "Buzzed",        "file": "Hair_Buzzed.gltf"},
 	{"id": &"short_f", "display_name": "Buzzed (Soft)", "file": "Hair_BuzzedFemale.gltf"},
@@ -32,15 +33,47 @@ const HAIR: Array[Dictionary] = [
 	{"id": &"beard",   "display_name": "Beard",         "file": "Hair_Beard.gltf"},
 ]
 
-## Eyebrow style options. "default" keeps the base mesh's built-in brows (attaches nothing); "none"
-## hides them and attaches nothing; the others hide the built-in brows and attach a downloaded brow
-## mesh in their place.
-const BROWS: Array[Dictionary] = [
+## Built-in eyebrow options. "default" keeps the base mesh's built-in brows (attaches nothing); "none"
+## hides them and attaches nothing; the others hide the built-in brows and attach a swap mesh.
+const _BROWS_BUILTIN: Array[Dictionary] = [
 	{"id": &"default", "display_name": "Default", "file": ""},
 	{"id": &"regular", "display_name": "Arched",  "file": "Eyebrows_Regular.gltf"},
 	{"id": &"soft",    "display_name": "Soft",    "file": "Eyebrows_Female.gltf"},
 	{"id": &"none",    "display_name": "None",    "file": ""},
 ]
+
+## Folder of data-driven CosmeticItem .tres (sourced hairstyles / eyebrows — e.g. the CC0 MakeHuman
+## conversions). Scanned once at class load and appended to HAIR / BROWS, so a new asset needs no code
+## edit — exactly like OutfitRegistry scanning shared/data/outfits/. See tools/blender/wardrobe_register.py.
+const COSMETICS_CORE_DIR: String = "res://shared/data/cosmetics/"
+
+## The live option lists the creator reads: built-in seed (stable ids) + scanned CosmeticItems.
+## Static vars (not consts) so _static_init() can fold in the data-driven entries at load.
+static var HAIR: Array[Dictionary] = []
+static var BROWS: Array[Dictionary] = []
+
+
+## Builds HAIR / BROWS = built-in seed + every CosmeticItem .tres under COSMETICS_CORE_DIR. Runs once
+## when the class is first loaded. Unknown-category or duplicate-id entries are skipped (seed wins).
+static func _static_init() -> void:
+	HAIR = _HAIR_BUILTIN.duplicate(true)
+	BROWS = _BROWS_BUILTIN.duplicate(true)
+	var seen: Dictionary = {}
+	for e: Dictionary in HAIR:
+		seen[e["id"]] = true
+	for e: Dictionary in BROWS:
+		seen[e["id"]] = true
+	for path: String in ResourceLibrary.list_resource_paths(COSMETICS_CORE_DIR):
+		var item: Resource = ResourceLoader.load(path)
+		if item is CosmeticItem:
+			var ci: CosmeticItem = item as CosmeticItem
+			if ci.id == &"" or seen.has(ci.id):
+				continue
+			seen[ci.id] = true
+			if ci.category == CosmeticItem.CATEGORY_BROW:
+				BROWS.append(ci.to_catalog_entry())
+			else:
+				HAIR.append(ci.to_catalog_entry())
 
 ## Eye STYLE options — how the body_v1 eyeballs are rendered (procedural_eye.gdshader's eye_mode). The
 ## eye-colour axis drives the iris (Human) / solid colour (Solid) / glow colour (Glowing). The `mode` is the

@@ -38,8 +38,8 @@ const MANUAL_ROTATE_SPEED: float = 1.6
 ## (high, near). The model stands with its feet near y ≈ -0.9 and head near y ≈ +0.9, so the height
 ## climbs as we zoom in to keep the framing centred. The wheel nudges the target; `_process` eases
 ## the camera toward it for a smooth zoom.
-const ZOOM_FAR: Dictionary = {"y": 0.0, "z": 3.4}     # full body (zoom = 0)
-const ZOOM_NEAR: Dictionary = {"y": 0.72, "z": 0.85}  # face close-up (zoom = 1)
+const ZOOM_FAR: Dictionary = {"y": 0.0, "z": 2.8}     # full body incl. feet, comfortable margin (zoom = 0)
+const ZOOM_NEAR: Dictionary = {"y": 0.73, "z": 0.55}  # head + shoulders, crown near the top (zoom = 1)
 ## How much one wheel notch moves the zoom target, and how fast the camera eases toward it.
 const ZOOM_STEP: float = 0.09
 const ZOOM_SMOOTH: float = 12.0
@@ -141,9 +141,15 @@ var _paint_brush_value: Label = null
 var _paint_sym_value: Label = null
 
 # ── Working character (identity being created / edited) ────────────────────────────────────────────
-## The base rig the working character is built on (a built-in playable id). Changing it rebuilds the
-## preview body; cosmetics + loadout carry over.
-var _working_base: StringName = &"hero"
+## The only base body this creator offers: the MakeHuman morph base. It's the one body whose mesh
+## carries the body.* / face.* blendshapes, so the BUILD / heritage sliders actually reshape it (the
+## UE-mannequin Hero/Heroine have no blendshapes — their sliders are silent). Hero/Heroine and the
+## minigame example presets built on them are filtered out (see _makehuman_entries / the Base dropdown).
+const CREATOR_BASE: StringName = &"makehuman"
+
+## The base rig the working character is built on. Always CREATOR_BASE here; cosmetics + loadout carry
+## over when switching between the MakeHuman-based saved characters.
+var _working_base: StringName = CREATOR_BASE
 ## Editable identity, written into the saved CharacterDef on Save Mod / Save to Core.
 var _working_name: String = ""
 var _working_desc: String = ""
@@ -173,7 +179,7 @@ var _action_status: Label = null
 func _ready() -> void:
 	# Arriving from the menu (mouse already free) or returning here — make sure the cursor is visible.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_entries = CharacterRoster.playable()
+	_entries = _makehuman_entries()
 	_working_loadout = EquipmentMgr.get_equipped()
 	_build_ui()
 	_select_character(_initial_index())
@@ -279,70 +285,82 @@ func _build_ui() -> void:
 	split.add_theme_constant_override("separation", 16)
 	root.add_child(split)
 
+	# Left: the preview panel, which now fills the FULL height of the split (the action/footer buttons
+	# moved into the right column below, so nothing under the split shortens the preview).
 	split.add_child(_build_left_panel())
-	split.add_child(_build_right_panel())
 
-	# Action bar: New / Edit / Save Mod / Save to Core / Export / Delete (mod-only).
+	# Right: a column holding the options panel (expands) with the action + footer buttons pinned to
+	# its bottom and pushed to the right edge.
+	var right_col: VBoxContainer = VBoxContainer.new()
+	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_theme_constant_override("separation", 10)
+	split.add_child(right_col)
+	var right_panel: Control = _build_right_panel()
+	right_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right_col.add_child(right_panel)
+
+	# Action bar: New / Edit / Save Mod / Save to Core / Export / Delete (mod-only). Right-aligned.
 	var actions: HBoxContainer = HBoxContainer.new()
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.alignment = BoxContainer.ALIGNMENT_END
 	actions.add_theme_constant_override("separation", 10)
-	root.add_child(actions)
+	right_col.add_child(actions)
 
 	var new_btn: Button = Button.new()
 	new_btn.text = "+ New"
 	new_btn.tooltip_text = "Start a fresh character on the default base body."
-	MenuStyle.style_menu_button(new_btn, 18, 150, 44)
+	MenuStyle.style_menu_button(new_btn, 16, 110, 44)
 	new_btn.pressed.connect(_on_new)
 	actions.add_child(new_btn)
 
 	_edit_btn = Button.new()
 	_edit_btn.text = "Edit…"
 	_edit_btn.tooltip_text = "Load an existing saved character (Core or Mod) to edit; a following Save overwrites it in place."
-	MenuStyle.style_menu_button(_edit_btn, 18, 150, 44)
+	MenuStyle.style_menu_button(_edit_btn, 16, 100, 44)
 	_edit_btn.pressed.connect(_on_edit)
 	actions.add_child(_edit_btn)
 
 	_save_mod_btn = Button.new()
 	_save_mod_btn.text = "Save Mod"
 	_save_mod_btn.tooltip_text = "Save as a shareable mod character (persists across restarts)."
-	MenuStyle.style_menu_button(_save_mod_btn, 18, 170, 44)
+	MenuStyle.style_menu_button(_save_mod_btn, 16, 125, 44)
 	_save_mod_btn.pressed.connect(_on_save_mod)
 	actions.add_child(_save_mod_btn)
 
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
 	_save_core_btn.tooltip_text = "Commit this character into the game's core assets (add-only)."
-	MenuStyle.style_menu_button(_save_core_btn, 18, 190, 44)
+	MenuStyle.style_menu_button(_save_core_btn, 16, 150, 44)
 	_save_core_btn.pressed.connect(_on_save_core)
 	actions.add_child(_save_core_btn)
 
 	_export_btn = Button.new()
 	_export_btn.text = "Export Mod"
 	_export_btn.tooltip_text = "Export your custom characters as a shareable .zip."
-	MenuStyle.style_menu_button(_export_btn, 18, 180, 44)
+	MenuStyle.style_menu_button(_export_btn, 16, 135, 44)
 	_export_btn.pressed.connect(_on_export)
 	actions.add_child(_export_btn)
 
 	_delete_btn = Button.new()
 	_delete_btn.text = "Delete"
 	_delete_btn.tooltip_text = "Delete this mod character (core and built-in characters can't be deleted)."
-	MenuStyle.style_menu_button(_delete_btn, 18, 150, 44)
+	MenuStyle.style_menu_button(_delete_btn, 16, 110, 44)
 	_delete_btn.pressed.connect(_on_delete)
 	actions.add_child(_delete_btn)
 
-	# Transient status line for the actions.
+	# Transient status line for the actions (right-aligned, under the action bar).
 	_action_status = Label.new()
-	_action_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_action_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_action_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_action_status.add_theme_font_size_override("font_size", 14)
 	_action_status.add_theme_color_override("font_color", Color(0.7, 0.8, 0.7))
-	root.add_child(_action_status)
+	right_col.add_child(_action_status)
 
-	# Footer: Select / Back
+	# Footer: Select / Back — right-aligned at the bottom of the right column.
 	var footer: HBoxContainer = HBoxContainer.new()
-	footer.alignment = BoxContainer.ALIGNMENT_CENTER
+	footer.alignment = BoxContainer.ALIGNMENT_END
 	footer.add_theme_constant_override("separation", 16)
-	root.add_child(footer)
+	right_col.add_child(footer)
 
 	var select_btn: Button = Button.new()
 	select_btn.text = "Select"
@@ -446,15 +464,8 @@ func _build_left_panel() -> Control:
 	_preview_viewport.add_child(_preview_camera)
 	_apply_zoom()  # park the camera at the current framing (full body by default)
 
-	# Captions under the preview.
-	_desc_label = Label.new()
-	_desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_desc_label.custom_minimum_size = Vector2(0, 36)
-	_desc_label.add_theme_font_size_override("font_size", 15)
-	_desc_label.add_theme_color_override("font_color", Color(0.72, 0.76, 0.85))
-	col.add_child(_desc_label)
-
+	# (The per-character description caption was removed — it showed dev-oriented flavour text under
+	# the preview; _desc_label stays null and its setters no-op.)
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 13)
@@ -593,7 +604,8 @@ func _build_identity_section() -> Control:
 	_base_dropdown.add_theme_font_size_override("font_size", 16)
 	_base_ids.clear()
 	for entry: Dictionary in CharacterRoster.builtin_all():
-		if not bool(entry.get("playable", false)):
+		# Only the MakeHuman morph base is offered (the UE-mannequin Hero/Heroine have no BUILD sliders).
+		if entry.get("id", &"") != CREATOR_BASE:
 			continue
 		var bid: StringName = entry.get("id", &"")
 		_base_dropdown.add_item(str(entry.get("display_name", String(bid))))
@@ -944,10 +956,12 @@ func _build_clothing_content() -> Control:
 			buckets[slot] = []
 		buckets[slot].append(id)
 
-	# Body slots in display order (mirrors EquipmentData.Slot).
+	# Body slots in display order: head → torso → hands → legs → feet, then weapons / neck / back.
 	var slot_order: Array[int] = [
-		EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND, EquipmentData.Slot.HELMET,
-		EquipmentData.Slot.ARMOR, EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER,
+		EquipmentData.Slot.HELMET, EquipmentData.Slot.ARMOR, EquipmentData.Slot.HANDS,
+		EquipmentData.Slot.LEGS, EquipmentData.Slot.FEET,
+		EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND,
+		EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER,
 	]
 	for slot: int in slot_order:
 		col.add_child(_subheading(str(EquipmentData.SLOT_NAMES.get(slot, ""))))
@@ -1107,6 +1121,18 @@ func _make_gear_button(slot: int, id: String, label: String, color: Color) -> Bu
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
 # Character switching + preview
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+## The creator's roster: only characters built on the MakeHuman base (CREATOR_BASE) — the makehuman
+## built-in itself plus any saved core/mod character whose base_id is makehuman. Drops the UE-mannequin
+## Hero/Heroine and the minigame example presets (festival_hero / ei_warlord / td_commander) built on them.
+func _makehuman_entries() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e: Dictionary in CharacterRoster.playable():
+		var base: StringName = StringName(str(e.get("base_id", e.get("id", &""))))
+		if base == CREATOR_BASE:
+			out.append(e)
+	return out
+
 
 ## Switches the highlighted character: loads its saved cosmetics, rebuilds the preview, and refreshes
 ## the labels + appearance controls. The worn loadout is character-independent and left untouched.
@@ -1295,7 +1321,6 @@ func _pretty_clip_name(raw: String) -> String:
 func _refresh_character() -> void:
 	_name_label.text = _working_name if _working_name != "" else "Unnamed"
 	_index_label.text = "%d / %d  ·  %s" % [_index + 1, _entries.size(), _source_label()]
-	_desc_label.text = _working_desc
 	if CharacterRoster.model_exists(_working_base):
 		_status_label.text = ""
 	else:
@@ -1669,7 +1694,7 @@ func _on_base_selected(index: int) -> void:
 func _on_new() -> void:
 	_working_source = &"builtin"
 	_working_def = null
-	_working_base = CharacterRoster.default_playable_id()
+	_working_base = CREATOR_BASE
 	_working_name = ""
 	_working_desc = ""
 	_working = CosmeticsCatalog.default_for(_working_base)

@@ -53,7 +53,12 @@ const _MOUNTS: Dictionary = {
 	},
 	&"Neck": {
 		"bones": ["Neck", "neck_01", "neck_02", "mixamorig:neck", "neck"],
-		"offset": Vector3(0.0, -0.03, 0.0),
+		# Drape a necklace: the chain wraps the BACK of the neck and the gem rests on the upper chest.
+		# body_v1 (the MakeHuman base, the sole wearer of this mount) faces the model's +Z, so +Z is its
+		# front. With the amulet's -0.05 model_pos this nets ~9cm down + ~7cm forward from the neck bone —
+		# tuned by replicating the mount on body_v1 in Blender so the chain hugs the neck-back (not floating
+		# in front) and the gem sits on the chest (neck bone Y≈+0.04, chest-front surface Y≈-0.075).
+		"offset": Vector3(0.0, -0.04, 0.07),
 	},
 	&"Back": {
 		# No dedicated back bone on the shared rigs — ride the upper spine and push the mount up and

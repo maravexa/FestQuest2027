@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_ballet_flats"
+display_name = "Toigo Ballet Flats"
+description = "This is a pair of women's ballet-style flats. They will fit most female humans around ages 15-50 without much adjustment. I have included diffuse specular and normal maps and the .mhmat file should get them all imported into Blender where their properties can be adjusted according to preference and render engine. Illustration shows shoes with subsurf of two and a mean crease of one around the heel edge loops."
+slot = 8
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_ballet_flats.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

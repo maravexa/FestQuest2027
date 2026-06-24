@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="CosmeticItem" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/cosmetic_item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_elvs_reverse_french_braid_bun"
+display_name = "Elvs Reverse French Braid Bun"
+category = &"hair"
+file = "mh_elvs_reverse_french_braid_bun.glb"
+license = "CC0"
+author = "Elvaerwyn"
+source = "http://www.makehumancommunity.org/node/1337"
