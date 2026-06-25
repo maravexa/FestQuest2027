@@ -1105,6 +1105,7 @@ func _on_clothing_item_picked(id: String, slot: int) -> void:
 	for s: int in EquipmentData.conflicting_slots(slot):
 		_refresh_clothing_row(s)
 	_refresh_fit_targets()  # the worn rigid-gear set changed → re-sync the Adjust Fit picker.
+	_apply_combat_idle()    # equipping/removing held gear flips the preview to the sword idle / back.
 
 
 func _close_clothing_picker() -> void:
@@ -1144,16 +1145,13 @@ func _build_fit_panel() -> Control:
 	_fit_spins.clear()
 	box.add_child(_make_fit_row("Position", "px", "py", "pz", -1.0, 1.0, 0.01))
 	box.add_child(_make_fit_row("Rotation", "rx", "ry", "rz", -180.0, 180.0, 1.0))
-
+	# Height (metres, fitted) + Scale (extra multiplier) share a row, each labelled.
 	var hrow: HBoxContainer = HBoxContainer.new()
 	hrow.add_theme_constant_override("separation", 6)
-	var hlbl: Label = Label.new()
-	hlbl.text = "Height"
-	hlbl.custom_minimum_size = Vector2(64, 0)
-	hlbl.add_theme_font_size_override("font_size", 13)
-	hlbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
-	hrow.add_child(hlbl)
+	hrow.add_child(_fit_axis_label("Height"))
 	hrow.add_child(_make_fit_spin("h", 0.0, 4.0, 0.01))
+	hrow.add_child(_fit_axis_label("Scale"))
+	hrow.add_child(_make_fit_spin("s", 0.05, 10.0, 0.05, "×"))
 	box.add_child(hrow)
 
 	_fit_reset_btn = Button.new()
@@ -1169,27 +1167,35 @@ func _build_fit_panel() -> Control:
 
 
 ## One labelled triple-SpinBox row (e.g. Position x/y/z), registering each spin in _fit_spins under `kx`/`ky`/`kz`.
+## Each spin shows an X / Y / Z prefix so the axis being edited is unambiguous.
 func _make_fit_row(label: String, kx: String, ky: String, kz: String, lo: float, hi: float, step: float) -> Control:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override("separation", 6)
-	var lbl: Label = Label.new()
-	lbl.text = label
-	lbl.custom_minimum_size = Vector2(64, 0)
-	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
-	row.add_child(lbl)
-	row.add_child(_make_fit_spin(kx, lo, hi, step))
-	row.add_child(_make_fit_spin(ky, lo, hi, step))
-	row.add_child(_make_fit_spin(kz, lo, hi, step))
+	row.add_child(_fit_axis_label(label))
+	row.add_child(_make_fit_spin(kx, lo, hi, step, "X"))
+	row.add_child(_make_fit_spin(ky, lo, hi, step, "Y"))
+	row.add_child(_make_fit_spin(kz, lo, hi, step, "Z"))
 	return row
 
 
-## A single fit SpinBox, registered in _fit_spins[key]; value changes route to _on_fit_value_changed.
-func _make_fit_spin(key: String, lo: float, hi: float, step: float) -> SpinBox:
+## A fixed-width row caption (e.g. "Position", "Height") for the fit controls.
+func _fit_axis_label(text: String) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = text
+	lbl.custom_minimum_size = Vector2(56, 0)
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	return lbl
+
+
+## A single fit SpinBox, registered in _fit_spins[key]; value changes route to _on_fit_value_changed. The
+## `prefix` (e.g. "X" / "Y" / "Z" / "×") labels which axis / quantity the box drives.
+func _make_fit_spin(key: String, lo: float, hi: float, step: float, prefix: String = "") -> SpinBox:
 	var spin: SpinBox = SpinBox.new()
 	spin.min_value = lo
 	spin.max_value = hi
 	spin.step = step
+	spin.prefix = prefix
 	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	spin.value_changed.connect(_on_fit_value_changed)
 	_fit_spins[key] = spin
@@ -1255,6 +1261,7 @@ func _load_fit_into_spins(item_id: String) -> void:
 	(_fit_spins["ry"] as SpinBox).value = rot.y
 	(_fit_spins["rz"] as SpinBox).value = rot.z
 	(_fit_spins["h"] as SpinBox).value = float(fit["height"])
+	(_fit_spins["s"] as SpinBox).value = float(fit["scale"])
 	_fit_loading = false
 	_update_fit_status()
 
@@ -1266,7 +1273,8 @@ func _on_fit_value_changed(_v: float) -> void:
 	var pos := Vector3((_fit_spins["px"] as SpinBox).value, (_fit_spins["py"] as SpinBox).value, (_fit_spins["pz"] as SpinBox).value)
 	var rot := Vector3((_fit_spins["rx"] as SpinBox).value, (_fit_spins["ry"] as SpinBox).value, (_fit_spins["rz"] as SpinBox).value)
 	var height: float = (_fit_spins["h"] as SpinBox).value
-	GearFit.set_fit(_fit_target_id, pos, rot, height)
+	var scale: float = (_fit_spins["s"] as SpinBox).value
+	GearFit.set_fit(_fit_target_id, pos, rot, height, scale)
 	_apply_preview_loadout()
 	_update_fit_status()
 
@@ -1659,6 +1667,8 @@ func _populate_animations() -> void:
 	# emit this). The signal auto-disconnects when the old player is freed on a character switch.
 	if not player.animation_finished.is_connected(_on_preview_anim_finished):
 		player.animation_finished.connect(_on_preview_anim_finished)
+	# If the freshly-built character is already holding gear, open on the sword idle instead of neutral.
+	_apply_combat_idle()
 
 
 ## A clip's display name: the part after any "library/" or "Armature|" prefix, spaced + title-cased.
@@ -1858,6 +1868,53 @@ func _cycle_animation(dir: int) -> void:
 	_on_anim_selected(next)
 
 
+## Held-gear → combat stance: equipping a weapon, shield or two-hander switches the preview to the rig's
+## "Sword Idle" clip so the pose matches the gear; clearing all held gear reverts to the neutral Idle.
+## No-op when the rig can't animate or lacks the target clip (a sparse rig just keeps its current pose).
+## Keeps the animation dropdown in sync. Called after equip changes and after the clip list (re)populates.
+func _apply_combat_idle() -> void:
+	if _animator == null or _anim_dropdown == null or _anim_dropdown.disabled:
+		return
+	var clip: String = ""
+	if _has_held_gear():
+		clip = _find_clip_by_tail("sword_idle")
+	if clip == "":  # no held gear, or the rig has no Sword_Idle clip → fall back to the neutral idle.
+		clip = str(_animator.resolved_clips().get(HumanoidClipMap.IDLE, ""))
+	_select_preview_clip(clip)
+
+
+## True when the working loadout holds anything in a hand (weapon / off-hand / two-handed).
+func _has_held_gear() -> bool:
+	for slot: Variant in _working_loadout:
+		match int(slot):
+			EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND, EquipmentData.Slot.TWO_HANDED:
+				return true
+	return false
+
+
+## The full rig clip name whose friendly tail (post "library/" / "Armature|") matches `keyword` (lower,
+## underscored — e.g. "sword_idle"), or "" when the rig has no such clip.
+func _find_clip_by_tail(keyword: String) -> String:
+	for i: int in range(_anim_dropdown.item_count):
+		var full: String = str(_anim_dropdown.get_item_metadata(i))
+		if _pretty_clip_name(full).to_lower().replace(" ", "_") == keyword:
+			return full
+	return ""
+
+
+## Selects `full_clip` in the dropdown and plays it (no-op if it isn't in the list). Keeps _preview_clip in
+## sync so the one-shot re-issue loop stays on this clip.
+func _select_preview_clip(full_clip: String) -> void:
+	if full_clip == "":
+		return
+	for i: int in range(_anim_dropdown.item_count):
+		if str(_anim_dropdown.get_item_metadata(i)) == full_clip:
+			_anim_dropdown.select(i)
+			_preview_clip = full_clip
+			_animator.play_named(full_clip)
+			return
+
+
 ## The palette array for a colour axis, or [] for an unknown axis.
 func _palette_for(axis: String) -> Array[Dictionary]:
 	match axis:
@@ -1894,6 +1951,9 @@ func _on_preview_gui_input(event: InputEvent) -> void:
 	if _paint_mode and _handle_paint_input(event):
 		return
 	if event is InputEventMouseButton and event.pressed:
+		# Clicking the preview drops keyboard focus from any Adjust Fit text box, so Q / E (rotate),
+		# PgUp / PgDn (animations) and the look-drag work again instead of typing into the spin box.
+		get_viewport().gui_release_focus()
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			_zoom_target = clampf(_zoom_target + ZOOM_STEP, 0.0, 1.0)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:

@@ -619,7 +619,7 @@ static func _build_equipment_model(item_id: String) -> Node3D:
 	var model: Node3D = ModelMeshBuilder.build_fitted(path,
 			float(fit.get("height", 0.0)),
 			float(data.get("model_size", 0.0)),
-			1.0)
+			float(fit.get("scale", 1.0)))
 	if model == null:
 		return null
 	model.position = fit["pos"] as Vector3

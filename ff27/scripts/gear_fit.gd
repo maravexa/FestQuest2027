@@ -39,6 +39,7 @@ static func get_fit(item_id: String) -> Dictionary:
 		"pos": data.get("model_pos", Vector3.ZERO) as Vector3,
 		"rot": data.get("model_rot", default_rot) as Vector3,
 		"height": float(data.get("model_height", 0.0)),
+		"scale": float(data.get("model_scale", 1.0)),
 	}
 	_ensure_loaded()
 	var ov: Variant = _overrides.get(item_id)
@@ -49,6 +50,8 @@ static func get_fit(item_id: String) -> Dictionary:
 			fit["rot"] = ov["rot"] as Vector3
 		if ov.has("height"):
 			fit["height"] = float(ov["height"])
+		if ov.has("scale"):
+			fit["scale"] = float(ov["scale"])
 	return fit
 
 
@@ -59,9 +62,9 @@ static func has_override(item_id: String) -> bool:
 
 
 ## Saves a full override for `item_id` and persists. Pass the values the "Adjust Fit" sliders currently hold.
-static func set_fit(item_id: String, pos: Vector3, rot: Vector3, height: float) -> void:
+static func set_fit(item_id: String, pos: Vector3, rot: Vector3, height: float, scale: float) -> void:
 	_ensure_loaded()
-	_overrides[item_id] = {"pos": pos, "rot": rot, "height": height}
+	_overrides[item_id] = {"pos": pos, "rot": rot, "height": height, "scale": scale}
 	_save()
 
 
@@ -100,6 +103,8 @@ static func _ensure_loaded() -> void:
 			entry["rot"] = _to_vec3(e["rot"])
 		if e.has("height"):
 			entry["height"] = float(e["height"])
+		if e.has("scale"):
+			entry["scale"] = float(e["scale"])
 		if not entry.is_empty():
 			_overrides[str(id)] = entry
 
@@ -117,6 +122,8 @@ static func _save() -> void:
 			rec["rot"] = _from_vec3(e["rot"])
 		if e.has("height"):
 			rec["height"] = float(e["height"])
+		if e.has("scale"):
+			rec["scale"] = float(e["scale"])
 		out[str(id)] = rec
 	var f: FileAccess = FileAccess.open(OVERRIDE_PATH, FileAccess.WRITE)
 	if f == null:

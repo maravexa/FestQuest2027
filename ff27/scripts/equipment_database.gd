@@ -69,16 +69,16 @@ const SLOT_NAMES: Dictionary = {
 ## NORMALISED GRIP CONVENTION (core gear): the held GLBs under ff27/assets/gear/ are normalised by
 ## tools/blender/normalize_gear.py to ONE convention — long axis = +Y (up out of the hand), business
 ## end up, grip at the origin (weapons) / face → -Z forward, centred (shields). Because the bone mount
-## sits the model at the hand with its grip at the origin, the per-item POSITION offset collapses to ZERO
-## and the rotation collapses to one shared baseline (HELD_DEFAULT_ROT, -90° X, applied by GearFit) — so
-## the entries below carry only model_height. Any final per-pose nudge is
+## sits the model at the hand with its grip at the origin, the rotation collapses to one shared baseline
+## (HELD_DEFAULT_ROT, -90° X, applied by GearFit) and the position offset is near zero — entries carry only
+## model_height plus a small per-item model_pos / model_scale tweak where one was dialled in. Any nudge is
 ## dialled in-engine via the Character Creator's "Adjust Fit" tool, which writes a GearFit override
 ## (user://, per-item) layered on top of these defaults — so MODDED gear that doesn't follow the
 ## convention can be aligned without touching code. See GearFit.
 const EQUIPMENT: Dictionary = {
-	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8},
+	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0)},
 	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
-	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5},
+	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.04, 0.0)},
 	# One-handed weapons (WEAPON slot — right hand; leaves the off-hand free for a shield).
 	"axe_small":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Small.glb",          "model_height": 0.55},
 	"book":          {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Book.glb",               "model_height": 0.28},
@@ -94,9 +94,9 @@ const EQUIPMENT: Dictionary = {
 	"mage_staff":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Mage Staff.glb",         "model_height": 1.4},
 	"axe_double":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Double.glb",         "model_height": 1.15},
 	# Shields (OFFHAND slot — left hand).
-	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55},
-	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55},
-	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
+	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0), "model_scale": 2.0},
+	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0)},
+	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.1, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }
 
