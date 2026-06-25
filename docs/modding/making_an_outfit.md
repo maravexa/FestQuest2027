@@ -137,6 +137,41 @@ won't conform to the body or follow the BUILD sliders.
 > baked `.glb` by filename in `outfits.json` (paths resolve relative to the mod folder) — you don't ship the
 > `.tres`.
 
+## 7. Dye variants (no Blender)
+
+Once a base garment exists you can spin off recoloured **variants** without re-baking anything — the variant
+reuses the base mesh and only overrides its materials. The easiest path is the in-game **Clothing Editor**
+(title screen → Editors → Clothing Editor): pick a base garment, assign each surface to a colour role
+(**Main / Alt / Accent**), tune colour, finish (metallic / roughness / glow) and scale, preview on a mannequin
+or floating, then **Save to Mod** (joins your per-profile custom mod) or **Save to Core**.
+
+Under the hood a variant is just an `OutfitItem` with a `material_maps` block. To hand-author one in a mod's
+`outfits.json`, add `material_maps` (and optional `fit_scale`) to a `"conforming": true` entry that reuses the
+base garment's `res://` mesh path:
+
+```json
+{
+  "id": "my_robe_crimson",
+  "display_name": "My Robe (Crimson)",
+  "conforming": true,
+  "parts": ["res://shared/data/outfits/items/my_robe.glb"],
+  "slots": ["body", "arms", "legs"],
+  "hides": ["below_neck"],
+  "fit_scale": 1.0,
+  "material_maps": {
+    "surfaces": {
+      "main": { "albedo": "#8a1f2bff", "roughness": 0.8 },
+      "trim": { "albedo": "#d8c270ff", "metallic": 0.4 }
+    }
+  }
+}
+```
+
+Surface keys are the imported material's base name (lower-cased, Blender `.NNN` suffix stripped), or
+`surface_<index>` when a surface has no named material. Only `material_maps.surfaces` is read at runtime;
+`albedo` tints (multiplies) the imported albedo, so textures survive. An empty/absent map renders the garment
+untouched.
+
 ## Troubleshooting
 
 - **Cloth clips through at heavy/extreme morphs.** Your cloth sat too tight against the neutral body, so it

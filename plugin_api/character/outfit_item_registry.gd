@@ -49,6 +49,18 @@ static func reload() -> void:
 	_ensure_scanned()
 
 
+## Every core (dev-authored) baked OutfitItem, sorted by display name — backs the Clothing Editor's base
+## list. Mod items are excluded (the editor dyes the shipped base wardrobe).
+static func all_items() -> Array[OutfitItem]:
+	_ensure_scanned()
+	var out: Array[OutfitItem] = []
+	for key: Variant in _by_id:
+		out.append(_by_id[key])
+	out.sort_custom(func(a: OutfitItem, b: OutfitItem) -> bool:
+		return a.display_name.naturalnocasecmp_to(b.display_name) < 0)
+	return out
+
+
 ## The baked OutfitItem for `id`, or null when none exists (caller falls back to the legacy parts path).
 ## Core (ITEMS_DIR) items win on an id clash; mod ids are "mod_<mod>_*" so they don't collide in practice.
 static func get_item(id: StringName) -> OutfitItem:

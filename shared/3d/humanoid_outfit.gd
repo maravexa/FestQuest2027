@@ -65,7 +65,12 @@ static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int =
 		var part: int = 0
 		for path: String in item.mesh_paths:
 			var label: String = "%s_%d" % [str(item.id), part]
-			HumanoidCosmetics.attach(skel, path, label, OUTFIT_PREFIX)
+			var added: Array[MeshInstance3D] = HumanoidCosmetics.attach(
+					skel, path, label, OUTFIT_PREFIX, item.fit_scale)
+			# Dye / re-finish the freshly-attached parts from the item's material_maps (a no-op when
+			# empty), so a Clothing-Editor palette variant renders without re-exporting the mesh.
+			if not item.material_maps.is_empty():
+				ClothingDyer.apply_to_meshes(added, item.material_maps)
 			part += 1
 
 	_apply_hide(model_root, combined_hide, skin_offset)

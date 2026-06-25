@@ -77,8 +77,9 @@ All are versioned `Resource`s (`@export var schema_version` + a `static func mig
   `body_version`. **Portrait invariant:** `portrait_inputs()` returns `face` + `skin` only — a portrait is
   reconstructible from those alone (the data split guarantees it).
 - **`MorphSet`** — morph deltas keyed to `MorphRegistry` ids.
-- **`OutfitItem`** — `target_body_version`, `occupied_slots`, `hide_mask`, `fit_mode {SHIPS_MORPHS,
-  AUTOFIT}`, `rigid_attach_bones`, material maps.
+- **`OutfitItem`** (schema v3) — `target_body_version`, `occupied_slots`, `hide_mask`, `fit_mode
+  {SHIPS_MORPHS, AUTOFIT}`, `rigid_attach_bones`, `fit_scale`, and `material_maps` (the per-surface
+  dye / finish map consumed by `ClothingDyer` — see Phase 2 "Dye variants").
 - **`TattooDesign`** — a **stroke list** (brush / uv_path / size / colour / layer / blend_mode) +
   `target_body_version`. The stroke list is the canonical, resolution-independent form; baking to a texture
   is Phase 4.
@@ -243,9 +244,27 @@ At the cloth boundary the surviving hidden-region vertices are pushed inward alo
 `skin_offset` (default ≈5 mm; `OutfitItem.skin_offset` override), applied to the base AND every blendshape
 array so morph deltas stay valid — so tight cloth wins the z-fight without a visible pinch.
 
+### Dye variants — `ClothingDyer` + `OutfitItem.material_maps` (the Clothing Editor)
+One base garment GLB serves many palettes. `OutfitItem.material_maps` (schema v3) is a per-surface dye /
+finish map the equip path applies after attach, so a recoloured variant ships as a tiny `.tres` reusing the
+base mesh — no re-export. `ClothingDyer` (shared/3d, the clothing analogue of `EIFactionPainter`) walks the
+worn garment's MeshInstance3D surfaces and, for any surface the map names (keyed by `surface_key()` — the
+imported material's base name, else `surface_<i>`), overrides it with an albedo-tinted **duplicate** of the
+imported material (textures/normals preserved), optionally setting metallic / roughness / emission. An empty
+map is a no-op, so every pre-dye outfit renders unchanged. `material_maps.surfaces` is all the runtime reads;
+an optional `material_maps.dye` block records the editor's MAIN/ALT/ACCENT role assignment so a saved variant
+is re-editable. `OutfitItem.fit_scale` (also v3) is a uniform worn-cloth scale nudge applied at attach.
+
+The **Clothing Editor** (`ff27/scripts/clothing_editor.gd`, title-screen Editors column) is the authoring
+front-end: pick a base `OutfitItem`, assign each surface to a colour role, tune colour / finish / scale /
+skin-offset, preview live on a mannequin (any created character) or floating, then **Save to Core** (writes
+an `OutfitItem` + `OutfitDefinition` `.tres` pair) or **Save to Mod** (a conforming `outfits.json` entry in
+the per-profile custom mod). Because the editor preview and the in-game equip share `ClothingDyer`, what you
+see is what renders.
+
 ### Modder docs
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
-AUTOFIT vs SHIPS_MORPHS, running the tool, troubleshooting). Tests: `tools/character_phase2_test.gd`
+AUTOFIT vs SHIPS_MORPHS, running the tool, dye variants, troubleshooting). Tests: `tools/character_phase2_test.gd`
 (region clip, blendshape preservation, inward offset, outfit metadata, baked-channel detection).
 
 ### Sourcing CC0 MakeHuman wardrobe assets (bulk content for the creator)
