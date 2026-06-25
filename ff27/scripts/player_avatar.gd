@@ -613,16 +613,17 @@ static func _build_equipment_model(item_id: String) -> Node3D:
 	var path: String = String(data.get("model", ""))
 	if path == "":
 		return null
+	# Resolve the grip fit through GearFit: the EquipmentData (normalised) defaults with any saved per-item
+	# "Adjust Fit" override layered on top, so core gear uses the convention and modded gear can be aligned.
+	var fit: Dictionary = GearFit.get_fit(item_id)
 	var model: Node3D = ModelMeshBuilder.build_fitted(path,
-			float(data.get("model_height", 0.0)),
+			float(fit.get("height", 0.0)),
 			float(data.get("model_size", 0.0)),
 			1.0)
 	if model == null:
 		return null
-	var pos: Vector3 = data.get("model_pos", Vector3.ZERO)
-	var rot: Vector3 = data.get("model_rot", Vector3.ZERO)
-	model.position = pos
-	model.rotation_degrees = rot
+	model.position = fit["pos"] as Vector3
+	model.rotation_degrees = fit["rot"] as Vector3
 	return model
 
 

@@ -117,6 +117,17 @@ var _outfit_thumbs: OutfitThumbnailRenderer = null
 ## The open clothing grid picker, if any (so we don't stack two).
 var _active_clothing_picker: ClothingPickerPopup = null
 
+## "Adjust Fit" dev/modding tool (Clothing tab): live per-item grip nudge for bone-mounted gear, written
+## through GearFit (auto-saved to user://). _fit_target_id is the item currently being adjusted; _fit_spins
+## holds the seven SpinBoxes (pos x/y/z, rot x/y/z, height); _fit_loading guards the load→signal feedback.
+var _fit_target_option: OptionButton = null
+var _fit_target_ids: Array[String] = []
+var _fit_target_id: String = ""
+var _fit_spins: Dictionary = {}
+var _fit_status: Label = null
+var _fit_reset_btn: Button = null
+var _fit_loading: bool = false
+
 # ── Tattoo paint mode (character Phase 4) ──────────────────────────────────────────────────────────
 ## Resolution for the live, low-res paint PREVIEW baked on the main thread during a drag (the full-res
 ## NATIVE bake runs in the background on commit). Small enough to stamp per motion without a hitch.
@@ -974,6 +985,8 @@ func _build_clothing_content() -> Control:
 	for slot: int in slot_order:
 		col.add_child(_make_clothing_row(slot))
 
+	col.add_child(_build_fit_panel())
+	_refresh_fit_targets()
 	return scroll
 
 
@@ -1091,12 +1104,192 @@ func _on_clothing_item_picked(id: String, slot: int) -> void:
 	_refresh_clothing_row(slot)
 	for s: int in EquipmentData.conflicting_slots(slot):
 		_refresh_clothing_row(s)
+	_refresh_fit_targets()  # the worn rigid-gear set changed → re-sync the Adjust Fit picker.
 
 
 func _close_clothing_picker() -> void:
 	if _active_clothing_picker != null and is_instance_valid(_active_clothing_picker):
 		_active_clothing_picker.queue_free()
 	_active_clothing_picker = null
+
+
+## ---- "Adjust Fit" tool (dev / modding) --------------------------------------------------------------
+## Live nudge for bone-mounted gear that doesn't sit right in the hand. Core gear is normalised so it
+## needs none of this, but modded weapons (modelled diagonally / off-origin) do — and the dev can fine-
+## tune a core piece here too. Edits write through GearFit (auto-saved to user://, layered over the
+## EquipmentData defaults) and rebuild the preview live, so the value you dial is exactly what ships.
+
+## Builds the collapsible "Adjust Fit" section: a target picker (the currently-worn rigid pieces) + seven
+## SpinBoxes (position x/y/z metres, rotation x/y/z degrees, height metres) + a Reset-to-default button.
+func _build_fit_panel() -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+
+	var sep: HSeparator = HSeparator.new()
+	box.add_child(sep)
+	box.add_child(_subheading("Adjust Fit (held / worn gear)"))
+
+	var hint: Label = Label.new()
+	hint.text = "Nudge how the selected gear sits in the hand. Core gear is pre-aligned — this is mainly for modded gear. Saved automatically."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	box.add_child(hint)
+
+	_fit_target_option = OptionButton.new()
+	_fit_target_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_fit_target_option.item_selected.connect(_on_fit_target_selected)
+	box.add_child(_fit_target_option)
+
+	_fit_spins.clear()
+	box.add_child(_make_fit_row("Position", "px", "py", "pz", -1.0, 1.0, 0.01))
+	box.add_child(_make_fit_row("Rotation", "rx", "ry", "rz", -180.0, 180.0, 1.0))
+
+	var hrow: HBoxContainer = HBoxContainer.new()
+	hrow.add_theme_constant_override("separation", 6)
+	var hlbl: Label = Label.new()
+	hlbl.text = "Height"
+	hlbl.custom_minimum_size = Vector2(64, 0)
+	hlbl.add_theme_font_size_override("font_size", 13)
+	hlbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	hrow.add_child(hlbl)
+	hrow.add_child(_make_fit_spin("h", 0.0, 4.0, 0.01))
+	box.add_child(hrow)
+
+	_fit_reset_btn = Button.new()
+	_fit_reset_btn.text = "Reset to default"
+	_fit_reset_btn.pressed.connect(_on_fit_reset)
+	box.add_child(_fit_reset_btn)
+
+	_fit_status = Label.new()
+	_fit_status.add_theme_font_size_override("font_size", 12)
+	_fit_status.add_theme_color_override("font_color", Color(0.5, 0.7, 0.55))
+	box.add_child(_fit_status)
+	return box
+
+
+## One labelled triple-SpinBox row (e.g. Position x/y/z), registering each spin in _fit_spins under `kx`/`ky`/`kz`.
+func _make_fit_row(label: String, kx: String, ky: String, kz: String, lo: float, hi: float, step: float) -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var lbl: Label = Label.new()
+	lbl.text = label
+	lbl.custom_minimum_size = Vector2(64, 0)
+	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_color_override("font_color", Color(0.6, 0.64, 0.74))
+	row.add_child(lbl)
+	row.add_child(_make_fit_spin(kx, lo, hi, step))
+	row.add_child(_make_fit_spin(ky, lo, hi, step))
+	row.add_child(_make_fit_spin(kz, lo, hi, step))
+	return row
+
+
+## A single fit SpinBox, registered in _fit_spins[key]; value changes route to _on_fit_value_changed.
+func _make_fit_spin(key: String, lo: float, hi: float, step: float) -> SpinBox:
+	var spin: SpinBox = SpinBox.new()
+	spin.min_value = lo
+	spin.max_value = hi
+	spin.step = step
+	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spin.value_changed.connect(_on_fit_value_changed)
+	_fit_spins[key] = spin
+	return spin
+
+
+## Rebuilds the target picker from the worn loadout's rigid (bone-mounted) pieces — the only ones with a
+## grip fit to nudge (skinned outfits deform with the body instead). Disables the controls when none are
+## worn. Called after the panel is built and whenever the loadout changes.
+func _refresh_fit_targets() -> void:
+	if _fit_target_option == null:
+		return
+	_fit_target_ids.clear()
+	for slot: Variant in _working_loadout:
+		var id: String = str(_working_loadout[slot])
+		if not EquipmentData.entry_for(id).is_empty():  # rigid (has an EQUIPMENT entry) — skinned outfits return {}
+			_fit_target_ids.append(id)
+	_fit_target_option.clear()
+	for id: String in _fit_target_ids:
+		_fit_target_option.add_item(str(ItemDatabase.get_item(id).get("name", id)))
+	var have: bool = not _fit_target_ids.is_empty()
+	_fit_target_option.disabled = not have
+	_set_fit_controls_enabled(have)
+	if not have:
+		_fit_target_id = ""
+		_fit_status.text = "Equip a weapon, shield or amulet to adjust its fit."
+		return
+	# Keep the current target selected if it's still worn, else fall back to the first.
+	var idx: int = _fit_target_ids.find(_fit_target_id)
+	if idx < 0:
+		idx = 0
+	_fit_target_option.select(idx)
+	_on_fit_target_selected(idx)
+
+
+## Enables / disables the spin rows + reset button (greyed out when nothing nudgeable is worn).
+func _set_fit_controls_enabled(on: bool) -> void:
+	for key: Variant in _fit_spins:
+		(_fit_spins[key] as SpinBox).editable = on
+	if _fit_reset_btn != null:
+		_fit_reset_btn.disabled = not on
+
+
+## A target was picked: remember it and load its current fit into the spin boxes.
+func _on_fit_target_selected(idx: int) -> void:
+	if idx < 0 or idx >= _fit_target_ids.size():
+		return
+	_fit_target_id = _fit_target_ids[idx]
+	_load_fit_into_spins(_fit_target_id)
+
+
+## Pushes `item_id`'s effective fit (GearFit: defaults + any override) into the spin boxes, guarding the
+## value_changed feedback so loading doesn't re-write the override.
+func _load_fit_into_spins(item_id: String) -> void:
+	var fit: Dictionary = GearFit.get_fit(item_id)
+	var pos: Vector3 = fit["pos"]
+	var rot: Vector3 = fit["rot"]
+	_fit_loading = true
+	(_fit_spins["px"] as SpinBox).value = pos.x
+	(_fit_spins["py"] as SpinBox).value = pos.y
+	(_fit_spins["pz"] as SpinBox).value = pos.z
+	(_fit_spins["rx"] as SpinBox).value = rot.x
+	(_fit_spins["ry"] as SpinBox).value = rot.y
+	(_fit_spins["rz"] as SpinBox).value = rot.z
+	(_fit_spins["h"] as SpinBox).value = float(fit["height"])
+	_fit_loading = false
+	_update_fit_status()
+
+
+## A spin box changed: gather all seven, save the override through GearFit, and rebuild the held visual live.
+func _on_fit_value_changed(_v: float) -> void:
+	if _fit_loading or _fit_target_id == "":
+		return
+	var pos := Vector3((_fit_spins["px"] as SpinBox).value, (_fit_spins["py"] as SpinBox).value, (_fit_spins["pz"] as SpinBox).value)
+	var rot := Vector3((_fit_spins["rx"] as SpinBox).value, (_fit_spins["ry"] as SpinBox).value, (_fit_spins["rz"] as SpinBox).value)
+	var height: float = (_fit_spins["h"] as SpinBox).value
+	GearFit.set_fit(_fit_target_id, pos, rot, height)
+	_apply_preview_loadout()
+	_update_fit_status()
+
+
+## Reverts the current target to its EquipmentData default (drops the override) and reloads the spins.
+func _on_fit_reset() -> void:
+	if _fit_target_id == "":
+		return
+	GearFit.clear_fit(_fit_target_id)
+	_load_fit_into_spins(_fit_target_id)
+	_apply_preview_loadout()
+
+
+## Shows whether the current target carries a saved (custom) fit or is on the convention default.
+func _update_fit_status() -> void:
+	if _fit_status == null:
+		return
+	if _fit_target_id == "":
+		_fit_status.text = ""
+	elif GearFit.has_override(_fit_target_id):
+		_fit_status.text = "Custom fit saved."
+	else:
+		_fit_status.text = "Using default (normalised) fit."
 
 
 ## A small section sub-heading label.
@@ -1566,6 +1759,7 @@ func _refresh_color_axis(axis: String) -> void:
 func _refresh_clothing_ui() -> void:
 	for slot: Variant in _clothing_rows:
 		_refresh_clothing_row(int(slot))
+	_refresh_fit_targets()  # keep the Adjust Fit picker in sync with the (re)loaded worn gear.
 
 
 # ──────────────────────────────────────────────────────────────────────────────────────────────────
