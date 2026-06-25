@@ -372,6 +372,9 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	# Lipstick: tint + finish the lip overlay (no-op when the style is Nude / the overlay isn't attached).
 	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
 			CosmeticsCatalog.lip_finish(cos["lip_style"]))
+	# Per-surface dye variant (Clothing Editor Hair mode): if the worn hair / brow carries a material_maps
+	# dye, it wins over the single-colour tint above (a no-op for a plain hairstyle).
+	_apply_cosmetic_dye(model_root, cos)
 	# Body proportions: the interim gender-slider keys (body_shoulders/chest/hips) now route through the
 	# morph compat shim to blendshape weights, and bones carry only height/limb skeletal scale (see
 	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
@@ -397,6 +400,7 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
 	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
 			CosmeticsCatalog.lip_finish(cos["lip_style"]))
+	_apply_cosmetic_dye(model_root, cos)
 
 
 ## Re-applies ONLY the body-shape bone scaling (the granular gender slider) to an already-built model —
@@ -437,17 +441,30 @@ static func _set_builtin_brows_visible(model_root: Node3D, vis: bool) -> void:
 		(brows as MeshInstance3D).visible = vis
 
 
-## Tints the character's hair / eye / skin materials by overriding each matching surface with an
-## albedo-tinted duplicate. Matches by glTF material name (MI_Hair_* for hair + built-in brows,
-## MI_Eyes for eyes, MI_Superhero_* for skin), so one pass recolours the body, the built-in brows, and
-## any attached cosmetic meshes. Re-runnable: it tints a fresh duplicate and sets albedo absolutely, so
-## repeated applies don't compound.
+## Tints the character's hair / brow / eye / skin materials by overriding each matching surface with an
+## albedo-tinted duplicate. ATTACHED cosmetics are matched by their node NAMESPACE — every surface under
+## a "Cosmetic_Hair*" node takes the hair colour and every surface under a "Cosmetic_Brows*" node the brow
+## colour, REGARDLESS of the imported material name. (This is the robust path: MakeHuman hairs are named
+## "Human.<asset>" — only some contain "hair" — so a material-name match silently skipped half of them and
+## any non-"hair" surface of a multi-part hairstyle; namespace matching colours them all.) Body-embedded
+## surfaces (the base mesh's skin / eyes, and the Quaternius bases' built-in brows that are part of the
+## head mesh, not an attached node) keep the material-name match. Re-runnable: tints a fresh duplicate and
+## sets albedo absolutely, so repeated applies don't compound. A dyed hair VARIANT is repainted on top by
+## _apply_cosmetic_dye, so its material_maps win over this single colour.
 static func _tint_cosmetics(model_root: Node3D, hair: Color, brow: Color, eye: Color, skin: Color) -> void:
+	var hair_ns: String = "%sHair" % HumanoidCosmetics.COSMETIC_PREFIX
+	var brow_ns: String = "%sBrows" % HumanoidCosmetics.COSMETIC_PREFIX
+	var lips_ns: String = "%sLips" % HumanoidCosmetics.COSMETIC_PREFIX
 	var meshes: Array[Node] = model_root.find_children("*", "MeshInstance3D", true, false)
 	for m: Node in meshes:
 		var mi: MeshInstance3D = m as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
+		var node_name: String = mi.name
+		var is_hair_node: bool = node_name.begins_with(hair_ns)
+		var is_brow_node: bool = node_name.begins_with(brow_ns)
+		if node_name.begins_with(lips_ns):
+			continue  # the lip overlay is tinted + finished by _apply_lips, not here.
 		for s: int in range(mi.mesh.get_surface_count()):
 			# Read the PRISTINE material off the (shared, unmutated) mesh — not get_active_material,
 			# which would return a prior tint override on re-apply. This keeps the source name + base
@@ -456,24 +473,51 @@ static func _tint_cosmetics(model_root: Node3D, hair: Color, brow: Color, eye: C
 			var src: Material = mi.mesh.surface_get_material(s)
 			if src == null:
 				continue
-			var mat_name: String = str(src.resource_name).to_lower()
 			var col: Color
-			# Brows tint with their OWN colour. Match the SPECIFIC brow material names ("mh_brow" / "eyebrow")
-			# — NOT a bare "brow" substring, which also matches unrelated colours like "DarkBrown" (the amulet
-			# chain). Checked BEFORE "eye" since "eyebrow" contains "eye".
-			if mat_name.contains("mh_brow") or mat_name.contains("eyebrow"):
+			if is_hair_node:
+				col = hair  # robust: EVERY surface of an attached hairstyle, whatever its material name.
+			elif is_brow_node:
 				col = brow
-			elif mat_name.contains("hair"):
-				col = hair
-			elif mat_name.contains("eye"):
-				col = eye
-			elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
-				col = skin
 			else:
-				continue
+				var mat_name: String = str(src.resource_name).to_lower()
+				# Brows tint with their OWN colour. Match the SPECIFIC brow material names ("mh_brow" /
+				# "eyebrow") — NOT a bare "brow" substring, which also matches unrelated colours like
+				# "DarkBrown" (the amulet chain). Checked BEFORE "eye" since "eyebrow" contains "eye".
+				if mat_name.contains("mh_brow") or mat_name.contains("eyebrow"):
+					col = brow
+				elif mat_name.contains("hair"):
+					col = hair
+				elif mat_name.contains("eye"):
+					col = eye
+				elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
+					col = skin
+				else:
+					continue
 			var dup: Material = src.duplicate() as Material
 			_set_albedo(dup, col)
 			mi.set_surface_override_material(s, dup)
+
+
+## Applies a worn hair / brow's per-surface dye variant (CosmeticItem.material_maps) on top of the flat
+## colour tint, so a Clothing-Editor hair variant renders its MAIN/ALT/ACCENT dye + finish. A no-op for a
+## plain (un-dyed) hairstyle. Runs after _tint_cosmetics in both apply_cosmetics and retint_cosmetics so
+## the variant always wins over the live colour picker.
+static func _apply_cosmetic_dye(model_root: Node3D, cos: Dictionary) -> void:
+	var hair_maps: Dictionary = CosmeticsCatalog.cosmetic_material_maps(cos.get("hair", &""))
+	if not hair_maps.is_empty():
+		ClothingDyer.apply_to_meshes(_cosmetic_meshes(model_root, "Hair"), hair_maps)
+	var brow_maps: Dictionary = CosmeticsCatalog.cosmetic_material_maps(cos.get("brows", &""))
+	if not brow_maps.is_empty():
+		ClothingDyer.apply_to_meshes(_cosmetic_meshes(model_root, "Brows"), brow_maps)
+
+
+## The MeshInstance3Ds of an attached cosmetic namespace ("Hair" / "Brows"), for per-surface dyeing.
+static func _cosmetic_meshes(model_root: Node3D, label: String) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	var pattern: String = "%s%s*" % [HumanoidCosmetics.COSMETIC_PREFIX, label]
+	for n: Node in model_root.find_children(pattern, "MeshInstance3D", true, false):
+		out.append(n as MeshInstance3D)
+	return out
 
 
 ## Binds the procedural eye shader to body_v1's eyeball surface (material 'MH_Eye' ONLY — the UE Superhero

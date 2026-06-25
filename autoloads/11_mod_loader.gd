@@ -183,6 +183,9 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	# Load outfits (custom skinned clothing — sets of glTF parts worn on the base rig)
 	var outfit_count := _load_mod_outfits(mod_path, mod_id)
 
+	# Load cosmetics (hairstyle / eyebrow dye variants — reuse a shipped base mesh, override its materials)
+	var cosmetic_count := _load_mod_cosmetics(mod_path, mod_id)
+
 	# Load game-specific content (IconsTD maps; Empire Icon buildings / ships / faction overrides).
 	# These register with the respective layer libraries, tagged by mod_id so they can be grouped and
 	# dropped cleanly. A mod only ships the files for the mini-game(s) it targets.
@@ -212,6 +215,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"card_count": card_count,
 		"character_count": character_count,
 		"outfit_count": outfit_count,
+		"cosmetic_count": cosmetic_count,
 		"td_level_count": td_level_count,
 		"ei_building_count": ei_building_count,
 		"ei_ship_count": ei_ship_count,
@@ -327,6 +331,31 @@ func _load_mod_outfits(mod_path: String, mod_id: String) -> int:
 			var item: OutfitItem = OutfitItem.from_json(outfit_data, mod_id, mod_path)
 			if item != null:
 				OutfitItemRegistry.register_mod_item(item, mod_id)
+	return count
+
+# ---------------------------------------------------------------------------
+# Cosmetic loading (custom hairstyle / eyebrow dye variants)
+# ---------------------------------------------------------------------------
+
+## Loads a mod's cosmetics.json (an array of CosmeticItem JSON entries) and registers each with
+## CosmeticsCatalog so it lists in the creator's hair / brow cyclers and renders its dye. Returns the
+## number registered. A cosmetic dye variant reuses a SHIPPED base hair/brow glb (named by `file`) and
+## only overrides its materials (material_maps), so loading is pure data — no mesh import needed.
+func _load_mod_cosmetics(mod_path: String, mod_id: String) -> int:
+	var cosmetics_path := mod_path + "cosmetics.json"
+	if not FileAccess.file_exists(cosmetics_path):
+		return 0
+	var cosmetics_json: Variant = _read_json_file(cosmetics_path)
+	if not (cosmetics_json is Array):
+		return 0
+	var count := 0
+	for cosmetic_data: Variant in cosmetics_json:
+		if not (cosmetic_data is Dictionary):
+			continue
+		var ci: CosmeticItem = CosmeticItem.from_json(cosmetic_data, mod_id)
+		if ci != null:
+			CosmeticsCatalog.register_mod_cosmetic(ci, mod_id)
+			count += 1
 	return count
 
 # ---------------------------------------------------------------------------
@@ -706,6 +735,7 @@ func disable_mod(mod_id: String) -> void:
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
 	OutfitItemRegistry.unregister_mod(mod_id)
+	CosmeticsCatalog.unregister_mod_cosmetics(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
@@ -727,6 +757,7 @@ func unregister_mod(mod_id: String) -> void:
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
 	OutfitItemRegistry.unregister_mod(mod_id)
+	CosmeticsCatalog.unregister_mod_cosmetics(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)

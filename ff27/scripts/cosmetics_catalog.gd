@@ -54,16 +54,30 @@ const MH_DEFAULT_BROW_FILE: String = "mh_default_brows.glb"
 const COSMETICS_CORE_DIR: String = "res://shared/data/cosmetics/"
 
 ## The live option lists the creator reads: built-in seed (stable ids) + scanned CosmeticItems.
-## Static vars (not consts) so _static_init() can fold in the data-driven entries at load.
+## Static vars (not consts) so the build folds in the data-driven entries at load.
 static var HAIR: Array[Dictionary] = []
 static var BROWS: Array[Dictionary] = []
+
+## id(StringName) → the full CosmeticItem (core + mod), so the runtime can read a hairstyle's dye
+## (material_maps) and the Clothing Editor can list / clone base items. Built-in seed hairs are plain
+## dicts (no CosmeticItem), so they're absent here — they carry no dye and tint via the colour picker.
+static var _ITEMS: Dictionary = {}
+## mod_id(String) → Array[CosmeticItem] contributed by that mod, kept so a mod unregisters cleanly.
+static var _mod_items: Dictionary = {}
 
 
 ## Builds HAIR / BROWS = built-in seed + every CosmeticItem .tres under COSMETICS_CORE_DIR. Runs once
 ## when the class is first loaded. Unknown-category or duplicate-id entries are skipped (seed wins).
 static func _static_init() -> void:
+	_rebuild()
+
+
+## (Re)builds HAIR / BROWS / _ITEMS from the built-in seed + core .tres + every registered mod item.
+## Called at load and again after a Save-to-Core (CosmeticsCatalog.reload) or a mod (un)register.
+static func _rebuild() -> void:
 	HAIR = _HAIR_BUILTIN.duplicate(true)
 	BROWS = _BROWS_BUILTIN.duplicate(true)
+	_ITEMS = {}
 	var seen: Dictionary = {}
 	for e: Dictionary in HAIR:
 		seen[e["id"]] = true
@@ -74,16 +88,83 @@ static func _static_init() -> void:
 	for path: String in cosmetic_paths:
 		var item: Resource = ResourceLoader.load(path)
 		if item is CosmeticItem:
-			var ci: CosmeticItem = item as CosmeticItem
-			if ci.id == &"" or seen.has(ci.id):
-				continue
-			seen[ci.id] = true
-			if ci.category == CosmeticItem.CATEGORY_BROW:
-				BROWS.append(ci.to_catalog_entry())
-			else:
-				HAIR.append(ci.to_catalog_entry())
+			_consider(item as CosmeticItem, seen)
+	# Mod items fold in after core (mod ids are "mod_<mod>_*", so they never shadow a core id).
+	var mod_ids: Array = _mod_items.keys()
+	mod_ids.sort()
+	for mid: String in mod_ids:
+		for ci: CosmeticItem in _mod_items[mid]:
+			_consider(ci, seen)
 	# "None" goes last, after Default + every sourced eyebrow style.
 	BROWS.append(_BROW_NONE.duplicate(true))
+
+
+## Folds one CosmeticItem into the live lists + the id→item index (skips blank / duplicate ids).
+static func _consider(ci: CosmeticItem, seen: Dictionary) -> void:
+	if ci.id == &"" or seen.has(ci.id):
+		return
+	seen[ci.id] = true
+	_ITEMS[ci.id] = ci
+	if ci.category == CosmeticItem.CATEGORY_BROW:
+		BROWS.append(ci.to_catalog_entry())
+	else:
+		HAIR.append(ci.to_catalog_entry())
+
+
+## Re-scans the core cosmetics dir (after the Clothing Editor saves a hair/brow variant), keeping any
+## registered mod items.
+static func reload() -> void:
+	_rebuild()
+
+
+## Registers one mod CosmeticItem under `mod_id`, replacing a prior same-id item within that mod, then
+## rebuilds. Called by ModLoader._load_mod_cosmetics.
+static func register_mod_cosmetic(ci: CosmeticItem, mod_id: String) -> void:
+	if ci == null:
+		return
+	var list: Array = _mod_items.get(mod_id, [])
+	list = list.filter(func(c: CosmeticItem) -> bool: return c.id != ci.id)
+	list.append(ci)
+	_mod_items[mod_id] = list
+	_rebuild()
+
+
+## Drops every cosmetic contributed by `mod_id` (ModLoader.unregister_mod), then rebuilds.
+static func unregister_mod_cosmetics(mod_id: String) -> void:
+	if _mod_items.erase(mod_id):
+		_rebuild()
+
+
+## The full CosmeticItem for `id` (core or mod), or null for a built-in seed entry / unknown id.
+static func cosmetic_item(id: StringName) -> CosmeticItem:
+	return _ITEMS.get(id, null)
+
+
+## The per-surface dye map for a worn hairstyle / brow id, or {} when it's a plain (un-dyed) cosmetic.
+static func cosmetic_material_maps(id: StringName) -> Dictionary:
+	var ci: CosmeticItem = _ITEMS.get(id, null)
+	return ci.material_maps if ci != null else {}
+
+
+## Every data-driven CosmeticItem of a category, sorted by display name — backs the Clothing Editor's
+## Hair / Brow base list. (Built-in seed cosmetics are excluded; they have no CosmeticItem to clone.)
+static func cosmetic_items(category: StringName) -> Array[CosmeticItem]:
+	var out: Array[CosmeticItem] = []
+	for id: StringName in _ITEMS:
+		var ci: CosmeticItem = _ITEMS[id]
+		if ci.category == category:
+			out.append(ci)
+	out.sort_custom(func(a: CosmeticItem, b: CosmeticItem) -> bool:
+		return a.display_name.naturalnocasecmp_to(b.display_name) < 0)
+	return out
+
+
+## The resolved glb path for a CosmeticItem's mesh — the body_v1-conformed version when one exists (the
+## fit the creator preview + MakeHuman body use). For the Clothing Editor's hair inspect + floating preview.
+static func cosmetic_glb_path(ci: CosmeticItem) -> String:
+	if ci == null or ci.file == "":
+		return ""
+	return fitted_cosmetic_path(COSMETIC_DIR + ci.file)
 
 ## Eye STYLE options — how the body_v1 eyeballs are rendered (procedural_eye.gdshader's eye_mode). The
 ## eye-colour axis drives the iris (Human) / solid colour (Solid) / glow colour (Glowing). The `mode` is the

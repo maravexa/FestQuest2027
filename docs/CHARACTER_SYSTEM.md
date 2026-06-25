@@ -262,6 +262,20 @@ an `OutfitItem` + `OutfitDefinition` `.tres` pair) or **Save to Mod** (a conform
 the per-profile custom mod). Because the editor preview and the in-game equip share `ClothingDyer`, what you
 see is what renders.
 
+#### Hair dye variants (same machinery)
+The editor's **Target: Garment ⇄ Hair** toggle runs the identical `ClothingDyer` pipeline over hairstyles.
+`CosmeticItem` (schema v2) gained the same `material_maps` + `fit_scale` fields; `PlayerAvatar.apply_cosmetics`
+calls `ClothingDyer` on the worn `Cosmetic_Hair` meshes (after the flat colour tint, so a dyed variant wins
+over the single hair-colour picker). Hair mode lists hair `CosmeticItem`s, previews on a mannequin (worn) or
+floating, and saves a new `CosmeticItem` to core (`res://shared/data/cosmetics/`) or to the custom mod's
+`cosmetics.json` (loaded by `ModLoader._load_mod_cosmetics`).
+
+Separately, the **live hair/brow colour picker was made robust**: `PlayerAvatar._tint_cosmetics` now tints
+**every** surface of an attached `Cosmetic_Hair*` / `Cosmetic_Brows*` node by NODE namespace rather than a
+brittle `material name contains "hair"` substring. (MakeHuman hairs are named `Human.<asset>` — only some
+contain "hair" — so the old match silently skipped half of them and any non-"hair" surface of a multi-part
+hairstyle.) Body-embedded surfaces keep material-name matching, so nothing regresses.
+
 ### Modder docs
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
 AUTOFIT vs SHIPS_MORPHS, running the tool, dye variants, troubleshooting). Tests: `tools/character_phase2_test.gd`

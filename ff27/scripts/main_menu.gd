@@ -168,7 +168,7 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	_plain_buttons.append(character_btn)
 
 	var clothing_btn: Button = _add_button(column, "Clothing Editor")
-	clothing_btn.tooltip_text = "Dev: dye base garments into recoloured variants and save them to core or a mod"
+	clothing_btn.tooltip_text = "Dev: dye base garments AND hairstyles into recoloured variants and save them to core or a mod"
 	clothing_btn.pressed.connect(_on_clothing_editor_pressed)
 	_plain_buttons.append(clothing_btn)
 

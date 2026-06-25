@@ -35,9 +35,20 @@ const ROLE_ROWS: Array[Dictionary] = [
 	{"key": "accent", "role": ClothingDyer.Role.ACCENT, "label": "Accent"},
 ]
 
+## What the editor is dyeing — a worn garment (OutfitItem) or a hairstyle (CosmeticItem). The dye/finish
+## UI, preview rig and ClothingDyer pipeline are identical; only the base list, preview build and save
+## targets switch.
+const TARGET_GARMENT: int = 0
+const TARGET_HAIR: int = 1
+## Core dir for hairstyle/eyebrow CosmeticItem .tres (scanned by CosmeticsCatalog).
+const CORE_COSMETICS_DIR: String = "res://shared/data/cosmetics/"
+
 # ── Base + working state ─────────────────────────────────────────────────────────────────────────────
+var _target: int = TARGET_GARMENT
 var _items: Array[OutfitItem] = []
+var _cosmetics: Array[CosmeticItem] = []
 var _base_item: OutfitItem = null
+var _base_cosmetic: CosmeticItem = null
 ## Dyeable surfaces of the current base (ClothingDyer.inspect output).
 var _surfaces: Array[Dictionary] = []
 ## surface_key(String) → ClothingDyer.Role.
@@ -69,6 +80,7 @@ var _focus: Vector3 = Vector3.ZERO
 var _item_list: ItemList = null
 var _char_option: OptionButton = null
 var _mode_toggle: CheckButton = null
+var _target_toggle: CheckButton = null
 var _surface_rows: VBoxContainer = null
 var _role_swatch: Dictionary = {}
 var _role_metal: Dictionary = {}
@@ -102,15 +114,33 @@ func _ready() -> void:
 	_building_ui = true  # suppress change handlers while controls are first created + seeded.
 	_reset_finish()
 	_build_ui()
-	_items = OutfitItemRegistry.all_items()
+	_reload_bases()
 	_populate_item_list()
 	_populate_characters()
 	_building_ui = false
-	if not _items.is_empty():
+	_select_first_base()
+
+
+## (Re)loads the base lists for both targets from their registries.
+func _reload_bases() -> void:
+	_items = OutfitItemRegistry.all_items()
+	_cosmetics = CosmeticsCatalog.cosmetic_items(CosmeticItem.CATEGORY_HAIR)
+
+
+## Selects the first base of the current target, or reports an empty library.
+func _select_first_base() -> void:
+	if _item_list.item_count > 0:
 		_item_list.select(0)
 		_select_base(0)
 	else:
-		_set_status("No base garments found under %s." % CORE_ITEMS_DIR, false)
+		_base_item = null
+		_base_cosmetic = null
+		var where: String = CORE_COSMETICS_DIR if _is_hair() else CORE_ITEMS_DIR
+		_set_status("No base %s found under %s." % ["hairstyles" if _is_hair() else "garments", where], false)
+
+
+func _is_hair() -> bool:
+	return _target == TARGET_HAIR
 
 
 func _input(event: InputEvent) -> void:
@@ -190,7 +220,7 @@ func _build_left_panel() -> Control:
 	col.custom_minimum_size = Vector2(260, 0)
 	col.add_theme_constant_override("separation", 6)
 
-	col.add_child(_section_label("Base garment"))
+	col.add_child(_section_label("Base item"))
 
 	var search := LineEdit.new()
 	search.placeholder_text = "Filter…"
@@ -273,6 +303,14 @@ func _build_controls_panel() -> Control:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	col.add_theme_constant_override("separation", 6)
 	scroll.add_child(col)
+
+	# Target — garment vs hairstyle.
+	col.add_child(_section_label("Target"))
+	_target_toggle = CheckButton.new()
+	_target_toggle.text = "Hair (off = garment)"
+	_target_toggle.button_pressed = _is_hair()
+	_target_toggle.toggled.connect(_on_target_toggled)
+	col.add_child(_target_toggle)
 
 	# Preview mode.
 	col.add_child(_section_label("Preview"))
@@ -416,11 +454,14 @@ func _set_status(text: String, ok: bool) -> void:
 func _populate_item_list(filter: String = "") -> void:
 	_item_list.clear()
 	var needle: String = filter.strip_edges().to_lower()
-	for item: OutfitItem in _items:
-		var item_name: String = item.display_name if item.display_name != "" else String(item.id)
+	var bases: Array = (_cosmetics as Array) if _is_hair() else (_items as Array)
+	for base: Resource in bases:
+		var item_name: String = base.get("display_name")
+		if item_name == "":
+			item_name = String(base.get("id"))
 		if needle == "" or needle in item_name.to_lower():
 			var idx: int = _item_list.add_item(item_name)
-			_item_list.set_item_metadata(idx, item)
+			_item_list.set_item_metadata(idx, base)
 
 
 func _populate_characters() -> void:
@@ -439,19 +480,61 @@ func _populate_characters() -> void:
 # ── Base selection / inspection ──────────────────────────────────────────────────────────────────────
 
 func _select_base(list_index: int) -> void:
-	var item: Variant = _item_list.get_item_metadata(list_index)
-	if not (item is OutfitItem):
+	var meta: Variant = _item_list.get_item_metadata(list_index)
+	_base_item = meta as OutfitItem if meta is OutfitItem else null
+	_base_cosmetic = meta as CosmeticItem if meta is CosmeticItem else null
+	if not _has_base():
 		return
-	_base_item = item as OutfitItem
 	_inspect_and_seed()
-	_fit_scale = _base_item.fit_scale
-	_skin_offset = _base_item.skin_offset if _base_item.skin_offset >= 0.0 else DEFAULT_SKIN_OFFSET
-	_name = "%s Variant" % (_base_item.display_name if _base_item.display_name != "" else String(_base_item.id))
+	_fit_scale = _base_fit_scale()
+	_skin_offset = _base_skin_offset()
+	_name = "%s Variant" % _base_display_name()
 	_desc = ""
 	_sync_controls_from_state()
 	_rebuild_surface_rows()
 	_build_preview()
-	_set_status("Loaded '%s' — %d dyeable surface(s)." % [_base_item.display_name, _surfaces.size()], true)
+	_set_status("Loaded '%s' — %d dyeable surface(s)." % [_base_display_name(), _surfaces.size()], true)
+
+
+func _has_base() -> bool:
+	return _base_item != null or _base_cosmetic != null
+
+
+## The base's display name (falls back to its id).
+func _base_display_name() -> String:
+	if _is_hair():
+		if _base_cosmetic == null:
+			return ""
+		return _base_cosmetic.display_name if _base_cosmetic.display_name != "" else String(_base_cosmetic.id)
+	if _base_item == null:
+		return ""
+	return _base_item.display_name if _base_item.display_name != "" else String(_base_item.id)
+
+
+## The base garment / hair mesh path to inspect + (in floating mode) preview.
+func _base_glb_path() -> String:
+	if _is_hair():
+		return CosmeticsCatalog.cosmetic_glb_path(_base_cosmetic) if _base_cosmetic != null else ""
+	return _base_item.mesh_paths[0] if (_base_item != null and not _base_item.mesh_paths.is_empty()) else ""
+
+
+## The base's already-saved dye map (so re-opening a variant restores its sliders).
+func _base_maps() -> Dictionary:
+	if _is_hair():
+		return _base_cosmetic.material_maps if _base_cosmetic != null else {}
+	return _base_item.material_maps if _base_item != null else {}
+
+
+func _base_fit_scale() -> float:
+	if _is_hair():
+		return _base_cosmetic.fit_scale if _base_cosmetic != null else 1.0
+	return _base_item.fit_scale if _base_item != null else 1.0
+
+
+func _base_skin_offset() -> float:
+	if not _is_hair() and _base_item != null and _base_item.skin_offset >= 0.0:
+		return _base_item.skin_offset
+	return DEFAULT_SKIN_OFFSET
 
 
 ## Inspects the base garment's surfaces, seeds default role assignment + swatch colours from its imported
@@ -481,7 +564,7 @@ func _inspect_and_seed() -> void:
 	_reset_finish()
 	# If the chosen base is itself a saved dye variant, restore its exact role / colour / finish so it's
 	# re-editable rather than re-seeded from the (undyed) imported materials.
-	var saved: Dictionary = ClothingDyer.read_dye(_base_item.material_maps)
+	var saved: Dictionary = ClothingDyer.read_dye(_base_maps())
 	if not (saved["roles"] as Dictionary).is_empty():
 		for k: Variant in saved["roles"]:
 			_roles[String(k)] = int(saved["roles"][k])
@@ -499,15 +582,15 @@ func _reset_finish() -> void:
 		_finish[key] = {"metallic": 0.0, "roughness": 1.0, "emission": Color.BLACK, "emission_energy": 0.0}
 
 
-## A standalone instance of the base garment's first mesh (for inspection + floating preview). res:// base
-## items load as a PackedScene.
+## A standalone instance of the base garment / hair mesh (for inspection + floating preview). Base items
+## (garment glbs and conformed hair glbs) are imported, so they load as a PackedScene.
 func _instance_garment() -> Node3D:
-	if _base_item == null or _base_item.mesh_paths.is_empty():
+	var path: String = _base_glb_path()
+	if path == "":
 		return null
-	var path: String = _base_item.mesh_paths[0]
 	var packed: PackedScene = load(path) as PackedScene
 	if packed == null:
-		push_warning("ClothingEditor: base garment '%s' did not load." % path)
+		push_warning("ClothingEditor: base mesh '%s' did not load." % path)
 		return null
 	return packed.instantiate() as Node3D
 
@@ -519,7 +602,7 @@ func _build_preview() -> void:
 		_preview_model.queue_free()
 	_preview_model = null
 	_floating_root = null
-	if _base_item == null:
+	if not _has_base():
 		return
 
 	if _mannequin_mode and _char_id != &"":
@@ -528,10 +611,19 @@ func _build_preview() -> void:
 		var entry: Dictionary = CharacterRoster.get_by_id(_char_id)
 		PlayerAvatar.build_entry(_preview_model, entry)
 		_world_root.add_child(_preview_model)
-		var cos: Dictionary = PlayerCharacter.get_cosmetics(_char_id)
-		PlayerAvatar.apply_cosmetics(_preview_model, cos)
-		PlayerAvatar.apply_body_shape(_preview_model, cos)
-		PlayerAvatar.apply_loadout(_preview_model, {OutfitDefinition.SLOT_ARMOR: String(_base_item.id)})
+		var cos: Dictionary = PlayerCharacter.get_cosmetics(_char_id).duplicate()
+		if _is_hair():
+			# Wear the base hairstyle, neutral (Natural) colour so the preview baseline is the undyed
+			# hair; the working dye is then painted on top by _repaint.
+			cos["hair"] = _base_cosmetic.id
+			cos["hair_color"] = 0
+			cos.erase("hair_color_hex")
+			PlayerAvatar.apply_cosmetics(_preview_model, cos)
+			PlayerAvatar.apply_body_shape(_preview_model, cos)
+		else:
+			PlayerAvatar.apply_cosmetics(_preview_model, cos)
+			PlayerAvatar.apply_body_shape(_preview_model, cos)
+			PlayerAvatar.apply_loadout(_preview_model, {OutfitDefinition.SLOT_ARMOR: String(_base_item.id)})
 	else:
 		_floating_root = _instance_garment()
 		if _floating_root != null:
@@ -543,14 +635,15 @@ func _build_preview() -> void:
 	_repaint()
 
 
-## The garment meshes to dye: in mannequin mode only the worn-outfit parts (name-prefixed by
-## HumanoidOutfit), so the body skin is never recoloured; in floating mode every mesh of the garment.
+## The meshes to dye: in mannequin mode only the worn garment parts (HumanoidOutfit prefix) or the worn
+## hair (Cosmetic_Hair prefix), so the body / skin is never recoloured; in floating mode every mesh.
 func _garment_meshes() -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
 	if _preview_model == null or not is_instance_valid(_preview_model):
 		return out
 	if _mannequin_mode:
-		for n: Node in _preview_model.find_children("%s*" % HumanoidOutfit.OUTFIT_PREFIX, "MeshInstance3D", true, false):
+		var pat: String = ("%sHair*" % HumanoidCosmetics.COSMETIC_PREFIX) if _is_hair() else ("%s*" % HumanoidOutfit.OUTFIT_PREFIX)
+		for n: Node in _preview_model.find_children(pat, "MeshInstance3D", true, false):
 			out.append(n as MeshInstance3D)
 	else:
 		if _preview_model is MeshInstance3D:
@@ -671,6 +764,15 @@ func _on_search_changed(text: String) -> void:
 	_populate_item_list(text)
 
 
+func _on_target_toggled(on: bool) -> void:
+	_target = TARGET_HAIR if on else TARGET_GARMENT
+	# Skin-offset is a garment-only knob (it insets the body under cloth) — hide it for hair.
+	if _offset_slider != null and _offset_slider.get_parent() != null:
+		(_offset_slider.get_parent() as Control).visible = not _is_hair()
+	_populate_item_list()
+	_select_first_base()
+
+
 func _on_mode_toggled(on: bool) -> void:
 	_mannequin_mode = on
 	_char_option.disabled = not on
@@ -760,6 +862,22 @@ func _build_variant_def(id: String) -> OutfitDefinition:
 func _on_save_core() -> void:
 	if not _ready_to_save():
 		return
+	if _is_hair():
+		_save_hair_core()
+	else:
+		_save_garment_core()
+
+
+func _on_save_mod() -> void:
+	if not _ready_to_save():
+		return
+	if _is_hair():
+		_save_hair_mod()
+	else:
+		_save_garment_mod()
+
+
+func _save_garment_core() -> void:
 	var id: String = _sanitized_id()
 	var item_path: String = CORE_ITEMS_DIR + id + ".tres"
 	var def_path: String = CORE_OUTFITS_DIR + id + ".tres"
@@ -775,14 +893,12 @@ func _on_save_core() -> void:
 
 	OutfitItemRegistry.reload()
 	OutfitRegistry.reload_core()
-	_items = OutfitItemRegistry.all_items()
+	_reload_bases()
 	_populate_item_list()
 	_set_status("Saved core variant '%s' → %s" % [_name.strip_edges(), item_path.get_file()], true)
 
 
-func _on_save_mod() -> void:
-	if not _ready_to_save():
-		return
+func _save_garment_mod() -> void:
 	var profile: Node = _profile()
 	if profile == null:
 		_set_status("No active profile — can't save a mod variant.", false)
@@ -792,18 +908,80 @@ func _on_save_mod() -> void:
 
 	var raw_id: String = _sanitized_id()
 	var entry: Dictionary = _variant_to_json(raw_id)
-	var all_outfits: Array = _load_existing_mod_outfits(dir)
+	var all_outfits: Array = _load_json_array(dir + "outfits.json")
 	all_outfits = all_outfits.filter(func(o: Dictionary) -> bool: return o.get("id", "") != raw_id)
 	all_outfits.append(entry)
 	_save_json_file(dir + "outfits.json", all_outfits)
-	_ensure_custom_manifest(dir)
+	_reload_custom_mod(dir)
+	_set_status("Saved mod variant '%s'." % _name.strip_edges(), true)
 
+
+# ── Hair variant saving ────────────────────────────────────────────────────────────────────────────
+
+## Builds a fresh hairstyle CosmeticItem variant under `id`, reusing the base hair's glb (`file`) and
+## provenance and carrying the working dye / scale.
+func _build_variant_cosmetic(id: String) -> CosmeticItem:
+	var ci := CosmeticItem.new()
+	ci.schema_version = CosmeticItem.SCHEMA_VERSION
+	ci.id = StringName(id)
+	ci.display_name = _name.strip_edges()
+	ci.category = CosmeticItem.CATEGORY_HAIR
+	ci.file = _base_cosmetic.file
+	ci.material_maps = _working_material_maps()
+	ci.fit_scale = _fit_scale
+	ci.license = _base_cosmetic.license
+	ci.author = _base_cosmetic.author
+	ci.source = _base_cosmetic.source
+	return ci
+
+
+func _save_hair_core() -> void:
+	var id: String = _sanitized_id()
+	var path: String = CORE_COSMETICS_DIR + id + ".tres"
+	DirAccess.make_dir_recursive_absolute(CORE_COSMETICS_DIR)
+	var err: int = ResourceSaver.save(_build_variant_cosmetic(id), path)
+	if err != OK:
+		_set_status("Save to core failed (error %d). Project files may be read-only." % err, false)
+		push_warning("ClothingEditor: hair save to core failed (error %d) for %s" % [err, id])
+		return
+	CosmeticsCatalog.reload()
+	_reload_bases()
+	_populate_item_list()
+	_set_status("Saved core hair variant '%s' → %s" % [_name.strip_edges(), path.get_file()], true)
+
+
+func _save_hair_mod() -> void:
+	var profile: Node = _profile()
+	if profile == null:
+		_set_status("No active profile — can't save a mod variant.", false)
+		return
+	var dir: String = profile.get_custom_cards_dir()
+	DirAccess.make_dir_recursive_absolute(dir)
+
+	var raw_id: String = _sanitized_id()
+	var entry: Dictionary = {
+		"id": raw_id,
+		"display_name": _name.strip_edges(),
+		"category": "hair",
+		"file": _base_cosmetic.file,
+		"fit_scale": _fit_scale,
+		"material_maps": _working_material_maps(),
+	}
+	var all_cosmetics: Array = _load_json_array(dir + "cosmetics.json")
+	all_cosmetics = all_cosmetics.filter(func(o: Dictionary) -> bool: return o.get("id", "") != raw_id)
+	all_cosmetics.append(entry)
+	_save_json_file(dir + "cosmetics.json", all_cosmetics)
+	_reload_custom_mod(dir)
+	_set_status("Saved mod hair variant '%s'." % _name.strip_edges(), true)
+
+
+## Rewrites the custom-content mod manifest if needed and hot-reloads it so a just-saved variant is live.
+func _reload_custom_mod(dir: String) -> void:
+	_ensure_custom_manifest(dir)
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
 		mod_loader.unregister_mod(CUSTOM_MOD_ID)
 		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
-
-	_set_status("Saved mod variant '%s'." % _name.strip_edges(), true)
 
 
 ## A conforming outfits.json entry: OutfitDefinition fields + `conforming`/material_maps so ModLoader
@@ -833,8 +1011,8 @@ func _variant_to_json(raw_id: String) -> Dictionary:
 
 
 func _ready_to_save() -> bool:
-	if _base_item == null:
-		_set_status("Pick a base garment first.", false)
+	if not _has_base():
+		_set_status("Pick a base %s first." % ("hairstyle" if _is_hair() else "garment"), false)
 		return false
 	if _name.strip_edges() == "":
 		_set_status("Enter a variant name before saving.", false)
@@ -858,8 +1036,9 @@ func _profile() -> Node:
 	return null
 
 
-func _load_existing_mod_outfits(dir: String) -> Array:
-	var path: String = dir + "outfits.json"
+## Reads a JSON file as an Array (empty when absent / malformed) — the mod content lists (outfits.json /
+## cosmetics.json) we append a variant to.
+func _load_json_array(path: String) -> Array:
 	if not FileAccess.file_exists(path):
 		return []
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
