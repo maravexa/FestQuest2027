@@ -284,13 +284,24 @@ def main():
                             "author": asset.get("author", ""), "source": asset.get("source", ""),
                             "pack": asset.get("pack", ""), "kind": c["dest"]})
 
-    # provenance (committed; raw staging is gitignored)
+    # provenance (committed; raw staging is gitignored). MERGE into the existing file (keyed by id) — a
+    # partial run (e.g. --only) must NOT clobber the credits of assets it didn't touch this time.
     cp = os.path.join(REPO, CREDITS)
     os.makedirs(os.path.dirname(cp), exist_ok=True)
+    merged = {}
+    if os.path.exists(cp):
+        try:
+            with open(cp) as f:
+                for e in json.load(f).get("assets", []):
+                    merged[e["id"]] = e
+        except (ValueError, OSError):
+            pass
+    for e in credits:
+        merged[e["id"]] = e
+    assets = sorted(merged.values(), key=lambda e: e["id"])
     with open(cp, "w") as f:
         json.dump({"note": "CC0 MakeHuman community assets imported into the Character Creator.",
-                   "license": "CC0", "count": len(credits),
-                   "assets": sorted(credits, key=lambda e: e["id"])}, f, indent=1)
+                   "license": "CC0", "count": len(assets), "assets": assets}, f, indent=1)
 
     log("done: %d registered, %d denied (curation), %d failed; provenance -> %s" % (
         len(registered), len(denied), len(failed), CREDITS))

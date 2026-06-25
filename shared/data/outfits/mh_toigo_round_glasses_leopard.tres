@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_toigo_round_glasses_leopard"
+display_name = "Toigo Round Glasses Leopard"
+description = "This is a pair of round glasses with gradient tint lenses. They were designed for adult female humans but will go on others with just a little scaling of the Y and/or X axes in edit mode. There are seven other colors available in the materials section. Glasses model Sarah is also wearing punkduck's Deathnote T-shirt."
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_toigo_round_glasses_leopard.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

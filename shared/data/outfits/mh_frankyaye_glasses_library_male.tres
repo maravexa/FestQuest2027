@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_frankyaye_glasses_library_male"
+display_name = "Glasses Library Male"
+description = "Glasses Library Male version All my Files in : https://onedrive.live.com/redir?resid=9F48D04CC76A8A6A 342&authkey= AJyHfUxNmFgt3d4&ithint=folder 2czip Known issue: Eyes and double transparency in front of it. Select the glasses after changing eyes. and the Glasses does not work with expretions I am not able to remove the wages in clothes as I know"
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_frankyaye_glasses_library_male.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

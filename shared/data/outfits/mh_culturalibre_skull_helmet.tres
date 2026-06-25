@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_culturalibre_skull_helmet"
+display_name = "Skull Helmet"
+description = "Fantastic prop for male model created by piacenti with CC-0 license.You can download the original from: https://opengameart.org/content/skull-prop.Thanks. Illustration with rigid vertex groups in blender."
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_culturalibre_skull_helmet.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_javherre_casco_caballero_templario_templar_knight_helmet"
+display_name = "Casco Caballero Templario Templar Knight Helmet"
+description = "Primer elemento de un kit de legendario caballero medieval. Orden de los templarios. First element of a legendary medieval knight kit. Templar order Note: textures are not applied from Blender. Can anybody help me."
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_javherre_casco_caballero_templario_templar_knight_helmet.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

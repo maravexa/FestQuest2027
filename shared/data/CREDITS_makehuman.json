@@ -1,1136 +1,1280 @@
 {
-	"note": "CC0 MakeHuman community assets imported into the Character Creator.",
-	"license": "CC0",
-	"count": 127,
-	"assets": [
-		{
-			"id": "mh_aethelraed_flapper_dress",
-			"display_name": "Aethelraed Flapper Dress",
-			"license": "CC0",
-			"author": "Aethelraed_Unraed",
-			"source": "http://www.makehumancommunity.org/node/581",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_aethelraed_unraed_cloche_hat",
-			"display_name": "Cloche Hat",
-			"license": "CC0",
-			"author": "Aethelraed_Unraed",
-			"source": "http://www.makehumancommunity.org/node/582",
-			"pack": "hats01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_cortu_cargo_pants",
-			"display_name": "Cargo Pants",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2798",
-			"pack": "pants01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_cortu_floppy_overknee_shoes",
-			"display_name": "Floppy Overknee Shoes",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2803",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_cortu_jeans_shorts",
-			"display_name": "Jeans Shorts",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2800",
-			"pack": "pants01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_cortu_shaggy_green_hair",
-			"display_name": "Shaggy Green Hair",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2811",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_cortu_short_messy_hair",
-			"display_name": "Short Messy Hair",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2809",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_cortu_straight_bangs",
-			"display_name": "Straight Bangs",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2810",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_cortu_strawberry_cloud_hair",
-			"display_name": "Strawberry Cloud Hair",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2808",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_cortu_t_bar",
-			"display_name": "T Bar",
-			"license": "CC0",
-			"author": "Cortu",
-			"source": "http://www.makehumancommunity.org/node/2801",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hair_01",
-			"display_name": "Hair 01",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2893",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_culturalibre_hair_02",
-			"display_name": "Hair 02",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2892",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_culturalibre_hair_05",
-			"display_name": "Hair 05",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2445",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_culturalibre_hair_06",
-			"display_name": "Hair 06",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2479",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_culturalibre_hero_boots_1",
-			"display_name": "Hero Boots 1",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2081",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_boots_2",
-			"display_name": "Hero Boots 2",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2132",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_boots_3",
-			"display_name": "Hero Boots 3",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2138",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_boots_4",
-			"display_name": "Hero Boots 4",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2167",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_boots_5",
-			"display_name": "Hero Boots 5",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2424",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_heroine_gloves_1",
-			"display_name": "Hero Heroine Gloves 1",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2074",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_heroine_gloves_2",
-			"display_name": "Hero Heroine Gloves 2",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2093",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_heroine_gloves_3",
-			"display_name": "Hero Heroine Gloves 3",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2193",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_heroine_gloves_4",
-			"display_name": "Hero Heroine Gloves 4",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2333",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_heroine_gloves_5",
-			"display_name": "Hero Heroine Gloves 5",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2401",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_heroine_boots_1",
-			"display_name": "Heroine Boots 1",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2155",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_heroine_boots_2",
-			"display_name": "Heroine Boots 2",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2181",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_heroine_boots_3",
-			"display_name": "Heroine Boots 3",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2187",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_male_boots",
-			"display_name": "Male Boots",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2548",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_elvs_crude_t_shirt_male",
-			"display_name": "Elvs Crude T Shirt Male",
-			"license": "CC0",
-			"author": "Elvaerwyn",
-			"source": "http://www.makehumancommunity.org/node/1416",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_elvs_double_mh_braid",
-			"display_name": "Elvs Double Mh Braid",
-			"license": "CC0",
-			"author": "Elvaerwyn",
-			"source": "http://www.makehumancommunity.org/node/1336",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_elvs_french_braid_variation",
-			"display_name": "Elvs French Braid Variation",
-			"license": "CC0",
-			"author": "Elvaerwyn",
-			"source": "http://www.makehumancommunity.org/node/1335",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_elvs_reverse_french_braid_bun",
-			"display_name": "Elvs Reverse French Braid Bun",
-			"license": "CC0",
-			"author": "Elvaerwyn",
-			"source": "http://www.makehumancommunity.org/node/1337",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_elvs_unkempt_french_braid",
-			"display_name": "Elvs Unkempt French Braid",
-			"license": "CC0",
-			"author": "Elvaerwyn",
-			"source": "http://www.makehumancommunity.org/node/1334",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_faydaen_hair_1",
-			"display_name": "Hair 1",
-			"license": "CC0",
-			"author": "Faydaen",
-			"source": "http://www.makehumancommunity.org/node/2667",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_frankyaye_mini_skirt_01",
-			"display_name": "Mini Skirt 01",
-			"license": "CC0",
-			"author": "frankyaye",
-			"source": "http://www.makehumancommunity.org/node/129",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_frankyaye_mini_skirt_02",
-			"display_name": "Mini Skirt 02",
-			"license": "CC0",
-			"author": "frankyaye",
-			"source": "http://www.makehumancommunity.org/node/131",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_grinsegold_female_pirate_boots",
-			"display_name": "Female Pirate Boots",
-			"license": "CC0",
-			"author": "grinsegold",
-			"source": "http://www.makehumancommunity.org/node/211",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_grinsegold_uncle_joshis_hat",
-			"display_name": "Uncle Joshis Hat",
-			"license": "CC0",
-			"author": "grinsegold",
-			"source": "http://www.makehumancommunity.org/node/193",
-			"pack": "hats01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_joepal_crude_t_shirt_female",
-			"display_name": "Joepal Crude T Shirt Female",
-			"license": "CC0",
-			"author": "Joel Palmius",
-			"source": "http://www.makehumancommunity.org/node/894",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_joepal_xmas_cap",
-			"display_name": "Joepal Xmas Cap",
-			"license": "CC0",
-			"author": "Joel Palmius",
-			"source": "http://www.makehumancommunity.org/node/520",
-			"pack": "hats01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_jujube_bag_on_head",
-			"display_name": "Bag On Head",
-			"license": "CC0",
-			"author": "jujube",
-			"source": "http://www.makehumancommunity.org/node/578",
-			"pack": "hats01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_jujube_newsboy_cap",
-			"display_name": "Newsboy Cap",
-			"license": "CC0",
-			"author": "jujube",
-			"source": "http://www.makehumancommunity.org/node/78",
-			"pack": "hats01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_learning_mma_fighting_gloves",
-			"display_name": "Mma Fighting Gloves",
-			"license": "CC0",
-			"author": "learning",
-			"source": "http://www.makehumancommunity.org/node/95",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_littleright_bobcut_hair",
-			"display_name": "Bobcut Hair",
-			"license": "CC0",
-			"author": "littleright",
-			"source": "http://www.makehumancommunity.org/node/936",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_mindfront_kimono",
-			"display_name": "Kimono",
-			"license": "CC0",
-			"author": "Mindfront",
-			"source": "http://www.makehumancommunity.org/node/3171",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_namuhekam_male_polo_shirt",
-			"display_name": "Male Polo Shirt",
-			"license": "CC0",
-			"author": "namuhekam",
-			"source": "http://www.makehumancommunity.org/node/2909",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_rehmanpolanski_hair_bun_brown",
-			"display_name": "Hair Bun Brown",
-			"license": "CC0",
-			"author": "RehmanPolanski",
-			"source": "http://www.makehumancommunity.org/node/2477",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_scailman_gogo_platform_boots",
-			"display_name": "Gogo Platform Boots",
-			"license": "CC0",
-			"author": "scailman",
-			"source": "http://www.makehumancommunity.org/node/1467",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_scailman_semitransparent_water_boots",
-			"display_name": "Semitransparent Water Boots",
-			"license": "CC0",
-			"author": "scailman",
-			"source": "http://www.makehumancommunity.org/node/1778",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_skalldyrssuppe_tube_top_funky_colors",
-			"display_name": "Tube Top Funky Colors",
-			"license": "CC0",
-			"author": "skalldyrssuppe",
-			"source": "http://www.makehumancommunity.org/node/975",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_sonntag78_blond_with_headband",
-			"display_name": "Blond With Headband",
-			"license": "CC0",
-			"author": "sonntag78",
-			"source": "http://www.makehumancommunity.org/node/207",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_sonntag78_junglebook_hair",
-			"display_name": "Junglebook Hair",
-			"license": "CC0",
-			"author": "sonntag78",
-			"source": "http://www.makehumancommunity.org/node/174",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_ankle_boots_female",
-			"display_name": "Toigo Ankle Boots Female",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1738",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_ankle_boots_male",
-			"display_name": "Toigo Ankle Boots Male",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1743",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_ballet_flats",
-			"display_name": "Toigo Ballet Flats",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1734",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_ballet_flats_with_bows",
-			"display_name": "Toigo Ballet Flats With Bows",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1735",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_ballet_flats_with_flowers",
-			"display_name": "Toigo Ballet Flats With Flowers",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1736",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_basic_tucked_t_shirt",
-			"display_name": "Toigo Basic Tucked T Shirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1203",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_blunt_bob",
-			"display_name": "Toigo Blunt Bob",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1669",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_blunt_bob_with_bangs",
-			"display_name": "Toigo Blunt Bob With Bangs",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1681",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_bodice_dress_with_lace_ruffle_skirt",
-			"display_name": "Toigo Bodice Dress With Lace Ruffle Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1706",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_bodice_style_top",
-			"display_name": "Toigo Bodice Style Top",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1667",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_camisole_dress_with_full_skirt",
-			"display_name": "Toigo Camisole Dress With Full Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1730",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_camisole_top",
-			"display_name": "Toigo Camisole Top",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1726",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_curled_under_bob",
-			"display_name": "Toigo Curled Under Bob",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1677",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_curled_under_bob_with_bangs",
-			"display_name": "Toigo Curled Under Bob With Bangs",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1689",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_cut_out_dress",
-			"display_name": "Toigo Cut Out Dress",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1704",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_dress_with_tiered_skirt",
-			"display_name": "Toigo Dress With Tiered Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1640",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_fisherman_sweater",
-			"display_name": "Toigo Fisherman Sweater",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1187",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_flats",
-			"display_name": "Toigo Flats",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1117",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_gloves_long",
-			"display_name": "Toigo Gloves Long",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1850",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_gloves_medium",
-			"display_name": "Toigo Gloves Medium",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1851",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_gloves_short",
-			"display_name": "Toigo Gloves Short",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1852",
-			"pack": "gloves01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_halter_dress_knee_length",
-			"display_name": "Toigo Halter Dress Knee Length",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1853",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_halter_dress_midi",
-			"display_name": "Toigo Halter Dress Midi",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1854",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_halter_dress_with_fluted_skirt",
-			"display_name": "Toigo Halter Dress With Fluted Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1855",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_harem_pants",
-			"display_name": "Toigo Harem Pants",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1728",
-			"pack": "pants01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_inverted_bob",
-			"display_name": "Toigo Inverted Bob",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1673",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_inverted_bob_with_bangs",
-			"display_name": "Toigo Inverted Bob With Bangs",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1685",
-			"pack": "hair01",
-			"kind": "cosmetic"
-		},
-		{
-			"id": "mh_toigo_keyhole_neck_dress",
-			"display_name": "Toigo Keyhole Neck Dress",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1613",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_keyhole_tank_top",
-			"display_name": "Toigo Keyhole Tank Top",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1606",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_long_full_skirt",
-			"display_name": "Toigo Long Full Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1727",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_mj_cloth_shoes",
-			"display_name": "Toigo Mj Cloth Shoes",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1700",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_shift_dress",
-			"display_name": "Toigo Shift Dress",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1724",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_skirt_with_lace_ruffle",
-			"display_name": "Toigo Skirt With Lace Ruffle",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1731",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_stiletto_booties",
-			"display_name": "Toigo Stiletto Booties",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1694",
-			"pack": "shoes01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_strapless_ruffle_top_dress",
-			"display_name": "Toigo Strapless Ruffle Top Dress",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1705",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_tiered_mini_skirt",
-			"display_name": "Toigo Tiered Mini Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1668",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_tiered_skirt",
-			"display_name": "Toigo Tiered Skirt",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1641",
-			"pack": "skirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_turtleneck_halter_top",
-			"display_name": "Toigo Turtleneck Halter Top",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1642",
-			"pack": "shirts01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_toigo_wool_pants",
-			"display_name": "Toigo Wool Pants",
-			"license": "CC0",
-			"author": "MargaretToigo",
-			"source": "http://www.makehumancommunity.org/node/1194",
-			"pack": "pants01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_wdg_mycenaean_tunic",
-			"display_name": "Mycenaean Tunic",
-			"license": "CC0",
-			"author": "WDG",
-			"source": "http://www.makehumancommunity.org/node/1763",
-			"pack": "dress01",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_brow_eyebrows_01",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_02",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_03",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_04",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_05",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_06",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_07",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_08",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_09",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_10",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_11",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_12",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_13",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_brow_eyebrows_14",
-			"type": "brow",
-			"license": "CC0",
-			"author": "Mindfront",
-			"pack": "eyebrows01",
-			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
-		},
-		{
-			"id": "mh_culturalibre_hero_suit_1",
-			"display_name": "Hero Suit 1",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2061",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_suit_2",
-			"display_name": "Hero Suit 2",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2292",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_hero_suit_3",
-			"display_name": "Hero Suit 3",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2308",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_culturalibre_heroine_suit_2",
-			"display_name": "Heroine Suit 2",
-			"license": "CC0",
-			"author": "culturalibre",
-			"source": "http://www.makehumancommunity.org/node/2317",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_donitz_monk_robe",
-			"display_name": "Monk Robe",
-			"license": "CC0",
-			"author": "Donitz",
-			"source": "http://www.makehumancommunity.org/node/3238",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_donitz_monk_robe_hood",
-			"display_name": "Monk Robe Hood",
-			"license": "CC0",
-			"author": "Donitz",
-			"source": "http://www.makehumancommunity.org/node/3235",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_donitz_monk_robe_hood_down",
-			"display_name": "Monk Robe Hood Down",
-			"license": "CC0",
-			"author": "Donitz",
-			"source": "http://www.makehumancommunity.org/node/3236",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_donitz_monk_robe_hood_off",
-			"display_name": "Monk Robe Hood Off",
-			"license": "CC0",
-			"author": "Donitz",
-			"source": "http://www.makehumancommunity.org/node/3237",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_green_tomato_rei_ayanami",
-			"display_name": "Rei Ayanami",
-			"license": "CC0",
-			"author": "green_tomato",
-			"source": "http://www.makehumancommunity.org/node/3239",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_green_tomato_yoko_tsuno",
-			"display_name": "Yoko Tsuno",
-			"license": "CC0",
-			"author": "green_tomato",
-			"source": "http://www.makehumancommunity.org/node/3228",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_joachip_cyborg_suit",
-			"display_name": "Cyborg Suit",
-			"license": "CC0",
-			"author": "joachip",
-			"source": "http://www.makehumancommunity.org/node/3204",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_matcreator_mc_bodysuit_2021",
-			"display_name": "Mc Bodysuit 2021",
-			"license": "CC0",
-			"author": "MatCreator",
-			"source": "http://www.makehumancommunity.org/node/2879",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_matcreator_mc_scifi_armor_guardian",
-			"display_name": "Mc Scifi Armor Guardian",
-			"license": "CC0",
-			"author": "MatCreator",
-			"source": "http://www.makehumancommunity.org/node/2880",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_matcreator_mc_scifi_armor_helios",
-			"display_name": "Mc Scifi Armor Helios",
-			"license": "CC0",
-			"author": "MatCreator",
-			"source": "http://www.makehumancommunity.org/node/2881",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_matcreator_mc_scifi_armor_jupiter7",
-			"display_name": "Mc Scifi Armor Jupiter7",
-			"license": "CC0",
-			"author": "MatCreator",
-			"source": "http://www.makehumancommunity.org/node/2882",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_matcreator_mc_skinsuit_2022",
-			"display_name": "Mc Skinsuit 2022",
-			"license": "CC0",
-			"author": "MatCreator",
-			"source": "http://www.makehumancommunity.org/node/2991",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_rehmanpolanski_viking_boots",
-			"display_name": "Viking Boots",
-			"license": "CC0",
-			"author": "RehmanPolanski",
-			"source": "http://www.makehumancommunity.org/node/2619",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_rehmanpolanski_viking_pants",
-			"display_name": "Viking Pants",
-			"license": "CC0",
-			"author": "RehmanPolanski",
-			"source": "http://www.makehumancommunity.org/node/2618",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_rehmanpolanski_viking_tunic",
-			"display_name": "Viking Tunic",
-			"license": "CC0",
-			"author": "RehmanPolanski",
-			"source": "http://www.makehumancommunity.org/node/2617",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_slayer227_spider_gwen",
-			"display_name": "Spider Gwen",
-			"license": "CC0",
-			"author": "Slayer227",
-			"source": "http://www.makehumancommunity.org/node/2977",
-			"pack": "suits02",
-			"kind": "outfit"
-		},
-		{
-			"id": "mh_thegreatengineer_galactic_warrior_uniform",
-			"display_name": "Galactic Warrior Uniform",
-			"license": "CC0",
-			"author": "TheGreatEngineer",
-			"source": "http://www.makehumancommunity.org/node/2884",
-			"pack": "suits02",
-			"kind": "outfit"
-		}
-	]
+ "note": "CC0 MakeHuman community assets imported into the Character Creator.",
+ "license": "CC0",
+ "count": 143,
+ "assets": [
+  {
+   "id": "mh_aethelraed_flapper_dress",
+   "display_name": "Aethelraed Flapper Dress",
+   "license": "CC0",
+   "author": "Aethelraed_Unraed",
+   "source": "http://www.makehumancommunity.org/node/581",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_aethelraed_unraed_cloche_hat",
+   "display_name": "Cloche Hat",
+   "license": "CC0",
+   "author": "Aethelraed_Unraed",
+   "source": "http://www.makehumancommunity.org/node/582",
+   "pack": "hats01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_brow_eyebrows_01",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_02",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_03",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_04",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_05",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_06",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_07",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_08",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_09",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_10",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_11",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_12",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_13",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_brow_eyebrows_14",
+   "type": "brow",
+   "license": "CC0",
+   "author": "Mindfront",
+   "pack": "eyebrows01",
+   "source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+  },
+  {
+   "id": "mh_cortu_cargo_pants",
+   "display_name": "Cargo Pants",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2798",
+   "pack": "pants01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_cortu_floppy_overknee_shoes",
+   "display_name": "Floppy Overknee Shoes",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2803",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_cortu_jeans_shorts",
+   "display_name": "Jeans Shorts",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2800",
+   "pack": "pants01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_cortu_shaggy_green_hair",
+   "display_name": "Shaggy Green Hair",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2811",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_cortu_short_messy_hair",
+   "display_name": "Short Messy Hair",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2809",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_cortu_straight_bangs",
+   "display_name": "Straight Bangs",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2810",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_cortu_strawberry_cloud_hair",
+   "display_name": "Strawberry Cloud Hair",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2808",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_cortu_t_bar",
+   "display_name": "T Bar",
+   "license": "CC0",
+   "author": "Cortu",
+   "source": "http://www.makehumancommunity.org/node/2801",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_doc_ock_glasses",
+   "display_name": "Doc Ock Glasses",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2378",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hair_01",
+   "display_name": "Hair 01",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2893",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_culturalibre_hair_02",
+   "display_name": "Hair 02",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2892",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_culturalibre_hair_05",
+   "display_name": "Hair 05",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2445",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_culturalibre_hair_06",
+   "display_name": "Hair 06",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2479",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_culturalibre_hero_boots_1",
+   "display_name": "Hero Boots 1",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2081",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_boots_2",
+   "display_name": "Hero Boots 2",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2132",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_boots_3",
+   "display_name": "Hero Boots 3",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2138",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_boots_4",
+   "display_name": "Hero Boots 4",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2167",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_boots_5",
+   "display_name": "Hero Boots 5",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2424",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_heroine_gloves_1",
+   "display_name": "Hero Heroine Gloves 1",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2074",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_heroine_gloves_2",
+   "display_name": "Hero Heroine Gloves 2",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2093",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_heroine_gloves_3",
+   "display_name": "Hero Heroine Gloves 3",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2193",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_heroine_gloves_4",
+   "display_name": "Hero Heroine Gloves 4",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2333",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_heroine_gloves_5",
+   "display_name": "Hero Heroine Gloves 5",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2401",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_suit_1",
+   "display_name": "Hero Suit 1",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2061",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_suit_2",
+   "display_name": "Hero Suit 2",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2292",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_hero_suit_3",
+   "display_name": "Hero Suit 3",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2308",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_heroine_boots_1",
+   "display_name": "Heroine Boots 1",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2155",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_heroine_boots_2",
+   "display_name": "Heroine Boots 2",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2181",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_heroine_boots_3",
+   "display_name": "Heroine Boots 3",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2187",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_heroine_suit_2",
+   "display_name": "Heroine Suit 2",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2317",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_male_boots",
+   "display_name": "Male Boots",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2548",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_motorcycle_helmet",
+   "display_name": "Motorcycle Helmet",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2025",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_skull_helmet",
+   "display_name": "Skull Helmet",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2349",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_culturalibre_warrior_helmet",
+   "display_name": "Warrior Helmet",
+   "license": "CC0",
+   "author": "culturalibre",
+   "source": "http://www.makehumancommunity.org/node/2351",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_donitz_monk_robe",
+   "display_name": "Monk Robe",
+   "license": "CC0",
+   "author": "Donitz",
+   "source": "http://www.makehumancommunity.org/node/3238",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_donitz_monk_robe_hood",
+   "display_name": "Monk Robe Hood",
+   "license": "CC0",
+   "author": "Donitz",
+   "source": "http://www.makehumancommunity.org/node/3235",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_donitz_monk_robe_hood_down",
+   "display_name": "Monk Robe Hood Down",
+   "license": "CC0",
+   "author": "Donitz",
+   "source": "http://www.makehumancommunity.org/node/3236",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_donitz_monk_robe_hood_off",
+   "display_name": "Monk Robe Hood Off",
+   "license": "CC0",
+   "author": "Donitz",
+   "source": "http://www.makehumancommunity.org/node/3237",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_elvs_crude_t_shirt_male",
+   "display_name": "Elvs Crude T Shirt Male",
+   "license": "CC0",
+   "author": "Elvaerwyn",
+   "source": "http://www.makehumancommunity.org/node/1416",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_elvs_double_mh_braid",
+   "display_name": "Elvs Double Mh Braid",
+   "license": "CC0",
+   "author": "Elvaerwyn",
+   "source": "http://www.makehumancommunity.org/node/1336",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_elvs_french_braid_variation",
+   "display_name": "Elvs French Braid Variation",
+   "license": "CC0",
+   "author": "Elvaerwyn",
+   "source": "http://www.makehumancommunity.org/node/1335",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_elvs_reverse_french_braid_bun",
+   "display_name": "Elvs Reverse French Braid Bun",
+   "license": "CC0",
+   "author": "Elvaerwyn",
+   "source": "http://www.makehumancommunity.org/node/1337",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_elvs_unkempt_french_braid",
+   "display_name": "Elvs Unkempt French Braid",
+   "license": "CC0",
+   "author": "Elvaerwyn",
+   "source": "http://www.makehumancommunity.org/node/1334",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_ews_3d_glasses",
+   "display_name": "3d Glasses",
+   "license": "CC0",
+   "author": "EWS",
+   "source": "http://www.makehumancommunity.org/node/1233",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_faydaen_hair_1",
+   "display_name": "Hair 1",
+   "license": "CC0",
+   "author": "Faydaen",
+   "source": "http://www.makehumancommunity.org/node/2667",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_frankyaye_glasses_library_male",
+   "display_name": "Glasses Library Male",
+   "license": "CC0",
+   "author": "frankyaye",
+   "source": "http://www.makehumancommunity.org/node/153",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_frankyaye_mini_skirt_01",
+   "display_name": "Mini Skirt 01",
+   "license": "CC0",
+   "author": "frankyaye",
+   "source": "http://www.makehumancommunity.org/node/129",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_frankyaye_mini_skirt_02",
+   "display_name": "Mini Skirt 02",
+   "license": "CC0",
+   "author": "frankyaye",
+   "source": "http://www.makehumancommunity.org/node/131",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_green_tomato_rei_ayanami",
+   "display_name": "Rei Ayanami",
+   "license": "CC0",
+   "author": "green_tomato",
+   "source": "http://www.makehumancommunity.org/node/3239",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_green_tomato_yoko_tsuno",
+   "display_name": "Yoko Tsuno",
+   "license": "CC0",
+   "author": "green_tomato",
+   "source": "http://www.makehumancommunity.org/node/3228",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_grinsegold_corinthian_helmet",
+   "display_name": "Corinthian Helmet",
+   "license": "CC0",
+   "author": "grinsegold",
+   "source": "http://www.makehumancommunity.org/node/667",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_grinsegold_female_pirate_boots",
+   "display_name": "Female Pirate Boots",
+   "license": "CC0",
+   "author": "grinsegold",
+   "source": "http://www.makehumancommunity.org/node/211",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_grinsegold_uncle_joshis_hat",
+   "display_name": "Uncle Joshis Hat",
+   "license": "CC0",
+   "author": "grinsegold",
+   "source": "http://www.makehumancommunity.org/node/193",
+   "pack": "hats01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_javherre_casco_caballero_templario_templar_knight_helmet",
+   "display_name": "Casco Caballero Templario Templar Knight Helmet",
+   "license": "CC0",
+   "author": "javherre",
+   "source": "http://www.makehumancommunity.org/node/2014",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_joachip_cyborg_suit",
+   "display_name": "Cyborg Suit",
+   "license": "CC0",
+   "author": "joachip",
+   "source": "http://www.makehumancommunity.org/node/3204",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_joepal_crude_t_shirt_female",
+   "display_name": "Joepal Crude T Shirt Female",
+   "license": "CC0",
+   "author": "Joel Palmius",
+   "source": "http://www.makehumancommunity.org/node/894",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_joepal_xmas_cap",
+   "display_name": "Joepal Xmas Cap",
+   "license": "CC0",
+   "author": "Joel Palmius",
+   "source": "http://www.makehumancommunity.org/node/520",
+   "pack": "hats01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_jujube_bag_on_head",
+   "display_name": "Bag On Head",
+   "license": "CC0",
+   "author": "jujube",
+   "source": "http://www.makehumancommunity.org/node/578",
+   "pack": "hats01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_jujube_newsboy_cap",
+   "display_name": "Newsboy Cap",
+   "license": "CC0",
+   "author": "jujube",
+   "source": "http://www.makehumancommunity.org/node/78",
+   "pack": "hats01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_kwnet_at_optical_glasses",
+   "display_name": "Optical Glasses",
+   "license": "CC0",
+   "author": "kwnet_at",
+   "source": "http://www.makehumancommunity.org/node/928",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_learning_mma_fighting_gloves",
+   "display_name": "Mma Fighting Gloves",
+   "license": "CC0",
+   "author": "learning",
+   "source": "http://www.makehumancommunity.org/node/95",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_littleright_bobcut_hair",
+   "display_name": "Bobcut Hair",
+   "license": "CC0",
+   "author": "littleright",
+   "source": "http://www.makehumancommunity.org/node/936",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_matcreator_mc_bodysuit_2021",
+   "display_name": "Mc Bodysuit 2021",
+   "license": "CC0",
+   "author": "MatCreator",
+   "source": "http://www.makehumancommunity.org/node/2879",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_matcreator_mc_scifi_armor_guardian",
+   "display_name": "Mc Scifi Armor Guardian",
+   "license": "CC0",
+   "author": "MatCreator",
+   "source": "http://www.makehumancommunity.org/node/2880",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_matcreator_mc_scifi_armor_helios",
+   "display_name": "Mc Scifi Armor Helios",
+   "license": "CC0",
+   "author": "MatCreator",
+   "source": "http://www.makehumancommunity.org/node/2881",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_matcreator_mc_scifi_armor_jupiter7",
+   "display_name": "Mc Scifi Armor Jupiter7",
+   "license": "CC0",
+   "author": "MatCreator",
+   "source": "http://www.makehumancommunity.org/node/2882",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_matcreator_mc_skinsuit_2022",
+   "display_name": "Mc Skinsuit 2022",
+   "license": "CC0",
+   "author": "MatCreator",
+   "source": "http://www.makehumancommunity.org/node/2991",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_mindfront_kimono",
+   "display_name": "Kimono",
+   "license": "CC0",
+   "author": "Mindfront",
+   "source": "http://www.makehumancommunity.org/node/3171",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_mrgreaterthan_m1_helmet",
+   "display_name": "M1 Helmet",
+   "license": "CC0",
+   "author": "MrGreaterThan",
+   "source": "http://www.makehumancommunity.org/node/2697",
+   "pack": "hats02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_namuhekam_male_polo_shirt",
+   "display_name": "Male Polo Shirt",
+   "license": "CC0",
+   "author": "namuhekam",
+   "source": "http://www.makehumancommunity.org/node/2909",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_rehmanpolanski_hair_bun_brown",
+   "display_name": "Hair Bun Brown",
+   "license": "CC0",
+   "author": "RehmanPolanski",
+   "source": "http://www.makehumancommunity.org/node/2477",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_rehmanpolanski_viking_boots",
+   "display_name": "Viking Boots",
+   "license": "CC0",
+   "author": "RehmanPolanski",
+   "source": "http://www.makehumancommunity.org/node/2619",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_rehmanpolanski_viking_pants",
+   "display_name": "Viking Pants",
+   "license": "CC0",
+   "author": "RehmanPolanski",
+   "source": "http://www.makehumancommunity.org/node/2618",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_rehmanpolanski_viking_tunic",
+   "display_name": "Viking Tunic",
+   "license": "CC0",
+   "author": "RehmanPolanski",
+   "source": "http://www.makehumancommunity.org/node/2617",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_scailman_gogo_platform_boots",
+   "display_name": "Gogo Platform Boots",
+   "license": "CC0",
+   "author": "scailman",
+   "source": "http://www.makehumancommunity.org/node/1467",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_scailman_semitransparent_water_boots",
+   "display_name": "Semitransparent Water Boots",
+   "license": "CC0",
+   "author": "scailman",
+   "source": "http://www.makehumancommunity.org/node/1778",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_skalldyrssuppe_tube_top_funky_colors",
+   "display_name": "Tube Top Funky Colors",
+   "license": "CC0",
+   "author": "skalldyrssuppe",
+   "source": "http://www.makehumancommunity.org/node/975",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_slayer227_spider_gwen",
+   "display_name": "Spider Gwen",
+   "license": "CC0",
+   "author": "Slayer227",
+   "source": "http://www.makehumancommunity.org/node/2977",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_sonntag78_blond_with_headband",
+   "display_name": "Blond With Headband",
+   "license": "CC0",
+   "author": "sonntag78",
+   "source": "http://www.makehumancommunity.org/node/207",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_sonntag78_junglebook_hair",
+   "display_name": "Junglebook Hair",
+   "license": "CC0",
+   "author": "sonntag78",
+   "source": "http://www.makehumancommunity.org/node/174",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_spamrakuen_sagerfrogs_glasses_01",
+   "display_name": "Sagerfrogs Glasses 01",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "source": "http://www.makehumancommunity.org/node/3331",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_spamrakuen_sagerfrogs_glasses_02",
+   "display_name": "Sagerfrogs Glasses 02",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "source": "http://www.makehumancommunity.org/node/3332",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_spamrakuen_sagerfrogs_glasses_03",
+   "display_name": "Sagerfrogs Glasses 03",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "source": "http://www.makehumancommunity.org/node/3333",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_spamrakuen_sagerfrogs_glasses_04",
+   "display_name": "Sagerfrogs Glasses 04",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "source": "http://www.makehumancommunity.org/node/3334",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_spamrakuen_tbm_glasses_frames_01",
+   "display_name": "Tbm Glasses Frames 01",
+   "license": "CC0",
+   "author": "spamrakuen",
+   "source": "http://www.makehumancommunity.org/node/3330",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_thegreatengineer_galactic_warrior_uniform",
+   "display_name": "Galactic Warrior Uniform",
+   "license": "CC0",
+   "author": "TheGreatEngineer",
+   "source": "http://www.makehumancommunity.org/node/2884",
+   "pack": "suits02",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_ankle_boots_female",
+   "display_name": "Toigo Ankle Boots Female",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1738",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_ankle_boots_male",
+   "display_name": "Toigo Ankle Boots Male",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1743",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_ballet_flats",
+   "display_name": "Toigo Ballet Flats",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1734",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_ballet_flats_with_bows",
+   "display_name": "Toigo Ballet Flats With Bows",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1735",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_ballet_flats_with_flowers",
+   "display_name": "Toigo Ballet Flats With Flowers",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1736",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_basic_tucked_t_shirt",
+   "display_name": "Toigo Basic Tucked T Shirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1203",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_blunt_bob",
+   "display_name": "Toigo Blunt Bob",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1669",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_blunt_bob_with_bangs",
+   "display_name": "Toigo Blunt Bob With Bangs",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1681",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_bodice_dress_with_lace_ruffle_skirt",
+   "display_name": "Toigo Bodice Dress With Lace Ruffle Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1706",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_bodice_style_top",
+   "display_name": "Toigo Bodice Style Top",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1667",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_camisole_dress_with_full_skirt",
+   "display_name": "Toigo Camisole Dress With Full Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1730",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_camisole_top",
+   "display_name": "Toigo Camisole Top",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1726",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_curled_under_bob",
+   "display_name": "Toigo Curled Under Bob",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1677",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_curled_under_bob_with_bangs",
+   "display_name": "Toigo Curled Under Bob With Bangs",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1689",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_cut_out_dress",
+   "display_name": "Toigo Cut Out Dress",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1704",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_dress_with_tiered_skirt",
+   "display_name": "Toigo Dress With Tiered Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1640",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_fisherman_sweater",
+   "display_name": "Toigo Fisherman Sweater",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1187",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_flats",
+   "display_name": "Toigo Flats",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1117",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_gloves_long",
+   "display_name": "Toigo Gloves Long",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1850",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_gloves_medium",
+   "display_name": "Toigo Gloves Medium",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1851",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_gloves_short",
+   "display_name": "Toigo Gloves Short",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1852",
+   "pack": "gloves01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_halter_dress_knee_length",
+   "display_name": "Toigo Halter Dress Knee Length",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1853",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_halter_dress_midi",
+   "display_name": "Toigo Halter Dress Midi",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1854",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_halter_dress_with_fluted_skirt",
+   "display_name": "Toigo Halter Dress With Fluted Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1855",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_harem_pants",
+   "display_name": "Toigo Harem Pants",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1728",
+   "pack": "pants01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_inverted_bob",
+   "display_name": "Toigo Inverted Bob",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1673",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_inverted_bob_with_bangs",
+   "display_name": "Toigo Inverted Bob With Bangs",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1685",
+   "pack": "hair01",
+   "kind": "cosmetic"
+  },
+  {
+   "id": "mh_toigo_keyhole_neck_dress",
+   "display_name": "Toigo Keyhole Neck Dress",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1613",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_keyhole_tank_top",
+   "display_name": "Toigo Keyhole Tank Top",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1606",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_long_full_skirt",
+   "display_name": "Toigo Long Full Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1727",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_mj_cloth_shoes",
+   "display_name": "Toigo Mj Cloth Shoes",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1700",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_round_glasses_leopard",
+   "display_name": "Toigo Round Glasses Leopard",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1070",
+   "pack": "glasses01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_shift_dress",
+   "display_name": "Toigo Shift Dress",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1724",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_skirt_with_lace_ruffle",
+   "display_name": "Toigo Skirt With Lace Ruffle",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1731",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_stiletto_booties",
+   "display_name": "Toigo Stiletto Booties",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1694",
+   "pack": "shoes01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_strapless_ruffle_top_dress",
+   "display_name": "Toigo Strapless Ruffle Top Dress",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1705",
+   "pack": "dress01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_tiered_mini_skirt",
+   "display_name": "Toigo Tiered Mini Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1668",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_tiered_skirt",
+   "display_name": "Toigo Tiered Skirt",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1641",
+   "pack": "skirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_turtleneck_halter_top",
+   "display_name": "Toigo Turtleneck Halter Top",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1642",
+   "pack": "shirts01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_toigo_wool_pants",
+   "display_name": "Toigo Wool Pants",
+   "license": "CC0",
+   "author": "MargaretToigo",
+   "source": "http://www.makehumancommunity.org/node/1194",
+   "pack": "pants01",
+   "kind": "outfit"
+  },
+  {
+   "id": "mh_wdg_mycenaean_tunic",
+   "display_name": "Mycenaean Tunic",
+   "license": "CC0",
+   "author": "WDG",
+   "source": "http://www.makehumancommunity.org/node/1763",
+   "pack": "dress01",
+   "kind": "outfit"
+  }
+ ]
 }

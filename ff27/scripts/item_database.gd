@@ -939,6 +939,15 @@ const ITEMS: Dictionary = {
 		"stackable": false,
 		"max_stack": 1
 	},
+	"mage_staff": {
+		"name": "Mage Staff",
+		"category": Category.EQUIPMENT,
+		"rarity": Rarity.RARE,
+		"description": "A gnarled wooden staff crowned with a glowing blue crystal. Held in the right hand.",
+		"value": 220,
+		"stackable": false,
+		"max_stack": 1
+	},
 	"maras_amulet": {
 		"name": "Mara's Amulet",
 		"category": Category.EQUIPMENT,

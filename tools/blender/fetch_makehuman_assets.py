@@ -75,6 +75,9 @@ PACKS = {
     "shoes03":     {"type": "Clothes",   "dest": "outfit", "slots": "feet",           "hide": "feet"},
     "gloves01":    {"type": "Clothes",   "dest": "outfit", "slots": "hands",          "hide": "hands"},
     "hats01":      {"type": "Clothes",   "dest": "outfit", "slots": "head",           "hide": ""},
+    "hats02":      {"type": "Clothes",   "dest": "outfit", "slots": "head",           "hide": ""},
+    # Glasses registered as head/HELMET-slot items too (per design — no separate eyewear slot overworld).
+    "glasses01":   {"type": "Clothes",   "dest": "outfit", "slots": "head",           "hide": ""},
     # Full-body SUITS (top + bottom). Most assets occupy body+arms+legs and hide torso+legs; a handful of
     # exceptions (viking pants/boots, monk hoods) are re-slotted per-asset at registration time.
     "suits02":     {"type": "Clothes",   "dest": "outfit", "slots": "body,arms,legs", "hide": "torso,legs"},
