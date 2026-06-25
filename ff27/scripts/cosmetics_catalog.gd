@@ -36,11 +36,13 @@ const _HAIR_BUILTIN: Array[Dictionary] = [
 ## Built-in eyebrow options. "default" = the natural brows for the base body (on the Quaternius bases this
 ## keeps their built-in brow surface, attaching nothing; on the MakeHuman body_v1 — which ships NO brow
 ## geometry — it attaches the conformed MH brow MH_DEFAULT_BROW_FILE, see PlayerAvatar.apply_cosmetics).
-## "none" hides/omits brows entirely. The old "Arched"/"Soft" Quaternius swap brows were removed (off-style).
+## "none" hides/omits brows entirely (appended LAST in _static_init, after the sourced styles). The old
+## "Arched"/"Soft" Quaternius swap brows were removed (off-style).
 const _BROWS_BUILTIN: Array[Dictionary] = [
 	{"id": &"default", "display_name": "Default", "file": ""},
-	{"id": &"none",    "display_name": "None",    "file": ""},
 ]
+## The "None" brow option — kept as the final entry so the sourced eyebrow styles list between Default and None.
+const _BROW_NONE: Dictionary = {"id": &"none", "display_name": "None", "file": ""}
 
 ## The conformed MakeHuman brow used as body_v1's visible "default" brows (it has none baked in). Lives in
 ## FITTED_COSMETIC_DIR like the conformed hairstyles; resolved via mh_default_brow_path().
@@ -67,7 +69,9 @@ static func _static_init() -> void:
 		seen[e["id"]] = true
 	for e: Dictionary in BROWS:
 		seen[e["id"]] = true
-	for path: String in ResourceLibrary.list_resource_paths(COSMETICS_CORE_DIR):
+	var cosmetic_paths: Array = ResourceLibrary.list_resource_paths(COSMETICS_CORE_DIR)
+	cosmetic_paths.sort()  # deterministic, name-ordered (so eyebrows 01..14 list in order)
+	for path: String in cosmetic_paths:
 		var item: Resource = ResourceLoader.load(path)
 		if item is CosmeticItem:
 			var ci: CosmeticItem = item as CosmeticItem
@@ -78,6 +82,8 @@ static func _static_init() -> void:
 				BROWS.append(ci.to_catalog_entry())
 			else:
 				HAIR.append(ci.to_catalog_entry())
+	# "None" goes last, after Default + every sourced eyebrow style.
+	BROWS.append(_BROW_NONE.duplicate(true))
 
 ## Eye STYLE options — how the body_v1 eyeballs are rendered (procedural_eye.gdshader's eye_mode). The
 ## eye-colour axis drives the iris (Human) / solid colour (Solid) / glow colour (Glowing). The `mode` is the
