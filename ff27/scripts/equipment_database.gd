@@ -20,6 +20,14 @@ class_name EquipmentData
 ## ARMOR + LEGS); TWO_HANDED is a weapon held in both hands (clears WEAPON + OFFHAND, so no shield).
 enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED }
 
+## Default local rotation for HAND-mounted gear (anything whose `attach` is RightHand / LeftHand). The
+## normalised GLBs stand with their long axis +Y, but the hand bone's mount frame needs a -90° X tilt to
+## seat the grip naturally in the palm (dialled in via the Creator's "Adjust Fit" tool, which found this
+## same offset on every weapon + shield). GearFit applies this whenever a held entry omits its own
+## model_rot, so it's the baseline for core AND modded hand gear; an entry that sets model_rot (e.g. a
+## neck amulet) opts out. Override per-item from the nudge tool when a piece needs something different.
+const HELD_DEFAULT_ROT: Vector3 = Vector3(-90.0, 0.0, 0.0)
+
 ## Mutual-exclusion map (symmetric): equipping a slot clears every slot listed here for it. A SUIT and the
 ## top/bottom evict each other; a TWO_HANDED weapon and the weapon/off-hand evict each other.
 const SLOT_CONFLICTS: Dictionary = {
@@ -61,8 +69,9 @@ const SLOT_NAMES: Dictionary = {
 ## NORMALISED GRIP CONVENTION (core gear): the held GLBs under ff27/assets/gear/ are normalised by
 ## tools/blender/normalize_gear.py to ONE convention — long axis = +Y (up out of the hand), business
 ## end up, grip at the origin (weapons) / face → -Z forward, centred (shields). Because the bone mount
-## sits the model at the hand with its grip at the origin, the per-item grip offsets collapse to ZERO
-## (no model_pos / model_rot needed) — the model just stands up in the hand. Any final per-pose nudge is
+## sits the model at the hand with its grip at the origin, the per-item POSITION offset collapses to ZERO
+## and the rotation collapses to one shared baseline (HELD_DEFAULT_ROT, -90° X, applied by GearFit) — so
+## the entries below carry only model_height. Any final per-pose nudge is
 ## dialled in-engine via the Character Creator's "Adjust Fit" tool, which writes a GearFit override
 ## (user://, per-item) layered on top of these defaults — so MODDED gear that doesn't follow the
 ## convention can be aligned without touching code. See GearFit.

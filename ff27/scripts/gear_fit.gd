@@ -28,9 +28,16 @@ static var _loaded: bool = false
 ## uses model_size — only model_height is overridable here, as size-fit pieces like the amulet aren't held).
 static func get_fit(item_id: String) -> Dictionary:
 	var data: Dictionary = EquipmentData.entry_for(item_id)
+	# Default rotation: a hand-mounted piece (RightHand / LeftHand) that doesn't set its own model_rot
+	# inherits the held-gear baseline tilt (EquipmentData.HELD_DEFAULT_ROT); everything else defaults to none.
+	var default_rot: Vector3 = Vector3.ZERO
+	if not data.has("model_rot"):
+		var attach: StringName = data.get("attach", &"")
+		if attach == &"RightHand" or attach == &"LeftHand":
+			default_rot = EquipmentData.HELD_DEFAULT_ROT
 	var fit: Dictionary = {
 		"pos": data.get("model_pos", Vector3.ZERO) as Vector3,
-		"rot": data.get("model_rot", Vector3.ZERO) as Vector3,
+		"rot": data.get("model_rot", default_rot) as Vector3,
 		"height": float(data.get("model_height", 0.0)),
 	}
 	_ensure_loaded()
