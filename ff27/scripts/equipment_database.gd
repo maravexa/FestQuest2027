@@ -14,13 +14,26 @@ class_name EquipmentData
 ## you hold one or the other — and OFFHAND (left hand) is the shield. HELMET/ARMOR/HANDS/LEGS/FEET
 ## are the worn-clothing locations (a hat, a top, gloves, bottoms and footwear can all be worn at
 ## once — distinct slots so they don't evict each other), and AMULET/QUIVER are neck and back.
-## NOTE: HANDS/LEGS/FEET/SUIT are appended at the end so existing saved loadouts (keyed by slot int) keep
-## their meaning. SUIT is a FULL-BODY garment occupying the top+bottom at once: equipping a suit clears
-## ARMOR + LEGS and vice-versa (see EquipmentMgr.equip / SUIT_CONFLICTS).
-enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT }
+## NOTE: HANDS/LEGS/FEET/SUIT/TWO_HANDED are appended at the end so existing saved loadouts (keyed by slot
+## int) keep their meaning. Two slots are "occupy multiple body locations" garments, mutually exclusive with
+## the locations they cover (see SLOT_CONFLICTS / EquipmentMgr.equip): SUIT is a FULL-BODY garment (clears
+## ARMOR + LEGS); TWO_HANDED is a weapon held in both hands (clears WEAPON + OFFHAND, so no shield).
+enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED }
 
-## The slots a SUIT mutually excludes (a suit covers the top AND the bottom).
-const SUIT_CONFLICTS: Array[int] = [Slot.ARMOR, Slot.LEGS]
+## Mutual-exclusion map (symmetric): equipping a slot clears every slot listed here for it. A SUIT and the
+## top/bottom evict each other; a TWO_HANDED weapon and the weapon/off-hand evict each other.
+const SLOT_CONFLICTS: Dictionary = {
+	Slot.SUIT: [Slot.ARMOR, Slot.LEGS],
+	Slot.ARMOR: [Slot.SUIT],
+	Slot.LEGS: [Slot.SUIT],
+	Slot.TWO_HANDED: [Slot.WEAPON, Slot.OFFHAND],
+	Slot.WEAPON: [Slot.TWO_HANDED],
+	Slot.OFFHAND: [Slot.TWO_HANDED],
+}
+
+## The slots that equipping `slot` must clear (empty for an ordinary single-location slot).
+static func conflicting_slots(slot: int) -> Array:
+	return SLOT_CONFLICTS.get(slot, [])
 
 ## Human-readable slot names (with the body location), surfaced in the inventory UI.
 const SLOT_NAMES: Dictionary = {
@@ -34,6 +47,7 @@ const SLOT_NAMES: Dictionary = {
 	Slot.AMULET: "Amulet — Neck",
 	Slot.QUIVER: "Quiver — Back",
 	Slot.SUIT: "Full-Body Suit",
+	Slot.TWO_HANDED: "Two-Handed — Both Hands",
 }
 
 ## The wearable catalogue: item_id → { slot, attach, [model, model_height/model_size, model_pos,
@@ -47,8 +61,24 @@ const SLOT_NAMES: Dictionary = {
 const EQUIPMENT: Dictionary = {
 	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.0, 0.35, 0.0)},
 	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
-	"mage_staff":    {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Mage Staff.glb",    "model_height": 1.4, "model_pos": Vector3(0.0, 0.25, 0.0)},
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.1, -0.05)},
+	# One-handed weapons (WEAPON slot — right hand; leaves the off-hand free for a shield).
+	"axe_small":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Small.glb",          "model_height": 0.55},
+	"book":          {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Book.glb",               "model_height": 0.28},
+	"dagger":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Dagger.glb",             "model_height": 0.42},
+	"knife":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Knife.glb",              "model_height": 0.34},
+	"scroll":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Scroll.glb",             "model_height": 0.32},
+	"axe_obsidian":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeObsidian.glb",  "model_height": 0.78},
+	"axe_rusty":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeRusty.glb",     "model_height": 0.78},
+	# Two-handed weapons (TWO_HANDED slot — clears the weapon + off-hand).
+	"hammer_double": {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Doublesided Hammer.glb", "model_height": 1.25},
+	"claymore":      {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Claymore.glb",           "model_height": 1.3},
+	"scythe":        {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Scythe.glb",             "model_height": 1.7},
+	"mage_staff":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Mage Staff.glb",         "model_height": 1.4},
+	"axe_double":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Double.glb",         "model_height": 1.15},
+	# Shields (OFFHAND slot — left hand).
+	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55, "model_pos": Vector3(0.0, 0.1, -0.05)},
+	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55, "model_pos": Vector3(0.0, 0.1, -0.05)},
 	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.05, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }

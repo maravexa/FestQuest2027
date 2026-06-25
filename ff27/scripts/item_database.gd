@@ -943,11 +943,27 @@ const ITEMS: Dictionary = {
 		"name": "Mage Staff",
 		"category": Category.EQUIPMENT,
 		"rarity": Rarity.RARE,
-		"description": "A gnarled wooden staff crowned with a glowing blue crystal. Held in the right hand.",
+		"description": "A gnarled wooden staff crowned with a glowing blue crystal. Held in both hands.",
 		"value": 220,
 		"stackable": false,
 		"max_stack": 1
 	},
+	# One-handed weapons
+	"axe_small":    {"name": "Small Axe",    "category": Category.EQUIPMENT, "rarity": Rarity.COMMON,   "description": "A compact hand axe. Held in the right hand.", "value": 30, "stackable": false, "max_stack": 1},
+	"book":         {"name": "Spellbook",    "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A leather-bound tome of incantations, carried in one hand.", "value": 80, "stackable": false, "max_stack": 1},
+	"dagger":       {"name": "Dagger",       "category": Category.EQUIPMENT, "rarity": Rarity.COMMON,   "description": "A short double-edged blade. Held in the right hand.", "value": 25, "stackable": false, "max_stack": 1},
+	"knife":        {"name": "Knife",        "category": Category.EQUIPMENT, "rarity": Rarity.COMMON,   "description": "A simple utility knife. Held in the right hand.", "value": 15, "stackable": false, "max_stack": 1},
+	"scroll":       {"name": "Scroll",       "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A rolled vellum scroll inscribed with runes, held in one hand.", "value": 60, "stackable": false, "max_stack": 1},
+	"axe_obsidian": {"name": "Obsidian Axe", "category": Category.EQUIPMENT, "rarity": Rarity.RARE,     "description": "A wicked axe of volcanic glass. Held in the right hand.", "value": 180, "stackable": false, "max_stack": 1},
+	"axe_rusty":    {"name": "Rusty Axe",    "category": Category.EQUIPMENT, "rarity": Rarity.COMMON,   "description": "A worn, pitted axe past its prime. Held in the right hand.", "value": 18, "stackable": false, "max_stack": 1},
+	# Two-handed weapons
+	"hammer_double": {"name": "Double-Sided Hammer", "category": Category.EQUIPMENT, "rarity": Rarity.RARE,     "description": "A massive twin-headed maul, swung with both hands.", "value": 200, "stackable": false, "max_stack": 1},
+	"claymore":      {"name": "Claymore",            "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A great two-handed sword.", "value": 150, "stackable": false, "max_stack": 1},
+	"scythe":        {"name": "Scythe",              "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A long curved blade on a two-handed shaft.", "value": 120, "stackable": false, "max_stack": 1},
+	"axe_double":    {"name": "Battle Axe",          "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A heavy double-bladed axe, wielded with both hands.", "value": 140, "stackable": false, "max_stack": 1},
+	# Shields (off-hand)
+	"shield_celtic": {"name": "Golden Celtic Shield", "category": Category.EQUIPMENT, "rarity": Rarity.RARE,   "description": "An ornate round shield with golden Celtic knotwork. Carried in the left hand.", "value": 160, "stackable": false, "max_stack": 1},
+	"shield_heater": {"name": "Heater Shield",        "category": Category.EQUIPMENT, "rarity": Rarity.COMMON, "description": "A classic flat-topped knight's shield. Carried in the left hand.", "value": 50, "stackable": false, "max_stack": 1},
 	"maras_amulet": {
 		"name": "Mara's Amulet",
 		"category": Category.EQUIPMENT,

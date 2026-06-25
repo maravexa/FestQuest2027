@@ -967,7 +967,7 @@ func _build_clothing_content() -> Control:
 	var slot_order: Array[int] = [
 		EquipmentData.Slot.HELMET, EquipmentData.Slot.ARMOR, EquipmentData.Slot.LEGS,
 		EquipmentData.Slot.SUIT, EquipmentData.Slot.HANDS, EquipmentData.Slot.FEET,
-		EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND,
+		EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND, EquipmentData.Slot.TWO_HANDED,
 		EquipmentData.Slot.AMULET, EquipmentData.Slot.QUIVER,
 	]
 	_clothing_rows.clear()
@@ -1081,19 +1081,15 @@ func _on_clothing_item_picked(id: String, slot: int) -> void:
 	if id == "":
 		_working_loadout.erase(slot)
 	else:
-		# A SUIT (full-body) and the top/bottom are mutually exclusive — clear the conflicting slot(s).
-		if slot == EquipmentData.Slot.SUIT:
-			for s: int in EquipmentData.SUIT_CONFLICTS:
-				_working_loadout.erase(s)
-		elif slot in EquipmentData.SUIT_CONFLICTS:
-			_working_loadout.erase(EquipmentData.Slot.SUIT)
+		# Clear any mutually-exclusive slots (SUIT ↔ top/bottom, TWO_HANDED ↔ weapon/off-hand).
+		for s: int in EquipmentData.conflicting_slots(slot):
+			_working_loadout.erase(s)
 		_working_loadout[slot] = id
 	_close_clothing_picker()
 	_apply_preview_loadout()
-	# Refresh the picked row plus the suit/top/bottom rows (any of them may have been evicted).
+	# Refresh the picked row plus every slot it conflicts with (any may have been evicted).
 	_refresh_clothing_row(slot)
-	_refresh_clothing_row(EquipmentData.Slot.SUIT)
-	for s: int in EquipmentData.SUIT_CONFLICTS:
+	for s: int in EquipmentData.conflicting_slots(slot):
 		_refresh_clothing_row(s)
 
 

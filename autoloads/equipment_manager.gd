@@ -25,13 +25,10 @@ func equip(item_id: String) -> bool:
 		return false
 	if _equipped.get(slot, "") == item_id:
 		return true
-	# A SUIT is a full-body garment: equipping one clears the top + bottom; equipping a top/bottom clears
-	# the suit. (Done before assigning, so the single loadout_changed below covers the whole change.)
-	if slot == EquipmentData.Slot.SUIT:
-		for s: int in EquipmentData.SUIT_CONFLICTS:
-			_equipped.erase(s)
-	elif slot in EquipmentData.SUIT_CONFLICTS:
-		_equipped.erase(EquipmentData.Slot.SUIT)
+	# Clear any mutually-exclusive slots (SUIT ↔ top/bottom, TWO_HANDED ↔ weapon/off-hand) before assigning,
+	# so the single loadout_changed below covers the whole change.
+	for s: int in EquipmentData.conflicting_slots(slot):
+		_equipped.erase(s)
 	_equipped[slot] = item_id
 	loadout_changed.emit()
 	return true
