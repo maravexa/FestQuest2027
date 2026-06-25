@@ -22,11 +22,18 @@ enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, S
 
 ## Default local rotation for HAND-mounted gear (anything whose `attach` is RightHand / LeftHand). The
 ## normalised GLBs stand with their long axis +Y, but the hand bone's mount frame needs a -90° X tilt to
-## seat the grip naturally in the palm (dialled in via the Creator's "Adjust Fit" tool, which found this
-## same offset on every weapon + shield). GearFit applies this whenever a held entry omits its own
+## seat the grip in the palm. The RIGHT hand additionally needs a -15° Y twist to line the grip up with
+## the curl of the fingers (found on every right-hand weapon via the Creator's "Adjust Fit" tool); the
+## left hand (shields) doesn't. GearFit applies the matching default whenever a held entry omits its own
 ## model_rot, so it's the baseline for core AND modded hand gear; an entry that sets model_rot (e.g. a
-## neck amulet) opts out. Override per-item from the nudge tool when a piece needs something different.
-const HELD_DEFAULT_ROT: Vector3 = Vector3(-90.0, 0.0, 0.0)
+## neck amulet, or the back-to-front Claymore) opts out. Override per-item from the nudge tool as needed.
+##
+## NOTE on rotation order: held-gear models are built with EULER_ORDER_YZX (see PlayerAvatar), NOT Godot's
+## default YXZ. With the -90° X baseline, YXZ (X in the middle) gimbal-locks Y and Z onto the same axis;
+## YZX keeps X innermost so Y and Z stay independent. For any rotation with Z=0 the two orders are identical,
+## so existing single-/dual-axis tunes are unchanged.
+const HELD_DEFAULT_ROT_RIGHT: Vector3 = Vector3(-90.0, -15.0, 0.0)
+const HELD_DEFAULT_ROT_LEFT: Vector3 = Vector3(-90.0, 0.0, 0.0)
 
 ## Mutual-exclusion map (symmetric): equipping a slot clears every slot listed here for it. A SUIT and the
 ## top/bottom evict each other; a TWO_HANDED weapon and the weapon/off-hand evict each other.
@@ -76,27 +83,27 @@ const SLOT_NAMES: Dictionary = {
 ## (user://, per-item) layered on top of these defaults — so MODDED gear that doesn't follow the
 ## convention can be aligned without touching code. See GearFit.
 const EQUIPMENT: Dictionary = {
-	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0)},
+	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0), "model_scale": 1.3},
 	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.04, 0.0)},
 	# One-handed weapons (WEAPON slot — right hand; leaves the off-hand free for a shield).
 	"axe_small":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Small.glb",          "model_height": 0.55},
 	"book":          {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Book.glb",               "model_height": 0.28},
 	"dagger":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Dagger.glb",             "model_height": 0.42},
-	"knife":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Knife.glb",              "model_height": 0.34},
-	"scroll":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Scroll.glb",             "model_height": 0.32},
-	"axe_obsidian":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeObsidian.glb",  "model_height": 0.78},
+	"knife":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Knife.glb",              "model_height": 0.34, "model_pos": Vector3(0.08, -0.02, 0.04), "model_scale": 1.2},
+	"scroll":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Scroll.glb",             "model_height": 0.32, "model_pos": Vector3(0.05, -0.02, 0.1)},
+	"axe_obsidian":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeObsidian.glb",  "model_height": 0.78, "model_pos": Vector3(0.05, -0.02, 0.0)},
 	"axe_rusty":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeRusty.glb",     "model_height": 0.78},
 	# Two-handed weapons (TWO_HANDED slot — clears the weapon + off-hand).
 	"hammer_double": {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Doublesided Hammer.glb", "model_height": 1.25},
-	"claymore":      {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Claymore.glb",           "model_height": 1.3},
+	"claymore":      {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Claymore.glb",           "model_height": 1.3, "model_pos": Vector3(0.08, -0.03, -0.09), "model_rot": Vector3(-90.0, 180.0, 0.0)},
 	"scythe":        {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Scythe.glb",             "model_height": 1.7},
 	"mage_staff":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Mage Staff.glb",         "model_height": 1.4},
 	"axe_double":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Double.glb",         "model_height": 1.15},
 	# Shields (OFFHAND slot — left hand).
 	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0), "model_scale": 2.0},
 	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0)},
-	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.1, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
+	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.12, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }
 

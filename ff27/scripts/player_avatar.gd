@@ -623,6 +623,10 @@ static func _build_equipment_model(item_id: String) -> Node3D:
 	if model == null:
 		return null
 	model.position = fit["pos"] as Vector3
+	# YZX (not Godot's default YXZ): with the held-gear -90° X baseline, YXZ would gimbal-lock the Y and Z
+	# nudges onto one axis. YZX keeps X innermost so Y (yaw) and Z (roll) stay independent in the Adjust Fit
+	# tool. Identical to YXZ for any rotation with Z=0, so existing tunes are unaffected. See EquipmentData.
+	model.rotation_order = EULER_ORDER_YZX
 	model.rotation_degrees = fit["rot"] as Vector3
 	return model
 
