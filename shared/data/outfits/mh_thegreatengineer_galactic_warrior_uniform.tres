@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_thegreatengineer_galactic_warrior_uniform"
+display_name = "Galactic Warrior Uniform"
+description = "This is a uniform I made for one of my characters for a story I'm creating. It's my first upload so don't judge too harshly. Strangely with my Character there seems to be a very slight issue with the weighting as you can see below but for any character scaled reasonably it should work fine. Also this piece is intended for female characters. It's a sci-fi fantasy uniform meant to be worn by soldiers on the battlefield."
+slot = 9
+parts = Array[String](["res://shared/data/outfits/items/mh_thegreatengineer_galactic_warrior_uniform.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

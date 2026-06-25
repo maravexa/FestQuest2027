@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_slayer227_spider_gwen"
+display_name = "Spider Gwen"
+description = "Spider-Gwen Outfit No Hoodie/Mask/Gloves"
+slot = 9
+parts = Array[String](["res://shared/data/outfits/items/mh_slayer227_spider_gwen.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

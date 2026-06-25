@@ -42,7 +42,7 @@ CREDITS = "shared/data/CREDITS_makehuman.json"
 # EquipmentData.Slot ints (ff27/scripts/equipment_database.gd) — the creator's Clothing-tab section
 # each garment lands in. So a hat/top/gloves/bottoms/shoes occupy DISTINCT slots and can be worn
 # together, instead of all piling into ARMOR.
-EQ_HELMET, EQ_ARMOR, EQ_HANDS, EQ_LEGS, EQ_FEET = 2, 3, 6, 7, 8
+EQ_HELMET, EQ_ARMOR, EQ_HANDS, EQ_LEGS, EQ_FEET, EQ_SUIT = 2, 3, 6, 7, 8, 9
 
 ID_PREFIX = "mh_"
 
@@ -93,8 +93,10 @@ def eq_slot_for(slots_str):
         return EQ_FEET
     if "hands" in s:
         return EQ_HANDS
-    if "legs" in s and "body" not in s:  # pants / skirts (a dress is body+arms+legs → torso/ARMOR)
+    if "legs" in s and "body" not in s:  # pants / skirts
         return EQ_LEGS
+    if "body" in s and "legs" in s:  # full-body SUIT (covers top + bottom) → its own mutually-evicting slot
+        return EQ_SUIT
     return EQ_ARMOR
 
 

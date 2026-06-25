@@ -14,9 +14,13 @@ class_name EquipmentData
 ## you hold one or the other — and OFFHAND (left hand) is the shield. HELMET/ARMOR/HANDS/LEGS/FEET
 ## are the worn-clothing locations (a hat, a top, gloves, bottoms and footwear can all be worn at
 ## once — distinct slots so they don't evict each other), and AMULET/QUIVER are neck and back.
-## NOTE: HANDS/LEGS/FEET are appended at the end so existing saved loadouts (keyed by slot int) keep
-## their meaning.
-enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET }
+## NOTE: HANDS/LEGS/FEET/SUIT are appended at the end so existing saved loadouts (keyed by slot int) keep
+## their meaning. SUIT is a FULL-BODY garment occupying the top+bottom at once: equipping a suit clears
+## ARMOR + LEGS and vice-versa (see EquipmentMgr.equip / SUIT_CONFLICTS).
+enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT }
+
+## The slots a SUIT mutually excludes (a suit covers the top AND the bottom).
+const SUIT_CONFLICTS: Array[int] = [Slot.ARMOR, Slot.LEGS]
 
 ## Human-readable slot names (with the body location), surfaced in the inventory UI.
 const SLOT_NAMES: Dictionary = {
@@ -29,6 +33,7 @@ const SLOT_NAMES: Dictionary = {
 	Slot.FEET: "Shoes / Boots — Feet",
 	Slot.AMULET: "Amulet — Neck",
 	Slot.QUIVER: "Quiver — Back",
+	Slot.SUIT: "Full-Body Suit",
 }
 
 ## The wearable catalogue: item_id → { slot, attach, [model, model_height/model_size, model_pos,

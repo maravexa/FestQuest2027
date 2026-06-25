@@ -1,7 +1,7 @@
 {
 	"note": "CC0 MakeHuman community assets imported into the Character Creator.",
 	"license": "CC0",
-	"count": 92,
+	"count": 127,
 	"assets": [
 		{
 			"id": "mh_aethelraed_flapper_dress",
@@ -942,6 +942,195 @@
 			"author": "Mindfront",
 			"pack": "eyebrows01",
 			"source": "https://static.makehumancommunity.org/assets/assetpacks/eyebrows01.html"
+		},
+		{
+			"id": "mh_culturalibre_hero_suit_1",
+			"display_name": "Hero Suit 1",
+			"license": "CC0",
+			"author": "culturalibre",
+			"source": "http://www.makehumancommunity.org/node/2061",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_culturalibre_hero_suit_2",
+			"display_name": "Hero Suit 2",
+			"license": "CC0",
+			"author": "culturalibre",
+			"source": "http://www.makehumancommunity.org/node/2292",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_culturalibre_hero_suit_3",
+			"display_name": "Hero Suit 3",
+			"license": "CC0",
+			"author": "culturalibre",
+			"source": "http://www.makehumancommunity.org/node/2308",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_culturalibre_heroine_suit_2",
+			"display_name": "Heroine Suit 2",
+			"license": "CC0",
+			"author": "culturalibre",
+			"source": "http://www.makehumancommunity.org/node/2317",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_donitz_monk_robe",
+			"display_name": "Monk Robe",
+			"license": "CC0",
+			"author": "Donitz",
+			"source": "http://www.makehumancommunity.org/node/3238",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_donitz_monk_robe_hood",
+			"display_name": "Monk Robe Hood",
+			"license": "CC0",
+			"author": "Donitz",
+			"source": "http://www.makehumancommunity.org/node/3235",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_donitz_monk_robe_hood_down",
+			"display_name": "Monk Robe Hood Down",
+			"license": "CC0",
+			"author": "Donitz",
+			"source": "http://www.makehumancommunity.org/node/3236",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_donitz_monk_robe_hood_off",
+			"display_name": "Monk Robe Hood Off",
+			"license": "CC0",
+			"author": "Donitz",
+			"source": "http://www.makehumancommunity.org/node/3237",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_green_tomato_rei_ayanami",
+			"display_name": "Rei Ayanami",
+			"license": "CC0",
+			"author": "green_tomato",
+			"source": "http://www.makehumancommunity.org/node/3239",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_green_tomato_yoko_tsuno",
+			"display_name": "Yoko Tsuno",
+			"license": "CC0",
+			"author": "green_tomato",
+			"source": "http://www.makehumancommunity.org/node/3228",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_joachip_cyborg_suit",
+			"display_name": "Cyborg Suit",
+			"license": "CC0",
+			"author": "joachip",
+			"source": "http://www.makehumancommunity.org/node/3204",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_matcreator_mc_bodysuit_2021",
+			"display_name": "Mc Bodysuit 2021",
+			"license": "CC0",
+			"author": "MatCreator",
+			"source": "http://www.makehumancommunity.org/node/2879",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_matcreator_mc_scifi_armor_guardian",
+			"display_name": "Mc Scifi Armor Guardian",
+			"license": "CC0",
+			"author": "MatCreator",
+			"source": "http://www.makehumancommunity.org/node/2880",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_matcreator_mc_scifi_armor_helios",
+			"display_name": "Mc Scifi Armor Helios",
+			"license": "CC0",
+			"author": "MatCreator",
+			"source": "http://www.makehumancommunity.org/node/2881",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_matcreator_mc_scifi_armor_jupiter7",
+			"display_name": "Mc Scifi Armor Jupiter7",
+			"license": "CC0",
+			"author": "MatCreator",
+			"source": "http://www.makehumancommunity.org/node/2882",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_matcreator_mc_skinsuit_2022",
+			"display_name": "Mc Skinsuit 2022",
+			"license": "CC0",
+			"author": "MatCreator",
+			"source": "http://www.makehumancommunity.org/node/2991",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_rehmanpolanski_viking_boots",
+			"display_name": "Viking Boots",
+			"license": "CC0",
+			"author": "RehmanPolanski",
+			"source": "http://www.makehumancommunity.org/node/2619",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_rehmanpolanski_viking_pants",
+			"display_name": "Viking Pants",
+			"license": "CC0",
+			"author": "RehmanPolanski",
+			"source": "http://www.makehumancommunity.org/node/2618",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_rehmanpolanski_viking_tunic",
+			"display_name": "Viking Tunic",
+			"license": "CC0",
+			"author": "RehmanPolanski",
+			"source": "http://www.makehumancommunity.org/node/2617",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_slayer227_spider_gwen",
+			"display_name": "Spider Gwen",
+			"license": "CC0",
+			"author": "Slayer227",
+			"source": "http://www.makehumancommunity.org/node/2977",
+			"pack": "suits02",
+			"kind": "outfit"
+		},
+		{
+			"id": "mh_thegreatengineer_galactic_warrior_uniform",
+			"display_name": "Galactic Warrior Uniform",
+			"license": "CC0",
+			"author": "TheGreatEngineer",
+			"source": "http://www.makehumancommunity.org/node/2884",
+			"pack": "suits02",
+			"kind": "outfit"
 		}
 	]
 }

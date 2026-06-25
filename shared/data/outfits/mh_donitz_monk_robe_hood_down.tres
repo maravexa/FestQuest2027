@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_donitz_monk_robe_hood_down"
+display_name = "Monk Robe Hood Down"
+description = "A classic medieval monk's robe's hood covering the eyes. It was created for the 'Monk's robe' in Gown/Robe."
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_donitz_monk_robe_hood_down.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

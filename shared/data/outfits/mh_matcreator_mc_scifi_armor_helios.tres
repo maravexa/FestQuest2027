@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_matcreator_mc_scifi_armor_helios"
+display_name = "Mc Scifi Armor Helios"
+description = "Armor layer for the MC-BodySuit-2021. Boots chest arm and leg plating. Apply over the bodysuit look for future releases."
+slot = 9
+parts = Array[String](["res://shared/data/outfits/items/mh_matcreator_mc_scifi_armor_helios.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

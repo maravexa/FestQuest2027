@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_joachip_cyborg_suit"
+display_name = "Cyborg Suit"
+description = "A strange robotic kind of protective gear that fits any steam punk environment. Select 'none' for hair or it's gonna protrude out of the helmet and look silly. You will need to go to the 'custom asset' section and get 'Weights file for Cyborg Suit' and then put the files 'Cyborg_suit.mhw' in your clothes/Cyborg_suit folder."
+slot = 9
+parts = Array[String](["res://shared/data/outfits/items/mh_joachip_cyborg_suit.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0
