@@ -4,10 +4,11 @@
 ## leaves / the match is decided.
 ##
 ## Mirrors EIMatchController's structure (SubViewportContainer rendering + a STOP input-catcher Control,
-## the setup(config) / match_finished / handle_back() contract) but for a side-on platform fighter: the
-## controller owns the hitbox resolution (apply_hitbox) so a fighter's attack pulse can be tested against
-## the opponent without a full Area3D physics-layer dance. The scene tree is built in code (no editor to
-## author a complex .tscn safely), so ib_match.tscn is a bare Control with this script.
+## the setup(config) / match_finished / handle_back() contract) but for a side-on platform fighter. Hit
+## resolution lives in a dedicated IBCombatResolver (spawned into the SubViewport) that reads each fighter's
+## live hitbox each frame; the controller just plays the connect FX (on_hit_connected). The scene tree is
+## built in code (no editor to author a complex .tscn safely), so ib_match.tscn is a bare Control with this
+## script.
 class_name IBMatchController
 extends Control
 
@@ -20,6 +21,14 @@ const START_STOCKS: int = 3
 ## percent / stocks) never spill off the bottom of the screen.
 const HUD_SAFE_BOTTOM: float = 32.0
 
+## Feedback tints (also used for the debug impact marker): a counter-hit reads gold, a clash bright yellow,
+## a block light-blue, a shield break magenta, a grab purple.
+const COUNTER_FX_COLOR: Color = Color(1.0, 0.85, 0.2)
+const CLASH_FX_COLOR: Color = Color(1.0, 1.0, 0.55)
+const BLOCK_FX_COLOR: Color = Color(0.4, 0.8, 1.0)
+const BREAK_FX_COLOR: Color = Color(1.0, 0.3, 1.0)
+const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
+
 var config: Dictionary = {}
 var stage_def: IBStageDef = null
 
@@ -28,6 +37,8 @@ var _vp: SubViewport = null
 var _input_catcher: Control = null
 var _stage: IBStage = null
 var _camera: IBSideCamera = null
+## Central per-frame hit resolver (reads each fighter's live hitbox during its ACTIVE window).
+var _resolver: IBCombatResolver = null
 
 ## The live fighters: [0] = player, [1] = AI opponent. KO stocks parallel this.
 var _fighters: Array[IBFighter] = []
@@ -41,6 +52,10 @@ var _percent_labels: Array[Label] = []
 var _stock_labels: Array[Label] = []
 ## Per-fighter shield rows: an HBox of little blue squares (one per shield point), below the stocks line.
 var _shield_rows: Array[HBoxContainer] = []
+## Per-fighter special-meter bars (a thin gold bar below the shield row) + their fill styleboxes (brightened
+## when the special is affordable).
+var _meter_bars: Array[ProgressBar] = []
+var _meter_fills: Array[StyleBoxFlat] = []
 var _status_label: Label = null
 
 ## Whether the AI opponent is active. Toggled from the pause menu; mirrored onto every non-player fighter
@@ -154,9 +169,16 @@ func _spawn_fighters() -> void:
 	_vp.add_child(foe)
 	foe.global_position = floor_top + Vector3(3.0, 1.0, 0.0)
 	foe.setup(foe_card, false, self, _stage)
+	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
 
 	_fighters = [player, foe]
 	_stocks = [START_STOCKS, START_STOCKS]
+
+	# Central per-frame hit resolver: reads each fighter's live hitbox during its ACTIVE window and applies
+	# it to the opponent. Lives inside the SubViewport so it freezes with the fighters when the match pauses.
+	_resolver = IBCombatResolver.new()
+	_vp.add_child(_resolver)
+	_resolver.configure(_fighters, self)
 
 
 ## The Icons to field: the player's rostered fighters first, padded from the S25 Icon pool so there are
@@ -270,6 +292,25 @@ func _build_hud() -> void:
 		col.add_child(shield_row)
 		_shield_rows.append(shield_row)
 
+		# Special meter — a thin gold bar below the shield row.
+		var meter := ProgressBar.new()
+		meter.custom_minimum_size = Vector2(96.0, 7.0)
+		meter.max_value = 1.0
+		meter.value = 0.0
+		meter.show_percentage = false
+		meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mbg := StyleBoxFlat.new()
+		mbg.bg_color = Color(0.12, 0.12, 0.18, 0.85)
+		mbg.set_corner_radius_all(3)
+		meter.add_theme_stylebox_override("background", mbg)
+		var mfill := StyleBoxFlat.new()
+		mfill.bg_color = Color(0.6, 0.5, 0.2)
+		mfill.set_corner_radius_all(3)
+		meter.add_theme_stylebox_override("fill", mfill)
+		col.add_child(meter)
+		_meter_bars.append(meter)
+		_meter_fills.append(mfill)
+
 	_status_label = Label.new()
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_status_label.position = Vector2(-200.0, 20.0)
@@ -277,7 +318,7 @@ func _build_hud() -> void:
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
-	_status_label.text = "A/D move · W jump (×2) · J jab (jab→cross) · K hook · L special · Space shield · S down/drop"
+	_status_label.text = "A/D move · W jump×2 · J jab · K hook · L special · Space shield · Shift dodge · I grab · S down"
 	hud.add_child(_status_label)
 
 
@@ -288,7 +329,12 @@ func _refresh_hud() -> void:
 			continue
 		if i < _percent_labels.size():
 			var pct: float = f.damage_model.damage_percent
-			_percent_labels[i].text = "%d%%" % int(round(pct))
+			# Append the live combo count (consecutive hits taken) once a combo is going (×2+).
+			var combo: int = f.combo_count()
+			if combo >= 2:
+				_percent_labels[i].text = "%d%%  ×%d" % [int(round(pct)), combo]
+			else:
+				_percent_labels[i].text = "%d%%" % int(round(pct))
 			# The readout is tinted by the damage zone: blue → green → yellow → orange → red as it climbs.
 			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
@@ -302,6 +348,11 @@ func _refresh_hud() -> void:
 				_portraits[i].texture = tex
 		if i < _shield_rows.size():
 			_update_shield_row(_shield_rows[i], f.shield_points(), f.shield_capacity())
+		if i < _meter_bars.size():
+			var mr: float = f.meter_ratio()
+			_meter_bars[i].value = mr
+			# Brighten the fill once the special is affordable (meter ≥ SPECIAL_COST / METER_MAX = 0.4).
+			_meter_fills[i].bg_color = Color(1.0, 0.9, 0.35) if mr >= 0.4 else Color(0.6, 0.5, 0.2)
 
 
 ## Draw the shield as `capacity` little squares, the first `lit` of them blue (current shield points) and
@@ -341,32 +392,61 @@ func _process(delta: float) -> void:
 # Hitbox resolution (called by a fighter when it spawns an attack pulse)
 # ---------------------------------------------------------------------------
 
-## A fighter (`attacker`) spawned an attack hitbox centred at `world_pos` (radius `radius`). Apply the
-## hit to any OTHER fighter whose body falls inside the sphere: route strength + element + knock_dir into
-## that fighter's take_hit (its shield soaks, percent accrues, knockback launches). Bootstrap-simple: a
-## single proximity test, not Area3D physics callbacks.
-func apply_hitbox(attacker: IBFighter, world_pos: Vector3, radius: float, strength: float, element: int, _kind: int, knock_dir: Vector3) -> void:
-	for f: IBFighter in _fighters:
-		if not is_instance_valid(f) or f == attacker:
-			continue
-		# Torso point of the target (the hitbox is aimed at body height).
-		var target: Vector3 = f.global_position + Vector3(0.0, 0.9, 0.0)
-		if world_pos.distance_to(target) <= radius + 0.5:
-			f.take_hit(strength, element, knock_dir)
-			_flash_element(world_pos, element)
-			# Drop a red debug sphere where the hitbox connected (the stage is at world origin, so the
-			# hitbox world position is also its local position under the stage).
-			if _stage != null:
-				IBDebugFx.spawn_hit_marker(_stage, world_pos)
+## Called by the IBCombatResolver when an attack hitbox connects, to play the connect FX. A counter-hit
+## reads gold (status tint + marker); an ordinary hit tints the status line by the hit's element and drops a
+## red marker. The actual damage / knockback was already applied by the resolver via take_hit.
+func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false) -> void:
+	var marker: Color = COUNTER_FX_COLOR if is_counter else IBDebugFx.HIT_COLOR
+	if is_counter:
+		_flash_status(COUNTER_FX_COLOR)
+	else:
+		_flash_element(world_pos, element)
+	# Drop a debug sphere where the hitbox connected (the stage is at world origin, so the hitbox world
+	# position is also its local position under the stage).
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, marker)
 
 
-## A brief coloured note at the hit point (the bootstrap's stand-in for an element proc VFX).
+## Called by the IBCombatResolver on an equal-priority clash: a bright-yellow status flash + marker at the
+## midpoint where the two swings met. No damage was dealt (both swings cancelled).
+func on_clash(world_pos: Vector3) -> void:
+	_flash_status(CLASH_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, CLASH_FX_COLOR)
+
+
+## Called by the resolver when a hit is blocked by a raised shield: a light-blue flash + marker (no damage).
+func on_blocked(world_pos: Vector3) -> void:
+	_flash_status(BLOCK_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, BLOCK_FX_COLOR)
+
+
+## Called by the resolver when a hit overwhelms (breaks) a shield: a magenta flash + marker — the defender
+## is now in a long, punishable daze.
+func on_shield_break(world_pos: Vector3) -> void:
+	_flash_status(BREAK_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, BREAK_FX_COLOR)
+
+
+## Called by the resolver when a grab connects (and throws): a purple flash + marker at the grab point.
+func on_grab(world_pos: Vector3) -> void:
+	_flash_status(GRAB_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, GRAB_FX_COLOR)
+
+
+## A brief coloured note (the bootstrap's stand-in for a proc VFX): tint the status line by the hit's element.
 func _flash_element(_world_pos: Vector3, element: int) -> void:
-	# Tint the status line by the hit's element so the player gets feedback on a special's element.
-	if _status_label == null:
-		return
-	var col: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-	_status_label.add_theme_color_override("font_color", col)
+	_flash_status(Constants.ELEMENT_COLORS.get(element, Color.WHITE))
+
+
+## Tint the status line a colour for a beat of feedback (element / counter / clash). Non-destructive — only
+## the colour changes; the controls-hint text stays.
+func _flash_status(col: Color) -> void:
+	if _status_label != null:
+		_status_label.add_theme_color_override("font_color", col)
 
 
 ## The fighter opposing `who` (the AI's target lookup + the hitbox skip-self).

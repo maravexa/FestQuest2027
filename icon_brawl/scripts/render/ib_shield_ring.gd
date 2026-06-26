@@ -38,6 +38,10 @@ const MAX_RINGS: int = 12
 const REGEN_PER_SEC: float = 6.0
 ## Seconds after a hit before regeneration resumes (so a combo keeps the shield suppressed).
 const REGEN_DELAY: float = 1.2
+## Shield damage from a blocked strike: a flat base cost + a small scale with the hit's strength, so a
+## heavy drains more shield than a jab (and breaks a low shield). Tuned so a full shield blocks a few hits.
+const SHIELD_HIT_BASE: float = 1.0
+const SHIELD_HIT_SCALE: float = 0.15
 ## Blue shield colour (translucent, unshaded — like the EI select ring but blue).
 const SHIELD_COLOR: Color = Color(0.35, 0.65, 1.0, 0.6)
 
@@ -85,7 +89,7 @@ func _ensure_holder() -> void:
 
 
 ## Raise (button held) or drop the bubble. Only a raised bubble is visible, and only a raised bubble
-## soaks hits (the fighter checks the raised/active state before routing a hit through absorb()).
+## soaks hits (the fighter checks the raised/active state before draining it via block_cost / drain).
 func set_raised(on: bool) -> void:
 	if on == _raised:
 		return
@@ -98,17 +102,21 @@ func is_raised() -> bool:
 	return _raised
 
 
-## Absorb `amount` of incoming damage into the shield, returning the OVERFLOW that the shield could not
-## soak (which the fighter then routes to its damage-percent accumulator). Each absorb suppresses regen
-## for REGEN_DELAY so a sustained beating keeps the shield down.
-func absorb(amount: float) -> float:
+## The shield points a strike of `strength` removes when blocked: a flat base plus a small scale with the
+## hit's strength, so a heavy chips more than a jab. The fighter compares this to current_shield to decide
+## block (drain + shieldstun) vs break (the cost meets/exceeds what's left).
+func block_cost(strength: float) -> float:
+	return SHIELD_HIT_BASE + maxf(strength, 0.0) * SHIELD_HIT_SCALE
+
+
+## Drain `amount` shield points (clamped at 0) and suppress regen for REGEN_DELAY so sustained pressure
+## keeps the shield down. The fighter calls this on a blocked hit (and to empty it on a break).
+func drain(amount: float) -> void:
 	if amount <= 0.0:
-		return 0.0
+		return
 	_regen_cd = REGEN_DELAY
-	var soaked: float = minf(amount, current_shield)
-	current_shield -= soaked
+	current_shield = maxf(current_shield - amount, 0.0)
 	_rebuild_rings()
-	return amount - soaked
 
 
 ## True while the shield still has charge (at least one tick left to soak hits).
