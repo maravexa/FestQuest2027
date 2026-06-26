@@ -17,6 +17,10 @@
 ##     trade off (smaller = tighter cull, more buckets).
 ##   * Swap-remove stress: Space toggles a churn loop (random remove + re-append); confirm no flicker /
 ##     ghosts / stuck instances; the status line runs verify_integrity() each tick.
+##   * Promotion (Phase 4c): P toggles promotion — near dormant instances become live Harvestable* nodes
+##     (from active_scene), far ones demote back. VISUAL confirmation is DEFERRED this sprint (editor
+##     unavailable); the headless veg_promotion_test.gd carries correctness. Mutually exclusive with the
+##     swap-remove stress (which bypasses the manager).
 extends Node3D
 
 const PER_SPECIES: int = 800
@@ -44,10 +48,19 @@ var _status: String = "integrity OK"
 var _decomp: String = ""
 var _cam: Camera3D
 var _read_label: Label
+# Phase 4c — promotion lifecycle (deferred-visual this sprint; the headless logic test carries correctness).
+var _mgr: VegetationPromotionManager
+var _adapter: VegetationSpeciesAdapter
+var _profile: VegetationProfile
+var _promote: bool = false
 
 
 func _ready() -> void:
 	_rng.seed = 20270626
+	_adapter = VegetationSpeciesAdapter.new()
+	_profile = load("res://ff27/data/vegetation/vegetation_profile_quality.tres") as VegetationProfile
+	if _profile == null:
+		_profile = VegetationProfile.new()
 	_build_scatter_spec()
 	_rebuild_pool()
 	_add_camera()
@@ -62,6 +75,8 @@ func _process(delta: float) -> void:
 		if _accum >= STRESS_INTERVAL:
 			_accum = 0.0
 			_stress_tick()
+	if _promote and _mgr != null:
+		_mgr.update_active_set(_cam.global_position)  # near instances become live Harvestable* nodes
 	_update_readout()
 
 
@@ -80,6 +95,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_rebuild_pool()
 		KEY_SPACE:
 			_stress = not _stress
+			if _stress:
+				_promote = false
+		KEY_P:
+			_promote = not _promote
+			if _promote:
+				_stress = false
 
 
 # ── setup ──────────────────────────────────────────────────────────────────────
@@ -104,16 +125,29 @@ func _build_scatter_spec() -> void:
 func _rebuild_pool() -> void:
 	if _pool != null and is_instance_valid(_pool):
 		_pool.queue_free()
+	if _mgr != null and is_instance_valid(_mgr):
+		_mgr.queue_free()
 	_pool = VegetationMultiMeshPool.new(VegetationTintChannel.new(_channel), CELL_SIZES[_cell_idx])
 	_pool.name = "DormantPool"
 	add_child(_pool)
+	_mgr = VegetationPromotionManager.new()
+	_mgr.name = "PromoMgr"
+	add_child(_mgr)
+	_mgr.configure(_pool, _adapter, _profile)
+	var cs: float = CELL_SIZES[_cell_idx]
 	var jitter_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	jitter_rng.seed = 424242
 	_handles.clear()
 	for entry: Dictionary in _scatter:
-		var h: int = _pool.append(entry.species, entry.position, entry.tint, jitter_rng)
+		var pos: Vector3 = entry.position
+		var h: int = _pool.append(entry.species, pos, entry.tint, jitter_rng)
 		if h > 0:
 			_handles.append(h)
+			# Register so the manager can promote near instances. units=2 → growth_mult 1.0, so the pool's
+			# base_scale append already matches the dormant size; no re-size needed.
+			var sp: VegetationSpecies = entry.species
+			var cell: Vector2i = Vector2i(floori(pos.x / cs), floori(pos.z / cs))
+			_mgr.register_dormant(h, _mgr.make_meta(sp.id, sp.layer, 2, cell))
 
 
 func _set_channel(ch: int) -> void:
@@ -203,7 +237,7 @@ func _add_ui() -> void:
 	add_child(layer)
 	var info: Label = Label.new()
 	info.position = Vector2(16.0, 12.0)
-	info.text = "Move: W/A/S/D + Q/E (fly away → distant cell-buckets stop rendering)   |   [1/2/3]=tint A/B/C   [C]=cycle cell size   [Space]=swap-remove stress"
+	info.text = "Move: W/A/S/D + Q/E   |   [1/2/3]=tint A/B/C   [C]=cycle cell size   [Space]=swap-remove stress   |   [P]=promotion (near→live nodes; visual DEFERRED this sprint)"
 	layer.add_child(info)
 	_read_label = Label.new()
 	_read_label.position = Vector2(16.0, 40.0)
@@ -219,9 +253,11 @@ func _update_readout() -> void:
 		return
 	var vis: Dictionary = _pool.count_visible(_cam.global_position)
 	var p: Vector3 = _cam.global_position
-	_read_label.text = "Channel: %s\nCell size: %d m   |   Cam: (%d, %d, %d)\nBuckets: %d total / %d visible (draw-call sources)\nInstances: %d total / %d visible   |   Stress: %s   |   %s" % [
+	var promo: String = ("promoted %d / dormant %d" % [_mgr.promoted.size(), _mgr.instance_meta.size()]) if _mgr != null else "n/a"
+	_read_label.text = "Channel: %s\nCell size: %d m   |   Cam: (%d, %d, %d)\nBuckets: %d total / %d visible (draw-call sources)\nInstances: %d total / %d visible   |   Stress: %s   |   %s\nPromotion: %s   |   %s" % [
 		_pool.tint_channel.channel_name(),
 		int(CELL_SIZES[_cell_idx]), int(p.x), int(p.y), int(p.z),
 		_pool.bucket_count(), int(vis.buckets),
 		_pool.live_count(), int(vis.instances),
-		"ON" if _stress else "off", _status]
+		"ON" if _stress else "off", _status,
+		"ON" if _promote else "off", promo]
