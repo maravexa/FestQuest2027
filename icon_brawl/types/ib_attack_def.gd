@@ -38,6 +38,12 @@ extends Resource
 ## same frame; equal priorities clash. Defined here in Phase A; consumed by the resolver in Phase B.
 @export var priority: int = 1
 
+@export_group("Charge (smash attacks)")
+## When true this move is a chargeable "smash": holding its button winds it up before the swing.
+@export var chargeable: bool = false
+## Extra strength multiplier at FULL charge (0 = no benefit). Actual = 1 + charge[0..1] × charge_bonus.
+@export var charge_bonus: float = 0.0
+
 @export_group("Hitbox Geometry")
 ## Reach of the hitbox from the fighter's torso for a SIDE attack (up / down use a fixed vertical offset).
 @export var reach: float = 1.3

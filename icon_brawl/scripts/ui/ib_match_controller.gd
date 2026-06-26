@@ -52,6 +52,10 @@ var _percent_labels: Array[Label] = []
 var _stock_labels: Array[Label] = []
 ## Per-fighter shield rows: an HBox of little blue squares (one per shield point), below the stocks line.
 var _shield_rows: Array[HBoxContainer] = []
+## Per-fighter special-meter bars (a thin gold bar below the shield row) + their fill styleboxes (brightened
+## when the special is affordable).
+var _meter_bars: Array[ProgressBar] = []
+var _meter_fills: Array[StyleBoxFlat] = []
 var _status_label: Label = null
 
 ## Whether the AI opponent is active. Toggled from the pause menu; mirrored onto every non-player fighter
@@ -287,6 +291,25 @@ func _build_hud() -> void:
 		col.add_child(shield_row)
 		_shield_rows.append(shield_row)
 
+		# Special meter — a thin gold bar below the shield row.
+		var meter := ProgressBar.new()
+		meter.custom_minimum_size = Vector2(96.0, 7.0)
+		meter.max_value = 1.0
+		meter.value = 0.0
+		meter.show_percentage = false
+		meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mbg := StyleBoxFlat.new()
+		mbg.bg_color = Color(0.12, 0.12, 0.18, 0.85)
+		mbg.set_corner_radius_all(3)
+		meter.add_theme_stylebox_override("background", mbg)
+		var mfill := StyleBoxFlat.new()
+		mfill.bg_color = Color(0.6, 0.5, 0.2)
+		mfill.set_corner_radius_all(3)
+		meter.add_theme_stylebox_override("fill", mfill)
+		col.add_child(meter)
+		_meter_bars.append(meter)
+		_meter_fills.append(mfill)
+
 	_status_label = Label.new()
 	_status_label.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_status_label.position = Vector2(-200.0, 20.0)
@@ -324,6 +347,11 @@ func _refresh_hud() -> void:
 				_portraits[i].texture = tex
 		if i < _shield_rows.size():
 			_update_shield_row(_shield_rows[i], f.shield_points(), f.shield_capacity())
+		if i < _meter_bars.size():
+			var mr: float = f.meter_ratio()
+			_meter_bars[i].value = mr
+			# Brighten the fill once the special is affordable (meter ≥ SPECIAL_COST / METER_MAX = 0.4).
+			_meter_fills[i].bg_color = Color(1.0, 0.9, 0.35) if mr >= 0.4 else Color(0.6, 0.5, 0.2)
 
 
 ## Draw the shield as `capacity` little squares, the first `lit` of them blue (current shield points) and

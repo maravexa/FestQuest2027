@@ -43,16 +43,18 @@ static func get_move(kind: int) -> IBAttackDef:
 ## fronted by startup and tailed by a punishable recovery.
 static func _build() -> void:
 	_built = true
+	# The strong hook is a chargeable smash (hold K to wind up for up to +100% strength).
 	_cache = {
 		KIND_WEAK: _make(&"ib_weak_jab", KIND_WEAK, 0.05, 0.06, 0.12, 0.6, 1.0, 1, 1.3, 1.0),
-		KIND_STRONG: _make(&"ib_strong_hook", KIND_STRONG, 0.12, 0.14, 0.45, 2.0, 1.0, 3, 1.4, 1.05),
+		KIND_STRONG: _make(&"ib_strong_hook", KIND_STRONG, 0.12, 0.14, 0.45, 2.0, 1.0, 3, 1.4, 1.05, true, 1.0),
 		KIND_SPECIAL: _make(&"ib_special_cast", KIND_SPECIAL, 0.14, 0.10, 0.30, 1.8, 1.0, 2, 1.3, 1.1),
 	}
 
 
 ## Construct one IBAttackDef (kept terse — the field meanings live on IBAttackDef).
 static func _make(id: StringName, kind: int, startup: float, active: float, recovery: float, \
-		damage_mult: float, knockback_scale: float, priority: int, reach: float, radius: float) -> IBAttackDef:
+		damage_mult: float, knockback_scale: float, priority: int, reach: float, radius: float, \
+		chargeable: bool = false, charge_bonus: float = 0.0) -> IBAttackDef:
 	var m := IBAttackDef.new()
 	m.id = id
 	m.kind = kind
@@ -64,4 +66,6 @@ static func _make(id: StringName, kind: int, startup: float, active: float, reco
 	m.priority = priority
 	m.reach = reach
 	m.radius = radius
+	m.chargeable = chargeable
+	m.charge_bonus = charge_bonus
 	return m

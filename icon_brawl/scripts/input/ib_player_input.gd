@@ -29,11 +29,13 @@ var down_held: bool = false
 ## Held this frame: up (W) — the "up" attack-direction modifier (W is also the jump key; held counts as up-aim).
 var up_held: bool = false
 
-## Edge-triggered attack requests (true only on the frame the key goes down). The strong attack is a
-## single committed press (no charge): the fighter plays the whole hook + recovery before it can act again.
+## Edge-triggered attack requests (true only on the frame the key goes down).
 var weak_pressed: bool = false
 var strong_pressed: bool = false
 var special_pressed: bool = false
+## Held this frame: the strong button (K). The strong attack is a chargeable smash — held = wind up for more
+## power, released (or auto at full charge) = swing.
+var strong_held: bool = false
 ## Held this frame: the shield button (Space). The shield bubble is only raised while this is down.
 var shield_held: bool = false
 ## Edge-triggered dodge (Shift): the fighter picks roll / spot-dodge / air-dodge from the held direction
@@ -74,6 +76,7 @@ func poll() -> void:
 
 	var strong_now: bool = Input.is_key_pressed(KEY_K)
 	strong_pressed = strong_now and not _prev_strong
+	strong_held = strong_now
 	_prev_strong = strong_now
 
 	var dodge_now: bool = Input.is_key_pressed(KEY_SHIFT)

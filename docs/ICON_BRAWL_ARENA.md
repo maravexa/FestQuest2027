@@ -161,7 +161,8 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
 Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
 attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
 rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits), B (hit-stop / clash /
-counter-hit), C (dodge / shield depth / grab) + D (DI / ledges / tech / combos) are DONE**; E–F are planned.
+counter-hit), C (dodge / shield depth / grab), D (DI / ledges / tech / combos) + E (smash charge / meter /
+buffering) are DONE**; F (the reactive AI) is the last phase.
 
 ### Phase A — frame-windowed attack model (DONE)
 
@@ -251,10 +252,23 @@ The platform-fighter survival layer — what keeps a launched fighter alive and 
   move decays while varied offence stays fresh. A combo counter tracks consecutive hits taken (reset on
   recovery) and shows as `×N` next to the victim's damage % on the HUD.
 
-### Planned (Phase E+)
+### Phase E — charged smashes, special meter, input buffering (DONE)
 
-- **E** — charged smash attacks, special meter / resource, input buffering.
-- **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab) replacing the current
+- **Charged smash** (`IBAttackDef.chargeable` / `charge_bonus`; `IBFighter._begin_charge` / `_update_charge`
+  / `_release_charge`): the **strong** hook is now a smash — holding **K** winds it up (rooted + vulnerable),
+  releasing (or auto at full charge over `SMASH_CHARGE_TIME`) swings with up to +100% strength. A hit while
+  charging is a counter-hit punish.
+- **Special meter** (`IBFighter._meter`, `add_meter` / `gain_meter_for_dealing`): a 0–`METER_MAX` resource
+  the special spends (`SPECIAL_COST`) so it is no longer free-spammable. It builds from damage dealt + taken
+  (the resolver awards the dealer on a clean hit). With too little meter the special does nothing — but an air
+  up-special still gives its free recovery boost. A gold bar on the HUD shows it (brightening when ready).
+- **Input buffering** (`_capture_buffer` / `_consume_buffer`, `BUFFER_WINDOW`): an attack / dodge / grab
+  pressed slightly before the fighter frees up is queued and fires the instant it can (a forgiving feel),
+  replacing the old "a press during lockout is dropped".
+
+### Planned (Phase F — last)
+
+- **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab, DI, recovery) replacing the current
   walk-in-and-jab loop.
 
 ## Verification

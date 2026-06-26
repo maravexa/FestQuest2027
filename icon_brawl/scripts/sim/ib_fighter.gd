@@ -45,6 +45,9 @@ enum GrabState { NONE, STARTUP, ACTIVE, RECOVERY }
 ## What take_hit did with an incoming strike, so the resolver can pick the right FX / hit-stop: a clean HIT,
 ## a BLOCKED hit (soaked by the raised shield), or a shield BROKEN (the shield was overwhelmed → long daze).
 enum HitResult { HIT, BLOCKED, BROKEN }
+## A buffered action: an attack / dodge / grab pressed slightly before the fighter could act, fired the
+## instant it frees up (input buffering — a forgiving feel). NONE = nothing buffered.
+enum BufferAction { NONE, WEAK, STRONG, SPECIAL, DODGE, GRAB }
 
 ## Gravity (units/s^2) pulling the fighter down the Y axis.
 const GRAVITY: float = 38.0
@@ -158,6 +161,21 @@ const STALE_QUEUE_SIZE: int = 6
 const STALE_PER_OCCURRENCE: float = 0.12
 const STALE_MIN: float = 0.5
 
+## Smash charge: seconds of holding the strong button to reach full charge (auto-swings at full). The
+## per-move charge_bonus (IBAttackDef) scales how much full charge adds.
+const SMASH_CHARGE_TIME: float = 0.7
+
+## Special meter: a 0..METER_MAX resource the special spends (SPECIAL_COST) so it is not free-spammable.
+## It builds from damage dealt + taken. With no meter the special does nothing (but an air up-special still
+## gives its free recovery boost). The bar shows on the HUD.
+const METER_MAX: float = 100.0
+const SPECIAL_COST: float = 40.0
+const METER_PER_DAMAGE_DEALT: float = 1.1
+const METER_PER_DAMAGE_TAKEN: float = 0.7
+
+## Input buffer: a pressed action within this window of the fighter freeing up still fires (a forgiving feel).
+const BUFFER_WINDOW: float = 0.13
+
 ## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
 ## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
 const AI_STOP_DISTANCE: float = 1.2
@@ -244,6 +262,18 @@ var _ledge_regrab_cd: float = 0.0
 ## this fighter recovers — surfaced on the HUD).
 var _stale_queue: Array[int] = []
 var _combo_count: int = 0
+## Smash charge: whether a chargeable move is winding up, its accumulated charge (0..1), its aimed direction,
+## and the charge level locked in for the swing currently in progress.
+var _charging: bool = false
+var _charge: float = 0.0
+var _charge_dir: int = AttackDir.SIDE
+var _swing_charge: float = 0.0
+## Special meter (0..METER_MAX), spent by the special, built from damage dealt + taken.
+var _meter: float = 0.0
+## Input buffer: the action waiting to fire when the fighter frees up + the seconds it stays valid + its dir.
+var _buffered_action: int = BufferAction.NONE
+var _buffered_dir: int = AttackDir.SIDE
+var _buffer_time: float = 0.0
 ## True this frame while the shield button is held AND the fighter is free to shield (no committed move).
 ## Drives whether take_hit routes through the shield and whether the bubble ring is raised.
 var _shield_active: bool = false
@@ -355,6 +385,8 @@ func _physics_process(delta: float) -> void:
 		_iframe_time -= delta
 	if _tech_buffer > 0.0:
 		_tech_buffer -= delta
+	if _buffer_time > 0.0:
+		_buffer_time -= delta
 
 	# Sample the player's keyboard once (fresh edges) — used by both the ledge handler and the normal flow.
 	if input != null:
@@ -382,40 +414,45 @@ func _physics_process(delta: float) -> void:
 	_update_attack_state(delta)
 	_update_dodge(delta)
 	_update_grab(delta)
+	_update_charge(delta)
+	# Buffer the latest action press every frame (even while locked), so it fires when the fighter frees up.
+	_capture_buffer()
 
-	# Committed-state flags. The fighter may only START a new action (move / attack / dodge / grab) when in
-	# none of them; otherwise its current action / reaction plays out (gravity + knockback still apply).
+	# Committed-state flags. The fighter may only START a new action when in none of them; otherwise its
+	# current action / reaction plays out (gravity + knockback still apply). Charging a smash counts as busy.
 	var stunned: bool = _hitstun_time > 0.0
 	var in_shieldstun: bool = _shieldstun_time > 0.0
 	var dodging: bool = _dodge_time > 0.0
 	var attacking: bool = _attack_state != AttackState.NONE
 	var grabbing: bool = _grab_state != GrabState.NONE
-	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing)
+	var charging: bool = _charging
+	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing or charging)
 
 	var move_dir: float = 0.0
 	var want_jump: bool = false
 	var fast_fall: bool = false
 	if can_act:
 		if input != null:
+			_consume_buffer()  # fire a just-pressed / buffered action
 			move_dir = input.move_x
 			want_jump = input.jump_pressed
 			fast_fall = input.down_held and not is_on_floor()
-			_consume_action_input()
 		else:
 			move_dir = _ai_tick(delta)
 			want_jump = _ai_want_jump
 
 	# A new action may have started this frame (above), so re-read its flags before driving this frame's
-	# shield + movement — otherwise free-state movement would leak into the first frame of a dodge / grab.
+	# shield + movement — otherwise free-state movement would leak into the first frame of a dodge / grab / charge.
 	dodging = _dodge_time > 0.0
 	attacking = _attack_state != AttackState.NONE
 	grabbing = _grab_state != GrabState.NONE
-	if dodging or attacking or grabbing:
+	charging = _charging
+	if dodging or attacking or grabbing or charging:
 		move_dir = 0.0
 
 	# The shield is raised while free + holding the button, OR held up through shieldstun (stuck in block).
-	# Any committed action (attack / dodge / grab) or hit-stun forces it DOWN (the fighter is vulnerable).
-	var shield_busy: bool = stunned or attacking or dodging or grabbing
+	# Any committed action (attack / dodge / grab / charge) or hit-stun forces it DOWN (vulnerable).
+	var shield_busy: bool = stunned or attacking or dodging or grabbing or charging
 	_shield_active = (not shield_busy) and (in_shieldstun or (input != null and input.shield_held))
 	if _shield != null:
 		_shield.set_raised(_shield_active)
@@ -491,28 +528,51 @@ func _physics_process(delta: float) -> void:
 	_check_blast_ko()
 
 
-## Translate the player input's edge events into the start of ONE action this frame (only reached while the
-## fighter is free). Defensive options (dodge / grab) take priority over attacks, then weak / strong / special.
-func _consume_action_input() -> void:
+## Capture the latest action press into the input buffer each frame (called even while the fighter is locked
+## out), so a press slightly early still fires when it frees up. Defensive options take priority, then attacks.
+func _capture_buffer() -> void:
 	if input == null:
 		return
-	var dir: int = input.attack_direction()
+	var act: int = BufferAction.NONE
 	if input.dodge_pressed:
-		_begin_dodge()
+		act = BufferAction.DODGE
 	elif input.grab_pressed:
-		_begin_grab(dir)
+		act = BufferAction.GRAB
 	elif input.weak_pressed:
-		_begin_attack(AttackKind.WEAK, dir)
+		act = BufferAction.WEAK
 	elif input.strong_pressed:
-		_begin_attack(AttackKind.STRONG, dir)
+		act = BufferAction.STRONG
 	elif input.special_pressed:
-		_begin_attack(AttackKind.SPECIAL, dir)
+		act = BufferAction.SPECIAL
+	if act != BufferAction.NONE:
+		_buffered_action = act
+		_buffered_dir = input.attack_direction()
+		_buffer_time = BUFFER_WINDOW
 
 
-## True when the fighter may begin a new attack: no committed move is in progress (the can_act gate already
-## handles hit-stun before this is ever reached).
+## Fire the buffered action if it is still fresh (called when the fighter is free to act), then clear it.
+func _consume_buffer() -> void:
+	if _buffer_time <= 0.0 or _buffered_action == BufferAction.NONE:
+		return
+	match _buffered_action:
+		BufferAction.DODGE:
+			_begin_dodge()
+		BufferAction.GRAB:
+			_begin_grab(_buffered_dir)
+		BufferAction.WEAK:
+			_begin_attack(AttackKind.WEAK, _buffered_dir)
+		BufferAction.STRONG:
+			_begin_attack(AttackKind.STRONG, _buffered_dir)
+		BufferAction.SPECIAL:
+			_begin_attack(AttackKind.SPECIAL, _buffered_dir)
+	_buffered_action = BufferAction.NONE
+	_buffer_time = 0.0
+
+
+## True when the fighter may begin a new attack: no committed swing in progress and not already charging a
+## smash (the can_act gate handles hit-stun / other states before this is ever reached).
 func _can_attack() -> bool:
-	return _attack_state == AttackState.NONE
+	return _attack_state == AttackState.NONE and not _charging
 
 
 # ---------------------------------------------------------------------------
@@ -528,16 +588,64 @@ func _begin_attack(kind: int, dir: int) -> void:
 	var move: IBAttackDef = _moves.get(kind, null)
 	if move == null:
 		return
-	# Up-special in the air is a recovery move: one upward boost per airtime (the cast still fires).
+	# Up-special in the air is a recovery move: one upward boost per airtime (free; the attack itself still
+	# needs meter below).
 	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not is_on_floor() and not _recovery_used:
 		_recovery_used = true
 		velocity.y = RECOVERY_BOOST
 		velocity.x += float(_facing) * RECOVERY_DRIFT
+	# The special spends meter to fire its attack; with too little it does nothing (the recovery boost above,
+	# if any, already applied).
+	if kind == AttackKind.SPECIAL:
+		if _meter < SPECIAL_COST:
+			return
+		_meter -= SPECIAL_COST
+	# A chargeable move (the smash) winds up while its button stays held; everything else swings immediately.
+	if move.chargeable:
+		_begin_charge(move, dir)
+	else:
+		_start_swing(move, dir, 0.0)
+
+
+## Wind up a chargeable smash: the fighter is rooted + vulnerable while the strong button is held, building
+## charge toward full (then auto-swinging); releasing early swings at the current charge.
+func _begin_charge(move: IBAttackDef, dir: int) -> void:
+	_charging = true
+	_charge = 0.0
+	_current_move = move
+	_charge_dir = dir
+
+
+## Advance the smash charge while its button is held; release into the swing when let go (or at full charge).
+func _update_charge(delta: float) -> void:
+	if not _charging:
+		return
+	var held: bool = input != null and input.strong_held
+	if held and _charge < 1.0:
+		_charge = minf(_charge + delta / SMASH_CHARGE_TIME, 1.0)
+		if _charge < 1.0:
+			return
+	_release_charge()
+
+
+## End the charge and start the actual swing, carrying the accumulated charge level into the hit's strength.
+func _release_charge() -> void:
+	_charging = false
+	var charge: float = _charge
+	_charge = 0.0
+	if _current_move != null:
+		_start_swing(_current_move, _charge_dir, charge)
+
+
+## Start an attack swing of `move` in `dir` at the given `charge` (0 = uncharged): play the clip across the
+## whole move and enter STARTUP. The hitbox goes live in ACTIVE (see _refresh_live_hitbox).
+func _start_swing(move: IBAttackDef, dir: int, charge: float) -> void:
 	_current_move = move
 	_current_attack_dir = dir
+	_swing_charge = charge
 	_swing_hit.clear()
 	live_hitbox = {}
-	var anim: StringName = _anim_for(kind)
+	var anim: StringName = _anim_for(move.kind)
 	if _animator != null and anim != &"":
 		_animator.request_action(anim, move.total_time())
 	_enter_attack_state(AttackState.STARTUP)
@@ -591,8 +699,10 @@ func _refresh_live_hitbox() -> void:
 		live_hitbox = {}
 		return
 	var dir: int = _current_attack_dir
-	# Strength = card attack × the move's multiplier × the staling factor (a repeated move hits softer).
-	var strength: float = _attack_strength * _current_move.damage_mult * _stale_factor(_current_move.kind)
+	# Strength = card attack × the move's multiplier × the staling factor (a repeated move hits softer) ×
+	# the charge bonus (a fully-charged smash hits much harder).
+	var charge_mult: float = 1.0 + _swing_charge * _current_move.charge_bonus
+	var strength: float = _attack_strength * _current_move.damage_mult * _stale_factor(_current_move.kind) * charge_mult
 	var element: int = _special_element if _current_move.kind == AttackKind.SPECIAL else Constants.ElementType.PHYSICAL
 	live_hitbox = {
 		"world_pos": global_position + _hitbox_offset(dir, _current_move.reach),
@@ -723,6 +833,7 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ign
 		_combo_count = 1
 
 	damage_model.add_damage(applied)
+	_meter = minf(_meter + applied * METER_PER_DAMAGE_TAKEN, METER_MAX)  # taking damage builds meter
 	var magnitude: float = damage_model.knockback_for(strength) * maxf(knock_mult, 0.0)
 	_launch(knock_dir, magnitude)
 	_apply_hitstun(magnitude, mid_attack)
@@ -739,9 +850,11 @@ func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
 	if mid_attack:
 		stun = maxf(stun, ATTACK_INTERRUPT_STUN)
 	_hitstun_time = stun
-	# Being hit interrupts any committed action (attack / dodge / grab), any shieldstun, and a ledge hang
-	# (knocked off the ledge) — no clean beat.
+	# Being hit interrupts any committed action (attack / dodge / grab / smash charge), any shieldstun, and a
+	# ledge hang (knocked off the ledge) — no clean beat.
 	_shieldstun_time = 0.0
+	_charging = false
+	_charge = 0.0
 	_end_attack()
 	_end_dodge()
 	_end_grab()
@@ -1121,6 +1234,27 @@ func combo_count() -> int:
 	return _combo_count
 
 
+## Add `amount` to the special meter (clamped). Building meter from both dealing and taking damage keeps the
+## special available without being spammable.
+func add_meter(amount: float) -> void:
+	_meter = minf(_meter + maxf(amount, 0.0), METER_MAX)
+
+
+## Build meter for landing a hit of `strength` (the resolver calls this on a clean connect).
+func gain_meter_for_dealing(strength: float) -> void:
+	add_meter(strength * METER_PER_DAMAGE_DEALT)
+
+
+## The special meter as a 0..1 ratio — drives the HUD meter bar.
+func meter_ratio() -> float:
+	return clampf(_meter / METER_MAX, 0.0, 1.0)
+
+
+## The current smash charge as a 0..1 ratio while charging (0 when not) — for a HUD / FX charge cue.
+func charge_ratio() -> float:
+	return _charge if _charging else 0.0
+
+
 # ---------------------------------------------------------------------------
 # KO / respawn
 # ---------------------------------------------------------------------------
@@ -1153,6 +1287,11 @@ func respawn() -> void:
 	_ledge_regrab_cd = 0.0
 	_combo_count = 0
 	_stale_queue.clear()
+	_charging = false
+	_charge = 0.0
+	_meter = 0.0
+	_buffered_action = BufferAction.NONE
+	_buffer_time = 0.0
 	_set_model_frozen(false)
 	_weak_combo_step = 0
 	_weak_chain_timer = 0.0

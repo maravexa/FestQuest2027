@@ -129,6 +129,7 @@ func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
 			match_ctrl.on_shield_break(world_pos)
 	else:
 		attacker.on_move_landed(int(hb["kind"]))  # stale this move so repeating it hits softer
+		attacker.gain_meter_for_dealing(float(hb["strength"]))  # dealing damage builds meter
 		var stop: float = _hitstop_for(float(hb["strength"]), was_attacking)
 		attacker.apply_hitstop(stop)
 		target.apply_hitstop(stop)
