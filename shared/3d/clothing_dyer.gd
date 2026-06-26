@@ -97,9 +97,18 @@ static func surface_key(mi: MeshInstance3D, s: int) -> String:
 ## `colors` is { "main"/"alt"/"accent": Color }; `finish` is { role_key: { metallic, roughness, emission
 ## (Color), emission_energy } } (any field optional). Produces { "surfaces": {…}, "dye": {…} } — the
 ## `surfaces` block is what the runtime applies; `dye` lets the editor reconstruct the sliders later.
-static func build_material_maps(roles: Dictionary, colors: Dictionary, finish: Dictionary) -> Dictionary:
+## `tint` ({ surface_key: { mode, …params } }) opts a surface into the multi-region garment_tint shader
+## (luminance / mask / stripes) instead of a flat albedo multiply — so the WHOLE palette (Main+Alt+Accent)
+## recolours regions WITHIN that one surface (e.g. white cloth → Main, black trim → Alt). A surface absent
+## from `tint` keeps the flat per-role albedo path.
+static func build_material_maps(roles: Dictionary, colors: Dictionary, finish: Dictionary, tint: Dictionary = {}) -> Dictionary:
 	var surfaces: Dictionary = {}
 	for key: Variant in roles:
+		var skey: String = String(key)
+		# Tint-mode surface: carries the mode + ALL three palette colours (the shader picks per region).
+		if tint.has(skey):
+			surfaces[skey] = _tint_spec(tint[skey], colors)
+			continue
 		var role: int = int(roles[key])
 		var rk: String = String(ROLE_KEYS.get(role, ""))
 		if rk == "":
@@ -116,15 +125,31 @@ static func build_material_maps(roles: Dictionary, colors: Dictionary, finish: D
 			entry["emission"] = _color_to_hex(f.get("emission", Color.BLACK))
 			entry["emission_energy"] = float(f["emission_energy"])
 		if not entry.is_empty():
-			surfaces[String(key)] = entry
+			surfaces[skey] = entry
 	return {
 		"surfaces": surfaces,
 		"dye": {
 			"roles": _roles_to_strings(roles),
 			"colors": _colors_to_hex(colors),
 			"finish": _finish_to_plain(finish),
+			"tint": tint.duplicate(true),
 		},
 	}
+
+
+## A runtime tint-mode surface spec: the mode + structural params from `recipe`, plus the three role colours
+## (Main/Alt/Accent) the garment_tint shader recolours regions with. `_styled` builds a ShaderMaterial from it.
+static func _tint_spec(recipe: Dictionary, colors: Dictionary) -> Dictionary:
+	var t: Dictionary = {
+		"tint_mode": String(recipe.get("mode", "luminance")),
+		"main": _color_to_hex(colors.get("main", Color.WHITE)),
+		"alt": _color_to_hex(colors.get("alt", Color.WHITE)),
+		"accent": _color_to_hex(colors.get("accent", Color.WHITE)),
+	}
+	for k: String in ["split_lo", "split_hi", "mask_path", "stripe_count", "stripe_axis", "stripe_width", "stripe_role_count"]:
+		if recipe.has(k):
+			t[k] = recipe[k]
+	return t
 
 
 ## Builds material_maps for `meshes` from a PALETTE's colours / finish (the same `colors` + `finish` shape
@@ -132,7 +157,9 @@ static func build_material_maps(roles: Dictionary, colors: Dictionary, finish: D
 ## garment supplies one, else is auto-assigned by the imported material name, defaulting any unmatched
 ## surface to MAIN so a single-surface garment always colours. This is how a worn palette recolours a base
 ## garment at equip time (base geometry + roles, palette colours).
-static func palette_material_maps(meshes: Array[MeshInstance3D], colors: Dictionary, finish: Dictionary, base_roles: Dictionary = {}) -> Dictionary:
+## `base_tint` ({ surface_key: recipe }) carries the base garment's multi-region tint mode (luminance / mask
+## / stripes), so a worn palette recolours regions WITHIN a surface, not just flat-tints it.
+static func palette_material_maps(meshes: Array[MeshInstance3D], colors: Dictionary, finish: Dictionary, base_roles: Dictionary = {}, base_tint: Dictionary = {}) -> Dictionary:
 	var roles: Dictionary = {}
 	for mi: MeshInstance3D in meshes:
 		if mi == null or mi.mesh == null:
@@ -147,7 +174,7 @@ static func palette_material_maps(meshes: Array[MeshInstance3D], colors: Diction
 				var src: Material = mi.mesh.surface_get_material(s)
 				var r: int = role_for_name("" if src == null else str(src.resource_name))
 				roles[key] = r if r != Role.NONE else Role.MAIN
-	return build_material_maps(roles, colors, finish)
+	return build_material_maps(roles, colors, finish, base_tint)
 
 
 ## Reverses build_material_maps' `dye` block into { "roles": { key: Role }, "colors": { rk: Color },
@@ -170,7 +197,7 @@ static func read_dye(material_maps: Dictionary) -> Dictionary:
 			"emission": _color_from_hex(str(f.get("emission", "#000000"))),
 			"emission_energy": float(f.get("emission_energy", 0.0)),
 		}
-	return { "roles": roles, "colors": colors, "finish": finish }
+	return { "roles": roles, "colors": colors, "finish": finish, "tint": dye.get("tint", {}) }
 
 
 # ── Apply (runtime + editor preview) ─────────────────────────────────────────────────────────────────
@@ -202,18 +229,69 @@ static func apply_to_meshes(meshes: Array[MeshInstance3D], material_maps: Dictio
 
 # ── Material construction ────────────────────────────────────────────────────────────────────────────
 
-## A cached, styled DUPLICATE of `src` per the spec dict. Duplicating keeps the source's textures / normal
-## map / other params and only repaints the fields the spec names, so a textured garment recolours without
-## losing its texture (albedo_color multiplies the albedo texture, exactly like EIFactionPainter).
+## Path to the multi-region garment tint shader (luminance / mask / stripes), loaded lazily on first use.
+const _TINT_SHADER_PATH: String = "res://shared/3d/garment_tint.gdshader"
+static var _tint_shader: Shader = null
+
+
+## A cached, styled material per the spec dict. A flat spec DUPLICATES the source (keeping textures / normal
+## map and only repainting albedo/finish — the multiply tint). A spec with a `tint_mode` instead builds a
+## garment_tint ShaderMaterial that recolours texture REGIONS by the palette's Main/Alt/Accent (so a black
+## trim or a stripe recolours independently). Cached per (source + spec).
 static func _styled(src: Material, spec: Dictionary) -> Material:
 	var src_id: int = src.get_instance_id() if src != null else 0
 	var key: String = "%d:%s" % [src_id, _spec_hash(spec)]
 	if _cache.has(key):
 		return _cache[key] as Material
-	var dup: Material = src.duplicate() as Material if src != null else StandardMaterial3D.new()
-	_apply_spec(dup, spec)
-	_cache[key] = dup
-	return dup
+	var mat: Material
+	if spec.has("tint_mode"):
+		mat = _tint_material(src, spec)
+	else:
+		mat = src.duplicate() as Material if src != null else StandardMaterial3D.new()
+		_apply_spec(mat, spec)
+	_cache[key] = mat
+	return mat
+
+
+## Builds a garment_tint ShaderMaterial from a tint-mode spec: carries the source's albedo texture + normal
+## map (for shading detail), the three palette colours, the mode, and that mode's params.
+static func _tint_material(src: Material, spec: Dictionary) -> ShaderMaterial:
+	if _tint_shader == null:
+		_tint_shader = load(_TINT_SHADER_PATH)
+	var sm := ShaderMaterial.new()
+	sm.shader = _tint_shader
+	if src is BaseMaterial3D:
+		var bm: BaseMaterial3D = src as BaseMaterial3D
+		sm.set_shader_parameter("base_color", bm.albedo_color)
+		if bm.albedo_texture != null:
+			sm.set_shader_parameter("base_tex", bm.albedo_texture)
+			sm.set_shader_parameter("use_base_tex", true)
+		if bm.normal_enabled and bm.normal_texture != null:
+			sm.set_shader_parameter("normal_tex", bm.normal_texture)
+			sm.set_shader_parameter("use_normal", true)
+	sm.set_shader_parameter("tint_main", _color_from_hex(str(spec.get("main", "#ffffff"))))
+	sm.set_shader_parameter("tint_alt", _color_from_hex(str(spec.get("alt", "#ffffff"))))
+	sm.set_shader_parameter("tint_accent", _color_from_hex(str(spec.get("accent", "#ffffff"))))
+	var mode: String = str(spec.get("tint_mode", "luminance"))
+	sm.set_shader_parameter("tint_mode", _TINT_MODE_INT.get(mode, 1))
+	if spec.has("split_lo"):
+		sm.set_shader_parameter("split_lo", float(spec["split_lo"]))
+	if spec.has("split_hi"):
+		sm.set_shader_parameter("split_hi", float(spec["split_hi"]))
+	if mode == "mask" and spec.has("mask_path"):
+		var tex: Resource = load(str(spec["mask_path"]))
+		if tex is Texture2D:
+			sm.set_shader_parameter("mask_tex", tex)
+			sm.set_shader_parameter("use_mask", true)
+	if mode == "stripes":
+		sm.set_shader_parameter("stripe_count", float(spec.get("stripe_count", 6.0)))
+		sm.set_shader_parameter("stripe_axis", int(spec.get("stripe_axis", 0)))
+		sm.set_shader_parameter("stripe_width", float(spec.get("stripe_width", 0.5)))
+		sm.set_shader_parameter("stripe_role_count", int(spec.get("stripe_role_count", 2)))
+	return sm
+
+
+const _TINT_MODE_INT: Dictionary = {"off": 0, "luminance": 1, "mask": 2, "stripes": 3}
 
 
 ## Writes a spec's fields onto a material. Supports the glTF StandardMaterial3D / ORMMaterial3D path and a
@@ -254,14 +332,11 @@ static func _albedo_of(mat: Material) -> Color:
 
 # ── Small helpers ────────────────────────────────────────────────────────────────────────────────────
 
-## A stable hash string for a spec dict, so two equal specs share one cached material regardless of key
-## insertion order.
+## A stable hash string for a spec dict (a flat dye OR a tint-mode recipe), so two equal specs share one
+## cached material. JSON of the whole spec covers every field (albedo / finish / tint_mode / params); specs
+## built the same way stringify identically, and a worst-case mismatch is only a harmless extra cache entry.
 static func _spec_hash(spec: Dictionary) -> String:
-	return "%s|%s|%s|%s|%s" % [
-		str(spec.get("albedo", "")), str(spec.get("metallic", "")),
-		str(spec.get("roughness", "")), str(spec.get("emission", "")),
-		str(spec.get("emission_energy", "")),
-	]
+	return JSON.stringify(spec)
 
 
 ## Strip Blender's auto-dedup suffix (".001", …) and lower-case, so "Trim.003" → "trim".

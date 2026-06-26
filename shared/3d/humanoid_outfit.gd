@@ -79,8 +79,11 @@ static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int =
 			if pal_id != "":
 				var pal: ClothingPalette = ClothingPaletteRegistry.get_palette(StringName(pal_id))
 				if pal != null:
-					var base_roles: Dictionary = ClothingDyer.read_dye(item.material_maps).get("roles", {})
-					maps = ClothingDyer.palette_material_maps(added, pal.colors_dict(), pal.finish_dict(), base_roles)
+					# The base garment's role map AND its multi-region tint recipe (luminance / mask /
+					# stripes) feed the palette resolve, so a palette recolours regions, not just flat-tints.
+					var dye: Dictionary = ClothingDyer.read_dye(item.material_maps)
+					maps = ClothingDyer.palette_material_maps(added, pal.colors_dict(), pal.finish_dict(),
+							dye.get("roles", {}), dye.get("tint", {}))
 			if not maps.is_empty():
 				ClothingDyer.apply_to_meshes(added, maps)
 			part += 1

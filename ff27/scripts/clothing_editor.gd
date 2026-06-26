@@ -62,6 +62,19 @@ var _skin_offset: float = DEFAULT_SKIN_OFFSET
 var _name: String = ""
 var _desc: String = ""
 
+## Texture-tint recipe: how the garment_tint shader recolours regions WITHIN a surface (vs a flat multiply).
+## "off" = flat dye. The recipe applies to every surface of the garment.
+var _tint_mode: String = "off"
+var _tint_split_lo: float = 0.33
+var _tint_split_hi: float = 0.66
+var _tint_mask_path: String = ""
+var _tint_stripe_count: float = 6.0
+var _tint_stripe_axis: int = 0
+var _tint_stripe_width: float = 0.5
+var _tint_stripe_roles: int = 2
+var _tint_mode_option: OptionButton = null
+var _tint_params_box: VBoxContainer = null
+
 # ── Preview ──────────────────────────────────────────────────────────────────────────────────────────
 var _mannequin_mode: bool = true
 var _char_ids: Array[StringName] = []
@@ -336,6 +349,20 @@ func _build_controls_panel() -> Control:
 	_surface_rows.add_theme_constant_override("separation", 4)
 	col.add_child(_surface_rows)
 
+	# Texture tint — recolour regions WITHIN a surface (so a black trim / a stripe takes a DIFFERENT role
+	# colour than the base cloth), instead of one flat multiply.
+	col.add_child(_section_label("Texture Tint"))
+	_tint_mode_option = OptionButton.new()
+	_tint_mode_option.add_item("Off — flat tint", 0)
+	_tint_mode_option.add_item("Luminance (auto: light=Main, dark=Alt)", 1)
+	_tint_mode_option.add_item("Mask (RGB → Main/Alt/Accent)", 2)
+	_tint_mode_option.add_item("Stripes (procedural)", 3)
+	_tint_mode_option.item_selected.connect(_on_tint_mode_selected)
+	col.add_child(_tint_mode_option)
+	_tint_params_box = VBoxContainer.new()
+	_tint_params_box.add_theme_constant_override("separation", 4)
+	col.add_child(_tint_params_box)
+
 	# Fit.
 	col.add_child(_section_label("Fit"))
 	_scale_slider = _add_slider(col, "Scale", 0.7, 1.4, 0.01, 1.0, _on_scale_changed)
@@ -591,6 +618,20 @@ func _inspect_and_seed() -> void:
 	if not (saved["finish"] as Dictionary).is_empty():
 		for rk3: Variant in saved["finish"]:
 			_finish[String(rk3)] = saved["finish"][rk3]
+	# Restore the texture-tint recipe (all surfaces share one, so read the first); else reset to flat.
+	_tint_mode = "off"
+	_tint_mask_path = ""
+	for k4: Variant in saved.get("tint", {}):
+		var r: Dictionary = saved["tint"][k4]
+		_tint_mode = str(r.get("mode", "off"))
+		_tint_split_lo = float(r.get("split_lo", _tint_split_lo))
+		_tint_split_hi = float(r.get("split_hi", _tint_split_hi))
+		_tint_mask_path = str(r.get("mask_path", ""))
+		_tint_stripe_count = float(r.get("stripe_count", _tint_stripe_count))
+		_tint_stripe_axis = int(r.get("stripe_axis", _tint_stripe_axis))
+		_tint_stripe_width = float(r.get("stripe_width", _tint_stripe_width))
+		_tint_stripe_roles = int(r.get("stripe_role_count", _tint_stripe_roles))
+		break
 
 
 func _reset_finish() -> void:
@@ -689,7 +730,111 @@ func _repaint() -> void:
 
 
 func _working_material_maps() -> Dictionary:
-	return ClothingDyer.build_material_maps(_roles, _colors, _finish)
+	return ClothingDyer.build_material_maps(_roles, _colors, _finish, _tint_for_surfaces())
+
+
+## The texture-tint recipe applied to every surface of the garment ({} = flat dye). The shader uses all
+## three role colours per region, so the recipe carries only the MODE + structural params (colours come
+## from _colors / the palette).
+func _tint_for_surfaces() -> Dictionary:
+	if _tint_mode == "off" or _tint_mode == "":
+		return {}
+	var recipe: Dictionary = {"mode": _tint_mode}
+	if _tint_mode == "luminance":
+		recipe["split_lo"] = _tint_split_lo
+		recipe["split_hi"] = _tint_split_hi
+	elif _tint_mode == "mask":
+		var path: String = _resolved_mask_path()
+		if path != "":
+			recipe["mask_path"] = path
+	elif _tint_mode == "stripes":
+		recipe["stripe_count"] = _tint_stripe_count
+		recipe["stripe_axis"] = _tint_stripe_axis
+		recipe["stripe_width"] = _tint_stripe_width
+		recipe["stripe_role_count"] = _tint_stripe_roles
+	var out: Dictionary = {}
+	for s: Dictionary in _surfaces:
+		out[String(s["key"])] = recipe
+	return out
+
+
+## The mask texture path for mask mode: the explicit field, else an auto-detected `<garment>__tintmask.png`
+## sibling of the base mesh (so dropping a mask next to the glb just works).
+func _resolved_mask_path() -> String:
+	if _tint_mask_path.strip_edges() != "":
+		return _tint_mask_path.strip_edges()
+	var base: String = _base_glb_path()
+	if base == "":
+		return ""
+	var sibling: String = base.get_basename() + "__tintmask.png"
+	return sibling if ResourceLoader.exists(sibling) else ""
+
+
+func _on_tint_mode_selected(option_index: int) -> void:
+	_tint_mode = ["off", "luminance", "mask", "stripes"][clampi(option_index, 0, 3)]
+	_rebuild_tint_params()
+	_repaint()
+
+
+## Rebuilds the per-mode parameter controls under the Texture-Tint dropdown.
+func _rebuild_tint_params() -> void:
+	for child: Node in _tint_params_box.get_children():
+		child.queue_free()
+	match _tint_mode:
+		"luminance":
+			_add_slider(_tint_params_box, "  dark↔mid split", 0.1, 0.85, 0.02, _tint_split_lo,
+					func(v: float) -> void: _set_tint_param("split_lo", v))
+			_add_slider(_tint_params_box, "  mid↔light split", 0.15, 0.95, 0.02, _tint_split_hi,
+					func(v: float) -> void: _set_tint_param("split_hi", v))
+		"mask":
+			var hint := Label.new()
+			hint.text = "RGB mask: R→Main, G→Alt, B→Accent. Blank path = auto-detect a __tintmask.png sibling."
+			hint.add_theme_font_size_override("font_size", 11)
+			hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+			hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_tint_params_box.add_child(hint)
+			var path_in := LineEdit.new()
+			path_in.placeholder_text = "res://…__tintmask.png"
+			path_in.text = _tint_mask_path
+			path_in.text_changed.connect(func(t: String) -> void: _set_tint_param("mask_path", t))
+			_tint_params_box.add_child(path_in)
+		"stripes":
+			_add_slider(_tint_params_box, "  count", 2.0, 24.0, 1.0, _tint_stripe_count,
+					func(v: float) -> void: _set_tint_param("stripe_count", v))
+			_add_slider(_tint_params_box, "  width", 0.1, 0.9, 0.05, _tint_stripe_width,
+					func(v: float) -> void: _set_tint_param("stripe_width", v))
+			var axis := CheckButton.new()
+			axis.text = "Vertical stripes (off = horizontal)"
+			axis.button_pressed = _tint_stripe_axis == 1
+			axis.toggled.connect(func(on: bool) -> void: _set_tint_param("stripe_axis", 1 if on else 0))
+			_tint_params_box.add_child(axis)
+			var three := CheckButton.new()
+			three.text = "3 colours (off = 2)"
+			three.button_pressed = _tint_stripe_roles == 3
+			three.toggled.connect(func(on: bool) -> void: _set_tint_param("stripe_roles", 3 if on else 2))
+			_tint_params_box.add_child(three)
+
+
+## Applies a Texture-Tint parameter change and re-previews.
+func _set_tint_param(key: String, value: Variant) -> void:
+	match key:
+		"split_lo":
+			_tint_split_lo = float(value)
+			if _tint_split_hi < _tint_split_lo + 0.05:
+				_tint_split_hi = _tint_split_lo + 0.05
+		"split_hi":
+			_tint_split_hi = float(value)
+		"mask_path":
+			_tint_mask_path = str(value)
+		"stripe_count":
+			_tint_stripe_count = float(value)
+		"stripe_width":
+			_tint_stripe_width = float(value)
+		"stripe_axis":
+			_tint_stripe_axis = int(value)
+		"stripe_roles":
+			_tint_stripe_roles = int(value)
+	_repaint()
 
 
 ## The character's default worn loadout ({slot_int: item_id}) from its CharacterDef, or {} for a built-in
@@ -791,6 +936,9 @@ func _sync_controls_from_state() -> void:
 		_name_input.text = _name
 	if _desc_input != null:
 		_desc_input.text = _desc
+	if _tint_mode_option != null:
+		_tint_mode_option.select(["off", "luminance", "mask", "stripes"].find(_tint_mode))
+		_rebuild_tint_params()
 	_building_ui = false
 
 

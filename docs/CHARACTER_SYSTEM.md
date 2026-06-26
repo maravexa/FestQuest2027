@@ -296,6 +296,20 @@ all 28 looks, and any new base instantly gets every colour.
   Main/Alt/Accent + finish as a new `ClothingPalette`. (Existing baked colour variants still work as-is; load
   one in the editor and hit Save Palette to convert it into a reusable colourway.)
 
+#### Multi-region texture tint — `garment_tint.gdshader`
+A flat dye MULTIPLIES one colour over the texture, so a black trim stays black and stripes can't be driven
+independently. The **`garment_tint`** shader (`shared/3d/`, toon-lit) instead recolours texture REGIONS by
+the palette's Main/Alt/Accent, keeping the folds/weave as shading. A garment opts in via a per-surface tint
+recipe stored in `material_maps.dye.tint` ({ mode + params }); `ClothingDyer._styled` then builds a
+`ShaderMaterial` (carrying the base albedo + normal) instead of the flat duplicate. Three modes:
+- **luminance** (zero authoring) — split the texture by brightness: light → Main, dark → Alt, mid → Accent.
+  A white-cloth + black-trim texture recolours cloth and trim independently with no new art.
+- **mask** — an authored `<garment>__tintmask.png` (R/G/B = Main/Alt/Accent weight) for precise zones
+  (stripes, logos); the editor auto-detects the sibling file or takes an explicit path.
+- **stripes** — procedural stripes (count / axis / width / 2–3 roles), no texture needed.
+The recipe lives on the BASE garment, so every palette automatically drives the multi-region recolour; the
+Clothing Editor's **Texture Tint** section authors the mode + params with live preview.
+
 ### Modder docs
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
 AUTOFIT vs SHIPS_MORPHS, running the tool, dye variants, troubleshooting). Tests: `tools/character_phase2_test.gd`
