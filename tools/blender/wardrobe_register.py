@@ -67,8 +67,17 @@ HIDE_OVERRIDE = {
 
 # Per-asset normal-inflation (manifest id → metres). Enlarges a too-tight garment so the body can't
 # poke through — the pirate boot's shaft was tight on the calf.
+#
+# THICK-CLOTH TEST: the four entries below were thickened (+8 mm of outward normal offset) for a cloth-
+# thickness experiment. The COMMITTED glbs already carry this as a post-bake step (tools/blender/
+# inflate_baked_glb.py --dist 0.008), applied on top of whatever was baked. The pre-bake values here are
+# bumped so a full re-bake reproduces ~the same thickness without the post step (the boot, already 8 mm,
+# doubles to 16 mm). Drop these back to remove the test.
 INFLATE_OVERRIDE = {
-    "grinsegold_female_pirate_boots": 0.008,
+    "grinsegold_female_pirate_boots": 0.016,   # was 0.008 — doubled for the thick-cloth test
+    "wdg_mycenaean_tunic": 0.008,
+    "rehmanpolanski_viking_tunic": 0.008,
+    "rehmanpolanski_viking_pants": 0.008,
 }
 
 
