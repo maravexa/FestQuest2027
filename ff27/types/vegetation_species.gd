@@ -31,6 +31,9 @@ extends Resource
 @export var model_height: float = 0.0
 ## Existing "model_keep_overlay" container names kept visible over the GLB (e.g. &"Berries").
 @export var keep_overlay: Array[StringName] = []
+## The interactive Harvestable* prop scene (the registry "scene") instantiated on PROMOTION (Phase 4c);
+## "" = none / decorative. Closes the scene-field gap from VEGETATION_SCHEMA_MAPPING.md §2. Backward-safe.
+@export var active_scene: String = ""
 
 @export_group("Variety")
 ## Per-instance tint pool (biome / variant colours). Empty = no tint (legacy single-colour look).

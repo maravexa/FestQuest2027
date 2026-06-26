@@ -13,6 +13,7 @@ stage_meshes = Array[String](["res://ff27/assets/terrain/Bush.glb"])
 base_scale = 1.0
 model_height = 1.3
 keep_overlay = Array[StringName]([&"Berries"])
+active_scene = "res://ff27/scenes/props/bush_redberry.tscn"
 tint_palette = Array[Color]([])
 hsv_jitter = Vector3(0, 0, 0)
 rotation_y_random = true
