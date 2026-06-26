@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="VegetationSpecies" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/vegetation_species.gd" id="1_vs"]
+
+[resource]
+script = ExtResource("1_vs")
+id = &"bush_redberry"
+display_name = "Redberry Bush"
+layer = 2
+growth_archetype = 1
+subtype = &"vegetation"
+stage_meshes = Array[String](["res://ff27/assets/terrain/Bush.glb"])
+base_scale = 1.0
+model_height = 1.3
+keep_overlay = Array[StringName]([&"Berries"])
+tint_palette = Array[Color]([])
+hsv_jitter = Vector3(0, 0, 0)
+rotation_y_random = true
+scale_jitter = 0.0
+tilt_max_deg = 0.0
+growth_scale_by_level = PackedFloat32Array()
+growth_stage_thresholds = PackedInt32Array()
+clump_count_by_level = PackedInt32Array()
+foliage_density_by_level = PackedFloat32Array()
+harvest_kind = &"wood"
+yield_item = &""
+fell_height_threshold = 0.0
+trimmable = true
+source_asset_ids = Array[StringName]([&"bush_redberry"])
