@@ -1,0 +1,30 @@
+[gd_resource type="Resource" script_class="VegetationSpecies" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://ff27/types/vegetation_species.gd" id="1_vs"]
+
+[resource]
+script = ExtResource("1_vs")
+id = &"tree_oak"
+display_name = "Oak Tree"
+layer = 0
+growth_archetype = 2
+subtype = &"vegetation"
+stage_meshes = Array[String](["res://ff27/assets/terrain/Tree.glb"])
+base_scale = 1.0
+model_height = 6.0
+keep_overlay = Array[StringName]([])
+active_scene = "res://ff27/scenes/props/tree_oak.tscn"
+tint_palette = Array[Color]([Color(0.46, 0.55, 0.3, 1.0), Color(0.29, 0.46, 0.24, 1.0), Color(0.22, 0.31, 0.2, 1.0), Color(0.74, 0.55, 0.26, 1.0)])
+hsv_jitter = Vector3(0.03, 0.08, 0.08)
+rotation_y_random = true
+scale_jitter = 0.12
+tilt_max_deg = 6.0
+growth_scale_by_level = PackedFloat32Array()
+growth_stage_thresholds = PackedInt32Array()
+clump_count_by_level = PackedInt32Array()
+foliage_density_by_level = PackedFloat32Array()
+harvest_kind = &"wood"
+yield_item = &""
+fell_height_threshold = 3.0
+trimmable = false
+source_asset_ids = Array[StringName]([&"tree_oak", &"tree_oak_verdant", &"tree_oak_shade", &"tree_oak_amber"])

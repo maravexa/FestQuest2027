@@ -92,6 +92,12 @@ func save_game(slot: String) -> bool:
 	save_data["world_objects"] = _save_world_objects()
 	# Per-chunk interaction deltas for the streamed infinite map (harvested/destroyed scatter).
 	save_data["chunk_state"] = ChunkStateStore.serialize()
+	# Vegetation (Phase 4d): the deterministic world/succession seeds so a regen reproduces the buffer,
+	# plus the sparse diff of player-modified BUFFERED plants so a felled one stays gone. Both are default
+	# seeds + an empty diff under the shipped (empty) buffer flag.
+	save_data["world_seed"] = WorldBuilder.pending_world_seed
+	save_data["veg_seed"] = WorldBuilder.pending_veg_seed
+	save_data["vegetation_diff"] = VegetationDiffStore.serialize()
 	save_data["map"] = _save_map()
 	save_data["cooking"] = CookingManager.serialize()
 	save_data["crafting"] = CraftingManager.serialize()
@@ -166,6 +172,13 @@ func load_game(slot: String) -> bool:
 	# Restore chunk interaction deltas BEFORE the deferred map switch, so the infinite map's
 	# chunks skip the removed scatter rows the first time they build.
 	ChunkStateStore.deserialize(save_data.get("chunk_state", {}))
+
+	# Restore the world seeds BEFORE the deferred map (re)build reads them, and the buffered-plant diff
+	# BEFORE the map swap (mirroring the ChunkStateStore ordering above) so a regenerated buffer skips the
+	# modified instances. No old saves exist, so a missing field simply falls back to the default.
+	WorldBuilder.pending_world_seed = int(save_data.get("world_seed", WorldBuilder.DEFAULT_WORLD_SEED))
+	WorldBuilder.pending_veg_seed = int(save_data.get("veg_seed", WorldBuilder.DEFAULT_VEG_SEED))
+	VegetationDiffStore.deserialize(save_data.get("vegetation_diff", {}))
 
 	if "cooking" in save_data:
 		CookingManager.deserialize(save_data.cooking)
@@ -514,6 +527,12 @@ func new_game() -> void:
 
 	# Forget every recorded chunk interaction so a new game's infinite map regenerates whole.
 	ChunkStateStore.clear()
+
+	# Reset the world seeds to their defaults and forget every buffered-plant modification so a new game
+	# regenerates the world identically to a fresh boot (seed-into-save must never drift the new-game world).
+	WorldBuilder.pending_world_seed = WorldBuilder.DEFAULT_WORLD_SEED
+	WorldBuilder.pending_veg_seed = WorldBuilder.DEFAULT_VEG_SEED
+	VegetationDiffStore.clear()
 
 	# Reset cooking/crafting knowledge to defaults and restore the player to full health.
 	CookingManager.deserialize({})
