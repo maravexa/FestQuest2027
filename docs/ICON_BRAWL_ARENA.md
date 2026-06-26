@@ -160,7 +160,8 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
 
 Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
 attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
-rework adds real fighting-game mechanics in tiers. **Phase A (frame-windowed hits) is DONE**; B–F are planned.
+rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits) + B (hit-stop / clash /
+counter-hit) are DONE**; C–F are planned.
 
 ### Phase A — frame-windowed attack model (DONE)
 
@@ -188,9 +189,26 @@ a data-driven move table and arbitrated by a central resolver:
   the seam Phase B extends with **clash / priority / counter-hit / hitstop** (comparing two overlapping
   hitboxes instead of letting both land).
 
-### Planned (Phase B+)
+### Phase B — hit-stop + clash / priority + counter-hit (DONE)
 
-- **B** — hitstop (freeze-on-contact), clash / priority resolution, counter-hits.
+Builds on the resolver seam: it now gathers ALL of a frame's connects before applying any, then arbitrates.
+
+- **Hit-stop** (`IBFighter.apply_hitstop` / `_hitstop_time`): every connect freezes BOTH parties for a few
+  frames (scaled by hit strength, longer on a counter), holding velocity + pausing the model subtree so the
+  impact "sticks"; the stored launch applies once the freeze ends. This is the weight / momentum that was
+  missing. Durations live on `IBCombatResolver` (`HITSTOP_*`).
+- **Clash / priority**: when two fighters' hitboxes reach each other the same frame, the resolver compares
+  the moves' `IBAttackDef.priority` (jab 1 < special 2 < hook 3). Equal → a **clash** (`IBFighter.clash`):
+  both swings cancel and the fighters bounce apart with a brief lockout, no damage. Unequal → the higher move
+  wins and the lower attacker is hit before its swing lands. (Two attacks no longer just trade.)
+- **Counter-hit**: `take_hit` detects being caught mid-attack (any committed frame) and adds
+  `COUNTER_DAMAGE_MULT` / `COUNTER_KNOCK_MULT` on top of the Hit Chest stagger; the resolver grants extra
+  hit-stop. Rewards reads / whiff-punishes and discourages mashing.
+- FX: `IBMatchController.on_hit_connected(pos, element, is_counter)` tints gold + drops a gold marker on a
+  counter; `on_clash(pos)` flashes yellow. (Debug-FX level, per the bootstrap.)
+
+### Planned (Phase C+)
+
 - **C** — dodge / spot-dodge / air-dodge with i-frames, shieldstun / shield-break / shield-push, grab / throw.
 - **D** — directional influence (DI), ledge grab + recovery + edge-guarding, teching, combo counter + staling.
 - **E** — charged smash attacks, special meter / resource, input buffering.

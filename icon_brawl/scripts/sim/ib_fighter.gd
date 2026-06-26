@@ -68,6 +68,18 @@ const HIT_STUN_MAX: float = 1.2
 ## settles instead of sliding forever — small enough that a real launch still clears the blast bounds.
 const KNOCKBACK_AIR_DRAG: float = 3.0
 
+## Counter-hit: a strike that lands while the victim is mid-attack (any committed frame) hits harder and
+## launches farther — rewarding reads / whiff-punishes and discouraging reckless attacking.
+const COUNTER_DAMAGE_MULT: float = 1.5
+const COUNTER_KNOCK_MULT: float = 1.4
+
+## Clash (equal-priority trade): both swings cancel and the fighters bounce apart with a brief lockout —
+## no damage, no launch. The "ting" of two attacks meeting in the same frame.
+const CLASH_PUSHBACK: float = 7.0
+const CLASH_HOP: float = 4.0
+const CLASH_STUN: float = 0.25
+const CLASH_HITSTOP: float = 0.08
+
 ## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
 ## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
 const AI_STOP_DISTANCE: float = 1.2
@@ -100,6 +112,10 @@ var _target_yaw: float = PI * 0.5
 ## Seconds of hit-stun left. While > 0 the fighter cannot move / attack / shield and its launch momentum
 ## is preserved (it is being knocked back). Set in take_hit, ticked down each frame, cleared on respawn.
 var _hitstun_time: float = 0.0
+## Seconds of hit-stop (freeze-on-contact) left. While > 0 the fighter is frozen — no movement, no gravity,
+## no timers advance, the model paused — so a connect "sticks" for a few frames. Set via apply_hitstop by the
+## resolver on both parties of a hit; the launch it stored applies once the freeze ends.
+var _hitstop_time: float = 0.0
 var _jumps_left: int = MAX_JUMPS
 ## Neutral-jab combo: 0 → next punch is the jab, 1 → next punch is the cross. Reset to the jab whenever
 ## the chain window lapses. `_weak_chain_timer` counts down the window after each punch.
@@ -213,6 +229,15 @@ func _build_body_collider() -> void:
 # ---------------------------------------------------------------------------
 
 func _physics_process(delta: float) -> void:
+	# Hit-stop: a connect freezes both parties for a few frames (impact "stick"). While frozen, hold the
+	# velocity + pose and advance NOTHING — the stored launch applies once the freeze ends. Thaw the model on
+	# the frame the freeze lapses.
+	if _hitstop_time > 0.0:
+		_hitstop_time -= delta
+		if _hitstop_time <= 0.0:
+			_set_model_frozen(false)
+		return
+
 	if _weak_chain_timer > 0.0:
 		_weak_chain_timer -= delta
 	_update_attack_state(delta)
@@ -485,12 +510,13 @@ func _knockback_direction(dir: int) -> Vector3:
 # Taking a hit (called by the IBCombatResolver when an opponent's hitbox lands)
 # ---------------------------------------------------------------------------
 
-## Receive a hit. While mid-attack the fighter has no shield, so a connecting hit lands in full and punishes
-## the committed swing with a Hit Chest stagger. Otherwise the shield — only up while its button is held —
-## soaks what it can; a fully-soaked hit does nothing, otherwise the overflow accrues to the damage percent
-## and launches the body with knockback scaled by the current zone (1×→10×) and the move's knock_scale. Any
-## unshielded hit also puts the fighter into hit-stun (locked out + knocked back) so a hard hit carries it
-## off the screen.
+## Receive a hit. While mid-attack the fighter has no shield, so a connecting hit lands in full — and being
+## caught mid-attack is a **counter-hit**: it hits harder (COUNTER_DAMAGE_MULT) and launches farther
+## (COUNTER_KNOCK_MULT) on top of the Hit Chest stagger. Otherwise the shield — only up while its button is
+## held — soaks what it can; a fully-soaked hit does nothing, otherwise the overflow accrues to the damage
+## percent and launches the body with knockback scaled by the current zone (1×→10×) and the move's
+## knock_scale. Any unshielded hit also puts the fighter into hit-stun (locked out + knocked back) so a hard
+## hit carries it off the screen. (Hit-stop is applied separately by the resolver to both parties.)
 func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0) -> void:
 	var mid_attack: bool = _attack_state != AttackState.NONE
 
@@ -502,8 +528,14 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0) -> 
 		if applied <= 0.0:
 			return  # fully shielded: no damage, no knockback, no stun
 
+	# Counter-hit: caught mid-attack → more percent and more launch.
+	var knock_mult: float = knock_scale
+	if mid_attack:
+		applied *= COUNTER_DAMAGE_MULT
+		knock_mult *= COUNTER_KNOCK_MULT
+
 	damage_model.add_damage(applied)
-	var magnitude: float = damage_model.knockback_for(strength) * maxf(knock_scale, 0.0)
+	var magnitude: float = damage_model.knockback_for(strength) * maxf(knock_mult, 0.0)
 	_launch(knock_dir, magnitude)
 	_apply_hitstun(magnitude, mid_attack)
 
@@ -532,6 +564,49 @@ func _launch(knock_dir: Vector3, magnitude: float) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Hit-stop (freeze-on-contact) + clash
+# ---------------------------------------------------------------------------
+
+## Freeze the fighter in place for `duration` (the longer of any current freeze) — the impact "stick". The
+## resolver calls this on BOTH parties of a hit. While frozen the model subtree is paused too so the pose
+## holds; the velocity already set by the launch survives the freeze and applies once it ends.
+func apply_hitstop(duration: float) -> void:
+	_hitstop_time = maxf(_hitstop_time, duration)
+	_set_model_frozen(true)
+
+
+## True while frozen by hit-stop (its hitbox is held mid-impact and shouldn't scan for new victims).
+func is_frozen() -> bool:
+	return _hitstop_time > 0.0
+
+
+## True whenever a committed attack is in progress (any non-NONE state). Read by the resolver to flag a
+## counter-hit + its FX; matches the mid_attack test take_hit uses for the counter bonus + stagger.
+func is_in_attack() -> bool:
+	return _attack_state != AttackState.NONE
+
+
+## Pause / resume the model subtree (incl. its AnimationPlayer) so the animation freezes with the gameplay
+## during hit-stop, keeping the pose aligned with the frozen action lock. Null-safe (primitive models).
+func _set_model_frozen(on: bool) -> void:
+	if _model != null:
+		_model.process_mode = Node.PROCESS_MODE_DISABLED if on else Node.PROCESS_MODE_INHERIT
+
+
+## Equal-priority clash: cancel the swing, bounce away (`push_sign` = +1 right / -1 left), brief lockout +
+## freeze, NO damage / launch. Both fighters in the trade get this (mirrored push), playing the hit clip as
+## a recoil. The "ting" of two equal attacks meeting.
+func clash(push_sign: float) -> void:
+	_end_attack()
+	velocity.x = push_sign * CLASH_PUSHBACK
+	velocity.y = CLASH_HOP
+	_hitstun_time = maxf(_hitstun_time, CLASH_STUN)
+	apply_hitstop(CLASH_HITSTOP)
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.HIT, CLASH_STUN)
+
+
+# ---------------------------------------------------------------------------
 # KO / respawn
 # ---------------------------------------------------------------------------
 
@@ -551,6 +626,8 @@ func respawn() -> void:
 	_jumps_left = MAX_JUMPS
 	_end_attack()
 	_hitstun_time = 0.0
+	_hitstop_time = 0.0
+	_set_model_frozen(false)
 	_weak_combo_step = 0
 	_weak_chain_timer = 0.0
 	_shield_active = false

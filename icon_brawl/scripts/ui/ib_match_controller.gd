@@ -21,6 +21,10 @@ const START_STOCKS: int = 3
 ## percent / stocks) never spill off the bottom of the screen.
 const HUD_SAFE_BOTTOM: float = 32.0
 
+## Feedback tints (also used for the debug impact marker): a counter-hit reads gold, a clash bright yellow.
+const COUNTER_FX_COLOR: Color = Color(1.0, 0.85, 0.2)
+const CLASH_FX_COLOR: Color = Color(1.0, 1.0, 0.55)
+
 var config: Dictionary = {}
 var stage_def: IBStageDef = null
 
@@ -350,24 +354,39 @@ func _process(delta: float) -> void:
 # Hitbox resolution (called by a fighter when it spawns an attack pulse)
 # ---------------------------------------------------------------------------
 
-## Called by the IBCombatResolver when an attack hitbox connects, to play the connect FX: tint the status
-## line by the hit's element (the bootstrap's stand-in for an element proc VFX) and drop a red debug sphere
-## at the contact point. The actual damage / knockback was already applied by the resolver via take_hit.
-func on_hit_connected(world_pos: Vector3, element: int) -> void:
-	_flash_element(world_pos, element)
-	# Drop a red debug sphere where the hitbox connected (the stage is at world origin, so the hitbox world
+## Called by the IBCombatResolver when an attack hitbox connects, to play the connect FX. A counter-hit
+## reads gold (status tint + marker); an ordinary hit tints the status line by the hit's element and drops a
+## red marker. The actual damage / knockback was already applied by the resolver via take_hit.
+func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false) -> void:
+	var marker: Color = COUNTER_FX_COLOR if is_counter else IBDebugFx.HIT_COLOR
+	if is_counter:
+		_flash_status(COUNTER_FX_COLOR)
+	else:
+		_flash_element(world_pos, element)
+	# Drop a debug sphere where the hitbox connected (the stage is at world origin, so the hitbox world
 	# position is also its local position under the stage).
 	if _stage != null:
-		IBDebugFx.spawn_hit_marker(_stage, world_pos)
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, marker)
 
 
-## A brief coloured note at the hit point (the bootstrap's stand-in for an element proc VFX).
+## Called by the IBCombatResolver on an equal-priority clash: a bright-yellow status flash + marker at the
+## midpoint where the two swings met. No damage was dealt (both swings cancelled).
+func on_clash(world_pos: Vector3) -> void:
+	_flash_status(CLASH_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, CLASH_FX_COLOR)
+
+
+## A brief coloured note (the bootstrap's stand-in for a proc VFX): tint the status line by the hit's element.
 func _flash_element(_world_pos: Vector3, element: int) -> void:
-	# Tint the status line by the hit's element so the player gets feedback on a special's element.
-	if _status_label == null:
-		return
-	var col: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-	_status_label.add_theme_color_override("font_color", col)
+	_flash_status(Constants.ELEMENT_COLORS.get(element, Color.WHITE))
+
+
+## Tint the status line a colour for a beat of feedback (element / counter / clash). Non-destructive — only
+## the colour changes; the controls-hint text stays.
+func _flash_status(col: Color) -> void:
+	if _status_label != null:
+		_status_label.add_theme_color_override("font_color", col)
 
 
 ## The fighter opposing `who` (the AI's target lookup + the hitbox skip-self).
