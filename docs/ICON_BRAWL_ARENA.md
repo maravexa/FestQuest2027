@@ -160,9 +160,9 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
 
 Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
 attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
-rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits), B (hit-stop / clash /
-counter-hit), C (dodge / shield depth / grab), D (DI / ledges / tech / combos) + E (smash charge / meter /
-buffering) are DONE**; F (the reactive AI) is the last phase.
+rework adds real fighting-game mechanics in tiers. **All phases are DONE** — A (frame-windowed hits), B
+(hit-stop / clash / counter-hit), C (dodge / shield depth / grab), D (DI / ledges / tech / combos), E (smash
+charge / meter / buffering) and F (the reactive AI).
 
 ### Phase A — frame-windowed attack model (DONE)
 
@@ -266,10 +266,25 @@ The platform-fighter survival layer — what keeps a launched fighter alive and 
   pressed slightly before the fighter frees up is queued and fires the instant it can (a forgiving feel),
   replacing the old "a press during lockout is dropped".
 
-### Planned (Phase F — last)
+### Phase F — reactive AI (DONE)
 
-- **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab, DI, recovery) replacing the current
-  walk-in-and-jab loop.
+`scripts/sim/ib_fighter_ai.gd` (`IBFighterAI`) replaces the old walk-and-jab `_ai_tick`. The key move: the AI
+produces the **same intent fields as `IBPlayerInput`** (move_x, the attack / dodge / grab edges, shield_held,
+…) and the fighter drives it through the **identical code path** — `input` now holds either an `IBPlayerInput`
+or an `IBFighterAI`, and `is_player` picks `poll()` vs `decide()`. So the AI gets DI, shielding, dodging,
+grabbing, the input buffer, smash charge and ledge recovery **for free**; `decide()` just chooses which
+buttons to press from the situation:
+
+- **Survival** — DI toward the stage + buffer a tech when launched.
+- **Recovery** — drift back + double-jump / up-special when knocked off-stage; ledge-jump off a grabbed ledge.
+- **Defence** — shield (or, higher difficulty, roll away from) a foe's live attack.
+- **Whiff-punish** — dash in and hit a foe stuck in attack recovery.
+- **Anti-shield** — grab a turtling foe.
+- **Offence** — a varied attack in range (meter-gated special, avoids the staling repeat), else footsies / spacing.
+
+Difficulty (1–4, `set_ai_difficulty`, default 2, set per-match from `config.ai_difficulty`) scales reaction
+reliability, dodge frequency and the gap between commitments. The pause-menu AI toggle still idles it
+(`ai_enabled` → `decide` returns neutral). This completes the fighting-feel rework.
 
 ## Verification
 

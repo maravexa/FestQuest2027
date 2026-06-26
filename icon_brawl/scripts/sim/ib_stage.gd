@@ -111,3 +111,10 @@ func main_floor_top() -> Vector3:
 		return Vector3.ZERO
 	var p: Vector4 = stage_def.platforms[0]
 	return Vector3(p.x, p.y + p.w, 0.0)
+
+
+## Half-width of the main floor (first platform) — the AI uses it to tell when a fighter is off-stage.
+func main_floor_half_width() -> float:
+	if stage_def == null or stage_def.platform_count() == 0:
+		return 8.0
+	return maxf(stage_def.platforms[0].z, 1.0)

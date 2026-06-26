@@ -176,13 +176,6 @@ const METER_PER_DAMAGE_TAKEN: float = 0.7
 ## Input buffer: a pressed action within this window of the fighter freeing up still fires (a forgiving feel).
 const BUFFER_WINDOW: float = 0.13
 
-## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
-## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
-const AI_STOP_DISTANCE: float = 1.2
-## AI: only re-face the target once it is clearly to one side (a dead zone), so a foe hovering at the same
-## X doesn't make the AI flip-flop its facing every frame (the "two mirror ghosts" jitter).
-const AI_FACE_DEADZONE: float = 0.35
-
 ## How fast (radians/sec-ish lerp weight) the model eases toward its target facing yaw. Fast enough that a
 ## real turn reads as instant, but it smooths out any single-frame flip so a brief facing wobble can never
 ## render as a 180° mirror snap.
@@ -286,13 +279,12 @@ var _model: Node3D = null
 var _animator: HumanoidAnimator = null
 var _shield: IBShieldRing = null
 var damage_model: IBDamageModel = null
-## Input driver (player only); AI fighters leave this null and run _ai_tick instead.
-var input: IBPlayerInput = null
-## When false the built-in AI idles (does nothing) — toggled from the pause menu's AI On/Off control so a
-## tester can practise against a dummy. Only meaningful on AI fighters (the player ignores it).
+## The intent source: an IBPlayerInput (keyboard) for the player, an IBFighterAI (reactive bot) for an AI
+## fighter. Both expose the same fields, so the rest of the fighter reads `input.X` uniformly. Always set.
+var input = null
+## When false the AI idles (does nothing) — toggled from the pause menu's AI On/Off control so a tester can
+## practise against a dummy. Passed to IBFighterAI.decide; meaningless for a player-controlled fighter.
 var ai_enabled: bool = true
-## Simple AI retarget/attack jitter timer.
-var _ai_cd: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -333,6 +325,8 @@ func setup(card: CardDefinition, player_owned: bool, world_ctrl, stage_ref: IBSt
 
 	if player_owned:
 		input = IBPlayerInput.new()
+	else:
+		input = IBFighterAI.new()
 
 	_build_visual()
 	_build_body_collider()
@@ -388,9 +382,12 @@ func _physics_process(delta: float) -> void:
 	if _buffer_time > 0.0:
 		_buffer_time -= delta
 
-	# Sample the player's keyboard once (fresh edges) — used by both the ledge handler and the normal flow.
-	if input != null:
+	# Update the intent source once (fresh edges): the player's keyboard, or the AI's decision. Used by both
+	# the ledge handler and the normal flow below.
+	if is_player:
 		input.poll()
+	else:
+		input.decide(self, _foe(), stage, ai_enabled, delta)
 
 	# A ledge hang owns the whole frame: locked position, no gravity, its own getup / jump / drop options.
 	if _on_ledge:
@@ -432,14 +429,10 @@ func _physics_process(delta: float) -> void:
 	var want_jump: bool = false
 	var fast_fall: bool = false
 	if can_act:
-		if input != null:
-			_consume_buffer()  # fire a just-pressed / buffered action
-			move_dir = input.move_x
-			want_jump = input.jump_pressed
-			fast_fall = input.down_held and not is_on_floor()
-		else:
-			move_dir = _ai_tick(delta)
-			want_jump = _ai_want_jump
+		_consume_buffer()  # fire a just-pressed / buffered action (player keys or AI intent)
+		move_dir = input.move_x
+		want_jump = input.jump_pressed
+		fast_fall = input.down_held and not is_on_floor()
 
 	# A new action may have started this frame (above), so re-read its flags before driving this frame's
 	# shield + movement — otherwise free-state movement would leak into the first frame of a dodge / grab / charge.
@@ -1097,6 +1090,9 @@ func _do_tech() -> void:
 	_hitstun_time = 0.0
 	_tech_buffer = 0.0
 	_combo_count = 0
+	# The tech consumes the dodge press that triggered it, so it doesn't also fire a buffered dodge on wakeup.
+	_buffered_action = BufferAction.NONE
+	_buffer_time = 0.0
 	_iframe_time = maxf(_iframe_time, TECH_IFRAME)
 	velocity.x = 0.0
 	if _animator != null:
@@ -1356,43 +1352,58 @@ func _drive_animator(delta: float) -> void:
 
 
 # ---------------------------------------------------------------------------
-# Tiny built-in AI (the non-player fighter): walk toward the opponent, jab when close, hop occasionally.
+# AI support — the opponent lookup, facing hook, and the state queries IBFighterAI reads
 # ---------------------------------------------------------------------------
 
-var _ai_want_jump: bool = false
+## The opposing fighter (via the match controller), or null — points the AI at its target.
+func _foe():
+	if match_ctrl != null and match_ctrl.has_method("opponent_of"):
+		return match_ctrl.opponent_of(self)
+	return null
 
-func _ai_tick(delta: float) -> float:
-	_ai_want_jump = false
-	# Toggled off from the pause menu: idle and do nothing (a stationary practice dummy).
-	if not ai_enabled:
-		return 0.0
-	if match_ctrl == null or not match_ctrl.has_method("opponent_of"):
-		return 0.0
-	var foe = match_ctrl.opponent_of(self)
-	if foe == null or not is_instance_valid(foe):
-		return 0.0
-	var dx: float = foe.global_position.x - global_position.x
-	var dy: float = foe.global_position.y - global_position.y
-	_ai_cd -= delta
 
-	# Face the foe only once it is clearly to one side (a dead zone), so a foe hovering at the same X can't
-	# make the AI flip-flop its facing every frame (the rapid 180° mirror jitter).
-	if absf(dx) > AI_FACE_DEADZONE:
-		_set_facing(1 if dx > 0.0 else -1)
+## Let the AI face a direction (+1 right / -1 left) — only while free, so it can't flip mid-swing / -charge.
+func ai_face(dir: int) -> void:
+	if dir != 0 and _attack_state == AttackState.NONE and not _charging and _grab_state == GrabState.NONE:
+		_set_facing(dir)
 
-	# Jab when in reach (a body's width inside the weak move's reach).
-	var weak_reach: float = 1.3
-	if _moves.has(AttackKind.WEAK) and _moves[AttackKind.WEAK] != null:
-		weak_reach = _moves[AttackKind.WEAK].reach
-	if absf(dx) <= weak_reach + 0.4 and _ai_cd <= 0.0:
-		_ai_cd = 0.5
-		_begin_attack(AttackKind.WEAK, AttackDir.SIDE)
-		return 0.0
-	# Hop toward a foe standing above us.
-	if dy > 2.5 and is_on_floor():
-		_ai_want_jump = true
-	# Advance only until about a body's width away — never try to walk into / through the player (the
-	# fighter collision layer also keeps them from sharing the exact same space).
-	if absf(dx) <= AI_STOP_DISTANCE:
-		return 0.0
-	return signf(dx)
+
+## Set the AI difficulty (1–4); a no-op on a player-controlled fighter (its input has no such method).
+func set_ai_difficulty(d: int) -> void:
+	if input != null and input.has_method("set_difficulty"):
+		input.set_difficulty(d)
+
+
+## --- state queries the AI keys its decisions off ---
+func is_stunned() -> bool:
+	return _hitstun_time > 0.0
+
+
+func is_on_ledge() -> bool:
+	return _on_ledge
+
+
+func is_attack_active() -> bool:
+	return _attack_state == AttackState.ACTIVE
+
+
+func is_attack_recovering() -> bool:
+	return _attack_state == AttackState.RECOVERY
+
+
+func is_shielding() -> bool:
+	return _shield_active
+
+
+func can_double_jump() -> bool:
+	return _jumps_left > 0
+
+
+## True when knocked off the stage (airborne and below the main floor, or beyond its edges) — the AI's cue
+## to stop fighting and recover.
+func is_off_stage() -> bool:
+	if stage == null or is_on_floor():
+		return false
+	var top: Vector3 = stage.main_floor_top()
+	var half_w: float = stage.main_floor_half_width()
+	return global_position.y < top.y - 0.5 or absf(global_position.x - top.x) > half_w + 1.0

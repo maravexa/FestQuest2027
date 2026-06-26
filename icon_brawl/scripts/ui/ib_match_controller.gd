@@ -169,6 +169,7 @@ func _spawn_fighters() -> void:
 	_vp.add_child(foe)
 	foe.global_position = floor_top + Vector3(3.0, 1.0, 0.0)
 	foe.setup(foe_card, false, self, _stage)
+	foe.set_ai_difficulty(int(config.get("ai_difficulty", 2)))
 
 	_fighters = [player, foe]
 	_stocks = [START_STOCKS, START_STOCKS]
