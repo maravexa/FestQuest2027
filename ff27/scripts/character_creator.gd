@@ -65,6 +65,9 @@ var _working: Dictionary = {}
 ## The in-progress worn loadout ({ slot_int: item_id }), seeded from EquipmentMgr and committed on
 ## Select. Character-independent (gear is one global set), so it carries across character switches.
 var _working_loadout: Dictionary = {}
+## Worn-garment colourways, parallel to _working_loadout: { slot_int: palette_id }. Per character (saved
+## into CharacterDef.loadout_palettes), so mages of different elements share base garments, differ by tint.
+var _working_loadout_palettes: Dictionary = {}
 
 # ── 3D preview ───────────────────────────────────────────────────────────────────────────────────
 var _preview_viewport: SubViewport = null
@@ -197,6 +200,7 @@ func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_entries = _makehuman_entries()
 	_working_loadout = EquipmentMgr.get_equipped()
+	_working_loadout_palettes = EquipmentMgr.get_palettes()
 	_build_ui()
 	_select_character(_initial_index())
 	_show_tab(true)
@@ -1026,9 +1030,35 @@ func _make_clothing_row(slot: int) -> Control:
 	item_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	item_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	txt.add_child(item_lbl)
+
+	# Colourway scroller (◀ Default ▶): only shown for a dyeable (skinned) garment. Flips the worn item's
+	# ClothingPalette without a per-colour item — one base garment serves every element tint.
+	var pal_row: HBoxContainer = HBoxContainer.new()
+	pal_row.add_theme_constant_override("separation", 6)
+	pal_row.visible = false
+	var pal_prev: Button = Button.new()
+	pal_prev.text = "◀"
+	pal_prev.focus_mode = Control.FOCUS_NONE
+	pal_prev.custom_minimum_size = Vector2(28, 0)
+	pal_prev.pressed.connect(_on_palette_cycle.bind(slot, -1))
+	pal_row.add_child(pal_prev)
+	var pal_lbl: Label = Label.new()
+	pal_lbl.text = "Default"
+	pal_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pal_lbl.custom_minimum_size = Vector2(110, 0)
+	pal_lbl.add_theme_font_size_override("font_size", 13)
+	pal_lbl.add_theme_color_override("font_color", Color(0.7, 0.74, 0.84))
+	pal_row.add_child(pal_lbl)
+	var pal_next: Button = Button.new()
+	pal_next.text = "▶"
+	pal_next.focus_mode = Control.FOCUS_NONE
+	pal_next.custom_minimum_size = Vector2(28, 0)
+	pal_next.pressed.connect(_on_palette_cycle.bind(slot, 1))
+	pal_row.add_child(pal_next)
+	txt.add_child(pal_row)
 	row.add_child(txt)
 
-	_clothing_rows[slot] = {"thumb": thumb, "name": item_lbl}
+	_clothing_rows[slot] = {"thumb": thumb, "name": item_lbl, "pal_row": pal_row, "pal_label": pal_lbl}
 	_refresh_clothing_row(slot)
 	return row
 
@@ -1049,16 +1079,66 @@ func _refresh_clothing_row(slot: int) -> void:
 	var refs: Dictionary = _clothing_rows[slot]
 	var item_lbl: Label = refs["name"]
 	var thumb: TextureButton = refs["thumb"]
+	var pal_row: HBoxContainer = refs.get("pal_row")
 	var id: String = str(_working_loadout.get(slot, ""))
 	if id == "":
 		item_lbl.text = "— None —"
 		item_lbl.add_theme_color_override("font_color", Color(0.62, 0.64, 0.72))
 		thumb.texture_normal = null
+		if pal_row != null:
+			pal_row.visible = false
 		return
 	var item: Dictionary = ItemDatabase.get_item(id)
 	item_lbl.text = str(item.get("name", id))
 	item_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
 	_assign_thumbnail(thumb, id)
+	# The colourway scroller shows only for dyeable (skinned) garments.
+	if pal_row != null:
+		pal_row.visible = EquipmentData.is_skinned(id)
+		if pal_row.visible:
+			_refresh_palette_label(slot)
+
+
+## Sets a slot's colourway-scroller label to the worn palette's display name (or "Default").
+func _refresh_palette_label(slot: int) -> void:
+	if not _clothing_rows.has(slot):
+		return
+	var lbl: Label = _clothing_rows[slot].get("pal_label")
+	if lbl == null:
+		return
+	var pid: String = str(_working_loadout_palettes.get(slot, ""))
+	if pid == "":
+		lbl.text = "Default"
+		return
+	var p: ClothingPalette = ClothingPaletteRegistry.get_palette(StringName(pid))
+	lbl.text = p.display_name if p != null else "Default"
+
+
+## The colourway options for a dyeable slot: "" (Default) followed by every registered palette id.
+func _palette_options() -> Array:
+	var out: Array = [""]
+	for p: ClothingPalette in ClothingPaletteRegistry.all_palettes():
+		out.append(String(p.id))
+	return out
+
+
+## Cycles the worn colourway for `slot` and re-applies it live (no rebuild — repaints the worn garment).
+func _on_palette_cycle(slot: int, dir: int) -> void:
+	var opts: Array = _palette_options()
+	if opts.size() <= 1:
+		return
+	var cur: String = str(_working_loadout_palettes.get(slot, ""))
+	var idx: int = opts.find(cur)
+	if idx < 0:
+		idx = 0
+	idx = wrapi(idx + dir, 0, opts.size())
+	var pid: String = str(opts[idx])
+	if pid == "":
+		_working_loadout_palettes.erase(slot)
+	else:
+		_working_loadout_palettes[slot] = pid
+	_refresh_palette_label(slot)
+	_apply_preview_loadout()
 
 
 ## Awaits the renderer and swaps the rendered thumbnail in (guards against the row being freed mid-render).
@@ -1091,12 +1171,16 @@ func _open_clothing_picker(slot: int) -> void:
 
 
 func _on_clothing_item_picked(id: String, slot: int) -> void:
+	# A different (or no) garment in a slot drops that slot's colourway; evicted conflicting slots too.
+	if id == "" or id != str(_working_loadout.get(slot, "")):
+		_working_loadout_palettes.erase(slot)
 	if id == "":
 		_working_loadout.erase(slot)
 	else:
 		# Clear any mutually-exclusive slots (SUIT ↔ top/bottom, TWO_HANDED ↔ weapon/off-hand).
 		for s: int in EquipmentData.conflicting_slots(slot):
 			_working_loadout.erase(s)
+			_working_loadout_palettes.erase(s)
 		_working_loadout[slot] = id
 	_close_clothing_picker()
 	_apply_preview_loadout()
@@ -1533,6 +1617,7 @@ func _load_working_from_entry(entry: Dictionary) -> void:
 		_working_base = _working_def.base_id
 		if not _working_def.loadout.is_empty():
 			_working_loadout = _working_def.loadout.duplicate()
+		_working_loadout_palettes = _working_def.loadout_palettes.duplicate()
 	else:
 		# A built-in entry is itself a base rig — a FRESH template. Start it on a random preset skin tone
 		# (clearing any custom hex) so a new character isn't always the same default colour. A saved custom
@@ -1583,10 +1668,10 @@ func _apply_preview_tint() -> void:
 		PlayerAvatar.retint_cosmetics(_preview_model, _working)
 
 
-## Re-applies the working worn loadout to the (already built) preview model.
+## Re-applies the working worn loadout (+ colourways) to the (already built) preview model.
 func _apply_preview_loadout() -> void:
 	if _preview_model != null and is_instance_valid(_preview_model):
-		PlayerAvatar.apply_loadout(_preview_model, _working_loadout)
+		PlayerAvatar.apply_loadout(_preview_model, _working_loadout, _working_loadout_palettes)
 
 
 ## Re-applies ONLY the body-shape bone scaling to the preview (no hair/brow/tint) — used for live
@@ -2098,6 +2183,7 @@ func _on_new() -> void:
 	_working_desc = ""
 	_working = CosmeticsCatalog.default_for(_working_base)
 	_working_loadout = {}
+	_working_loadout_palettes = {}
 	_rebuild_preview()
 	_refresh_character()
 	_refresh_cosmetics_ui()
@@ -2285,6 +2371,7 @@ func _build_working_def(id: String) -> CharacterDef:
 	def.season = Constants.Season.MOD
 	def.cosmetics = CosmeticsCatalog.normalize(_working)
 	def.loadout = _working_loadout.duplicate()
+	def.loadout_palettes = _working_loadout_palettes.duplicate()
 	return def
 
 
@@ -2293,6 +2380,9 @@ func _working_to_json(raw_id: String) -> Dictionary:
 	var loadout_json: Dictionary = {}
 	for slot: Variant in _working_loadout:
 		loadout_json[str(slot)] = str(_working_loadout[slot])
+	var palettes_json: Dictionary = {}
+	for slot: Variant in _working_loadout_palettes:
+		palettes_json[str(slot)] = str(_working_loadout_palettes[slot])
 	return {
 		"id": raw_id,
 		"display_name": _working_name.strip_edges(),
@@ -2301,6 +2391,7 @@ func _working_to_json(raw_id: String) -> Dictionary:
 		"season": "MOD",
 		"cosmetics": CosmeticsCatalog.normalize(_working),
 		"loadout": loadout_json,
+		"loadout_palettes": palettes_json,
 	}
 
 

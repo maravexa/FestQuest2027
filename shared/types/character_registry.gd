@@ -186,6 +186,7 @@ static func from_json(data: Dictionary, mod_id: String) -> CharacterDef:
 	def.season = Constants.Season.MOD
 	def.cosmetics = CosmeticsCatalog.normalize(data.get("cosmetics", {}))
 	def.loadout = _loadout_from_json(data.get("loadout", {}))
+	def.loadout_palettes = _loadout_from_json(data.get("loadout_palettes", {}))
 	def.source = &"mod"
 	def.mod_id = mod_id
 	return def

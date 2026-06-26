@@ -276,6 +276,26 @@ brittle `material name contains "hair"` substring. (MakeHuman hairs are named `H
 contain "hair" — so the old match silently skipped half of them and any non-"hair" surface of a multi-part
 hairstyle.) Body-embedded surfaces keep material-name matching, so nothing regresses.
 
+#### Colourways — `ClothingPalette` (base + tint code, instead of N×M variants)
+Saving a full `OutfitItem` per colour explodes (7 element colours × {tunic, hood, leggings, boots} = 28
+near-identical `.tres`). The **palette** system factors the colours OUT of the garment: a base garment keeps
+its geometry + dye-role map, and a reusable `ClothingPalette` ("tint code") supplies the Main/Alt/Accent
+colours + finish. The worn item is **(base_id + palette_id)**, so 7 palettes + 4 bases = 11 resources cover
+all 28 looks, and any new base instantly gets every colour.
+
+- **`ClothingPalette`** (`plugin_api/character/`, mod-loadable via `palettes.json`) — `main`/`alt`/`accent`
+  colours + optional per-role `finish`. `ClothingPaletteRegistry` scans `res://shared/data/clothing_palettes/`;
+  8 element presets ship (Fire / Ice / Storm / Earth / Hex / Shadow / Water / Sanguine).
+- **Equip resolution** — the worn palette rides a parallel dict (`CharacterDef.loadout_palettes` /
+  `EquipmentMgr` palette-per-slot), NOT a compound id. `HumanoidOutfit.apply(palette_by_item)` recolours each
+  garment at its existing seam: `ClothingDyer.palette_material_maps(meshes, palette.colours, palette.finish,
+  base_roles)` builds the surfaces from the base's role map (explicit, or auto by material name), so no
+  per-colour `.tres`. Empty = the garment's own default look (fully backward-compatible).
+- **Authoring** — the Character Creator's clothing tab gets a `◀ colourway ▶` scroller per dyeable slot
+  (mirrors the card art-theme scroller); the Clothing Editor's **Save Palette** button exports the current
+  Main/Alt/Accent + finish as a new `ClothingPalette`. (Existing baked colour variants still work as-is; load
+  one in the editor and hit Save Palette to convert it into a reusable colourway.)
+
 ### Modder docs
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
 AUTOFIT vs SHIPS_MORPHS, running the tool, dye variants, troubleshooting). Tests: `tools/character_phase2_test.gd`

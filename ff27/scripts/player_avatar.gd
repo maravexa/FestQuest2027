@@ -112,7 +112,7 @@ static func build_card_model(character_id: StringName) -> Node3D:
 	var def: CharacterDef = CharacterRegistry.get_def(character_id)
 	if def != null:
 		apply_cosmetics(root, def.cosmetics)
-		apply_loadout(root, def.loadout)
+		apply_loadout(root, def.loadout, def.loadout_palettes)
 	else:
 		apply_cosmetics(root, PlayerCharacter.get_cosmetics(character_id))
 	return root
@@ -233,7 +233,10 @@ static func build_humanoid(model_root: Node3D) -> void:
 ## (Re)builds the equipment meshes under `model_root` to match `equipped` ({ slot_int: item_id }).
 ## Clears any previously-attached equipment first, so calling it again fully resyncs the loadout.
 ## Safe to call on a model with no attachment points (older / partial builds) — it no-ops those.
-static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
+## `palette_by_slot` ({ slot_int → palette_id(String) }, parallel to `equipped`) recolours a worn garment
+## with a ClothingPalette colourway — so one base garment serves every colour without a per-colour item.
+## Empty = every garment renders its own default look.
+static func apply_loadout(model_root: Node3D, equipped: Dictionary, palette_by_slot: Dictionary = {}) -> void:
 	if model_root == null:
 		return
 	var skel: Skeleton3D = _find_skeleton(model_root)
@@ -257,11 +260,14 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 	# Attach the current loadout. A skinned outfit takes the Phase-2 path when a baked, body_v1-conforming
 	# OutfitItem exists for its id (conforms + follows the BUILD morphs), else the legacy raw-parts path.
 	var phase2_items: Array[OutfitItem] = []
+	var palette_by_item: Dictionary = {}   # item_id → palette_id, joined from palette_by_slot on the slot.
 	var has_legacy_outfit: bool = false
 	var attached_skinned: bool = false
 	var clip_neck_offset: float = 0.0
 	for slot_key: Variant in equipped:
 		var item_id: String = str(equipped[slot_key])
+		if palette_by_slot.has(slot_key) and str(palette_by_slot[slot_key]) != "":
+			palette_by_item[item_id] = str(palette_by_slot[slot_key])
 		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
 		if EquipmentData.is_skinned(item_id):
 			attached_skinned = true
@@ -287,7 +293,7 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		ap.add_child(visual)
 	# Phase-2 outfits: HumanoidOutfit reskins the conformed parts + clips the covered body regions.
 	if not phase2_items.is_empty():
-		HumanoidOutfit.apply(model_root, phase2_items)
+		HumanoidOutfit.apply(model_root, phase2_items, BodyRegion.NONE, palette_by_item)
 	# Legacy skinned outfits clip the body at the rig's neck line (the body skin is one mesh incl. the head).
 	if has_legacy_outfit:
 		HumanoidBodyMask.apply_clip(model_root, clip_neck_offset)

@@ -127,6 +127,29 @@ static func build_material_maps(roles: Dictionary, colors: Dictionary, finish: D
 	}
 
 
+## Builds material_maps for `meshes` from a PALETTE's colours / finish (the same `colors` + `finish` shape
+## build_material_maps takes). Each surface's role comes from `base_roles` (surface_key → Role) when the base
+## garment supplies one, else is auto-assigned by the imported material name, defaulting any unmatched
+## surface to MAIN so a single-surface garment always colours. This is how a worn palette recolours a base
+## garment at equip time (base geometry + roles, palette colours).
+static func palette_material_maps(meshes: Array[MeshInstance3D], colors: Dictionary, finish: Dictionary, base_roles: Dictionary = {}) -> Dictionary:
+	var roles: Dictionary = {}
+	for mi: MeshInstance3D in meshes:
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var key: String = surface_key(mi, s)
+			if roles.has(key):
+				continue
+			if base_roles.has(key):
+				roles[key] = int(base_roles[key])
+			else:
+				var src: Material = mi.mesh.surface_get_material(s)
+				var r: int = role_for_name("" if src == null else str(src.resource_name))
+				roles[key] = r if r != Role.NONE else Role.MAIN
+	return build_material_maps(roles, colors, finish)
+
+
 ## Reverses build_material_maps' `dye` block into { "roles": { key: Role }, "colors": { rk: Color },
 ## "finish": { rk: { metallic, roughness, emission: Color, emission_energy } } } so the editor can
 ## repopulate when a saved variant is re-opened. Empty dicts when there's no `dye` block.

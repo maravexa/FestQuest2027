@@ -409,6 +409,15 @@ func _build_bottom_bar() -> Control:
 	save_mod.pressed.connect(_on_save_mod)
 	bar.add_child(save_mod)
 
+	# Save just the Main/Alt/Accent colours + finish as a reusable ClothingPalette (a "tint code" any base
+	# garment can wear) — geometry-independent, so it works regardless of which base is loaded.
+	var save_pal := Button.new()
+	save_pal.text = "Save Palette"
+	save_pal.tooltip_text = "Save the current Main/Alt/Accent colours + finish as a reusable colourway (core)"
+	MenuStyle.style_menu_button(save_pal, 18, 150, 44)
+	save_pal.pressed.connect(_on_save_palette)
+	bar.add_child(save_pal)
+
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(spacer)
@@ -1058,6 +1067,52 @@ func _save_hair_mod() -> void:
 	_save_json_file(dir + "cosmetics.json", all_cosmetics)
 	_reload_custom_mod(dir)
 	_set_status("Saved mod hair variant '%s'." % _name.strip_edges(), true)
+
+
+# ── Palette saving ───────────────────────────────────────────────────────────────────────────────
+
+## Saves the current Main/Alt/Accent colours + finish as a reusable ClothingPalette (core). Geometry-
+## independent — works in any target/base — so it's the "tint code" any garment can wear via the creator.
+func _on_save_palette() -> void:
+	if _name.strip_edges() == "":
+		_set_status("Enter a name before saving a palette.", false)
+		return
+	var id: String = _sanitized_id()
+	var path: String = ClothingPaletteRegistry.PALETTE_DIR + id + ".tres"
+	DirAccess.make_dir_recursive_absolute(ClothingPaletteRegistry.PALETTE_DIR)
+	var pal := ClothingPalette.new()
+	pal.schema_version = ClothingPalette.SCHEMA_VERSION
+	pal.id = StringName(id)
+	pal.display_name = _name.strip_edges()
+	pal.main = _colors.get("main", Color.WHITE)
+	pal.alt = _colors.get("alt", Color.WHITE)
+	pal.accent = _colors.get("accent", Color.WHITE)
+	pal.finish = _palette_finish()
+	var err: int = ResourceSaver.save(pal, path)
+	if err != OK:
+		_set_status("Save palette failed (error %d). Project files may be read-only." % err, false)
+		return
+	ClothingPaletteRegistry.reload()
+	_set_status("Saved palette '%s' → %s (wearable on any garment)" % [_name.strip_edges(), path.get_file()], true)
+
+
+## The working finish as a palette finish dict — only roles with a non-default finish (so a colour-only
+## palette stays {}). Emission is stored as a hex string (ClothingDyer reads either form).
+func _palette_finish() -> Dictionary:
+	var out: Dictionary = {}
+	for rk: String in ["main", "alt", "accent"]:
+		var f: Dictionary = _finish.get(rk, {})
+		var entry: Dictionary = {}
+		if float(f.get("metallic", 0.0)) > 0.0:
+			entry["metallic"] = float(f["metallic"])
+		if float(f.get("roughness", 1.0)) < 1.0:
+			entry["roughness"] = float(f["roughness"])
+		if float(f.get("emission_energy", 0.0)) > 0.0:
+			entry["emission"] = (f.get("emission", Color.BLACK) as Color).to_html(false)
+			entry["emission_energy"] = float(f["emission_energy"])
+		if not entry.is_empty():
+			out[rk] = entry
+	return out
 
 
 ## Rewrites the custom-content mod manifest if needed and hot-reloads it so a just-saved variant is live.

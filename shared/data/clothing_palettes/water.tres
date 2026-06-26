@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ClothingPalette" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/clothing_palette.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"water"
+display_name = "Water"
+category = &"element"
+main = Color(0.08627, 0.1412, 0.3686, 1)
+alt = Color(0.1686, 0.4353, 0.8392, 1)
+accent = Color(0.7098, 0.9098, 0.9333, 1)
+finish = {}

@@ -39,7 +39,11 @@ static var _clip_cache: Dictionary = {}
 ## non-outfit reason — notably BodyRegion.HEAD when a separate face_v1 head is welded on (character Phase 3),
 ## so the body's built-in head is clipped at the neck seam. The caller MUST re-apply HumanoidBodyShape
 ## afterwards so the freshly-attached garment blendshapes pick up the body's morph weights.
-static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int = BodyRegion.NONE) -> void:
+## `palette_by_item` ({ item_id(String) → palette_id(String) }) recolours a base garment with a worn
+## ClothingPalette at equip time: when an item has a palette, its surfaces are dyed from the palette's
+## Main/Alt/Accent colours (via the item's role map, or auto-roles) instead of the item's own material_maps.
+## Empty / no entry = the item renders with its own material_maps (its default look), unchanged.
+static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int = BodyRegion.NONE, palette_by_item: Dictionary = {}) -> void:
 	clear(model_root)
 	if model_root == null:
 		return
@@ -67,10 +71,18 @@ static func apply(model_root: Node3D, items: Array[OutfitItem], base_hide: int =
 			var label: String = "%s_%d" % [str(item.id), part]
 			var added: Array[MeshInstance3D] = HumanoidCosmetics.attach(
 					skel, path, label, OUTFIT_PREFIX, item.fit_scale)
-			# Dye / re-finish the freshly-attached parts from the item's material_maps (a no-op when
-			# empty), so a Clothing-Editor palette variant renders without re-exporting the mesh.
-			if not item.material_maps.is_empty():
-				ClothingDyer.apply_to_meshes(added, item.material_maps)
+			# A worn palette (base + colourway) recolours the part from the palette's Main/Alt/Accent;
+			# otherwise the item's own material_maps apply (a no-op when empty). Either renders without
+			# re-exporting the mesh.
+			var maps: Dictionary = item.material_maps
+			var pal_id: String = str(palette_by_item.get(str(item.id), ""))
+			if pal_id != "":
+				var pal: ClothingPalette = ClothingPaletteRegistry.get_palette(StringName(pal_id))
+				if pal != null:
+					var base_roles: Dictionary = ClothingDyer.read_dye(item.material_maps).get("roles", {})
+					maps = ClothingDyer.palette_material_maps(added, pal.colors_dict(), pal.finish_dict(), base_roles)
+			if not maps.is_empty():
+				ClothingDyer.apply_to_meshes(added, maps)
 			part += 1
 
 	_apply_hide(model_root, combined_hide, skin_offset)

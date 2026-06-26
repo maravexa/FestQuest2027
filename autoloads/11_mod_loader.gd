@@ -186,6 +186,9 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	# Load cosmetics (hairstyle / eyebrow dye variants — reuse a shipped base mesh, override its materials)
 	var cosmetic_count := _load_mod_cosmetics(mod_path, mod_id)
 
+	# Load clothing palettes (reusable garment colourways applied to any base item at equip time)
+	var palette_count := _load_mod_palettes(mod_path, mod_id)
+
 	# Load game-specific content (IconsTD maps; Empire Icon buildings / ships / faction overrides).
 	# These register with the respective layer libraries, tagged by mod_id so they can be grouped and
 	# dropped cleanly. A mod only ships the files for the mini-game(s) it targets.
@@ -216,6 +219,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"character_count": character_count,
 		"outfit_count": outfit_count,
 		"cosmetic_count": cosmetic_count,
+		"palette_count": palette_count,
 		"td_level_count": td_level_count,
 		"ei_building_count": ei_building_count,
 		"ei_ship_count": ei_ship_count,
@@ -355,6 +359,27 @@ func _load_mod_cosmetics(mod_path: String, mod_id: String) -> int:
 		var ci: CosmeticItem = CosmeticItem.from_json(cosmetic_data, mod_id)
 		if ci != null:
 			CosmeticsCatalog.register_mod_cosmetic(ci, mod_id)
+			count += 1
+	return count
+
+
+## Loads a mod's palettes.json (an array of ClothingPalette JSON entries — garment colourways) and
+## registers each with ClothingPaletteRegistry. Returns the number registered. A palette is pure colour
+## data applied to any base garment at equip time, so loading is data-only.
+func _load_mod_palettes(mod_path: String, mod_id: String) -> int:
+	var palettes_path := mod_path + "palettes.json"
+	if not FileAccess.file_exists(palettes_path):
+		return 0
+	var palettes_json: Variant = _read_json_file(palettes_path)
+	if not (palettes_json is Array):
+		return 0
+	var count := 0
+	for palette_data: Variant in palettes_json:
+		if not (palette_data is Dictionary):
+			continue
+		var p: ClothingPalette = ClothingPalette.from_json(palette_data, mod_id)
+		if p != null:
+			ClothingPaletteRegistry.register_mod_palette(p, mod_id)
 			count += 1
 	return count
 
@@ -736,6 +761,7 @@ func disable_mod(mod_id: String) -> void:
 	OutfitRegistry.unregister_mod(mod_id)
 	OutfitItemRegistry.unregister_mod(mod_id)
 	CosmeticsCatalog.unregister_mod_cosmetics(mod_id)
+	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
@@ -758,6 +784,7 @@ func unregister_mod(mod_id: String) -> void:
 	OutfitRegistry.unregister_mod(mod_id)
 	OutfitItemRegistry.unregister_mod(mod_id)
 	CosmeticsCatalog.unregister_mod_cosmetics(mod_id)
+	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)

@@ -15,6 +15,9 @@ signal loadout_changed()
 
 ## slot(int, EquipmentData.Slot) → item_id(String). Only occupied slots are present.
 var _equipped: Dictionary = {}
+## slot(int) → palette_id(String) — the worn garment's colourway (ClothingPalette). Parallel to _equipped;
+## a slot may be equipped with no palette (default look). Handed to PlayerAvatar.apply_loadout.
+var _palettes: Dictionary = {}
 
 
 ## Equips `item_id` into its slot, replacing any current occupant. Returns false when the id
@@ -38,7 +41,33 @@ func equip(item_id: String) -> bool:
 func unequip_slot(slot: int) -> void:
 	if _equipped.has(slot):
 		_equipped.erase(slot)
+		_palettes.erase(slot)
 		loadout_changed.emit()
+
+
+## Sets (or clears, when palette_id is "") the colourway worn in `slot`. No-op when the slot is empty.
+func set_palette(slot: int, palette_id: String) -> void:
+	if not _equipped.has(slot):
+		return
+	if palette_id == "":
+		if not _palettes.has(slot):
+			return
+		_palettes.erase(slot)
+	elif _palettes.get(slot, "") == palette_id:
+		return
+	else:
+		_palettes[slot] = palette_id
+	loadout_changed.emit()
+
+
+## The palette id worn in `slot`, or "" when none.
+func palette_in_slot(slot: int) -> String:
+	return _palettes.get(slot, "")
+
+
+## A copy of the palette map ({ slot_int: palette_id }) — handed to PlayerAvatar.apply_loadout.
+func get_palettes() -> Dictionary:
+	return _palettes.duplicate()
 
 
 ## Unequips `item_id` if it is the piece currently occupying its slot.
@@ -66,28 +95,39 @@ func get_equipped() -> Dictionary:
 
 ## Clears the whole loadout (used by new-game). Signals once when something was equipped.
 func clear() -> void:
-	if not _equipped.is_empty():
+	if not _equipped.is_empty() or not _palettes.is_empty():
 		_equipped.clear()
+		_palettes.clear()
 		loadout_changed.emit()
 
 
 ## ---- SAVE / LOAD ----
 
-## JSON-safe snapshot: slot ints are stringified as keys (JSON object keys are strings anyway).
+## JSON-safe snapshot: { "equipped": {slot: item}, "palettes": {slot: palette} } (slot ints stringified).
 func serialize() -> Dictionary:
-	var out: Dictionary = {}
+	var eq: Dictionary = {}
 	for slot: Variant in _equipped:
-		out[str(slot)] = _equipped[slot]
-	return out
+		eq[str(slot)] = _equipped[slot]
+	var pal: Dictionary = {}
+	for slot: Variant in _palettes:
+		pal[str(slot)] = _palettes[slot]
+	return {"equipped": eq, "palettes": pal}
 
 
-## Restores from a serialize() snapshot (string slot keys). Entries whose item_id no longer maps
-## to the stored slot are dropped, so stale/renamed equipment can't wedge a slot.
+## Restores from a serialize() snapshot. Accepts both the new {equipped, palettes} shape and the legacy
+## flat {slot: item} map (older saves). Entries whose item_id no longer maps to the stored slot are dropped,
+## so stale/renamed equipment can't wedge a slot; a palette is kept only when its slot is still equipped.
 func deserialize(data: Dictionary) -> void:
 	_equipped.clear()
-	for key: Variant in data:
+	_palettes.clear()
+	var eq: Dictionary = data.get("equipped", null) if data.has("equipped") else data
+	for key: Variant in eq:
 		var slot: int = int(str(key))
-		var item_id: String = str(data[key])
+		var item_id: String = str(eq[key])
 		if EquipmentData.slot_for(item_id) == slot:
 			_equipped[slot] = item_id
+	for key: Variant in data.get("palettes", {}):
+		var slot: int = int(str(key))
+		if _equipped.has(slot):
+			_palettes[slot] = str(data["palettes"][key])
 	loadout_changed.emit()

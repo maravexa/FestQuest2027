@@ -31,6 +31,9 @@ extends Resource
 @export var cosmetics: Dictionary = {}
 ## Worn gear loadout: { slot_int(EquipmentData.Slot): item_id(String) }. Visual-only.
 @export var loadout: Dictionary = {}
+## Worn-garment colourways, parallel to `loadout`: { slot_int: palette_id(String) }. A slot's garment is
+## recoloured by this ClothingPalette at equip time (one base item serves every colour). Missing = default.
+@export var loadout_palettes: Dictionary = {}
 
 # ── Runtime-only routing (NOT exported — never serialised into the .tres) ──────────────────────────
 ## Where this def came from: &"builtin" / &"core" / &"mod". Drives the editor's add-only guard.
@@ -66,6 +69,9 @@ func to_json() -> Dictionary:
 	var loadout_json: Dictionary = {}
 	for slot: Variant in loadout:
 		loadout_json[str(slot)] = str(loadout[slot])
+	var palettes_json: Dictionary = {}
+	for slot: Variant in loadout_palettes:
+		palettes_json[str(slot)] = str(loadout_palettes[slot])
 	return {
 		"id": String(id),
 		"display_name": display_name,
@@ -74,4 +80,5 @@ func to_json() -> Dictionary:
 		"season": Constants.Season.keys()[season],
 		"cosmetics": cosmetics.duplicate(true),
 		"loadout": loadout_json,
+		"loadout_palettes": palettes_json,
 	}
