@@ -82,6 +82,7 @@ var _char_option: OptionButton = null
 var _mode_toggle: CheckButton = null
 var _target_toggle: CheckButton = null
 var _surface_rows: VBoxContainer = null
+var _role_block: Dictionary = {}
 var _role_swatch: Dictionary = {}
 var _role_metal: Dictionary = {}
 var _role_rough: Dictionary = {}
@@ -353,8 +354,14 @@ func _build_controls_panel() -> Control:
 	return scroll
 
 
-## A role block: header + colour swatch + metallic / roughness sliders + glow colour & energy.
+## A role block: header + colour swatch + metallic / roughness sliders + glow colour & energy. Wrapped in
+## its own container so _update_role_availability can grey the whole block out when no surface uses the role.
 func _build_role_block(parent: VBoxContainer, key: String, label: String) -> void:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 2)
+	parent.add_child(block)
+	_role_block[key] = block
+
 	var header := HBoxContainer.new()
 	var name_lbl := Label.new()
 	name_lbl.text = label
@@ -366,10 +373,10 @@ func _build_role_block(parent: VBoxContainer, key: String, label: String) -> voi
 	swatch.color_changed.connect(_on_role_color_changed.bind(key))
 	header.add_child(swatch)
 	_role_swatch[key] = swatch
-	parent.add_child(header)
+	block.add_child(header)
 
-	_role_metal[key] = _add_slider(parent, "  metallic", 0.0, 1.0, 0.05, 0.0, _on_finish_changed.bind(key))
-	_role_rough[key] = _add_slider(parent, "  roughness", 0.0, 1.0, 0.05, 1.0, _on_finish_changed.bind(key))
+	_role_metal[key] = _add_slider(block, "  metallic", 0.0, 1.0, 0.05, 0.0, _on_finish_changed.bind(key))
+	_role_rough[key] = _add_slider(block, "  roughness", 0.0, 1.0, 0.05, 1.0, _on_finish_changed.bind(key))
 
 	var glow_row := HBoxContainer.new()
 	var glow_lbl := Label.new()
@@ -382,8 +389,8 @@ func _build_role_block(parent: VBoxContainer, key: String, label: String) -> voi
 	glow.color_changed.connect(_on_finish_changed.bind(key))
 	glow_row.add_child(glow)
 	_role_glow[key] = glow
-	parent.add_child(glow_row)
-	_role_glow_energy[key] = _add_slider(parent, "  glow energy", 0.0, 3.0, 0.1, 0.0, _on_finish_changed.bind(key))
+	block.add_child(glow_row)
+	_role_glow_energy[key] = _add_slider(block, "  glow energy", 0.0, 3.0, 0.1, 0.0, _on_finish_changed.bind(key))
 
 
 func _build_bottom_bar() -> Control:
@@ -492,6 +499,7 @@ func _select_base(list_index: int) -> void:
 	_desc = ""
 	_sync_controls_from_state()
 	_rebuild_surface_rows()
+	_update_role_availability()
 	_build_preview()
 	_set_status("Loaded '%s' — %d dyeable surface(s)." % [_base_display_name(), _surfaces.size()], true)
 
@@ -612,18 +620,24 @@ func _build_preview() -> void:
 		PlayerAvatar.build_entry(_preview_model, entry)
 		_world_root.add_child(_preview_model)
 		var cos: Dictionary = PlayerCharacter.get_cosmetics(_char_id).duplicate()
+		# Start from the character's DEFAULT clothing so the dyed item sits in context; rebuilding on every
+		# change means the default set comes back the moment we stop overriding a slot (e.g. switch to Hair).
+		var loadout: Dictionary = _char_loadout(_char_id)
 		if _is_hair():
-			# Wear the base hairstyle, neutral (Natural) colour so the preview baseline is the undyed
-			# hair; the working dye is then painted on top by _repaint.
+			# Wear the base hairstyle at neutral (Natural) colour so the baseline is the undyed hair; the
+			# working dye is painted on top by _repaint. The default clothing stays as worn.
 			cos["hair"] = _base_cosmetic.id
 			cos["hair_color"] = 0
 			cos.erase("hair_color_hex")
-			PlayerAvatar.apply_cosmetics(_preview_model, cos)
-			PlayerAvatar.apply_body_shape(_preview_model, cos)
 		else:
-			PlayerAvatar.apply_cosmetics(_preview_model, cos)
-			PlayerAvatar.apply_body_shape(_preview_model, cos)
-			PlayerAvatar.apply_loadout(_preview_model, {OutfitDefinition.SLOT_ARMOR: String(_base_item.id)})
+			# Swap the default body outfit for the garment we're dyeing; rigid gear (helmet, weapon, …)
+			# stays. Dropping any skinned default outfit avoids two overlapping outfits regardless of how
+			# the loadout keys the body slot.
+			loadout = _without_skinned_outfits(loadout)
+			loadout[OutfitDefinition.SLOT_ARMOR] = String(_base_item.id)
+		PlayerAvatar.apply_cosmetics(_preview_model, cos)
+		PlayerAvatar.apply_body_shape(_preview_model, cos)
+		PlayerAvatar.apply_loadout(_preview_model, loadout)
 	else:
 		_floating_root = _instance_garment()
 		if _floating_root != null:
@@ -642,9 +656,16 @@ func _garment_meshes() -> Array[MeshInstance3D]:
 	if _preview_model == null or not is_instance_valid(_preview_model):
 		return out
 	if _mannequin_mode:
-		var pat: String = ("%sHair*" % HumanoidCosmetics.COSMETIC_PREFIX) if _is_hair() else ("%s*" % HumanoidOutfit.OUTFIT_PREFIX)
-		for n: Node in _preview_model.find_children(pat, "MeshInstance3D", true, false):
-			out.append(n as MeshInstance3D)
+		if _is_hair():
+			for n: Node in _preview_model.find_children("%sHair*" % HumanoidCosmetics.COSMETIC_PREFIX, "MeshInstance3D", true, false):
+				out.append(n as MeshInstance3D)
+		else:
+			# Only the garment we're editing — its nodes are "CharOutfit_<id>_<part>" — so the default
+			# clothing worn alongside it is never recoloured.
+			var prefix: String = "%s%s_" % [HumanoidOutfit.OUTFIT_PREFIX, String(_base_item.id)]
+			for n: Node in _preview_model.find_children("%s*" % HumanoidOutfit.OUTFIT_PREFIX, "MeshInstance3D", true, false):
+				if n.name.begins_with(prefix):
+					out.append(n as MeshInstance3D)
 	else:
 		if _preview_model is MeshInstance3D:
 			out.append(_preview_model as MeshInstance3D)
@@ -662,12 +683,50 @@ func _working_material_maps() -> Dictionary:
 	return ClothingDyer.build_material_maps(_roles, _colors, _finish)
 
 
+## The character's default worn loadout ({slot_int: item_id}) from its CharacterDef, or {} for a built-in
+## with none — the clothing the mannequin wears before we override the edited slot.
+func _char_loadout(id: StringName) -> Dictionary:
+	var def: CharacterDef = CharacterRegistry.get_def(id)
+	return def.loadout.duplicate() if def != null else {}
+
+
+## A copy of `loadout` with every skinned-outfit entry removed (keeps rigid gear) — so the dyed garment is
+## the only worn outfit, no matter which slot key the default body outfit used.
+func _without_skinned_outfits(loadout: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for k: Variant in loadout:
+		if not EquipmentData.is_skinned(str(loadout[k])):
+			out[k] = loadout[k]
+	return out
+
+
+## Frames the camera on the ITEM being dyed (the garment / hair meshes) rather than the whole mannequin, so
+## a hairstyle zooms to the head and a garment to the torso. Falls back to the whole scene when the item
+## has no measurable bounds yet (e.g. an empty floating load).
 func _frame_camera() -> void:
-	var aabb: AABB = GlbLibrary.merged_aabb(_world_root)
+	var aabb: AABB = _item_aabb()
+	if aabb.size == Vector3.ZERO:
+		aabb = GlbLibrary.merged_aabb(_world_root)
 	_focus = aabb.get_center()
 	var diag: float = aabb.size.length()
-	_distance = maxf(0.5, diag * 1.4)
+	_distance = maxf(0.4, diag * 2.0)
 	_update_camera()
+
+
+## The world-space merged AABB of the meshes currently being dyed (so the camera frames just the item).
+func _item_aabb() -> AABB:
+	var bounds: AABB = AABB()
+	var have: bool = false
+	for mi: MeshInstance3D in _garment_meshes():
+		if mi.mesh == null:
+			continue
+		var world: AABB = mi.global_transform * mi.get_aabb()
+		if have:
+			bounds = bounds.merge(world)
+		else:
+			bounds = world
+			have = true
+	return bounds if have else AABB()
 
 
 func _update_camera() -> void:
@@ -758,6 +817,31 @@ func _role_option_index(role: int) -> int:
 		_: return 0
 
 
+## Greys out a role block (colour + finish controls) when no surface is currently assigned to it — so a
+## single-surface asset (only Main) shows Alt / Accent disabled, and assigning a surface to a role lights
+## its block up dynamically.
+func _update_role_availability() -> void:
+	var used: Dictionary = {"main": false, "alt": false, "accent": false}
+	for key: Variant in _roles:
+		var rk: String = String(ClothingDyer.ROLE_KEYS.get(int(_roles[key]), ""))
+		if rk != "":
+			used[rk] = true
+	for rk: String in ["main", "alt", "accent"]:
+		var on: bool = bool(used[rk])
+		if _role_block.has(rk):
+			(_role_block[rk] as Control).modulate = Color(1, 1, 1, 1) if on else Color(1, 1, 1, 0.4)
+		if _role_swatch.has(rk):
+			(_role_swatch[rk] as ColorPickerButton).disabled = not on
+		if _role_glow.has(rk):
+			(_role_glow[rk] as ColorPickerButton).disabled = not on
+		if _role_metal.has(rk):
+			(_role_metal[rk] as HSlider).editable = on
+		if _role_rough.has(rk):
+			(_role_rough[rk] as HSlider).editable = on
+		if _role_glow_energy.has(rk):
+			(_role_glow_energy[rk] as HSlider).editable = on
+
+
 # ── Change handlers ──────────────────────────────────────────────────────────────────────────────────
 
 func _on_search_changed(text: String) -> void:
@@ -811,6 +895,7 @@ func _on_finish_changed(_v: Variant, key: String) -> void:
 
 func _on_surface_role_selected(option_index: int, key: String, opt: OptionButton) -> void:
 	_roles[key] = opt.get_item_id(option_index)
+	_update_role_availability()
 	_repaint()
 
 

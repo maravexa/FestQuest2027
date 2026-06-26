@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3 uid="uid://c1othed1tor27"]
+[gd_scene format=3 uid="uid://c1othed1tor27"]
 
 [ext_resource type="Script" path="res://ff27/scripts/clothing_editor.gd" id="1_ce"]
 
