@@ -14,6 +14,11 @@
 ## Gathering before applying keeps it order-independent (applying a hit interrupts the victim's own attack,
 ## which would otherwise retroactively cancel an equally-live hitbox depending on array order).
 ##
+## A dodging target's i-frames make a strike (or grab) pass through. take_hit reports whether the hit was a
+## clean HIT, a BLOCKED hit (shield soak → shieldstun) or a shield BREAK, and this resolver picks the FX /
+## hit-stop accordingly. After strikes, a second pass resolves GRABS (which beat shields and throw) — run
+## last so a strike that interrupts a grab attempt wins ("attack beats grab").
+##
 ## Lives inside the match SubViewport (a child of it), so it freezes with the fighters when the match is
 ## paused. `match_ctrl` is kept untyped to avoid a cyclic class_name dependency with IBMatchController.
 class_name IBCombatResolver
@@ -25,6 +30,8 @@ const HITSTOP_BASE: float = 0.04
 const HITSTOP_PER_STRENGTH: float = 0.005
 const HITSTOP_MAX: float = 0.12
 const HITSTOP_COUNTER_MULT: float = 1.6
+## A small mutual freeze on a blocked hit (the block's "thud" — shorter than a clean hit).
+const HITSTOP_BLOCK: float = 0.05
 
 ## The fighters to resolve between (parallel to the controller's roster). Set by configure().
 var _fighters: Array[IBFighter] = []
@@ -41,7 +48,8 @@ func configure(fighters: Array[IBFighter], controller) -> void:
 	process_physics_priority = 100
 
 
-## Gather this frame's connects, then arbitrate clash / priority / counter-hit + hit-stop.
+## Gather this frame's strike connects and arbitrate (clash / priority / counter-hit + hit-stop), then run
+## the grab pass. Strikes resolve first so an interrupting strike beats a grab attempt.
 func _physics_process(_delta: float) -> void:
 	var connects: Array = []
 	for attacker: IBFighter in _fighters:
@@ -53,12 +61,15 @@ func _physics_process(_delta: float) -> void:
 		for target: IBFighter in _fighters:
 			if target == attacker or not is_instance_valid(target):
 				continue
+			if target.is_invulnerable():
+				continue  # i-frames (a dodge) — the strike passes through and the attacker whiffs
 			if attacker.has_hit_this_swing(target):
 				continue
 			if _overlaps(hb, target):
 				connects.append({"attacker": attacker, "target": target, "hb": hb})
 	if not connects.is_empty():
 		_resolve(connects)
+	_resolve_grabs()
 
 
 ## Arbitrate the gathered connects. Pass 1 settles mutual pairs (clash / priority); pass 2 applies the
@@ -99,18 +110,29 @@ func _resolve(connects: Array) -> void:
 		_apply_hit(a, c["hb"], b)
 
 
-## Apply `attacker`'s hitbox `hb` to `target`: route damage / knockback into take_hit (which adds the
-## counter-hit bonus itself when the target is mid-attack), record the swing connect, freeze both parties
-## with hit-stop, and ping the controller for the connect FX.
+## Apply `attacker`'s hitbox `hb` to `target` and react to what take_hit reports. A clean HIT freezes both
+## with hit-stop (counter-hit when the target was caught mid-attack); a BLOCKED hit gets a small mutual
+## freeze (the defender's shieldstun + pushback was applied inside take_hit); a shield BREAK leaves the
+## attacker free (no freeze) to punish the daze. Records the swing connect and pings the controller for FX.
 func _apply_hit(attacker: IBFighter, hb: Dictionary, target: IBFighter) -> void:
-	var is_counter: bool = target.is_in_attack()
-	target.take_hit(hb["strength"], hb["knock_dir"], hb["knock_scale"])
+	var was_attacking: bool = target.is_in_attack()
+	var result: int = target.take_hit(hb["strength"], hb["knock_dir"], hb["knock_scale"])
 	attacker.mark_hit(target)
-	var stop: float = _hitstop_for(float(hb["strength"]), is_counter)
-	attacker.apply_hitstop(stop)
-	target.apply_hitstop(stop)
-	if match_ctrl != null and match_ctrl.has_method("on_hit_connected"):
-		match_ctrl.on_hit_connected(hb["world_pos"], int(hb["element"]), is_counter)
+	var world_pos: Vector3 = hb["world_pos"]
+	if result == IBFighter.HitResult.BLOCKED:
+		attacker.apply_hitstop(HITSTOP_BLOCK)
+		target.apply_hitstop(HITSTOP_BLOCK)
+		if match_ctrl != null and match_ctrl.has_method("on_blocked"):
+			match_ctrl.on_blocked(world_pos)
+	elif result == IBFighter.HitResult.BROKEN:
+		if match_ctrl != null and match_ctrl.has_method("on_shield_break"):
+			match_ctrl.on_shield_break(world_pos)
+	else:
+		var stop: float = _hitstop_for(float(hb["strength"]), was_attacking)
+		attacker.apply_hitstop(stop)
+		target.apply_hitstop(stop)
+		if match_ctrl != null and match_ctrl.has_method("on_hit_connected"):
+			match_ctrl.on_hit_connected(world_pos, int(hb["element"]), was_attacking)
 
 
 ## Equal-priority clash: both swings cancel and the fighters bounce apart (a mirrored shove), with a brief
@@ -124,6 +146,30 @@ func _clash(a: IBFighter, b: IBFighter) -> void:
 	if match_ctrl != null and match_ctrl.has_method("on_clash"):
 		var mid: Vector3 = (a.global_position + b.global_position) * 0.5 + Vector3(0.0, 0.9, 0.0)
 		match_ctrl.on_clash(mid)
+
+
+## Resolve every live grab box (a grabber's ACTIVE window) against grabbable targets. A grab beats the
+## shield but is evaded by i-frames; on a connect the grabber throws immediately (on_grab_connect). Resolved
+## inline — the first throw interrupts a mutually-grabbing foe, so a same-frame double grab can't both land.
+func _resolve_grabs() -> void:
+	for grabber: IBFighter in _fighters:
+		if not is_instance_valid(grabber) or grabber.is_frozen():
+			continue
+		if not grabber.is_grabbing_active():
+			continue
+		var gb: Dictionary = grabber.live_grabbox
+		if gb.is_empty():
+			continue
+		for target: IBFighter in _fighters:
+			if target == grabber or not is_instance_valid(target):
+				continue
+			if target.is_invulnerable() or not target.is_grabbable():
+				continue
+			if _overlaps(gb, target):
+				grabber.on_grab_connect(target)
+				if match_ctrl != null and match_ctrl.has_method("on_grab"):
+					match_ctrl.on_grab(gb["world_pos"])
+				break  # one grab per grabber
 
 
 ## True when `hb` (an attacker's live hitbox) reaches `target`'s torso point (+0.5 fudge for body width).

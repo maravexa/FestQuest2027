@@ -13,10 +13,13 @@
 ## resolves a hit the instant a key is pressed — a swing now has a real startup you can react to and a
 ## recovery you can punish (the core of the fighting-feel rework).
 ##
-## Any unshielded hit puts the fighter into hit-stun (locked out + launched, interrupting any in-progress
-## attack), and it is KO'd only when knocked past the stage's blast bounds (off the screen). The animator
-## may be null for primitive models — every call is null-checked (mirrors EIUnit). The fighter is driven
-## either by an IBPlayerInput (the local player) or a tiny built-in AI.
+## Defensive options complete the neutral game: a held shield BLOCKS strikes (drain + shieldstun + push;
+## overwhelmed → a shield-break daze), a Shift dodge grants invulnerability frames (roll / spot / air), and
+## an I grab beats the shield to throw (but loses to a faster strike). Any un-blocked hit puts the fighter
+## into hit-stun (locked out + launched, interrupting any in-progress action), and it is KO'd only when
+## knocked past the stage's blast bounds (off the screen). The animator may be null for primitive models —
+## every call is null-checked (mirrors EIUnit). The fighter is driven by an IBPlayerInput (the local player)
+## or a tiny built-in AI.
 class_name IBFighter
 extends CharacterBody3D
 
@@ -31,6 +34,15 @@ enum AttackKind { WEAK, STRONG, SPECIAL }
 ## another attack or raise its shield; being struck mid-move routes through the shared hit-stun (which also
 ## interrupts the move).
 enum AttackState { NONE, STARTUP, ACTIVE, RECOVERY }
+## How a dodge moves: ROLL (a grounded directional dash through the foe), SPOT (in place), AIR (an airborne
+## stall + drift). All three grant invulnerability frames during their middle window.
+enum DodgeKind { ROLL, SPOT, AIR }
+## The grab FSM (a short-range catch that beats shield and throws). STARTUP = wind-up (counter-hittable, so
+## a faster attack beats it), ACTIVE = the grab box is live, RECOVERY = the punishable whiff/throw cool-down.
+enum GrabState { NONE, STARTUP, ACTIVE, RECOVERY }
+## What take_hit did with an incoming strike, so the resolver can pick the right FX / hit-stop: a clean HIT,
+## a BLOCKED hit (soaked by the raised shield), or a shield BROKEN (the shield was overwhelmed → long daze).
+enum HitResult { HIT, BLOCKED, BROKEN }
 
 ## Gravity (units/s^2) pulling the fighter down the Y axis.
 const GRAVITY: float = 38.0
@@ -79,6 +91,39 @@ const CLASH_PUSHBACK: float = 7.0
 const CLASH_HOP: float = 4.0
 const CLASH_STUN: float = 0.25
 const CLASH_HITSTOP: float = 0.08
+
+## Dodge: total length, the invulnerable sub-window (i-frames) inside it, and the per-kind movement. The
+## fighter is vulnerable during the brief startup + recovery (so a badly-timed dodge is still punishable),
+## invulnerable in between. A roll dashes ROLL_SPEED, an air-dodge stalls then drifts at AIR_DODGE_SPEED.
+const DODGE_DURATION: float = 0.40
+const DODGE_IFRAME_START: float = 0.04
+const DODGE_IFRAME_END: float = 0.26
+const ROLL_SPEED: float = 13.0
+const AIR_DODGE_SPEED: float = 11.0
+## Gravity fraction during an air-dodge's float (a brief hang), so it reads as a deliberate evade.
+const AIR_DODGE_GRAVITY_SCALE: float = 0.2
+
+## Shield block: a blocked hit locks the defender in shieldstun (scaling with the hit) and shoves it back
+## (SHIELD_PUSH_DEFENDER, bled by SHIELD_PUSH_DRAG). A hit that overwhelms the shield BREAKS it → a long,
+## very punishable daze (SHIELD_BREAK_STUN).
+const SHIELDSTUN_BASE: float = 0.10
+const SHIELDSTUN_PER_STRENGTH: float = 0.01
+const SHIELDSTUN_MAX: float = 0.30
+const SHIELD_PUSH_DEFENDER: float = 4.0
+const SHIELD_PUSH_DRAG: float = 12.0
+const SHIELD_BREAK_STUN: float = 1.4
+
+## Grab: a committed catch with its own startup / active / recovery. Slower than a jab (so a jab beats a
+## grab) but it ignores the shield and throws. A whiffed grab's long recovery is very punishable.
+const GRAB_STARTUP: float = 0.10
+const GRAB_ACTIVE: float = 0.08
+const GRAB_RECOVERY: float = 0.40
+const GRAB_REACH: float = 1.2
+const GRAB_RADIUS: float = 0.9
+## The throw (on a grab connect): a strong, percent-scaled launch in the held direction + a small freeze.
+const THROW_STRENGTH_MULT: float = 1.6
+const THROW_KNOCK_SCALE: float = 1.5
+const GRAB_HITSTOP: float = 0.08
 
 ## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
 ## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
@@ -134,6 +179,21 @@ var _swing_hit: Dictionary = {}
 ## once per frame; empty ({}) at all other times. Keys: world_pos, radius, strength, element, kind,
 ## knock_dir, knock_scale, priority.
 var live_hitbox: Dictionary = {}
+## Dodge state: seconds left in the current dodge (0 = not dodging), which kind, the roll/air direction, and
+## whether the one air-dodge allowed per airtime has been spent (re-armed on landing).
+var _dodge_time: float = 0.0
+var _dodge_kind: int = DodgeKind.SPOT
+var _dodge_dir: float = 0.0
+var _air_dodge_used: bool = false
+## Shieldstun: seconds the fighter is locked in block after soaking a hit (can't act, shield stays up).
+var _shieldstun_time: float = 0.0
+## Grab FSM state + the seconds left in the current phase + the direction the eventual throw launches.
+var _grab_state: int = GrabState.NONE
+var _grab_state_time: float = 0.0
+var _grab_throw_dir: int = AttackDir.SIDE
+## The fighter's live grab box, published ONLY during the grab's ACTIVE window (read by the resolver), empty
+## otherwise. Keys: world_pos, radius. A grab ignores the shield and throws whatever it catches.
+var live_grabbox: Dictionary = {}
 ## True this frame while the shield button is held AND the fighter is free to shield (no committed move).
 ## Drives whether take_hit routes through the shield and whether the bubble ring is raised.
 var _shield_active: bool = false
@@ -238,23 +298,27 @@ func _physics_process(delta: float) -> void:
 			_set_model_frozen(false)
 		return
 
+	# Tick timers and advance the action FSMs (attack / dodge / grab).
 	if _weak_chain_timer > 0.0:
 		_weak_chain_timer -= delta
-	_update_attack_state(delta)
-
-	# Hit-stun runs alongside the attack FSM: while it ticks down the fighter is a launched ragdoll —
-	# no input, no shield, momentum preserved (see the horizontal block below).
-	var stunned: bool = _hitstun_time > 0.0
-	if stunned:
+	if _shieldstun_time > 0.0:
+		_shieldstun_time -= delta
+	if _hitstun_time > 0.0:
 		_hitstun_time -= delta
+	_update_attack_state(delta)
+	_update_dodge(delta)
+	_update_grab(delta)
 
-	# An in-progress attack also locks out acting (the STARTUP/ACTIVE/RECOVERY commitment), so a whiffed
-	# swing is rooted through its recovery and can be punished. Free to act only when NOT stunned and NOT
-	# mid-attack; otherwise no movement intent and no new attacks are read (gravity / knockback still apply).
+	# Committed-state flags. The fighter may only START a new action (move / attack / dodge / grab) when in
+	# none of them; otherwise its current action / reaction plays out (gravity + knockback still apply).
+	var stunned: bool = _hitstun_time > 0.0
+	var in_shieldstun: bool = _shieldstun_time > 0.0
+	var dodging: bool = _dodge_time > 0.0
 	var attacking: bool = _attack_state != AttackState.NONE
-	var can_act: bool = not stunned and not attacking
+	var grabbing: bool = _grab_state != GrabState.NONE
+	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing)
 
-	# Poll the player's keyboard every frame (so edge-detection prev-states stay fresh and a held attack key
+	# Poll the player's keyboard every frame (so edge-detection prev-states stay fresh and a held button
 	# can't re-fire the instant a move ends); only ACT on it when free.
 	if input != null:
 		input.poll()
@@ -267,24 +331,36 @@ func _physics_process(delta: float) -> void:
 			move_dir = input.move_x
 			want_jump = input.jump_pressed
 			fast_fall = input.down_held and not is_on_floor()
-			_consume_attack_input()
+			_consume_action_input()
 		else:
 			move_dir = _ai_tick(delta)
 			want_jump = _ai_want_jump
 
-	# The shield bubble is raised only while the fighter is free (a committed attack or hit-stun keeps it
-	# DOWN so the fighter is vulnerable) and the button is held.
-	_shield_active = can_act and input != null and input.shield_held
+	# A new action may have started this frame (above), so re-read its flags before driving this frame's
+	# shield + movement — otherwise free-state movement would leak into the first frame of a dodge / grab.
+	dodging = _dodge_time > 0.0
+	attacking = _attack_state != AttackState.NONE
+	grabbing = _grab_state != GrabState.NONE
+	if dodging or attacking or grabbing:
+		move_dir = 0.0
+
+	# The shield is raised while free + holding the button, OR held up through shieldstun (stuck in block).
+	# Any committed action (attack / dodge / grab) or hit-stun forces it DOWN (the fighter is vulnerable).
+	var shield_busy: bool = stunned or attacking or dodging or grabbing
+	_shield_active = (not shield_busy) and (in_shieldstun or (input != null and input.shield_held))
 	if _shield != null:
 		_shield.set_raised(_shield_active)
 
-	# Horizontal movement. While stunned the launch momentum is PRESERVED (only a faint air drag bleeds it
-	# off) so a knocked fighter actually flies. A held direction → full ground / reduced air control. A
-	# GROUNDED attack roots you (eases to a stop, so the whiff is punishable); an AERIAL attack keeps your
-	# drift (light air drag) so air moves aren't stiff.
+	# Horizontal movement by state. A dodge owns its own velocity (roll dash / spot stop / air drift); stun
+	# and shieldstun preserve their launch / pushback (bled by a drag); a held direction runs; a grounded
+	# attack/grab roots you (eases to a stop — the whiff is punishable); an aerial attack keeps its drift.
 	var control: float = 1.0 if is_on_floor() else AIR_CONTROL
-	if stunned:
+	if dodging:
+		pass
+	elif stunned:
 		velocity.x = move_toward(velocity.x, 0.0, KNOCKBACK_AIR_DRAG * delta)
+	elif in_shieldstun:
+		velocity.x = move_toward(velocity.x, 0.0, SHIELD_PUSH_DRAG * delta)
 	elif move_dir != 0.0:
 		velocity.x = move_dir * _run_speed * control
 		_set_facing(1 if move_dir > 0.0 else -1)
@@ -293,26 +369,32 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 0.2)
 
-	# Jumps (double): reset count on the ground; spend one per press while any remain.
+	# Jumps (double): reset count on the ground (also re-arms the one air-dodge); spend one per press.
 	if is_on_floor():
 		_jumps_left = MAX_JUMPS
+		_air_dodge_used = false
 	if want_jump and _jumps_left > 0:
 		velocity.y = JUMP_VELOCITY
 		_jumps_left -= 1
 
-	# Gravity + fast-fall, clamped to terminal speed.
-	velocity.y -= GRAVITY * delta
+	# Gravity + fast-fall (reduced gravity during an air-dodge's float), clamped to terminal speed.
+	var grav: float = GRAVITY
+	if dodging and _dodge_kind == DodgeKind.AIR:
+		grav *= AIR_DODGE_GRAVITY_SCALE
+	velocity.y -= grav * delta
 	if fast_fall:
 		velocity.y -= FAST_FALL_BONUS * delta
 	velocity.y = maxf(velocity.y, -MAX_FALL_SPEED)
 
-	# Always collide with solid platforms + the other fighter; only collide with soft (pass-through)
-	# platforms while descending and not holding down, so a fighter can jump up THROUGH them and drop down
-	# by holding S.
+	# Collide with solid platforms always; with the other fighter EXCEPT while dodging (a roll passes
+	# through the foe — a crossup); with soft (pass-through) platforms only while descending and not
+	# fast-falling, so a fighter can jump up THROUGH them and drop down by holding S.
+	var mask: int = IBStage.LAYER_SOLID
+	if not dodging:
+		mask |= IBStage.LAYER_FIGHTER
 	if velocity.y <= 0.0 and not fast_fall:
-		collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER | IBStage.LAYER_PASS_THROUGH
-	else:
-		collision_mask = IBStage.LAYER_SOLID | IBStage.LAYER_FIGHTER
+		mask |= IBStage.LAYER_PASS_THROUGH
+	collision_mask = mask
 
 	move_and_slide()
 
@@ -326,13 +408,17 @@ func _physics_process(delta: float) -> void:
 	_check_blast_ko()
 
 
-## Translate the player input's edge events into the start of an attack. At most one attack begins per
-## frame; the attack FSM (no committed move in progress) gates whether it actually starts.
-func _consume_attack_input() -> void:
+## Translate the player input's edge events into the start of ONE action this frame (only reached while the
+## fighter is free). Defensive options (dodge / grab) take priority over attacks, then weak / strong / special.
+func _consume_action_input() -> void:
 	if input == null:
 		return
 	var dir: int = input.attack_direction()
-	if input.weak_pressed:
+	if input.dodge_pressed:
+		_begin_dodge()
+	elif input.grab_pressed:
+		_begin_grab(dir)
+	elif input.weak_pressed:
 		_begin_attack(AttackKind.WEAK, dir)
 	elif input.strong_pressed:
 		_begin_attack(AttackKind.STRONG, dir)
@@ -510,25 +596,32 @@ func _knockback_direction(dir: int) -> Vector3:
 # Taking a hit (called by the IBCombatResolver when an opponent's hitbox lands)
 # ---------------------------------------------------------------------------
 
-## Receive a hit. While mid-attack the fighter has no shield, so a connecting hit lands in full — and being
-## caught mid-attack is a **counter-hit**: it hits harder (COUNTER_DAMAGE_MULT) and launches farther
-## (COUNTER_KNOCK_MULT) on top of the Hit Chest stagger. Otherwise the shield — only up while its button is
-## held — soaks what it can; a fully-soaked hit does nothing, otherwise the overflow accrues to the damage
-## percent and launches the body with knockback scaled by the current zone (1×→10×) and the move's
-## knock_scale. Any unshielded hit also puts the fighter into hit-stun (locked out + knocked back) so a hard
-## hit carries it off the screen. (Hit-stop is applied separately by the resolver to both parties.)
-func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0) -> void:
+## Receive a hit; returns a HitResult so the resolver can pick the FX / hit-stop. A raised shield BLOCKS a
+## strike (drains the shield, locks the defender in shieldstun, shoves it back, no damage) — unless the hit
+## overwhelms what's left, which BREAKS the shield (a long, very punishable daze). `ignore_shield` (a throw)
+## skips all that, as does being mid-attack (the shield is down). An un-blocked hit accrues percent and
+## launches with knockback scaled by the current zone (1×→10×) and knock_scale; caught mid-attack it is a
+## **counter-hit** (+COUNTER_DAMAGE_MULT / +COUNTER_KNOCK_MULT, on top of the Hit Chest stagger). Any clean
+## hit also applies hit-stun (locked out + knocked back). (Hit-stop is applied separately by the resolver.)
+func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ignore_shield: bool = false) -> int:
 	var mid_attack: bool = _attack_state != AttackState.NONE
 
-	# The shield soaks the hit only while actively raised (button held) and still charged — and never
-	# mid-attack (a committed move keeps the shield down, the design's vulnerability window).
-	var applied: float = strength
-	if not mid_attack and _shield_active and _shield != null and _shield.has_shield():
-		applied = _shield.absorb(strength)
-		if applied <= 0.0:
-			return  # fully shielded: no damage, no knockback, no stun
+	# Shield: blocks a strike only while actively raised (button held) and still charged, and never
+	# mid-attack (a committed move keeps the shield down). A grab/throw passes `ignore_shield`.
+	if not ignore_shield and not mid_attack and _shield_active and _shield != null and _shield.has_shield():
+		var cost: float = _shield.block_cost(strength)
+		if cost >= _shield.current_shield:
+			# The hit overwhelms the remaining shield → shield break (drain to 0, long dazed stun).
+			_shield.drain(_shield.current_shield)
+			_shield_break()
+			return HitResult.BROKEN
+		# Blocked: drain the shield + shieldstun + pushback. No damage / launch.
+		_shield.drain(cost)
+		_apply_shieldstun(strength, knock_dir)
+		return HitResult.BLOCKED
 
 	# Counter-hit: caught mid-attack → more percent and more launch.
+	var applied: float = strength
 	var knock_mult: float = knock_scale
 	if mid_attack:
 		applied *= COUNTER_DAMAGE_MULT
@@ -538,6 +631,7 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0) -> 
 	var magnitude: float = damage_model.knockback_for(strength) * maxf(knock_mult, 0.0)
 	_launch(knock_dir, magnitude)
 	_apply_hitstun(magnitude, mid_attack)
+	return HitResult.HIT
 
 
 ## Put the fighter into hit-stun: interrupt any committed attack, lock out movement / attacks / shield for
@@ -550,8 +644,11 @@ func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
 	if mid_attack:
 		stun = maxf(stun, ATTACK_INTERRUPT_STUN)
 	_hitstun_time = stun
-	# Being hit interrupts any committed attack (no clean "act again" beat).
+	# Being hit interrupts any committed action (attack / dodge / grab) and any shieldstun — no clean beat.
+	_shieldstun_time = 0.0
 	_end_attack()
+	_end_dodge()
+	_end_grab()
 	if _animator != null:
 		_animator.request_action(HumanoidClipMap.HIT_CHEST if mid_attack else HumanoidClipMap.HIT, stun)
 
@@ -561,6 +658,30 @@ func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
 func _launch(knock_dir: Vector3, magnitude: float) -> void:
 	velocity = knock_dir.normalized() * magnitude
 	velocity.z = 0.0
+
+
+## Lock the defender in shieldstun after a blocked hit (length scales with the hit, capped) and shove it
+## back along the hit (a spacing reset). The shield stays raised through it (set in _physics_process).
+func _apply_shieldstun(strength: float, knock_dir: Vector3) -> void:
+	var s: float = clampf(SHIELDSTUN_BASE + strength * SHIELDSTUN_PER_STRENGTH, SHIELDSTUN_BASE, SHIELDSTUN_MAX)
+	_shieldstun_time = maxf(_shieldstun_time, s)
+	velocity.x = signf(knock_dir.x) * SHIELD_PUSH_DEFENDER
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.BLOCK, s)
+
+
+## Shield break: the shield was overwhelmed → drop it and daze the fighter (a long, very punishable stun,
+## routed through hit-stun so it's locked + vulnerable in place). Interrupts any committed action.
+func _shield_break() -> void:
+	_shieldstun_time = 0.0
+	_hitstun_time = maxf(_hitstun_time, SHIELD_BREAK_STUN)
+	_end_attack()
+	_end_dodge()
+	_end_grab()
+	if _shield != null:
+		_shield.set_raised(false)
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.HIT_CHEST, SHIELD_BREAK_STUN)
 
 
 # ---------------------------------------------------------------------------
@@ -607,6 +728,152 @@ func clash(push_sign: float) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Dodge (roll / spot-dodge / air-dodge) with invulnerability frames
+# ---------------------------------------------------------------------------
+
+## Begin a dodge, picking the kind from the held direction + grounded state: airborne → an air-dodge (once
+## per airtime, a stall + drift); a held direction on the ground → a roll that way; otherwise a spot-dodge
+## in place. All three grant i-frames during their middle window (see is_invulnerable). Only called while free.
+func _begin_dodge() -> void:
+	if input == null:
+		return
+	if not is_on_floor():
+		if _air_dodge_used:
+			return  # only one air-dodge per airtime
+		_air_dodge_used = true
+		_dodge_kind = DodgeKind.AIR
+		_dodge_dir = signf(input.move_x)
+		velocity = Vector3(_dodge_dir * AIR_DODGE_SPEED, 0.0, 0.0)  # stall the fall, burst in the held dir
+	elif absf(input.move_x) > 0.1:
+		_dodge_kind = DodgeKind.ROLL
+		_dodge_dir = signf(input.move_x)
+	else:
+		_dodge_kind = DodgeKind.SPOT
+		_dodge_dir = 0.0
+	_dodge_time = DODGE_DURATION
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ROLL, DODGE_DURATION)
+
+
+## Advance the dodge timer and drive its movement (roll dash / spot stop / air drift). Ends when it lapses.
+func _update_dodge(delta: float) -> void:
+	if _dodge_time <= 0.0:
+		return
+	_dodge_time -= delta
+	match _dodge_kind:
+		DodgeKind.ROLL:
+			velocity.x = _dodge_dir * ROLL_SPEED
+		DodgeKind.AIR:
+			velocity.x = _dodge_dir * AIR_DODGE_SPEED * 0.6
+		_:  # SPOT — settle in place
+			velocity.x = move_toward(velocity.x, 0.0, 40.0 * delta)
+	if _dodge_time <= 0.0:
+		_end_dodge()
+
+
+## Clear the dodge (no longer dodging / invulnerable). Called when it finishes or a hit interrupts it.
+func _end_dodge() -> void:
+	_dodge_time = 0.0
+
+
+## True during a dodge's invulnerability window (after its brief vulnerable startup, before its vulnerable
+## recovery). The resolver checks this and lets a strike / grab pass through, so a well-timed dodge evades it.
+func is_invulnerable() -> bool:
+	if _dodge_time <= 0.0:
+		return false
+	var elapsed: float = DODGE_DURATION - _dodge_time
+	return elapsed >= DODGE_IFRAME_START and elapsed <= DODGE_IFRAME_END
+
+
+# ---------------------------------------------------------------------------
+# Grab / throw (beats shield, loses to a faster attack, evaded by i-frames)
+# ---------------------------------------------------------------------------
+
+## Begin a grab in `dir` (the throw direction): a committed catch with startup → active → recovery. The grab
+## box goes live in ACTIVE; a connect throws immediately (on_grab_connect). Only called while free.
+func _begin_grab(dir: int) -> void:
+	if _grab_state != GrabState.NONE or _attack_state != AttackState.NONE:
+		return
+	_grab_throw_dir = dir
+	live_grabbox = {}
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.THROW, GRAB_STARTUP + GRAB_ACTIVE + GRAB_RECOVERY)
+	_enter_grab_state(GrabState.STARTUP)
+
+
+## Enter a grab phase: set its timer and, for ACTIVE, publish the live grab box; RECOVERY drops it.
+func _enter_grab_state(state: int) -> void:
+	_grab_state = state
+	match state:
+		GrabState.STARTUP:
+			_grab_state_time = GRAB_STARTUP
+		GrabState.ACTIVE:
+			_grab_state_time = GRAB_ACTIVE
+			_refresh_grabbox()
+		GrabState.RECOVERY:
+			_grab_state_time = GRAB_RECOVERY
+			live_grabbox = {}
+		_:
+			_end_grab()
+
+
+## Advance the grab timer. STARTUP → ACTIVE → (whiffed) RECOVERY → done. A connect is handled by the resolver
+## calling on_grab_connect, which jumps straight to RECOVERY.
+func _update_grab(delta: float) -> void:
+	if _grab_state == GrabState.NONE:
+		return
+	_grab_state_time -= delta
+	if _grab_state_time > 0.0:
+		if _grab_state == GrabState.ACTIVE:
+			_refresh_grabbox()
+		return
+	match _grab_state:
+		GrabState.STARTUP:
+			_enter_grab_state(GrabState.ACTIVE)
+		GrabState.ACTIVE:
+			_enter_grab_state(GrabState.RECOVERY)  # whiffed — no one was caught
+		_:
+			_end_grab()
+
+
+## Publish the live grab box in front of the fighter (read by the resolver during ACTIVE).
+func _refresh_grabbox() -> void:
+	live_grabbox = {
+		"world_pos": global_position + Vector3(float(_facing) * GRAB_REACH, 0.9, 0.0),
+		"radius": GRAB_RADIUS,
+	}
+
+
+## Clear the grab back to NONE (no live grab box). Called when it finishes or a hit interrupts it.
+func _end_grab() -> void:
+	_grab_state = GrabState.NONE
+	_grab_state_time = 0.0
+	live_grabbox = {}
+
+
+## The grab caught `victim` (the resolver detected the overlap): throw it immediately — a strong launch in
+## the held direction that IGNORES its shield — freeze both briefly, then drop into the grab's recovery.
+func on_grab_connect(victim: IBFighter) -> void:
+	var strength: float = _attack_strength * THROW_STRENGTH_MULT
+	var throw_dir: Vector3 = _knockback_direction(_grab_throw_dir)
+	victim.take_hit(strength, throw_dir, THROW_KNOCK_SCALE, true)  # ignore_shield: a throw beats the shield
+	apply_hitstop(GRAB_HITSTOP)
+	victim.apply_hitstop(GRAB_HITSTOP)
+	_enter_grab_state(GrabState.RECOVERY)
+
+
+## True while the grab box is live (its ACTIVE window) — read by the resolver before testing the grab.
+func is_grabbing_active() -> bool:
+	return _grab_state == GrabState.ACTIVE and not live_grabbox.is_empty()
+
+
+## True when this fighter can be caught by a grab right now (not already being launched). The resolver also
+## checks i-frames separately. A shielding fighter IS grabbable — that is how a grab beats the shield.
+func is_grabbable() -> bool:
+	return _hitstun_time <= 0.0
+
+
+# ---------------------------------------------------------------------------
 # KO / respawn
 # ---------------------------------------------------------------------------
 
@@ -624,9 +891,13 @@ func respawn() -> void:
 	global_position = stage.respawn_point()
 	velocity = Vector3.ZERO
 	_jumps_left = MAX_JUMPS
+	_air_dodge_used = false
 	_end_attack()
+	_end_dodge()
+	_end_grab()
 	_hitstun_time = 0.0
 	_hitstop_time = 0.0
+	_shieldstun_time = 0.0
 	_set_model_frozen(false)
 	_weak_combo_step = 0
 	_weak_chain_timer = 0.0

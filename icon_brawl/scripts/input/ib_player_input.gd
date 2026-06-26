@@ -14,7 +14,9 @@
 ##   K                strong attack (commit a melee hook; vulnerable during it)
 ##   L                special (elemental)
 ##   Space            raise the bubble shield (only up while held)
-## The attack direction is taken from W (up) / S (down) held at the moment the attack fires; neutral = side.
+##   Shift            dodge (roll if a direction is held, spot-dodge in place, air-dodge in the air)
+##   I                grab (beats shield, throws; loses to a faster attack)
+## The attack/throw direction is taken from W (up) / S (down) held at the moment it fires; neutral = side.
 class_name IBPlayerInput
 extends RefCounted
 
@@ -34,12 +36,19 @@ var strong_pressed: bool = false
 var special_pressed: bool = false
 ## Held this frame: the shield button (Space). The shield bubble is only raised while this is down.
 var shield_held: bool = false
+## Edge-triggered dodge (Shift): the fighter picks roll / spot-dodge / air-dodge from the held direction
+## + grounded state.
+var dodge_pressed: bool = false
+## Edge-triggered grab (I): a short-range catch that beats the shield and throws (loses to a faster attack).
+var grab_pressed: bool = false
 
 ## Previous-frame key states for edge detection.
 var _prev_jump: bool = false
 var _prev_weak: bool = false
 var _prev_special: bool = false
 var _prev_strong: bool = false
+var _prev_dodge: bool = false
+var _prev_grab: bool = false
 
 
 ## Sample the keyboard into this frame's intent. Call once per physics frame before the fighter consumes it.
@@ -66,6 +75,14 @@ func poll() -> void:
 	var strong_now: bool = Input.is_key_pressed(KEY_K)
 	strong_pressed = strong_now and not _prev_strong
 	_prev_strong = strong_now
+
+	var dodge_now: bool = Input.is_key_pressed(KEY_SHIFT)
+	dodge_pressed = dodge_now and not _prev_dodge
+	_prev_dodge = dodge_now
+
+	var grab_now: bool = Input.is_key_pressed(KEY_I)
+	grab_pressed = grab_now and not _prev_grab
+	_prev_grab = grab_now
 
 	shield_held = Input.is_key_pressed(KEY_SPACE)
 

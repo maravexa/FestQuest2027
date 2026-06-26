@@ -21,9 +21,13 @@ const START_STOCKS: int = 3
 ## percent / stocks) never spill off the bottom of the screen.
 const HUD_SAFE_BOTTOM: float = 32.0
 
-## Feedback tints (also used for the debug impact marker): a counter-hit reads gold, a clash bright yellow.
+## Feedback tints (also used for the debug impact marker): a counter-hit reads gold, a clash bright yellow,
+## a block light-blue, a shield break magenta, a grab purple.
 const COUNTER_FX_COLOR: Color = Color(1.0, 0.85, 0.2)
 const CLASH_FX_COLOR: Color = Color(1.0, 1.0, 0.55)
+const BLOCK_FX_COLOR: Color = Color(0.4, 0.8, 1.0)
+const BREAK_FX_COLOR: Color = Color(1.0, 0.3, 1.0)
+const GRAB_FX_COLOR: Color = Color(0.75, 0.45, 1.0)
 
 var config: Dictionary = {}
 var stage_def: IBStageDef = null
@@ -290,7 +294,7 @@ func _build_hud() -> void:
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
-	_status_label.text = "A/D move · W jump (×2) · J jab (jab→cross) · K hook · L special · Space shield · S down/drop"
+	_status_label.text = "A/D move · W jump×2 · J jab · K hook · L special · Space shield · Shift dodge · I grab · S down"
 	hud.add_child(_status_label)
 
 
@@ -375,6 +379,28 @@ func on_clash(world_pos: Vector3) -> void:
 	_flash_status(CLASH_FX_COLOR)
 	if _stage != null:
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, CLASH_FX_COLOR)
+
+
+## Called by the resolver when a hit is blocked by a raised shield: a light-blue flash + marker (no damage).
+func on_blocked(world_pos: Vector3) -> void:
+	_flash_status(BLOCK_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, BLOCK_FX_COLOR)
+
+
+## Called by the resolver when a hit overwhelms (breaks) a shield: a magenta flash + marker — the defender
+## is now in a long, punishable daze.
+func on_shield_break(world_pos: Vector3) -> void:
+	_flash_status(BREAK_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, BREAK_FX_COLOR)
+
+
+## Called by the resolver when a grab connects (and throws): a purple flash + marker at the grab point.
+func on_grab(world_pos: Vector3) -> void:
+	_flash_status(GRAB_FX_COLOR)
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos, GRAB_FX_COLOR)
 
 
 ## A brief coloured note (the bootstrap's stand-in for a proc VFX): tint the status line by the hit's element.

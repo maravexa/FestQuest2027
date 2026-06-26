@@ -160,8 +160,8 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
 
 Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
 attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
-rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits) + B (hit-stop / clash /
-counter-hit) are DONE**; C–F are planned.
+rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits), B (hit-stop / clash /
+counter-hit) + C (dodge / shield depth / grab) are DONE**; D–F are planned.
 
 ### Phase A — frame-windowed attack model (DONE)
 
@@ -207,9 +207,32 @@ Builds on the resolver seam: it now gathers ALL of a frame's connects before app
 - FX: `IBMatchController.on_hit_connected(pos, element, is_counter)` tints gold + drops a gold marker on a
   counter; `on_clash(pos)` flashes yellow. (Debug-FX level, per the bootstrap.)
 
-### Planned (Phase C+)
+### Phase C — defensive options: dodge, shield depth, grab (DONE)
 
-- **C** — dodge / spot-dodge / air-dodge with i-frames, shieldstun / shield-break / shield-push, grab / throw.
+Completes the attack / block / grab / dodge triangle. New keys: **Shift** dodge, **I** grab.
+
+- **Dodge** (`IBFighter` `_dodge_*` + `is_invulnerable`): **Shift** starts a roll (held direction, dashes
+  through the foe — a crossup), a spot-dodge (neutral, in place) or an air-dodge (airborne, a stall + drift,
+  once per airtime). All grant **invulnerability frames** during the middle window (vulnerable startup +
+  recovery). The resolver skips an `is_invulnerable()` target, so a well-timed dodge makes a strike OR grab
+  whiff — then its recovery is punishable.
+- **Shield depth** (`IBShieldRing.block_cost` / `drain`, `IBFighter._apply_shieldstun` / `_shield_break`):
+  a blocked strike now drains shield by a strength-scaled cost, locks the defender in **shieldstun**, and
+  **shoves it back** (no damage). If the hit overwhelms the remaining shield it **breaks** → a long, very
+  punishable daze. `take_hit` returns a `HitResult` (HIT / BLOCKED / BROKEN) so the resolver picks the FX.
+- **Grab / throw** (`IBFighter` `_grab_*` + `on_grab_connect`, `live_grabbox`): **I** starts a committed
+  grab (startup / active / recovery) that publishes a grab box; the resolver's grab pass (after strikes)
+  catches a grabbable target and the grabber **throws** it immediately — a strong launch that **ignores the
+  shield** (`take_hit(..., ignore_shield = true)`). Grab **beats shield**, **loses to a faster strike** (a
+  strike interrupting the grab clears its box before the grab pass), and is **evaded by i-frames**.
+- FX: `IBMatchController.on_blocked` (light-blue), `on_shield_break` (magenta), `on_grab` (purple) flashes +
+  markers, alongside the existing hit / counter / clash tints.
+
+> The built-in AI still only walks-and-jabs (it does not yet shield / dodge / grab) — a reactive AI that
+> uses the full kit is **Phase F**. Phase C ships the mechanics + the player's controls.
+
+### Planned (Phase D+)
+
 - **D** — directional influence (DI), ledge grab + recovery + edge-guarding, teching, combo counter + staling.
 - **E** — charged smash attacks, special meter / resource, input buffering.
 - **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab) replacing the current
