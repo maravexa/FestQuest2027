@@ -13,6 +13,7 @@ stage_meshes = Array[String](["res://ff27/assets/terrain/Grass.glb"])
 base_scale = 1.0
 model_height = 0.7
 keep_overlay = Array[StringName]([])
+active_scene = "res://ff27/scenes/props/grass_tuft_meadow.tscn"
 tint_palette = Array[Color]([])
 hsv_jitter = Vector3(0, 0, 0)
 rotation_y_random = true

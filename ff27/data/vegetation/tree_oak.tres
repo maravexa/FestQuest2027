@@ -13,6 +13,7 @@ stage_meshes = Array[String](["res://ff27/assets/terrain/Tree.glb"])
 base_scale = 1.0
 model_height = 6.0
 keep_overlay = Array[StringName]([])
+active_scene = "res://ff27/scenes/props/tree_oak.tscn"
 tint_palette = Array[Color]([Color(0.46, 0.55, 0.3, 1.0), Color(0.29, 0.46, 0.24, 1.0), Color(0.22, 0.31, 0.2, 1.0), Color(0.74, 0.55, 0.26, 1.0)])
 hsv_jitter = Vector3(0.03, 0.08, 0.08)
 rotation_y_random = true
