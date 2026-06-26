@@ -9,6 +9,9 @@
 ## and tagged ProfilerGroups.BUILDINGS so the Performance panel can attribute their cost.
 class_name IslandStructures
 
+## The rideable boat scene moored at the dock (one per Empire Icon ship).
+const BOAT_SCENE: PackedScene = preload("res://ff27/scenes/npc/boat.tscn")
+
 
 ## Builds the fort (inland) and the dock port (on the docks-half shoreline) as children of `map`.
 static func build(map: Node3D, seed_value: int, def: MapDefinition) -> void:
@@ -92,7 +95,7 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 	var start: Vector2 = Vector2(shore.x, shore.z) - dir * 8.0   # begin a little inland
 	var deck_center: Vector2 = start + dir * (deck_len * 0.5)
 
-	_box(root, "Deck", Vector3(deck_w, thick, deck_len), Vector3(deck_center.x, deck_y - thick * 0.5, deck_center.y), yaw, wood)
+	_box(root, "Deck", Vector3(deck_w, thick, deck_len), Vector3(deck_center.x, deck_y - thick * 0.5, deck_center.y), yaw, wood, true)
 	for side: float in [-1.0, 1.0]:
 		var rail_c: Vector2 = deck_center + perp * (side * (deck_w * 0.5 - 0.4))
 		_box(root, "Rail", Vector3(0.5, 1.0, deck_len), Vector3(rail_c.x, deck_y + 0.5, rail_c.y), yaw, wood_dark)
@@ -116,24 +119,27 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 		var mtop: float = deck_y + 1.6
 		_cyl(root, "Mooring", 0.7, 0.7, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
-	# A couple of rowboats moored beside the seaward end (set dressing — not rideable).
-	var float_y: float = IslandMapGenerator.SEA_LEVEL + 0.35
-	for bi in range(2):
-		var bside: float = -1.0 if bi == 0 else 1.0
-		var bc: Vector2 = (start + dir * (deck_len - 14.0 - float(bi) * 8.0)) + perp * (bside * (deck_w * 0.5 + 3.2))
-		_build_boat(root, bc, yaw, float_y, wood, wood_dark)
+	# Three rideable boats moored over the water beside the seaward half of the pier — the three
+	# Empire Icon ships. Each boat's inner edge sits at the pier edge so the player can walk out and
+	# step aboard, then sail to the islets (board with [E]).
+	_moor_boat(map, "res://empire_icon/assets/Light Boat.glb", 6.0, 0.7, 0.25, "Skiff",
+			start + dir * 38.0 - perp * (deck_w * 0.5 + 6.0 * 0.15), yaw)
+	_moor_boat(map, "res://empire_icon/assets/Transport Ship.glb", 9.0, 1.0, 0.35, "Transport",
+			start + dir * 50.0 + perp * (deck_w * 0.5 + 9.0 * 0.15), yaw)
+	_moor_boat(map, "res://empire_icon/assets/War Ship.glb", 13.0, 1.3, 0.45, "Warship",
+			start + dir * 60.0 - perp * (deck_w * 0.5 + 13.0 * 0.15), yaw)
 
 
-static func _build_boat(parent: Node3D, center: Vector2, yaw: float, y: float, wood: StandardMaterial3D, wood_dark: StandardMaterial3D) -> void:
-	var node: Node3D = Node3D.new()
-	node.name = "Boat"
-	node.position = Vector3(center.x, y, center.y)
-	node.rotation.y = yaw
-	parent.add_child(node)
-	_box(node, "Hull", Vector3(2.4, 1.0, 5.4), Vector3.ZERO, 0.0, wood)
-	_box(node, "Interior", Vector3(1.8, 0.7, 4.6), Vector3(0.0, 0.35, 0.0), 0.0, wood_dark)
-	_box(node, "Bench1", Vector3(2.0, 0.3, 0.5), Vector3(0.0, 0.5, -1.2), 0.0, wood)
-	_box(node, "Bench2", Vector3(2.0, 0.3, 0.5), Vector3(0.0, 0.5, 1.2), 0.0, wood)
+## Instances one rideable Boat (an Empire Icon ship) moored at world XZ `at`, floating at the sea
+## surface and facing `yaw`. configure() runs before add_child so the boat builds the right hull.
+static func _moor_boat(map: Node3D, model: String, length: float, deck_h: float, draft: float, boat_name: String, at: Vector2, yaw: float) -> void:
+	var boat: Boat = BOAT_SCENE.instantiate() as Boat
+	if boat == null:
+		return
+	boat.configure(model, length, deck_h, draft, boat_name)
+	map.add_child(boat)
+	boat.global_position = Vector3(at.x, IslandMapGenerator.SEA_LEVEL - draft, at.y)
+	boat.rotation.y = yaw
 
 
 # ── Primitive builders ────────────────────────────────────────────────────────────────
@@ -147,21 +153,39 @@ static func _mat(color: Color) -> StandardMaterial3D:
 	return m
 
 
-static func _box(parent: Node3D, p_name: String, size: Vector3, pos: Vector3, yaw: float, mat: Material) -> void:
+## A box mesh. When `solid`, it's wrapped in a StaticBody3D (collision layer 1, like the terrain) with
+## a matching box collider so the player can walk on it — used for the pier deck so the player can
+## walk out to the moored boats. The fort pieces stay visual-only (you can walk through them, as
+## before) to keep this change scoped to the boats.
+static func _box(parent: Node3D, p_name: String, size: Vector3, pos: Vector3, yaw: float, mat: Material, solid: bool = false) -> void:
 	var mesh: BoxMesh = BoxMesh.new()
 	mesh.size = size
 	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.name = p_name
 	mi.mesh = mesh
 	mi.material_override = mat
-	mi.position = pos
-	mi.rotation.y = yaw
 	mi.add_to_group(ProfilerGroups.BUILDINGS)
-	parent.add_child(mi)
+	if not solid:
+		mi.name = p_name
+		mi.position = pos
+		mi.rotation.y = yaw
+		parent.add_child(mi)
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = p_name
+	body.position = pos
+	body.rotation.y = yaw
+	parent.add_child(body)
+	mi.name = "Mesh"
+	body.add_child(mi)
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
 
 
-## A cylinder (or a cone when top_r ≈ 0). radial_segments stays low per the scene-efficiency
-## budget (the default 64 would blow the triangle count).
+## A cylinder (or a cone when top_r ≈ 0), visual-only. radial_segments stays low per the
+## scene-efficiency budget (the default 64 would blow the triangle count).
 static func _cyl(parent: Node3D, p_name: String, bottom_r: float, top_r: float, height: float, pos: Vector3, mat: Material) -> void:
 	var mesh: CylinderMesh = CylinderMesh.new()
 	mesh.bottom_radius = bottom_r

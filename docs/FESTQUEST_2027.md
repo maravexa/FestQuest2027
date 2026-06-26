@@ -169,13 +169,34 @@ day/night cycle and depth fog with no extra wiring.
   finite-map water mesh floods the rim and the lagoon. Each island biome's `ZoneProfiles` table holds
   **only palm trees + plain/thorn shrubs** — nothing else scatters on the island.
 - **The scene.** `IslandMap._ready` drops a **blue dungeon portal** on each seeded **islet** in the
-  surrounding ocean (reached across the water; targets `isldungeon_<seed>_<i>`, a dungeon flavour that
-  returns to the island via `DungeonMap`), and `IslandStructures` builds the **stone fort** (curtain
-  walls, corner towers, keep, gatehouse) and **wooden dock port** (pier on seabed posts, mooring
-  posts, set-dressing rowboats) from low-poly primitives seated on the generated surface — there are no
-  fort/dock prop assets, so they're assembled in code like the dungeon's canyon walls. **Note:** there
-  is no rideable boat/vehicle yet, so the islets are reached by **swimming** (`WaterSurface`); the
-  rowboats are set dressing.
+  surrounding ocean (targets `isldungeon_<seed>_<i>`, a dungeon flavour that returns to the island via
+  `DungeonMap`), and `IslandStructures` builds the **stone fort** (curtain walls, corner towers, keep,
+  gatehouse) and **wooden dock port** (a **solid, walkable** pier deck on seabed posts, mooring posts)
+  from low-poly primitives seated on the generated surface — there are no fort/dock prop assets, so
+  they're assembled in code like the dungeon's canyon walls. **Three rideable boats** are moored along
+  the pier (see "Rideable boats" below): board one, sail to an islet, disembark and swim the last
+  stretch to its portal.
+
+### Rideable boats (the island's three ships)
+
+A **`Boat`** (`ff27/scripts/boat.gd`, `boat.tscn`) is the seafaring counterpart of `Horse` — a
+water-borne mount. Its hull is one of the **three Empire Icon ship GLBs** (Light Boat / Transport
+Ship / War Ship), fitted by `ModelMeshBuilder.build_fitted` and floating at the water line; the three
+are moored along the island's dock (`IslandStructures._moor_boat`, configured per ship: model /
+length / deck height / draft / name). Like the horse it registers as the player's nearby mount through
+its Area3D (`set_nearby_boat`) and shows an `[E] Board <name>` prompt; mount/dismount lives in the
+`PlayerController` so one key press can't do both.
+
+Boarding hands the body to a **water-constrained "boat mode"** in the controller
+(`_process_boat`) — a third special movement mode beside swim and fly. It sails **camera-relative
+across the water surface** at `BOAT_SPEED` (`BOAT_SPRINT_MULT`× while sprinting, stamina-gated),
+seats the rider's body on the water at the boat's deck height, and **carries the hull under the
+rider** each physics frame (`Boat.set_ridden_transform` self-locks the hull to the live water line).
+`_sail_step` keeps the boat over **navigable water** (≥ `BOAT_MIN_DEPTH` deep, via `WaterSurface`), so
+it can't beach — it slides along the shore and the rider disembarks (`E`) into the shallows, where the
+swim system takes back over. The rider plays the shared **sitting pose** (`_motor.sitting`, reused
+from the horse). **Note:** there is no separate ferry/garrison mechanic — a boat carries only the
+rider.
 
 ### Legacy script layout
 
