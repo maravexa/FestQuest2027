@@ -439,6 +439,46 @@ static func _build_default_profiles() -> Dictionary:
 				_entry(&"reed", 1.0, 0.35, 0.75),
 			],
 		}),
+		# ── Island-map biomes (the "Island Map" test) ──────────────────────────────
+		# Strictly palm trees (tall layer) + plain / thorn shrubs (bush layer) — nothing
+		# else scatters on the island, per the map's "only palm trees and shrubs" rule.
+		# Densities vary the look per biome; the per-vertex vegetation mask the island
+		# generator bakes decides WHERE within each biome they actually grow.
+		ZoneData.Territory.VOLCANO: _profile(Color(1.0, 0.72, 0.6), 1.3, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.18, 0.3)],
+			LAYER_BUSHES: [
+				_entry(&"bush_thorn", 1.0, 0.3, 0.5),
+				_entry(&"bush_plain", 0.6, 0.25, 0.5),
+			],
+		}),
+		# Lagoon is open water — nothing scatters; a bright tropical-teal haze.
+		ZoneData.Territory.LAGOON: _profile(Color(0.7, 0.95, 1.0), 0.6, {}),
+		ZoneData.Territory.BEACH: _profile(Color(1.0, 0.96, 0.85), 0.6, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.35, 0.45)],
+			LAYER_BUSHES: [
+				_entry(&"bush_plain", 1.0, 0.3, 0.55),
+				_entry(&"bush_plain_verdant", 0.6, 0.25, 0.55),
+			],
+		}),
+		ZoneData.Territory.HILLS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.7, 0.4)],
+			LAYER_BUSHES: [
+				_entry(&"bush_plain", 1.0, 0.7, 0.55),
+				_entry(&"bush_plain_verdant", 0.8, 0.6, 0.55),
+				_entry(&"bush_plain_shade", 0.6, 0.5, 0.55),
+			],
+		}),
+		ZoneData.Territory.DOCKS: _profile(Color(0.9, 0.95, 1.0), 0.7, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.2, 0.3)],
+			LAYER_BUSHES: [_entry(&"bush_plain", 1.0, 0.15, 0.5)],
+		}),
+		ZoneData.Territory.FORT: _profile(Color(0.85, 0.88, 0.95), 0.8, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.3, 0.35)],
+			LAYER_BUSHES: [
+				_entry(&"bush_plain", 1.0, 0.3, 0.5),
+				_entry(&"bush_thorn", 0.5, 0.2, 0.5),
+			],
+		}),
 	}
 
 

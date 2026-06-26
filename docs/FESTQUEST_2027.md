@@ -137,6 +137,46 @@ map** (`OverworldMap.get_spawn`, so it accepts authored SpawnPoints children and
 SpawnMarkers; empty = the default spawn) — no reload, no map swap. In build mode the red
 portal's destination chooser lists only this map's spawn points.
 
+### Island Map (generated island test)
+
+The title screen's **Island Map Test** button (left column, sharing the procedural/infinite
+**Seed** field) boots a generated island: `MainMenu` sets `OverworldBootParams.initial_map_id =
+ProceduralMapRegistry.make_island_id(seed)` (id `island_<seed>`), which `MapRouter` resolves to
+`scenes/maps/map_island.tscn` (`IslandMap`). It rides the **finite-map pipeline** end to end —
+exactly like the procedural overworld — so it inherits the persistent shell's player, HUD,
+day/night cycle and depth fog with no extra wiring.
+
+- **The data.** `IslandMapGenerator` (`scripts/procgen/island_map_generator.gd`, static, pure-from-seed
+  like `MapGenerator`) produces the `MapDefinition` (a flat sandy fallback cell grid) and the
+  `BuildLayout`. The layout bakes the whole island into per-vertex arrays — `terrain_offsets` (the
+  shape), `terrain_paint_colors` (ground), `vegetation_mask` (where palms/shrubs grow), and crucially
+  the **`territory_mask`** (the biome per vertex). `ProceduralMapRegistry.is_procedural_id` now
+  returns true for the island, so `BuildModeController._restore_layout` applies that layout (including
+  the territory mask) before the world builds — and `ZoneData.territory_at`, hence fog, water and the
+  vegetation scatter, all follow the painted biomes rather than the 3×3 cell bilinear.
+- **The shape.** One big island sits at the world centre (`(WORLD_SIZE/2, -WORLD_SIZE/2)`) in a square
+  sea. A radial profile drops the land through a **beach ramp** to the waterline (sea level `y = 0`)
+  and on to the ocean floor; a low-frequency noise warps the coastline so it isn't a circle. Four
+  quadrant features deform the interior, each localised to its quadrant centroid (so they blend
+  smoothly and never disturb the beach ring): a **Volcano** cone with a crater, rolling **Hills**, a
+  sunken **Lagoon** basin (floods below sea level → turquoise water ringed by beach), and the **Fort**
+  cluster. The seed rotates which compass direction each quadrant faces.
+- **The biomes** (new `ZoneData.Territory` values `VOLCANO / LAGOON / BEACH / HILLS / DOCKS / FORT`,
+  appended so save keys stay stable, and deliberately **kept out of `BiomeData.BIOMES`** so the
+  infinite-map roster never selects them): **Beach** wraps the entire perimeter and rings every other
+  biome; the **fort sector's** shoreline splits into a smooth **Beach** half and a **Docks** half (the
+  port). Water uses new `BiomeData.FESTIVAL_WATER` lines for `OCEAN` + `LAGOON` at `y = 0`, so the
+  finite-map water mesh floods the rim and the lagoon. Each island biome's `ZoneProfiles` table holds
+  **only palm trees + plain/thorn shrubs** — nothing else scatters on the island.
+- **The scene.** `IslandMap._ready` drops a **blue dungeon portal** on each seeded **islet** in the
+  surrounding ocean (reached across the water; targets `isldungeon_<seed>_<i>`, a dungeon flavour that
+  returns to the island via `DungeonMap`), and `IslandStructures` builds the **stone fort** (curtain
+  walls, corner towers, keep, gatehouse) and **wooden dock port** (pier on seabed posts, mooring
+  posts, set-dressing rowboats) from low-poly primitives seated on the generated surface — there are no
+  fort/dock prop assets, so they're assembled in code like the dungeon's canyon walls. **Note:** there
+  is no rideable boat/vehicle yet, so the islets are reached by **swimming** (`WaterSurface`); the
+  rowboats are set dressing.
+
 ### Legacy script layout
 
 ```

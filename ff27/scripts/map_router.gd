@@ -35,6 +35,8 @@ const PROCEDURAL_SCENES: Dictionary = {
 	&"blank": "res://ff27/scenes/maps/map_procedural.tscn",
 	&"infinite": "res://ff27/scenes/maps/map_infinite.tscn",
 	&"idungeon": "res://ff27/scenes/maps/map_dungeon.tscn",
+	&"island": "res://ff27/scenes/maps/map_island.tscn",
+	&"isldungeon": "res://ff27/scenes/maps/map_dungeon.tscn",
 }
 
 ## Id of the map currently loaded under the container.

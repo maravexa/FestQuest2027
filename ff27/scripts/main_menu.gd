@@ -119,6 +119,11 @@ func _build_left_column(column: VBoxContainer) -> void:
 	var infinite_btn: Button = _add_button(column, "Infinite Map Test")
 	infinite_btn.pressed.connect(_on_infinite_pressed)
 	_plain_buttons.append(infinite_btn)
+
+	var island_btn: Button = _add_button(column, "Island Map Test")
+	island_btn.tooltip_text = "A big island in the sea — volcano / hills / lagoon / fort + docks, ringed by beach, with islet dungeon portals"
+	island_btn.pressed.connect(_on_island_pressed)
+	_plain_buttons.append(island_btn)
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
@@ -371,6 +376,11 @@ func _on_procedural_pressed() -> void:
 
 func _on_infinite_pressed() -> void:
 	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_infinite_id(_seed_from_input())
+	_start_overworld()
+
+
+func _on_island_pressed() -> void:
+	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_island_id(_seed_from_input())
 	_start_overworld()
 
 
