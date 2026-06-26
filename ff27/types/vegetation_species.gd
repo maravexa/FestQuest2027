@@ -34,6 +34,10 @@ extends Resource
 ## The interactive Harvestable* prop scene (the registry "scene") instantiated on PROMOTION (Phase 4c);
 ## "" = none / decorative. Closes the scene-field gap from VEGETATION_SCHEMA_MAPPING.md §2. Backward-safe.
 @export var active_scene: String = ""
+## Aquatic plants (reeds / cattails) carry NO GLB — their mesh is built procedurally by
+## AquaticMeshBuilder. Empty = not aquatic; &"reed" / &"cattail" select the blade fan the
+## VegetationMeshBaker sources when stage_meshes is empty (Phase 4d). Mirrors the registry "aquatic_kind".
+@export var aquatic_kind: StringName = &""
 
 @export_group("Variety")
 ## Per-instance tint pool (biome / variant colours). Empty = no tint (legacy single-colour look).

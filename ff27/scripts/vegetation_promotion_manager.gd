@@ -42,11 +42,65 @@ var _clumps: Dictionary = {}
 var _next_clump_id: int = 1
 var _growth_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
+# ── live drivers (Phase 4d) ──────────────────────────────────────────────────────
+## When `observer_group` is set (WorldBuilder sets &"player"), the manager self-drives in _process: it
+## throttles update_active_set to every `update_interval_frames` using the group's first node as the
+## observer, and lazily attaches its growth clock to the DayNightCycle. EMPTY (the default) ⇒ _process is
+## inert — the headless tests drive update_active_set / apply_growth_event directly.
+var observer_group: StringName = &""
+var update_interval_frames: int = 6
+const GROWTH_EVENTS_PER_CYCLE: int = 2
+var _frame_accum: int = 0
+var _observer: Node3D = null
+var _growth_clock_attached: bool = false
+var _gc_last_tod: float = -1.0
+var _gc_progress: float = 0.0
+
 
 func configure(p_pool: VegetationMultiMeshPool, p_adapter: VegetationSpeciesAdapter, p_profile: VegetationProfile) -> void:
 	pool = p_pool
 	adapter = p_adapter
 	profile = p_profile
+
+
+## Throttled live driver: promote/demote around the player and tick buffered growth off the day/night
+## clock. Inert until `observer_group` is set (so tests, which leave it empty, are unaffected).
+func _process(_delta: float) -> void:
+	if observer_group == &"":
+		return
+	if not _growth_clock_attached:
+		var dn: Node = get_tree().get_first_node_in_group(&"day_night")
+		if dn != null:
+			_attach_growth_clock(dn)
+			_growth_clock_attached = true
+	_frame_accum += 1
+	if _frame_accum < update_interval_frames:
+		return
+	_frame_accum = 0
+	if _observer == null or not is_instance_valid(_observer):
+		_observer = get_tree().get_first_node_in_group(observer_group) as Node3D
+	if _observer != null:
+		update_active_set(_observer.global_position)
+
+
+## Connects apply_growth_event to the DayNightCycle clock, integrated twice per cycle EXACTLY like
+## VegetationGrowth (which only ever sees the legacy node plants, so it never double-grows a buffered
+## one). Idempotent; a no-op on a map shell without a time signal — buffered growth simply holds.
+func _attach_growth_clock(day_night: Node) -> void:
+	if day_night.has_signal(&"time_changed") and not day_night.is_connected(&"time_changed", _on_growth_clock):
+		day_night.connect(&"time_changed", _on_growth_clock)
+
+
+func _on_growth_clock(time_of_day: float) -> void:
+	if _gc_last_tod < 0.0:
+		_gc_last_tod = time_of_day
+		return
+	_gc_progress += wrapf(time_of_day - _gc_last_tod, 0.0, 1.0)
+	_gc_last_tod = time_of_day
+	var span: float = 1.0 / float(GROWTH_EVENTS_PER_CYCLE)
+	while _gc_progress >= span:
+		_gc_progress -= span
+		apply_growth_event()
 
 
 # ── registry (Task 1) ───────────────────────────────────────────────────────────

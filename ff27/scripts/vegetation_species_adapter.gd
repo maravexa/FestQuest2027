@@ -114,6 +114,10 @@ func _synthesize(asset_id: StringName, entry: Dictionary, layer: int) -> Vegetat
 		meshes.append(model)  # single stage; a TREE sapling stage is a known gap (coverage doc)
 	s.stage_meshes = meshes
 	s.active_scene = String(entry.get("scene", ""))
+	# Aquatic plants carry no GLB (empty stage_meshes); the kind tells VegetationMeshBaker which
+	# AquaticMeshBuilder blade fan to source. Land plants leave this empty.
+	if bool(entry.get(AquaticMeshBuilder.AQUATIC_MESH_FLAG, false)):
+		s.aquatic_kind = StringName(entry.get(AquaticMeshBuilder.AQUATIC_KIND_META, &"reed"))
 	s.harvest_kind = StringName(entry.get("harvest", &""))
 	s.yield_item = StringName(entry.get("yield_item", &""))
 	var overlay: Array[StringName] = []

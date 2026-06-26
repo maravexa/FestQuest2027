@@ -26,6 +26,10 @@ static func bake(species: VegetationSpecies, stage: int = -1) -> Mesh:
 	if species == null:
 		push_warning("VegetationMeshBaker: null species")
 		return null
+	# Aquatic plants (reeds / cattails) carry no GLB — their mesh is the procedural blade fan from
+	# AquaticMeshBuilder, sourced by kind (Phase 4d). Cached there; returned directly for MultiMesh.mesh.
+	if species.aquatic_kind != &"":
+		return AquaticMeshBuilder.mesh_for(species.aquatic_kind)
 	var idx: int = _resolve_stage(species, stage)
 	if idx < 0:
 		push_warning("VegetationMeshBaker: species '%s' has empty stage_meshes" % species.id)
