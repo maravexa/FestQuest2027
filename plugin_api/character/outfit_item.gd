@@ -19,7 +19,7 @@
 class_name OutfitItem
 extends Resource
 
-const SCHEMA_VERSION: int = 2
+const SCHEMA_VERSION: int = 3
 
 ## Magnitude sentinel: skin_offset < 0 means "use HumanoidOutfit.DEFAULT_SKIN_OFFSET".
 const SKIN_OFFSET_DEFAULT: float = -1.0
@@ -67,8 +67,28 @@ enum FitMode {
 @export_group("Assets")
 ## The garment part mesh resource paths (res:// PackedScene/GLB, or user:// GLB for a mod).
 @export var mesh_paths: Array[String] = []
-## Slot/surface-name (String) → material or texture resource path. Free-form map consumed by the equip path.
+## Per-surface dye / finish overrides, consumed by the equip path (HumanoidOutfit → ClothingDyer). This is
+## how ONE base garment GLB ships a dozen recoloured variants from the Clothing Editor without re-exporting
+## the mesh. Shape:
+##   {
+##     "surfaces": {                              # what the runtime applies (keyed by ClothingDyer.surface_key)
+##       "<surface_key>": {
+##         "albedo": "#rrggbbaa",                 # tint multiplied onto the imported albedo (optional)
+##         "metallic": 0.0, "roughness": 1.0,     # finish (optional)
+##         "emission": "#rrggbb", "emission_energy": 0.0,  # glow (optional)
+##       }, …
+##     },
+##     "dye": { … }                               # OPTIONAL editor-reconstruction block (roles/colors/finish
+##                                                #  per MAIN/ALT/ACCENT) — ignored by the runtime.
+##   }
+## An empty map (the default) is a no-op: the garment renders with its imported materials untouched.
 @export var material_maps: Dictionary = {}
+
+@export_group("Display")
+## Uniform fit scale applied to the worn cloth at attach time (1.0 = as authored — the bone-name rebind
+## already matches the rig's scale; this is a deliberate looser / tighter / chunkier nudge, the Clothing
+## Editor's "scale" knob). Mirrors OutfitDefinition.fit_scale for the conformed Phase-2 path.
+@export var fit_scale: float = 1.0
 
 
 ## True when this item targets the build's current body version (a precondition for a correct fit).
@@ -119,6 +139,9 @@ static func from_json(data: Dictionary, mod_id: String, mod_path: String) -> Out
 	else:
 		item.hide_mask = BodyRegion.BELOW_NECK  # default: a full-body outfit replaces the below-neck body
 	item.mesh_paths = _resolve_paths(data.get("mesh_paths", data.get("parts", [])), mod_path)
+	item.fit_scale = float(data.get("fit_scale", 1.0))
+	if data.get("material_maps", null) is Dictionary:
+		item.material_maps = (data.get("material_maps") as Dictionary).duplicate(true)
 	if item.mesh_paths.is_empty():
 		push_warning("OutfitItem: mod '%s' outfit '%s' has no mesh; skipped." % [mod_id, raw_id])
 		return null
@@ -149,8 +172,9 @@ static func _resolve_paths(raw: Variant, mod_path: String) -> Array[String]:
 	return out
 
 
-## Migration. v1 → v2 added `skin_offset` and `driven_channels`; both default safely, so v1 data upgrades
-## by passing through (Godot fills the new exports with their defaults on load).
+## Migration. v1 → v2 added `skin_offset` and `driven_channels`; v2 → v3 added `material_maps` (dye/finish)
+## and `fit_scale`. Every added field defaults safely, so older data upgrades by passing through (Godot
+## fills the new exports with their defaults on load).
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
 	if from_version < 2:
@@ -158,5 +182,10 @@ static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 			out["skin_offset"] = SKIN_OFFSET_DEFAULT
 		if not out.has("driven_channels"):
 			out["driven_channels"] = []
+	if from_version < 3:
+		if not out.has("material_maps"):
+			out["material_maps"] = {}
+		if not out.has("fit_scale"):
+			out["fit_scale"] = 1.0
 	out["schema_version"] = SCHEMA_VERSION
 	return out

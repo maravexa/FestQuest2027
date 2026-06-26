@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="OutfitItem" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/outfit_item.gd" id="1_k2oda"]
+
+[resource]
+script = ExtResource("1_k2oda")
+id = &"leggings_wine__highwaist_ankle_variant"
+display_name = "Leggings Wine — High-Waist Ankle Variant"
+occupied_slots = Array[StringName]([&"legs"])
+skin_offset = 0.005
+driven_channels = Array[StringName]([&"body.age", &"body.belly", &"body.eth_african", &"body.eth_asian", &"body.eth_caucasian", &"body.gender", &"body.hips", &"body.muscle", &"body.waist", &"body.weight"])
+mesh_paths = Array[String](["res://shared/data/outfits/items/leggings_highwaist_ankle.glb"])
+material_maps = {
+"dye": {
+"colors": {
+"accent": "ffffffff",
+"alt": "ffffffff",
+"main": "3a124dff"
+},
+"finish": {
+"accent": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"alt": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"main": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+}
+},
+"roles": {
+"main": "main"
+}
+},
+"surfaces": {
+"main": {
+"albedo": "3a124dff",
+"metallic": 0.0,
+"roughness": 1.0
+}
+}
+}

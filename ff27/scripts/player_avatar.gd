@@ -112,7 +112,7 @@ static func build_card_model(character_id: StringName) -> Node3D:
 	var def: CharacterDef = CharacterRegistry.get_def(character_id)
 	if def != null:
 		apply_cosmetics(root, def.cosmetics)
-		apply_loadout(root, def.loadout)
+		apply_loadout(root, def.loadout, def.loadout_palettes)
 	else:
 		apply_cosmetics(root, PlayerCharacter.get_cosmetics(character_id))
 	return root
@@ -233,7 +233,10 @@ static func build_humanoid(model_root: Node3D) -> void:
 ## (Re)builds the equipment meshes under `model_root` to match `equipped` ({ slot_int: item_id }).
 ## Clears any previously-attached equipment first, so calling it again fully resyncs the loadout.
 ## Safe to call on a model with no attachment points (older / partial builds) — it no-ops those.
-static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
+## `palette_by_slot` ({ slot_int → palette_id(String) }, parallel to `equipped`) recolours a worn garment
+## with a ClothingPalette colourway — so one base garment serves every colour without a per-colour item.
+## Empty = every garment renders its own default look.
+static func apply_loadout(model_root: Node3D, equipped: Dictionary, palette_by_slot: Dictionary = {}) -> void:
 	if model_root == null:
 		return
 	var skel: Skeleton3D = _find_skeleton(model_root)
@@ -257,11 +260,14 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 	# Attach the current loadout. A skinned outfit takes the Phase-2 path when a baked, body_v1-conforming
 	# OutfitItem exists for its id (conforms + follows the BUILD morphs), else the legacy raw-parts path.
 	var phase2_items: Array[OutfitItem] = []
+	var palette_by_item: Dictionary = {}   # item_id → palette_id, joined from palette_by_slot on the slot.
 	var has_legacy_outfit: bool = false
 	var attached_skinned: bool = false
 	var clip_neck_offset: float = 0.0
 	for slot_key: Variant in equipped:
 		var item_id: String = str(equipped[slot_key])
+		if palette_by_slot.has(slot_key) and str(palette_by_slot[slot_key]) != "":
+			palette_by_item[item_id] = str(palette_by_slot[slot_key])
 		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
 		if EquipmentData.is_skinned(item_id):
 			attached_skinned = true
@@ -287,7 +293,7 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary) -> void:
 		ap.add_child(visual)
 	# Phase-2 outfits: HumanoidOutfit reskins the conformed parts + clips the covered body regions.
 	if not phase2_items.is_empty():
-		HumanoidOutfit.apply(model_root, phase2_items)
+		HumanoidOutfit.apply(model_root, phase2_items, BodyRegion.NONE, palette_by_item)
 	# Legacy skinned outfits clip the body at the rig's neck line (the body skin is one mesh incl. the head).
 	if has_legacy_outfit:
 		HumanoidBodyMask.apply_clip(model_root, clip_neck_offset)
@@ -339,24 +345,42 @@ static func apply_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 		hair_path = CosmeticsCatalog.fitted_cosmetic_path(hair_path)
 	if hair_path != "":
 		HumanoidCosmetics.attach(skel, hair_path, "Hair")
-	# Eyebrows: keep the built-in brows for "default", hide them otherwise; attach a swap mesh when one
-	# is chosen (Arched / Soft).
+	# Eyebrows. "default" = the base body's natural brows: on the Quaternius bases that's their built-in
+	# brow surface (shown here, attaching nothing); on the MakeHuman body_v1 — which has NO baked brows — it
+	# is the conformed MH brow attached below. "none" omits brows. (The old Arched/Soft swaps were removed.)
 	var brow_id: StringName = cos["brows"]
 	_set_builtin_brows_visible(model_root, brow_id == &"default")
 	var brow_path: String = CosmeticsCatalog.brow_path(brow_id)
-	if is_mh_body:
+	if is_mh_body and brow_id == &"default":
+		# body_v1 ships no built-in brows, so its "default" resolves to the conformed MakeHuman brow.
+		brow_path = CosmeticsCatalog.mh_default_brow_path()
+	elif is_mh_body:
 		brow_path = CosmeticsCatalog.fitted_cosmetic_path(brow_path)
 	if brow_path != "":
 		HumanoidCosmetics.attach(skel, brow_path, "Brows")
+	# Lips / lipstick. "nude" = bare lips (attach nothing). Any other style attaches the conformed lip overlay
+	# (MakeHuman body only); it carries the mouth/face morph blendshapes so HumanoidBodyShape drives it in
+	# lockstep with the lips. _apply_lips (below) tints + finishes it per the chosen style.
+	if is_mh_body and cos["lip_style"] != &"nude":
+		var lip_path: String = CosmeticsCatalog.mh_lips_path()
+		if lip_path != "":
+			HumanoidCosmetics.attach(skel, lip_path, "Lips")
 	# Colour tints LAST, so the freshly-attached hair / brow meshes are tinted in the same pass. Each
 	# axis honours its custom hex override (Character Creator colour picker) when set, else its preset.
 	_tint_cosmetics(model_root,
 			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_brow_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
 	# body_v1's procedural eyeballs (MH_Eye): style + colour from the cosmetics (overrides the generic tint).
 	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
+	# Lipstick: tint + finish the lip overlay (no-op when the style is Nude / the overlay isn't attached).
+	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
+			CosmeticsCatalog.lip_finish(cos["lip_style"]))
+	# Per-surface dye variant (Clothing Editor Hair mode): if the worn hair / brow carries a material_maps
+	# dye, it wins over the single-colour tint above (a no-op for a plain hairstyle).
+	_apply_cosmetic_dye(model_root, cos)
 	# Body proportions: the interim gender-slider keys (body_shoulders/chest/hips) now route through the
 	# morph compat shim to blendshape weights, and bones carry only height/limb skeletal scale (see
 	# HumanoidBodyShape + plugin_api/character/body_shape_compat.gd). Passing the whole cosmetics dict lets
@@ -375,10 +399,14 @@ static func retint_cosmetics(model_root: Node3D, cosmetics: Dictionary) -> void:
 	var cos: Dictionary = CosmeticsCatalog.normalize(cosmetics)
 	_tint_cosmetics(model_root,
 			CosmeticsCatalog.effective_hair_color(cos),
+			CosmeticsCatalog.effective_brow_color(cos),
 			CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.effective_skin_color(cos))
 	_apply_eyes(model_root, CosmeticsCatalog.effective_eye_color(cos),
 			CosmeticsCatalog.eye_style_mode(cos.get("eye_style", &"human")))
+	_apply_lips(model_root, CosmeticsCatalog.effective_lip_color(cos),
+			CosmeticsCatalog.lip_finish(cos["lip_style"]))
+	_apply_cosmetic_dye(model_root, cos)
 
 
 ## Re-applies ONLY the body-shape bone scaling (the granular gender slider) to an already-built model —
@@ -419,17 +447,30 @@ static func _set_builtin_brows_visible(model_root: Node3D, vis: bool) -> void:
 		(brows as MeshInstance3D).visible = vis
 
 
-## Tints the character's hair / eye / skin materials by overriding each matching surface with an
-## albedo-tinted duplicate. Matches by glTF material name (MI_Hair_* for hair + built-in brows,
-## MI_Eyes for eyes, MI_Superhero_* for skin), so one pass recolours the body, the built-in brows, and
-## any attached cosmetic meshes. Re-runnable: it tints a fresh duplicate and sets albedo absolutely, so
-## repeated applies don't compound.
-static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: Color) -> void:
+## Tints the character's hair / brow / eye / skin materials by overriding each matching surface with an
+## albedo-tinted duplicate. ATTACHED cosmetics are matched by their node NAMESPACE — every surface under
+## a "Cosmetic_Hair*" node takes the hair colour and every surface under a "Cosmetic_Brows*" node the brow
+## colour, REGARDLESS of the imported material name. (This is the robust path: MakeHuman hairs are named
+## "Human.<asset>" — only some contain "hair" — so a material-name match silently skipped half of them and
+## any non-"hair" surface of a multi-part hairstyle; namespace matching colours them all.) Body-embedded
+## surfaces (the base mesh's skin / eyes, and the Quaternius bases' built-in brows that are part of the
+## head mesh, not an attached node) keep the material-name match. Re-runnable: tints a fresh duplicate and
+## sets albedo absolutely, so repeated applies don't compound. A dyed hair VARIANT is repainted on top by
+## _apply_cosmetic_dye, so its material_maps win over this single colour.
+static func _tint_cosmetics(model_root: Node3D, hair: Color, brow: Color, eye: Color, skin: Color) -> void:
+	var hair_ns: String = "%sHair" % HumanoidCosmetics.COSMETIC_PREFIX
+	var brow_ns: String = "%sBrows" % HumanoidCosmetics.COSMETIC_PREFIX
+	var lips_ns: String = "%sLips" % HumanoidCosmetics.COSMETIC_PREFIX
 	var meshes: Array[Node] = model_root.find_children("*", "MeshInstance3D", true, false)
 	for m: Node in meshes:
 		var mi: MeshInstance3D = m as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
+		var node_name: String = mi.name
+		var is_hair_node: bool = node_name.begins_with(hair_ns)
+		var is_brow_node: bool = node_name.begins_with(brow_ns)
+		if node_name.begins_with(lips_ns):
+			continue  # the lip overlay is tinted + finished by _apply_lips, not here.
 		for s: int in range(mi.mesh.get_surface_count()):
 			# Read the PRISTINE material off the (shared, unmutated) mesh — not get_active_material,
 			# which would return a prior tint override on re-apply. This keeps the source name + base
@@ -438,19 +479,51 @@ static func _tint_cosmetics(model_root: Node3D, hair: Color, eye: Color, skin: C
 			var src: Material = mi.mesh.surface_get_material(s)
 			if src == null:
 				continue
-			var mat_name: String = str(src.resource_name).to_lower()
 			var col: Color
-			if mat_name.contains("eye"):
-				col = eye
-			elif mat_name.contains("hair"):
-				col = hair
-			elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
-				col = skin
+			if is_hair_node:
+				col = hair  # robust: EVERY surface of an attached hairstyle, whatever its material name.
+			elif is_brow_node:
+				col = brow
 			else:
-				continue
+				var mat_name: String = str(src.resource_name).to_lower()
+				# Brows tint with their OWN colour. Match the SPECIFIC brow material names ("mh_brow" /
+				# "eyebrow") — NOT a bare "brow" substring, which also matches unrelated colours like
+				# "DarkBrown" (the amulet chain). Checked BEFORE "eye" since "eyebrow" contains "eye".
+				if mat_name.contains("mh_brow") or mat_name.contains("eyebrow"):
+					col = brow
+				elif mat_name.contains("hair"):
+					col = hair
+				elif mat_name.contains("eye"):
+					col = eye
+				elif mat_name.contains("superhero") or mat_name.contains("skin") or mat_name.contains("body"):
+					col = skin
+				else:
+					continue
 			var dup: Material = src.duplicate() as Material
 			_set_albedo(dup, col)
 			mi.set_surface_override_material(s, dup)
+
+
+## Applies a worn hair / brow's per-surface dye variant (CosmeticItem.material_maps) on top of the flat
+## colour tint, so a Clothing-Editor hair variant renders its MAIN/ALT/ACCENT dye + finish. A no-op for a
+## plain (un-dyed) hairstyle. Runs after _tint_cosmetics in both apply_cosmetics and retint_cosmetics so
+## the variant always wins over the live colour picker.
+static func _apply_cosmetic_dye(model_root: Node3D, cos: Dictionary) -> void:
+	var hair_maps: Dictionary = CosmeticsCatalog.cosmetic_material_maps(cos.get("hair", &""))
+	if not hair_maps.is_empty():
+		ClothingDyer.apply_to_meshes(_cosmetic_meshes(model_root, "Hair"), hair_maps)
+	var brow_maps: Dictionary = CosmeticsCatalog.cosmetic_material_maps(cos.get("brows", &""))
+	if not brow_maps.is_empty():
+		ClothingDyer.apply_to_meshes(_cosmetic_meshes(model_root, "Brows"), brow_maps)
+
+
+## The MeshInstance3Ds of an attached cosmetic namespace ("Hair" / "Brows"), for per-surface dyeing.
+static func _cosmetic_meshes(model_root: Node3D, label: String) -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	var pattern: String = "%s%s*" % [HumanoidCosmetics.COSMETIC_PREFIX, label]
+	for n: Node in model_root.find_children(pattern, "MeshInstance3D", true, false):
+		out.append(n as MeshInstance3D)
+	return out
 
 
 ## Binds the procedural eye shader to body_v1's eyeball surface (material 'MH_Eye' ONLY — the UE Superhero
@@ -470,6 +543,25 @@ static func _apply_eyes(model_root: Node3D, eye_color: Color, eye_mode: int) -> 
 			mat.shader = EYE_SHADER
 			mat.set_shader_parameter("eye_mode", eye_mode)
 			mat.set_shader_parameter("eye_color", eye_color)
+			mi.set_surface_override_material(s, mat)
+
+
+## Tints + finishes body_v1's lip overlay (material 'MH_Lips' ONLY). `lip_color` is the lipstick colour;
+## `finish` is { roughness, metallic } from the chosen lip style. No-op when no lip overlay is attached (the
+## Nude style, or a non-MakeHuman body), so it's always safe to call.
+static func _apply_lips(model_root: Node3D, lip_color: Color, finish: Dictionary) -> void:
+	for n: Node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		for s: int in range(mi.mesh.get_surface_count()):
+			var src: Material = mi.mesh.surface_get_material(s)
+			if src == null or not str(src.resource_name).to_lower().contains("mh_lips"):
+				continue
+			var mat := StandardMaterial3D.new()
+			mat.albedo_color = lip_color
+			mat.roughness = float(finish.get("roughness", 0.5))
+			mat.metallic = float(finish.get("metallic", 0.0))
 			mi.set_surface_override_material(s, mat)
 
 
@@ -571,16 +663,21 @@ static func _build_equipment_model(item_id: String) -> Node3D:
 	var path: String = String(data.get("model", ""))
 	if path == "":
 		return null
+	# Resolve the grip fit through GearFit: the EquipmentData (normalised) defaults with any saved per-item
+	# "Adjust Fit" override layered on top, so core gear uses the convention and modded gear can be aligned.
+	var fit: Dictionary = GearFit.get_fit(item_id)
 	var model: Node3D = ModelMeshBuilder.build_fitted(path,
-			float(data.get("model_height", 0.0)),
+			float(fit.get("height", 0.0)),
 			float(data.get("model_size", 0.0)),
-			1.0)
+			float(fit.get("scale", 1.0)))
 	if model == null:
 		return null
-	var pos: Vector3 = data.get("model_pos", Vector3.ZERO)
-	var rot: Vector3 = data.get("model_rot", Vector3.ZERO)
-	model.position = pos
-	model.rotation_degrees = rot
+	model.position = fit["pos"] as Vector3
+	# YZX (not Godot's default YXZ): with the held-gear -90° X baseline, YXZ would gimbal-lock the Y and Z
+	# nudges onto one axis. YZX keeps X innermost so Y (yaw) and Z (roll) stay independent in the Adjust Fit
+	# tool. Identical to YXZ for any rotation with Z=0, so existing tunes are unaffected. See EquipmentData.
+	model.rotation_order = EULER_ORDER_YZX
+	model.rotation_degrees = fit["rot"] as Vector3
 	return model
 
 

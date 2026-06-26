@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_spamrakuen_sagerfrogs_glasses_02"
+display_name = "Sagerfrogs Glasses 02"
+description = "CC0 model by Sagerfrog taken from BlendSwap and adapted to MakeHuman."
+slot = 2
+parts = Array[String](["res://shared/data/outfits/items/mh_spamrakuen_sagerfrogs_glasses_02.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="OutfitItem" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/outfit_item.gd" id="1_rnrrw"]
+
+[resource]
+script = ExtResource("1_rnrrw")
+id = &"boots_leather_black"
+display_name = "Boots Leather Black"
+occupied_slots = Array[StringName]([&"feet"])
+skin_offset = 0.005
+fit_mode = 1
+driven_channels = Array[StringName]([&"body.age", &"body.eth_african", &"body.eth_asian", &"body.eth_caucasian", &"body.gender", &"body.muscle", &"body.weight"])
+mesh_paths = Array[String](["res://shared/data/outfits/items/mh_culturalibre_male_boots.glb"])
+material_maps = {
+"dye": {
+"colors": {
+"accent": "ffffffff",
+"alt": "ffffffff",
+"main": "000000ff"
+},
+"finish": {
+"accent": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"alt": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"main": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+}
+},
+"roles": {
+"human.culturalibre_male_boots": "main"
+}
+},
+"surfaces": {
+"human.culturalibre_male_boots": {
+"albedo": "000000ff",
+"metallic": 0.0,
+"roughness": 1.0
+}
+}
+}

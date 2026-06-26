@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ClothingPalette" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/clothing_palette.gd" id="1_mj8el"]
+
+[resource]
+script = ExtResource("1_mj8el")
+id = &"toigo_turtleneck_halter_top_variant"
+display_name = "Toigo Turtleneck Halter Top Variant"
+main = Color(0, 0, 0, 1)

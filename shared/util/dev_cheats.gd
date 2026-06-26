@@ -33,7 +33,7 @@ const GAME_NAMES: Dictionary = {
 }
 
 ## Commands available in every mini-game.
-const UNIVERSAL_COMMANDS: PackedStringArray = ["help", "ilovemoney"]
+const UNIVERSAL_COMMANDS: PackedStringArray = ["help", "ilovemoney", "bighead"]
 ## Commands available only in Icons & Minions (TCG-only progression/state).
 const ICONS_MINIONS_COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "opensesame"]
 
@@ -91,6 +91,8 @@ static func run(raw: String, game: int, extra_help: Array = []) -> Array:
 			return _cmd_help(game, extra_help)
 		"ilovemoney":
 			return _cmd_ilovemoney(args)
+		"bighead":
+			return _cmd_bighead(args)
 		"cardcollector":
 			return _cmd_cardcollector()
 		"unlock":
@@ -111,6 +113,7 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 	lines.append(_head("Available commands:"))
 	lines.append(_info("  /help                  show this list"))
 	lines.append(_info("  /ilovemoney <amount>   add <amount> doubloons to the purse"))
+	lines.append(_info("  /bighead [on|off]      toggle Big Head mode (giant heads on MakeHuman-base characters)"))
 	if game == Game.ICONS_MINIONS:
 		lines.append(_info("  /cardcollector         add 5 copies of every card (unlock all cards)"))
 		lines.append(_info("  /unlock <tier>         unlock a Campaign tier: odd | rare | exotic | tournament"))
@@ -131,6 +134,25 @@ static func _cmd_ilovemoney(args: PackedStringArray) -> Array:
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
 	return [_ok("added %d doubloons. Balance: %d (%dg %ds %dc)." % [
 		amount, CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]])]
+
+## /bighead [on|off] — toggle the global Big Head cheat. With no argument it flips the current state.
+## Drives HumanoidBodyShape.set_big_head_cheat(), which re-drives every live MakeHuman-base character so
+## the overworld + all 3D mini-games get giant heads at once. Available in every game (universal).
+static func _cmd_bighead(args: PackedStringArray) -> Array:
+	var on: bool
+	if args.is_empty():
+		on = not HumanoidBodyShape.big_head_cheat
+	else:
+		var a: String = args[0].to_lower()
+		if a in ["on", "1", "true", "yes"]:
+			on = true
+		elif a in ["off", "0", "false", "no"]:
+			on = false
+		else:
+			return [_err("usage: /bighead [on|off]")]
+	HumanoidBodyShape.set_big_head_cheat(on)
+	return [_ok("Big Head mode %s." % ("ON — MakeHuman-base characters now have giant heads" if on else "OFF"))]
+
 
 ## /cardcollector — add 5 copies of every card to the collection, unlocking all cards.
 static func _cmd_cardcollector() -> Array:

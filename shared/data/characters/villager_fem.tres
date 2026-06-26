@@ -5,49 +5,60 @@
 [resource]
 script = ExtResource("1_gctci")
 id = &"villager_fem"
-display_name = "Villager_Fem"
-description = "Morph-target base body — full BUILD sliders. Requires body_v1.glb (see tools/blender/export_body_v1.py)."
+display_name = "Arch Mage Mara"
+description = "Season 26 - Mages Guild - Arch Mage"
 base_id = &"makehuman"
 cosmetics = {
-"body_age": 0.47,
-"body_arm": 0.5,
-"body_bust": 0.51,
-"body_chest": 0.77,
-"body_height": 0.5,
-"body_hips": 0.45,
+"body_age": 0.08,
+"body_arm": 0.53,
+"body_bust": 0.73,
+"body_chest": 0.79,
+"body_height": 0.55,
+"body_hips": 0.46,
 "body_leg": 0.5,
-"body_masc": 0.0,
+"body_masc": 0.48,
 "body_muscle": 0.68,
-"body_scale": 0.5,
-"body_shoulders": 0.51,
+"body_scale": 0.55,
+"body_shoulders": 0.5,
 "body_weight": 0.36,
+"brow_color": 3,
+"brow_color_hex": "",
 "brows": &"default",
-"eth_african": 0.0,
+"eth_african": 0.01,
 "eth_asian": 0.0,
-"eth_caucasian": 0.0,
-"eye_color": 5,
-"eye_color_hex": "#76b3ff",
+"eth_caucasian": 0.13,
+"eye_color": 4,
+"eye_color_hex": "",
 "eye_style": &"human",
-"face_brow_height": 0.5,
-"face_brow_width": 0.5,
+"face_brow_height": 0.49,
+"face_brow_width": 0.51,
 "face_cheek": 0.5,
-"face_chin_length": 0.5,
+"face_chin_length": 0.31,
 "face_ear_pointiness": 0.0,
-"face_ear_size": 0.5,
+"face_ear_size": 0.13,
 "face_eye_size": 0.5,
-"face_eye_spacing": 0.5,
+"face_eye_spacing": 0.48,
 "face_jaw_width": 0.5,
 "face_lip_fullness": 0.5,
 "face_mouth_width": 0.5,
 "face_nose_length": 0.5,
-"face_nose_width": 0.5,
-"hair": &"mh_faydaen_hair_1",
-"hair_color": 0,
+"face_nose_width": 0.0,
+"hair": &"mh_cortu_strawberry_cloud_hair",
+"hair_color": 4,
 "hair_color_hex": "",
+"head_size": 0.58,
+"lip_color": 0,
+"lip_color_hex": "",
+"lip_style": &"nude",
 "skin": 2,
 "skin_hex": ""
 }
 loadout = {
-3: "mh_wdg_mycenaean_tunic",
+3: "archmagetunic",
+4: "maras_amulet",
+7: "leggings_highwaist_ankle",
 8: "mh_culturalibre_male_boots"
+}
+loadout_palettes = {
+8: "storm"
 }

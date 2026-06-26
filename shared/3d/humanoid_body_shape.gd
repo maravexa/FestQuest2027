@@ -47,6 +47,26 @@ const MAX_SCALE: float = 2.0
 ## v=0 → 1-RANGE, v=0.5 → 1.0, v=1 → 1+RANGE. Conservative ±15% pending an in-editor tune.
 const SKELETAL_NORM_RANGE: float = 0.15
 
+## Head-size channel (`head_size`, 0–1, 0.5 = neutral like the other body axes) → a UNIFORM pose-scale on
+## the Head bone, so the head (and everything skinned to it — face, eyes, hair, brows) grows while the neck
+## stays put. ENLARGEMENT-ONLY: the lower half can't shrink below the base head (0.5 → 1.0×), and the upper
+## half 0.5..1.0 maps to 1.0..HEAD_MAX_SCALE for a fine, granular enlarge. Bypasses the MIN/MAX_SCALE clamp.
+const HEAD_SIZE_KEY: String = "head_size"
+## Creator-slider ceiling: at most 1.8× the base MakeHuman head (a subtle, granular control — NOT the cheat).
+const HEAD_MAX_SCALE: float = 1.8
+## The global "Big Head" CHEAT head scale (GoldenEye-007 style) — far bigger than the creator slider allows.
+## Applied to MakeHuman-base characters everywhere when big_head_cheat is on, overriding the slider value.
+const HEAD_CHEAT_SCALE: float = 3.0
+const _HEAD_BONES: Array = ["Head", "head", "mixamorig:Head", "head_01", "Bip01_Head"]
+
+## Global "Big Head" cheat toggle. When true, every MakeHuman-base HumanoidBodyShape forces the head to
+## HEAD_CHEAT_SCALE regardless of its head_size slider. Toggle via set_big_head_cheat() so live instances
+## re-apply immediately (overworld + every 3D mini-game).
+static var big_head_cheat: bool = false
+
+## Live instances, so set_big_head_cheat() can re-drive them all. Maintained in _enter_tree / _exit_tree.
+static var _instances: Array = []
+
 ## Normalized BONE-scale keys (0–1, 0.5 neutral) → the bone groups each UNIFORMLY pose-scales. `body_scale`
 ## is overall stature (the pelvis/root, so it scales the whole body); `body_arm` / `body_leg` are the split
 ## limb-length controls. UNIFORM scale is used (not a per-axis stretch) because bone-local axes differ across
@@ -88,6 +108,10 @@ var _skeleton: Skeleton3D = null
 ## The model root (so morph application can walk every MeshInstance3D, not just skeleton children).
 var _model_root: Node = null
 
+## Whether this model is a MakeHuman-base body (body_v1) — detected from MorphRegistry-named blendshapes.
+## Gates the global Big Head cheat so it only enlarges MakeHuman-base characters.
+var _is_makehuman: bool = false
+
 ## bone_idx (int) → Vector3 scale to RE-ASSERT every frame. Holds only non-neutral skeletal scales, so it
 ## is empty for a default-height body (no per-frame cost — the common case).
 var _scales: Dictionary = {}
@@ -119,9 +143,36 @@ static func attach(model_root: Node, shape: Dictionary) -> HumanoidBodyShape:
 		model_root.add_child(node)
 	node._skeleton = skel
 	node._model_root = model_root
+	node._is_makehuman = _detect_makehuman(model_root)
 	node._last_shape = shape
 	node.set_shape(shape)
 	return node
+
+
+## Toggles the global Big Head cheat and immediately re-drives every live HumanoidBodyShape so MakeHuman-base
+## characters across the overworld + all 3D mini-games gain/lose the big head at once (no rebuild needed).
+static func set_big_head_cheat(on: bool) -> void:
+	if big_head_cheat == on:
+		return
+	big_head_cheat = on
+	for inst: Variant in _instances:
+		var n: HumanoidBodyShape = inst as HumanoidBodyShape
+		if n != null and is_instance_valid(n) and n._skeleton != null:
+			n.set_shape(n._last_shape)
+
+
+## True when `model_root` is a MakeHuman-base body (body_v1): it carries blendshapes named to MorphRegistry
+## channels. Quaternius / placeholder bodies have none, so they never get the cheat's big head.
+static func _detect_makehuman(model_root: Node) -> bool:
+	for n: Node in model_root.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or not (mi.mesh is ArrayMesh):
+			continue
+		var am: ArrayMesh = mi.mesh as ArrayMesh
+		for i: int in range(am.get_blend_shape_count()):
+			if MorphRegistry.namespace_of_blend_shape(String(am.get_blend_shape_name(i))) != "":
+				return true
+	return false
 
 
 ## Re-drives the morph pass from the last-applied shape so a mesh attached AFTER the last attach() — a
@@ -161,6 +212,12 @@ func set_shape(shape: Dictionary) -> void:
 		if shape.has(key):
 			_apply_scale_group(_SKELETAL_MULT[key] as Array, clampf(float(shape[key]), MIN_SCALE, MAX_SCALE))
 
+	# Head size: a uniform pose scale on the Head bone (its own range, bypassing _apply_scale_group's
+	# conservative clamp). Always applied (default 0.5 = base head) so the global Big Head cheat can force a
+	# MakeHuman head even when the shape dict carries no head_size key (e.g. a mini-game unit). Recorded in
+	# _scales so it survives animation like the other bone scales.
+	_apply_head_size(float(shape.get(HEAD_SIZE_KEY, 0.5)))
+
 	# Vertical-only height: a Y scale on the skeleton node (taller, not wider — width is the morph-driven
 	# body_weight). Outside the bone hierarchy, so it survives animation; set here and re-asserted in _process.
 	_apply_height(shape)
@@ -197,6 +254,41 @@ func _apply_height(shape: Dictionary) -> void:
 		ky = _norm_to_mult(float(shape["body_height"]))
 	_node_scale = Vector3(1.0, ky, 1.0)
 	_skeleton.scale = _node_scale
+
+
+## Uniformly pose-scales the Head bone from `head_size` (0–1, 0.5 neutral). 0.5 → 1.0×, 1.0 → HEAD_MAX_SCALE
+## (1.0× at slider 0 up to HEAD_MAX_SCALE at slider 1). When the global Big Head cheat is on AND this is a
+## MakeHuman-base body, the head is forced to HEAD_CHEAT_SCALE regardless of the slider. Records the
+## non-neutral scale in _scales for the per-frame re-assert; a neutral value resets the bone to 1.0 without
+## scheduling upkeep. No-op on a rig with no head bone.
+func _apply_head_size(v: float) -> void:
+	var mult: float = HEAD_CHEAT_SCALE if (big_head_cheat and _is_makehuman) else _head_mult(v)
+	var idx: int = _resolve_bone(_skeleton, _HEAD_BONES)
+	if idx < 0:
+		return
+	var scale: Vector3 = Vector3.ONE * mult
+	_skeleton.set_bone_pose_scale(idx, scale)
+	if not is_equal_approx(mult, NEUTRAL_SCALE):
+		_scales[idx] = scale
+
+
+## Maps a normalized head-size value (0–1, 0.5 neutral) to a uniform scale multiplier. ENLARGEMENT-ONLY:
+## the lower half clamps to 1.0× (can't shrink below the base head); the upper half 0.5..1.0 maps to
+## 1.0..HEAD_MAX_SCALE. Keeping 0.5 as base (not 0) means interim saves authored at ~0.5 stay neutral.
+func _head_mult(v: float) -> float:
+	v = clampf(v, 0.0, 1.0)
+	if v <= 0.5:
+		return 1.0
+	return 1.0 + (v - 0.5) / 0.5 * (HEAD_MAX_SCALE - 1.0)
+
+
+func _enter_tree() -> void:
+	if not _instances.has(self):
+		_instances.append(self)
+
+
+func _exit_tree() -> void:
+	_instances.erase(self)
 
 
 func _process(_delta: float) -> void:

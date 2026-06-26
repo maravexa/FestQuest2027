@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1_r2y3e"]
+
+[resource]
+script = ExtResource("1_r2y3e")
+id = &"leggings_wine__highwaist_ankle_variant"
+display_name = "Leggings Wine — High-Waist Ankle Variant"
+parts = Array[String](["res://shared/data/outfits/items/leggings_highwaist_ankle.glb"])
+hides = 0

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"leggings_lowrise_full"
+display_name = "Leggings — Low-Rise Footed"
+description = "Skintight low-rise footed leggings, derived from the body."
+slot = 7
+parts = Array[String](["res://shared/data/outfits/items/leggings_lowrise_full.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

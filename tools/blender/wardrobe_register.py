@@ -42,7 +42,7 @@ CREDITS = "shared/data/CREDITS_makehuman.json"
 # EquipmentData.Slot ints (ff27/scripts/equipment_database.gd) — the creator's Clothing-tab section
 # each garment lands in. So a hat/top/gloves/bottoms/shoes occupy DISTINCT slots and can be worn
 # together, instead of all piling into ARMOR.
-EQ_HELMET, EQ_ARMOR, EQ_HANDS, EQ_LEGS, EQ_FEET = 2, 3, 6, 7, 8
+EQ_HELMET, EQ_ARMOR, EQ_HANDS, EQ_LEGS, EQ_FEET, EQ_SUIT = 2, 3, 6, 7, 8, 9
 
 ID_PREFIX = "mh_"
 
@@ -67,8 +67,17 @@ HIDE_OVERRIDE = {
 
 # Per-asset normal-inflation (manifest id → metres). Enlarges a too-tight garment so the body can't
 # poke through — the pirate boot's shaft was tight on the calf.
+#
+# THICK-CLOTH TEST: the four entries below were thickened (+8 mm of outward normal offset) for a cloth-
+# thickness experiment. The COMMITTED glbs already carry this as a post-bake step (tools/blender/
+# inflate_baked_glb.py --dist 0.008), applied on top of whatever was baked. The pre-bake values here are
+# bumped so a full re-bake reproduces ~the same thickness without the post step (the boot, already 8 mm,
+# doubles to 16 mm). Drop these back to remove the test.
 INFLATE_OVERRIDE = {
-    "grinsegold_female_pirate_boots": 0.008,
+    "grinsegold_female_pirate_boots": 0.016,   # was 0.008 — doubled for the thick-cloth test
+    "wdg_mycenaean_tunic": 0.008,
+    "rehmanpolanski_viking_tunic": 0.008,
+    "rehmanpolanski_viking_pants": 0.008,
 }
 
 
@@ -93,8 +102,10 @@ def eq_slot_for(slots_str):
         return EQ_FEET
     if "hands" in s:
         return EQ_HANDS
-    if "legs" in s and "body" not in s:  # pants / skirts (a dress is body+arms+legs → torso/ARMOR)
+    if "legs" in s and "body" not in s:  # pants / skirts
         return EQ_LEGS
+    if "body" in s and "legs" in s:  # full-body SUIT (covers top + bottom) → its own mutually-evicting slot
+        return EQ_SUIT
     return EQ_ARMOR
 
 
@@ -282,13 +293,24 @@ def main():
                             "author": asset.get("author", ""), "source": asset.get("source", ""),
                             "pack": asset.get("pack", ""), "kind": c["dest"]})
 
-    # provenance (committed; raw staging is gitignored)
+    # provenance (committed; raw staging is gitignored). MERGE into the existing file (keyed by id) — a
+    # partial run (e.g. --only) must NOT clobber the credits of assets it didn't touch this time.
     cp = os.path.join(REPO, CREDITS)
     os.makedirs(os.path.dirname(cp), exist_ok=True)
+    merged = {}
+    if os.path.exists(cp):
+        try:
+            with open(cp) as f:
+                for e in json.load(f).get("assets", []):
+                    merged[e["id"]] = e
+        except (ValueError, OSError):
+            pass
+    for e in credits:
+        merged[e["id"]] = e
+    assets = sorted(merged.values(), key=lambda e: e["id"])
     with open(cp, "w") as f:
         json.dump({"note": "CC0 MakeHuman community assets imported into the Character Creator.",
-                   "license": "CC0", "count": len(credits),
-                   "assets": sorted(credits, key=lambda e: e["id"])}, f, indent=1)
+                   "license": "CC0", "count": len(assets), "assets": assets}, f, indent=1)
 
     log("done: %d registered, %d denied (curation), %d failed; provenance -> %s" % (
         len(registered), len(denied), len(failed), CREDITS))

@@ -33,14 +33,20 @@ const _HAIR_BUILTIN: Array[Dictionary] = [
 	{"id": &"beard",   "display_name": "Beard",         "file": "Hair_Beard.gltf"},
 ]
 
-## Built-in eyebrow options. "default" keeps the base mesh's built-in brows (attaches nothing); "none"
-## hides them and attaches nothing; the others hide the built-in brows and attach a swap mesh.
+## Built-in eyebrow options. "default" = the natural brows for the base body (on the Quaternius bases this
+## keeps their built-in brow surface, attaching nothing; on the MakeHuman body_v1 — which ships NO brow
+## geometry — it attaches the conformed MH brow MH_DEFAULT_BROW_FILE, see PlayerAvatar.apply_cosmetics).
+## "none" hides/omits brows entirely (appended LAST in _static_init, after the sourced styles). The old
+## "Arched"/"Soft" Quaternius swap brows were removed (off-style).
 const _BROWS_BUILTIN: Array[Dictionary] = [
 	{"id": &"default", "display_name": "Default", "file": ""},
-	{"id": &"regular", "display_name": "Arched",  "file": "Eyebrows_Regular.gltf"},
-	{"id": &"soft",    "display_name": "Soft",    "file": "Eyebrows_Female.gltf"},
-	{"id": &"none",    "display_name": "None",    "file": ""},
 ]
+## The "None" brow option — kept as the final entry so the sourced eyebrow styles list between Default and None.
+const _BROW_NONE: Dictionary = {"id": &"none", "display_name": "None", "file": ""}
+
+## The conformed MakeHuman brow used as body_v1's visible "default" brows (it has none baked in). Lives in
+## FITTED_COSMETIC_DIR like the conformed hairstyles; resolved via mh_default_brow_path().
+const MH_DEFAULT_BROW_FILE: String = "mh_default_brows.glb"
 
 ## Folder of data-driven CosmeticItem .tres (sourced hairstyles / eyebrows — e.g. the CC0 MakeHuman
 ## conversions). Scanned once at class load and appended to HAIR / BROWS, so a new asset needs no code
@@ -48,32 +54,117 @@ const _BROWS_BUILTIN: Array[Dictionary] = [
 const COSMETICS_CORE_DIR: String = "res://shared/data/cosmetics/"
 
 ## The live option lists the creator reads: built-in seed (stable ids) + scanned CosmeticItems.
-## Static vars (not consts) so _static_init() can fold in the data-driven entries at load.
+## Static vars (not consts) so the build folds in the data-driven entries at load.
 static var HAIR: Array[Dictionary] = []
 static var BROWS: Array[Dictionary] = []
+
+## id(StringName) → the full CosmeticItem (core + mod), so the runtime can read a hairstyle's dye
+## (material_maps) and the Clothing Editor can list / clone base items. Built-in seed hairs are plain
+## dicts (no CosmeticItem), so they're absent here — they carry no dye and tint via the colour picker.
+static var _ITEMS: Dictionary = {}
+## mod_id(String) → Array[CosmeticItem] contributed by that mod, kept so a mod unregisters cleanly.
+static var _mod_items: Dictionary = {}
 
 
 ## Builds HAIR / BROWS = built-in seed + every CosmeticItem .tres under COSMETICS_CORE_DIR. Runs once
 ## when the class is first loaded. Unknown-category or duplicate-id entries are skipped (seed wins).
 static func _static_init() -> void:
+	_rebuild()
+
+
+## (Re)builds HAIR / BROWS / _ITEMS from the built-in seed + core .tres + every registered mod item.
+## Called at load and again after a Save-to-Core (CosmeticsCatalog.reload) or a mod (un)register.
+static func _rebuild() -> void:
 	HAIR = _HAIR_BUILTIN.duplicate(true)
 	BROWS = _BROWS_BUILTIN.duplicate(true)
+	_ITEMS = {}
 	var seen: Dictionary = {}
 	for e: Dictionary in HAIR:
 		seen[e["id"]] = true
 	for e: Dictionary in BROWS:
 		seen[e["id"]] = true
-	for path: String in ResourceLibrary.list_resource_paths(COSMETICS_CORE_DIR):
+	var cosmetic_paths: Array = ResourceLibrary.list_resource_paths(COSMETICS_CORE_DIR)
+	cosmetic_paths.sort()  # deterministic, name-ordered (so eyebrows 01..14 list in order)
+	for path: String in cosmetic_paths:
 		var item: Resource = ResourceLoader.load(path)
 		if item is CosmeticItem:
-			var ci: CosmeticItem = item as CosmeticItem
-			if ci.id == &"" or seen.has(ci.id):
-				continue
-			seen[ci.id] = true
-			if ci.category == CosmeticItem.CATEGORY_BROW:
-				BROWS.append(ci.to_catalog_entry())
-			else:
-				HAIR.append(ci.to_catalog_entry())
+			_consider(item as CosmeticItem, seen)
+	# Mod items fold in after core (mod ids are "mod_<mod>_*", so they never shadow a core id).
+	var mod_ids: Array = _mod_items.keys()
+	mod_ids.sort()
+	for mid: String in mod_ids:
+		for ci: CosmeticItem in _mod_items[mid]:
+			_consider(ci, seen)
+	# "None" goes last, after Default + every sourced eyebrow style.
+	BROWS.append(_BROW_NONE.duplicate(true))
+
+
+## Folds one CosmeticItem into the live lists + the id→item index (skips blank / duplicate ids).
+static func _consider(ci: CosmeticItem, seen: Dictionary) -> void:
+	if ci.id == &"" or seen.has(ci.id):
+		return
+	seen[ci.id] = true
+	_ITEMS[ci.id] = ci
+	if ci.category == CosmeticItem.CATEGORY_BROW:
+		BROWS.append(ci.to_catalog_entry())
+	else:
+		HAIR.append(ci.to_catalog_entry())
+
+
+## Re-scans the core cosmetics dir (after the Clothing Editor saves a hair/brow variant), keeping any
+## registered mod items.
+static func reload() -> void:
+	_rebuild()
+
+
+## Registers one mod CosmeticItem under `mod_id`, replacing a prior same-id item within that mod, then
+## rebuilds. Called by ModLoader._load_mod_cosmetics.
+static func register_mod_cosmetic(ci: CosmeticItem, mod_id: String) -> void:
+	if ci == null:
+		return
+	var list: Array = _mod_items.get(mod_id, [])
+	list = list.filter(func(c: CosmeticItem) -> bool: return c.id != ci.id)
+	list.append(ci)
+	_mod_items[mod_id] = list
+	_rebuild()
+
+
+## Drops every cosmetic contributed by `mod_id` (ModLoader.unregister_mod), then rebuilds.
+static func unregister_mod_cosmetics(mod_id: String) -> void:
+	if _mod_items.erase(mod_id):
+		_rebuild()
+
+
+## The full CosmeticItem for `id` (core or mod), or null for a built-in seed entry / unknown id.
+static func cosmetic_item(id: StringName) -> CosmeticItem:
+	return _ITEMS.get(id, null)
+
+
+## The per-surface dye map for a worn hairstyle / brow id, or {} when it's a plain (un-dyed) cosmetic.
+static func cosmetic_material_maps(id: StringName) -> Dictionary:
+	var ci: CosmeticItem = _ITEMS.get(id, null)
+	return ci.material_maps if ci != null else {}
+
+
+## Every data-driven CosmeticItem of a category, sorted by display name — backs the Clothing Editor's
+## Hair / Brow base list. (Built-in seed cosmetics are excluded; they have no CosmeticItem to clone.)
+static func cosmetic_items(category: StringName) -> Array[CosmeticItem]:
+	var out: Array[CosmeticItem] = []
+	for id: StringName in _ITEMS:
+		var ci: CosmeticItem = _ITEMS[id]
+		if ci.category == category:
+			out.append(ci)
+	out.sort_custom(func(a: CosmeticItem, b: CosmeticItem) -> bool:
+		return a.display_name.naturalnocasecmp_to(b.display_name) < 0)
+	return out
+
+
+## The resolved glb path for a CosmeticItem's mesh — the body_v1-conformed version when one exists (the
+## fit the creator preview + MakeHuman body use). For the Clothing Editor's hair inspect + floating preview.
+static func cosmetic_glb_path(ci: CosmeticItem) -> String:
+	if ci == null or ci.file == "":
+		return ""
+	return fitted_cosmetic_path(COSMETIC_DIR + ci.file)
 
 ## Eye STYLE options — how the body_v1 eyeballs are rendered (procedural_eye.gdshader's eye_mode). The
 ## eye-colour axis drives the iris (Human) / solid colour (Solid) / glow colour (Glowing). The `mode` is the
@@ -83,6 +174,21 @@ const EYE_STYLES: Array[Dictionary] = [
 	{"id": &"solid",    "display_name": "Solid",    "mode": 0},
 	{"id": &"emissive", "display_name": "Glowing",  "mode": 1},
 ]
+
+## Lip / lipstick STYLES. "nude" = the bare lips (no overlay attached, natural skin colour). The others are
+## finishes (named like lipstick products); each attaches the body_v1-conformed lip overlay (mh_lips.glb)
+## and renders it at the given roughness/metallic, tinted by the chosen lip colour. Only body_v1 has the
+## conformed lip overlay; other bodies ignore this.
+const LIP_STYLES: Array[Dictionary] = [
+	{"id": &"nude",   "display_name": "Nude",   "roughness": 0.5,  "metallic": 0.0},
+	{"id": &"matte",  "display_name": "Matte",  "roughness": 0.85, "metallic": 0.0},
+	{"id": &"satin",  "display_name": "Satin",  "roughness": 0.5,  "metallic": 0.05},
+	{"id": &"glossy", "display_name": "Glossy", "roughness": 0.18, "metallic": 0.12},
+]
+
+## The body_v1-conformed lip overlay mesh (a thin shell over the lips, carrying the mouth/face morph
+## blendshapes so it follows lip_fullness/mouth_width/jaw/etc.). Tinted + finished at runtime per lip style.
+const MH_LIPS_FILE: String = "mh_lips.glb"
 
 
 ## Folder of body_v1-conformed hair/brow glbs (Surface-Deform-wrapped to the MakeHuman skull by
@@ -112,6 +218,22 @@ static func eye_style_mode(id: StringName) -> int:
 static func eye_style_index_of(id: StringName) -> int:
 	return _index_in(EYE_STYLES, id)
 
+## The index of a lip-style id in LIP_STYLES (0 = Nude when not found) — for the creator's option cycler.
+static func lip_style_index_of(id: StringName) -> int:
+	return _index_in(LIP_STYLES, id)
+
+## The lip overlay's render finish { roughness, metallic } for a lip-style id (Satin defaults if unknown).
+static func lip_finish(id: StringName) -> Dictionary:
+	for e: Dictionary in LIP_STYLES:
+		if e["id"] == id:
+			return {"roughness": float(e["roughness"]), "metallic": float(e["metallic"])}
+	return {"roughness": 0.5, "metallic": 0.0}
+
+## The resource path to the conformed lip overlay, or "" when the asset isn't present (caller skips lips).
+static func mh_lips_path() -> String:
+	var p: String = FITTED_COSMETIC_DIR + MH_LIPS_FILE
+	return p if ResourceLoader.exists(p) else ""
+
 ## Hair-colour palette (index 0 = Natural = unchanged texture; the rest tint via multiply).
 const HAIR_COLORS: Array[Dictionary] = [
 	{"name": "Natural", "color": Color.WHITE},
@@ -124,6 +246,10 @@ const HAIR_COLORS: Array[Dictionary] = [
 	{"name": "Violet",  "color": Color(0.52, 0.32, 0.66)},
 ]
 
+## Default eyebrow-colour index into HAIR_COLORS (1 = Black) — brows read dark by default, independent of
+## the hairstyle's colour. (Index 0 "Natural" = white tint, undesirable for the textureless brow material.)
+const BROW_COLOR_DEFAULT: int = 1
+
 ## Eye-colour palette (index 0 = Natural = unchanged).
 const EYE_COLORS: Array[Dictionary] = [
 	{"name": "Natural", "color": Color.WHITE},
@@ -132,6 +258,19 @@ const EYE_COLORS: Array[Dictionary] = [
 	{"name": "Green",   "color": Color(0.36, 0.58, 0.34)},
 	{"name": "Blue",    "color": Color(0.40, 0.56, 0.78)},
 	{"name": "Grey",    "color": Color(0.55, 0.58, 0.62)},
+]
+
+## Lipstick colour presets (used by the lip styles; index 0 is the default when a lip style is first chosen).
+## Every entry is a real lipstick colour — there is no "Natural" here because "no lipstick" is the Nude STYLE.
+const LIPSTICK_COLORS: Array[Dictionary] = [
+	{"name": "Classic Red", "color": Color(0.72, 0.09, 0.13)},
+	{"name": "Rose",        "color": Color(0.78, 0.32, 0.40)},
+	{"name": "Coral",       "color": Color(0.93, 0.45, 0.40)},
+	{"name": "Pink",        "color": Color(0.88, 0.45, 0.62)},
+	{"name": "Berry",       "color": Color(0.55, 0.13, 0.30)},
+	{"name": "Plum",        "color": Color(0.42, 0.18, 0.34)},
+	{"name": "Nude Beige",  "color": Color(0.80, 0.54, 0.48)},
+	{"name": "Mauve",       "color": Color(0.62, 0.40, 0.45)},
 ]
 
 ## Skin-tone palette (index 0 = Natural = unchanged; the rest shade darker via multiply).
@@ -205,6 +344,10 @@ const SKELETAL_AXES: Array[Dictionary] = [
 	{"key": "body_height", "name": "Height"},
 	{"key": "body_arm",    "name": "Arm Length"},
 	{"key": "body_leg",    "name": "Leg Length"},
+	# Head size: 0.5 neutral = base head; ENLARGEMENT-ONLY — the left half stays at the base (never smaller),
+	# the right half scales up to 1.8× the base head, granularly. Only the head bone scales, so the neck/body
+	# are untouched. (The dramatic "big-head" look is the separate global cheat.) See HumanoidBodyShape.
+	{"key": "head_size",   "name": "Head Size"},
 ]
 
 ## All body-shape keys that default to neutral and clamp to [0,1] (master + regions + comp + skeletal).
@@ -215,7 +358,7 @@ const ALL_BODY_KEYS: Array[String] = [
 	"face_brow_height", "face_brow_width", "face_eye_size", "face_eye_spacing", "face_cheek",
 	"face_nose_length", "face_nose_width", "face_jaw_width", "face_chin_length", "face_mouth_width",
 	"face_lip_fullness", "face_ear_size",
-	"body_scale", "body_height", "body_arm", "body_leg",
+	"body_scale", "body_height", "body_arm", "body_leg", "head_size",
 ]
 
 ## Additive body keys (heritage): default 0 (not NEUTRAL), clamp [0,1]. Kept separate so default_for /
@@ -230,7 +373,7 @@ const ADDITIVE_BODY_KEYS: Array[String] = ["eth_african", "eth_asian", "eth_cauc
 ## Body shape defaults to NEUTRAL on both base bodies (the slider biases the authored silhouette, so
 ## "no change" is the natural starting point); the Heroine still defaults to long hair, the Hero buzzed.
 static func default_for(id: StringName) -> Dictionary:
-	var base: Dictionary = {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "eye_color": 0, "eye_color_hex": "", "eye_style": &"human", "skin": 0, "skin_hex": ""}
+	var base: Dictionary = {"hair": &"short", "hair_color": 0, "hair_color_hex": "", "brows": &"default", "brow_color": BROW_COLOR_DEFAULT, "brow_color_hex": "", "eye_color": 0, "eye_color_hex": "", "eye_style": &"human", "skin": 0, "skin_hex": "", "lip_style": &"nude", "lip_color": 0, "lip_color_hex": ""}
 	if id == &"heroine":
 		base["hair"] = &"long"
 	for key: String in ALL_BODY_KEYS:
@@ -250,11 +393,18 @@ static func normalize(cos: Dictionary) -> Dictionary:
 		"hair_color": clampi(int(cos.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
 		"hair_color_hex": _valid_hex(cos.get("hair_color_hex", "")),
 		"brows": _valid_id(BROWS, cos.get("brows", &"default"), &"default"),
+		# Eyebrow colour: own index into HAIR_COLORS (+ hex override), decoupled from hair_color.
+		"brow_color": clampi(int(cos.get("brow_color", BROW_COLOR_DEFAULT)), 0, HAIR_COLORS.size() - 1),
+		"brow_color_hex": _valid_hex(cos.get("brow_color_hex", "")),
 		"eye_color": clampi(int(cos.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
 		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
 		"eye_style": _valid_id(EYE_STYLES, cos.get("eye_style", &"human"), &"human"),
 		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
 		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
+		# Lips: a style (Nude = no lipstick) + a lipstick colour index (+ hex override).
+		"lip_style": _valid_id(LIP_STYLES, cos.get("lip_style", &"nude"), &"nude"),
+		"lip_color": clampi(int(cos.get("lip_color", 0)), 0, LIPSTICK_COLORS.size() - 1),
+		"lip_color_hex": _valid_hex(cos.get("lip_color_hex", "")),
 	}
 	# All body-shape keys (master / regions / comp / skeletal): default neutral, clamp to [0,1]. Older saves
 	# with only body_shoulders/chest/hips read the rest as neutral, so they migrate untouched.
@@ -283,6 +433,13 @@ static func brow_path(id: StringName) -> String:
 	return _path_in(BROWS, id)
 
 
+## The resource path to the conformed MakeHuman "default" brow (body_v1 ships no brow geometry, so its
+## "default" brow IS this mesh). "" when the asset isn't present, so the caller cleanly skips it.
+static func mh_default_brow_path() -> String:
+	var p: String = FITTED_COSMETIC_DIR + MH_DEFAULT_BROW_FILE
+	return p if ResourceLoader.exists(p) else ""
+
+
 ## The tint colour for a palette index (Color.WHITE when out of range, i.e. no tint).
 static func hair_color(i: int) -> Color:
 	return _col(HAIR_COLORS, i)
@@ -303,12 +460,23 @@ static func effective_hair_color(cos: Dictionary) -> Color:
 	return _effective_color(HAIR_COLORS, int(cos.get("hair_color", 0)), str(cos.get("hair_color_hex", "")))
 
 
+## Eyebrow colour — its OWN axis (not anchored to hair). Reuses the HAIR_COLORS palette (the natural brow
+## range) with an independent index + hex override, so brows can be coloured separately from the hairstyle.
+static func effective_brow_color(cos: Dictionary) -> Color:
+	return _effective_color(HAIR_COLORS, int(cos.get("brow_color", BROW_COLOR_DEFAULT)), str(cos.get("brow_color_hex", "")))
+
+
 static func effective_eye_color(cos: Dictionary) -> Color:
 	return _effective_color(EYE_COLORS, int(cos.get("eye_color", 0)), str(cos.get("eye_color_hex", "")))
 
 
 static func effective_skin_color(cos: Dictionary) -> Color:
 	return _effective_color(SKIN_TONES, int(cos.get("skin", 0)), str(cos.get("skin_hex", "")))
+
+
+## The effective lipstick colour (preset index or hex override) for the lip overlay tint.
+static func effective_lip_color(cos: Dictionary) -> Color:
+	return _effective_color(LIPSTICK_COLORS, int(cos.get("lip_color", 0)), str(cos.get("lip_color_hex", "")))
 
 
 ## The body-shape dict in region keys (`shoulders`/`chest`/`hips`), mapped from the stored `body_*`

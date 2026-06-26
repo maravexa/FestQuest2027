@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1_x8yj0"]
+
+[resource]
+script = ExtResource("1_x8yj0")
+id = &"monk_robe_red"
+display_name = "Monk Robe Red"
+parts = Array[String](["res://shared/data/outfits/items/mh_donitz_monk_robe.glb"])
+hides = 0

@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="OutfitItem" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/outfit_item.gd" id="1_5nu88"]
+
+[resource]
+script = ExtResource("1_5nu88")
+id = &"light_mage_tunic_blue"
+display_name = "Light Mage Tunic Blue"
+occupied_slots = Array[StringName]([&"body", &"arms", &"legs"])
+skin_offset = 0.005
+fit_mode = 1
+driven_channels = Array[StringName]([&"body.age", &"body.belly", &"body.bust", &"body.chest", &"body.eth_african", &"body.eth_asian", &"body.eth_caucasian", &"body.gender", &"body.hips", &"body.muscle", &"body.shoulder_width", &"body.waist", &"body.weight"])
+mesh_paths = Array[String](["res://shared/data/outfits/items/mh_wdg_mycenaean_tunic.glb"])
+material_maps = {
+"dye": {
+"colors": {
+"accent": "ffffffff",
+"alt": "ffffffff",
+"main": "04208cff"
+},
+"finish": {
+"accent": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"alt": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"main": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+}
+},
+"roles": {
+"human.wdg_mycenaean_tunic": "main"
+}
+},
+"surfaces": {
+"human.wdg_mycenaean_tunic": {
+"albedo": "04208cff",
+"metallic": 0.0,
+"roughness": 1.0
+}
+}
+}

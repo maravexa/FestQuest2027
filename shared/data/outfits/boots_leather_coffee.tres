@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1_kd4o7"]
+
+[resource]
+script = ExtResource("1_kd4o7")
+id = &"boots_leather_coffee"
+display_name = "Boots Leather Coffee"
+parts = Array[String](["res://shared/data/outfits/items/mh_culturalibre_male_boots.glb"])
+hides = 0

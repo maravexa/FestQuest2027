@@ -278,7 +278,7 @@ func _on_cosmetics_changed(id: StringName) -> void:
 
 ## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
 func _refresh_equipment() -> void:
-	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped())
+	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 
 func _unhandled_input(event: InputEvent) -> void:
 	# V toggles the top-down isometric RTS camera. Handled before the build-mode guard

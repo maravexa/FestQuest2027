@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = &"mh_matcreator_mc_bodysuit_2021"
+display_name = "Mc Bodysuit 2021"
+description = "Many thanks to the community for the help thus far = This is a 'derivative' of the tights helper geometry that will be the base for future releases. Enjoy ="
+slot = 9
+parts = Array[String](["res://shared/data/outfits/items/mh_matcreator_mc_bodysuit_2021.glb"])
+hides = 0
+fit_scale = 1.0
+fit_offset = Vector3(0, 0, 0)
+neck_clip_offset = 0.0

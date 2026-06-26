@@ -77,8 +77,9 @@ All are versioned `Resource`s (`@export var schema_version` + a `static func mig
   `body_version`. **Portrait invariant:** `portrait_inputs()` returns `face` + `skin` only — a portrait is
   reconstructible from those alone (the data split guarantees it).
 - **`MorphSet`** — morph deltas keyed to `MorphRegistry` ids.
-- **`OutfitItem`** — `target_body_version`, `occupied_slots`, `hide_mask`, `fit_mode {SHIPS_MORPHS,
-  AUTOFIT}`, `rigid_attach_bones`, material maps.
+- **`OutfitItem`** (schema v3) — `target_body_version`, `occupied_slots`, `hide_mask`, `fit_mode
+  {SHIPS_MORPHS, AUTOFIT}`, `rigid_attach_bones`, `fit_scale`, and `material_maps` (the per-surface
+  dye / finish map consumed by `ClothingDyer` — see Phase 2 "Dye variants").
 - **`TattooDesign`** — a **stroke list** (brush / uv_path / size / colour / layer / blend_mode) +
   `target_body_version`. The stroke list is the canonical, resolution-independent form; baking to a texture
   is Phase 4.
@@ -243,9 +244,75 @@ At the cloth boundary the surviving hidden-region vertices are pushed inward alo
 `skin_offset` (default ≈5 mm; `OutfitItem.skin_offset` override), applied to the base AND every blendshape
 array so morph deltas stay valid — so tight cloth wins the z-fight without a visible pinch.
 
+### Dye variants — `ClothingDyer` + `OutfitItem.material_maps` (the Clothing Editor)
+One base garment GLB serves many palettes. `OutfitItem.material_maps` (schema v3) is a per-surface dye /
+finish map the equip path applies after attach, so a recoloured variant ships as a tiny `.tres` reusing the
+base mesh — no re-export. `ClothingDyer` (shared/3d, the clothing analogue of `EIFactionPainter`) walks the
+worn garment's MeshInstance3D surfaces and, for any surface the map names (keyed by `surface_key()` — the
+imported material's base name, else `surface_<i>`), overrides it with an albedo-tinted **duplicate** of the
+imported material (textures/normals preserved), optionally setting metallic / roughness / emission. An empty
+map is a no-op, so every pre-dye outfit renders unchanged. `material_maps.surfaces` is all the runtime reads;
+an optional `material_maps.dye` block records the editor's MAIN/ALT/ACCENT role assignment so a saved variant
+is re-editable. `OutfitItem.fit_scale` (also v3) is a uniform worn-cloth scale nudge applied at attach.
+
+The **Clothing Editor** (`ff27/scripts/clothing_editor.gd`, title-screen Editors column) is the authoring
+front-end: pick a base `OutfitItem`, assign each surface to a colour role, tune colour / finish / scale /
+skin-offset, preview live on a mannequin (any created character) or floating, then **Save to Core** (writes
+an `OutfitItem` + `OutfitDefinition` `.tres` pair) or **Save to Mod** (a conforming `outfits.json` entry in
+the per-profile custom mod). Because the editor preview and the in-game equip share `ClothingDyer`, what you
+see is what renders.
+
+#### Hair dye variants (same machinery)
+The editor's **Target: Garment ⇄ Hair** toggle runs the identical `ClothingDyer` pipeline over hairstyles.
+`CosmeticItem` (schema v2) gained the same `material_maps` + `fit_scale` fields; `PlayerAvatar.apply_cosmetics`
+calls `ClothingDyer` on the worn `Cosmetic_Hair` meshes (after the flat colour tint, so a dyed variant wins
+over the single hair-colour picker). Hair mode lists hair `CosmeticItem`s, previews on a mannequin (worn) or
+floating, and saves a new `CosmeticItem` to core (`res://shared/data/cosmetics/`) or to the custom mod's
+`cosmetics.json` (loaded by `ModLoader._load_mod_cosmetics`).
+
+Separately, the **live hair/brow colour picker was made robust**: `PlayerAvatar._tint_cosmetics` now tints
+**every** surface of an attached `Cosmetic_Hair*` / `Cosmetic_Brows*` node by NODE namespace rather than a
+brittle `material name contains "hair"` substring. (MakeHuman hairs are named `Human.<asset>` — only some
+contain "hair" — so the old match silently skipped half of them and any non-"hair" surface of a multi-part
+hairstyle.) Body-embedded surfaces keep material-name matching, so nothing regresses.
+
+#### Colourways — `ClothingPalette` (base + tint code, instead of N×M variants)
+Saving a full `OutfitItem` per colour explodes (7 element colours × {tunic, hood, leggings, boots} = 28
+near-identical `.tres`). The **palette** system factors the colours OUT of the garment: a base garment keeps
+its geometry + dye-role map, and a reusable `ClothingPalette` ("tint code") supplies the Main/Alt/Accent
+colours + finish. The worn item is **(base_id + palette_id)**, so 7 palettes + 4 bases = 11 resources cover
+all 28 looks, and any new base instantly gets every colour.
+
+- **`ClothingPalette`** (`plugin_api/character/`, mod-loadable via `palettes.json`) — `main`/`alt`/`accent`
+  colours + optional per-role `finish`. `ClothingPaletteRegistry` scans `res://shared/data/clothing_palettes/`;
+  8 element presets ship (Fire / Ice / Storm / Earth / Hex / Shadow / Water / Sanguine).
+- **Equip resolution** — the worn palette rides a parallel dict (`CharacterDef.loadout_palettes` /
+  `EquipmentMgr` palette-per-slot), NOT a compound id. `HumanoidOutfit.apply(palette_by_item)` recolours each
+  garment at its existing seam: `ClothingDyer.palette_material_maps(meshes, palette.colours, palette.finish,
+  base_roles)` builds the surfaces from the base's role map (explicit, or auto by material name), so no
+  per-colour `.tres`. Empty = the garment's own default look (fully backward-compatible).
+- **Authoring** — the Character Creator's clothing tab gets a `◀ colourway ▶` scroller per dyeable slot
+  (mirrors the card art-theme scroller); the Clothing Editor's **Save Palette** button exports the current
+  Main/Alt/Accent + finish as a new `ClothingPalette`. (Existing baked colour variants still work as-is; load
+  one in the editor and hit Save Palette to convert it into a reusable colourway.)
+
+#### Multi-region texture tint — `garment_tint.gdshader`
+A flat dye MULTIPLIES one colour over the texture, so a black trim stays black and stripes can't be driven
+independently. The **`garment_tint`** shader (`shared/3d/`, toon-lit) instead recolours texture REGIONS by
+the palette's Main/Alt/Accent, keeping the folds/weave as shading. A garment opts in via a per-surface tint
+recipe stored in `material_maps.dye.tint` ({ mode + params }); `ClothingDyer._styled` then builds a
+`ShaderMaterial` (carrying the base albedo + normal) instead of the flat duplicate. Three modes:
+- **luminance** (zero authoring) — split the texture by brightness: light → Main, dark → Alt, mid → Accent.
+  A white-cloth + black-trim texture recolours cloth and trim independently with no new art.
+- **mask** — an authored `<garment>__tintmask.png` (R/G/B = Main/Alt/Accent weight) for precise zones
+  (stripes, logos); the editor auto-detects the sibling file or takes an explicit path.
+- **stripes** — procedural stripes (count / axis / width / 2–3 roles), no texture needed.
+The recipe lives on the BASE garment, so every palette automatically drives the multi-region recolour; the
+Clothing Editor's **Texture Tint** section authors the mode + params with live preview.
+
 ### Modder docs
 `docs/modding/making_an_outfit.md` is the third-party guide (base-pose alignment, slot/hide declaration,
-AUTOFIT vs SHIPS_MORPHS, running the tool, troubleshooting). Tests: `tools/character_phase2_test.gd`
+AUTOFIT vs SHIPS_MORPHS, running the tool, dye variants, troubleshooting). Tests: `tools/character_phase2_test.gd`
 (region clip, blendshape preservation, inward offset, outfit metadata, baked-channel detection).
 
 ### Sourcing CC0 MakeHuman wardrobe assets (bulk content for the creator)

@@ -1,0 +1,62 @@
+[gd_resource type="Resource" script_class="OutfitItem" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/outfit_item.gd" id="1_xtj2w"]
+
+[resource]
+script = ExtResource("1_xtj2w")
+id = &"archmagetunic"
+display_name = "ArchMageTunic"
+occupied_slots = Array[StringName]([&"body", &"arms", &"legs"])
+skin_offset = 0.005
+fit_mode = 1
+driven_channels = Array[StringName]([&"body.age", &"body.belly", &"body.bust", &"body.chest", &"body.eth_african", &"body.eth_asian", &"body.eth_caucasian", &"body.gender", &"body.hips", &"body.muscle", &"body.shoulder_width", &"body.waist", &"body.weight"])
+mesh_paths = Array[String](["res://shared/data/outfits/items/mh_wdg_mycenaean_tunic.glb"])
+material_maps = {
+"dye": {
+"colors": {
+"accent": "f5c610ff",
+"alt": "ffe792ff",
+"main": "1a126cff"
+},
+"finish": {
+"accent": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"alt": {
+"emission": "fcf98cff",
+"emission_energy": 3.0,
+"metallic": 0.0,
+"roughness": 1.0
+},
+"main": {
+"emission": "000000ff",
+"emission_energy": 0.0,
+"metallic": 0.0,
+"roughness": 1.0
+}
+},
+"roles": {
+"human.wdg_mycenaean_tunic": "alt"
+},
+"tint": {
+"human.wdg_mycenaean_tunic": {
+"mode": "luminance",
+"split_hi": 0.81,
+"split_lo": 0.36
+}
+}
+},
+"surfaces": {
+"human.wdg_mycenaean_tunic": {
+"accent": "f5c610ff",
+"alt": "ffe792ff",
+"main": "1a126cff",
+"split_hi": 0.81,
+"split_lo": 0.36,
+"tint_mode": "luminance"
+}
+}
+}

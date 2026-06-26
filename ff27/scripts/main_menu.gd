@@ -1,10 +1,12 @@
-## MainMenu — the game's title screen (run/main_scene). A standard RPG start menu laid out in two
+## MainMenu — the game's title screen (run/main_scene). A standard RPG start menu laid out in THREE
 ## columns: the left column holds the Overworld entries (working ones — Continue / Enter the
 ## Overworld / Procedural & Infinite Map Test / Quit — plus greyed-out stubs for features still
-## under development), and the right column holds the three mini-games and the Character Creator.
-## Overworld buttons hand the chosen start mode to the overworld scene through OverworldBootParams,
-## since change_scene_to_file() takes no arguments. Mini-game buttons launch each layer's main
-## scene standalone via GameLayerMgr.launch_standalone() so its Exit returns here.
+## under development); the middle column lists all five mini-games; and the right column holds every
+## editor / creator dev tool (Character Creator, Clothing Editor, Theme Editor, Card / 3D Object /
+## Cutscene editors) plus the CyberGIRL layer manager. Overworld buttons hand the chosen start mode to
+## the overworld scene through OverworldBootParams, since change_scene_to_file() takes no arguments.
+## Mini-game buttons launch each layer's main scene standalone via GameLayerMgr.launch_standalone() so
+## its Exit returns here.
 class_name MainMenu
 extends Control
 
@@ -12,10 +14,12 @@ const OVERWORLD_SCENE: String = "res://ff27/scenes/overworld.tscn"
 const CHARACTER_CREATOR_SCENE: String = "res://ff27/scenes/character_creator.tscn"
 const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 
-## The three mini-game layer entry scenes, launched standalone from the right column.
+## The five mini-game layer entry scenes, launched standalone from the middle column.
 const TCG_MAIN_SCENE: String = "res://icons_tcg/scenes/tcg_main.tscn"
 const TD_MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
 const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
+const BRAWL_MAIN_SCENE: String = "res://icon_brawl/scenes/ib_main.tscn"
+const ARENA_MAIN_SCENE: String = "res://icon_arena/scenes/ia_main.tscn"
 
 ## The Icons & Minions card-tooling scenes the title-screen Card Editor button opens as an overlay.
 ## The Card Editor is its own scene; Shop / Deck Builder / Deck Editor are three tabs of the deck
@@ -62,7 +66,7 @@ func _build_ui() -> void:
 
 	outer.add_child(_make_spacer(16))
 
-	# Two columns: Overworld on the left, mini-games + Character Creator on the right.
+	# Three columns: Overworld on the left, all five mini-games in the middle, editors on the right.
 	var columns: HBoxContainer = HBoxContainer.new()
 	columns.add_theme_constant_override("separation", 48)
 	columns.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -72,12 +76,17 @@ func _build_ui() -> void:
 	left_column.add_theme_constant_override("separation", 10)
 	columns.add_child(left_column)
 
+	var middle_column: VBoxContainer = VBoxContainer.new()
+	middle_column.add_theme_constant_override("separation", 10)
+	columns.add_child(middle_column)
+
 	var right_column: VBoxContainer = VBoxContainer.new()
 	right_column.add_theme_constant_override("separation", 10)
 	columns.add_child(right_column)
 
 	_build_left_column(left_column)
-	_build_right_column(right_column)
+	_build_minigames_column(middle_column)
+	_build_editors_column(right_column)
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
@@ -123,8 +132,8 @@ func _build_left_column(column: VBoxContainer) -> void:
 	quit_btn.pressed.connect(_on_quit_pressed)
 
 
-## Right column — the three mini-games (launched standalone) and the Character Creator.
-func _build_right_column(column: VBoxContainer) -> void:
+## Middle column — all five mini-games, each launched standalone (its Exit returns here).
+func _build_minigames_column(column: VBoxContainer) -> void:
 	column.add_child(_make_column_header("— Mini-Games —"))
 	column.add_child(_make_spacer(8))
 
@@ -140,22 +149,32 @@ func _build_right_column(column: VBoxContainer) -> void:
 	empire_btn.pressed.connect(_on_minigame_pressed.bind(EMPIRE_MAIN_SCENE))
 	_plain_buttons.append(empire_btn)
 
-	column.add_child(_make_spacer(16))
+	var brawl_btn: Button = _add_button(column, "Icon Brawl")
+	brawl_btn.pressed.connect(_on_minigame_pressed.bind(BRAWL_MAIN_SCENE))
+	_plain_buttons.append(brawl_btn)
+
+	var arena_btn: Button = _add_button(column, "Icon Arena")
+	arena_btn.pressed.connect(_on_minigame_pressed.bind(ARENA_MAIN_SCENE))
+	_plain_buttons.append(arena_btn)
+
+
+## Right column — every editor / creator dev tool, plus the CyberGIRL layer manager.
+func _build_editors_column(column: VBoxContainer) -> void:
+	column.add_child(_make_column_header("— Editors —"))
+	column.add_child(_make_spacer(8))
 
 	var character_btn: Button = _add_button(column, "Character Creator")
 	character_btn.pressed.connect(_on_character_creator_pressed)
 	_plain_buttons.append(character_btn)
 
+	var clothing_btn: Button = _add_button(column, "Clothing Editor")
+	clothing_btn.tooltip_text = "Dev: dye base garments AND hairstyles into recoloured variants and save them to core or a mod"
+	clothing_btn.pressed.connect(_on_clothing_editor_pressed)
+	_plain_buttons.append(clothing_btn)
+
 	var theme_btn: Button = _add_button(column, "Theme Editor")
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
 	_plain_buttons.append(theme_btn)
-
-	var cybergirl_btn: Button = _add_button(column, "CyberGIRL")
-	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
-	_plain_buttons.append(cybergirl_btn)
-
-	# Dev tools, anchored at the bottom of the right column.
-	column.add_child(_make_spacer(16))
 
 	var card_editor_btn: Button = _add_button(column, "Card Editor")
 	card_editor_btn.tooltip_text = "Dev: create and edit Icons & Minions cards (and their 3D objects)"
@@ -171,6 +190,13 @@ func _build_right_column(column: VBoxContainer) -> void:
 	cutscene_editor_btn.tooltip_text = "Dev: author 2D cutscenes — background slideshow + dialogue, with intro/outro transitions"
 	cutscene_editor_btn.pressed.connect(_on_cutscene_editor_pressed)
 	_plain_buttons.append(cutscene_editor_btn)
+
+	# The CyberGIRL layer manager, anchored at the bottom of the editors column.
+	column.add_child(_make_spacer(16))
+
+	var cybergirl_btn: Button = _add_button(column, "CyberGIRL")
+	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
+	_plain_buttons.append(cybergirl_btn)
 
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
@@ -249,6 +275,12 @@ func _on_enter_overworld_pressed() -> void:
 
 func _on_character_creator_pressed() -> void:
 	get_tree().change_scene_to_file(CHARACTER_CREATOR_SCENE)
+
+
+## Opens the Clothing Editor (dev tool) as an overlay on the title screen — load a base garment, dye it
+## (Main / Alt / Accent), tune finish / scale, preview on a mannequin or floating, save a variant.
+func _on_clothing_editor_pressed() -> void:
+	ClothingEditor.open_for(self)
 
 
 ## Opens the shared 3D Object Editor (dev tool) as an overlay on the title screen — browse every GLB
