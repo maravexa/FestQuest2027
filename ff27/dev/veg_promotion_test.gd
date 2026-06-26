@@ -92,9 +92,9 @@ func _initialize() -> void:
 
 	# ── 5a. dormant scale growth via update_transform ────────────────────────────
 	var gh: int = mgr.append_dormant(tree, Vector3(1000.0, 0.0, -1000.0), Color.WHITE, 2, rng)
-	var s0: float = pool.get_transform(gh).basis.get_scale().x
+	var s0: float = pool.transform_of_handle(gh).basis.get_scale().x
 	mgr.apply_growth_event()
-	var s1: float = pool.get_transform(gh).basis.get_scale().x
+	var s1: float = pool.transform_of_handle(gh).basis.get_scale().x
 	if s1 <= s0 + 0.01:
 		f += _fail("dormant scale did not grow (%f -> %f)" % [s0, s1])
 

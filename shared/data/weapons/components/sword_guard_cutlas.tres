@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"sword_guard_cutlas"
+display_name = "Cutlas Guard"
+component_class = &"guard"
+weapon_families = Array[StringName]([&"sword"])
+mesh_path = "res://ff27/assets/gear/components/sword_guard.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"darksteel": {
+"albedo": "#b8772eff",
+"metallic": 1.0,
+"roughness": 0.35
+}
+}
+}
+fit_scale = 1.1

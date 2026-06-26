@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"bowstring_imperial"
+display_name = "Imperial String"
+component_class = &"string"
+weapon_families = Array[StringName]([&"bow"])
+mesh_path = "res://ff27/assets/gear/components/bowstring.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"white": {
+"albedo": "#c9a23aff",
+"metallic": 0.6,
+"roughness": 0.5
+}
+}
+}
+fit_scale = 1.0

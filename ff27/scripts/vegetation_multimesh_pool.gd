@@ -167,7 +167,7 @@ func cell_of_handle(handle: int) -> Vector2i:
 
 
 ## World-space transform of a live instance (composes the cell origin back in).
-func get_transform(handle: int) -> Transform3D:
+func transform_of_handle(handle: int) -> Transform3D:
 	if not _handle_bucket.has(handle):
 		return Transform3D.IDENTITY
 	var bucket: Dictionary = _buckets[_handle_bucket[handle]]

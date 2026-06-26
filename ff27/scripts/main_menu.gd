@@ -172,6 +172,11 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	clothing_btn.pressed.connect(_on_clothing_editor_pressed)
 	_plain_buttons.append(clothing_btn)
 
+	var blacksmith_btn: Button = _add_button(column, "Blacksmith Editor")
+	blacksmith_btn.tooltip_text = "Dev: assemble weapons from mix-and-match components (handle / guard / blade / grip …) and save them to core"
+	blacksmith_btn.pressed.connect(_on_blacksmith_editor_pressed)
+	_plain_buttons.append(blacksmith_btn)
+
 	var theme_btn: Button = _add_button(column, "Theme Editor")
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
 	_plain_buttons.append(theme_btn)
@@ -281,6 +286,10 @@ func _on_character_creator_pressed() -> void:
 ## (Main / Alt / Accent), tune finish / scale, preview on a mannequin or floating, save a variant.
 func _on_clothing_editor_pressed() -> void:
 	ClothingEditor.open_for(self)
+
+
+func _on_blacksmith_editor_pressed() -> void:
+	BlacksmithEditor.open_for(self)
 
 
 ## Opens the shared 3D Object Editor (dev tool) as an overlay on the title screen — browse every GLB

@@ -104,6 +104,7 @@ func save_game(slot: String) -> bool:
 	save_data["script_forge"] = ScriptForge.serialize()
 	save_data["vitals"] = PlayerVitals.serialize()
 	save_data["equipment"] = EquipmentMgr.serialize()
+	save_data["blacksmith"] = BlacksmithManager.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -188,6 +189,9 @@ func load_game(slot: String) -> bool:
 		ScriptForge.deserialize(save_data.script_forge)
 	if "vitals" in save_data:
 		PlayerVitals.deserialize(save_data.vitals)
+	# Before equipment: re-register player-forged weapon blueprints so an equipped forged weapon resolves.
+	if "blacksmith" in save_data:
+		BlacksmithManager.deserialize(save_data.blacksmith)
 	if "equipment" in save_data:
 		EquipmentMgr.deserialize(save_data.equipment)
 

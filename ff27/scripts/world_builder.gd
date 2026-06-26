@@ -1645,6 +1645,7 @@ func _build_terminals() -> void:
 	_build_card_tables()
 	_build_crafting_benches()
 	_build_cooking_stations()
+	_build_blacksmith_stations()
 	_build_chests()
 	_build_access_points()
 
@@ -1702,6 +1703,32 @@ func _build_crafting_benches() -> void:
 		_apply_crafting_bench_materials(inst)
 		inst.add_to_group(ProfilerGroups.BUILDINGS)
 		add_child(inst)
+
+
+func _build_blacksmith_stations() -> void:
+	var scene: PackedScene = preload("res://ff27/scenes/terminals/blacksmith_station.tscn")
+	var placements: Array = [
+		{"cell": 2, "offset": Vector3(-10, 0, 7)},
+		{"cell": 5, "offset": Vector3(5, 0, -5)},
+		{"cell": 7, "offset": Vector3(10, 0, 5)},
+	]
+	for def: Dictionary in placements:
+		var inst: Node3D = scene.instantiate()
+		var center: Vector3 = ZoneData.get_cell_center(def.cell)
+		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
+		_anchor_to_ground(inst, world_pos)
+		_apply_blacksmith_station_materials(inst)
+		inst.add_to_group(ProfilerGroups.BUILDINGS)
+		add_child(inst)
+
+
+func _apply_blacksmith_station_materials(station: Node3D) -> void:
+	var base: MeshInstance3D = station.get_node_or_null("MeshRoot/Base")
+	if base:
+		base.material_override = _make_toon_material(Color(0.26, 0.24, 0.24))
+	var anvil: MeshInstance3D = station.get_node_or_null("MeshRoot/Anvil")
+	if anvil:
+		anvil.material_override = _make_toon_material(Color(0.18, 0.18, 0.20))
 
 
 func _build_cooking_stations() -> void:

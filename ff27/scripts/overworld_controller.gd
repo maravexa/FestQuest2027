@@ -47,6 +47,12 @@ var _script_forge_menu: ScriptForgeMenu = null
 var _script_forge_open: bool = false
 var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
 
+# Blacksmith forge — the player-facing weapon assembler (BlacksmithEditor in crafting mode), opened
+# from the Blacksmith station terminal / Dev Menu. Creates its own overlay layer; the controller only
+# pauses the tree + frees the cursor and restores both on close.
+var _blacksmith_open: bool = false
+var _mouse_mode_before_blacksmith: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -99,6 +105,7 @@ func _ready() -> void:
 	SignalBus.open_crafting_requested.connect(_open_station.bind("craft"))
 	SignalBus.open_cooking_requested.connect(_open_station.bind("cook"))
 	SignalBus.open_script_forge_requested.connect(_open_script_forge)
+	SignalBus.open_blacksmith_requested.connect(_open_blacksmith)
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	hud.bind_zone_manager(zone_manager)
@@ -342,6 +349,29 @@ func _on_script_forge_closed() -> void:
 	_script_forge_open = false
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_forge
+
+
+## Opens the Blacksmith forge over the paused overworld. Triggered by the Blacksmith station + Dev Menu
+## via SignalBus. The BlacksmithEditor (crafting mode) creates its own overlay layer; we just pause the
+## tree + free the cursor and restore on its `closed`.
+func _open_blacksmith() -> void:
+	if _blacksmith_open or _script_forge_open or _station_open or _paused or _cyber_girl_open:
+		return
+	_blacksmith_open = true
+	_mouse_mode_before_blacksmith = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	var editor: BlacksmithEditor = BlacksmithEditor.open_crafting(self)
+	editor.closed.connect(_on_blacksmith_closed)
+
+
+## Blacksmith forge closed (Close button or Escape): unpause and restore the prior cursor mode.
+func _on_blacksmith_closed() -> void:
+	if not _blacksmith_open:
+		return
+	_blacksmith_open = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_blacksmith
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.

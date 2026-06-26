@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"spear_handle_iron"
+display_name = "Iron Handle"
+component_class = &"handle"
+weapon_families = Array[StringName]([&"spear"])
+mesh_path = "res://ff27/assets/gear/components/spear_handle.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"darkwood": {
+"albedo": "#54585fff",
+"metallic": 0.9,
+"roughness": 0.45
+},
+"lightwood": {
+"albedo": "#8b919bff",
+"metallic": 0.9,
+"roughness": 0.4
+}
+}
+}
+fit_scale = 1.0

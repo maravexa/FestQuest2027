@@ -19,7 +19,11 @@ enum Category {
 	## at the Script Forge. Owned counts live in ScriptForge, not InventoryManager; the
 	## structured per-snippet data lives in CodeSnippet .tres via SnippetDatabase. This
 	## category exists so snippets group and label consistently wherever items are listed.
-	CODE
+	CODE,
+	## Weapon components (handle / guard / blade / head / grip / bow / string), the Blacksmith's
+	## permutation parts. Definitions live in WeaponComponent .tres via WeaponComponentRegistry;
+	## owned counts are inventory stacks (produced by disassembly, consumed by forging).
+	WEAPON_COMPONENT
 }
 
 enum Rarity {
@@ -48,7 +52,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.CURRENCY: "Currency",
 	Category.FOOD: "Food",
 	Category.HERB: "Herbs",
-	Category.CODE: "Code Snippets"
+	Category.CODE: "Code Snippets",
+	Category.WEAPON_COMPONENT: "Weapon Components"
 }
 
 ## Flat health granted by eating a FOOD item, defaulted from its rarity when the item
@@ -1025,6 +1030,32 @@ static func get_item(item_id: String) -> Dictionary:
 			"rarity": Rarity.COMMON,
 			"description": outfit.description,
 			"value": 0,
+			"stackable": false,
+			"max_stack": 1,
+		}
+	# Blacksmith weapon components: stackable parts produced by disassembly, consumed by forging.
+	var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(item_id))
+	if comp != null:
+		return {
+			"id": item_id,
+			"name": comp.display_name if comp.display_name != "" else item_id,
+			"category": Category.WEAPON_COMPONENT,
+			"rarity": Rarity.COMMON,
+			"description": "A weapon component (%s). Forge it into a weapon at the Blacksmith." % String(comp.component_class),
+			"value": 5,
+			"stackable": true,
+			"max_stack": 99,
+		}
+	# Blacksmith-forged / core weapon blueprints: equippable single-item weapons.
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp != null:
+		return {
+			"id": item_id,
+			"name": bp.display_name if bp.display_name != "" else item_id,
+			"category": Category.EQUIPMENT,
+			"rarity": Rarity.COMMON,
+			"description": "A weapon forged at the Blacksmith.",
+			"value": 40,
 			"stackable": false,
 			"max_stack": 1,
 		}

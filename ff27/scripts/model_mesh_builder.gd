@@ -105,6 +105,31 @@ static func build_fitted(path: String, height: float = 0.0, size: float = 0.0, e
 	return model
 
 
+## Uniform-scales an ALREADY-BUILT node tree to fit `height` (its Y extent) OR `size` (its largest
+## extent), times `extra_scale` — the in-place counterpart of build_fitted, for content composed at
+## runtime (e.g. a WeaponAssembler weapon root) rather than loaded from one GLB. Mirrors build_fitted's
+## fit maths so an assembled weapon sizes exactly like a one-piece weapon GLB. No-op for a null node.
+static func fit_node(node: Node3D, height: float = 0.0, size: float = 0.0, extra_scale: float = 1.0) -> void:
+	if node == null:
+		return
+	var s: float = extra_scale
+	if height > 0.0 or size > 0.0:
+		var native: AABB = _merged_aabb(node)
+		if height > 0.0 and native.size.y > 0.0001:
+			s *= height / native.size.y
+		elif size > 0.0:
+			var largest: float = maxf(native.size.x, maxf(native.size.y, native.size.z))
+			if largest > 0.0001:
+				s *= size / largest
+	node.scale = Vector3.ONE * s
+
+
+## The merged AABB (root-local) of every MeshInstance3D under `root` — public wrapper of _merged_aabb,
+## used by WeaponAssembler to size the procedural grip sleeve to the shaft it wraps.
+static func merged_aabb(root: Node3D) -> AABB:
+	return _merged_aabb(root)
+
+
 ## Hides every placeholder MeshInstance3D under `inst`. When `keep_overlay`, meshes inside a harvest
 ## container (Berries / Blossom / Mushrooms) stay visible so the procedural fruit / berries read over
 ## the GLB body.

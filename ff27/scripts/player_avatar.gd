@@ -636,6 +636,10 @@ static func _sphere(radius: float, radial: int, rings: int, pos: Vector3, mat: S
 ## Builds the 3D mesh subtree for a wearable item, oriented for its attachment point. Returns a
 ## Node3D root (named by the caller) or null for an unknown id.
 static func _build_equipment_visual(item_id: String) -> Node3D:
+	# Blacksmith-assembled weapon: build it from its components (WeaponAssembler) before the one-GLB
+	# paths, since a blueprint has no single "model" path in EquipmentData.
+	if WeaponBlueprintRegistry.is_blueprint(item_id):
+		return _build_weapon_blueprint(item_id)
 	# Prefer the GLB art model when the piece defines one in EquipmentData (sword / bow / shield /
 	# armor / amulet). Fall back to the procedural primitive build when there is no model or it can't
 	# load — helmet + arrow_quiver have no GLB in the asset set, so they always take the procedural path.
@@ -679,6 +683,26 @@ static func _build_equipment_model(item_id: String) -> Node3D:
 	model.rotation_order = EULER_ORDER_YZX
 	model.rotation_degrees = fit["rot"] as Vector3
 	return model
+
+
+## Builds a Blacksmith-assembled weapon (WeaponBlueprint) from its components and seats it in the hand
+## like a one-piece weapon GLB: WeaponAssembler reconstructs the weapon (the split kept source coords, so
+## the parts reassemble into the original normalised weapon), then it is sized to the blueprint's height
+## and given the held-gear grip offset — all through the SAME GearFit path _build_equipment_model uses, so
+## the -90° X / -15° Y baseline (and any "Adjust Fit" override) applies identically. Null on an unknown id.
+static func _build_weapon_blueprint(item_id: String) -> Node3D:
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp == null:
+		return null
+	var root: Node3D = WeaponAssembler.assemble(bp)
+	if root == null:
+		return null
+	var fit: Dictionary = GearFit.get_fit(item_id)
+	ModelMeshBuilder.fit_node(root, float(fit.get("height", 0.0)), 0.0, float(fit.get("scale", 1.0)))
+	root.position = fit["pos"] as Vector3
+	root.rotation_order = EULER_ORDER_YZX
+	root.rotation_degrees = fit["rot"] as Vector3
+	return root
 
 
 ## Sword — held in the right hand, blade pointing up.

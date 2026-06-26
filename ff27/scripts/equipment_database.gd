@@ -123,22 +123,37 @@ const EQUIPMENT: Dictionary = {
 # delegate to OutfitRegistry, so a registered outfit equips, lists and renders like the old built-ins.
 
 
-## True when `item_id` is a wearable equipment piece — a rigid piece OR a registered outfit.
+## True when `item_id` is a wearable equipment piece — a rigid piece, a registered outfit, OR a
+## Blacksmith-assembled weapon blueprint.
 static func is_equipment(item_id: String) -> bool:
-	return EQUIPMENT.has(item_id) or OutfitRegistry.is_outfit(item_id)
+	return EQUIPMENT.has(item_id) or OutfitRegistry.is_outfit(item_id) or WeaponBlueprintRegistry.is_blueprint(item_id)
 
 
 ## The full catalogue entry for a piece (slot / attach / optional model fields), or {} when `item_id`
 ## isn't wearable equipment. Used by PlayerAvatar to resolve a worn piece's GLB model + grip offsets.
+## A Blacksmith blueprint synthesises a held-weapon entry (RightHand mount + its model_height) so the
+## shared GearFit / mount path treats an assembled weapon exactly like a one-piece weapon GLB.
 static func entry_for(item_id: String) -> Dictionary:
-	return EQUIPMENT.get(item_id, {})
+	if EQUIPMENT.has(item_id):
+		return EQUIPMENT[item_id]
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp != null:
+		return {
+			"slot": bp.slot, "attach": bp.attach,
+			"model_height": bp.model_height, "model_pos": bp.model_pos, "model_scale": bp.model_scale,
+		}
+	return {}
 
 
 ## The Slot this piece occupies, or -1 when `item_id` isn't wearable equipment. Outfits report their
-## OutfitDefinition.slot (the body / armor slot), so EquipmentMgr.equip routes them like the built-ins.
+## OutfitDefinition.slot (the body / armor slot); blueprints report their stored slot — both so
+## EquipmentMgr.equip routes them like the built-ins.
 static func slot_for(item_id: String) -> int:
 	if EQUIPMENT.has(item_id):
 		return int(EQUIPMENT[item_id]["slot"])
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp != null:
+		return bp.slot
 	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
 	if outfit != null:
 		return outfit.slot
@@ -150,6 +165,9 @@ static func slot_for(item_id: String) -> int:
 static func attach_for(item_id: String) -> StringName:
 	if EQUIPMENT.has(item_id):
 		return EQUIPMENT[item_id].get("attach", &"")
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp != null:
+		return bp.attach
 	return &""
 
 
@@ -198,4 +216,7 @@ static func all_ids() -> Array[String]:
 	for id: String in EQUIPMENT:
 		ids.append(id)
 	ids.append_array(OutfitRegistry.all_ids())
+	# Blacksmith weapons (core + player-forged + mod) equip and list like the built-ins.
+	for bp: WeaponBlueprint in WeaponBlueprintRegistry.all_blueprints():
+		ids.append(String(bp.id))
 	return ids

@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"grip_shadow"
+display_name = "Shadow Grip"
+component_class = &"grip"
+weapon_families = Array[StringName]([&"sword", &"axe", &"spear", &"hammer", &"bow"])
+mesh_path = ""
+procedural = &"grip_sleeve"
+material_maps = {
+"surfaces": {
+"grip": {
+"albedo": "#141419ff",
+"metallic": 0.2,
+"roughness": 0.6,
+"emission": "#4a37a0",
+"emission_energy": 1.6
+}
+}
+}
+fit_scale = 1.0

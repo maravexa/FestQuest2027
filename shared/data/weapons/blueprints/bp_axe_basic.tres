@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="WeaponBlueprint" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_blueprint.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"bp_axe_basic"
+display_name = "Iron Axe"
+weapon_type = &"axe"
+slot = 0
+attach = &"RightHand"
+components = {
+"handle": "axe_handle_wood",
+"head": "axe_head_iron"
+}
+model_height = 0.55
+model_pos = Vector3(0, 0, 0)
+model_scale = 1.0
+attack_bonus = 0
+defense_bonus = 0

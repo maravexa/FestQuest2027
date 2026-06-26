@@ -65,3 +65,9 @@ signal open_cooking_requested
 ## overworld controller listens and shows the ScriptForgeMenu.
 @warning_ignore("unused_signal")
 signal open_script_forge_requested
+
+# ── Blacksmith ───────────────────────────────────────────────────────────────
+## Request to open the Blacksmith forge (assemble weapons from components / disassemble gear) over the
+## overworld. Emitted by the Blacksmith station terminal + the Dev Menu; the overworld controller listens.
+@warning_ignore("unused_signal")
+signal open_blacksmith_requested

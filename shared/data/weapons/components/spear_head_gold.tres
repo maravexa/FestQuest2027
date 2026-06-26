@@ -1,0 +1,28 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"spear_head_gold"
+display_name = "Gold Spearhead"
+component_class = &"head"
+weapon_families = Array[StringName]([&"spear"])
+mesh_path = "res://ff27/assets/gear/components/spear_head.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#d9a528ff",
+"metallic": 1.0,
+"roughness": 0.3
+},
+"lightsteel": {
+"albedo": "#f2cf5bff",
+"metallic": 1.0,
+"roughness": 0.25
+}
+}
+}
+fit_scale = 1.0

@@ -110,7 +110,7 @@ func _check(pool: VegetationMultiMeshPool, live: Array[int], exp_pos: Dictionary
 		if pool.resolve_index(h) < 0:
 			push_error("[%s step %d] live handle %d did not resolve" % [label, step, h])
 			return 1
-		var xform: Transform3D = pool.get_transform(h)
+		var xform: Transform3D = pool.transform_of_handle(h)
 		if not xform.origin.is_equal_approx(exp_pos[h]):
 			push_error("[%s step %d] handle %d origin %s != %s — data mis-moved" % [label, step, h, xform.origin, exp_pos[h]])
 			return 1

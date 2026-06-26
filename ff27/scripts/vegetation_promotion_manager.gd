@@ -168,7 +168,7 @@ func promote(handle: int) -> Node:
 	var sp: VegetationSpecies = adapter.resolve(meta.species_id)
 	if sp == null or sp.active_scene == "":
 		return null
-	var xform: Transform3D = pool.get_transform(handle)
+	var xform: Transform3D = pool.transform_of_handle(handle)
 	var tint: Color = pool.get_tint(handle)
 	var units: int = int(meta.growth_units)
 	var cell: Vector2i = meta.cell
@@ -225,7 +225,7 @@ func update_active_set(observer_pos: Vector3) -> void:
 		for handle: int in (_cell_index[ck] as Array[int]).duplicate():  # promote mutates _cell_index
 			if not instance_meta.has(handle):
 				continue
-			if observer_pos.distance_squared_to(pool.get_transform(handle).origin) <= r_sq:
+			if observer_pos.distance_squared_to(pool.transform_of_handle(handle).origin) <= r_sq:
 				promote(handle)
 	for node: Node in promoted.keys():  # keys() is a snapshot → safe while demote erases
 		if observer_pos.distance_squared_to((promoted[node].world_xform as Transform3D).origin) > r_sq:
@@ -369,7 +369,7 @@ func _swap_node_stage(_node: Node, _species: VegetationSpecies, _stage: int) -> 
 # ── helpers ──────────────────────────────────────────────────────────────────────
 
 func _size_to_units(handle: int, species: VegetationSpecies, units: int) -> void:
-	var t: Transform3D = pool.get_transform(handle)
+	var t: Transform3D = pool.transform_of_handle(handle)
 	var gm: float = _growth_scale(species, units)
 	pool.update_transform(handle, Transform3D(t.basis.orthonormalized().scaled(Vector3(gm, gm, gm)), t.origin))
 

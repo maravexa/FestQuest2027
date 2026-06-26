@@ -2417,12 +2417,26 @@ func _build_systems_tab() -> ScrollContainer:
 	forge_btn.pressed.connect(func() -> void: SignalBus.open_script_forge_requested.emit())
 	col.add_child(forge_btn)
 
+	var blacksmith_btn := Button.new()
+	blacksmith_btn.text = "Open Blacksmith"
+	blacksmith_btn.add_theme_font_size_override("font_size", 16)
+	blacksmith_btn.focus_mode = Control.FOCUS_NONE
+	blacksmith_btn.pressed.connect(func() -> void: SignalBus.open_blacksmith_requested.emit())
+	col.add_child(blacksmith_btn)
+
 	var snippets_btn := Button.new()
 	snippets_btn.text = "Grant Sample Code Snippets"
 	snippets_btn.add_theme_font_size_override("font_size", 16)
 	snippets_btn.focus_mode = Control.FOCUS_NONE
 	snippets_btn.pressed.connect(func() -> void: ScriptForge.grant_sample_snippets())
 	col.add_child(snippets_btn)
+
+	var weapon_parts_btn := Button.new()
+	weapon_parts_btn.text = "Grant Sample Weapon Gear (Blacksmith)"
+	weapon_parts_btn.add_theme_font_size_override("font_size", 16)
+	weapon_parts_btn.focus_mode = Control.FOCUS_NONE
+	weapon_parts_btn.pressed.connect(_grant_sample_weapon_gear)
+	col.add_child(weapon_parts_btn)
 
 	var note := Label.new()
 	note.text = "Opens the same menu as the in-world Crafting Bench / Cooking Station.\nIn the finished game these are reached by interacting with the stations.\nScript Forge compiles code snippets (datashard loot) into Scripts."
@@ -2431,6 +2445,16 @@ func _build_systems_tab() -> ScrollContainer:
 	col.add_child(note)
 
 	return scroll
+
+
+## Dev helper: grants disassemblable gear + a few loose weapon components so the Blacksmith forge and
+## disassembly can be tried without a play session's worth of looting.
+func _grant_sample_weapon_gear() -> void:
+	InventoryManager.add_item("sword", 1)
+	InventoryManager.add_item("hunting_bow", 1)
+	InventoryManager.add_item("sword_blade_gold", 1)
+	InventoryManager.add_item("sword_handle_iron", 1)
+	InventoryManager.add_item("grip_shadow", 1)
 
 
 ## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS
