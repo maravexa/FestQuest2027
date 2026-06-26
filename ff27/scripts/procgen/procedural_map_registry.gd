@@ -7,6 +7,10 @@
 ##   idungeon_<seed>_<index>   — a region dungeon entered FROM the infinite overworld
 ##                               (same generated dungeon content; the distinct prefix
 ##                               routes the return portal back to the infinite map)
+##   island_<seed>             — the generated "Island Map" test (one big island in a sea)
+##   isldungeon_<seed>_<index> — a dungeon entered from an islet portal on the island map
+##                               (same generated dungeon content; the distinct prefix routes
+##                               the return portal back to the island map)
 ##
 ## Everything re-derives from the id string, so a procedural map referenced by a save file
 ## (FF27SaveManager records the active map_id and routes it back through MapRouter on load)
@@ -21,6 +25,8 @@ const DUNGEON_PREFIX: String = "dungeon"
 const BLANK_PREFIX: String = "blank"
 const INFINITE_PREFIX: String = "infinite"
 const INFINITE_DUNGEON_PREFIX: String = "idungeon"
+const ISLAND_PREFIX: String = "island"
+const ISLAND_DUNGEON_PREFIX: String = "isldungeon"
 
 static var _definitions: Dictionary = {}
 static var _layouts: Dictionary = {}
@@ -63,6 +69,14 @@ static func make_infinite_dungeon_id(seed_value: int, index: int) -> StringName:
 	return StringName("%s_%d_%d" % [INFINITE_DUNGEON_PREFIX, seed_value, index])
 
 
+static func make_island_id(seed_value: int) -> StringName:
+	return StringName("%s_%d" % [ISLAND_PREFIX, seed_value])
+
+
+static func make_island_dungeon_id(seed_value: int, index: int) -> StringName:
+	return StringName("%s_%d_%d" % [ISLAND_DUNGEON_PREFIX, seed_value, index])
+
+
 ## NOTE: the plain infinite overworld is deliberately NOT "procedural" here — it has
 ## no MapDefinition / BuildLayout (chunks generate themselves), so the finite-map
 ## pipelines (definition_for, layout restore, the build-mode dungeon list) must not
@@ -70,14 +84,16 @@ static func make_infinite_dungeon_id(seed_value: int, index: int) -> StringName:
 static func is_procedural_id(map_id: StringName) -> bool:
 	var prefix: String = String(map_id).get_slice("_", 0)
 	return prefix == OVERWORLD_PREFIX or prefix == DUNGEON_PREFIX or prefix == BLANK_PREFIX \
-			or prefix == INFINITE_DUNGEON_PREFIX
+			or prefix == INFINITE_DUNGEON_PREFIX or prefix == ISLAND_PREFIX \
+			or prefix == ISLAND_DUNGEON_PREFIX
 
 
 ## True for BOTH dungeon flavours — finite-overworld dungeons and infinite-overworld
 ## region dungeons share the same generated content and dungeon map scene.
 static func is_dungeon_id(map_id: StringName) -> bool:
 	var prefix: String = String(map_id).get_slice("_", 0)
-	return prefix == DUNGEON_PREFIX or prefix == INFINITE_DUNGEON_PREFIX
+	return prefix == DUNGEON_PREFIX or prefix == INFINITE_DUNGEON_PREFIX \
+			or prefix == ISLAND_DUNGEON_PREFIX
 
 
 static func is_blank_id(map_id: StringName) -> bool:
@@ -90,6 +106,16 @@ static func is_infinite_id(map_id: StringName) -> bool:
 
 static func is_infinite_dungeon_id(map_id: StringName) -> bool:
 	return String(map_id).get_slice("_", 0) == INFINITE_DUNGEON_PREFIX
+
+
+## True for the generated island overworld (NOT its islet dungeons — those are dungeon ids).
+static func is_island_id(map_id: StringName) -> bool:
+	return String(map_id).get_slice("_", 0) == ISLAND_PREFIX
+
+
+## True for a dungeon entered from an islet portal on the island map.
+static func is_island_dungeon_id(map_id: StringName) -> bool:
+	return String(map_id).get_slice("_", 0) == ISLAND_DUNGEON_PREFIX
 
 
 ## The generation seed encoded in a procedural map id.
@@ -112,6 +138,8 @@ static func definition_for(map_id: StringName) -> MapDefinition:
 		def = MapGenerator.build_dungeon_definition(parse_seed(map_id), parse_dungeon_index(map_id))
 	elif is_blank_id(map_id):
 		def = MapGenerator.build_blank_definition(parse_seed(map_id))
+	elif is_island_id(map_id):
+		def = IslandMapGenerator.build_island_definition(parse_seed(map_id))
 	elif is_procedural_id(map_id):
 		def = MapGenerator.build_overworld_definition(parse_seed(map_id))
 	if def:
@@ -131,6 +159,10 @@ static func layout_for(map_id: StringName) -> BuildLayout:
 		layout = MapGenerator.build_dungeon_layout(parse_seed(map_id), parse_dungeon_index(map_id))
 	elif is_blank_id(map_id):
 		layout = MapGenerator.build_blank_layout()
+	elif is_island_id(map_id):
+		var idef: MapDefinition = definition_for(map_id)
+		if idef:
+			layout = IslandMapGenerator.build_island_layout(parse_seed(map_id), idef)
 	elif is_procedural_id(map_id):
 		var def: MapDefinition = definition_for(map_id)
 		if def:

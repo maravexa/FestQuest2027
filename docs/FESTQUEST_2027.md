@@ -137,6 +137,67 @@ map** (`OverworldMap.get_spawn`, so it accepts authored SpawnPoints children and
 SpawnMarkers; empty = the default spawn) — no reload, no map swap. In build mode the red
 portal's destination chooser lists only this map's spawn points.
 
+### Island Map (generated island test)
+
+The title screen's **Island Map Test** button (left column, sharing the procedural/infinite
+**Seed** field) boots a generated island: `MainMenu` sets `OverworldBootParams.initial_map_id =
+ProceduralMapRegistry.make_island_id(seed)` (id `island_<seed>`), which `MapRouter` resolves to
+`scenes/maps/map_island.tscn` (`IslandMap`). It rides the **finite-map pipeline** end to end —
+exactly like the procedural overworld — so it inherits the persistent shell's player, HUD,
+day/night cycle and depth fog with no extra wiring.
+
+- **The data.** `IslandMapGenerator` (`scripts/procgen/island_map_generator.gd`, static, pure-from-seed
+  like `MapGenerator`) produces the `MapDefinition` (a flat sandy fallback cell grid) and the
+  `BuildLayout`. The layout bakes the whole island into per-vertex arrays — `terrain_offsets` (the
+  shape), `terrain_paint_colors` (ground), `vegetation_mask` (where palms/shrubs grow), and crucially
+  the **`territory_mask`** (the biome per vertex). `ProceduralMapRegistry.is_procedural_id` now
+  returns true for the island, so `BuildModeController._restore_layout` applies that layout (including
+  the territory mask) before the world builds — and `ZoneData.territory_at`, hence fog, water and the
+  vegetation scatter, all follow the painted biomes rather than the 3×3 cell bilinear.
+- **The shape.** One big island sits at the world centre (`(WORLD_SIZE/2, -WORLD_SIZE/2)`) in a square
+  sea. A radial profile drops the land through a **beach ramp** to the waterline (sea level `y = 0`)
+  and on to the ocean floor; a low-frequency noise warps the coastline so it isn't a circle. Four
+  quadrant features deform the interior, each localised to its quadrant centroid (so they blend
+  smoothly and never disturb the beach ring): a **Volcano** cone with a crater, rolling **Hills**, a
+  sunken **Lagoon** basin (floods below sea level → turquoise water ringed by beach), and the **Fort**
+  cluster. The seed rotates which compass direction each quadrant faces.
+- **The biomes** (new `ZoneData.Territory` values `VOLCANO / LAGOON / BEACH / HILLS / DOCKS / FORT`,
+  appended so save keys stay stable, and deliberately **kept out of `BiomeData.BIOMES`** so the
+  infinite-map roster never selects them): **Beach** wraps the entire perimeter and rings every other
+  biome; the **fort sector's** shoreline splits into a smooth **Beach** half and a **Docks** half (the
+  port). Water uses new `BiomeData.FESTIVAL_WATER` lines for `OCEAN` + `LAGOON` at `y = 0`, so the
+  finite-map water mesh floods the rim and the lagoon. Each island biome's `ZoneProfiles` table holds
+  **only palm trees + plain/thorn shrubs** — nothing else scatters on the island.
+- **The scene.** `IslandMap._ready` drops a **blue dungeon portal** on each seeded **islet** in the
+  surrounding ocean (targets `isldungeon_<seed>_<i>`, a dungeon flavour that returns to the island via
+  `DungeonMap`), and `IslandStructures` builds the **stone fort** (curtain walls, corner towers, keep,
+  gatehouse) and **wooden dock port** (a **solid, walkable** pier deck on seabed posts, mooring posts)
+  from low-poly primitives seated on the generated surface — there are no fort/dock prop assets, so
+  they're assembled in code like the dungeon's canyon walls. **Three rideable boats** are moored along
+  the pier (see "Rideable boats" below): board one, sail to an islet, disembark and swim the last
+  stretch to its portal.
+
+### Rideable boats (the island's three ships)
+
+A **`Boat`** (`ff27/scripts/boat.gd`, `boat.tscn`) is the seafaring counterpart of `Horse` — a
+water-borne mount. Its hull is one of the **three Empire Icon ship GLBs** (Light Boat / Transport
+Ship / War Ship), fitted by `ModelMeshBuilder.build_fitted` and floating at the water line; the three
+are moored along the island's dock (`IslandStructures._moor_boat`, configured per ship: model /
+length / deck height / draft / name). Like the horse it registers as the player's nearby mount through
+its Area3D (`set_nearby_boat`) and shows an `[E] Board <name>` prompt; mount/dismount lives in the
+`PlayerController` so one key press can't do both.
+
+Boarding hands the body to a **water-constrained "boat mode"** in the controller
+(`_process_boat`) — a third special movement mode beside swim and fly. It sails **camera-relative
+across the water surface** at `BOAT_SPEED` (`BOAT_SPRINT_MULT`× while sprinting, stamina-gated),
+seats the rider's body on the water at the boat's deck height, and **carries the hull under the
+rider** each physics frame (`Boat.set_ridden_transform` self-locks the hull to the live water line).
+`_sail_step` keeps the boat over **navigable water** (≥ `BOAT_MIN_DEPTH` deep, via `WaterSurface`), so
+it can't beach — it slides along the shore and the rider disembarks (`E`) into the shallows, where the
+swim system takes back over. The rider plays the shared **sitting pose** (`_motor.sitting`, reused
+from the horse). **Note:** there is no separate ferry/garrison mechanic — a boat carries only the
+rider.
+
 ### Legacy script layout
 
 ```

@@ -41,7 +41,17 @@ enum Territory {
 	TUNDRA,
 	MEADOW,
 	OCEAN,
-	ISLAND
+	ISLAND,
+	# Island-map biomes (the FestQuest "Island Map" test). Appended — territory ints are
+	# append-only save keys — and deliberately kept OUT of BiomeData.BIOMES so the
+	# infinite-map biome roster (BiomeData.all_biomes) never selects them; they only ever
+	# appear on the generated island map, driven by its per-vertex territory mask.
+	VOLCANO,
+	LAGOON,
+	BEACH,
+	HILLS,
+	DOCKS,
+	FORT
 }
 
 enum Guild {
@@ -170,7 +180,13 @@ const TERRITORY_NAMES: Dictionary = {
 	Territory.TUNDRA: "Tundra",
 	Territory.MEADOW: "Meadow",
 	Territory.OCEAN: "Ocean",
-	Territory.ISLAND: "Island"
+	Territory.ISLAND: "Island",
+	Territory.VOLCANO: "Volcano",
+	Territory.LAGOON: "Lagoon",
+	Territory.BEACH: "Beach",
+	Territory.HILLS: "Hills",
+	Territory.DOCKS: "Docks",
+	Territory.FORT: "Fort"
 }
 
 ## Display colour per territory — used by the zone painter's overlay / thumbnails and
@@ -188,6 +204,12 @@ const TERRITORY_COLORS: Dictionary = {
 	Territory.MEADOW: Color(0.45, 0.7, 0.3),
 	Territory.OCEAN: Color(0.12, 0.34, 0.55),
 	Territory.ISLAND: Color(0.86, 0.78, 0.52),
+	Territory.VOLCANO: Color(0.32, 0.16, 0.13),  # dark basalt / cooled lava
+	Territory.LAGOON: Color(0.18, 0.62, 0.66),   # bright turquoise water
+	Territory.BEACH: Color(0.9, 0.82, 0.58),     # pale sand
+	Territory.HILLS: Color(0.36, 0.6, 0.26),     # lush green
+	Territory.DOCKS: Color(0.55, 0.45, 0.32),    # weathered wood / wet sand
+	Territory.FORT: Color(0.62, 0.6, 0.56),      # grey stone
 }
 
 const GUILD_NAMES: Dictionary = {

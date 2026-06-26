@@ -152,6 +152,13 @@ const BIOMES: Dictionary = {
 ## drowns the deep swamp and leaves a wadeable shore. Tune against the festival terrain.
 const FESTIVAL_WATER: Dictionary = {
 	ZoneData.Territory.MURKWATER_MARSH: 16.0,
+	# The island map's sea. The surrounding ocean and the inland lagoon share one flat
+	# surface at y = 0; IslandMapGenerator builds every dry biome above this line and the
+	# seabeds below it, so the ocean floods the rim, the lagoon fills its basin, and the
+	# beaches stay dry. Both biomes are finite-map only (never in the procedural territory
+	# pool or on the festival map), so these lines are inert anywhere but the island map.
+	ZoneData.Territory.OCEAN: 0.0,
+	ZoneData.Territory.LAGOON: 0.0,
 }
 
 ## Sentinel water level meaning "this biome has no surface water".

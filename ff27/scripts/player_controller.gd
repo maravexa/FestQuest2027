@@ -33,6 +33,16 @@ const MOUNT_SPRINT_STAMINA_DRAIN: float = 20.0 # stamina/sec while the horse gal
 const JUMP_STAMINA_COST: int = 15              # stamina per jump
 const SPELL_MAGIC_COST: int = 20               # magic per spell cast (stub effect, expanded later)
 
+# Boating — a water-borne mount (see Boat). The boat owns the body in its own movement mode (like
+# swim / fly): camera-relative sailing across the water surface at BOAT_SPEED (BOAT_SPRINT_MULT× while
+# sprinting, stamina-gated). It can't beach itself — it needs BOAT_MIN_DEPTH of water under it, so it
+# stops a little off the shore and the rider disembarks into the shallows. The rider sits on the
+# boat's deck; the body is seated there directly (no separate model lift like the horse).
+const BOAT_SPEED: float = 13.0
+const BOAT_SPRINT_MULT: float = 1.8
+const BOAT_SPRINT_STAMINA_DRAIN: float = 16.0  # stamina/sec while sprint-sailing (rider's pool)
+const BOAT_MIN_DEPTH: float = 1.2              # min water depth the boat needs to float over
+
 # Crouch — half height, half speed. The model is squashed to CROUCH_MODEL_SCALE and dropped by
 # CROUCH_MODEL_DROP so the feet stay on the ground rather than lifting toward the squash pivot.
 const CROUCH_SPEED_MULT: float = 0.5
@@ -136,6 +146,9 @@ var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
 var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
+var _nearby_boat: Node3D = null           # a rideable boat the player is standing next to
+var _mounted_boat: Node3D = null          # the boat currently being ridden (null = not boating)
+var _boat_stamina_accum: float = 0.0      # fractional sprint-stamina carry while sailing
 var _fly_mode: bool = false               # build-mode free-flight: gravity off, full 3D movement
 var _in_water: bool = false               # feet are submerged (wading or swimming)
 var _swimming: bool = false               # water too deep to stand — buoyant swim movement
@@ -319,8 +332,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			_dismount()
 			get_viewport().set_input_as_handled()
 			return
+		elif _mounted_boat != null:
+			_dismount_boat()
+			get_viewport().set_input_as_handled()
+			return
 		elif _nearby_horse != null:
 			_mount(_nearby_horse)
+			get_viewport().set_input_as_handled()
+			return
+		elif _nearby_boat != null:
+			_mount_boat(_nearby_boat)
 			get_viewport().set_input_as_handled()
 			return
 
@@ -414,6 +435,16 @@ func _physics_process(delta: float) -> void:
 		_process_fly(delta)
 		_drive_animator(delta)
 		return
+
+	# Boating: a water-borne mount owns the body, like swim / fly — camera-relative sailing locked to
+	# the water surface, the hull carried under the rider. Bypasses ground physics and swimming.
+	if _mounted_boat != null:
+		if is_instance_valid(_mounted_boat):
+			_process_boat(delta)
+			_drive_animator(delta)
+			return
+		# The boat was freed out from under us (e.g. map teardown) — drop the ride cleanly.
+		_dismount_boat()
 
 	# Water: decide whether the player is dry, wading (slowed walk) or swimming (buoyant
 	# full-3D movement). Swimming is handled on its own path, like fly mode. Skipped while
@@ -723,7 +754,7 @@ func _drive_animator(delta: float) -> void:
 	# The motor relays the crouch/swim/sit flags to the animator and ticks it from the body velocity;
 	# the overworld owns the swim/sit context, so set those before driving. IK ticks after the animator.
 	_motor.swimming = _swimming
-	_motor.sitting = _mounted_horse != null
+	_motor.sitting = _mounted_horse != null or _mounted_boat != null
 	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)
@@ -947,9 +978,9 @@ func set_nearby_horse(horse: Node3D, entering: bool) -> void:
 		_nearby_horse = null
 
 
-## True while riding a horse.
+## True while riding a horse or sailing a boat.
 func is_mounted() -> bool:
-	return _mounted_horse != null
+	return _mounted_horse != null or _mounted_boat != null
 
 
 ## Mounts `horse`: lifts the rider model onto its back and hands the horse the mount handshake. No-op
@@ -978,6 +1009,114 @@ func _dismount() -> void:
 	player_model.position.y -= MOUNT_MODEL_LIFT
 	if is_instance_valid(horse) and horse.has_method("on_dismounted"):
 		horse.on_dismounted()
+
+
+## Registers / clears a rideable boat the player is standing next to. Called by Boat from its
+## proximity Area3D (mirrors set_nearby_horse).
+func set_nearby_boat(boat: Node3D, entering: bool) -> void:
+	if entering:
+		_nearby_boat = boat
+	elif _nearby_boat == boat:
+		_nearby_boat = null
+
+
+## Boards `boat`: hands the body to boat mode and tells the boat. No-op if already mounted/boating or
+## the boat is gone. The body floats from here (no floor snap) until disembark.
+func _mount_boat(boat: Node3D) -> void:
+	if _mounted_boat != null or _mounted_horse != null or boat == null or not is_instance_valid(boat):
+		return
+	if _motor != null:
+		_motor.cancel_crouch()
+	_mounted_boat = boat
+	_boat_stamina_accum = 0.0
+	_swimming = false
+	_in_water = false
+	_was_swimming = false
+	velocity = Vector3.ZERO
+	floor_snap_length = 0.0
+	if boat.has_method("on_mounted"):
+		boat.on_mounted(self)
+
+
+## Disembarks the current boat: restores ground physics and leaves the player at the water surface,
+## where the swim system takes over next frame. Safe to call when not boating.
+func _dismount_boat() -> void:
+	if _mounted_boat == null:
+		return
+	var boat: Node3D = _mounted_boat
+	_mounted_boat = null
+	floor_snap_length = FLOOR_SNAP_LENGTH
+	if is_instance_valid(boat) and boat.has_method("on_dismounted"):
+		boat.on_dismounted()
+
+
+## Water-borne mount step. Camera-relative XZ sailing at BOAT_SPEED (sprint-boosted + stamina-gated),
+## kept over navigable water so the boat can't beach, with the body locked to the water surface at the
+## boat's deck height and the hull carried under the rider. Mirrors _process_swim's "owns the body".
+func _process_boat(delta: float) -> void:
+	var boat: Boat = _mounted_boat as Boat
+	if boat == null:
+		_dismount_boat()
+		return
+
+	# Camera-relative heading, flattened — boats sail the surface, not up / down.
+	var input_dir := _read_move_input()
+	var move := Vector3.ZERO
+	if input_dir.length_squared() > 0.01:
+		var forward := -camera_gimbal.global_basis.z
+		forward.y = 0.0
+		forward = forward.normalized()
+		var right := camera_gimbal.global_basis.x
+		right.y = 0.0
+		right = right.normalized()
+		move = forward * (-input_dir.y) + right * input_dir.x
+
+	var speed: float = BOAT_SPEED
+	if move.length_squared() > 0.0 and Input.is_action_pressed("sprint") and PlayerVitals.current_stamina > 0:
+		speed *= BOAT_SPRINT_MULT
+		_boat_stamina_accum += BOAT_SPRINT_STAMINA_DRAIN * delta
+		var whole: int = int(_boat_stamina_accum)
+		if whole > 0:
+			_boat_stamina_accum -= float(whole)
+			PlayerVitals.spend_stamina(mini(whole, PlayerVitals.current_stamina))
+
+	if move.length_squared() > 0.0:
+		var dirn: Vector3 = move.normalized()
+		_sail_step(dirn * speed * delta)
+		player_model.rotation.y = lerp_angle(player_model.rotation.y, atan2(dirn.x, dirn.z), ROTATION_SPEED * delta)
+
+	# Seat the body on the water surface at the boat's deck height, then carry the hull under it.
+	var surf: float = WaterSurface.level_at(global_position.x, global_position.z)
+	if WaterSurface.has_water(surf):
+		global_position.y = surf + boat.deck_height + PLAYER_FOOT_OFFSET
+	velocity = Vector3.ZERO
+	boat.set_ridden_transform(global_position, player_model.rotation.y)
+
+
+## Moves the body (and so the carried boat) by `step`, but only onto navigable water — so the boat
+## slides along the shore instead of beaching. Tries the full step, then each axis alone.
+func _sail_step(step: Vector3) -> void:
+	var x: float = global_position.x
+	var z: float = global_position.z
+	if _navigable(x + step.x, z + step.z):
+		global_position.x = x + step.x
+		global_position.z = z + step.z
+		return
+	if absf(step.x) > 0.0 and _navigable(x + step.x, z):
+		global_position.x = x + step.x
+	if absf(step.z) > 0.0 and _navigable(x, z + step.z):
+		global_position.z = z + step.z
+
+
+## True when (x, z) has at least BOAT_MIN_DEPTH of open water — so the boat floats there and can't
+## sail onto the beach.
+func _navigable(x: float, z: float) -> bool:
+	var surf: float = WaterSurface.level_at(x, z)
+	if not WaterSurface.has_water(surf):
+		return false
+	if MapContext.instance == null or MapContext.instance.terrain == null:
+		return false
+	return surf - MapContext.instance.terrain.get_height_at(x, z) >= BOAT_MIN_DEPTH
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.

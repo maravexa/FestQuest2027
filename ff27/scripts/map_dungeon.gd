@@ -50,6 +50,8 @@ func _ready() -> void:
 	# its DefaultSpawn at the world centre (a documented v1 limitation).
 	if ProceduralMapRegistry.is_infinite_dungeon_id(map_id):
 		portal.target_map_id = ProceduralMapRegistry.make_infinite_id(_seed_value)
+	elif ProceduralMapRegistry.is_island_dungeon_id(map_id):
+		portal.target_map_id = ProceduralMapRegistry.make_island_id(_seed_value)
 	else:
 		portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
 	portal.target_spawn = StringName("FromDungeon%d" % _index)
