@@ -8,6 +8,7 @@ profile_name = "Quality"
 tree_gen_mode = 0
 promotion_radius = 35.0
 interaction_range = 2.5
+spatial_cell_size = 96.0
 lod_distances = PackedFloat32Array(60, 140)
 seed_pool_size_by_lod = PackedInt32Array(1, 3, 8)
 background_density_mult = 1.0

@@ -18,8 +18,19 @@ enum Channel {
 	SHADER_CUSTOM, ## C: shader ALBEDO = INSTANCE_CUSTOM.rgb + use_custom_data + set_instance_custom_data
 }
 
-## Predicted-pass default (dev-confirmable via the harness). Change to the recorded passing channel
-## once the smoke test has been run.
+# DEFAULT_CHANNEL chosen BLIND (harness unavailable this sprint; overworld is alpha).
+# STD_VERTEX = StandardMaterial3D + vertex_color_use_as_albedo + multimesh.use_colors:
+#   the most battle-tested per-instance MultiMesh color path on the GL Compatibility
+#   renderer, so it minimizes the catastrophic failure mode (all instances black /
+#   white / one flat color). It does NOT guarantee look-fidelity.
+# DEFERRED / accepted cosmetic risk until the harness can run:
+#   - promotion-pop: dormant buffered plant (StandardMaterial tint) vs promoted
+#     GLB-dressed node (textured GLB material) may visibly differ at the boundary.
+#   - tinting trades the GLB texture for solid-color foliage.
+# UPGRADE PATH (when harness is runnable, flip this one line after confirming):
+#   - SHADER_CUSTOM (C): richer per-instance data (tint + spare floats).
+#   - toon-shader-backed COLOR (B variant): best cel-shaded look match
+#     (build on the existing toon.gdshader `use_vertex_color` branch).
 const DEFAULT_CHANNEL: Channel = Channel.STD_VERTEX
 
 ## Unshaded so the per-instance tint reads unambiguously (same intent as the smoke test). Production

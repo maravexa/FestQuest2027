@@ -22,6 +22,9 @@ extends Resource
 @export var interaction_range: float = 2.5
 
 @export_group("LOD / density")
+## Spatial render-cell size (world units) for the dormant-pool MultiMesh sub-bucketing: each cell is its
+## own MultiMeshInstance3D so visibility_range culls distant cells. 96 = half the 192-unit chunk grid.
+@export var spatial_cell_size: float = 96.0
 ## Distance bands (near→far) for LOD transitions.
 @export var lod_distances: PackedFloat32Array = PackedFloat32Array([60.0, 140.0])
 ## Seed-pool size per LOD band (far, mid, near).

@@ -1,26 +1,28 @@
-## Dormant-buffer dev harness — THROWAWAY, dev-only (Phase 2, inert). Loads the Phase-1 example
-## species (TREE/SHRUB/CLUMP), bakes each into a single mesh (VegetationMeshBaker), and scatters a
-## few hundred dormant instances of each into a VegetationMultiMeshPool with per-instance transform
-## jitter + tint. Nothing in the live pipeline references this.
+## Dormant-buffer dev harness — THROWAWAY, dev-only (Phase 2 + Phase 4a, inert). Loads the Phase-1
+## example species (TREE/SHRUB/CLUMP), bakes each into a single mesh (VegetationMeshBaker), and scatters
+## thousands of dormant instances across a region SPANNING MANY SPATIAL CELLS into a
+## VegetationMultiMeshPool. Nothing in the live pipeline references this.
 ##
 ## ## How to run
 ##   1. Open ff27/dev/veg_dormant_buffer_harness.tscn in the Godot 4.6 editor (Compatibility renderer).
 ##   2. Run the current scene (F6).
 ##
-## ## What to confirm (the developer, by eye)
-##   * Tint channel: press 1 / 2 / 3 to switch A=STD_VERTEX, B=SHADER_COLOR, C=SHADER_CUSTOM live.
-##     The block whose instances render as DISTINCT colours is a PASS for that channel under GL-Compat
-##     (this is the in-context smoke test). All-one-colour / white / black = FAIL for that channel.
-##   * Draw-call win: the readout shows "Instances: N / Buckets(draw calls): K" — thousands of plants
-##     in a handful of draw calls is the dormant-tier win.
-##   * Swap-remove integrity: press Space to toggle the stress loop (randomly removes + re-appends
-##     instances every tick). Watch for flicker / ghosts / stuck instances — there should be none.
-##     The status line also runs pool.verify_integrity() each tick and prints OK / FAIL.
+## ## Controls / what to confirm (the developer, by eye)
+##   * Move the observer: W/A/S/D pan, Q/E down/up. Fly toward/away from the field and confirm DISTANT
+##     cell-buckets STOP RENDERING (visibility_range + per-cell custom_aabb). The readout shows
+##     "Buckets/Instances: total vs visible" — visible should drop as you fly away (Phase-4a payoff).
+##   * Tint channel: 1 / 2 / 3 = A STD_VERTEX / B SHADER_COLOR / C SHADER_CUSTOM (live). The block whose
+##     instances render as DISTINCT colours is a PASS under GL-Compat (the in-context smoke test).
+##   * Cell size: C cycles 64 / 96 / 192 m and re-buckets — watch the bucket count and cull granularity
+##     trade off (smaller = tighter cull, more buckets).
+##   * Swap-remove stress: Space toggles a churn loop (random remove + re-append); confirm no flicker /
+##     ghosts / stuck instances; the status line runs verify_integrity() each tick.
 extends Node3D
 
-const PER_SPECIES: int = 350
-const BAND_SPACING: float = 42.0
-const BAND_HALF: float = 11.0
+const PER_SPECIES: int = 800
+const REGION: float = 600.0          # scatter over x∈[0,REGION], z∈[-REGION,0] (many cells wide)
+const CELL_SIZES: Array[float] = [64.0, 96.0, 192.0]
+const CAM_SPEED: float = 70.0
 const STRESS_INTERVAL: float = 0.12
 const STRESS_CHURN: int = 24
 
@@ -32,15 +34,15 @@ const SPECIES_PATHS: Array[String] = [
 
 var _pool: VegetationMultiMeshPool
 var _channel: int = VegetationTintChannel.DEFAULT_CHANNEL
-# Persistent scatter spec so a channel switch re-appends identical instances.
-var _scatter: Array = []           # [{species, position, tint}]
+var _cell_idx: int = 1                # default index → 96.0
+var _scatter: Array = []             # [{species, position, tint}]
 var _handles: Array[int] = []
 var _stress: bool = false
 var _accum: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _status: String = "integrity OK"
 var _decomp: String = ""
-var _info_label: Label
+var _cam: Camera3D
 var _read_label: Label
 
 
@@ -54,6 +56,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_move_camera(delta)
 	if _stress and not _scatter.is_empty():
 		_accum += delta
 		if _accum >= STRESS_INTERVAL:
@@ -72,6 +75,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			_set_channel(VegetationTintChannel.Channel.SHADER_COLOR)
 		KEY_3:
 			_set_channel(VegetationTintChannel.Channel.SHADER_CUSTOM)
+		KEY_C:
+			_cell_idx = (_cell_idx + 1) % CELL_SIZES.size()
+			_rebuild_pool()
 		KEY_SPACE:
 			_stress = not _stress
 
@@ -80,6 +86,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _build_scatter_spec() -> void:
 	_scatter.clear()
+	_decomp = ""
 	for band: int in range(SPECIES_PATHS.size()):
 		var species: VegetationSpecies = load(SPECIES_PATHS[band]) as VegetationSpecies
 		if species == null:
@@ -89,22 +96,17 @@ func _build_scatter_spec() -> void:
 		_decomp += "  %s: %d MeshInstance3D / %d surface(s)%s\n" % [
 			String(species.id), int(d.mesh_instances), int(d.surfaces),
 			"  → merged" if bool(d.needs_merge) else "  → direct"]
-		var cx: float = float(band) * BAND_SPACING
 		for i: int in range(PER_SPECIES):
-			var pos: Vector3 = Vector3(
-				cx + _rng.randf_range(-BAND_HALF, BAND_HALF),
-				0.0,
-				_rng.randf_range(-BAND_HALF, BAND_HALF))
+			var pos: Vector3 = Vector3(_rng.randf_range(0.0, REGION), 0.0, _rng.randf_range(-REGION, 0.0))
 			_scatter.append({"species": species, "position": pos, "tint": _tint_for(species, i)})
 
 
 func _rebuild_pool() -> void:
 	if _pool != null and is_instance_valid(_pool):
 		_pool.queue_free()
-	_pool = VegetationMultiMeshPool.new(VegetationTintChannel.new(_channel))
+	_pool = VegetationMultiMeshPool.new(VegetationTintChannel.new(_channel), CELL_SIZES[_cell_idx])
 	_pool.name = "DormantPool"
 	add_child(_pool)
-	# Re-seed so jitter is identical across channel switches.
 	var jitter_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	jitter_rng.seed = 424242
 	_handles.clear()
@@ -121,19 +123,38 @@ func _set_channel(ch: int) -> void:
 	_rebuild_pool()
 
 
+# ── observer movement ───────────────────────────────────────────────────────────
+
+func _move_camera(delta: float) -> void:
+	if _cam == null:
+		return
+	var v: Vector3 = Vector3.ZERO
+	if Input.is_key_pressed(KEY_W):
+		v.z -= 1.0
+	if Input.is_key_pressed(KEY_S):
+		v.z += 1.0
+	if Input.is_key_pressed(KEY_A):
+		v.x -= 1.0
+	if Input.is_key_pressed(KEY_D):
+		v.x += 1.0
+	if Input.is_key_pressed(KEY_E):
+		v.y += 1.0
+	if Input.is_key_pressed(KEY_Q):
+		v.y -= 1.0
+	if v != Vector3.ZERO:
+		_cam.position += v.normalized() * CAM_SPEED * delta
+
+
 # ── stress (swap-remove churn) ──────────────────────────────────────────────────
 
 func _stress_tick() -> void:
 	var churn: int = mini(STRESS_CHURN, _handles.size())
-	# Remove `churn` random live handles...
 	for _k: int in range(churn):
 		if _handles.is_empty():
 			break
 		var pick: int = _rng.randi_range(0, _handles.size() - 1)
-		var h: int = _handles[pick]
+		_pool.remove(_handles[pick])
 		_handles.remove_at(pick)
-		_pool.remove(h)
-	# ...then re-append the same number from random scatter entries, keeping the count stable.
 	for _k: int in range(churn):
 		if _scatter.is_empty():
 			break
@@ -146,8 +167,6 @@ func _stress_tick() -> void:
 
 # ── tint ────────────────────────────────────────────────────────────────────────
 
-## A distinct, repeatable tint per instance: palette colour when the species has one (+ HSV jitter),
-## otherwise a hue ramp so distinctness is visible during the colour test.
 func _tint_for(species: VegetationSpecies, i: int) -> Color:
 	var base: Color
 	if not species.tint_palette.is_empty():
@@ -166,11 +185,11 @@ func _tint_for(species: VegetationSpecies, i: int) -> Color:
 # ── scene furniture + UI ────────────────────────────────────────────────────────
 
 func _add_camera() -> void:
-	var center_x: float = float(SPECIES_PATHS.size() - 1) * BAND_SPACING * 0.5
-	var cam: Camera3D = Camera3D.new()
-	cam.position = Vector3(center_x, 26.0, 64.0)
-	add_child(cam)
-	cam.look_at(Vector3(center_x, 2.0, 0.0), Vector3.UP)
+	_cam = Camera3D.new()
+	_cam.position = Vector3(REGION * 0.5, 35.0, 80.0)  # south of the field, looking in
+	_cam.rotation_degrees = Vector3(-32.0, 0.0, 0.0)
+	_cam.far = 2000.0
+	add_child(_cam)
 
 
 func _add_light() -> void:
@@ -182,15 +201,15 @@ func _add_light() -> void:
 func _add_ui() -> void:
 	var layer: CanvasLayer = CanvasLayer.new()
 	add_child(layer)
-	_info_label = Label.new()
-	_info_label.position = Vector2(16.0, 12.0)
-	_info_label.text = "[1]=A STD_VERTEX   [2]=B SHADER_COLOR   [3]=C SHADER_CUSTOM   [Space]=toggle swap-remove stress\nPASS for a channel = instances render as DISTINCT colours.   FAIL = all one colour / white / black."
-	layer.add_child(_info_label)
+	var info: Label = Label.new()
+	info.position = Vector2(16.0, 12.0)
+	info.text = "Move: W/A/S/D + Q/E (fly away → distant cell-buckets stop rendering)   |   [1/2/3]=tint A/B/C   [C]=cycle cell size   [Space]=swap-remove stress"
+	layer.add_child(info)
 	_read_label = Label.new()
-	_read_label.position = Vector2(16.0, 64.0)
+	_read_label.position = Vector2(16.0, 40.0)
 	layer.add_child(_read_label)
 	var decomp_label: Label = Label.new()
-	decomp_label.position = Vector2(16.0, 112.0)
+	decomp_label.position = Vector2(16.0, 108.0)
 	decomp_label.text = "GLB → single mesh (baker):\n" + _decomp
 	layer.add_child(decomp_label)
 
@@ -198,7 +217,11 @@ func _add_ui() -> void:
 func _update_readout() -> void:
 	if _read_label == null or _pool == null:
 		return
-	_read_label.text = "Channel: %s\nInstances: %d  /  Buckets (draw calls): %d   |   Stress: %s   |   %s" % [
+	var vis: Dictionary = _pool.count_visible(_cam.global_position)
+	var p: Vector3 = _cam.global_position
+	_read_label.text = "Channel: %s\nCell size: %d m   |   Cam: (%d, %d, %d)\nBuckets: %d total / %d visible (draw-call sources)\nInstances: %d total / %d visible   |   Stress: %s   |   %s" % [
 		_pool.tint_channel.channel_name(),
-		_pool.live_count(), _pool.bucket_count(),
+		int(CELL_SIZES[_cell_idx]), int(p.x), int(p.y), int(p.z),
+		_pool.bucket_count(), int(vis.buckets),
+		_pool.live_count(), int(vis.instances),
 		"ON" if _stress else "off", _status]

@@ -8,6 +8,7 @@ profile_name = "Performance"
 tree_gen_mode = 0
 promotion_radius = 20.0
 interaction_range = 2.5
+spatial_cell_size = 96.0
 lod_distances = PackedFloat32Array(40, 100)
 seed_pool_size_by_lod = PackedInt32Array(1, 1, 2)
 background_density_mult = 0.7
