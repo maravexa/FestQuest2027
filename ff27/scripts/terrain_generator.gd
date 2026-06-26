@@ -101,6 +101,12 @@ var _territory_mask: PackedInt32Array = PackedInt32Array()
 var _territory_overlay: MeshInstance3D = null
 var _territory_overlay_material: StandardMaterial3D = null
 
+## When false the perimeter boundary walls are skipped. The island map sets this (in its scene) so
+## it opens onto the endless ocean instead of being boxed in — the player can swim or sail off the
+## mesh edge and the water surface still holds them afloat (it extends past the mesh, clamped to the
+## deep edge). Every other finite map leaves this true and stays enclosed.
+@export var enclose_world: bool = true
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
@@ -327,6 +333,8 @@ func _grid_coords(x: float, z: float) -> Vector2:
 ## Each wall spans from below the lowest cell to above the tallest peak (plus
 ## player headroom), so the now HEIGHT_SCALE-exaggerated terrain stays enclosed.
 func _add_boundary_walls() -> void:
+	if not enclose_world:
+		return
 	var bottom: float = -5.0
 	var top: float = ZoneData.get_max_elevation() + 30.0  # tallest peak + headroom
 	var h: float = top - bottom    # wall height spanning the full elevation range

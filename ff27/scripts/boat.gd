@@ -69,9 +69,9 @@ func _setup_model() -> void:
 		_build_fallback()
 		return
 	hull.name = "Hull"
-	# The Empire Icon hulls are modelled facing +Z (Godot's look_at forward is -Z), so spin them 180°
-	# so the bow leads the rider's heading — the same fix the RTS applies to its ships.
-	hull.rotation.y += PI
+	# The boat node yaws to the sail heading and seats the hull under the rider, so the hull's
+	# modelled bow (+Z) already leads that heading with no extra spin. An earlier 180° flip here
+	# pointed the bow BACKWARDS while sailing forward, so it has been removed.
 	add_child(hull)
 
 
@@ -112,10 +112,12 @@ func _build_interaction_area() -> void:
 	area.collision_mask = 1   # detect the player (CharacterBody3D on layer 1)
 	var shape: CollisionShape3D = CollisionShape3D.new()
 	var sphere: SphereShape3D = SphereShape3D.new()
-	# Generous, so the player can board from the adjacent dock as well as from the water.
-	sphere.radius = 5.0
+	# Generous, so the player can board from the adjacent dock as well as from the water. Scaled with
+	# the hull so the 5× ships are still boardable from the (also 5×) pier without overlapping their
+	# neighbours' triggers. Centred near the deck so it reaches both the raised pier and the water.
+	sphere.radius = maxf(5.0, _length * 0.45)
 	shape.shape = sphere
-	shape.position = Vector3(0.0, 1.0, 0.0)
+	shape.position = Vector3(0.0, deck_height, 0.0)
 	area.add_child(shape)
 	add_child(area)
 	area.body_entered.connect(_on_body_entered)

@@ -22,8 +22,22 @@ const GROUND_CLEARANCE: float = 2.5
 ## lands beside the portal rather than back inside its trigger.
 const RETURN_MARKER_OFFSET: float = 10.0
 
+## One tropical, sunny-blue fog for the WHOLE island — DayNightCycle.refresh_zone_fog reads this and
+## applies it to every biome (overriding the per-territory zone profiles), so the sea haze reads the
+## same from the volcano to the lagoon and blends the endless ocean into the horizon. The tint is
+## multiplied into the day/night phase fog colour; the density keeps the haze far enough to sail
+## under yet near enough to hide the far edge of the endless sea.
+const FOG_TINT: Color = Color(0.6, 1.0, 1.65)
+const FOG_DENSITY_SCALE: float = 0.7
+
 var _seed_value: int = 0
 var _portal_points: Array[Vector3] = []
+
+
+## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this; returning a non-empty
+## dictionary makes every biome on this map share one fog.
+func fog_override() -> Dictionary:
+	return {"tint": FOG_TINT, "density": FOG_DENSITY_SCALE}
 
 
 func _enter_tree() -> void:

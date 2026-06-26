@@ -25,15 +25,25 @@ class_name IslandMapGenerator
 
 
 # ── Sea & radial geometry (world units; world is WORLD_SIZE square, origin NW corner) ──
+## Vertical exaggeration for the whole island. Every HEIGHT (plateau, volcano, hills, lagoon,
+## fort rise, shore, seabed, islets) is this multiple of its base value, so the island towers
+## over the sea five times taller than before. Horizontal radii are deliberately NOT scaled —
+## the island already fills the shared WORLD_SIZE box; the surrounding endless ocean (see
+## IslandStructures._build_endless_ocean) is what makes it read as a vast landmass at sea.
+const VSCALE: float = 5.0
 const SEA_LEVEL: float = 0.0
 ## How far above the sea a vertex must sit to count as dry land (the wet-sand band below this
 ## is ocean territory, so the shoreline floods cleanly with no gap at the waterline).
-const SHORE_MARGIN: float = 1.5
+const SHORE_MARGIN: float = 1.5 * VSCALE
+## Vegetation only roots above this height (a little above the wet-sand band): nothing grows at
+## or below the waterline, so the bilinear mask can't bleed a palm onto the submerged shelf and
+## leave it "floating" in the sea. See _compose_veg.
+const VEG_DRY_MIN: float = SHORE_MARGIN + 0.5 * VSCALE
 ## The island interior's ground level; the quadrant biomes deform up/down from here.
-const PLATEAU_H: float = 14.0
+const PLATEAU_H: float = 14.0 * VSCALE
 ## Height at the waterline edge of the beach ramp.
-const SHORE_EDGE_H: float = 1.0
-const OCEAN_FLOOR: float = -55.0
+const SHORE_EDGE_H: float = 1.0 * VSCALE
+const OCEAN_FLOOR: float = -55.0 * VSCALE
 ## Radius (from world centre) where the perimeter beach ring begins (inside = a quadrant biome).
 const R_BEACH_INNER: float = 380.0
 ## Approximate waterline radius (the beach ramps down to the sea here).
@@ -49,26 +59,27 @@ const CENTROID_R: float = 210.0
 ## Amplitude of the low-frequency coastline warp (makes the shore irregular, not a circle).
 const COAST_WARP: float = 38.0
 
-# ── Per-quadrant shaping ──────────────────────────────────────────────────────────────
+# ── Per-quadrant shaping (radii are horizontal — unscaled; heights carry VSCALE) ────────
 const VOLC_RADIUS: float = 220.0
 const CRATER_R: float = 55.0
-const VOLC_RIM_H: float = 200.0
-const CRATER_DEPTH: float = 70.0
+const VOLC_RIM_H: float = 200.0 * VSCALE
+const CRATER_DEPTH: float = 70.0 * VSCALE
 ## Above this height a volcano vertex is bare rock (no palms/shrubs).
-const VOLC_VEG_MAX_H: float = 120.0
+const VOLC_VEG_MAX_H: float = 120.0 * VSCALE
 const HILLS_RADIUS: float = 235.0
-const HILLS_AMP: float = 55.0
+const HILLS_AMP: float = 55.0 * VSCALE
 const LAGOON_RADIUS: float = 175.0
-const LAGOON_DEPTH: float = 34.0
+const LAGOON_DEPTH: float = 34.0 * VSCALE
 const FORT_RADIUS: float = 120.0
-const FORT_RISE: float = 10.0
+const FORT_RISE: float = 10.0 * VSCALE
 ## Vegetation is cleared inside this radius of the fort centroid so palms don't grow through it.
-const FORT_CLEAR_R: float = 46.0
+## Sized to clear the (now 5×) fort footprint — see IslandStructures.
+const FORT_CLEAR_R: float = 130.0
 
 # ── Scattered islets (the boat-only dungeon islands) ──────────────────────────────────
 const ISLE_MIN: int = 4
 const ISLE_VAR: int = 3            # count = ISLE_MIN .. ISLE_MIN + ISLE_VAR - 1
-const ISLE_H: float = 5.0
+const ISLE_H: float = 5.0 * VSCALE
 const ISLE_R_MIN: float = 38.0
 const ISLE_R_MAX: float = 52.0
 const ISLE_RING_MIN: float = 540.0
@@ -197,6 +208,13 @@ static func island_portal_points(seed_value: int, def: MapDefinition) -> Array[V
 ## The fort's centre (the keep), seated on its inland mound.
 static func fort_point(seed_value: int, def: MapDefinition) -> Vector3:
 	var c: Vector2 = _centroid(seed_value, FORT_SECTOR)
+	return Vector3(c.x, surface_height(seed_value, def, c.x, c.y), c.y)
+
+
+## The hills quadrant's centre, seated on the rolling green relief — the inland end of the dock's
+## hills walkway (see IslandStructures).
+static func hills_point(seed_value: int, def: MapDefinition) -> Vector3:
+	var c: Vector2 = _centroid(seed_value, HILLS_SECTOR)
 	return Vector3(c.x, surface_height(seed_value, def, c.x, c.y), c.y)
 
 
@@ -357,6 +375,13 @@ static func _biome_base_color(territory: int) -> Color:
 # ── Internal: vegetation mask (palms + shrubs only) ───────────────────────────────────
 
 static func _compose_veg(p: Vector2, h: float, territory: int, fort_c: Vector2, veg: FastNoiseLite) -> float:
+	# Solid-ground gate: nothing roots at or below the waterline. The per-vertex territory mask
+	# already keeps OCEAN/LAGOON clear, but the bilinear vegetation mask bleeds across the shore
+	# vertices, so without this a palm could spawn on the wet shelf just below the surface and
+	# read as "floating in the ocean". Keeping vegetation a little above the wet-sand band pins
+	# every plant to dry land.
+	if h < SEA_LEVEL + VEG_DRY_MIN:
+		return 0.0
 	var base: float = 0.0
 	match territory:
 		ZoneData.Territory.HILLS:
