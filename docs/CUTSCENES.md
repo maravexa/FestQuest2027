@@ -39,6 +39,13 @@ Title screen → **Cutscene Editor** (right column, dev tools). It opens as an o
 - **Save to Core** writes `res://shared/data/cutscenes/<id>.tres` via `ResourceSaver` (same pattern
   as the Card / Theme editors; read-only in exported builds → surfaces a status message).
 
+The **background** and the **2D portrait** image fields' Browse button opens the in-game **asset
+loader** (the shared `AssetPickerGrid` scoped to `AssetType.IMAGE` — a lazy thumbnail selection grid of
+every 2D image in the project, with the catalog's Source / Category / Search filter bar, mirroring the
+profile-picture picker), **not** the OS file dialog. Clicking a thumbnail loads that image (its res://
+path → `Texture2D`) and assigns it. The **3D portrait model** and **music** fields still use a filtered
+`res://` file picker (those aren't 2D images).
+
 The **advance mode** toggle is the manual-vs-timer switch: *Manual* shows a Next button (click /
 Space / Enter also advance); *Timer* hides Next and auto-advances each beat after its text finishes
 revealing (per-beat `hold_seconds`, else the cutscene `default_beat_seconds`). Skip (Esc / button)
