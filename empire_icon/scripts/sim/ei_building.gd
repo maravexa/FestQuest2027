@@ -1048,7 +1048,7 @@ func _refresh_world_progress() -> void:
 		color = EIRadialProgress.COLOR_PRODUCTION
 		center = str(_queue.size())
 	elif _farm_cycle_active():
-		frac = clampf(_food_cycle / def.harvest_interval, 0.0, 1.0)
+		frac = clampf(_food_cycle / maxf(_effective_harvest_interval(), 0.0001), 0.0, 1.0)
 		color = EIRadialProgress.COLOR_HARVEST
 
 	if frac < 0.0:
@@ -1140,21 +1140,48 @@ func _fire_one_projectile() -> bool:
 	return true
 
 
-## Farm: fill a 60 s timer (a circular bar over the farm) only while villagers are garrisoned, then
-## harvest food_per_harvest food PER garrisoned villager. The ring hides when the farm is empty.
+## Farm: fill the harvest timer (a circular bar over the farm) only while villagers are garrisoned, then
+## harvest food PER garrisoned villager, scaled by the farm's LEVEL (10/unit at L1, +2/unit per level),
+## plus any flat FARM_FOOD_BONUS research. The cycle length shortens with FARM_CYCLE_SPEED research. The
+## ring hides when the farm is empty.
 func _tick_farm_production(delta: float) -> void:
 	var count: int = garrisoned.size()
-	if count <= 0 or def.harvest_interval <= 0.0:
+	var interval: float = _effective_harvest_interval()
+	if count <= 0 or interval <= 0.0:
 		return  # the green harvest donut hides itself (no garrison) via _refresh_world_progress
 	_food_cycle += delta
-	if _food_cycle >= def.harvest_interval:
+	if _food_cycle >= interval:
 		_food_cycle = 0.0
-		var amount: int = def.food_per_harvest * count
+		var per_unit: int = def.food_per_harvest + EILibrary.FARM_FOOD_PER_UNIT_PER_LEVEL * maxi(level - 1, 0)
+		var amount: int = per_unit * count + _farm_food_research_bonus()
 		if world != null and world.has_method("deposit"):
 			world.deposit(faction, EILibrary.ResourceKind.FOOD, amount)
 		if world != null and world.has_method("spawn_floating_text"):
 			world.spawn_floating_text(global_position + Vector3(0.0, _model_height + 1.0, 0.0),
 				"+%d Food" % amount, EILibrary.RESOURCE_COLORS.get(EILibrary.ResourceKind.FOOD, Color.WHITE))
+
+
+## This building's owning faction state (research aggregates, economy), or null.
+func _faction_state():
+	if world == null or not world.has_method("faction_state"):
+		return null
+	return world.faction_state(faction)
+
+
+## The farm's harvest-cycle length after FARM_CYCLE_SPEED research (Guild Planting shortens it ×0.8).
+## Falls back to the authored interval when there is no faction state / research.
+func _effective_harvest_interval() -> float:
+	if def == null:
+		return 0.0
+	var fs = _faction_state()
+	var mult: float = fs.farm_cycle_mult() if fs != null else 1.0
+	return def.harvest_interval * mult
+
+
+## Flat food added to each farm harvest by completed FARM_FOOD_BONUS research (0 with none).
+func _farm_food_research_bonus() -> int:
+	var fs = _faction_state()
+	return fs.farm_food_bonus() if fs != null else 0
 
 
 func _spawn_produced(entry: Dictionary) -> void:

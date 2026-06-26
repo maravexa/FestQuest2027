@@ -63,6 +63,9 @@ var armor: int = 0
 var carry_capacity: int = EILibrary.CARRY_CAPACITY
 var gather_rate: float = EILibrary.GATHER_RATE
 var build_rate: float = 1.0
+## Extra garrison slots granted by GARRISON_CAPACITY research (ships only) — added on top of the ship
+## def's base capacity in garrison_capacity() (Storage Deck).
+var garrison_capacity_bonus: int = 0
 ## Combat keywords granted by research (stored for inspection; combat consumption is a follow-up).
 var granted_keywords: Array[StringName] = []
 # Base stats captured after setup, before any research buff is applied.
@@ -77,6 +80,9 @@ var _base_build_rate: float = 1.0
 ## Fishing rate baseline (ships only; 0 for land units). The GATHER_RATE research buff scales this too,
 ## so "gather rate +X / ×N" speeds up fishing boats — the EI-specific units players asked to be buffable.
 var _base_fish_rate: float = 0.0
+## Fishing-hold baseline (ships only; 0 for land units). FISH_CAPACITY research (Cargo Nets / Storage
+## Deck) raises the effective fish_capacity from this base.
+var _base_fish_capacity: int = 0
 ## The active research effects last applied to this unit (cached so a level-up can recompute stats from
 ## base × research × level without the faction state re-supplying them).
 var _active_effects: Array = []
@@ -618,6 +624,7 @@ func _capture_base_stats() -> void:
 	_base_gather_rate = gather_rate
 	_base_build_rate = build_rate
 	_base_fish_rate = fish_rate
+	_base_fish_capacity = fish_capacity
 
 
 ## Recompute effective stats from the base values plus the supplied research effects (those whose scope
@@ -658,6 +665,10 @@ func apply_research_buffs(effects: Array) -> void:
 	# (no-op for land units, whose base fish rate is 0).
 	fish_rate = _buffed_float(_base_fish_rate, add, mul, &"gather", 0.0)
 	build_rate = _buffed_float(_base_build_rate, add, mul, &"build", 0.0)
+	# Dock ship research: fishing-hold size (Cargo Nets / Storage Deck) and extra garrison slots (Storage
+	# Deck). Both are scoped to the ships, so land units (base fish cap 0, no garrison channel) are unaffected.
+	fish_capacity = _buffed_int(_base_fish_capacity, add, mul, &"fish_cap", 0)
+	garrison_capacity_bonus = maxi(int(round(add.get(&"garrison", 0.0))), 0)
 	_apply_hp_buff(add, mul)
 
 
@@ -708,6 +719,10 @@ func _research_channel(e) -> StringName:
 			return &"gather"
 		EIResearchEffect.EffectType.BUILD_SPEED:
 			return &"build"
+		EIResearchEffect.EffectType.FISH_CAPACITY:
+			return &"fish_cap"
+		EIResearchEffect.EffectType.GARRISON_CAPACITY:
+			return &"garrison"
 		EIResearchEffect.EffectType.GRANT_KEYWORD:
 			return &"keyword"
 		_:
@@ -883,7 +898,7 @@ func can_garrison(unit) -> bool:
 		return false  # ships don't board ships
 	if unit.faction != faction or not unit.is_alive() or unit.garrisoned:
 		return false
-	return hosted.size() < ship_def.garrison_capacity
+	return hosted.size() < garrison_capacity()
 
 
 func garrison(unit) -> bool:
@@ -903,7 +918,7 @@ func garrison_count() -> int:
 
 
 func garrison_capacity() -> int:
-	return ship_def.garrison_capacity if ship_def != null else 0
+	return (ship_def.garrison_capacity + garrison_capacity_bonus) if ship_def != null else 0
 
 
 ## Release ONE boarded unit (player ungarrison from the ship popup). Returns true on success.
@@ -1151,7 +1166,8 @@ func _tick_gather(delta: float) -> StringName:
 		return &""
 	# Harvest into the per-kind load (mixing kinds up to CARRY_CAPACITY TOTAL). Only take as much as
 	# there is room for, so the node isn't depleted past what the worker can actually carry off.
-	var room: float = float(carry_capacity) - carried_total()
+	var eff_cap: float = float(carry_capacity) * _aura_carry_mult()  # Carts DOUBLES the cap inside a camp aura
+	var room: float = eff_cap - carried_total()
 	if room <= 0.0:
 		state = State.RETURN
 		return &""
@@ -1162,7 +1178,7 @@ func _tick_gather(delta: float) -> StringName:
 	var got: float = gather_node.harvest(minf(gather_rate * aura_mult * delta, room))
 	_add_carried(kind, got)
 	record_harvest(got)  # XP + harvest counter for resources gathered
-	if carried_total() >= float(carry_capacity):
+	if carried_total() >= eff_cap:
 		state = State.RETURN
 	return _work_action_for_kind(kind)
 
@@ -1451,13 +1467,28 @@ func _stick_to_water() -> void:
 # Movement helpers
 # ---------------------------------------------------------------------------
 
+## Move-speed multiplier from a friendly camp/CC aura covering this unit's position (Dirt/Cobblestone
+## Roads). 1.0 for ships (sea units never stand in a land camp aura) and when no aura-move research exists.
+func _aura_move_mult() -> float:
+	if is_ship or world == null or not world.has_method("aura_move_multiplier_at"):
+		return 1.0
+	return world.aura_move_multiplier_at(faction, global_position)
+
+
+## Carry-capacity multiplier from a friendly camp/CC aura covering this unit (Carts). 1.0 when none.
+func _aura_carry_mult() -> float:
+	if world == null or not world.has_method("aura_carry_multiplier_at"):
+		return 1.0
+	return world.aura_carry_multiplier_at(faction, global_position)
+
+
 ## Steer toward target on the XZ plane. Returns true once arrived.
 func _move_toward(target: Vector3, delta: float) -> bool:
 	var to := Vector3(target.x - global_position.x, 0.0, target.z - global_position.z)
 	var d: float = to.length()
 	if d <= ARRIVE_EPS:
 		return true
-	var step: float = move_speed * delta
+	var step: float = move_speed * _aura_move_mult() * delta
 	var dir := to / d
 	var move: Vector3 = dir * minf(step, d)
 	var next: Vector3 = global_position + move

@@ -28,6 +28,23 @@ var _heroes_summoned: int = 0
 ## Population-cap bonus already granted by completed POP_CAP research (so the delta is applied once).
 var _research_pop_bonus: int = 0
 
+## Cached faction-wide research aggregates (recomputed on every research completion in
+## reapply_research_all → _recompute_research_aggregates, so the per-frame consumers below read a
+## cached value instead of re-scanning the whole tree each tick):
+##   _deposit_bonus   — +N added to every deposited resource stack (Efficient Processing).
+##   _farm_food_bonus — flat food added to each farm harvest cycle (Scarecrows/Fertilizer/Root Cellar).
+##   _farm_cycle_mult — multiplier on the farm harvest interval (Guild Planting ×0.8 = a faster cycle).
+##   _aura_move_bonus — move-speed fraction a friendly camp/CC aura grants units inside it (Roads).
+##   _aura_carry_mult — carry-capacity multiplier a friendly camp/CC aura grants units inside it (Carts).
+## The two TIERED upgrades (farm food, aura move) take the MAX completed magnitude — the higher tier
+## REPLACES the lower (e.g. Root Cellar's +60 supersedes Fertilizer's +30), matching the design's
+## escalating per-level numbers rather than summing them.
+var _deposit_bonus: int = 0
+var _farm_food_bonus: int = 0
+var _farm_cycle_mult: float = 1.0
+var _aura_move_bonus: float = 0.0
+var _aura_carry_mult: float = 1.0
+
 
 func _init() -> void:
 	economy = EIEconomy.new()
@@ -328,12 +345,80 @@ func apply_research_to_unit(unit) -> void:
 ## unlocks. Connected to civ.research_changed so a completed research item takes effect immediately on
 ## the existing army. God unlocks run first (and don't need the world), so they apply even pre-spawn.
 func reapply_research_all() -> void:
+	_recompute_research_aggregates()
 	_apply_god_unlocks()
 	if world == null or not world.has_method("get_units"):
 		return
 	for u in world.get_units(faction):
 		apply_research_to_unit(u)
 	_apply_faction_wide_research()
+
+
+# ---------------------------------------------------------------------------
+# Faction-wide research aggregates (deposit / farm / camp-aura buffs)
+# ---------------------------------------------------------------------------
+# These effects aren't per-unit stat channels — they're consumed by the economy (deposit), the farm
+# building (food / cycle), and the camp aura (positional move / carry). Recompute them ONCE per research
+# completion and cache, so the per-frame consumers read a cached value instead of re-scanning the tree.
+
+## +N added to every deposited resource stack (Efficient Processing).
+func deposit_bonus() -> int:
+	return _deposit_bonus
+
+## Flat food added to each farm harvest cycle (Scarecrows/Fertilizer/Root Cellar).
+func farm_food_bonus() -> int:
+	return _farm_food_bonus
+
+## Multiplier on the farm harvest interval (Guild Planting ×0.8 → a faster cycle).
+func farm_cycle_mult() -> float:
+	return _farm_cycle_mult
+
+## Move-speed FRACTION a friendly camp/CC aura grants units standing inside it (Roads; 0 = none).
+func aura_move_bonus() -> float:
+	return _aura_move_bonus
+
+## Carry-capacity MULTIPLIER a friendly camp/CC aura grants units gathering inside it (Carts; 1 = none).
+func aura_carry_mult() -> float:
+	return _aura_carry_mult
+
+
+## Recompute the cached faction-wide aggregates from the currently-completed research items. Called from
+## reapply_research_all (wired to civ.research_changed), so it stays current as research completes. The
+## two tiered upgrades (farm food, aura move) take the MAX magnitude — the higher tier replaces the lower.
+func _recompute_research_aggregates() -> void:
+	var deposit_b: int = 0
+	var farm_food: int = 0
+	var farm_cycle: float = 1.0
+	var aura_move: float = 0.0
+	var aura_carry: float = 1.0
+	for it in EILibrary.faction_research_items(faction):
+		if it == null or not civ.is_researched(it.id):
+			continue
+		for e in it.effects:
+			if e == null:
+				continue
+			match e.effect_type:
+				EIResearchEffect.EffectType.DEPOSIT_BONUS:
+					deposit_b += int(round(e.magnitude))
+				EIResearchEffect.EffectType.FARM_FOOD_BONUS:
+					farm_food = maxi(farm_food, int(round(e.magnitude)))  # tiered: higher replaces lower
+				EIResearchEffect.EffectType.FARM_CYCLE_SPEED:
+					if e.operation == EIResearchEffect.Operation.MULTIPLY:
+						farm_cycle *= e.magnitude
+					else:
+						farm_cycle += e.magnitude
+				EIResearchEffect.EffectType.AURA_MOVE_SPEED:
+					aura_move = maxf(aura_move, e.magnitude)  # tiered: Cobblestone replaces Dirt Roads
+				EIResearchEffect.EffectType.AURA_CARRY_MULT:
+					if e.operation == EIResearchEffect.Operation.MULTIPLY:
+						aura_carry *= e.magnitude
+					else:
+						aura_carry += e.magnitude
+	_deposit_bonus = maxi(deposit_b, 0)
+	_farm_food_bonus = maxi(farm_food, 0)
+	_farm_cycle_mult = clampf(farm_cycle, 0.05, 1.0)
+	_aura_move_bonus = maxf(aura_move, 0.0)
+	_aura_carry_mult = maxf(aura_carry, 1.0)
 
 
 ## Research-gated god abilities: for every COMPLETED research item carrying an UNLOCK_GOD_ABILITY effect,
