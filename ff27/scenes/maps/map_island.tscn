@@ -11,6 +11,7 @@ display_name = "Island Map"
 
 [node name="TerrainGenerator" type="Node3D" parent="."]
 script = ExtResource("2_terrain")
+enclose_world = false
 
 [node name="WorldBuilder" type="Node3D" parent="."]
 script = ExtResource("3_worldbuilder")

@@ -147,6 +147,11 @@ func _ready() -> void:
 	_update_environment()
 	_emit_phase_if_changed()
 
+	# A uniform-fog map (the island's tropical sea haze) applies from the first frame rather than
+	# waiting for the initial territory change; per-territory maps are unaffected (no-op override).
+	if not _map_fog_override().is_empty():
+		refresh_zone_fog(-1)
+
 
 ## Resolves the directional light and world environment this cycle drives. A map may supply
 ## its own — a child WorldEnvironment / DirectionalLight3D under the active OverworldMap — for
@@ -197,6 +202,10 @@ func _on_map_changed() -> void:
 	_resolve_environment()
 	_update_sun()
 	_update_environment()
+	# Apply a uniform-fog map's override immediately on entry rather than waiting for the first
+	# territory change; per-territory maps are untouched (they keep easing on territory changes).
+	if not _map_fog_override().is_empty():
+		refresh_zone_fog(-1)
 
 
 func _physics_process(delta: float) -> void:
@@ -450,9 +459,28 @@ func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: Zo
 ## Re-reads `territory`'s fog tint + density scale from the (possibly just-edited) zone
 ## profiles and eases toward them. Called on territory changes and by the Zone tab so a
 ## fog edit applies live while the player stands in the edited territory.
+##
+## A map may force ONE uniform fog across every biome by implementing fog_override() (the
+## island map's tropical sunny-blue sea haze); when present it overrides the per-territory
+## zone profiles, so the fog reads the same from the volcano to the lagoon and the endless
+## ocean melts into the horizon.
 func refresh_zone_fog(territory: int) -> void:
+	var ov: Dictionary = _map_fog_override()
+	if not ov.is_empty():
+		_target_zone_fog_tint = ov.get("tint", Color(1, 1, 1)) as Color
+		_target_zone_fog_density_scale = float(ov.get("density", 1.0))
+		return
 	_target_zone_fog_tint = ZoneProfiles.fog_tint(territory)
 	_target_zone_fog_density_scale = ZoneProfiles.fog_density_scale(territory)
+
+
+## The active map's uniform-fog override ({tint, density}), or an empty Dictionary when the
+## map drives fog per-territory (every map but the island).
+func _map_fog_override() -> Dictionary:
+	var map: Node = MapContext.instance.active_map if MapContext.instance else null
+	if map and map.has_method("fog_override"):
+		return map.fog_override()
+	return {}
 
 
 ## Recursively find a child node of a specific class.
