@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ClothingPalette" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/clothing_palette.gd" id="1_rh2lr"]
+
+[resource]
+script = ExtResource("1_rh2lr")
+id = &"turtleneck_halter_wine"
+display_name = "Turtleneck Halter Wine"
+main = Color(0.6901701, 1, 0.68235296, 1)

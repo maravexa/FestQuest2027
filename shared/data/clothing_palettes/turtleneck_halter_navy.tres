@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ClothingPalette" format=3]
+
+[ext_resource type="Script" path="res://plugin_api/character/clothing_palette.gd" id="1_vvq0q"]
+
+[resource]
+script = ExtResource("1_vvq0q")
+id = &"turtleneck_halter_navy"
+display_name = "Turtleneck Halter Navy"
+main = Color(0, 0.13218221, 0.33333334, 1)

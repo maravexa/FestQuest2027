@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="OutfitDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/outfit_definition.gd" id="1_waeox"]
+
+[resource]
+script = ExtResource("1_waeox")
+id = &"light_mage_tunic_green"
+display_name = "Light Mage Tunic Green"
+parts = Array[String](["res://shared/data/outfits/items/mh_wdg_mycenaean_tunic.glb"])
+hides = 0
