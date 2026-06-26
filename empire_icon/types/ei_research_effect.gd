@@ -34,6 +34,15 @@ enum EffectType {
 	BUILD_SPEED = 16,    ## construction/repair labour rate
 	UNLOCK_GOD_ABILITY = 17, ## research-gate a god ability — unlocks the slot sourced from this item's
 	                         ## SPECIAL card (item.source_card_id). Faction-wide, no magnitude/scope.
+	FISH_CAPACITY = 18,  ## fishing hold size of a fishing ship (per-unit; scope to the dock ships)
+	GARRISON_CAPACITY = 19, ## how many units a ship may garrison (per-unit; scope to the dock ships)
+	DEPOSIT_BONUS = 20,  ## +N to every deposited resource stack (faction-wide; ignores scope)
+	FARM_FOOD_BONUS = 21, ## +N food added to each farm harvest cycle (faction-wide; ignores scope)
+	FARM_CYCLE_SPEED = 22, ## scale the farm harvest interval (faction-wide; ×<1 = a faster cycle)
+	AURA_MOVE_SPEED = 23, ## a camp's aura grants move speed to friendly units inside it (faction-wide,
+	                      ## applied positionally — only while a unit stands in a friendly camp/CC aura)
+	AURA_CARRY_MULT = 24, ## a camp's aura scales carry capacity for friendly units inside it (faction-wide,
+	                      ## positional — only while gathering inside a friendly camp/CC aura)
 }
 
 ## How the magnitude is combined with the base value.
@@ -86,6 +95,13 @@ const TYPE_NAMES: Dictionary = {
 	EffectType.POP_CAP: "Population cap",
 	EffectType.BUILD_SPEED: "Build speed",
 	EffectType.UNLOCK_GOD_ABILITY: "Unlock god ability",
+	EffectType.FISH_CAPACITY: "Fishing capacity",
+	EffectType.GARRISON_CAPACITY: "Garrison capacity",
+	EffectType.DEPOSIT_BONUS: "Deposit bonus",
+	EffectType.FARM_FOOD_BONUS: "Farm food / cycle",
+	EffectType.FARM_CYCLE_SPEED: "Farm cycle speed",
+	EffectType.AURA_MOVE_SPEED: "Aura move speed",
+	EffectType.AURA_CARRY_MULT: "Aura carry capacity",
 }
 
 const OP_NAMES: Dictionary = {
@@ -110,10 +126,14 @@ static func type_needs_keyword(t: int) -> bool:
 	return t == EffectType.GRANT_KEYWORD
 
 
-## True when this effect type is faction-wide (POP_CAP / UNLOCK_GOD_ABILITY) and ignores the per-unit
-## target scope.
+## True when this effect type is faction-wide (POP_CAP / UNLOCK_GOD_ABILITY, the deposit / farm aggregates,
+## and the camp aura buffs) and ignores the per-unit target scope. The aura buffs are faction-wide in the
+## sense that scope doesn't pick units — they apply positionally to whoever stands in a friendly aura.
 static func type_is_faction_wide(t: int) -> bool:
-	return t == EffectType.POP_CAP or t == EffectType.UNLOCK_GOD_ABILITY
+	return t == EffectType.POP_CAP or t == EffectType.UNLOCK_GOD_ABILITY \
+		or t == EffectType.DEPOSIT_BONUS or t == EffectType.FARM_FOOD_BONUS \
+		or t == EffectType.FARM_CYCLE_SPEED or t == EffectType.AURA_MOVE_SPEED \
+		or t == EffectType.AURA_CARRY_MULT
 
 
 ## True when this effect type carries an Add/Multiply magnitude. Presence-only effects (a keyword grant,

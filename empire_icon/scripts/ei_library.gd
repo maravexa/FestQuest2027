@@ -604,7 +604,15 @@ const ALL_RESOURCES: Array[int] = [ResourceKind.FOOD, ResourceKind.WOOD, Resourc
 
 ## Farm harvest cycle: a slow timer (a circular bar fills over the farm), then a bulk harvest.
 const FARM_HARVEST_INTERVAL: float = 60.0
-const FARM_FOOD_PER_HARVEST: int = 25
+## Food a farm yields PER garrisoned villager each cycle at farm LEVEL 1, plus the per-level increment
+## (so level L gives FARM_FOOD_PER_UNIT_BASE + FARM_FOOD_PER_UNIT_PER_LEVEL·(L-1) food/unit). With the
+## 5-villager garrison cap a level-1 farm tops out at 50 food/cycle, a level-4 farm at 80.
+const FARM_FOOD_PER_UNIT_BASE: int = 10
+const FARM_FOOD_PER_UNIT_PER_LEVEL: int = 2
+
+## The three dock-built water units. Used to SCOPE ship research buffs (Improved Sails / Strong Frame /
+## Cargo Nets / Storage Deck) to ships only — ships have no card, so research targets them by ship id.
+const SHIP_IDS: Array[StringName] = [&"light_boat", &"transport_ship", &"war_ship"]
 
 ## Seconds for a single gear (tech) node to finish researching (no longer instant).
 const RESEARCH_SECONDS: float = 20.0
@@ -766,7 +774,8 @@ static func _default_building_defs() -> Array[EIBuildingDef]:
 	out.append(outpost)
 
 	# Farm — garrison up to five villagers; harvests on a slow 60 s cycle (a circular timer fills
-	# over the building), yielding FARM_FOOD_PER_HARVEST food per garrisoned villager each cycle.
+	# over the building), yielding food_per_harvest + FARM_FOOD_PER_UNIT_PER_LEVEL·(level-1) food per
+	# garrisoned villager each cycle (10/unit at L1, +2/unit per farm level), plus any FARM_FOOD_BONUS research.
 	var farm := EIBuildingDef.new()
 	farm.id = &"farm"
 	farm.display_name = "Farm"
@@ -780,7 +789,7 @@ static func _default_building_defs() -> Array[EIBuildingDef]:
 	farm.garrison_kind = EIBuildingDef.Garrison.VILLAGER
 	farm.garrison_capacity = 5
 	farm.harvest_interval = FARM_HARVEST_INTERVAL
-	farm.food_per_harvest = FARM_FOOD_PER_HARVEST
+	farm.food_per_harvest = FARM_FOOD_PER_UNIT_BASE  # base food/garrisoned-villager at L1 (scales per level)
 	out.append(farm)
 
 	# House (formerly "Tent") — raises the population cap. Its data id stays &"tent" (the model paths

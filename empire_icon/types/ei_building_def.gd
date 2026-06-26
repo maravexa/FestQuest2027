@@ -67,5 +67,6 @@ enum Garrison { NONE = 0, FIGHTER = 1, VILLAGER = 2 }
 # --- Farm harvest cycle -----------------------------------------------------
 ## Seconds between farm harvests. The farm fills a circular timer over this long, then harvests.
 @export var harvest_interval: float = 0.0
-## Food yielded at each harvest PER garrisoned villager (0 = not a farm).
+## Food yielded at each harvest PER garrisoned villager at farm LEVEL 1 (0 = not a farm). The farm adds
+## EILibrary.FARM_FOOD_PER_UNIT_PER_LEVEL per level above 1 (see EIBuilding._tick_farm_production).
 @export var food_per_harvest: int = 0

@@ -187,7 +187,7 @@ remainder a drop-off can't take (a dock only takes food) keeps returning until i
 | **Barracks** (per-faction name) | summons **fighters**: each holds the guild's **three Odd minions**, gated by barracks level (Lv1 = 1 unit unlocked → Lv3 = all three). Upgradeable. Click it to open its summon/upgrade popup |
 | **Camp** (per-faction name) | one consolidated resource drop-off near a cluster (accepts all four resources) |
 | **Outpost** (per-faction name) | garrison up to **5 fighters**; fires one ranged homing projectile/sec **per garrisoned fighter** (DPS scales with the count). Garrisoned fighters are invulnerable until the outpost falls, then they spill back out |
-| **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits **25 food per garrisoned villager** |
+| **Farm** | garrison up to **5 villagers** (villagers only); harvests on a slow **60 s cycle** — a **circular timer** fills over the farm, then it deposits food **per garrisoned villager scaled by the farm's LEVEL** (**10/unit at L1, +2/unit per level** → 10/12/14/16, so a level-1 farm tops out at 50 food/cycle and a level-4 farm at 80), **plus** any flat `FARM_FOOD_BONUS` research. The cycle length shortens with `FARM_CYCLE_SPEED` research (Guild Planting ×0.8). |
 | **House** | raises the population cap by `pop_provided` (5) — and grants **another +5 per level-up**, so a levelled house is worth 5 × its level. (Data id stays `&"tent"`; only the display name is "House".) |
 | **Dock** | shoreline ship yard — buildable **only on a coast** (straddling land + water), seated just **above the waterline** (raised out of the water, not submerged); produces the three water units; accepts **Food** so fishing boats deposit their catch |
 
@@ -856,7 +856,9 @@ description, an optional resource **cost** (blank → the level's `gear_research
 Each **buff** (`EIResearchEffect`, `empire_icon/types/ei_research_effect.gd`) is fully drop-down driven:
 - **Effect** — `EffectType` (attack / melee / ranged / spell damage, max HP, defense, move speed, attack
   range/speed, **carry weight**, gather rate, **element damage**, element resistance, **grant keyword**,
-  vision range, population cap, build speed, **unlock god ability**). The `UNLOCK_GOD_ABILITY` effect is
+  vision range, population cap, build speed, **unlock god ability**, and the building-tree effects: **fishing
+  capacity** + **garrison capacity** (per-unit, ship-scoped), and the faction-wide **deposit bonus**, **farm
+  food / cycle**, and **aura move speed** + **aura carry capacity**). The `UNLOCK_GOD_ABILITY` effect is
   presence-only (no operation/amount/scope) and faction-wide: researching the item reveals the god
   ability sourced from the item's SPECIAL card (`item.source_card_id`) — see "God abilities".
 - **Operation** — `ADD (+)` or `MULTIPLY (×)`, with an **Amount** (so "carry weight +5" and "storm
@@ -892,17 +894,32 @@ No guild ships hand-authored research, so the layer carries a **generic, faction
 (`EIResearchTemplate`, `empire_icon/scripts/ei_research_template.gd`): modest per-tier **CUSTOM** buff
 nodes on the **Command Center** (Field Rations → pop cap, Foraging Tools → gather, Hardened Hides → HP,
 Pack Mules → carry, Honed Edges → attack, Forced March → move, Veteran Drill → armor, Master Engineers →
-build speed) and the **Barracks** (Sharpened Blades / Marksmanship / Siege Training). It carries **no
-`UNLOCK_GOD_ABILITY` nodes**, so a faction on the template keeps the **legacy** per-civ-tier god-ability
-reveal rather than flipping to research-gated.
+build speed) and the **Barracks** (Sharpened Blades / Marksmanship / Siege Training), **plus three
+building tech trees** with linear **L1→L2→L3→L4 prerequisite chains** (each node requires the one above,
+all in column 0 so they read as a single vertical line):
+
+| Tree | L1 | L2 | L3 | L4 |
+|---|---|---|---|---|
+| **Docks** (ship-scoped) | Improved Sails — ships move ×1.1 | Cargo Nets — fishing hold +5 | Strong Frame — ship HP ×1.15 | Storage Deck — fishing +5 & garrison +5 |
+| **Camp** | Dirt Roads — aura +5% move | Cobblestone Roads — aura +10% move | Efficient Processing — deposits +1/stack | Carts — aura ×2 carry |
+| **Farm** | Scarecrows — +10 food/cycle | Fertilizer — +30 food/cycle | Root Cellar — +60 food/cycle | Guild Planting — cycle ×0.8 time |
+
+The two **tiered upgrades** (the Roads aura-move pair, the Scarecrows/Fertilizer/Root-Cellar food trio)
+**REPLACE** the lower tier rather than summing — the faction takes the **MAX** completed magnitude
+(`EIFactionState._recompute_research_aggregates`). The template carries **no `UNLOCK_GOD_ABILITY` nodes**,
+so a faction on it keeps the **legacy** per-civ-tier god-ability reveal rather than flipping to
+research-gated.
 
 The template is exposed two ways:
 
 - **Runtime fallback.** `EILibrary._load_faction_defs()` **bakes an independent deep copy** of the
-  template into every faction whose own `research_items` is empty (the six guilds included), so the
-  in-match research popup, the AI's research loop, and the level-up gate are never empty. Authored
-  factions (non-empty research) are untouched. Because each gets its **own** copy, editing one faction's
-  tree never mutates another's or the template's.
+  template into every faction whose own `research_items` is empty (now **all six guilds** — their former
+  auto-populated `data/factions/<guild>.tres` overrides were **deleted** so they inherit the canonical
+  default; the five legit guild defs were byte-identical to the code-default identity anyway, and the
+  `imperial_legion.tres` one was a self-labeled "(Example)"). So the in-match research popup, the AI's
+  research loop, and the level-up gate are never empty, and the new trees appear in real skirmishes.
+  Because each faction gets its **own** copy, editing one faction's tree never mutates another's or the
+  template's. (An authored guild override re-added later would once again take precedence.)
 - **Its own "faction" in the editors.** The template is a sentinel faction id (`EILibrary.TEMPLATE_FACTION`,
   saved as `data/factions/template.tres`) listed **first** in both editors' Faction dropdown as **"Default
   Template"** — select it to view/edit the canonical default and **Save to Core** to persist it.
@@ -971,10 +988,21 @@ HP fraction), filtered by the effect's scope (all / specific card ids / unit tie
 attack element matches), **MAX_HP**, **DEFENSE** (armor subtracted in `EIUnit.take_hit`, never below 1),
 **MOVE_SPEED**, **ATTACK_RANGE**, **CARRY_CAPACITY** + **GATHER_RATE** (used in `_tick_gather` — and the
 same GATHER channel scales a fishing boat's `fish_rate`, so a "gather rate" buff speeds fishing),
-**BUILD_SPEED** (scales `_tick_build` labour/repair), and **POP_CAP** (faction-wide, applied to the
-economy as a delta). **Ships** (no card `definition`) are buffable too: `apply_research_buffs` runs on
+**BUILD_SPEED** (scales `_tick_build` labour/repair), **POP_CAP** (faction-wide, applied to the
+economy as a delta), and the **ship-scoped** **FISH_CAPACITY** (`fish_capacity`, the fishing hold) +
+**GARRISON_CAPACITY** (`garrison_capacity_bonus`, extra board slots — read by `EIUnit.garrison_capacity()`
+and `can_garrison`). **Ships** (no card `definition`) are buffable too: `apply_research_buffs` runs on
 them like any unit, and `_research_effect_targets_me` answers SPECIFIC_UNITS by the ship's `ship_def.id`
-(ALL_UNITS includes them; BY_RARITY never does). `ELEMENT_RESIST` / `VISION_RANGE` / `ATTACK_SPEED` /
+(ALL_UNITS includes them; BY_RARITY never does).
+
+The **faction-wide building-tree buffs** are NOT per-unit stat channels — they're cached on
+`EIFactionState` (recomputed once per research completion in `_recompute_research_aggregates`) and read by
+their consumers: **DEPOSIT_BONUS** (`EIWorld.deposit` adds it to every deposited stack), **FARM_FOOD_BONUS**
++ **FARM_CYCLE_SPEED** (`EIBuilding._tick_farm_production` / `_effective_harvest_interval`), and the
+**positional** **AURA_MOVE_SPEED** + **AURA_CARRY_MULT** (`EIWorld.aura_move_multiplier_at` /
+`aura_carry_multiplier_at`, applied in `EIUnit._move_toward` / `_tick_gather` only while the unit stands in
+a friendly camp/CC aura — the same coverage test as `harvest_multiplier_at`). `ELEMENT_RESIST` /
+`VISION_RANGE` / `ATTACK_SPEED` /
 `GRANT_KEYWORD` are authored + scoped but stored-only at runtime (a unit has no element-resist / vision / attack-speed / keyword combat
 hook yet) — the documented next step.
 

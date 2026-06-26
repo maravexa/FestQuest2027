@@ -644,9 +644,13 @@ func economy(faction: int) -> EIEconomy:
 
 
 func deposit(faction: int, res: int, amount: int) -> void:
-	var eco: EIEconomy = economy(faction)
-	if eco != null and amount > 0:
-		eco.add(res, amount)
+	if amount <= 0:
+		return
+	var fs: EIFactionState = faction_state(faction)
+	if fs == null or fs.economy == null:
+		return
+	# Efficient Processing research (DEPOSIT_BONUS) adds a flat bonus to every deposited resource stack.
+	fs.economy.add(res, amount + fs.deposit_bonus())
 
 
 ## Harvest-speed multiplier for a `faction` unit gathering at `pos`: 1.0 normally, boosted by the
@@ -664,6 +668,44 @@ func harvest_multiplier_at(faction: int, pos: Vector3) -> float:
 		if b.global_position.distance_to(pos) <= b.aura_radius():
 			best_bonus = bonus
 	return 1.0 + best_bonus
+
+
+## Move-speed multiplier for a `faction` unit standing at `pos`: 1.0 normally, or 1 + the faction's
+## researched aura move bonus (Dirt/Cobblestone Roads) while the point lies inside a friendly camp/CC
+## aura. Short-circuits to 1.0 when the faction hasn't researched any aura-move bonus, so no building
+## scan happens until the research exists.
+func aura_move_multiplier_at(faction: int, pos: Vector3) -> float:
+	var fs: EIFactionState = faction_state(faction)
+	if fs == null:
+		return 1.0
+	var bonus: float = fs.aura_move_bonus()
+	if bonus <= 0.0:
+		return 1.0
+	return (1.0 + bonus) if _aura_covers(faction, pos) else 1.0
+
+
+## Carry-capacity multiplier for a `faction` unit gathering at `pos`: 1.0 normally, or the faction's
+## researched aura carry multiplier (Carts) while the point lies inside a friendly camp/CC aura.
+## Short-circuits to 1.0 when no aura-carry research exists.
+func aura_carry_multiplier_at(faction: int, pos: Vector3) -> float:
+	var fs: EIFactionState = faction_state(faction)
+	if fs == null:
+		return 1.0
+	var mult: float = fs.aura_carry_mult()
+	if mult <= 1.0:
+		return 1.0
+	return mult if _aura_covers(faction, pos) else 1.0
+
+
+## True if any finished friendly camp / command-center aura covers `pos` (shared by the aura move /
+## carry multipliers above — the same coverage test harvest_multiplier_at uses).
+func _aura_covers(faction: int, pos: Vector3) -> bool:
+	for b in _buildings:
+		if not is_instance_valid(b) or b.faction != faction or b.under_construction:
+			continue
+		if b.aura_bonus() > 0.0 and b.global_position.distance_to(pos) <= b.aura_radius():
+			return true
+	return false
 
 
 ## Nearest finished friendly drop-off (a camp or the command center) that accepts at least ONE of the
