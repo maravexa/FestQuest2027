@@ -4,10 +4,11 @@
 ## leaves / the match is decided.
 ##
 ## Mirrors EIMatchController's structure (SubViewportContainer rendering + a STOP input-catcher Control,
-## the setup(config) / match_finished / handle_back() contract) but for a side-on platform fighter: the
-## controller owns the hitbox resolution (apply_hitbox) so a fighter's attack pulse can be tested against
-## the opponent without a full Area3D physics-layer dance. The scene tree is built in code (no editor to
-## author a complex .tscn safely), so ib_match.tscn is a bare Control with this script.
+## the setup(config) / match_finished / handle_back() contract) but for a side-on platform fighter. Hit
+## resolution lives in a dedicated IBCombatResolver (spawned into the SubViewport) that reads each fighter's
+## live hitbox each frame; the controller just plays the connect FX (on_hit_connected). The scene tree is
+## built in code (no editor to author a complex .tscn safely), so ib_match.tscn is a bare Control with this
+## script.
 class_name IBMatchController
 extends Control
 
@@ -28,6 +29,8 @@ var _vp: SubViewport = null
 var _input_catcher: Control = null
 var _stage: IBStage = null
 var _camera: IBSideCamera = null
+## Central per-frame hit resolver (reads each fighter's live hitbox during its ACTIVE window).
+var _resolver: IBCombatResolver = null
 
 ## The live fighters: [0] = player, [1] = AI opponent. KO stocks parallel this.
 var _fighters: Array[IBFighter] = []
@@ -157,6 +160,12 @@ func _spawn_fighters() -> void:
 
 	_fighters = [player, foe]
 	_stocks = [START_STOCKS, START_STOCKS]
+
+	# Central per-frame hit resolver: reads each fighter's live hitbox during its ACTIVE window and applies
+	# it to the opponent. Lives inside the SubViewport so it freezes with the fighters when the match pauses.
+	_resolver = IBCombatResolver.new()
+	_vp.add_child(_resolver)
+	_resolver.configure(_fighters, self)
 
 
 ## The Icons to field: the player's rostered fighters first, padded from the S25 Icon pool so there are
@@ -341,23 +350,15 @@ func _process(delta: float) -> void:
 # Hitbox resolution (called by a fighter when it spawns an attack pulse)
 # ---------------------------------------------------------------------------
 
-## A fighter (`attacker`) spawned an attack hitbox centred at `world_pos` (radius `radius`). Apply the
-## hit to any OTHER fighter whose body falls inside the sphere: route strength + element + knock_dir into
-## that fighter's take_hit (its shield soaks, percent accrues, knockback launches). Bootstrap-simple: a
-## single proximity test, not Area3D physics callbacks.
-func apply_hitbox(attacker: IBFighter, world_pos: Vector3, radius: float, strength: float, element: int, _kind: int, knock_dir: Vector3) -> void:
-	for f: IBFighter in _fighters:
-		if not is_instance_valid(f) or f == attacker:
-			continue
-		# Torso point of the target (the hitbox is aimed at body height).
-		var target: Vector3 = f.global_position + Vector3(0.0, 0.9, 0.0)
-		if world_pos.distance_to(target) <= radius + 0.5:
-			f.take_hit(strength, element, knock_dir)
-			_flash_element(world_pos, element)
-			# Drop a red debug sphere where the hitbox connected (the stage is at world origin, so the
-			# hitbox world position is also its local position under the stage).
-			if _stage != null:
-				IBDebugFx.spawn_hit_marker(_stage, world_pos)
+## Called by the IBCombatResolver when an attack hitbox connects, to play the connect FX: tint the status
+## line by the hit's element (the bootstrap's stand-in for an element proc VFX) and drop a red debug sphere
+## at the contact point. The actual damage / knockback was already applied by the resolver via take_hit.
+func on_hit_connected(world_pos: Vector3, element: int) -> void:
+	_flash_element(world_pos, element)
+	# Drop a red debug sphere where the hitbox connected (the stage is at world origin, so the hitbox world
+	# position is also its local position under the stage).
+	if _stage != null:
+		IBDebugFx.spawn_hit_marker(_stage, world_pos)
 
 
 ## A brief coloured note at the hit point (the bootstrap's stand-in for an element proc VFX).

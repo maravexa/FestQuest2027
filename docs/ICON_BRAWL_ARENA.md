@@ -109,26 +109,29 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
   **name / damage-% / stocks**, with the shield rendered **below stocks as little blue squares (one per
   shield point)** — `_update_shield_row` lights `shield_points()` of `shield_capacity()`. The % readout
   is tinted by the damage **zone colour** (`IBDamageModel.zone_color()`). The pause menu carries an **AI
-  On/Off toggle** (`_set_ai_enabled` → every non-player fighter's `ai_enabled`; off = the AI idles). The
-  controller's `apply_hitbox` drops a **red debug damage sphere** at each connect via
-  `scripts/render/ib_debug_fx.gd` (`IBDebugFx`, mirrors Arena's `IADebugFx`).
+  On/Off toggle** (`_set_ai_enabled` → every non-player fighter's `ai_enabled`; off = the AI idles). On each
+  hitbox connect the `IBCombatResolver` pings the controller's `on_hit_connected`, which drops a **red debug
+  damage sphere** via `scripts/render/ib_debug_fx.gd` (`IBDebugFx`, mirrors Arena's `IADebugFx`) and tints
+  the status line by the hit's element.
 - `scripts/render/ib_side_camera.gd` (`IBSideCamera`), `scripts/sim/ib_fighter.gd`
   (`IBFighter extends CharacterBody3D`, `setup(card)` via `IconUnitProfile`): **double jump**; three
-  attacks in **3 directions up/down/side** (side = neutral default), read by `scripts/input/ib_player_input.gd`:
-  - **weak** neutral jab (**J**) — **alternates `PUNCH_JAB` → `PUNCH_CROSS`**: the first punch (or the
-    first after a > 1 s gap) is the jab; each further punch inside the 1 s chain window (`WEAK_CHAIN_WINDOW`)
-    toggles to the next.
-  - **strong** melee hook (**K**) — a **committed two-phase move, no charge** (`StrongPhase` FSM): the
-    `MELEE_HOOK` swing is the attack / **vulnerable** window (the fighter **cannot raise its shield** and
-    the hitbox lands during it); surviving it cleanly flows into a `MELEE_HOOK_REC` **recovery tempo
-    pause**; the fighter is **rooted** and **locked out of attacking until the whole move completes** (no
-    spam). Struck mid-hook → **`HIT_CHEST` stagger, stunned `STRONG_STUN_TIME` (0.5 s)**; a hit during the
-    recovery interrupts it.
-  - **special** (**L**) — card `special_ability` element → `CAST` (via `DamagePipeline`/`EffectElements`).
+  attacks in **3 directions up/down/side** (side = neutral default), read by `scripts/input/ib_player_input.gd`.
+  Every attack runs through ONE **frame-data state machine** — `STARTUP → ACTIVE → RECOVERY` (`AttackState`)
+  with per-move timings from `IBMoveLibrary` / `IBAttackDef` (see "Fighting-feel rework" below) — so a swing
+  has a real wind-up and a punishable recovery instead of landing the instant a key is pressed:
+  - **weak** neutral jab (**J**) — a fast poke; **alternates `PUNCH_JAB` → `PUNCH_CROSS`**: the first punch
+    (or the first after a > 1 s gap) is the jab; each further punch inside the 1 s chain window
+    (`WEAK_CHAIN_WINDOW`) toggles to the next.
+  - **strong** melee hook (**K**) — a **committed, telegraphed heavy** (long startup + long recovery): the
+    `MELEE_HOOK` swing is the **vulnerable** window (the fighter **cannot raise its shield**), flowing into a
+    `MELEE_HOOK_REC` **recovery tempo pause**; the fighter is **rooted** and **locked out of attacking until
+    the whole move completes** (no spam).
+  - **special** (**L**) — card `special_ability` element → `CAST`.
 
-  The five clips resolve through new `HumanoidClipMap` states (jab / cross / hook / hook-rec / hit-chest),
-  each falling back to the generic attack / hit clips (`MELEE_HOOK_REC` has no fallback), so a fighter on
-  the shipped rig still reads.
+  Struck **mid-attack** (during any committed frame) → **`HIT_CHEST` stagger**, stunned at least
+  `ATTACK_INTERRUPT_STUN` (0.5 s), which also interrupts the move. The five clips resolve through
+  `HumanoidClipMap` states (jab / cross / hook / hook-rec / hit-chest), each falling back to the generic
+  attack / hit clips (`MELEE_HOOK_REC` has no fallback), so a fighter on the shipped rig still reads.
 - `scripts/sim/ib_damage_model.gd` (`IBDamageModel`): per-fighter `damage_percent` read as **5 equidistant
   zones** between 0 and the **red-zone threshold (`card.hp * 10`)** — BLUE → GREEN → YELLOW → ORANGE → RED.
   `zone_color()` drives the HUD tint; `zone_knockback_mult()` scales knockback **1× (blue) up to 10× (red)**.
@@ -152,6 +155,47 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
   `types/ib_stage_def.gd` + `data/ib_stage_library.gd` (code-default stage), `scripts/ui/ib_stage_editor.gd`
   (`IBStageEditor`, mirror `td_map_editor.gd`, Save-to-Core → `icon_brawl/data/stages/<id>.tres`). Wire
   the STAGE EDITOR button (currently a stub in `IBMainController._open_stage_editor`) via `EditorTabHost`.
+
+## Fighting-feel rework (in progress)
+
+Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
+attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
+rework adds real fighting-game mechanics in tiers. **Phase A (frame-windowed hits) is DONE**; B–F are planned.
+
+### Phase A — frame-windowed attack model (DONE)
+
+Replaces "resolve the hit the instant the button is pressed" with a startup / active / recovery model fed by
+a data-driven move table and arbitrated by a central resolver:
+
+- `types/ib_attack_def.gd` (`IBAttackDef extends Resource`): the **frame data** for one move — `startup` /
+  `active` / `recovery` (seconds), `damage_mult`, `knockback_scale`, `priority` (reserved for the Phase B
+  clash), `reach` / `radius`. Pure data, promotable to `.tres` for modding later.
+- `data/ib_move_library.gd` (`IBMoveLibrary`, static): the **code-default move table** (weak / strong /
+  special), keyed by `IBFighter.AttackKind`. A fast poke, a telegraphed heavy, an elemental mid — the
+  multipliers + geometry reproduce the old per-kind constants, now fronted by startup and tailed by a
+  punishable recovery. Mirrors `IBStageLibrary`'s code-default pattern.
+- `scripts/sim/ib_fighter.gd`: the old hook-only `StrongPhase` FSM is generalised to the unified
+  `AttackState` (`NONE / STARTUP / ACTIVE / RECOVERY`) for **all** attacks. While in any non-NONE state the
+  fighter is rooted (on the ground) and its shield is forced down. During **ACTIVE** it publishes a
+  `live_hitbox` dictionary (world_pos / radius / strength / element / knock_dir / knock_scale / priority);
+  `_swing_hit` enforces **one connect per swing** across the multi-frame active window. `take_hit(strength,
+  knock_dir, knock_scale)` is the new entry point (the resolver calls it; the old `_spawn_hitbox` /
+  `_do_attack` / `_start_strong` instant path is gone).
+- `scripts/sim/ib_combat_resolver.gd` (`IBCombatResolver extends Node`): spawned into the match SubViewport
+  with `process_physics_priority = 100` so it runs **after** every fighter each frame. It reads each
+  fighter's `live_hitbox`, tests it against opposing fighters (torso proximity), applies the hit via
+  `take_hit`, and pings `IBMatchController.on_hit_connected` for the element flash + red debug sphere. This is
+  the seam Phase B extends with **clash / priority / counter-hit / hitstop** (comparing two overlapping
+  hitboxes instead of letting both land).
+
+### Planned (Phase B+)
+
+- **B** — hitstop (freeze-on-contact), clash / priority resolution, counter-hits.
+- **C** — dodge / spot-dodge / air-dodge with i-frames, shieldstun / shield-break / shield-push, grab / throw.
+- **D** — directional influence (DI), ledge grab + recovery + edge-guarding, teching, combo counter + staling.
+- **E** — charged smash attacks, special meter / resource, input buffering.
+- **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab) replacing the current
+  walk-in-and-jab loop.
 
 ## Verification
 
