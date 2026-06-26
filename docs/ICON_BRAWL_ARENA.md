@@ -161,7 +161,7 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
 Phase 3 shipped the brawl loop but with arcade-thin combat — hits resolved the instant a key was pressed, so
 attacks had no commitment (spam went unpunished), no priority (two attacks just traded), and no impact. The
 rework adds real fighting-game mechanics in tiers. **Phases A (frame-windowed hits), B (hit-stop / clash /
-counter-hit) + C (dodge / shield depth / grab) are DONE**; D–F are planned.
+counter-hit), C (dodge / shield depth / grab) + D (DI / ledges / tech / combos) are DONE**; E–F are planned.
 
 ### Phase A — frame-windowed attack model (DONE)
 
@@ -231,9 +231,28 @@ Completes the attack / block / grab / dodge triangle. New keys: **Shift** dodge,
 > The built-in AI still only walks-and-jabs (it does not yet shield / dodge / grab) — a reactive AI that
 > uses the full kit is **Phase F**. Phase C ships the mechanics + the player's controls.
 
-### Planned (Phase D+)
+### Phase D — survival depth: DI, ledges, tech, combos (DONE)
 
-- **D** — directional influence (DI), ledge grab + recovery + edge-guarding, teching, combo counter + staling.
+The platform-fighter survival layer — what keeps a launched fighter alive and rewards stringing hits.
+
+- **Directional Influence** (inline in `IBFighter._physics_process`, the hit-stun branch): while launched the
+  player holds a direction to curve the trajectory (`DI_STRENGTH`) — enough to angle toward the stage / away
+  from a blast zone, not to cancel the knockback. (The AI has no input, so it does not DI yet — Phase F.)
+- **Ledges + recovery** (`IBStage.ledge_points`, `IBFighter._try_grab_ledge` / `_grab_ledge` / `_update_ledge`):
+  every SOLID platform exposes its two top corners as grabbable ledges. A falling fighter near one (from the
+  open-air side) grabs it → a hang with i-frames, then **W** ledge-jumps, toward-stage climbs up, **J/K**
+  getup-attacks, **S** / away drops (auto-getup after a long hang). An airborne **up + special** is a
+  one-per-airtime **recovery boost** (`RECOVERY_BOOST`). Edge-guarding falls out: a hit lands on a hanging
+  fighter once its ledge i-frames lapse (knocking it off).
+- **Teching** (`_tech_buffer` / `_do_tech`): pressing **Shift** in hit-stun buffers a tech; landing hard
+  within the window cancels the hit-stun into a quick invulnerable getup (no bounce / combo extension).
+- **Damage staling + combo counter** (`_stale_queue` / `_stale_factor` / `on_move_landed`, `_combo_count`):
+  a landed move is queued and hits softer while it stays in the queue (down to `STALE_MIN`), so spamming one
+  move decays while varied offence stays fresh. A combo counter tracks consecutive hits taken (reset on
+  recovery) and shows as `×N` next to the victim's damage % on the HUD.
+
+### Planned (Phase E+)
+
 - **E** — charged smash attacks, special meter / resource, input buffering.
 - **F** — a reactive AI (spacing, whiff-punishing, shield / dodge / grab) replacing the current
   walk-in-and-jab loop.

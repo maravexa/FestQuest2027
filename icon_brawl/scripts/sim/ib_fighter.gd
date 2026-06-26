@@ -17,9 +17,11 @@
 ## overwhelmed → a shield-break daze), a Shift dodge grants invulnerability frames (roll / spot / air), and
 ## an I grab beats the shield to throw (but loses to a faster strike). Any un-blocked hit puts the fighter
 ## into hit-stun (locked out + launched, interrupting any in-progress action), and it is KO'd only when
-## knocked past the stage's blast bounds (off the screen). The animator may be null for primitive models —
-## every call is null-checked (mirrors EIUnit). The fighter is driven by an IBPlayerInput (the local player)
-## or a tiny built-in AI.
+## knocked past the stage's blast bounds (off the screen). Survival depth: in hit-stun the player can DI
+## (curve the launch); off-stage they can grab a ledge (hang → getup / ledge-jump / drop) or up-special to
+## recover, and tech a hard landing; repeated moves stale (less damage) and a combo counter tracks the
+## punish. The animator may be null for primitive models — every call is null-checked (mirrors EIUnit). The
+## fighter is driven by an IBPlayerInput (the local player) or a tiny built-in AI.
 class_name IBFighter
 extends CharacterBody3D
 
@@ -125,6 +127,37 @@ const THROW_STRENGTH_MULT: float = 1.6
 const THROW_KNOCK_SCALE: float = 1.5
 const GRAB_HITSTOP: float = 0.08
 
+## Directional Influence: while in hit-stun the player can hold a direction to curve the launch (units/s^2
+## of nudge), the platform-fighter survival tool — enough to angle away from a blast zone, not to negate it.
+const DI_STRENGTH: float = 22.0
+
+## Up-special recovery: an airborne up + special gives one upward boost per airtime (re-armed on land /
+## ledge), so a launched fighter can climb back. A small facing drift comes with it.
+const RECOVERY_BOOST: float = 17.0
+const RECOVERY_DRIFT: float = 4.0
+
+## Tech: pressing dodge (Shift) while in hit-stun buffers a tech for TECH_WINDOW; landing hard within it
+## cancels the hit-stun into a quick TECH_IFRAME-long invulnerable getup (no bounce / combo extension).
+const TECH_WINDOW: float = 0.18
+const TECH_IFRAME: float = 0.25
+
+## Ledge: how close (X / Y) a falling fighter grabs a ledge from its open-air side, the grab i-frames, the
+## no-re-grab cooldown after dropping, the auto-getup timeout, the brief getup i-frames, and the ledge-jump
+## horizontal kick toward the stage.
+const LEDGE_GRAB_X: float = 0.9
+const LEDGE_GRAB_Y: float = 1.3
+const LEDGE_IFRAME: float = 0.6
+const LEDGE_REGRAB_CD: float = 0.4
+const LEDGE_HANG_MAX: float = 4.0
+const LEDGE_GETUP_IFRAME: float = 0.15
+const LEDGE_JUMP_X: float = 4.0
+
+## Damage staling: a queue of recently-landed move kinds; a move that appears in it hits softer (per
+## occurrence, down to STALE_MIN), so repeating one move decays while varied offence stays fresh.
+const STALE_QUEUE_SIZE: int = 6
+const STALE_PER_OCCURRENCE: float = 0.12
+const STALE_MIN: float = 0.5
+
 ## AI: how close (world X) the AI stops advancing on its target — about a body's width inside jab range, so
 ## it never tries to walk into / through the player (the fighter collision layer keeps them apart too).
 const AI_STOP_DISTANCE: float = 1.2
@@ -194,6 +227,23 @@ var _grab_throw_dir: int = AttackDir.SIDE
 ## The fighter's live grab box, published ONLY during the grab's ACTIVE window (read by the resolver), empty
 ## otherwise. Keys: world_pos, radius. A grab ignores the shield and throws whatever it catches.
 var live_grabbox: Dictionary = {}
+## Up-special recovery used this airtime (re-armed on landing / grabbing a ledge).
+var _recovery_used: bool = false
+## Generic invulnerability timer (ledge-grab + tech i-frames). is_invulnerable() also covers the dodge window.
+var _iframe_time: float = 0.0
+## Tech input buffer: > 0 means a recent dodge press is waiting to tech a hard landing during hit-stun.
+var _tech_buffer: float = 0.0
+## Ledge hang: whether hanging, the grabbed ledge corner + its open-air side (dir), the hang timer, and the
+## post-drop no-re-grab cooldown.
+var _on_ledge: bool = false
+var _ledge_pos: Vector3 = Vector3.ZERO
+var _ledge_dir: int = 1
+var _ledge_hang_time: float = 0.0
+var _ledge_regrab_cd: float = 0.0
+## Damage-staling queue (recent landed move kinds) + the current combo count taken (consecutive hits before
+## this fighter recovers — surfaced on the HUD).
+var _stale_queue: Array[int] = []
+var _combo_count: int = 0
 ## True this frame while the shield button is held AND the fighter is free to shield (no committed move).
 ## Drives whether take_hit routes through the shield and whether the bubble ring is raised.
 var _shield_active: bool = false
@@ -298,13 +348,37 @@ func _physics_process(delta: float) -> void:
 			_set_model_frozen(false)
 		return
 
-	# Tick timers and advance the action FSMs (attack / dodge / grab).
+	# Cooldowns / invulnerability timers (ledge re-grab, ledge/tech i-frames, the tech input buffer).
+	if _ledge_regrab_cd > 0.0:
+		_ledge_regrab_cd -= delta
+	if _iframe_time > 0.0:
+		_iframe_time -= delta
+	if _tech_buffer > 0.0:
+		_tech_buffer -= delta
+
+	# Sample the player's keyboard once (fresh edges) — used by both the ledge handler and the normal flow.
+	if input != null:
+		input.poll()
+
+	# A ledge hang owns the whole frame: locked position, no gravity, its own getup / jump / drop options.
+	if _on_ledge:
+		_update_ledge(delta)
+		if _shield != null:
+			_shield.set_raised(false)
+		_update_facing_visual(delta)
+		_drive_animator(delta)
+		return
+
+	# Tick timers and advance the action FSMs (attack / dodge / grab). A combo on this fighter ends the
+	# moment its hit-stun lapses (it recovered).
 	if _weak_chain_timer > 0.0:
 		_weak_chain_timer -= delta
 	if _shieldstun_time > 0.0:
 		_shieldstun_time -= delta
 	if _hitstun_time > 0.0:
 		_hitstun_time -= delta
+		if _hitstun_time <= 0.0:
+			_combo_count = 0
 	_update_attack_state(delta)
 	_update_dodge(delta)
 	_update_grab(delta)
@@ -317,11 +391,6 @@ func _physics_process(delta: float) -> void:
 	var attacking: bool = _attack_state != AttackState.NONE
 	var grabbing: bool = _grab_state != GrabState.NONE
 	var can_act: bool = not (stunned or in_shieldstun or dodging or attacking or grabbing)
-
-	# Poll the player's keyboard every frame (so edge-detection prev-states stay fresh and a held button
-	# can't re-fire the instant a move ends); only ACT on it when free.
-	if input != null:
-		input.poll()
 
 	var move_dir: float = 0.0
 	var want_jump: bool = false
@@ -351,13 +420,19 @@ func _physics_process(delta: float) -> void:
 	if _shield != null:
 		_shield.set_raised(_shield_active)
 
-	# Horizontal movement by state. A dodge owns its own velocity (roll dash / spot stop / air drift); stun
-	# and shieldstun preserve their launch / pushback (bled by a drag); a held direction runs; a grounded
-	# attack/grab roots you (eases to a stop — the whiff is punishable); an aerial attack keeps its drift.
+	# Horizontal movement by state. A dodge owns its own velocity; stun applies Directional Influence (the
+	# player curves the launch) + buffers a tech; shieldstun bleeds its pushback; a held direction runs; a
+	# grounded attack/grab roots you (the whiff is punishable); an aerial attack keeps its drift.
 	var control: float = 1.0 if is_on_floor() else AIR_CONTROL
 	if dodging:
 		pass
 	elif stunned:
+		if input != null:
+			if input.dodge_pressed:
+				_tech_buffer = TECH_WINDOW  # a tech press, cashed in on a hard landing below
+			velocity.x += input.move_x * DI_STRENGTH * delta
+			var di_y: float = (1.0 if input.up_held else 0.0) - (1.0 if input.down_held else 0.0)
+			velocity.y += di_y * DI_STRENGTH * delta
 		velocity.x = move_toward(velocity.x, 0.0, KNOCKBACK_AIR_DRAG * delta)
 	elif in_shieldstun:
 		velocity.x = move_toward(velocity.x, 0.0, SHIELD_PUSH_DRAG * delta)
@@ -369,10 +444,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = lerpf(velocity.x, 0.0, 0.2)
 
-	# Jumps (double): reset count on the ground (also re-arms the one air-dodge); spend one per press.
+	# Jumps (double): reset on the ground (re-arms the air-dodge + the up-special recovery). Spend per press.
 	if is_on_floor():
 		_jumps_left = MAX_JUMPS
 		_air_dodge_used = false
+		_recovery_used = false
 	if want_jump and _jumps_left > 0:
 		velocity.y = JUMP_VELOCITY
 		_jumps_left -= 1
@@ -400,6 +476,13 @@ func _physics_process(delta: float) -> void:
 
 	# Pin to the XY plane (z = 0) so nothing drifts in depth.
 	global_position.z = 0.0
+
+	# Tech a hard landing (a buffered tech while stunned + just hit the floor) into a quick invulnerable
+	# getup; otherwise, if falling near a ledge, grab it (recovery + edge play). Mutually exclusive by
+	# position (a teching fighter is on the floor, where _try_grab_ledge bails).
+	if stunned and is_on_floor() and _tech_buffer > 0.0:
+		_do_tech()
+	_try_grab_ledge()
 
 	_update_facing_visual(delta)
 	if _shield != null:
@@ -445,6 +528,11 @@ func _begin_attack(kind: int, dir: int) -> void:
 	var move: IBAttackDef = _moves.get(kind, null)
 	if move == null:
 		return
+	# Up-special in the air is a recovery move: one upward boost per airtime (the cast still fires).
+	if kind == AttackKind.SPECIAL and dir == AttackDir.UP and not is_on_floor() and not _recovery_used:
+		_recovery_used = true
+		velocity.y = RECOVERY_BOOST
+		velocity.x += float(_facing) * RECOVERY_DRIFT
 	_current_move = move
 	_current_attack_dir = dir
 	_swing_hit.clear()
@@ -503,7 +591,8 @@ func _refresh_live_hitbox() -> void:
 		live_hitbox = {}
 		return
 	var dir: int = _current_attack_dir
-	var strength: float = _attack_strength * _current_move.damage_mult
+	# Strength = card attack × the move's multiplier × the staling factor (a repeated move hits softer).
+	var strength: float = _attack_strength * _current_move.damage_mult * _stale_factor(_current_move.kind)
 	var element: int = _special_element if _current_move.kind == AttackKind.SPECIAL else Constants.ElementType.PHYSICAL
 	live_hitbox = {
 		"world_pos": global_position + _hitbox_offset(dir, _current_move.reach),
@@ -627,6 +716,12 @@ func take_hit(strength: float, knock_dir: Vector3, knock_scale: float = 1.0, ign
 		applied *= COUNTER_DAMAGE_MULT
 		knock_mult *= COUNTER_KNOCK_MULT
 
+	# Combo counter: a hit landed while already in hit-stun extends the combo; otherwise it starts fresh.
+	if _hitstun_time > 0.0:
+		_combo_count += 1
+	else:
+		_combo_count = 1
+
 	damage_model.add_damage(applied)
 	var magnitude: float = damage_model.knockback_for(strength) * maxf(knock_mult, 0.0)
 	_launch(knock_dir, magnitude)
@@ -644,11 +739,13 @@ func _apply_hitstun(magnitude: float, mid_attack: bool) -> void:
 	if mid_attack:
 		stun = maxf(stun, ATTACK_INTERRUPT_STUN)
 	_hitstun_time = stun
-	# Being hit interrupts any committed action (attack / dodge / grab) and any shieldstun — no clean beat.
+	# Being hit interrupts any committed action (attack / dodge / grab), any shieldstun, and a ledge hang
+	# (knocked off the ledge) — no clean beat.
 	_shieldstun_time = 0.0
 	_end_attack()
 	_end_dodge()
 	_end_grab()
+	_ledge_release()
 	if _animator != null:
 		_animator.request_action(HumanoidClipMap.HIT_CHEST if mid_attack else HumanoidClipMap.HIT, stun)
 
@@ -776,9 +873,12 @@ func _end_dodge() -> void:
 	_dodge_time = 0.0
 
 
-## True during a dodge's invulnerability window (after its brief vulnerable startup, before its vulnerable
-## recovery). The resolver checks this and lets a strike / grab pass through, so a well-timed dodge evades it.
+## True while invulnerable: during the generic i-frame timer (ledge grab / tech getup) or a dodge's middle
+## window (after its vulnerable startup, before its vulnerable recovery). The resolver lets a strike / grab
+## pass through an invulnerable target, so a well-timed dodge / ledge grab / tech evades it.
 func is_invulnerable() -> bool:
+	if _iframe_time > 0.0:
+		return true
 	if _dodge_time <= 0.0:
 		return false
 	var elapsed: float = DODGE_DURATION - _dodge_time
@@ -867,10 +967,158 @@ func is_grabbing_active() -> bool:
 	return _grab_state == GrabState.ACTIVE and not live_grabbox.is_empty()
 
 
-## True when this fighter can be caught by a grab right now (not already being launched). The resolver also
-## checks i-frames separately. A shielding fighter IS grabbable — that is how a grab beats the shield.
+## True when this fighter can be caught by a grab right now (not being launched, not hanging on a ledge).
+## The resolver also checks i-frames separately. A shielding fighter IS grabbable — that is how a grab beats
+## the shield.
 func is_grabbable() -> bool:
-	return _hitstun_time <= 0.0
+	return _hitstun_time <= 0.0 and not _on_ledge
+
+
+# ---------------------------------------------------------------------------
+# Tech (recover a hard landing) — Directional Influence is inline in _physics_process (the stunned branch)
+# ---------------------------------------------------------------------------
+
+## A successful tech: a buffered tech press cashed in on a hard landing during hit-stun. Cancel the hit-stun
+## into a quick invulnerable getup (no bounce, no combo extension) — the launched fighter "catches itself".
+func _do_tech() -> void:
+	_hitstun_time = 0.0
+	_tech_buffer = 0.0
+	_combo_count = 0
+	_iframe_time = maxf(_iframe_time, TECH_IFRAME)
+	velocity.x = 0.0
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ROLL, TECH_IFRAME)
+
+
+# ---------------------------------------------------------------------------
+# Ledge grab / hang / getup (recovery + edge play)
+# ---------------------------------------------------------------------------
+
+## While airborne and falling near a stage ledge from its open-air side, grab it. Skipped on the ground,
+## while rising, on the post-drop re-grab cooldown, or already hanging.
+func _try_grab_ledge() -> void:
+	if _on_ledge or is_on_floor() or _ledge_regrab_cd > 0.0 or stage == null:
+		return
+	if velocity.y > 2.0:
+		return  # only while falling / near the apex (not rising fast)
+	if input != null and input.down_held and _hitstun_time <= 0.0:
+		return  # holding down while in control = an intentional drop past the ledge (not while launched)
+	for lp: Dictionary in stage.ledge_points():
+		var lpos: Vector3 = lp["pos"]
+		var ld: int = int(lp["dir"])
+		var dx: float = global_position.x - lpos.x
+		# Must be on the OPEN-AIR side of the ledge (beyond the edge) and within horizontal + vertical reach.
+		if dx * float(ld) <= 0.0 or absf(dx) > LEDGE_GRAB_X:
+			continue
+		if absf(global_position.y - lpos.y) > LEDGE_GRAB_Y:
+			continue
+		_grab_ledge(lpos, ld)
+		return
+
+
+## Snap onto a grabbed ledge: lock to the hang spot, face the stage, refresh recovery / air-dodge, cancel
+## any launch + action, and grant the grab i-frames.
+func _grab_ledge(lpos: Vector3, ld: int) -> void:
+	_on_ledge = true
+	_ledge_pos = lpos
+	_ledge_dir = ld
+	_ledge_hang_time = 0.0
+	_iframe_time = maxf(_iframe_time, LEDGE_IFRAME)
+	_recovery_used = false
+	_air_dodge_used = false
+	_hitstun_time = 0.0
+	_combo_count = 0
+	_end_attack()
+	_end_dodge()
+	_end_grab()
+	velocity = Vector3.ZERO
+	_set_facing(-ld)  # face toward the stage (the open air is on the +ld side)
+	global_position = _ledge_hang_pos()
+
+
+## The hang position: just below + outside the ledge corner, so the fighter dangles by its hands.
+func _ledge_hang_pos() -> Vector3:
+	return Vector3(_ledge_pos.x + float(_ledge_dir) * 0.3, _ledge_pos.y - 1.2, 0.0)
+
+
+## Drive the ledge hang each frame: hold the position and read the getup options (player). With no input
+## (the AI) or after a long hang, auto-climb up so no one dangles forever.
+func _update_ledge(delta: float) -> void:
+	_ledge_hang_time += delta
+	velocity = Vector3.ZERO
+	global_position = _ledge_hang_pos()
+	var toward: int = -_ledge_dir  # the stage-ward horizontal direction
+	if input != null:
+		if input.jump_pressed:
+			_ledge_jump()
+			return
+		if input.weak_pressed or input.strong_pressed:
+			_ledge_getup(true)
+			return
+		if absf(input.move_x) > 0.1 and signf(input.move_x) == float(toward):
+			_ledge_getup(false)
+			return
+		if input.down_held or (absf(input.move_x) > 0.1 and signf(input.move_x) == float(_ledge_dir)):
+			_ledge_release()
+			_ledge_regrab_cd = LEDGE_REGRAB_CD
+			return
+	if _ledge_hang_time >= LEDGE_HANG_MAX:
+		_ledge_getup(false)
+
+
+## Ledge jump: release and hop up + toward the stage, keeping one air jump in reserve.
+func _ledge_jump() -> void:
+	_ledge_release()
+	velocity = Vector3(float(-_ledge_dir) * LEDGE_JUMP_X, JUMP_VELOCITY, 0.0)
+	_jumps_left = MAX_JUMPS - 1
+	_ledge_regrab_cd = LEDGE_REGRAB_CD
+
+
+## Ledge getup: release and stand on the platform just inside the edge, jumps refreshed, brief i-frames.
+## With `with_attack`, throw a jab as you climb (a getup attack to clear an edge-guarder).
+func _ledge_getup(with_attack: bool) -> void:
+	_ledge_release()
+	global_position = Vector3(_ledge_pos.x - float(_ledge_dir) * 0.6, _ledge_pos.y + 0.05, 0.0)
+	velocity = Vector3.ZERO
+	_jumps_left = MAX_JUMPS
+	_iframe_time = maxf(_iframe_time, LEDGE_GETUP_IFRAME)
+	_ledge_regrab_cd = LEDGE_REGRAB_CD
+	if with_attack:
+		_begin_attack(AttackKind.WEAK, AttackDir.SIDE)
+
+
+## Leave the ledge hang state (no longer hanging). Position / velocity are set by the caller (getup / jump /
+## drop) or by a hit that knocked the fighter off.
+func _ledge_release() -> void:
+	_on_ledge = false
+	_ledge_hang_time = 0.0
+
+
+# ---------------------------------------------------------------------------
+# Damage staling + combo counter
+# ---------------------------------------------------------------------------
+
+## The staling factor for `kind`: 1.0 fresh, dropping per recent occurrence in the stale queue (down to
+## STALE_MIN). Read when a hitbox publishes its strength, so a repeated move decays.
+func _stale_factor(kind: int) -> float:
+	var count: int = 0
+	for k: int in _stale_queue:
+		if k == kind:
+			count += 1
+	return clampf(1.0 - float(count) * STALE_PER_OCCURRENCE, STALE_MIN, 1.0)
+
+
+## Record that a move of `kind` just landed (pushed by the resolver on a clean hit), aging the oldest entry
+## out of the fixed-size queue. Varying moves keeps each one fresh; spamming one stales it.
+func on_move_landed(kind: int) -> void:
+	_stale_queue.append(kind)
+	while _stale_queue.size() > STALE_QUEUE_SIZE:
+		_stale_queue.pop_front()
+
+
+## Consecutive hits this fighter has taken before recovering (0 = not being combo'd) — read by the HUD.
+func combo_count() -> int:
+	return _combo_count
 
 
 # ---------------------------------------------------------------------------
@@ -892,12 +1140,19 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	_jumps_left = MAX_JUMPS
 	_air_dodge_used = false
+	_recovery_used = false
 	_end_attack()
 	_end_dodge()
 	_end_grab()
+	_ledge_release()
 	_hitstun_time = 0.0
 	_hitstop_time = 0.0
 	_shieldstun_time = 0.0
+	_iframe_time = 0.0
+	_tech_buffer = 0.0
+	_ledge_regrab_cd = 0.0
+	_combo_count = 0
+	_stale_queue.clear()
 	_set_model_frozen(false)
 	_weak_combo_step = 0
 	_weak_chain_timer = 0.0

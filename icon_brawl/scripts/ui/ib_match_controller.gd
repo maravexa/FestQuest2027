@@ -305,7 +305,12 @@ func _refresh_hud() -> void:
 			continue
 		if i < _percent_labels.size():
 			var pct: float = f.damage_model.damage_percent
-			_percent_labels[i].text = "%d%%" % int(round(pct))
+			# Append the live combo count (consecutive hits taken) once a combo is going (×2+).
+			var combo: int = f.combo_count()
+			if combo >= 2:
+				_percent_labels[i].text = "%d%%  ×%d" % [int(round(pct)), combo]
+			else:
+				_percent_labels[i].text = "%d%%" % int(round(pct))
 			# The readout is tinted by the damage zone: blue → green → yellow → orange → red as it climbs.
 			_percent_labels[i].add_theme_color_override("font_color", f.damage_model.zone_color())
 		if i < _stock_labels.size() and i < _stocks.size():
