@@ -915,9 +915,11 @@ The template is exposed two ways:
 - **Runtime fallback.** `EILibrary._load_faction_defs()` **bakes an independent deep copy** of the
   template into every faction whose own `research_items` is empty (now **all six guilds** — their former
   auto-populated `data/factions/<guild>.tres` overrides were **deleted** so they inherit the canonical
-  default; the five legit guild defs were byte-identical to the code-default identity anyway, and the
-  `imperial_legion.tres` one was a self-labeled "(Example)"). So the in-match research popup, the AI's
-  research loop, and the level-up gate are never empty, and the new trees appear in real skirmishes.
+  default). Those overrides were redundant: each guild's identity (name / colors / building names) was
+  already byte-identical to its code default, so removing them leaves **every faction consistently using
+  its canonical identity** (e.g. Imperial Legion / Imperial Camp / Imperial Outpost) plus the inherited
+  template. So the in-match research popup, the AI's research loop, and the level-up gate are never empty,
+  and the new trees appear in real skirmishes.
   Because each faction gets its **own** copy, editing one faction's tree never mutates another's or the
   template's. (An authored guild override re-added later would once again take precedence.)
 - **Its own "faction" in the editors.** The template is a sentinel faction id (`EILibrary.TEMPLATE_FACTION`,
