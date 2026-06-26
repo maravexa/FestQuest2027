@@ -20,7 +20,6 @@ extends Control
 signal closed
 
 const _TRANSITION_ITEMS: PackedStringArray = ["None", "Fade", "Wipe", "Dissolve", "Pixelate"]
-const _IMAGE_FILTER := "*.png,*.jpg,*.jpeg,*.webp,*.svg ; Images"
 
 var _working: CutsceneDefinition = null
 var _sel_index: int = -1
@@ -38,9 +37,15 @@ var _pv_viewport: SubViewport
 var _pv_bg: TextureRect
 var _pv_dialogue: DialogueBox
 
-# Active FileDialog (kept so it isn't GC'd mid-pick) and its pending callback.
+# Active FileDialog (kept so it isn't GC'd mid-pick) and its pending callback. Still used for the
+# audio + 3D-model path fields; the 2D image fields now use the in-game asset loader below instead.
 var _file_dialog: FileDialog = null
 var _file_callback: Callable = Callable()
+
+# Active in-game asset-loader modal (the AssetPickerGrid that replaces the OS file dialog for the
+# background + 2D portrait image) and the pending callback fed the chosen image's res:// path.
+var _image_picker_overlay: Control = null
+var _image_pick_callback: Callable = Callable()
 
 
 func _ready() -> void:
@@ -720,7 +725,9 @@ func _add_color(label_text: String, value: Color, setter: Callable) -> void:
 	row.add_child(picker)
 
 
-## A texture field: a small thumbnail, a Browse (image FileDialog) and a Clear button.
+## A 2D-image field (the beat background + the 2D portrait): a small thumbnail, a Browse and a Clear
+## button. Browse opens the in-game ASSET LOADER (a thumbnail selection grid of the project's images) —
+## the same picker the profile-picture grid and the card / faction editors use — NOT the OS file dialog.
 func _add_texture(label_text: String, value: Texture2D, setter: Callable) -> void:
 	var row := _make_field_row(label_text)
 	var thumb := TextureRect.new()
@@ -740,7 +747,7 @@ func _add_texture(label_text: String, value: Texture2D, setter: Callable) -> voi
 
 
 func _pick_texture(setter: Callable, thumb: TextureRect) -> void:
-	_open_file_dialog("Pick Image", _IMAGE_FILTER, func(path: String) -> void: _on_texture_picked(path, setter, thumb))
+	_open_image_picker("Pick a 2D Image", func(path: String) -> void: _on_texture_picked(path, setter, thumb))
 
 
 func _on_texture_picked(path: String, setter: Callable, thumb: TextureRect) -> void:
@@ -802,7 +809,114 @@ func _make_small_button(parent: Control, text: String, on_pressed: Callable) -> 
 
 
 # ──────────────────────────────────────────────────────────────────────────
-# File dialog
+# Asset loader — the in-game 2D-image picker (replaces the OS file dialog for the background and the
+# 2D portrait). A modal overlay hosting the shared AssetPickerGrid scoped to images: a thumbnail
+# selection grid with the catalog's Source / Category / Search filter bar, mirroring the profile-picture
+# selection grid. A click hands the picked image's res:// path to the pending callback and closes.
+# ──────────────────────────────────────────────────────────────────────────
+
+func _open_image_picker(title: String, on_selected: Callable) -> void:
+	_close_image_picker()
+	_image_pick_callback = on_selected
+
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.process_mode = Node.PROCESS_MODE_ALWAYS
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(overlay)
+	_image_picker_overlay = overlay
+
+	# Dimmed backdrop; a click off the modal dismisses it without picking.
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0, 0, 0, 0.7)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	backdrop.gui_input.connect(_on_image_picker_backdrop_input)
+	overlay.add_child(backdrop)
+
+	var frame := PanelContainer.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.offset_left = 120
+	frame.offset_top = 80
+	frame.offset_right = -120
+	frame.offset_bottom = -80
+	var frame_style := StyleBoxFlat.new()
+	frame_style.bg_color = Color(0.07, 0.07, 0.09, 1.0)
+	frame_style.border_color = Color(0.8, 0.6, 0.0, 0.85)
+	frame_style.set_border_width_all(2)
+	frame_style.set_corner_radius_all(10)
+	frame_style.content_margin_left = 16
+	frame_style.content_margin_right = 16
+	frame_style.content_margin_top = 12
+	frame_style.content_margin_bottom = 12
+	frame.add_theme_stylebox_override("panel", frame_style)
+	overlay.add_child(frame)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 10)
+	frame.add_child(col)
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	col.add_child(header)
+	var title_lbl := Label.new()
+	title_lbl.text = title
+	title_lbl.add_theme_font_size_override("font_size", 20)
+	title_lbl.add_theme_color_override("font_color", Color(1.0, 0.823, 0.29))
+	header.add_child(title_lbl)
+	var hint := Label.new()
+	hint.text = "Click a picture to use it."
+	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+	header.add_child(hint)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(sp)
+	var cancel_btn := Button.new()
+	cancel_btn.text = "Cancel"
+	MenuStyle.style_menu_button(cancel_btn, 16, 120, 36)
+	cancel_btn.pressed.connect(_close_image_picker)
+	header.add_child(cancel_btn)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	col.add_child(scroll)
+
+	# Scope to 2D IMAGE assets across every layer (all card art + each layer's 2D art). No Upload — the
+	# author picks from images already in the project. Configured before entering the tree so the grid's
+	# _ready builds the images view directly (the established pattern; see card_editor_controller).
+	var picker := AssetPickerGrid.new()
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.thumb_size = Vector2(96, 96)
+	picker.configure_catalog([AssetCatalog.AssetType.IMAGE], [], false)
+	picker.image_selected.connect(_on_image_picker_selected)
+	scroll.add_child(picker)
+
+
+func _on_image_picker_backdrop_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		_close_image_picker()
+
+
+## A grid cell was clicked: hand the picked image's res:// path to the pending callback (which loads it
+## into a Texture2D and assigns it), then close the modal. Path-less entries (in-memory mod art that
+## can't be referenced from a saved .tres) are ignored.
+func _on_image_picker_selected(path: String) -> void:
+	var cb: Callable = _image_pick_callback
+	_close_image_picker()
+	if path != "" and cb.is_valid():
+		cb.call(path)
+
+
+func _close_image_picker() -> void:
+	if _image_picker_overlay != null and is_instance_valid(_image_picker_overlay):
+		_image_picker_overlay.queue_free()
+	_image_picker_overlay = null
+	_image_pick_callback = Callable()
+
+
+# ──────────────────────────────────────────────────────────────────────────
+# File dialog (audio + 3D-model path fields)
 # ──────────────────────────────────────────────────────────────────────────
 
 func _open_file_dialog(title: String, filter: String, on_selected: Callable) -> void:
@@ -873,6 +987,12 @@ func _input(event: InputEvent) -> void:
 	# Esc closes — but not while a full-preview player is up (it handles its own Esc to skip).
 	if _preview_player != null and is_instance_valid(_preview_player):
 		return
-	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_ESCAPE:
+	if not (event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_ESCAPE):
+		return
+	# While the asset-loader modal is open, Esc dismisses IT first (not the whole editor).
+	if _image_picker_overlay != null and is_instance_valid(_image_picker_overlay):
 		get_viewport().set_input_as_handled()
-		_on_close_pressed()
+		_close_image_picker()
+		return
+	get_viewport().set_input_as_handled()
+	_on_close_pressed()
