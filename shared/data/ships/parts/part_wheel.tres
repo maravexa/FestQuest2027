@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ShipPart" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_part.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"wheel_standard"
+display_name = "Ship's Wheel"
+part_class = &"wheel"
+cost = 50
+procedural = &"wheel"
+mesh_path = ""
+fit_scale = 1.0
+material_maps = {}

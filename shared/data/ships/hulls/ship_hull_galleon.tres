@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="ShipHull" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_hull.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"galleon"
+display_name = "Galleon"
+archetype = &"galleon"
+model_path = "res://empire_icon/assets/War Ship.glb"
+mast_count = 3
+base_hp = 300
+storage_capacity = 120
+cost = 1500
+hull_length = 13.0
+deck_height = 1.3
+draft = 0.45
+hull_scale = 1.0
+sockets = {
+"cannons_port": {
+"class": "cannon",
+"along": 0.0,
+"across": -0.88,
+"up": 0.5,
+"yaw_deg": 180.0,
+"scale": 1.1
+},
+"cannons_starboard": {
+"class": "cannon",
+"along": 0.0,
+"across": 0.88,
+"up": 0.5,
+"yaw_deg": 0.0,
+"scale": 1.1
+},
+"figurehead": {
+"class": "figurehead",
+"along": 0.94,
+"across": 0.0,
+"up": 0.3,
+"scale": 1.1
+},
+"flag_stern": {
+"class": "flag",
+"along": -0.47,
+"across": 0.0,
+"up": 0.9,
+"scale": 1.1
+},
+"lantern_stern": {
+"class": "lantern",
+"along": -0.5,
+"across": 0.0,
+"up": 0.85,
+"scale": 1.0
+},
+"mast_fore": {
+"class": "mast",
+"along": 0.4,
+"across": 0.0,
+"up": 0.72,
+"scale": 1.0
+},
+"mast_main": {
+"class": "mast",
+"along": 0.0,
+"across": 0.0,
+"up": 0.72,
+"scale": 1.2
+},
+"mast_mizzen": {
+"class": "mast",
+"along": -0.4,
+"across": 0.0,
+"up": 0.72,
+"scale": 0.95
+},
+"wheel": {
+"class": "wheel",
+"along": -0.33,
+"across": 0.0,
+"up": 0.74,
+"scale": 1.0
+}
+}

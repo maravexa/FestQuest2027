@@ -25,6 +25,9 @@ var draft: float = 0.3
 
 var _model_path: String = DEFAULT_MODEL
 var _length: float = DEFAULT_LENGTH
+## When set, the hull is built from a procedural ShipBlueprint (hull GLB + rigging) via ShipAssembler
+## instead of the single-GLB path — set by configure_blueprint().
+var _blueprint_id: StringName = &""
 var _ridden: bool = false
 var _player: Node3D = null
 var _prompt: Label3D = null
@@ -39,6 +42,26 @@ func configure(model_path: String, length: float, deck_h: float, draft_depth: fl
 	deck_height = deck_h
 	draft = draft_depth
 	display_name = boat_name
+
+
+## Picks a procedurally-built ship from a ShipBlueprint (hull archetype + rigging). Reads the hull
+## archetype's length / deck / draft (multiplied by `scale_mult` for the 5× island ships) so the boat
+## floats and seats the rider correctly, and flags _setup_model to assemble the rigged hull. MUST be
+## called before the node enters the tree, like configure(). Falls back to a light boat when the
+## blueprint / hull can't resolve.
+func configure_blueprint(blueprint_id: StringName, scale_mult: float = 1.0) -> void:
+	var bp: ShipBlueprint = ShipRegistry.get_blueprint(blueprint_id)
+	if bp == null:
+		return
+	var hull: ShipHull = ShipRegistry.get_hull(bp.hull_id)
+	if hull == null:
+		return
+	_blueprint_id = blueprint_id
+	_model_path = hull.model_path
+	_length = hull.hull_length * scale_mult
+	deck_height = hull.deck_height * scale_mult
+	draft = hull.draft * scale_mult
+	display_name = bp.display_name if bp.display_name != "" else hull.display_name
 
 
 func _ready() -> void:
@@ -64,6 +87,15 @@ func _process(delta: float) -> void:
 # ── Construction ───────────────────────────────────────────────────────────────────
 
 func _setup_model() -> void:
+	# Procedural ship (hull archetype + rigging) when a blueprint was configured; else the single GLB.
+	if _blueprint_id != &"":
+		var bp: ShipBlueprint = ShipRegistry.get_blueprint(_blueprint_id)
+		if bp != null:
+			var ship: Node3D = ShipAssembler.assemble(bp, _length)
+			if ship != null:
+				ship.name = "Hull"
+				add_child(ship)
+				return
 	var hull: Node3D = ModelMeshBuilder.build_fitted(_model_path, 0.0, _length, 1.0)
 	if hull == null:
 		_build_fallback()
