@@ -182,6 +182,11 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	blacksmith_btn.pressed.connect(_on_blacksmith_editor_pressed)
 	_plain_buttons.append(blacksmith_btn)
 
+	var ship_btn: Button = _add_button(column, "Ship Builder")
+	ship_btn.tooltip_text = "Dev: build procedural pirate ships from a hull archetype + rigging (masts / flags / cannons / figurehead) and save them to core"
+	ship_btn.pressed.connect(_on_ship_builder_pressed)
+	_plain_buttons.append(ship_btn)
+
 	var theme_btn: Button = _add_button(column, "Theme Editor")
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
 	_plain_buttons.append(theme_btn)
@@ -295,6 +300,13 @@ func _on_clothing_editor_pressed() -> void:
 
 func _on_blacksmith_editor_pressed() -> void:
 	BlacksmithEditor.open_for(self)
+
+
+## Opens the Ship Builder (dev tool) as an overlay on the title screen — pick a pirate-ship hull
+## archetype, rig it with procedural masts / flags / cannons / figurehead, tint the sails + hull, and
+## save the assembled ship to core. ShipAssembler builds the preview the same way the moored Boat does.
+func _on_ship_builder_pressed() -> void:
+	ShipBuilderEditor.open_for(self)
 
 
 ## Opens the shared 3D Object Editor (dev tool) as an overlay on the title screen — browse every GLB

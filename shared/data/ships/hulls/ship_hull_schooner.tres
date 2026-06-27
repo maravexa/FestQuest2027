@@ -1,0 +1,55 @@
+[gd_resource type="Resource" script_class="ShipHull" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_hull.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"schooner"
+display_name = "Schooner"
+archetype = &"schooner"
+model_path = "res://empire_icon/assets/Light Boat.glb"
+mast_count = 2
+base_hp = 110
+storage_capacity = 35
+hull_length = 7.0
+deck_height = 0.8
+draft = 0.3
+hull_scale = 1.0
+sockets = {
+"figurehead": {
+"class": "figurehead",
+"along": 0.9,
+"across": 0.0,
+"up": 0.25,
+"scale": 1.0
+},
+"flag_stern": {
+"class": "flag",
+"along": -0.42,
+"across": 0.0,
+"up": 0.85,
+"scale": 1.0
+},
+"mast_fore": {
+"class": "mast",
+"along": 0.3,
+"across": 0.0,
+"up": 0.7,
+"scale": 0.95
+},
+"mast_main": {
+"class": "mast",
+"along": -0.2,
+"across": 0.0,
+"up": 0.7,
+"scale": 1.0
+},
+"wheel": {
+"class": "wheel",
+"along": -0.3,
+"across": 0.0,
+"up": 0.72,
+"scale": 1.0
+}
+}

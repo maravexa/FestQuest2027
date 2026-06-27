@@ -131,27 +131,39 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 		var mtop: float = deck_y + 1.6 * S
 		_cyl(root, "Mooring", 0.7 * S, 0.7 * S, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
-	# Three rideable boats — the three Empire Icon ships, each 5× scale — moored over the water
-	# beside the seaward half of the pier. Each boat's inner edge sits at the pier edge so the
-	# player can walk out and step aboard, then sail to the islets (board with [E]).
-	_moor_boat(map, "res://empire_icon/assets/Light Boat.glb", 6.0 * S, 0.7 * S, 0.25 * S, "Skiff",
-			start + dir * 38.0 * S - perp * (deck_w * 0.5 + 6.0 * S * 0.15), yaw)
-	_moor_boat(map, "res://empire_icon/assets/Transport Ship.glb", 9.0 * S, 1.0 * S, 0.35 * S, "Transport",
-			start + dir * 50.0 * S + perp * (deck_w * 0.5 + 9.0 * S * 0.15), yaw)
-	_moor_boat(map, "res://empire_icon/assets/War Ship.glb", 13.0 * S, 1.3 * S, 0.45 * S, "Warship",
-			start + dir * 60.0 * S - perp * (deck_w * 0.5 + 13.0 * S * 0.15), yaw)
+	# The five procedural pirate-ship archetypes (sloop → galleon), each 5× scale, moored over the water
+	# along the seaward half of the pier (alternating sides). Each is a ShipBlueprint built by
+	# ShipAssembler (hull GLB + procedural masts / sails / flags / cannons), so the dock shows the full
+	# range the Ship Builder authors. The player walks out and boards the nearest with [E].
+	var ships: Array[StringName] = [
+		&"ship_sloop_default", &"ship_schooner_default", &"ship_brigantine_default",
+		&"ship_frigate_default", &"ship_galleon_default"]
+	for i: int in range(ships.size()):
+		var along: float = (28.0 + float(i) * 8.0) * S
+		var side: float = -1.0 if i % 2 == 0 else 1.0
+		_moor_ship(map, ships[i], start + dir * along, perp, deck_w, side, yaw)
 
 
-## Instances one rideable Boat (an Empire Icon ship) moored at world XZ `at`, floating at the sea
-## surface and facing `yaw`. configure() runs before add_child so the boat builds the right hull.
-static func _moor_boat(map: Node3D, model: String, length: float, deck_h: float, draft: float, boat_name: String, at: Vector2, yaw: float) -> void:
+## Instances one rideable Boat built from a ShipBlueprint, moored beside the pier at `base` (world XZ),
+## offset across the pier by `side`, floating at the sea surface and facing `yaw`. configure_blueprint()
+## runs before add_child so the boat assembles its rigged hull (and knows its draft for seating).
+static func _moor_ship(map: Node3D, blueprint_id: StringName, base: Vector2, perp: Vector2, deck_w: float, side: float, yaw: float) -> void:
 	var boat: Boat = BOAT_SCENE.instantiate() as Boat
 	if boat == null:
 		return
-	boat.configure(model, length, deck_h, draft, boat_name)
+	boat.configure_blueprint(blueprint_id, S)
+	var hull: ShipHull = _hull_for(blueprint_id)
+	var clearance: float = (deck_w * 0.5) + (hull.hull_length * S * 0.15 if hull != null else 1.0 * S)
+	var at: Vector2 = base + perp * (side * clearance)
 	map.add_child(boat)
-	boat.global_position = Vector3(at.x, IslandMapGenerator.SEA_LEVEL - draft, at.y)
+	boat.global_position = Vector3(at.x, IslandMapGenerator.SEA_LEVEL - boat.draft, at.y)
 	boat.rotation.y = yaw
+
+
+## The hull archetype behind a blueprint, for the mooring clearance maths (null when unresolvable).
+static func _hull_for(blueprint_id: StringName) -> ShipHull:
+	var bp: ShipBlueprint = ShipRegistry.get_blueprint(blueprint_id)
+	return ShipRegistry.get_hull(bp.hull_id) if bp != null else null
 
 
 # ── Connecting walkways (dock → fort, dock → hills) ─────────────────────────────────────

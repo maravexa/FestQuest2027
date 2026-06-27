@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="ShipPart" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_part.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"figurehead_maiden"
+display_name = "Maiden Figurehead"
+part_class = &"figurehead"
+procedural = &"figurehead"
+mesh_path = ""
+fit_scale = 1.0
+material_maps = {}

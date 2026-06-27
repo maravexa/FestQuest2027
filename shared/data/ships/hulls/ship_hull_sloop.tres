@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="ShipHull" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_hull.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"sloop"
+display_name = "Sloop"
+archetype = &"sloop"
+model_path = "res://empire_icon/assets/Light Boat.glb"
+mast_count = 1
+base_hp = 80
+storage_capacity = 20
+hull_length = 5.0
+deck_height = 0.7
+draft = 0.25
+hull_scale = 1.0
+sockets = {
+"figurehead": {
+"class": "figurehead",
+"along": 0.9,
+"across": 0.0,
+"up": 0.25,
+"scale": 1.0
+},
+"flag_stern": {
+"class": "flag",
+"along": -0.4,
+"across": 0.0,
+"up": 0.85,
+"scale": 1.0
+},
+"mast_main": {
+"class": "mast",
+"along": 0.05,
+"across": 0.0,
+"up": 0.7,
+"scale": 1.0
+},
+"wheel": {
+"class": "wheel",
+"along": -0.25,
+"across": 0.0,
+"up": 0.72,
+"scale": 1.0
+}
+}
