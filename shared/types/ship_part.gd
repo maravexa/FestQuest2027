@@ -24,6 +24,8 @@ const SCHEMA_VERSION: int = 1
 @export var display_name: String = ""
 ## mast / flag / figurehead / cannon / wheel / lantern — matched against a hull socket's "class".
 @export var part_class: StringName = &""
+## Install/upgrade price in Credits at the Shipyard (0 = free, e.g. the base rig included with a hull).
+@export var cost: int = 0
 
 @export_group("Assets")
 ## A procedural recipe name ShipAssembler knows how to build (mast / pennant / jolly_roger / figurehead /

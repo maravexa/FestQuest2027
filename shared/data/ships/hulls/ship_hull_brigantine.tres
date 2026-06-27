@@ -12,6 +12,7 @@ model_path = "res://empire_icon/assets/Transport Ship.glb"
 mast_count = 2
 base_hp = 150
 storage_capacity = 55
+cost = 500
 hull_length = 9.0
 deck_height = 1.0
 draft = 0.35

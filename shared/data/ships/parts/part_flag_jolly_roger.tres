@@ -8,6 +8,7 @@ schema_version = 1
 id = &"flag_jolly_roger"
 display_name = "Jolly Roger"
 part_class = &"flag"
+cost = 50
 procedural = &"jolly_roger"
 mesh_path = ""
 fit_scale = 1.0

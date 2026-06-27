@@ -8,6 +8,7 @@ schema_version = 1
 id = &"cannons_broadside"
 display_name = "Broadside Cannons"
 part_class = &"cannon"
+cost = 150
 procedural = &"cannon_row"
 mesh_path = ""
 fit_scale = 1.0

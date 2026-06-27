@@ -131,17 +131,15 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 		var mtop: float = deck_y + 1.6 * S
 		_cyl(root, "Mooring", 0.7 * S, 0.7 * S, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
-	# The five procedural pirate-ship archetypes (sloop → galleon), each 5× scale, moored over the water
-	# along the seaward half of the pier (alternating sides). Each is a ShipBlueprint built by
-	# ShipAssembler (hull GLB + procedural masts / sails / flags / cannons), so the dock shows the full
-	# range the Ship Builder authors. The player walks out and boards the nearest with [E].
-	var ships: Array[StringName] = [
-		&"ship_sloop_default", &"ship_schooner_default", &"ship_brigantine_default",
-		&"ship_frigate_default", &"ship_galleon_default"]
-	for i: int in range(ships.size()):
+	# The player's OWNED fleet (bought + customised at the Shipyard), each 5× scale, moored over the water
+	# along the seaward half of the pier (alternating sides). Each is a runtime ShipBlueprint built by
+	# ShipAssembler (hull GLB + procedural masts / sails / flags / cannons). The pier is empty until the
+	# first hull is purchased; the player walks out and boards a ship with [E].
+	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
+	for i: int in range(fleet.size()):
 		var along: float = (28.0 + float(i) * 8.0) * S
 		var side: float = -1.0 if i % 2 == 0 else 1.0
-		_moor_ship(map, ships[i], start + dir * along, perp, deck_w, side, yaw)
+		_moor_ship(map, fleet[i].id, start + dir * along, perp, deck_w, side, yaw)
 
 
 ## Instances one rideable Boat built from a ShipBlueprint, moored beside the pier at `base` (world XZ),

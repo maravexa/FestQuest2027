@@ -24,7 +24,11 @@ const ZOOM_STEP: float = 0.88
 
 const NONE_ID: String = ""
 
+## The two dev tabs: BUILD authors a blueprint; SOCKETS nudges the selected hull's rigging mount points.
+enum Mode { BUILD, SOCKETS }
+
 # ── Working state ───────────────────────────────────────────────────────────────────────────────────
+var _mode: int = Mode.BUILD
 var _hull: ShipHull = null
 ## socket_id(String) -> chosen part_id(String) ("" = none).
 var _selection: Dictionary = {}
@@ -32,6 +36,12 @@ var _name: String = ""
 var _sail_color: Color = Color(0.93, 0.90, 0.82)
 var _hull_color: Color = Color(0.46, 0.33, 0.20)
 var _tint_hull: bool = false
+
+# ── Sockets-tab state ───────────────────────────────────────────────────────────────────────────────
+var _socket_id: String = ""
+## spin key(String) -> SpinBox.
+var _socket_spins: Dictionary = {}
+var _socket_loading: bool = false
 
 # ── Preview ─────────────────────────────────────────────────────────────────────────────────────────
 var _viewport: SubViewport = null
@@ -50,6 +60,11 @@ var _socket_options: Dictionary = {}   ## socket_id(String) -> OptionButton
 var _socket_ids_for: Dictionary = {}    ## socket_id(String) -> Array[String] (part ids in dropdown order)
 var _name_input: LineEdit = null
 var _status: Label = null
+var _build_panel: VBoxContainer = null
+var _sockets_panel: VBoxContainer = null
+var _socket_picker: OptionButton = null
+var _mode_build_btn: Button = null
+var _mode_sockets_btn: Button = null
 
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────────────────────────
@@ -124,12 +139,39 @@ func _build_top_bar() -> Control:
 	MenuStyle.style_heading(title, "SHIP BUILDER", 26)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(title)
+
+	# Dev tab toggle: Build (blueprint) | Sockets (nudge mount points).
+	_mode_build_btn = Button.new()
+	_mode_build_btn.text = "Build"
+	_mode_build_btn.toggle_mode = true
+	_mode_build_btn.button_pressed = true
+	_mode_build_btn.pressed.connect(_on_mode_pressed.bind(Mode.BUILD))
+	bar.add_child(_mode_build_btn)
+	_mode_sockets_btn = Button.new()
+	_mode_sockets_btn.text = "Sockets"
+	_mode_sockets_btn.toggle_mode = true
+	_mode_sockets_btn.pressed.connect(_on_mode_pressed.bind(Mode.SOCKETS))
+	bar.add_child(_mode_sockets_btn)
+
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	MenuStyle.style_back_button(close_btn)
 	close_btn.pressed.connect(_on_close)
 	bar.add_child(close_btn)
 	return bar
+
+
+func _on_mode_pressed(mode: int) -> void:
+	_mode = mode
+	_mode_build_btn.button_pressed = mode == Mode.BUILD
+	_mode_sockets_btn.button_pressed = mode == Mode.SOCKETS
+	if _build_panel != null:
+		_build_panel.visible = mode == Mode.BUILD
+	if _sockets_panel != null:
+		_sockets_panel.visible = mode == Mode.SOCKETS
+	if mode == Mode.SOCKETS:
+		_refresh_socket_picker()
+	_build_preview()
 
 
 func _build_left_panel() -> Control:
@@ -222,6 +264,24 @@ func _build_controls_panel() -> Control:
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(col)
 
+	_build_panel = _build_blueprint_panel()
+	col.add_child(_build_panel)
+	_sockets_panel = _build_sockets_panel()
+	_sockets_panel.visible = false
+	col.add_child(_sockets_panel)
+
+	_status = Label.new()
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_status)
+	return scroll
+
+
+## The BUILD tab: rigging pickers + colours + name + Save-to-Core (blueprint authoring).
+func _build_blueprint_panel() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
 	var rig_lbl := Label.new()
 	rig_lbl.text = "Rigging"
 	col.add_child(rig_lbl)
@@ -282,11 +342,74 @@ func _build_controls_panel() -> Control:
 	MenuStyle.style_start_button(save_btn)
 	save_btn.pressed.connect(_save_core)
 	col.add_child(save_btn)
+	return col
 
-	_status = Label.new()
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	col.add_child(_status)
-	return scroll
+
+## The SOCKETS tab: pick a socket on the current hull and nudge its position / rotation / scale, then
+## save the hull back to its .tres. This is what defines where rigging mounts on each archetype — and the
+## hook for modders adding new hull archetypes. The preview shows the hull FULLY rigged so every mount is
+## visible as you dial it in.
+func _build_sockets_panel() -> VBoxContainer:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var lbl := Label.new()
+	lbl.text = "Socket"
+	col.add_child(lbl)
+	_socket_picker = OptionButton.new()
+	_socket_picker.item_selected.connect(_on_socket_picked)
+	col.add_child(_socket_picker)
+
+	var hint := Label.new()
+	hint.text = "Along: stern↔bow · Across: port↔starboard · Up: keel↔mast"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	col.add_child(hint)
+
+	col.add_child(_socket_spin_row("Position", "along", "across", "up", -1.2, 1.2, 0.01))
+	col.add_child(_socket_spin_row("Rotation", "pitch", "yaw", "roll", -180.0, 180.0, 1.0))
+
+	var scale_row := HBoxContainer.new()
+	var scale_cap := Label.new()
+	scale_cap.text = "Scale"
+	scale_cap.custom_minimum_size = Vector2(70, 0)
+	scale_row.add_child(scale_cap)
+	scale_row.add_child(_make_socket_spin("scale", 0.1, 4.0, 0.05))
+	col.add_child(scale_row)
+
+	var save_hull_btn := Button.new()
+	save_hull_btn.text = "Save Hull to Core"
+	MenuStyle.style_start_button(save_hull_btn)
+	save_hull_btn.pressed.connect(_save_hull)
+	col.add_child(save_hull_btn)
+	return col
+
+
+## A labelled 3-axis spinbox row (e.g. Position along/across/up), each spin keyed for load/read.
+func _socket_spin_row(label: String, ka: String, kb: String, kc: String, lo: float, hi: float, step: float) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+	var cap := Label.new()
+	cap.text = label
+	cap.custom_minimum_size = Vector2(70, 0)
+	row.add_child(cap)
+	row.add_child(_make_socket_spin(ka, lo, hi, step))
+	row.add_child(_make_socket_spin(kb, lo, hi, step))
+	row.add_child(_make_socket_spin(kc, lo, hi, step))
+	return row
+
+
+func _make_socket_spin(key: String, lo: float, hi: float, step: float) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = lo
+	spin.max_value = hi
+	spin.step = step
+	spin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	spin.value_changed.connect(_on_socket_spin_changed)
+	_socket_spins[key] = spin
+	return spin
 
 
 # ── Hull + socket selection ─────────────────────────────────────────────────────────────────────
@@ -309,6 +432,7 @@ func _select_hull(hull: ShipHull) -> void:
 	for socket_id: String in hull.ordered_socket_ids():
 		_build_socket_row(socket_id)
 
+	_refresh_socket_picker()
 	_update_stats()
 	_build_preview()
 
@@ -385,10 +509,100 @@ func _build_preview() -> void:
 		return
 	for child: Node in _world_root.get_children():
 		child.queue_free()
-	var root: Node3D = ShipAssembler.assemble(_working_blueprint(&"__preview"))
+	var bp: ShipBlueprint = _full_rig_blueprint(&"__preview") if _mode == Mode.SOCKETS else _working_blueprint(&"__preview")
+	var root: Node3D = ShipAssembler.assemble(bp)
 	if root != null:
 		_world_root.add_child(root)
 	_frame_camera()
+
+
+## A blueprint that fills EVERY socket with its first matching part — the SOCKETS-tab preview, so every
+## mount point is visible while nudging. Uses the current colours.
+func _full_rig_blueprint(id: StringName) -> ShipBlueprint:
+	var bp := ShipBlueprint.new()
+	bp.id = id
+	bp.hull_id = _hull.id
+	var parts: Dictionary = {}
+	for socket_id: String in _hull.ordered_socket_ids():
+		var matches: Array[ShipPart] = ShipRegistry.parts_for_class(_hull.socket_class(socket_id))
+		if not matches.is_empty():
+			parts[socket_id] = String(matches[0].id)
+	bp.parts = parts
+	bp.tint_hull = _tint_hull
+	bp.hull_color = _hull_color
+	bp.sail_color = _sail_color
+	return bp
+
+
+# ── Sockets tab ──────────────────────────────────────────────────────────────────────────────────
+
+func _refresh_socket_picker() -> void:
+	if _socket_picker == null or _hull == null:
+		return
+	_socket_picker.clear()
+	for socket_id: String in _hull.ordered_socket_ids():
+		_socket_picker.add_item(_socket_caption(socket_id))
+	var ids: Array[String] = _hull.ordered_socket_ids()
+	if ids.is_empty():
+		_socket_id = ""
+		return
+	_socket_picker.select(0)
+	_socket_id = ids[0]
+	_load_socket_into_spins()
+
+
+func _on_socket_picked(index: int) -> void:
+	var ids: Array[String] = _hull.ordered_socket_ids()
+	if index >= 0 and index < ids.size():
+		_socket_id = ids[index]
+		_load_socket_into_spins()
+
+
+func _load_socket_into_spins() -> void:
+	if _hull == null or _socket_id == "":
+		return
+	var o: Dictionary = _hull.get_socket_offset(_socket_id)
+	_socket_loading = true
+	(_socket_spins["along"] as SpinBox).value = o["along"]
+	(_socket_spins["across"] as SpinBox).value = o["across"]
+	(_socket_spins["up"] as SpinBox).value = o["up"]
+	(_socket_spins["pitch"] as SpinBox).value = o["pitch_deg"]
+	(_socket_spins["yaw"] as SpinBox).value = o["yaw_deg"]
+	(_socket_spins["roll"] as SpinBox).value = o["roll_deg"]
+	(_socket_spins["scale"] as SpinBox).value = o["scale"]
+	_socket_loading = false
+
+
+func _on_socket_spin_changed(_v: float) -> void:
+	if _socket_loading or _hull == null or _socket_id == "":
+		return
+	_hull.set_socket_offset(_socket_id,
+		(_socket_spins["along"] as SpinBox).value,
+		(_socket_spins["across"] as SpinBox).value,
+		(_socket_spins["up"] as SpinBox).value,
+		(_socket_spins["pitch"] as SpinBox).value,
+		(_socket_spins["yaw"] as SpinBox).value,
+		(_socket_spins["roll"] as SpinBox).value,
+		(_socket_spins["scale"] as SpinBox).value)
+	_build_preview()
+
+
+## Writes the (live-edited) hull back to its source .tres, so the nudged socket offsets become the
+## archetype's defaults for every ship built on it.
+func _save_hull() -> void:
+	if _hull == null:
+		_set_status("Select a hull first.", false)
+		return
+	var path: String = _hull.resource_path
+	if path == "":
+		_set_status("This hull has no source path to save to.", false)
+		return
+	var err: int = ResourceSaver.save(_hull, path)
+	if err != OK:
+		_set_status("Save hull failed (error %d). Project files may be read-only." % err, false)
+		push_warning("ShipBuilderEditor: save hull failed (error %d) for %s" % [err, path])
+		return
+	_set_status("Saved hull sockets → %s" % path.get_file(), true)
 
 
 ## A transient blueprint from the current hull + selection + colours (the preview + save source).

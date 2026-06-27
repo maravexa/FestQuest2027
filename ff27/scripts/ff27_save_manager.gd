@@ -105,6 +105,7 @@ func save_game(slot: String) -> bool:
 	save_data["vitals"] = PlayerVitals.serialize()
 	save_data["equipment"] = EquipmentMgr.serialize()
 	save_data["blacksmith"] = BlacksmithManager.serialize()
+	save_data["shipyard"] = ShipyardManager.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -192,6 +193,9 @@ func load_game(slot: String) -> bool:
 	# Before equipment: re-register player-forged weapon blueprints so an equipped forged weapon resolves.
 	if "blacksmith" in save_data:
 		BlacksmithManager.deserialize(save_data.blacksmith)
+	# Re-register the owned fleet so the dock can moor the player's ships on load.
+	if "shipyard" in save_data:
+		ShipyardManager.deserialize(save_data.shipyard)
 	if "equipment" in save_data:
 		EquipmentMgr.deserialize(save_data.equipment)
 
@@ -550,6 +554,8 @@ func new_game() -> void:
 	PlayerVitals.deserialize({})
 	# Strip any equipped wearable gear so a new game starts with an empty loadout.
 	EquipmentMgr.clear()
+	# A new game starts with no ships — the player buys their first hull at the Shipyard.
+	ShipyardManager.deserialize({})
 
 	var spawn_cell: int = ZoneData.spawn_cell()
 	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})

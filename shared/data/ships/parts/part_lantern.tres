@@ -8,6 +8,7 @@ schema_version = 1
 id = &"lantern_stern"
 display_name = "Stern Lantern"
 part_class = &"lantern"
+cost = 30
 procedural = &"lantern"
 mesh_path = ""
 fit_scale = 1.0

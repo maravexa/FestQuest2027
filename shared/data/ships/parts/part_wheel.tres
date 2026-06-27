@@ -8,6 +8,7 @@ schema_version = 1
 id = &"wheel_standard"
 display_name = "Ship's Wheel"
 part_class = &"wheel"
+cost = 50
 procedural = &"wheel"
 mesh_path = ""
 fit_scale = 1.0

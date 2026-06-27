@@ -39,6 +39,8 @@ const SCHEMA_VERSION: int = 1
 @export var base_hp: int = 80
 ## Cargo slots the ship can carry — sloop smallest, galleon largest.
 @export var storage_capacity: int = 20
+## Purchase price in Credits at the Shipyard (sloop cheapest → galleon most expensive). The economy gate.
+@export var cost: int = 100
 
 @export_group("Fit")
 ## Target world length (largest extent) the hull GLB is uniform-scaled to at 1× — the size driver that
@@ -54,14 +56,16 @@ const SCHEMA_VERSION: int = 1
 
 @export_group("Rigging sockets")
 ## socket_id(String) -> descriptor Dictionary, each:
-##   { "class": String,   # part_class that fills it (mast / flag / figurehead / cannon / wheel / lantern)
-##     "along": float,    # -1 stern … +1 bow   (the hull's +Z is the modelled bow)
-##     "across": float,   # -1 port … +1 starboard
-##     "up": float,       # -1 keel … +1 masthead (0 = hull centre; deck ≈ 0.7)
-##     "yaw_deg": float,  # local Y rotation of the placed part (optional, default 0)
-##     "scale": float }   # per-socket size multiplier for the part (optional, default 1)
+##   { "class": String,    # part_class that fills it (mast / flag / figurehead / cannon / wheel / lantern)
+##     "along": float,     # -1 stern … +1 bow   (the hull's +Z is the modelled bow)
+##     "across": float,    # -1 port … +1 starboard
+##     "up": float,        # -1 keel … +1 masthead (0 = hull centre; deck ≈ 0.7)
+##     "pitch_deg": float, # local X rotation of the placed part (optional, default 0)
+##     "yaw_deg": float,   # local Y rotation of the placed part (optional, default 0)
+##     "roll_deg": float,  # local Z rotation of the placed part (optional, default 0)
+##     "scale": float }    # per-socket size multiplier for the part (optional, default 1)
 ## ShipBlueprint chooses which part (if any) fills each socket; ShipAssembler resolves the transform from
-## the measured hull AABB. Authored per archetype so each ship's rig reads correctly.
+## the measured hull AABB. Authored per archetype (dial in live with the Ship Builder's Sockets tab).
 @export var sockets: Dictionary = {}
 
 
@@ -91,8 +95,43 @@ func socket_transform(socket_id: String, hull_aabb: AABB) -> Transform3D:
 		c.x + float(d.get("across", 0.0)) * h.x,
 		c.y + float(d.get("up", 0.0)) * h.y,
 		c.z + float(d.get("along", 0.0)) * h.z)
-	var basis := Basis.from_euler(Vector3(0.0, deg_to_rad(float(d.get("yaw_deg", 0.0))), 0.0))
+	var basis := Basis.from_euler(Vector3(
+		deg_to_rad(float(d.get("pitch_deg", 0.0))),
+		deg_to_rad(float(d.get("yaw_deg", 0.0))),
+		deg_to_rad(float(d.get("roll_deg", 0.0)))))
 	return Transform3D(basis, pos)
+
+
+## The full editable offset for `socket_id` as a flat dict, defaulting every field — what the Sockets
+## nudge tab loads into its spinboxes. Preserves the socket's "class" so a round-trip set keeps it.
+func get_socket_offset(socket_id: String) -> Dictionary:
+	var d: Dictionary = sockets.get(socket_id, {})
+	return {
+		"class": String(d.get("class", "")),
+		"along": float(d.get("along", 0.0)),
+		"across": float(d.get("across", 0.0)),
+		"up": float(d.get("up", 0.0)),
+		"pitch_deg": float(d.get("pitch_deg", 0.0)),
+		"yaw_deg": float(d.get("yaw_deg", 0.0)),
+		"roll_deg": float(d.get("roll_deg", 0.0)),
+		"scale": float(d.get("scale", 1.0)),
+	}
+
+
+## Writes the nudge tab's live values back into a socket descriptor (keeping its class), so the next
+## assemble + a Save-to-Core picks them up. No-op for an unknown socket.
+func set_socket_offset(socket_id: String, along: float, across: float, up: float, pitch_deg: float, yaw_deg: float, roll_deg: float, scale: float) -> void:
+	if not sockets.has(socket_id):
+		return
+	var d: Dictionary = sockets[socket_id]
+	d["along"] = along
+	d["across"] = across
+	d["up"] = up
+	d["pitch_deg"] = pitch_deg
+	d["yaw_deg"] = yaw_deg
+	d["roll_deg"] = roll_deg
+	d["scale"] = scale
+	sockets[socket_id] = d
 
 
 ## Migration stub (mirrors the other data resources). No shape changes yet.

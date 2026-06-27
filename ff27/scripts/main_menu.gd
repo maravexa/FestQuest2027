@@ -183,9 +183,14 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	_plain_buttons.append(blacksmith_btn)
 
 	var ship_btn: Button = _add_button(column, "Ship Builder")
-	ship_btn.tooltip_text = "Dev: build procedural pirate ships from a hull archetype + rigging (masts / flags / cannons / figurehead) and save them to core"
+	ship_btn.tooltip_text = "Dev: build procedural pirate ships from a hull archetype + rigging, nudge their mount sockets, and save to core"
 	ship_btn.pressed.connect(_on_ship_builder_pressed)
 	_plain_buttons.append(ship_btn)
+
+	var shipyard_btn: Button = _add_button(column, "Shipyard")
+	shipyard_btn.tooltip_text = "Buy pirate-ship hulls with Credits, name your ships, and upgrade their masts / sails / cannons"
+	shipyard_btn.pressed.connect(_on_shipyard_pressed)
+	_plain_buttons.append(shipyard_btn)
 
 	var theme_btn: Button = _add_button(column, "Theme Editor")
 	theme_btn.pressed.connect(_on_theme_editor_pressed)
@@ -307,6 +312,12 @@ func _on_blacksmith_editor_pressed() -> void:
 ## save the assembled ship to core. ShipAssembler builds the preview the same way the moored Boat does.
 func _on_ship_builder_pressed() -> void:
 	ShipBuilderEditor.open_for(self)
+
+
+## Opens the player-facing Shipyard (economy) over the title screen — buy hull archetypes with Credits,
+## name each ship, and upgrade its rigging. Owned ships moor on the island dock.
+func _on_shipyard_pressed() -> void:
+	ShipyardMenu.open_for(self)
 
 
 ## Opens the shared 3D Object Editor (dev tool) as an overlay on the title screen — browse every GLB

@@ -8,6 +8,7 @@ schema_version = 1
 id = &"mast_square"
 display_name = "Square-Rigged Mast"
 part_class = &"mast"
+cost = 80
 procedural = &"mast"
 mesh_path = ""
 fit_scale = 1.0
