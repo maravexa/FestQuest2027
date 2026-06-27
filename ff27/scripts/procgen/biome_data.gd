@@ -129,7 +129,9 @@ const BIOMES: Dictionary = {
 		"ground_color": Color(0.42, 0.52, 0.5),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": 6.0, "water_color": Color(0.12, 0.34, 0.55, 0.82),
+		# Tropical cyan — pulled toward the bright shallows (but still deeper/darker than them) so the
+		# island's "blue" middle-depth ocean reads turquoise rather than a flat grey-blue.
+		"water_level": 6.0, "water_color": Color(0.13, 0.5, 0.62, 0.78),
 	},
 	# Island: a low sandy rise that sits just above the shared sea level, so its interior is
 	# dry sand (palms with coconuts grow here) and its margins shelve gently into shallow

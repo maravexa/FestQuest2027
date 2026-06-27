@@ -74,6 +74,7 @@ var allow_crouch: bool = true
 ## Forwarded to the animator each frame (the caller owns these states; the motor only relays them).
 var swimming: bool = false
 var sitting: bool = false
+var boating: bool = false   # steering a boat — plays the lantern idle (takes priority over sitting)
 
 # --- facing ---
 var facing_mode: FacingMode = FacingMode.MOVEMENT
@@ -210,6 +211,7 @@ func sync_animator(delta: float) -> void:
 	animator.set_crouching(_crouching)
 	animator.set_swimming(swimming)
 	animator.set_sitting(sitting)
+	animator.set_boating(boating)
 	var planar_speed: float = Vector2(body.velocity.x, body.velocity.z).length()
 	animator.tick(planar_speed, body.is_on_floor(), body.velocity.y, delta)
 

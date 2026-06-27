@@ -28,11 +28,12 @@ const SEA_LEVEL: float = 0.0
 const R_VOLCANO: float = 140.0
 const R_MIDDLE: float = 320.0
 const R_COAST: float = 500.0
-## The radial OCEAN depth gradient (the smooth backdrop the scattered rises poke up through). The
-## deep floor is reached far out and then radiates outward forever.
-const R_SHALLOW: float = 760.0
-const R_BLUE: float = 1200.0
-const DEEP_BAND: float = 700.0       # band beyond R_BLUE easing the blue depth to the deep floor
+## The radial OCEAN depth gradient (the smooth backdrop the scattered rises poke up through). STEEP —
+## the deep floor is reached quickly so the player crosses from shore to deep water (and on to the next
+## island) fast, then it radiates outward forever at the deep depth.
+const R_SHALLOW: float = 600.0
+const R_BLUE: float = 760.0
+const DEEP_BAND: float = 240.0       # band beyond R_BLUE easing the blue depth to the deep floor
 
 # ── Heights (above sea) and depths (below) ──────────────────────────────────────────────────────
 const H_PEAK: float = 220.0          # volcano summit — the tallest point
@@ -61,7 +62,7 @@ const FLOOR_DISTORT_AMP: float = 6.0
 # ocean, ranging from shallow sandbars up to full islands (beach + hills, no fort/dock). Each is a
 # smooth dome blending to the deep floor at its rim, so the deep blue eases back up to shallow / land
 # over it (variable depth). Big islands are rare (the magnitude is cubed). ────────────────────────
-const RISE_CELL: float = 900.0       # one candidate rise per ~900-unit grid cell
+const RISE_CELL: float = 700.0       # one candidate rise per grid cell — closer together = quicker to reach
 const RISE_DENSITY: float = 0.6      # fraction of cells that actually carry a rise
 const RISE_PEAK_MIN: float = -10.0   # a barely-submerged sandbar (a shallow patch)
 const RISE_PEAK_MAX: float = 60.0    # an island with hills, on the scale of the main island
@@ -379,8 +380,8 @@ static func _compute_islets(seed_value: int) -> Array:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = seed_value * 1000003 + _SALT_ISLES
 	var count: int = ISLE_MIN + rng.randi() % ISLE_VAR
-	var lo: float = R_COAST + 34.0
-	var hi: float = R_SHALLOW - 30.0
+	var lo: float = R_COAST + 40.0
+	var hi: float = R_COAST + 220.0
 	var out: Array = []
 	var attempts: int = 0
 	while out.size() < count and attempts < 80:
@@ -402,7 +403,7 @@ static func _compute_islets(seed_value: int) -> Array:
 ## The tallest islet plateau under (x, z): a flat tabletop with a smooth wall down to the seabed, or a
 ## deep sentinel where none covers the point (so height_at's max() ignores it).
 static func _islet_height(x: float, z: float, r: float) -> float:
-	if r < R_COAST or r > R_SHALLOW:
+	if r < R_COAST - 40.0 or r > R_COAST + 300.0:
 		return -1.0e9
 	var p: Vector2 = Vector2(x, z)
 	var best: float = -1.0e9

@@ -763,7 +763,8 @@ func _drive_animator(delta: float) -> void:
 	# The motor relays the crouch/swim/sit flags to the animator and ticks it from the body velocity;
 	# the overworld owns the swim/sit context, so set those before driving. IK ticks after the animator.
 	_motor.swimming = _swimming
-	_motor.sitting = _mounted_horse != null or _mounted_boat != null
+	_motor.sitting = _mounted_horse != null
+	_motor.boating = _mounted_boat != null   # steering a ship → the lantern idle (see HumanoidAnimator)
 	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)

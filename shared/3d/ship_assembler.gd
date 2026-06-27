@@ -86,10 +86,14 @@ static func _build_hull(root: Node3D, hull: ShipHull, fit_len: float, bp: ShipBl
 
 	holder.add_child(model)
 	var native: AABB = _merged_aabb(model)
-	var largest: float = maxf(native.size.x, maxf(native.size.y, native.size.z))
+	# Fit by the LENGTH (the hull's modelled bow runs +Z) so `hull_length` controls the ship's length
+	# and the artist's proportions are preserved on every archetype. Fitting by the LARGEST extent
+	# squashes ships whose masts make them taller than they are long (the galleon), so they all came
+	# out a same-ish size. Fall back to the largest extent only for a degenerate (flat) hull.
+	var length_extent: float = native.size.z if native.size.z > 0.0001 else maxf(native.size.x, maxf(native.size.y, native.size.z))
 	var s: float = hull.hull_scale
-	if largest > 0.0001 and fit_len > 0.0:
-		s *= fit_len / largest
+	if length_extent > 0.0001 and fit_len > 0.0:
+		s *= fit_len / length_extent
 	holder.scale = Vector3.ONE * s
 	if bp.tint_hull:
 		_tint_all_surfaces(holder, bp.hull_color)

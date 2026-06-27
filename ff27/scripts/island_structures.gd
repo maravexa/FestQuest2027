@@ -158,15 +158,18 @@ static func _dock_mooring_frame(seed_value: int) -> Dictionary:
 ## live ship-purchase hook can add a newly-bought ship without rebuilding the whole dock.
 static func moor_ship_at_dock(map: Node3D, seed_value: int, blueprint_id: StringName, index: int) -> void:
 	var f: Dictionary = _dock_mooring_frame(seed_value)
-	var along: float = (28.0 + float(index) * 8.0) * S
+	# Start toward the deeper, seaward end of the pier (the depth check below pushes out further if the
+	# slot still grounds), so a moored ship always floats in water it can actually sail out of.
+	var along: float = (36.0 + float(index) * 8.0) * S
 	var side: float = -1.0 if index % 2 == 0 else 1.0
-	_moor_ship(map, blueprint_id, f["start"] + f["dir"] * along, f["perp"], f["deck_w"], side, f["yaw"])
+	_moor_ship(map, seed_value, blueprint_id, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"])
 
 
 ## Instances one rideable Boat built from a ShipBlueprint, moored beside the pier at `base` (world XZ),
-## offset across the pier by `side`, floating at the sea surface and facing `yaw`. configure_blueprint()
-## runs before add_child so the boat assembles its rigged hull (and knows its draft for seating).
-static func _moor_ship(map: Node3D, blueprint_id: StringName, base: Vector2, perp: Vector2, deck_w: float, side: float, yaw: float) -> void:
+## offset across the pier by `side` and stepped seaward (`dir`) until the seabed clears the hull, facing
+## `yaw`. configure_blueprint() runs before add_child so the boat assembles its rigged hull (and knows
+## its draft for seating + the depth check).
+static func _moor_ship(map: Node3D, seed_value: int, blueprint_id: StringName, base: Vector2, dir: Vector2, perp: Vector2, deck_w: float, side: float, yaw: float) -> void:
 	var boat: Boat = BOAT_SCENE.instantiate() as Boat
 	if boat == null:
 		return
@@ -174,6 +177,13 @@ static func _moor_ship(map: Node3D, blueprint_id: StringName, base: Vector2, per
 	var hull: ShipHull = _hull_for(blueprint_id)
 	var clearance: float = (deck_w * 0.5) + (hull.hull_length * S * 0.15 if hull != null else 1.0 * S)
 	var at: Vector2 = base + perp * (side * clearance)
+	# Don't moor a ship in water too shallow to float/sail (it would ground and the player couldn't move
+	# it). Step it out to sea until the depth clears the hull's draft plus a sailing margin.
+	var need: float = boat.draft + 2.0 * S
+	for _i in range(24):
+		if IslandOceanProvider.SEA_LEVEL - IslandOceanProvider.surface_height(seed_value, at.x, at.y) >= need:
+			break
+		at += dir * (6.0 * S)
 	map.add_child(boat)
 	boat.global_position = Vector3(at.x, IslandOceanProvider.SEA_LEVEL - boat.draft, at.y)
 	boat.rotation.y = yaw
