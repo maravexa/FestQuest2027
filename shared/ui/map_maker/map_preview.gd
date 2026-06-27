@@ -32,9 +32,14 @@ const _LIGHT: Vector3 = Vector3(-0.5, 0.82, -0.28)   # sun from the NW, above (h
 static func render_island(config: IslandGenConfig, size: int, layers: int = LAYER_ALL) -> Image:
 	BiomeMap.set_island_mode(true)
 	IslandOceanProvider.set_config(config)
-	var img: Image = _render_field(config.seed_value, ISLAND_VIEW_RADIUS, size, layers)
+	# Crimson Cove is a tall oval — widen the (square) window so its full N–S lobes fit instead of
+	# clipping the hills/fort; the round Circle island keeps the tighter frame.
+	var view_r: float = ISLAND_VIEW_RADIUS
+	if config.template_token() == &"crimson":
+		view_r = IslandOceanProvider.R_COAST * IslandOceanProvider.CC_STRETCH + 320.0
+	var img: Image = _render_field(config.seed_value, view_r, size, layers)
 	if layers & LAYER_STRUCTURES:
-		_draw_island_markers(img, config.seed_value, ISLAND_VIEW_RADIUS)
+		_draw_island_markers(img, config.seed_value, view_r)
 	return img
 
 

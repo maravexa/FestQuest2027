@@ -442,26 +442,28 @@ static func _build_default_profiles() -> Dictionary:
 		# ── Island-map biomes (the "Island Map" test) ──────────────────────────────
 		# DEBUG: palm trees ONLY (they bear coconuts) — all shrubs/bushes are stripped for now while we
 		# nail down the tree placement. The per-vertex vegetation mask / radial field decides WHERE.
+		# Palm DENSITY doubled (×2) across every island biome for a lusher, less sparse canopy; the
+		# denser hills/grass interiors saturate near the one-per-cell ceiling.
 		ZoneData.Territory.VOLCANO: _profile(Color(1.0, 0.72, 0.6), 1.3, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.18, 0.22)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.36, 0.22)],
 		}),
 		# Lagoon is open water — nothing scatters; a bright tropical-teal haze.
 		ZoneData.Territory.LAGOON: _profile(Color(0.7, 0.95, 1.0), 0.6, {}),
 		ZoneData.Territory.BEACH: _profile(Color(1.0, 0.96, 0.85), 0.6, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.35, 0.25)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.7, 0.25)],
 		}),
 		ZoneData.Territory.HILLS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.6, 0.25)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 1.0, 0.25)],
 		}),
 		# Grass — the ocean islands' interior; same palms as Hills.
 		ZoneData.Territory.GRASS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.6, 0.25)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 1.0, 0.25)],
 		}),
 		ZoneData.Territory.DOCKS: _profile(Color(0.9, 0.95, 1.0), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.2, 0.2)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.4, 0.2)],
 		}),
 		ZoneData.Territory.FORT: _profile(Color(0.85, 0.88, 0.95), 0.8, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.3, 0.25)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.6, 0.25)],
 		}),
 	}
 

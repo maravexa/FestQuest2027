@@ -149,6 +149,11 @@ const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
 const CC_ANG_WEST: float = PI
 const CC_ANG_SOUTH: float = -PI * 0.5
+## Crimson Cove is a STRETCHED OVAL: the whole layout is elongated this many times along z (North–South)
+## versus x (East–West). The radial extent compresses z by this factor, so the cove + crescent — and the
+## North hills + South fort lobes — grow ~2.8× along z, while the West volcano (on the x-axis) is
+## untouched and keeps its size/position. The de-stretched ("unit") space is where the layout is round.
+const CC_STRETCH: float = 2.8
 
 # ── Seed-cached noise (built once per seed under the mutex, then read lock-free by workers) ──────
 static var _seed_cached: int = -0x7fffffff
@@ -288,30 +293,35 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 	return h
 
 
-## The summed relief of the three crescent features, each localised to its compass centroid on the
-## feature ring: the West volcano (with a caldera), the North rolling hills, the South fort platform.
+## The summed relief of the three crescent features. The West volcano is measured in WORLD space so it
+## stays a round cone of unchanged size/position; the North hills and South fort are measured in the
+## de-stretched UNIT space, so they elongate with the oval — covering the whole much-larger N/S lobe.
 static func _crimson_features(x: float, z: float) -> float:
 	var p: Vector2 = Vector2(x, z)
+	var pu: Vector2 = Vector2(x, z / CC_STRETCH)   # de-stretched: features here grow with the oval
+	var mid: float = (R_COVE + R_COAST) * 0.5
 	var rel: float = 0.0
-	# Volcano (West) — a cone with a carved caldera at its summit.
-	var dv: float = p.distance_to(_cc_centroid(CC_ANG_WEST))
+	# Volcano (West) — a round cone with a carved caldera, world-measured so the stretch doesn't grow it.
+	var dv: float = p.distance_to(Vector2(-mid, 0.0))
 	if dv < CC_FEATURE_R:
 		rel += CC_VOLC_H * smoothstep(0.0, 1.0, 1.0 - dv / CC_FEATURE_R)
 		if dv < CC_CRATER_R:
 			var u: float = dv / CC_CRATER_R
 			rel -= CC_CRATER_DEPTH * (1.0 - u * u)
-	# Hills (North) — rolling noise.
-	var fh: float = smoothstep(0.0, 1.0, clampf(1.0 - p.distance_to(_cc_centroid(CC_ANG_NORTH)) / CC_FEATURE_R, 0.0, 1.0))
+	# Hills (North) — rolling noise over the elongated northern lobe (unit-space falloff).
+	var fh: float = smoothstep(0.0, 1.0, clampf(1.0 - pu.distance_to(Vector2(0.0, mid)) / CC_FEATURE_R, 0.0, 1.0))
 	if fh > 0.0:
 		rel += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * CC_HILLS_AMP * fh
-	# Fort (South) — a low raised platform.
-	rel += CC_FORT_RISE * smoothstep(0.0, 1.0, clampf(1.0 - p.distance_to(_cc_centroid(CC_ANG_SOUTH)) / CC_FEATURE_R, 0.0, 1.0))
+	# Fort (South) — a low raised platform over the elongated southern lobe (unit-space falloff).
+	rel += CC_FORT_RISE * smoothstep(0.0, 1.0, clampf(1.0 - pu.distance_to(Vector2(0.0, -mid)) / CC_FEATURE_R, 0.0, 1.0))
 	return rel
 
 
-## A feature's world-space centroid: its compass mid-angle, half way out the land crescent.
+## A feature's WORLD-space centroid (used to seat structures): its compass mid-angle half way out the
+## crescent, with z stretched onto the oval. West (volcano) keeps z=0 so it is unaffected by the stretch.
 static func _cc_centroid(angle: float) -> Vector2:
-	return Vector2(cos(angle), sin(angle)) * ((R_COVE + R_COAST) * 0.5)
+	var unit: Vector2 = Vector2(cos(angle), sin(angle)) * ((R_COVE + R_COAST) * 0.5)
+	return _crimson_world(unit)
 
 
 ## How strongly the East waterway carves a point (0 none … 1 full channel): the +X (East) side, within
@@ -422,7 +432,7 @@ static func dock_anchors(seed_value: int) -> Array[Dictionary]:
 static func _cc_dock(seed_value: int, angle: float) -> Dictionary:
 	var radial: Vector2 = Vector2(cos(angle), sin(angle))
 	return {
-		"pos": _seated(seed_value, radial * (R_COVE + 8.0)),
+		"pos": _seated(seed_value, _crimson_world(radial * (R_COVE + 8.0))),   # on the oval cove shore
 		"outward": Vector3(-radial.x, 0.0, -radial.y),   # the pier juts INTO the cove (toward the water)
 	}
 
@@ -432,7 +442,8 @@ static func _cc_dock(seed_value: int, angle: float) -> Dictionary:
 static func spawn_point(seed_value: int) -> Vector3:
 	if is_crimson():
 		var radial: Vector2 = Vector2(cos(CC_ANG_NORTH), sin(CC_ANG_NORTH))
-		return _seated(seed_value, radial * (R_COVE + 26.0))   # dry land just behind the North cove dock
+		# dry land just behind the North cove dock, on the stretched oval shore
+		return _seated(seed_value, _crimson_world(radial * (R_COVE + 26.0)))
 	var a: float = _docks_angle(seed_value)
 	var c: Vector2 = Vector2(cos(a), sin(a)) * (R_MIDDLE + (R_COAST - R_MIDDLE) * 0.55)
 	return _seated(seed_value, c)
@@ -452,8 +463,24 @@ static func islet_points(seed_value: int) -> Array[Vector3]:
 
 ## Distance from origin, nudged by the coastline noise so the rings are organic, not perfect circles.
 static func _warped_radius(x: float, z: float) -> float:
-	var r: float = sqrt(x * x + z * z)
-	return maxf(0.0, r - _coast_noise.get_noise_2d(x, z) * COAST_WARP)
+	return maxf(0.0, _extent_radius(x, z) - _coast_noise.get_noise_2d(x, z) * COAST_WARP)
+
+
+## The island-extent radius at (x, z): plain circular distance for most templates, but an N–S-stretched
+## OVAL for Crimson Cove (z compressed by CC_STRETCH), so its rings elongate 2.8× along z while the
+## west/east extent (the volcano + waterway axis) is unchanged. The whole radial field — cove, crescent,
+## coast and the surrounding ocean rings — follows this, so the island reads as one coherent oval.
+static func _extent_radius(x: float, z: float) -> float:
+	if _template == TEMPLATE_CRIMSON:
+		var zc: float = z / CC_STRETCH
+		return sqrt(x * x + zc * zc)
+	return sqrt(x * x + z * z)
+
+
+## Maps a de-stretched ("unit", round) Crimson point to world space (stretches z by CC_STRETCH). The
+## inverse of the z-compression _extent_radius applies, so a unit point at radius R lands on the oval.
+static func _crimson_world(unit: Vector2) -> Vector2:
+	return Vector2(unit.x, unit.y * CC_STRETCH)
 
 
 ## The base ring height/depth as a continuous function of (warped) radius — peak at the centre,
@@ -514,9 +541,10 @@ static func _ocean_rises(x: float, z: float) -> float:
 			var m: float = _hash01(ci, cj, 4)
 			m = m * m * m   # bias strongly toward small features; full islands are rare
 			var radius: float = lerpf(RISE_RADIUS_MIN, RISE_RADIUS_MAX, m)
-			# Keep every rise in open water: its INNER edge must stay beyond the main island's shallows,
-			# so a big island never bleeds its dome onto the home beach (small sandbars may sit nearer).
-			if sqrt(cxp * cxp + czp * czp) - radius < R_COAST + 40.0:
+			# Keep every rise in open water: its INNER edge must stay beyond the main island's shallows
+			# (measured on the template's extent, so it hugs Crimson's oval coast too), so a big island
+			# never bleeds its dome onto the home beach (small sandbars may sit nearer).
+			if _extent_radius(cxp, czp) - radius < R_COAST + 40.0:
 				continue
 			var dd: float = sqrt((x - cxp) * (x - cxp) + (z - czp) * (z - czp))
 			if dd >= radius:
@@ -594,6 +622,8 @@ static func _compute_islets(seed_value: int) -> Array:
 		var ang: float = rng.randf() * TAU
 		var rad: float = rng.randf_range(lo, hi)
 		var c: Vector2 = Vector2(cos(ang), sin(ang)) * rad
+		if _template == TEMPLATE_CRIMSON:
+			c = _crimson_world(c)   # hug the oval coast (matches the stretched extent the islet gate uses)
 		var clash: bool = false
 		for o: Dictionary in out:
 			if c.distance_to(o["center"]) < ISLE_SPACING:
