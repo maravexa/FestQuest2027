@@ -66,7 +66,9 @@ each with a **Decompile** button.
 
 Opened via `SignalBus.open_script_forge_requested` → `overworld_controller._open_script_forge`.
 Dev Menu → **Systems** tab adds "Open Script Forge" and "Grant Sample Code Snippets" (seeds a
-testable spread via `ScriptForge.grant_sample_snippets()`).
+testable spread via `ScriptForge.grant_sample_snippets()`). It is also a **title-screen** dev-tool
+entry: `main_menu.gd` → Editors column → **Script Forge** instantiates `ScriptForgeMenu` directly as
+a self-freeing overlay (freed on its `closed` signal).
 
 It is also reachable as the **Scripting** tab of the CyberGIRL Crafting hub
 (`CyberGirlCraftingHub`; see `docs/CRAFTING_AND_COOKING.md`), which reuses this same menu via

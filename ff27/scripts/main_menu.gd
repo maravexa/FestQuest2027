@@ -1,12 +1,13 @@
 ## MainMenu — the game's title screen (run/main_scene). A standard RPG start menu laid out in THREE
 ## columns: the left column holds the Overworld entries (working ones — Continue / Enter the
 ## Overworld / Procedural & Infinite Map Test / Quit — plus greyed-out stubs for features still
-## under development); the middle column lists all five mini-games; and the right column holds every
-## editor / creator dev tool (Character Creator, Clothing Editor, Theme Editor, Card / 3D Object /
-## Cutscene editors) plus the CyberGIRL layer manager. Overworld buttons hand the chosen start mode to
-## the overworld scene through OverworldBootParams, since change_scene_to_file() takes no arguments.
-## Mini-game buttons launch each layer's main scene standalone via GameLayerMgr.launch_standalone() so
-## its Exit returns here.
+## under development); the middle column lists all five mini-games and, beneath them, the CyberGIRL
+## layer manager (in its signature cyan) and the Credits button (which re-uses the Icons & Minions
+## credits screen, AboutScreen); and the right column holds every editor / creator dev tool (Character
+## Creator, Clothing Editor, Theme Editor, Card / 3D Object / Cutscene editors, Script Forge).
+## Overworld buttons hand the chosen start mode to the overworld scene through OverworldBootParams,
+## since change_scene_to_file() takes no arguments. Mini-game buttons launch each layer's main scene
+## standalone via GameLayerMgr.launch_standalone() so its Exit returns here.
 class_name MainMenu
 extends Control
 
@@ -26,6 +27,10 @@ const ARENA_MAIN_SCENE: String = "res://icon_arena/scenes/ia_main.tscn"
 ## builder, reachable via the shared EditorNavBar inside the editor (so its nav buttons aren't dead).
 const CARD_EDITOR_SCENE: String = "res://icons_tcg/scenes/card_editor.tscn"
 const DECK_BUILDER_SCENE: String = "res://icons_tcg/scenes/deck_builder.tscn"
+
+## CyberGIRL's signature cyan (the CyberDeckColorScheme primary) — paints the title text and the
+## CyberGIRL menu button so both read in the layer manager's brand colour.
+const CYBERGIRL_CYAN: Color = Color(0.0, 1.0, 1.0)
 
 var _seed_input: LineEdit = null
 
@@ -61,7 +66,7 @@ func _build_ui() -> void:
 
 	var title: Label = Label.new()
 	MenuStyle.style_heading(title, "FESTQUEST 2027", 72)
-	title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+	title.add_theme_color_override("font_color", CYBERGIRL_CYAN)
 	outer.add_child(title)
 
 	outer.add_child(_make_spacer(16))
@@ -128,7 +133,6 @@ func _build_left_column(column: VBoxContainer) -> void:
 
 	_add_stub_button(column, "Load Game")
 	_add_stub_button(column, "Settings")
-	_add_stub_button(column, "Credits")
 
 	column.add_child(_make_spacer(16))
 
@@ -162,8 +166,24 @@ func _build_minigames_column(column: VBoxContainer) -> void:
 	arena_btn.pressed.connect(_on_minigame_pressed.bind(ARENA_MAIN_SCENE))
 	_plain_buttons.append(arena_btn)
 
+	# Beneath the mini-games: the CyberGIRL layer manager (in its signature cyan) and the Credits
+	# button (which re-uses the Icons & Minions credits screen).
+	column.add_child(_make_spacer(16))
 
-## Right column — every editor / creator dev tool, plus the CyberGIRL layer manager.
+	var cybergirl_btn: Button = _add_button(column, "CyberGIRL")
+	MenuStyle.style_menu_button_colored(cybergirl_btn, CYBERGIRL_CYAN)
+	# Dark text reads cleanly on the bright cyan fill (white would wash out). The CyberGIRL button
+	# keeps this cyan through theme changes, so it is NOT added to _plain_buttons (like start / exit).
+	for key: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		cybergirl_btn.add_theme_color_override(key, Color(0.05, 0.05, 0.08))
+	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
+
+	var credits_btn: Button = _add_button(column, "Credits")
+	credits_btn.pressed.connect(_on_credits_pressed)
+	_plain_buttons.append(credits_btn)
+
+
+## Right column — every editor / creator dev tool.
 func _build_editors_column(column: VBoxContainer) -> void:
 	column.add_child(_make_column_header("— Editors —"))
 	column.add_child(_make_spacer(8))
@@ -211,12 +231,10 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	cutscene_editor_btn.pressed.connect(_on_cutscene_editor_pressed)
 	_plain_buttons.append(cutscene_editor_btn)
 
-	# The CyberGIRL layer manager, anchored at the bottom of the editors column.
-	column.add_child(_make_spacer(16))
-
-	var cybergirl_btn: Button = _add_button(column, "CyberGIRL")
-	cybergirl_btn.pressed.connect(_on_cybergirl_pressed)
-	_plain_buttons.append(cybergirl_btn)
+	var script_forge_btn: Button = _add_button(column, "Script Forge")
+	script_forge_btn.tooltip_text = "Dev: compile and decompile Scripts (cyber-magic) from code snippets"
+	script_forge_btn.pressed.connect(_on_script_forge_pressed)
+	_plain_buttons.append(script_forge_btn)
 
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
@@ -392,6 +410,28 @@ func _on_theme_editor_pressed() -> void:
 func _on_cybergirl_pressed() -> void:
 	GameLayerMgr.register_base_layer(self)
 	GameLayerMgr.open_cyber_girl()
+
+
+## Opens the Icons & Minions credits screen (AboutScreen — build details + a credits roll) as a
+## full-screen overlay on the title screen, re-using the exact scene the Player Profile's About
+## button shows. AboutScreen is a PanelContainer built without self-anchoring (it relies on its
+## Player-Profile host, itself a PanelContainer, to stretch it); this menu's root is a plain Control,
+## so we anchor it full-rect ourselves. Its Back button / Escape emit back_requested, freeing it.
+func _on_credits_pressed() -> void:
+	var about: AboutScreen = AboutScreen.new()
+	about.set_anchors_preset(Control.PRESET_FULL_RECT)
+	about.back_requested.connect(about.queue_free)
+	add_child(about)
+
+
+## Opens the Script Forge (the cyber-magic Script compiler / decompiler) as an overlay on the title
+## screen — the same tool the overworld hosts over its paused world. Created fresh each open and
+## freed on its `closed` signal (Close button / Escape).
+func _on_script_forge_pressed() -> void:
+	var forge: ScriptForgeMenu = ScriptForgeMenu.new()
+	forge.closed.connect(forge.queue_free)
+	add_child(forge)
+	forge.open()
 
 
 ## Launches a mini-game layer's main scene standalone. GameLayerMgr remembers this title screen as
