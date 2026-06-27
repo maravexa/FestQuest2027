@@ -69,8 +69,19 @@ static func make_infinite_dungeon_id(seed_value: int, index: int) -> StringName:
 	return StringName("%s_%d_%d" % [INFINITE_DUNGEON_PREFIX, seed_value, index])
 
 
-static func make_island_id(seed_value: int) -> StringName:
-	return StringName("%s_%d" % [ISLAND_PREFIX, seed_value])
+## The island map id for `seed_value`, optionally tagged with a central-layout TEMPLATE token (see
+## IslandOceanProvider — "circle" / "crimson"). The plain `island_<seed>` form is the default Circle
+## Island, so existing ids and saves keep working; other templates append "_<token>".
+static func make_island_id(seed_value: int, template: StringName = &"circle") -> StringName:
+	if template == &"" or template == &"circle":
+		return StringName("%s_%d" % [ISLAND_PREFIX, seed_value])
+	return StringName("%s_%d_%s" % [ISLAND_PREFIX, seed_value, template])
+
+
+## The central-layout template token encoded in an island id (the slice after the seed), or "circle".
+static func parse_island_template(map_id: StringName) -> StringName:
+	var t: String = String(map_id).get_slice("_", 2)
+	return StringName(t) if t != "" else &"circle"
 
 
 static func make_island_dungeon_id(seed_value: int, index: int) -> StringName:

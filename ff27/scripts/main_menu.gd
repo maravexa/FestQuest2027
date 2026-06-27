@@ -126,9 +126,14 @@ func _build_left_column(column: VBoxContainer) -> void:
 	_plain_buttons.append(infinite_btn)
 
 	var island_btn: Button = _add_button(column, "Island Map Test")
-	island_btn.tooltip_text = "A big island in the sea — volcano / hills / lagoon / fort + docks, ringed by beach, with islet dungeon portals"
+	island_btn.tooltip_text = "Circle Island — central volcano / hills / lagoon / fort + docks, ringed by beach, with islet dungeon portals"
 	island_btn.pressed.connect(_on_island_pressed)
 	_plain_buttons.append(island_btn)
+
+	var cove_btn: Button = _add_button(column, "Crimson Cove Test")
+	cove_btn.tooltip_text = "Crimson Cove — a central cove + waterway east; crescent of Hills (N), Fort (S), Volcano (W), with docks in the cove"
+	cove_btn.pressed.connect(_on_crimson_cove_pressed)
+	_plain_buttons.append(cove_btn)
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
@@ -453,6 +458,11 @@ func _on_infinite_pressed() -> void:
 
 func _on_island_pressed() -> void:
 	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_island_id(_seed_from_input())
+	_start_overworld()
+
+
+func _on_crimson_cove_pressed() -> void:
+	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_island_id(_seed_from_input(), &"crimson")
 	_start_overworld()
 
 

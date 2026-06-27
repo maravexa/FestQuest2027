@@ -39,7 +39,9 @@ func _enter_tree() -> void:
 	_seed_value = ProceduralMapRegistry.parse_seed(map_id)
 	display_name = "Island #%d" % _seed_value
 	# Switch BiomeMap to the radial island field BEFORE any chunk child reads the seed, so every
-	# streamed chunk paints the island + ocean rather than the cellular biome map.
+	# streamed chunk paints the island + ocean rather than the cellular biome map. The central-layout
+	# TEMPLATE (Circle Island / Crimson Cove) is encoded in the map id.
+	IslandOceanProvider.set_template(ProceduralMapRegistry.parse_island_template(map_id))
 	BiomeMap.set_island_mode(true)
 	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
 	var chunk_mgr: ChunkManager = get_node("ChunkManager") as ChunkManager
@@ -115,11 +117,13 @@ func _on_ship_purchased(ship_id: StringName) -> void:
 ## Places the gold chest and Captain Julia on dry land just inland of the dock landing, a few paces
 ## apart and off to the side, both seated on the generated surface.
 func _build_dock_features() -> void:
-	var dock: Vector3 = IslandOceanProvider.docks_point(_seed_value)
-	var outward: Vector3 = IslandOceanProvider.docks_outward(_seed_value)   # unit XZ, toward open water
+	# Seat the amenities by the PRIMARY dock (Circle: the shore dock; Crimson: the North cove dock).
+	var anchor: Dictionary = IslandOceanProvider.dock_anchors(_seed_value)[0]
+	var dock: Vector3 = anchor["pos"]
+	var outward: Vector3 = anchor["outward"]                                # unit XZ the pier extends over water
 	var inland: Vector3 = -outward
 	var side: Vector3 = Vector3(-outward.z, 0.0, outward.x)                 # along the shore
-	var base: Vector3 = dock + inland * 16.0                                # step back onto dry sand
+	var base: Vector3 = dock + inland * 16.0                                # step back onto dry land
 
 	var chest: NormalChest = preload("res://ff27/scenes/terminals/normal_chest.tscn").instantiate() as NormalChest
 	chest.save_id = "island_dock_gold_chest"

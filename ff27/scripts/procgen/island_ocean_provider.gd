@@ -87,6 +87,43 @@ const ISLE_SPACING: float = 140.0
 
 const _SALT_ISLES: int = 31
 
+# ── Templates ────────────────────────────────────────────────────────────────────────────────────
+# The CENTRAL island layout (everything inside R_COAST) is a swappable TEMPLATE; the ocean rings,
+# scattered rises, beach rim and biome-by-depth logic are SHARED across templates. The active template
+# is selected per-map by IslandMap (from the map id) before any chunk reads the seed.
+#   • CIRCLE_ISLAND — the original radial island: volcano at the centre, a seed-rotated middle ring of
+#     hills/fort/lagoon, a beach perimeter.
+#   • CRIMSON_COVE  — a central COVE (water) with one EAST waterway out to the sea, ringed by a land
+#     crescent: Hills N, Volcano W, Fort S (Waterway E); docks inside the cove on the N and S shores.
+const TEMPLATE_CIRCLE: StringName = &"circle"
+const TEMPLATE_CRIMSON: StringName = &"crimson"
+static var _template: StringName = TEMPLATE_CIRCLE
+
+## Installs the central-layout template (called by IslandMap before its chunk children read the seed).
+static func set_template(template: StringName) -> void:
+	_template = template if template != &"" else TEMPLATE_CIRCLE
+
+static func is_crimson() -> bool:
+	return _template == TEMPLATE_CRIMSON
+
+# ── Crimson Cove central layout (a cove + East waterway, ringed by a land crescent) ──────────────
+const R_COVE: float = 185.0          # central cove (a water basin) radius
+const COVE_DEPTH: float = 26.0       # cove floor below sea level (it floods to a sheltered harbour)
+const WATERWAY_HALF: float = 78.0    # half-width of the East channel that joins the cove to the open sea
+const CHANNEL_DEPTH: float = 13.0    # the waterway floor below sea (navigable for the cove's ships)
+const CC_RING_H: float = 34.0        # base height hump of the land crescent (0 at cove + coast, peak mid)
+const CC_FEATURE_R: float = 165.0    # falloff radius of each crescent feature (volcano/hills/fort)
+const CC_VOLC_H: float = 210.0       # the West volcano's added height — the island's tallest point
+const CC_CRATER_R: float = 46.0
+const CC_CRATER_DEPTH: float = 64.0
+const CC_HILLS_AMP: float = 30.0     # the North hills' rolling-noise amplitude
+const CC_FORT_RISE: float = 20.0     # the South fort's raised platform
+## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
+const CC_ANG_EAST: float = 0.0
+const CC_ANG_NORTH: float = PI * 0.5
+const CC_ANG_WEST: float = PI
+const CC_ANG_SOUTH: float = -PI * 0.5
+
 # ── Seed-cached noise (built once per seed under the mutex, then read lock-free by workers) ──────
 static var _seed_cached: int = -0x7fffffff
 static var _ready: bool = false
@@ -133,24 +170,31 @@ static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> Fast
 static func height_at(seed_value: int, x: float, z: float) -> float:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
+	var h: float
+	if r < R_COAST:
+		h = _land_height(seed_value, x, z, r)   # the central island — per the active template
+	else:
+		# SHARED open ocean: the radial depth gradient + gentle broad distortion (faded in from the
+		# coast so the waterline stays clean). The dramatic variation is the scattered rises.
+		var ocean_t: float = clampf((r - R_COAST) / 160.0, 0.0, 1.0)
+		h = _radial_height(r) + _floor_noise.get_noise_2d(x, z) * FLOOR_DISTORT_AMP * ocean_t
+	# Scattered ocean rises (sandbars → islands) and the near-island portal islets poke up through the
+	# bed — these are the high points where the deep ocean eases back toward shallow / land. SHARED.
+	h = maxf(h, _ocean_rises(x, z))
+	h = maxf(h, _islet_height(x, z, r))
+	return h
+
+
+## The central island height (inside the coast), per the active TEMPLATE.
+static func _land_height(seed_value: int, x: float, z: float, r: float) -> float:
+	if _template == TEMPLATE_CRIMSON:
+		return _crimson_land_height(x, z, r)
+	# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
 	var h: float = _radial_height(r)
-	# Volcano caldera: carve a bowl into the summit — deepest at the centre, easing to no carve at the
-	# crater rim so it joins the cone continuously (no rim cliff).
 	if r < CRATER_R:
 		var u: float = r / CRATER_R
 		h -= CRATER_DEPTH * (1.0 - u * u)
-	# Middle-ring features (faded out by the coast so the beach stays clean).
-	if r < R_COAST:
-		h += _feature_relief(seed_value, x, z)
-	else:
-		# Open ocean: a smooth bed with only gentle broad distortion (faded in from the coast so the
-		# waterline stays clean). The dramatic variation is the scattered rises, not a noisy floor.
-		var ocean_t: float = clampf((r - R_COAST) / 160.0, 0.0, 1.0)
-		h += _floor_noise.get_noise_2d(x, z) * FLOOR_DISTORT_AMP * ocean_t
-	# Scattered ocean rises (sandbars → islands) and the near-island portal islets poke up through the
-	# bed — these are the high points where the deep ocean eases back toward shallow / land.
-	h = maxf(h, _ocean_rises(x, z))
-	h = maxf(h, _islet_height(x, z, r))
+	h += _feature_relief(seed_value, x, z)
 	return h
 
 
@@ -159,19 +203,10 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 static func biome_at(seed_value: int, x: float, z: float) -> int:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
-	if r <= R_VOLCANO:
-		return ZoneData.Territory.VOLCANO
-	if r <= R_MIDDLE:
-		match _middle_sector(seed_value, x, z):
-			0: return ZoneData.Territory.HILLS
-			1: return ZoneData.Territory.FORT
-			_: return ZoneData.Territory.LAGOON
-	if r <= R_COAST:
-		if _in_docks_arc(seed_value, x, z):
-			return ZoneData.Territory.DOCKS
-		return ZoneData.Territory.BEACH
-	# Open ocean: the biome follows the actual DEPTH, so a scattered rise reads as a sandbar shallow,
-	# a beach, or a hilly island, and the deep blue transitions back to shallow over every rise.
+	if r < R_COAST:
+		return _land_biome(seed_value, x, z, r)   # the central island — per the active template
+	# Open ocean (SHARED): the biome follows the actual DEPTH, so a scattered rise reads as a sandbar
+	# shallow, a beach, or a hilly island, and the deep blue transitions back to shallow over every rise.
 	var h: float = height_at(seed_value, x, z)
 	# Ocean islands are GRASS above a thin beach rim — NOT the main island's HILLS. GRASS takes over
 	# just above the shore (LVL_GRASS) so the islands read grassy, not mostly-beach.
@@ -184,6 +219,106 @@ static func biome_at(seed_value: int, x: float, z: float) -> int:
 	if h >= LVL_BLUE:
 		return ZoneData.Territory.OCEAN
 	return ZoneData.Territory.DEEP_OCEAN
+
+
+## The central island biome (inside the coast), per the active TEMPLATE.
+static func _land_biome(seed_value: int, x: float, z: float, r: float) -> int:
+	if _template == TEMPLATE_CRIMSON:
+		return _crimson_land_biome(seed_value, x, z, r)
+	# CIRCLE_ISLAND: volcano centre, seed-rotated middle ring (hills/fort/lagoon), beach perimeter.
+	if r <= R_VOLCANO:
+		return ZoneData.Territory.VOLCANO
+	if r <= R_MIDDLE:
+		match _middle_sector(seed_value, x, z):
+			0: return ZoneData.Territory.HILLS
+			1: return ZoneData.Territory.FORT
+			_: return ZoneData.Territory.LAGOON
+	if _in_docks_arc(seed_value, x, z):
+		return ZoneData.Territory.DOCKS
+	return ZoneData.Territory.BEACH
+
+
+# ── Crimson Cove: a central cove + East waterway, ringed by a land crescent ───────────────────────
+
+## The crescent's height: a sheltered cove basin in the centre, a land hump rising to the West volcano /
+## North hills / South fort, all cut by the navigable East waterway that joins the cove to the open sea.
+static func _crimson_land_height(x: float, z: float, r: float) -> float:
+	var h: float
+	if r < R_COVE:
+		# Central cove: a bowl below sea level — deepest at the centre, easing to the shore at R_COVE.
+		h = lerpf(-COVE_DEPTH, 0.0, smoothstep(0.0, 1.0, r / R_COVE))
+	else:
+		# Land crescent: 0 at the cove shore and the coast, humped between, + the three features.
+		var ring_t: float = clampf((r - R_COVE) / (R_COAST - R_COVE), 0.0, 1.0)
+		h = sin(ring_t * PI) * CC_RING_H + _crimson_features(x, z)
+	# Carve the East waterway through it — a navigable channel linking the cove to the open sea.
+	var way: float = _waterway_amount(x, z)
+	if way > 0.0:
+		h = lerpf(h, -CHANNEL_DEPTH, way)
+	return h
+
+
+## The summed relief of the three crescent features, each localised to its compass centroid on the
+## feature ring: the West volcano (with a caldera), the North rolling hills, the South fort platform.
+static func _crimson_features(x: float, z: float) -> float:
+	var p: Vector2 = Vector2(x, z)
+	var rel: float = 0.0
+	# Volcano (West) — a cone with a carved caldera at its summit.
+	var dv: float = p.distance_to(_cc_centroid(CC_ANG_WEST))
+	if dv < CC_FEATURE_R:
+		rel += CC_VOLC_H * smoothstep(0.0, 1.0, 1.0 - dv / CC_FEATURE_R)
+		if dv < CC_CRATER_R:
+			var u: float = dv / CC_CRATER_R
+			rel -= CC_CRATER_DEPTH * (1.0 - u * u)
+	# Hills (North) — rolling noise.
+	var fh: float = smoothstep(0.0, 1.0, clampf(1.0 - p.distance_to(_cc_centroid(CC_ANG_NORTH)) / CC_FEATURE_R, 0.0, 1.0))
+	if fh > 0.0:
+		rel += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * CC_HILLS_AMP * fh
+	# Fort (South) — a low raised platform.
+	rel += CC_FORT_RISE * smoothstep(0.0, 1.0, clampf(1.0 - p.distance_to(_cc_centroid(CC_ANG_SOUTH)) / CC_FEATURE_R, 0.0, 1.0))
+	return rel
+
+
+## A feature's world-space centroid: its compass mid-angle, half way out the land crescent.
+static func _cc_centroid(angle: float) -> Vector2:
+	return Vector2(cos(angle), sin(angle)) * ((R_COVE + R_COAST) * 0.5)
+
+
+## How strongly the East waterway carves a point (0 none … 1 full channel): the +X (East) side, within
+## WATERWAY_HALF of the East axis, feathered smoothly at its banks.
+static func _waterway_amount(x: float, z: float) -> float:
+	if x <= 0.0:
+		return 0.0
+	return smoothstep(WATERWAY_HALF, WATERWAY_HALF - 38.0, absf(z))
+
+
+## The Crimson central biome: cove + waterway water → LAGOON, docks on the N/S cove shore, a thin beach
+## band, then the crescent by compass (Hills N, Volcano W, Fort S; the East flanks read as Beach).
+static func _crimson_land_biome(seed_value: int, x: float, z: float, r: float) -> int:
+	var h: float = height_at(seed_value, x, z)
+	if h < SEA_LEVEL + LVL_BEACH:
+		return ZoneData.Territory.LAGOON   # the flooded cove + waterway (a sheltered turquoise harbour)
+	if _crimson_in_dock(x, z, r):
+		return ZoneData.Territory.DOCKS
+	if h < SEA_LEVEL + LVL_GRASS:
+		return ZoneData.Territory.BEACH    # the thin sandy rim (cove shore, coast, waterway banks)
+	var ang: float = atan2(z, x)
+	if ang >= PI * 0.25 and ang < PI * 0.75:
+		return ZoneData.Territory.HILLS
+	if ang >= PI * 0.75 or ang < -PI * 0.75:
+		return ZoneData.Territory.VOLCANO
+	if ang >= -PI * 0.75 and ang < -PI * 0.25:
+		return ZoneData.Territory.FORT
+	return ZoneData.Territory.BEACH        # the East quadrant flanks (either side of the waterway mouth)
+
+
+## True on the cove-shore band (just outside R_COVE) near the North (hills) or South (fort) shore —
+## where the cove's two docks sit.
+static func _crimson_in_dock(x: float, z: float, r: float) -> bool:
+	if r < R_COVE - 12.0 or r > R_COVE + 58.0:
+		return false
+	var ang: float = atan2(z, x)
+	return absf(wrapf(ang - CC_ANG_NORTH, -PI, PI)) < 0.34 or absf(wrapf(ang - CC_ANG_SOUTH, -PI, PI)) < 0.34
 
 
 ## Blended biome influences. v1 returns the single owning biome (sharp ring/arc colour borders); the
@@ -206,13 +341,17 @@ static func surface_height(seed_value: int, x: float, z: float) -> float:
 	return height_at(seed_value, x, z)
 
 
-## The fort's keep centre (middle-ring FORT arc), seated.
+## The fort's keep centre, seated (Circle: middle-ring fort arc; Crimson: the South crescent feature).
 static func fort_point(seed_value: int) -> Vector3:
+	if is_crimson():
+		return _seated(seed_value, _cc_centroid(CC_ANG_SOUTH))
 	return _seated(seed_value, _feature_centroid(seed_value, 1))
 
 
-## The hills quadrant centre (middle-ring HILLS arc), seated.
+## The hills centre, seated (Circle: middle-ring hills arc; Crimson: the North crescent feature).
 static func hills_point(seed_value: int) -> Vector3:
+	if is_crimson():
+		return _seated(seed_value, _cc_centroid(CC_ANG_NORTH))
 	return _seated(seed_value, _feature_centroid(seed_value, 0))
 
 
@@ -234,8 +373,36 @@ static func docks_outward(seed_value: int) -> Vector3:
 	return Vector3(cos(a), 0.0, sin(a))
 
 
-## The player spawn — on the dock landing, a little inland of the waterline so they start on dry sand.
+## Every dock the map should build, each {pos: Vector3 (seated landing), outward: Vector3 (unit XZ the
+## pier extends over the water)}. Circle: one shore dock facing the open sea. Crimson: two docks inside
+## the cove — one on the North (hills) shore, one on the South (fort) shore — their piers jutting into
+## the cove (ships sail out the East waterway to the sea).
+static func dock_anchors(seed_value: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if is_crimson():
+		out.append(_cc_dock(seed_value, CC_ANG_NORTH))
+		out.append(_cc_dock(seed_value, CC_ANG_SOUTH))
+	else:
+		out.append({"pos": docks_point(seed_value), "outward": docks_outward(seed_value)})
+	return out
+
+
+## A cove dock on the shore at `angle`: landing on the low cove-shore beach (kept near the waterline so
+## the pier sits just over the cove water, not atop the elevated crescent), pier jutting into the cove.
+static func _cc_dock(seed_value: int, angle: float) -> Dictionary:
+	var radial: Vector2 = Vector2(cos(angle), sin(angle))
+	return {
+		"pos": _seated(seed_value, radial * (R_COVE + 8.0)),
+		"outward": Vector3(-radial.x, 0.0, -radial.y),   # the pier juts INTO the cove (toward the water)
+	}
+
+
+## The player spawn — on dry land by the (primary) dock. Circle: the shore dock; Crimson: the North
+## cove dock.
 static func spawn_point(seed_value: int) -> Vector3:
+	if is_crimson():
+		var radial: Vector2 = Vector2(cos(CC_ANG_NORTH), sin(CC_ANG_NORTH))
+		return _seated(seed_value, radial * (R_COVE + 26.0))   # dry land just behind the North cove dock
 	var a: float = _docks_angle(seed_value)
 	var c: Vector2 = Vector2(cos(a), sin(a)) * (R_MIDDLE + (R_COAST - R_MIDDLE) * 0.55)
 	return _seated(seed_value, c)

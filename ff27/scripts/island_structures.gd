@@ -89,29 +89,35 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 	var root: Node3D = Node3D.new()
 	root.name = "Docks"
 	map.add_child(root)
+	# One pier per dock the template declares (Circle: one shore dock; Crimson Cove: two cove docks, on
+	# the North hills shore and the South fort shore).
+	for anchor: Dictionary in IslandOceanProvider.dock_anchors(seed_value):
+		_build_one_pier(root, seed_value, anchor, wood, wood_dark)
+	# The player's OWNED fleet (bought at the Shipyard), at island scale (S), moored across the docks
+	# round-robin. The pier is empty until the first hull is purchased; new purchases are moored live by
+	# IslandMap (ship_purchased → moor_ship_at_dock), so they appear without a reload.
+	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
+	for i: int in range(fleet.size()):
+		moor_ship_at_dock(map, seed_value, fleet[i].id, i)
 
-	var shore: Vector3 = IslandOceanProvider.docks_point(seed_value)
-	var dir3: Vector3 = IslandOceanProvider.docks_outward(seed_value)
-	var dir: Vector2 = Vector2(dir3.x, dir3.z)              # outward over the water (XZ)
-	var perp: Vector2 = Vector2(-dir.y, dir.x)              # across the pier
-	var yaw: float = atan2(dir.x, dir.y)                    # aligns a box's local +Z with `dir`
 
+## Builds one pier (deck + rails + posts + mooring posts) at dock `anchor` ({pos, outward}).
+static func _build_one_pier(root: Node3D, seed_value: int, anchor: Dictionary, wood: StandardMaterial3D, wood_dark: StandardMaterial3D) -> void:
+	var f: Dictionary = _anchor_frame(anchor)
+	var start: Vector2 = f["start"]
+	var dir: Vector2 = f["dir"]
+	var perp: Vector2 = f["perp"]
+	var yaw: float = f["yaw"]
+	var deck_w: float = f["deck_w"]
+	var deck_y: float = f["deck_y"]
 	var deck_len: float = 64.0 * S
-	var deck_w: float = 13.0 * S
-	# A THIN walkable deck (1/5 the old slab) — a low platform the player can step/jump onto, not a
-	# tall ledge. Length and width are unchanged.
+	# A THIN walkable deck (1/5 the old slab) the player can step onto; length and width unchanged.
 	var thick: float = 1.2 * S / 5.0
-	# Sit the deck just above the shore ground and only a little over the sea, so the player can step
-	# onto it from the beach or jump up from the water (the old +2.2·S raise put it out of reach).
-	var deck_y: float = maxf(IslandOceanProvider.SEA_LEVEL + 0.9 * S, shore.y + 0.3 * S)
-	var start: Vector2 = Vector2(shore.x, shore.z) - dir * 8.0 * S   # begin a little inland
 	var deck_center: Vector2 = start + dir * (deck_len * 0.5)
-
 	_box(root, "Deck", Vector3(deck_w, thick, deck_len), Vector3(deck_center.x, deck_y - thick * 0.5, deck_center.y), yaw, wood, true)
 	for side: float in [-1.0, 1.0]:
 		var rail_c: Vector2 = deck_center + perp * (side * (deck_w * 0.5 - 0.4 * S))
 		_box(root, "Rail", Vector3(0.5 * S, 1.0 * S, deck_len), Vector3(rail_c.x, deck_y + 0.5 * S, rail_c.y), yaw, wood_dark)
-
 	# Support posts down to the seabed.
 	var pairs: int = 5
 	for k in range(pairs):
@@ -122,7 +128,6 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 			var top: float = deck_y - thick
 			var bottom: float = seabed - 1.0 * S
 			_cyl(root, "Post", 0.6 * S, 0.6 * S, maxf(top - bottom, 1.0), Vector3(pp.x, (top + bottom) * 0.5, pp.y), wood_dark)
-
 	# Mooring posts at the seaward end.
 	var endp: Vector2 = start + dir * (deck_len - 2.0 * S)
 	for mside: float in [-1.0, 1.0]:
@@ -131,39 +136,36 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 		var mtop: float = deck_y + 1.6 * S
 		_cyl(root, "Mooring", 0.7 * S, 0.7 * S, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
-	# The player's OWNED fleet (bought + customised at the Shipyard), at island scale (S), moored over
-	# the water along the seaward half of the pier (alternating sides). The pier is empty until the
-	# first hull is purchased; the player walks out and boards a ship with [E]. New purchases are
-	# moored live by IslandMap (ship_purchased → moor_ship_at_dock), so they appear without a reload.
-	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
-	for i: int in range(fleet.size()):
-		moor_ship_at_dock(map, seed_value, fleet[i].id, i)
 
-
-## The pier's mooring frame (deterministic from the seed): the start point, outward/across directions
-## and deck width that place a ship in its pier slot. Recomputed both at build time and when a ship is
-## bought mid-session, so a live mooring lands in the exact slot the rebuild would use.
-static func _dock_mooring_frame(seed_value: int) -> Dictionary:
-	var shore: Vector3 = IslandOceanProvider.docks_point(seed_value)
-	var dir3: Vector3 = IslandOceanProvider.docks_outward(seed_value)
-	var dir: Vector2 = Vector2(dir3.x, dir3.z)
+## The pier frame for a dock anchor ({pos, outward}): the (slightly inland) start, the outward/across
+## directions, the deck width, and the deck height. Shared by the pier builder and the live mooring.
+static func _anchor_frame(anchor: Dictionary) -> Dictionary:
+	var pos: Vector3 = anchor["pos"]
+	var out3: Vector3 = anchor["outward"]
+	var dir: Vector2 = Vector2(out3.x, out3.z)
 	return {
-		"start": Vector2(shore.x, shore.z) - dir * 8.0 * S,
+		"start": Vector2(pos.x, pos.z) - dir * 8.0 * S,
 		"dir": dir,
 		"perp": Vector2(-dir.y, dir.x),
-		"deck_w": 13.0 * S,
 		"yaw": atan2(dir.x, dir.y),
+		"deck_w": 13.0 * S,
+		"deck_y": maxf(IslandOceanProvider.SEA_LEVEL + 0.9 * S, pos.y + 0.3 * S),
 	}
 
 
-## Moors owned ship `blueprint_id` at pier slot `index` (its deterministic position). Public so the
-## live ship-purchase hook can add a newly-bought ship without rebuilding the whole dock.
+## Moors owned ship `blueprint_id` at fleet slot `index`, distributed across the template's docks
+## (round-robin) at each dock's own seaward slots. Public so the live ship-purchase hook can add a
+## newly-bought ship without rebuilding the whole dock.
 static func moor_ship_at_dock(map: Node3D, seed_value: int, blueprint_id: StringName, index: int) -> void:
-	var f: Dictionary = _dock_mooring_frame(seed_value)
-	# Start toward the deeper, seaward end of the pier (the depth check below pushes out further if the
-	# slot still grounds), so a moored ship always floats in water it can actually sail out of.
-	var along: float = (36.0 + float(index) * 8.0) * S
-	var side: float = -1.0 if index % 2 == 0 else 1.0
+	var anchors: Array[Dictionary] = IslandOceanProvider.dock_anchors(seed_value)
+	if anchors.is_empty():
+		return
+	var f: Dictionary = _anchor_frame(anchors[index % anchors.size()])
+	var slot: int = index / anchors.size()
+	# Start toward the deeper, seaward end of the pier (the depth check in _moor_ship pushes further out
+	# if the slot still grounds), so a moored ship always floats in water it can actually sail out of.
+	var along: float = (36.0 + float(slot) * 8.0) * S
+	var side: float = -1.0 if slot % 2 == 0 else 1.0
 	_moor_ship(map, seed_value, blueprint_id, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"])
 
 
