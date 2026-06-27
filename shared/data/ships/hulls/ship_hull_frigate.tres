@@ -8,7 +8,7 @@ schema_version = 1
 id = &"frigate"
 display_name = "Frigate"
 archetype = &"frigate"
-model_path = "res://empire_icon/assets/War Ship.glb"
+model_path = "res://empire_icon/assets/hull_war_ship.glb"
 mast_count = 3
 base_hp = 210
 storage_capacity = 75
@@ -56,21 +56,21 @@ sockets = {
 "scale": 1.0
 },
 "mast_fore": {
-"class": "mast",
+"class": "sail",
 "along": 0.38,
 "across": 0.0,
 "up": 0.72,
 "scale": 0.95
 },
 "mast_main": {
-"class": "mast",
+"class": "sail",
 "along": 0.0,
 "across": 0.0,
 "up": 0.72,
 "scale": 1.1
 },
 "mast_mizzen": {
-"class": "mast",
+"class": "sail",
 "along": -0.38,
 "across": 0.0,
 "up": 0.72,

@@ -8,7 +8,7 @@ schema_version = 1
 id = &"galleon"
 display_name = "Galleon"
 archetype = &"galleon"
-model_path = "res://empire_icon/assets/War Ship.glb"
+model_path = "res://empire_icon/assets/hull_war_ship.glb"
 mast_count = 3
 base_hp = 300
 storage_capacity = 120
@@ -56,21 +56,21 @@ sockets = {
 "scale": 1.0
 },
 "mast_fore": {
-"class": "mast",
+"class": "sail",
 "along": 0.4,
 "across": 0.0,
 "up": 0.72,
 "scale": 1.0
 },
 "mast_main": {
-"class": "mast",
+"class": "sail",
 "along": 0.0,
 "across": 0.0,
 "up": 0.72,
 "scale": 1.2
 },
 "mast_mizzen": {
-"class": "mast",
+"class": "sail",
 "along": -0.4,
 "across": 0.0,
 "up": 0.72,

@@ -17,9 +17,10 @@ signal ship_purchased(ship_id: StringName)
 signal ship_changed(ship_id: StringName)
 signal purchase_failed(reason: String)
 
-## The free base rig installed with every hull purchase: socket class -> the part class to fit there.
-## Both sockets exist on all five archetypes, so a freshly-bought ship can always sail.
-const BASE_RIG_CLASSES: Array[StringName] = [&"mast", &"wheel"]
+## The free base rig installed with every hull purchase: the socket classes filled for free so a
+## freshly-bought ship can always sail. A sail + a wheel (both exist on all five archetypes). The
+## cheap procedural Canvas Sail is the free starter; premium GLB sails are bought as upgrades.
+const BASE_RIG_CLASSES: Array[StringName] = [&"sail", &"wheel"]
 
 var _fleet: Array[ShipBlueprint] = []
 var _next_index: int = 0
@@ -80,14 +81,25 @@ func buy_hull(hull_id: StringName, ship_name: String) -> StringName:
 ## The free starter rigging for a freshly-bought `hull`: the first available part of each BASE_RIG class,
 ## seated on the first socket of that class the hull declares. { socket_id -> part_id }.
 func _base_rig(hull: ShipHull) -> Dictionary:
-	var rig: Dictionary = {}
+	# The cheapest part of each base-rig class (the procedural base) — so adding premium parts to the
+	# catalogue never changes what a hull purchase includes for free.
+	var base_part: Dictionary = {}  # socket_class -> part_id
 	for cls: StringName in BASE_RIG_CLASSES:
-		var socket_id: String = _first_socket_of_class(hull, String(cls))
-		if socket_id == "":
-			continue
 		var parts: Array[ShipPart] = ShipRegistry.parts_for_class(String(cls))
-		if not parts.is_empty():
-			rig[socket_id] = String(parts[0].id)
+		if parts.is_empty():
+			continue
+		var cheapest: ShipPart = parts[0]
+		for p: ShipPart in parts:
+			if p.cost < cheapest.cost:
+				cheapest = p
+		base_part[String(cls)] = String(cheapest.id)
+	# Rig EVERY socket of a base-rig class, so a freshly-bought multi-mast ship arrives fully sailed
+	# (each mast gets the free Canvas Sail); premium sails are then bought per mast.
+	var rig: Dictionary = {}
+	for socket_id: String in hull.ordered_socket_ids():
+		var cls: String = hull.socket_class(socket_id)
+		if base_part.has(cls):
+			rig[socket_id] = base_part[cls]
 	return rig
 
 

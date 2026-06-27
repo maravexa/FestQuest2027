@@ -14,6 +14,7 @@
 class_name ShipAssembler
 
 ## Recipe names a ShipPart's `procedural` field can carry.
+const RECIPE_SAIL: StringName = &"sail"
 const RECIPE_MAST: StringName = &"mast"
 const RECIPE_PENNANT: StringName = &"pennant"
 const RECIPE_JOLLY_ROGER: StringName = &"jolly_roger"
@@ -114,10 +115,12 @@ static func _build_fallback_hull(holder: Node3D, fit_len: float) -> AABB:
 static func _build_part(part: ShipPart, hull_size: Vector3, scale: float, sail_color: Color) -> Node3D:
 	# GLB part: instance, fit to a fraction of the ship, dye.
 	if part.mesh_path != "" and ResourceLoader.exists(part.mesh_path):
-		return _build_glb_part(part, hull_size, scale)
+		return _build_glb_part(part, hull_size, scale, sail_color)
 	var node: Node3D = null
 	var recipe: StringName = part.procedural
-	if recipe == RECIPE_MAST:
+	if recipe == RECIPE_SAIL:
+		node = _build_sail(hull_size, scale, sail_color)
+	elif recipe == RECIPE_MAST:
 		node = _build_mast(hull_size, scale, sail_color)
 	elif recipe == RECIPE_PENNANT:
 		node = _build_flag(hull_size, scale, sail_color, false)
@@ -139,7 +142,7 @@ static func _build_part(part: ShipPart, hull_size: Vector3, scale: float, sail_c
 	return node
 
 
-static func _build_glb_part(part: ShipPart, hull_size: Vector3, scale: float) -> Node3D:
+static func _build_glb_part(part: ShipPart, hull_size: Vector3, scale: float, sail_color: Color) -> Node3D:
 	var packed: PackedScene = load(part.mesh_path) as PackedScene
 	if packed == null:
 		return null
@@ -154,6 +157,10 @@ static func _build_glb_part(part: ShipPart, hull_size: Vector3, scale: float) ->
 	# Fit a GLB part to a modest fraction of the ship length, times the socket scale.
 	if largest > 0.0001:
 		holder.scale = Vector3.ONE * (hull_size.z * 0.2 * scale / largest)
+	# A GLB SAIL takes the blueprint's sail colour on its cloth surfaces (Sail / Fabric / White), so an
+	# extracted artist sail recolours with the dye picker exactly like the procedural one.
+	if String(part.part_class) == "sail":
+		_tint_sail_cloth(holder, sail_color)
 	if not part.material_maps.is_empty():
 		ClothingDyer.apply_to_root(holder, part.material_maps)
 	return holder
@@ -161,8 +168,25 @@ static func _build_glb_part(part: ShipPart, hull_size: Vector3, scale: float) ->
 
 # ── Procedural rigging builders (low-poly, explicit tessellation per the budget) ─────────────────────
 
+## A bare cloth sail — no pole, since the hull GLB now carries the masts. A single two-sided quad
+## centred on the holder origin, so the sail socket drapes it over the hull's mast. The cheap,
+## always-available base sail; the premium sails are the extracted artist GLBs (see ShipRegistry).
+static func _build_sail(hull_size: Vector3, scale: float, sail_color: Color) -> Node3D:
+	var holder := Node3D.new()
+	holder.name = "Sail"
+	var sail := MeshInstance3D.new()
+	sail.name = "Cloth"
+	var quad := QuadMesh.new()
+	quad.size = Vector2(hull_size.z * 0.32 * scale, hull_size.z * 0.5 * scale)
+	sail.mesh = quad
+	sail.material_override = _sail_mat(sail_color)
+	holder.add_child(sail)
+	return holder
+
+
 ## A mast: a vertical pole, a horizontal yard near the top, and a square sail. Base at the holder origin
-## (the socket seats it on the deck), extending +Y.
+## (the socket seats it on the deck), extending +Y. Legacy — hulls now carry their own masts and use the
+## bare `sail` recipe; kept for any hull that still declares a `mast` socket.
 static func _build_mast(hull_size: Vector3, scale: float, sail_color: Color) -> Node3D:
 	var holder := Node3D.new()
 	holder.name = "Mast"
@@ -329,6 +353,19 @@ static func _sail_mat(color: Color) -> StandardMaterial3D:
 	var m := _mat(color, "sail")
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
+
+
+## Dyes ONLY the cloth surfaces (Sail / Fabric / White / Cloth) of a GLB sail to `color`, leaving its
+## wooden spar its own colour — the GLB-sail equivalent of the procedural sail's _sail_mat(sail_color).
+static func _tint_sail_cloth(root: Node3D, color: Color) -> void:
+	var surfaces: Dictionary = {}
+	for entry: Dictionary in ClothingDyer.inspect(root):
+		var key: String = String(entry["key"])
+		var low: String = key.to_lower()
+		if low.contains("sail") or low.contains("fabric") or low.contains("white") or low.contains("cloth"):
+			surfaces[key] = {"albedo": color.to_html(true)}
+	if not surfaces.is_empty():
+		ClothingDyer.apply_to_root(root, {"surfaces": surfaces})
 
 
 ## Tints every hull surface to `color` by building a ClothingDyer surface map over the model's surfaces —

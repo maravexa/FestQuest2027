@@ -11,8 +11,8 @@ hull_id = &"schooner"
 parts = {
 "figurehead": "figurehead_maiden",
 "flag_stern": "flag_pennant",
-"mast_fore": "mast_square",
-"mast_main": "mast_square",
+"mast_fore": "sail_lateen",
+"mast_main": "sail_lateen",
 "wheel": "wheel_standard"
 }
 tint_hull = false
