@@ -241,6 +241,11 @@ func _build_editors_column(column: VBoxContainer) -> void:
 	script_forge_btn.pressed.connect(_on_script_forge_pressed)
 	_plain_buttons.append(script_forge_btn)
 
+	var map_maker_btn: Button = _add_button(column, "Map Maker")
+	map_maker_btn.tooltip_text = "Dev: design overworld + island maps — spawn type, biome/island parameters, layer toggles, and a live bird's-eye preview"
+	map_maker_btn.pressed.connect(_on_map_maker_pressed)
+	_plain_buttons.append(map_maker_btn)
+
 
 ## A column sub-heading styled like the old subtitle, centered above its buttons.
 func _make_column_header(text: String) -> Label:
@@ -347,6 +352,12 @@ func _on_shipyard_pressed() -> void:
 ## in the project, inspect its metadata / scene-cost, and preview rig-compatible animations on it.
 func _on_object_editor_pressed() -> void:
 	ObjectEditor.open_for(self)
+
+
+## Opens the Map Maker (dev tool) as an overlay on the title screen — design overworld + island maps
+## with a live bird's-eye preview, then Travel boots the overworld straight onto the designed map.
+func _on_map_maker_pressed() -> void:
+	MapMakerEditor.open_for(self)
 
 
 ## Opens the Icons & Minions Card Editor directly over the title screen (dev tool).

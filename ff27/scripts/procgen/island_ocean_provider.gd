@@ -98,13 +98,39 @@ const _SALT_ISLES: int = 31
 const TEMPLATE_CIRCLE: StringName = &"circle"
 const TEMPLATE_CRIMSON: StringName = &"crimson"
 static var _template: StringName = TEMPLATE_CIRCLE
+## The active authored config (Map Maker output). Null = the original defaults (every scalar ×1, the
+## seed's own islet count). Installed by IslandMap before any chunk reads the seed.
+static var _config: IslandGenConfig = null
 
-## Installs the central-layout template (called by IslandMap before its chunk children read the seed).
+## Installs the full generation config (called by IslandMap before its chunk children read the seed).
+## Also fixes the template and invalidates the seed cache so a re-installed config (e.g. the Map Maker
+## re-rendering the same seed with a new portal count) rebuilds. Main thread only, before streaming.
+static func set_config(config: IslandGenConfig) -> void:
+	_config = config
+	_template = config.template_token() if config != null else TEMPLATE_CIRCLE
+	_ready = false
+
+## Installs only the central-layout template at default knobs (the direct/test entry point).
 static func set_template(template: StringName) -> void:
 	_template = template if template != &"" else TEMPLATE_CIRCLE
+	_config = null
+	_ready = false
 
 static func is_crimson() -> bool:
 	return _template == TEMPLATE_CRIMSON
+
+# Authored-scalar accessors (default when no config is installed) — applied at one site each below.
+static func _peak_scale() -> float:
+	return _config.peak_scale() if _config != null else 1.0
+
+static func _depth_scale() -> float:
+	return _config.depth_scale() if _config != null else 1.0
+
+static func _rise_density() -> float:
+	return _config.rise_density() if _config != null else RISE_DENSITY
+
+static func _portal_override() -> int:
+	return _config.portal_count if _config != null else 0
 
 # ── Crimson Cove central layout (a cove + East waterway, ringed by a land crescent) ──────────────
 const R_COVE: float = 185.0          # central cove (a water basin) radius
@@ -177,7 +203,8 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 		# SHARED open ocean: the radial depth gradient + gentle broad distortion (faded in from the
 		# coast so the waterline stays clean). The dramatic variation is the scattered rises.
 		var ocean_t: float = clampf((r - R_COAST) / 160.0, 0.0, 1.0)
-		h = _radial_height(r) + _floor_noise.get_noise_2d(x, z) * FLOOR_DISTORT_AMP * ocean_t
+		# The ocean depth gradient (always ≤ 0 out here) scaled by the ocean preset — calm shallows ↔ abyss.
+		h = _radial_height(r) * _depth_scale() + _floor_noise.get_noise_2d(x, z) * FLOOR_DISTORT_AMP * ocean_t
 	# Scattered ocean rises (sandbars → islands) and the near-island portal islets poke up through the
 	# bed — these are the high points where the deep ocean eases back toward shallow / land. SHARED.
 	h = maxf(h, _ocean_rises(x, z))
@@ -185,17 +212,20 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 	return h
 
 
-## The central island height (inside the coast), per the active TEMPLATE.
+## The central island height (inside the coast), per the active TEMPLATE, scaled by the peak preset
+## (taller / gentler relief — and proportionally deeper basins, which floods them the same).
 static func _land_height(seed_value: int, x: float, z: float, r: float) -> float:
+	var h: float
 	if _template == TEMPLATE_CRIMSON:
-		return _crimson_land_height(x, z, r)
-	# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
-	var h: float = _radial_height(r)
-	if r < CRATER_R:
-		var u: float = r / CRATER_R
-		h -= CRATER_DEPTH * (1.0 - u * u)
-	h += _feature_relief(seed_value, x, z)
-	return h
+		h = _crimson_land_height(x, z, r)
+	else:
+		# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
+		h = _radial_height(r)
+		if r < CRATER_R:
+			var u: float = r / CRATER_R
+			h -= CRATER_DEPTH * (1.0 - u * u)
+		h += _feature_relief(seed_value, x, z)
+	return h * _peak_scale()
 
 
 ## The biome (ZoneData.Territory) at (x, z): radial ring + seed-rotated arc on the main island; out in
@@ -477,7 +507,7 @@ static func _ocean_rises(x: float, z: float) -> float:
 		for di in range(-1, 2):
 			var ci: int = ci0 + di
 			var cj: int = cj0 + dj
-			if _hash01(ci, cj, 1) > RISE_DENSITY:
+			if _hash01(ci, cj, 1) > _rise_density():
 				continue
 			var cxp: float = (float(ci) + 0.5 + (_hash01(ci, cj, 2) - 0.5) * 0.7) * RISE_CELL
 			var czp: float = (float(cj) + 0.5 + (_hash01(ci, cj, 3) - 0.5) * 0.7) * RISE_CELL
@@ -493,7 +523,8 @@ static func _ocean_rises(x: float, z: float) -> float:
 				continue
 			var peak: float = lerpf(RISE_PEAK_MIN, RISE_PEAK_MAX, m)
 			var t: float = smoothstep(0.0, 1.0, 1.0 - dd / radius)
-			var dome: float = lerpf(DEPTH_DEEP, peak, t)   # rim sits at the deep floor; centre at the peak
+			# rim sits at the (depth-scaled) deep floor so it blends into the surrounding sea; centre at the peak
+			var dome: float = lerpf(DEPTH_DEEP * _depth_scale(), peak, t)
 			# Above-water rises get rolling hills like the main island's hills ring.
 			if peak > SEA_LEVEL + LVL_HILLS:
 				dome += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * RISE_HILLS_AMP * t
@@ -549,7 +580,11 @@ static func _in_docks_arc(seed_value: int, x: float, z: float) -> bool:
 static func _compute_islets(seed_value: int) -> Array:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = seed_value * 1000003 + _SALT_ISLES
+	# The seed's own count, unless the config pins an exact number of islet dungeon portals.
 	var count: int = ISLE_MIN + rng.randi() % ISLE_VAR
+	var pinned: int = _portal_override()
+	if pinned > 0:
+		count = pinned
 	var lo: float = R_COAST + 40.0
 	var hi: float = R_COAST + 220.0
 	var out: Array = []

@@ -40,8 +40,8 @@ func _enter_tree() -> void:
 	display_name = "Island #%d" % _seed_value
 	# Switch BiomeMap to the radial island field BEFORE any chunk child reads the seed, so every
 	# streamed chunk paints the island + ocean rather than the cellular biome map. The central-layout
-	# TEMPLATE (Circle Island / Crimson Cove) is encoded in the map id.
-	IslandOceanProvider.set_template(ProceduralMapRegistry.parse_island_template(map_id))
+	# TEMPLATE and the Map Maker's tuned knobs (peak / ocean / islands / portals) are encoded in the id.
+	IslandOceanProvider.set_config(ProceduralMapRegistry.parse_island_config(map_id))
 	BiomeMap.set_island_mode(true)
 	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
 	var chunk_mgr: ChunkManager = get_node("ChunkManager") as ChunkManager

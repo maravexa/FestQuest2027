@@ -78,10 +78,30 @@ static func make_island_id(seed_value: int, template: StringName = &"circle") ->
 	return StringName("%s_%d_%s" % [ISLAND_PREFIX, seed_value, template])
 
 
-## The central-layout template token encoded in an island id (the slice after the seed), or "circle".
+## The island id carrying a full authored generation config (the Map Maker's output). A default-knob
+## config encodes only its template (or nothing for default Circle), so existing ids stay byte-identical.
+## See IslandGenConfig for the suffix grammar.
+static func make_island_id_for(config: IslandGenConfig) -> StringName:
+	var suffix: String = config.id_suffix()
+	if suffix.is_empty():
+		return make_island_id(config.seed_value)
+	return StringName("%s_%d_%s" % [ISLAND_PREFIX, config.seed_value, suffix])
+
+
+## The central-layout template token encoded in an island id (the head of its suffix slice), or "circle".
 static func parse_island_template(map_id: StringName) -> StringName:
-	var t: String = String(map_id).get_slice("_", 2)
-	return StringName(t) if t != "" else &"circle"
+	return IslandGenConfig.template_of_suffix(_island_suffix(map_id))
+
+
+## The full IslandGenConfig encoded in an island id (template + tuned knobs); defaults for a plain id.
+static func parse_island_config(map_id: StringName) -> IslandGenConfig:
+	return IslandGenConfig.from_suffix(parse_seed(map_id), _island_suffix(map_id))
+
+
+## The id's suffix slice (everything after `island_<seed>_`): the template token, optionally dotted
+## with the tuned config fields. Empty for a plain `island_<seed>`.
+static func _island_suffix(map_id: StringName) -> String:
+	return String(map_id).get_slice("_", 2)
 
 
 static func make_island_dungeon_id(seed_value: int, index: int) -> StringName:
