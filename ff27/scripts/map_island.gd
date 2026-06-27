@@ -46,6 +46,10 @@ func _enter_tree() -> void:
 	chunk_mgr.seed_value = _seed_value
 	chunk_mgr.map_id = String(map_id)
 	chunk_mgr.island_mode = true
+	# The player spawns at the dock (offset from the island's origin volcano), so centre the synchronous
+	# spawn chunk + preload ring there rather than at (0,0), guaranteeing ground underfoot on arrival.
+	var sp: Vector3 = IslandOceanProvider.spawn_point(_seed_value)
+	chunk_mgr.spawn_chunk = Vector2i(int(floor(sp.x / ChunkManager.CHUNK_SIZE)), int(floor(sp.z / ChunkManager.CHUNK_SIZE)))
 	_islet_points = IslandOceanProvider.islet_points(_seed_value)
 	_build_spawn_points()
 	super._enter_tree()
@@ -91,11 +95,21 @@ func _ready() -> void:
 		add_child(portal)
 		portal.position = _islet_points[i] + Vector3(0.0, GROUND_CLEARANCE, 0.0)
 
-	# The fort and the dock port, built from primitives (no fort/dock prop assets exist).
+	# The fort and the dock port (with the player's already-owned fleet moored).
 	IslandStructures.build(self, _seed_value)
+
+	# Moor newly-bought ships at the dock the moment they're purchased (at Captain Julia's shipyard),
+	# so the player can walk out and board them without reloading the map.
+	ShipyardManager.ship_purchased.connect(_on_ship_purchased)
 
 	# Dock-side amenities: a gold cache to open and Captain Julia, the shipwright.
 	_build_dock_features()
+
+
+## A ship was just bought at the Shipyard — moor it in the next free pier slot (it's the newest, so
+## the last index of the owned fleet).
+func _on_ship_purchased(ship_id: StringName) -> void:
+	IslandStructures.moor_ship_at_dock(self, _seed_value, ship_id, ShipyardManager.owned_ships().size() - 1)
 
 
 ## Places the gold chest and Captain Julia on dry land just inland of the dock landing, a few paces

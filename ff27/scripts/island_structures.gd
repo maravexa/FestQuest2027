@@ -12,9 +12,9 @@ class_name IslandStructures
 ## The rideable boat scene moored at the dock (one per Empire Icon ship).
 const BOAT_SCENE: PackedScene = preload("res://ff27/scenes/npc/boat.tscn")
 
-## Structure scale. The compact chunk-streamed island is authored at human scale, so the fort, dock
-## and ships are built at 1×. (Bump this for a larger island preset.)
-const S: float = 1.0
+## Structure scale — matches the island footprint (the island is ~2× the first pass), so the fort,
+## dock and ships stay proportionate to it.
+const S: float = 2.0
 
 
 ## Builds the fort (inland) and the dock port (on the docks-arc shoreline) as children of `map`. The
@@ -130,14 +130,37 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 		_cyl(root, "Mooring", 0.7 * S, 0.7 * S, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
 	# The player's OWNED fleet (bought + customised at the Shipyard), at island scale (S), moored over
-	# the water along the seaward half of the pier (alternating sides). Each is a runtime ShipBlueprint built by
-	# ShipAssembler (hull GLB + procedural masts / sails / flags / cannons). The pier is empty until the
-	# first hull is purchased; the player walks out and boards a ship with [E].
+	# the water along the seaward half of the pier (alternating sides). The pier is empty until the
+	# first hull is purchased; the player walks out and boards a ship with [E]. New purchases are
+	# moored live by IslandMap (ship_purchased → moor_ship_at_dock), so they appear without a reload.
 	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
 	for i: int in range(fleet.size()):
-		var along: float = (28.0 + float(i) * 8.0) * S
-		var side: float = -1.0 if i % 2 == 0 else 1.0
-		_moor_ship(map, fleet[i].id, start + dir * along, perp, deck_w, side, yaw)
+		moor_ship_at_dock(map, seed_value, fleet[i].id, i)
+
+
+## The pier's mooring frame (deterministic from the seed): the start point, outward/across directions
+## and deck width that place a ship in its pier slot. Recomputed both at build time and when a ship is
+## bought mid-session, so a live mooring lands in the exact slot the rebuild would use.
+static func _dock_mooring_frame(seed_value: int) -> Dictionary:
+	var shore: Vector3 = IslandOceanProvider.docks_point(seed_value)
+	var dir3: Vector3 = IslandOceanProvider.docks_outward(seed_value)
+	var dir: Vector2 = Vector2(dir3.x, dir3.z)
+	return {
+		"start": Vector2(shore.x, shore.z) - dir * 8.0 * S,
+		"dir": dir,
+		"perp": Vector2(-dir.y, dir.x),
+		"deck_w": 13.0 * S,
+		"yaw": atan2(dir.x, dir.y),
+	}
+
+
+## Moors owned ship `blueprint_id` at pier slot `index` (its deterministic position). Public so the
+## live ship-purchase hook can add a newly-bought ship without rebuilding the whole dock.
+static func moor_ship_at_dock(map: Node3D, seed_value: int, blueprint_id: StringName, index: int) -> void:
+	var f: Dictionary = _dock_mooring_frame(seed_value)
+	var along: float = (28.0 + float(index) * 8.0) * S
+	var side: float = -1.0 if index % 2 == 0 else 1.0
+	_moor_ship(map, blueprint_id, f["start"] + f["dir"] * along, f["perp"], f["deck_w"], side, f["yaw"])
 
 
 ## Instances one rideable Boat built from a ShipBlueprint, moored beside the pier at `base` (world XZ),

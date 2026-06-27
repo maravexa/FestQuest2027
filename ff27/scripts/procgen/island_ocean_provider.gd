@@ -24,49 +24,64 @@ class_name IslandOceanProvider
 ## The island's flat sea surface (world Y). The whole ocean and the lagoon basin flood to this line.
 const SEA_LEVEL: float = 0.0
 
-# ── Ring radii (world units from origin). Kept small so the compact island + its dock sit well
-# inside ChunkManager's spawn preload ring; the ocean is infinite regardless. ───────────────────
-const R_VOLCANO: float = 70.0
-const R_MIDDLE: float = 160.0
-const R_COAST: float = 250.0
-const R_SHALLOW: float = 360.0
-const R_BLUE: float = 520.0
-## Band beyond R_BLUE over which the blue depth eases to the deep-ocean floor (then it stays flat).
-const DEEP_BAND: float = 340.0
+# ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
+const R_VOLCANO: float = 140.0
+const R_MIDDLE: float = 320.0
+const R_COAST: float = 500.0
+## The radial OCEAN depth gradient (the smooth backdrop the scattered rises poke up through). The
+## deep floor is reached far out and then radiates outward forever.
+const R_SHALLOW: float = 760.0
+const R_BLUE: float = 1200.0
+const DEEP_BAND: float = 700.0       # band beyond R_BLUE easing the blue depth to the deep floor
 
 # ── Heights (above sea) and depths (below) ──────────────────────────────────────────────────────
-const H_PEAK: float = 110.0          # volcano summit — the tallest point
-const H_MIDDLE: float = 36.0         # ~⅓ of the peak, the middle ring's grade
-const H_MIDDLE_OUTER: float = 15.0   # middle ring's outer edge, before the gentle beach slope
-const CRATER_R: float = 22.0
-const CRATER_DEPTH: float = 34.0
+const H_PEAK: float = 220.0          # volcano summit — the tallest point
+const H_MIDDLE: float = 72.0         # ~⅓ of the peak, the middle ring's grade
+const H_MIDDLE_OUTER: float = 30.0   # middle ring's outer edge, before the gentle beach slope
+const CRATER_R: float = 44.0
+const CRATER_DEPTH: float = 68.0
 const DEPTH_SHALLOW: float = -11.0   # comfortable dive-and-surface
 const DEPTH_BLUE: float = -32.0
 const DEPTH_DEEP: float = -74.0      # too deep to reach the bottom on one breath (needs gear)
 
 # ── Coastline + per-biome relief ────────────────────────────────────────────────────────────────
-const COAST_WARP: float = 26.0       # low-frequency wobble on every ring radius → organic coastline
+const COAST_WARP: float = 52.0       # low-frequency wobble on every ring radius → organic coastline
 ## The three middle-ring features sit on a circle this far out, at their arc's mid-angle.
-const FEATURE_RING: float = 115.0
-const FEATURE_R: float = 62.0        # falloff radius of each middle-ring feature
-const HILLS_AMP: float = 12.0        # rolling-hill noise amplitude
-const FORT_RISE: float = 8.0         # the fort sits on a low raised platform
-const LAGOON_DEPTH: float = 34.0     # carves the middle-ring lagoon basin below sea level so it floods
+const FEATURE_RING: float = 230.0
+const FEATURE_R: float = 124.0       # falloff radius of each middle-ring feature
+const HILLS_AMP: float = 24.0        # rolling-hill noise amplitude
+const FORT_RISE: float = 16.0        # the fort sits on a low raised platform
+const LAGOON_DEPTH: float = 68.0     # carves the middle-ring lagoon basin below sea level so it floods
 
-# ── Seafloor (diving interest) ──────────────────────────────────────────────────────────────────
-## Seafloor relief amplitude, scaled up with depth (shallows stay gentle so islets don't tower; the
-## deep gets dramatic trenches and ridges to dive among).
-const SEAFLOOR_AMP_SHALLOW: float = 3.0
-const SEAFLOOR_AMP_DEEP: float = 16.0
+# ── Seafloor: a SMOOTH, gently-sloping bed (the radial depth gradient) with only minor broad
+# distortion — the dramatic variation comes from the scattered rises below, not a noisy sandy floor. ─
+const FLOOR_DISTORT_AMP: float = 6.0
 
-# ── Islets (flat-topped plateaus, only in the shallow ring) ─────────────────────────────────────
+# ── Scattered ocean rises: an INFINITE field of deterministic high points dotted across the open
+# ocean, ranging from shallow sandbars up to full islands (beach + hills, no fort/dock). Each is a
+# smooth dome blending to the deep floor at its rim, so the deep blue eases back up to shallow / land
+# over it (variable depth). Big islands are rare (the magnitude is cubed). ────────────────────────
+const RISE_CELL: float = 900.0       # one candidate rise per ~900-unit grid cell
+const RISE_DENSITY: float = 0.6      # fraction of cells that actually carry a rise
+const RISE_PEAK_MIN: float = -10.0   # a barely-submerged sandbar (a shallow patch)
+const RISE_PEAK_MAX: float = 60.0    # an island with hills, on the scale of the main island
+const RISE_RADIUS_MIN: float = 55.0
+const RISE_RADIUS_MAX: float = 500.0
+const RISE_HILLS_AMP: float = 20.0   # rolling hills on the larger (above-water) rises
+## Ocean biome is read from the resulting DEPTH (so a rise becomes a real shallow/beach/hills island).
+const LVL_HILLS: float = 14.0        # height above sea → HILLS
+const LVL_BEACH: float = 0.6         # height above sea → BEACH
+const LVL_SHALLOW: float = -18.0     # seabed shallower than this → SHALLOW_OCEAN
+const LVL_BLUE: float = -50.0        # seabed between SHALLOW and this → OCEAN (blue); below → DEEP
+
+# ── Islets (flat-topped plateaus near the main island — the dungeon-portal spots) ───────────────
 const ISLE_MIN: int = 4
 const ISLE_VAR: int = 3
-const ISLE_TOP: float = 5.0          # plateau top height above sea
+const ISLE_TOP: float = 8.0          # plateau top height above sea
 const ISLE_FLAT_FRAC: float = 0.55   # inner fraction that is flat tabletop; outer fraction is the wall
-const ISLE_R_MIN: float = 26.0
-const ISLE_R_MAX: float = 40.0
-const ISLE_SPACING: float = 70.0
+const ISLE_R_MIN: float = 50.0
+const ISLE_R_MAX: float = 80.0
+const ISLE_SPACING: float = 140.0
 
 const _SALT_ISLES: int = 31
 
@@ -89,9 +104,10 @@ static func _ensure(seed_value: int) -> void:
 		return
 	_ready = false
 	_seed_cached = seed_value
-	_coast_noise = _make_noise(seed_value + 11, 0.006, 2)
-	_hill_noise = _make_noise(seed_value + 23, 0.02, 3)
-	_floor_noise = _make_noise(seed_value + 41, 0.012, 3)
+	_coast_noise = _make_noise(seed_value + 11, 0.004, 2)
+	_hill_noise = _make_noise(seed_value + 23, 0.012, 3)
+	# A broad, low-frequency, low-octave field → smooth gentle seabed undulation, not wavy sand.
+	_floor_noise = _make_noise(seed_value + 41, 0.0025, 2)
 	_islets_cache = _compute_islets(seed_value)
 	_ready = true
 	_mutex.unlock()
@@ -110,7 +126,8 @@ static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> Fast
 # ── Public: the fields BiomeMap delegates to (pure on seed, x, z) ───────────────────────────────
 
 ## The island/ocean height at (x, z): the radial ring profile + volcano crater + middle-ring relief
-## (hills/fort/lagoon) + seafloor relief + islet plateaus.
+## (hills/fort/lagoon) on land; a smooth gently-sloping bed + scattered rises (sandbars → islands) +
+## near-island portal islets in the ocean.
 static func height_at(seed_value: int, x: float, z: float) -> float:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
@@ -123,16 +140,20 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 	# Middle-ring features (faded out by the coast so the beach stays clean).
 	if r < R_COAST:
 		h += _feature_relief(seed_value, x, z)
-	# Seafloor relief for diving — deeper water gets bolder terrain.
-	if r > R_COAST:
-		h += _seafloor_relief(x, z, r)
-	# Islet plateaus rise from the shallow ring.
+	else:
+		# Open ocean: a smooth bed with only gentle broad distortion (faded in from the coast so the
+		# waterline stays clean). The dramatic variation is the scattered rises, not a noisy floor.
+		var ocean_t: float = clampf((r - R_COAST) / 160.0, 0.0, 1.0)
+		h += _floor_noise.get_noise_2d(x, z) * FLOOR_DISTORT_AMP * ocean_t
+	# Scattered ocean rises (sandbars → islands) and the near-island portal islets poke up through the
+	# bed — these are the high points where the deep ocean eases back toward shallow / land.
+	h = maxf(h, _ocean_rises(x, z))
 	h = maxf(h, _islet_height(x, z, r))
 	return h
 
 
-## The biome (ZoneData.Territory) at (x, z): radial ring + seed-rotated arc, with dry islet rises in
-## the shallows reading as BEACH.
+## The biome (ZoneData.Territory) at (x, z): radial ring + seed-rotated arc on the main island; out in
+## the open ocean the biome follows the DEPTH, so the scattered rises become shallows/beaches/islands.
 static func biome_at(seed_value: int, x: float, z: float) -> int:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
@@ -147,12 +168,16 @@ static func biome_at(seed_value: int, x: float, z: float) -> int:
 		if _in_docks_arc(seed_value, x, z):
 			return ZoneData.Territory.DOCKS
 		return ZoneData.Territory.BEACH
-	# Ocean rings. A dry islet plateau in the shallows is a sandy BEACH.
-	if r <= R_SHALLOW:
-		if height_at(seed_value, x, z) >= SEA_LEVEL + 0.6:
-			return ZoneData.Territory.BEACH
+	# Open ocean: the biome follows the actual DEPTH, so a scattered rise reads as a sandbar shallow,
+	# a beach, or a hilly island, and the deep blue transitions back to shallow over every rise.
+	var h: float = height_at(seed_value, x, z)
+	if h >= SEA_LEVEL + LVL_HILLS:
+		return ZoneData.Territory.HILLS
+	if h >= SEA_LEVEL + LVL_BEACH:
+		return ZoneData.Territory.BEACH
+	if h >= LVL_SHALLOW:
 		return ZoneData.Territory.SHALLOW_OCEAN
-	if r <= R_BLUE:
+	if h >= LVL_BLUE:
 		return ZoneData.Territory.OCEAN
 	return ZoneData.Territory.DEEP_OCEAN
 
@@ -269,12 +294,50 @@ static func _feature_fall(dd: float) -> float:
 	return smoothstep(0.0, 1.0, clampf(1.0 - dd / FEATURE_R, 0.0, 1.0))
 
 
-## Seafloor bumpiness, growing with depth so the shallows stay gentle (islets read clean) and the
-## deep gets diving-worthy ridges and trenches.
-static func _seafloor_relief(x: float, z: float, r: float) -> float:
-	var t: float = clampf((r - R_COAST) / (R_BLUE - R_COAST), 0.0, 1.0)
-	var amp: float = lerpf(SEAFLOOR_AMP_SHALLOW, SEAFLOOR_AMP_DEEP, t)
-	return _floor_noise.get_noise_2d(x, z) * amp
+## The tallest scattered ocean-rise dome under (x, z) — an infinite field of deterministic high
+## points (sandbars → islands) dotted across the open ocean. Each rise is a smooth dome that blends
+## DOWN to the deep floor at its rim, so max()ing it with the bed eases the deep blue back up to
+## shallow / land seamlessly. Big islands are rare (magnitude cubed) and carry rolling hills.
+static func _ocean_rises(x: float, z: float) -> float:
+	var best: float = -1.0e30
+	var ci0: int = int(floor(x / RISE_CELL))
+	var cj0: int = int(floor(z / RISE_CELL))
+	for dj in range(-1, 2):
+		for di in range(-1, 2):
+			var ci: int = ci0 + di
+			var cj: int = cj0 + dj
+			if _hash01(ci, cj, 1) > RISE_DENSITY:
+				continue
+			var cxp: float = (float(ci) + 0.5 + (_hash01(ci, cj, 2) - 0.5) * 0.7) * RISE_CELL
+			var czp: float = (float(cj) + 0.5 + (_hash01(ci, cj, 3) - 0.5) * 0.7) * RISE_CELL
+			var m: float = _hash01(ci, cj, 4)
+			m = m * m * m   # bias strongly toward small features; full islands are rare
+			var radius: float = lerpf(RISE_RADIUS_MIN, RISE_RADIUS_MAX, m)
+			# Keep every rise in open water: its INNER edge must stay beyond the main island's shallows,
+			# so a big island never bleeds its dome onto the home beach (small sandbars may sit nearer).
+			if sqrt(cxp * cxp + czp * czp) - radius < R_COAST + 40.0:
+				continue
+			var dd: float = sqrt((x - cxp) * (x - cxp) + (z - czp) * (z - czp))
+			if dd >= radius:
+				continue
+			var peak: float = lerpf(RISE_PEAK_MIN, RISE_PEAK_MAX, m)
+			var t: float = smoothstep(0.0, 1.0, 1.0 - dd / radius)
+			var dome: float = lerpf(DEPTH_DEEP, peak, t)   # rim sits at the deep floor; centre at the peak
+			# Above-water rises get rolling hills like the main island's hills ring.
+			if peak > SEA_LEVEL + LVL_HILLS:
+				dome += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * RISE_HILLS_AMP * t
+			best = maxf(best, dome)
+	return best
+
+
+## A deterministic pseudo-random value in [0, 1) for grid cell (ix, iz) + attribute `salt`, folded
+## with the active seed. Wrapping 64-bit integer hash — no visible grid pattern at the rise spacing.
+static func _hash01(ix: int, iz: int, salt: int) -> float:
+	var h: int = _seed_cached * 374761393 + ix * 668265263 + iz * 2246822519 + salt * 3266489917
+	h = (h ^ (h >> 15)) * -2048144777
+	h = (h ^ (h >> 13)) * -1028477387
+	h = h ^ (h >> 16)
+	return float(h & 0xFFFFFF) / float(0x1000000)
 
 
 # ── Internal: middle-ring arcs ──────────────────────────────────────────────────────────────────
