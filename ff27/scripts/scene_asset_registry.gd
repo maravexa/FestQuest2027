@@ -178,7 +178,9 @@ const ASSETS: Array[Dictionary] = [
 	# The island palm — a tall canopy tree that also bears coconuts. Its scene carries the
 	# HarvestableBush script (like the fruit trees) so [E] picks coconuts; the axe still
 	# chops it for wood. The Island biome's tall-tree layer.
-	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Palm Trees.glb", "model_height": 7.0, "model_keep_overlay": true},
+	# model is a SINGLE, origin-centred palm (tools/blender/split_palms.py extracted it from the 5-in-a-
+	# row "Palm Trees.glb", whose trees sat ~130u off-origin and rendered far from the scatter point).
+	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/palm_tree_1.glb", "model_height": 7.0, "model_keep_overlay": true},
 	# Base rock now uses the GLB boulder instead of the faceted-icosahedron dressing (rock_mesh dropped
 	# here); the ore / gem MINERAL rocks below keep rock_mesh because their tinted ore/gem blobs have no
 	# GLB equivalent (a flagged gap — see docs).

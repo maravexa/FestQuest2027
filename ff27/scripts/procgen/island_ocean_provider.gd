@@ -70,8 +70,9 @@ const RISE_RADIUS_MIN: float = 55.0
 const RISE_RADIUS_MAX: float = 500.0
 const RISE_HILLS_AMP: float = 20.0   # rolling hills on the larger (above-water) rises
 ## Ocean biome is read from the resulting DEPTH (so a rise becomes a real shallow/beach/hills island).
-const LVL_HILLS: float = 14.0        # height above sea → HILLS
-const LVL_BEACH: float = 0.6         # height above sea → BEACH
+const LVL_HILLS: float = 14.0        # height above sea at which an ocean rise grows rolling hills noise
+const LVL_GRASS: float = 4.0         # height above sea → GRASS (the ocean islands' grassy interior)
+const LVL_BEACH: float = 0.6         # height above sea → BEACH (the thin shore rim)
 const LVL_SHALLOW: float = -18.0     # seabed shallower than this → SHALLOW_OCEAN
 const LVL_BLUE: float = -50.0        # seabed between SHALLOW and this → OCEAN (blue); below → DEEP
 
@@ -172,8 +173,10 @@ static func biome_at(seed_value: int, x: float, z: float) -> int:
 	# Open ocean: the biome follows the actual DEPTH, so a scattered rise reads as a sandbar shallow,
 	# a beach, or a hilly island, and the deep blue transitions back to shallow over every rise.
 	var h: float = height_at(seed_value, x, z)
-	if h >= SEA_LEVEL + LVL_HILLS:
-		return ZoneData.Territory.HILLS
+	# Ocean islands are GRASS above a thin beach rim — NOT the main island's HILLS. GRASS takes over
+	# just above the shore (LVL_GRASS) so the islands read grassy, not mostly-beach.
+	if h >= SEA_LEVEL + LVL_GRASS:
+		return ZoneData.Territory.GRASS
 	if h >= SEA_LEVEL + LVL_BEACH:
 		return ZoneData.Territory.BEACH
 	if h >= LVL_SHALLOW:

@@ -772,7 +772,6 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	if inst == null:
 		return null
 	var pos: Vector3 = row.pos
-	pos.y = BiomeMap.height_at(seed_value, pos.x, pos.z)
 	inst.rotation.y = rng.randf() * TAU
 	var layer: int = int(row.layer)
 	var base_scale: float = float(entry.get("scale", 1.0))
@@ -791,16 +790,23 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	var yield_override: String = String(entry.get("yield_item", ""))
 	if yield_override != "":
 		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
-	inst.position = pos
 	# Stamp the chunk + row so a build-mode delete/harvest can record this exact row in
 	# ChunkStateStore and the rebuild skips it.
 	inst.set_meta(SceneAssetRegistry.CHUNK_COORDS_META, coords)
 	inst.set_meta(SceneAssetRegistry.CHUNK_ROW_META, row_index)
-	RockMeshBuilder.dress(inst, entry)
-	# Aquatic plants get their blade mesh from the shared builder (no-op for everything else).
+	# Dress the GLB model + aquatic blade BEFORE seating, so the anchor below measures the REAL visible
+	# bounds (a GLB whose origin isn't at its base would otherwise float or sink).
 	AquaticMeshBuilder.dress(inst, entry)
-	# GLB art models replace the placeholder primitives (no-op for assets without a "model" path).
 	ModelMeshBuilder.dress(inst, entry)
+	# Anchor: drop the instance so its LOWEST visible point rests on the ground (the same height the
+	# chunk mesh is built from), accounting for the model's base offset × the growth scale — exactly the
+	# finite map's _anchor_to_ground. This is the systemic fix for the recurring scatter-float bug: both
+	# scatter paths now seat by visual bounds instead of assuming the origin is at the base.
+	var ground: float = BiomeMap.height_at(seed_value, pos.x, pos.z)
+	var bottom: float = GlbLibrary.merged_aabb(inst).position.y * inst.scale.y
+	inst.position = Vector3(pos.x, ground - bottom, pos.z)
+	# Rocks dress AFTER seating (their faceted variant derives from the seated position).
+	RockMeshBuilder.dress(inst, entry)
 	# Cull range tracks the player's Render Distance so the scatter pop always hides in the fog at
 	# whatever distance is being streamed.
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)

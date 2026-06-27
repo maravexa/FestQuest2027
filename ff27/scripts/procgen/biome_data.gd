@@ -165,6 +165,12 @@ const ISLAND_BIOMES: Dictionary = {
 		"ground_color": Color(0.34, 0.56, 0.24),  # lush green
 		"roster_weight": 0.0,
 	},
+	# GRASS — identical to HILLS (the proc-gen ocean islands' interior); see IslandOceanProvider.
+	ZoneData.Territory.GRASS: {
+		"blend_hardness": 0.3, "base_height": 30.0, "slope": 6.0, "hill_frequency": 0.9,
+		"ground_color": Color(0.34, 0.56, 0.24),  # lush green
+		"roster_weight": 0.0,
+	},
 	ZoneData.Territory.LAGOON: {
 		"blend_hardness": 0.2, "base_height": -6.0, "slope": 1.5, "hill_frequency": 0.7,
 		"ground_color": Color(0.36, 0.78, 0.72),  # bright sand under turquoise
