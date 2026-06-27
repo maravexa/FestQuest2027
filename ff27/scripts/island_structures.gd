@@ -98,10 +98,12 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 
 	var deck_len: float = 64.0 * S
 	var deck_w: float = 13.0 * S
-	var thick: float = 1.2 * S
-	# Sit the deck just above the shore ground (so it meets the beach, not buried in it) while
-	# staying well clear of the sea so the pier reads as raised over the water.
-	var deck_y: float = maxf(IslandOceanProvider.SEA_LEVEL + 2.2 * S, shore.y + 0.4 * S)
+	# A THIN walkable deck (1/5 the old slab) — a low platform the player can step/jump onto, not a
+	# tall ledge. Length and width are unchanged.
+	var thick: float = 1.2 * S / 5.0
+	# Sit the deck just above the shore ground and only a little over the sea, so the player can step
+	# onto it from the beach or jump up from the water (the old +2.2·S raise put it out of reach).
+	var deck_y: float = maxf(IslandOceanProvider.SEA_LEVEL + 0.9 * S, shore.y + 0.3 * S)
 	var start: Vector2 = Vector2(shore.x, shore.z) - dir * 8.0 * S   # begin a little inland
 	var deck_center: Vector2 = start + dir * (deck_len * 0.5)
 

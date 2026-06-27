@@ -32,6 +32,14 @@ var _ridden: bool = false
 var _player: Node3D = null
 var _prompt: Label3D = null
 var _bob_t: float = 0.0
+## Walkable deck collision (the player stands on it as a passenger). On the terrain layer when moored
+## or boarded-as-passenger; switched OFF while STEERING so the driver (whose body is force-seated at
+## the helm) doesn't fight its own deck. Built in _ready.
+var _deck_body: StaticBody3D = null
+
+## How far forward (as a fraction of the hull length) the hull is shifted under the driver, so the
+## driver's body ends up aft — standing behind the ship's wheel — rather than at the hull centre.
+const HELM_FRACTION: float = 0.15
 
 
 ## Picks which ship this boat is. MUST be called before the node enters the tree (its _ready builds
@@ -70,6 +78,7 @@ func _ready() -> void:
 	# Desync the idle bob between moored boats so they don't all rock in lockstep.
 	_bob_t = float(get_instance_id() % 1000) * 0.01
 	_setup_model()
+	_build_deck_collision()
 	_build_prompt()
 	_build_interaction_area()
 
@@ -156,6 +165,32 @@ func _build_interaction_area() -> void:
 	area.body_exited.connect(_on_body_exited)
 
 
+## A solid, walkable deck box on the terrain collision layer, so the player can stand on the ship as a
+## passenger (and board it by stepping on from the dock). It fills the hull's above-water volume — the
+## player walks on its TOP, at the deck line. Switched intangible while steering (see _set_deck_solid).
+func _build_deck_collision() -> void:
+	var body := StaticBody3D.new()
+	body.name = "DeckBody"
+	body.collision_layer = 1   # terrain layer — the player's body (collision_mask 1) walks on it
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	var deck_top: float = draft + deck_height   # boat-local height of the deck (feet) above the keel origin
+	box.size = Vector3(maxf(_length * 0.30, 1.0), maxf(deck_top, 0.6), maxf(_length * 0.85, 1.0))
+	shape.shape = box
+	shape.position = Vector3(0.0, deck_top * 0.5, 0.0)
+	body.add_child(shape)
+	add_child(body)
+	_deck_body = body
+
+
+## Solid (player can stand on the deck) when moored or riding as a passenger; intangible while the
+## driver steers, since the driver's body is force-seated at the helm and must not collide with it.
+func _set_deck_solid(on: bool) -> void:
+	if _deck_body != null:
+		_deck_body.collision_layer = 1 if on else 0
+
+
 # ── Proximity / board handshake ──────────────────────────────────────────────────────
 #
 # Like the Horse, the PlayerController owns the actual board/disembark on the interact key (so one key
@@ -190,19 +225,25 @@ func on_mounted(rider: Node3D) -> void:
 	# Level the bob so the deck is flat while sailing.
 	rotation.x = 0.0
 	rotation.z = 0.0
+	# The driver's body is force-seated at the helm each frame, so the deck must not collide with it.
+	_set_deck_solid(false)
 
 
-## Called by the PlayerController when the rider disembarks.
+## Called by the PlayerController when the rider disembarks. Re-solidifies the deck so the player, left
+## standing at the helm, stands on it as a passenger (the ship floats in place until re-boarded).
 func on_dismounted() -> void:
 	_ridden = false
+	_set_deck_solid(true)
 	if _player != null and is_instance_valid(_player):
 		_prompt.visible = true
 
 
 ## Seats the hull at the rider's position, locked to the LIVE water surface (so it floats at the
-## waterline as it sails), facing the rider's heading. Called each physics frame while ridden.
+## waterline as it sails), facing the rider's heading. The hull is shifted FORWARD by HELM_FRACTION of
+## its length so the rider's body ends up aft — standing behind the wheel. Called each frame while ridden.
 func set_ridden_transform(pos: Vector3, yaw: float) -> void:
 	var surf: float = WaterSurface.level_at(pos.x, pos.z)
 	var y: float = (surf - draft) if WaterSurface.has_water(surf) else pos.y
-	global_position = Vector3(pos.x, y, pos.z)
+	var forward: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))   # the hull's modelled bow (+Z) under this yaw
+	global_position = Vector3(pos.x, y, pos.z) + forward * (_length * HELM_FRACTION)
 	rotation.y = yaw

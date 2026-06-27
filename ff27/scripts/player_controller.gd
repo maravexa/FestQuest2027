@@ -1048,8 +1048,9 @@ func _mount_boat(boat: Node3D) -> void:
 		boat.on_mounted(self)
 
 
-## Disembarks the current boat: restores ground physics and leaves the player at the water surface,
-## where the swim system takes over next frame. Safe to call when not boating.
+## Disembarks the current boat: restores ground physics. The player is left standing at the helm — the
+## boat re-solidifies its deck (on_dismounted) so they stand on it as a passenger; walk off the edge to
+## drop into the water (the swim system then takes over). Safe to call when not boating.
 func _dismount_boat() -> void:
 	if _mounted_boat == null:
 		return
