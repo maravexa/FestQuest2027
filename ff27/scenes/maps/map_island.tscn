@@ -1,18 +1,16 @@
-[gd_scene format=3 uid="uid://b8islandmapq27a"]
+[gd_scene load_steps=4 format=3 uid="uid://b8islandmapq27a"]
 
 [ext_resource type="Script" path="res://ff27/scripts/map_island.gd" id="1_map"]
-[ext_resource type="Script" uid="uid://bnaioch605ll8" path="res://ff27/scripts/terrain_generator.gd" id="2_terrain"]
-[ext_resource type="Script" uid="uid://8fpry0antybn" path="res://ff27/scripts/world_builder.gd" id="3_worldbuilder"]
+[ext_resource type="Script" path="res://ff27/scripts/chunk_terrain.gd" id="2_terrain"]
+[ext_resource type="Script" path="res://ff27/scripts/chunk_manager.gd" id="3_chunks"]
 
 [node name="Map_Island" type="Node3D"]
 script = ExtResource("1_map")
 map_id = &""
 display_name = "Island Map"
 
-[node name="TerrainGenerator" type="Node3D" parent="."]
+[node name="ChunkTerrain" type="Node3D" parent="."]
 script = ExtResource("2_terrain")
-enclose_world = false
 
-[node name="WorldBuilder" type="Node3D" parent="."]
-script = ExtResource("3_worldbuilder")
-profile = &"scatter"
+[node name="ChunkManager" type="Node3D" parent="."]
+script = ExtResource("3_chunks")

@@ -103,7 +103,7 @@ const RTS_ZOOM_FACTOR: float = 1.25         # multiplicative distance change per
 # down orthographic projection makes the build cursor map 1:1 onto world X/Z.
 const BIRDS_EYE_PITCH: float = -90.0                          # degrees, straight down
 const BIRDS_EYE_ALTITUDE: float = 1000.0                      # meters above the ground plane, clear of peak terrain
-const BIRDS_EYE_SIZE_FULL: float = TerrainGenerator.WORLD_SIZE * 1.15  # ortho span that frames the whole map + margin
+const BIRDS_EYE_SIZE_MARGIN: float = 1.15             # ortho span = live world size × this (frames the whole map + margin)
 const BIRDS_EYE_SIZE_MIN: float = 10.0                        # tightest ortho span — close enough to inspect single props
 # Span change per scroll tick is multiplicative — a fixed step can't serve both the
 # full-map and close-up ends of the (now much wider) zoom range.
@@ -180,7 +180,7 @@ var _auto_center_active: bool = false
 var _camera_mode: CameraMode = CameraMode.ORBIT
 var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when leaving ORBIT
 var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when leaving ORBIT
-var _birds_eye_size: float = BIRDS_EYE_SIZE_FULL              # current orthographic span in BIRDS_EYE
+var _birds_eye_size: float = TerrainGenerator.DEFAULT_WORLD_SIZE * BIRDS_EYE_SIZE_MARGIN  # placeholder; _enter_birds_eye reframes to the live map
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -595,8 +595,17 @@ func _enter_rts() -> void:
 func _enter_birds_eye() -> void:
 	_camera_mode = CameraMode.BIRDS_EYE
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	# Reframe to the active map's live extent (the island world is several times larger than the
+	# festival default), so birds-eye always opens framing the whole current map.
+	_birds_eye_size = _birds_eye_size_full()
 	_auto_center_active = false
 	_steady_move_timer = 0.0
+
+
+## The orthographic span that frames the whole of the currently loaded map (its live world extent
+## plus a margin). Computed from TerrainGenerator.WORLD_SIZE so it tracks per-map size changes.
+static func _birds_eye_size_full() -> float:
+	return TerrainGenerator.WORLD_SIZE * BIRDS_EYE_SIZE_MARGIN
 
 
 ## Returns to the third-person orbit view. Only reached from BIRDS_EYE, whose per-frame
@@ -912,7 +921,7 @@ func adjust_camera_zoom(direction: int) -> void:
 		_birds_eye_size = clampf(
 			_birds_eye_size * span_factor,
 			BIRDS_EYE_SIZE_MIN,
-			BIRDS_EYE_SIZE_FULL
+			_birds_eye_size_full()
 		)
 		return
 	if _camera_mode == CameraMode.RTS:

@@ -136,6 +136,12 @@ var seed_value: int = 0
 ## to key per-chunk interaction persistence (ChunkStateStore) so removals belong to this world.
 var map_id: String = ""
 
+## True when streaming the radial ISLAND map (BiomeMap delegates to IslandOceanProvider). The island
+## supplies its OWN unique landmarks (fort, dock, NPCs, islet portals) as one-time map-parented nodes,
+## so the region-deterministic infinite-map content (road-network portals/structures, biome wildlife)
+## and the altitude snow cap are switched off here. Vegetation scatter stays on (biome-table driven).
+var island_mode: bool = false
+
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
 ## Live per-chunk subdivision count, driven by the Terrain Density setting and (through the triangle
@@ -557,7 +563,8 @@ func _treated_color(base: Color, height: float, normal: Vector3, x: float, z: fl
 	var slope: float = 1.0 - normal.y
 	if slope > 0.18:
 		c = c.lerp(ROCK_COLOR, clampf((slope - 0.18) / 0.2, 0.0, 1.0) * 0.8)
-	if height > SNOW_START:
+	# No alpine snow on the tropical island — its volcano summit would otherwise read as a snowcap.
+	if not island_mode and height > SNOW_START:
 		c = c.lerp(SNOW_COLOR, clampf((height - SNOW_START) / SNOW_SPAN, 0.0, 1.0))
 	var path: float = RoadNetwork.path_mask_at(seed_value, x, z)
 	if path > 0.0:
@@ -578,9 +585,12 @@ func _finalize_chunk(coords: Vector2i, data: Dictionary) -> void:
 	add_child(chunk)
 	_chunks[coords] = chunk
 	_apply_terrain(chunk, data)
-	_build_portals(chunk, coords)
-	_build_structures(chunk, coords)
-	_build_creatures(chunk, coords)
+	# The island map places its own unique landmarks/portals (see IslandMap); skip the infinite map's
+	# region-deterministic portals, structures and biome wildlife there.
+	if not island_mode:
+		_build_portals(chunk, coords)
+		_build_structures(chunk, coords)
+		_build_creatures(chunk, coords)
 	_enqueue_scatter(chunk, coords, data["scatter_rows"])
 
 

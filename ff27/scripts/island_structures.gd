@@ -1,8 +1,8 @@
 ## IslandStructures — builds the island map's stone fort and wooden dock port from low-poly
 ## primitives. There are no fort/dock prop assets in the catalogue, so these landmarks are
 ## assembled in code (like the dungeon's canyon walls) rather than placed through the build
-## layout. Everything is seated on the generated surface via IslandMapGenerator.surface_height,
-## so it sits on the island's terrain without a live terrain node.
+## layout. Everything is seated on the generated surface via IslandOceanProvider.surface_height,
+## so it sits on the streamed island terrain without querying a live terrain node.
 ##
 ## Kept deliberately cheap (a few dozen MeshInstance3Ds, primitives with explicit low
 ## tessellation, shared materials) to stay inside the Compatibility-renderer draw-call budget,
@@ -12,34 +12,32 @@ class_name IslandStructures
 ## The rideable boat scene moored at the dock (one per Empire Icon ship).
 const BOAT_SCENE: PackedScene = preload("res://ff27/scenes/npc/boat.tscn")
 
-## Structure scale. The island terrain is now 5× taller (IslandMapGenerator.VSCALE), the ships are
-## 5× larger, so the fort and dock scale to match and keep the island coherent at the new size.
-const S: float = 5.0
+## Structure scale. The compact chunk-streamed island is authored at human scale, so the fort, dock
+## and ships are built at 1×. (Bump this for a larger island preset.)
+const S: float = 1.0
 
 
-## Builds the endless sea, the fort (inland), the dock port (on the docks-half shoreline) and the
-## walkways linking the dock to the fort and the hills, all as children of `map`.
-static func build(map: Node3D, seed_value: int, def: MapDefinition) -> void:
+## Builds the fort (inland) and the dock port (on the docks-arc shoreline) as children of `map`. The
+## sea + seafloor are streamed by the ChunkManager, not built here.
+static func build(map: Node3D, seed_value: int) -> void:
 	var stone: StandardMaterial3D = _mat(Color(0.62, 0.6, 0.56))
 	var stone_dark: StandardMaterial3D = _mat(Color(0.5, 0.48, 0.45))
 	var roof: StandardMaterial3D = _mat(Color(0.45, 0.22, 0.2))
 	var wood: StandardMaterial3D = _mat(Color(0.45, 0.32, 0.2))
 	var wood_dark: StandardMaterial3D = _mat(Color(0.32, 0.22, 0.14))
-	var path: StandardMaterial3D = _mat(Color(0.7, 0.62, 0.45))   # pale stone / packed-sand road
-	_build_endless_ocean(map)
-	_build_fort(map, seed_value, def, stone, stone_dark, roof)
-	_build_docks(map, seed_value, def, wood, wood_dark)
-	_build_connections(map, seed_value, def, path)
+	# No endless-ocean sheet here any more — the ChunkManager streams a real, infinite seafloor + sea.
+	_build_fort(map, seed_value, stone, stone_dark, roof)
+	_build_docks(map, seed_value, wood, wood_dark)
 
 
 # ── Fort ──────────────────────────────────────────────────────────────────────────────
 
-static func _build_fort(map: Node3D, seed_value: int, def: MapDefinition, stone: StandardMaterial3D, stone_dark: StandardMaterial3D, roof: StandardMaterial3D) -> void:
+static func _build_fort(map: Node3D, seed_value: int, stone: StandardMaterial3D, stone_dark: StandardMaterial3D, roof: StandardMaterial3D) -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "Fort"
 	map.add_child(root)
 
-	var fp: Vector3 = IslandMapGenerator.fort_point(seed_value, def)
+	var fp: Vector3 = IslandOceanProvider.fort_point(seed_value)
 	var cx: float = fp.x
 	var cz: float = fp.z
 	var half: float = 22.0 * S
@@ -48,10 +46,10 @@ static func _build_fort(map: Node3D, seed_value: int, def: MapDefinition, stone:
 	var sink: float = 2.0 * S   # how far each piece's base sinks into the surface (scaled to match)
 
 	# Curtain walls (an axis-aligned square).
-	_box(root, "WallN", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value, def, cx, cz - half, wall_h, sink), cz - half), 0.0, stone)
-	_box(root, "WallS", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value, def, cx, cz + half, wall_h, sink), cz + half), 0.0, stone)
-	_box(root, "WallE", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx + half, _seat_y(seed_value, def, cx + half, cz, wall_h, sink), cz), 0.0, stone)
-	_box(root, "WallW", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx - half, _seat_y(seed_value, def, cx - half, cz, wall_h, sink), cz), 0.0, stone)
+	_box(root, "WallN", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value,cx, cz - half, wall_h, sink), cz - half), 0.0, stone)
+	_box(root, "WallS", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value,cx, cz + half, wall_h, sink), cz + half), 0.0, stone)
+	_box(root, "WallE", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx + half, _seat_y(seed_value,cx + half, cz, wall_h, sink), cz), 0.0, stone)
+	_box(root, "WallW", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx - half, _seat_y(seed_value,cx - half, cz, wall_h, sink), cz), 0.0, stone)
 
 	# Corner towers with conical roofs.
 	var tower_h: float = 14.0 * S
@@ -61,39 +59,39 @@ static func _build_fort(map: Node3D, seed_value: int, def: MapDefinition, stone:
 	for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
 		var tx: float = cx + corner.x * half
 		var tz: float = cz + corner.y * half
-		var ty: float = _seat_y(seed_value, def, tx, tz, tower_h, sink)
+		var ty: float = _seat_y(seed_value,tx, tz, tower_h, sink)
 		_cyl(root, "Tower", tower_r, tower_r, tower_h, Vector3(tx, ty, tz), stone_dark)
 		_cyl(root, "TowerRoof", tower_roof_r, 0.1, roof_h, Vector3(tx, ty + tower_h * 0.5 + roof_h * 0.5, tz), roof)
 
 	# Central keep with a roof.
 	var keep_w: float = 16.0 * S
 	var keep_h: float = 16.0 * S
-	var ky: float = _seat_y(seed_value, def, cx, cz, keep_h, sink)
+	var ky: float = _seat_y(seed_value,cx, cz, keep_h, sink)
 	_box(root, "Keep", Vector3(keep_w, keep_h, keep_w), Vector3(cx, ky, cz), 0.0, stone)
 	var keep_roof_h: float = 7.0 * S
 	_cyl(root, "KeepRoof", 11.5 * S, 0.1, keep_roof_h, Vector3(cx, ky + keep_h * 0.5 + keep_roof_h * 0.5, cz), roof)
 
 	# A taller gatehouse on the wall facing the island centre (the side the player approaches).
-	var world_half: float = TerrainGenerator.WORLD_SIZE * 0.5
-	var to_center: Vector2 = Vector2(world_half - cx, -world_half - cz)
+	# The island centre (the volcano) is the world origin, so the gatehouse faces back toward it.
+	var to_center: Vector2 = Vector2(-cx, -cz)
 	var gate_h: float = 13.0 * S
 	if absf(to_center.x) >= absf(to_center.y):
 		var gx: float = cx + signf(to_center.x) * half
-		_box(root, "Gatehouse", Vector3(thick + 2.0 * S, gate_h, 12.0 * S), Vector3(gx, _seat_y(seed_value, def, gx, cz, gate_h, sink), cz), 0.0, stone_dark)
+		_box(root, "Gatehouse", Vector3(thick + 2.0 * S, gate_h, 12.0 * S), Vector3(gx, _seat_y(seed_value,gx, cz, gate_h, sink), cz), 0.0, stone_dark)
 	else:
 		var gz: float = cz + signf(to_center.y) * half
-		_box(root, "Gatehouse", Vector3(12.0 * S, gate_h, thick + 2.0 * S), Vector3(cx, _seat_y(seed_value, def, cx, gz, gate_h, sink), gz), 0.0, stone_dark)
+		_box(root, "Gatehouse", Vector3(12.0 * S, gate_h, thick + 2.0 * S), Vector3(cx, _seat_y(seed_value,cx, gz, gate_h, sink), gz), 0.0, stone_dark)
 
 
 # ── Dock port ─────────────────────────────────────────────────────────────────────────
 
-static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood: StandardMaterial3D, wood_dark: StandardMaterial3D) -> void:
+static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D, wood_dark: StandardMaterial3D) -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "Docks"
 	map.add_child(root)
 
-	var shore: Vector3 = IslandMapGenerator.docks_point(seed_value, def)
-	var dir3: Vector3 = IslandMapGenerator.docks_outward(seed_value)
+	var shore: Vector3 = IslandOceanProvider.docks_point(seed_value)
+	var dir3: Vector3 = IslandOceanProvider.docks_outward(seed_value)
 	var dir: Vector2 = Vector2(dir3.x, dir3.z)              # outward over the water (XZ)
 	var perp: Vector2 = Vector2(-dir.y, dir.x)              # across the pier
 	var yaw: float = atan2(dir.x, dir.y)                    # aligns a box's local +Z with `dir`
@@ -103,7 +101,7 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 	var thick: float = 1.2 * S
 	# Sit the deck just above the shore ground (so it meets the beach, not buried in it) while
 	# staying well clear of the sea so the pier reads as raised over the water.
-	var deck_y: float = maxf(IslandMapGenerator.SEA_LEVEL + 2.2 * S, shore.y + 0.4 * S)
+	var deck_y: float = maxf(IslandOceanProvider.SEA_LEVEL + 2.2 * S, shore.y + 0.4 * S)
 	var start: Vector2 = Vector2(shore.x, shore.z) - dir * 8.0 * S   # begin a little inland
 	var deck_center: Vector2 = start + dir * (deck_len * 0.5)
 
@@ -118,7 +116,7 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 		var along: float = 6.0 * S + float(k) * ((deck_len - 8.0 * S) / float(pairs - 1))
 		for pside: float in [-1.0, 1.0]:
 			var pp: Vector2 = start + dir * along + perp * (pside * (deck_w * 0.5 - 1.0 * S))
-			var seabed: float = IslandMapGenerator.surface_height(seed_value, def, pp.x, pp.y)
+			var seabed: float = IslandOceanProvider.surface_height(seed_value, pp.x, pp.y)
 			var top: float = deck_y - thick
 			var bottom: float = seabed - 1.0 * S
 			_cyl(root, "Post", 0.6 * S, 0.6 * S, maxf(top - bottom, 1.0), Vector3(pp.x, (top + bottom) * 0.5, pp.y), wood_dark)
@@ -127,12 +125,12 @@ static func _build_docks(map: Node3D, seed_value: int, def: MapDefinition, wood:
 	var endp: Vector2 = start + dir * (deck_len - 2.0 * S)
 	for mside: float in [-1.0, 1.0]:
 		var mp: Vector2 = endp + perp * (mside * (deck_w * 0.5 + 0.5 * S))
-		var sb: float = IslandMapGenerator.surface_height(seed_value, def, mp.x, mp.y) - 1.0 * S
+		var sb: float = IslandOceanProvider.surface_height(seed_value, mp.x, mp.y) - 1.0 * S
 		var mtop: float = deck_y + 1.6 * S
 		_cyl(root, "Mooring", 0.7 * S, 0.7 * S, maxf(mtop - sb, 1.0), Vector3(mp.x, (mtop + sb) * 0.5, mp.y), wood_dark)
 
-	# The player's OWNED fleet (bought + customised at the Shipyard), each 5× scale, moored over the water
-	# along the seaward half of the pier (alternating sides). Each is a runtime ShipBlueprint built by
+	# The player's OWNED fleet (bought + customised at the Shipyard), at island scale (S), moored over
+	# the water along the seaward half of the pier (alternating sides). Each is a runtime ShipBlueprint built by
 	# ShipAssembler (hull GLB + procedural masts / sails / flags / cannons). The pier is empty until the
 	# first hull is purchased; the player walks out and boards a ship with [E].
 	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
@@ -154,7 +152,7 @@ static func _moor_ship(map: Node3D, blueprint_id: StringName, base: Vector2, per
 	var clearance: float = (deck_w * 0.5) + (hull.hull_length * S * 0.15 if hull != null else 1.0 * S)
 	var at: Vector2 = base + perp * (side * clearance)
 	map.add_child(boat)
-	boat.global_position = Vector3(at.x, IslandMapGenerator.SEA_LEVEL - boat.draft, at.y)
+	boat.global_position = Vector3(at.x, IslandOceanProvider.SEA_LEVEL - boat.draft, at.y)
 	boat.rotation.y = yaw
 
 
@@ -163,90 +161,6 @@ static func _hull_for(blueprint_id: StringName) -> ShipHull:
 	var bp: ShipBlueprint = ShipRegistry.get_blueprint(blueprint_id)
 	return ShipRegistry.get_hull(bp.hull_id) if bp != null else null
 
-
-# ── Connecting walkways (dock → fort, dock → hills) ─────────────────────────────────────
-#
-# The dock should always lead somewhere: a packed-sand road runs from the dock landing inland to
-# the fort, and a second to the hills, so whichever way the seed rotated the quadrants the player
-# can always walk from the pier to both. The roads are laid as overlapping slabs each seated on the
-# (generated) surface, so they hug the now-5×-taller terrain up and over the relief between them.
-
-static func _build_connections(map: Node3D, seed_value: int, def: MapDefinition, mat: StandardMaterial3D) -> void:
-	var landing: Vector3 = IslandMapGenerator.docks_point(seed_value, def)
-	var from2: Vector2 = Vector2(landing.x, landing.z)
-	var fort: Vector3 = IslandMapGenerator.fort_point(seed_value, def)
-	var hills: Vector3 = IslandMapGenerator.hills_point(seed_value, def)
-	_build_path(map, seed_value, def, from2, Vector2(fort.x, fort.z), mat, "PathToFort")
-	_build_path(map, seed_value, def, from2, Vector2(hills.x, hills.z), mat, "PathToHills")
-
-
-## Lays a road of overlapping slabs from `from2` to `to2` (world XZ), each seated on the surface so
-## the path follows the terrain. Visual only — the terrain underneath is already walkable.
-static func _build_path(map: Node3D, seed_value: int, def: MapDefinition, from2: Vector2, to2: Vector2, mat: StandardMaterial3D, p_name: String) -> void:
-	var span: Vector2 = to2 - from2
-	var dist: float = span.length()
-	if dist < 1.0:
-		return
-	var root: Node3D = Node3D.new()
-	root.name = p_name
-	map.add_child(root)
-	var dir: Vector2 = span / dist
-	var yaw: float = atan2(dir.x, dir.y)   # aligns a slab's local +Z with the path direction
-	var path_w: float = 16.0               # horizontal (world XZ) — unscaled, like the island radii
-	var thick: float = 1.0 * S
-	var spacing: float = 18.0
-	var slab_len: float = 22.0             # > spacing so neighbouring slabs overlap into a road
-	var count: int = int(dist / spacing)
-	for i in range(count + 1):
-		var d: float = minf(float(i) * spacing, dist)
-		var p: Vector2 = from2 + dir * d
-		var y: float = IslandMapGenerator.surface_height(seed_value, def, p.x, p.y)
-		# Don't pave the seabed: skip any slab that would sit below the waterline (e.g. where a
-		# road grazes the lagoon) — the road simply breaks at the water rather than sinking.
-		if y < IslandMapGenerator.SEA_LEVEL:
-			continue
-		_box(root, "Slab", Vector3(path_w, thick, slab_len), Vector3(p.x, y, p.y), yaw, mat)
-
-
-# ── Endless ocean ───────────────────────────────────────────────────────────────────────
-#
-# WorldBuilder._build_water only floods the finite WORLD_SIZE box (and that keeps the turquoise
-# lagoon). To make the sea endless — so sailing off the island never runs out of water — a flat
-# sea-level sheet frames that box out to the horizon. Four strips ring the world with no overlap of
-# the inner water, so there is no z-fighting and the lagoon stays untouched; the tropical fog hides
-# the far edge. One mesh, two-sided + unshaded via the shared WaterSurface material → one draw call.
-
-static func _build_endless_ocean(map: Node3D) -> void:
-	var w: float = TerrainGenerator.WORLD_SIZE
-	var ext: float = 50000.0
-	var y: float = IslandMapGenerator.SEA_LEVEL
-	var color: Color = BiomeData.water_color(ZoneData.Territory.OCEAN)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	_ocean_quad(st, color, y, -ext, w + ext, 0.0, ext)         # north  (z > 0)
-	_ocean_quad(st, color, y, -ext, w + ext, -w - ext, -w)     # south  (z < -w)
-	_ocean_quad(st, color, y, -ext, 0.0, -w, 0.0)              # west   (x < 0)
-	_ocean_quad(st, color, y, w, w + ext, -w, 0.0)             # east   (x > w)
-	var mesh: ArrayMesh = st.commit()
-	mesh.surface_set_material(0, WaterSurface.material())
-	var mi := MeshInstance3D.new()
-	mi.name = "EndlessOcean"
-	mi.mesh = mesh
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.add_to_group(ProfilerGroups.TERRAIN)
-	map.add_child(mi)
-
-
-## Appends one flat sea-level rectangle [x0,x1] × [z0,z1] (two triangles) to `st`.
-static func _ocean_quad(st: SurfaceTool, color: Color, y: float, x0: float, x1: float, z0: float, z1: float) -> void:
-	var a := Vector3(x0, y, z0)
-	var b := Vector3(x1, y, z0)
-	var c := Vector3(x0, y, z1)
-	var d := Vector3(x1, y, z1)
-	for v: Vector3 in [a, b, d, a, d, c]:
-		st.set_color(color)
-		st.set_normal(Vector3.UP)
-		st.add_vertex(v)
 
 
 # ── Primitive builders ────────────────────────────────────────────────────────────────
@@ -311,5 +225,5 @@ static func _cyl(parent: Node3D, p_name: String, bottom_r: float, top_r: float, 
 
 ## The world Y a piece of the given height should sit at so its base rests on (and sinks `sink`
 ## into) the generated surface at world (wx, wz).
-static func _seat_y(seed_value: int, def: MapDefinition, wx: float, wz: float, height: float, sink: float) -> float:
-	return IslandMapGenerator.surface_height(seed_value, def, wx, wz) + height * 0.5 - sink
+static func _seat_y(seed_value: int, wx: float, wz: float, height: float, sink: float) -> float:
+	return IslandOceanProvider.surface_height(seed_value, wx, wz) + height * 0.5 - sink

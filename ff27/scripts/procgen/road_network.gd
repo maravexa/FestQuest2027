@@ -82,6 +82,10 @@ static func segments_of(seed_value: int, rx: int, rz: int) -> Array:
 ## at PATH_HALF_WIDTH. Scans the 3×3 region neighbourhood (plus the north/west owners
 ## whose links reach in), which covers every segment that can pass nearby.
 static func path_mask_at(seed_value: int, x: float, z: float) -> float:
+	# The island map has no region road network — its only "roads" are placed structures. Returning 0
+	# here keeps the chunk terrain un-leveled, un-tinted, and the scatter unrestricted by phantom roads.
+	if BiomeMap.is_island_mode():
+		return 0.0
 	var region: Vector2i = region_of(x, z)
 	var p: Vector2 = Vector2(x, z)
 	var best_sq: float = PATH_HALF_WIDTH * PATH_HALF_WIDTH

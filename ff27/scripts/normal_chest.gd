@@ -4,6 +4,7 @@ extends TerminalInteractable
 ## One-time openable chest. Lid animates open, gives loot to InventoryManager, stays open.
 
 @export var loot_table: Array[Dictionary] = []  # Each: {"item_id": "x", "quantity": 1}
+@export var credits_reward: int = 0  # Credits granted on open, in addition to any loot_table items.
 @export var save_id: String = ""
 
 var _is_opened: bool = false
@@ -79,25 +80,24 @@ func _open_chest() -> void:
 
 
 func _give_loot() -> void:
-	if loot_table.is_empty():
-		message_label.text = "Empty..."
-		message_label.visible = true
-		message_label.modulate.a = 1.0
-		var tween: Tween = create_tween()
-		tween.tween_interval(3.0)
-		tween.tween_property(message_label, "modulate:a", 0.0, 1.0)
-		tween.tween_callback(func() -> void: message_label.visible = false)
-		return
-
 	var loot_text: String = "Found:\n"
+	var any: bool = false
+
+	# Currency reward (e.g. a gold cache) — granted as Credits, the FF27 / shipyard currency.
+	if credits_reward > 0:
+		CurrencyMgr.add_credits(credits_reward)
+		loot_text += "%s Credits\n" % _format_thousands(credits_reward)
+		any = true
+
 	for entry: Dictionary in loot_table:
 		var item: Dictionary = ItemDatabase.get_item(entry.item_id)
 		if item.is_empty():
 			continue
 		InventoryManager.add_item(entry.item_id, entry.quantity)
 		loot_text += "%s x%d\n" % [item.name, entry.quantity]
+		any = true
 
-	message_label.text = loot_text.strip_edges()
+	message_label.text = loot_text.strip_edges() if any else "Empty..."
 	message_label.visible = true
 	message_label.modulate.a = 1.0
 
@@ -105,3 +105,16 @@ func _give_loot() -> void:
 	tween.tween_interval(3.0)
 	tween.tween_property(message_label, "modulate:a", 0.0, 1.0)
 	tween.tween_callback(func() -> void: message_label.visible = false)
+
+
+## Groups an integer's digits with commas for the loot readout (55555 -> "55,555").
+func _format_thousands(value: int) -> String:
+	var digits: String = str(absi(value))
+	var out: String = ""
+	var c: int = 0
+	for idx in range(digits.length() - 1, -1, -1):
+		out = digits[idx] + out
+		c += 1
+		if c % 3 == 0 and idx > 0:
+			out = "," + out
+	return ("-" + out) if value < 0 else out

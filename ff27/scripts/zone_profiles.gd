@@ -445,7 +445,9 @@ static func _build_default_profiles() -> Dictionary:
 		# Densities vary the look per biome; the per-vertex vegetation mask the island
 		# generator bakes decides WHERE within each biome they actually grow.
 		ZoneData.Territory.VOLCANO: _profile(Color(1.0, 0.72, 0.6), 1.3, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.18, 0.3)],
+			# Plenty of palms (full density) but a LOW cluster so they stand evenly apart instead of
+			# knotting into impassable thickets — abundant yet walkable.
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.18, 0.22)],
 			# Bush densities are halved vs the palms (the island reads cleaner with fewer shrubs).
 			LAYER_BUSHES: [
 				_entry(&"bush_thorn", 1.0, 0.15, 0.5),
@@ -455,7 +457,9 @@ static func _build_default_profiles() -> Dictionary:
 		# Lagoon is open water — nothing scatters; a bright tropical-teal haze.
 		ZoneData.Territory.LAGOON: _profile(Color(0.7, 0.95, 1.0), 0.6, {}),
 		ZoneData.Territory.BEACH: _profile(Color(1.0, 0.96, 0.85), 0.6, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.35, 0.45)],
+			# A proper palm-lined beach — full density, but low cluster spreads them along the sand so
+			# you can stroll between them rather than pushing through a grove.
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.35, 0.25)],
 			# Bush densities halved (palms unchanged).
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.15, 0.55),
@@ -463,7 +467,9 @@ static func _build_default_profiles() -> Dictionary:
 			],
 		}),
 		ZoneData.Territory.HILLS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.7, 0.4)],
+			# The lushest biome carries the most palms; the low cluster keeps the canopy dense but
+			# passable rather than the near-solid wall it was at cluster 0.4.
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.6, 0.25)],
 			# Bush densities halved (palms unchanged).
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.35, 0.55),
@@ -472,12 +478,12 @@ static func _build_default_profiles() -> Dictionary:
 			],
 		}),
 		ZoneData.Territory.DOCKS: _profile(Color(0.9, 0.95, 1.0), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.2, 0.3)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.2, 0.2)],
 			# Bush density halved (palms unchanged).
 			LAYER_BUSHES: [_entry(&"bush_plain", 1.0, 0.075, 0.5)],
 		}),
 		ZoneData.Territory.FORT: _profile(Color(0.85, 0.88, 0.95), 0.8, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.3, 0.35)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.3, 0.25)],
 			# Bush densities halved (palms unchanged).
 			LAYER_BUSHES: [
 				_entry(&"bush_plain", 1.0, 0.15, 0.5),

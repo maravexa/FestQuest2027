@@ -1,41 +1,33 @@
-## IslandMap — the generated "Island Map" test scene (one big island in a square sea).
+## IslandMap — the generated island: a finite island at the world origin ringed by an INFINITE,
+## chunk-streamed ocean (shallow → blue → deep, with a real seafloor to dive). It runs on the SAME
+## streaming pipeline as the endless biome map (ChunkTerrain + ChunkManager); the difference is that
+## BiomeMap delegates its height/biome/water field to IslandOceanProvider while island mode is on, so
+## the chunks paint the radial island + ocean instead of cellular biomes.
 ##
-## MapRouter stamps the requested map_id (island_<seed>) onto this node before it enters the
-## tree; everything else derives from that id. The MapDefinition (the sandy fallback cell grid)
-## resolves here in _enter_tree — before OverworldMap registers with MapContext, mirroring
-## ProceduralMap — so TerrainGenerator's _ready samples the island cells. The generated
-## BuildLayout (radial island shape, biome territory mask, ground paint, palm/shrub vegetation
-## mask) is applied afterwards by BuildModeController's restore path, exactly as a hand-saved
-## layout would be.
-##
-## In _ready the scene drops a blue dungeon portal on each scattered islet (reachable across the
-## water) and builds the stone fort + dock port procedurally — there are no fort/dock prop assets,
-## so IslandStructures assembles them from low-poly primitives seated on the generated surface.
+## Because the chunk mesh is built from the very height function objects are seated on, vegetation
+## sits on the ground (no float) and never spawns over water — the two bugs the old finite,
+## bilinear-on-flat-triangles island map had. The unique landmarks (fort, dock + moored fleet,
+## Captain Julia, the gold chest, islet dungeon portals) are placed ONCE here as map-parented nodes
+## seated on the provider's surface, so they persist regardless of chunk streaming.
 class_name IslandMap
 extends OverworldMap
 
 const PORTAL_SCENE: PackedScene = preload("res://ff27/scenes/portal.tscn")
-## Markers and portals sit a little above the generated surface so the player and the membrane
-## never start embedded in the ground (matching the procedural map).
+## Markers and portals sit a little above the surface so the player / membrane never start embedded.
 const GROUND_CLEARANCE: float = 2.5
-## How far each FromDungeon return marker stands from its islet portal, so a returning player
-## lands beside the portal rather than back inside its trigger.
+## How far each FromDungeon return marker stands from its islet portal.
 const RETURN_MARKER_OFFSET: float = 10.0
 
-## One tropical, sunny-blue fog for the WHOLE island — DayNightCycle.refresh_zone_fog reads this and
-## applies it to every biome (overriding the per-territory zone profiles), so the sea haze reads the
-## same from the volcano to the lagoon and blends the endless ocean into the horizon. The tint is
-## multiplied into the day/night phase fog colour; the density keeps the haze far enough to sail
-## under yet near enough to hide the far edge of the endless sea.
+## One tropical, sunny-blue fog for the WHOLE island (DayNightCycle.refresh_zone_fog reads this and
+## applies it to every biome), blending the endless sea into the horizon.
 const FOG_TINT: Color = Color(0.6, 1.0, 1.65)
 const FOG_DENSITY_SCALE: float = 0.7
 
 var _seed_value: int = 0
-var _portal_points: Array[Vector3] = []
+var _islet_points: Array[Vector3] = []
 
 
-## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this; returning a non-empty
-## dictionary makes every biome on this map share one fog.
+## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this.
 func fog_override() -> Dictionary:
 	return {"tint": FOG_TINT, "density": FOG_DENSITY_SCALE}
 
@@ -45,17 +37,30 @@ func _enter_tree() -> void:
 		push_warning("IslandMap: no island map_id set — falling back to seed 0.")
 		map_id = ProceduralMapRegistry.make_island_id(0)
 	_seed_value = ProceduralMapRegistry.parse_seed(map_id)
-	if definition == null:
-		definition = ProceduralMapRegistry.definition_for(map_id)
-	if definition:
-		display_name = definition.display_name
-	_portal_points = IslandMapGenerator.island_portal_points(_seed_value, definition)
+	display_name = "Island #%d" % _seed_value
+	# Switch BiomeMap to the radial island field BEFORE any chunk child reads the seed, so every
+	# streamed chunk paints the island + ocean rather than the cellular biome map.
+	BiomeMap.set_island_mode(true)
+	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
+	var chunk_mgr: ChunkManager = get_node("ChunkManager") as ChunkManager
+	chunk_mgr.seed_value = _seed_value
+	chunk_mgr.map_id = String(map_id)
+	chunk_mgr.island_mode = true
+	_islet_points = IslandOceanProvider.islet_points(_seed_value)
 	_build_spawn_points()
 	super._enter_tree()
 
 
-## Creates the SpawnPoints container in code (the generic scene can't author per-seed marker
-## positions): the default spawn on the docks, plus one return marker beside each islet portal.
+func _exit_tree() -> void:
+	# Leave island mode so a later map that reads BiomeMap (the endless biome map) isn't stuck on the
+	# island field. Loading any infinite map also clears it (set_active_config), but restore it here
+	# too in case the next destination is a non-chunk map.
+	BiomeMap.set_island_mode(false)
+	super._exit_tree()
+
+
+## Creates the SpawnPoints container in code: the default spawn on the dock, plus one return marker
+## beside each islet portal. Heights come from the provider's surface (the chunk mesh matches it).
 func _build_spawn_points() -> void:
 	var points: Node3D = Node3D.new()
 	points.name = "SpawnPoints"
@@ -63,28 +68,55 @@ func _build_spawn_points() -> void:
 
 	var spawn: Marker3D = Marker3D.new()
 	spawn.name = "DefaultSpawn"
-	spawn.position = IslandMapGenerator.island_spawn_point(_seed_value, definition) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	spawn.position = IslandOceanProvider.spawn_point(_seed_value) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
 	points.add_child(spawn)
 	default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")
 
-	for i in range(_portal_points.size()):
+	for i in range(_islet_points.size()):
 		var back: Marker3D = Marker3D.new()
 		back.name = "FromDungeon%d" % i
-		var beside: Vector3 = _portal_points[i] + Vector3(RETURN_MARKER_OFFSET, 0.0, 0.0)
-		beside.y = IslandMapGenerator.surface_height(_seed_value, definition, beside.x, beside.z) + GROUND_CLEARANCE
+		var beside: Vector3 = _islet_points[i] + Vector3(RETURN_MARKER_OFFSET, 0.0, 0.0)
+		beside.y = IslandOceanProvider.surface_height(_seed_value, beside.x, beside.z) + GROUND_CLEARANCE
 		points.add_child(back)
 		back.position = beside
 
 
 func _ready() -> void:
-	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return
-	# to FromDungeon<i> beside the portal — see IslandMapGenerator + DungeonMap).
-	for i in range(_portal_points.size()):
+	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return to
+	# FromDungeon<i> beside the portal — see DungeonMap).
+	for i in range(_islet_points.size()):
 		var portal: Portal = PORTAL_SCENE.instantiate() as Portal
 		portal.target_map_id = ProceduralMapRegistry.make_island_dungeon_id(_seed_value, i)
 		portal.target_spawn = &"DefaultSpawn"
 		add_child(portal)
-		portal.position = _portal_points[i] + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+		portal.position = _islet_points[i] + Vector3(0.0, GROUND_CLEARANCE, 0.0)
 
 	# The fort and the dock port, built from primitives (no fort/dock prop assets exist).
-	IslandStructures.build(self, _seed_value, definition)
+	IslandStructures.build(self, _seed_value)
+
+	# Dock-side amenities: a gold cache to open and Captain Julia, the shipwright.
+	_build_dock_features()
+
+
+## Places the gold chest and Captain Julia on dry land just inland of the dock landing, a few paces
+## apart and off to the side, both seated on the generated surface.
+func _build_dock_features() -> void:
+	var dock: Vector3 = IslandOceanProvider.docks_point(_seed_value)
+	var outward: Vector3 = IslandOceanProvider.docks_outward(_seed_value)   # unit XZ, toward open water
+	var inland: Vector3 = -outward
+	var side: Vector3 = Vector3(-outward.z, 0.0, outward.x)                 # along the shore
+	var base: Vector3 = dock + inland * 16.0                                # step back onto dry sand
+
+	var chest: NormalChest = preload("res://ff27/scenes/terminals/normal_chest.tscn").instantiate() as NormalChest
+	chest.save_id = "island_dock_gold_chest"
+	chest.credits_reward = 55555
+	_seat_on_surface(chest, base + side * -7.0)
+
+	var julia: Node3D = preload("res://ff27/scenes/npc/captain_julia.tscn").instantiate() as Node3D
+	_seat_on_surface(julia, base + side * 7.0)
+
+
+## Adds `node` under this map and seats it on the generated island surface at its XZ.
+func _seat_on_surface(node: Node3D, at: Vector3) -> void:
+	add_child(node)
+	node.position = Vector3(at.x, IslandOceanProvider.surface_height(_seed_value, at.x, at.z), at.z)
