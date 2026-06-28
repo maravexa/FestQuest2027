@@ -34,8 +34,11 @@ const SEA_LEVEL: float = 0.0
 ##     space (height vs thresholds), dropping VSCALE flattens the rendered relief WITHOUT shifting any
 ##     biome border — the cheapest "keep the geometry, just flatten it" knob.
 ## Structures/ships/player are world-sized and deliberately do NOT scale with either knob.
-const ISLAND_SCALE: float = 0.5
-const ISLAND_VSCALE: float = 0.52
+## ISLAND_SCALE tripled (0.5→1.5) so the island is realistically sized vs the character; that alone makes
+## every slope ~3× gentler, so VSCALE is back up (0.52→0.75) to keep a real volcano peak + rolling relief
+## without re-introducing the old "too steep" problem (net slope is still about half the first pass).
+const ISLAND_SCALE: float = 1.5
+const ISLAND_VSCALE: float = 0.75
 
 # ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
 const R_VOLCANO: float = 140.0
@@ -99,9 +102,9 @@ const LVL_BLUE: float = -50.0        # seabed between SHALLOW and this → OCEAN
 
 # ── Physical land-biome model (Whittaker-style: elevation + slope + moisture) — DESIGN units ──────
 const BIO_BEACH_TOP: float = 14.0    # below this elevation, gentle land is BEACH (a real coastal sand band)
-const BIO_FOREST_TOP: float = 80.0   # lush LOWLAND (GRASS) below this elevation, highland FOREST (HILLS) above
+const BIO_FOREST_TOP: float = 50.0   # GRASS below this elevation, HILLS above (lowered so the hills band RINGS the volcano on all sides before the summit rock)
 const BIO_ROCK_TOP: float = 150.0    # above this elevation → bare volcanic rock (VOLCANO), past the tree line
-const BIO_STEEP_SLOPE: float = 0.9   # design rise/run above which any ground reads as bare rock / cliff
+const BIO_STEEP_SLOPE: float = 1.9   # design rise/run above which ground reads as bare rock / cliff. RAISED so the (naturally steep) volcano flanks read as grassy HILLS that ring the peak, not rock — only the near-vertical summit / eroded cliffs stay bare.
 const BIO_DRY_THRESH: float = 0.42   # moisture below this → leeward dry scrub (FORT)
 const BIO_SLOPE_D: float = 8.0       # design sample distance for the slope finite-difference
 const BIO_WIND_FROM: Vector2 = Vector2(1.0, 0.0)  # trade winds arrive from here (East) → windward (wet) vs leeward (dry)
@@ -183,13 +186,22 @@ const WATERWAY_HALF: float = 160.0   # half-width of the East channel that joins
 const CHANNEL_DEPTH: float = 18.0    # the waterway floor below sea — kept deep enough to clear ship drafts end to end
 const CC_RIM_FRAC: float = 0.38      # rim-crest radius as a fraction from the cove shore (0) to the coast (1)
 const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wide coastal apron / beach)
+## Inner cove wall easing exponent (cove shore → rim crest). HIGHER = the slope starts gentler, so a
+## THICK beach band rings the cove before the land climbs; LOWER = a quick, steep transition. Modulated
+## by bearing so it is thick everywhere EXCEPT in front of the volcano (West), where the fort sits on a
+## quick, steep hillside down to the cove. (See _cove_inner_exp.)
+const CC_INNER_EXP_BEACH: float = 2.7   # most of the cove: long gentle apron → thick beach
+const CC_INNER_EXP_FORT: float = 1.2    # in front of the volcano (West): steep + quick to the cove (small toe), the embedded-fort hillside
+## Rolling-hills complexity (design units) added in the mid (hills) elevation band, so the hills ringing
+## the volcano read as broken, rolling terrain rather than a smooth ramp. Smooth noise, not jagged.
+const CC_HILLS_COMPLEXITY: float = 13.0
 const CC_RIM_SHARP: float = 2.0      # how tightly each compass rim height localises around its bearing
 # Rim-crest heights by compass bearing (design units; the West remnant is the island's tallest point).
 const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
 const CC_RIM_HILLS: float = 72.0     # North — eroded hills
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
-const EROSION_AMP: float = 15.0      # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; softened for the play scale)
+const EROSION_AMP: float = 8.0       # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; kept subtle so flanks read as smooth, not jagged cliffs)
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
@@ -357,17 +369,42 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 	if r < R_COVE:
 		# Flooded caldera lagoon: a flat-ish floor below sea level, easing up to the shore at R_COVE.
 		return lerpf(-COVE_DEPTH, 0.0, smoothstep(0.35, 1.0, r / R_COVE))
-	var rim_h: float = _rim_crest(atan2(z, x))               # the caldera-rim crest height at this bearing
+	var ang: float = atan2(z, x)
+	var rim_h: float = _rim_crest(ang)                       # the caldera-rim crest height at this bearing
 	var rim_r: float = lerpf(R_COVE, R_COAST, CC_RIM_FRAC)   # radius of the rim crest
 	var h: float
 	if r < rim_r:
-		# Inner rim wall: rises from the cove shore (0) up to the crest.
-		h = rim_h * smoothstep(0.0, 1.0, (r - R_COVE) / (rim_r - R_COVE))
+		# Inner cove wall as a POWER curve, cove shore (0) → crest. The exponent (per bearing) makes the
+		# low part spread out into a THICK beach apron everywhere except in front of the volcano (West),
+		# where it goes near-linear/steep for the embedded hillside fort & dock — a continuous slope (no
+		# stacked apron + cliff).
+		var u: float = clampf((r - R_COVE) / (rim_r - R_COVE), 0.0, 1.0)
+		h = rim_h * pow(u, _cove_inner_exp(ang))
 	else:
 		# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
 		var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
 		h = rim_h * pow(1.0 - t, CC_SHIELD_EXP)
-	return h + _erosion(x, z, h)
+	return h + _erosion(x, z, h) + _hills_complexity(x, z, h)
+
+
+## How strongly (0 … 1) bearing `ang` faces the volcano (West) — a cosine lobe used to localise the
+## fort's quick, steep cove transition (and elsewhere keep the thick beach apron).
+static func _west_lobe(ang: float) -> float:
+	return pow(maxf(0.0, cos(ang - CC_ANG_WEST)), 2.0)
+
+
+## The inner cove-wall exponent at bearing `ang`: thick-beach by default, easing to the steep/quick
+## fort transition as the bearing faces the volcano (West).
+static func _cove_inner_exp(ang: float) -> float:
+	return lerpf(CC_INNER_EXP_BEACH, CC_INNER_EXP_FORT, _west_lobe(ang))
+
+
+## Rolling-hills complexity in the mid (hills) elevation band — adds broken, rolling relief to the hills
+## ringing the volcano, fading out on the low beaches and the bare summit so it doesn't roughen those.
+static func _hills_complexity(x: float, z: float, h: float) -> float:
+	var rise: float = smoothstep(BIO_BEACH_TOP, BIO_FOREST_TOP, h)
+	var fall: float = 1.0 - smoothstep(BIO_ROCK_TOP, BIO_ROCK_TOP + 40.0, h)
+	return _hill_noise.get_noise_2d(x, z) * CC_HILLS_COMPLEXITY * rise * fall
 
 
 ## Ridged-noise EROSION: corrugates the flanks into drainage ridges and valleys, deepening with
@@ -430,11 +467,12 @@ static func _physical_land_biome(seed_value: int, x: float, z: float, h: float) 
 		return ZoneData.Territory.BEACH        # low, gentle coastal sand
 	if h > BIO_ROCK_TOP:
 		return ZoneData.Territory.VOLCANO      # bare basalt above the tree line, near the summit
+	if h >= BIO_FOREST_TOP:
+		return ZoneData.Territory.HILLS        # the hills band RINGS the volcano on every side (windward AND leeward)
+	# Below the hills line: lush lowland, or dry scrub on the rain-shadowed leeward side (FORT palette).
 	if _moisture(seed_value, x, z) < BIO_DRY_THRESH:
-		return ZoneData.Territory.FORT         # leeward dry scrub (FORT's dry-grass palette)
-	if h < BIO_FOREST_TOP:
-		return ZoneData.Territory.GRASS        # lush lowland
-	return ZoneData.Territory.HILLS            # lush highland forest
+		return ZoneData.Territory.FORT
+	return ZoneData.Territory.GRASS
 
 
 ## Design-space terrain slope (rise/run) at (x, z) via a central finite difference of the height field.
@@ -455,13 +493,13 @@ static func _moisture(seed_value: int, x: float, z: float) -> float:
 	return clampf(0.5 + 0.35 * windward + 0.18 * _hill_noise.get_noise_2d(x, z) + _climate_offset(), 0.0, 1.0)
 
 
-## True on the cove-shore band (just outside R_COVE) near the North (hills) or South (fort) shore —
-## where the cove's two docks sit.
+## True on the cove-shore band (just outside R_COVE) in front of the West fort — where the single
+## consolidated dock sits (paints the DOCKS landing ground there).
 static func _crimson_in_dock(x: float, z: float, r: float) -> bool:
 	if r < R_COVE - 12.0 or r > R_COVE + 58.0:
 		return false
 	var ang: float = atan2(z, x)
-	return absf(wrapf(ang - CC_ANG_NORTH, -PI, PI)) < 0.34 or absf(wrapf(ang - CC_ANG_SOUTH, -PI, PI)) < 0.34
+	return absf(wrapf(ang - CC_ANG_WEST, -PI, PI)) < 0.34
 
 
 ## Blended biome influences. v1 returns the single owning biome (sharp ring/arc colour borders); the
@@ -484,10 +522,13 @@ static func surface_height(seed_value: int, x: float, z: float) -> float:
 	return height_at(seed_value, x, z)
 
 
-## The fort's keep centre, seated (Circle: middle-ring fort arc; Crimson: the South crescent feature).
+## The fort's keep centre, seated. Crimson: directly in FRONT OF the volcano (West), partway up the
+## inner cove wall (the "hills base" elevation) — a hillside fort embedded in the volcano's slope, right
+## above its dock. Circle: the middle-ring fort arc.
 static func fort_point(seed_value: int) -> Vector3:
 	if is_crimson():
-		return _seated(seed_value, _cc_centroid(CC_ANG_SOUTH))
+		var rad: Vector2 = Vector2(cos(CC_ANG_WEST), sin(CC_ANG_WEST))
+		return _seated(seed_value, _crimson_world(rad * (R_COVE + 44.0)))
 	return _seated(seed_value, _feature_centroid(seed_value, 1))
 
 
@@ -523,8 +564,9 @@ static func docks_outward(seed_value: int) -> Vector3:
 static func dock_anchors(seed_value: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if is_crimson():
-		out.append(_cc_dock(seed_value, CC_ANG_NORTH))
-		out.append(_cc_dock(seed_value, CC_ANG_SOUTH))
+		# A single dock directly in front of the West fort, its pier jutting into the cove (the structure
+		# builder makes it a T). Consolidates the old two N/S cove docks.
+		out.append(_cc_dock(seed_value, CC_ANG_WEST))
 	else:
 		out.append({"pos": docks_point(seed_value), "outward": docks_outward(seed_value)})
 	return out
@@ -544,10 +586,11 @@ static func _cc_dock(seed_value: int, angle: float) -> Dictionary:
 ## cove dock.
 static func spawn_point(seed_value: int) -> Vector3:
 	if is_crimson():
-		var radial: Vector2 = Vector2(cos(CC_ANG_NORTH), sin(CC_ANG_NORTH))
-		# Dry land behind the North cove dock, on the stretched oval shore. Kept well inland of the cove
-		# shore so the (now stronger) coastline warp can't push the spawn into the shallows.
-		return _seated(seed_value, _crimson_world(radial * (R_COVE + 70.0)))
+		var radial: Vector2 = Vector2(cos(CC_ANG_WEST), sin(CC_ANG_WEST))
+		var perp: Vector2 = Vector2(-radial.y, radial.x)
+		# On the flat cove beach BESIDE the West fort/dock — offset along-shore (off the West axis) so the
+		# spawn lands on the thick beach apron, not the steep fort slope or the pier.
+		return _seated(seed_value, _crimson_world(radial * (R_COVE + 22.0) + perp * 60.0))
 	var a: float = _docks_angle(seed_value)
 	var c: Vector2 = Vector2(cos(a), sin(a)) * (R_MIDDLE + (R_COAST - R_MIDDLE) * 0.55)
 	return _seated(seed_value, c)

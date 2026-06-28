@@ -56,7 +56,9 @@ const MAX_PORTALS: int = 12
 # ── Size preset: the island's horizontal FOOTPRINT (ISLAND_SCALE) ────────────────────
 const SIZE_DEFAULT: int = 1
 const SIZE_NAMES: Array[String] = ["Small", "Medium", "Large"]
-const _SIZE_SCALE: Array[float] = [0.35, 0.5, 0.7]
+## Tripled from the first pass ([0.35, 0.5, 0.7]) — at the character play scale the islands were far too
+## small/cramped; a bigger footprint also makes every slope ~3× gentler (more realistically scaled).
+const _SIZE_SCALE: Array[float] = [1.05, 1.5, 2.1]
 
 # ── Erosion preset: how rugged the ridged-valley erosion carves the flanks ───────────
 const EROSION_DEFAULT: int = 1

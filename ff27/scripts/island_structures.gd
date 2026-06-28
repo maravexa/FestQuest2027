@@ -45,11 +45,13 @@ static func _build_fort(map: Node3D, seed_value: int, stone: StandardMaterial3D,
 	var wall_h: float = 9.0 * S
 	var sink: float = 2.0 * S   # how far each piece's base sinks into the surface (scaled to match)
 
-	# Curtain walls (an axis-aligned square).
-	_box(root, "WallN", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value,cx, cz - half, wall_h, sink), cz - half), 0.0, stone)
-	_box(root, "WallS", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y(seed_value,cx, cz + half, wall_h, sink), cz + half), 0.0, stone)
-	_box(root, "WallE", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx + half, _seat_y(seed_value,cx + half, cz, wall_h, sink), cz), 0.0, stone)
-	_box(root, "WallW", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx - half, _seat_y(seed_value,cx - half, cz, wall_h, sink), cz), 0.0, stone)
+	# Curtain walls (an axis-aligned square). Each long wall is seated by the LOWEST ground along its span
+	# (not just its centre) so on the steep fort hillside it beds DOWN into the slope (embedded) rather
+	# than floating its downhill end.
+	_box(root, "WallN", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y_span(seed_value, Vector2(cx - half, cz - half), Vector2(cx + half, cz - half), wall_h, sink), cz - half), 0.0, stone)
+	_box(root, "WallS", Vector3(2.0 * half + thick, wall_h, thick), Vector3(cx, _seat_y_span(seed_value, Vector2(cx - half, cz + half), Vector2(cx + half, cz + half), wall_h, sink), cz + half), 0.0, stone)
+	_box(root, "WallE", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx + half, _seat_y_span(seed_value, Vector2(cx + half, cz - half), Vector2(cx + half, cz + half), wall_h, sink), cz), 0.0, stone)
+	_box(root, "WallW", Vector3(thick, wall_h, 2.0 * half + thick), Vector3(cx - half, _seat_y_span(seed_value, Vector2(cx - half, cz - half), Vector2(cx - half, cz + half), wall_h, sink), cz), 0.0, stone)
 
 	# Corner towers with conical roofs.
 	var tower_h: float = 14.0 * S
@@ -114,10 +116,22 @@ static func _build_one_pier(root: Node3D, seed_value: int, anchor: Dictionary, w
 	# A THIN walkable deck (1/5 the old slab) the player can step onto; length and width unchanged.
 	var thick: float = 1.2 * S / 5.0
 	var deck_center: Vector2 = start + dir * (deck_len * 0.5)
+	# Just the deck PLANE + piers — no railings (removed per the dock design).
 	_box(root, "Deck", Vector3(deck_w, thick, deck_len), Vector3(deck_center.x, deck_y - thick * 0.5, deck_center.y), yaw, wood, true)
-	for side: float in [-1.0, 1.0]:
-		var rail_c: Vector2 = deck_center + perp * (side * (deck_w * 0.5 - 0.4 * S))
-		_box(root, "Rail", Vector3(0.5 * S, 1.0 * S, deck_len), Vector3(rail_c.x, deck_y + 0.5 * S, rail_c.y), yaw, wood_dark)
+	# T crossbar across the seaward end (the top of the T). The box is rotated by yaw, so its local X
+	# runs ACROSS the pier (perp) and its local Z runs along it.
+	var cross_span: float = 48.0 * S
+	var cross_depth: float = deck_w
+	var cross_center: Vector2 = start + dir * (deck_len - cross_depth * 0.5)
+	_box(root, "DeckCross", Vector3(cross_span, thick, cross_depth), Vector3(cross_center.x, deck_y - thick * 0.5, cross_center.y), yaw, wood, true)
+	# Posts under the crossbar ends.
+	var cend: Vector2 = start + dir * deck_len
+	for cs: float in [-1.0, 1.0]:
+		var cpp: Vector2 = cend + perp * (cs * (cross_span * 0.5 - 1.0 * S))
+		var csb: float = IslandOceanProvider.surface_height(seed_value, cpp.x, cpp.y)
+		var ctop: float = deck_y - thick
+		var cbot: float = csb - 1.0 * S
+		_cyl(root, "Post", 0.6 * S, 0.6 * S, maxf(ctop - cbot, 1.0), Vector3(cpp.x, (ctop + cbot) * 0.5, cpp.y), wood_dark)
 	# Support posts down to the seabed.
 	var pairs: int = 5
 	for k in range(pairs):
@@ -144,12 +158,16 @@ static func _anchor_frame(anchor: Dictionary) -> Dictionary:
 	var out3: Vector3 = anchor["outward"]
 	var dir: Vector2 = Vector2(out3.x, out3.z)
 	return {
-		"start": Vector2(pos.x, pos.z) - dir * 8.0 * S,
+		# Only a short inland anchor — the West cove dock sits at the foot of the steep fort hillside, so a
+		# long inland reach would just bury the deck in the slope.
+		"start": Vector2(pos.x, pos.z) - dir * 4.0 * S,
 		"dir": dir,
 		"perp": Vector2(-dir.y, dir.x),
 		"yaw": atan2(dir.x, dir.y),
 		"deck_w": 13.0 * S,
-		"deck_y": maxf(IslandOceanProvider.SEA_LEVEL + 0.9 * S, pos.y + 0.3 * S),
+		# Sit the deck just above the water line (NOT following the high hillside shore), so the moored
+		# boats — which float at the water line — stay reachable from the deck.
+		"deck_y": IslandOceanProvider.SEA_LEVEL + 0.9 * S,
 	}
 
 
@@ -264,3 +282,14 @@ static func _cyl(parent: Node3D, p_name: String, bottom_r: float, top_r: float, 
 ## into) the generated surface at world (wx, wz).
 static func _seat_y(seed_value: int, wx: float, wz: float, height: float, sink: float) -> float:
 	return IslandOceanProvider.surface_height(seed_value, wx, wz) + height * 0.5 - sink
+
+
+## Like _seat_y, but for a long piece spanning world points `a`…`b`: seats on the LOWEST ground sampled
+## along the span (ends + midpoint), so a wall across a slope beds into the hill instead of floating its
+## downhill end.
+static func _seat_y_span(seed_value: int, a: Vector2, b: Vector2, height: float, sink: float) -> float:
+	var mid: Vector2 = (a + b) * 0.5
+	var lo: float = IslandOceanProvider.surface_height(seed_value, a.x, a.y)
+	lo = minf(lo, IslandOceanProvider.surface_height(seed_value, mid.x, mid.y))
+	lo = minf(lo, IslandOceanProvider.surface_height(seed_value, b.x, b.y))
+	return lo + height * 0.5 - sink
