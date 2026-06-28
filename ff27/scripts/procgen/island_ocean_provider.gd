@@ -88,6 +88,15 @@ const LVL_BEACH: float = 0.6         # height above sea → BEACH (the thin shor
 const LVL_SHALLOW: float = -18.0     # seabed shallower than this → SHALLOW_OCEAN
 const LVL_BLUE: float = -50.0        # seabed between SHALLOW and this → OCEAN (blue); below → DEEP
 
+# ── Physical land-biome model (Whittaker-style: elevation + slope + moisture) — DESIGN units ──────
+const BIO_BEACH_TOP: float = 14.0    # below this elevation, gentle land is BEACH (a real coastal sand band)
+const BIO_FOREST_TOP: float = 80.0   # lush LOWLAND (GRASS) below this elevation, highland FOREST (HILLS) above
+const BIO_ROCK_TOP: float = 150.0    # above this elevation → bare volcanic rock (VOLCANO), past the tree line
+const BIO_STEEP_SLOPE: float = 0.9   # design rise/run above which any ground reads as bare rock / cliff
+const BIO_DRY_THRESH: float = 0.42   # moisture below this → leeward dry scrub (FORT)
+const BIO_SLOPE_D: float = 8.0       # design sample distance for the slope finite-difference
+const BIO_WIND_FROM: Vector2 = Vector2(1.0, 0.0)  # trade winds arrive from here (East) → windward (wet) vs leeward (dry)
+
 # ── Islets (flat-topped plateaus near the main island — the dungeon-portal spots) ───────────────
 const ISLE_MIN: int = 4
 const ISLE_VAR: int = 3
@@ -161,7 +170,6 @@ const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
 const CC_RIM_HILLS: float = 72.0     # North — eroded hills
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
-const CC_BEACH_WIDTH: float = 120.0  # radial width of the thick BEACH ring wrapping the whole ocean perimeter
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
@@ -359,29 +367,52 @@ static func _waterway_amount(x: float, z: float) -> float:
 	return smoothstep(WATERWAY_HALF, WATERWAY_HALF - 38.0, absf(z))
 
 
-## The Crimson central biome: cove + waterway water → LAGOON, docks on the N/S cove shore, a thin beach
-## band, then the crescent by compass (Hills N, Volcano W, Fort S; the East flanks read as Beach).
+## The Crimson central biome: cove/waterway water → LAGOON, the dock landings → DOCKS, and everything
+## else classified PHYSICALLY by elevation + slope + moisture (the realistic tropical-island model), so
+## sand sits only where the land is genuinely low and gentle and the volcano wears rock, not beach.
 static func _crimson_land_biome(seed_value: int, x: float, z: float, r: float) -> int:
 	var h: float = _height_design(seed_value, x, z)
 	if h < SEA_LEVEL + LVL_BEACH:
-		return ZoneData.Territory.LAGOON   # the flooded cove + waterway (a sheltered turquoise harbour)
+		return ZoneData.Territory.LAGOON   # the flooded caldera + waterway (a sheltered turquoise harbour)
 	if _crimson_in_dock(x, z, r):
 		return ZoneData.Territory.DOCKS
-	if h < SEA_LEVEL + LVL_GRASS:
-		return ZoneData.Territory.BEACH    # the thin sandy rim (cove shore, coast, waterway banks)
-	# A THICK beach ring wrapping the whole ocean perimeter: the outer band of the crescent (where the
-	# features have faded out) reads as sand all the way round, so the hills / fort / volcano each rise
-	# from a proper beach rather than meeting the sea abruptly. (The cove's inner shore keeps its thin rim.)
-	if r > R_COAST - CC_BEACH_WIDTH:
-		return ZoneData.Territory.BEACH
-	var ang: float = atan2(z, x)
-	if ang >= PI * 0.25 and ang < PI * 0.75:
-		return ZoneData.Territory.HILLS
-	if ang >= PI * 0.75 or ang < -PI * 0.75:
-		return ZoneData.Territory.VOLCANO
-	if ang >= -PI * 0.75 and ang < -PI * 0.25:
-		return ZoneData.Territory.FORT
-	return ZoneData.Territory.BEACH        # the East quadrant flanks (either side of the waterway mouth)
+	return _physical_land_biome(seed_value, x, z, h)
+
+
+## The shared PHYSICAL land classifier (Whittaker-style: elevation + slope + moisture). Sand only on low
+## gentle ground; bare volcanic rock on steep ground and above the tree line; lush forest on the wet
+## (windward) side, dry scrub on the leeward side; lowland green below the forest line. This is what
+## makes the beach a real coastal band and keeps it OFF the volcano flanks.
+static func _physical_land_biome(seed_value: int, x: float, z: float, h: float) -> int:
+	if _slope_design(seed_value, x, z) > BIO_STEEP_SLOPE and h > BIO_BEACH_TOP:
+		return ZoneData.Territory.VOLCANO     # bare rock / cliff on steep ground
+	if h < BIO_BEACH_TOP:
+		return ZoneData.Territory.BEACH        # low, gentle coastal sand
+	if h > BIO_ROCK_TOP:
+		return ZoneData.Territory.VOLCANO      # bare basalt above the tree line, near the summit
+	if _moisture(seed_value, x, z) < BIO_DRY_THRESH:
+		return ZoneData.Territory.FORT         # leeward dry scrub (FORT's dry-grass palette)
+	if h < BIO_FOREST_TOP:
+		return ZoneData.Territory.GRASS        # lush lowland
+	return ZoneData.Territory.HILLS            # lush highland forest
+
+
+## Design-space terrain slope (rise/run) at (x, z) via a central finite difference of the height field.
+static func _slope_design(seed_value: int, x: float, z: float) -> float:
+	var d: float = BIO_SLOPE_D
+	var hx: float = _height_design(seed_value, x + d, z) - _height_design(seed_value, x - d, z)
+	var hz: float = _height_design(seed_value, x, z + d) - _height_design(seed_value, x, z - d)
+	return sqrt(hx * hx + hz * hz) / (2.0 * d)
+
+
+## Moisture at (x, z), 0 (arid) … 1 (soaked): a windward/leeward gradient (the trade winds arrive from
+## BIO_WIND_FROM, so that side is wet and the rain-shadowed far side is dry) plus local noise variation.
+static func _moisture(seed_value: int, x: float, z: float) -> float:
+	var pos: Vector2 = Vector2(x, z)
+	var windward: float = 0.0
+	if pos.length() > 1.0:
+		windward = pos.normalized().dot(BIO_WIND_FROM)
+	return clampf(0.5 + 0.35 * windward + 0.18 * _hill_noise.get_noise_2d(x, z), 0.0, 1.0)
 
 
 ## True on the cove-shore band (just outside R_COVE) near the North (hills) or South (fort) shore —
