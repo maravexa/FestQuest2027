@@ -24,6 +24,13 @@ class_name IslandOceanProvider
 ## The island's flat sea surface (world Y). The whole ocean and the lagoon basin flood to this line.
 const SEA_LEVEL: float = 0.0
 
+## Global island size. The whole field is authored in fixed DESIGN units (every R_*/H_* constant below)
+## and rendered at this scale: public height_at/biome_at sample the design field at world/ISLAND_SCALE
+## and scale the result back, so the island shrinks/grows as ONE piece — slopes, coastline noise and
+## proportions all preserved — with no per-constant edits. 0.5 = half size. (Structures/ships/player are
+## world-sized and deliberately do NOT scale with this.)
+const ISLAND_SCALE: float = 0.5
+
 # ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
 const R_VOLCANO: float = 140.0
 const R_MIDDLE: float = 320.0
@@ -201,10 +208,15 @@ static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> Fast
 
 # ── Public: the fields BiomeMap delegates to (pure on seed, x, z) ───────────────────────────────
 
-## The island/ocean height at (x, z): the radial ring profile + volcano crater + middle-ring relief
-## (hills/fort/lagoon) on land; a smooth gently-sloping bed + scattered rises (sandbars → islands) +
-## near-island portal islets in the ocean.
+## The island/ocean height at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position
+## and scales the height back, so the whole island renders at ISLAND_SCALE with its look preserved.
 static func height_at(seed_value: int, x: float, z: float) -> float:
+	return _height_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE) * ISLAND_SCALE
+
+
+## The island/ocean height in DESIGN space (unscaled): the radial ring profile + volcano crater +
+## middle-ring relief on land; a smooth gently-sloping bed + scattered rises + portal islets in the ocean.
+static func _height_design(seed_value: int, x: float, z: float) -> float:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
 	var h: float
@@ -247,16 +259,22 @@ static func _land_height(seed_value: int, x: float, z: float, r: float) -> float
 	return h * _peak_scale()
 
 
-## The biome (ZoneData.Territory) at (x, z): radial ring + seed-rotated arc on the main island; out in
-## the open ocean the biome follows the DEPTH, so the scattered rises become shallows/beaches/islands.
+## The biome at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position (biomes carry
+## no height, so there is nothing to scale back).
 static func biome_at(seed_value: int, x: float, z: float) -> int:
+	return _biome_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE)
+
+
+## The biome (ZoneData.Territory) in DESIGN space: radial ring + seed-rotated arc on the main island;
+## out in the open ocean the biome follows the DEPTH, so the scattered rises become shallows/beaches/islands.
+static func _biome_design(seed_value: int, x: float, z: float) -> int:
 	_ensure(seed_value)
 	var r: float = _warped_radius(x, z)
 	if r < R_COAST:
 		return _land_biome(seed_value, x, z, r)   # the central island — per the active template
 	# Open ocean (SHARED): the biome follows the actual DEPTH, so a scattered rise reads as a sandbar
 	# shallow, a beach, or a hilly island, and the deep blue transitions back to shallow over every rise.
-	var h: float = height_at(seed_value, x, z)
+	var h: float = _height_design(seed_value, x, z)
 	# Ocean islands are GRASS above a thin beach rim — NOT the main island's HILLS. GRASS takes over
 	# just above the shore (LVL_GRASS) so the islands read grassy, not mostly-beach.
 	if h >= SEA_LEVEL + LVL_GRASS:
@@ -351,7 +369,7 @@ static func _waterway_amount(x: float, z: float) -> float:
 ## The Crimson central biome: cove + waterway water → LAGOON, docks on the N/S cove shore, a thin beach
 ## band, then the crescent by compass (Hills N, Volcano W, Fort S; the East flanks read as Beach).
 static func _crimson_land_biome(seed_value: int, x: float, z: float, r: float) -> int:
-	var h: float = height_at(seed_value, x, z)
+	var h: float = _height_design(seed_value, x, z)
 	if h < SEA_LEVEL + LVL_BEACH:
 		return ZoneData.Territory.LAGOON   # the flooded cove + waterway (a sheltered turquoise harbour)
 	if _crimson_in_dock(x, z, r):
@@ -687,6 +705,9 @@ static func _islet_height(x: float, z: float, r: float) -> float:
 	return best
 
 
-## Seats a 2D point on the generated surface as a Vector3.
+## Seats a DESIGN-space 2D point on the generated surface as a WORLD Vector3: scales the XZ to world by
+## ISLAND_SCALE, then samples the (scaled) surface height there. Every landmark point flows through here,
+## so structures land on the right spot at any island scale.
 static func _seated(seed_value: int, c: Vector2) -> Vector3:
-	return Vector3(c.x, height_at(seed_value, c.x, c.y), c.y)
+	var w: Vector2 = c * ISLAND_SCALE
+	return Vector3(w.x, height_at(seed_value, w.x, w.y), w.y)
