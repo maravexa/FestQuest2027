@@ -152,6 +152,14 @@ static func growth_mult_for(units: int) -> float:
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
+	# Building-piece primitive kit — grid-sized (2.0) panels for hand-building structures (forts, docks)
+	# in the Building editor (snap-to-grid + M to save). Each piece shares one material so a saved
+	# structure merges to a few surfaces. The merger generates a box collider per piece.
+	{"id": &"bld_wall_wood", "name": "Wall (Wood)", "scene": "res://ff27/scenes/props/building/wall_wood.tscn", "scale": 1.0, "subtype": &"decoration"},
+	{"id": &"bld_wall_stone", "name": "Wall (Stone)", "scene": "res://ff27/scenes/props/building/wall_stone.tscn", "scale": 1.0, "subtype": &"decoration"},
+	{"id": &"bld_floor_wood", "name": "Floor (Wood)", "scene": "res://ff27/scenes/props/building/floor_wood.tscn", "scale": 1.0, "subtype": &"decoration"},
+	{"id": &"bld_post_wood", "name": "Post (Wood)", "scene": "res://ff27/scenes/props/building/post_wood.tscn", "scale": 1.0, "subtype": &"decoration"},
+	{"id": &"bld_ramp_wood", "name": "Ramp / Roof (Wood)", "scene": "res://ff27/scenes/props/building/ramp_wood.tscn", "scale": 1.0, "subtype": &"decoration"},
 	# Trees and (further down) the non-berry bushes each ship four palette variants: the base plus
 	# three colour-shifted clones — identical geometry, only the trunk/foliage albedo is nudged
 	# (verdant = lusher green, shade = deeper & cooler, amber = warmer & golden). They keep their
