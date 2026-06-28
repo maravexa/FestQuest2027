@@ -53,12 +53,30 @@ const _RISE_DENSITY: Array[float] = [0.0, 0.3, 0.6, 0.85]
 ## Portal count: 0 = the seed's own default (ISLE_MIN + a seeded jitter); 1..MAX_PORTALS = exact.
 const MAX_PORTALS: int = 12
 
+# ── Size preset: the island's horizontal FOOTPRINT (ISLAND_SCALE) ────────────────────
+const SIZE_DEFAULT: int = 1
+const SIZE_NAMES: Array[String] = ["Small", "Medium", "Large"]
+const _SIZE_SCALE: Array[float] = [0.35, 0.5, 0.7]
+
+# ── Erosion preset: how rugged the ridged-valley erosion carves the flanks ───────────
+const EROSION_DEFAULT: int = 1
+const EROSION_NAMES: Array[String] = ["Smooth", "Eroded", "Rugged"]
+const _EROSION_MULT: Array[float] = [0.25, 1.0, 2.0]
+
+# ── Climate preset: a moisture bias (drier ↔ wetter) shifting the windward/leeward biomes ──
+const CLIMATE_DEFAULT: int = 1
+const CLIMATE_NAMES: Array[String] = ["Arid", "Balanced", "Lush"]
+const _CLIMATE_OFFSET: Array[float] = [-0.18, 0.0, 0.18]
+
 var seed_value: int = 0
 var template_index: int = 0
 var peak_preset: int = PEAK_DEFAULT
 var ocean_preset: int = OCEAN_DEFAULT
 var islands_preset: int = ISLANDS_DEFAULT
 var portal_count: int = 0
+var size_preset: int = SIZE_DEFAULT
+var erosion_preset: int = EROSION_DEFAULT
+var climate_preset: int = CLIMATE_DEFAULT
 
 
 func _init(seed_val: int = 0) -> void:
@@ -83,23 +101,39 @@ func rise_density() -> float:
 	return _RISE_DENSITY[clampi(islands_preset, 0, _RISE_DENSITY.size() - 1)]
 
 
+func size_scale() -> float:
+	return _SIZE_SCALE[clampi(size_preset, 0, _SIZE_SCALE.size() - 1)]
+
+
+func erosion_mult() -> float:
+	return _EROSION_MULT[clampi(erosion_preset, 0, _EROSION_MULT.size() - 1)]
+
+
+func climate_offset() -> float:
+	return _CLIMATE_OFFSET[clampi(climate_preset, 0, _CLIMATE_OFFSET.size() - 1)]
+
+
 ## True when every TUNABLE knob is at its default — the config whose id carries no dotted token (the
 ## template token alone still appears, so a default-knob Crimson is `island_<seed>_crimson`).
 func knobs_are_default() -> bool:
 	return peak_preset == PEAK_DEFAULT and ocean_preset == OCEAN_DEFAULT \
-			and islands_preset == ISLANDS_DEFAULT and portal_count == 0
+			and islands_preset == ISLANDS_DEFAULT and portal_count == 0 \
+			and size_preset == SIZE_DEFAULT and erosion_preset == EROSION_DEFAULT \
+			and climate_preset == CLIMATE_DEFAULT
 
 
 # ── Id encoding ──────────────────────────────────────────────────────────────────────
 
-## The id suffix after `island_<seed>` (WITHOUT the leading "_"): "" for the plain default Circle,
-## the template token alone at default knobs, or "<template>.<peak>.<ocean>.<islands>.<portal>".
+## The id suffix after `island_<seed>` (WITHOUT the leading "_"): "" for the plain default Circle, the
+## template token alone at default knobs, or the dotted form
+## "<template>.<peak>.<ocean>.<islands>.<portal>.<size>.<erosion>.<climate>".
 func id_suffix() -> String:
 	var tmpl: String = String(template_token())
 	if knobs_are_default():
 		# Circle at default knobs needs no suffix at all (keeps the original `island_<seed>` id).
 		return "" if template_index == 0 else tmpl
-	return "%s.%d.%d.%d.%d" % [tmpl, peak_preset, ocean_preset, islands_preset, portal_count]
+	return "%s.%d.%d.%d.%d.%d.%d.%d" % [tmpl, peak_preset, ocean_preset, islands_preset, portal_count,
+			size_preset, erosion_preset, climate_preset]
 
 
 ## The template token in an island id's suffix slice (the part before the first dot), or "circle".
@@ -125,6 +159,12 @@ static func from_suffix(seed_val: int, suffix: String) -> IslandGenConfig:
 		cfg.islands_preset = clampi(int(parts[3]), 0, ISLANDS_NAMES.size() - 1)
 	if parts.size() >= 5 and parts[4].is_valid_int():
 		cfg.portal_count = clampi(int(parts[4]), 0, MAX_PORTALS)
+	if parts.size() >= 6 and parts[5].is_valid_int():
+		cfg.size_preset = clampi(int(parts[5]), 0, SIZE_NAMES.size() - 1)
+	if parts.size() >= 7 and parts[6].is_valid_int():
+		cfg.erosion_preset = clampi(int(parts[6]), 0, EROSION_NAMES.size() - 1)
+	if parts.size() >= 8 and parts[7].is_valid_int():
+		cfg.climate_preset = clampi(int(parts[7]), 0, CLIMATE_NAMES.size() - 1)
 	return cfg
 
 
@@ -140,4 +180,7 @@ func duplicate_config() -> IslandGenConfig:
 	cfg.ocean_preset = ocean_preset
 	cfg.islands_preset = islands_preset
 	cfg.portal_count = portal_count
+	cfg.size_preset = size_preset
+	cfg.erosion_preset = erosion_preset
+	cfg.climate_preset = climate_preset
 	return cfg

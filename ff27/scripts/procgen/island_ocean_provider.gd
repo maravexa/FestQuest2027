@@ -160,6 +160,16 @@ static func _rise_density() -> float:
 static func _portal_override() -> int:
 	return _config.portal_count if _config != null else 0
 
+## Horizontal footprint scale (config Size preset, or the ISLAND_SCALE default). Public for the preview.
+static func island_scale() -> float:
+	return _config.size_scale() if _config != null else ISLAND_SCALE
+
+static func _erosion_mult() -> float:
+	return _config.erosion_mult() if _config != null else 1.0
+
+static func _climate_offset() -> float:
+	return _config.climate_offset() if _config != null else 0.0
+
 # ── Crimson Cove: a FLOODED-CALDERA SHIELD VOLCANO (the Bora Bora model) ─────────────────────────
 # The island is the eroded rim of a volcano whose caldera has flooded into a central lagoon (the cove).
 # A rim CREST encircles the cove — high in the West (the surviving volcano remnant), lower in the North
@@ -237,7 +247,8 @@ static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> Fast
 ## The island/ocean height at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position
 ## and scales the height back, so the whole island renders at ISLAND_SCALE with its look preserved.
 static func height_at(seed_value: int, x: float, z: float) -> float:
-	return _height_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE) * ISLAND_VSCALE
+	var s: float = island_scale()
+	return _height_design(seed_value, x / s, z / s) * ISLAND_VSCALE
 
 
 ## The island/ocean height in DESIGN space (unscaled): the radial ring profile + volcano crater +
@@ -289,7 +300,8 @@ static func _land_height(seed_value: int, x: float, z: float, r: float) -> float
 ## The biome at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position (biomes carry
 ## no height, so there is nothing to scale back).
 static func biome_at(seed_value: int, x: float, z: float) -> int:
-	return _biome_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE)
+	var s: float = island_scale()
+	return _biome_design(seed_value, x / s, z / s)
 
 
 ## The biome (ZoneData.Territory) in DESIGN space: radial ring + seed-rotated arc on the main island;
@@ -362,7 +374,7 @@ static func _erosion(x: float, z: float, h: float) -> float:
 		return 0.0
 	var elev: float = clampf((h - BIO_BEACH_TOP) / (CC_RIM_VOLC - BIO_BEACH_TOP), 0.0, 1.0)
 	var ridge: float = 1.0 - absf(_ridge_noise.get_noise_2d(x, z))
-	return (ridge - 0.5) * EROSION_AMP * elev
+	return (ridge - 0.5) * EROSION_AMP * _erosion_mult() * elev
 
 
 ## The caldera-rim crest height at compass bearing `ang` (atan2(z, x)): a smooth angular blend of the
@@ -437,7 +449,7 @@ static func _moisture(seed_value: int, x: float, z: float) -> float:
 	var windward: float = 0.0
 	if pos.length() > 1.0:
 		windward = pos.normalized().dot(BIO_WIND_FROM)
-	return clampf(0.5 + 0.35 * windward + 0.18 * _hill_noise.get_noise_2d(x, z), 0.0, 1.0)
+	return clampf(0.5 + 0.35 * windward + 0.18 * _hill_noise.get_noise_2d(x, z) + _climate_offset(), 0.0, 1.0)
 
 
 ## True on the cove-shore band (just outside R_COVE) near the North (hills) or South (fort) shore —
@@ -768,5 +780,5 @@ static func _islet_height(x: float, z: float, r: float) -> float:
 ## ISLAND_SCALE, then samples the (scaled) surface height there. Every landmark point flows through here,
 ## so structures land on the right spot at any island scale.
 static func _seated(seed_value: int, c: Vector2) -> Vector3:
-	var w: Vector2 = c * ISLAND_SCALE
+	var w: Vector2 = c * island_scale()
 	return Vector3(w.x, height_at(seed_value, w.x, w.y), w.y)

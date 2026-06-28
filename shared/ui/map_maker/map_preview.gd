@@ -34,12 +34,14 @@ static func render_island(config: IslandGenConfig, size: int, layers: int = LAYE
 	IslandOceanProvider.set_config(config)
 	# Crimson Cove is a tall oval — widen the (square) window so its full N–S lobes fit instead of
 	# clipping the hills/fort; the round Circle island keeps the tighter frame.
-	# The provider's R_*/extent constants are DESIGN units; the world island is ISLAND_SCALE of that.
-	var view_r: float = ISLAND_VIEW_RADIUS * IslandOceanProvider.ISLAND_SCALE
+	# The provider's R_*/extent constants are DESIGN units; the world island is island_scale() of that
+	# (read AFTER set_config above, so the Size preset is reflected).
+	var s: float = IslandOceanProvider.island_scale()
+	var view_r: float = ISLAND_VIEW_RADIUS * s
 	if config.template_token() == &"crimson":
 		# Frame the full oval out to the stretched islet ring (R_COAST + the islet band), so the long
 		# N–S lobes and their dungeon-portal islets aren't clipped.
-		view_r = (IslandOceanProvider.R_COAST + 260.0) * IslandOceanProvider.CC_STRETCH * IslandOceanProvider.ISLAND_SCALE
+		view_r = (IslandOceanProvider.R_COAST + 260.0) * IslandOceanProvider.CC_STRETCH * s
 	var img: Image = _render_field(config.seed_value, view_r, size, layers)
 	if layers & LAYER_STRUCTURES:
 		_draw_island_markers(img, config.seed_value, view_r)

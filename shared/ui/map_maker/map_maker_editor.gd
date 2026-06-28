@@ -254,7 +254,10 @@ func _rebuild_controls() -> void:
 func _build_island_controls() -> void:
 	_add_section("Island layout")
 	_add_cycle("Template", IslandGenConfig.TEMPLATE_NAMES[_island_cfg.template_index], _cycle_island_field.bind("template"))
+	_add_cycle("Island size", IslandGenConfig.SIZE_NAMES[_island_cfg.size_preset], _cycle_island_field.bind("size"))
 	_add_cycle("Peak height", IslandGenConfig.PEAK_NAMES[_island_cfg.peak_preset], _cycle_island_field.bind("peak"))
+	_add_cycle("Erosion", IslandGenConfig.EROSION_NAMES[_island_cfg.erosion_preset], _cycle_island_field.bind("erosion"))
+	_add_cycle("Climate", IslandGenConfig.CLIMATE_NAMES[_island_cfg.climate_preset], _cycle_island_field.bind("climate"))
 	_add_cycle("Ocean depth", IslandGenConfig.OCEAN_NAMES[_island_cfg.ocean_preset], _cycle_island_field.bind("ocean"))
 	_add_cycle("Ocean islands", IslandGenConfig.ISLANDS_NAMES[_island_cfg.islands_preset], _cycle_island_field.bind("islands"))
 
@@ -378,6 +381,12 @@ func _cycle_island_field(key: String) -> void:
 			_island_cfg.ocean_preset = (_island_cfg.ocean_preset + 1) % IslandGenConfig.OCEAN_NAMES.size()
 		"islands":
 			_island_cfg.islands_preset = (_island_cfg.islands_preset + 1) % IslandGenConfig.ISLANDS_NAMES.size()
+		"size":
+			_island_cfg.size_preset = (_island_cfg.size_preset + 1) % IslandGenConfig.SIZE_NAMES.size()
+		"erosion":
+			_island_cfg.erosion_preset = (_island_cfg.erosion_preset + 1) % IslandGenConfig.EROSION_NAMES.size()
+		"climate":
+			_island_cfg.climate_preset = (_island_cfg.climate_preset + 1) % IslandGenConfig.CLIMATE_NAMES.size()
 	_rebuild_controls()
 	_refresh_preview()
 
