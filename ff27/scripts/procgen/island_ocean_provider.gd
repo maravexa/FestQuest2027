@@ -46,6 +46,13 @@ const R_SHALLOW: float = 600.0
 const R_BLUE: float = 760.0
 const DEEP_BAND: float = 240.0       # band beyond R_BLUE easing the blue depth to the deep floor
 
+# ── Fringing reef: a shallow, near-awash crest ringing the island just offshore, with a calm lagoon
+# between it and the shore (the classic tropical barrier reef). Shared by both templates. ──────────
+const R_REEF: float = 560.0          # design radius of the reef crest (just beyond the R_COAST shore)
+const REEF_WIDTH: float = 70.0       # half-width of the reef ring (it dives below the seabed past this)
+const REEF_CREST: float = -1.5       # reef-crest depth below sea — awash, where the surf breaks
+const REEF_DROP: float = 90.0        # how steeply the crest plunges to its rim (so it reads as a thin ring)
+
 # ── Heights (above sea) and depths (below) ──────────────────────────────────────────────────────
 const H_PEAK: float = 220.0          # volcano summit — the tallest point
 const H_MIDDLE: float = 72.0         # ~⅓ of the peak, the middle ring's grade
@@ -170,6 +177,7 @@ const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
 const CC_RIM_HILLS: float = 72.0     # North — eroded hills
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
+const EROSION_AMP: float = 30.0      # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation)
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
@@ -187,6 +195,7 @@ static var _ready: bool = false
 static var _coast_noise: FastNoiseLite = null
 static var _hill_noise: FastNoiseLite = null
 static var _floor_noise: FastNoiseLite = null
+static var _ridge_noise: FastNoiseLite = null
 static var _islets_cache: Array = []
 static var _mutex: Mutex = Mutex.new()
 
@@ -206,6 +215,8 @@ static func _ensure(seed_value: int) -> void:
 	_hill_noise = _make_noise(seed_value + 23, 0.012, 3)
 	# A broad, low-frequency, low-octave field → smooth gentle seabed undulation, not wavy sand.
 	_floor_noise = _make_noise(seed_value + 41, 0.0025, 2)
+	# Medium-frequency, multi-octave field for ridged erosion (drainage ridges + valleys on the flanks).
+	_ridge_noise = _make_noise(seed_value + 53, 0.02, 4)
 	_islets_cache = _compute_islets(seed_value)
 	_ready = true
 	_mutex.unlock()
@@ -247,6 +258,7 @@ static func _height_design(seed_value: int, x: float, z: float) -> float:
 	# bed — these are the high points where the deep ocean eases back toward shallow / land. SHARED.
 	h = maxf(h, _ocean_rises(x, z))
 	h = maxf(h, _islet_height(x, z, r))
+	h = maxf(h, _reef_height(r))   # the fringing reef crest, ringing the island just offshore
 	# Crimson Cove: carve the East waterway LAST — a continuous deep trench from the cove, across the
 	# perimeter, out to sea. Done here (after the rises/islets/coast) and DEEPEN-ONLY (minf) so nothing —
 	# the perimeter shelf, a stray sandbar, the beach ring — can bar the channel, while already-deep
@@ -332,12 +344,25 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 		return lerpf(-COVE_DEPTH, 0.0, smoothstep(0.35, 1.0, r / R_COVE))
 	var rim_h: float = _rim_crest(atan2(z, x))               # the caldera-rim crest height at this bearing
 	var rim_r: float = lerpf(R_COVE, R_COAST, CC_RIM_FRAC)   # radius of the rim crest
+	var h: float
 	if r < rim_r:
 		# Inner rim wall: rises from the cove shore (0) up to the crest.
-		return rim_h * smoothstep(0.0, 1.0, (r - R_COVE) / (rim_r - R_COVE))
-	# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
-	var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
-	return rim_h * pow(1.0 - t, CC_SHIELD_EXP)
+		h = rim_h * smoothstep(0.0, 1.0, (r - R_COVE) / (rim_r - R_COVE))
+	else:
+		# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
+		var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
+		h = rim_h * pow(1.0 - t, CC_SHIELD_EXP)
+	return h + _erosion(x, z, h)
+
+
+## Ridged-noise EROSION: corrugates the flanks into drainage ridges and valleys, deepening with
+## elevation and leaving the low coastal apron / beach smooth. (1 − |noise|) peaks on the ridgelines.
+static func _erosion(x: float, z: float, h: float) -> float:
+	if h <= BIO_BEACH_TOP:
+		return 0.0
+	var elev: float = clampf((h - BIO_BEACH_TOP) / (CC_RIM_VOLC - BIO_BEACH_TOP), 0.0, 1.0)
+	var ridge: float = 1.0 - absf(_ridge_noise.get_noise_2d(x, z))
+	return (ridge - 0.5) * EROSION_AMP * elev
 
 
 ## The caldera-rim crest height at compass bearing `ang` (atan2(z, x)): a smooth angular blend of the
@@ -565,6 +590,16 @@ static func _radial_height(r: float) -> float:
 	if r <= R_BLUE:
 		return lerpf(DEPTH_SHALLOW, DEPTH_BLUE, smoothstep(0.0, 1.0, (r - R_SHALLOW) / (R_BLUE - R_SHALLOW)))
 	return lerpf(DEPTH_BLUE, DEPTH_DEEP, smoothstep(0.0, 1.0, clampf((r - R_BLUE) / DEEP_BAND, 0.0, 1.0)))
+
+
+## The fringing-reef crest height at radius `r`: a near-awash crest at R_REEF that plunges below the
+## seabed at its rim, so max()ing it with the ocean leaves a thin shallow reef ring with a calm lagoon
+## between it and the shore. Returns a deep sentinel outside the ring (max() ignores it there).
+static func _reef_height(r: float) -> float:
+	var d: float = absf(r - R_REEF)
+	if d >= REEF_WIDTH:
+		return -1.0e30
+	return REEF_CREST - REEF_DROP * smoothstep(0.0, 1.0, d / REEF_WIDTH)
 
 
 ## Summed relief of the three middle-ring features, each localised to its arc centroid so they blend
