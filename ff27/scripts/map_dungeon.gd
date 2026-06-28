@@ -16,6 +16,9 @@ const GROUND_CLEARANCE: float = 2.0
 
 var _seed_value: int = 0
 var _index: int = 0
+## The deterministic tile layout (rooms / floor cells / spawn / exit) — computed once in _enter_tree so
+## both the spawn marker and the geometry build (in _ready) agree. See ModularDungeonBuilder.
+var _plan: Dictionary = {}
 
 
 func _enter_tree() -> void:
@@ -28,6 +31,7 @@ func _enter_tree() -> void:
 		definition = ProceduralMapRegistry.definition_for(map_id)
 	if definition:
 		display_name = definition.display_name
+	_plan = ModularDungeonBuilder.plan(_seed_value, _index)
 	_build_spawn_points()
 	super._enter_tree()
 
@@ -38,12 +42,15 @@ func _build_spawn_points() -> void:
 	add_child(points)
 	var spawn: Marker3D = Marker3D.new()
 	spawn.name = "DefaultSpawn"
-	spawn.position = MapGenerator.dungeon_spawn_point(_seed_value, _index) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	spawn.position = (_plan["spawn"] as Vector3) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
 	points.add_child(spawn)
 	default_spawn_path = NodePath("SpawnPoints/DefaultSpawn")
 
 
 func _ready() -> void:
+	# The modular tile geometry (merged floors + walls + dressing) — built here, parented to the map.
+	add_child(ModularDungeonBuilder.build_node(_seed_value, _index, _plan))
+
 	var portal: Portal = PORTAL_SCENE.instantiate() as Portal
 	# Region dungeons entered from the infinite overworld route home to it; the
 	# infinite map has no FromDungeon markers, so the named-spawn lookup falls back to
@@ -56,4 +63,5 @@ func _ready() -> void:
 		portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
 	portal.target_spawn = StringName("FromDungeon%d" % _index)
 	add_child(portal)
-	portal.position = MapGenerator.dungeon_return_portal_point(_seed_value, _index) + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	# Return portal stands in the spawn room, a tile to the side so the player never lands on its trigger.
+	portal.position = (_plan["spawn"] as Vector3) + Vector3(ModularDungeonBuilder.TILE, GROUND_CLEARANCE, 0.0)
