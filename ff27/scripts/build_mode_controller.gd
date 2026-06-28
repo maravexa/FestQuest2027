@@ -174,6 +174,11 @@ var _snap_enabled: bool = false
 var _snap_grid: float = 2.0
 const SNAP_GRID_MIN: float = 0.5
 const SNAP_GRID_MAX: float = 8.0
+## Auto-snap (toggle, L): when placing a building piece next to an existing one, snap it EDGE-TO-EDGE
+## and aligned with the piece under the cursor (using each piece's own footprint), so docks / floors
+## extend cleanly into a continuous structure. Takes priority over the fixed grid snap when hovering a
+## piece. On by default (it only kicks in when you point at an existing piece).
+var _autosnap: bool = true
 ## Current brush strength multiplier (Shift+Scroll), applied to every brush's strength.
 var _strength_mult: float = 1.0
 ## The colour the eyedropper last sampled; brushed by the "Custom Color" paint swatch.
@@ -466,6 +471,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			_flash_message("Snap grid: %.1f" % _snap_grid)
 			get_viewport().set_input_as_handled()
 			return
+		if event.keycode == KEY_L:
+			_autosnap = not _autosnap
+			_flash_message("Auto-snap (edge align): %s" % ["ON" if _autosnap else "OFF"])
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_M:
 			_open_structure_name_dialog()
 			get_viewport().set_input_as_handled()
@@ -490,18 +500,18 @@ func _unhandled_input(event: InputEvent) -> void:
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# With a brush tool: grow the brush (Shift: raise its strength instead).
-				# Otherwise: zoom the camera in so the (isometric) view can be dialled in
-				# for editing. With the palette open the wheel is left alone so its asset
-				# list can scroll.
+				# With a brush tool: grow the brush (Shift: raise its strength instead). With a placeable
+				# asset: ROTATE the object to place (Shift = fine step). The third-person/build camera zoom
+				# is intentionally NOT on the wheel in build mode. The palette consumes the wheel itself
+				# (so its list scrolls) when open.
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
 						if event.shift_pressed:
 							_adjust_strength_mult(STRENGTH_MULT_STEP)
 						else:
 							_adjust_brush_radius(BRUSH_RADIUS_STEP)
-					else:
-						_zoom_camera(-1)
+					elif _is_placeable(_selected_index):
+						_adjust_place_rotation(deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG))
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if not _palette_layer.visible:
@@ -510,8 +520,8 @@ func _unhandled_input(event: InputEvent) -> void:
 							_adjust_strength_mult(1.0 / STRENGTH_MULT_STEP)
 						else:
 							_adjust_brush_radius(-BRUSH_RADIUS_STEP)
-					else:
-						_zoom_camera(1)
+					elif _is_placeable(_selected_index):
+						_adjust_place_rotation(-deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG))
 					get_viewport().set_input_as_handled()
 
 
@@ -1584,7 +1594,7 @@ func _update_ghost() -> void:
 		_ghost.global_position = hit.position
 	elif _is_build_piece(_selected_index):
 		# Preview the free, piece-snapped placement (no ground anchor).
-		_ghost.global_position = _build_piece_position(hit)
+		_ghost.global_position = _build_piece_position(hit, _ghost)
 	else:
 		_anchor_to_ground(_ghost, _snap_xz(hit.position))
 
@@ -1657,7 +1667,7 @@ func _try_place() -> void:
 		# Building pieces place FREE — grid-snapped to other pieces, NOT seated on the ground — so a floor
 		# stays flat over uneven terrain (ground clipping is fine). Marked so the re-anchor pass skips it.
 		inst.set_meta(BUILD_PIECE_META, true)
-		inst.global_position = _build_piece_position(hit)
+		inst.global_position = _build_piece_position(hit, inst)
 		_ensure_build_collision(inst)
 	else:
 		_anchor_to_ground(inst, _snap_xz(hit.position))
@@ -2723,8 +2733,10 @@ func _update_status() -> void:
 			elif fid == &"portal_red":
 				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
 				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
-		var snap_hint: String = ("Snap %.1f (K)" % _snap_grid) if _snap_enabled else "Snap off (K)"
-		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  %s  •  Place  •  M: save structure  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation))), snap_hint]
+		var snap_hint: String = "Autosnap %s (L)" % ("on" if _autosnap else "off")
+		if _snap_enabled:
+			snap_hint += "  •  Grid %.1f (K)" % _snap_grid
+		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (wheel)  •  %s  •  Place  •  M: save structure  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation))), snap_hint]
 
 
 # ── Maps panel ────────────────────────────────────────────────────────────────
@@ -3154,19 +3166,50 @@ func _is_build_piece(index: int) -> bool:
 ## the hit snapped to the grid — RELATIVE to the building piece the ray landed on (so the new piece tiles
 ## edge-to-edge / coplanar with it, giving flat floors over any terrain), or to the world grid on bare
 ## ground. Snaps all three axes (no ground anchor — clipping into the terrain is intentional here).
-func _build_piece_position(hit: Dictionary) -> Vector3:
+func _build_piece_position(hit: Dictionary, piece: Node3D) -> Vector3:
 	var p: Vector3 = hit.get("position", Vector3.ZERO)
+	var anchor: Node3D = _build_piece_root(hit.get("collider"))
+	# Auto-snap: edge-align to the piece under the cursor using both pieces' real footprints, so docks /
+	# floors of any size extend into a continuous, lined-up structure.
+	if _autosnap and anchor != null and piece != null:
+		return _edge_snap(anchor, piece, p)
 	if not _snap_enabled:
 		return p
-	var anchor: Node3D = _build_piece_root(hit.get("collider"))
 	if anchor != null:
-		# Snap ALL axes relative to the piece under the cursor → the new piece tiles edge-to-edge and
-		# coplanar with it (a flat floor that extends over any terrain).
+		# Fixed-grid snap relative to the piece under the cursor (coplanar tiling at the grid size).
 		var o: Vector3 = anchor.global_position
 		return o + ((p - o) / _snap_grid).round() * _snap_grid
 	# On bare terrain: snap XZ to the world grid but keep the piece ON the ground (Y = hit) so the first
-	# piece doesn't float; extend a flat run by then aiming at THIS piece (the branch above).
+	# piece doesn't float; extend a flat run by then aiming at THIS piece.
 	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
+
+
+## Edge-snaps `piece` flush against `anchor` in the cardinal direction the cursor points, aligned (same
+## centre on the other axes), using each piece's world footprint — so a new dock/floor lands exactly
+## beside the one under the cursor and the run stays straight. Returns the global_position to set.
+func _edge_snap(anchor: Node3D, piece: Node3D, hit_point: Vector3) -> Vector3:
+	var a: AABB = _world_aabb(anchor)
+	var h: AABB = _world_aabb(piece)
+	var ac: Vector3 = a.get_center()
+	var off: Vector3 = hit_point - ac
+	var target: Vector3
+	if absf(off.x) >= absf(off.z):
+		var d: float = signf(off.x)
+		if d == 0.0:
+			d = 1.0
+		target = Vector3(ac.x + d * (a.size.x + h.size.x) * 0.5, ac.y, ac.z)
+	else:
+		var d2: float = signf(off.z)
+		if d2 == 0.0:
+			d2 = 1.0
+		target = Vector3(ac.x, ac.y, ac.z + d2 * (a.size.z + h.size.z) * 0.5)
+	# Place the piece so its OWN AABB centre lands on `target` (robust to off-centre model pivots).
+	return target - (h.get_center() - piece.global_position)
+
+
+## A node's world-space visual AABB (its local mesh bounds transformed by its global transform).
+func _world_aabb(node: Node3D) -> AABB:
+	return node.global_transform * ModelMeshBuilder.merged_aabb(node)
 
 
 ## The placed building-piece node the ray hit (walking up from its collider), or null when the ray hit

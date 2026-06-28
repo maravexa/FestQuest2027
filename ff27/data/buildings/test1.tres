@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" format=3]
+
+[ext_resource type="Script" path="res://ff27/types/build_placement.gd" id="1_8tswj"]
+[ext_resource type="Script" path="res://ff27/types/building_definition.gd" id="2_klbe4"]
+
+[sub_resource type="Resource" id="Resource_2w824"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_long"
+position = Vector3(13.376617, 0.14501476, 2.8173847)
+rotation = Vector3(0, 1.5707964, 0)
+
+[sub_resource type="Resource" id="Resource_0oikx"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_long"
+position = Vector3(24.313553, 0.041897535, 2.573927)
+rotation = Vector3(0, 1.5707964, 0)
+
+[sub_resource type="Resource" id="Resource_akqsv"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_long"
+position = Vector3(35.25049, 0, 2.5146961)
+rotation = Vector3(0, 1.5707964, 0)
+
+[sub_resource type="Resource" id="Resource_ewcvw"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_wide"
+position = Vector3(46.187424, 0.07550025, 0)
+rotation = Vector3(0, 1.5707964, 0)
+
+[sub_resource type="Resource" id="Resource_2mio5"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_stairs"
+position = Vector3(57.03125, 1.0207622, 3.9688702)
+rotation = Vector3(0, 1.5707964, 0)
+
+[sub_resource type="Resource" id="Resource_lq0my"]
+script = ExtResource("1_8tswj")
+asset_id = &"bld_dock_stairs"
+position = Vector3(0, 1.7544031, 1.5988941)
+rotation = Vector3(0, -1.8325956, 0)
+
+[resource]
+script = ExtResource("2_klbe4")
+building_id = &"test1"
+display_name = "Test1"
+pieces = Array[ExtResource("1_8tswj")]([SubResource("Resource_2w824"), SubResource("Resource_0oikx"), SubResource("Resource_akqsv"), SubResource("Resource_ewcvw"), SubResource("Resource_2mio5"), SubResource("Resource_lq0my")])
+bounds = AABB(-5.8148875, -0.21442445, -7.3131948, 67.66173, 9.145552, 15.482895)
