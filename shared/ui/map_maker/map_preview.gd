@@ -36,7 +36,9 @@ static func render_island(config: IslandGenConfig, size: int, layers: int = LAYE
 	# clipping the hills/fort; the round Circle island keeps the tighter frame.
 	var view_r: float = ISLAND_VIEW_RADIUS
 	if config.template_token() == &"crimson":
-		view_r = IslandOceanProvider.R_COAST * IslandOceanProvider.CC_STRETCH + 320.0
+		# Frame the full oval out to the stretched islet ring (R_COAST + the islet band), so the long
+		# N–S lobes and their dungeon-portal islets aren't clipped.
+		view_r = (IslandOceanProvider.R_COAST + 260.0) * IslandOceanProvider.CC_STRETCH
 	var img: Image = _render_field(config.seed_value, view_r, size, layers)
 	if layers & LAYER_STRUCTURES:
 		_draw_island_markers(img, config.seed_value, view_r)

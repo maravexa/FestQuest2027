@@ -135,11 +135,13 @@ static func _portal_override() -> int:
 # ── Crimson Cove central layout (a cove + East waterway, ringed by a land crescent) ──────────────
 const R_COVE: float = 185.0          # central cove (a water basin) radius
 const COVE_DEPTH: float = 26.0       # cove floor below sea level (it floods to a sheltered harbour)
-const WATERWAY_HALF: float = 78.0    # half-width of the East channel that joins the cove to the open sea
+const WATERWAY_HALF: float = 160.0   # half-width of the East channel that joins the cove to the open sea (broad — >2× the original)
 const CHANNEL_DEPTH: float = 13.0    # the waterway floor below sea (navigable for the cove's ships)
 const CC_RING_H: float = 34.0        # base height hump of the land crescent (0 at cove + coast, peak mid)
 const CC_FEATURE_R: float = 165.0    # falloff radius of each crescent feature (volcano/hills/fort)
 const CC_VOLC_H: float = 210.0       # the West volcano's added height — the island's tallest point
+const CC_VOLC_BASE_R: float = 300.0  # the volcano's wide base radius (the foot spreads this far; summit unchanged)
+const CC_VOLC_TAPER: float = 1.6     # flank shaping (>1 flares a wide foot + keeps the height massed at the summit)
 const CC_CRATER_R: float = 46.0
 const CC_CRATER_DEPTH: float = 64.0
 const CC_HILLS_AMP: float = 30.0     # the North hills' rolling-noise amplitude
@@ -151,9 +153,9 @@ const CC_ANG_WEST: float = PI
 const CC_ANG_SOUTH: float = -PI * 0.5
 ## Crimson Cove is a STRETCHED OVAL: the whole layout is elongated this many times along z (North–South)
 ## versus x (East–West). The radial extent compresses z by this factor, so the cove + crescent — and the
-## North hills + South fort lobes — grow ~2.8× along z, while the West volcano (on the x-axis) is
+## North hills + South fort lobes — grow ~1.8× along z, while the West volcano (on the x-axis) is
 ## untouched and keeps its size/position. The de-stretched ("unit") space is where the layout is round.
-const CC_STRETCH: float = 2.8
+const CC_STRETCH: float = 1.8
 
 # ── Seed-cached noise (built once per seed under the mutex, then read lock-free by workers) ──────
 static var _seed_cached: int = -0x7fffffff
@@ -301,10 +303,13 @@ static func _crimson_features(x: float, z: float) -> float:
 	var pu: Vector2 = Vector2(x, z / CC_STRETCH)   # de-stretched: features here grow with the oval
 	var mid: float = (R_COVE + R_COAST) * 0.5
 	var rel: float = 0.0
-	# Volcano (West) — a round cone with a carved caldera, world-measured so the stretch doesn't grow it.
+	# Volcano (West) — a round cone with a WIDE base and a tapered, concave foot: pow(>1) flares the
+	# skirt out and keeps the mass toward the summit, so the top is unchanged while the base spreads.
+	# World-measured (not unit), so the N–S stretch never grows it. Caldera carved at the summit.
 	var dv: float = p.distance_to(Vector2(-mid, 0.0))
-	if dv < CC_FEATURE_R:
-		rel += CC_VOLC_H * smoothstep(0.0, 1.0, 1.0 - dv / CC_FEATURE_R)
+	if dv < CC_VOLC_BASE_R:
+		var tcone: float = clampf(1.0 - dv / CC_VOLC_BASE_R, 0.0, 1.0)
+		rel += CC_VOLC_H * smoothstep(0.0, 1.0, pow(tcone, CC_VOLC_TAPER))
 		if dv < CC_CRATER_R:
 			var u: float = dv / CC_CRATER_R
 			rel -= CC_CRATER_DEPTH * (1.0 - u * u)
@@ -314,7 +319,12 @@ static func _crimson_features(x: float, z: float) -> float:
 		rel += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * CC_HILLS_AMP * fh
 	# Fort (South) — a low raised platform over the elongated southern lobe (unit-space falloff).
 	rel += CC_FORT_RISE * smoothstep(0.0, 1.0, clampf(1.0 - pu.distance_to(Vector2(0.0, -mid)) / CC_FEATURE_R, 0.0, 1.0))
-	return rel
+	# Fade every feature to 0 at the cove shore and the coast so the crescent meets the water FLUSH (no
+	# cliff where the wide volcano foot would otherwise hit the cove) — this forms the natural tapered
+	# slope of the volcano's foot easing down into the cove and out into the sea.
+	var ru: float = _extent_radius(x, z)
+	var shore: float = smoothstep(R_COVE, R_COVE + 70.0, ru) * smoothstep(R_COAST, R_COAST - 110.0, ru)
+	return rel * shore
 
 
 ## A feature's WORLD-space centroid (used to seat structures): its compass mid-angle half way out the
@@ -467,7 +477,7 @@ static func _warped_radius(x: float, z: float) -> float:
 
 
 ## The island-extent radius at (x, z): plain circular distance for most templates, but an N–S-stretched
-## OVAL for Crimson Cove (z compressed by CC_STRETCH), so its rings elongate 2.8× along z while the
+## OVAL for Crimson Cove (z compressed by CC_STRETCH), so its rings elongate 1.8× along z while the
 ## west/east extent (the volcano + waterway axis) is unchanged. The whole radial field — cove, crescent,
 ## coast and the surrounding ocean rings — follows this, so the island reads as one coherent oval.
 static func _extent_radius(x: float, z: float) -> float:
