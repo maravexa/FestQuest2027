@@ -532,3 +532,25 @@ static func get_entry(id: StringName) -> Dictionary:
 		if entry.id == id:
 			return entry
 	return {}
+
+
+## Instantiates a placeable asset by id and dresses it (rock facets / aquatic blades / GLB art) exactly
+## as the build menu does, scaled to its catalogue size × `scale_mult`. The single shared "spawn this
+## asset" path — used by build-mode placement AND by BuildingMeshMerger (which bakes pieces with no
+## live build controller). Returns null for tools / unknown ids / unscened entries / bad scenes.
+static func instantiate_dressed(id: StringName, scale_mult: float = 1.0) -> Node3D:
+	var entry: Dictionary = get_entry(id)
+	if entry.is_empty() or not entry.has("scene"):
+		return null
+	var scene: PackedScene = load(String(entry.scene)) as PackedScene
+	if scene == null:
+		push_warning("SceneAssetRegistry: could not load " + String(entry.scene))
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0)) * scale_mult
+	RockMeshBuilder.dress(inst, entry)
+	AquaticMeshBuilder.dress(inst, entry)
+	ModelMeshBuilder.dress(inst, entry)
+	return inst
