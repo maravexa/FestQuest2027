@@ -568,6 +568,15 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"creature_wolf", "name": "Wolf", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Wolf.glb", "model_height": 0.9, "model_yaw": 180.0},
 	{"id": &"creature_horse_white", "name": "Horse (White)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseWhite.glb", "model_height": 2.4, "model_yaw": 180.0},
 	{"id": &"creature_horse_brown", "name": "Horse (Brown)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseBrown.glb", "model_height": 2.4, "model_yaw": 180.0},
+	# Aquatic creatures — swim the island ocean (creature_aquatic.tscn + SwimMover, seeded by
+	# ChunkManager._build_aquatic_creatures into ocean chunks). model_yaw tunes facing if a fish swims
+	# backwards in-engine.
+	{"id": &"creature_dolphin", "name": "Dolphin", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Dolphin.glb", "model_height": 1.0},
+	{"id": &"creature_fish", "name": "Fish", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Fish.glb", "model_height": 0.4},
+	{"id": &"creature_fish_b", "name": "Fish (Reef)", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/FishB.glb", "model_height": 0.4},
+	{"id": &"creature_manta", "name": "Manta Ray", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/MantaRay.glb", "model_height": 0.6},
+	{"id": &"creature_shark", "name": "Shark", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Shark.glb", "model_height": 1.2},
+	{"id": &"creature_whale", "name": "Whale", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Whale.glb", "model_height": 2.8},
 ]
 
 

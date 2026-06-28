@@ -129,6 +129,11 @@ const CREATURE_ATTEMPTS: int = 8
 ## by less than FLAT_MAX_RISE — so creatures spawn on walkable plains, not cliffs.
 const FLAT_SAMPLE_STEP: float = 3.0
 const FLAT_MAX_RISE: float = 0.5
+## Aquatic life (island ocean only): a few swimming creatures per ocean chunk, in deep-enough water.
+const MAX_AQUATIC_PER_CHUNK: int = 3
+const AQUATIC_ATTEMPTS: int = 6
+const AQUATIC_MARGIN: float = 16.0
+const AQUATIC_MIN_DEPTH: float = 4.0   # need at least this much water column to spawn a swimmer
 
 ## The infinite map's generation seed. Set by InfiniteMap before children ready.
 var seed_value: int = 0
@@ -616,6 +621,9 @@ func _finalize_chunk(coords: Vector2i, data: Dictionary) -> void:
 		_build_portals(chunk, coords)
 		_build_structures(chunk, coords)
 		_build_creatures(chunk, coords)
+	else:
+		# The island's ocean chunks get swimming marine life instead of land wildlife.
+		_build_aquatic_creatures(chunk, coords)
 	_enqueue_scatter(chunk, coords, data["scatter_rows"])
 
 
@@ -1125,6 +1133,66 @@ func _instantiate_creature(asset_id: StringName) -> Node3D:
 	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0))
 	ModelMeshBuilder.dress(inst, entry)
 	return inst
+
+
+## Seeds a few swimming marine creatures into an island OCEAN chunk: at deterministic spots with enough
+## water column, picks a depth-appropriate species and drops it mid-water with a SwimMover. Mirrors
+## _build_creatures' bounded, deterministic, per-chunk pattern (so the sea is alive but cheap).
+func _build_aquatic_creatures(chunk: Node3D, coords: Vector2i) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (seed_value * 2246822519) ^ (coords.x * 3266489917) ^ (coords.y * 668265263)
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var placed: int = 0
+	for _i in range(AQUATIC_ATTEMPTS):
+		if placed >= MAX_AQUATIC_PER_CHUNK:
+			break
+		var x: float = origin_x + rng.randf_range(AQUATIC_MARGIN, CHUNK_SIZE - AQUATIC_MARGIN)
+		var z: float = origin_z + rng.randf_range(AQUATIC_MARGIN, CHUNK_SIZE - AQUATIC_MARGIN)
+		var surf: float = WaterSurface.base_level_at(x, z)
+		if not WaterSurface.has_water(surf):
+			continue
+		var seabed: float = BiomeMap.height_at(seed_value, x, z)
+		if surf - seabed < AQUATIC_MIN_DEPTH:
+			continue
+		var asset_id: StringName = _aquatic_pick(BiomeMap.biome_at(seed_value, x, z), rng)
+		if asset_id == &"":
+			continue
+		_spawn_aquatic(chunk, x, z, surf, seabed, rng, asset_id)
+		placed += 1
+
+
+## The aquatic species table for an ocean biome (fish/manta in the shallows + cove, dolphin/shark in the
+## blue, whale/shark in the deep), or &"" for a non-ocean biome.
+func _aquatic_pick(biome: int, rng: RandomNumberGenerator) -> StringName:
+	var table: Array = []
+	match biome:
+		ZoneData.Territory.SHALLOW_OCEAN, ZoneData.Territory.LAGOON:
+			table = [&"creature_fish", &"creature_fish_b", &"creature_manta"]
+		ZoneData.Territory.OCEAN:
+			table = [&"creature_dolphin", &"creature_fish", &"creature_shark", &"creature_manta"]
+		ZoneData.Territory.DEEP_OCEAN:
+			table = [&"creature_shark", &"creature_whale", &"creature_dolphin"]
+		_:
+			return &""
+	return table[rng.randi() % table.size()]
+
+
+## Drops one swimmer mid-water at (x, z) and attaches a SwimMover (bigger animals roam wider + faster).
+func _spawn_aquatic(chunk: Node3D, x: float, z: float, surf: float, seabed: float,
+		rng: RandomNumberGenerator, asset_id: StringName) -> void:
+	var creature: Node3D = _instantiate_creature(asset_id)
+	if creature == null:
+		return
+	var lo: float = seabed + 1.5
+	var hi: float = surf - 1.5
+	creature.position = Vector3(x, lerpf(lo, hi, rng.randf_range(0.3, 0.85)), z)
+	creature.rotation.y = rng.randf() * TAU
+	chunk.add_child(creature)
+	WorldBuilder.apply_distance_culling(creature, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(creature)
+	var big: bool = asset_id == &"creature_whale" or asset_id == &"creature_shark"
+	SwimMover.attach(creature, 90.0 if big else 55.0, 1.6 if big else 1.0)
 
 
 ## Spawns and configures one wandering villager from a path-table entry (id/name/guild/barks). Props
