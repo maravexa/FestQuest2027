@@ -30,8 +30,9 @@ var _islet_points: Array[Vector3] = []
 var _water_config: WaterConfig = null
 ## The island's OceanRenderer; its first depth bake gates the loading veil (see is_content_ready).
 var _ocean: OceanRenderer = null
-## False until the deferred landmark build has finished AND the ocean has baked its first depth field.
-## Polled by MapRouter (via OverworldMap.is_content_ready) so the veil holds until the island is shown.
+## False until the ocean has baked its first depth field; flipping it lifts the loading veil onto tinted
+## water (the one-time landmarks then pop in over the next frames with the island already visible — see
+## _build_content_deferred). Polled by MapRouter via OverworldMap.is_content_ready.
 var _content_ready: bool = false
 
 
@@ -143,22 +144,35 @@ func is_content_ready() -> bool:
 	return _content_ready
 
 
-## Builds the island's landmarks over several frames — the ocean plane, the islet dungeon portals, the
-## fort + dock port, and the dock-side amenities — yielding a frame between groups so no single frame
-## stalls the loading veil's spinner. Flips _content_ready once everything is placed AND the ocean has
-## baked its first depth field, so MapRouter lifts the veil onto a complete, tinted island.
+## Brings the island up across frames. The loading veil is gated ONLY on the ocean's first depth bake
+## (now an off-thread JobSystem pass — see OceanRenderer.height_sampler), so the veil lifts onto tinted
+## water as soon as that completes. The one-time landmarks (islet portals, fort + dock port, dock-side
+## amenities, the moored fleet) are then placed over the following frames with the island already on
+## screen, instead of building synchronously inside the veil — one boat per frame, since each Boat
+## instantiates a rigged hull. Each step bails if the map was swapped out mid-build.
 func _build_content_deferred() -> void:
 	# The ocean surface: one camera-following plane drawn by OceanRenderer (replaces the per-chunk ocean
-	# water mesh). Its depth field bakes incrementally over the next frames (see OceanRenderer); the
-	# streamed spawn-ring terrain is sampled through the pure height field, so it bakes without waiting.
+	# water mesh). Hand it the provider's PURE static height field as the depth sampler, so its first depth
+	# bake runs off the main thread on JobSystem (the streamed spawn-ring terrain isn't sampled — the pure
+	# field is — so it bakes without waiting on chunks). Set BEFORE add_child so _ready() takes that path.
 	_ocean = OceanRenderer.new()
 	_ocean.name = "Ocean"
 	_ocean.config = _water_config
+	# A PURE (x, z) -> ground sampler over the provider's static, seed-cached field, read lock-free on the
+	# bake worker. Capture the seed into a LOCAL (not self._seed_value) so the lambda holds no reference to
+	# this node — safe to call from the worker even if the map is mid-teardown.
+	var island_seed: int = _seed_value
+	_ocean.height_sampler = func(x: float, z: float) -> float:
+		return IslandOceanProvider.surface_height(island_seed, x, z)
 	add_child(_ocean)
-	await get_tree().process_frame
-	# Bail if the map was swapped out mid-build (removed from the tree but not yet freed) — see WorldBuilder.
-	if not is_inside_tree():
-		return
+
+	# Hold the veil only until the ocean's first depth field is baked, so it lifts onto tinted water rather
+	# than the placeholder all-deep field. Everything below builds with the island already visible.
+	while is_instance_valid(_ocean) and not _ocean.has_baked():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return
+	_content_ready = true
 
 	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return to
 	# FromDungeon<i> beside the portal — see DungeonMap).
@@ -172,7 +186,7 @@ func _build_content_deferred() -> void:
 	if not is_inside_tree():
 		return
 
-	# The fort and the dock port (with the player's already-owned fleet moored).
+	# The fort and the dock port (piers only — the moored boats follow, spread over frames).
 	IslandStructures.build(self, _seed_value)
 	await get_tree().process_frame
 	if not is_inside_tree():
@@ -180,12 +194,17 @@ func _build_content_deferred() -> void:
 
 	# Dock-side amenities: a gold cache to open and Captain Julia, the shipwright.
 	_build_dock_features()
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 
-	# Finally hold until the ocean's first depth field is baked, so the veil lifts onto tinted water
-	# rather than the placeholder all-deep field.
-	while is_instance_valid(_ocean) and not _ocean.has_baked():
+	# Moor the initial fleet + the archetype showcase, one boat per frame (each builds a rigged hull, so
+	# placing them all on one frame would hitch the now-visible island).
+	for step: Callable in IslandStructures.initial_mooring_steps(self, _seed_value):
+		step.call()
 		await get_tree().process_frame
-	_content_ready = true
+		if not is_inside_tree():
+			return
 
 
 ## A ship was just bought at the Shipyard — moor it in the next free pier slot (it's the newest, so
@@ -210,8 +229,28 @@ func _build_dock_features() -> void:
 	chest.credits_reward = 55555
 	_seat_on_surface(chest, base + side * -7.0)
 
+	# Julia + the weapons vendor sit ON the pier DECK (the shore terrain by the cove dock is too steep to
+	# reach them otherwise). The deck is a flat walkable plane at deck_y; place them along its first third,
+	# off to either side of the walkway, facing back toward the landing.
+	var fr: Dictionary = IslandStructures._anchor_frame(anchor)
+	var ds: Vector2 = fr["start"]
+	var ddir: Vector2 = fr["dir"]
+	var dperp: Vector2 = fr["perp"]
+	var deck_y: float = fr["deck_y"]
+	var face_in: float = atan2(-ddir.x, -ddir.y)   # look back down the pier toward shore
+	var S: float = IslandStructures.S
+
 	var julia: Node3D = preload("res://ff27/scenes/npc/captain_julia.tscn").instantiate() as Node3D
-	_seat_on_surface(julia, base + side * 7.0)
+	add_child(julia)
+	var jp: Vector2 = ds + ddir * (10.0 * S) + dperp * (-5.0 * S)
+	julia.position = Vector3(jp.x, deck_y, jp.y)
+	julia.rotation.y = face_in
+
+	var vendor: WeaponsVendorStation = preload("res://ff27/scenes/terminals/weapons_vendor.tscn").instantiate() as WeaponsVendorStation
+	add_child(vendor)
+	var vp: Vector2 = ds + ddir * (18.0 * S) + dperp * (5.0 * S)
+	vendor.position = Vector3(vp.x, deck_y, vp.y)
+	vendor.rotation.y = face_in
 
 
 ## Adds `node` under this map and seats it on the generated island surface at its XZ.

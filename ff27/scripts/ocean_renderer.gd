@@ -23,20 +23,33 @@ const DEPTH_RECENTER: float = 128.0
 ## The water body this renderer draws. Set by the owning map BEFORE add_child().
 var config: WaterConfig = null
 
+## Optional PURE height sampler `(x, z) -> ground_height`. When set (BEFORE add_child), the depth bake
+## samples THIS instead of the live terrain node, and runs OFF-THREAD on JobSystem.STREAMING — so the
+## whole field bakes in one worker pass and the loading veil's spinner keeps animating. The sampler MUST
+## be thread-safe (e.g. a lambda over IslandOceanProvider.surface_height: a static, seed-cached noise
+## field read lock-free by workers). Left unset, the bake samples MapContext.terrain on the MAIN THREAD,
+## stepped under BAKE_BUDGET_MS — the safe default for finite maps, whose terrain node a worker could
+## touch after a map swap has begun freeing it.
+var height_sampler: Callable = Callable()
+
 var _mat: ShaderMaterial = null
 var _depth_tex: ImageTexture = null
 var _region_center: Vector2 = Vector2(INF, INF)
 
-## The depth field is baked INCREMENTALLY across frames under a per-frame wall-clock budget, instead
-## of one synchronous depth_tex_size² (e.g. 128² = 16,384) sample loop. That loop froze a whole frame
-## on map entry — and the loading veil's spinner along with it; spreading it keeps every frame bounded
-## so the spinner animates throughout the load (and a mid-gameplay recentre never hitches either). The
-## bake is kept on the MAIN THREAD rather than offloaded to JobSystem because it samples the live
-## terrain node, which a worker could touch after a map swap has begun freeing it (finite maps carry an
-## OceanRenderer but no ChunkManager to drain the streaming lane on teardown). A bake writes into a
-## working image and only swaps in the live depth texture + region centre when it COMPLETES, so an
-## in-flight recentre never blanks the water. has_baked() reports the first completion.
+## The depth field bake. Two paths, chosen by whether `height_sampler` is set:
+##   • THREADED (height_sampler set, e.g. IslandMap) — the whole depth_tex_size² field is computed on a
+##     JobSystem.STREAMING worker via a pure sampler and committed on the main thread, so the loading
+##     veil's spinner animates throughout and a mid-gameplay recentre never hitches the main thread.
+##   • MAIN-THREAD (no sampler, e.g. finite maps) — baked INCREMENTALLY across frames under a per-frame
+##     wall-clock budget, because it samples the live terrain node, which a worker could touch after a map
+##     swap has begun freeing it (finite maps carry an OceanRenderer but no ChunkManager to drain the
+##     streaming lane on teardown). The very FIRST bake runs with the far larger FIRST_BAKE_BUDGET_MS so
+##     it finishes in one frame behind the veil instead of dribbling out over ~50 frames; the small
+##     BAKE_BUDGET_MS time-box only matters for mid-gameplay recentres.
+## Either path writes into a working image and only swaps in the live depth texture + region centre when
+## it COMPLETES, so an in-flight recentre never blanks the water. has_baked() reports the first completion.
 const BAKE_BUDGET_MS: float = 2.0
+const FIRST_BAKE_BUDGET_MS: float = 100.0
 var _baked: bool = false               # true once the first full depth field has been committed
 var _baking: bool = false              # true while a bake is stepping across frames
 var _bake_center: Vector2 = Vector2.ZERO
@@ -99,7 +112,9 @@ func _process(_delta: float) -> void:
 	# coarse depth grid. Only one bake runs at a time; the live texture + region stay put until it
 	# finishes, so a mid-gameplay recentre never blanks the water.
 	if _baking:
-		_step_bake()
+		# The threaded bake waits on its JobSystem callback (_on_bake_done) — nothing to step here.
+		if not height_sampler.is_valid():
+			_step_bake()
 	elif _snapped(p).distance_to(_region_center) > 0.5:
 		_begin_bake(_snapped(p))
 	# Live wave clock + rogue swell.
@@ -142,15 +157,57 @@ func _install_placeholder_depth() -> void:
 	_mat.set_shader_parameter("region_center", Vector2.ZERO)
 
 
-## Starts an incremental bake of the water-column depth (sea_level − ground) over the plane_extent
-## square centred on `center`, into a fresh working image. Stepped to completion by _step_bake over
-## the next frames; the live texture is untouched until then.
+## Starts a bake of the water-column depth (sea_level − ground) over the plane_extent square centred on
+## `center`. With a height_sampler set it is submitted to a JobSystem worker (pure, off-thread) and
+## committed by _on_bake_done; otherwise it bakes into a fresh working image stepped by _step_bake over
+## the next frames. Either way the live texture is untouched until the bake COMPLETES.
 func _begin_bake(center: Vector2) -> void:
+	if _baking:
+		return
 	_bake_n = maxi(2, config.depth_tex_size)
 	_bake_center = center
+	if height_sampler.is_valid():
+		_baking = true
+		JobSystem.submit_streaming(
+			_bake_image_pure.bind(_bake_n, center, config.plane_extent, maxf(config.depth_encode_range, 1.0), config.sea_level, height_sampler),
+			_on_bake_done,
+			0.0)
+		return
 	_bake_img = Image.create(_bake_n, _bake_n, false, Image.FORMAT_RGBA8)
 	_bake_row = 0
 	_baking = true
+
+
+## PURE worker-thread bake: samples `sampler(x, z)` across the plane_extent square and returns the depth
+## Image. Touches NO scene tree (the JobSystem purity contract) — only used when height_sampler is set.
+## Mirrors _step_bake's depth encode exactly (R = depth/(2*enc)+0.5; 0.5 is the waterline).
+func _bake_image_pure(n: int, center: Vector2, ext: float, enc: float, sea_level: float, sampler: Callable) -> Image:
+	var img: Image = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	for j in range(n):
+		var wz: float = center.y + (float(j) / float(n - 1) - 0.5) * ext
+		for i in range(n):
+			var wx: float = center.x + (float(i) / float(n - 1) - 0.5) * ext
+			var ground: float = sampler.call(wx, wz)
+			var r: float = clampf((sea_level - ground) / (2.0 * enc) + 0.5, 0.0, 1.0)
+			img.set_pixel(i, j, Color(r, 0.0, 0.0, 1.0))
+	return img
+
+
+## Main-thread commit of an off-thread bake (the JobSystem callback). Swaps the freshly baked field in as
+## the live depth texture exactly like _step_bake's completion branch. A null image (worker skipped after
+## a map swap freed this node) just clears the baking flag.
+func _on_bake_done(img: Image) -> void:
+	_baking = false
+	if img == null:
+		return
+	if not _baked:
+		_depth_tex = ImageTexture.create_from_image(img)   # replaces the placeholder
+	else:
+		_depth_tex.update(img)
+	_mat.set_shader_parameter("depth_tex", _depth_tex)
+	_mat.set_shader_parameter("region_center", _bake_center)
+	_region_center = _bake_center
+	_baked = true
 
 
 ## Processes rows of the in-progress bake until this frame's BAKE_BUDGET_MS is spent, resuming where it
@@ -161,6 +218,10 @@ func _step_bake() -> void:
 	var terrain: TerrainGenerator = MapContext.instance.terrain if MapContext.instance else null
 	var ext: float = config.plane_extent
 	var enc: float = maxf(config.depth_encode_range, 1.0)
+	# The first bake runs behind the loading veil (nothing else needs the frame), so give it a far larger
+	# budget to finish in one frame instead of dribbling out over ~50; the small time-box is only to keep
+	# mid-gameplay recentres from hitching.
+	var budget_ms: float = BAKE_BUDGET_MS if _baked else FIRST_BAKE_BUDGET_MS
 	var start_us: int = Time.get_ticks_usec()
 	while _bake_row < n:
 		var j: int = _bake_row
@@ -174,7 +235,7 @@ func _step_bake() -> void:
 			var r: float = clampf((config.sea_level - ground) / (2.0 * enc) + 0.5, 0.0, 1.0)
 			_bake_img.set_pixel(i, j, Color(r, 0.0, 0.0, 1.0))
 		# Time-box: stop once this frame's budget is spent; resume the remaining rows next frame.
-		if float(Time.get_ticks_usec() - start_us) / 1000.0 >= BAKE_BUDGET_MS:
+		if float(Time.get_ticks_usec() - start_us) / 1000.0 >= budget_ms:
 			return
 	# Done — commit the freshly baked field as the live depth texture.
 	if not _baked:

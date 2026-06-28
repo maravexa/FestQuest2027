@@ -92,15 +92,42 @@ static func _build_docks(map: Node3D, seed_value: int, wood: StandardMaterial3D,
 	root.name = "Docks"
 	map.add_child(root)
 	# One pier per dock the template declares (Circle: one shore dock; Crimson Cove: two cove docks, on
-	# the North hills shore and the South fort shore).
+	# the North hills shore and the South fort shore). The moored boats are NOT built here — they're the
+	# expensive part (each instantiates a rigged hull), so IslandMap spreads them over frames AFTER the
+	# loading veil lifts via initial_mooring_steps().
 	for anchor: Dictionary in IslandOceanProvider.dock_anchors(seed_value):
 		_build_one_pier(root, seed_value, anchor, wood, wood_dark)
-	# The player's OWNED fleet (bought at the Shipyard), at island scale (S), moored across the docks
-	# round-robin. The pier is empty until the first hull is purchased; new purchases are moored live by
-	# IslandMap (ship_purchased → moor_ship_at_dock), so they appear without a reload.
+
+
+## The island's initial mooring as a list of zero-arg placement Callables — one per boat — so the caller
+## can spread the (rigged-hull) instantiation across frames rather than landing every Boat on one frame:
+##   • the player's OWNED fleet (bought at the Shipyard), at island scale (S), moored across the docks
+##     round-robin — empty until the first hull is purchased (new purchases are moored live by IslandMap:
+##     ship_purchased → moor_ship_at_dock, so they appear without a reload), then
+##   • one of every hull ARCHETYPE in the cove beside the pier, so the cove by the deck is populated even
+##     before the player buys a fleet.
+static func initial_mooring_steps(map: Node3D, seed_value: int) -> Array[Callable]:
+	var steps: Array[Callable] = []
 	var fleet: Array[ShipBlueprint] = ShipyardManager.owned_ships()
 	for i: int in range(fleet.size()):
-		moor_ship_at_dock(map, seed_value, fleet[i].id, i)
+		var fid: StringName = fleet[i].id
+		var fidx: int = i
+		steps.append(func() -> void: IslandStructures.moor_ship_at_dock(map, seed_value, fid, fidx))
+	var anchors: Array[Dictionary] = IslandOceanProvider.dock_anchors(seed_value)
+	if not anchors.is_empty():
+		var f: Dictionary = _anchor_frame(anchors[0])
+		var seen: Dictionary = {}
+		var i: int = 0
+		for bp: ShipBlueprint in ShipRegistry.all_blueprints():
+			if seen.has(bp.hull_id):
+				continue   # one Boat per archetype
+			seen[bp.hull_id] = true
+			var along: float = (20.0 + float(i / 2) * 16.0) * S
+			var side: float = -1.0 if i % 2 == 0 else 1.0
+			var bid: StringName = bp.id
+			steps.append(func() -> void: IslandStructures._moor_ship(map, seed_value, bid, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"]))
+			i += 1
+	return steps
 
 
 ## Builds one pier (deck + rails + posts + mooring posts) at dock `anchor` ({pos, outward}).

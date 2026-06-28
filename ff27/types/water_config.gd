@@ -32,8 +32,9 @@ enum Mode { LAKE, OCEAN }
 @export var plane_subdivisions: int = 220
 ## Resolution (per side) of the CPU-baked depth field the shader reads for colour + wave amplitude.
 ## Coarse is fine — the crisp shoreline comes from the terrain occluding the plane, not this texture —
-## and it keeps the (synchronous, on-recentre) rebake cheap (size² height samples).
-@export var depth_tex_size: int = 128
+## and it keeps the rebake cheap (size² height samples): 64² = 4,096 vs 128² = 16,384, a 4× cut to the
+## first-bake cost that gates the island's loading veil, with the low-frequency tint/foam bands intact.
+@export var depth_tex_size: int = 64
 ## Max |water-column depth| the depth texture encodes (it stores depth into an 8-bit channel as
 ## depth/(2·range)+0.5, so it filters on any GPU). Set above the map's deepest seabed; values past it
 ## clamp (cosmetic only — they're all "deep" anyway).
