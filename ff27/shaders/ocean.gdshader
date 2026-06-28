@@ -15,6 +15,10 @@ uniform float wave_time = 0.0;
 uniform float wave_speed = 1.0;
 uniform float wave_amp = 0.0;
 uniform float wave_len = 34.0;
+// Depth modulation: at full depth, wavelength ×deep_len_mult (longer rollers) and clock ×deep_spd_mult
+// (slower) — deep water = big slow swells, not chop. Mirrors WaterWaves.
+uniform float deep_len_mult = 2.2;
+uniform float deep_spd_mult = 0.55;
 
 // CPU-baked water-column depth, covering a region_size square centred on region_center (world XZ).
 // Stored 8-bit-normalised as depth/(2*depth_encode)+0.5 so it filters linearly on any GPU (RGBA8).
@@ -55,20 +59,23 @@ void vertex() {
 	float d = sample_depth(world.xz);
 	v_depth = d;
 
-	float amp_scale = clamp((d - shallow_depth) / max(deep_depth - shallow_depth, 0.001), 0.0, 1.0);
-	float amp = wave_amp * amp_scale;
-	float t = wave_time * wave_speed;
+	float df = clamp((d - shallow_depth) / max(deep_depth - shallow_depth, 0.001), 0.0, 1.0);
+	float len_factor = mix(1.0, deep_len_mult, df);
+	float spd_factor = mix(1.0, deep_spd_mult, df);
+	float amp = wave_amp * df;
+	float t = wave_time * wave_speed * spd_factor;
+	float wl = wave_len * len_factor;
 	float h = 0.0;
 	if (amp > 0.0001) {
-		h += swell(world.xz, vec2(1.0, 0.0), wave_len * 1.0, amp * 1.0, t * 1.0);
-		h += swell(world.xz, vec2(0.6, 0.8), wave_len * 0.6, amp * 0.6, t * 1.3);
-		h += swell(world.xz, vec2(-0.8137, 0.5812), wave_len * 1.7, amp * 0.8, t * 0.8);
-		h += swell(world.xz, vec2(0.2060, -0.9786), wave_len * 0.4, amp * 0.4, t * 1.7);
+		h += swell(world.xz, vec2(1.0, 0.0), wl * 1.0, amp * 1.0, t * 1.0);
+		h += swell(world.xz, vec2(0.6, 0.8), wl * 1.7, amp * 0.55, t * 0.7);
+		h += swell(world.xz, vec2(-0.8137, 0.5812), wl * 1.2, amp * 0.6, t * 0.9);
+		h += swell(world.xz, vec2(0.2060, -0.9786), wl * 0.85, amp * 0.3, t * 1.2);
 	}
 	if (rogue_amp > 0.0001) {
 		float rd = distance(world.xz, rogue_center);
 		float g = exp(-(rd * rd) / (2.0 * rogue_radius * rogue_radius));
-		h += rogue_amp * g * sin(rd * 0.05 - t * 1.5);
+		h += rogue_amp * g * sin(rd * 0.03 - t * 1.2);
 	}
 	VERTEX.y += h;
 }

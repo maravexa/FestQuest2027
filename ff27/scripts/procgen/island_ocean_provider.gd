@@ -28,12 +28,14 @@ const SEA_LEVEL: float = 0.0
 ## public height_at samples the design field at world/ISLAND_SCALE and returns height × ISLAND_VSCALE.
 ## Two decoupled knobs:
 ##   • ISLAND_SCALE  — horizontal FOOTPRINT (0.5 = half as wide). Also scales the coastline-noise look.
-##   • ISLAND_VSCALE — vertical RELIEF (height + water depth). Kept higher than the footprint scale so a
-##     smaller island stays ship-navigable (deep enough cove/channel/ocean) without doubling its slopes.
-## Biomes classify in pure DESIGN space (height vs thresholds), so VSCALE never shifts biome borders.
+##   • ISLAND_VSCALE — vertical RELIEF (height + water depth). LOWERED to flatten the terrain toward the
+##     character scale we actually play at (the realism pass left peaks/flanks far too tall+steep for it)
+##     while keeping water deep enough to stay ship-navigable. Because biomes classify in pure DESIGN
+##     space (height vs thresholds), dropping VSCALE flattens the rendered relief WITHOUT shifting any
+##     biome border — the cheapest "keep the geometry, just flatten it" knob.
 ## Structures/ships/player are world-sized and deliberately do NOT scale with either knob.
 const ISLAND_SCALE: float = 0.5
-const ISLAND_VSCALE: float = 0.7
+const ISLAND_VSCALE: float = 0.52
 
 # ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
 const R_VOLCANO: float = 140.0
@@ -64,11 +66,11 @@ const DEPTH_BLUE: float = -32.0
 const DEPTH_DEEP: float = -74.0      # too deep to reach the bottom on one breath (needs gear)
 
 # ── Coastline + per-biome relief ────────────────────────────────────────────────────────────────
-const COAST_WARP: float = 105.0      # multi-octave wobble on every ring radius → an organic, headland-and-cove coastline
+const COAST_WARP: float = 145.0      # multi-octave wobble on every ring radius → an organic, blobby headland-and-cove coastline (strong, so the circular base reads free-form, not round)
 ## The three middle-ring features sit on a circle this far out, at their arc's mid-angle.
 const FEATURE_RING: float = 230.0
 const FEATURE_R: float = 124.0       # falloff radius of each middle-ring feature
-const HILLS_AMP: float = 24.0        # rolling-hill noise amplitude
+const HILLS_AMP: float = 16.0        # rolling-hill noise amplitude (smoothed down for the play scale)
 const FORT_RISE: float = 16.0        # the fort sits on a low raised platform
 const LAGOON_DEPTH: float = 68.0     # carves the middle-ring lagoon basin below sea level so it floods
 
@@ -86,7 +88,7 @@ const RISE_PEAK_MIN: float = -10.0   # a barely-submerged sandbar (a shallow pat
 const RISE_PEAK_MAX: float = 60.0    # an island with hills, on the scale of the main island
 const RISE_RADIUS_MIN: float = 55.0
 const RISE_RADIUS_MAX: float = 500.0
-const RISE_HILLS_AMP: float = 20.0   # rolling hills on the larger (above-water) rises
+const RISE_HILLS_AMP: float = 14.0   # rolling hills on the larger (above-water) rises (smoothed)
 const RISE_COAST_FRAC: float = 0.3   # how far the coastline noise warps a rise's outline (× its radius) → natural, non-circular islands
 ## Ocean biome is read from the resulting DEPTH (so a rise becomes a real shallow/beach/hills island).
 const LVL_HILLS: float = 14.0        # height above sea at which an ocean rise grows rolling hills noise
@@ -187,17 +189,17 @@ const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
 const CC_RIM_HILLS: float = 72.0     # North — eroded hills
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
-const EROSION_AMP: float = 30.0      # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation)
+const EROSION_AMP: float = 15.0      # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; softened for the play scale)
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
 const CC_ANG_WEST: float = PI
 const CC_ANG_SOUTH: float = -PI * 0.5
-## Crimson Cove is a STRETCHED OVAL: the whole layout is elongated this many times along z (North–South)
-## versus x (East–West). The radial extent compresses z by this factor, so the cove + crescent — and the
-## North hills + South fort lobes — grow ~1.8× along z, while the West volcano (on the x-axis) is
-## untouched and keeps its size/position. The de-stretched ("unit") space is where the layout is round.
-const CC_STRETCH: float = 1.8
+## Island base shape: 1.0 = a CIRCLE (the de-stretched "unit" space). The organic coastline warp
+## (_warped_radius / _coast_noise, strengthened below) is what then morphs the round base into an
+## irregular BLOB with stretched-and-morphed beaches/biomes — rather than a fixed oval aspect ratio.
+## (Set > 1.0 to reintroduce a deliberate N–S elongation; 1.0 keeps the layout circular-but-blobby.)
+const CC_STRETCH: float = 1.0
 
 # ── Seed-cached noise (built once per seed under the mutex, then read lock-free by workers) ──────
 static var _seed_cached: int = -0x7fffffff
@@ -219,14 +221,15 @@ static func _ensure(seed_value: int) -> void:
 		return
 	_ready = false
 	_seed_cached = seed_value
-	# Richer (higher-frequency, more-octave) coastline field so the warp reads as natural headlands and
-	# coves at several scales, not one smooth wobble — both the main island and the scattered rises use it.
-	_coast_noise = _make_noise(seed_value + 11, 0.0065, 4)
+	# Lower-frequency coastline field → BIG organic lobes (a blob outline) as well as finer headlands and
+	# coves — both the main island and the scattered rises use it.
+	_coast_noise = _make_noise(seed_value + 11, 0.0050, 4)
 	_hill_noise = _make_noise(seed_value + 23, 0.012, 3)
 	# A broad, low-frequency, low-octave field → smooth gentle seabed undulation, not wavy sand.
 	_floor_noise = _make_noise(seed_value + 41, 0.0025, 2)
-	# Medium-frequency, multi-octave field for ridged erosion (drainage ridges + valleys on the flanks).
-	_ridge_noise = _make_noise(seed_value + 53, 0.02, 4)
+	# Broader, fewer-octave ridged-erosion field → smoother, more averaged drainage corrugation on the
+	# flanks (the realism pass's fine ridges read as jagged cliffs at the play scale).
+	_ridge_noise = _make_noise(seed_value + 53, 0.013, 3)
 	_islets_cache = _compute_islets(seed_value)
 	_ready = true
 	_mutex.unlock()
@@ -660,7 +663,7 @@ static func _ocean_rises(x: float, z: float) -> float:
 			# reach ~RISE_COAST_FRAC × radius further in — must stay beyond the main island's shallows
 			# (measured on the template's extent, so it hugs Crimson's oval coast too), so a big island
 			# never bleeds its dome onto the home beach (small sandbars may sit nearer).
-			if _extent_radius(cxp, czp) - radius * (1.0 + RISE_COAST_FRAC) < R_COAST + 40.0:
+			if _extent_radius(cxp, czp) - radius * (1.0 + RISE_COAST_FRAC) < R_COAST + 90.0:
 				continue
 			var dd: float = sqrt((x - cxp) * (x - cxp) + (z - czp) * (z - czp))
 			# Warp the island's outline with the coastline noise so its shore reads as natural headlands
@@ -732,8 +735,9 @@ static func _compute_islets(seed_value: int) -> Array:
 	var pinned: int = _portal_override()
 	if pinned > 0:
 		count = pinned
-	var lo: float = R_COAST + 40.0
-	var hi: float = R_COAST + 220.0
+	# Kept well clear of the (now strongly warped, blobby) coast so an island lobe can't swallow an islet.
+	var lo: float = R_COAST + 120.0
+	var hi: float = R_COAST + 300.0
 	var out: Array = []
 	var attempts: int = 0
 	while out.size() < count and attempts < 80:
@@ -761,7 +765,7 @@ static func _compute_islets(seed_value: int) -> Array:
 ## The tallest islet plateau under (x, z): a flat tabletop with a smooth wall down to the seabed, or a
 ## deep sentinel where none covers the point (so height_at's max() ignores it).
 static func _islet_height(x: float, z: float, r: float) -> float:
-	if r < R_COAST - 40.0 or r > R_COAST + 300.0:
+	if r < R_COAST - 40.0 or r > R_COAST + 400.0:
 		return -1.0e9
 	var p: Vector2 = Vector2(x, z)
 	var best: float = -1.0e9

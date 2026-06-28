@@ -55,11 +55,15 @@ enum Mode { LAKE, OCEAN }
 
 @export_group("Waves (OCEAN mode)")
 ## Base (deep-water) wave amplitude — the vertical half-range of the swell, scaled down toward shore.
-@export var wave_amplitude: float = 1.1
+@export var wave_amplitude: float = 1.3
 ## Base wavelength of the dominant swell (world units between crests).
-@export var wave_length: float = 34.0
-## Wave clock multiplier — how fast the swell rolls (higher = quicker chop).
-@export var wave_speed: float = 1.4
+@export var wave_length: float = 46.0
+## Wave clock multiplier — how fast the swell rolls (higher = quicker).
+@export var wave_speed: float = 0.9
+## At full depth the wavelength is multiplied by this (longer, broader deep-ocean rollers).
+@export var deep_wave_length_mult: float = 2.2
+## At full depth the wave clock is multiplied by this (< 1 = deep swells roll in SLOWER — big and slow).
+@export var deep_wave_speed_mult: float = 0.55
 
 @export_group("Rogue waves (deep OCEAN only)")
 ## Per scheduling tick (OceanState.ROGUE_TICK seconds), the chance a rogue swell spawns near the player.

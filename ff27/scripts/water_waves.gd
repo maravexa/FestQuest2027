@@ -12,21 +12,23 @@ extends RefCounted
 const TAU_: float = 6.283185307179586
 
 ## The four summed swell components (already-normalised directions — DO NOT normalise again; the shader
-## uses these same literals so CPU and GPU agree to the digit). Per-wave wavelength / amplitude / speed
-## multipliers give the swell a layered, non-repeating look.
+## uses these same literals so CPU and GPU agree to the digit). Tuned LONG and calm: the shortest
+## component is 0.85× the base wavelength (no short chop that would jitter a boat sampling across its
+## hull), and amplitude is weighted onto the long rollers.
 const DIRS: Array[Vector2] = [
 	Vector2(1.0, 0.0),
 	Vector2(0.6, 0.8),
 	Vector2(-0.8137, 0.5812),
 	Vector2(0.2060, -0.9786),
 ]
-const LEN_MULT: Array[float] = [1.0, 0.6, 1.7, 0.4]
-const AMP_MULT: Array[float] = [1.0, 0.6, 0.8, 0.4]
-const SPD_MULT: Array[float] = [1.0, 1.3, 0.8, 1.7]
+const LEN_MULT: Array[float] = [1.0, 1.7, 1.2, 0.85]
+const AMP_MULT: Array[float] = [1.0, 0.55, 0.6, 0.3]
+const SPD_MULT: Array[float] = [1.0, 0.7, 0.9, 1.2]
 
 ## Spatial frequency + time rate of the rogue swell's carrier wave (matches the shader's rogue term).
-const ROGUE_WAVE_K: float = 0.05
-const ROGUE_TIME_RATE: float = 1.5
+## Broad + slow so a rogue reads as one big rolling swell, not a ripple.
+const ROGUE_WAVE_K: float = 0.03
+const ROGUE_TIME_RATE: float = 1.2
 
 
 ## The vertical surface offset (world units) at (x, z) for the active OCEAN config at clock `time`,
@@ -36,13 +38,19 @@ static func surface_offset(config: WaterConfig, x: float, z: float, time: float,
 		rogue: Dictionary) -> float:
 	if config == null or not config.is_ocean():
 		return 0.0
-	var t: float = time * config.wave_speed
-	var amp: float = config.wave_amplitude * config.amp_scale_for_depth(depth)
+	# Depth factor (0 in the shallows → 1 in the deeps): scales amplitude UP, wavelength LONGER and the
+	# clock SLOWER with depth, so deep water rolls as big, slow, long swells instead of fast chop. Must
+	# match ocean.gdshader's vertex() exactly.
+	var df: float = config.amp_scale_for_depth(depth)
+	var len_factor: float = lerpf(1.0, config.deep_wave_length_mult, df)
+	var spd_factor: float = lerpf(1.0, config.deep_wave_speed_mult, df)
+	var t: float = time * config.wave_speed * spd_factor
+	var amp: float = config.wave_amplitude * df
 	var h: float = 0.0
 	if amp > 0.0001:
 		for i in range(4):
 			var dir: Vector2 = DIRS[i]
-			var k: float = TAU_ / (config.wave_length * LEN_MULT[i])
+			var k: float = TAU_ / (config.wave_length * LEN_MULT[i] * len_factor)
 			var phase: float = dir.x * x + dir.y * z
 			h += amp * AMP_MULT[i] * sin(phase * k + t * SPD_MULT[i])
 	if not rogue.is_empty():

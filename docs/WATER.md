@@ -25,7 +25,9 @@ the stair-step / air-pocket / shore-gap artefacts. It is **one draw call** regar
   coarse grid (`DEPTH_RECENTER`), `depth_tex_size²` height samples — cheap and rare.
 - **Waves** (`ocean.gdshader`) displace the plane vertices in WORLD space (so the swell never swims as
   the plane follows the camera). The vertex sum is the **exact mirror** of `WaterWaves` (`water_waves.gd`)
-  — change one, change both. Amplitude scales with local depth (calm shallows → heavy deeps).
+  — change one, change both. With depth the swell grows in **amplitude** AND **wavelength**
+  (`deep_wave_length_mult`) and slows its **clock** (`deep_wave_speed_mult`): shallows are calm, deeps
+  roll as big, slow, long swells rather than fast chop (which would jitter a boat sampling across its hull).
 - **Rogue waves**: deep-ocean only, scheduled by `OceanState`, a gaussian swell enveloped up/down over
   its lifetime, pushed to the shader AND read by `WaterWaves` so the galleon-height swell lifts the boat.
 

@@ -53,6 +53,8 @@ func _ready() -> void:
 	_mat.set_shader_parameter("col_foam", config.color_foam)
 	_mat.set_shader_parameter("wave_speed", config.wave_speed)
 	_mat.set_shader_parameter("wave_len", config.wave_length)
+	_mat.set_shader_parameter("deep_len_mult", config.deep_wave_length_mult)
+	_mat.set_shader_parameter("deep_spd_mult", config.deep_wave_speed_mult)
 	_mat.set_shader_parameter("wave_amp", config.wave_amplitude if config.is_ocean() else 0.0)
 	_mat.set_shader_parameter("wave_time", 0.0)
 	_mat.set_shader_parameter("rogue_amp", 0.0)

@@ -32,6 +32,9 @@ var _ridden: bool = false
 var _player: Node3D = null
 var _prompt: Label3D = null
 var _bob_t: float = 0.0
+## Smoothed hull "up" (surface normal), lerped toward the sampled normal each frame so the pitch/roll
+## eases onto the swell with a little inertia instead of snapping — damps any residual frame-to-frame jitter.
+var _ride_up: Vector3 = Vector3.UP
 ## Walkable deck collision (the player stands on it as a passenger). On the terrain layer when moored
 ## or boarded-as-passenger; switched OFF while STEERING so the driver (whose body is force-seated at
 ## the helm) doesn't fight its own deck. Built in _ready.
@@ -285,6 +288,9 @@ func _ride_surface(cx: float, cz: float, yaw: float) -> Dictionary:
 	up = up.normalized()
 	if up.y < 0.0:
 		up = -up
+	# Ease toward the sampled normal so the tilt has inertia (no snap/jitter on the big slow swells).
+	_ride_up = _ride_up.lerp(up, 0.2).normalized()
+	up = _ride_up
 	# Orthonormal basis with bow = +Z facing `yaw`, tilted onto the surface normal.
 	var x_axis: Vector3 = up.cross(fwd).normalized()
 	var z_axis: Vector3 = x_axis.cross(up).normalized()
