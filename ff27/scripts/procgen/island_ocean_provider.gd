@@ -182,7 +182,7 @@ static func _climate_offset() -> float:
 # a long, concave SHIELD flank slopes gently down to the coast, flattening into a wide beach apron.
 const R_COVE: float = 185.0          # central lagoon (flooded caldera) radius
 const COVE_DEPTH: float = 26.0       # lagoon floor below sea level
-const WATERWAY_HALF: float = 160.0   # half-width of the East channel that joins the cove to the open sea (broad — >2× the original)
+const WATERWAY_HALF: float = 80.0    # half-width of the East channel joining the cove to the open sea — HALVED now the island is 3× bigger, so it reads as a narrow entry channel
 const CHANNEL_DEPTH: float = 18.0    # the waterway floor below sea — kept deep enough to clear ship drafts end to end
 const CC_RIM_FRAC: float = 0.38      # rim-crest radius as a fraction from the cove shore (0) to the coast (1)
 const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wide coastal apron / beach)
@@ -191,17 +191,22 @@ const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wid
 ## by bearing so it is thick everywhere EXCEPT in front of the volcano (West), where the fort sits on a
 ## quick, steep hillside down to the cove. (See _cove_inner_exp.)
 const CC_INNER_EXP_BEACH: float = 2.7   # most of the cove: long gentle apron → thick beach
-const CC_INNER_EXP_FORT: float = 1.2    # in front of the volcano (West): steep + quick to the cove (small toe), the embedded-fort hillside
+const CC_INNER_EXP_FORT: float = 1.0    # in front of the volcano (West): linear = steepest = a CLIFF rising straight from the docks, the embedded-fortress face
 ## Rolling-hills complexity (design units) added in the mid (hills) elevation band, so the hills ringing
 ## the volcano read as broken, rolling terrain rather than a smooth ramp. Smooth noise, not jagged.
-const CC_HILLS_COMPLEXITY: float = 13.0
+const CC_HILLS_COMPLEXITY: float = 9.0
+## The volcano MOUTH: a crater bowl carved into the West summit (raised lip rim + deep central bowl) so
+## the peak reads as a real volcano caldera, not just a high point.
+const CC_CRATER_R: float = 70.0      # design radius of the mouth
+const CC_CRATER_DEPTH: float = 42.0  # how far the bowl centre dips below the summit
+const CC_CRATER_LIP: float = 14.0    # raised rim lip around the mouth
 const CC_RIM_SHARP: float = 2.0      # how tightly each compass rim height localises around its bearing
 # Rim-crest heights by compass bearing (design units; the West remnant is the island's tallest point).
 const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
 const CC_RIM_HILLS: float = 72.0     # North — eroded hills
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
-const EROSION_AMP: float = 8.0       # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; kept subtle so flanks read as smooth, not jagged cliffs)
+const EROSION_AMP: float = 5.0       # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; kept very subtle so flanks read as smooth, not jagged)
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
@@ -241,7 +246,7 @@ static func _ensure(seed_value: int) -> void:
 	_floor_noise = _make_noise(seed_value + 41, 0.0025, 2)
 	# Broader, fewer-octave ridged-erosion field → smoother, more averaged drainage corrugation on the
 	# flanks (the realism pass's fine ridges read as jagged cliffs at the play scale).
-	_ridge_noise = _make_noise(seed_value + 53, 0.013, 3)
+	_ridge_noise = _make_noise(seed_value + 53, 0.010, 3)
 	_islets_cache = _compute_islets(seed_value)
 	_ready = true
 	_mutex.unlock()
@@ -384,7 +389,20 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 		# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
 		var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
 		h = rim_h * pow(1.0 - t, CC_SHIELD_EXP)
-	return h + _erosion(x, z, h) + _hills_complexity(x, z, h)
+	return h + _erosion(x, z, h) + _hills_complexity(x, z, h) + _volcano_crater(x, z)
+
+
+## The volcano-mouth height delta at (x, z): a raised lip rim + a deep central bowl, localised to the
+## West summit. 0 away from the mouth. Added to the height so the West peak wears a pronounced caldera.
+static func _volcano_crater(x: float, z: float) -> float:
+	var summit: Vector2 = _crimson_world(Vector2(cos(CC_ANG_WEST), sin(CC_ANG_WEST)) * lerpf(R_COVE, R_COAST, CC_RIM_FRAC))
+	var d: float = Vector2(x, z).distance_to(summit)
+	if d >= CC_CRATER_R * 1.2:
+		return 0.0
+	var t: float = clampf(d / CC_CRATER_R, 0.0, 1.0)
+	var bowl: float = -CC_CRATER_DEPTH * (1.0 - t * t)                 # depression, deepest at the centre
+	var lip: float = CC_CRATER_LIP * exp(-pow((t - 1.0) / 0.18, 2.0))  # a raised lip ring around the rim
+	return bowl + lip
 
 
 ## How strongly (0 … 1) bearing `ang` faces the volcano (West) — a cosine lobe used to localise the
