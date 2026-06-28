@@ -504,9 +504,18 @@ static func layer_entries(territory: int, layer: int) -> Array:
 
 
 ## The structures table for `territory` (an empty Array when it has none) — a list of
-## {structure_id, weight} entries the infinite map draws its biome landmarks from.
+## {structure_id, weight} entries the infinite map draws its biome landmarks from. Player-authored
+## buildings whose biome_weights name this territory are folded in (BuildingRegistry), so hand-built
+## structures spawn by biome alongside the presets. Returns a fresh array when extras are added (the
+## stored default table is never mutated).
 static func structures(territory: int) -> Array:
-	return profile_for(territory).get("structures", [])
+	var base: Array = profile_for(territory).get("structures", [])
+	var extra: Array = BuildingRegistry.entries_for(territory)
+	if extra.is_empty():
+		return base
+	var out: Array = base.duplicate()
+	out.append_array(extra)
+	return out
 
 
 ## The scene path for a structure id (or "" when unknown).

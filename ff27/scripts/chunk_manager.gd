@@ -992,6 +992,20 @@ func _build_structures(chunk: Node3D, coords: Vector2i) -> void:
 			if BiomeData.has_water(biome) and h < BiomeData.water_level(biome) * BiomeMap.active_base_scale():
 				continue
 			var structure_id: StringName = ZoneProfiles.pick_structure(table, RoadNetwork.structure_pick01(seed_value, rx, rz))
+			# Player-built structure: spawn the merged single-mesh build (no extra STRUCTURE_SCALE — it is
+			# authored at real scale; its own seat_sink / cull_mult apply). Else fall through to a preset scene.
+			var building: BuildingDefinition = BuildingRegistry.get_building(structure_id)
+			if building != null:
+				var binst: Node3D = BuildingMeshMerger.instance(building)
+				if binst == null:
+					continue
+				binst.position = Vector3(pos.x, h - building.seat_sink, pos.y)
+				binst.rotation.y = RoadNetwork.structure_angle(seed_value, rx, rz)
+				binst.add_to_group(ProfilerGroups.BUILDINGS)
+				WorldBuilder.apply_distance_culling(binst, VideoSettings.cull_range() * building.cull_mult, WorldBuilder.VEG_VISIBILITY_MARGIN)
+				VideoSettings.apply_object_shadows_to(binst)
+				chunk.add_child(binst)
+				continue
 			var scene_path: String = ZoneProfiles.structure_scene(structure_id)
 			if scene_path == "":
 				continue
