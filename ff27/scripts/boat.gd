@@ -84,10 +84,18 @@ func _ready() -> void:
 
 
 ## A gentle idle bob/sway while moored so a parked boat reads as floating rather than frozen. While
-## ridden the PlayerController drives the transform, so the bob is suppressed.
+## ridden the PlayerController drives the transform, so the bob is suppressed. On a wavy OCEAN the boat
+## rides the real swell (heaves + pitches/rolls with the surface); on still/lake water it falls back to
+## a gentle scripted rock so a moored boat still looks alive.
 func _process(delta: float) -> void:
 	if _ridden:
 		return
+	if OceanState.is_ocean():
+		var ride: Dictionary = _ride_surface(global_position.x, global_position.z, rotation.y)
+		if not ride.is_empty():
+			global_transform.basis = ride["basis"]
+			global_position.y = float(ride["surf"]) - draft
+			return
 	_bob_t += delta
 	rotation.x = sin(_bob_t * 1.1) * 0.025
 	rotation.z = sin(_bob_t * 0.7 + 1.0) * 0.025
@@ -242,8 +250,49 @@ func on_dismounted() -> void:
 ## waterline as it sails), facing the rider's heading. The hull is shifted FORWARD by HELM_FRACTION of
 ## its length so the rider's body ends up aft — standing behind the wheel. Called each frame while ridden.
 func set_ridden_transform(pos: Vector3, yaw: float) -> void:
-	var surf: float = WaterSurface.level_at(pos.x, pos.z)
-	var y: float = (surf - draft) if WaterSurface.has_water(surf) else pos.y
 	var forward: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))   # the hull's modelled bow (+Z) under this yaw
-	global_position = Vector3(pos.x, y, pos.z) + forward * (_length * HELM_FRACTION)
-	rotation.y = yaw
+	var origin: Vector3 = Vector3(pos.x, pos.y, pos.z) + forward * (_length * HELM_FRACTION)
+	var ride: Dictionary = _ride_surface(pos.x, pos.z, yaw)
+	if ride.is_empty():
+		global_transform = Transform3D(Basis(Vector3.UP, yaw), origin)
+		return
+	# Seat on the displaced surface, pitched/rolled to ride the swell.
+	origin.y = float(ride["surf"]) - draft
+	global_transform = Transform3D(ride["basis"], origin)
+
+
+## Samples the wave surface around the hull (centre + fore/aft + port/starboard) and returns the seat
+## info to ride the swell facing `yaw`: {surf: centre surface Y, basis: a pitched/rolled orientation
+## Basis (bow = +Z)}. Returns {} on dry ground (no water under the centre) so callers keep their seat.
+func _ride_surface(cx: float, cz: float, yaw: float) -> Dictionary:
+	var surf: float = WaterSurface.level_at(cx, cz)
+	if not WaterSurface.has_water(surf):
+		return {}
+	var fwd: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))
+	var rgt: Vector3 = Vector3(cos(yaw), 0.0, -sin(yaw))
+	var hl: float = _length * 0.5
+	var hw: float = maxf(1.0, _length * 0.22)
+	var hf: float = _sample_surface(cx + fwd.x * hl, cz + fwd.z * hl, surf)
+	var ha: float = _sample_surface(cx - fwd.x * hl, cz - fwd.z * hl, surf)
+	var hr: float = _sample_surface(cx + rgt.x * hw, cz + rgt.z * hw, surf)
+	var hp: float = _sample_surface(cx - rgt.x * hw, cz - rgt.z * hw, surf)
+	# Two surface tangents (along the hull, across the hull); their cross is the surface normal.
+	var len_vec: Vector3 = fwd * (2.0 * hl) + Vector3(0.0, hf - ha, 0.0)
+	var wid_vec: Vector3 = rgt * (2.0 * hw) + Vector3(0.0, hr - hp, 0.0)
+	var up: Vector3 = len_vec.cross(wid_vec)
+	if up.length() < 0.001:
+		up = Vector3.UP
+	up = up.normalized()
+	if up.y < 0.0:
+		up = -up
+	# Orthonormal basis with bow = +Z facing `yaw`, tilted onto the surface normal.
+	var x_axis: Vector3 = up.cross(fwd).normalized()
+	var z_axis: Vector3 = x_axis.cross(up).normalized()
+	return {"surf": surf, "basis": Basis(x_axis, up, z_axis)}
+
+
+## The displaced water surface at (x, z), falling back to `default` where there is no water (the hull
+## edge overhangs the shore) so the tilt eases out instead of snapping.
+func _sample_surface(x: float, z: float, default: float) -> float:
+	var s: float = WaterSurface.level_at(x, z)
+	return s if WaterSurface.has_water(s) else default

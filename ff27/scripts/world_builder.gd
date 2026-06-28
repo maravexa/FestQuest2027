@@ -802,7 +802,8 @@ func try_spawn_offspring(asset_id: StringName, layer: int, pos: Vector3) -> bool
 func _runtime_water_ok(layer: int, territory: int, pos: Vector3) -> bool:
 	if layer == ZoneProfiles.LAYER_MINERALS:
 		return true
-	var wl: float = WaterSurface.level_at(pos.x, pos.z)
+	# Still water line (not the wave-displaced surface) — plant rooting depth must not wobble with the swell.
+	var wl: float = WaterSurface.base_level_at(pos.x, pos.z)
 	var has: bool = WaterSurface.has_water(wl)
 	if layer == ZoneProfiles.LAYER_AQUATIC:
 		if not has:

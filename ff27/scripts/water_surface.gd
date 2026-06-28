@@ -12,6 +12,13 @@
 ##
 ## level_at() returns NO_WATER where the position has no surface water, so callers test
 ## `level >= valid` cheaply rather than special-casing each map.
+##
+## Two queries, one for each concern:
+##   • base_level_at() — the STILL water line (and the "is there water / how deep" test). Use this for
+##     depth / navigability / submersion classification, which must not flicker with the swell.
+##   • level_at()      — the DISPLACED surface you actually rest ON (still line + OceanState's wave
+##     offset in OCEAN mode). Use this to SEAT a body/boat so it bobs with the drawn waves.
+## On a LAKE / non-ocean map the two are identical (the wave offset is 0).
 class_name WaterSurface
 extends RefCounted
 
@@ -24,9 +31,24 @@ static func has_water(level: float) -> bool:
 	return level > -1.0e8
 
 
-## The world-space Y of the water surface at (x, z), or NO_WATER when this position has no
-## surface water (or there is no active overworld terrain). Pure on (x, z) + active map.
+## The DISPLACED water surface at (x, z): the still line plus the active ocean's wave offset, so a body
+## seated here rides the swell exactly as drawn. NO_WATER where there is no surface water. The wave term
+## is 0 for a lake / non-ocean map, so this matches base_level_at() there.
 static func level_at(x: float, z: float) -> float:
+	var base: float = base_level_at(x, z)
+	if not has_water(base) or not OceanState.is_ocean():
+		return base
+	var terrain: TerrainGenerator = MapContext.instance.terrain if MapContext.instance else null
+	if terrain == null:
+		return base
+	var depth: float = base - terrain.get_height_at(x, z)
+	return base + OceanState.surface_offset_at(x, z, depth)
+
+
+## The STILL (un-displaced) water surface at (x, z), or NO_WATER when this position has no surface water
+## (or there is no active overworld terrain). Pure on (x, z) + active map. This is the level the water
+## meshes are built from and the level depth/navigability checks read.
+static func base_level_at(x: float, z: float) -> float:
 	if MapContext.instance == null:
 		return NO_WATER
 	var terrain: TerrainGenerator = MapContext.instance.terrain

@@ -1122,7 +1122,9 @@ func _sail_step(step: Vector3) -> void:
 ## True when (x, z) has at least BOAT_MIN_DEPTH of open water — so the boat floats there and can't
 ## sail onto the beach.
 func _navigable(x: float, z: float) -> bool:
-	var surf: float = WaterSurface.level_at(x, z)
+	# The STILL water line (not the displaced wave surface) — a passing wave trough must not falsely
+	# read as "too shallow" and beach the boat.
+	var surf: float = WaterSurface.base_level_at(x, z)
 	if not WaterSurface.has_water(surf):
 		return false
 	if MapContext.instance == null or MapContext.instance.terrain == null:

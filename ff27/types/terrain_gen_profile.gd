@@ -86,8 +86,13 @@ const QUALITY_DEFAULT: int = QUALITY_HIGH
 @export var water_blend_floor: float = 0.18
 ## Suppress water where the local ground slope (1 - normal.y) exceeds this — keeps water off cliffs.
 @export var water_max_slope: float = 0.45
-## Require the ground to sit at least this far below the water line before flooding a spot.
+## Require the ground to sit at least this far below the water line before flooding a spot (the swim
+## query's still-water guard — keeps "you are in water" off a dry shore / cliff).
 @export var water_min_depth: float = 0.25
+## Depth band over which an inland water mesh's surface fades from transparent (at the waterline) to
+## fully opaque — feathers the shoreline per-vertex so it follows the terrain crossing smoothly instead
+## of stepping cell-by-cell (kills the old gridded edge / shore gap on the infinite map's lakes & ponds).
+@export var shore_fade_depth: float = 1.2
 
 @export_group("Waterfalls")
 ## A water-surface drop larger than this across a steep edge spawns a waterfall feature.

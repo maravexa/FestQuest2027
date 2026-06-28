@@ -25,6 +25,9 @@ const FOG_DENSITY_SCALE: float = 0.7
 
 var _seed_value: int = 0
 var _islet_points: Array[Vector3] = []
+## The island's ocean: a wavy OCEAN-mode WaterConfig (built in _enter_tree, drawn by an OceanRenderer
+## added in _ready). Installed on OceanState so the swim/boat surface bobs with the drawn swell.
+var _water_config: WaterConfig = null
 
 
 ## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this.
@@ -43,6 +46,11 @@ func _enter_tree() -> void:
 	# TEMPLATE and the Map Maker's tuned knobs (peak / ocean / islands / portals) are encoded in the id.
 	IslandOceanProvider.set_config(ProceduralMapRegistry.parse_island_config(map_id))
 	BiomeMap.set_island_mode(true)
+	# Install the island's wavy OCEAN so the swim/boat surface bobs with the swell from the first frame.
+	# The visible plane is added in _ready (it needs the streamed terrain to bake its depth field). The
+	# OceanRenderer replaces the old per-chunk ocean water mesh — see ChunkManager._compute_water_arrays.
+	_water_config = _build_water_config()
+	OceanState.set_active(_water_config)
 	(get_node("ChunkTerrain") as ChunkTerrain).seed_value = _seed_value
 	var chunk_mgr: ChunkManager = get_node("ChunkManager") as ChunkManager
 	chunk_mgr.seed_value = _seed_value
@@ -62,7 +70,29 @@ func _exit_tree() -> void:
 	# island field. Loading any infinite map also clears it (set_active_config), but restore it here
 	# too in case the next destination is a non-chunk map.
 	BiomeMap.set_island_mode(false)
+	# Drop the ocean so the next (non-ocean) map's water queries return flat water and the wave clock stops.
+	OceanState.clear()
 	super._exit_tree()
+
+
+## The island's ocean description: a wavy tropical OCEAN whose depth tint mirrors the provider's
+## shallow → blue → deep rings, calm in the shallows and heavy out in the deep where rogue swells roll.
+func _build_water_config() -> WaterConfig:
+	var cfg: WaterConfig = WaterConfig.new()
+	cfg.mode = WaterConfig.Mode.OCEAN
+	cfg.sea_level = IslandOceanProvider.SEA_LEVEL
+	cfg.color_shallow = Color(0.20, 0.64, 0.68, 0.58)
+	cfg.color_mid = Color(0.10, 0.42, 0.60, 0.80)
+	cfg.color_deep = Color(0.03, 0.14, 0.34, 0.93)
+	cfg.color_foam = Color(0.88, 0.97, 1.0, 0.9)
+	cfg.shallow_depth = 3.0
+	cfg.deep_depth = 42.0
+	cfg.foam_band = 1.2
+	cfg.wave_amplitude = 1.1
+	cfg.wave_length = 34.0
+	cfg.wave_speed = 1.4
+	cfg.rogue_min_depth = 34.0
+	return cfg
 
 
 ## Creates the SpawnPoints container in code: the default spawn on the dock, plus one return marker
@@ -88,6 +118,13 @@ func _build_spawn_points() -> void:
 
 
 func _ready() -> void:
+	# The ocean surface: one camera-following plane drawn by OceanRenderer (replaces the per-chunk ocean
+	# water mesh). Added here so the streamed spawn-ring terrain exists for its first depth-field bake.
+	var ocean: OceanRenderer = OceanRenderer.new()
+	ocean.name = "Ocean"
+	ocean.config = _water_config
+	add_child(ocean)
+
 	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return to
 	# FromDungeon<i> beside the portal — see DungeonMap).
 	for i in range(_islet_points.size()):

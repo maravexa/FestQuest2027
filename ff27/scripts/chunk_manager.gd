@@ -503,6 +503,11 @@ static func _get_water_material() -> StandardMaterial3D:
 ## pure per-position biome lookups, so it is worker-safe and water heights match across chunk seams.
 func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing: float,
 		origin_x: float, origin_z: float, res: int) -> Dictionary:
+	# The island's ocean is drawn by a single OceanRenderer plane (camera-following, terrain-occluded —
+	# no per-cell stair-step / air-pocket artefacts), so chunks build NO water mesh there. The infinite
+	# biome map keeps the per-chunk mesh below for its varied inland lakes/ponds/bog (P5 smooth shore).
+	if island_mode:
+		return {"arrays": [], "falls": []}
 	var g: TerrainGenProfile = BiomeMap.gen_profile()
 	var fall_density: float = g.waterfall_density_for(BiomeMap.quality())
 	var st: SurfaceTool = SurfaceTool.new()
@@ -527,8 +532,16 @@ func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing:
 			var h11: float = heights[(gz + 1) * grid_side + gx + 1]
 			var lo: float = minf(minf(h00, h10), minf(h01, h11))
 			var hi: float = maxf(maxf(h00, h10), maxf(h01, h11))
-			# Guard: require real submersion depth — no thin water film clinging to a slope.
-			if lo >= wl - g.water_min_depth:
+			# Per-corner submersion → a per-vertex alpha that fades the surface out AT the waterline.
+			# This feathers the shoreline so the water boundary follows the terrain crossing within the
+			# cell (no hard cell-edge step, no shore gap) instead of the old all-or-nothing min-depth skip.
+			var fade: float = maxf(g.shore_fade_depth, 0.01)
+			var a00: float = clampf((wl - h00) / fade, 0.0, 1.0)
+			var a10: float = clampf((wl - h10) / fade, 0.0, 1.0)
+			var a01: float = clampf((wl - h01) / fade, 0.0, 1.0)
+			var a11: float = clampf((wl - h11) / fade, 0.0, 1.0)
+			# A fully dry cell (every corner at/above the water line) carries no water.
+			if a00 <= 0.0 and a10 <= 0.0 and a01 <= 0.0 and a11 <= 0.0:
 				continue
 			var span: float = hi - lo
 			# A steep flooded quad is a vertical drop, not a flat pond: emit a waterfall feature
@@ -550,12 +563,18 @@ func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing:
 			var b: Vector3 = Vector3(x1, wl, z0)
 			var c: Vector3 = Vector3(x0, wl, z1)
 			var d: Vector3 = Vector3(x1, wl, z1)
+			# Per-vertex colour: the biome water tint, its opacity scaled by that corner's shore fade.
+			var ca: Color = Color(color.r, color.g, color.b, color.a * a00)   # corner (x0, z0)
+			var cb: Color = Color(color.r, color.g, color.b, color.a * a10)   # corner (x1, z0)
+			var cc: Color = Color(color.r, color.g, color.b, color.a * a01)   # corner (x0, z1)
+			var cd: Color = Color(color.r, color.g, color.b, color.a * a11)   # corner (x1, z1)
 			# Two clockwise-wound triangles per quad (matches the ground winding). set_color /
 			# set_normal apply to the NEXT vertex, so they're set before each add_vertex.
-			for v: Vector3 in [a, b, d, a, d, c]:
-				st.set_color(color)
+			var verts: Array = [[a, ca], [b, cb], [d, cd], [a, ca], [d, cd], [c, cc]]
+			for vc: Array in verts:
+				st.set_color(vc[1])
 				st.set_normal(Vector3.UP)
-				st.add_vertex(v)
+				st.add_vertex(vc[0])
 	return {
 		"arrays": st.commit_to_arrays() if any else [],
 		"falls": falls,
