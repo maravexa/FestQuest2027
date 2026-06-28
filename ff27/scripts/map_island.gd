@@ -26,8 +26,13 @@ const FOG_DENSITY_SCALE: float = 0.7
 var _seed_value: int = 0
 var _islet_points: Array[Vector3] = []
 ## The island's ocean: a wavy OCEAN-mode WaterConfig (built in _enter_tree, drawn by an OceanRenderer
-## added in _ready). Installed on OceanState so the swim/boat surface bobs with the drawn swell.
+## added by the deferred content build). Installed on OceanState so the swim/boat surface bobs.
 var _water_config: WaterConfig = null
+## The island's OceanRenderer; its first depth bake gates the loading veil (see is_content_ready).
+var _ocean: OceanRenderer = null
+## False until the deferred landmark build has finished AND the ocean has baked its first depth field.
+## Polled by MapRouter (via OverworldMap.is_content_ready) so the veil holds until the island is shown.
+var _content_ready: bool = false
 
 
 ## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this.
@@ -124,12 +129,36 @@ func _build_spawn_points() -> void:
 
 
 func _ready() -> void:
+	# Moor newly-bought ships at the dock the moment they're purchased (at Captain Julia's shipyard),
+	# so the player can walk out and board them without reloading the map. Cheap — connected up front.
+	ShipyardManager.ship_purchased.connect(_on_ship_purchased)
+	# Build the island's one-time landmarks ACROSS FRAMES (deferred, so add_child returns immediately
+	# instead of running the whole build in one synchronous _ready burst that would freeze the loading
+	# veil). The veil holds until is_content_ready() — this build done + the ocean's first depth bake.
+	_build_content_deferred.call_deferred()
+
+
+## True once the deferred landmark build has finished and the ocean has baked. Overrides OverworldMap.
+func is_content_ready() -> bool:
+	return _content_ready
+
+
+## Builds the island's landmarks over several frames — the ocean plane, the islet dungeon portals, the
+## fort + dock port, and the dock-side amenities — yielding a frame between groups so no single frame
+## stalls the loading veil's spinner. Flips _content_ready once everything is placed AND the ocean has
+## baked its first depth field, so MapRouter lifts the veil onto a complete, tinted island.
+func _build_content_deferred() -> void:
 	# The ocean surface: one camera-following plane drawn by OceanRenderer (replaces the per-chunk ocean
-	# water mesh). Added here so the streamed spawn-ring terrain exists for its first depth-field bake.
-	var ocean: OceanRenderer = OceanRenderer.new()
-	ocean.name = "Ocean"
-	ocean.config = _water_config
-	add_child(ocean)
+	# water mesh). Its depth field bakes incrementally over the next frames (see OceanRenderer); the
+	# streamed spawn-ring terrain is sampled through the pure height field, so it bakes without waiting.
+	_ocean = OceanRenderer.new()
+	_ocean.name = "Ocean"
+	_ocean.config = _water_config
+	add_child(_ocean)
+	await get_tree().process_frame
+	# Bail if the map was swapped out mid-build (removed from the tree but not yet freed) — see WorldBuilder.
+	if not is_inside_tree():
+		return
 
 	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return to
 	# FromDungeon<i> beside the portal — see DungeonMap).
@@ -139,16 +168,24 @@ func _ready() -> void:
 		portal.target_spawn = &"DefaultSpawn"
 		add_child(portal)
 		portal.position = _islet_points[i] + Vector3(0.0, GROUND_CLEARANCE, 0.0)
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 
 	# The fort and the dock port (with the player's already-owned fleet moored).
 	IslandStructures.build(self, _seed_value)
-
-	# Moor newly-bought ships at the dock the moment they're purchased (at Captain Julia's shipyard),
-	# so the player can walk out and board them without reloading the map.
-	ShipyardManager.ship_purchased.connect(_on_ship_purchased)
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
 
 	# Dock-side amenities: a gold cache to open and Captain Julia, the shipwright.
 	_build_dock_features()
+
+	# Finally hold until the ocean's first depth field is baked, so the veil lifts onto tinted water
+	# rather than the placeholder all-deep field.
+	while is_instance_valid(_ocean) and not _ocean.has_baked():
+		await get_tree().process_frame
+	_content_ready = true
 
 
 ## A ship was just bought at the Shipyard — moor it in the next free pier slot (it's the newest, so

@@ -243,6 +243,56 @@ automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
 
 All four actions are rebindable through `KeybindManager` (Movement / World categories).
 
+### Melee combat (left mouse)
+
+The player attacks with the **left mouse button** — a quick **tap** is a fast attack, **holding past
+~0.4 s** auto-fires a charged strong attack. Inputs queue into a small buffer (max 3), so rapid clicks
+chain into a fast-attack combo, each swing starting once the previous fully completes. The animation
+set switches with what's equipped:
+**unarmed** plays the Icon Brawl punch clips (alternating Jab → Cross combo, a committed Hook when
+charged); with **any weapon equipped** (treated as a sword for now) it plays a chaining **A → B → C
+sword combo** (each hit with its own recovery clip; the C finisher hits harder and recovers slower),
+with a committed slash when charged. The press also snaps the model to face the camera so the swing
+lands where the player is looking; a swing roots movement until it finishes.
+
+**Block (hold right mouse).** Holding RMB raises a guard: the player moves at **half speed** and holds
+the **shield-idle** pose (`Idle_Shield_Loop`, via the new `BLOCK_IDLE` clip state — shown while standing,
+yielding to the half-speed walk when moving). Block and attack are mutually exclusive (raising the guard
+cancels a charge / queued swing; LMB is ignored while guarding). Damage mitigation is a stub —
+`PlayerController.is_blocking()` is the hook for the future incoming-damage pipeline. The combo's
+A/B/C/recovery clips and the shield idle come from the Quaternius UAL2 pack (`Sword_Regular_*`,
+`Idle_Shield_Loop`), resolved per-rig through `HumanoidClipMap`.
+
+**Magic (Mage Staff equipped).** With the `mage_staff` equipped, left-mouse casts instead of swinging
+(`OverworldMagic` — `ff27/scripts/overworld_magic.gd`). Press holds a glowing **purple charge orb** at
+the casting hand that grows from a small bead to **half the player's height over 2 s**; release fires a
+`SpellProjectile` (`ff27/scripts/spell_projectile.gd`) sized + powered by the charge, from the **left
+(free) hand** along the camera aim. A quick tap fires a small fast bolt; a full hold fires the big orb.
+A **right-click tap cancels** a charge (no projectile). Projectiles fly straight, damage the first thing
+with `apply_damage` they touch (4 → 12 by charge), and despawn on any solid hit or after 4 s; a short
+post-cast cooldown keeps tap-fire from spamming. The full animation set (UAL1 `Spell_Simple_*`):
+**ENTER** wind-up (`SPELL_ENTER`) on press → **held loop** (`SPELL_CHARGE` → `Spell_Simple_Idle_Loop`)
+while charging → **shoot** (`CAST` → `Spell_Simple_Shoot`) on release, or **exit** (`SPELL_EXIT`) on the
+right-click cancel. The orb and bolt share one glowing-sphere builder (emissive purple mesh + a
+short-range point light). Left-mouse routing picks melee vs magic by the equipped weapon; both modules
+cancel on roll / swim / boat / fly / block / weapon-swap / menu.
+
+The logic lives in **`OverworldMelee`** (`ff27/scripts/overworld_melee.gd`), a child node of the
+player created in `_ready` and ticked from `_physics_process` on the grounded path (cancelled when
+rolling / swimming / boating / flying or when a menu takes input). It ports Icon Brawl's
+**STARTUP → ACTIVE → RECOVERY** frame-data state machine: during the ACTIVE window it sweeps a sphere
+in front of the player (`intersect_shape` against the **damageable** physics layer) and calls
+`apply_damage(amount, source)` once per swing on anything that overlaps. Weapons have no damage data
+yet (`WeaponBlueprint` stats are stubbed), so every weapon deals a flat **5** (fists **3**), doubled
+on a charged hit. Clip names resolve per-rig through `HumanoidClipMap` (`PUNCH_JAB`/`PUNCH_CROSS`/
+`MELEE_HOOK` / `ATTACK`/`ATTACK_2`), falling back to the generic `ATTACK` on rigs lacking a clip.
+
+The **`apply_damage(amount, source)`** method is the overworld "damageable" seam — any future enemy
+implements it and joins the damageable layer to become hittable. **`TargetDummy`**
+(`ff27/scripts/target_dummy.gd`) is the first consumer: a white capsule with 20 HP and a
+**`WorldHealthBar`** (`shared/3d/world_health_bar.gd`, a camera-facing billboard) that tips over and
+despawns at 0 HP. `OverworldController` seeds a few near the player at spawn for practice.
+
 ### Wearable equipment & the player avatar
 
 The humanoid body is built by the shared **`PlayerAvatar`** (`ff27/scripts/player_avatar.gd`,

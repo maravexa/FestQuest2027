@@ -172,6 +172,12 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"bld_dock_wide", "name": "Dock (Wide)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Wide.glb", "build_piece": true},
 	{"id": &"bld_dock_stairs", "name": "Dock Stairs", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Stairs.glb", "build_piece": true},
 	{"id": &"bld_path_straight", "name": "Path (Straight)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Path Straight.glb", "build_piece": true},
+	# Low-poly floor-piece GLBs — flat tiles for laying decks/floors in the Building editor. Same
+	# build_piece treatment as the walls/docks above (free, grid-snapped placement + auto box collider);
+	# native scale, snap grid tuned to the tile (or set model_size here once eyeballed in-engine).
+	{"id": &"bld_floor_tile", "name": "Floor (Tile)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Tile Floor.glb", "build_piece": true},
+	{"id": &"bld_floor_planks", "name": "Floor (Planks)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wood Floor.glb", "build_piece": true},
+	{"id": &"bld_floor_planks_broken", "name": "Floor (Planks, Broken)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wood Floor Broken.glb", "build_piece": true},
 	# Misc dev-menu props (decoration).
 	{"id": &"prop_broken_cart", "name": "Broken Cart", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Broken Cart.glb", "model_height": 2.2},
 	{"id": &"prop_compass", "name": "Compass", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Compass.glb", "model_height": 0.4},

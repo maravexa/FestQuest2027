@@ -33,3 +33,12 @@ func _generate_pieces(rng: RandomNumberGenerator, stage: int) -> Array[HarvestPi
 
 func _build_prompt() -> String:
 	return "[E] Harvest Twig (%d left)" % get_remaining_pieces()
+
+
+# Bushes are soft — a couple of hits clears one. The default combat-destroy (harvest-all) applies.
+func _combat_base_hp() -> int:
+	return 3
+
+
+func _combat_bar_height() -> float:
+	return 1.3

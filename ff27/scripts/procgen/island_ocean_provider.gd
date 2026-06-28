@@ -34,10 +34,11 @@ const SEA_LEVEL: float = 0.0
 ##     space (height vs thresholds), dropping VSCALE flattens the rendered relief WITHOUT shifting any
 ##     biome border — the cheapest "keep the geometry, just flatten it" knob.
 ## Structures/ships/player are world-sized and deliberately do NOT scale with either knob.
-## ISLAND_SCALE tripled (0.5→1.5) so the island is realistically sized vs the character; that alone makes
-## every slope ~3× gentler, so VSCALE is back up (0.52→0.75) to keep a real volcano peak + rolling relief
-## without re-introducing the old "too steep" problem (net slope is still about half the first pass).
-const ISLAND_SCALE: float = 1.5
+## ISLAND_SCALE was 1.5 (tripled from the first pass for a realistic character-relative size); it is now
+## HALVED to 0.75 so the main island is half as wide. VSCALE (0.75) keeps a real volcano peak + rolling
+## relief; structures/ships/player stay world-sized (placement flows through _seated, so they re-seat on
+## the smaller island). The Map Maker Size presets (IslandGenConfig._SIZE_SCALE) were halved to match.
+const ISLAND_SCALE: float = 0.75
 const ISLAND_VSCALE: float = 0.75
 
 # ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
@@ -76,6 +77,14 @@ const FEATURE_R: float = 124.0       # falloff radius of each middle-ring featur
 const HILLS_AMP: float = 16.0        # rolling-hill noise amplitude (smoothed down for the play scale)
 const FORT_RISE: float = 16.0        # the fort sits on a low raised platform
 const LAGOON_DEPTH: float = 68.0     # carves the middle-ring lagoon basin below sea level so it floods
+
+# ── North-half lowland (CIRCLE template): the northern half (design z > 0) is flattened into a gentle
+# beach + grass coastal plain, so the volcano/hills/fort relief leans into the SOUTH half. The height
+# blend is smooth across the equator (z = 0) so there is no seam; the biome border is sharp at z = 0. ─
+const NORTH_BLEND_Z: float = 90.0    # half-width (design units) of the smooth equator transition band
+const NORTH_GRASS_H: float = 30.0    # the inland grass-plain height (well below the BIO_FOREST_TOP hills line)
+const NORTH_INNER_R: float = 150.0   # radius (design) by which the inland grass plain reaches full height
+const NORTH_HILLS_AMP: float = 7.0   # gentle rolling on the grass plain (smooth; faded out on the beach rim)
 
 # ── Seafloor: a SMOOTH, gently-sloping bed (the radial depth gradient) with only minor broad
 # distortion — the dramatic variation comes from the scattered rises below, not a noisy sandy floor. ─
@@ -304,17 +313,22 @@ static func _height_design(seed_value: int, x: float, z: float) -> float:
 ## The central island height (inside the coast), per the active TEMPLATE, scaled by the peak preset
 ## (taller / gentler relief — and proportionally deeper basins, which floods them the same).
 static func _land_height(seed_value: int, x: float, z: float, r: float) -> float:
-	var h: float
 	if _template == TEMPLATE_CRIMSON:
-		h = _crimson_land_height(x, z, r)
-	else:
-		# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
-		h = _radial_height(r)
-		if r < CRATER_R:
-			var u: float = r / CRATER_R
-			h -= CRATER_DEPTH * (1.0 - u * u)
-		h += _feature_relief(seed_value, x, z)
-	return h * _peak_scale()
+		return _crimson_land_height(x, z, r) * _peak_scale()
+	# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
+	var h: float = _radial_height(r)
+	if r < CRATER_R:
+		var u: float = r / CRATER_R
+		h -= CRATER_DEPTH * (1.0 - u * u)
+	h += _feature_relief(seed_value, x, z)
+	h *= _peak_scale()
+	# North half (design z > 0): blend the volcano/hills/fort relief down into a gentle beach + grass
+	# coastal plain, so the island's high ground leans into the SOUTH half. The lowland is peak-preset
+	# independent (added AFTER peak scaling) so even a "Towering" island stays beach/grass up north.
+	var nf: float = _north_factor(z)
+	if nf > 0.0:
+		h = lerpf(h, _north_lowland_height(x, z, r), nf)
+	return h
 
 
 ## The biome at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position (biomes carry
@@ -351,6 +365,11 @@ static func _biome_design(seed_value: int, x: float, z: float) -> int:
 static func _land_biome(seed_value: int, x: float, z: float, r: float) -> int:
 	if _template == TEMPLATE_CRIMSON:
 		return _crimson_land_biome(seed_value, x, z, r)
+	# North half (design z > 0): the flattened lowland reads as BEACH on the shore rim and GRASS inland —
+	# no volcano/hills/fort/lagoon up north. Sharp border at the equator (z = 0); the height field is still
+	# seamless across it (see _land_height), matching the engine's single-owner ring/arc colour borders.
+	if _north_factor(z) >= 0.5:
+		return _north_lowland_biome(seed_value, x, z)
 	# CIRCLE_ISLAND: volcano centre, seed-rotated middle ring (hills/fort/lagoon), beach perimeter.
 	if r <= R_VOLCANO:
 		return ZoneData.Territory.VOLCANO
@@ -361,6 +380,31 @@ static func _land_biome(seed_value: int, x: float, z: float, r: float) -> int:
 			_: return ZoneData.Territory.LAGOON
 	if _in_docks_arc(seed_value, x, z):
 		return ZoneData.Territory.DOCKS
+	return ZoneData.Territory.BEACH
+
+
+# ── North-half lowland (CIRCLE template) ──────────────────────────────────────────────────────────
+
+## The north-half blend factor at design z: 0 in the south (full template relief) → 1 in the north
+## (full lowland), smooth across a band centred on the equator (z = 0) so the terrain has no seam.
+static func _north_factor(z: float) -> float:
+	return smoothstep(-NORTH_BLEND_Z, NORTH_BLEND_Z, z)
+
+
+## The northern lowland height at (x, z): 0 at the coast easing up to a low grass plateau inland (the
+## outer ramp IS the beach rim), plus gentle rolling. Peak-preset independent — a fixed gentle north.
+static func _north_lowland_height(x: float, z: float, r: float) -> float:
+	var t: float = clampf((R_COAST - r) / (R_COAST - NORTH_INNER_R), 0.0, 1.0)
+	var base: float = NORTH_GRASS_H * smoothstep(0.0, 1.0, t)
+	base += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * NORTH_HILLS_AMP * t
+	return base
+
+
+## The northern lowland biome: BEACH on the low shore rim, GRASS on the plain inland — classified by the
+## (already-flattened) design height so it tracks _north_lowland_height. Beach and grass only, no relief.
+static func _north_lowland_biome(seed_value: int, x: float, z: float) -> int:
+	if _height_design(seed_value, x, z) >= SEA_LEVEL + BIO_BEACH_TOP:
+		return ZoneData.Territory.GRASS
 	return ZoneData.Territory.BEACH
 
 

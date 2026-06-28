@@ -35,6 +35,15 @@ func _exit_tree() -> void:
 		MapContext.instance.clear_active_map(self)
 
 
+## True once this map's own content (landmarks it builds across frames, its ocean's first depth
+## bake, etc.) is in place and the veil may lift. The base map builds nothing deferred, so it is
+## ready immediately; maps that spread their landmark build over frames (e.g. IslandMap) override
+## this and report false until that build finishes. Polled by MapRouter._is_world_showable()
+## alongside WorldBuilder.is_world_built() / ChunkManager.is_preload_ready().
+func is_content_ready() -> bool:
+	return true
+
+
 ## World transform for a named spawn point (a child of SpawnPoints), or the default spawn
 ## when the name is empty or not found. Used by the map router to seat the player on arrival.
 ## Hand-placed SpawnMarkers (build mode's Travel tab) are checked after the authored

@@ -13,10 +13,11 @@
 ## hides the pop), and one terrain mesh + one collision body per chunk. Render distance and
 ## the preload-ring radius are read live from VideoSettings. One terrain chunk is built per
 ## frame; the much larger scatter is spread across frames (time-boxed by SCATTER_BUDGET_MS) so
-## streaming a chunk in no longer hitches. Only the SPAWN chunk (0,0) is built synchronously in _ready (so the
-## player never falls through on arrival); the rest of the preload ring streams on the STREAMING
-## lane behind the loading veil — MapRouter.await_map_ready() holds the veil until is_preload_ready(),
-## so the spinner animates instead of the old ~25-chunk main-thread freeze.
+## streaming a chunk in no longer hitches. The ENTIRE preload ring — the spawn chunk included —
+## streams on the STREAMING lane behind the loading veil (the spawn chunk is ordered first, distance
+## 0). MapRouter.await_map_ready() holds the veil AND the player's frozen input until is_preload_ready()
+## (which requires the spawn chunk), so nothing builds on the main thread at load and the spinner
+## animates throughout, instead of the old per-chunk synchronous main-thread freeze.
 ##
 ## v1 limitations (by design, documented in docs/FESTQUEST_2027.md): chunks regenerate
 ## on revisit — harvested objects, build placements and runtime growth are not
@@ -185,29 +186,25 @@ func _ready() -> void:
 	# react to live changes from the Video panel.
 	_chunk_res = _density_chunk_res()
 	VideoSettings.changed.connect(_on_video_setting_changed)
-	# Warm the procgen caches (BiomeMap noise/roster) on the main thread BEFORE any streaming worker
-	# reads them — from here the workers only ever read the warm caches (ChunkScatter's lazy cache is
-	# likewise warmed by the synchronous spawn-chunk build below).
+	# Warm the BiomeMap noise/roster cache on the main thread BEFORE any streaming worker reads it —
+	# from here the workers only ever read the warm cache. (ChunkScatter's lazy patch-noise cache is
+	# Mutex-guarded, so the concurrent workers warm it safely without a synchronous prewarm here.)
 	BiomeMap.prewarm(seed_value)
 	# Radius is the player's Chunk Preload setting, capped to the render distance.
 	var radius: int = mini(_preload_radius(), _load_radius())
-	# Build ONLY the spawn chunk synchronously, so the player has ground + collision underfoot the
-	# instant the map enters the tree. This is one cheap chunk, not the whole ring. Its scatter is
-	# enqueued (not drained here) and streams over frames like any other chunk's. The spawn chunk is
-	# the origin on the infinite map; on the island it is the dock chunk (the spawn is offset there).
+	# Queue the WHOLE preload ring — the spawn chunk included — onto JobSystem's STREAMING lane,
+	# nearest-first from the spawn chunk (its own centre distance is 0, so it finalizes first). The
+	# ring builds over the coming frames via _on_chunk_ready while the loading veil's spinner keeps
+	# animating, instead of the old per-chunk synchronous main-thread freeze. The player is held frozen
+	# at the spawn until MapRouter.await_map_ready() sees is_preload_ready() (which requires the spawn
+	# chunk too), so streaming the spawn chunk can't let the player fall through on arrival. The spawn
+	# chunk is the origin on the infinite map; on the island it is the dock chunk (the spawn is offset).
 	var spawn_coords: Vector2i = spawn_chunk
 	var spawn_center: Vector2 = (Vector2(spawn_coords) + Vector2(0.5, 0.5)) * CHUNK_SIZE
 	_preload_ring.clear()
-	_preload_ring[spawn_coords] = true
-	_finalize_chunk(spawn_coords, _compute_chunk_data(spawn_coords))
-	# Queue the rest of the preload ring onto JobSystem's STREAMING lane (nearest-first from the spawn
-	# chunk). They finalize over the coming frames via _on_chunk_ready while the loading veil spins;
-	# MapRouter.await_map_ready() holds the veil + the player's frozen input until is_preload_ready().
 	for cz in range(spawn_coords.y - radius, spawn_coords.y + radius + 1):
 		for cx in range(spawn_coords.x - radius, spawn_coords.x + radius + 1):
 			var coords: Vector2i = Vector2i(cx, cz)
-			if coords == spawn_coords:
-				continue
 			_preload_ring[coords] = true
 			_inflight[coords] = true
 			JobSystem.submit_streaming(_compute_chunk_data.bind(coords), _on_chunk_ready,

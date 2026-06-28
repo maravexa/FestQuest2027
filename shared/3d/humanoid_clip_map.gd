@@ -73,6 +73,25 @@ const PUNCH_CROSS: StringName = &"punch_cross"
 const MELEE_HOOK: StringName = &"melee_hook"
 const MELEE_HOOK_REC: StringName = &"melee_hook_rec"
 const HIT_CHEST: StringName = &"hit_chest"
+# Sword combo (RPG-style A → B → C chain) + the held shield-block stance. These resolve to the
+# Quaternius "Universal Animation Library" UAL2 clips the UE-Mannequin characters carry
+# (`Sword_Regular_A/B/C` with `Sword_Regular_A_Rec`/`_B_Rec` recoveries, `Idle_Shield_Loop`). A rig
+# without them degrades cleanly: each combo hit falls back to the generic ATTACK clip, the recoveries
+# simply hold the pose, and the block stance falls back to IDLE.
+const SWORD_A: StringName = &"sword_a"
+const SWORD_B: StringName = &"sword_b"
+const SWORD_C: StringName = &"sword_c"
+const SWORD_A_REC: StringName = &"sword_a_rec"
+const SWORD_B_REC: StringName = &"sword_b_rec"
+const BLOCK_IDLE: StringName = &"block_idle"
+# Staff-spell channel animation set (UAL1 `Spell_Simple_*`). A cast plays ENTER (wind-up one-shot) →
+# SPELL_CHARGE (the held idle loop) → CAST (`Spell_Simple_Shoot`, the existing state) on fire, or
+# SPELL_EXIT (lower the hand) when the charge is cancelled. ENTER / EXIT have no fallback: a rig
+# without them simply skips that beat (goes straight to the loop / nothing). SPELL_CHARGE falls back to
+# a plain IDLE while charging.
+const SPELL_CHARGE: StringName = &"spell_charge"
+const SPELL_ENTER: StringName = &"spell_enter"
+const SPELL_EXIT: StringName = &"spell_exit"
 
 ## All logical states, in a stable order — used by the animator to build its resolved table.
 const ALL_STATES: Array[StringName] = [
@@ -82,6 +101,8 @@ const ALL_STATES: Array[StringName] = [
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
 	THROW, CHOP, GATHER, BUILD, CARRY,
 	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST,
+	SWORD_A, SWORD_B, SWORD_C, SWORD_A_REC, SWORD_B_REC, BLOCK_IDLE,
+	SPELL_CHARGE, SPELL_ENTER, SPELL_EXIT,
 ]
 
 ## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
@@ -144,6 +165,18 @@ const _CANDIDATES: Dictionary = {
 	&"melee_hook":     ["melee hook", "melee_hook", "hook punch", "hook"],
 	&"melee_hook_rec": ["melee hook rec", "melee_hook_rec", "melee hook recovery", "hook recovery", "hook rec"],
 	&"hit_chest":      ["hit chest", "hit_chest", "hitchest", "chest hit"],
+	# Sword combo chain (UAL2 "Sword_Regular_*") + the shield-block idle stance ("Idle_Shield_Loop").
+	# The exact base-name pass pins each combo clip before any substring match (so "sword_regular_c"
+	# never grabs "Sword_Regular_Combo").
+	&"sword_a":        ["sword_regular_a", "sword_slash_a", "sword_combo_a"],
+	&"sword_b":        ["sword_regular_b", "sword_slash_b", "sword_combo_b"],
+	&"sword_c":        ["sword_regular_c", "sword_slash_c", "sword_combo_c"],
+	&"sword_a_rec":    ["sword_regular_a_rec", "sword_slash_a_rec", "sword_a_recovery"],
+	&"sword_b_rec":    ["sword_regular_b_rec", "sword_slash_b_rec", "sword_b_recovery"],
+	&"block_idle":     ["idle_shield_loop", "idle_shield", "shield_idle", "block_idle", "guard_idle"],
+	&"spell_charge":   ["spell_simple_idle_loop", "spell_idle_loop", "spell_charge", "cast_loop", "channel"],
+	&"spell_enter":    ["spell_simple_enter", "spell_enter", "cast_enter", "cast_start"],
+	&"spell_exit":     ["spell_simple_exit", "spell_exit", "cast_exit", "cast_end"],
 }
 
 ## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
@@ -175,6 +208,14 @@ const _FALLBACK: Dictionary = {
 	&"punch_cross": &"attack_2",
 	&"melee_hook": &"attack_2",
 	&"hit_chest": &"hit",
+	# Each sword-combo hit degrades to the generic ATTACK clip on a rig without the combo pack; the
+	# block stance degrades to a plain IDLE. The _Rec recoveries deliberately have NO fallback (like
+	# melee_hook_rec): a rig without them just holds while the swing's own timer paces the recovery.
+	&"sword_a": &"attack",
+	&"sword_b": &"attack",
+	&"sword_c": &"attack",
+	&"block_idle": &"idle",
+	&"spell_charge": &"idle",
 	# melee_hook_rec deliberately has NO fallback (like jump / fall / roll): a rig without a recovery
 	# clip just holds its pose while the fighter's own phase timer paces the recovery beat.
 	# jump / fall / land / roll / hit / death / wave / interact / chop / gather / build deliberately

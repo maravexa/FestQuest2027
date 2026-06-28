@@ -86,6 +86,8 @@ func save_game(slot: String) -> bool:
 	}
 
 	save_data["inventory"] = _save_inventory()
+	# Favorited item ids (quick-equip list) — its own key, since _save_inventory only stores the counts.
+	save_data["favorites"] = InventoryManager.get_favorites()
 	save_data["player"] = _save_player()
 	save_data["zone_manager"] = _save_zone_manager()
 	save_data["day_night"] = _save_day_night()
@@ -170,6 +172,9 @@ func load_game(slot: String) -> bool:
 
 	if "inventory" in save_data:
 		_load_inventory(save_data.inventory)
+	# Favorites are restored AFTER the inventory (whose load clears them) so the saved list survives.
+	if "favorites" in save_data:
+		InventoryManager.set_favorites(save_data.favorites)
 
 	# Restore chunk interaction deltas BEFORE the deferred map switch, so the infinite map's
 	# chunks skip the removed scatter rows the first time they build.

@@ -28,6 +28,9 @@ const IMPACT_DOT: float = 0.3
 ## Upright rotation captured at spawn, so STANDING/DEPLETED restore the authored pose (not bare
 ## identity) and the fall is applied relative to it.
 var _upright_quat: Quaternion = Quaternion.IDENTITY
+## Set when combat damage fells a STANDING tree: once the fall tween lands (_on_felled), strip all
+## pieces at once so an attack-fell yields the whole tree's wood (vs the per-[E] piece harvest).
+var _strip_after_fell: bool = false
 
 
 func _ready() -> void:
@@ -167,6 +170,31 @@ func _on_felled() -> void:
 	_refresh_lod()
 	_refresh_prompt()
 	_request_auto_save()
+	# Combat fell: the tree was chopped down by an attack — strip all its wood now that it has landed.
+	if _strip_after_fell:
+		_strip_after_fell = false
+		_harvest_all()
+
+
+# ── Combat harvest (attack to chop) ──────────────────────────────────────────
+
+## Trees are tougher than bushes and their pieces only harvest once felled, so a combat kill FELLS
+## first (the tween) and strips the wood on landing (see _on_felled). An already-felled tree just
+## strips immediately.
+func _combat_destroy() -> void:
+	if data.tree_state == TreeState.STANDING:
+		_strip_after_fell = true
+		fell_tree()
+	else:
+		_harvest_all()
+
+
+func _combat_base_hp() -> int:
+	return 8
+
+
+func _combat_bar_height() -> float:
+	return 4.5
 
 
 ## Snaps off a deterministic 40–60% of the branches on the falling side, dropping them at once.

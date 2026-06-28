@@ -27,6 +27,23 @@ var _mat: ShaderMaterial = null
 var _depth_tex: ImageTexture = null
 var _region_center: Vector2 = Vector2(INF, INF)
 
+## The depth field is baked INCREMENTALLY across frames under a per-frame wall-clock budget, instead
+## of one synchronous depth_tex_size² (e.g. 128² = 16,384) sample loop. That loop froze a whole frame
+## on map entry — and the loading veil's spinner along with it; spreading it keeps every frame bounded
+## so the spinner animates throughout the load (and a mid-gameplay recentre never hitches either). The
+## bake is kept on the MAIN THREAD rather than offloaded to JobSystem because it samples the live
+## terrain node, which a worker could touch after a map swap has begun freeing it (finite maps carry an
+## OceanRenderer but no ChunkManager to drain the streaming lane on teardown). A bake writes into a
+## working image and only swaps in the live depth texture + region centre when it COMPLETES, so an
+## in-flight recentre never blanks the water. has_baked() reports the first completion.
+const BAKE_BUDGET_MS: float = 2.0
+var _baked: bool = false               # true once the first full depth field has been committed
+var _baking: bool = false              # true while a bake is stepping across frames
+var _bake_center: Vector2 = Vector2.ZERO
+var _bake_img: Image = null
+var _bake_row: int = 0
+var _bake_n: int = 0
+
 
 func _ready() -> void:
 	if config == null:
@@ -64,9 +81,13 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_to_group(ProfilerGroups.TERRAIN)
 
+	# Show a neutral all-deep depth until the first real field bakes in (over the next frames), so the
+	# shader samples a valid texture (open water) rather than an unset one. The plane is behind the
+	# loading veil meanwhile; the bake is started here and stepped in _process.
+	_install_placeholder_depth()
 	var start: Vector2 = _player_xz()
 	global_position = Vector3(start.x, config.sea_level, start.y)
-	_bake_depth(_snapped(start))
+	_begin_bake(_snapped(start))
 
 
 func _process(_delta: float) -> void:
@@ -74,10 +95,13 @@ func _process(_delta: float) -> void:
 	# Follow the player continuously — waves use WORLD coordinates in the shader, so the swell never
 	# swims as the plane slides under the camera.
 	global_position = Vector3(p.x, config.sea_level, p.y)
-	# Re-bake the depth field only when the player crosses the coarse grid.
-	var snapped: Vector2 = _snapped(p)
-	if snapped.distance_to(_region_center) > 0.5:
-		_bake_depth(snapped)
+	# Step an in-progress bake a budget's worth, or start a fresh one when the player has crossed the
+	# coarse depth grid. Only one bake runs at a time; the live texture + region stay put until it
+	# finishes, so a mid-gameplay recentre never blanks the water.
+	if _baking:
+		_step_bake()
+	elif _snapped(p).distance_to(_region_center) > 0.5:
+		_begin_bake(_snapped(p))
 	# Live wave clock + rogue swell.
 	_mat.set_shader_parameter("wave_time", OceanState.time)
 	var rogue: Dictionary = OceanState.current_rogue()
@@ -101,28 +125,65 @@ func _snapped(p: Vector2) -> Vector2:
 	return Vector2(roundf(p.x / DEPTH_RECENTER) * DEPTH_RECENTER, roundf(p.y / DEPTH_RECENTER) * DEPTH_RECENTER)
 
 
-## Bakes the water-column depth (sea_level − ground) over the plane_extent square centred on `center`
-## into the depth texture the shader reads. Synchronous but rare (only on a coarse-grid recentre) and
-## modest (depth_tex_size² pure height samples), so it never hitches in practice.
-func _bake_depth(center: Vector2) -> void:
-	var n: int = maxi(2, config.depth_tex_size)
+## True once the first full depth field has been baked + committed. A map that adds an OceanRenderer
+## during a veiled load (e.g. IslandMap) gates its is_content_ready() on this so the veil doesn't lift
+## onto un-tinted (placeholder-deep) water.
+func has_baked() -> bool:
+	return _baked
+
+
+## Installs a 1×1 all-deep depth texture, shown until the first real bake completes so the shader
+## always samples a valid texture (deep water everywhere) instead of an unset one.
+func _install_placeholder_depth() -> void:
+	var img: Image = Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	img.set_pixel(0, 0, Color(1.0, 0.0, 0.0, 1.0))   # R=1 → maximally deep
+	_depth_tex = ImageTexture.create_from_image(img)
+	_mat.set_shader_parameter("depth_tex", _depth_tex)
+	_mat.set_shader_parameter("region_center", Vector2.ZERO)
+
+
+## Starts an incremental bake of the water-column depth (sea_level − ground) over the plane_extent
+## square centred on `center`, into a fresh working image. Stepped to completion by _step_bake over
+## the next frames; the live texture is untouched until then.
+func _begin_bake(center: Vector2) -> void:
+	_bake_n = maxi(2, config.depth_tex_size)
+	_bake_center = center
+	_bake_img = Image.create(_bake_n, _bake_n, false, Image.FORMAT_RGBA8)
+	_bake_row = 0
+	_baking = true
+
+
+## Processes rows of the in-progress bake until this frame's BAKE_BUDGET_MS is spent, resuming where it
+## left off next frame. When the last row is done it commits the working image as the live depth field
+## (creating the texture on the first bake — replacing the placeholder — and updating it in place after).
+func _step_bake() -> void:
+	var n: int = _bake_n
 	var terrain: TerrainGenerator = MapContext.instance.terrain if MapContext.instance else null
-	var img: Image = Image.create(n, n, false, Image.FORMAT_RGBA8)
 	var ext: float = config.plane_extent
 	var enc: float = maxf(config.depth_encode_range, 1.0)
-	for j in range(n):
-		var wz: float = center.y + (float(j) / float(n - 1) - 0.5) * ext
+	var start_us: int = Time.get_ticks_usec()
+	while _bake_row < n:
+		var j: int = _bake_row
+		_bake_row += 1
+		var wz: float = _bake_center.y + (float(j) / float(n - 1) - 0.5) * ext
 		for i in range(n):
-			var wx: float = center.x + (float(i) / float(n - 1) - 0.5) * ext
+			var wx: float = _bake_center.x + (float(i) / float(n - 1) - 0.5) * ext
 			var ground: float = terrain.get_height_at(wx, wz) if terrain != null else -1.0e9
 			# Encode depth into the R channel: depth/(2*enc)+0.5 → 0.5 is the waterline, >0.5 water,
 			# <0.5 land. Clamped to [0,1] (out-of-range deeps/highs are cosmetic). Decoded in the shader.
 			var r: float = clampf((config.sea_level - ground) / (2.0 * enc) + 0.5, 0.0, 1.0)
-			img.set_pixel(i, j, Color(r, 0.0, 0.0, 1.0))
-	if _depth_tex == null:
-		_depth_tex = ImageTexture.create_from_image(img)
+			_bake_img.set_pixel(i, j, Color(r, 0.0, 0.0, 1.0))
+		# Time-box: stop once this frame's budget is spent; resume the remaining rows next frame.
+		if float(Time.get_ticks_usec() - start_us) / 1000.0 >= BAKE_BUDGET_MS:
+			return
+	# Done — commit the freshly baked field as the live depth texture.
+	if not _baked:
+		_depth_tex = ImageTexture.create_from_image(_bake_img)   # replaces the placeholder
 	else:
-		_depth_tex.update(img)
+		_depth_tex.update(_bake_img)
 	_mat.set_shader_parameter("depth_tex", _depth_tex)
-	_mat.set_shader_parameter("region_center", center)
-	_region_center = center
+	_mat.set_shader_parameter("region_center", _bake_center)
+	_region_center = _bake_center
+	_bake_img = null
+	_baking = false
+	_baked = true

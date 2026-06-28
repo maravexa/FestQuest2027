@@ -31,7 +31,9 @@ const JUMP_VELOCITY: float = 7.2
 const SPRINT_STAMINA_DRAIN: float = 22.0       # stamina/sec while sprinting on foot
 const MOUNT_SPRINT_STAMINA_DRAIN: float = 20.0 # stamina/sec while the horse gallops (rider's pool)
 const JUMP_STAMINA_COST: int = 15              # stamina per jump
-const SPELL_MAGIC_COST: int = 20               # magic per spell cast (stub effect, expanded later)
+## Eased per-second rate the shared upper-body stance overlay (shield block / spell charge) blends its
+## influence in and out — see _update_stance / UpperBodyStance.
+const STANCE_BLEND_SPEED: float = 8.0
 
 # Boating — a water-borne mount (see Boat). The boat owns the body in its own movement mode (like
 # swim / fly): camera-relative sailing across the water surface at BOAT_SPEED (BOAT_SPRINT_MULT× while
@@ -43,11 +45,9 @@ const BOAT_SPRINT_MULT: float = 1.8
 const BOAT_SPRINT_STAMINA_DRAIN: float = 16.0  # stamina/sec while sprint-sailing (rider's pool)
 const BOAT_MIN_DEPTH: float = 1.2              # min water depth the boat needs to float over
 
-# Crouch — half height, half speed. The model is squashed to CROUCH_MODEL_SCALE and dropped by
-# CROUCH_MODEL_DROP so the feet stay on the ground rather than lifting toward the squash pivot.
+# Crouch — half speed + the crouch animation. The model is NOT squashed/dropped (the rig has a real
+# crouch clip), so no crouch_node is handed to the motor — see _setup_motor.
 const CROUCH_SPEED_MULT: float = 0.5
-const CROUCH_MODEL_SCALE: float = 0.5
-const CROUCH_MODEL_DROP: float = -0.3
 
 # Dodge roll — a quick grounded evade in the input/facing direction. While rolling, horizontal
 # movement is locked to the roll direction and the animator holds the roll clip. Costs stamina, so it
@@ -82,6 +82,27 @@ const CAMERA_DISTANCE_MAX: float = 48.0     # furthest zoom — wide overhead / 
 const CAMERA_ZOOM_STEP: float = 2.5         # meters per scroll tick (covers the wider range)
 const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
+const CAMERA_COLLISION_MASK: int = 1 << 0   # spring-arm collides with the world/terrain layer (1)
+const CAMERA_COLLISION_MARGIN: float = 0.3  # keep the camera this far off the surface it would hit
+# Sprint FOV kick: the camera FOV eases up by this much while sprinting for a sense of speed.
+const CAMERA_FOV_BASE: float = 65.0
+const CAMERA_FOV_SPRINT: float = 74.0
+const CAMERA_FOV_LERP: float = 6.0
+# Landing recovery: a touchdown faster than this (downward, m/s) plays the LAND clip for a brief beat.
+const LAND_HARD_VY: float = -7.0
+const LAND_RECOVERY: float = 0.15
+# Lock-on (middle mouse): hold the camera + body facing on the nearest damageable so the player strafes
+# around it. LOCK_ON_RANGE acquires/keeps a target; the camera eases to keep it framed.
+const LOCK_ON_RANGE: float = 18.0
+const LOCK_ON_LERP: float = 8.0
+const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3 (matches OverworldMelee / TargetDummy)
+# Mantle / vault: jump while pressed against a waist-to-chest-high ledge to climb up onto it. The body
+# is lerped along a validated (clear) path, so it briefly bypasses move_and_slide.
+const MANTLE_REACH: float = 0.9       # how far ahead a wall must be to mantle
+const MANTLE_MIN_HEIGHT: float = 0.6  # ledge rise above the feet must be at least this
+const MANTLE_MAX_HEIGHT: float = 1.8  # …and at most this (taller = unclimbable)
+const MANTLE_TIME: float = 0.35       # seconds to climb
+const MANTLE_MASK: int = 1 << 0       # world/terrain layer
 const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (camera_rotate_left/right actions)
 
 # RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
@@ -142,6 +163,13 @@ const SWIM_DRAIN_PER_SEC: float = 12.0
 
 enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 
+## High-level movement state, classified each query from the mode flags below. Exposed (movement_state)
+## so the HUD / debug / external systems can ask what the player is doing without reaching into private
+## flags. NOTE: a full explicit state-machine REWRITE of _physics_process was intentionally deferred —
+## the existing chain drives many working modes (swim/boat/horse/fly/build/stance/lock-on/mantle) that
+## can't be regression-tested without the engine; this classifier is the safe consolidation for now.
+enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, LOCKED_ON, STANCE, BUILD }
+
 var _input_enabled: bool = true
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
@@ -171,6 +199,34 @@ var _motor: CharacterMotor = null
 # look-at + foot placement), off by default.
 var _animator: HumanoidAnimator = null
 var _ik: HumanoidIK = null
+# Shared upper-body stance overlay: holds the shield / spell pose on torso + arms while the legs keep
+# locomoting (half speed) + foot IK plants them. Driven each frame in _update_stance; used by BOTH the
+# shield block and the spell charge — "the same thing". Rebuilt with the model.
+var _stance: UpperBodyStance = null
+var _stance_clip: StringName = &""            # logical clip the stance currently holds (&"" = none)
+var _stance_forced_foot_ik: bool = false      # true while the stance turned foot IK on (to restore after)
+# Overworld melee combat: the attack FSM (punch when unarmed, sword swing when armed), driven each
+# physics frame and fed left-mouse press/release for the fast (tap) / charged (hold) attacks.
+var _melee: OverworldMelee = null
+# Overworld magical combat: active while the Mage Staff is equipped. Left-mouse is routed here instead
+# of the melee FSM — press charges a growing purple orb, release fires a spell projectile.
+var _magic: OverworldMagic = null
+# Block stance: holding right mouse raises a guard (shield-idle pose, half move speed). Damage
+# mitigation is a stub for now — the overworld player has no incoming-damage pipeline yet.
+var _blocking: bool = false
+# Favorites quick-equip popup open state. While open the cursor is freed and the rest of player input is
+# gated (set_input_enabled(false)); the OverworldHUD polls favorites_open() to show/hide the popup.
+var _favorites_open: bool = false
+# Lock-on: the damageable the camera + body are locked onto (null = free look). Set by middle-mouse.
+var _lock_target: Node3D = null
+# Mantle: while >0 the body is climbing a ledge along _mantle_from → _mantle_to (movement suspended).
+var _mantle_timer: float = 0.0
+var _mantle_from: Vector3 = Vector3.ZERO
+var _mantle_to: Vector3 = Vector3.ZERO
+# Right-mouse edge tracking: a tap while charging a spell cancels it; _rmb_ate_block latches that
+# press so the SAME hold can't then also raise a block (released only when the button comes back up).
+var _rmb_prev: bool = false
+var _rmb_ate_block: bool = false
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -210,6 +266,22 @@ func _ready() -> void:
 	_build_player_model()
 	_setup_motor()
 
+	# Melee combat module: a child node owning the attack FSM + hit detection. Created after the body
+	# is built so it can drive the freshly-made animator (refreshed on a character rebuild below).
+	_melee = OverworldMelee.new()
+	_melee.name = "OverworldMelee"
+	add_child(_melee)
+	_melee.setup(self, player_model)
+	_melee.set_animator(_animator)
+
+	# Magic combat module (Mage Staff). Same lifecycle as the melee module.
+	_magic = OverworldMagic.new()
+	_magic.name = "OverworldMagic"
+	add_child(_magic)
+	_magic.setup(self, player_model)
+	_magic.set_camera(camera)   # so casts fly toward the crosshair (up at the sky, down at the floor)
+	_magic.set_animator(_animator)
+
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
 	EquipmentMgr.loadout_changed.connect(_refresh_equipment)
@@ -233,12 +305,24 @@ func _build_player_model() -> void:
 	# Optional inverse kinematics on the real rig. Wired and reusable, but left DISABLED by default
 	# for the Compatibility / integrated-GPU budget (like sun shadows) — opt in via set_ik_enabled().
 	_ik = null
+	_stance = null
 	if _animator != null and _animator.get_skeleton() != null:
 		_ik = HumanoidIK.attach(_animator.get_skeleton())
+		# Shared upper-body hold overlay (shield block + spell charge) — attached alongside the IK rig so
+		# the legs keep their locomotion while the arms hold the pose. Reset its tracking on a rebuild.
+		_stance = UpperBodyStance.attach(_animator.get_skeleton())
+	_stance_clip = &""
+	_stance_forced_foot_ik = false
 	# Keep the motor driving the freshly-built animator (on a character rebuild the model node persists,
 	# so only the animator changes). Null before _setup_motor runs the first time (handled there).
 	if _motor != null:
 		_motor.animator = _animator
+	# Likewise keep the melee + magic modules pointed at the new animator (null on the first build,
+	# before they're created in _ready — they read _animator there).
+	if _melee != null:
+		_melee.set_animator(_animator)
+	if _magic != null:
+		_magic.set_animator(_animator)
 
 
 ## Build + configure the shared locomotion motor in MOVEMENT facing mode (the body never rotates — the
@@ -256,8 +340,6 @@ func _setup_motor() -> void:
 	_motor.jump_velocity = JUMP_VELOCITY
 	_motor.jump_stamina_cost = JUMP_STAMINA_COST
 	_motor.crouch_speed_mult = CROUCH_SPEED_MULT
-	_motor.crouch_model_scale = CROUCH_MODEL_SCALE
-	_motor.crouch_model_drop = CROUCH_MODEL_DROP
 	_motor.roll_speed = ROLL_SPEED
 	_motor.roll_duration = ROLL_DURATION
 	_motor.roll_stamina_cost = ROLL_STAMINA_COST
@@ -268,8 +350,9 @@ func _setup_motor() -> void:
 	# vitals system, leaves these hooks at their unlimited defaults).
 	_motor.get_stamina = func() -> int: return PlayerVitals.current_stamina
 	_motor.spend_stamina = func(amount: int) -> bool: return PlayerVitals.spend_stamina(amount)
-	# Facing + crouch-squash node is the PlayerModel; the CharacterBody3D (self) is the physics body.
-	_motor.setup(self, player_model, _animator, player_model)
+	# Facing node is the PlayerModel; the CharacterBody3D (self) is the physics body. No crouch node is
+	# passed (null), so crouch no longer squashes/drops the model — the crouch ANIMATION carries it.
+	_motor.setup(self, player_model, _animator, null)
 
 ## Rebuilds the player model when the chosen character changes (PlayerCharacter.selection_changed):
 ## clears the old body, builds the new one, and re-applies the worn equipment.
@@ -291,6 +374,12 @@ func _on_cosmetics_changed(id: StringName) -> void:
 
 ## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
 func _refresh_equipment() -> void:
+	# A weapon swap changes which combat mode left-mouse drives — drop any in-progress swing / charge
+	# so it can't carry across (e.g. a charging spell orb left hanging after un-equipping the staff).
+	if _melee != null:
+		_melee.cancel()
+	if _magic != null:
+		_magic.cancel()
 	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -322,7 +411,47 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
 
+	# Favorites quick-equip: Q toggles the left-side popup. Handled BEFORE the _input_enabled gate so the
+	# same key closes it again while it holds the cursor (opening it disables the rest of player input).
+	if event.is_action_pressed("toggle_favorites"):
+		set_favorites_open(not _favorites_open)
+		get_viewport().set_input_as_handled()
+		return
+	# While the popup is open, Esc closes it (instead of toggling mouse capture).
+	if _favorites_open and event.is_action_pressed("ui_cancel"):
+		set_favorites_open(false)
+		get_viewport().set_input_as_handled()
+		return
+
 	if not _input_enabled:
+		return
+
+	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE \
+			and not _build_mode and _camera_mode == CameraMode.ORBIT:
+		_toggle_lock_on()
+		get_viewport().set_input_as_handled()
+		return
+
+	# Combat on the left mouse button. With the Mage Staff equipped it casts spells (press charges a
+	# growing orb, release fires); otherwise it drives the melee FSM (tap = fast, hold = charged). The
+	# press snaps the model to face the camera so the attack lands where the player is looking. Only on
+	# foot — the recapture guard above already claimed a left-click when the cursor had escaped.
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
+			and not _build_mode and _can_attack():
+		if event.pressed:
+			_face_camera_forward()
+			if _staff_equipped():
+				_magic.on_press()
+			else:
+				_melee.on_press()
+		else:
+			if _staff_equipped():
+				_face_camera_forward()
+				_magic.on_release()
+			else:
+				_melee.on_release()
+		get_viewport().set_input_as_handled()
 		return
 
 	# Mount / dismount on the interact key. Handled here (not on the horse) so a single key press
@@ -344,13 +473,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_mount_boat(_nearby_boat)
 			get_viewport().set_input_as_handled()
 			return
-
-	# Cast a spell: spends magic (stub effect — wired in a later pass). Consumed here so the key
-	# press doesn't fall through to the camera handlers below.
-	if event.is_action_pressed("cast_spell"):
-		_try_cast_spell()
-		get_viewport().set_input_as_handled()
-		return
 
 	# Wave emote: a cosmetic one-shot, played only when on foot. The animator's action lock lets the
 	# wave finish before locomotion resumes (and a no-op when the body has no wave clip / no animator).
@@ -411,10 +533,16 @@ func _physics_process(delta: float) -> void:
 		# from the world geometry, so the player can keep walking/flying underneath it.
 		_apply_birds_eye_camera()
 	else:
-		# Zoom and pitch lerps run even when input is disabled so in-progress transitions
-		# (including the orbit ⇄ RTS mode switch) finish cleanly.
-		camera.position.z = lerpf(camera.position.z, _target_camera_distance, CAMERA_ZOOM_SMOOTH * delta)
+		# Pitch lerp first so the arm transform is current for the collision ray below. (Runs even when
+		# input is disabled so in-progress transitions — incl. the orbit ⇄ RTS switch — finish cleanly.)
 		camera_arm.rotation.x = lerp_angle(camera_arm.rotation.x, _target_camera_pitch, CAMERA_PITCH_SMOOTH * delta)
+		# Spring-arm collision: never let the camera sit further back than the first wall/terrain between
+		# it and the player. Pull IN instantly (no clipping); ease back OUT toward the wanted zoom.
+		var safe_dist: float = _camera_collision_distance()
+		if safe_dist < camera.position.z:
+			camera.position.z = safe_dist
+		else:
+			camera.position.z = lerpf(camera.position.z, safe_dist, CAMERA_ZOOM_SMOOTH * delta)
 
 	if not _input_enabled:
 		return
@@ -430,8 +558,17 @@ func _physics_process(delta: float) -> void:
 	if not _build_mode:
 		_apply_keyboard_camera_rotation(delta)
 
+	# A mantle (ledge climb) owns the body for its short duration: lerp along the validated path and
+	# skip all normal movement until it finishes.
+	if _mantle_timer > 0.0:
+		_advance_mantle(delta)
+		_drive_animator(delta)
+		return
+
 	# Build-mode free flight bypasses gravity and the grounded walk entirely.
 	if _fly_mode:
+		_cancel_attacks()
+		_set_blocking(false)
 		_process_fly(delta)
 		_drive_animator(delta)
 		return
@@ -440,6 +577,8 @@ func _physics_process(delta: float) -> void:
 	# the water surface, the hull carried under the rider. Bypasses ground physics and swimming.
 	if _mounted_boat != null:
 		if is_instance_valid(_mounted_boat):
+			_cancel_attacks()
+			_set_blocking(false)
 			_process_boat(delta)
 			_drive_animator(delta)
 			return
@@ -454,6 +593,8 @@ func _physics_process(delta: float) -> void:
 		if not _was_swimming:
 			_was_swimming = true
 			floor_snap_length = 0.0
+		_cancel_attacks()
+		_set_blocking(false)
 		_process_swim(delta)
 		_drive_animator(delta)
 		return
@@ -469,6 +610,7 @@ func _physics_process(delta: float) -> void:
 	# motor owns the roll (and spends the stamina); _roll_direction() supplies the camera-relative heading.
 	if not _motor.is_rolling() and Input.is_action_just_pressed("dodge_roll") \
 			and is_on_floor() and _mounted_horse == null and not _swimming:
+		_cancel_attacks()   # a roll cancels any in-progress swing / spell charge
 		_motor.try_roll(_roll_direction())
 
 	# Resolve the camera-relative move direction (the motor is camera-agnostic, so this stays here).
@@ -484,13 +626,67 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		move_dir = (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
+	# Right mouse: while charging a spell, a TAP cancels it (plays the spell-exit beat); otherwise it
+	# HOLDS the block guard. The just-pressed cancel latches the hold (_rmb_ate_block) so the same press
+	# can't immediately also raise a block; the latch clears when the button comes back up.
+	var rmb_down: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	var rmb_just_pressed: bool = rmb_down and not _rmb_prev
+	_rmb_prev = rmb_down
+	if not rmb_down:
+		_rmb_ate_block = false
+	if rmb_just_pressed and _magic != null and _magic.is_charging():
+		_magic.cancel(true)        # right-click cancel → play the SPELL_EXIT beat
+		_rmb_ate_block = true
+	# Block stance: holding right mouse raises a guard (shield-idle pose + half speed) when on foot and
+	# not mid-swing. Polled each frame so it tracks the held button; the loop-clip is set/cleared only
+	# on the transition (see _set_blocking).
+	_set_blocking(rmb_down and not _rmb_ate_block and _can_block())
+
 	# Hand the frame to the shared motor: it applies crouch (squash + speed), sprint (stamina-gated),
 	# crouch/wade/mount speed via the context knobs, gravity + jump, the roll, model rotation, and
 	# move_and_slide. The overworld layers the horse-seat carry + auto-center camera on top below.
 	_configure_motor_for_context()
+	# Guarding AND spell-charging are the same stance: half move speed (you can still walk, at half pace,
+	# while the upper-body overlay holds the shield / spell pose — see _update_stance).
+	var charging: bool = _magic != null and _magic.is_charging()
+	if _blocking or charging:
+		_motor.speed_mult *= 0.5
 	var want_crouch := Input.is_action_pressed("crouch") and _mounted_horse == null
 	var jump_pressed := Input.is_action_just_pressed("jump")
-	_motor.step(move_dir, Input.is_action_pressed("sprint"), want_crouch, jump_pressed, delta)
+	# Mantle: a jump pressed into a climbable ledge vaults up onto it instead of a normal hop.
+	if jump_pressed and _mounted_horse == null and is_on_floor() and _start_mantle_if_possible():
+		_drive_animator(delta)
+		return
+	# A swing roots the player: zero the move input and suppress sprint/jump so the model doesn't slide
+	# out from under the attack animation. Charging (before release) still allows movement (at half speed).
+	var attacking: bool = _melee != null and _melee.is_attacking()
+	if attacking:
+		move_dir = Vector3.ZERO
+		jump_pressed = false
+	# No sprinting or jumping while guarding or charging a spell.
+	if _blocking or charging:
+		jump_pressed = false
+	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking and not charging
+	# Lock-on: while a target is held, face it (AIM mode) so WASD strafes around it; else free movement
+	# facing. Validated here (clears when the target dies/leaves range).
+	var locked: bool = _update_lock_target()
+	if locked:
+		var ld: Vector3 = _lock_target.global_position - global_position
+		ld.y = 0.0
+		if ld.length_squared() > 0.0001:
+			_motor.facing_mode = CharacterMotor.FacingMode.AIM
+			_motor.aim_yaw = atan2(ld.x, ld.z)
+	else:
+		_motor.facing_mode = CharacterMotor.FacingMode.MOVEMENT
+	# Landing recovery: capture the pre-step fall speed + grounded state (move_and_slide zeroes velocity.y
+	# on touchdown), so we can play the LAND clip when we've just hit the ground hard.
+	var pre_fall_vy: float = velocity.y
+	var pre_on_floor: bool = is_on_floor()
+	_motor.step(move_dir, want_sprint, want_crouch, jump_pressed, delta)
+	# Sprint FOV kick (orbit only), and the hard-landing recovery clip.
+	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
+	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
+		_animator.request_action(HumanoidClipMap.LAND, LAND_RECOVERY)
 
 	# A roll owns the body for its duration — skip the auto-center + horse carry (mirrors the old
 	# early-return while the roll plays out).
@@ -499,8 +695,11 @@ func _physics_process(delta: float) -> void:
 		return
 
 	# --- Auto-center: only after sustained steady movement (reads the model yaw the motor just set) ---
-	# Skipped in RTS mode, where the camera orientation is intentionally fixed.
-	if move_dir.length_squared() > 0.0:
+	# Skipped in RTS mode, where the camera orientation is intentionally fixed. While locked on a target
+	# the camera instead eases to keep that target framed (no auto-center).
+	if locked:
+		_frame_lock_camera(delta)
+	elif move_dir.length_squared() > 0.0:
 		if _camera_mode == CameraMode.ORBIT and _mouse_cooldown <= 0.0:
 			# Check if the player's heading has been stable (not turning)
 			var yaw_rate: float = abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
@@ -520,11 +719,17 @@ func _physics_process(delta: float) -> void:
 		_steady_move_timer = 0.0
 		_auto_center_active = false
 
-	# Apply auto-center rotation separately
+	# Apply auto-center rotation separately.
+	# SPRINT-SPIN FIX: the camera gimbal looks down its −Z (Godot camera convention) while the model's
+	# visual forward is its +Z (the motor faces it via atan2(move_dir.x, move_dir.z)). So "camera behind
+	# the player, looking where the player faces" is gimbal.rotation.y == model.rotation.y + PI, NOT ==
+	# model.rotation.y. Targeting the raw model yaw made the equilibrium a π-offset limit cycle: since
+	# move_dir is derived from the gimbal, the camera and model chased each other around the circle once
+	# auto-center engaged (after ~2s of holding a sprint) — the persistent "spinning while sprinting".
 	if _auto_center_active:
 		camera_gimbal.rotation.y = lerp_angle(
 			camera_gimbal.rotation.y,
-			player_model.rotation.y,
+			player_model.rotation.y + PI,
 			AUTO_CENTER_SPEED * delta
 		)
 
@@ -536,6 +741,13 @@ func _physics_process(delta: float) -> void:
 	elif _mounted_horse != null:
 		# The horse was freed out from under us (e.g. teardown) — drop the ride cleanly.
 		_dismount()
+
+	# Advance the active combat module on the grounded path: the melee FSM (charge + swing windows +
+	# hit scans) and the magic charge/cooldown. Both are cheap no-ops when not engaged.
+	if _melee != null:
+		_melee.tick(delta)
+	if _magic != null:
+		_magic.tick(delta)
 
 	_drive_animator(delta)
 
@@ -634,6 +846,166 @@ func _apply_birds_eye_camera() -> void:
 	camera.size = _birds_eye_size
 
 
+## Manual spring-arm: the furthest the camera may sit behind the player without a wall/terrain between
+## them. Casts from the shoulder pivot to the wanted camera spot (world layer 1); on a hit, clamps to
+## just short of it. Returns the wanted zoom when the line of sight is clear.
+func _camera_collision_distance() -> float:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return _target_camera_distance
+	var arm: Transform3D = camera_arm.global_transform
+	var origin: Vector3 = arm.origin + arm.basis.x * CAMERA_SHOULDER_OFFSET
+	var desired: Vector3 = origin + arm.basis.z * _target_camera_distance   # camera sits at +Z local of the arm
+	var q := PhysicsRayQueryParameters3D.create(origin, desired, CAMERA_COLLISION_MASK)
+	q.exclude = [get_rid()]
+	var hit: Dictionary = space.intersect_ray(q)
+	if hit.is_empty():
+		return _target_camera_distance
+	return clampf(origin.distance_to(hit["position"]) - CAMERA_COLLISION_MARGIN, CAMERA_DISTANCE_MIN, _target_camera_distance)
+
+
+## Eases the camera FOV toward the sprint kick while sprinting on foot (orbit view only), back to base
+## otherwise — a subtle sense of speed.
+func _update_sprint_fov(sprinting: bool, delta: float) -> void:
+	if _camera_mode != CameraMode.ORBIT:
+		return
+	var target_fov: float = CAMERA_FOV_SPRINT if sprinting else CAMERA_FOV_BASE
+	camera.fov = lerpf(camera.fov, target_fov, CAMERA_FOV_LERP * delta)
+
+
+# ── Lock-on ───────────────────────────────────────────────────────────────────
+
+## Middle-mouse toggle: drop the current lock, or acquire the best nearby damageable.
+func _toggle_lock_on() -> void:
+	if _lock_target != null and is_instance_valid(_lock_target):
+		_clear_lock_on()
+		return
+	var t: Node3D = _find_lock_target()
+	if t != null:
+		_lock_target = t
+		_auto_center_active = false
+
+
+## Drops the lock and restores free movement-facing.
+func _clear_lock_on() -> void:
+	_lock_target = null
+	if _motor != null:
+		_motor.facing_mode = CharacterMotor.FacingMode.MOVEMENT
+
+
+## True while a valid, in-range target is held; clears (and returns false) when it dies or leaves range.
+func _update_lock_target() -> bool:
+	if _lock_target == null:
+		return false
+	if not is_instance_valid(_lock_target) \
+			or global_position.distance_to(_lock_target.global_position) > LOCK_ON_RANGE * 1.4:
+		_clear_lock_on()
+		return false
+	return true
+
+
+## The best damageable to lock onto: within LOCK_ON_RANGE, scored by how far in front of the camera it
+## is and how close. Returns null when nothing damageable is nearby.
+func _find_lock_target() -> Node3D:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var sphere := SphereShape3D.new()
+	sphere.radius = LOCK_ON_RANGE
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), global_position)
+	params.collision_mask = DAMAGEABLE_MASK
+	params.collide_with_bodies = true
+	params.collide_with_areas = false
+	var cam_fwd: Vector3 = -camera_gimbal.global_basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized()
+	var best: Node3D = null
+	var best_score: float = -1.0e20
+	for hit: Dictionary in space.intersect_shape(params, 32):
+		var col: Object = hit.get("collider")
+		if col == null or not (col is Node3D) or not col.has_method("apply_damage"):
+			continue
+		var to: Vector3 = (col as Node3D).global_position - global_position
+		to.y = 0.0
+		var dist: float = to.length()
+		if dist < 0.5:
+			continue
+		# Prefer targets in front of the camera (dot) and closer (distance penalty).
+		var score: float = cam_fwd.dot(to / dist) - dist / LOCK_ON_RANGE
+		if score > best_score:
+			best_score = score
+			best = col as Node3D
+	return best
+
+
+## Eases the camera to keep the locked target framed: the gimbal looks from the player toward the
+## target. (+PI because the camera looks down its −Z — same convention as the auto-center fix.)
+func _frame_lock_camera(delta: float) -> void:
+	if not is_instance_valid(_lock_target):
+		return
+	var to: Vector3 = _lock_target.global_position - global_position
+	to.y = 0.0
+	if to.length_squared() < 0.0001:
+		return
+	var want: float = atan2(to.x, to.z) + PI
+	camera_gimbal.rotation.y = lerp_angle(camera_gimbal.rotation.y, want, LOCK_ON_LERP * delta)
+	_auto_center_active = false
+
+
+# ── Mantle / vault ────────────────────────────────────────────────────────────
+
+## If the player faces a waist-to-chest-high ledge with clear standing room on top, begins a mantle
+## (sets _mantle_from/_mantle_to/_mantle_timer) and returns true. Three raycasts: a wall ahead, the
+## ledge top above it (within the climb height band), and headroom to stand. Returns false otherwise.
+func _start_mantle_if_possible() -> bool:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return false
+	var fwd: Vector3 = Vector3(sin(player_model.rotation.y), 0.0, cos(player_model.rotation.y))
+	var feet_y: float = global_position.y - PLAYER_FOOT_OFFSET
+	# 1) A wall directly ahead at chest height.
+	var chest: Vector3 = global_position + Vector3(0.0, 0.2, 0.0)
+	if space.intersect_ray(_ray(chest, chest + fwd * MANTLE_REACH)).is_empty():
+		return false
+	# 2) A ledge surface above-and-ahead, found by casting straight down from above the lip.
+	var probe: Vector3 = global_position + fwd * MANTLE_REACH + Vector3(0.0, MANTLE_MAX_HEIGHT + 0.3, 0.0)
+	var ledge: Dictionary = space.intersect_ray(_ray(probe, probe + Vector3(0.0, -(MANTLE_MAX_HEIGHT + 0.6), 0.0)))
+	if ledge.is_empty():
+		return false
+	var top: Vector3 = ledge["position"]
+	var rise: float = top.y - feet_y
+	if rise < MANTLE_MIN_HEIGHT or rise > MANTLE_MAX_HEIGHT:
+		return false
+	# 3) Headroom: a standing spot just past the lip must be clear.
+	var stand: Vector3 = Vector3(top.x, top.y, top.z) + fwd * 0.3
+	if not space.intersect_ray(_ray(stand + Vector3(0.0, 0.1, 0.0), stand + Vector3(0.0, 1.6, 0.0))).is_empty():
+		return false
+	_mantle_from = global_position
+	_mantle_to = stand + Vector3(0.0, PLAYER_FOOT_OFFSET, 0.0)   # body centre rests a foot-offset above the surface
+	_mantle_timer = MANTLE_TIME
+	velocity = Vector3.ZERO
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.JUMP, MANTLE_TIME)   # no dedicated mantle clip — reuse JUMP
+	return true
+
+
+## Advances an in-progress mantle: eases the body along the validated up-and-over path, then settles.
+func _advance_mantle(delta: float) -> void:
+	_mantle_timer = maxf(_mantle_timer - delta, 0.0)
+	var t: float = 1.0 - (_mantle_timer / MANTLE_TIME)
+	global_position = _mantle_from.lerp(_mantle_to, smoothstep(0.0, 1.0, t))
+	velocity = Vector3.ZERO
+
+
+## A world-layer ray query that excludes the player body. Helper for the mantle probes.
+func _ray(from: Vector3, to: Vector3) -> PhysicsRayQueryParameters3D:
+	var q := PhysicsRayQueryParameters3D.create(from, to, MANTLE_MASK)
+	q.exclude = [get_rid()]
+	return q
+
+
 ## The camera_rotate_left / camera_rotate_right actions orbit the camera left / right around the
 ## player at a steady rate while held — a keyboard alternative to mouse-look that works in both the
 ## third-person orbit and the top-down isometric (RTS) view (RTS suppresses mouse-look but still
@@ -664,19 +1036,20 @@ func _handle_build_input(event: InputEvent) -> void:
 		_toggle_fly_mode()
 		get_viewport().set_input_as_handled()
 		return
-	if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
-		# Yaw the gimbal and pitch the arm exactly as free-look would, but only while the
-		# middle button is held so plain mouse moves still aim placement.
-		camera_gimbal.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
-		camera_arm.rotation.x = clampf(
-			camera_arm.rotation.x - event.relative.y * MOUSE_SENSITIVITY,
-			deg_to_rad(CAMERA_PITCH_MIN),
-			deg_to_rad(CAMERA_PITCH_MAX)
-		)
-		# Keep the lerp target synced so the pitch doesn't spring back next frame, and
-		# defer auto-center so a deliberate look isn't dragged back while walking.
-		_target_camera_pitch = camera_arm.rotation.x
-		_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
+	if event is InputEventMouseMotion:
+		# With the cursor CAPTURED (no build menu open) mouse motion drives normal free-look, like
+		# regular play. With it FREED (a menu panel is open) the cursor is for the UI, so only look
+		# while MIDDLE is held. (BuildModeController owns the captured/free state — _sync_build_cursor.)
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+			camera_gimbal.rotation.y -= event.relative.x * MOUSE_SENSITIVITY
+			camera_arm.rotation.x = clampf(
+				camera_arm.rotation.x - event.relative.y * MOUSE_SENSITIVITY,
+				deg_to_rad(CAMERA_PITCH_MIN),
+				deg_to_rad(CAMERA_PITCH_MAX)
+			)
+			# Keep the lerp target synced so the pitch doesn't spring back next frame.
+			_target_camera_pitch = camera_arm.rotation.x
+			_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 
 ## Toggles build-mode fly: gravity is disabled and movement becomes full 3D (camera forward
@@ -708,13 +1081,178 @@ func _read_move_input() -> Vector2:
 	return input_dir.normalized()
 
 
-## Casts a spell: spends a fixed chunk of magic, fizzling (spending nothing) when the pool is too
-## low. Stub — the spell's projectile / buff effect lands in a later pass; spending magic now makes
-## the blue pool live and drives the HUD's magic bar. On a successful cast the animator plays the cast
-## gesture (no-op when the body has no animator / cast clip).
-func _try_cast_spell() -> void:
-	if PlayerVitals.spend_magic(SPELL_MAGIC_COST) and _animator != null:
-		_animator.request_action(HumanoidClipMap.CAST)
+## True when the player is in a state where a left-mouse attack (melee swing OR spell cast) is allowed:
+## on foot, not in a menu / build mode / water / flight / mount, not blocking, not mid-roll. Gates both
+## the input and the per-frame ticks.
+func _can_attack() -> bool:
+	return _input_enabled and not _build_mode and not _blocking \
+		and _mounted_horse == null and _mounted_boat == null \
+		and not _swimming and not _fly_mode \
+		and _melee != null and (_motor == null or not _motor.is_rolling())
+
+
+## True when the Mage Staff is the equipped weapon — left-mouse then casts spells instead of swinging.
+func _staff_equipped() -> bool:
+	return EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) == OverworldMagic.STAFF_ITEM \
+		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) == OverworldMagic.STAFF_ITEM
+
+
+## Faces the model toward the camera's flat forward, so an attack / spell lands where the player looks.
+func _face_camera_forward() -> void:
+	player_model.rotation.y = _camera_flat_yaw()
+
+
+## The yaw (model rotation.y) that faces the camera's flat forward direction; the current model yaw when
+## the camera has no usable horizontal forward. Shared by _face_camera_forward and the stance strafe-lock.
+func _camera_flat_yaw() -> float:
+	var fwd: Vector3 = -camera_gimbal.global_basis.z
+	fwd.y = 0.0
+	if fwd.length_squared() > 0.001:
+		return atan2(fwd.x, fwd.z)
+	return player_model.rotation.y
+
+
+## Cancels any in-progress melee swing AND spell charge (whichever combat mode is live). Called on
+## state changes that should interrupt combat: rolling, swimming, boating, flying, blocking, a weapon
+## swap, or a menu taking input.
+func _cancel_attacks() -> void:
+	if _melee != null:
+		_melee.cancel()
+	if _magic != null:
+		_magic.cancel()
+
+
+## True when the player may raise a block: on foot, not in a menu / build / water / flight / mount,
+## not mid-roll, and not mid-swing (finish the swing first).
+func _can_block() -> bool:
+	return _input_enabled and not _build_mode \
+		and _mounted_horse == null and _mounted_boat == null \
+		and not _swimming and not _fly_mode \
+		and _animator != null \
+		and (_melee == null or not _melee.is_attacking()) \
+		and (_motor == null or not _motor.is_rolling())
+
+
+## Enters / leaves the block stance, acting only on the transition: entering cancels any charging /
+## queued swing. The held shield POSE + half-speed leg locomotion is applied by the shared upper-body
+## stance overlay, driven each frame in _update_stance (the same path the spell charge uses).
+func _set_blocking(on: bool) -> void:
+	if on == _blocking:
+		return
+	_blocking = on
+	if on:
+		_cancel_attacks()
+
+
+## Drives the shared upper-body stance overlay every frame from the current block / charge state: it
+## holds the shield (BLOCK_IDLE) or spell-charge (SPELL_CHARGE) pose on the torso + arms while the legs
+## keep their (half-speed) locomotion, foot IK planting them. Eases influence in/out and (re)captures the
+## pose whenever the stance turns on or switches between block and charge. Called from _drive_animator so
+## it ticks on every movement path (the fade-out still runs after a forced cancel into swim/fly/etc).
+func _update_stance(delta: float) -> void:
+	if _stance == null or _animator == null:
+		return
+	var want_clip: StringName = &""
+	if _blocking:
+		want_clip = HumanoidClipMap.BLOCK_IDLE
+	elif _magic != null and _magic.is_charging():
+		want_clip = HumanoidClipMap.SPELL_CHARGE
+	if want_clip != _stance_clip:
+		_stance_clip = want_clip
+		if want_clip != &"":
+			_engage_stance(want_clip)
+		else:
+			_disengage_stance()
+	var target: float = 1.0 if _stance_clip != &"" else 0.0
+	_stance.influence = move_toward(_stance.influence, target, STANCE_BLEND_SPEED * delta)
+	if target == 0.0 and _stance.influence <= 0.001:
+		_stance.active = false
+	# Strafe lock: while the stance holds, keep the body facing the camera / aim direction so the
+	# movement keys STRAFE (side-step) instead of turning the model toward travel — you keep facing where
+	# you aim, the standard aim-strafe feel. (Runs after the motor's own rotation, overriding it.)
+	# (While locked on a target the motor's AIM facing already points the body at it — don't override.)
+	if _stance_clip != &"" and _lock_target == null:
+		player_model.rotation.y = _camera_flat_yaw()
+
+
+## Captures the held pose for `clip_state` onto the stance overlay and turns on foot IK. Falls back to a
+## full-body loop action (the old behaviour: pose only while standing still) when the rig lacks the clip.
+func _engage_stance(clip_state: StringName) -> void:
+	var captured: bool = _stance.capture(_animator.get_player(), _animator.clip_for(clip_state), 0.0)
+	_stance.active = captured
+	if captured:
+		_animator.clear_loop_action()
+		_set_stance_foot_ik(true)
+	else:
+		_animator.set_loop_action(clip_state)
+
+
+## Releases the stance: the overlay's influence eases to 0 in _update_stance (then deactivates), the
+## fallback loop action is cleared, and the stance-forced foot IK is turned back off.
+func _disengage_stance() -> void:
+	_animator.clear_loop_action()
+	_set_stance_foot_ik(false)
+
+
+## Turns foot IK on/off FOR THE STANCE only — tracked so it restores cleanly and never fights a future
+## globally-enabled IK toggle (set_ik_enabled). No-op when the body has no IK rig.
+func _set_stance_foot_ik(on: bool) -> void:
+	if _ik == null:
+		return
+	if on and not _stance_forced_foot_ik:
+		_stance_forced_foot_ik = true
+		_ik.set_foot_enabled(true)
+	elif not on and _stance_forced_foot_ik:
+		_stance_forced_foot_ik = false
+		_ik.set_foot_enabled(false)
+
+
+## The aiming reticle the HUD should show this frame (see AimCrosshair): a circle in magic mode (staff
+## equipped), a triangle in melee / combat mode, hidden outside normal on-foot orbit play.
+func aim_crosshair_mode() -> int:
+	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
+			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
+		return AimCrosshair.MODE_NONE
+	return AimCrosshair.MODE_MAGIC if _staff_equipped() else AimCrosshair.MODE_COMBAT
+
+
+## The magic cost that would be spent if the player released the cast right now (drives the HUD magic
+## bar's flash preview), or -1 when no spell is charging.
+func magic_cast_preview() -> int:
+	if _magic != null and _magic.is_charging():
+		return _magic.current_cost()
+	return -1
+
+
+## True while the player holds a block. Damage mitigation hook for a future incoming-damage pipeline.
+func is_blocking() -> bool:
+	return _blocking
+
+
+## The player's current high-level movement state (see MovementState). Classified in priority order from
+## the mode flags — the single place that names "what owns the body right now".
+func movement_state() -> int:
+	if _build_mode:
+		return MovementState.BUILD
+	if _mantle_timer > 0.0:
+		return MovementState.MANTLING
+	if _fly_mode:
+		return MovementState.FLYING
+	if _mounted_boat != null:
+		return MovementState.BOATING
+	if _swimming:
+		return MovementState.SWIMMING
+	if _mounted_horse != null:
+		return MovementState.MOUNTED
+	if _motor != null and _motor.is_rolling():
+		return MovementState.ROLLING
+	if _lock_target != null:
+		return MovementState.LOCKED_ON
+	if _blocking or (_magic != null and _magic.is_charging()):
+		return MovementState.STANCE
+	if not is_on_floor():
+		return MovementState.AIRBORNE
+	return MovementState.GROUNDED
 
 
 ## Gravity-free flight step (build mode only). Movement is relative to the full camera
@@ -768,6 +1306,9 @@ func _drive_animator(delta: float) -> void:
 	_motor.sync_animator(delta)
 	if _ik != null:
 		_ik.tick(delta)
+	# Hold the shield / spell pose on the upper body over the locomotion the motor just drove (ticked
+	# here so its fade-out still runs on the swim / fly / boat paths after a forced cancel).
+	_update_stance(delta)
 
 
 ## The horizontal direction a roll should travel: the camera-relative move input when one is held,
@@ -1141,6 +1682,29 @@ func set_input_enabled(enabled: bool) -> void:
 		PlayerVitals.set_regen_suppressed(false)
 		# Don't leave the underwater tint stuck on behind a menu.
 		_set_underwater(false, 0.0)
+		# Drop any charging / in-progress swing or spell so a menu can't strand a held attack.
+		_cancel_attacks()
+		# Drop the block stance too, so a menu can't leave the guard pose / half-speed stuck on.
+		_set_blocking(false)
+
+
+## True while the favorites quick-equip popup is open — polled by OverworldHUD to show/hide the popup.
+func favorites_open() -> bool:
+	return _favorites_open
+
+
+## Opens / closes the favorites quick-equip popup: frees the cursor + gates the rest of player input
+## while open (so the popup can be clicked and the player can't act / recapture the mouse underneath),
+## restoring captured-mouse play on close. The OverworldHUD shows the popup when favorites_open() is true.
+func set_favorites_open(open: bool) -> void:
+	if open == _favorites_open:
+		return
+	# Never open over a deeper menu / build mode that already owns input.
+	if open and (_build_mode or not _input_enabled):
+		return
+	_favorites_open = open
+	set_input_enabled(not open)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 
 
 ## Called by BuildModeController when the in-world editor is toggled. While active the

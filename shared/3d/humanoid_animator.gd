@@ -356,6 +356,11 @@ func get_player() -> AnimationPlayer:
 func has_state(state: StringName) -> bool:
 	return _clip(state) != ""
 
+## The actual AnimationPlayer clip name a logical `state` resolves to (after overrides + fallbacks), or
+## "" when the rig has none. Public so a stance overlay can SAMPLE the clip's pose (see UpperBodyStance).
+func clip_for(state: StringName) -> String:
+	return _clip(state)
+
 ## The resolved logical→clip table (copy) — handy for a debug overlay listing what mapped to what.
 func resolved_clips() -> Dictionary:
 	return _clips.duplicate()

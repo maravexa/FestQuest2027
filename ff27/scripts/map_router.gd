@@ -199,4 +199,9 @@ func _is_world_showable() -> bool:
 	var cm: ChunkManager = get_tree().get_first_node_in_group(&"chunk_manager") as ChunkManager
 	if cm != null and not cm.is_preload_ready():
 		return false
+	# The map's own deferred content (landmarks built across frames, an ocean's first depth bake) —
+	# resolved fresh from the group so it's the new map's, or absent (passes) for a map without one.
+	var map: OverworldMap = get_tree().get_first_node_in_group(&"overworld_map") as OverworldMap
+	if map != null and not map.is_content_ready():
+		return false
 	return true

@@ -528,6 +528,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
+	# Free the cursor only while a build menu panel is open; otherwise keep it captured for mouse-look.
+	# Synced every frame so all the panel toggles scattered through this file are covered in one place.
+	_sync_build_cursor()
 	# Keep the Performance tab's live readout fresh while the palette is open.
 	if _palette_layer.visible:
 		_refresh_perf_tab(delta)
@@ -1422,7 +1425,9 @@ func _toggle_build_mode() -> void:
 
 
 func _enter_build_mode() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# Start CAPTURED so the cursor drives mouse-look (placement is at screen centre); the cursor is
+	# freed only while a menu panel is open — see _sync_build_cursor (run each frame in _process).
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(true)
 	_ui_layer.visible = true
@@ -1456,7 +1461,18 @@ func _toggle_palette() -> void:
 	_palette_layer.visible = not _palette_layer.visible
 	if _palette_layer.visible and _ghost:
 		_ghost.visible = false
+	_sync_build_cursor()
 	_update_status()
+
+
+## Frees the cursor only while a build menu panel (palette or maps) is open; otherwise captures it so
+## the cursor drives mouse-look. Called each frame from _process (covers every panel toggle) and on the
+## palette toggle for immediacy. No-op when the cursor is already in the wanted mode.
+func _sync_build_cursor() -> void:
+	var menu_open: bool = _palette_layer.visible or (_maps_layer != null and _maps_layer.visible)
+	var want: int = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
+	if Input.mouse_mode != want:
+		Input.mouse_mode = want
 
 
 # ── Ghost preview ─────────────────────────────────────────────────────────────
@@ -1780,9 +1796,15 @@ func _configure_npc(inst: Node3D, entry: Dictionary) -> void:
 func _raycast_terrain(include_areas: bool = false) -> Dictionary:
 	if _camera == null:
 		return {}
-	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
-	var from: Vector3 = _camera.project_ray_origin(mouse_pos)
-	var to: Vector3 = from + _camera.project_ray_normal(mouse_pos) * 2000.0
+	# Aim from the cursor when it's free (a menu panel is open), else from screen centre — so with the
+	# cursor captured for mouse-look, placement / brushes act on a centre reticle.
+	var screen_pos: Vector2
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		screen_pos = get_viewport().get_visible_rect().size * 0.5
+	else:
+		screen_pos = get_viewport().get_mouse_position()
+	var from: Vector3 = _camera.project_ray_origin(screen_pos)
+	var to: Vector3 = from + _camera.project_ray_normal(screen_pos) * 2000.0
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = TERRAIN_MASK
 	query.collide_with_areas = include_areas
