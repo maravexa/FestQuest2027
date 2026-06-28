@@ -164,6 +164,12 @@ var _place_scale: float = 1.0
 ## Current placement yaw (radians), stepped with Z / X. Applied to the ghost preview and
 ## stamped on each placement; persists across placements so rows of props line up.
 var _place_rotation: float = 0.0
+## Snap-to-grid (Valheim-style) for placement: when on, a placed/ghosted object's XZ is rounded to
+## the _snap_grid lattice so walls and floors line up. Toggled with K; grid size stepped with , / .
+var _snap_enabled: bool = false
+var _snap_grid: float = 2.0
+const SNAP_GRID_MIN: float = 0.5
+const SNAP_GRID_MAX: float = 8.0
 ## Current brush strength multiplier (Shift+Scroll), applied to every brush's strength.
 var _strength_mult: float = 1.0
 ## The colour the eyedropper last sampled; brushed by the "Custom Color" paint swatch.
@@ -440,6 +446,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_status()
 		get_viewport().set_input_as_handled()
 		return
+
+	# Building editor: K toggles snap-to-grid, , / . shrink/grow the grid, M saves the current hand-
+	# placed objects as a reusable structure (BuildingDefinition → res://ff27/data/buildings/).
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed \
+			and not _palette_layer.visible:
+		if event.keycode == KEY_K:
+			_snap_enabled = not _snap_enabled
+			_flash_message("Snap-to-grid: %s  (grid %.1f — , / . to resize)" % ["ON" if _snap_enabled else "OFF", _snap_grid])
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_COMMA or event.keycode == KEY_PERIOD:
+			var factor: float = (1.0 / 1.5) if event.keycode == KEY_COMMA else 1.5
+			_snap_grid = clampf(_snap_grid * factor, SNAP_GRID_MIN, SNAP_GRID_MAX)
+			_flash_message("Snap grid: %.1f" % _snap_grid)
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_M:
+			_save_structure_from_placements()
+			get_viewport().set_input_as_handled()
+			return
 
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
@@ -1553,7 +1579,7 @@ func _update_ghost() -> void:
 		# Centre the brush footprint on the surface point so it straddles the ground.
 		_ghost.global_position = hit.position
 	else:
-		_anchor_to_ground(_ghost, hit.position)
+		_anchor_to_ground(_ghost, _snap_xz(hit.position))
 
 
 ## Strips collision and recolours every mesh so the instance reads as a
@@ -1620,7 +1646,7 @@ func _try_place() -> void:
 	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
-	_anchor_to_ground(inst, hit.position)
+	_anchor_to_ground(inst, _snap_xz(hit.position))
 	_push_undo({"kind": &"place", "node": inst})
 
 
@@ -2679,7 +2705,8 @@ func _update_status() -> void:
 			elif fid == &"portal_red":
 				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
 				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
-		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+		var snap_hint: String = ("Snap %.1f (K)" % _snap_grid) if _snap_enabled else "Snap off (K)"
+		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  %s  •  Place  •  M: save structure  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation))), snap_hint]
 
 
 # ── Maps panel ────────────────────────────────────────────────────────────────
@@ -3090,6 +3117,72 @@ func _collect_placements() -> Array:
 			"extra": node.get_meta(EXTRA_META, {}),
 		})
 	return out
+
+
+## Snaps a placement point's XZ to the snap grid (Y untouched — _anchor_to_ground re-seats it), so
+## walls / floors line up. A no-op when snap is off.
+func _snap_xz(p: Vector3) -> Vector3:
+	if not _snap_enabled:
+		return p
+	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
+
+
+## Flashes a transient message on the build-mode status bar, reverting to the tool's normal status
+## after a moment (mirrors the Save-button flash / harvest flash pattern).
+func _flash_message(text: String) -> void:
+	if _status_label == null:
+		return
+	_status_label.text = text
+	var timer: SceneTreeTimer = get_tree().create_timer(1.8)
+	timer.timeout.connect(_update_status)
+
+
+## Saves the current hand-placed objects as a reusable BuildingDefinition (→ BuildingLibrary), so the
+## map generator can spawn this hand-built structure as one merged, optimized object. Pieces are stored
+## RELATIVE to the structure's low corner; the saved structure gets the next free auto id (rename the
+## .tres's building_id / display_name, or set its biome_weights, to control where it spawns). Build on
+## flat ground — the structure is a rigid prefab, re-seated as a block at each spawn.
+func _save_structure_from_placements() -> void:
+	var placements: Array = _collect_placements()
+	if placements.is_empty():
+		_flash_message("Place objects first, then press M to save them as a structure")
+		return
+	# Structure origin = the min corner across all pieces (lowest + most -X/-Z), so pieces are local.
+	var origin: Vector3 = placements[0].position
+	for p: Dictionary in placements:
+		var pos: Vector3 = p.position
+		origin.x = minf(origin.x, pos.x)
+		origin.y = minf(origin.y, pos.y)
+		origin.z = minf(origin.z, pos.z)
+	var def: BuildingDefinition = BuildingDefinition.new()
+	def.building_id = _next_structure_id()
+	def.display_name = String(def.building_id)
+	for p: Dictionary in placements:
+		var piece: BuildPlacement = BuildPlacement.new()
+		piece.asset_id = p.id
+		piece.position = (p.position as Vector3) - origin
+		piece.rotation = p.rotation
+		piece.scale_mult = float(p.get("scale", 1.0))
+		piece.extra = p.get("extra", {})
+		def.pieces.append(piece)
+	def.bounds = BuildingMeshMerger.bounds_of(def)
+	var err: int = BuildingLibrary.save_building(def)
+	if err == OK:
+		BuildingRegistry.reload()
+		_flash_message("Saved structure '%s' (%d pieces) → res://ff27/data/buildings/" % [String(def.building_id), def.pieces.size()])
+	else:
+		_flash_message("Structure save failed (err %d) — res:// is read-only in exported builds" % err)
+
+
+## The next free auto structure id ("structure_1", "structure_2", …).
+func _next_structure_id() -> StringName:
+	var taken: Dictionary = {}
+	for e: Dictionary in BuildingLibrary.list_buildings():
+		taken[String(e["id"])] = true
+	var n: int = 1
+	while taken.has("structure_%d" % n):
+		n += 1
+	return StringName("structure_%d" % n)
 
 
 ## The set of removed WorldBuilder-scenery ids as a PackedInt32Array, for the .tres path.
