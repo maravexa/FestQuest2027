@@ -24,12 +24,16 @@ class_name IslandOceanProvider
 ## The island's flat sea surface (world Y). The whole ocean and the lagoon basin flood to this line.
 const SEA_LEVEL: float = 0.0
 
-## Global island size. The whole field is authored in fixed DESIGN units (every R_*/H_* constant below)
-## and rendered at this scale: public height_at/biome_at sample the design field at world/ISLAND_SCALE
-## and scale the result back, so the island shrinks/grows as ONE piece — slopes, coastline noise and
-## proportions all preserved — with no per-constant edits. 0.5 = half size. (Structures/ships/player are
-## world-sized and deliberately do NOT scale with this.)
+## Island size knobs. The whole field is authored in fixed DESIGN units (every R_*/H_* constant below);
+## public height_at samples the design field at world/ISLAND_SCALE and returns height × ISLAND_VSCALE.
+## Two decoupled knobs:
+##   • ISLAND_SCALE  — horizontal FOOTPRINT (0.5 = half as wide). Also scales the coastline-noise look.
+##   • ISLAND_VSCALE — vertical RELIEF (height + water depth). Kept higher than the footprint scale so a
+##     smaller island stays ship-navigable (deep enough cove/channel/ocean) without doubling its slopes.
+## Biomes classify in pure DESIGN space (height vs thresholds), so VSCALE never shifts biome borders.
+## Structures/ships/player are world-sized and deliberately do NOT scale with either knob.
 const ISLAND_SCALE: float = 0.5
+const ISLAND_VSCALE: float = 0.7
 
 # ── Ring radii (world units from origin). The island is ~2× the first pass; the ocean is infinite. ─
 const R_VOLCANO: float = 140.0
@@ -140,20 +144,23 @@ static func _rise_density() -> float:
 static func _portal_override() -> int:
 	return _config.portal_count if _config != null else 0
 
-# ── Crimson Cove central layout (a cove + East waterway, ringed by a land crescent) ──────────────
-const R_COVE: float = 185.0          # central cove (a water basin) radius
-const COVE_DEPTH: float = 26.0       # cove floor below sea level (it floods to a sheltered harbour)
+# ── Crimson Cove: a FLOODED-CALDERA SHIELD VOLCANO (the Bora Bora model) ─────────────────────────
+# The island is the eroded rim of a volcano whose caldera has flooded into a central lagoon (the cove).
+# A rim CREST encircles the cove — high in the West (the surviving volcano remnant), lower in the North
+# (hills) and South (fort), and breached low in the East (the waterway out to the sea). From the crest,
+# a long, concave SHIELD flank slopes gently down to the coast, flattening into a wide beach apron.
+const R_COVE: float = 185.0          # central lagoon (flooded caldera) radius
+const COVE_DEPTH: float = 26.0       # lagoon floor below sea level
 const WATERWAY_HALF: float = 160.0   # half-width of the East channel that joins the cove to the open sea (broad — >2× the original)
 const CHANNEL_DEPTH: float = 18.0    # the waterway floor below sea — kept deep enough to clear ship drafts end to end
-const CC_RING_H: float = 34.0        # base height hump of the land crescent (0 at cove + coast, peak mid)
-const CC_FEATURE_R: float = 165.0    # falloff radius of each crescent feature (volcano/hills/fort)
-const CC_VOLC_H: float = 210.0       # the West volcano's added height — the island's tallest point
-const CC_VOLC_BASE_R: float = 300.0  # the volcano's wide base radius (the foot spreads this far; summit unchanged)
-const CC_VOLC_TAPER: float = 1.6     # flank shaping (>1 flares a wide foot + keeps the height massed at the summit)
-const CC_CRATER_R: float = 46.0
-const CC_CRATER_DEPTH: float = 64.0
-const CC_HILLS_AMP: float = 30.0     # the North hills' rolling-noise amplitude
-const CC_FORT_RISE: float = 20.0     # the South fort's raised platform
+const CC_RIM_FRAC: float = 0.38      # rim-crest radius as a fraction from the cove shore (0) to the coast (1)
+const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wide coastal apron / beach)
+const CC_RIM_SHARP: float = 2.0      # how tightly each compass rim height localises around its bearing
+# Rim-crest heights by compass bearing (design units; the West remnant is the island's tallest point).
+const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
+const CC_RIM_HILLS: float = 72.0     # North — eroded hills
+const CC_RIM_FORT: float = 56.0      # South — the fort headland
+const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
 const CC_BEACH_WIDTH: float = 120.0  # radial width of the thick BEACH ring wrapping the whole ocean perimeter
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
@@ -211,7 +218,7 @@ static func _make_noise(noise_seed: int, frequency: float, octaves: int) -> Fast
 ## The island/ocean height at WORLD (x, z). Samples the unscaled DESIGN field at the de-scaled position
 ## and scales the height back, so the whole island renders at ISLAND_SCALE with its look preserved.
 static func height_at(seed_value: int, x: float, z: float) -> float:
-	return _height_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE) * ISLAND_SCALE
+	return _height_design(seed_value, x / ISLAND_SCALE, z / ISLAND_SCALE) * ISLAND_VSCALE
 
 
 ## The island/ocean height in DESIGN space (unscaled): the radial ring profile + volcano crater +
@@ -305,56 +312,42 @@ static func _land_biome(seed_value: int, x: float, z: float, r: float) -> int:
 	return ZoneData.Territory.BEACH
 
 
-# ── Crimson Cove: a central cove + East waterway, ringed by a land crescent ───────────────────────
+# ── Crimson Cove: a flooded-caldera shield volcano (Bora Bora model) ──────────────────────────────
 
-## The crescent's height: a sheltered cove basin in the centre, a land hump rising to the West volcano /
-## North hills / South fort, all cut by the navigable East waterway that joins the cove to the open sea.
+## The island height: a flooded caldera (the cove lagoon) ringed by a rim CREST whose height varies by
+## compass bearing (volcano W / hills N / fort S / breach E), then a long concave SHIELD flank easing
+## down to the coast and flattening into a wide beach apron. `r` is the (oval) design radius. The East
+## waterway is carved globally in _height_design so the breach stays deep across the perimeter.
 static func _crimson_land_height(x: float, z: float, r: float) -> float:
 	if r < R_COVE:
-		# Central cove: a bowl below sea level — deepest at the centre, easing to the shore at R_COVE.
-		return lerpf(-COVE_DEPTH, 0.0, smoothstep(0.0, 1.0, r / R_COVE))
-	# Land crescent: 0 at the cove shore and the coast, humped between, + the three features. (The East
-	# waterway is carved globally in height_at so the channel stays deep across the perimeter, not here.)
-	var ring_t: float = clampf((r - R_COVE) / (R_COAST - R_COVE), 0.0, 1.0)
-	return sin(ring_t * PI) * CC_RING_H + _crimson_features(x, z)
+		# Flooded caldera lagoon: a flat-ish floor below sea level, easing up to the shore at R_COVE.
+		return lerpf(-COVE_DEPTH, 0.0, smoothstep(0.35, 1.0, r / R_COVE))
+	var rim_h: float = _rim_crest(atan2(z, x))               # the caldera-rim crest height at this bearing
+	var rim_r: float = lerpf(R_COVE, R_COAST, CC_RIM_FRAC)   # radius of the rim crest
+	if r < rim_r:
+		# Inner rim wall: rises from the cove shore (0) up to the crest.
+		return rim_h * smoothstep(0.0, 1.0, (r - R_COVE) / (rim_r - R_COVE))
+	# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
+	var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
+	return rim_h * pow(1.0 - t, CC_SHIELD_EXP)
 
 
-## The summed relief of the three crescent features. The West volcano is measured in WORLD space so it
-## stays a round cone of unchanged size/position; the North hills and South fort are measured in the
-## de-stretched UNIT space, so they elongate with the oval — covering the whole much-larger N/S lobe.
-static func _crimson_features(x: float, z: float) -> float:
-	var p: Vector2 = Vector2(x, z)
-	var pu: Vector2 = Vector2(x, z / CC_STRETCH)   # de-stretched: features here grow with the oval
-	var mid: float = (R_COVE + R_COAST) * 0.5
-	var rel: float = 0.0
-	# Volcano (West) — a round cone with a WIDE base and a tapered, concave foot: pow(>1) flares the
-	# skirt out and keeps the mass toward the summit, so the top is unchanged while the base spreads.
-	# World-measured (not unit), so the N–S stretch never grows it. Caldera carved at the summit.
-	var dv: float = p.distance_to(Vector2(-mid, 0.0))
-	if dv < CC_VOLC_BASE_R:
-		var tcone: float = clampf(1.0 - dv / CC_VOLC_BASE_R, 0.0, 1.0)
-		rel += CC_VOLC_H * smoothstep(0.0, 1.0, pow(tcone, CC_VOLC_TAPER))
-		if dv < CC_CRATER_R:
-			var u: float = dv / CC_CRATER_R
-			rel -= CC_CRATER_DEPTH * (1.0 - u * u)
-	# Hills (North) — rolling noise over the elongated northern lobe (unit-space falloff).
-	var fh: float = smoothstep(0.0, 1.0, clampf(1.0 - pu.distance_to(Vector2(0.0, mid)) / CC_FEATURE_R, 0.0, 1.0))
-	if fh > 0.0:
-		rel += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * CC_HILLS_AMP * fh
-	# Fort (South) — a low raised platform over the elongated southern lobe (unit-space falloff).
-	rel += CC_FORT_RISE * smoothstep(0.0, 1.0, clampf(1.0 - pu.distance_to(Vector2(0.0, -mid)) / CC_FEATURE_R, 0.0, 1.0))
-	# Fade every feature to 0 at the cove shore and the coast so the crescent meets the water FLUSH (no
-	# cliff where the wide volcano foot would otherwise hit the cove) — this forms the natural tapered
-	# slope of the volcano's foot easing down into the cove and out into the sea.
-	var ru: float = _extent_radius(x, z)
-	var shore: float = smoothstep(R_COVE, R_COVE + 70.0, ru) * smoothstep(R_COAST, R_COAST - 110.0, ru)
-	return rel * shore
+## The caldera-rim crest height at compass bearing `ang` (atan2(z, x)): a smooth angular blend of the
+## four cardinal rim heights (W volcano high, N hills, S fort, E breach low), each localised by a
+## cosine lobe so the rim flows continuously from the tall western remnant round to the eastern breach.
+static func _rim_crest(ang: float) -> float:
+	var we: float = pow(maxf(0.0, cos(ang - CC_ANG_EAST)), CC_RIM_SHARP)
+	var wn: float = pow(maxf(0.0, cos(ang - CC_ANG_NORTH)), CC_RIM_SHARP)
+	var ww: float = pow(maxf(0.0, cos(ang - CC_ANG_WEST)), CC_RIM_SHARP)
+	var ws: float = pow(maxf(0.0, cos(ang - CC_ANG_SOUTH)), CC_RIM_SHARP)
+	var sum: float = we + wn + ww + ws
+	return (we * CC_RIM_BREACH + wn * CC_RIM_HILLS + ww * CC_RIM_VOLC + ws * CC_RIM_FORT) / maxf(sum, 0.001)
 
 
-## A feature's WORLD-space centroid (used to seat structures): its compass mid-angle half way out the
-## crescent, with z stretched onto the oval. West (volcano) keeps z=0 so it is unaffected by the stretch.
+## A rim feature's DESIGN centroid (used to seat structures): its compass bearing, out at the rim-crest
+## radius (the high point of that rim segment), with z stretched onto the oval. _seated() scales it to world.
 static func _cc_centroid(angle: float) -> Vector2:
-	var unit: Vector2 = Vector2(cos(angle), sin(angle)) * ((R_COVE + R_COAST) * 0.5)
+	var unit: Vector2 = Vector2(cos(angle), sin(angle)) * lerpf(R_COVE, R_COAST, CC_RIM_FRAC)
 	return _crimson_world(unit)
 
 
