@@ -163,6 +163,42 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"bld_floor_wood", "name": "Floor (Wood)", "scene": "res://ff27/scenes/props/building/floor_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
 	{"id": &"bld_post_wood", "name": "Post (Wood)", "scene": "res://ff27/scenes/props/building/post_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
 	{"id": &"bld_ramp_wood", "name": "Ramp / Roof (Wood)", "scene": "res://ff27/scenes/props/building/ramp_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	# Low-poly building-piece GLBs (Kenney-style). build_piece → free, grid-snapped placement + auto box
+	# collider. The generic glb_prop.tscn is just a Node3D the GLB dresses onto. Sizes are native — tune
+	# the snap grid ( , / . ) to match, or set model_size here once eyeballed in-engine.
+	{"id": &"bld_wall", "name": "Wall", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wall.glb", "build_piece": true},
+	{"id": &"bld_dock_long", "name": "Dock (Long)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Long.glb", "build_piece": true},
+	{"id": &"bld_dock_long_norope", "name": "Dock (Long, No Rope)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Long No Rope.glb", "build_piece": true},
+	{"id": &"bld_dock_wide", "name": "Dock (Wide)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Wide.glb", "build_piece": true},
+	{"id": &"bld_dock_stairs", "name": "Dock Stairs", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Stairs.glb", "build_piece": true},
+	{"id": &"bld_path_straight", "name": "Path (Straight)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Path Straight.glb", "build_piece": true},
+	# Misc dev-menu props (decoration).
+	{"id": &"prop_broken_cart", "name": "Broken Cart", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Broken Cart.glb", "model_height": 2.2},
+	{"id": &"prop_compass", "name": "Compass", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Compass.glb", "model_height": 0.4},
+	{"id": &"prop_trapdoor", "name": "Trapdoor", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Trapdoor.glb", "model_size": 1.6},
+	{"id": &"prop_wall_flag", "name": "Wall Flag", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Wall Flag.glb", "model_height": 2.4},
+	# ── Modular Dungeons kit (for the procedural dungeon generator — see docs/DUNGEONS plan).
+	# Structural tiles are build_piece (free grid-snap + auto collider) so dungeons can be hand-built too;
+	# props are plain decoration. Native scale — the dungeon builder sizes the grid to the tile.
+	{"id": &"dng_floor_tile", "name": "Dungeon Floor Tile", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Floor Tile.glb", "build_piece": true},
+	{"id": &"dng_wall", "name": "Dungeon Wall", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Wall Modular.glb", "build_piece": true},
+	{"id": &"dng_bricks", "name": "Dungeon Bricks", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Bricks.glb", "build_piece": true},
+	{"id": &"dng_arch", "name": "Dungeon Arch", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Arch.glb", "build_piece": true},
+	{"id": &"dng_arch_door", "name": "Dungeon Arch Door", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Arch Door.glb", "build_piece": true},
+	{"id": &"dng_column", "name": "Dungeon Column", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Column.glb", "build_piece": true},
+	{"id": &"dng_pedestal", "name": "Dungeon Pedestal", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Pedestal.glb"},
+	{"id": &"dng_chest_gold", "name": "Dungeon Chest (Gold)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Chest with Gold.glb"},
+	{"id": &"dng_torch", "name": "Dungeon Torch", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Torch.glb"},
+	{"id": &"dng_banner", "name": "Dungeon Banner", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Banner Wall.glb"},
+	{"id": &"dng_barrel", "name": "Dungeon Barrel", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Barrel.glb"},
+	{"id": &"dng_crate", "name": "Dungeon Crate", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Crate.glb"},
+	{"id": &"dng_table", "name": "Dungeon Table", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Table Big.glb"},
+	{"id": &"dng_chair", "name": "Dungeon Chair", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Chair.glb"},
+	{"id": &"dng_cobweb", "name": "Dungeon Cobweb", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Cobweb.glb"},
+	{"id": &"dng_skull", "name": "Dungeon Skull", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Skull.glb"},
+	{"id": &"dng_statue", "name": "Dungeon Statue", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Horse Statue.glb"},
+	{"id": &"dng_coins", "name": "Dungeon Coin Piles", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Coin Piles.glb"},
+	{"id": &"dng_trapdoor", "name": "Dungeon Trap Door", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Trap Door.glb"},
 	# Trees and (further down) the non-berry bushes each ship four palette variants: the base plus
 	# three colour-shifted clones — identical geometry, only the trunk/foliage albedo is nudged
 	# (verdant = lusher green, shade = deeper & cooler, amber = warmer & golden). They keep their

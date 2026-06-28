@@ -1,0 +1,42 @@
+[gd_resource type="Resource" script_class="ShipHull" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_hull.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"lifeboat"
+display_name = "Lifeboat"
+archetype = &"lifeboat"
+model_path = "res://empire_icon/assets/hull_lifeboat.glb"
+mast_count = 1
+base_hp = 40
+storage_capacity = 8
+cost = 50
+hull_length = 3.0
+deck_height = 0.5
+draft = 0.15
+hull_scale = 1.0
+sockets = {
+"flag_stern": {
+"class": "flag",
+"along": -0.4,
+"across": 0.0,
+"up": 0.7,
+"scale": 0.8
+},
+"mast_main": {
+"class": "sail",
+"along": 0.05,
+"across": 0.0,
+"up": 0.6,
+"scale": 0.85
+},
+"wheel": {
+"class": "wheel",
+"along": -0.25,
+"across": 0.0,
+"up": 0.62,
+"scale": 0.8
+}
+}
