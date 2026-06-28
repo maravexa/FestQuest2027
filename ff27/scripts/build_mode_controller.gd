@@ -136,6 +136,10 @@ const ASSET_ID_META: StringName = &"build_asset_id"
 ## Meta key stamped on every placed object with its scale multiplier (relative to the
 ## asset's catalogue base scale), so per-placement size variations survive save/restore.
 const SCALE_META: StringName = &"build_scale_mult"
+## Meta key marking a placed BUILDING PIECE (wall/floor/post/roof). Such pieces are placed FREE (snapped
+## to other pieces, never re-anchored to the ground) so floors stay flat over uneven terrain; the
+## terrain-edit re-anchor pass skips them.
+const BUILD_PIECE_META: StringName = &"build_piece"
 
 ## Placement scale ([ shrinks, ] grows): a uniform multiplier on the selected asset's
 ## catalogue base scale so the same prop can be dropped in bigger or smaller variations.
@@ -463,7 +467,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 		if event.keycode == KEY_M:
-			_save_structure_from_placements()
+			_open_structure_name_dialog()
 			get_viewport().set_input_as_handled()
 			return
 
@@ -1578,6 +1582,9 @@ func _update_ghost() -> void:
 	if _is_brush(_selected_index):
 		# Centre the brush footprint on the surface point so it straddles the ground.
 		_ghost.global_position = hit.position
+	elif _is_build_piece(_selected_index):
+		# Preview the free, piece-snapped placement (no ground anchor).
+		_ghost.global_position = _build_piece_position(hit)
 	else:
 		_anchor_to_ground(_ghost, _snap_xz(hit.position))
 
@@ -1646,7 +1653,14 @@ func _try_place() -> void:
 	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
-	_anchor_to_ground(inst, _snap_xz(hit.position))
+	if _is_build_piece(_selected_index):
+		# Building pieces place FREE — grid-snapped to other pieces, NOT seated on the ground — so a floor
+		# stays flat over uneven terrain (ground clipping is fine). Marked so the re-anchor pass skips it.
+		inst.set_meta(BUILD_PIECE_META, true)
+		inst.global_position = _build_piece_position(hit)
+		_ensure_build_collision(inst)
+	else:
+		_anchor_to_ground(inst, _snap_xz(hit.position))
 	_push_undo({"kind": &"place", "node": inst})
 
 
@@ -1833,6 +1847,10 @@ func _reanchor_marked_children(root: Node, id_meta: StringName, center: Vector3,
 		return
 	for child: Node in root.get_children():
 		if child == _ghost or not (child is Node3D) or not child.has_meta(id_meta):
+			continue
+		# Building pieces are placed free (snapped to each other, embedded in the ground on purpose) —
+		# never drag them back onto the terrain surface when it is sculpted.
+		if child.has_meta(BUILD_PIECE_META):
 			continue
 		var node: Node3D = child as Node3D
 		var local: AABB = _local_visual_aabb(node)
@@ -3127,6 +3145,64 @@ func _snap_xz(p: Vector3) -> Vector3:
 	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
 
 
+## True when the catalogue entry at `index` is a building piece (placed free + grid-snapped to pieces).
+func _is_build_piece(index: int) -> bool:
+	return index >= 0 and index < ASSETS.size() and bool(ASSETS[index].get("build_piece", false))
+
+
+## The world position for a building piece under the cursor: when snap is off, the raw ray hit; when on,
+## the hit snapped to the grid — RELATIVE to the building piece the ray landed on (so the new piece tiles
+## edge-to-edge / coplanar with it, giving flat floors over any terrain), or to the world grid on bare
+## ground. Snaps all three axes (no ground anchor — clipping into the terrain is intentional here).
+func _build_piece_position(hit: Dictionary) -> Vector3:
+	var p: Vector3 = hit.get("position", Vector3.ZERO)
+	if not _snap_enabled:
+		return p
+	var anchor: Node3D = _build_piece_root(hit.get("collider"))
+	if anchor != null:
+		# Snap ALL axes relative to the piece under the cursor → the new piece tiles edge-to-edge and
+		# coplanar with it (a flat floor that extends over any terrain).
+		var o: Vector3 = anchor.global_position
+		return o + ((p - o) / _snap_grid).round() * _snap_grid
+	# On bare terrain: snap XZ to the world grid but keep the piece ON the ground (Y = hit) so the first
+	# piece doesn't float; extend a flat run by then aiming at THIS piece (the branch above).
+	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
+
+
+## The placed building-piece node the ray hit (walking up from its collider), or null when the ray hit
+## terrain / a non-piece. Used to snap a new piece relative to the one under the cursor.
+func _build_piece_root(collider: Object) -> Node3D:
+	var n: Node = collider as Node
+	while n != null:
+		if n is Node3D and (n as Node3D).has_meta(BUILD_PIECE_META):
+			return n as Node3D
+		n = n.get_parent()
+	return null
+
+
+## Gives a placed building piece a simple box collider (from its visual AABB) so the player can stand on
+## floors / bump walls while testing AND so the next piece's ray can snap to it. Skips assets that already
+## bring their own collision (authored .tscn or a future GLB) — those just work. The merged, saved
+## structure builds its own compound collider (BuildingMeshMerger), so this is the live-editing collider.
+func _ensure_build_collision(inst: Node3D) -> void:
+	for c: Node in inst.get_children():
+		if c is CollisionObject3D:
+			return
+	var local: AABB = ModelMeshBuilder.merged_aabb(inst)
+	if local.size.x <= 0.0 and local.size.y <= 0.0 and local.size.z <= 0.0:
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.collision_layer = TERRAIN_MASK   # walkable / ray-hittable like the terrain
+	body.collision_mask = 0
+	var cs: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = local.size
+	cs.shape = box
+	cs.position = local.position + local.size * 0.5
+	body.add_child(cs)
+	inst.add_child(body)
+
+
 ## Flashes a transient message on the build-mode status bar, reverting to the tool's normal status
 ## after a moment (mirrors the Save-button flash / harvest flash pattern).
 func _flash_message(text: String) -> void:
@@ -3137,16 +3213,49 @@ func _flash_message(text: String) -> void:
 	timer.timeout.connect(_update_status)
 
 
-## Saves the current hand-placed objects as a reusable BuildingDefinition (→ BuildingLibrary), so the
-## map generator can spawn this hand-built structure as one merged, optimized object. Pieces are stored
-## RELATIVE to the structure's low corner; the saved structure gets the next free auto id (rename the
-## .tres's building_id / display_name, or set its biome_weights, to control where it spawns). Build on
-## flat ground — the structure is a rigid prefab, re-seated as a block at each spawn.
-func _save_structure_from_placements() -> void:
+## Opens a small popup to NAME the structure, then saves the current hand-placed objects under that name
+## (Enter or Save confirms; Esc / X cancels). No placements → a status hint instead of an empty save.
+func _open_structure_name_dialog() -> void:
 	var placements: Array = _collect_placements()
 	if placements.is_empty():
 		_flash_message("Place objects first, then press M to save them as a structure")
 		return
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = "Save Structure"
+	dialog.ok_button_text = "Save"
+	dialog.unresizable = false
+	var vbox: VBoxContainer = VBoxContainer.new()
+	var label: Label = Label.new()
+	label.text = "Structure name:"
+	var edit: LineEdit = LineEdit.new()
+	edit.text = "My Structure"
+	edit.custom_minimum_size = Vector2(300, 0)
+	vbox.add_child(label)
+	vbox.add_child(edit)
+	dialog.add_child(vbox)
+	dialog.register_text_enter(edit)   # Enter in the field confirms
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void: _save_structure_named(edit.text, placements))
+	# Free the dialog whenever it closes (Save, Esc or the window X), so nothing lingers.
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free()
+	)
+	dialog.popup_centered(Vector2i(360, 150))
+	edit.grab_focus()
+	edit.select_all()
+
+
+## Saves `placements` as a reusable BuildingDefinition named `structure_name` (→ BuildingLibrary), so the
+## map generator can spawn it as one merged, optimized object. Pieces are stored RELATIVE to the
+## structure's low corner. Set the saved .tres's biome_weights (or place it explicitly) to control where
+## it spawns. Build on flat ground — the structure is a rigid prefab, re-seated as a block at each spawn.
+func _save_structure_named(structure_name: String, placements: Array) -> void:
+	if placements.is_empty():
+		return
+	var id: StringName = _slugify(structure_name)
+	if id == &"":
+		id = _next_structure_id()
 	# Structure origin = the min corner across all pieces (lowest + most -X/-Z), so pieces are local.
 	var origin: Vector3 = placements[0].position
 	for p: Dictionary in placements:
@@ -3155,8 +3264,8 @@ func _save_structure_from_placements() -> void:
 		origin.y = minf(origin.y, pos.y)
 		origin.z = minf(origin.z, pos.z)
 	var def: BuildingDefinition = BuildingDefinition.new()
-	def.building_id = _next_structure_id()
-	def.display_name = String(def.building_id)
+	def.building_id = id
+	def.display_name = structure_name.strip_edges() if structure_name.strip_edges() != "" else String(id)
 	for p: Dictionary in placements:
 		var piece: BuildPlacement = BuildPlacement.new()
 		piece.asset_id = p.id
@@ -3169,12 +3278,23 @@ func _save_structure_from_placements() -> void:
 	var err: int = BuildingLibrary.save_building(def)
 	if err == OK:
 		BuildingRegistry.reload()
-		_flash_message("Saved structure '%s' (%d pieces) → res://ff27/data/buildings/" % [String(def.building_id), def.pieces.size()])
+		_flash_message("Saved structure '%s' (%d pieces) → res://ff27/data/buildings/%s.tres" % [def.display_name, def.pieces.size(), String(id)])
 	else:
 		_flash_message("Structure save failed (err %d) — res:// is read-only in exported builds" % err)
 
 
-## The next free auto structure id ("structure_1", "structure_2", …).
+## A filesystem-safe lowercase slug id from a display name ("Pirate Fortress" → &"pirate_fortress").
+func _slugify(s: String) -> StringName:
+	var out: String = ""
+	for ch: String in s.strip_edges().to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+		elif out.length() > 0 and not out.ends_with("_"):
+			out += "_"
+	return StringName(out.trim_suffix("_"))
+
+
+## The next free auto structure id ("structure_1", "structure_2", …) — fallback when the name is blank.
 func _next_structure_id() -> StringName:
 	var taken: Dictionary = {}
 	for e: Dictionary in BuildingLibrary.list_buildings():

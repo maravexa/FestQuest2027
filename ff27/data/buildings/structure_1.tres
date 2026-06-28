@@ -1,0 +1,86 @@
+[gd_resource type="Resource" script_class="BuildingDefinition" format=3]
+
+[ext_resource type="Script" path="res://ff27/types/build_placement.gd" id="1_ulhvp"]
+[ext_resource type="Script" path="res://ff27/types/building_definition.gd" id="2_yxqm5"]
+
+[sub_resource type="Resource" id="Resource_43hdw"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(12.762878, 0.3939252, 57.100555)
+
+[sub_resource type="Resource" id="Resource_84qa6"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(0, 0.4955306, 1)
+
+[sub_resource type="Resource" id="Resource_1fkcr"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(2, 0.34480715, 1)
+
+[sub_resource type="Resource" id="Resource_kyjuq"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(4, 0.1754837, 1)
+
+[sub_resource type="Resource" id="Resource_k1885"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(6, 0, 1)
+
+[sub_resource type="Resource" id="Resource_2ivn8"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(2, 0.5535693, 3)
+
+[sub_resource type="Resource" id="Resource_qcru8"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_floor_wood"
+position = Vector3(0, 0.7138252, 3)
+
+[sub_resource type="Resource" id="Resource_sq14c"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_post_wood"
+position = Vector3(0, 1.2383604, 1)
+
+[sub_resource type="Resource" id="Resource_tqlcw"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_post_wood"
+position = Vector3(1, 1.2188411, 1.5)
+
+[sub_resource type="Resource" id="Resource_jbos8"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_post_wood"
+position = Vector3(1, 1.4815321, 4)
+
+[sub_resource type="Resource" id="Resource_ke8xe"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_ramp_wood"
+position = Vector3(0, 1.7631836, 4.5)
+
+[sub_resource type="Resource" id="Resource_rqrge"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_wall_wood"
+position = Vector3(6.5, 0.67805624, 0)
+
+[sub_resource type="Resource" id="Resource_cd23m"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_wall_wood"
+position = Vector3(4.5, 0.8398104, 0)
+
+[sub_resource type="Resource" id="Resource_fgync"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_wall_wood"
+position = Vector3(2.5, 0.9966059, 0)
+
+[sub_resource type="Resource" id="Resource_cnhta"]
+script = ExtResource("1_ulhvp")
+asset_id = &"bld_wall_wood"
+position = Vector3(0.5, 1.1383724, 0)
+
+[resource]
+script = ExtResource("2_yxqm5")
+building_id = &"structure_1"
+display_name = "structure_1"
+pieces = Array[ExtResource("1_ulhvp")]([SubResource("Resource_43hdw"), SubResource("Resource_84qa6"), SubResource("Resource_1fkcr"), SubResource("Resource_kyjuq"), SubResource("Resource_k1885"), SubResource("Resource_2ivn8"), SubResource("Resource_qcru8"), SubResource("Resource_sq14c"), SubResource("Resource_tqlcw"), SubResource("Resource_jbos8"), SubResource("Resource_ke8xe"), SubResource("Resource_rqrge"), SubResource("Resource_cd23m"), SubResource("Resource_fgync"), SubResource("Resource_cnhta")])
+bounds = AABB(-1, -0.32194376, -0.1, 14.762878, 3.0851274, 58.200554)
