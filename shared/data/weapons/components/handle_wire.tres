@@ -5,30 +5,30 @@
 [resource]
 script = ExtResource("1")
 schema_version = 2
-id = &"sword_guard_cutlas"
-display_name = "Cutlas Guard"
-component_class = &"guard"
-weapon_families = Array[StringName]([&"sword"])
-mesh_path = "res://ff27/assets/gear/components/sword_guard.glb"
+id = &"handle_wire"
+display_name = "Wire-Wrapped Handle"
+component_class = &"handle"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/handle_wire.glb"
 procedural = &""
 material_maps = {
 "surfaces": {
-"darksteel": {
-"albedo": "#b8772eff",
-"metallic": 1.0,
-"roughness": 0.35
+"material": {
+"albedo": "#6e4423ff",
+"metallic": 0.0,
+"roughness": 0.8
 }
 }
 }
 offense = 0
 defense = 0
-speed = 0
+speed = 4
 reach = 0
-durability = 0
-crit = 0
-weight = 0
-balance = 0
+durability = 10
+crit = 2
+weight = 5
+balance = 8
 slash_pct = 0
 pierce_pct = 0
 chop_pct = 0
-fit_scale = 1.1
+fit_scale = 1.0

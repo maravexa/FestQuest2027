@@ -54,7 +54,7 @@ GRIP_SHADOW = {"surfaces": {
 			"emission": "#4a37a0", "emission_energy": 1.6},
 }}
 
-MELEE = ["sword", "axe", "spear", "hammer", "bow", "single_blade"]
+MELEE = ["axe", "spear", "hammer", "bow", "single_blade"]  # `sword` retired 2026-06-28 (see below)
 
 # ── Stat helpers ─────────────────────────────────────────────────────────────────────────────────────
 # All 11 stat axes with their defaults (0).
@@ -117,18 +117,12 @@ def _striker(family, cls, mesh, label):
     COMPONENTS.append((f"{family}_{cls}_gold", f"Gold {label}", cls, [family], mesh, "", 1.0, GOLD))
 
 
-# Handles (each melee family + bow has its own handle/shaft geometry).
-_handle("sword", "sword_handle")
+# Handles (each melee family + bow has its own handle/shaft geometry). The legacy `sword` type was retired
+# 2026-06-28 (single_blade is the canonical one-handed type) — its handle/guard/blade components are no
+# longer authored here. The sword_blade.glb is kept (reused by the sb_blade_sword_* set).
 _handle("axe", "axe_handle")
 _handle("spear", "spear_handle")
 _handle("hammer", "hammer_handle")
-
-# Sword guard (only swords have a crossguard this round).
-COMPONENTS.append(("sword_guard_standard", "Standard Guard", "guard", ["sword"], "sword_guard", "", 1.0, {}))
-COMPONENTS.append(("sword_guard_cutlas", "Cutlas Guard", "guard", ["sword"], "sword_guard", "", 1.1, CUTLAS))
-
-# Sword blade.
-_striker("sword", "blade", "sword_blade", "Blade")
 
 # ── Single-Blade set (its own weapon type "single_blade", family ["single_blade"]) ───────────────────
 # Hand-authored, CENTRED-origin parts (handle + basic/cutlas/wide guards, fit_scale 0.5 — the source art
@@ -182,6 +176,65 @@ for _style, _slabel, _mesh, _sock in [
         COMPONENTS.append(("sb_blade_%s_%s" % (_style, _t), "%s %s Blade" % (_lbl, _slabel), "blade",
             ["single_blade"], _mesh, "", 0.8, _sb_maps(["steel", "lightsteel"], _fin), _sock, _bstats))
 
+# ── Phase 1F: 21 distinct single_blade ARCHETYPES (placeholder primitive GLBs) ────────────────────────
+# Geometry authored by tools/blender/gen_placeholder_components.py at FINAL assembly scale with placement
+# BAKED into the mesh → socket = IDENTITY (None) + fit_scale = 1.0 (unlike the sb_* set's per-part socket
+# + fit_scale 0.5/0.8). One GLB per id (no tints this phase). These COEXIST with the sb_* geometries; the
+# real-art pass reconciles the overlap. Default single tint + PLACEHOLDER stats (real balance pass later);
+# blade slash/pierce/chop sum to 100 per the authoring rule.
+PH = "single_blade"
+PH_BLADE_MAPS = _sb_maps(["steel", "lightsteel"], SB_FINISHES["iron"][1])
+PH_GUARD_MAPS = _sb_maps(["material"], SB_FINISHES["iron"][1])
+PH_HANDLE_MAPS = _sb_maps(["material"], SB_FINISHES["wood"][1])
+
+
+def _ph_blade_stats(length, base_w, cross, curve):
+    if cross == "diamond":
+        s, p, c = 20, 75, 5            # thrust profile
+    elif curve > 0.02:
+        s, p, c = 50, 5, 45            # curved cutter
+    else:
+        s, p, c = 62, 8, 30            # straight cutter
+    return _stats(offense=int(round(length * 30)), reach=int(round(length * 14)),
+                  durability=14, weight=int(round(base_w * 260)),
+                  slash_pct=s, pierce_pct=p, chop_pct=c)
+
+
+# id, display, length, base_w, cross, curve  (full geometry dims live in gen_placeholder_components.py)
+PH_BLADES = [
+    ("blade_cutlass", "Cutlass Blade", 0.60, 0.055, "flat", 0.06),
+    ("blade_hanger", "Hanger Blade", 0.62, 0.045, "flat", 0.00),
+    ("blade_saber", "Saber Blade", 0.75, 0.040, "flat", 0.10),
+    ("blade_backsword", "Backsword Blade", 0.72, 0.040, "flat", 0.00),
+    ("blade_broadsword", "Broadsword Blade", 0.78, 0.060, "diamond", 0.00),
+    ("blade_rapier", "Rapier Blade", 0.85, 0.022, "diamond", 0.00),
+    ("blade_smallsword", "Smallsword Blade", 0.65, 0.018, "diamond", 0.00),
+    ("blade_falchion", "Falchion Blade", 0.58, 0.070, "flat", 0.05),
+    ("blade_estoc", "Estoc Blade", 0.80, 0.020, "diamond", 0.00),
+]
+for _id, _name, _len, _bw, _cross, _curve in PH_BLADES:
+    COMPONENTS.append((_id, _name, "blade", [PH], _id, "", 1.0, PH_BLADE_MAPS, None,
+        _ph_blade_stats(_len, _bw, _cross, _curve)))
+
+PH_GUARD_STATS = _stats(defense=8, durability=8, weight=5)
+PH_GUARDS = [
+    ("guard_cross", "Cross Guard"), ("guard_knuckle", "Knuckle Guard"),
+    ("guard_shell", "Shell Guard"), ("guard_swept", "Swept Hilt"),
+    ("guard_cup", "Cup Guard"), ("guard_basket", "Basket Hilt"),
+    ("guard_naval_bowl", "Naval Bowl Guard"),
+]
+for _id, _name in PH_GUARDS:
+    COMPONENTS.append((_id, _name, "guard", [PH], _id, "", 1.0, PH_GUARD_MAPS, None, PH_GUARD_STATS))
+
+PH_HANDLE_STATS = _stats(speed=4, durability=10, crit=2, balance=8, weight=5)
+PH_HANDLES = [
+    ("handle_wire", "Wire-Wrapped Handle"), ("handle_leather", "Leather Handle"),
+    ("handle_rayskin", "Rayskin Handle"), ("handle_iron_pommel", "Iron-Pommel Handle"),
+    ("handle_brass_bone", "Brass & Bone Handle"),
+]
+for _id, _name in PH_HANDLES:
+    COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, PH_HANDLE_MAPS, None, PH_HANDLE_STATS))
+
 # Axe / spear / hammer heads.
 _striker("axe", "head", "axe_head", "Axe Head")
 _striker("spear", "head", "spear_head", "Spearhead")
@@ -203,8 +256,8 @@ COMPONENTS.append(("grip_shadow", "Shadow Grip", "grip", MELEE, None, "grip_slee
 SLOT_WEAPON = 0
 SLOT_TWO_HANDED = 10
 BLUEPRINTS = [
-    ("bp_sword_basic", "Iron Sword", "sword", SLOT_WEAPON,
-        {"handle": "sword_handle_wood", "guard": "sword_guard_standard", "blade": "sword_blade_iron"}, 0.8),
+    ("bp_sword_basic", "Iron Sword", "single_blade", SLOT_WEAPON,
+        {"handle": "sb_handle_wood", "guard": "sb_guard_basic_iron", "blade": "sb_blade_sword_iron"}, 0.8),
     ("bp_axe_basic", "Iron Axe", "axe", SLOT_WEAPON,
         {"handle": "axe_handle_wood", "head": "axe_head_iron"}, 0.55),
     ("bp_spear_basic", "Iron Spear", "spear", SLOT_TWO_HANDED,

@@ -33,8 +33,8 @@ const SCHEMA_VERSION: int = 1
 @export var attach: StringName = &"RightHand"
 
 @export_group("Components")
-## class(String) -> component_id(String), e.g. { "handle": "sword_handle_wood", "blade":
-## "sword_blade_iron" }. Optional classes (guard / grip) may be absent.
+## class(String) -> component_id(String), e.g. { "handle": "sb_handle_wood", "blade":
+## "sb_blade_sword_iron" }. Optional classes (guard / grip) may be absent.
 @export var components: Dictionary = {}
 
 @export_group("Mount fit")

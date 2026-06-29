@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 2
+id = &"blade_falchion"
+display_name = "Falchion Blade"
+component_class = &"blade"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/blade_falchion.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#888d94ff",
+"metallic": 1.0,
+"roughness": 0.4
+},
+"lightsteel": {
+"albedo": "#888d94ff",
+"metallic": 1.0,
+"roughness": 0.4
+}
+}
+}
+offense = 17
+defense = 0
+speed = 0
+reach = 8
+durability = 14
+crit = 0
+weight = 18
+balance = 0
+slash_pct = 50
+pierce_pct = 5
+chop_pct = 45
+fit_scale = 1.0
