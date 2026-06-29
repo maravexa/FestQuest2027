@@ -31,6 +31,13 @@ const CHARGED_MULT: float = 2.0
 ## Flip to false to restore flat WEAPON_BASE_DAMAGE combat (regression safety).
 const WEAPON_STATS_COMBAT: bool = true
 
+# --- DamagePacket combat gate (Phase 1H) ---
+## true = the enemy/combat bucket builds a DamagePacket (combat_damage split across the blade profile)
+## and calls apply_damage_packet(); false restores the flat-int apply_damage() enemy path. NAIVE this
+## phase: the target sums the four portions back to combat_damage, so numbers are unchanged (the matrix
+## that changes them is 1I). Harvest buckets are never packetised — they keep their int chop/flat amounts.
+const WEAPON_DAMAGE_PACKET: bool = true
+
 # --- Weapon-stats harvest gate (Phase 1D — activated in Phase 1E) ---
 ## true = chop-power-scaled wood harvest (baseline). false = flat WEAPON_BASE_DAMAGE fallback.
 const WEAPON_STATS_HARVEST: bool = true
@@ -380,7 +387,16 @@ func _do_hit_scan() -> void:
 			else:
 				# ENEMY bucket: offense-scaled combat_damage. (_damage was set from _base_attack_damage()
 				# in _start_swing / _next_sword_combo, so it already carries offense when the gate is on.)
-				col.apply_damage(_damage, _body)
+				# Phase 1H: when packetised AND the target accepts packets AND a blade profile exists, split
+				# combat_damage across the profile into a DamagePacket; otherwise the identical flat-int path.
+				if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
+					var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
+					if packet != null:
+						col.apply_damage_packet(packet, _body)
+					else:
+						col.apply_damage(_damage, _body)
+				else:
+					col.apply_damage(_damage, _body)
 		elif WorldHarvest.is_harvestable(col):
 			# Path A scattered nodes (plain GLBs — no apply_damage seam). HARVEST_KIND_META is
 			# stamped at spawn by ChunkManager/WorldBuilder (chunk_manager.gd:813, world_builder.gd:928).
@@ -394,6 +410,44 @@ func _do_hit_scan() -> void:
 			else:
 				# STONE/other bucket: flat constant unchanged (sword stays bad at mining).
 				WorldHarvest.chop(col as Node3D, flat_hit_damage, _body)
+
+
+## Builds the enemy-bucket DamagePacket (Phase 1H): splits the already-computed combat_damage (_damage)
+## across the equipped blade's profile percentages. Because the four percentages sum to 100, the float
+## portions sum back to exactly _damage — so the target's naive resolver deals identical damage to the
+## old flat-int path. Returns null when no weapon/blueprint resolves or the equipped weapon has no blade
+## profile (e.g. an axe/bow head, pct sum 0); the caller then uses the identical legacy int path.
+## stagger_power (= weapon weight) and hit_dir (attacker → target) are carried for 1I; unused now.
+func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
+	var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if weapon_id == "":
+		weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	if weapon_id == "":
+		return null
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
+	if bp == null:
+		return null
+	var stats: Dictionary = bp.get_stats()
+	var s_pct: int = int(stats.get("slash_pct", 0))
+	var p_pct: int = int(stats.get("pierce_pct", 0))
+	var c_pct: int = int(stats.get("chop_pct", 0))
+	var b_pct: int = int(stats.get("blunt_pct", 0))
+	if s_pct + p_pct + c_pct + b_pct <= 0:
+		return null   # no blade profile → caller uses the identical legacy int path
+	var dmg: float = float(_damage)
+	var packet: DamagePacket = DamagePacket.new()
+	packet.slash  = dmg * float(s_pct) / 100.0
+	packet.pierce = dmg * float(p_pct) / 100.0
+	packet.chop   = dmg * float(c_pct) / 100.0
+	packet.blunt  = dmg * float(b_pct) / 100.0
+	packet.stagger_power = float(stats.get("weight", 0))   # placeholder; consumed in 1I (§7)
+	packet.source = _body
+	var to_target: Vector3 = target.global_position - _body.global_position
+	to_target.y = 0.0
+	packet.hit_dir = to_target.normalized() if to_target.length() > 0.001 else fwd
+	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f total=%.1f (naive)" \
+		% [packet.slash, packet.pierce, packet.chop, packet.blunt, packet.total()])
+	return packet
 
 
 ## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.

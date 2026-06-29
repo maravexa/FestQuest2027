@@ -31,6 +31,24 @@ var _mesh: MeshInstance3D = null
 var _mat: StandardMaterial3D = null
 var _bar: WorldHealthBar = null
 
+# --- Damageable defensive block (COMBAT_DAMAGE_MATRIX.md §2) -------------------------------------------
+# All fields default to a FLESH-ONLY target: no shield, no armor, no stagger threshold consumed yet, so
+# existing dummies are unchanged. The layered resolver (shield → armor → flesh, bleed, stagger) and the
+# regen timers arrive in Phase 1I; this phase only declares the block and sums portions to flesh.
+var shield_integrity: float = 0.0
+var shield_max: float = 0.0
+var shield_arc_deg: float = 120.0   # front-arc width a shield would cover (dormant: shield_max == 0)
+var shield_facing: Vector3 = Vector3.FORWARD
+var armor_value: float = 0.0
+var armor_integrity: float = 0.0
+var armor_max: float = 0.0
+var poise: float = 0.0
+var poise_max: float = 0.0
+var bleed_stacks: int = 0
+# Regen timers — declared for 1I, unused this phase.
+var _shield_regen_timer: float = 0.0
+var _poise_regen_timer: float = 0.0
+
 
 func _ready() -> void:
 	# Solid on the world body layer (player bumps it) + tagged damageable; collides with the world so
@@ -99,6 +117,17 @@ func apply_damage(amount: int, _source: Node = null) -> void:
 	_flash()
 	if _hp <= 0:
 		_die()
+
+
+## The packet damage seam (Phase 1H). NAIVE resolution only: flesh damage = the sum of the four physical
+## portions, with no shield/armor layers and no per-type multipliers — so a hit deals exactly the same
+## total as the pre-1H int path (the caller splits combat_damage across the profile, total() re-sums it).
+## Delegates to apply_damage() so HP/bar/flash/death stay byte-for-byte identical. Returns the §8 result
+## shape (only flesh_dmg populated this phase). The layered pipeline + bleed/stagger land in 1I.
+func apply_damage_packet(packet: DamagePacket, source: Node = null) -> Dictionary:
+	var flesh_dmg: int = int(round(packet.total()))
+	apply_damage(flesh_dmg, source)
+	return {"flesh_dmg": flesh_dmg, "shield_broke": false, "staggered": false}
 
 
 ## A brief red hit-flash for feedback.
