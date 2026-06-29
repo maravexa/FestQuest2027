@@ -110,6 +110,10 @@ func _growth_event() -> void:
 		if not (child is Node3D) or not child.has_meta(SceneAssetRegistry.GROWTH_MULT_META):
 			continue
 		var node: Node3D = child as Node3D
+		# A toppling / felled tree is being logged on the ground — don't grow, re-seat, or spread it
+		# (and for palms, don't re-stretch the trunk out from under the flattened head).
+		if WorldHarvest.is_felled_or_felling(node):
+			continue
 		var mult: float = float(node.get_meta(SceneAssetRegistry.GROWTH_MULT_META))
 		if mult <= 0.0:
 			continue

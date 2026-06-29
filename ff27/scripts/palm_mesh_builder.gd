@@ -63,6 +63,14 @@ const COCONUT_OFFSETS: Array[Vector3] = [
 	Vector3(0.28, 0.0, 0.16), Vector3(-0.22, -0.05, 0.18), Vector3(0.05, -0.02, -0.30),
 ]
 
+## Felling: the head/coconuts stay world-upright (fronds flat) while the trunk tips, and a flat
+## collider is dropped under the fallen crown so the player bumps it instead of the leaves clipping
+## through the ground. The collider is a short, wide CylinderShape3D (a "puck") matching the crown
+## footprint, named so it's only ever added once.
+const FALLEN_HEAD_COLLIDER: StringName = &"FallenHeadCollision"
+const CROWN_COLLISION_RADIUS: float = 1.3
+const CROWN_COLLISION_HEIGHT: float = 0.6
+
 ## Colours.
 const TRUNK_COLOR: Color = Color(0.55, 0.42, 0.25)
 const FROND_COLOR: Color = Color(0.24, 0.52, 0.22)
@@ -145,6 +153,50 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 			# Local to Berries (already at the canopy); keep the authored cluster jitter.
 			nut.position = COCONUT_OFFSETS[i % COCONUT_OFFSETS.size()]
 			i += 1
+
+
+# ── felling (the head rotates independently of the toppling trunk) ────────────
+
+## Keeps the head + coconut cluster at their STANDING world orientation (fronds horizontal) while
+## the trunk tips over, by countering the root's current rotation in the children's local frames.
+## Called each frame of WorldHarvest's topple tween so the leaves lay flat instead of swinging down
+## into the ground with the trunk. `root_start_q` is the root's upright orientation at fell start.
+static func orient_head_flat(inst: Node3D, root_start_q: Quaternion) -> void:
+	if inst == null:
+		return
+	# head_world = root_now * head_local; setting head_local = root_now⁻¹ * root_start pins
+	# head_world to root_start (the upright pose) regardless of how far the trunk has tipped.
+	var counter: Quaternion = inst.quaternion.inverse() * root_start_q
+	var head: Node3D = inst.get_node_or_null("Head") as Node3D
+	if head != null:
+		head.quaternion = counter
+	var berries: Node3D = inst.get_node_or_null("Berries") as Node3D
+	if berries != null:
+		berries.quaternion = counter
+
+
+## Drops a flat collider under the fallen crown so the player collides with the downed head instead
+## of walking through the leaves. A world-space upright puck at the head's footprint, independent of
+## the tipped trunk's rotation. Idempotent (added once). Call on topple landing.
+static func add_fallen_head_collision(inst: Node3D) -> void:
+	if inst == null or inst.has_node(NodePath(String(FALLEN_HEAD_COLLIDER))):
+		return
+	var head: Node3D = inst.get_node_or_null("Head") as Node3D
+	if head == null:
+		return
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	shape.name = FALLEN_HEAD_COLLIDER
+	var cyl: CylinderShape3D = CylinderShape3D.new()
+	var head_scale: float = maxf(head.scale.y, 0.05)
+	cyl.radius = CROWN_COLLISION_RADIUS * head_scale
+	cyl.height = CROWN_COLLISION_HEIGHT
+	shape.shape = cyl
+	inst.add_child(shape)
+	# Upright basis → the cylinder's axis is world-up, so it's a flat disc resting on the terrain at
+	# the crown's XZ, seated on the stump's ground level (inst origin Y) regardless of the root's tip.
+	var crown: Vector3 = head.global_position
+	var ground_y: float = inst.global_position.y + CROWN_COLLISION_HEIGHT * 0.5
+	shape.global_transform = Transform3D(Basis(), Vector3(crown.x, ground_y, crown.z))
 
 
 ## Stable per-position variant seed (matches RockMeshBuilder.dress's hashing trick).
