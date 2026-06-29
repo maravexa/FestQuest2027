@@ -88,6 +88,19 @@ const MAX_BUFFER: int = 3
 ## slash A → slash B). Past it, the combo resets to the opener.
 const CHAIN_WINDOW: float = 1.0
 
+# --- Speed + reach live consumers (Phase 1K) ---
+## true = the equipped weapon's `speed` modulates swing timing and `reach` modulates hit distance (with a
+## close-quarters falloff). false = the fixed FAST/CHARGED frame timing + reach (pre-1K, byte-identical).
+const WEAPON_SPEED_REACH: bool = true
+## speed → time multiplier: negative speed (heavy) slows the swing, positive (light) quickens it.
+const SPEED_TIME_K: float = 0.01
+## reach stat → metres of added hit distance.
+const REACH_SCALE: float = 0.015
+## Close-quarters dead zone: min effective range = (reach distance) * CLINCH_FRACTION.
+const CLINCH_FRACTION: float = 0.35
+## Damage multiplier applied to a combat hit that lands inside the dead zone (long weapon, point-blank).
+const CLINCH_PENALTY: float = 0.40
+
 ## Hit-scan mask: the DAMAGEABLE physics layer (must match TargetDummy.DAMAGEABLE_LAYER).
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3
 ## Torso height the hit-sphere centres on, above the player's feet.
@@ -112,6 +125,12 @@ var _state_time: float = 0.0
 var _move: Dictionary = FAST_MOVE
 var _damage: int = 0
 var _rec_anim: StringName = &""
+
+# Per-swing cached speed/reach derivation (Phase 1K) — computed once in _start_swing so _do_hit_scan
+# (which runs every active frame) and _enter/_total_time never re-query get_stats. Defaults = no effect.
+var _time_mult: float = 1.0    # multiplies windup + recovery (heavy >1.0 slower, light <1.0 faster)
+var _reach_bonus: float = 0.0  # metres added to the hit-volume distance
+var _reach_stat: int = 0       # raw reach stat, for the clinch dead-zone min_range
 var _hit_this_swing: Dictionary = {}
 var _sphere: SphereShape3D = SphereShape3D.new()
 
@@ -237,6 +256,18 @@ func _start_swing(charged: bool) -> void:
 	var weapon: bool = _is_weapon_equipped()
 	_hit_this_swing.clear()
 	_rec_anim = &""
+	# Phase 1K: derive this swing's speed/reach effects ONCE (the weapon can't change mid-swing). Defaults
+	# leave timing + reach + clinch untouched when the gate is off or no weapon is held.
+	_time_mult = 1.0
+	_reach_bonus = 0.0
+	_reach_stat = 0
+	if WEAPON_SPEED_REACH and weapon:
+		var stats: Dictionary = _equipped_stats()
+		_time_mult = _speed_time_mult()
+		_reach_stat = int(stats.get("reach", 0))
+		_reach_bonus = float(_reach_stat) * REACH_SCALE
+		push_warning("[WEAPON] speed=%d time_mult=%.2f reach=%d reach_bonus=%.2f" \
+			% [int(stats.get("speed", 0)), _time_mult, _reach_stat, _reach_bonus])
 	var anim: StringName = &""
 	if charged:
 		_move = CHARGED_MOVE
@@ -306,16 +337,19 @@ func _next_sword_combo() -> StringName:
 
 func _enter(state: int) -> void:
 	_state = state
+	# Phase 1K: speed scales windup + recovery (not the live/active window); _time_mult is 1.0 when the
+	# gate is off or no weapon is held, so timing is byte-identical then.
 	match state:
 		AttackState.STARTUP:
-			_state_time = _move["startup"]
+			_state_time = _move["startup"] * _time_mult
 		AttackState.ACTIVE:
 			_state_time = _move["active"]
 			_hit_this_swing.clear()
 		AttackState.RECOVERY:
-			_state_time = _move["recovery"]
+			var rec: float = _move["recovery"] * _time_mult
+			_state_time = rec
 			if _animator != null and _rec_anim != &"":
-				_animator.request_action(_rec_anim, _move["recovery"])
+				_animator.request_action(_rec_anim, rec)
 
 
 func _end_swing() -> void:
@@ -324,7 +358,9 @@ func _end_swing() -> void:
 
 
 func _total_time() -> float:
-	return _move["startup"] + _move["active"] + _move["recovery"]
+	# windup + recovery scale with speed (Phase 1K); the live/active window does not. _time_mult is 1.0
+	# when the gate is off / no weapon, so this is byte-identical then.
+	return (_move["startup"] + _move["recovery"]) * _time_mult + _move["active"]
 
 
 ## Sweeps the hit-sphere in front of the player and routes each hit to the correct damage bucket:
@@ -343,7 +379,10 @@ func _do_hit_scan() -> void:
 	# The model faces -Z at yaw 0, so its forward is (sin y, 0, cos y) — same convention the
 	# controller uses for the dodge-roll heading.
 	var fwd: Vector3 = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
-	var center: Vector3 = _body.global_position + fwd * float(_move["reach"]) + Vector3(0.0, HIT_HEIGHT, 0.0)
+	# Phase 1K: reach extends the hit distance (a polearm connects while a sword-user is still closing).
+	# _reach_bonus is 0.0 when the gate is off / no weapon → identical placement.
+	var eff_reach: float = float(_move["reach"]) + _reach_bonus
+	var center: Vector3 = _body.global_position + fwd * eff_reach + Vector3(0.0, HIT_HEIGHT, 0.0)
 	_sphere.radius = _move["radius"]
 	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 	params.shape = _sphere
@@ -409,16 +448,24 @@ func _do_hit_scan() -> void:
 			else:
 				# ENEMY bucket: offense-scaled combat_damage. (_damage was set from _base_attack_damage()
 				# in _start_swing / _next_sword_combo, so it already carries offense when the gate is on.)
+				# Phase 1K: a long weapon is helpless point-blank — inside its dead zone, scale the hit by
+				# CLINCH_PENALTY. clinch == 1.0 (no penalty) when the gate is off / short weapon / outside.
+				var clinch: float = _clinch_mult(col as Node3D)
 				# Phase 1H: when packetised AND the target accepts packets AND a blade profile exists, split
 				# combat_damage across the profile into a DamagePacket; otherwise the identical flat-int path.
 				if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
 					var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
 					if packet != null:
+						if clinch != 1.0:
+							packet.slash *= clinch
+							packet.pierce *= clinch
+							packet.chop *= clinch
+							packet.blunt *= clinch
 						col.apply_damage_packet(packet, _body)
 					else:
-						col.apply_damage(_damage, _body)
+						col.apply_damage(_damage if clinch == 1.0 else int(round(float(_damage) * clinch)), _body)
 				else:
-					col.apply_damage(_damage, _body)
+					col.apply_damage(_damage if clinch == 1.0 else int(round(float(_damage) * clinch)), _body)
 		elif WorldHarvest.is_harvestable(col):
 			# Path A scattered nodes (plain GLBs — no apply_damage seam). HARVEST_KIND_META is
 			# stamped at spawn by ChunkManager/WorldBuilder (chunk_manager.gd:813, world_builder.gd:928).
@@ -476,6 +523,44 @@ func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
 	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f total=%.1f (naive)" \
 		% [packet.slash, packet.pierce, packet.chop, packet.blunt, packet.total()])
 	return packet
+
+
+## The equipped weapon blueprint's aggregated stats ({} when nothing/no blueprint is held). Reuses the
+## WEAPON-then-TWO_HANDED resolution the damage/harvest paths use.
+func _equipped_stats() -> Dictionary:
+	var wid: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if wid == "":
+		wid = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	if wid == "":
+		return {}
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(wid))
+	return bp.get_stats() if bp != null else {}
+
+
+## Swing-timing multiplier from the equipped weapon's `speed` (Phase 1K). Negative speed (heavy) → > 1.0
+## (slower); positive (light) → < 1.0 (faster). 1.0 when the gate is off or no weapon is held.
+func _speed_time_mult() -> float:
+	if not WEAPON_SPEED_REACH or not _is_weapon_equipped():
+		return 1.0
+	var spd: int = int(_equipped_stats().get("speed", 0))
+	return clampf(1.0 - spd * SPEED_TIME_K, 0.6, 1.8)
+
+
+## Close-quarters damage multiplier for a combat hit on `target` (Phase 1K). A long weapon (high reach)
+## is helpless once the target is inside its point: when the target is closer than the dead-zone
+## min_range it returns CLINCH_PENALTY; otherwise 1.0. Short weapons (small _reach_bonus) have a
+## negligible dead zone. Uses the per-swing cached _reach_bonus, so it's gate/weapon-aware for free.
+func _clinch_mult(target: Node3D) -> float:
+	if not WEAPON_SPEED_REACH or _reach_bonus <= 0.0 or target == null:
+		return 1.0
+	var min_range: float = _reach_bonus * CLINCH_FRACTION
+	var d: Vector3 = target.global_position - _body.global_position
+	d.y = 0.0
+	var dist: float = d.length()
+	if dist < min_range:
+		push_warning("[WEAPON] clinch: dist=%.2f < min=%.2f → x%.2f" % [dist, min_range, CLINCH_PENALTY])
+		return CLINCH_PENALTY
+	return 1.0
 
 
 ## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.
