@@ -31,7 +31,15 @@ const JUMP_VELOCITY: float = 7.2
 const SPRINT_STAMINA_DRAIN: float = 22.0       # stamina/sec while sprinting on foot
 const MOUNT_SPRINT_STAMINA_DRAIN: float = 20.0 # stamina/sec while the horse gallops (rider's pool)
 const JUMP_STAMINA_COST: int = 15              # stamina per jump
-const SPELL_MAGIC_COST: int = 20               # magic per spell cast (stub effect, expanded later)
+const SPELL_MAGIC_COST: int = 20               # magic for the bare cast_spell fallback (no hand spell equipped)
+
+# Overworld spells — a small utility-magic kit cast from the spells equipped into the hands (LEFT mouse
+# = right-hand spell, RIGHT mouse = left-hand spell; the Q cast_spell key casts the right-hand one). Each
+# spell's per-cast magic cost / duration / colour live in SpellData; these tune the shared visuals.
+const _EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
+const MAGELIGHT_HEIGHT: float = 2.2     # how high above the body centre the Magelight orb floats
+const MAGELIGHT_RANGE: float = 12.0     # the orb's OmniLight3D range — modest for the iGPU / Compatibility budget
+const MAGELIGHT_ENERGY: float = 2.0     # the orb's OmniLight3D energy
 
 # Boating — a water-borne mount (see Boat). The boat owns the body in its own movement mode (like
 # swim / fly): camera-relative sailing across the water surface at BOAT_SPEED (BOAT_SPRINT_MULT× while
@@ -181,6 +189,19 @@ var _camera_mode: CameraMode = CameraMode.ORBIT
 var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when leaving ORBIT
 var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when leaving ORBIT
 var _birds_eye_size: float = BIRDS_EYE_SIZE_FULL              # current orthographic span in BIRDS_EYE
+
+# --- Overworld spell effects (cast from the equipped hand spells; see SpellData) ---
+var _magelight_orb: Node3D = null              # the floating amber light, null when Magelight is inactive
+var _magelight_timer: float = 0.0              # seconds of Magelight remaining
+var _magelight_bob: float = 0.0                # phase accumulator for the orb's gentle hover
+var _heal_timer: float = 0.0                   # seconds of Heal-over-time remaining
+var _heal_per_sec: float = 0.0                 # HP/sec the active Heal restores
+var _heal_accum: float = 0.0                   # fractional-HP carry so per-frame healing isn't truncated
+var _heal_pulse: float = 0.0                   # phase accumulator for the green highlight pulse
+var _heal_overlay_mat: StandardMaterial3D = null   # additive green glow laid over the body meshes
+var _heal_highlight: Array[MeshInstance3D] = []    # body meshes currently wearing the glow (to clear on expiry)
+var _speed_buff_timer: float = 0.0             # seconds of Quickstride remaining
+var _speed_buff_mult: float = 1.0              # active move-speed multiplier (1.0 = none)
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -345,12 +366,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
-	# Cast a spell: spends magic (stub effect — wired in a later pass). Consumed here so the key
-	# press doesn't fall through to the camera handlers below.
+	# Cast a spell on the cast_spell key (Q): casts the primary (right-hand) equipped spell. Consumed
+	# here so the key press doesn't fall through to the camera handlers below.
 	if event.is_action_pressed("cast_spell"):
 		_try_cast_spell()
 		get_viewport().set_input_as_handled()
 		return
+
+	# Dual-wield spell casting with the mouse, only while actually playing (mouse captured): the LEFT
+	# button casts the LEFT-hand spell and the RIGHT button casts the RIGHT-hand spell (each button drives
+	# its own hand, so two spells dual-wield naturally). A hand holding a weapon/shield (or empty) doesn't
+	# cast, so the click falls through to the handlers below (the left-click recapture above already
+	# handled the escaped-mouse case).
+	if event is InputEventMouseButton and event.pressed \
+			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		if event.button_index == MOUSE_BUTTON_LEFT and _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
+			_cast_hand_spell(EquipmentData.Slot.SPELL_LEFT)
+			get_viewport().set_input_as_handled()
+			return
+		if event.button_index == MOUSE_BUTTON_RIGHT and _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
+			_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
+			get_viewport().set_input_as_handled()
+			return
 
 	# Wave emote: a cosmetic one-shot, played only when on foot. The animator's action lock lets the
 	# wave finish before locomotion resumes (and a no-op when the body has no wave clip / no animator).
@@ -421,6 +458,10 @@ func _physics_process(delta: float) -> void:
 
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
+
+	# Tick the active overworld spell effects (Magelight orb hover/expiry, Heal-over-time + glow,
+	# Quickstride countdown) every frame, before the movement mode is resolved below.
+	_update_spell_effects(delta)
 
 	# Keyboard camera orbit — a rebindable alternative to mouse-look that works in both the
 	# third-person and isometric views during normal play. The camera_rotate_left/right actions
@@ -559,6 +600,8 @@ func _configure_motor_for_context() -> void:
 		_motor.speed_mult = WADE_SPEED_MULT if _in_water else 1.0
 		_motor.allow_crouch = true
 		_motor.sitting = false
+	# Quickstride (and any future movement buff) multiplies the resolved speed — applies mounted or on foot.
+	_motor.speed_mult *= _speed_buff_mult
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -699,13 +742,172 @@ func _read_move_input() -> Vector2:
 	return input_dir.normalized()
 
 
-## Casts a spell: spends a fixed chunk of magic, fizzling (spending nothing) when the pool is too
-## low. Stub — the spell's projectile / buff effect lands in a later pass; spending magic now makes
-## the blue pool live and drives the HUD's magic bar. On a successful cast the animator plays the cast
-## gesture (no-op when the body has no animator / cast clip).
+## The cast_spell key (Q): a keyboard alternative that casts the right-hand spell when one is held,
+## otherwise falls back to the bare magic-spend cast so the keybind still drives the blue pool / gesture.
 func _try_cast_spell() -> void:
+	if _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
+		_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
+		return
 	if PlayerVitals.spend_magic(SPELL_MAGIC_COST) and _animator != null:
 		_animator.request_action(HumanoidClipMap.CAST)
+
+
+## True when the spell equipped in `slot` (SPELL_RIGHT / SPELL_LEFT) is a castable SpellData spell.
+func _has_hand_spell(slot: int) -> bool:
+	return SpellData.is_spell(EquipmentMgr.equipped_in_slot(slot))
+
+
+## Casts the spell held in `slot`: spends its magic cost (fizzling with no effect when the pool is
+## short), plays the cast gesture, then activates the effect.
+func _cast_hand_spell(slot: int) -> void:
+	var spell_id: String = EquipmentMgr.equipped_in_slot(slot)
+	if not SpellData.is_spell(spell_id):
+		return
+	if not PlayerVitals.spend_magic(SpellData.get_magic_cost(spell_id)):
+		return
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.CAST)
+	_activate_spell(spell_id)
+
+
+## Dispatches a cast spell to its runtime effect (re-casting refreshes that effect's timer).
+func _activate_spell(spell_id: String) -> void:
+	var spell: Dictionary = SpellData.get_spell(spell_id)
+	match SpellData.get_effect(spell_id):
+		SpellData.Effect.MAGELIGHT:
+			_start_magelight(SpellData.get_duration(spell_id), SpellData.get_color(spell_id))
+		SpellData.Effect.HEAL:
+			_start_heal(SpellData.get_duration(spell_id), float(spell.get("potency", 10)))
+		SpellData.Effect.QUICKSTRIDE:
+			_start_quickstride(SpellData.get_duration(spell_id), float(spell.get("speed_mult", 2.0)))
+
+
+## Advances the active overworld spell effects each frame: floats + expires the Magelight orb, ticks the
+## Heal-over-time (fractional-accumulated so 10 HP/sec lands cleanly) and pulses its green body glow, and
+## counts the Quickstride buff down. Independent timers — casting again refreshes that one effect.
+func _update_spell_effects(delta: float) -> void:
+	# Magelight — the floating amber lantern follows the player (it is parented to the body).
+	if _magelight_timer > 0.0:
+		_magelight_timer -= delta
+		if _magelight_timer <= 0.0:
+			_end_magelight()
+		elif _magelight_orb != null and is_instance_valid(_magelight_orb):
+			_magelight_bob += delta
+			_magelight_orb.position.y = MAGELIGHT_HEIGHT + sin(_magelight_bob * 2.0) * 0.12
+
+	# Heal — restore HP/sec for the duration, pulsing the additive green body glow.
+	if _heal_timer > 0.0:
+		_heal_timer -= delta
+		_heal_accum += _heal_per_sec * delta
+		var whole: int = int(_heal_accum)
+		if whole > 0:
+			_heal_accum -= float(whole)
+			PlayerVitals.heal(whole)
+		if _heal_overlay_mat != null:
+			_heal_pulse += delta
+			_heal_overlay_mat.albedo_color.a = 0.3 + 0.45 * (sin(_heal_pulse * 6.0) * 0.5 + 0.5)
+		if _heal_timer <= 0.0:
+			_end_heal()
+
+	# Quickstride — expire the move-speed buff (applied each frame in _configure_motor_for_context).
+	if _speed_buff_timer > 0.0:
+		_speed_buff_timer -= delta
+		if _speed_buff_timer <= 0.0:
+			_speed_buff_timer = 0.0
+			_speed_buff_mult = 1.0
+
+
+## Magelight: conjures (or refreshes the timer on) the floating amber orb above the player. The orb is
+## parented to the body (which never rotates) so it follows the player around the dungeons.
+func _start_magelight(duration: float, color: Color) -> void:
+	_magelight_timer = duration
+	if _magelight_orb != null and is_instance_valid(_magelight_orb):
+		return  # already lit — the refreshed timer just extends it
+	_magelight_orb = _build_magelight_orb(color)
+	add_child(_magelight_orb)
+	_magelight_orb.position = Vector3(0.0, MAGELIGHT_HEIGHT, 0.0)
+
+
+## Builds the Magelight orb: a small glowing sphere plus an OmniLight3D (shadows off for the iGPU budget).
+func _build_magelight_orb(color: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "MagelightOrb"
+	var orb := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.12
+	mesh.height = 0.24
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	orb.mesh = mesh
+	var mat := ShaderMaterial.new()
+	mat.shader = _EMISSIVE_SHADER
+	mat.set_shader_parameter("emission_color", color)
+	mat.set_shader_parameter("emission_energy", 2.5)
+	mat.set_shader_parameter("pulse_speed", 1.5)
+	mat.set_shader_parameter("pulse_min", 0.6)
+	orb.material_override = mat
+	root.add_child(orb)
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = MAGELIGHT_ENERGY
+	light.omni_range = MAGELIGHT_RANGE
+	light.shadow_enabled = false
+	root.add_child(light)
+	return root
+
+
+## Snuffs out the Magelight orb.
+func _end_magelight() -> void:
+	_magelight_timer = 0.0
+	if _magelight_orb != null and is_instance_valid(_magelight_orb):
+		_magelight_orb.queue_free()
+	_magelight_orb = null
+
+
+## Heal: starts (or refreshes) the heal-over-time and the green body glow.
+func _start_heal(duration: float, per_sec: float) -> void:
+	_heal_timer = duration
+	_heal_per_sec = per_sec
+	_apply_heal_highlight()
+
+
+## Lays a pulsing additive-green glow over every body mesh via material_overlay, so the character still
+## shows through (the overlay is an extra additive pass, not a material replacement). The pulse alpha is
+## animated in _update_spell_effects; the glow is cleared on expiry.
+func _apply_heal_highlight() -> void:
+	if _heal_overlay_mat == null:
+		_heal_overlay_mat = StandardMaterial3D.new()
+		_heal_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_heal_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_heal_overlay_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		_heal_overlay_mat.albedo_color = Color(0.1, 1.0, 0.35, 0.5)
+	_clear_heal_highlight()
+	for node: Node in player_model.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi != null:
+			mi.material_overlay = _heal_overlay_mat
+			_heal_highlight.append(mi)
+
+
+## Removes the green glow from every body mesh it was applied to.
+func _clear_heal_highlight() -> void:
+	for mi: MeshInstance3D in _heal_highlight:
+		if is_instance_valid(mi):
+			mi.material_overlay = null
+	_heal_highlight.clear()
+
+
+## Ends the Heal effect: stops the heal-over-time and clears the green glow.
+func _end_heal() -> void:
+	_heal_timer = 0.0
+	_heal_accum = 0.0
+	_clear_heal_highlight()
+
+
+## Quickstride: starts (or refreshes) the timed movement-speed multiplier.
+func _start_quickstride(duration: float, mult: float) -> void:
+	_speed_buff_timer = duration
+	_speed_buff_mult = mult
 
 
 ## Gravity-free flight step (build mode only). Movement is relative to the full camera

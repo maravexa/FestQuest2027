@@ -15,6 +15,11 @@ const ZOOM_VIEWS: Array[Dictionary] = [
 	{"label": "Face",      "y": 0.72, "z": 0.85},
 ]
 
+## Sentinel filter "category" for the Spells tab. Negative so it never collides with an
+## ItemDatabase.Category value (those are 0+, and -1 is the "All" filter). When this is the active
+## filter the list is populated from SpellData (equippable spells) instead of InventoryManager items.
+const SPELLS_CATEGORY: int = -2
+
 var back_callback: Callable
 
 # --- Solo mode state ---
@@ -48,6 +53,8 @@ var _detail_quantity: Label
 var _detail_effect: Label
 var _detail_eat_btn: Button
 var _detail_equip_btn: Button
+var _detail_spell_right_btn: Button
+var _detail_spell_left_btn: Button
 var _detail_panel: VBoxContainer
 var _item_count_label: Label
 var _back_btn: Button
@@ -169,6 +176,7 @@ func _build_ui() -> void:
 		{"label": "Quest", "category": ItemDatabase.Category.QUEST_ITEM},
 		{"label": "Equipment", "category": ItemDatabase.Category.EQUIPMENT},
 		{"label": "Currency", "category": ItemDatabase.Category.CURRENCY},
+		{"label": "Spells", "category": SPELLS_CATEGORY},
 	]
 	for fc: Dictionary in filter_categories:
 		var btn: Button = Button.new()
@@ -299,6 +307,23 @@ func _build_ui() -> void:
 	_detail_equip_btn.visible = false
 	_detail_equip_btn.pressed.connect(_on_equip_pressed)
 	_detail_panel.add_child(_detail_equip_btn)
+
+	# Spell hand-equip buttons (only for spells) — a spell can go into either hand, so equip into the
+	# right or left hand independently. In the world, LEFT mouse casts the left-hand spell and RIGHT
+	# mouse casts the right-hand spell.
+	_detail_spell_right_btn = Button.new()
+	_detail_spell_right_btn.text = "Equip Right Hand"
+	MenuStyle.style_menu_button(_detail_spell_right_btn, 22, 220, 52)
+	_detail_spell_right_btn.visible = false
+	_detail_spell_right_btn.pressed.connect(_on_spell_hand_pressed.bind(EquipmentData.Slot.SPELL_RIGHT))
+	_detail_panel.add_child(_detail_spell_right_btn)
+
+	_detail_spell_left_btn = Button.new()
+	_detail_spell_left_btn.text = "Equip Left Hand"
+	MenuStyle.style_menu_button(_detail_spell_left_btn, 22, 220, 52)
+	_detail_spell_left_btn.visible = false
+	_detail_spell_left_btn.pressed.connect(_on_spell_hand_pressed.bind(EquipmentData.Slot.SPELL_LEFT))
+	_detail_panel.add_child(_detail_spell_left_btn)
 
 	# Right: live 3D preview of the player wearing the current loadout.
 	content_split.add_child(_build_player_preview())
@@ -608,6 +633,9 @@ func _refresh_list() -> void:
 	if trading_mode:
 		_refresh_trading()
 		return
+	if _current_category == SPELLS_CATEGORY:
+		_refresh_spell_list()
+		return
 	var items: Array[Dictionary] = InventoryManager.get_items_filtered(_current_category, _current_sort, _sort_ascending)
 	_clear_item_rows()
 	for item: Dictionary in items:
@@ -617,6 +645,88 @@ func _refresh_list() -> void:
 
 	if not _selected_item_id.is_empty():
 		_update_detail_panel(_selected_item_id)
+
+
+## Populates the list with the equippable overworld spells (SpellData) for the Spells tab. Mirrors the
+## item-list layout so selection / detail / the 3D preview all work unchanged.
+func _refresh_spell_list() -> void:
+	_clear_item_rows()
+	var ids: Array[String] = SpellData.all_ids()
+	for spell_id: String in ids:
+		_add_spell_row(spell_id)
+	_update_item_count(ids.size())
+	_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
+	if not _selected_item_id.is_empty():
+		_update_detail_panel(_selected_item_id)
+
+
+func _add_spell_row(spell_id: String) -> void:
+	var spell: Dictionary = SpellData.get_spell(spell_id)
+	var rarity: int = int(spell.get("rarity", ItemDatabase.Rarity.COMMON))
+	var rarity_color: Color = ItemDatabase.get_rarity_color(rarity)
+
+	var row: PanelContainer = PanelContainer.new()
+	row.custom_minimum_size = Vector2(0, 81)
+
+	var row_bg: StyleBoxFlat = StyleBoxFlat.new()
+	row_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+	row_bg.set_corner_radius_all(3)
+	row_bg.content_margin_left = 4
+	row_bg.content_margin_right = 8
+	row_bg.content_margin_top = 4
+	row_bg.content_margin_bottom = 4
+	row.add_theme_stylebox_override("panel", row_bg)
+
+	var hbox: HBoxContainer = HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 8)
+	row.add_child(hbox)
+
+	# Rarity bar
+	var rarity_bar: ColorRect = ColorRect.new()
+	rarity_bar.custom_minimum_size = Vector2(9, 0)
+	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rarity_bar.color = rarity_color
+	hbox.add_child(rarity_bar)
+
+	# Name
+	var name_label: Label = Label.new()
+	name_label.text = SpellData.get_name(spell_id)
+	name_label.add_theme_font_size_override("font_size", 34)
+	name_label.add_theme_color_override("font_color", rarity_color)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(name_label)
+
+	# Equipped-hand tag (which hand currently holds this spell, if any)
+	var hand_label: Label = Label.new()
+	hand_label.text = _spell_hand_tag(spell_id)
+	hand_label.add_theme_font_size_override("font_size", 27)
+	hand_label.add_theme_color_override("font_color", Color(0.5, 0.7, 0.9))
+	hand_label.custom_minimum_size = Vector2(170, 0)
+	hand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(hand_label)
+
+	row.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+			_on_item_selected(spell_id, row)
+	)
+
+	if spell_id == _selected_item_id:
+		_highlight_row(row)
+
+	_item_list_container.add_child(row)
+
+
+## The "Left Hand" / "Right Hand" / "L + R" tag for a spell, or "" when it isn't equipped in either hand.
+func _spell_hand_tag(spell_id: String) -> String:
+	var in_left: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT) == spell_id
+	var in_right: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT) == spell_id
+	if in_left and in_right:
+		return "L + R"
+	if in_left:
+		return "Left Hand"
+	if in_right:
+		return "Right Hand"
+	return ""
 
 
 func _clear_item_rows() -> void:
@@ -713,6 +823,10 @@ func _update_item_count(count: int) -> void:
 
 
 func _update_detail_panel(item_id: String) -> void:
+	# Spells are not ItemDatabase items — they get their own detail layout (and hand-equip buttons).
+	if SpellData.is_spell(item_id):
+		_update_spell_detail(item_id)
+		return
 	var item: Dictionary = ItemDatabase.get_item(item_id)
 	if item.is_empty():
 		_detail_name.text = "Select an item"
@@ -724,6 +838,8 @@ func _update_detail_panel(item_id: String) -> void:
 		_detail_effect.visible = false
 		_detail_eat_btn.visible = false
 		_detail_equip_btn.visible = false
+		_detail_spell_right_btn.visible = false
+		_detail_spell_left_btn.visible = false
 		return
 
 	var rarity_color: Color = ItemDatabase.get_rarity_color(item.rarity)
@@ -768,6 +884,42 @@ func _update_detail_panel(item_id: String) -> void:
 		_detail_equip_btn.text = "Unequip" if EquipmentMgr.is_equipped(item_id) else "Equip"
 	else:
 		_detail_equip_btn.visible = false
+
+	# Spell hand-equip buttons are spell-only.
+	_detail_spell_right_btn.visible = false
+	_detail_spell_left_btn.visible = false
+
+
+## Detail layout for a selected spell: name / rarity / description, its magic cost + duration, and the
+## two hand-equip buttons (label reflecting whether this spell is in that hand). Hides the item-only rows.
+func _update_spell_detail(spell_id: String) -> void:
+	var spell: Dictionary = SpellData.get_spell(spell_id)
+	var rarity: int = int(spell.get("rarity", ItemDatabase.Rarity.COMMON))
+	var rarity_color: Color = ItemDatabase.get_rarity_color(rarity)
+
+	_detail_name.text = SpellData.get_name(spell_id)
+	_detail_name.add_theme_color_override("font_color", rarity_color)
+	_detail_category.text = "Spell"
+
+	var rarity_names: Array[String] = ["Common", "Uncommon", "Rare", "Epic", "Legendary"]
+	_detail_rarity.text = rarity_names[rarity] if rarity < rarity_names.size() else "Unknown"
+	_detail_rarity.add_theme_color_override("font_color", rarity_color)
+
+	_detail_description.text = String(spell.get("description", ""))
+	_detail_value.text = "Magic cost: %d" % SpellData.get_magic_cost(spell_id)
+	_detail_quantity.text = "Duration: %ds" % int(SpellData.get_duration(spell_id))
+
+	_detail_effect.visible = false
+	_detail_eat_btn.visible = false
+	_detail_equip_btn.visible = false
+
+	# Hand-equip buttons: label toggles to Unequip when this spell is in that hand.
+	var in_right: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT) == spell_id
+	var in_left: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT) == spell_id
+	_detail_spell_right_btn.visible = true
+	_detail_spell_left_btn.visible = true
+	_detail_spell_right_btn.text = "Unequip Right Hand" if in_right else "Equip Right Hand"
+	_detail_spell_left_btn.text = "Unequip Left Hand" if in_left else "Equip Left Hand"
 
 
 # ---------------------------------------------------------------------------
@@ -839,6 +991,18 @@ func _on_equip_pressed() -> void:
 		EquipmentMgr.equip(_selected_item_id)
 
 
+## Equips (or unequips) the selected spell into a hand slot (SPELL_RIGHT / SPELL_LEFT). Toggles off when
+## that spell is already in that hand. EquipmentMgr.loadout_changed fans back to _on_loadout_changed,
+## which re-skins the preview's hands and refreshes the buttons + summary.
+func _on_spell_hand_pressed(slot: int) -> void:
+	if not SpellData.is_spell(_selected_item_id):
+		return
+	if EquipmentMgr.equipped_in_slot(slot) == _selected_item_id:
+		EquipmentMgr.unequip_slot(slot)
+	else:
+		EquipmentMgr.equip_spell(slot, _selected_item_id)
+
+
 ## Re-applies the equipped loadout to the 3D preview and refreshes the summary + equip button
 ## whenever EquipmentMgr changes (from this panel or elsewhere). The live overworld player listens
 ## to the same signal, so equipping here also updates the character out in the world.
@@ -846,7 +1010,11 @@ func _on_loadout_changed() -> void:
 	if _preview_model != null and is_instance_valid(_preview_model):
 		PlayerAvatar.apply_loadout(_preview_model, EquipmentMgr.get_equipped())
 	_update_loadout_label()
-	if not _selected_item_id.is_empty():
+	# Spell rows carry an equipped-hand tag, so rebuild the list (which also re-renders the detail)
+	# when the Spells tab is up; otherwise just refresh the open detail panel.
+	if _current_category == SPELLS_CATEGORY and not trading_mode:
+		_refresh_list()
+	elif not _selected_item_id.is_empty():
 		_update_detail_panel(_selected_item_id)
 
 
@@ -862,6 +1030,13 @@ func _update_loadout_label() -> void:
 			continue
 		var item: Dictionary = ItemDatabase.get_item(item_id)
 		parts.append(str(item.get("name", item_id)))
+	# Equipped spells (hand slots) — shown with their hand so dual-wielding reads clearly.
+	var right_spell: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT)
+	if SpellData.is_spell(right_spell):
+		parts.append("%s (R)" % SpellData.get_name(right_spell))
+	var left_spell: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT)
+	if SpellData.is_spell(left_spell):
+		parts.append("%s (L)" % SpellData.get_name(left_spell))
 	_loadout_label.text = "Worn: " + ", ".join(parts) if not parts.is_empty() else "Nothing equipped"
 
 

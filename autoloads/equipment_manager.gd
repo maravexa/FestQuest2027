@@ -37,6 +37,25 @@ func equip(item_id: String) -> bool:
 	return true
 
 
+## Equips overworld spell `spell_id` (SpellData) into a hand slot — SPELL_RIGHT or SPELL_LEFT — clearing
+## whatever weapon/shield shared that hand (SLOT_CONFLICTS). The OTHER hand's spell is left alone, so a
+## spell can be dual-wielded (one per hand). Returns false when the id isn't a spell or the slot isn't a
+## hand-spell slot; re-equipping the same spell in the same hand is a no-op.
+func equip_spell(slot: int, spell_id: String) -> bool:
+	if not SpellData.is_spell(spell_id):
+		return false
+	if slot != EquipmentData.Slot.SPELL_RIGHT and slot != EquipmentData.Slot.SPELL_LEFT:
+		return false
+	if _equipped.get(slot, "") == spell_id:
+		return true
+	for s: int in EquipmentData.conflicting_slots(slot):
+		_equipped.erase(s)
+		_palettes.erase(s)
+	_equipped[slot] = spell_id
+	loadout_changed.emit()
+	return true
+
+
 ## Clears whatever is equipped in `slot`. No-op (and no signal) when the slot is already empty.
 func unequip_slot(slot: int) -> void:
 	if _equipped.has(slot):
@@ -124,7 +143,12 @@ func deserialize(data: Dictionary) -> void:
 	for key: Variant in eq:
 		var slot: int = int(str(key))
 		var item_id: String = str(eq[key])
-		if EquipmentData.slot_for(item_id) == slot:
+		# Hand-spell slots hold a SpellData id (not an EquipmentData piece), so validate them against
+		# SpellData; every other slot validates that the item still maps to that slot (drops stale gear).
+		if slot == EquipmentData.Slot.SPELL_RIGHT or slot == EquipmentData.Slot.SPELL_LEFT:
+			if SpellData.is_spell(item_id):
+				_equipped[slot] = item_id
+		elif EquipmentData.slot_for(item_id) == slot:
 			_equipped[slot] = item_id
 	for key: Variant in data.get("palettes", {}):
 		var slot: int = int(str(key))

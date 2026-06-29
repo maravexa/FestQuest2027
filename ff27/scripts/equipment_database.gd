@@ -14,11 +14,14 @@ class_name EquipmentData
 ## you hold one or the other — and OFFHAND (left hand) is the shield. HELMET/ARMOR/HANDS/LEGS/FEET
 ## are the worn-clothing locations (a hat, a top, gloves, bottoms and footwear can all be worn at
 ## once — distinct slots so they don't evict each other), and AMULET/QUIVER are neck and back.
-## NOTE: HANDS/LEGS/FEET/SUIT/TWO_HANDED are appended at the end so existing saved loadouts (keyed by slot
-## int) keep their meaning. Two slots are "occupy multiple body locations" garments, mutually exclusive with
-## the locations they cover (see SLOT_CONFLICTS / EquipmentMgr.equip): SUIT is a FULL-BODY garment (clears
-## ARMOR + LEGS); TWO_HANDED is a weapon held in both hands (clears WEAPON + OFFHAND, so no shield).
-enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED }
+## NOTE: HANDS/LEGS/FEET/SUIT/TWO_HANDED then SPELL_RIGHT/SPELL_LEFT are appended at the end so existing
+## saved loadouts (keyed by slot int) keep their meaning. Two slots are "occupy multiple body locations"
+## garments, mutually exclusive with the locations they cover (see SLOT_CONFLICTS / EquipmentMgr.equip):
+## SUIT is a FULL-BODY garment (clears ARMOR + LEGS); TWO_HANDED is a weapon held in both hands (clears
+## WEAPON + OFFHAND, so no shield). SPELL_RIGHT / SPELL_LEFT hold an overworld SpellData spell in a hand
+## like a weapon — the right-hand spell shares the right hand with WEAPON/TWO_HANDED, the left-hand spell
+## shares the left hand with OFFHAND/TWO_HANDED (so a hand holds a weapon/shield OR a spell, never both).
+enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED, SPELL_RIGHT, SPELL_LEFT }
 
 ## Default local rotation for HAND-mounted gear (anything whose `attach` is RightHand / LeftHand). The
 ## normalised GLBs stand with their long axis +Y, but the hand bone's mount frame needs a -90° X tilt to
@@ -41,9 +44,12 @@ const SLOT_CONFLICTS: Dictionary = {
 	Slot.SUIT: [Slot.ARMOR, Slot.LEGS],
 	Slot.ARMOR: [Slot.SUIT],
 	Slot.LEGS: [Slot.SUIT],
-	Slot.TWO_HANDED: [Slot.WEAPON, Slot.OFFHAND],
-	Slot.WEAPON: [Slot.TWO_HANDED],
-	Slot.OFFHAND: [Slot.TWO_HANDED],
+	Slot.TWO_HANDED: [Slot.WEAPON, Slot.OFFHAND, Slot.SPELL_RIGHT, Slot.SPELL_LEFT],
+	Slot.WEAPON: [Slot.TWO_HANDED, Slot.SPELL_RIGHT],
+	Slot.OFFHAND: [Slot.TWO_HANDED, Slot.SPELL_LEFT],
+	# A held spell shares its hand with that hand's weapon/shield (and a two-hander clears both hands).
+	Slot.SPELL_RIGHT: [Slot.WEAPON, Slot.TWO_HANDED],
+	Slot.SPELL_LEFT: [Slot.OFFHAND, Slot.TWO_HANDED],
 }
 
 ## The slots that equipping `slot` must clear (empty for an ordinary single-location slot).
@@ -63,7 +69,21 @@ const SLOT_NAMES: Dictionary = {
 	Slot.QUIVER: "Quiver — Back",
 	Slot.SUIT: "Full-Body Suit",
 	Slot.TWO_HANDED: "Two-Handed — Both Hands",
+	Slot.SPELL_RIGHT: "Spell — Right Hand",
+	Slot.SPELL_LEFT: "Spell — Left Hand",
 }
+
+
+## The hand attachment point a held spell mounts to, decided by its hand SLOT (a spell can be held in
+## either hand, so the hand comes from the slot — SPELL_RIGHT / SPELL_LEFT — not the spell id). PlayerAvatar
+## reads this to seat the spell orb. &"" for any non-spell slot.
+static func spell_attach_for_slot(slot: int) -> StringName:
+	match slot:
+		Slot.SPELL_RIGHT:
+			return &"RightHand"
+		Slot.SPELL_LEFT:
+			return &"LeftHand"
+	return &""
 
 ## The wearable catalogue: item_id → { slot, attach, [model, model_height/model_size, model_pos,
 ## model_rot] }. `attach` is the name of the attachment point Node3D PlayerAvatar builds under the
