@@ -373,19 +373,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
-	# Dual-wield spell casting with the mouse, only while actually playing (mouse captured): the LEFT
-	# button casts the LEFT-hand spell and the RIGHT button casts the RIGHT-hand spell (each button drives
-	# its own hand, so two spells dual-wield naturally). A hand holding a weapon/shield (or empty) doesn't
-	# cast, so the click falls through to the handlers below (the left-click recapture above already
-	# handled the escaped-mouse case).
+	# Dual-wield spell casting with the mouse, only while actually playing (mouse captured): LEFT click
+	# casts the RIGHT-hand spell (the primary, gaming convention) and RIGHT click casts the LEFT-hand spell
+	# (the off-hand), so two spells dual-wield. A hand holding a weapon/shield (or empty) doesn't cast, so
+	# the click falls through to the handlers below (the left-click recapture above already handled the
+	# escaped-mouse case).
 	if event is InputEventMouseButton and event.pressed \
 			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if event.button_index == MOUSE_BUTTON_LEFT and _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_LEFT)
+		if event.button_index == MOUSE_BUTTON_LEFT and _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
+			_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
 			get_viewport().set_input_as_handled()
 			return
-		if event.button_index == MOUSE_BUTTON_RIGHT and _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
+		if event.button_index == MOUSE_BUTTON_RIGHT and _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
+			_cast_hand_spell(EquipmentData.Slot.SPELL_LEFT)
 			get_viewport().set_input_as_handled()
 			return
 
@@ -742,8 +742,8 @@ func _read_move_input() -> Vector2:
 	return input_dir.normalized()
 
 
-## The cast_spell key (Q): a keyboard alternative that casts the right-hand spell when one is held,
-## otherwise falls back to the bare magic-spend cast so the keybind still drives the blue pool / gesture.
+## The cast_spell key (Q): a keyboard alternative that casts the primary (right-hand) spell when one is
+## held, otherwise falls back to the bare magic-spend cast so the keybind still drives the blue pool / gesture.
 func _try_cast_spell() -> void:
 	if _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
 		_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)

@@ -237,9 +237,9 @@ automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
   (half height, dropped by `CROUCH_MODEL_DROP` so the feet stay grounded) and halves move speed
   (`CROUCH_SPEED_MULT`). Crouch always overrides sprint, is on-foot only, and is forced off when
   mounting so the squash never fights the horse-seat model lift.
-- **Cast spell** (`cast_spell` action, default Q): a keyboard alternative that casts the **right-hand
-  equipped spell** (see "Overworld spells" below); with no hand spell equipped it falls back to the bare
-  `SPELL_MAGIC_COST` magic spend + cast gesture so the keybind still drives the blue pool.
+- **Cast spell** (`cast_spell` action, default Q): a keyboard alternative that casts the **primary
+  (right-hand) equipped spell** (see "Overworld spells" below); with no hand spell equipped it falls back
+  to the bare `SPELL_MAGIC_COST` magic spend + cast gesture so the keybind still drives the blue pool.
 
 All four actions are rebindable through `KeybindManager` (Movement / World categories).
 
@@ -262,9 +262,9 @@ glow + 10 HP/sec for 5 s), and **Quickstride** (200% move speed for 30 s). All t
 - **Visual.** `PlayerAvatar.apply_loadout` mounts a small glowing orb of the spell's colour on the
   hand (resolved from the SLOT via `EquipmentData.spell_attach_for_slot`, since a spell can be in either
   hand). The live player and the CyberGIRL inventory's 3D loadout preview both show it.
-- **Casting** (`PlayerController`): **LEFT mouse = left-hand spell, RIGHT mouse = right-hand spell**
-  (each button drives its own hand; only while the mouse is captured, so menu clicks don't cast); the Q
-  key is a keyboard alternative for the right-hand spell.
+- **Casting** (`PlayerController`): **LEFT mouse = right-hand (primary) spell, RIGHT mouse = left-hand
+  (off-hand) spell** (gaming convention; only while the mouse is captured, so menu clicks don't cast); the
+  Q key is a keyboard alternative for the primary (right-hand) spell.
   Each cast spends the spell's `magic_cost` (fizzles when short), plays the cast gesture, and starts the
   effect. The three effects run on per-frame timers in `_update_spell_effects`: the Magelight orb is
   parented to the body (which never rotates) so it follows the player; Heal accumulates fractional HP and

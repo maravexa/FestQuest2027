@@ -1,9 +1,9 @@
 ## SpellData — static data for the overworld player's MAGIC spells.
 ##
 ## These are the spells the player equips into a hand (like a weapon) from the CyberGIRL inventory's
-## Spells tab and casts in the 3D overworld with the mouse (LEFT button = left-hand spell, RIGHT button
-## = right-hand spell). Distinct from the FF27 tactical combat and from the Script Forge's CompiledScripts
-## — this is a small, self-contained overworld utility-magic kit (light / heal / haste).
+## Spells tab and casts in the 3D overworld with the mouse (LEFT button = right-hand/primary spell, RIGHT
+## button = left-hand/off-hand spell). Distinct from the FF27 tactical combat and from the Script Forge's
+## CompiledScripts — this is a small, self-contained overworld utility-magic kit (light / heal / haste).
 ##
 ## Pure data, no scene dependencies — any script can call SpellData.get_spell("spell_heal"). The runtime
 ## effects live in PlayerController (the floating Magelight orb + its OmniLight3D, the Heal-over-time and

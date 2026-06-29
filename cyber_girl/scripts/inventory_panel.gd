@@ -309,8 +309,8 @@ func _build_ui() -> void:
 	_detail_panel.add_child(_detail_equip_btn)
 
 	# Spell hand-equip buttons (only for spells) — a spell can go into either hand, so equip into the
-	# right or left hand independently. In the world, LEFT mouse casts the left-hand spell and RIGHT
-	# mouse casts the right-hand spell.
+	# right or left hand independently. In the world, LEFT mouse casts the right-hand (primary) spell and
+	# RIGHT mouse casts the left-hand (off-hand) spell.
 	_detail_spell_right_btn = Button.new()
 	_detail_spell_right_btn.text = "Equip Right Hand"
 	MenuStyle.style_menu_button(_detail_spell_right_btn, 22, 220, 52)
