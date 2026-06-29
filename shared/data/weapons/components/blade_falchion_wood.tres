@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 3
+schema_version = 4
 id = &"blade_falchion_wood"
 display_name = "Wooden Falchion Blade"
 component_class = &"blade"
@@ -33,9 +33,10 @@ durability = 14
 crit = 2
 weight = 18
 balance = 0
-slash_pct = 50
+slash_pct = 33
 pierce_pct = 5
-chop_pct = 45
+chop_pct = 57
+blunt_pct = 5
 composition = &"wood"
 dmg_mult = 0.2
 crit_bonus = 0

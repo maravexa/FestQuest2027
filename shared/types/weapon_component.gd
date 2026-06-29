@@ -15,7 +15,7 @@
 class_name WeaponComponent
 extends Resource
 
-const SCHEMA_VERSION: int = 3
+const SCHEMA_VERSION: int = 4
 
 @export var schema_version: int = SCHEMA_VERSION
 
@@ -52,10 +52,11 @@ const SCHEMA_VERSION: int = 3
 @export var weight: int = 0
 ## Balance (authored but unconsumed this phase).
 @export var balance: int = 0
-## Damage profile percentages (blades only — slash+pierce+chop must sum to 100). Guards/handles leave all 0.
+## Damage profile percentages (blades only — slash+pierce+chop+blunt must sum to 100). Guards/handles leave all 0.
 @export var slash_pct: int = 0
 @export var pierce_pct: int = 0
 @export var chop_pct: int = 0
+@export var blunt_pct: int = 0
 
 @export_group("Composition")
 ## The blade's material composition: wood / iron / gold / obsidian / silver / steel (blades only; empty
@@ -111,7 +112,8 @@ func composition_note() -> String:
 
 
 ## Migrates a saved dict to the current schema. v1→v2: adds 11 stat fields (default 0). v2→v3: adds the
-## Composition block (composition "", dmg_mult/vs_*_mult 1.0, crit_bonus 0) — existing parts unchanged.
+## Composition block (composition "", dmg_mult/vs_*_mult 1.0, crit_bonus 0). v3→v4: adds blunt_pct
+## (default 0, making the damage profile 4-wide) — existing parts unchanged.
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
 	if from_version < 2:
@@ -132,5 +134,7 @@ static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 		out["crit_bonus"] = out.get("crit_bonus", 0)
 		out["vs_living_mult"] = out.get("vs_living_mult", 1.0)
 		out["vs_undead_mult"] = out.get("vs_undead_mult", 1.0)
+	if from_version < 4:
+		out["blunt_pct"] = out.get("blunt_pct", 0)
 	out["schema_version"] = SCHEMA_VERSION
 	return out

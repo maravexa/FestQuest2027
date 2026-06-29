@@ -20,10 +20,10 @@ Idempotent: overwrites the same files.
 Tuple layout per COMPONENTS entry (positional):
   (id, display_name, class, families, mesh_glb_basename_or_None, procedural, fit_scale, material_maps
    [, socket]  — 3-tuple (tx,ty,tz) or 12-tuple (basis9+origin3); None/omit for IDENTITY
-   [, stats]   — dict, subset of the 11 stat keys; absent keys default 0 (blades: slash+pierce+chop = 100)
+   [, stats]   — dict, subset of the 12 stat keys; absent keys default 0 (blades: slash+pierce+chop+blunt = 100)
    [, comp])   — dict, the Composition block (composition/dmg_mult/crit_bonus/vs_living_mult/vs_undead_mult)
 
-Schema version written to component .tres: 3 (WeaponComponent.SCHEMA_VERSION — Composition block added).
+Schema version written to component .tres: 4 (WeaponComponent.SCHEMA_VERSION — blunt_pct added, 4-wide profile).
 """
 import os
 
@@ -47,7 +47,7 @@ STRING_IMPERIAL = {"surfaces": {
 
 # ── Stat helpers ─────────────────────────────────────────────────────────────────────────────────────
 _STAT_KEYS = ["offense", "defense", "speed", "reach", "durability", "crit",
-              "weight", "balance", "slash_pct", "pierce_pct", "chop_pct"]
+              "weight", "balance", "slash_pct", "pierce_pct", "chop_pct", "blunt_pct"]
 # The Composition block keys + defaults (a "plain" composition).
 _COMP_DEFAULTS = {"composition": "", "dmg_mult": 1.0, "crit_bonus": 0,
                   "vs_living_mult": 1.0, "vs_undead_mult": 1.0}
@@ -92,17 +92,12 @@ GUARD_FINISH = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}   # p
 HANDLE_FINISH = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}  # leather brown
 
 
-def _ph_blade_stats(length, base_w, cross, curve):
-    """Base per-archetype blade stats (shared by all six compositions of that archetype)."""
-    if cross == "diamond":
-        s, p, c = 20, 75, 5            # thrust profile (double-edged)
-    elif curve > 0.02:
-        s, p, c = 50, 5, 45            # curved cutter
-    else:
-        s, p, c = 62, 8, 30            # straight cutter
+def _ph_blade_stats(length, base_w, slash, pierce, chop, blunt):
+    """Base per-archetype blade stats (shared by all six compositions of that archetype). The 4-wide
+    damage profile (slash/pierce/chop/blunt, must sum to 100) is authored per blade in PH_BLADES."""
     return _stats(offense=int(round(length * 30)), reach=int(round(length * 14)),
                   durability=14, crit=2, weight=int(round(base_w * 260)),
-                  slash_pct=s, pierce_pct=p, chop_pct=c)
+                  slash_pct=slash, pierce_pct=pierce, chop_pct=chop, blunt_pct=blunt)
 
 
 # Blade COMPOSITION: the same blade geometry forged from a different metal. Each modifies the stat output
@@ -122,20 +117,21 @@ COMPOSITIONS = [
         dict(composition="steel", dmg_mult=1.2)),                    # +20% dmg vs all (shinier than iron)
 ]
 
-# id, display, length, base_w, cross, curve  (full geometry dims live in gen_placeholder_components.py)
+# id, display, length, base_w, slash, pierce, chop, blunt  (profile sums to 100; geometry dims live in
+# gen_placeholder_components.py). Profiles re-authored per blade in Phase 1G (4-wide, blunt added).
 PH_BLADES = [
-    ("blade_cutlass", "Cutlass Blade", 0.60, 0.055, "flat", 0.06),
-    ("blade_hanger", "Hanger Blade", 0.62, 0.045, "flat", 0.00),
-    ("blade_saber", "Saber Blade", 0.75, 0.040, "flat", 0.10),
-    ("blade_backsword", "Backsword Blade", 0.72, 0.040, "flat", 0.00),
-    ("blade_broadsword", "Broadsword Blade", 0.78, 0.060, "diamond", 0.00),
-    ("blade_rapier", "Rapier Blade", 0.85, 0.022, "diamond", 0.00),
-    ("blade_smallsword", "Smallsword Blade", 0.65, 0.018, "diamond", 0.00),
-    ("blade_falchion", "Falchion Blade", 0.58, 0.070, "flat", 0.05),
-    ("blade_estoc", "Estoc Blade", 0.80, 0.020, "diamond", 0.00),
+    ("blade_cutlass", "Cutlass Blade", 0.60, 0.055, 53, 5, 38, 4),
+    ("blade_hanger", "Hanger Blade", 0.62, 0.045, 63, 10, 24, 3),
+    ("blade_saber", "Saber Blade", 0.75, 0.040, 73, 10, 14, 3),
+    ("blade_backsword", "Backsword Blade", 0.72, 0.040, 43, 28, 24, 5),
+    ("blade_broadsword", "Broadsword Blade", 0.78, 0.060, 52, 10, 33, 5),
+    ("blade_rapier", "Rapier Blade", 0.85, 0.022, 17, 80, 2, 1),
+    ("blade_smallsword", "Smallsword Blade", 0.65, 0.018, 10, 87, 2, 1),
+    ("blade_falchion", "Falchion Blade", 0.58, 0.070, 33, 5, 57, 5),
+    ("blade_estoc", "Estoc Blade", 0.80, 0.020, 3, 95, 1, 1),
 ]
-for _id, _name, _len, _bw, _cross, _curve in PH_BLADES:
-    _base = _ph_blade_stats(_len, _bw, _cross, _curve)
+for _id, _name, _len, _bw, _slash, _pierce, _chop, _blunt in PH_BLADES:
+    _base = _ph_blade_stats(_len, _bw, _slash, _pierce, _chop, _blunt)
     for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
         COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "blade", [PH], _id, "", 1.0,
             _maps(["steel", "lightsteel"], _cfin), None, _base, _cfields))
@@ -236,7 +232,7 @@ def write_component(c):
         "",
         "[resource]",
         'script = ExtResource("1")',
-        "schema_version = 3",
+        "schema_version = 4",
         'id = &"%s"' % cid,
         'display_name = "%s"' % name,
         'component_class = &"%s"' % cls,

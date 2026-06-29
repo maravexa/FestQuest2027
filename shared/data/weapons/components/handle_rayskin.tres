@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 3
+schema_version = 4
 id = &"handle_rayskin"
 display_name = "Rayskin Handle"
 component_class = &"handle"
@@ -31,6 +31,7 @@ balance = 8
 slash_pct = 0
 pierce_pct = 0
 chop_pct = 0
+blunt_pct = 0
 composition = &""
 dmg_mult = 1.0
 crit_bonus = 0

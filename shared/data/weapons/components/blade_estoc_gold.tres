@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 3
+schema_version = 4
 id = &"blade_estoc_gold"
 display_name = "Gold Estoc Blade"
 component_class = &"blade"
@@ -33,9 +33,10 @@ durability = 14
 crit = 2
 weight = 5
 balance = 0
-slash_pct = 20
-pierce_pct = 75
-chop_pct = 5
+slash_pct = 3
+pierce_pct = 95
+chop_pct = 1
+blunt_pct = 1
 composition = &"gold"
 dmg_mult = 1.0
 crit_bonus = 12
