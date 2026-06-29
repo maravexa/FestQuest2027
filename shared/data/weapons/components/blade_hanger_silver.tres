@@ -1,0 +1,44 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 3
+id = &"blade_hanger_silver"
+display_name = "Silver Hanger Blade"
+component_class = &"blade"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/blade_hanger.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#e8ebeeff",
+"metallic": 1.0,
+"roughness": 0.15
+},
+"lightsteel": {
+"albedo": "#e8ebeeff",
+"metallic": 1.0,
+"roughness": 0.15
+}
+}
+}
+offense = 19
+defense = 0
+speed = 0
+reach = 9
+durability = 14
+crit = 2
+weight = 12
+balance = 0
+slash_pct = 62
+pierce_pct = 8
+chop_pct = 30
+composition = &"silver"
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.5
+fit_scale = 1.0

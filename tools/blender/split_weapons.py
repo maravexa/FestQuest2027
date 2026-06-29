@@ -32,21 +32,11 @@ GEAR = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "ff2
 OUT = os.path.join(GEAR, "components")
 
 # source GLB -> { component_id: [material base-names that make up that component] }
+# NOTE: the single_blade weapons no longer come from split third-party art — they're generated as low-poly
+# primitives by tools/blender/gen_placeholder_components.py. The old Sword/Dagger/Knife split entries (and
+# their sword_blade/dagger_blade/knife_blade outputs) were removed 2026-06-29. This script now only splits
+# the axe / spear / hammer / bow components.
 WEAPONS = {
-	"Sword.glb": {
-		"sword_handle": ["DarkWood", "LightWood"],
-		"sword_guard": ["DarkSteel"],
-		"sword_blade": ["Steel", "LightSteel"],
-	},
-	# Blade-only splits: dagger + knife blades are reused as single-handed blade options in the Blacksmith
-	# (their handles/guards are not split — the single-blade handle set replaces them). Same Steel material
-	# convention as the sword, so the assembler seats them through the same blade socket.
-	"Dagger.glb": {
-		"dagger_blade": ["Steel", "LightSteel"],
-	},
-	"Knife.glb": {
-		"knife_blade": ["Steel", "LightSteel"],
-	},
 	"Axe Small.glb": {
 		"axe_handle": ["DarkWood", "LightWood"],
 		"axe_head": ["Steel", "LightSteel"],

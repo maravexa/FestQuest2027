@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 2
+schema_version = 3
 id = &"handle_iron_pommel"
 display_name = "Iron-Pommel Handle"
 component_class = &"handle"
@@ -16,7 +16,7 @@ material_maps = {
 "material": {
 "albedo": "#6e4423ff",
 "metallic": 0.0,
-"roughness": 0.8
+"roughness": 0.85
 }
 }
 }
@@ -31,4 +31,9 @@ balance = 8
 slash_pct = 0
 pierce_pct = 0
 chop_pct = 0
+composition = &""
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
 fit_scale = 1.0

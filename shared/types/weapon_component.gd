@@ -15,7 +15,7 @@
 class_name WeaponComponent
 extends Resource
 
-const SCHEMA_VERSION: int = 2
+const SCHEMA_VERSION: int = 3
 
 @export var schema_version: int = SCHEMA_VERSION
 
@@ -57,6 +57,19 @@ const SCHEMA_VERSION: int = 2
 @export var pierce_pct: int = 0
 @export var chop_pct: int = 0
 
+@export_group("Composition")
+## The blade's material composition: wood / iron / gold / obsidian / silver / steel (blades only; empty
+## for guards/handles). Same geometry, different metal — it modifies the stat output via the fields below.
+@export var composition: StringName = &""
+## Global damage multiplier applied to the blade's offense (wood 0.2 = a -80% nerf; steel 1.2 = +20%).
+@export var dmg_mult: float = 1.0
+## Flat critical-hit bonus from the composition (gold's luck), added on top of the base `crit`.
+@export var crit_bonus: int = 0
+## Bonus damage multiplier vs the Living creature type (obsidian 1.4 = +40% vs Living).
+@export var vs_living_mult: float = 1.0
+## Bonus damage multiplier vs the Undead creature type (silver 1.5 = +50% vs Undead).
+@export var vs_undead_mult: float = 1.0
+
 @export_group("Placement")
 ## Local offset of this component within the assembled weapon root. IDENTITY = "reassembles in place"
 ## (the split kept source coords); future cross-family mixing overrides this to seat a foreign part.
@@ -70,8 +83,35 @@ func fits_family(family: StringName) -> bool:
 	return weapon_families.is_empty() or weapon_families.has(family)
 
 
-## Migrates a saved dict to the current schema. v1→v2: adds 11 stat fields defaulted to 0.
-## Existing v1 .tres load with all new Stats fields = 0; no existing behaviour changes.
+## Effective offense after the composition's damage multiplier (wood nerf / steel buff). Float so the
+## editor can show the nerf precisely; round at the display/consumption site.
+func effective_offense() -> float:
+	return float(offense) * dmg_mult
+
+
+## Effective crit after the composition's flat bonus (gold's luck).
+func effective_crit() -> int:
+	return crit + crit_bonus
+
+
+## Human-readable one-liner describing the composition's special effect (empty for the plain types and
+## non-blades). Drives the editor's per-component stat panel.
+func composition_note() -> String:
+	if dmg_mult < 1.0:
+		return "-%d%% damage (last-resort blade)" % int(round((1.0 - dmg_mult) * 100.0))
+	if vs_living_mult > 1.0:
+		return "+%d%% damage vs Living" % int(round((vs_living_mult - 1.0) * 100.0))
+	if vs_undead_mult > 1.0:
+		return "+%d%% damage vs Undead" % int(round((vs_undead_mult - 1.0) * 100.0))
+	if crit_bonus > 0:
+		return "+%d crit (luck)" % crit_bonus
+	if dmg_mult > 1.0:
+		return "+%d%% damage vs all" % int(round((dmg_mult - 1.0) * 100.0))
+	return ""
+
+
+## Migrates a saved dict to the current schema. v1→v2: adds 11 stat fields (default 0). v2→v3: adds the
+## Composition block (composition "", dmg_mult/vs_*_mult 1.0, crit_bonus 0) — existing parts unchanged.
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
 	if from_version < 2:
@@ -86,5 +126,11 @@ static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 		out["slash_pct"] = out.get("slash_pct", 0)
 		out["pierce_pct"] = out.get("pierce_pct", 0)
 		out["chop_pct"] = out.get("chop_pct", 0)
+	if from_version < 3:
+		out["composition"] = out.get("composition", &"")
+		out["dmg_mult"] = out.get("dmg_mult", 1.0)
+		out["crit_bonus"] = out.get("crit_bonus", 0)
+		out["vs_living_mult"] = out.get("vs_living_mult", 1.0)
+		out["vs_undead_mult"] = out.get("vs_undead_mult", 1.0)
 	out["schema_version"] = SCHEMA_VERSION
 	return out
