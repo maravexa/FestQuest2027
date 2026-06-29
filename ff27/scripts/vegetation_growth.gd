@@ -118,7 +118,12 @@ func _growth_event() -> void:
 		if units < SceneAssetRegistry.GROWTH_UNITS_MAX and _rng.randf() <= GROWTH_CHANCE:
 			units += 1
 			var new_mult: float = SceneAssetRegistry.growth_mult_for(units)
-			node.scale *= new_mult / mult
+			# Palms grow by lengthening the trunk (constant-size canopy), not by uniform scale, so they
+			# branch to apply_growth; GROWTH_MULT_META still tracks age for harvest yield + nut drops.
+			if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+				PalmMeshBuilder.apply_growth(node, units)
+			else:
+				node.scale *= new_mult / mult
 			node.set_meta(SceneAssetRegistry.GROWTH_MULT_META, new_mult)
 			# Growing changes the visual bounds; re-seat the plant so it never sinks or floats.
 			world_builder.reanchor(node)

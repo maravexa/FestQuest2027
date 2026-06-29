@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3 uid="uid://palm_tree_prop"]
+[gd_scene load_steps=10 format=3 uid="uid://palm_tree_prop"]
 
 [ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
 [ext_resource type="Script" path="res://ff27/scripts/harvestable_bush.gd" id="2"]
@@ -37,12 +37,6 @@ rings = 6
 radius = 1.25
 height = 1.1
 
-[sub_resource type="SphereMesh" id="crown_top_mesh"]
-radial_segments = 10
-rings = 5
-radius = 0.7
-height = 0.8
-
 [sub_resource type="ShaderMaterial" id="coconut_mat"]
 shader = ExtResource("1")
 shader_parameter/albedo_color = Color(0.42, 0.3, 0.18, 1)
@@ -62,7 +56,7 @@ height = 0.28
 
 [sub_resource type="CylinderShape3D" id="col"]
 radius = 0.35
-height = 3.6
+height = 3.0
 
 [sub_resource type="SphereShape3D" id="interaction_sphere"]
 radius = 2.4
@@ -75,19 +69,13 @@ harvest_max = 3
 respawn_seconds = 90.0
 
 [node name="Trunk" type="MeshInstance3D" parent="."]
-transform = Transform3D(0.996, 0.087, 0, -0.087, 0.996, 0, 0, 0, 1, 0, 1.8, 0)
 material_override = SubResource("trunk_mat")
 mesh = SubResource("trunk_mesh")
 
-[node name="Crown" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 3.65, 0)
+[node name="Head" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 3.65, 0)
 material_override = SubResource("frond_mat")
 mesh = SubResource("crown_mesh")
-
-[node name="CrownTop" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.35, 4.2, 0)
-material_override = SubResource("frond_mat")
-mesh = SubResource("crown_top_mesh")
 
 [node name="Berries" type="Node3D" parent="."]
 
@@ -107,7 +95,7 @@ material_override = SubResource("coconut_mat")
 mesh = SubResource("coconut_mesh")
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
 shape = SubResource("col")
 
 [node name="InteractionArea" type="Area3D" parent="."]
