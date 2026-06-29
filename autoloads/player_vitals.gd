@@ -21,8 +21,10 @@ const DEFAULT_MAX_HEALTH: int = 100
 const DEFAULT_MAX_STAMINA: int = 100
 const DEFAULT_MAX_MAGIC: int = 100
 ## Passive per-second regeneration (Skyrim-style: stamina and magicka steadily refill when idle).
-const STAMINA_REGEN_PER_SEC: float = 12.0
-const MAGIC_REGEN_PER_SEC: float = 6.0
+## Stamina regenerates at half its old rate; magic at a fifth of its old rate — both pools are spent by
+## combat now (melee = stamina, spells = magic), so they refill deliberately slowly.
+const STAMINA_REGEN_PER_SEC: float = 6.0
+const MAGIC_REGEN_PER_SEC: float = 1.2
 
 var max_health: int = DEFAULT_MAX_HEALTH
 var current_health: int = DEFAULT_MAX_HEALTH

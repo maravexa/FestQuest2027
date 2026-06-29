@@ -8,7 +8,7 @@ schema_version = 1
 id = &"sloop"
 display_name = "Sloop"
 archetype = &"sloop"
-model_path = "res://empire_icon/assets/Light Boat.glb"
+model_path = "res://empire_icon/assets/hull_light_boat.glb"
 mast_count = 1
 base_hp = 80
 storage_capacity = 20
@@ -33,7 +33,7 @@ sockets = {
 "scale": 1.0
 },
 "mast_main": {
-"class": "mast",
+"class": "sail",
 "along": 0.05,
 "across": 0.0,
 "up": 0.7,

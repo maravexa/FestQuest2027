@@ -129,7 +129,9 @@ const BIOMES: Dictionary = {
 		"ground_color": Color(0.42, 0.52, 0.5),
 		"grape_item": &"wild_grapes",
 		"roster_weight": 1.0, "urban": false, "tree_mature_chance": 0.0,
-		"water_level": 6.0, "water_color": Color(0.12, 0.34, 0.55, 0.82),
+		# Tropical cyan — pulled toward the bright shallows (but still deeper/darker than them) so the
+		# island's "blue" middle-depth ocean reads turquoise rather than a flat grey-blue.
+		"water_level": 6.0, "water_color": Color(0.13, 0.5, 0.62, 0.78),
 	},
 	# Island: a low sandy rise that sits just above the shared sea level, so its interior is
 	# dry sand (palms with coconuts grow here) and its margins shelve gently into shallow
@@ -142,6 +144,65 @@ const BIOMES: Dictionary = {
 		"grape_item": &"wild_grapes",
 		"roster_weight": 0.5, "urban": false, "tree_mature_chance": 0.5,
 		"water_level": 6.0, "water_color": Color(0.2, 0.55, 0.66, 0.7),
+	},
+}
+
+## The island map's biomes (VOLCANO / HILLS / LAGOON / FORT / BEACH / DOCKS and the SHALLOW/DEEP
+## ocean rings). Kept SEPARATE from BIOMES — and excluded from all_biomes() — so the infinite biome
+## roster never selects them; they appear only on the chunk-streamed island, where IslandOceanProvider
+## drives the SHAPE (height) radially and these supply the colour + water tint the chunk pipeline
+## reads (params() falls back here). base_height/slope are unused on the island (the provider overrides
+## height) but kept sane. Water biomes share the island's flat sea (the provider returns SEA_LEVEL);
+## only their water_color/tint is read here. OCEAN (the "blue" middle ring) reuses its BIOMES entry.
+const ISLAND_BIOMES: Dictionary = {
+	ZoneData.Territory.VOLCANO: {
+		"blend_hardness": 0.6, "base_height": 90.0, "slope": 8.0, "hill_frequency": 1.0,
+		"ground_color": Color(0.26, 0.16, 0.14),  # dark basalt
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.HILLS: {
+		"blend_hardness": 0.3, "base_height": 30.0, "slope": 6.0, "hill_frequency": 0.9,
+		"ground_color": Color(0.34, 0.56, 0.24),  # lush green
+		"roster_weight": 0.0,
+	},
+	# GRASS — identical to HILLS (the proc-gen ocean islands' interior); see IslandOceanProvider.
+	ZoneData.Territory.GRASS: {
+		"blend_hardness": 0.3, "base_height": 30.0, "slope": 6.0, "hill_frequency": 0.9,
+		"ground_color": Color(0.34, 0.56, 0.24),  # lush green
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.LAGOON: {
+		"blend_hardness": 0.2, "base_height": -6.0, "slope": 1.5, "hill_frequency": 0.7,
+		"ground_color": Color(0.36, 0.78, 0.72),  # bright sand under turquoise
+		"water_level": 0.0, "water_color": Color(0.2, 0.7, 0.72, 0.62),  # clear turquoise
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.FORT: {
+		"blend_hardness": 0.5, "base_height": 28.0, "slope": 2.0, "hill_frequency": 0.8,
+		"ground_color": Color(0.5, 0.52, 0.36),   # dry grass over stone
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.BEACH: {
+		"blend_hardness": 0.2, "base_height": 6.0, "slope": 2.0, "hill_frequency": 0.7,
+		"ground_color": Color(0.9, 0.83, 0.62),   # pale sand
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.DOCKS: {
+		"blend_hardness": 0.4, "base_height": 4.0, "slope": 1.5, "hill_frequency": 0.7,
+		"ground_color": Color(0.6, 0.52, 0.4),    # wet sand / boards
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.SHALLOW_OCEAN: {
+		"blend_hardness": 0.12, "base_height": -10.0, "slope": 2.0, "hill_frequency": 0.7,
+		"ground_color": Color(0.5, 0.6, 0.5),
+		"water_level": 0.0, "water_color": Color(0.2, 0.62, 0.66, 0.6),  # clear bright shallows
+		"roster_weight": 0.0,
+	},
+	ZoneData.Territory.DEEP_OCEAN: {
+		"blend_hardness": 0.12, "base_height": -70.0, "slope": 4.0, "hill_frequency": 0.6,
+		"ground_color": Color(0.16, 0.22, 0.26),
+		"water_level": 0.0, "water_color": Color(0.06, 0.2, 0.4, 0.9),   # dark, near-opaque depths
+		"roster_weight": 0.0,
 	},
 }
 
@@ -210,7 +271,10 @@ static func set_overrides(overrides: Dictionary) -> void:
 static func params(territory: int) -> Dictionary:
 	if _override.has(territory):
 		return _override[territory]
-	return BIOMES.get(territory, {})
+	if BIOMES.has(territory):
+		return BIOMES[territory]
+	# Island-only biomes live in their own table so the infinite roster (all_biomes) never sees them.
+	return ISLAND_BIOMES.get(territory, {})
 
 
 ## How abruptly `territory` borders its neighbours (0 gentle … 1 hard).

@@ -440,49 +440,30 @@ static func _build_default_profiles() -> Dictionary:
 			],
 		}),
 		# ── Island-map biomes (the "Island Map" test) ──────────────────────────────
-		# Strictly palm trees (tall layer) + plain / thorn shrubs (bush layer) — nothing
-		# else scatters on the island, per the map's "only palm trees and shrubs" rule.
-		# Densities vary the look per biome; the per-vertex vegetation mask the island
-		# generator bakes decides WHERE within each biome they actually grow.
+		# DEBUG: palm trees ONLY (they bear coconuts) — all shrubs/bushes are stripped for now while we
+		# nail down the tree placement. The per-vertex vegetation mask / radial field decides WHERE.
+		# Palm DENSITY doubled (×2) across every island biome for a lusher, less sparse canopy; the
+		# denser hills/grass interiors saturate near the one-per-cell ceiling.
 		ZoneData.Territory.VOLCANO: _profile(Color(1.0, 0.72, 0.6), 1.3, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.18, 0.3)],
-			# Bush densities are halved vs the palms (the island reads cleaner with fewer shrubs).
-			LAYER_BUSHES: [
-				_entry(&"bush_thorn", 1.0, 0.15, 0.5),
-				_entry(&"bush_plain", 0.6, 0.125, 0.5),
-			],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.36, 0.22)],
 		}),
 		# Lagoon is open water — nothing scatters; a bright tropical-teal haze.
 		ZoneData.Territory.LAGOON: _profile(Color(0.7, 0.95, 1.0), 0.6, {}),
 		ZoneData.Territory.BEACH: _profile(Color(1.0, 0.96, 0.85), 0.6, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.35, 0.45)],
-			# Bush densities halved (palms unchanged).
-			LAYER_BUSHES: [
-				_entry(&"bush_plain", 1.0, 0.15, 0.55),
-				_entry(&"bush_plain_verdant", 0.6, 0.125, 0.55),
-			],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.7, 0.25)],
 		}),
 		ZoneData.Territory.HILLS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.7, 0.4)],
-			# Bush densities halved (palms unchanged).
-			LAYER_BUSHES: [
-				_entry(&"bush_plain", 1.0, 0.35, 0.55),
-				_entry(&"bush_plain_verdant", 0.8, 0.3, 0.55),
-				_entry(&"bush_plain_shade", 0.6, 0.25, 0.55),
-			],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 1.0, 0.25)],
+		}),
+		# Grass — the ocean islands' interior; same palms as Hills.
+		ZoneData.Territory.GRASS: _profile(Color(0.8, 1.0, 0.8), 0.7, {
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 1.0, 0.25)],
 		}),
 		ZoneData.Territory.DOCKS: _profile(Color(0.9, 0.95, 1.0), 0.7, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.2, 0.3)],
-			# Bush density halved (palms unchanged).
-			LAYER_BUSHES: [_entry(&"bush_plain", 1.0, 0.075, 0.5)],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.4, 0.2)],
 		}),
 		ZoneData.Territory.FORT: _profile(Color(0.85, 0.88, 0.95), 0.8, {
-			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.3, 0.35)],
-			# Bush densities halved (palms unchanged).
-			LAYER_BUSHES: [
-				_entry(&"bush_plain", 1.0, 0.15, 0.5),
-				_entry(&"bush_thorn", 0.5, 0.1, 0.5),
-			],
+			LAYER_TALL_TREES: [_entry(&"palm_tree", 1.0, 0.6, 0.25)],
 		}),
 	}
 
@@ -523,9 +504,18 @@ static func layer_entries(territory: int, layer: int) -> Array:
 
 
 ## The structures table for `territory` (an empty Array when it has none) — a list of
-## {structure_id, weight} entries the infinite map draws its biome landmarks from.
+## {structure_id, weight} entries the infinite map draws its biome landmarks from. Player-authored
+## buildings whose biome_weights name this territory are folded in (BuildingRegistry), so hand-built
+## structures spawn by biome alongside the presets. Returns a fresh array when extras are added (the
+## stored default table is never mutated).
 static func structures(territory: int) -> Array:
-	return profile_for(territory).get("structures", [])
+	var base: Array = profile_for(territory).get("structures", [])
+	var extra: Array = BuildingRegistry.entries_for(territory)
+	if extra.is_empty():
+		return base
+	var out: Array = base.duplicate()
+	out.append_array(extra)
+	return out
 
 
 ## The scene path for a structure id (or "" when unknown).

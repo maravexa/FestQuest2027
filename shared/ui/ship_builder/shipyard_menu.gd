@@ -50,6 +50,11 @@ var _upgrade_ids: Dictionary = {}
 
 # ── Lifecycle ─────────────────────────────────────────────────────────────────────────────────────
 
+## The mouse mode in force when the menu opened (captured on the overworld, already visible on the
+## title screen). Restored on close so the overworld camera regains the cursor it had.
+var _prev_mouse_mode: int = Input.MOUSE_MODE_VISIBLE
+
+
 static func open_for(host: Node) -> ShipyardMenu:
 	var menu: ShipyardMenu = (load("res://shared/ui/ship_builder/shipyard_menu.tscn") as PackedScene).instantiate() as ShipyardMenu
 	var layer := CanvasLayer.new()
@@ -62,6 +67,10 @@ static func open_for(host: Node) -> ShipyardMenu:
 
 
 func _ready() -> void:
+	# Free the cursor so the menu is clickable (the overworld captures it for the camera); the prior
+	# mode is restored in _exit_tree. Works for every caller (title screen cursor is already visible).
+	_prev_mouse_mode = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build_ui()
 	ShipyardManager.ship_purchased.connect(_on_ship_purchased)
 	ShipyardManager.ship_changed.connect(_on_ship_changed)
@@ -533,3 +542,9 @@ func _on_close() -> void:
 		layer.queue_free()
 	else:
 		queue_free()
+
+
+## Restore the mouse mode the menu took over (so the overworld camera recaptures the cursor). Runs on
+## every removal path — close button, ESC, or the layer being freed.
+func _exit_tree() -> void:
+	Input.mouse_mode = _prev_mouse_mode

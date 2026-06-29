@@ -14,9 +14,9 @@ parts = {
 "figurehead": "figurehead_maiden",
 "flag_stern": "flag_pennant",
 "lantern_stern": "lantern_stern",
-"mast_fore": "mast_square",
-"mast_main": "mast_square",
-"mast_mizzen": "mast_square",
+"mast_fore": "sail_galleon_fore",
+"mast_main": "sail_galleon_main",
+"mast_mizzen": "sail_galleon_topsail",
 "wheel": "wheel_standard"
 }
 tint_hull = false

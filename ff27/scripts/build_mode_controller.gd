@@ -136,6 +136,10 @@ const ASSET_ID_META: StringName = &"build_asset_id"
 ## Meta key stamped on every placed object with its scale multiplier (relative to the
 ## asset's catalogue base scale), so per-placement size variations survive save/restore.
 const SCALE_META: StringName = &"build_scale_mult"
+## Meta key marking a placed BUILDING PIECE (wall/floor/post/roof). Such pieces are placed FREE (snapped
+## to other pieces, never re-anchored to the ground) so floors stay flat over uneven terrain; the
+## terrain-edit re-anchor pass skips them.
+const BUILD_PIECE_META: StringName = &"build_piece"
 
 ## Placement scale ([ shrinks, ] grows): a uniform multiplier on the selected asset's
 ## catalogue base scale so the same prop can be dropped in bigger or smaller variations.
@@ -164,6 +168,17 @@ var _place_scale: float = 1.0
 ## Current placement yaw (radians), stepped with Z / X. Applied to the ghost preview and
 ## stamped on each placement; persists across placements so rows of props line up.
 var _place_rotation: float = 0.0
+## Snap-to-grid (Valheim-style) for placement: when on, a placed/ghosted object's XZ is rounded to
+## the _snap_grid lattice so walls and floors line up. Toggled with K; grid size stepped with , / .
+var _snap_enabled: bool = false
+var _snap_grid: float = 2.0
+const SNAP_GRID_MIN: float = 0.5
+const SNAP_GRID_MAX: float = 8.0
+## Auto-snap (toggle, L): when placing a building piece next to an existing one, snap it EDGE-TO-EDGE
+## and aligned with the piece under the cursor (using each piece's own footprint), so docks / floors
+## extend cleanly into a continuous structure. Takes priority over the fixed grid snap when hovering a
+## piece. On by default (it only kicks in when you point at an existing piece).
+var _autosnap: bool = true
 ## Current brush strength multiplier (Shift+Scroll), applied to every brush's strength.
 var _strength_mult: float = 1.0
 ## The colour the eyedropper last sampled; brushed by the "Custom Color" paint swatch.
@@ -441,6 +456,31 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	# Building editor: K toggles snap-to-grid, , / . shrink/grow the grid, M saves the current hand-
+	# placed objects as a reusable structure (BuildingDefinition → res://ff27/data/buildings/).
+	if event is InputEventKey and event.pressed and not event.echo and not event.ctrl_pressed \
+			and not _palette_layer.visible:
+		if event.keycode == KEY_K:
+			_snap_enabled = not _snap_enabled
+			_flash_message("Snap-to-grid: %s  (grid %.1f — , / . to resize)" % ["ON" if _snap_enabled else "OFF", _snap_grid])
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_COMMA or event.keycode == KEY_PERIOD:
+			var factor: float = (1.0 / 1.5) if event.keycode == KEY_COMMA else 1.5
+			_snap_grid = clampf(_snap_grid * factor, SNAP_GRID_MIN, SNAP_GRID_MAX)
+			_flash_message("Snap grid: %.1f" % _snap_grid)
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_L:
+			_autosnap = not _autosnap
+			_flash_message("Auto-snap (edge align): %s" % ["ON" if _autosnap else "OFF"])
+			get_viewport().set_input_as_handled()
+			return
+		if event.keycode == KEY_M:
+			_open_structure_name_dialog()
+			get_viewport().set_input_as_handled()
+			return
+
 	if event is InputEventMouseButton and event.pressed:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
@@ -460,18 +500,18 @@ func _unhandled_input(event: InputEvent) -> void:
 						_try_place()
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_UP:
-				# With a brush tool: grow the brush (Shift: raise its strength instead).
-				# Otherwise: zoom the camera in so the (isometric) view can be dialled in
-				# for editing. With the palette open the wheel is left alone so its asset
-				# list can scroll.
+				# With a brush tool: grow the brush (Shift: raise its strength instead). With a placeable
+				# asset: ROTATE the object to place (Shift = fine step). The third-person/build camera zoom
+				# is intentionally NOT on the wheel in build mode. The palette consumes the wheel itself
+				# (so its list scrolls) when open.
 				if not _palette_layer.visible:
 					if _is_brush(_selected_index):
 						if event.shift_pressed:
 							_adjust_strength_mult(STRENGTH_MULT_STEP)
 						else:
 							_adjust_brush_radius(BRUSH_RADIUS_STEP)
-					else:
-						_zoom_camera(-1)
+					elif _is_placeable(_selected_index):
+						_adjust_place_rotation(deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG))
 					get_viewport().set_input_as_handled()
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if not _palette_layer.visible:
@@ -480,14 +520,17 @@ func _unhandled_input(event: InputEvent) -> void:
 							_adjust_strength_mult(1.0 / STRENGTH_MULT_STEP)
 						else:
 							_adjust_brush_radius(-BRUSH_RADIUS_STEP)
-					else:
-						_zoom_camera(1)
+					elif _is_placeable(_selected_index):
+						_adjust_place_rotation(-deg_to_rad(PLACE_ROTATE_FINE_DEG if event.shift_pressed else PLACE_ROTATE_STEP_DEG))
 					get_viewport().set_input_as_handled()
 
 
 func _process(delta: float) -> void:
 	if not active or get_tree().paused:
 		return
+	# Free the cursor only while a build menu panel is open; otherwise keep it captured for mouse-look.
+	# Synced every frame so all the panel toggles scattered through this file are covered in one place.
+	_sync_build_cursor()
 	# Keep the Performance tab's live readout fresh while the palette is open.
 	if _palette_layer.visible:
 		_refresh_perf_tab(delta)
@@ -1382,7 +1425,9 @@ func _toggle_build_mode() -> void:
 
 
 func _enter_build_mode() -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# Start CAPTURED so the cursor drives mouse-look (placement is at screen centre); the cursor is
+	# freed only while a menu panel is open — see _sync_build_cursor (run each frame in _process).
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if _player and _player.has_method("set_build_mode_active"):
 		_player.set_build_mode_active(true)
 	_ui_layer.visible = true
@@ -1416,7 +1461,18 @@ func _toggle_palette() -> void:
 	_palette_layer.visible = not _palette_layer.visible
 	if _palette_layer.visible and _ghost:
 		_ghost.visible = false
+	_sync_build_cursor()
 	_update_status()
+
+
+## Frees the cursor only while a build menu panel (palette or maps) is open; otherwise captures it so
+## the cursor drives mouse-look. Called each frame from _process (covers every panel toggle) and on the
+## palette toggle for immediacy. No-op when the cursor is already in the wanted mode.
+func _sync_build_cursor() -> void:
+	var menu_open: bool = _palette_layer.visible or (_maps_layer != null and _maps_layer.visible)
+	var want: int = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
+	if Input.mouse_mode != want:
+		Input.mouse_mode = want
 
 
 # ── Ghost preview ─────────────────────────────────────────────────────────────
@@ -1552,8 +1608,11 @@ func _update_ghost() -> void:
 	if _is_brush(_selected_index):
 		# Centre the brush footprint on the surface point so it straddles the ground.
 		_ghost.global_position = hit.position
+	elif _is_build_piece(_selected_index):
+		# Preview the free, piece-snapped placement (no ground anchor).
+		_ghost.global_position = _build_piece_position(hit, _ghost)
 	else:
-		_anchor_to_ground(_ghost, hit.position)
+		_anchor_to_ground(_ghost, _snap_xz(hit.position))
 
 
 ## Strips collision and recolours every mesh so the instance reads as a
@@ -1620,7 +1679,14 @@ func _try_place() -> void:
 	_stamp_pin_offset(inst, _selected_index)
 	inst.rotation.y = _place_rotation
 	_spawn_root.add_child(inst)
-	_anchor_to_ground(inst, hit.position)
+	if _is_build_piece(_selected_index):
+		# Building pieces place FREE — grid-snapped to other pieces, NOT seated on the ground — so a floor
+		# stays flat over uneven terrain (ground clipping is fine). Marked so the re-anchor pass skips it.
+		inst.set_meta(BUILD_PIECE_META, true)
+		inst.global_position = _build_piece_position(hit, inst)
+		_ensure_build_collision(inst)
+	else:
+		_anchor_to_ground(inst, _snap_xz(hit.position))
 	_push_undo({"kind": &"place", "node": inst})
 
 
@@ -1730,9 +1796,15 @@ func _configure_npc(inst: Node3D, entry: Dictionary) -> void:
 func _raycast_terrain(include_areas: bool = false) -> Dictionary:
 	if _camera == null:
 		return {}
-	var mouse_pos: Vector2 = get_viewport().get_mouse_position()
-	var from: Vector3 = _camera.project_ray_origin(mouse_pos)
-	var to: Vector3 = from + _camera.project_ray_normal(mouse_pos) * 2000.0
+	# Aim from the cursor when it's free (a menu panel is open), else from screen centre — so with the
+	# cursor captured for mouse-look, placement / brushes act on a centre reticle.
+	var screen_pos: Vector2
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		screen_pos = get_viewport().get_visible_rect().size * 0.5
+	else:
+		screen_pos = get_viewport().get_mouse_position()
+	var from: Vector3 = _camera.project_ray_origin(screen_pos)
+	var to: Vector3 = from + _camera.project_ray_normal(screen_pos) * 2000.0
 	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to)
 	query.collision_mask = TERRAIN_MASK
 	query.collide_with_areas = include_areas
@@ -1807,6 +1879,10 @@ func _reanchor_marked_children(root: Node, id_meta: StringName, center: Vector3,
 		return
 	for child: Node in root.get_children():
 		if child == _ghost or not (child is Node3D) or not child.has_meta(id_meta):
+			continue
+		# Building pieces are placed free (snapped to each other, embedded in the ground on purpose) —
+		# never drag them back onto the terrain surface when it is sculpted.
+		if child.has_meta(BUILD_PIECE_META):
 			continue
 		var node: Node3D = child as Node3D
 		var local: AABB = _local_visual_aabb(node)
@@ -2679,7 +2755,10 @@ func _update_status() -> void:
 			elif fid == &"portal_red":
 				var red_spawn: String = str(_pending_portal_target.get("target_spawn", ""))
 				name_text += "  →  this map / %s" % (red_spawn if red_spawn != "" else "default spawn")
-		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (Z / X)  •  Left-click: place  •  Ctrl+Z: undo  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation)))]
+		var snap_hint: String = "Autosnap %s (L)" % ("on" if _autosnap else "off")
+		if _snap_enabled:
+			snap_hint += "  •  Grid %.1f (K)" % _snap_grid
+		_status_label.text = "DEV MODE  •  %s  •  Scale %.2f× ([ / ])  •  Rot %d° (wheel)  •  %s  •  Place  •  M: save structure  •  Tab: palette  •  B: exit" % [name_text, _place_scale, int(round(rad_to_deg(_place_rotation))), snap_hint]
 
 
 # ── Maps panel ────────────────────────────────────────────────────────────────
@@ -3090,6 +3169,205 @@ func _collect_placements() -> Array:
 			"extra": node.get_meta(EXTRA_META, {}),
 		})
 	return out
+
+
+## Snaps a placement point's XZ to the snap grid (Y untouched — _anchor_to_ground re-seats it), so
+## walls / floors line up. A no-op when snap is off.
+func _snap_xz(p: Vector3) -> Vector3:
+	if not _snap_enabled:
+		return p
+	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
+
+
+## True when the catalogue entry at `index` is a building piece (placed free + grid-snapped to pieces).
+func _is_build_piece(index: int) -> bool:
+	return index >= 0 and index < ASSETS.size() and bool(ASSETS[index].get("build_piece", false))
+
+
+## The world position for a building piece under the cursor: when snap is off, the raw ray hit; when on,
+## the hit snapped to the grid — RELATIVE to the building piece the ray landed on (so the new piece tiles
+## edge-to-edge / coplanar with it, giving flat floors over any terrain), or to the world grid on bare
+## ground. Snaps all three axes (no ground anchor — clipping into the terrain is intentional here).
+func _build_piece_position(hit: Dictionary, piece: Node3D) -> Vector3:
+	var p: Vector3 = hit.get("position", Vector3.ZERO)
+	var anchor: Node3D = _build_piece_root(hit.get("collider"))
+	# Auto-snap: edge-align to the piece under the cursor using both pieces' real footprints, so docks /
+	# floors of any size extend into a continuous, lined-up structure.
+	if _autosnap and anchor != null and piece != null:
+		return _edge_snap(anchor, piece, p)
+	if not _snap_enabled:
+		return p
+	if anchor != null:
+		# Fixed-grid snap relative to the piece under the cursor (coplanar tiling at the grid size).
+		var o: Vector3 = anchor.global_position
+		return o + ((p - o) / _snap_grid).round() * _snap_grid
+	# On bare terrain: snap XZ to the world grid but keep the piece ON the ground (Y = hit) so the first
+	# piece doesn't float; extend a flat run by then aiming at THIS piece.
+	return Vector3(roundf(p.x / _snap_grid) * _snap_grid, p.y, roundf(p.z / _snap_grid) * _snap_grid)
+
+
+## Edge-snaps `piece` flush against `anchor` in the cardinal direction the cursor points, aligned (same
+## centre on the other axes), using each piece's world footprint — so a new dock/floor lands exactly
+## beside the one under the cursor and the run stays straight. Returns the global_position to set.
+func _edge_snap(anchor: Node3D, piece: Node3D, hit_point: Vector3) -> Vector3:
+	var a: AABB = _world_aabb(anchor)
+	var h: AABB = _world_aabb(piece)
+	var ac: Vector3 = a.get_center()
+	var off: Vector3 = hit_point - ac
+	var target: Vector3
+	if absf(off.x) >= absf(off.z):
+		var d: float = signf(off.x)
+		if d == 0.0:
+			d = 1.0
+		target = Vector3(ac.x + d * (a.size.x + h.size.x) * 0.5, ac.y, ac.z)
+	else:
+		var d2: float = signf(off.z)
+		if d2 == 0.0:
+			d2 = 1.0
+		target = Vector3(ac.x, ac.y, ac.z + d2 * (a.size.z + h.size.z) * 0.5)
+	# Place the piece so its OWN AABB centre lands on `target` (robust to off-centre model pivots).
+	return target - (h.get_center() - piece.global_position)
+
+
+## A node's world-space visual AABB (its local mesh bounds transformed by its global transform).
+func _world_aabb(node: Node3D) -> AABB:
+	return node.global_transform * ModelMeshBuilder.merged_aabb(node)
+
+
+## The placed building-piece node the ray hit (walking up from its collider), or null when the ray hit
+## terrain / a non-piece. Used to snap a new piece relative to the one under the cursor.
+func _build_piece_root(collider: Object) -> Node3D:
+	var n: Node = collider as Node
+	while n != null:
+		if n is Node3D and (n as Node3D).has_meta(BUILD_PIECE_META):
+			return n as Node3D
+		n = n.get_parent()
+	return null
+
+
+## Gives a placed building piece a simple box collider (from its visual AABB) so the player can stand on
+## floors / bump walls while testing AND so the next piece's ray can snap to it. Skips assets that already
+## bring their own collision (authored .tscn or a future GLB) — those just work. The merged, saved
+## structure builds its own compound collider (BuildingMeshMerger), so this is the live-editing collider.
+func _ensure_build_collision(inst: Node3D) -> void:
+	for c: Node in inst.get_children():
+		if c is CollisionObject3D:
+			return
+	var local: AABB = ModelMeshBuilder.merged_aabb(inst)
+	if local.size.x <= 0.0 and local.size.y <= 0.0 and local.size.z <= 0.0:
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.collision_layer = TERRAIN_MASK   # walkable / ray-hittable like the terrain
+	body.collision_mask = 0
+	var cs: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = local.size
+	cs.shape = box
+	cs.position = local.position + local.size * 0.5
+	body.add_child(cs)
+	inst.add_child(body)
+
+
+## Flashes a transient message on the build-mode status bar, reverting to the tool's normal status
+## after a moment (mirrors the Save-button flash / harvest flash pattern).
+func _flash_message(text: String) -> void:
+	if _status_label == null:
+		return
+	_status_label.text = text
+	var timer: SceneTreeTimer = get_tree().create_timer(1.8)
+	timer.timeout.connect(_update_status)
+
+
+## Opens a small popup to NAME the structure, then saves the current hand-placed objects under that name
+## (Enter or Save confirms; Esc / X cancels). No placements → a status hint instead of an empty save.
+func _open_structure_name_dialog() -> void:
+	var placements: Array = _collect_placements()
+	if placements.is_empty():
+		_flash_message("Place objects first, then press M to save them as a structure")
+		return
+	var dialog: AcceptDialog = AcceptDialog.new()
+	dialog.title = "Save Structure"
+	dialog.ok_button_text = "Save"
+	dialog.unresizable = false
+	var vbox: VBoxContainer = VBoxContainer.new()
+	var label: Label = Label.new()
+	label.text = "Structure name:"
+	var edit: LineEdit = LineEdit.new()
+	edit.text = "My Structure"
+	edit.custom_minimum_size = Vector2(300, 0)
+	vbox.add_child(label)
+	vbox.add_child(edit)
+	dialog.add_child(vbox)
+	dialog.register_text_enter(edit)   # Enter in the field confirms
+	add_child(dialog)
+	dialog.confirmed.connect(func() -> void: _save_structure_named(edit.text, placements))
+	# Free the dialog whenever it closes (Save, Esc or the window X), so nothing lingers.
+	dialog.visibility_changed.connect(func() -> void:
+		if not dialog.visible:
+			dialog.queue_free()
+	)
+	dialog.popup_centered(Vector2i(360, 150))
+	edit.grab_focus()
+	edit.select_all()
+
+
+## Saves `placements` as a reusable BuildingDefinition named `structure_name` (→ BuildingLibrary), so the
+## map generator can spawn it as one merged, optimized object. Pieces are stored RELATIVE to the
+## structure's low corner. Set the saved .tres's biome_weights (or place it explicitly) to control where
+## it spawns. Build on flat ground — the structure is a rigid prefab, re-seated as a block at each spawn.
+func _save_structure_named(structure_name: String, placements: Array) -> void:
+	if placements.is_empty():
+		return
+	var id: StringName = _slugify(structure_name)
+	if id == &"":
+		id = _next_structure_id()
+	# Structure origin = the min corner across all pieces (lowest + most -X/-Z), so pieces are local.
+	var origin: Vector3 = placements[0].position
+	for p: Dictionary in placements:
+		var pos: Vector3 = p.position
+		origin.x = minf(origin.x, pos.x)
+		origin.y = minf(origin.y, pos.y)
+		origin.z = minf(origin.z, pos.z)
+	var def: BuildingDefinition = BuildingDefinition.new()
+	def.building_id = id
+	def.display_name = structure_name.strip_edges() if structure_name.strip_edges() != "" else String(id)
+	for p: Dictionary in placements:
+		var piece: BuildPlacement = BuildPlacement.new()
+		piece.asset_id = p.id
+		piece.position = (p.position as Vector3) - origin
+		piece.rotation = p.rotation
+		piece.scale_mult = float(p.get("scale", 1.0))
+		piece.extra = p.get("extra", {})
+		def.pieces.append(piece)
+	def.bounds = BuildingMeshMerger.bounds_of(def)
+	var err: int = BuildingLibrary.save_building(def)
+	if err == OK:
+		BuildingRegistry.reload()
+		_flash_message("Saved structure '%s' (%d pieces) → res://ff27/data/buildings/%s.tres" % [def.display_name, def.pieces.size(), String(id)])
+	else:
+		_flash_message("Structure save failed (err %d) — res:// is read-only in exported builds" % err)
+
+
+## A filesystem-safe lowercase slug id from a display name ("Pirate Fortress" → &"pirate_fortress").
+func _slugify(s: String) -> StringName:
+	var out: String = ""
+	for ch: String in s.strip_edges().to_lower():
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9"):
+			out += ch
+		elif out.length() > 0 and not out.ends_with("_"):
+			out += "_"
+	return StringName(out.trim_suffix("_"))
+
+
+## The next free auto structure id ("structure_1", "structure_2", …) — fallback when the name is blank.
+func _next_structure_id() -> StringName:
+	var taken: Dictionary = {}
+	for e: Dictionary in BuildingLibrary.list_buildings():
+		taken[String(e["id"])] = true
+	var n: int = 1
+	while taken.has("structure_%d" % n):
+		n += 1
+	return StringName("structure_%d" % n)
 
 
 ## The set of removed WorldBuilder-scenery ids as a PackedInt32Array, for the .tres path.

@@ -452,60 +452,13 @@ static func build_dungeon_definition(seed_value: int, index: int) -> MapDefiniti
 	return def
 
 
-## The generated BuildLayout for a dungeon: rooms + corridors carved out of a raised plane.
-## Floor vertices stay at 0; everything else rises DUNGEON_WALL_HEIGHT, forming canyon walls
-## too steep to climb. All of it is ordinary build-layout data, so dungeons are hand-editable
-## in build mode and persist per dungeon id like any map.
-static func build_dungeon_layout(seed_value: int, index: int) -> BuildLayout:
-	var layout: BuildLayout = BuildLayout.new()
-	var res: int = DUNGEON_RES
-	var n: int = res + 1
-	var step: float = TerrainGenerator.WORLD_SIZE / float(res)
-
-	var rooms: Array[Rect2i] = _dungeon_rooms(seed_value, index)
-	var floor_flags: PackedByteArray = PackedByteArray()
-	floor_flags.resize(n * n)
-	var corridor_flags: PackedByteArray = PackedByteArray()
-	corridor_flags.resize(n * n)
-	for room: Rect2i in rooms:
-		_mark_rect(floor_flags, n, room)
-	for r in range(rooms.size() - 1):
-		_mark_corridor(floor_flags, corridor_flags, n, rooms[r].get_center(), rooms[r + 1].get_center())
-
-	var tint_noise: FastNoiseLite = _make_noise(seed_value * 31 + index + 909, 0.01, 2)
-	var veg_noise: FastNoiseLite = _make_noise(seed_value * 31 + index + 707, 0.012, 2)
-
-	var offsets: PackedFloat32Array = PackedFloat32Array()
-	offsets.resize(n * n)
-	var colors: PackedColorArray = PackedColorArray()
-	colors.resize(n * n)
-	var veg: PackedFloat32Array = PackedFloat32Array()
-	veg.resize(n * n)
-	var path_mask: PackedFloat32Array = PackedFloat32Array()
-	path_mask.resize(n * n)
-	for zi in range(n):
-		for xi in range(n):
-			var i: int = zi * n + xi
-			var is_floor: bool = floor_flags[i] != 0
-			offsets[i] = 0.0 if is_floor else DUNGEON_WALL_HEIGHT
-			var c: Color = _DUNGEON_FLOOR_COLOR if is_floor else _DUNGEON_WALL_COLOR
-			var tint: float = tint_noise.get_noise_2d(float(xi) * step, -float(zi) * step) * 0.05
-			colors[i] = Color(clampf(c.r + tint, 0.0, 1.0), clampf(c.g + tint, 0.0, 1.0), clampf(c.b + tint, 0.0, 1.0))
-			if is_floor and veg_noise.get_noise_2d(float(xi) * step, -float(zi) * step) > 0.55:
-				veg[i] = 0.8
-			if corridor_flags[i] != 0:
-				path_mask[i] = 0.6
-	layout.terrain_offsets = offsets
-	layout.terrain_resolution = res
-	layout.terrain_paint_colors = colors
-	layout.terrain_paint_resolution = res
-	layout.vegetation_mask = veg
-	layout.vegetation_resolution = res
-	layout.path_mask = path_mask
-	layout.path_resolution = res
-
-	layout.placements = _dungeon_placements(seed_value, index, rooms, step)
-	return layout
+## The base BuildLayout for a dungeon: intentionally FLAT. Dungeons are enclosed MULTI-LEVEL interiors
+## built from the modular GLB kit (ModularDungeonBuilder, map-parented in DungeonMap) — rooms at levels
+## 0..MAX_LEVEL joined by rise-1/run-2 ramps, stacked walls, a floor-tile ceiling and torch lights —
+## not carved canyon walls, and lit by DayNightCycle's dark interior environment (no overworld sun/sky/
+## fog). This flat base is just a dark fall-through floor plane the level-0 modular tiles sit on.
+static func build_dungeon_layout(_seed_value: int, _index: int) -> BuildLayout:
+	return BuildLayout.new()
 
 
 ## The player spawn for a dungeon: the centre of the first carved room (floor sits at y = 0).

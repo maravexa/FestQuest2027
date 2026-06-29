@@ -5,6 +5,9 @@ extends Node
 
 @export var auto_load_on_start: bool = false
 
+## Seconds before a killed practice dummy respawns at its spot.
+const DUMMY_RESPAWN_DELAY: float = 30.0
+
 @onready var player: CharacterBody3D = $"../Player"
 @onready var zone_manager: ZoneManager = $"../ZoneManager"
 @onready var hud: OverworldHUD = $"../OverworldHUD"
@@ -53,6 +56,11 @@ var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
 var _blacksmith_open: bool = false
 var _mouse_mode_before_blacksmith: int = Input.MOUSE_MODE_CAPTURED
 
+# Dockside weapons vendor — buy random single-blade weapon permutations for Credits. Like the Blacksmith,
+# the WeaponsVendorPanel makes its own overlay layer; the controller pauses + frees the cursor and restores.
+var _weapons_vendor_open: bool = false
+var _mouse_mode_before_weapons_vendor: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -82,6 +90,10 @@ func _ready() -> void:
 	# moves. The map registers itself with MapContext as it enters the tree.
 	_spawn_player_at_map_start()
 
+	# Seed a few melee practice dummies near the player once the world's ground is ready (detached so
+	# it doesn't block _ready; it awaits map readiness so streamed maps have collision to rest on).
+	_spawn_test_dummies()
+
 	# Host CanvasLayer for the pause screen. PROCESS_MODE_ALWAYS so the dialog keeps
 	# receiving input while the rest of the tree is paused; a high layer index keeps it
 	# above the HUD/compass/loot CanvasLayers.
@@ -106,6 +118,7 @@ func _ready() -> void:
 	SignalBus.open_cooking_requested.connect(_open_station.bind("cook"))
 	SignalBus.open_script_forge_requested.connect(_open_script_forge)
 	SignalBus.open_blacksmith_requested.connect(_open_blacksmith)
+	SignalBus.open_weapons_vendor_requested.connect(_open_weapons_vendor)
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	hud.bind_zone_manager(zone_manager)
@@ -169,9 +182,19 @@ func _apply_boot_params() -> void:
 func _lower_boot_veil() -> void:
 	if _loading_screen == null or not _loading_screen.is_active():
 		return
+	# Freeze the player while the world finishes building behind the veil: a streamed map (infinite /
+	# island) now streams its spawn chunk in off the main thread, so without this the un-frozen player
+	# could fall before that chunk's ground/collision lands. (A finite map builds its ground in _ready,
+	# so this is a no-op for it.) Mirrors transition_to / _load_save_veiled.
+	var p: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
+	var froze: bool = p != null and p.has_method("set_input_enabled")
+	if froze:
+		p.set_input_enabled(false)
 	var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
 	if router != null:
 		await router.await_map_ready()
+	if froze and is_instance_valid(p):
+		p.set_input_enabled(true)
 	await _loading_screen.fade_out()
 
 
@@ -212,6 +235,47 @@ func _spawn_player_at_map_start() -> void:
 		player.global_transform = active_map.get_default_spawn()
 	else:
 		push_warning("OverworldController: no active map found; player keeps its scene spawn.")
+
+
+## Spawns a small cluster of TargetDummy practice targets near the player so the new overworld melee
+## combat can be exercised on sight. Awaits the active map's world being ready first (the player body
+## never rotates, so the dummies are placed at fixed world offsets around the spawn). Parented to the
+## persistent overworld shell so they outlive chunk streaming; they despawn themselves when killed.
+func _spawn_test_dummies() -> void:
+	var router: MapRouter = get_node_or_null("../MapRouter") as MapRouter
+	if router != null:
+		await router.await_map_ready()
+	else:
+		await get_tree().process_frame
+	if not is_instance_valid(player):
+		return
+	var base: Vector3 = player.global_transform.origin
+	# A little above the player's feet (its origin sits PLAYER_FOOT_OFFSET above the ground), then a
+	# touch higher so each dummy drops cleanly onto the terrain under gravity.
+	base.y -= 0.9
+	var offsets: Array[Vector3] = [
+		Vector3(4.0, 1.0, -1.0),
+		Vector3(-4.0, 1.0, 1.0),
+		Vector3(0.0, 1.0, -6.0),
+	]
+	for off: Vector3 in offsets:
+		_spawn_dummy_at(base + off)
+
+
+## Spawns one practice dummy at `pos` and arms its respawn: when it dies, a fresh one appears at the
+## same spot after DUMMY_RESPAWN_DELAY (the timer pauses with the tree, so menus don't burn it down).
+func _spawn_dummy_at(pos: Vector3) -> void:
+	var dummy: TargetDummy = TargetDummy.new()
+	get_parent().add_child(dummy)
+	dummy.global_position = pos
+	dummy.died.connect(_on_dummy_died.bind(pos))
+
+
+## A dummy died: respawn at its spot after the delay. Connecting the timeout to the (non-async)
+## spawner means a scene teardown that frees this controller auto-drops the pending callback.
+func _on_dummy_died(pos: Vector3) -> void:
+	var timer: SceneTreeTimer = get_tree().create_timer(DUMMY_RESPAWN_DELAY)
+	timer.timeout.connect(_spawn_dummy_at.bind(pos))
 
 
 func _open_cyber_girl() -> void:
@@ -372,6 +436,32 @@ func _on_blacksmith_closed() -> void:
 	_blacksmith_open = false
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_blacksmith
+
+
+## Opens the dockside weapons vendor over the paused overworld (WeaponsVendorStation terminal). Stock is
+## a deterministic roll of single-blade permutations seeded from the active map, previewed + sold for
+## Credits. The panel makes its own overlay layer; we pause + free the cursor and restore on `closed`.
+func _open_weapons_vendor() -> void:
+	if _weapons_vendor_open or _blacksmith_open or _script_forge_open or _station_open or _paused or _cyber_girl_open:
+		return
+	_weapons_vendor_open = true
+	_mouse_mode_before_weapons_vendor = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	var seed_value: int = 0
+	var m: Node = MapContext.instance.active_map if MapContext.instance else null
+	if m != null and "map_id" in m:
+		seed_value = ProceduralMapRegistry.parse_seed(m.map_id)
+	var panel: WeaponsVendorPanel = WeaponsVendorPanel.open(self, WeaponShopGenerator.generate(seed_value, 8))
+	panel.closed.connect(_on_weapons_vendor_closed)
+
+
+func _on_weapons_vendor_closed() -> void:
+	if not _weapons_vendor_open:
+		return
+	_weapons_vendor_open = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_weapons_vendor
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.

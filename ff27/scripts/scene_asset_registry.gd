@@ -152,6 +152,60 @@ static func growth_mult_for(units: int) -> float:
 const ASSETS: Array[Dictionary] = [
 	# ── Objects ──────────────────────────────────────────────────────────────
 	{"id": &"barrel", "name": "Barrel", "scene": "res://ff27/scenes/props/barrel.tscn", "scale": 1.5},
+	# Building-piece primitive kit — grid-sized (2.0) panels for hand-building structures (forts, docks)
+	# in the Building editor (snap-to-grid + M to save). Each piece shares one material so a saved
+	# structure merges to a few surfaces. The merger generates a box collider per piece.
+	# build_piece: placed FREE (grid-snapped to other pieces, NOT anchored to the ground — flat floors on
+	# any terrain, clipping allowed) and auto-given a box collider at spawn. Set it on future low-poly GLB
+	# building pieces too, so the editor treats them identically.
+	{"id": &"bld_wall_wood", "name": "Wall (Wood)", "scene": "res://ff27/scenes/props/building/wall_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	{"id": &"bld_wall_stone", "name": "Wall (Stone)", "scene": "res://ff27/scenes/props/building/wall_stone.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	{"id": &"bld_floor_wood", "name": "Floor (Wood)", "scene": "res://ff27/scenes/props/building/floor_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	{"id": &"bld_post_wood", "name": "Post (Wood)", "scene": "res://ff27/scenes/props/building/post_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	{"id": &"bld_ramp_wood", "name": "Ramp / Roof (Wood)", "scene": "res://ff27/scenes/props/building/ramp_wood.tscn", "scale": 1.0, "subtype": &"decoration", "build_piece": true},
+	# Low-poly building-piece GLBs (Kenney-style). build_piece → free, grid-snapped placement + auto box
+	# collider. The generic glb_prop.tscn is just a Node3D the GLB dresses onto. Sizes are native — tune
+	# the snap grid ( , / . ) to match, or set model_size here once eyeballed in-engine.
+	{"id": &"bld_wall", "name": "Wall", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wall.glb", "build_piece": true},
+	{"id": &"bld_dock_long", "name": "Dock (Long)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Long.glb", "build_piece": true},
+	{"id": &"bld_dock_long_norope", "name": "Dock (Long, No Rope)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Long No Rope.glb", "build_piece": true},
+	{"id": &"bld_dock_wide", "name": "Dock (Wide)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Wide.glb", "build_piece": true},
+	{"id": &"bld_dock_stairs", "name": "Dock Stairs", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Dock Stairs.glb", "build_piece": true},
+	{"id": &"bld_path_straight", "name": "Path (Straight)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Path Straight.glb", "build_piece": true},
+	# Low-poly floor-piece GLBs — flat tiles for laying decks/floors in the Building editor. Same
+	# build_piece treatment as the walls/docks above (free, grid-snapped placement + auto box collider);
+	# native scale, snap grid tuned to the tile (or set model_size here once eyeballed in-engine).
+	{"id": &"bld_floor_tile", "name": "Floor (Tile)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Tile Floor.glb", "build_piece": true},
+	{"id": &"bld_floor_planks", "name": "Floor (Planks)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wood Floor.glb", "build_piece": true},
+	{"id": &"bld_floor_planks_broken", "name": "Floor (Planks, Broken)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/building/Wood Floor Broken.glb", "build_piece": true},
+	# Misc dev-menu props (decoration).
+	{"id": &"prop_broken_cart", "name": "Broken Cart", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Broken Cart.glb", "model_height": 2.2},
+	{"id": &"prop_compass", "name": "Compass", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Compass.glb", "model_height": 0.4},
+	{"id": &"prop_trapdoor", "name": "Trapdoor", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Trapdoor.glb", "model_size": 1.6},
+	{"id": &"prop_wall_flag", "name": "Wall Flag", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/props/Wall Flag.glb", "model_height": 2.4},
+	# ── Modular Dungeons kit (for the procedural dungeon generator — see docs/DUNGEONS plan).
+	# Structural tiles are build_piece (free grid-snap + auto collider) so dungeons can be hand-built too;
+	# props are plain decoration. Native scale — the dungeon builder sizes the grid to the tile.
+	{"id": &"dng_floor_tile", "name": "Dungeon Floor Tile", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Floor Tile.glb", "build_piece": true},
+	{"id": &"dng_wall", "name": "Dungeon Wall", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Wall Modular.glb", "build_piece": true},
+	{"id": &"dng_bricks", "name": "Dungeon Bricks", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Bricks.glb", "build_piece": true},
+	{"id": &"dng_arch", "name": "Dungeon Arch", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Arch.glb", "build_piece": true},
+	{"id": &"dng_arch_door", "name": "Dungeon Arch Door", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Arch Door.glb", "build_piece": true},
+	{"id": &"dng_column", "name": "Dungeon Column", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Column.glb", "build_piece": true},
+	{"id": &"dng_pedestal", "name": "Dungeon Pedestal", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"stone", "model": "res://ff27/assets/dungeon/Pedestal.glb"},
+	{"id": &"dng_chest_gold", "name": "Dungeon Chest (Gold)", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Chest with Gold.glb"},
+	{"id": &"dng_torch", "name": "Dungeon Torch", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Torch.glb"},
+	{"id": &"dng_banner", "name": "Dungeon Banner", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Banner Wall.glb"},
+	{"id": &"dng_barrel", "name": "Dungeon Barrel", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Barrel.glb"},
+	{"id": &"dng_crate", "name": "Dungeon Crate", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Crate.glb"},
+	{"id": &"dng_table", "name": "Dungeon Table", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Table Big.glb"},
+	{"id": &"dng_chair", "name": "Dungeon Chair", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Chair.glb"},
+	{"id": &"dng_cobweb", "name": "Dungeon Cobweb", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Cobweb.glb"},
+	{"id": &"dng_skull", "name": "Dungeon Skull", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Skull.glb"},
+	{"id": &"dng_statue", "name": "Dungeon Statue", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Horse Statue.glb"},
+	{"id": &"dng_coins", "name": "Dungeon Coin Piles", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Coin Piles.glb"},
+	{"id": &"dng_trapdoor", "name": "Dungeon Trap Door", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Trap Door.glb"},
+	{"id": &"dng_sword_mount", "name": "Dungeon Sword Wall Mount", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Sword Wall Mount.glb"},
 	# Trees and (further down) the non-berry bushes each ship four palette variants: the base plus
 	# three colour-shifted clones — identical geometry, only the trunk/foliage albedo is nudged
 	# (verdant = lusher green, shade = deeper & cooler, amber = warmer & golden). They keep their
@@ -178,7 +232,9 @@ const ASSETS: Array[Dictionary] = [
 	# The island palm — a tall canopy tree that also bears coconuts. Its scene carries the
 	# HarvestableBush script (like the fruit trees) so [E] picks coconuts; the axe still
 	# chops it for wood. The Island biome's tall-tree layer.
-	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Palm Trees.glb", "model_height": 7.0, "model_keep_overlay": true},
+	# model is a SINGLE, origin-centred palm (tools/blender/split_palms.py extracted it from the 5-in-a-
+	# row "Palm Trees.glb", whose trees sat ~130u off-origin and rendered far from the scatter point).
+	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/palm_tree_1.glb", "model_height": 7.0, "model_keep_overlay": true},
 	# Base rock now uses the GLB boulder instead of the faceted-icosahedron dressing (rock_mesh dropped
 	# here); the ore / gem MINERAL rocks below keep rock_mesh because their tinted ore/gem blobs have no
 	# GLB equivalent (a flagged gap — see docs).
@@ -519,6 +575,15 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"creature_wolf", "name": "Wolf", "scene": "res://ff27/scenes/npc/creature.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Wolf.glb", "model_height": 0.9, "model_yaw": 180.0},
 	{"id": &"creature_horse_white", "name": "Horse (White)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseWhite.glb", "model_height": 2.4, "model_yaw": 180.0},
 	{"id": &"creature_horse_brown", "name": "Horse (Brown)", "scene": "res://ff27/scenes/npc/horse.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/HorseBrown.glb", "model_height": 2.4, "model_yaw": 180.0},
+	# Aquatic creatures — swim the island ocean (creature_aquatic.tscn + SwimMover, seeded by
+	# ChunkManager._build_aquatic_creatures into ocean chunks). model_yaw tunes facing if a fish swims
+	# backwards in-engine.
+	{"id": &"creature_dolphin", "name": "Dolphin", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Dolphin.glb", "model_height": 1.0},
+	{"id": &"creature_fish", "name": "Fish", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Fish.glb", "model_height": 0.4},
+	{"id": &"creature_fish_b", "name": "Fish (Reef)", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/FishB.glb", "model_height": 0.4},
+	{"id": &"creature_manta", "name": "Manta Ray", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/MantaRay.glb", "model_height": 0.6},
+	{"id": &"creature_shark", "name": "Shark", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Shark.glb", "model_height": 1.2},
+	{"id": &"creature_whale", "name": "Whale", "scene": "res://ff27/scenes/npc/creature_aquatic.tscn", "scale": 1.0, "category": CATEGORY_CREATURE, "model": "res://ff27/assets/creatures/Whale.glb", "model_height": 2.8},
 ]
 
 
@@ -530,3 +595,25 @@ static func get_entry(id: StringName) -> Dictionary:
 		if entry.id == id:
 			return entry
 	return {}
+
+
+## Instantiates a placeable asset by id and dresses it (rock facets / aquatic blades / GLB art) exactly
+## as the build menu does, scaled to its catalogue size × `scale_mult`. The single shared "spawn this
+## asset" path — used by build-mode placement AND by BuildingMeshMerger (which bakes pieces with no
+## live build controller). Returns null for tools / unknown ids / unscened entries / bad scenes.
+static func instantiate_dressed(id: StringName, scale_mult: float = 1.0) -> Node3D:
+	var entry: Dictionary = get_entry(id)
+	if entry.is_empty() or not entry.has("scene"):
+		return null
+	var scene: PackedScene = load(String(entry.scene)) as PackedScene
+	if scene == null:
+		push_warning("SceneAssetRegistry: could not load " + String(entry.scene))
+		return null
+	var inst: Node3D = scene.instantiate() as Node3D
+	if inst == null:
+		return null
+	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0)) * scale_mult
+	RockMeshBuilder.dress(inst, entry)
+	AquaticMeshBuilder.dress(inst, entry)
+	ModelMeshBuilder.dress(inst, entry)
+	return inst

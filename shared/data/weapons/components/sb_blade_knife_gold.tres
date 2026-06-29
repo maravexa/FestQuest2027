@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 2
+id = &"sb_blade_knife_gold"
+display_name = "Gold Knife Blade"
+component_class = &"blade"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/knife_blade.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#d9a528ff",
+"metallic": 1.0,
+"roughness": 0.3
+},
+"lightsteel": {
+"albedo": "#d9a528ff",
+"metallic": 1.0,
+"roughness": 0.3
+}
+}
+}
+offense = 22
+defense = 0
+speed = -4
+reach = 12
+durability = 18
+crit = 0
+weight = 12
+balance = 0
+slash_pct = 65
+pierce_pct = 10
+chop_pct = 25
+socket = Transform3D(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, -0.513, 0.0)
+fit_scale = 0.8

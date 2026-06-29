@@ -174,6 +174,14 @@ func _ready() -> void:
 	call_deferred("_build_world")
 
 
+## Drain our in-flight streaming job (the off-thread vegetation-succession sim) when the map — and
+## this builder — is freed, e.g. a map swap mid-build, and wait for any executing generate to finish,
+## so no worker is left sampling a terrain node that's about to be freed. Mirrors ChunkManager._exit_tree;
+## a finite map carries a WorldBuilder but no ChunkManager, so the streaming lane's only job here is ours.
+func _exit_tree() -> void:
+	JobSystem.cancel_streaming()
+
+
 func _build_world() -> void:
 	await get_tree().physics_frame
 	# The build is amortised across frames (a yield between phase groups, and the scatter spawn
@@ -720,10 +728,11 @@ func _build_props() -> void:
 ## Builds the vegetation from the succession simulation. Deterministic for a given mask
 ## + zone profiles via the fixed seed, so a regeneration (or the next launch) reproduces
 ## the exact same scatter. The sim is pure data; only the returned rows become nodes.
-## When `spread` (the initial _build_world, behind the loading veil) the row→node spawning is
-## amortised across frames so it never freezes one; when false (a build-mode brush-stroke
-## regeneration, which must reflect immediately) it runs straight through with no yield. Yielding
-## doesn't touch either RNG, so the scatter is identical either way.
+## When `spread` (the initial _build_world, behind the loading veil) the sim runs OFF the main thread
+## on JobSystem's STREAMING lane and the row→node spawning is amortised across frames, so neither
+## freezes one; when false (a build-mode brush-stroke regeneration, which must reflect immediately) it
+## runs straight through inline with no yield. Neither the off-thread sim nor the yielding touches
+## either RNG, so the scatter is identical either way.
 func _build_vegetation(spread: bool = false) -> void:
 	_veg_nodes.clear()
 	# Zero the ledger in lockstep with the node list so the two never drift; _spawn_vegetation
@@ -740,7 +749,29 @@ func _build_vegetation(spread: bool = false) -> void:
 	# yaws, so both streams reproduce independently of each other.
 	_veg_rng.seed = pending_veg_seed
 	var succession: VegetationSuccession = VegetationSuccession.new()
-	var rows: Array[Dictionary] = succession.generate(_terrain, pending_veg_seed, Callable(self, "_is_on_path_corridor"))
+	var is_blocked: Callable = Callable(self, "_is_on_path_corridor")
+	var rows: Array[Dictionary] = []
+	if spread:
+		# Run the (50–200ms) succession sim OFF the main thread, on JobSystem's STREAMING lane, so it
+		# never freezes a frame — the loading veil's spinner keeps animating while we await the worker.
+		# The sim is pure: it only reads the immutable post-_ready terrain field + ZoneData and the pure
+		# _is_on_path_corridor gate, and returns plain rows. The await loop below holds until the rows
+		# arrive (delivered on the main thread by JobSystem.pump). Because this only runs during the
+		# initial veiled load — which the MapRouter._transitioning guard + frozen input can't interrupt —
+		# and we await the result before _build_world sets _world_built, no worker outlives the load, so
+		# the terrain node it samples can't be freed mid-generate.
+		var holder: Array = [null]   # [0] = rows once ready (Array reference is shared with the lambda)
+		JobSystem.submit_streaming(
+			succession.generate.bind(_terrain, pending_veg_seed, is_blocked),
+			func(result: Variant) -> void: holder[0] = result if result != null else [])
+		while holder[0] == null:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return
+		rows.assign(holder[0])
+	else:
+		# A build-mode brush-stroke regen must reflect immediately — run the sim inline.
+		rows = succession.generate(_terrain, pending_veg_seed, is_blocked)
 	var frame_start: int = Time.get_ticks_usec()
 	for row: Dictionary in rows:
 		_spawn_vegetation(StringName(row.asset_id), row.pos, int(row.units), _veg_rng, false, int(row.layer))
@@ -802,7 +833,8 @@ func try_spawn_offspring(asset_id: StringName, layer: int, pos: Vector3) -> bool
 func _runtime_water_ok(layer: int, territory: int, pos: Vector3) -> bool:
 	if layer == ZoneProfiles.LAYER_MINERALS:
 		return true
-	var wl: float = WaterSurface.level_at(pos.x, pos.z)
+	# Still water line (not the wave-displaced surface) — plant rooting depth must not wobble with the swell.
+	var wl: float = WaterSurface.base_level_at(pos.x, pos.z)
 	var has: bool = WaterSurface.has_water(wl)
 	if layer == ZoneProfiles.LAYER_AQUATIC:
 		if not has:
@@ -894,6 +926,9 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+		# Join the damageable layer so a sword/spell can chop it (attacker-driven — see WorldHarvest).
+		if inst is CollisionObject3D:
+			(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
 	# Mineral rocks yield their ore / gem instead of the pickaxe's default stone.
 	var yield_override: String = String(entry.get("yield_item", ""))
 	if yield_override != "":

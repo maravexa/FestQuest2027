@@ -61,6 +61,26 @@ func forge(weapon_type: StringName, components: Dictionary) -> String:
 	return String(bp.id)
 
 
+## Grants a fully-specified weapon (e.g. BOUGHT from a vendor) WITHOUT consuming components: mints (or
+## reuses) its blueprint, registers + persists it like a forged weapon, and adds it to the inventory.
+## `display_name` overrides the derived name (vendor weapons carry flavour names). Returns the weapon's
+## item id, or "" for an invalid weapon type.
+func grant(weapon_type: StringName, components: Dictionary, display_name: String = "") -> String:
+	if BlacksmithDatabase.template(weapon_type).is_empty():
+		return ""
+	var clean: Dictionary = _clean_components(components)
+	var bp: WeaponBlueprint = _find_matching(weapon_type, clean)
+	if bp == null:
+		bp = _make_blueprint(weapon_type, clean)
+		if display_name.strip_edges() != "":
+			bp.display_name = display_name
+		_forged.append(bp)
+		WeaponBlueprintRegistry.register_runtime(bp)
+	InventoryManager.add_item(String(bp.id), 1)
+	weapon_forged.emit(String(bp.id))
+	return String(bp.id)
+
+
 ## Disassembles one `item_id` from the inventory into its component items (BlacksmithDatabase.DISASSEMBLY).
 ## Returns false when the item isn't disassemblable or isn't owned.
 func disassemble(item_id: String) -> bool:

@@ -8,12 +8,12 @@ schema_version = 1
 id = &"schooner"
 display_name = "Schooner"
 archetype = &"schooner"
-model_path = "res://empire_icon/assets/Light Boat.glb"
+model_path = "res://empire_icon/assets/hull_light_boat.glb"
 mast_count = 2
 base_hp = 110
 storage_capacity = 35
 cost = 250
-hull_length = 7.0
+hull_length = 13.0
 deck_height = 0.8
 draft = 0.3
 hull_scale = 1.0
@@ -33,14 +33,14 @@ sockets = {
 "scale": 1.0
 },
 "mast_fore": {
-"class": "mast",
+"class": "sail",
 "along": 0.3,
 "across": 0.0,
 "up": 0.7,
 "scale": 0.95
 },
 "mast_main": {
-"class": "mast",
+"class": "sail",
 "along": -0.2,
 "across": 0.0,
 "up": 0.7,

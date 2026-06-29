@@ -13,8 +13,8 @@ parts = {
 "cannons_starboard": "cannons_broadside",
 "figurehead": "figurehead_maiden",
 "flag_stern": "flag_jolly_roger",
-"mast_fore": "mast_square",
-"mast_main": "mast_square",
+"mast_fore": "sail_longship",
+"mast_main": "sail_longship",
 "wheel": "wheel_standard"
 }
 tint_hull = false

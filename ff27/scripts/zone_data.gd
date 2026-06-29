@@ -51,7 +51,16 @@ enum Territory {
 	BEACH,
 	HILLS,
 	DOCKS,
-	FORT
+	FORT,
+	# The island map's three concentric OCEAN depth biomes (shallow near the shore → deep far out),
+	# the inverse of the island's height rings. Appended (append-only save keys) and likewise kept
+	# OUT of BiomeData.BIOMES so the infinite roster never selects them — they are produced only by
+	# IslandOceanProvider's radial field. OCEAN (above) is the middle "blue" depth.
+	SHALLOW_OCEAN,
+	DEEP_OCEAN,
+	# The proc-gen ocean ISLANDS' interior — identical to HILLS but it takes over just above the beach
+	# (a few percent over shore height) rather than only at altitude, so those islands read grassy.
+	GRASS
 }
 
 enum Guild {
@@ -186,7 +195,10 @@ const TERRITORY_NAMES: Dictionary = {
 	Territory.BEACH: "Beach",
 	Territory.HILLS: "Hills",
 	Territory.DOCKS: "Docks",
-	Territory.FORT: "Fort"
+	Territory.FORT: "Fort",
+	Territory.SHALLOW_OCEAN: "Shallows",
+	Territory.DEEP_OCEAN: "Deep Ocean",
+	Territory.GRASS: "Grass"
 }
 
 ## Display colour per territory — used by the zone painter's overlay / thumbnails and
@@ -210,6 +222,9 @@ const TERRITORY_COLORS: Dictionary = {
 	Territory.HILLS: Color(0.36, 0.6, 0.26),     # lush green
 	Territory.DOCKS: Color(0.55, 0.45, 0.32),    # weathered wood / wet sand
 	Territory.FORT: Color(0.62, 0.6, 0.56),      # grey stone
+	Territory.SHALLOW_OCEAN: Color(0.3, 0.62, 0.66),  # bright shallow teal
+	Territory.DEEP_OCEAN: Color(0.06, 0.18, 0.38),    # dark deep blue
+	Territory.GRASS: Color(0.36, 0.6, 0.26),          # grassy green (same as Hills)
 }
 
 const GUILD_NAMES: Dictionary = {

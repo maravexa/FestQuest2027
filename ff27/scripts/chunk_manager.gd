@@ -13,10 +13,11 @@
 ## hides the pop), and one terrain mesh + one collision body per chunk. Render distance and
 ## the preload-ring radius are read live from VideoSettings. One terrain chunk is built per
 ## frame; the much larger scatter is spread across frames (time-boxed by SCATTER_BUDGET_MS) so
-## streaming a chunk in no longer hitches. Only the SPAWN chunk (0,0) is built synchronously in _ready (so the
-## player never falls through on arrival); the rest of the preload ring streams on the STREAMING
-## lane behind the loading veil — MapRouter.await_map_ready() holds the veil until is_preload_ready(),
-## so the spinner animates instead of the old ~25-chunk main-thread freeze.
+## streaming a chunk in no longer hitches. The ENTIRE preload ring — the spawn chunk included —
+## streams on the STREAMING lane behind the loading veil (the spawn chunk is ordered first, distance
+## 0). MapRouter.await_map_ready() holds the veil AND the player's frozen input until is_preload_ready()
+## (which requires the spawn chunk), so nothing builds on the main thread at load and the spinner
+## animates throughout, instead of the old per-chunk synchronous main-thread freeze.
 ##
 ## v1 limitations (by design, documented in docs/FESTQUEST_2027.md): chunks regenerate
 ## on revisit — harvested objects, build placements and runtime growth are not
@@ -129,12 +130,28 @@ const CREATURE_ATTEMPTS: int = 8
 ## by less than FLAT_MAX_RISE — so creatures spawn on walkable plains, not cliffs.
 const FLAT_SAMPLE_STEP: float = 3.0
 const FLAT_MAX_RISE: float = 0.5
+## Aquatic life (island ocean only): a few swimming creatures per ocean chunk, in deep-enough water.
+const MAX_AQUATIC_PER_CHUNK: int = 3
+const AQUATIC_ATTEMPTS: int = 6
+const AQUATIC_MARGIN: float = 16.0
+const AQUATIC_MIN_DEPTH: float = 4.0   # need at least this much water column to spawn a swimmer
 
 ## The infinite map's generation seed. Set by InfiniteMap before children ready.
 var seed_value: int = 0
 ## The owning infinite map's id (infinite_<seed>...). Set by InfiniteMap alongside seed_value, used
 ## to key per-chunk interaction persistence (ChunkStateStore) so removals belong to this world.
 var map_id: String = ""
+
+## True when streaming the radial ISLAND map (BiomeMap delegates to IslandOceanProvider). The island
+## supplies its OWN unique landmarks (fort, dock, NPCs, islet portals) as one-time map-parented nodes,
+## so the region-deterministic infinite-map content (road-network portals/structures, biome wildlife)
+## and the altitude snow cap are switched off here. Vegetation scatter stays on (biome-table driven).
+var island_mode: bool = false
+
+## The chunk the player spawns in — the synchronous spawn chunk and the preload ring centre on it.
+## The infinite map leaves it (0,0) (its spawn IS the origin); the island sets it to the dock's chunk
+## (the player spawns at the dock, which is offset from the island's origin volcano).
+var spawn_chunk: Vector2i = Vector2i(0, 0)
 
 var _chunks: Dictionary = {}          # Vector2i -> chunk root Node3D
 var _scene_cache: Dictionary = {}     # res path -> PackedScene
@@ -169,32 +186,29 @@ func _ready() -> void:
 	# react to live changes from the Video panel.
 	_chunk_res = _density_chunk_res()
 	VideoSettings.changed.connect(_on_video_setting_changed)
-	# Warm the procgen caches (BiomeMap noise/roster) on the main thread BEFORE any streaming worker
-	# reads them — from here the workers only ever read the warm caches (ChunkScatter's lazy cache is
-	# likewise warmed by the synchronous spawn-chunk build below).
+	# Warm the BiomeMap noise/roster cache on the main thread BEFORE any streaming worker reads it —
+	# from here the workers only ever read the warm cache. (ChunkScatter's lazy patch-noise cache is
+	# Mutex-guarded, so the concurrent workers warm it safely without a synchronous prewarm here.)
 	BiomeMap.prewarm(seed_value)
 	# Radius is the player's Chunk Preload setting, capped to the render distance.
 	var radius: int = mini(_preload_radius(), _load_radius())
-	# Build ONLY the spawn chunk (0,0) synchronously, so the player has ground + collision underfoot
-	# the instant the map enters the tree (they always spawn at the world origin). This is one cheap
-	# chunk, not the whole ring. Its scatter is enqueued (not drained here) and streams over frames
-	# like any other chunk's.
-	var spawn_coords: Vector2i = Vector2i(0, 0)
+	# Queue the WHOLE preload ring — the spawn chunk included — onto JobSystem's STREAMING lane,
+	# nearest-first from the spawn chunk (its own centre distance is 0, so it finalizes first). The
+	# ring builds over the coming frames via _on_chunk_ready while the loading veil's spinner keeps
+	# animating, instead of the old per-chunk synchronous main-thread freeze. The player is held frozen
+	# at the spawn until MapRouter.await_map_ready() sees is_preload_ready() (which requires the spawn
+	# chunk too), so streaming the spawn chunk can't let the player fall through on arrival. The spawn
+	# chunk is the origin on the infinite map; on the island it is the dock chunk (the spawn is offset).
+	var spawn_coords: Vector2i = spawn_chunk
+	var spawn_center: Vector2 = (Vector2(spawn_coords) + Vector2(0.5, 0.5)) * CHUNK_SIZE
 	_preload_ring.clear()
-	_preload_ring[spawn_coords] = true
-	_finalize_chunk(spawn_coords, _compute_chunk_data(spawn_coords))
-	# Queue the rest of the preload ring onto JobSystem's STREAMING lane (nearest-first from the
-	# origin). They finalize over the coming frames via _on_chunk_ready while the loading veil spins;
-	# MapRouter.await_map_ready() holds the veil + the player's frozen input until is_preload_ready().
-	for cz in range(-radius, radius + 1):
-		for cx in range(-radius, radius + 1):
+	for cz in range(spawn_coords.y - radius, spawn_coords.y + radius + 1):
+		for cx in range(spawn_coords.x - radius, spawn_coords.x + radius + 1):
 			var coords: Vector2i = Vector2i(cx, cz)
-			if coords == spawn_coords:
-				continue
 			_preload_ring[coords] = true
 			_inflight[coords] = true
 			JobSystem.submit_streaming(_compute_chunk_data.bind(coords), _on_chunk_ready,
-				_chunk_center_dist_sq(coords, Vector2.ZERO))
+				_chunk_center_dist_sq(coords, spawn_center))
 
 
 ## Cancel our in-flight streaming jobs when the map (and this manager) is freed — e.g. on a map swap
@@ -491,6 +505,11 @@ static func _get_water_material() -> StandardMaterial3D:
 ## pure per-position biome lookups, so it is worker-safe and water heights match across chunk seams.
 func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing: float,
 		origin_x: float, origin_z: float, res: int) -> Dictionary:
+	# The island's ocean is drawn by a single OceanRenderer plane (camera-following, terrain-occluded —
+	# no per-cell stair-step / air-pocket artefacts), so chunks build NO water mesh there. The infinite
+	# biome map keeps the per-chunk mesh below for its varied inland lakes/ponds/bog (P5 smooth shore).
+	if island_mode:
+		return {"arrays": [], "falls": []}
 	var g: TerrainGenProfile = BiomeMap.gen_profile()
 	var fall_density: float = g.waterfall_density_for(BiomeMap.quality())
 	var st: SurfaceTool = SurfaceTool.new()
@@ -515,8 +534,16 @@ func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing:
 			var h11: float = heights[(gz + 1) * grid_side + gx + 1]
 			var lo: float = minf(minf(h00, h10), minf(h01, h11))
 			var hi: float = maxf(maxf(h00, h10), maxf(h01, h11))
-			# Guard: require real submersion depth — no thin water film clinging to a slope.
-			if lo >= wl - g.water_min_depth:
+			# Per-corner submersion → a per-vertex alpha that fades the surface out AT the waterline.
+			# This feathers the shoreline so the water boundary follows the terrain crossing within the
+			# cell (no hard cell-edge step, no shore gap) instead of the old all-or-nothing min-depth skip.
+			var fade: float = maxf(g.shore_fade_depth, 0.01)
+			var a00: float = clampf((wl - h00) / fade, 0.0, 1.0)
+			var a10: float = clampf((wl - h10) / fade, 0.0, 1.0)
+			var a01: float = clampf((wl - h01) / fade, 0.0, 1.0)
+			var a11: float = clampf((wl - h11) / fade, 0.0, 1.0)
+			# A fully dry cell (every corner at/above the water line) carries no water.
+			if a00 <= 0.0 and a10 <= 0.0 and a01 <= 0.0 and a11 <= 0.0:
 				continue
 			var span: float = hi - lo
 			# A steep flooded quad is a vertical drop, not a flat pond: emit a waterfall feature
@@ -538,12 +565,18 @@ func _compute_water_arrays(heights: PackedFloat32Array, grid_side: int, spacing:
 			var b: Vector3 = Vector3(x1, wl, z0)
 			var c: Vector3 = Vector3(x0, wl, z1)
 			var d: Vector3 = Vector3(x1, wl, z1)
+			# Per-vertex colour: the biome water tint, its opacity scaled by that corner's shore fade.
+			var ca: Color = Color(color.r, color.g, color.b, color.a * a00)   # corner (x0, z0)
+			var cb: Color = Color(color.r, color.g, color.b, color.a * a10)   # corner (x1, z0)
+			var cc: Color = Color(color.r, color.g, color.b, color.a * a01)   # corner (x0, z1)
+			var cd: Color = Color(color.r, color.g, color.b, color.a * a11)   # corner (x1, z1)
 			# Two clockwise-wound triangles per quad (matches the ground winding). set_color /
 			# set_normal apply to the NEXT vertex, so they're set before each add_vertex.
-			for v: Vector3 in [a, b, d, a, d, c]:
-				st.set_color(color)
+			var verts: Array = [[a, ca], [b, cb], [d, cd], [a, ca], [d, cd], [c, cc]]
+			for vc: Array in verts:
+				st.set_color(vc[1])
 				st.set_normal(Vector3.UP)
-				st.add_vertex(v)
+				st.add_vertex(vc[0])
 	return {
 		"arrays": st.commit_to_arrays() if any else [],
 		"falls": falls,
@@ -557,7 +590,8 @@ func _treated_color(base: Color, height: float, normal: Vector3, x: float, z: fl
 	var slope: float = 1.0 - normal.y
 	if slope > 0.18:
 		c = c.lerp(ROCK_COLOR, clampf((slope - 0.18) / 0.2, 0.0, 1.0) * 0.8)
-	if height > SNOW_START:
+	# No alpine snow on the tropical island — its volcano summit would otherwise read as a snowcap.
+	if not island_mode and height > SNOW_START:
 		c = c.lerp(SNOW_COLOR, clampf((height - SNOW_START) / SNOW_SPAN, 0.0, 1.0))
 	var path: float = RoadNetwork.path_mask_at(seed_value, x, z)
 	if path > 0.0:
@@ -578,9 +612,15 @@ func _finalize_chunk(coords: Vector2i, data: Dictionary) -> void:
 	add_child(chunk)
 	_chunks[coords] = chunk
 	_apply_terrain(chunk, data)
-	_build_portals(chunk, coords)
-	_build_structures(chunk, coords)
-	_build_creatures(chunk, coords)
+	# The island map places its own unique landmarks/portals (see IslandMap); skip the infinite map's
+	# region-deterministic portals, structures and biome wildlife there.
+	if not island_mode:
+		_build_portals(chunk, coords)
+		_build_structures(chunk, coords)
+		_build_creatures(chunk, coords)
+	else:
+		# The island's ocean chunks get swimming marine life instead of land wildlife.
+		_build_aquatic_creatures(chunk, coords)
 	_enqueue_scatter(chunk, coords, data["scatter_rows"])
 
 
@@ -756,7 +796,6 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	if inst == null:
 		return null
 	var pos: Vector3 = row.pos
-	pos.y = BiomeMap.height_at(seed_value, pos.x, pos.z)
 	inst.rotation.y = rng.randf() * TAU
 	var layer: int = int(row.layer)
 	var base_scale: float = float(entry.get("scale", 1.0))
@@ -772,19 +811,30 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+		# Join the damageable layer so a sword swing / spell can chop it (WorldHarvest drives the damage
+		# from the attacker — these scattered plants have no apply_damage seam of their own).
+		if inst is CollisionObject3D:
+			(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
 	var yield_override: String = String(entry.get("yield_item", ""))
 	if yield_override != "":
 		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)
-	inst.position = pos
 	# Stamp the chunk + row so a build-mode delete/harvest can record this exact row in
 	# ChunkStateStore and the rebuild skips it.
 	inst.set_meta(SceneAssetRegistry.CHUNK_COORDS_META, coords)
 	inst.set_meta(SceneAssetRegistry.CHUNK_ROW_META, row_index)
-	RockMeshBuilder.dress(inst, entry)
-	# Aquatic plants get their blade mesh from the shared builder (no-op for everything else).
+	# Dress the GLB model + aquatic blade BEFORE seating, so the anchor below measures the REAL visible
+	# bounds (a GLB whose origin isn't at its base would otherwise float or sink).
 	AquaticMeshBuilder.dress(inst, entry)
-	# GLB art models replace the placeholder primitives (no-op for assets without a "model" path).
 	ModelMeshBuilder.dress(inst, entry)
+	# Anchor: drop the instance so its LOWEST visible point rests on the ground (the same height the
+	# chunk mesh is built from), accounting for the model's base offset × the growth scale — exactly the
+	# finite map's _anchor_to_ground. This is the systemic fix for the recurring scatter-float bug: both
+	# scatter paths now seat by visual bounds instead of assuming the origin is at the base.
+	var ground: float = BiomeMap.height_at(seed_value, pos.x, pos.z)
+	var bottom: float = GlbLibrary.merged_aabb(inst).position.y * inst.scale.y
+	inst.position = Vector3(pos.x, ground - bottom, pos.z)
+	# Rocks dress AFTER seating (their faceted variant derives from the seated position).
+	RockMeshBuilder.dress(inst, entry)
 	# Cull range tracks the player's Render Distance so the scatter pop always hides in the fog at
 	# whatever distance is being streamed.
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
@@ -951,6 +1001,20 @@ func _build_structures(chunk: Node3D, coords: Vector2i) -> void:
 			if BiomeData.has_water(biome) and h < BiomeData.water_level(biome) * BiomeMap.active_base_scale():
 				continue
 			var structure_id: StringName = ZoneProfiles.pick_structure(table, RoadNetwork.structure_pick01(seed_value, rx, rz))
+			# Player-built structure: spawn the merged single-mesh build (no extra STRUCTURE_SCALE — it is
+			# authored at real scale; its own seat_sink / cull_mult apply). Else fall through to a preset scene.
+			var building: BuildingDefinition = BuildingRegistry.get_building(structure_id)
+			if building != null:
+				var binst: Node3D = BuildingMeshMerger.instance(building)
+				if binst == null:
+					continue
+				binst.position = Vector3(pos.x, h - building.seat_sink, pos.y)
+				binst.rotation.y = RoadNetwork.structure_angle(seed_value, rx, rz)
+				binst.add_to_group(ProfilerGroups.BUILDINGS)
+				WorldBuilder.apply_distance_culling(binst, VideoSettings.cull_range() * building.cull_mult, WorldBuilder.VEG_VISIBILITY_MARGIN)
+				VideoSettings.apply_object_shadows_to(binst)
+				chunk.add_child(binst)
+				continue
 			var scene_path: String = ZoneProfiles.structure_scene(structure_id)
 			if scene_path == "":
 				continue
@@ -1070,6 +1134,66 @@ func _instantiate_creature(asset_id: StringName) -> Node3D:
 	inst.scale = Vector3.ONE * float(entry.get("scale", 1.0))
 	ModelMeshBuilder.dress(inst, entry)
 	return inst
+
+
+## Seeds a few swimming marine creatures into an island OCEAN chunk: at deterministic spots with enough
+## water column, picks a depth-appropriate species and drops it mid-water with a SwimMover. Mirrors
+## _build_creatures' bounded, deterministic, per-chunk pattern (so the sea is alive but cheap).
+func _build_aquatic_creatures(chunk: Node3D, coords: Vector2i) -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = (seed_value * 2246822519) ^ (coords.x * 3266489917) ^ (coords.y * 668265263)
+	var origin_x: float = float(coords.x) * CHUNK_SIZE
+	var origin_z: float = float(coords.y) * CHUNK_SIZE
+	var placed: int = 0
+	for _i in range(AQUATIC_ATTEMPTS):
+		if placed >= MAX_AQUATIC_PER_CHUNK:
+			break
+		var x: float = origin_x + rng.randf_range(AQUATIC_MARGIN, CHUNK_SIZE - AQUATIC_MARGIN)
+		var z: float = origin_z + rng.randf_range(AQUATIC_MARGIN, CHUNK_SIZE - AQUATIC_MARGIN)
+		var surf: float = WaterSurface.base_level_at(x, z)
+		if not WaterSurface.has_water(surf):
+			continue
+		var seabed: float = BiomeMap.height_at(seed_value, x, z)
+		if surf - seabed < AQUATIC_MIN_DEPTH:
+			continue
+		var asset_id: StringName = _aquatic_pick(BiomeMap.biome_at(seed_value, x, z), rng)
+		if asset_id == &"":
+			continue
+		_spawn_aquatic(chunk, x, z, surf, seabed, rng, asset_id)
+		placed += 1
+
+
+## The aquatic species table for an ocean biome (fish/manta in the shallows + cove, dolphin/shark in the
+## blue, whale/shark in the deep), or &"" for a non-ocean biome.
+func _aquatic_pick(biome: int, rng: RandomNumberGenerator) -> StringName:
+	var table: Array = []
+	match biome:
+		ZoneData.Territory.SHALLOW_OCEAN, ZoneData.Territory.LAGOON:
+			table = [&"creature_fish", &"creature_fish_b", &"creature_manta"]
+		ZoneData.Territory.OCEAN:
+			table = [&"creature_dolphin", &"creature_fish", &"creature_shark", &"creature_manta"]
+		ZoneData.Territory.DEEP_OCEAN:
+			table = [&"creature_shark", &"creature_whale", &"creature_dolphin"]
+		_:
+			return &""
+	return table[rng.randi() % table.size()]
+
+
+## Drops one swimmer mid-water at (x, z) and attaches a SwimMover (bigger animals roam wider + faster).
+func _spawn_aquatic(chunk: Node3D, x: float, z: float, surf: float, seabed: float,
+		rng: RandomNumberGenerator, asset_id: StringName) -> void:
+	var creature: Node3D = _instantiate_creature(asset_id)
+	if creature == null:
+		return
+	var lo: float = seabed + 1.5
+	var hi: float = surf - 1.5
+	creature.position = Vector3(x, lerpf(lo, hi, rng.randf_range(0.3, 0.85)), z)
+	creature.rotation.y = rng.randf() * TAU
+	chunk.add_child(creature)
+	WorldBuilder.apply_distance_culling(creature, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+	VideoSettings.apply_object_shadows_to(creature)
+	var big: bool = asset_id == &"creature_whale" or asset_id == &"creature_shark"
+	SwimMover.attach(creature, 90.0 if big else 55.0, 1.6 if big else 1.0)
 
 
 ## Spawns and configures one wandering villager from a path-table entry (id/name/guild/barks). Props

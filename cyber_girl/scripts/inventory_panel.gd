@@ -791,11 +791,32 @@ func _add_item_row(item: Dictionary) -> void:
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(val_label)
 
-	# Click handler
 	var item_id: String = item.id
+
+	# Favorite (★) toggle — stars the item for the overworld Q quick-equip popup (InventoryManager owns
+	# the list + persistence). The Button consumes its own clicks, so starring never selects/equips the row.
+	var fav_btn: Button = Button.new()
+	fav_btn.toggle_mode = true
+	fav_btn.button_pressed = InventoryManager.is_favorite(item_id)
+	fav_btn.text = "★" if fav_btn.button_pressed else "☆"
+	fav_btn.focus_mode = Control.FOCUS_NONE
+	fav_btn.custom_minimum_size = Vector2(48, 0)
+	fav_btn.add_theme_font_size_override("font_size", 26)
+	fav_btn.add_theme_color_override("font_color", Color(0.95, 0.85, 0.3))
+	fav_btn.tooltip_text = "Favorite (Q quick-equip)"
+	fav_btn.toggled.connect(func(on: bool) -> void:
+		InventoryManager.toggle_favorite(item_id)
+		fav_btn.text = "★" if on else "☆"
+	)
+	hbox.add_child(fav_btn)
+
+	# Row click: single-click selects (shows the detail panel); DOUBLE-click equips the gear directly.
 	row.gui_input.connect(func(event: InputEvent) -> void:
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_on_item_selected(item_id, row)
+			if event.double_click:
+				_equip_or_toggle(item_id)
+			else:
+				_on_item_selected(item_id, row)
 	)
 
 	# Highlight if already selected
@@ -983,12 +1004,19 @@ func _on_eat_pressed() -> void:
 ## Equips or unequips the selected wearable. EquipmentMgr.loadout_changed fans back to
 ## _on_loadout_changed, which re-skins the preview and refreshes the button + summary.
 func _on_equip_pressed() -> void:
-	if _selected_item_id.is_empty() or not EquipmentData.is_equipment(_selected_item_id):
+	_equip_or_toggle(_selected_item_id)
+
+
+## Equips `item_id`, or unequips it if it's already worn — shared by the detail Equip button and the
+## double-click-to-equip row shortcut. No-op for non-wearable items. EquipmentMgr.loadout_changed fans
+## back to _on_loadout_changed to refresh the preview + summary.
+func _equip_or_toggle(item_id: String) -> void:
+	if item_id.is_empty() or not EquipmentData.is_equipment(item_id):
 		return
-	if EquipmentMgr.is_equipped(_selected_item_id):
-		EquipmentMgr.unequip_item(_selected_item_id)
+	if EquipmentMgr.is_equipped(item_id):
+		EquipmentMgr.unequip_item(item_id)
 	else:
-		EquipmentMgr.equip(_selected_item_id)
+		EquipmentMgr.equip(item_id)
 
 
 ## Equips (or unequips) the selected spell into a hand slot (SPELL_RIGHT / SPELL_LEFT). Toggles off when

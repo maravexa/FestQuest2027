@@ -42,3 +42,13 @@ func _classify_chunk(_dist: float, _max_dist: float, _rng: RandomNumberGenerator
 
 func _build_prompt() -> String:
 	return "[E] Mine Rock (%d left)" % get_remaining_pieces()
+
+
+# Rocks are tough — they take the most hits. The default combat-destroy (harvest-all) applies; a
+# pickaxe [E] is still the precise tool, but a sword/spell can also break them now.
+func _combat_base_hp() -> int:
+	return 12
+
+
+func _combat_bar_height() -> float:
+	return 1.2

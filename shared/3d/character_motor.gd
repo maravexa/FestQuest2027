@@ -45,6 +45,16 @@ var gravity: float = 18.0
 var fall_gravity_mult: float = 1.6
 ## Jump launch speed (m/s), from the ground only.
 var jump_velocity: float = 7.2
+## Horizontal velocity smoothing (m/s²): ground accel/decel give the movement a little momentum instead
+## of snapping; air uses a weaker rate so mid-air steering (air control) has less authority and momentum
+## carries through a jump. High defaults keep ground movement responsive.
+var ground_accel: float = 80.0
+var ground_decel: float = 90.0
+var air_accel: float = 25.0
+## Jump feel: coyote grace (still jump just after walking off a ledge) and input buffering (a jump
+## pressed just before landing fires on touchdown), in seconds.
+var coyote_time: float = 0.12
+var jump_buffer_time: float = 0.12
 ## Crouch: speed multiplier + optional model squash (scale.y / drop) applied to crouch_node.
 var crouch_speed_mult: float = 0.5
 var crouch_model_scale: float = 0.5
@@ -74,6 +84,7 @@ var allow_crouch: bool = true
 ## Forwarded to the animator each frame (the caller owns these states; the motor only relays them).
 var swimming: bool = false
 var sitting: bool = false
+var boating: bool = false   # steering a boat — plays the lantern idle (takes priority over sitting)
 
 # --- facing ---
 var facing_mode: FacingMode = FacingMode.MOVEMENT
@@ -103,6 +114,8 @@ var _crouching: bool = false
 var _sprint_accum: float = 0.0      # fractional sprint-stamina spend carried between frames
 var _roll_timer: float = 0.0        # seconds left in the active dodge roll (0 = not rolling)
 var _roll_dir: Vector3 = Vector3.FORWARD
+var _coyote_timer: float = 0.0      # grace window (s) to still jump after leaving the ground
+var _jump_buffer_timer: float = 0.0 # buffered jump input (s) so a press just before landing fires
 
 
 func _init() -> void:
@@ -168,21 +181,35 @@ func step(world_move_dir: Vector3, want_sprint: bool, want_crouch: bool, jump_pr
 		speed *= crouch_speed_mult
 	speed *= speed_mult
 
-	# Gravity (asymmetric so the jump doesn't hang) and the grounded-only jump.
-	if not body.is_on_floor():
+	# Coyote-time (grace to jump just after walking off a ledge) + jump buffering (a jump pressed just
+	# before landing fires on touchdown). Tracked each frame from the grounded state and the input edge.
+	var on_floor: bool = body.is_on_floor()
+	_coyote_timer = coyote_time if on_floor else maxf(_coyote_timer - delta, 0.0)
+	_jump_buffer_timer = jump_buffer_time if jump_pressed else maxf(_jump_buffer_timer - delta, 0.0)
+
+	# Gravity (asymmetric so the jump doesn't hang).
+	if not on_floor:
 		var g: float = gravity
 		if body.velocity.y < 0.0:
 			g *= fall_gravity_mult
 		body.velocity.y -= g * delta
-	elif jump_pressed and bool(spend_stamina.call(jump_stamina_cost)):
+	# Jump: from the ground OR within the coyote window, with a pressed/buffered input, stamina allowing.
+	if (on_floor or _coyote_timer > 0.0) and _jump_buffer_timer > 0.0 and bool(spend_stamina.call(jump_stamina_cost)):
 		body.velocity.y = jump_velocity
+		_jump_buffer_timer = 0.0
+		_coyote_timer = 0.0
 
-	# Horizontal velocity from the (possibly clamped) move direction.
+	# Horizontal velocity eased toward the target (accel/decel) for a little momentum; airborne uses a
+	# weaker rate (air control) so you can still steer mid-jump but with less authority + carry momentum.
 	var planar: Vector2 = Vector2(world_move_dir.x, world_move_dir.z)
 	if planar.length() > 1.0:
 		planar = planar.normalized()
-	body.velocity.x = planar.x * speed
-	body.velocity.z = planar.y * speed
+	var target_h: Vector2 = planar * speed
+	var cur_h: Vector2 = Vector2(body.velocity.x, body.velocity.z)
+	var rate: float = air_accel if not on_floor else (ground_accel if target_h.length_squared() > 0.0001 else ground_decel)
+	cur_h = cur_h.move_toward(target_h, rate * delta)
+	body.velocity.x = cur_h.x
+	body.velocity.z = cur_h.y
 
 	_apply_facing(world_move_dir, delta)
 	body.move_and_slide()
@@ -210,6 +237,7 @@ func sync_animator(delta: float) -> void:
 	animator.set_crouching(_crouching)
 	animator.set_swimming(swimming)
 	animator.set_sitting(sitting)
+	animator.set_boating(boating)
 	var planar_speed: float = Vector2(body.velocity.x, body.velocity.z).length()
 	animator.tick(planar_speed, body.is_on_floor(), body.velocity.y, delta)
 

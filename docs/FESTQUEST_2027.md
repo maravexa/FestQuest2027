@@ -243,6 +243,55 @@ automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
 
 All four actions are rebindable through `KeybindManager` (Movement / World categories).
 
+### Melee combat (left mouse)
+
+The player attacks with the **left mouse button** — a quick **tap** is a fast attack, **holding past
+~0.4 s** auto-fires a charged strong attack. Inputs queue into a small buffer (max 3), so rapid clicks
+chain into a fast-attack combo, each swing starting once the previous fully completes. The animation
+set switches with what's equipped:
+**unarmed** plays the Icon Brawl punch clips (alternating Jab → Cross combo, a committed Hook when
+charged); with **any weapon equipped** (treated as a sword for now) it plays a chaining **A → B → C
+sword combo** (each hit with its own recovery clip; the C finisher hits harder and recovers slower),
+with a committed slash when charged. The press also snaps the model to face the camera so the swing
+lands where the player is looking; a swing roots movement until it finishes.
+
+**Block (hold right mouse).** Holding RMB raises a guard: the player moves at **half speed** and holds
+the **shield-idle** pose (`Idle_Shield_Loop`, via the new `BLOCK_IDLE` clip state — shown while standing,
+yielding to the half-speed walk when moving). Block and attack are mutually exclusive (raising the guard
+cancels a charge / queued swing; LMB is ignored while guarding). Damage mitigation is a stub —
+`PlayerController.is_blocking()` is the hook for the future incoming-damage pipeline. The combo's
+A/B/C/recovery clips and the shield idle come from the Quaternius UAL2 pack (`Sword_Regular_*`,
+`Idle_Shield_Loop`), resolved per-rig through `HumanoidClipMap`.
+
+**Magic (Mage Staff equipped).** With the `mage_staff` equipped, left-mouse casts instead of swinging
+(`OverworldMagic` — `ff27/scripts/overworld_magic.gd`). Press holds a glowing **purple charge orb** at
+the casting hand that grows from a small bead to **half the player's height over 2 s**; release fires a
+`SpellProjectile` (`ff27/scripts/spell_projectile.gd`) sized + powered by the charge, from the **left
+(free) hand** along the camera aim. A quick tap fires a small fast bolt; a full hold fires the big orb.
+A **right-click tap cancels** a charge (no projectile). Projectiles fly straight, damage the first thing
+with `apply_damage` they touch (4 → 12 by charge), and despawn on any solid hit or after 4 s; a short
+post-cast cooldown keeps tap-fire from spamming. The full animation set (UAL1 `Spell_Simple_*`):
+**ENTER** wind-up (`SPELL_ENTER`) on press → **held loop** (`SPELL_CHARGE` → `Spell_Simple_Idle_Loop`)
+while charging → **shoot** (`CAST` → `Spell_Simple_Shoot`) on release, or **exit** (`SPELL_EXIT`) on the
+right-click cancel. The orb and bolt share one glowing-sphere builder (emissive purple mesh + a
+short-range point light). Left-mouse routing picks melee vs magic by the equipped weapon; both modules
+cancel on roll / swim / boat / fly / block / weapon-swap / menu.
+
+The logic lives in **`OverworldMelee`** (`ff27/scripts/overworld_melee.gd`), a child node of the
+player created in `_ready` and ticked from `_physics_process` on the grounded path (cancelled when
+rolling / swimming / boating / flying or when a menu takes input). It ports Icon Brawl's
+**STARTUP → ACTIVE → RECOVERY** frame-data state machine: during the ACTIVE window it sweeps a sphere
+in front of the player (`intersect_shape` against the **damageable** physics layer) and calls
+`apply_damage(amount, source)` once per swing on anything that overlaps. Weapons have no damage data
+yet (`WeaponBlueprint` stats are stubbed), so every weapon deals a flat **5** (fists **3**), doubled
+on a charged hit. Clip names resolve per-rig through `HumanoidClipMap` (`PUNCH_JAB`/`PUNCH_CROSS`/
+`MELEE_HOOK` / `ATTACK`/`ATTACK_2`), falling back to the generic `ATTACK` on rigs lacking a clip.
+
+The **`apply_damage(amount, source)`** method is the overworld "damageable" seam — any future enemy
+implements it and joins the damageable layer to become hittable. **`TargetDummy`**
+(`ff27/scripts/target_dummy.gd`) is the first consumer: a white capsule with 20 HP and a
+**`WorldHealthBar`** (`shared/3d/world_health_bar.gd`, a camera-facing billboard) that tips over and
+despawns at 0 HP. `OverworldController` seeds a few near the player at spawn for practice.
 ### Overworld spells (Magelight / Heal / Quickstride)
 
 A small utility-magic kit equipped into the hands like weapons and cast with the mouse. The catalogue
@@ -1087,6 +1136,43 @@ Designs a brand-new infinite biome world and either travels there or drops a por
 - **Limitation**: a custom config's region dungeons reconstruct the parent's "back" portal as
   the plain `infinite_<seed>` (the config token isn't threaded through the `idungeon_*` id),
   so returning from a region dungeon lands in the default-config version of that seed.
+
+## Procedural Dungeons (modular GLB kit)
+
+Dungeon portals (`dungeon_*` / `idungeon_*` / `isldungeon_*` ids) load the generic
+`map_dungeon.tscn` (`DungeonMap extends OverworldMap`). The geometry is built from the
+**Modular Dungeons GLB kit** (`ff27/assets/dungeon/`, registered as `dng_*` assets in
+`SceneAssetRegistry`) by **`ModularDungeonBuilder`** (`ff27/scripts/procgen/`), fully
+deterministic from `(seed, index)`.
+
+- **Multi-level layout.** `plan()` lays out non-overlapping rooms + L-shaped corridors, then
+  assigns each room an elevation `level ∈ 0..MAX_LEVEL` (a bounded random walk; **the spawn
+  room is forced to level 0** so spawn/portal Y stays simple). The per-cell `floor` map holds
+  each cell's level; where two connected rooms differ in level, the corridor cells nearest the
+  higher room become a **rise-1/run-2 ramp** (`ramps` map: cell → `{dir, base, phase}`).
+- **Geometry → one merged mesh.** `build_node()` emits floor tiles (at `level*STEP`), **stacked
+  perimeter walls** 1–3 cubes high (`dng_wall`, one piece per `STEP`), a **floor-tile ceiling**
+  capping each cell, **tilted ramp tiles** + channelling side walls, and free-standing **cube
+  obstacles** — all appended to ONE `BuildingDefinition` and baked by `BuildingMeshMerger` into
+  a single MeshInstance3D + compound box collider (cached per `dungeon_<seed>_<index>` id).
+- **Vertical module `STEP`** = the wall piece's fitted height (so stacked walls tile flush and
+  meet the ceiling), resolved at build time from `_fit()` (falls back to `TILE` pre-import).
+  Everything seats **on top of** the floor surface (`level*STEP + floor_thickness`) — this
+  fixed the old sunken-chest bug.
+- **Dressing** (`_build_dressing`, individual nodes): real saved `NormalChest` loot per room
+  (centre, on the floor), wall-mounted props (`dng_banner`/`dng_cobweb`/`dng_skull`/
+  `dng_sword_mount`), clutter, and **torch lights**.
+- **Lights.** Each room and each tunnel light-spot gets a `dng_torch` carrying a warm
+  `OmniLight3D` with probability `LIGHT_CHANCE` (0.67 → ~⅓ stay dark, per design). Lights are
+  shadowless and distance-faded, hard-capped at `MAX_LIGHTS` (a `push_warning` reports drops).
+- **Interior environment.** A dungeon is NOT lit by the overworld. `DayNightCycle._update_interior`
+  (keyed off `ProceduralMapRegistry.is_dungeon_id`) suspends the animated cycle, kills the sun,
+  swaps the sky for a dark flat background + dim cool ambient (~0.12) + short dark fog, and hides
+  the cloud/weather layers. Leaving a dungeon restores the outdoor sky/ambient automatically.
+
+**Tunables to eyeball in-engine** (`ModularDungeonBuilder` consts): `TILE`, `STEP` (from the
+wall height), wall facing `model_yaw`, the ramp tilt SIGN (`_ramp_piece`) and slope
+(`RAMP_RUN_CELLS`), torch `LIGHT_*`, and `MAX_LIGHTS`.
 
 ## Terminal Interaction
 

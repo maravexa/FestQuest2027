@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 2
+id = &"sb_handle_gold"
+display_name = "Gold Handle (1)"
+component_class = &"handle"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/handle_single_blade.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#d9a528ff",
+"metallic": 1.0,
+"roughness": 0.3
+}
+}
+}
+offense = 0
+defense = 0
+speed = 4
+reach = 0
+durability = 12
+crit = 2
+weight = 6
+balance = 10
+slash_pct = 0
+pierce_pct = 0
+chop_pct = 0
+fit_scale = 0.5

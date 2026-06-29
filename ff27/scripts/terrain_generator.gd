@@ -5,9 +5,17 @@
 class_name TerrainGenerator
 extends Node3D
 
-## Full ground-plane extent on each axis, derived from ZoneData so a single WORLD_SCALE
-## controls both the terrain mesh and the cell layout placed on it.
-const WORLD_SIZE: float = ZoneData.BASE_WORLD_SIZE * ZoneData.WORLD_SCALE
+## Full ground-plane extent on each axis for the festival default, derived from ZoneData so a
+## single WORLD_SCALE controls both the terrain mesh and the cell layout placed on it.
+const DEFAULT_WORLD_SIZE: float = ZoneData.BASE_WORLD_SIZE * ZoneData.WORLD_SCALE
+
+## The LIVE world extent of the map currently loaded. Defaults to DEFAULT_WORLD_SIZE; MapRouter
+## overrides it per-map before the map's scene enters the tree (the generated island map renders
+## into a world several times larger so it reads as a genuinely big island rather than a tall
+## spike — see IslandMapGenerator.ISLAND_WORLD_MULT). A static var, not a const, so a single
+## value follows the one active overworld map; every consumer reads TerrainGenerator.WORLD_SIZE
+## exactly as before and now picks up the active map's size.
+static var WORLD_SIZE: float = DEFAULT_WORLD_SIZE
 
 ## Number of quad subdivisions per axis. This is no longer a fixed constant: it is derived from
 ## WORLD_SIZE and the player's Terrain Density video setting so the mesh actually scales with the

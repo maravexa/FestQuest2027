@@ -11,7 +11,7 @@ hull_id = &"sloop"
 parts = {
 "figurehead": "figurehead_maiden",
 "flag_stern": "flag_jolly_roger",
-"mast_main": "mast_square",
+"mast_main": "sail_lateen",
 "wheel": "wheel_standard"
 }
 tint_hull = false

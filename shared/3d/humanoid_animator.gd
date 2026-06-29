@@ -98,10 +98,16 @@ var _dead: bool = false               # death pose held; tick() is inert until c
 ## the unit moves. Unlike _action_state (a timed one-shot), this persists until changed.
 var _loop_action: StringName = &""
 
-# Caller-set context flags (set before tick(); see the setters). Priority sit > swim > crouch > air.
+# Caller-set context flags (set before tick(); see the setters). Priority boat > sit > swim > crouch > air.
 var _crouching: bool = false
 var _swimming: bool = false
 var _sitting: bool = false
+## True while steering a boat — plays the lantern-holding idle (a hand-on-the-tiller look) instead of
+## the seated pose. Set via set_boating() before tick(). Falls back to SIT on a rig without the clip.
+var _boating: bool = false
+## The literal rig clip a boat driver holds — the Quaternius UAL2 lantern idle (reads as a hand on the
+## tiller holding a lantern). Merged into the default library under its source name (see _merge_one).
+const BOATING_CLIP: String = "Idle_Lantern_Loop"
 ## True while the body is hauling a load — swaps the ground WALK clip for the carry-walk clip (when the
 ## rig has one; else WALK via the clip map's fallback). Set via set_carrying() before tick().
 var _carrying: bool = false
@@ -182,7 +188,10 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 	var clip: String = ""
 	var speed_scale: float = 1.0
 
-	if _sitting:
+	if _boating:
+		# Steering a ship: hold the lantern idle (falls back to the seated pose on rigs without it).
+		clip = BOATING_CLIP if is_instance_valid(_player) and _player.has_animation(BOATING_CLIP) else _clip(HumanoidClipMap.SIT)
+	elif _sitting:
 		clip = _clip(HumanoidClipMap.SIT)
 	elif _swimming:
 		clip = _clip(HumanoidClipMap.SWIM) if moving else _clip(HumanoidClipMap.SWIM_IDLE)
@@ -311,6 +320,10 @@ func set_swimming(on: bool) -> void:
 func set_sitting(on: bool) -> void:
 	_sitting = on
 
+## Marks the body as steering a boat (plays the lantern idle, see BOATING_CLIP). Cheap + idempotent.
+func set_boating(on: bool) -> void:
+	_boating = on
+
 ## Marks the body as carrying a load (swaps WALK → carry-walk while moving on the ground). Cheap and
 ## idempotent; safe to call every frame.
 func set_carrying(on: bool) -> void:
@@ -342,6 +355,11 @@ func get_player() -> AnimationPlayer:
 ## actions that would no-op.
 func has_state(state: StringName) -> bool:
 	return _clip(state) != ""
+
+## The actual AnimationPlayer clip name a logical `state` resolves to (after overrides + fallbacks), or
+## "" when the rig has none. Public so a stance overlay can SAMPLE the clip's pose (see UpperBodyStance).
+func clip_for(state: StringName) -> String:
+	return _clip(state)
 
 ## The resolved logical→clip table (copy) — handy for a debug overlay listing what mapped to what.
 func resolved_clips() -> Dictionary:

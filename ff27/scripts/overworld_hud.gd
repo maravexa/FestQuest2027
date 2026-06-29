@@ -23,6 +23,15 @@ const STAMINA_COLOR: Color = Color(0.2, 0.75, 0.25)   # green
 const MAGIC_COLOR: Color = Color(0.2, 0.45, 0.95)     # blue
 const BAR_SIZE: Vector2 = Vector2(240, 16)
 
+# Magic cast-cost flash: while a spell charges, the slice of the magic bar that WILL be drained pulses
+# over the fill (white when affordable, red when the pool can't cover it). The slice widens as the
+# charge — and so the cost — grows. Driven by polling the player's magic_cast_preview() each frame.
+const MAGIC_FLASH_SPEED: float = 9.0                  # pulse rate (rad/sec)
+const MAGIC_FLASH_MIN_A: float = 0.15
+const MAGIC_FLASH_MAX_A: float = 0.7
+const MAGIC_PREVIEW_OK: Color = Color(1.0, 1.0, 1.0)        # affordable cost slice
+const MAGIC_PREVIEW_LOW: Color = Color(1.0, 0.25, 0.25)     # can't afford → spell will fizzle
+
 # Underwater screen tint — a full-screen translucent overlay whose alpha tracks how deep the
 # player's head sits below the water surface (faint at the surface, stronger as you dive). The
 # colour follows the biome's water tint so the swamp reads green and the open sea reads blue.
@@ -37,7 +46,14 @@ var _stamina_bar: ProgressBar = null
 var _stamina_label: Label = null
 var _magic_bar: ProgressBar = null
 var _magic_label: Label = null
+var _magic_preview: ColorRect = null      # pulsing cost slice over the magic bar while a spell charges
+var _magic_flash_t: float = 0.0           # pulse phase accumulator
 var _effects_label: Label = null
+
+var _crosshair: AimCrosshair = null       # centre-screen aiming reticle (circle = magic, triangle = combat)
+
+var _favorites_popup: FavoritesPopup = null   # left-side Q quick-equip popup
+var _fav_open_prev: bool = false              # tracks the player's favorites_open() edge for show/hide
 
 var _underwater_rect: ColorRect = null
 var _underwater_alpha: float = 0.0
@@ -47,6 +63,10 @@ var _player_ref: CharacterBody3D = null
 func _ready() -> void:
 	_build_vitals_hud()
 	_build_underwater_tint()
+	_build_crosshair()
+	_build_favorites_popup()
+	# Refresh the favorites popup live as items are starred / unstarred (only matters while it's open).
+	InventoryManager.favorites_changed.connect(_on_favorites_changed)
 	PlayerVitals.health_changed.connect(_on_health_changed)
 	PlayerVitals.stamina_changed.connect(_on_stamina_changed)
 	PlayerVitals.magic_changed.connect(_on_magic_changed)
@@ -75,6 +95,12 @@ func _build_vitals_hud() -> void:
 	_stamina_bar = _add_vital_bar(box, STAMINA_COLOR)
 	_magic_label = _add_vital_label(box, MAGIC_COLOR)
 	_magic_bar = _add_vital_bar(box, MAGIC_COLOR)
+	# A flash overlay drawn over the magic bar's fill, sized/positioned each frame to the cost slice.
+	_magic_preview = ColorRect.new()
+	_magic_preview.name = "MagicCastPreview"
+	_magic_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_magic_preview.visible = false
+	_magic_bar.add_child(_magic_preview)
 
 	_effects_label = Label.new()
 	_effects_label.add_theme_font_size_override("font_size", 14)
@@ -185,6 +211,101 @@ func _build_underwater_tint() -> void:
 
 func _process(delta: float) -> void:
 	_update_underwater_tint(delta)
+	_update_combat_overlays(delta)
+
+
+## Builds the centre-screen aiming reticle on its own CanvasLayer above the rest of the HUD. The shape
+## (circle = magic, triangle = combat, hidden otherwise) is set each frame from the player's mode.
+func _build_crosshair() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "CrosshairLayer"
+	layer.layer = 4
+	add_child(layer)
+	_crosshair = AimCrosshair.new()
+	_crosshair.name = "AimCrosshair"
+	layer.add_child(_crosshair)
+
+
+## Builds the left-side favorites quick-equip popup on its own CanvasLayer (hidden until Q opens it).
+func _build_favorites_popup() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "FavoritesLayer"
+	layer.layer = 6
+	add_child(layer)
+	_favorites_popup = FavoritesPopup.new()
+	_favorites_popup.name = "FavoritesPopup"
+	_favorites_popup.position = Vector2(16, 150)   # left edge, below the vitals readout
+	_favorites_popup.visible = false
+	_favorites_popup.item_activated.connect(_on_favorite_activated)
+	layer.add_child(_favorites_popup)
+
+
+## A favorite row was clicked: equip the item (if it's gear), then close the popup (returns the player to
+## captured-mouse play). Resolves the player so it can flip favorites_open back off.
+func _on_favorite_activated(item_id: String) -> void:
+	if EquipmentData.is_equipment(item_id):
+		EquipmentMgr.equip(item_id)
+	var p: CharacterBody3D = _resolve_player()
+	if p != null and p.has_method("set_favorites_open"):
+		p.set_favorites_open(false)
+
+
+## Favorites list changed (starred / unstarred elsewhere): rebuild the popup if it's currently open.
+func _on_favorites_changed() -> void:
+	if _favorites_popup != null and _favorites_popup.visible:
+		_favorites_popup.refresh()
+
+
+## Polls the active player each frame (resolved via MapContext, so it survives map swaps) for the aim
+## reticle mode and the in-progress spell cost, updating the crosshair shape and the magic-bar flash.
+func _update_combat_overlays(delta: float) -> void:
+	var p: CharacterBody3D = _resolve_player()
+	if _crosshair != null:
+		var mode: int = AimCrosshair.MODE_NONE
+		if p != null and p.has_method("aim_crosshair_mode"):
+			mode = p.aim_crosshair_mode()
+		_crosshair.set_mode(mode)
+
+	# Favorites popup: mirror the player's favorites_open() state (refresh + show on the rising edge).
+	if _favorites_popup != null:
+		var fav_open: bool = p != null and p.has_method("favorites_open") and p.favorites_open()
+		if fav_open != _fav_open_prev:
+			_fav_open_prev = fav_open
+			if fav_open:
+				_favorites_popup.refresh()
+			_favorites_popup.visible = fav_open
+
+	if _magic_preview == null or _magic_bar == null:
+		return
+	var cost: int = -1
+	if p != null and p.has_method("magic_cast_preview"):
+		cost = p.magic_cast_preview()
+	if cost <= 0:
+		_magic_preview.visible = false
+		return
+	_magic_flash_t += delta * MAGIC_FLASH_SPEED
+	_show_magic_preview(cost, sin(_magic_flash_t) * 0.5 + 0.5)
+
+
+## Positions + pulses the magic-bar cost slice. The slice is the rightmost `cost` units of the current
+## fill (the part that will drain) when affordable; when the pool can't cover it, the whole remaining
+## fill flashes red (the spell will fizzle). `pulse` in [0,1] drives the alpha.
+func _show_magic_preview(cost: int, pulse: float) -> void:
+	var maxv: float = _magic_bar.max_value
+	if maxv <= 0.0:
+		return
+	var val: float = _magic_bar.value
+	var w: float = _magic_bar.size.x
+	var h: float = _magic_bar.size.y
+	var affordable: bool = float(cost) <= val
+	var left_units: float = maxf(0.0, val - float(cost)) if affordable else 0.0
+	var x: float = (left_units / maxv) * w
+	var slice_w: float = ((val - left_units) / maxv) * w
+	_magic_preview.position = Vector2(x, 0.0)
+	_magic_preview.size = Vector2(maxf(slice_w, 0.0), h)
+	var base: Color = MAGIC_PREVIEW_OK if affordable else MAGIC_PREVIEW_LOW
+	_magic_preview.color = Color(base.r, base.g, base.b, lerpf(MAGIC_FLASH_MIN_A, MAGIC_FLASH_MAX_A, pulse))
+	_magic_preview.visible = true
 
 
 ## Eases the underwater overlay toward the player's current dive depth each frame (player resolved

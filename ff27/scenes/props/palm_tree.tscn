@@ -92,17 +92,17 @@ mesh = SubResource("crown_top_mesh")
 [node name="Berries" type="Node3D" parent="."]
 
 [node name="Coconut1" type="MeshInstance3D" parent="Berries"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 3.35, 0.3)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.55, 4.8, 0.3)
 material_override = SubResource("coconut_mat")
 mesh = SubResource("coconut_mesh")
 
 [node name="Coconut2" type="MeshInstance3D" parent="Berries"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 3.3, -0.35)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.15, 4.75, -0.35)
 material_override = SubResource("coconut_mat")
 mesh = SubResource("coconut_mesh")
 
 [node name="Coconut3" type="MeshInstance3D" parent="Berries"]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 3.4, -0.1)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.6, 4.85, -0.1)
 material_override = SubResource("coconut_mat")
 mesh = SubResource("coconut_mesh")
 

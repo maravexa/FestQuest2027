@@ -24,20 +24,45 @@
 class_name IslandMapGenerator
 
 
+# ── Scale presets ─────────────────────────────────────────────────────────────────────────
+## The island's size is a PRESET, so the same generator serves two very different maps:
+##   • CAMPAIGN (active) — a compact 1× island you cross on foot, the size the FF27 campaign wants.
+##   • XL — a 5×-larger world with a taller, more dramatic volcano, preserved for a future
+##     procedurally-generated SURVIVAL island map (a vast island to explore and live off).
+## The horizontal world size and the volcano's vertical drama scale together as the preset, so the
+## island keeps its shape (never a thin spike) at any size; the gentle base relief — plateau, hills,
+## lagoon, fort rise, shore, seabed, islets — stays at human scale (VSCALE 1.0) and reads well at
+## either preset. To switch the whole island to XL, set the two ACTIVE constants to their _XL values.
+const WORLD_MULT_CAMPAIGN: float = 1.0
+const WORLD_MULT_XL: float = 5.0          # big survival island — preserved preset
+const VOLC_VSCALE_CAMPAIGN: float = 1.0   # rim 200 — the original, climbable campaign volcano
+const VOLC_VSCALE_XL: float = 2.5         # rim 500 — a dramatic survival-island cone
+
+## ── Active preset: CAMPAIGN. Flip these two to the _XL values for the survival island map. ──
+## Horizontal world multiplier. MapRouter sets TerrainGenerator.WORLD_SIZE = DEFAULT × this for
+## island maps, and every horizontal radius/length below carries it (via HS), so the island scales
+## with the world box and fills it the same way at any preset.
+const ISLAND_WORLD_MULT: float = WORLD_MULT_CAMPAIGN
+## Vertical scale for the volcano cone only (kept separate so the volcano can stay a landmark while
+## the rest of the relief stays gentle). Scales with the preset alongside the footprint.
+const VOLC_VSCALE: float = VOLC_VSCALE_CAMPAIGN
+
+## Horizontal scale — alias of ISLAND_WORLD_MULT, multiplied into every horizontal radius/length.
+const HS: float = ISLAND_WORLD_MULT
+## Vertical scale for the island's gentle relief. 1.0 = authored human scale (the player reads as a
+## person, not an ant), the same at both presets.
+const VSCALE: float = 1.0
+
 # ── Sea & radial geometry (world units; world is WORLD_SIZE square, origin NW corner) ──
-## Vertical exaggeration for the whole island. Every HEIGHT (plateau, volcano, hills, lagoon,
-## fort rise, shore, seabed, islets) is this multiple of its base value, so the island towers
-## over the sea five times taller than before. Horizontal radii are deliberately NOT scaled —
-## the island already fills the shared WORLD_SIZE box; the surrounding endless ocean (see
-## IslandStructures._build_endless_ocean) is what makes it read as a vast landmass at sea.
-const VSCALE: float = 5.0
 const SEA_LEVEL: float = 0.0
 ## How far above the sea a vertex must sit to count as dry land (the wet-sand band below this
 ## is ocean territory, so the shoreline floods cleanly with no gap at the waterline).
 const SHORE_MARGIN: float = 1.5 * VSCALE
 ## Vegetation only roots above this height (a little above the wet-sand band): nothing grows at
 ## or below the waterline, so the bilinear mask can't bleed a palm onto the submerged shelf and
-## leave it "floating" in the sea. See _compose_veg.
+## leave it "floating" in the sea. See _compose_veg. (With heights back at human scale and the
+## slopes now gentle, the bilinear-sample vs flat-triangle gap that floated plants on the old steep
+## cliffs all but vanishes, so plants pin cleanly to the surface.)
 const VEG_DRY_MIN: float = SHORE_MARGIN + 0.5 * VSCALE
 ## The island interior's ground level; the quadrant biomes deform up/down from here.
 const PLATEAU_H: float = 14.0 * VSCALE
@@ -45,47 +70,57 @@ const PLATEAU_H: float = 14.0 * VSCALE
 const SHORE_EDGE_H: float = 1.0 * VSCALE
 const OCEAN_FLOOR: float = -55.0 * VSCALE
 ## Radius (from world centre) where the perimeter beach ring begins (inside = a quadrant biome).
-const R_BEACH_INNER: float = 380.0
+const R_BEACH_INNER: float = 380.0 * HS
 ## Approximate waterline radius (the beach ramps down to the sea here).
-const R_SHORE: float = 470.0
+const R_SHORE: float = 470.0 * HS
 ## Radius where the seabed reaches the ocean floor.
-const R_DEEP: float = 560.0
-## Quadrant biome shaping is full inside R within BIOME_FADE_IN and gone past BIOME_FADE_OUT,
-## so the beach ring and shoreline stay smooth regardless of which quadrant they border.
-const BIOME_FADE_IN: float = 300.0
-const BIOME_FADE_OUT: float = 380.0
+const R_DEEP: float = 560.0 * HS
+## Quadrant biome shaping is full inside BIOME_FADE_IN and gone past BIOME_FADE_OUT, so the beach
+## ring and shoreline stay smooth regardless of which quadrant they border. The band is WIDE (fade
+## begins well inland) so the hills and volcano rise gradually out of the beach toward the centre
+## rather than jumping up at the coast — the gentle, gradual slope from beach to the central biomes.
+const BIOME_FADE_IN: float = 180.0 * HS
+const BIOME_FADE_OUT: float = 380.0 * HS
 ## Distance from the world centre to each quadrant's shaping centroid.
-const CENTROID_R: float = 210.0
+const CENTROID_R: float = 210.0 * HS
 ## Amplitude of the low-frequency coastline warp (makes the shore irregular, not a circle).
-const COAST_WARP: float = 38.0
+const COAST_WARP: float = 38.0 * HS
 
-# ── Per-quadrant shaping (radii are horizontal — unscaled; heights carry VSCALE) ────────
-const VOLC_RADIUS: float = 220.0
-const CRATER_R: float = 55.0
-const VOLC_RIM_H: float = 200.0 * VSCALE
-const CRATER_DEPTH: float = 70.0 * VSCALE
+# ── Per-quadrant shaping (radii/lengths carry HS; heights carry VSCALE / VOLC_VSCALE) ───
+const VOLC_RADIUS: float = 220.0 * HS
+const CRATER_R: float = 55.0 * HS
+const VOLC_RIM_H: float = 200.0 * VOLC_VSCALE
+const CRATER_DEPTH: float = 70.0 * VOLC_VSCALE
 ## Above this height a volcano vertex is bare rock (no palms/shrubs).
-const VOLC_VEG_MAX_H: float = 120.0 * VSCALE
-const HILLS_RADIUS: float = 235.0
+const VOLC_VEG_MAX_H: float = 120.0 * VOLC_VSCALE
+const HILLS_RADIUS: float = 235.0 * HS
 const HILLS_AMP: float = 55.0 * VSCALE
-const LAGOON_RADIUS: float = 175.0
+const LAGOON_RADIUS: float = 175.0 * HS
 const LAGOON_DEPTH: float = 34.0 * VSCALE
-const FORT_RADIUS: float = 120.0
+const FORT_RADIUS: float = 120.0 * HS
 const FORT_RISE: float = 10.0 * VSCALE
 ## Vegetation is cleared inside this radius of the fort centroid so palms don't grow through it.
-## Sized to clear the (now 5×) fort footprint — see IslandStructures.
-const FORT_CLEAR_R: float = 130.0
+## Scales with the island footprint (HS) to clear the fort structure — see IslandStructures.
+const FORT_CLEAR_R: float = 46.0 * HS
+
+# ── Painted dock roads ───────────────────────────────────────────────────────────────────
+## A packed-earth road from the dock landing to the fort and to the hills, baked FLAT into the
+## ground paint (and cleared of vegetation) — not raised slab steps. Mirrors how the procedural
+## maps paint their path corridors, so the road reads as part of the terrain the player walks on.
+const PATH_HALF_WIDTH: float = 28.0 * HS
+const PATH_COLOR: Color = Color(0.55, 0.45, 0.3)   # packed-earth brown
+const PATH_PAINT_STRENGTH: float = 0.85            # how strongly the road colour overrides the biome
 
 # ── Scattered islets (the boat-only dungeon islands) ──────────────────────────────────
 const ISLE_MIN: int = 4
 const ISLE_VAR: int = 3            # count = ISLE_MIN .. ISLE_MIN + ISLE_VAR - 1
 const ISLE_H: float = 5.0 * VSCALE
-const ISLE_R_MIN: float = 38.0
-const ISLE_R_MAX: float = 52.0
-const ISLE_RING_MIN: float = 540.0
-const ISLE_RING_MAX: float = 650.0
-const ISLE_SPACING: float = 150.0  # min distance between islet centres
-const ISLE_EDGE_MARGIN: float = 60.0
+const ISLE_R_MIN: float = 38.0 * HS
+const ISLE_R_MAX: float = 52.0 * HS
+const ISLE_RING_MIN: float = 540.0 * HS
+const ISLE_RING_MAX: float = 650.0 * HS
+const ISLE_SPACING: float = 150.0 * HS  # min distance between islet centres
+const ISLE_EDGE_MARGIN: float = 60.0 * HS
 
 # ── Quadrant slots (the seed rotates which compass direction is slot 0) ────────────────
 const VOLC_SECTOR: int = 0
@@ -127,10 +162,10 @@ static func build_island_definition(seed_value: int) -> MapDefinition:
 
 
 ## The generated BuildLayout for an island seed: per-vertex terrain offsets (the radial island
-## shape + quadrant relief + islets), ground paint, the palm/shrub vegetation mask, and the
-## territory mask that paints the biomes. No paths and no placements — the fort and dock port
-## are built by the island map scene (no fort/dock prop assets exist), and vegetation is strictly
-## the palms + shrubs the island biome profiles scatter.
+## shape + quadrant relief + islets), ground paint (including the flat painted dock roads to the
+## fort and hills), the palm/shrub vegetation mask, and the territory mask that paints the biomes.
+## No placements — the fort and dock port are built by the island map scene (no fort/dock prop
+## assets exist), and vegetation is strictly the palms + shrubs the island biome profiles scatter.
 static func build_island_layout(seed_value: int, _def: MapDefinition) -> BuildLayout:
 	var layout: BuildLayout = BuildLayout.new()
 	var res: int = TerrainGenerator.current_resolution()
@@ -144,6 +179,10 @@ static func build_island_layout(seed_value: int, _def: MapDefinition) -> BuildLa
 	var isles: Array[Dictionary] = _islets(seed_value)
 	var fort_c: Vector2 = _centroid(seed_value, FORT_SECTOR)
 	var center: Vector2 = _center()
+	# The two painted dock roads run from the dock landing to the fort (its centroid) and to the
+	# hills (theirs). Computed once, in 2D, so the per-vertex loop just measures distance to them.
+	var dock_p: Vector2 = center + _docks_dir(seed_value) * (R_SHORE - 12.0)
+	var hills_p: Vector2 = _centroid(seed_value, HILLS_SECTOR)
 
 	var offsets: PackedFloat32Array = PackedFloat32Array()
 	offsets.resize(n * n)
@@ -167,6 +206,13 @@ static func build_island_layout(seed_value: int, _def: MapDefinition) -> BuildLa
 			terr[i] = t
 			colors[i] = _compose_color(p, h, t, tint)
 			veg_mask[i] = _compose_veg(p, h, t, fort_c, veg)
+			# Paint the dock roads onto dry land: tint the ground packed-earth brown and clear
+			# vegetation off the road so it stays a walkable, visible path (no raised slabs).
+			if h >= SEA_LEVEL:
+				var road: float = _path_cover(p, dock_p, fort_c, hills_p)
+				if road > 0.0:
+					colors[i] = colors[i].lerp(PATH_COLOR, road * PATH_PAINT_STRENGTH)
+					veg_mask[i] = veg_mask[i] * (1.0 - road)
 
 	layout.terrain_offsets = offsets
 	layout.terrain_resolution = res
@@ -344,9 +390,11 @@ static func _biome_at(seed_value: int, p: Vector2, h: float, d_eff: float) -> in
 
 static func _compose_color(p: Vector2, h: float, territory: int, tint: FastNoiseLite) -> Color:
 	var base: Color = _biome_base_color(territory)
-	if territory == ZoneData.Territory.VOLCANO and h > 150.0:
-		# Glowing rim near the summit.
-		base = base.lerp(Color(0.72, 0.2, 0.08), clampf((h - 150.0) / 60.0, 0.0, 1.0) * 0.7)
+	# The hot zone: everything above the crater-floor level (rim minus crater depth) up to the rim —
+	# the summit cone and the caldera — reddens toward the lava colour, full red over the top stretch.
+	var glow_start: float = VOLC_RIM_H - CRATER_DEPTH
+	if territory == ZoneData.Territory.VOLCANO and h > glow_start:
+		base = base.lerp(Color(0.72, 0.2, 0.08), clampf((h - glow_start) / (60.0 * VOLC_VSCALE), 0.0, 1.0) * 0.7)
 	elif territory == ZoneData.Territory.BEACH and h < 4.0:
 		# Darker wet sand toward the waterline.
 		base = base.lerp(Color(0.7, 0.66, 0.5), clampf((4.0 - h) / 4.0, 0.0, 1.0) * 0.5)
@@ -481,6 +529,26 @@ static func _in_docks_half(seed_value: int, ang: float) -> bool:
 static func _docks_dir(seed_value: int) -> Vector2:
 	var a: float = _sector_base(seed_value) + float(FORT_SECTOR) * (PI / 2.0) + DOCKS_HALF_MID
 	return Vector2(cos(a), sin(a))
+
+
+# ── Internal: painted dock roads ──────────────────────────────────────────────────────
+
+## Road coverage (0..1) at p from the nearer of the two dock roads — dock(`a`)→fort(`b`) and
+## dock(`a`)→hills(`c`) — with a smooth falloff to the road edge (PATH_HALF_WIDTH).
+static func _path_cover(p: Vector2, a: Vector2, b: Vector2, c: Vector2) -> float:
+	var d: float = minf(_seg_dist(p, a, b), _seg_dist(p, a, c))
+	var tt: float = clampf(1.0 - d / PATH_HALF_WIDTH, 0.0, 1.0)
+	return tt * tt * (3.0 - 2.0 * tt)
+
+
+## Shortest distance from p to the line segment a→b (XZ plane).
+static func _seg_dist(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab: Vector2 = b - a
+	var len2: float = ab.length_squared()
+	if len2 < 0.0001:
+		return p.distance_to(a)
+	var u: float = clampf((p - a).dot(ab) / len2, 0.0, 1.0)
+	return p.distance_to(a + ab * u)
 
 
 # ── Internal: shared helpers ──────────────────────────────────────────────────────────

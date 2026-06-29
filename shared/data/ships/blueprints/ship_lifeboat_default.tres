@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ShipBlueprint" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ship_blueprint.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"ship_lifeboat_default"
+display_name = "Lifeboat"
+hull_id = &"lifeboat"
+parts = {
+"flag_stern": "flag_jolly_roger",
+"mast_main": "sail_lateen",
+"wheel": "wheel_standard"
+}
+tint_hull = false
+hull_color = Color(0.46, 0.33, 0.2, 1)
+sail_color = Color(0.93, 0.9, 0.82, 1)

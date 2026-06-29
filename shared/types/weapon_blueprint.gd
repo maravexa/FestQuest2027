@@ -67,6 +67,64 @@ func ordered_component_ids() -> Array[String]:
 	return out
 
 
+## Lazily aggregates component stats for this blueprint. Resolves each component id through
+## WeaponComponentRegistry and returns a Dictionary with the summed weapon profile:
+##
+##   offense, defense, speed, reach, durability, crit, weight, balance — additive sum across
+##     ALL components (handle + guard + blade + any grip).
+##   slash_pct, pierce_pct, chop_pct — read from the BLADE component only (not summed); 0 if none.
+##   chop_power — float: blade.offense * blade.chop_pct / 100.0 (0.0 if no blade found).
+##
+## Nothing is serialized; call this each time you need stats to avoid stale data after edits.
+func get_stats() -> Dictionary:
+	var off: int = 0
+	var def_: int = 0
+	var spd: int = 0
+	var rch: int = 0
+	var dur: int = 0
+	var crit: int = 0
+	var wt: int = 0
+	var bal: int = 0
+	var slash: int = 0
+	var pierce: int = 0
+	var chop: int = 0
+	var chop_power: float = 0.0
+	for cid: String in ordered_component_ids():
+		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(cid))
+		if comp == null:
+			continue
+		off   += comp.offense
+		def_  += comp.defense
+		spd   += comp.speed
+		rch   += comp.reach
+		dur   += comp.durability
+		crit  += comp.crit
+		wt    += comp.weight
+		bal   += comp.balance
+		# Damage profile + chop_power: read only from the blade component.
+		if comp.component_class == &"blade":
+			slash  = comp.slash_pct
+			pierce = comp.pierce_pct
+			chop   = comp.chop_pct
+			chop_power = float(comp.offense) * float(comp.chop_pct) / 100.0
+	push_warning("[WEAPON] get_stats %s off=%d def=%d spd=%d rch=%d dur=%d crit=%d wt=%d bal=%d chop_power=%.2f" \
+		% [str(id), off, def_, spd, rch, dur, crit, wt, bal, chop_power])
+	return {
+		"offense":    off,
+		"defense":    def_,
+		"speed":      spd,
+		"reach":      rch,
+		"durability": dur,
+		"crit":       crit,
+		"weight":     wt,
+		"balance":    bal,
+		"slash_pct":  slash,
+		"pierce_pct": pierce,
+		"chop_pct":   chop,
+		"chop_power": chop_power,
+	}
+
+
 ## Migration stub (mirrors the other data resources). No shape changes yet; every field defaults safely.
 static func migrate(data: Dictionary, _from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)

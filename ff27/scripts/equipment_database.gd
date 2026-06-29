@@ -104,6 +104,7 @@ static func spell_attach_for_slot(slot: int) -> StringName:
 ## convention can be aligned without touching code. See GearFit.
 const EQUIPMENT: Dictionary = {
 	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0), "model_scale": 1.3},
+	"sword_ornate":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword Ornate.glb", "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0), "model_scale": 1.3},
 	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.04, 0.0)},
 	# One-handed weapons (WEAPON slot — right hand; leaves the off-hand free for a shield).
@@ -124,6 +125,7 @@ const EQUIPMENT: Dictionary = {
 	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0), "model_scale": 2.0},
 	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0)},
 	"maras_amulet":  {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace.glb",      "model_size": 0.25, "model_pos": Vector3(0.0, -0.12, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
+	"pendant":       {"slot": Slot.AMULET,  "attach": &"Neck",      "model": "res://ff27/assets/gear/Necklace Pendant.glb", "model_size": 0.25, "model_pos": Vector3(0.0, -0.12, 0.0), "model_rot": Vector3(0.0, 180.0, 0.0)},
 	"arrow_quiver":  {"slot": Slot.QUIVER,  "attach": &"Back"},
 }
 

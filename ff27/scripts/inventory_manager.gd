@@ -5,11 +5,17 @@ extends Node
 signal item_added(item_id: String, quantity: int, new_total: int)
 signal item_removed(item_id: String, quantity: int, new_total: int)
 signal inventory_changed()
+## Emitted when the favorited-items list changes (a star toggled), so the inventory panel's stars and
+## the overworld favorites quick-equip popup refresh.
+signal favorites_changed()
 ## Emitted cross-class from shopkeeper_interactable.gd; the analyzer can't see that.
 @warning_ignore("unused_signal")
 signal open_trade_requested(shop_id: String, shop_name: String, shop_items: Array)
 
 var _inventory: Dictionary = {}
+## Favorited item ids, in the order they were starred — drives the Q quick-equip popup. Persisted by
+## FF27SaveManager (its own "favorites" save key, since _save_inventory only round-trips the counts).
+var _favorites: Array[String] = []
 
 
 func _ready() -> void:
@@ -117,7 +123,42 @@ func spend_gold(amount: int) -> bool:
 
 func clear_inventory() -> void:
 	_inventory.clear()
+	_favorites.clear()
 	inventory_changed.emit()
+	favorites_changed.emit()
+
+
+# ── Favorites (quick-equip) ──────────────────────────────────────────────────────────────────────
+
+## True when `item_id` is starred as a favorite.
+func is_favorite(item_id: String) -> bool:
+	return _favorites.has(item_id)
+
+
+## Stars / unstars `item_id`, returning the new state. Idempotent per state; signals on a real change.
+func toggle_favorite(item_id: String) -> bool:
+	if _favorites.has(item_id):
+		_favorites.erase(item_id)
+		favorites_changed.emit()
+		return false
+	_favorites.append(item_id)
+	favorites_changed.emit()
+	return true
+
+
+## The favorited item ids in starred order (copy — safe to keep/iterate).
+func get_favorites() -> Array[String]:
+	return _favorites.duplicate()
+
+
+## Replaces the favorites list (used by the save loader). Non-string / blank entries are dropped.
+func set_favorites(ids: Array) -> void:
+	_favorites.clear()
+	for id: Variant in ids:
+		var s: String = str(id)
+		if s != "" and not _favorites.has(s):
+			_favorites.append(s)
+	favorites_changed.emit()
 
 
 func get_save_data() -> Dictionary:

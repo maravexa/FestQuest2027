@@ -22,6 +22,13 @@ extends Interactable
 const LOD_POLL_INTERVAL: float = 0.5
 const SAVE_GROUP: StringName = &"saveable_harvestable"
 
+## Combat harvesting: the body is also placed on the DAMAGEABLE physics layer (3) so the melee
+## sphere-cast (OverworldMelee, layer-3 mask) and spell projectiles (SpellProjectile, layers 1|3) can
+## hit it via apply_damage — the same seam TargetDummy uses. Attacking a node is an alternative to the
+## [E] harvest: HP scales with the node's size, and reaching 0 fells/breaks it for its full size-scaled
+## yield through the normal harvest pipeline (so removal-persistence is unchanged).
+const DAMAGEABLE_LAYER: int = 3
+
 @export_group("Generation")
 ## 0 ⇒ derive a stable seed from the node's world position at _ready (so scattered, unconfigured
 ## instances are still deterministic). Any non-zero value pins the layout.
@@ -52,6 +59,11 @@ var _drop_table: DropTable = DropTable.new()
 var _inventory_adapter: HarvestInventoryAdapter = HarvestInventoryAdapter.new()
 var _lod_accum: float = 0.0
 var _showing_lod: bool = false
+# Combat HP (size-scaled). Lazily-shown floating health bar; dead once destroyed by damage.
+var _combat_max_hp: int = 1
+var _combat_hp: int = 1
+var _combat_dead: bool = false
+var _combat_bar: WorldHealthBar = null
 ## The single live fade tween for the floating "+N" message. Reused (killed + remade) per
 ## harvest so rapid gathering never piles up one tween per gather.
 var _msg_tween: Tween = null
@@ -71,6 +83,10 @@ func _ready() -> void:
 	_apply_culling()
 	_refresh_lod()
 	_refresh_prompt()
+	# Combat-harvest: join the damageable layer and size the HP pool (bigger nodes take more hits).
+	set_collision_layer_value(DAMAGEABLE_LAYER, true)
+	_combat_max_hp = maxi(1, _combat_base_hp() * SceneAssetRegistry.growth_units_for(_growth_mult()))
+	_combat_hp = _combat_max_hp
 
 
 func _process(delta: float) -> void:
@@ -352,6 +368,59 @@ func apply_save_state(snapshot: Dictionary) -> void:
 ## VIRTUAL — apply a loaded subtype state immediately (no tween). Tree snaps its fallen rotation.
 func _apply_loaded_tree_state(_state: int) -> void:
 	pass
+
+
+# ── Combat harvest (attack to fell/break) ────────────────────────────────────
+
+## Damage seam — the melee sphere-cast and spell projectiles call this when they hit the body's
+## layer-3 collider. Reduces HP (showing a floating bar), and at 0 destroys the node for its full
+## size-scaled yield via the normal harvest pipeline. No-op once depleted / already destroyed.
+func apply_damage(amount: int, _source: Node = null) -> void:
+	if _combat_dead or amount <= 0 or is_depleted():
+		return
+	_combat_hp = maxi(_combat_hp - amount, 0)
+	_show_combat_bar()
+	if _combat_hp <= 0:
+		_combat_dead = true
+		if _combat_bar != null and is_instance_valid(_combat_bar):
+			_combat_bar.queue_free()
+		_combat_bar = null
+		_combat_destroy()
+
+
+## VIRTUAL — how the node dies to combat. Default: strip every piece at once (the full size-scaled
+## yield), then deplete. Trees override to FELL first (their pieces only harvest once felled).
+func _combat_destroy() -> void:
+	_harvest_all()
+
+
+## Repeatedly harvests until nothing remains — grants the whole node's (size-scaled) yield in one go.
+## Bounded so a malformed piece list can never loop forever.
+func _harvest_all() -> void:
+	var guard: int = 0
+	while not is_depleted() and guard < 256:
+		if not harvest():
+			break
+		guard += 1
+
+
+## Creates (once) and updates the floating combat health bar above the node.
+func _show_combat_bar() -> void:
+	if _combat_bar == null or not is_instance_valid(_combat_bar):
+		_combat_bar = WorldHealthBar.new()
+		add_child(_combat_bar)
+		_combat_bar.position = Vector3(0.0, _combat_bar_height(), 0.0)
+	_combat_bar.set_fraction(float(_combat_hp) / float(_combat_max_hp))
+
+
+## VIRTUAL — base HP per growth-unit (×1..10 by size). Tuned per subtype (tree/bush/rock).
+func _combat_base_hp() -> int:
+	return 6
+
+
+## VIRTUAL — height above the node origin to float the combat health bar.
+func _combat_bar_height() -> float:
+	return 2.5
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────

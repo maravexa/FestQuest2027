@@ -81,6 +81,23 @@ static var _ensure_mutex: Mutex = Mutex.new()
 ## the plain `infinite_<seed>` maps generate exactly as before.
 static var _active_config: MapGenConfig = null
 
+## When true, the field is the radial ISLAND map (a finite island at the origin ringed by infinite
+## ocean) rather than the cellular biome map: every public field function below delegates to
+## IslandOceanProvider. Set by IslandMap; cleared by set_active_config (so loading any infinite map
+## resets it). RoadNetwork also reads this to switch its roads/portals/structures off on the island.
+static var _island_mode: bool = false
+
+
+## Switches the field to (or from) the radial island provider. Called by IslandMap before its chunk
+## children read the seed.
+static func set_island_mode(on: bool) -> void:
+	_island_mode = on
+
+
+## True while the island map's radial field is active (read by RoadNetwork to disable its network).
+static func is_island_mode() -> bool:
+	return _island_mode
+
 ## The active global generation profile (the moddable tuning knobs). Eagerly constructed so its
 ## defaults — which equal the historical consts in this file — are live on the main thread before
 ## any worker reads it. A mod's BiomeProfileSet may replace it via apply_profile_set().
@@ -126,6 +143,7 @@ static func quality() -> int:
 ## it). Called by InfiniteMap before its chunk children read the seed.
 static func set_active_config(config: MapGenConfig) -> void:
 	_active_config = config
+	_island_mode = false  # an infinite map is being installed — leave island mode
 	_ready_for_seed = false
 
 
@@ -210,6 +228,8 @@ static func _ensure(seed_value: int) -> void:
 
 ## The biome (ZoneData.Territory id) owning world position (x, z).
 static func biome_at(seed_value: int, x: float, z: float) -> int:
+	if _island_mode:
+		return IslandOceanProvider.biome_at(seed_value, x, z)
 	_ensure(seed_value)
 	# The cellular cell value is a constant pseudo-random in [-1, 1] per warped cell —
 	# one stable pick per biome blob.
@@ -231,6 +251,8 @@ static func biome_at(seed_value: int, x: float, z: float) -> int:
 ## (weight exponent) — hard biomes collapse off their turf so borders read abrupt — and the weights
 ## are renormalised to sum 1.
 static func biome_weights_at(seed_value: int, x: float, z: float) -> Dictionary:
+	if _island_mode:
+		return IslandOceanProvider.biome_weights_at(seed_value, x, z)
 	var s: float = BLEND_SAMPLE_SPACING
 	var gx: float = x / s
 	var gz: float = z / s
@@ -281,6 +303,8 @@ static func _accumulate_corner(seed_value: int, ci: int, cj: int, s: float, weig
 ## weights. Mostly-flat biomes stay flat, and the base-height gap to a neighbour ramps
 ## smoothly across the wide blended border.
 static func height_at(seed_value: int, x: float, z: float) -> float:
+	if _island_mode:
+		return IslandOceanProvider.height_at(seed_value, x, z)
 	var weights: Dictionary = biome_weights_at(seed_value, x, z)
 	return _height_for_weights(seed_value, x, z, weights)
 
@@ -290,6 +314,8 @@ static func height_at(seed_value: int, x: float, z: float) -> float:
 ## collision, object placement, the player's ground sampler) so they all agree with the leveled
 ## road. height_at() stays the raw primitive the leveling samples (no recursion).
 static func surface_height_at(seed_value: int, x: float, z: float) -> float:
+	if _island_mode:
+		return IslandOceanProvider.height_at(seed_value, x, z)  # the island has no road network to level for
 	var h: float = height_at(seed_value, x, z)
 	var m: float = RoadNetwork.path_mask_at(seed_value, x, z)
 	if m <= 0.0:
@@ -336,6 +362,8 @@ static func level_height(seed_value: int, x: float, z: float, h: float, m: float
 ## both water-mesh builders all call this one function, so the swimmable surface always matches what
 ## is drawn. Scaled by the height preset exactly like the terrain it floods.
 static func water_level_at(seed_value: int, x: float, z: float) -> float:
+	if _island_mode:
+		return IslandOceanProvider.water_level_at(seed_value, x, z)
 	var weights: Dictionary = biome_weights_at(seed_value, x, z)
 	var wsum: float = 0.0
 	var lvl: float = 0.0
@@ -364,6 +392,8 @@ static func _shape_noise(n: float, ridged: bool, sharpness: float) -> float:
 ## directly) and every placement query agree exactly; it samples only the hill noise (never
 ## height_at), so there is no recursion through the path leveler.
 static func _height_for_weights(seed_value: int, x: float, z: float, weights: Dictionary) -> float:
+	if _island_mode:
+		return IslandOceanProvider.height_at(seed_value, x, z)
 	_ensure(seed_value)
 	# Height preset scales every biome's base height and noise amplitude (superflat → extreme).
 	var cfg: MapGenConfig = _cfg()
