@@ -21,6 +21,41 @@ const GRAVITY: float = 18.0
 const BODY_RADIUS: float = 0.4
 const BODY_HEIGHT: float = 1.8
 
+# --- Combat matrix (COMBAT_DAMAGE_MATRIX.md §11 — starting values) -------------------------------------
+## true = full per-portion matrix resolution (shield → armor → flesh, bleed, stagger, regen).
+## false = Phase 1H naive sum (flesh = packet.total()), byte-identical to pre-1I.
+const WEAPON_MATRIX: bool = true
+
+## Flesh damage multiplier per portion (§3/§11).
+const FLESH_MULT: Dictionary = {"slash": 1.30, "pierce": 0.95, "chop": 1.15, "blunt": 1.05}
+## Per-portion contribution to stagger/poise (§7/§11).
+const STAGGER_WEIGHT: Dictionary = {"slash": 0.3, "pierce": 0.2, "chop": 0.6, "blunt": 1.0}
+## Shield integrity damage multiplier per portion (§4/§11).
+const SHIELD_DMG: Dictionary = {"slash": 0.25, "pierce": 0.20, "chop": 2.0, "blunt": 0.30}
+## Fraction of a blocked portion that leaks to flesh through the shield (§4/§11).
+const FLESH_LEAK: Dictionary = {"slash": 0.0, "pierce": 0.0, "chop": 0.25, "blunt": 0.40}
+## Chance a pierce portion bypasses the shield entirely (§4/§11).
+const PIERCE_BYPASS_CHANCE: float = 0.35
+## Armor effectiveness multiplier per portion (§5/§11).
+const ARMOR_EFFECT: Dictionary = {"slash": 1.30, "pierce": 0.60, "chop": 1.0, "blunt": 0.50}
+## Flat armor-integrity damage per portion that reaches armor (chop/blunt only; §5/§11).
+const ARMOR_INTEGRITY_DMG: Dictionary = {"slash": 0.0, "pierce": 0.0, "chop": 1.5, "blunt": 0.8}
+## Bleed (§6/§11).
+const BLEED_FRACTION: float = 0.15
+const BLEED_TICK_INTERVAL: float = 1.0
+const BLEED_DURATION: int = 5
+const BLEED_MAX_STACKS: int = 5
+## Stagger / poise (§7/§11).
+const POISE_WEIGHT_K: float = 0.02
+const STAGGER_WINDOW: float = 1.2
+const RESTAGGER_IMMUNITY: float = 2.0
+const POISE_REGEN_DELAY: float = 1.5
+## Integrity regen (§2/§11). Armor integrity is PERMANENT (never regens).
+const SHIELD_REGEN_DELAY: float = 4.0
+## Regen RATES — named in §2 but not given a value in §11; 1I starting picks (flat points/sec).
+const SHIELD_REGEN_RATE: float = 15.0
+const POISE_REGEN_RATE: float = 12.0
+
 ## Emitted once when the dummy's health hits zero (before its corpse tween + despawn), so a spawner
 ## can schedule a respawn at the same spot.
 signal died
@@ -45,9 +80,20 @@ var armor_max: float = 0.0
 var poise: float = 0.0
 var poise_max: float = 0.0
 var bleed_stacks: int = 0
-# Regen timers — declared for 1I, unused this phase.
-var _shield_regen_timer: float = 0.0
-var _poise_regen_timer: float = 0.0
+
+# --- Matrix runtime state (Phase 1I) ------------------------------------------------------------------
+## Bleed DoT: accrues from slash-that-reaches-flesh, ticks on _physics_process.
+var _bleed_per_tick: float = 0.0     # hp lost per bleed tick (sum of capped applications)
+var _bleed_ticks_left: int = 0       # remaining ticks (refreshed on reapply)
+var _bleed_tick_accum: float = 0.0   # time accumulated toward the next tick
+## Stagger: vulnerability window + post-stagger immunity (anti stun-lock).
+var _staggered: bool = false
+var _stagger_timer: float = 0.0
+var _restagger_immunity: float = 0.0
+## Seconds since the last hit — gates shield/poise regen (armor never regens).
+var _time_since_hit: float = 999.0
+## Pierce bypass roll (§4).
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
@@ -58,6 +104,7 @@ func _ready() -> void:
 	set_collision_layer_value(1, true)
 	set_collision_layer_value(DAMAGEABLE_LAYER, true)
 	set_collision_mask_value(1, true)
+	_rng.randomize()
 	_build_body()
 	_build_bar()
 
@@ -96,6 +143,10 @@ func _build_bar() -> void:
 func _physics_process(delta: float) -> void:
 	if _dead:
 		return
+	if WEAPON_MATRIX:
+		_tick_matrix(delta)
+		if _dead:
+			return   # a bleed tick may have killed us this frame
 	# Settle onto the ground; the dummy never walks, so horizontal velocity stays zero.
 	velocity.x = 0.0
 	velocity.z = 0.0
@@ -119,15 +170,188 @@ func apply_damage(amount: int, _source: Node = null) -> void:
 		_die()
 
 
-## The packet damage seam (Phase 1H). NAIVE resolution only: flesh damage = the sum of the four physical
-## portions, with no shield/armor layers and no per-type multipliers — so a hit deals exactly the same
-## total as the pre-1H int path (the caller splits combat_damage across the profile, total() re-sums it).
-## Delegates to apply_damage() so HP/bar/flash/death stay byte-for-byte identical. Returns the §8 result
-## shape (only flesh_dmg populated this phase). The layered pipeline + bleed/stagger land in 1I.
+## The packet damage seam. With WEAPON_MATRIX on, runs the full §8 per-portion pipeline (shield → armor →
+## flesh, + bleed + stagger); with it off, falls back to the Phase 1H naive sum (byte-identical to pre-1I:
+## flesh = packet.total()). Returns the §8 output dict.
 func apply_damage_packet(packet: DamagePacket, source: Node = null) -> Dictionary:
-	var flesh_dmg: int = int(round(packet.total()))
-	apply_damage(flesh_dmg, source)
-	return {"flesh_dmg": flesh_dmg, "shield_broke": false, "staggered": false}
+	if _dead:
+		return {"flesh_dmg": 0, "shield_broke": false, "armor_remaining": armor_integrity,
+			"staggered": false, "bleed_applied": 0.0}
+	if not WEAPON_MATRIX:
+		# Phase 1H naive fallback — byte-identical behaviour.
+		var naive: int = int(round(packet.total()))
+		apply_damage(naive, source)
+		return {"flesh_dmg": naive, "shield_broke": false, "staggered": false}
+	return _resolve_matrix(packet, source)
+
+
+## Full per-portion resolution (COMBAT_DAMAGE_MATRIX.md §8). Resolves each of the four portions
+## independently through the target's own layers — this is what makes hybrid component builds feel hybrid.
+func _resolve_matrix(packet: DamagePacket, source: Node) -> Dictionary:
+	_time_since_hit = 0.0
+	# 1. SPLIT — portions as authored by the attacker (already offense × profile%, post-mults).
+	var portion: Dictionary = {"slash": packet.slash, "pierce": packet.pierce,
+			"chop": packet.chop, "blunt": packet.blunt}
+	var survivor: Dictionary = {"slash": 0.0, "pierce": 0.0, "chop": 0.0, "blunt": 0.0}
+	# Force transmitted to the body for stagger purposes (blunt transmits full stagger even when blocked).
+	var stagger_portion: Dictionary = portion.duplicate()
+	var shield_broke: bool = false
+
+	# 2. SHIELD — front-arc only; flank/rear/no-shield skips this layer entirely.
+	var shield_engaged: bool = shield_integrity > 0.0 and _hit_in_shield_arc(packet.hit_dir)
+	if shield_engaged:
+		for t: String in portion:
+			var amt: float = portion[t]
+			if amt <= 0.0:
+				survivor[t] = 0.0
+				stagger_portion[t] = 0.0
+				continue
+			match t:
+				"slash":
+					shield_integrity -= amt * float(SHIELD_DMG["slash"])
+					survivor[t] = 0.0                                    # blocked, no leak
+					stagger_portion[t] = 0.0
+				"chop":
+					shield_integrity -= amt * float(SHIELD_DMG["chop"])  # destroys integrity fast
+					survivor[t] = amt * float(FLESH_LEAK["chop"])        # small leak through
+					stagger_portion[t] = survivor[t]
+				"pierce":
+					var roll: float = _rng.randf()
+					if roll < PIERCE_BYPASS_CHANCE:
+						survivor[t] = amt                                # slips past, full magnitude
+						stagger_portion[t] = amt
+						push_warning("[COMBAT] pierce bypass roll=%.2f < %.2f SUCCESS" % [roll, PIERCE_BYPASS_CHANCE])
+					else:
+						shield_integrity -= amt * float(SHIELD_DMG["pierce"])
+						survivor[t] = 0.0
+						stagger_portion[t] = 0.0
+						push_warning("[COMBAT] pierce bypass roll=%.2f >= %.2f FAIL" % [roll, PIERCE_BYPASS_CHANCE])
+				"blunt":
+					shield_integrity -= amt * float(SHIELD_DMG["blunt"])
+					survivor[t] = amt * float(FLESH_LEAK["blunt"])       # transmits a fraction
+					stagger_portion[t] = amt                             # FULL stagger even when blocked
+		if shield_integrity <= 0.0:
+			shield_integrity = 0.0
+			shield_broke = true
+	else:
+		survivor = portion.duplicate()   # no shield engaged → every portion survives intact
+
+	# 3. ARMOR — non-directional reduction scaled by remaining integrity; chop/blunt degrade it.
+	if armor_max > 0.0 and armor_integrity > 0.0:
+		var integ_loss: float = 0.0
+		for t: String in survivor:
+			var amt: float = survivor[t]
+			if amt <= 0.0:
+				continue
+			var reduction: float = armor_value * (armor_integrity / armor_max) * float(ARMOR_EFFECT[t])
+			survivor[t] = maxf(0.0, amt - reduction)
+			integ_loss += float(ARMOR_INTEGRITY_DMG[t])   # flat per-type (chop 1.5 / blunt 0.8; else 0)
+		armor_integrity = maxf(0.0, armor_integrity - integ_loss)
+
+	# 4. FLESH — per-type multiplier; slash-to-flesh feeds bleed.
+	var flesh_dmg_f: float = 0.0
+	for t: String in survivor:
+		flesh_dmg_f += survivor[t] * float(FLESH_MULT[t])
+	var flesh_dmg: int = int(round(flesh_dmg_f))
+	var slash_to_flesh: float = float(survivor["slash"])
+	if flesh_dmg > 0:
+		apply_damage(flesh_dmg, source)   # reuses bar / flash / death
+
+	# 4b. BLEED — slash-that-reached-flesh only; capped stacks, duration refreshed on reapply (§6).
+	var bleed_applied: float = 0.0
+	if slash_to_flesh > 0.0:
+		bleed_applied = slash_to_flesh * BLEED_FRACTION
+		if bleed_stacks < BLEED_MAX_STACKS:
+			bleed_stacks += 1
+			_bleed_per_tick += bleed_applied
+		_bleed_ticks_left = BLEED_DURATION
+		push_warning("[COMBAT] bleed +%.2f stacks=%d" % [bleed_applied, bleed_stacks])
+
+	# 5. STAGGER — weighted by portion + weapon weight; blunt's transmitted force counts in full (§7).
+	var staggered_now: bool = _accumulate_stagger(stagger_portion, packet.stagger_power)
+
+	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f → shield(%s) → armor(%.1f) → flesh=%d stagger=%s bleed=%.2f" \
+		% [packet.slash, packet.pierce, packet.chop, packet.blunt,
+			("brk" if shield_broke else ("up" if shield_engaged else "none")),
+			armor_integrity, flesh_dmg, str(staggered_now), bleed_applied])
+	return {
+		"flesh_dmg": flesh_dmg,
+		"shield_broke": shield_broke,
+		"armor_remaining": armor_integrity,
+		"staggered": staggered_now,
+		"bleed_applied": bleed_applied,
+	}
+
+
+## True when an incoming hit_dir (attacker → target) lands within the shield's front arc. A front hit
+## comes FROM the front: target → attacker (= -hit_dir) aligns with shield_facing. A degenerate hit_dir
+## is treated as a front hit (conservative). Flank/rear → false → shield layer skipped.
+func _hit_in_shield_arc(hit_dir: Vector3) -> bool:
+	var to_attacker: Vector3 = -hit_dir
+	to_attacker.y = 0.0
+	if to_attacker.length() < 0.001:
+		return true
+	var facing: Vector3 = shield_facing
+	facing.y = 0.0
+	if facing.length() < 0.001:
+		facing = Vector3.FORWARD
+	var ang: float = to_attacker.normalized().angle_to(facing.normalized())
+	return ang <= deg_to_rad(shield_arc_deg * 0.5)
+
+
+## Adds this hit's weighted stagger to poise and triggers a stagger when poise fills. Weapon weight
+## (carried in packet.stagger_power) scales the whole contribution. Returns true if a stagger fired.
+## No-op for poise_max == 0 (a target with no stagger threshold), during the immunity window, or while
+## already staggered — so there is no stun-lock.
+func _accumulate_stagger(stagger_portion: Dictionary, weapon_weight: float) -> bool:
+	if poise_max <= 0.0 or _restagger_immunity > 0.0 or _staggered:
+		return false
+	var stagger_sum: float = 0.0
+	for t: String in stagger_portion:
+		stagger_sum += float(stagger_portion[t]) * float(STAGGER_WEIGHT[t])
+	var stagger_applied: float = stagger_sum * (1.0 + weapon_weight * POISE_WEIGHT_K)
+	poise += stagger_applied
+	if poise >= poise_max:
+		_staggered = true
+		_stagger_timer = STAGGER_WINDOW
+		_restagger_immunity = RESTAGGER_IMMUNITY
+		poise = 0.0
+		push_warning("[COMBAT] STAGGER! window=%.1fs immunity=%.1fs" % [STAGGER_WINDOW, RESTAGGER_IMMUNITY])
+		return true
+	return false
+
+
+## Per-frame matrix upkeep (bleed ticks, stagger window/immunity countdowns, shield + poise regen). Only
+## runs when WEAPON_MATRIX is on; armor integrity is permanent and is never regenerated here.
+func _tick_matrix(delta: float) -> void:
+	_time_since_hit += delta
+	# Stagger window then post-stagger immunity countdowns.
+	if _stagger_timer > 0.0:
+		_stagger_timer -= delta
+		if _stagger_timer <= 0.0:
+			_staggered = false
+	if _restagger_immunity > 0.0:
+		_restagger_immunity -= delta
+	# Bleed DoT — fixed-interval ticks; clears when the duration runs out.
+	if _bleed_ticks_left > 0 and _bleed_per_tick > 0.0:
+		_bleed_tick_accum += delta
+		while _bleed_tick_accum >= BLEED_TICK_INTERVAL and _bleed_ticks_left > 0:
+			_bleed_tick_accum -= BLEED_TICK_INTERVAL
+			_bleed_ticks_left -= 1
+			var tick_dmg: int = maxi(1, int(round(_bleed_per_tick)))
+			push_warning("[COMBAT] bleed tick stacks=%d hp_dmg=%d ticks_left=%d" % [bleed_stacks, tick_dmg, _bleed_ticks_left])
+			apply_damage(tick_dmg, null)
+			if _dead:
+				return
+			if _bleed_ticks_left <= 0:
+				_bleed_per_tick = 0.0
+				bleed_stacks = 0
+	# Shield integrity regen after the disengage delay (armor never regens; poise below).
+	if shield_max > 0.0 and shield_integrity < shield_max and _time_since_hit >= SHIELD_REGEN_DELAY:
+		shield_integrity = minf(shield_max, shield_integrity + SHIELD_REGEN_RATE * delta)
+	# Poise regen after its delay (not while staggered).
+	if poise > 0.0 and not _staggered and _time_since_hit >= POISE_REGEN_DELAY:
+		poise = maxf(0.0, poise - POISE_REGEN_RATE * delta)
 
 
 ## A brief red hit-flash for feedback.

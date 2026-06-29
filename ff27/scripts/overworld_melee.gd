@@ -47,6 +47,14 @@ const CHOP_REFERENCE: float = 11.2
 const WOOD_CHOP_FLOOR: float = 0.1
 ## Maximum harvest multiplier (caps burst-chopping from very high chop_power weapons).
 const WOOD_CHOP_CEILING: float = 1.8
+
+# --- Stone/ore harvest gate (Phase 1I — COMBAT_DAMAGE_MATRIX.md §9) ---
+## Symmetric to the wood/chop formula but driven by blunt_power: a maul mines stone fast, a blade barely.
+## Reference blunt_power that maps to a 1.0× multiplier (tune so a baseline maul ≈ 1.0×).
+const BLUNT_REFERENCE: float = 11.2
+## Min/max stone harvest multipliers (mirror the wood clamp; prevent zero-damage + burst-mining).
+const STONE_BLUNT_FLOOR: float = 0.1
+const STONE_BLUNT_CEILING: float = 1.8
 ## Sword combo: the third hit (C) is a finisher — it hits harder and commits to a longer recovery,
 ## so a full A→B→C chain reads as building to a heavier blow.
 const SWORD_FINISHER_DMG_MULT: float = 1.6
@@ -344,12 +352,15 @@ func _do_hit_scan() -> void:
 	params.collide_with_bodies = true
 	params.collide_with_areas = false
 
-	# Pre-compute the two harvest amounts once per hit-scan call (both independent of combat_damage):
-	#   harvest_amount — chop_power formula (wood bucket only, Phase 1D).
-	#   flat_hit_damage — the pre-Phase-1E flat constant (stone/other bucket stays bad at mining).
+	# Pre-compute the harvest amounts once per hit-scan call (all independent of combat_damage):
+	#   harvest_amount — chop_power formula (WOOD bucket, Phase 1D).
+	#   stone_amount   — blunt_power formula (STONE/ORE bucket, Phase 1I §9; symmetric to wood).
+	#   flat_hit_damage — the pre-Phase-1E flat constant (any OTHER material stays on the flat fallback).
 	# combat_damage (_damage) is already stored from _start_swing / _next_sword_combo.
 	var flat_hit_damage: int = WEAPON_BASE_DAMAGE if _is_weapon_equipped() else FIST_BASE_DAMAGE
 	var harvest_amount: int = flat_hit_damage
+	var stone_amount: int = flat_hit_damage
+	var harvest_blunt_power: float = 0.0
 	if WEAPON_STATS_HARVEST:
 		var harvest_weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
 		if harvest_weapon_id == "":
@@ -362,6 +373,11 @@ func _do_hit_scan() -> void:
 				if chop_power > 0.0:
 					var mult: float = clampf(chop_power / CHOP_REFERENCE, WOOD_CHOP_FLOOR, WOOD_CHOP_CEILING)
 					harvest_amount = maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * mult))
+				# STONE/ORE bucket: same shape, driven by blunt_power (§9).
+				harvest_blunt_power = harvest_stats.get("blunt_power", 0.0)
+				if harvest_blunt_power > 0.0:
+					var smult: float = clampf(harvest_blunt_power / BLUNT_REFERENCE, STONE_BLUNT_FLOOR, STONE_BLUNT_CEILING)
+					stone_amount = maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * smult))
 
 	for hit: Dictionary in space.intersect_shape(params, 8):
 		var col: Object = hit.get("collider")
@@ -381,8 +397,14 @@ func _do_hit_scan() -> void:
 					# WOOD bucket: chop_power formula, NOT combat_damage.
 					push_warning("[HARVEST] wood path (scripted) amount=%d" % harvest_amount)
 					col.apply_damage(harvest_amount, _body)
+				elif hs_kind == SceneAssetRegistry.HARVEST_STONE:
+					# STONE/ORE bucket: blunt_power formula (§9). (No ore kind exists yet; a future
+					# &"ore" tag routes here identically.)
+					push_warning("[HARVEST] stone path (scripted) blunt_power=%.1f amount=%d" \
+						% [harvest_blunt_power, stone_amount])
+					col.apply_damage(stone_amount, _body)
 				else:
-					# STONE/other bucket: flat constant unchanged (sword stays bad at mining).
+					# Any OTHER material: flat constant unchanged.
 					col.apply_damage(flat_hit_damage, _body)
 			else:
 				# ENEMY bucket: offense-scaled combat_damage. (_damage was set from _base_attack_damage()
@@ -407,8 +429,14 @@ func _do_hit_scan() -> void:
 				# WOOD bucket: chop_power formula.
 				push_warning("[HARVEST] wood path (scattered) amount=%d" % harvest_amount)
 				WorldHarvest.chop(col as Node3D, harvest_amount, _body)
+			elif wa_kind == SceneAssetRegistry.HARVEST_STONE:
+				# STONE/ORE bucket: blunt_power formula (§9). (No ore kind exists yet; a future
+				# &"ore" tag routes here identically.)
+				push_warning("[HARVEST] stone path (scattered) blunt_power=%.1f amount=%d" \
+					% [harvest_blunt_power, stone_amount])
+				WorldHarvest.chop(col as Node3D, stone_amount, _body)
 			else:
-				# STONE/other bucket: flat constant unchanged (sword stays bad at mining).
+				# Any OTHER material: flat constant unchanged.
 				WorldHarvest.chop(col as Node3D, flat_hit_damage, _body)
 
 
