@@ -237,9 +237,9 @@ automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
   (half height, dropped by `CROUCH_MODEL_DROP` so the feet stay grounded) and halves move speed
   (`CROUCH_SPEED_MULT`). Crouch always overrides sprint, is on-foot only, and is forced off when
   mounting so the squash never fights the horse-seat model lift.
-- **Cast spell** (`cast_spell` action, default Q): spends `SPELL_MAGIC_COST` magic, fizzling when
-  the pool is too low. The spell effect itself is a **stub** (`_try_cast_spell`) — spending magic
-  now makes the blue pool live and testable; the projectile/buff is wired in a later pass.
+- **Cast spell** (`cast_spell` action, default Q): a keyboard alternative that casts the **primary
+  (right-hand) equipped spell** (see "Overworld spells" below); with no hand spell equipped it falls back
+  to the bare `SPELL_MAGIC_COST` magic spend + cast gesture so the keybind still drives the blue pool.
 
 All four actions are rebindable through `KeybindManager` (Movement / World categories).
 
@@ -292,6 +292,36 @@ implements it and joins the damageable layer to become hittable. **`TargetDummy`
 (`ff27/scripts/target_dummy.gd`) is the first consumer: a white capsule with 20 HP and a
 **`WorldHealthBar`** (`shared/3d/world_health_bar.gd`, a camera-facing billboard) that tips over and
 despawns at 0 HP. `OverworldController` seeds a few near the player at spawn for practice.
+### Overworld spells (Magelight / Heal / Quickstride)
+
+A small utility-magic kit equipped into the hands like weapons and cast with the mouse. The catalogue
+is `SpellData` (`ff27/scripts/spell_database.gd`, pure data — id, name, colour, magic cost, duration,
+effect): **Magelight** (a floating amber light orb above the player for 60 s that follows them through
+dark dungeons — an `OmniLight3D`, shadows off for the iGPU budget), **Heal** (a pulsing green body
+glow + 10 HP/sec for 5 s), and **Quickstride** (200% move speed for 30 s). All three are always known
+(no ownership cost to equip).
+
+- **Equip seam.** Spells ride the existing `EquipmentMgr` / `EquipmentData` slot system via two new
+  hand slots, `SPELL_RIGHT` / `SPELL_LEFT` (appended to `EquipmentData.Slot` so saved loadouts keep
+  their meaning). A hand holds a weapon/shield **or** a spell, never both (`SLOT_CONFLICTS` wires the
+  spell slot against that hand's `WEAPON` / `OFFHAND` / `TWO_HANDED`). `EquipmentMgr.equip_spell(slot,
+  spell_id)` equips into a hand; the other hand is untouched, so a different spell can be **dual-wielded**
+  per hand. Serialized in the FF27 save alongside the rest of the loadout (`EquipmentMgr.serialize`;
+  spell slots are validated against `SpellData` on load).
+- **Visual.** `PlayerAvatar.apply_loadout` mounts a small glowing orb of the spell's colour on the
+  hand (resolved from the SLOT via `EquipmentData.spell_attach_for_slot`, since a spell can be in either
+  hand). The live player and the CyberGIRL inventory's 3D loadout preview both show it.
+- **Casting** (`PlayerController`): **LEFT mouse = right-hand (primary) spell, RIGHT mouse = left-hand
+  (off-hand) spell** (gaming convention; only while the mouse is captured, so menu clicks don't cast); the
+  Q key is a keyboard alternative for the primary (right-hand) spell.
+  Each cast spends the spell's `magic_cost` (fizzles when short), plays the cast gesture, and starts the
+  effect. The three effects run on per-frame timers in `_update_spell_effects`: the Magelight orb is
+  parented to the body (which never rotates) so it follows the player; Heal accumulates fractional HP and
+  pulses an additive-green `material_overlay` over the body meshes; Quickstride multiplies the motor's
+  `speed_mult` in `_configure_motor_for_context`. Re-casting refreshes that effect's timer.
+- **UI.** The CyberGIRL inventory's **Spells** filter tab (`InventoryPanel`) lists the spells with a
+  per-row hand tag; the detail panel shows cost/duration and **Equip Left / Right Hand** buttons (toggle
+  to Unequip). The "Worn:" summary under the preview lists equipped spells with their hand.
 
 ### Wearable equipment & the player avatar
 

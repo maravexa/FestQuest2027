@@ -48,6 +48,10 @@ const ATTACH_POINTS: Array[StringName] = [
 	&"RightHand", &"LeftHand", &"Head", &"Chest", &"Neck", &"Back",
 ]
 
+## Emissive (unshaded, glowing) shader, shared by the held spell orbs. Cheap on the Compatibility
+## renderer — no lighting, an optional TIME-driven pulse, within the toon scene budget.
+const _EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
+
 # Equipment palette (toon-shaded).
 const _STEEL: Color = Color(0.72, 0.74, 0.80)
 const _DARK_STEEL: Color = Color(0.40, 0.42, 0.48)
@@ -268,6 +272,22 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary, palette_by_s
 		var item_id: String = str(equipped[slot_key])
 		if palette_by_slot.has(slot_key) and str(palette_by_slot[slot_key]) != "":
 			palette_by_item[item_id] = str(palette_by_slot[slot_key])
+		# Overworld spells held in a hand (SPELL_RIGHT / SPELL_LEFT): mount a glowing orb of the spell's
+		# colour. The hand comes from the SLOT (a spell can be held in either), so resolve the attach point
+		# from the slot rather than the item id.
+		if SpellData.is_spell(item_id):
+			var spell_attach: StringName = EquipmentData.spell_attach_for_slot(int(slot_key))
+			if spell_attach == &"":
+				continue
+			var spell_ap: Node = model_root.find_child(String(spell_attach), true, false)
+			if spell_ap == null:
+				continue
+			var spell_visual: Node3D = _build_spell_visual(item_id)
+			if spell_visual == null:
+				continue
+			spell_visual.name = String(EQUIP_NODE)
+			spell_ap.add_child(spell_visual)
+			continue
 		# Skinned outfits rebind to the skeleton and deform with it (no single bone mount).
 		if EquipmentData.is_skinned(item_id):
 			attached_skinned = true
@@ -759,6 +779,36 @@ static func _build_bow() -> Node3D:
 	root.add_child(_box(Vector3(0.028, 0.42, 0.028), Vector3(0.0, -0.30, 0.05), wood, Vector3(-20.0, 0.0, 0.0))) # lower limb
 	root.add_child(_box(Vector3(0.006, 0.92, 0.006), Vector3(0.0, 0.0, -0.07), string))                   # string
 	return root
+
+
+## Spell orb — a small glowing sphere of the spell's colour, held hovering just above the palm. The
+## visual for an overworld SpellData spell equipped into a hand (SPELL_RIGHT / SPELL_LEFT).
+static func _build_spell_visual(spell_id: String) -> Node3D:
+	var col: Color = SpellData.get_color(spell_id)
+	var root := Node3D.new()
+	var orb := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.07
+	mesh.height = 0.14
+	mesh.radial_segments = 8
+	mesh.rings = 4
+	orb.mesh = mesh
+	orb.material_override = _emissive_mat(col, 2.2, 2.5, 0.5)
+	orb.position = Vector3(0.0, 0.05, 0.0)   # hover just above the palm
+	root.add_child(orb)
+	return root
+
+
+## Builds an unshaded emissive material (glowing) in `color`. pulse_speed > 0 makes it breathe between
+## pulse_min and full energy (TIME-driven in the shader — no per-frame script work).
+static func _emissive_mat(color: Color, energy: float, pulse_speed: float, pulse_min: float) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = _EMISSIVE_SHADER
+	mat.set_shader_parameter("emission_color", color)
+	mat.set_shader_parameter("emission_energy", energy)
+	mat.set_shader_parameter("pulse_speed", pulse_speed)
+	mat.set_shader_parameter("pulse_min", pulse_min)
+	return mat
 
 
 ## Arrow quiver — a leather tube on the back with a few fletched arrows poking out the top.
