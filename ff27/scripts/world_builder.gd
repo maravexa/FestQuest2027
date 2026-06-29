@@ -917,8 +917,16 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	# The starting size doubles as the plant's age: VegetationGrowth advances it one unit at
 	# a time toward GROWTH_UNITS_MAX, and the harvest yield IS the unit count.
 	var growth_mult: float = SceneAssetRegistry.growth_mult_for(growth_units)
-	var s: float = base_scale * growth_mult
-	inst.scale = Vector3(s, s, s)
+	var is_palm: bool = bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false))
+	if is_palm:
+		# Palms own their height via the trunk (apply_growth sets Trunk.scale.y); the constant-size
+		# canopy must NOT inherit a uniform root scale, so the root stays at unit scale. The meta lets
+		# VegetationGrowth branch to apply_growth instead of multiplying the whole node.
+		inst.scale = Vector3.ONE
+		inst.set_meta(PalmMeshBuilder.PALM_MESH_META, true)
+	else:
+		var s: float = base_scale * growth_mult
+		inst.scale = Vector3(s, s, s)
 	inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 	inst.set_meta(SceneAssetRegistry.VEG_ASSET_META, asset_id)
 	if layer >= 0:
@@ -941,6 +949,12 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var is_aquatic: bool = bool(entry.get(AquaticMeshBuilder.AQUATIC_MESH_FLAG, false))
 	if is_aquatic:
 		AquaticMeshBuilder.dress(inst, entry)
+	# Palms build their curved trunk + frond head BEFORE anchoring (like aquatic/GLB) so the seat
+	# measures the real grown-trunk bounds; the position seed keys the curve variant deterministically
+	# (inst.position is still zero until _anchor_to_ground runs below).
+	if is_palm:
+		PalmMeshBuilder.dress(inst, entry, PalmMeshBuilder.pos_seed(pos))
+		PalmMeshBuilder.apply_growth(inst, growth_units)
 	# GLB art models dress BEFORE anchoring (like aquatic) so the seat uses the real model bounds, not
 	# the placeholder primitive's. A no-op for assets without a "model" path.
 	ModelMeshBuilder.dress(inst, entry)
