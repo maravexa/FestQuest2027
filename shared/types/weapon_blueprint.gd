@@ -51,7 +51,8 @@ const SCHEMA_VERSION: int = 1
 
 ## The component ids this blueprint references, in a stable class order (handle first, grip last) — so
 ## disassembly and the assembler iterate deterministically.
-const CLASS_ORDER: Array[StringName] = [&"handle", &"bow", &"guard", &"blade", &"head", &"string", &"grip"]
+const CLASS_ORDER: Array[StringName] = [&"handle", &"haft", &"long_haft", &"pole", &"bow", &"guard",
+	&"blade", &"head", &"side1", &"side2", &"end1", &"end2", &"string", &"grip"]
 
 func ordered_component_ids() -> Array[String]:
 	var out: Array[String] = []
@@ -71,10 +72,13 @@ func ordered_component_ids() -> Array[String]:
 ## WeaponComponentRegistry and returns a Dictionary with the summed weapon profile:
 ##
 ##   offense, defense, speed, reach, durability, crit, weight, balance — additive sum across
-##     ALL components (handle + guard + blade + any grip).
-##   slash_pct, pierce_pct, chop_pct, blunt_pct — read from the BLADE component only (not summed); 0 if none.
-##   chop_power — float: blade.offense * blade.chop_pct / 100.0 (0.0 if no blade found).
-##   blunt_power — float: blade.offense * blade.blunt_pct / 100.0 (0.0 if no blade found).
+##     ALL components (handle/haft/pole + guard + every head + any grip).
+##   slash_pct, pierce_pct, chop_pct, blunt_pct — the damage profile, blended across ALL profile-bearing
+##     "head" components (blade / head / side1 / side2 / end1 / end2 — any part whose profile sums > 0),
+##     offense-weighted then renormalised to exactly 100. Single-head families = that head's profile. 0 if
+##     no head. (Phase 1J: a pollaxe blends its axe + hammer heads.)
+##   chop_power / blunt_power — float: SUMMED across heads (Σ head.offense * head.pct / 100.0), so a
+##     double-axe chops harder and a double-hammer mines harder. 0.0 if no head.
 ##
 ## Nothing is serialized; call this each time you need stats to avoid stale data after edits.
 func get_stats() -> Dictionary:
@@ -86,12 +90,9 @@ func get_stats() -> Dictionary:
 	var crit: int = 0
 	var wt: int = 0
 	var bal: int = 0
-	var slash: int = 0
-	var pierce: int = 0
-	var chop: int = 0
-	var blunt: int = 0
-	var chop_power: float = 0.0
-	var blunt_power: float = 0.0
+	# Profile-bearing components ("heads": blade / head / side / end). Detected class-agnostically by a
+	# non-zero profile so the blend generalises across families.
+	var heads: Array[WeaponComponent] = []
 	for cid: String in ordered_component_ids():
 		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(cid))
 		if comp == null:
@@ -104,16 +105,49 @@ func get_stats() -> Dictionary:
 		crit  += comp.crit
 		wt    += comp.weight
 		bal   += comp.balance
-		# Damage profile + chop_power: read only from the blade component.
-		if comp.component_class == &"blade":
-			slash  = comp.slash_pct
-			pierce = comp.pierce_pct
-			chop   = comp.chop_pct
-			blunt  = comp.blunt_pct
-			chop_power = float(comp.offense) * float(comp.chop_pct) / 100.0
-			blunt_power = float(comp.offense) * float(comp.blunt_pct) / 100.0
-	push_warning("[WEAPON] get_stats %s off=%d def=%d spd=%d rch=%d dur=%d crit=%d wt=%d bal=%d chop_power=%.2f blunt_power=%.2f" \
-		% [str(id), off, def_, spd, rch, dur, crit, wt, bal, chop_power, blunt_power])
+		if comp.slash_pct + comp.pierce_pct + comp.chop_pct + comp.blunt_pct > 0:
+			heads.append(comp)
+
+	# Blend the damage profile (offense-weighted) and SUM the powers across all heads.
+	var slash: int = 0
+	var pierce: int = 0
+	var chop: int = 0
+	var blunt: int = 0
+	var chop_power: float = 0.0
+	var blunt_power: float = 0.0
+	var off_sum: float = 0.0
+	var w_slash: float = 0.0
+	var w_pierce: float = 0.0
+	var w_chop: float = 0.0
+	var w_blunt: float = 0.0
+	for h: WeaponComponent in heads:
+		var ho: float = float(h.offense)
+		off_sum   += ho
+		w_slash   += ho * float(h.slash_pct)
+		w_pierce  += ho * float(h.pierce_pct)
+		w_chop    += ho * float(h.chop_pct)
+		w_blunt   += ho * float(h.blunt_pct)
+		chop_power  += float(h.offense) * float(h.chop_pct) / 100.0
+		blunt_power += float(h.offense) * float(h.blunt_pct) / 100.0
+	if off_sum > 0.0:
+		slash  = int(round(w_slash / off_sum))
+		pierce = int(round(w_pierce / off_sum))
+		chop   = int(round(w_chop / off_sum))
+		blunt  = int(round(w_blunt / off_sum))
+		# Each head profile sums to 100, so the weighted blend does too in exact arithmetic; integer
+		# rounding can drift ±1–2, so fold the remainder into the largest portion → exactly 100.
+		var drift: int = 100 - (slash + pierce + chop + blunt)
+		if drift != 0:
+			if slash >= pierce and slash >= chop and slash >= blunt:
+				slash += drift
+			elif pierce >= chop and pierce >= blunt:
+				pierce += drift
+			elif chop >= blunt:
+				chop += drift
+			else:
+				blunt += drift
+	push_warning("[WEAPON] get_stats %s off=%d def=%d spd=%d rch=%d dur=%d crit=%d wt=%d bal=%d s/p/c/b=%d/%d/%d/%d chop_power=%.2f blunt_power=%.2f" \
+		% [str(id), off, def_, spd, rch, dur, crit, wt, bal, slash, pierce, chop, blunt, chop_power, blunt_power])
 	return {
 		"offense":    off,
 		"defense":    def_,

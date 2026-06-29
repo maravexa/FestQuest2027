@@ -63,6 +63,18 @@ def _maps(keys, finish):
     return {"surfaces": {k: dict(finish) for k in keys}}
 
 
+def _bstat(off, df, spd, rch, dur, cr, wt, bal, s, p, c, b):
+    """A profile-bearing component's stats (blade / head / end): the 8 numeric axes + 4-wide profile."""
+    return _stats(offense=off, defense=df, speed=spd, reach=rch, durability=dur, crit=cr, weight=wt,
+                  balance=bal, slash_pct=s, pierce_pct=p, chop_pct=c, blunt_pct=b)
+
+
+def _nstat(off, df, spd, rch, dur, cr, wt, bal):
+    """A profile-less component's stats (guard / handle / haft / pole): the 8 numeric axes, no profile."""
+    return _stats(offense=off, defense=df, speed=spd, reach=rch, durability=dur, crit=cr, weight=wt,
+                  balance=bal)
+
+
 COMPONENTS = []
 
 
@@ -156,6 +168,84 @@ PH_HANDLES = [
 for _id, _name in PH_HANDLES:
     COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], HANDLE_FINISH),
         None, PH_HANDLE_STATS))
+
+# ── Phase 1J: new melee families ──────────────────────────────────────────────────────────────────────
+# Authored as one variety each (no composition multiplication); placeholder GLBs land in 1L so these
+# list in the Blacksmith editor but won't preview until then. mesh basename = id; no dye (material_maps {}).
+# Slot/class note: shared HEADS carry component_class "head" + weapon_families [single_hafted, double_hafted]
+# and fill side1 (both families) + side2 (double_hafted) via the SLOT_CLASS_ALIAS. Polearm ENDS carry
+# component_class "end" + family [polearm], filling end1 + end2.
+
+# double_blade — blades (2H greatswords; offense premium, speed penalty). (id, name, stats)
+DB_BLADES = [
+    ("blade_greatcutlass", "Greatcutlass Blade", _bstat(48, 0, -20, 24, 26, 0, 38, 0, 53, 5, 38, 4)),
+    ("blade_zweihander", "Zweihander Blade", _bstat(52, 0, -24, 30, 24, 0, 44, 0, 55, 15, 28, 2)),
+    ("blade_warsaber2h", "War Saber (2H) Blade", _bstat(46, 0, -18, 28, 22, 0, 34, 0, 78, 8, 12, 2)),
+    ("blade_greatestoc", "Great Estoc Blade", _bstat(44, 0, -18, 32, 22, 0, 30, 0, 5, 90, 3, 2)),
+    ("blade_executioner", "Executioner Blade", _bstat(58, 0, -28, 22, 26, 0, 48, 0, 30, 2, 60, 8)),
+]
+for _id, _name, _st in DB_BLADES:
+    COMPONENTS.append((_id, _name, "blade", ["double_blade"], _id, "", 1.0, {}, None, _st))
+
+# double_blade — guards
+DB_GUARDS = [
+    ("guard_2h_cross", "2H Cross Guard", _nstat(0, 8, 4, 0, 8, 0, 6, 0)),
+    ("guard_2h_sidering", "2H Side-Ring Guard", _nstat(0, 16, 0, 0, 12, 0, 12, 0)),
+    ("guard_2h_parierhaken", "2H Parierhaken Guard", _nstat(0, 22, -4, 2, 14, 0, 16, 0)),
+]
+for _id, _name, _st in DB_GUARDS:
+    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, {}, None, _st))
+
+# double_blade — handles (large balance = counterweight for the heavy blade)
+DB_HANDLES = [
+    ("handle_2h_leather", "2H Leather Handle", _nstat(0, 0, 4, 0, 14, 2, 8, 24)),
+    ("handle_2h_ricasso", "2H Ricasso Handle", _nstat(0, 0, 6, 4, 12, 3, 10, 20)),
+    ("handle_2h_heavy_pommel", "2H Heavy-Pommel Handle", _nstat(0, 0, -2, 0, 18, 1, 16, 34)),
+]
+for _id, _name, _st in DB_HANDLES:
+    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, {}, None, _st))
+
+# Shared HEADS — single_hafted side1 + double_hafted side1/side2 (mixable; e.g. axe + hammer = pollaxe).
+HEADS = [
+    ("head_hatchet", "Hatchet Head", _bstat(26, 0, -6, 4, 18, 0, 14, 0, 20, 2, 73, 5)),
+    ("head_boarding_axe", "Boarding Axe Head", _bstat(30, 0, -8, 6, 20, 0, 18, 0, 25, 3, 67, 5)),
+    ("head_war_pick", "War Pick Head", _bstat(28, 0, -7, 4, 16, 0, 16, 0, 5, 55, 5, 35)),
+    ("head_mace", "Mace Head", _bstat(30, 0, -9, 2, 22, 0, 20, 0, 2, 3, 5, 90)),
+    ("head_maul", "Maul Head", _bstat(40, 0, -16, 2, 24, 0, 30, 0, 0, 0, 5, 95)),
+    ("head_morningstar", "Morningstar Head", _bstat(32, 0, -10, 3, 18, 0, 22, 0, 3, 30, 2, 65)),
+]
+for _id, _name, _st in HEADS:
+    COMPONENTS.append((_id, _name, "head", ["single_hafted", "double_hafted"], _id, "", 1.0, {}, None, _st))
+
+# Hafts — single_hafted (haft) + double_hafted (long_haft)
+HAFTS = [
+    ("haft_short_ash", "Short Ash Haft", "haft", ["single_hafted"], _nstat(0, 0, 2, 2, 10, 1, 6, 8)),
+    ("haft_short_iron_core", "Short Iron-Core Haft", "haft", ["single_hafted"], _nstat(0, 0, -1, 2, 20, 0, 12, 12)),
+    ("haft_long_ash", "Long Ash Haft", "long_haft", ["double_hafted"], _nstat(0, 0, 0, 8, 12, 0, 10, 14)),
+    ("haft_long_oak", "Long Oak Haft", "long_haft", ["double_hafted"], _nstat(0, 0, -2, 8, 18, 0, 14, 16)),
+]
+for _id, _name, _cls, _fam, _st in HAFTS:
+    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, {}, None, _st))
+
+# polearm — poles
+POLES = [
+    ("pole_ash", "Ash Pole", _nstat(0, 0, 2, 16, 12, 0, 10, 10)),
+    ("pole_oak", "Oak Pole", _nstat(0, 0, 0, 16, 18, 0, 14, 12)),
+]
+for _id, _name, _st in POLES:
+    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, {}, None, _st))
+
+# polearm — end attachments (end1 primary / end2 optional rear). component_class "end".
+ENDS = [
+    ("end_spearhead", "Spearhead", _bstat(24, 0, -2, 8, 16, 0, 8, 0, 5, 90, 3, 2)),
+    ("end_glaive", "Glaive", _bstat(30, 0, -6, 6, 18, 0, 14, 0, 55, 10, 33, 2)),
+    ("end_scythe", "Scythe", _bstat(28, 0, -7, 5, 16, 0, 14, 0, 80, 5, 13, 2)),
+    ("end_poleaxe_blade", "Poleaxe Blade", _bstat(30, 0, -7, 5, 20, 0, 16, 0, 22, 3, 70, 5)),
+    ("end_polehammer", "Polehammer", _bstat(30, 0, -9, 3, 22, 0, 20, 0, 2, 5, 3, 90)),
+    ("end_spike_buttcap", "Spike Buttcap", _bstat(14, 0, 0, 4, 16, 0, 4, 0, 3, 93, 2, 2)),
+]
+for _id, _name, _st in ENDS:
+    COMPONENTS.append((_id, _name, "end", ["polearm"], _id, "", 1.0, {}, None, _st))
 
 # Axe / spear / hammer heads.
 _striker("axe", "head", "axe_head", "Axe Head")

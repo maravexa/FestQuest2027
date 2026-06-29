@@ -13,6 +13,14 @@ extends Node
 ## Emitted whenever the equipped loadout changes (equip, unequip, clear, or load).
 signal loadout_changed()
 
+## Phase 1J: while a two-handed weapon (slot TWO_HANDED ⟺ hands==2) is held, the offhand/shield slot is
+## cleared on equip AND blocked — a shield equip is refused rather than swapping the weapon back off.
+## false → pre-1J behaviour (the TWO_HANDED ↔ OFFHAND SLOT_CONFLICTS still mutually-swap as before).
+const TWO_HANDED_LOCKS_OFFHAND: bool = true
+
+## Hand slots a shield / off-hand piece occupies — blocked while a 2H weapon is held.
+const _OFFHAND_SLOTS: Array[int] = [EquipmentData.Slot.OFFHAND, EquipmentData.Slot.SPELL_LEFT]
+
 ## slot(int, EquipmentData.Slot) → item_id(String). Only occupied slots are present.
 var _equipped: Dictionary = {}
 ## slot(int) → palette_id(String) — the worn garment's colourway (ClothingPalette). Parallel to _equipped;
@@ -28,10 +36,20 @@ func equip(item_id: String) -> bool:
 		return false
 	if _equipped.get(slot, "") == item_id:
 		return true
+	# Phase 1J: a two-handed weapon (TWO_HANDED slot) is held → block off-hand / shield equips outright,
+	# so a shield can't knock the weapon back off (the "lock" half of TWO_HANDED_LOCKS_OFFHAND).
+	if TWO_HANDED_LOCKS_OFFHAND and _OFFHAND_SLOTS.has(slot) and _equipped.has(EquipmentData.Slot.TWO_HANDED):
+		return false
 	# Clear any mutually-exclusive slots (SUIT ↔ top/bottom, TWO_HANDED ↔ weapon/off-hand) before assigning,
 	# so the single loadout_changed below covers the whole change.
 	for s: int in EquipmentData.conflicting_slots(slot):
 		_equipped.erase(s)
+	# Phase 1J: equipping a two-handed weapon explicitly clears the off-hand hand slots (the "clear" half).
+	if TWO_HANDED_LOCKS_OFFHAND and slot == EquipmentData.Slot.TWO_HANDED:
+		for s: int in _OFFHAND_SLOTS:
+			_equipped.erase(s)
+			_palettes.erase(s)
+		push_warning("[WEAPON] equip 2H → offhand locked")
 	_equipped[slot] = item_id
 	loadout_changed.emit()
 	return true
