@@ -2528,9 +2528,8 @@ func _build_systems_tab() -> ScrollContainer:
 func _grant_sample_weapon_gear() -> void:
 	InventoryManager.add_item("sword", 1)
 	InventoryManager.add_item("hunting_bow", 1)
-	InventoryManager.add_item("sb_blade_sword_gold", 1)
-	InventoryManager.add_item("sb_handle_iron", 1)
-	InventoryManager.add_item("grip_shadow", 1)
+	InventoryManager.add_item("blade_cutlass_gold", 1)
+	InventoryManager.add_item("handle_leather", 1)
 
 
 ## The Performance tab: debug-draw toggles (Normal / Overdraw / Wireframe), a live FPS

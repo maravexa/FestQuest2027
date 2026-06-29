@@ -4,37 +4,54 @@
 ## vendor panel previews it via WeaponAssembler and, on purchase, grants it via BlacksmithManager.grant().
 ## Everything is deterministic from a seed (project convention: shops don't reroll on save/reload).
 ##
-## Names are LOOSELY composition-based: the blade's tint picks the adjective, the blade style the noun,
-## and a present guard occasionally adds a flourish — e.g. "Obsidian Dagger", "Gilded Saber of the Tides",
-## "The Corsair Cutlass". Pricing scales with the tints used (obsidian/gold cost more) + the blade style.
+## Names are LOOSELY composition-based: the blade's COMPOSITION (wood/iron/gold/obsidian/silver/steel)
+## picks the adjective, the blade ARCHETYPE the noun, and a present guard occasionally adds a flourish —
+## e.g. "Obsidian Cutlass", "Gilded Rapier of the Tides", "The Corsair Falchion". Pricing scales with the
+## composition (silver/obsidian/gold cost more) + the blade archetype.
 class_name WeaponShopGenerator
 
 const FAMILY: StringName = &"single_blade"
 
-## Chance an optional class is rolled into a generated weapon.
+## Chance the optional guard is rolled into a generated weapon.
 const GUARD_CHANCE: float = 0.85
-const GRIP_CHANCE: float = 0.35
 
-## Per-tint price weight (summed across the chosen handle/guard/blade) and the per-blade-style bonus.
-const TINT_VALUE: Dictionary = {"wood": 0, "iron": 25, "gold": 70, "obsidian": 90}
-const STYLE_BONUS: Dictionary = {"sword": 40, "knife": 20, "dagger": 0}
+## Per-composition price weight + the per-blade-archetype bonus.
+const COMPOSITION_VALUE: Dictionary = {
+	"wood": 0, "iron": 25, "steel": 60, "gold": 70, "silver": 80, "obsidian": 90,
+}
+const ARCHETYPE_BONUS: Dictionary = {
+	"cutlass": 30, "hanger": 15, "saber": 35, "backsword": 30, "broadsword": 45,
+	"rapier": 40, "smallsword": 20, "falchion": 35, "estoc": 40,
+}
 const PRICE_BASE: int = 120
 
 const ADJ: Dictionary = {
 	"wood": ["Oaken", "Timberwrought", "Wayfarer's"],
 	"iron": ["Iron", "Tempered", "Grey"],
+	"steel": ["Steel", "Honed", "Keen"],
 	"gold": ["Gilded", "Golden", "Aureate"],
+	"silver": ["Silver", "Argent", "Moonlit"],
 	"obsidian": ["Obsidian", "Onyx", "Shadowforged"],
 }
 const BLADE_NOUN: Dictionary = {
-	"sword": ["Sword", "Blade", "Saber"],
-	"dagger": ["Dagger", "Dirk", "Stiletto"],
-	"knife": ["Knife", "Shiv", "Kris"],
+	"cutlass": ["Cutlass", "Saber"],
+	"hanger": ["Hanger", "Cutter"],
+	"saber": ["Saber", "Sabre"],
+	"backsword": ["Backsword", "Broadblade"],
+	"broadsword": ["Broadsword", "Greatblade"],
+	"rapier": ["Rapier", "Foil"],
+	"smallsword": ["Smallsword", "Court Blade"],
+	"falchion": ["Falchion", "Cleaver"],
+	"estoc": ["Estoc", "Tuck"],
 }
 const GUARD_WORD: Dictionary = {
-	"basic": ["Sentinel", "Ward"],
-	"cutlass": ["Corsair", "Cutlass"],
-	"wide": ["Bulwark", "Broadguard"],
+	"cross": ["Sentinel", "Ward"],
+	"knuckle": ["Corsair", "Bowguard"],
+	"shell": ["Shellguard", "Tideward"],
+	"swept": ["Duelist", "Swept"],
+	"cup": ["Cupward", "Bell"],
+	"basket": ["Highlander", "Basket"],
+	"naval_bowl": ["Admiral", "Bowguard"],
 }
 const EPITHET: Array[String] = [
 	"of the Tides", "of the Dock", "of the Deep", "of the Isles", "of the Gale", "of Saltwind",
@@ -59,7 +76,7 @@ static func generate(seed_value: int, count: int) -> Array[Dictionary]:
 	return offers
 
 
-## Picks one random component per required class (handle, blade) and rolls the optional guard / grip.
+## Picks one random component per required class (handle, blade) and rolls the optional guard.
 static func _roll_components(rng: RandomNumberGenerator) -> Dictionary:
 	var comps: Dictionary = {}
 	for cls: StringName in [&"handle", &"blade"]:
@@ -71,10 +88,6 @@ static func _roll_components(rng: RandomNumberGenerator) -> Dictionary:
 		var g: WeaponComponent = _pick(&"guard", rng)
 		if g != null:
 			comps["guard"] = String(g.id)
-	if rng.randf() < GRIP_CHANCE:
-		var gr: WeaponComponent = _pick(&"grip", rng)
-		if gr != null:
-			comps["grip"] = String(gr.id)
 	return comps
 
 
@@ -87,38 +100,41 @@ static func _pick(cls: StringName, rng: RandomNumberGenerator) -> WeaponComponen
 
 # ── Naming ───────────────────────────────────────────────────────────────────────────────────────
 
-## The tint suffix of an sb_* id ("sb_blade_sword_obsidian" -> "obsidian"), or "" if unknown.
-static func _tint_of(component_id: String) -> String:
-	var parts: PackedStringArray = component_id.split("_")
-	var last: String = parts[parts.size() - 1] if parts.size() > 0 else ""
-	return last if TINT_VALUE.has(last) else ""
-
-
-## The style token of a guard/blade id ("sb_blade_sword_obsidian" -> "sword"), or "" for the handle.
-static func _style_of(component_id: String) -> String:
-	var parts: PackedStringArray = component_id.split("_")
-	# sb_<class>_<style>_<tint> => style is parts[2]; sb_handle_<tint> has no style.
-	if parts.size() >= 4:
-		return parts[2]
+## The composition of a blade id ("blade_cutlass_obsidian" -> "obsidian"), or "" if not a 3-token blade.
+static func _composition_of(blade_id: String) -> String:
+	var parts: PackedStringArray = blade_id.split("_")
+	if parts.size() >= 3 and parts[0] == "blade":
+		return parts[parts.size() - 1]
 	return ""
+
+
+## The blade archetype ("blade_cutlass_obsidian" -> "cutlass"). Blade archetypes are single-token.
+static func _blade_archetype(blade_id: String) -> String:
+	var parts: PackedStringArray = blade_id.split("_")
+	return parts[1] if parts.size() >= 2 else ""
+
+
+## The guard archetype ("guard_naval_bowl" -> "naval_bowl"). May be multi-token, so strip the prefix.
+static func _guard_archetype(guard_id: String) -> String:
+	return guard_id.trim_prefix("guard_")
 
 
 static func _compose_name(rng: RandomNumberGenerator, comps: Dictionary) -> String:
 	var blade_id: String = str(comps.get("blade", ""))
-	var blade_tint: String = _tint_of(blade_id)
-	var blade_style: String = _style_of(blade_id)
-	var adj: String = _one(ADJ.get(blade_tint, ["Wandering"]), rng)
-	var noun: String = _one(BLADE_NOUN.get(blade_style, ["Blade"]), rng)
+	var blade_comp: String = _composition_of(blade_id)
+	var blade_arch: String = _blade_archetype(blade_id)
+	var adj: String = _one(ADJ.get(blade_comp, ["Wandering"]), rng)
+	var noun: String = _one(BLADE_NOUN.get(blade_arch, ["Blade"]), rng)
 	var has_guard: bool = comps.has("guard")
-	var guard_style: String = _style_of(str(comps.get("guard", ""))) if has_guard else ""
+	var guard_arch: String = _guard_archetype(str(comps.get("guard", ""))) if has_guard else ""
 
 	var roll: int = rng.randi() % 5
 	if roll == 0:
 		return "%s %s %s" % [adj, noun, _one(EPITHET, rng)]
 	if roll == 1 and has_guard:
-		return "The %s %s" % [_one(GUARD_WORD.get(guard_style, ["Guarded"]), rng), noun]
+		return "The %s %s" % [_one(GUARD_WORD.get(guard_arch, ["Guarded"]), rng), noun]
 	if roll == 2 and has_guard:
-		return "%s %s" % [adj, _one(GUARD_WORD.get(guard_style, ["Ward"]), rng)]
+		return "%s %s" % [adj, _one(GUARD_WORD.get(guard_arch, ["Ward"]), rng)]
 	return "%s %s" % [adj, noun]
 
 
@@ -131,9 +147,9 @@ static func _one(arr: Array, rng: RandomNumberGenerator) -> String:
 # ── Pricing ──────────────────────────────────────────────────────────────────────────────────────
 
 static func _price(comps: Dictionary, rng: RandomNumberGenerator) -> int:
+	var blade_id: String = str(comps.get("blade", ""))
 	var total: int = PRICE_BASE
-	for cls: Variant in comps:
-		total += int(TINT_VALUE.get(_tint_of(str(comps[cls])), 0))
-	total += int(STYLE_BONUS.get(_style_of(str(comps.get("blade", ""))), 0))
+	total += int(COMPOSITION_VALUE.get(_composition_of(blade_id), 0))
+	total += int(ARCHETYPE_BONUS.get(_blade_archetype(blade_id), 0))
 	total += rng.randi_range(0, 40)
 	return int(round(total / 5.0)) * 5   # round to the nearest 5 credits

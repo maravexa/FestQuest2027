@@ -6,14 +6,14 @@
 script = ExtResource("1")
 schema_version = 1
 id = &"bp_sword_basic"
-display_name = "Iron Sword"
+display_name = "Iron Cutlass"
 weapon_type = &"single_blade"
 slot = 0
 attach = &"RightHand"
 components = {
-"handle": "sb_handle_wood",
-"guard": "sb_guard_basic_iron",
-"blade": "sb_blade_sword_iron"
+"handle": "handle_leather",
+"guard": "guard_cross",
+"blade": "blade_cutlass_iron"
 }
 model_height = 0.8
 model_pos = Vector3(0, 0, 0)

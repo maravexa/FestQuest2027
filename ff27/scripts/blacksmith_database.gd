@@ -13,28 +13,27 @@ class_name BlacksmithDatabase
 ##   model_height: float,                                     # whole-assembly fit height
 ## }
 const WEAPON_TEMPLATES: Dictionary = {
-	# Single-Blade: the canonical one-handed type. The hand-authored set (centred-origin handle +
-	# basic/cutlas/wide guards + dagger/knife/sword blades seated onto the guard via per-blade sockets,
-	# each in four tints). Replaced the legacy two-part `sword` type (retired 2026-06-28); its split-coords
-	# parts (sword_handle/guard/blade_*) are deprecated — disassembly now yields the sb_* equivalents.
+	# Single-Blade: the canonical one-handed type. Built from the generated low-poly archetype components
+	# (handle / guard / blade); blades come in six compositions (wood/iron/gold/obsidian/silver/steel). The
+	# optional procedural grip was removed 2026-06-29 — handle + guard + blade is the whole weapon now.
 	&"single_blade": {
-		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard", &"grip"]},
+		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard"]},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
 	},
 	&"axe": {
-		"classes": {"required": [&"handle", &"head"], "optional": [&"grip"]},
+		"classes": {"required": [&"handle", &"head"], "optional": []},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.55,
 	},
 	&"spear": {
-		"classes": {"required": [&"handle", &"head"], "optional": [&"grip"]},
+		"classes": {"required": [&"handle", &"head"], "optional": []},
 		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.8,
 	},
 	&"hammer": {
-		"classes": {"required": [&"handle", &"head"], "optional": [&"grip"]},
+		"classes": {"required": [&"handle", &"head"], "optional": []},
 		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.25,
 	},
 	&"bow": {
-		"classes": {"required": [&"bow", &"string"], "optional": [&"grip"]},
+		"classes": {"required": [&"bow", &"string"], "optional": []},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.9,
 	},
 }
@@ -42,14 +41,14 @@ const WEAPON_TEMPLATES: Dictionary = {
 ## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. Only
 ## the fantasy melee/bow weapons break down this round; everything else is non-disassemblable.
 const DISASSEMBLY: Dictionary = {
-	"sword":         ["sb_handle_wood", "sb_guard_basic_iron", "sb_blade_sword_iron"],
+	"sword":         ["handle_leather", "guard_cross", "blade_cutlass_iron"],
 	"axe_small":     ["axe_handle_wood", "axe_head_iron"],
 	"spear":         ["spear_handle_wood", "spear_head_iron"],
 	"hammer_double": ["hammer_handle_wood", "hammer_head_iron"],
 	"hunting_bow":   ["bow_hunting", "bowstring_hunter"],
-	"claymore":      ["sb_handle_iron", "sb_guard_cutlass_iron", "sb_blade_sword_iron"],
+	"claymore":      ["handle_iron_pommel", "guard_knuckle", "blade_broadsword_steel"],
 	"axe_double":    ["hammer_handle_iron", "axe_head_gold"],
-	"dagger":        ["sb_handle_wood", "sb_blade_dagger_iron"],
+	"dagger":        ["handle_wire", "blade_smallsword_iron"],
 }
 
 

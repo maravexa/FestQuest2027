@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 2
+schema_version = 3
 id = &"guard_swept"
 display_name = "Swept Hilt"
 component_class = &"guard"
@@ -14,8 +14,8 @@ procedural = &""
 material_maps = {
 "surfaces": {
 "material": {
-"albedo": "#888d94ff",
-"metallic": 1.0,
+"albedo": "#7d8389ff",
+"metallic": 0.8,
 "roughness": 0.4
 }
 }
@@ -31,4 +31,9 @@ balance = 0
 slash_pct = 0
 pierce_pct = 0
 chop_pct = 0
+composition = &""
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
 fit_scale = 1.0

@@ -104,8 +104,9 @@ def box(cx, cy, cz, sx, sy, sz):
     return v, f
 
 
-def cyl(cx, cy, z0, z1, r0, r1, seg=8):
-    """Cylinder/cone along Z from z0(radius r0) to z1(radius r1), capped both ends."""
+def cyl(cx, cy, z0, z1, r0, r1, seg=16):
+    """Cylinder/cone along Z from z0(radius r0) to z1(radius r1), capped both ends.
+    seg defaults to 16 (was 8) so cones/cylinders/discs read smooth, not boxy."""
     v, f = [], []
     for i in range(seg):
         a = 2 * math.pi * i / seg
@@ -125,7 +126,8 @@ def cyl(cx, cy, z0, z1, r0, r1, seg=8):
     return v, f
 
 
-def uv_sphere(cx, cy, cz, r, seg=8, rings=6):
+def uv_sphere(cx, cy, cz, r, seg=12, rings=8):
+    """UV sphere; seg/rings bumped (was 8×6) so pommels read round, not faceted."""
     v, f = [], []
     v.append((cx, cy, cz + r)); top = 0
     for ri in range(1, rings):
@@ -162,13 +164,17 @@ def _merge(parts):
 
 # ── Per-class shape builders ──────────────────────────────────────────────────────────────────────────
 
+# Blade cross-sections give a real cutting EDGE, not a flat slab. 'flat' (single-edged: cutlass/saber/
+# hanger/backsword/falchion) becomes a WEDGE — a flat spine on −X plus a sharp cutting edge tapering to a
+# point at +X. 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH
+# ±X (the broadsword profile the design liked). Both also taper to a point at the tip.
 _PROFILE = {
-    "flat":    [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)],   # rectangle (width×thick)
-    "diamond": [(0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5)],     # rhombus (thrust)
+    "flat":    [(0.5, 0.0), (-0.5, 0.5), (-0.5, -0.5)],               # single-edge wedge (spine at −X)
+    "diamond": [(0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5)],    # double-edge rhombus
 }
 
 
-def build_blade(length, base_w, thick, tip_w, cross, curve, segs=4):
+def build_blade(length, base_w, thick, tip_w, cross, curve, segs=6):
     prof = _PROFILE[cross]
     n = len(prof)
     verts, faces = [], []
@@ -234,7 +240,7 @@ def build_handle(length, grip_r, pommel, pommel_size):
 
 # ── Blender mesh creation + export ────────────────────────────────────────────────────────────────────
 
-def _emit(comp_id, verts, faces, mat_name):
+def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     mesh = bpy.data.meshes.new(comp_id)
     mesh.from_pydata([tuple(c * UNIT_SCALE for c in v) for v in verts], [], list(faces))
@@ -244,9 +250,13 @@ def _emit(comp_id, verts, faces, mat_name):
     mat = bpy.data.materials.new(mat_name)
     mat.diffuse_color = (0.6, 0.62, 0.66, 1.0)
     obj.data.materials.append(mat)
-    # Recalculate outward normals so no face is back-culled in Godot.
     bm = bmesh.new()
     bm.from_mesh(mesh)
+    # Guards get a single-segment edge chamfer so the boxy edges read low-poly realistic.
+    if bevel > 0.0:
+        bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=bevel, offset_type="OFFSET",
+                        segments=1, profile=0.5, affect="EDGES", clamp_overlap=True)
+    # Recalculate outward normals so no face is back-culled in Godot.
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
     bm.free()
@@ -266,7 +276,10 @@ def main():
         _emit(cid, v, f, "Steel")
     for cid, gtype, span, depth, drop in GUARDS:
         v, f = build_guard(gtype, span, depth, drop)
-        _emit(cid, v, f, "Material")
+        # Bevel only the box-built guards (cross/knuckle/swept); the cone guards (shell/cup/bowl/basket)
+        # already read smooth from the seg bump, and beveling a cone's rings explodes the tri count.
+        bev = 0.003 if gtype in ("bar", "bar+knuckle", "bar+arcs") else 0.0
+        _emit(cid, v, f, "Material", bevel=bev)
     for cid, length, grip_r, pommel, psize in HANDLES:
         v, f = build_handle(length, grip_r, pommel, psize)
         _emit(cid, v, f, "Material")

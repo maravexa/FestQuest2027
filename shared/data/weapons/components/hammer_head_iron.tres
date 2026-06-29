@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 2
+schema_version = 3
 id = &"hammer_head_iron"
 display_name = "Iron Hammerhead"
 component_class = &"head"
@@ -23,4 +23,9 @@ balance = 0
 slash_pct = 0
 pierce_pct = 0
 chop_pct = 0
+composition = &""
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
 fit_scale = 1.0
