@@ -165,11 +165,14 @@ def _merge(parts):
 # ── Per-class shape builders ──────────────────────────────────────────────────────────────────────────
 
 # Blade cross-sections give a real cutting EDGE, not a flat slab. 'flat' (single-edged: cutlass/saber/
-# hanger/backsword/falchion) becomes a WEDGE — a flat spine on −X plus a sharp cutting edge tapering to a
-# point at +X. 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH
-# ±X (the broadsword profile the design liked). Both also taper to a point at the tip.
+# hanger/backsword/falchion) becomes a WEDGE — a flat spine plus a sharp cutting edge tapering to a point.
+# The blade centreline curves toward +X (cx = curve·t²), so +X is the CONCAVE (inner) side and −X is the
+# CONVEX (outer) side. A saber/cutlass edge lives on the CONVEX side, so the sharp edge sits at −X and the
+# flat spine at +X (putting the edge at +X gave a "backwards scythe": edge on the inward-curving side).
+# 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH ±X (the
+# broadsword profile the design liked). Both also taper to a point at the tip.
 _PROFILE = {
-    "flat":    [(0.5, 0.0), (-0.5, 0.5), (-0.5, -0.5)],               # single-edge wedge (spine at −X)
+    "flat":    [(-0.5, 0.0), (0.5, 0.5), (0.5, -0.5)],               # single-edge wedge (edge at −X, spine at +X)
     "diamond": [(0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5)],    # double-edge rhombus
 }
 
