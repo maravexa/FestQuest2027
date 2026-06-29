@@ -690,7 +690,7 @@ func _add_spell_row(spell_id: String) -> void:
 
 	# Name
 	var name_label: Label = Label.new()
-	name_label.text = SpellData.get_name(spell_id)
+	name_label.text = SpellData.get_display_name(spell_id)
 	name_label.add_theme_font_size_override("font_size", 34)
 	name_label.add_theme_color_override("font_color", rarity_color)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -918,7 +918,7 @@ func _update_spell_detail(spell_id: String) -> void:
 	var rarity: int = int(spell.get("rarity", ItemDatabase.Rarity.COMMON))
 	var rarity_color: Color = ItemDatabase.get_rarity_color(rarity)
 
-	_detail_name.text = SpellData.get_name(spell_id)
+	_detail_name.text = SpellData.get_display_name(spell_id)
 	_detail_name.add_theme_color_override("font_color", rarity_color)
 	_detail_category.text = "Spell"
 
@@ -1061,10 +1061,10 @@ func _update_loadout_label() -> void:
 	# Equipped spells (hand slots) — shown with their hand so dual-wielding reads clearly.
 	var right_spell: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT)
 	if SpellData.is_spell(right_spell):
-		parts.append("%s (R)" % SpellData.get_name(right_spell))
+		parts.append("%s (R)" % SpellData.get_display_name(right_spell))
 	var left_spell: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT)
 	if SpellData.is_spell(left_spell):
-		parts.append("%s (L)" % SpellData.get_name(left_spell))
+		parts.append("%s (L)" % SpellData.get_display_name(left_spell))
 	_loadout_label.text = "Worn: " + ", ".join(parts) if not parts.is_empty() else "Nothing equipped"
 
 

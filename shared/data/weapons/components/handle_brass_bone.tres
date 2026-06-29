@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 2
+id = &"handle_brass_bone"
+display_name = "Brass & Bone Handle"
+component_class = &"handle"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/handle_brass_bone.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#6e4423ff",
+"metallic": 0.0,
+"roughness": 0.8
+}
+}
+}
+offense = 0
+defense = 0
+speed = 4
+reach = 0
+durability = 10
+crit = 2
+weight = 5
+balance = 8
+slash_pct = 0
+pierce_pct = 0
+chop_pct = 0
+fit_scale = 1.0

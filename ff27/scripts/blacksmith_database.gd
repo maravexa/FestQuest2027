@@ -13,13 +13,10 @@ class_name BlacksmithDatabase
 ##   model_height: float,                                     # whole-assembly fit height
 ## }
 const WEAPON_TEMPLATES: Dictionary = {
-	&"sword": {
-		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard", &"grip"]},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
-	},
-	# Single-Blade: the hand-authored one-handed set (centred-origin handle + basic/cutlas/wide guards +
-	# dagger/knife/sword blades seated onto the guard via per-blade sockets). Its own type so its
-	# coordinate convention never mixes with the split-coords Sword parts above.
+	# Single-Blade: the canonical one-handed type. The hand-authored set (centred-origin handle +
+	# basic/cutlas/wide guards + dagger/knife/sword blades seated onto the guard via per-blade sockets,
+	# each in four tints). Replaced the legacy two-part `sword` type (retired 2026-06-28); its split-coords
+	# parts (sword_handle/guard/blade_*) are deprecated — disassembly now yields the sb_* equivalents.
 	&"single_blade": {
 		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard", &"grip"]},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
@@ -45,14 +42,14 @@ const WEAPON_TEMPLATES: Dictionary = {
 ## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. Only
 ## the fantasy melee/bow weapons break down this round; everything else is non-disassemblable.
 const DISASSEMBLY: Dictionary = {
-	"sword":         ["sword_handle_wood", "sword_guard_standard", "sword_blade_iron"],
+	"sword":         ["sb_handle_wood", "sb_guard_basic_iron", "sb_blade_sword_iron"],
 	"axe_small":     ["axe_handle_wood", "axe_head_iron"],
 	"spear":         ["spear_handle_wood", "spear_head_iron"],
 	"hammer_double": ["hammer_handle_wood", "hammer_head_iron"],
 	"hunting_bow":   ["bow_hunting", "bowstring_hunter"],
-	"claymore":      ["sword_handle_iron", "sword_guard_cutlas", "sword_blade_iron"],
+	"claymore":      ["sb_handle_iron", "sb_guard_cutlass_iron", "sb_blade_sword_iron"],
 	"axe_double":    ["hammer_handle_iron", "axe_head_gold"],
-	"dagger":        ["sword_handle_wood", "sword_blade_iron"],
+	"dagger":        ["sb_handle_wood", "sb_blade_dagger_iron"],
 }
 
 

@@ -69,8 +69,9 @@ static func get_spell(spell_id: String) -> Dictionary:
 	return SPELLS.get(spell_id, {})
 
 
-## Display name (falls back to the raw id).
-static func get_name(spell_id: String) -> String:
+## Display name (falls back to the raw id). NOTE: not `get_name` — that collides with the built-in
+## 0-arg Object.get_name(), which shadows the static and makes `SpellData.get_name(id)` fail at runtime.
+static func get_display_name(spell_id: String) -> String:
 	return String(SPELLS.get(spell_id, {}).get("name", spell_id))
 
 

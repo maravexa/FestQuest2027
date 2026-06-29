@@ -5,20 +5,28 @@
 [resource]
 script = ExtResource("1")
 schema_version = 2
-id = &"sword_handle_wood"
-display_name = "Wooden Handle"
-component_class = &"handle"
-weapon_families = Array[StringName]([&"sword"])
-mesh_path = "res://ff27/assets/gear/components/sword_handle.glb"
+id = &"guard_cross"
+display_name = "Cross Guard"
+component_class = &"guard"
+weapon_families = Array[StringName]([&"single_blade"])
+mesh_path = "res://ff27/assets/gear/components/guard_cross.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#888d94ff",
+"metallic": 1.0,
+"roughness": 0.4
+}
+}
+}
 offense = 0
-defense = 0
+defense = 8
 speed = 0
 reach = 0
-durability = 0
+durability = 8
 crit = 0
-weight = 0
+weight = 5
 balance = 0
 slash_pct = 0
 pierce_pct = 0
