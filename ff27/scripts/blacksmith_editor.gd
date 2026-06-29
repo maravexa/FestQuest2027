@@ -1,17 +1,15 @@
-## BlacksmithEditor — the permutation-driven weapon assembler. Pick a weapon type (sword / axe / spear /
-## hammer / bow), choose one component variety per slot (handle / guard / blade / head / grip / bow /
-## string), preview the assembled weapon live, then SAVE it. It is the weapon analogue of the Clothing
-## Editor: WeaponAssembler builds the preview the SAME way the live player does (WYSIWYG), and the parts
-## reassemble in place (the split kept source coords).
+## BlacksmithEditor — the permutation-driven weapon assembler. Pick a weapon type from the TOP TABS, set
+## one component per class from the BOTTOM COMPONENT BAR (a big 3D-preview button per class with ◀ ▶ arrows
+## to cycle and a click-to-open grid picker), watch the assembled weapon update live in the centre preview,
+## and read the per-component stats + a live windrose of the weapon's totals in the RIGHT panel.
 ##
 ## Two modes (same UI):
 ##   • DEV (crafting_mode = false): every component variety is offered; "Save to Core" writes a
-##     WeaponBlueprint .tres under res://shared/data/weapons/blueprints/ (immediately equippable).
+##     WeaponBlueprint .tres under res://shared/data/weapons/blueprints/. A nudge tool tunes placement.
 ##   • FORGE (crafting_mode = true): only components the player OWNS are offered; "Forge" consumes them
 ##     via BlacksmithManager and grants the weapon; a Disassemble panel breaks owned gear into components.
 ##
-## Opened as a self-freeing CanvasLayer overlay via open_for() (DEV), or embedded into the overworld
-## Blacksmith station / CyberGIRL hub via open_crafting() (FORGE).
+## Opened as a self-freeing CanvasLayer overlay via open_for() (DEV) or open_crafting() (FORGE).
 class_name BlacksmithEditor
 extends Control
 
@@ -29,6 +27,10 @@ const ZOOM_STEP: float = 0.88
 ## "None" sentinel for an unselected optional class.
 const NONE_ID: String = ""
 
+## Windrose axes + per-axis ceilings for the weapon-totals chart (right panel).
+const WR_AXES: Array = ["DMG", "DEF", "REACH", "CRIT", "DURA", "SPD"]
+const WR_MAX: Array = [50.0, 30.0, 20.0, 30.0, 50.0, 24.0]
+
 # ── Mode + working state ───────────────────────────────────────────────────────────────────────────
 var _crafting_mode: bool = false
 var _weapon_type: StringName = &""
@@ -36,7 +38,7 @@ var _weapon_type: StringName = &""
 var _selection: Dictionary = {}
 var _name: String = ""
 
-# ── Preview ────────────────────────────────────────────────────────────────────────────────────────
+# ── Centre preview ─────────────────────────────────────────────────────────────────────────────────
 var _viewport: SubViewport = null
 var _cam: Camera3D = null
 var _world_root: Node3D = null
@@ -46,39 +48,37 @@ var _distance: float = 3.0
 var _focus: Vector3 = Vector3.ZERO
 
 # ── UI refs ──────────────────────────────────────────────────────────────────────────────────────
-var _type_list: ItemList = null
-var _class_box: VBoxContainer = null
-var _class_options: Dictionary = {}   ## class(String) -> OptionButton
-## Parallel to each OptionButton's item index -> component_id(String).
-var _class_ids: Dictionary = {}       ## class(String) -> Array[String]
+var _type_tabs: HBoxContainer = null
+var _type_buttons: Dictionary = {}   ## weapon_type(String) -> Button
+var _bottom_bar: HBoxContainer = null
+## class(String) -> { panel, viewport, world, cam, name_label, ids:Array[String], index:int }
+var _class_widgets: Dictionary = {}
 var _name_input: LineEdit = null
+var _windrose: WindroseChart = null
+var _stats_box: VBoxContainer = null
 var _action_btn: Button = null
 var _disassemble_box: VBoxContainer = null
 var _status: Label = null
 var _building_ui: bool = false
+var _grid_overlay: Control = null    ## active component-picker overlay (DEV/forge), or null
 
-# ── Nudge tool (DEV only): live per-component position / rotation / scale, saved to the .tres ──────
-var _nudge_target: OptionButton = null      ## which selected component the nudge edits
-var _nudge_classes: Array[String] = []      ## parallel to _nudge_target items -> component_class
-var _nudge_spins: Dictionary = {}           ## "pos_x".."rot_z" / "scale" -> SpinBox
-var _nudge_loading: bool = false            ## guards programmatic spin writes from re-applying
+# ── Nudge tool (DEV only) ──────────────────────────────────────────────────────────────────────────
+var _nudge_target: OptionButton = null
+var _nudge_classes: Array[String] = []
+var _nudge_spins: Dictionary = {}
+var _nudge_loading: bool = false
 
 
 # ── Lifecycle ────────────────────────────────────────────────────────────────────────────────────
 
-## Opens the DEV editor as a high CanvasLayer overlay over `host` (host paused), like ClothingEditor.
 static func open_for(host: Node) -> BlacksmithEditor:
 	return _mount(host, false)
 
 
-## Opens the FORGE (player crafting) variant as an overlay over `host` — owned-only components + Forge +
-## Disassemble. Used by the overworld Blacksmith station and the CyberGIRL hub.
 static func open_crafting(host: Node) -> BlacksmithEditor:
 	return _mount(host, true)
 
 
-## Instantiates the editor, sets its mode BEFORE it enters the tree (so _ready builds the right UI), then
-## adds it on a high CanvasLayer over `host`.
 static func _mount(host: Node, crafting: bool) -> BlacksmithEditor:
 	var editor: BlacksmithEditor = (load("res://ff27/scenes/blacksmith_editor.tscn") as PackedScene).instantiate() as BlacksmithEditor
 	editor._crafting_mode = crafting
@@ -97,7 +97,6 @@ func _ready() -> void:
 	_building_ui = false
 	var types: Array[StringName] = BlacksmithDatabase.weapon_types()
 	if not types.is_empty():
-		_type_list.select(0)
 		_select_weapon_type(types[0])
 	if _crafting_mode:
 		_refresh_disassemble_list()
@@ -106,7 +105,10 @@ func _ready() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and (event as InputEventKey).keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
-		_on_close()
+		if _grid_overlay != null:
+			_close_grid_picker()
+		else:
+			_on_close()
 
 
 # ── UI construction ──────────────────────────────────────────────────────────────────────────────
@@ -130,27 +132,42 @@ func _build_ui() -> void:
 	add_child(frame)
 
 	var root := VBoxContainer.new()
-	root.add_theme_constant_override("separation", 8)
+	root.add_theme_constant_override("separation", 6)
 	frame.add_child(root)
 
-	root.add_child(_build_top_bar())
+	# Thin top bar: weapon-type tabs + Close.
+	root.add_child(_build_top_tabs())
 	root.add_child(HSeparator.new())
 
+	# Body: centre preview + right panel.
 	var body := HBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root.add_child(body)
-	body.add_child(_build_left_panel())
 	body.add_child(_build_preview_panel())
-	body.add_child(_build_controls_panel())
+	body.add_child(_build_right_panel())
+
+	# Bottom: the component bar.
+	root.add_child(HSeparator.new())
+	root.add_child(_build_bottom_bar())
 
 
-func _build_top_bar() -> Control:
+## The thin top bar: a tab button per weapon type (left) + the Close button (right).
+func _build_top_tabs() -> Control:
 	var bar := HBoxContainer.new()
-	var title := Label.new()
-	MenuStyle.style_heading(title, "BLACKSMITH" if _crafting_mode else "BLACKSMITH EDITOR", 26)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(title)
+	bar.add_theme_constant_override("separation", 6)
+	_type_tabs = HBoxContainer.new()
+	_type_tabs.add_theme_constant_override("separation", 4)
+	_type_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for t: StringName in BlacksmithDatabase.weapon_types():
+		var btn := Button.new()
+		btn.text = String(t).capitalize()
+		btn.toggle_mode = true
+		MenuStyle.style_menu_button(btn, 15, 120, 34)
+		btn.pressed.connect(_on_type_tab.bind(t))
+		_type_tabs.add_child(btn)
+		_type_buttons[String(t)] = btn
+	bar.add_child(_type_tabs)
 	var close_btn := Button.new()
 	close_btn.text = "Close"
 	MenuStyle.style_back_button(close_btn)
@@ -159,25 +176,10 @@ func _build_top_bar() -> Control:
 	return bar
 
 
-func _build_left_panel() -> Control:
-	var col := VBoxContainer.new()
-	col.custom_minimum_size = Vector2(220, 0)
-	var lbl := Label.new()
-	lbl.text = "Weapon type"
-	col.add_child(lbl)
-	_type_list = ItemList.new()
-	_type_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for t: StringName in BlacksmithDatabase.weapon_types():
-		_type_list.add_item(String(t).capitalize())
-	_type_list.item_selected.connect(_on_type_selected)
-	col.add_child(_type_list)
-	return col
-
-
 func _build_preview_panel() -> Control:
 	var col := VBoxContainer.new()
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	col.size_flags_stretch_ratio = 1.6
+	col.size_flags_stretch_ratio = 1.7
 
 	var frame := PanelContainer.new()
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -196,34 +198,9 @@ func _build_preview_panel() -> Control:
 	_viewport.msaa_3d = Viewport.MSAA_2X
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	svc.add_child(_viewport)
-
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.11, 0.14)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.52, 0.58)
-	env.ambient_light_energy = 1.0
-	we.environment = env
-	_viewport.add_child(we)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
-	key.light_energy = 1.15
-	_viewport.add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
-	fill.light_energy = 0.45
-	_viewport.add_child(fill)
-
-	_cam = Camera3D.new()
-	_cam.fov = 45.0
-	_cam.current = true
-	_viewport.add_child(_cam)
-
-	_world_root = Node3D.new()
-	_world_root.name = "PreviewRoot"
-	_viewport.add_child(_world_root)
+	_populate_world(_viewport)
+	_cam = _viewport.get_node("Cam") as Camera3D
+	_world_root = _viewport.get_node("PreviewRoot") as Node3D
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom"
@@ -234,32 +211,77 @@ func _build_preview_panel() -> Control:
 	return col
 
 
-func _build_controls_panel() -> Control:
+## Fills a SubViewport with the shared lighting rig + a camera ("Cam") + a content root ("PreviewRoot").
+## Reused by the centre preview and every bottom-bar thumbnail.
+func _populate_world(vp: SubViewport) -> void:
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.10, 0.11, 0.14)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.5, 0.52, 0.58)
+	env.ambient_light_energy = 1.0
+	we.environment = env
+	vp.add_child(we)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
+	key.light_energy = 1.15
+	vp.add_child(key)
+	var fill := DirectionalLight3D.new()
+	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
+	fill.light_energy = 0.45
+	vp.add_child(fill)
+	var cam := Camera3D.new()
+	cam.name = "Cam"
+	cam.fov = 45.0
+	cam.current = true
+	vp.add_child(cam)
+	var content := Node3D.new()
+	content.name = "PreviewRoot"
+	vp.add_child(content)
+
+
+## The right panel: Weapon name → windrose (weapon totals) → per-component stat tables → nudge → Save.
+func _build_right_panel() -> Control:
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(300, 0)
+	scroll.custom_minimum_size = Vector2(320, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
 	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(col)
 
-	var comp_lbl := Label.new()
-	comp_lbl.text = "Components"
-	col.add_child(comp_lbl)
-	_class_box = VBoxContainer.new()
-	_class_box.add_theme_constant_override("separation", 6)
-	col.add_child(_class_box)
-
-	col.add_child(HSeparator.new())
-
+	# Weapon name (top of the panel).
 	if not _crafting_mode:
 		var name_lbl := Label.new()
 		name_lbl.text = "Weapon name"
 		col.add_child(name_lbl)
 		_name_input = LineEdit.new()
 		_name_input.placeholder_text = "My Sword"
-		_name_input.text_changed.connect(func(t: String) -> void: _name = t)
+		_name_input.text_changed.connect(func(t: String) -> void:
+			_name = t)
 		col.add_child(_name_input)
+	else:
+		var heading := Label.new()
+		MenuStyle.style_heading(heading, "FORGE", 22)
+		col.add_child(heading)
+
+	# Windrose of the weapon's total stats.
+	var wr_lbl := Label.new()
+	wr_lbl.text = "Weapon balance"
+	col.add_child(wr_lbl)
+	_windrose = WindroseChart.new()
+	_windrose.custom_minimum_size = Vector2(0, 230)
+	col.add_child(_windrose)
+
+	col.add_child(HSeparator.new())
+
+	# Per-component stat tables (filled per selection).
+	_stats_box = VBoxContainer.new()
+	_stats_box.add_theme_constant_override("separation", 8)
+	col.add_child(_stats_box)
+
+	col.add_child(HSeparator.new())
 
 	_action_btn = Button.new()
 	_action_btn.text = "Forge Weapon" if _crafting_mode else "Save to Core"
@@ -285,19 +307,392 @@ func _build_controls_panel() -> Control:
 	return scroll
 
 
+## The bottom component bar — one big 3D-preview button per class is built per weapon type in
+## _select_weapon_type(); this just creates the host row.
+func _build_bottom_bar() -> Control:
+	_bottom_bar = HBoxContainer.new()
+	_bottom_bar.add_theme_constant_override("separation", 18)
+	_bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_bar.custom_minimum_size = Vector2(0, 150)
+	return _bottom_bar
+
+
+# ── Weapon-type selection ──────────────────────────────────────────────────────────────────────────
+
+func _on_type_tab(weapon_type: StringName) -> void:
+	_select_weapon_type(weapon_type)
+
+
+## Rebuilds the bottom component bar for `weapon_type`, seeds a default selection, then refreshes views.
+func _select_weapon_type(weapon_type: StringName) -> void:
+	_weapon_type = weapon_type
+	_selection.clear()
+	# Toggle the matching tab.
+	for k: Variant in _type_buttons:
+		(_type_buttons[k] as Button).button_pressed = (String(k) == String(weapon_type))
+
+	# Rebuild the bottom-bar widgets.
+	for child: Node in _bottom_bar.get_children():
+		child.queue_free()
+	_class_widgets.clear()
+	for cls: StringName in BlacksmithDatabase.classes_for(weapon_type):
+		_build_class_widget(weapon_type, cls)
+
+	_refresh_views()
+	_refresh_nudge_targets()
+
+
+## Builds one bottom-bar class widget: ◀ [big 3D-preview panel + name] ▶, with its option list + default.
+func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
+	var required: bool = BlacksmithDatabase.is_required(weapon_type, cls)
+	var ids: Array[String] = []
+	if not required:
+		ids.append(NONE_ID)
+	for comp: WeaponComponent in WeaponComponentRegistry.by_class(cls, weapon_type):
+		if _crafting_mode and not _owns_component(comp.id):
+			continue
+		ids.append(String(comp.id))
+
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 4)
+
+	var left := Button.new()
+	left.text = "◀"
+	MenuStyle.style_menu_button(left, 16, 30, 30)
+	left.pressed.connect(_cycle_class.bind(cls, -1))
+	row.add_child(left)
+
+	# The big preview "button" (a clickable panel: 3D thumbnail + class/name label).
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(132, 150)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.gui_input.connect(_on_class_panel_input.bind(cls))
+	var pcol := VBoxContainer.new()
+	pcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(pcol)
+	var cls_lbl := Label.new()
+	cls_lbl.text = String(cls).capitalize() + ("" if required else " (opt)")
+	cls_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cls_lbl.add_theme_font_size_override("font_size", 12)
+	cls_lbl.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	cls_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pcol.add_child(cls_lbl)
+
+	var thumb_svc := SubViewportContainer.new()
+	thumb_svc.stretch = true
+	thumb_svc.custom_minimum_size = Vector2(118, 100)
+	thumb_svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pcol.add_child(thumb_svc)
+	var thumb_vp := SubViewport.new()
+	thumb_vp.own_world_3d = true
+	thumb_vp.transparent_bg = true
+	thumb_vp.msaa_3d = Viewport.MSAA_2X
+	thumb_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	thumb_svc.add_child(thumb_vp)
+	_populate_world(thumb_vp)
+
+	var name_lbl := Label.new()
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_lbl.add_theme_font_size_override("font_size", 12)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pcol.add_child(name_lbl)
+	row.add_child(panel)
+
+	var right := Button.new()
+	right.text = "▶"
+	MenuStyle.style_menu_button(right, 16, 30, 30)
+	right.pressed.connect(_cycle_class.bind(cls, 1))
+	row.add_child(right)
+
+	_bottom_bar.add_child(row)
+
+	# Default selection: first real component (index after the optional leading None).
+	var default_index: int = 0
+	if not required and ids.size() > 1:
+		default_index = 1
+	_class_widgets[String(cls)] = {
+		"viewport": thumb_vp,
+		"world": thumb_vp.get_node("PreviewRoot") as Node3D,
+		"cam": thumb_vp.get_node("Cam") as Camera3D,
+		"name_label": name_lbl,
+		"ids": ids,
+		"index": default_index,
+	}
+	_selection[String(cls)] = ids[default_index] if not ids.is_empty() else NONE_ID
+
+
+func _cycle_class(cls: StringName, dir: int) -> void:
+	var w: Dictionary = _class_widgets.get(String(cls), {})
+	var ids: Array = w.get("ids", [])
+	if ids.is_empty():
+		return
+	var idx: int = (int(w["index"]) + dir + ids.size()) % ids.size()
+	_set_class_index(cls, idx)
+
+
+func _set_class_index(cls: StringName, idx: int) -> void:
+	var w: Dictionary = _class_widgets.get(String(cls), {})
+	var ids: Array = w.get("ids", [])
+	if ids.is_empty() or idx < 0 or idx >= ids.size():
+		return
+	w["index"] = idx
+	_selection[String(cls)] = str(ids[idx])
+	_refresh_views()
+	_refresh_nudge_targets()
+
+
+func _on_class_panel_input(event: InputEvent, cls: StringName) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_open_grid_picker(cls)
+
+
+# ── Grid picker (click a big button → choose from a grid) ──────────────────────────────────────────
+
+func _open_grid_picker(cls: StringName) -> void:
+	_close_grid_picker()
+	var w: Dictionary = _class_widgets.get(String(cls), {})
+	var ids: Array = w.get("ids", [])
+	if ids.is_empty():
+		return
+
+	var overlay := Control.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.02, 0.04, 0.7)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed:
+			_close_grid_picker())
+	overlay.add_child(dim)
+
+	var frame := PanelContainer.new()
+	frame.set_anchors_preset(Control.PRESET_CENTER)
+	frame.custom_minimum_size = Vector2(620, 460)
+	MenuStyle.apply_popup_panel(frame)
+	overlay.add_child(frame)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 8)
+	frame.add_child(vb)
+	var title := Label.new()
+	MenuStyle.style_heading(title, "Choose %s" % String(cls).capitalize(), 20)
+	vb.add_child(title)
+
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.custom_minimum_size = Vector2(0, 380)
+	vb.add_child(scroll)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(grid)
+
+	for i: int in range(ids.size()):
+		var id: String = str(ids[i])
+		var cell := Button.new()
+		cell.custom_minimum_size = Vector2(140, 52)
+		cell.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if id == NONE_ID:
+			cell.text = "— None —"
+		else:
+			var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+			cell.text = comp.display_name if comp != null else id
+			if comp != null:
+				cell.add_theme_color_override("font_color", _component_swatch(comp))
+		cell.pressed.connect(func() -> void:
+			_set_class_index(cls, i)
+			_close_grid_picker())
+		grid.add_child(cell)
+
+	add_child(overlay)
+	_grid_overlay = overlay
+
+
+func _close_grid_picker() -> void:
+	if _grid_overlay != null:
+		_grid_overlay.queue_free()
+		_grid_overlay = null
+
+
+## A representative colour for a component (its first dye surface's albedo), for the grid label tint.
+func _component_swatch(comp: WeaponComponent) -> Color:
+	var surfaces: Dictionary = comp.material_maps.get("surfaces", {})
+	for k: Variant in surfaces:
+		var albedo: String = str((surfaces[k] as Dictionary).get("albedo", ""))
+		if albedo != "":
+			return Color.html(albedo)
+	return Color(0.85, 0.85, 0.9)
+
+
+# ── Refresh: preview + thumbnails + stats + windrose + action enable ───────────────────────────────
+
+func _refresh_views() -> void:
+	_build_preview()
+	_update_thumbnails()
+	_update_stats_panel()
+	_update_windrose()
+	_update_action_enabled()
+
+
+func _update_thumbnails() -> void:
+	for key: Variant in _class_widgets:
+		var cls := StringName(key)
+		var w: Dictionary = _class_widgets[key]
+		var world: Node3D = w["world"]
+		if world == null:
+			continue
+		for child: Node in world.get_children():
+			child.queue_free()
+		var name_lbl: Label = w["name_label"]
+		var id: String = str(_selection.get(String(cls), NONE_ID))
+		if id == NONE_ID:
+			name_lbl.text = "None"
+			continue
+		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+		name_lbl.text = comp.display_name if comp != null else id
+		var root: Node3D = _single_component_root(cls, id)
+		if root != null:
+			world.add_child(root)
+			_frame_thumb(w, root)
+
+
+## Builds a Node3D holding just one component (via the assembler, so it dyes/seats exactly as in a weapon).
+func _single_component_root(cls: StringName, id: String) -> Node3D:
+	var bp := WeaponBlueprint.new()
+	bp.weapon_type = _weapon_type
+	bp.components = {String(cls): id}
+	return WeaponAssembler.assemble(bp)
+
+
+func _frame_thumb(w: Dictionary, root: Node3D) -> void:
+	var cam: Camera3D = w["cam"]
+	if cam == null:
+		return
+	var aabb: AABB = GlbLibrary.merged_aabb(root)
+	var center: Vector3 = aabb.get_center()
+	var dist: float = maxf(0.3, aabb.size.length() * 1.7)
+	var basis: Basis = Basis.from_euler(Vector3(-0.25, 0.7, 0.0))
+	cam.position = center + basis * Vector3(0.0, 0.0, dist)
+	cam.look_at(center, Vector3.UP)
+	cam.near = maxf(0.01, dist * 0.01)
+	cam.far = dist * 4.0 + 50.0
+
+
+# ── Stats panel + windrose ─────────────────────────────────────────────────────────────────────────
+
+func _update_stats_panel() -> void:
+	if _stats_box == null:
+		return
+	for child: Node in _stats_box.get_children():
+		child.queue_free()
+	for cls: StringName in BlacksmithDatabase.classes_for(_weapon_type):
+		var id: String = str(_selection.get(String(cls), NONE_ID))
+		if id == NONE_ID:
+			continue
+		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+		if comp == null:
+			continue
+		var title := Label.new()
+		title.text = "%s — %s" % [String(cls).capitalize(), comp.display_name]
+		title.add_theme_font_size_override("font_size", 15)
+		title.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42))
+		_stats_box.add_child(title)
+		for r: Array in _component_stat_lines(comp):
+			_stats_box.add_child(_stat_row(str(r[0]), str(r[1])))
+		var note: String = comp.composition_note()
+		if note != "":
+			var nl := Label.new()
+			nl.text = "● " + note
+			nl.add_theme_font_size_override("font_size", 12)
+			nl.add_theme_color_override("font_color", Color(0.55, 0.85, 0.95))
+			_stats_box.add_child(nl)
+
+
+func _stat_row(label: String, value: String) -> Control:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = label
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 13)
+	l.add_theme_color_override("font_color", Color(0.7, 0.72, 0.78))
+	row.add_child(l)
+	var v := Label.new()
+	v.text = value
+	v.add_theme_font_size_override("font_size", 13)
+	row.add_child(v)
+	return row
+
+
+## The display stat rows for a component, by class.
+func _component_stat_lines(comp: WeaponComponent) -> Array:
+	match comp.component_class:
+		&"blade":
+			return [
+				["Damage", "%d" % int(round(comp.effective_offense()))],
+				["Reach", str(comp.reach)],
+				["Crit", str(comp.effective_crit())],
+				["Durability", str(comp.durability)],
+				["Weight", str(comp.weight)],
+				["Edge (S/P/C)", "%d / %d / %d" % [comp.slash_pct, comp.pierce_pct, comp.chop_pct]],
+			]
+		&"guard":
+			var rows: Array = [["Defense", str(comp.defense)], ["Durability", str(comp.durability)],
+				["Weight", str(comp.weight)]]
+			if comp.speed != 0:
+				rows.append(["Speed", str(comp.speed)])
+			return rows
+		&"handle":
+			return [
+				["Speed", str(comp.speed)], ["Durability", str(comp.durability)],
+				["Crit", str(comp.crit)], ["Balance", str(comp.balance)], ["Weight", str(comp.weight)],
+			]
+		_:
+			return [["Offense", str(comp.offense)], ["Durability", str(comp.durability)]]
+
+
+## Sums the selected components into the windrose axes (offense scaled by composition dmg_mult).
+func _update_windrose() -> void:
+	if _windrose == null:
+		return
+	var dmg: float = 0.0
+	var deff: int = 0
+	var spd: int = 0
+	var reach: int = 0
+	var crit: int = 0
+	var dur: int = 0
+	for cls: StringName in BlacksmithDatabase.classes_for(_weapon_type):
+		var id: String = str(_selection.get(String(cls), NONE_ID))
+		if id == NONE_ID:
+			continue
+		var c: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+		if c == null:
+			continue
+		dmg += c.effective_offense()
+		deff += c.defense
+		spd += c.speed
+		reach += c.reach
+		crit += c.effective_crit()
+		dur += c.durability
+	var speed_axis: float = maxf(0.0, 24.0 + float(spd))   # base 24, blade penalties cut into it
+	var values: Array = [dmg, float(deff), float(reach), float(crit), float(dur), speed_axis]
+	_windrose.set_axes_series(WR_AXES,
+		[{"label": "Weapon", "color": Color(0.92, 0.74, 0.34), "values": values}],
+		{"axis_max": WR_MAX})
+
+
 # ── Nudge tool (DEV): live position / rotation / scale per selected component, saved to its .tres ────
 
-## Builds the nudge panel: a target picker (which selected component) + Pos/Rot/Scale spinboxes + a
-## "Save Component to Core" button. Edits the component's `socket` (Transform3D) and `fit_scale` live in
-## the preview; Save writes the component .tres so the alignment sticks (the register script's bulk
-## defaults; re-running it overwrites nudges, so nudge is the last authoring step).
 func _build_nudge_panel(col: VBoxContainer) -> void:
 	col.add_child(HSeparator.new())
 	var lbl := Label.new()
 	lbl.text = "Adjust component (nudge)"
 	col.add_child(lbl)
 	_nudge_target = OptionButton.new()
-	_nudge_target.item_selected.connect(func(_i: int) -> void: _load_nudge())
+	_nudge_target.item_selected.connect(func(_i: int) -> void:
+		_load_nudge())
 	col.add_child(_nudge_target)
 	col.add_child(_make_nudge_row("Pos", "pos", -3.0, 3.0, 0.01))
 	col.add_child(_make_nudge_row("Rot°", "rot", -180.0, 180.0, 5.0))
@@ -337,13 +732,12 @@ func _make_nudge_spin(key: String, min_v: float, max_v: float, step: float) -> S
 	s.max_value = max_v
 	s.step = step
 	s.custom_minimum_size = Vector2(66, 0)
-	s.value_changed.connect(func(_v: float) -> void: _on_nudge_changed())
+	s.value_changed.connect(func(_v: float) -> void:
+		_on_nudge_changed())
 	_nudge_spins[key] = s
 	return s
 
 
-## Rebuilds the target dropdown from the current selection's MESH components (the procedural grip has no
-## socket, so it is skipped), preserving the prior pick, then loads its values into the spinboxes.
 func _refresh_nudge_targets() -> void:
 	if _nudge_target == null:
 		return
@@ -369,8 +763,6 @@ func _refresh_nudge_targets() -> void:
 	_load_nudge()
 
 
-## The WeaponComponent the nudge currently targets (the registry's live instance, so edits show in the
-## preview immediately), or null.
 func _selected_nudge_component() -> WeaponComponent:
 	if _nudge_target == null:
 		return null
@@ -400,7 +792,6 @@ func _load_nudge() -> void:
 	_nudge_loading = false
 
 
-## Applies the spinbox values to the targeted component's socket + fit_scale and rebuilds the preview.
 func _on_nudge_changed() -> void:
 	if _nudge_loading or _building_ui:
 		return
@@ -415,6 +806,7 @@ func _on_nudge_changed() -> void:
 	comp.socket = Transform3D(Basis.from_euler(rot), pos)
 	comp.fit_scale = float(_nudge_spins["scale"].value)
 	_build_preview()
+	_update_thumbnails()
 
 
 func _on_nudge_save() -> void:
@@ -429,95 +821,18 @@ func _on_nudge_save() -> void:
 		push_warning("BlacksmithEditor: component save failed (error %d) for %s" % [err, comp.id])
 		return
 	WeaponComponentRegistry.reload()
-	_build_preview()
+	_refresh_views()
 	_set_status("Saved component '%s' → %s" % [comp.display_name, path.get_file()], true)
 
 
 func _on_nudge_reset() -> void:
 	WeaponComponentRegistry.reload()
-	_build_preview()
+	_refresh_views()
 	_load_nudge()
 	_set_status("Reloaded components from disk (nudges discarded).", true)
 
 
-# ── Weapon-type + component selection ──────────────────────────────────────────────────────────────
-
-func _on_type_selected(index: int) -> void:
-	var types: Array[StringName] = BlacksmithDatabase.weapon_types()
-	if index >= 0 and index < types.size():
-		_select_weapon_type(types[index])
-
-
-## Rebuilds the per-class variety pickers for `weapon_type` and seeds a default selection, then previews.
-func _select_weapon_type(weapon_type: StringName) -> void:
-	_weapon_type = weapon_type
-	_selection.clear()
-	for child: Node in _class_box.get_children():
-		child.queue_free()
-	_class_options.clear()
-	_class_ids.clear()
-
-	for cls: StringName in BlacksmithDatabase.classes_for(weapon_type):
-		_build_class_row(weapon_type, cls)
-
-	_build_preview()
-	_update_action_enabled()
-	_refresh_nudge_targets()
-
-
-func _build_class_row(weapon_type: StringName, cls: StringName) -> void:
-	var row := VBoxContainer.new()
-	var required: bool = BlacksmithDatabase.is_required(weapon_type, cls)
-	var lbl := Label.new()
-	lbl.text = "%s%s" % [String(cls).capitalize(), "" if required else " (optional)"]
-	lbl.add_theme_font_size_override("font_size", 13)
-	row.add_child(lbl)
-
-	var opt := OptionButton.new()
-	var ids: Array[String] = []
-	# Optional classes can be left out.
-	if not required:
-		opt.add_item("None")
-		ids.append(NONE_ID)
-	for comp: WeaponComponent in WeaponComponentRegistry.by_class(cls, weapon_type):
-		if _crafting_mode and not _owns_component(comp.id):
-			continue  # forge: offer only owned components.
-		opt.add_item(comp.display_name)
-		ids.append(String(comp.id))
-
-	# Real (non-None) component count: total minus the leading "None" entry on optional classes.
-	var real_count: int = ids.size() - (0 if required else 1)
-	if real_count <= 0 and required:
-		# A required class with nothing available (forge with no owned parts) — show a disabled marker.
-		opt.add_item("(none owned)")
-		opt.disabled = true
-		ids.append(NONE_ID)
-
-	# Default: first real component (skip the leading "None" entry on optional classes). The grip is the
-	# exception — it defaults to None (the player adds a grip deliberately, per-weapon) rather than auto-
-	# selecting the first grip variety.
-	var default_index: int = 0
-	if not required and real_count > 0 and cls != &"grip":
-		default_index = 1
-	opt.select(default_index)
-	_selection[String(cls)] = ids[default_index]
-	opt.item_selected.connect(_on_class_changed.bind(String(cls)))
-	_class_options[String(cls)] = opt
-	_class_ids[String(cls)] = ids
-	row.add_child(opt)
-	_class_box.add_child(row)
-
-
-func _on_class_changed(index: int, cls: String) -> void:
-	var ids: Array = _class_ids.get(cls, [])
-	if index >= 0 and index < ids.size():
-		_selection[cls] = ids[index]
-	_build_preview()
-	_update_action_enabled()
-	_refresh_nudge_targets()
-
-
-# ── Preview ────────────────────────────────────────────────────────────────────────────────────────
+# ── Centre preview ─────────────────────────────────────────────────────────────────────────────────
 
 func _build_preview() -> void:
 	if _world_root == null:
@@ -594,7 +909,6 @@ func _on_action() -> void:
 		_save_core()
 
 
-## True when every required class has a real component chosen (so the weapon can be built).
 func _selection_complete() -> bool:
 	for cls: StringName in BlacksmithDatabase.classes_for(_weapon_type):
 		if BlacksmithDatabase.is_required(_weapon_type, cls):
