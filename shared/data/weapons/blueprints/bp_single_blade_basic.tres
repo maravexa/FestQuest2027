@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="WeaponBlueprint" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_blueprint.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"bp_single_blade_basic"
+display_name = "Single-Blade Sword"
+weapon_type = &"single_blade"
+slot = 0
+attach = &"RightHand"
+components = {
+"handle": "sb_handle_iron",
+"guard": "sb_guard_basic_iron",
+"blade": "sb_blade_sword_iron"
+}
+model_height = 0.8
+model_pos = Vector3(0, 0, 0)
+model_scale = 1.0
+attack_bonus = 0
+defense_bonus = 0

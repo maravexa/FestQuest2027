@@ -965,13 +965,15 @@ func _start_mantle_if_possible() -> bool:
 		return false
 	var fwd: Vector3 = Vector3(sin(player_model.rotation.y), 0.0, cos(player_model.rotation.y))
 	var feet_y: float = global_position.y - PLAYER_FOOT_OFFSET
-	# 1) A wall directly ahead at chest height.
-	var chest: Vector3 = global_position + Vector3(0.0, 0.2, 0.0)
-	if space.intersect_ray(_ray(chest, chest + fwd * MANTLE_REACH)).is_empty():
+	# 1) A wall/obstacle ahead — probed near SHIN height so even a low (waist-high) ledge is caught.
+	# (Chest height would miss anything shorter than the player's chest, i.e. most vaultable ledges.)
+	var shin: Vector3 = Vector3(global_position.x, feet_y + 0.35, global_position.z)
+	if space.intersect_ray(_ray(shin, shin + fwd * MANTLE_REACH)).is_empty():
 		return false
-	# 2) A ledge surface above-and-ahead, found by casting straight down from above the lip.
+	# 2) The ledge top ahead, found by casting straight down from above the lip through to the feet, so
+	# the whole MANTLE_MIN..MAX climb band is covered.
 	var probe: Vector3 = global_position + fwd * MANTLE_REACH + Vector3(0.0, MANTLE_MAX_HEIGHT + 0.3, 0.0)
-	var ledge: Dictionary = space.intersect_ray(_ray(probe, probe + Vector3(0.0, -(MANTLE_MAX_HEIGHT + 0.6), 0.0)))
+	var ledge: Dictionary = space.intersect_ray(_ray(probe, Vector3(probe.x, feet_y - 0.1, probe.z)))
 	if ledge.is_empty():
 		return false
 	var top: Vector3 = ledge["position"]

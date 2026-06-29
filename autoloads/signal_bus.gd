@@ -71,3 +71,9 @@ signal open_script_forge_requested
 ## overworld. Emitted by the Blacksmith station terminal + the Dev Menu; the overworld controller listens.
 @warning_ignore("unused_signal")
 signal open_blacksmith_requested
+
+# ── Weapons vendor ───────────────────────────────────────────────────────────
+## Request to open the dockside weapons vendor (buy random single-blade weapon permutations for Credits).
+## Emitted by the WeaponsVendorStation terminal; the overworld controller listens.
+@warning_ignore("unused_signal")
+signal open_weapons_vendor_requested

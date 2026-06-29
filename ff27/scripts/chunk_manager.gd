@@ -811,6 +811,10 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+		# Join the damageable layer so a sword swing / spell can chop it (WorldHarvest drives the damage
+		# from the attacker — these scattered plants have no apply_damage seam of their own).
+		if inst is CollisionObject3D:
+			(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
 	var yield_override: String = String(entry.get("yield_item", ""))
 	if yield_override != "":
 		inst.set_meta(SceneAssetRegistry.YIELD_ITEM_META, yield_override)

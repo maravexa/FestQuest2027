@@ -16,13 +16,30 @@ extends Node3D
 ##     back to the generic ATTACK when a rig lacks the specific clip.
 ##
 ## Hit detection: during the ACTIVE window a sphere is swept in front of the player and queried against
-## the DAMAGEABLE physics layer. Anything with an `apply_damage(amount, source)` method takes the
-## swing's damage once per swing. Weapons have no damage data yet, so every weapon deals a flat base.
+## the DAMAGEABLE physics layer. Each hit is routed to one of three damage buckets: enemy (combat
+## damage from weapon offense, 18–36 scale), wood harvestable (chop_power formula), or other-material
+## harvestable (flat _damage, unchanged). See _do_hit_scan() for the routing logic.
 
-# --- Damage (flat for now; weapon stats are stubbed in WeaponBlueprint) ---
+# --- Damage constants ---
+## FIST_BASE_DAMAGE is intentionally low (3) against the 18–36 weapon offense scale.
+## It can be raised (~10) later if unarmed should stay viable; keep it here as a tuning knob.
 const FIST_BASE_DAMAGE: int = 3
 const WEAPON_BASE_DAMAGE: int = 5
 const CHARGED_MULT: float = 2.0
+
+# --- Weapon-stats combat gate (Phase 1E) ---
+## Flip to false to restore flat WEAPON_BASE_DAMAGE combat (regression safety).
+const WEAPON_STATS_COMBAT: bool = true
+
+# --- Weapon-stats harvest gate (Phase 1D — activated in Phase 1E) ---
+## true = chop-power-scaled wood harvest (baseline). false = flat WEAPON_BASE_DAMAGE fallback.
+const WEAPON_STATS_HARVEST: bool = true
+## Reference chop_power that maps to a 1.0× multiplier (Cutlass+Basic+Leather baseline).
+const CHOP_REFERENCE: float = 11.2
+## Minimum harvest multiplier (prevents zero-damage chops even with a pierce-only blade).
+const WOOD_CHOP_FLOOR: float = 0.1
+## Maximum harvest multiplier (caps burst-chopping from very high chop_power weapons).
+const WOOD_CHOP_CEILING: float = 1.8
 ## Sword combo: the third hit (C) is a finisher — it hits harder and commits to a longer recovery,
 ## so a full A→B→C chain reads as building to a heavier blow.
 const SWORD_FINISHER_DMG_MULT: float = 1.6
@@ -179,6 +196,25 @@ func tick(delta: float) -> void:
 		_start_swing(kind == KIND_CHARGED)
 
 
+## Returns the per-swing base attack value from the equipped weapon's offense stat (Phase 1E).
+## Falls back to the flat constant when the gate is off, no weapon is equipped, or the blueprint
+## has no offense data yet. CHARGED_MULT / SWORD_FINISHER_DMG_MULT are applied on top by callers.
+func _base_attack_damage() -> int:
+	if WEAPON_STATS_COMBAT and _is_weapon_equipped():
+		var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+		if weapon_id == "":
+			weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+		if weapon_id != "":
+			var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
+			if bp != null:
+				var off: int = int(bp.get_stats().get("offense", 0))
+				if off > 0:
+					return off
+	if not _is_weapon_equipped():
+		return FIST_BASE_DAMAGE
+	return WEAPON_BASE_DAMAGE
+
+
 func _start_swing(charged: bool) -> void:
 	# Spend stamina up front (strong attacks cost more); a dry pool skips the swing entirely.
 	if not PlayerVitals.spend_stamina(STAMINA_COST_CHARGED if charged else STAMINA_COST_FAST):
@@ -189,8 +225,10 @@ func _start_swing(charged: bool) -> void:
 	var anim: StringName = &""
 	if charged:
 		_move = CHARGED_MOVE
-		var base: int = WEAPON_BASE_DAMAGE if weapon else FIST_BASE_DAMAGE
+		var base: int = _base_attack_damage()
 		_damage = int(round(float(base) * CHARGED_MULT))
+		push_warning("[WEAPON] swing base=%d charged=true finisher=false combat_damage=%d" \
+			% [base, _damage])
 		if weapon:
 			anim = HumanoidClipMap.ATTACK            # committed slash
 		else:
@@ -207,6 +245,8 @@ func _start_swing(charged: bool) -> void:
 		else:
 			_move = FAST_MOVE
 			_damage = FIST_BASE_DAMAGE
+			push_warning("[WEAPON] swing base=%d charged=false finisher=false combat_damage=%d" \
+				% [FIST_BASE_DAMAGE, FIST_BASE_DAMAGE])
 			anim = HumanoidClipMap.PUNCH_JAB if _fist_step == 0 else HumanoidClipMap.PUNCH_CROSS
 			_fist_step = 1 - _fist_step
 	if _animator != null and anim != &"":
@@ -241,7 +281,11 @@ func _next_sword_combo() -> StringName:
 		"reach": FAST_MOVE["reach"],
 		"radius": FAST_MOVE["radius"],
 	}
-	_damage = int(round(float(WEAPON_BASE_DAMAGE) * dmg_mult))
+	var base: int = _base_attack_damage()
+	_damage = int(round(float(base) * dmg_mult))
+	var is_fin: bool = (dmg_mult == SWORD_FINISHER_DMG_MULT)
+	push_warning("[WEAPON] swing base=%d charged=false finisher=%s combat_damage=%d" \
+		% [base, str(is_fin), _damage])
 	return anim
 
 
@@ -268,7 +312,13 @@ func _total_time() -> float:
 	return _move["startup"] + _move["active"] + _move["recovery"]
 
 
-## Sweeps the hit-sphere in front of the player and damages any new damageable it overlaps.
+## Sweeps the hit-sphere in front of the player and routes each hit to the correct damage bucket:
+##   • Enemy/combatant (apply_damage, not a HarvestableStructure) → combat_damage (offense-scaled).
+##   • WOOD harvestable (TreeHarvestable/BushHarvestable via apply_damage, OR scattered wood via
+##     WorldHarvest.chop) → harvest_amount (chop_power formula, Phase 1D).
+##   • Other-material harvestable (stone/rock/ore via either path) → flat _damage, unchanged.
+## The three buckets are DECOUPLED: offense never leaks into the wood path, preserving the
+## falchion>cutlass>rapier chop gradient from Phase 1D.
 func _do_hit_scan() -> void:
 	if _body == null or _model == null:
 		return
@@ -286,6 +336,26 @@ func _do_hit_scan() -> void:
 	params.collision_mask = DAMAGEABLE_MASK
 	params.collide_with_bodies = true
 	params.collide_with_areas = false
+
+	# Pre-compute the two harvest amounts once per hit-scan call (both independent of combat_damage):
+	#   harvest_amount — chop_power formula (wood bucket only, Phase 1D).
+	#   flat_hit_damage — the pre-Phase-1E flat constant (stone/other bucket stays bad at mining).
+	# combat_damage (_damage) is already stored from _start_swing / _next_sword_combo.
+	var flat_hit_damage: int = WEAPON_BASE_DAMAGE if _is_weapon_equipped() else FIST_BASE_DAMAGE
+	var harvest_amount: int = flat_hit_damage
+	if WEAPON_STATS_HARVEST:
+		var harvest_weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+		if harvest_weapon_id == "":
+			harvest_weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+		if harvest_weapon_id != "":
+			var harvest_bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(harvest_weapon_id))
+			if harvest_bp != null:
+				var harvest_stats: Dictionary = harvest_bp.get_stats()
+				var chop_power: float = harvest_stats.get("chop_power", 0.0)
+				if chop_power > 0.0:
+					var mult: float = clampf(chop_power / CHOP_REFERENCE, WOOD_CHOP_FLOOR, WOOD_CHOP_CEILING)
+					harvest_amount = maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * mult))
+
 	for hit: Dictionary in space.intersect_shape(params, 8):
 		var col: Object = hit.get("collider")
 		if col == null or not is_instance_valid(col):
@@ -295,7 +365,35 @@ func _do_hit_scan() -> void:
 			continue
 		if col.has_method("apply_damage"):
 			_hit_this_swing[id] = true
-			col.apply_damage(_damage, _body)
+			if col is HarvestableStructure:
+				# Scripted harvestable (TreeHarvestable, BushHarvestable, RockHarvestable, OreVeinHarvestable).
+				# Classify by HARVEST_KIND_META: wood → harvest_amount; stone/other → flat_hit_damage.
+				var hs_kind: StringName = StringName((col as Node3D).get_meta(
+						SceneAssetRegistry.HARVEST_KIND_META, &""))
+				if hs_kind == SceneAssetRegistry.HARVEST_WOOD:
+					# WOOD bucket: chop_power formula, NOT combat_damage.
+					push_warning("[HARVEST] wood path (scripted) amount=%d" % harvest_amount)
+					col.apply_damage(harvest_amount, _body)
+				else:
+					# STONE/other bucket: flat constant unchanged (sword stays bad at mining).
+					col.apply_damage(flat_hit_damage, _body)
+			else:
+				# ENEMY bucket: offense-scaled combat_damage. (_damage was set from _base_attack_damage()
+				# in _start_swing / _next_sword_combo, so it already carries offense when the gate is on.)
+				col.apply_damage(_damage, _body)
+		elif WorldHarvest.is_harvestable(col):
+			# Path A scattered nodes (plain GLBs — no apply_damage seam). HARVEST_KIND_META is
+			# stamped at spawn by ChunkManager/WorldBuilder (chunk_manager.gd:813, world_builder.gd:928).
+			_hit_this_swing[id] = true
+			var wa_kind: StringName = StringName((col as Node3D).get_meta(
+					SceneAssetRegistry.HARVEST_KIND_META, &""))
+			if wa_kind == SceneAssetRegistry.HARVEST_WOOD:
+				# WOOD bucket: chop_power formula.
+				push_warning("[HARVEST] wood path (scattered) amount=%d" % harvest_amount)
+				WorldHarvest.chop(col as Node3D, harvest_amount, _body)
+			else:
+				# STONE/other bucket: flat constant unchanged (sword stays bad at mining).
+				WorldHarvest.chop(col as Node3D, flat_hit_damage, _body)
 
 
 ## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.

@@ -57,6 +57,12 @@ var _disassemble_box: VBoxContainer = null
 var _status: Label = null
 var _building_ui: bool = false
 
+# ── Nudge tool (DEV only): live per-component position / rotation / scale, saved to the .tres ──────
+var _nudge_target: OptionButton = null      ## which selected component the nudge edits
+var _nudge_classes: Array[String] = []      ## parallel to _nudge_target items -> component_class
+var _nudge_spins: Dictionary = {}           ## "pos_x".."rot_z" / "scale" -> SpinBox
+var _nudge_loading: bool = false            ## guards programmatic spin writes from re-applying
+
 
 # ── Lifecycle ────────────────────────────────────────────────────────────────────────────────────
 
@@ -261,6 +267,9 @@ func _build_controls_panel() -> Control:
 	_action_btn.pressed.connect(_on_action)
 	col.add_child(_action_btn)
 
+	if not _crafting_mode:
+		_build_nudge_panel(col)
+
 	if _crafting_mode:
 		col.add_child(HSeparator.new())
 		var dis_lbl := Label.new()
@@ -274,6 +283,161 @@ func _build_controls_panel() -> Control:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_status)
 	return scroll
+
+
+# ── Nudge tool (DEV): live position / rotation / scale per selected component, saved to its .tres ────
+
+## Builds the nudge panel: a target picker (which selected component) + Pos/Rot/Scale spinboxes + a
+## "Save Component to Core" button. Edits the component's `socket` (Transform3D) and `fit_scale` live in
+## the preview; Save writes the component .tres so the alignment sticks (the register script's bulk
+## defaults; re-running it overwrites nudges, so nudge is the last authoring step).
+func _build_nudge_panel(col: VBoxContainer) -> void:
+	col.add_child(HSeparator.new())
+	var lbl := Label.new()
+	lbl.text = "Adjust component (nudge)"
+	col.add_child(lbl)
+	_nudge_target = OptionButton.new()
+	_nudge_target.item_selected.connect(func(_i: int) -> void: _load_nudge())
+	col.add_child(_nudge_target)
+	col.add_child(_make_nudge_row("Pos", "pos", -3.0, 3.0, 0.01))
+	col.add_child(_make_nudge_row("Rot°", "rot", -180.0, 180.0, 5.0))
+	var srow := HBoxContainer.new()
+	var sl := Label.new()
+	sl.text = "Scale"
+	sl.custom_minimum_size = Vector2(34, 0)
+	srow.add_child(sl)
+	srow.add_child(_make_nudge_spin("scale", 0.05, 6.0, 0.05))
+	col.add_child(srow)
+	var save_btn := Button.new()
+	save_btn.text = "Save Component to Core"
+	MenuStyle.style_menu_button(save_btn, 13, 240, 32)
+	save_btn.pressed.connect(_on_nudge_save)
+	col.add_child(save_btn)
+	var reset_btn := Button.new()
+	reset_btn.text = "Reset (reload from disk)"
+	MenuStyle.style_menu_button(reset_btn, 12, 240, 26)
+	reset_btn.pressed.connect(_on_nudge_reset)
+	col.add_child(reset_btn)
+
+
+func _make_nudge_row(caption: String, prefix: String, min_v: float, max_v: float, step: float) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = caption
+	l.custom_minimum_size = Vector2(34, 0)
+	row.add_child(l)
+	for ax: String in ["x", "y", "z"]:
+		row.add_child(_make_nudge_spin("%s_%s" % [prefix, ax], min_v, max_v, step))
+	return row
+
+
+func _make_nudge_spin(key: String, min_v: float, max_v: float, step: float) -> SpinBox:
+	var s := SpinBox.new()
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step
+	s.custom_minimum_size = Vector2(66, 0)
+	s.value_changed.connect(func(_v: float) -> void: _on_nudge_changed())
+	_nudge_spins[key] = s
+	return s
+
+
+## Rebuilds the target dropdown from the current selection's MESH components (the procedural grip has no
+## socket, so it is skipped), preserving the prior pick, then loads its values into the spinboxes.
+func _refresh_nudge_targets() -> void:
+	if _nudge_target == null:
+		return
+	var prev: String = ""
+	if _nudge_target.selected >= 0 and _nudge_target.selected < _nudge_classes.size():
+		prev = _nudge_classes[_nudge_target.selected]
+	_nudge_target.clear()
+	_nudge_classes.clear()
+	for cls: StringName in BlacksmithDatabase.classes_for(_weapon_type):
+		var cid: String = str(_selection.get(String(cls), NONE_ID))
+		if cid == NONE_ID:
+			continue
+		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(cid))
+		if comp == null or comp.procedural != &"":
+			continue
+		_nudge_target.add_item("%s: %s" % [String(cls).capitalize(), comp.display_name])
+		_nudge_classes.append(String(cls))
+	var idx: int = _nudge_classes.find(prev)
+	if idx < 0 and not _nudge_classes.is_empty():
+		idx = 0
+	if idx >= 0:
+		_nudge_target.select(idx)
+	_load_nudge()
+
+
+## The WeaponComponent the nudge currently targets (the registry's live instance, so edits show in the
+## preview immediately), or null.
+func _selected_nudge_component() -> WeaponComponent:
+	if _nudge_target == null:
+		return null
+	var i: int = _nudge_target.selected
+	if i < 0 or i >= _nudge_classes.size():
+		return null
+	var cid: String = str(_selection.get(_nudge_classes[i], NONE_ID))
+	if cid == NONE_ID:
+		return null
+	return WeaponComponentRegistry.get_component(StringName(cid))
+
+
+func _load_nudge() -> void:
+	var comp: WeaponComponent = _selected_nudge_component()
+	if comp == null or _nudge_spins.is_empty():
+		return
+	_nudge_loading = true
+	var pos: Vector3 = comp.socket.origin
+	var rot: Vector3 = comp.socket.basis.get_euler()
+	_nudge_spins["pos_x"].value = pos.x
+	_nudge_spins["pos_y"].value = pos.y
+	_nudge_spins["pos_z"].value = pos.z
+	_nudge_spins["rot_x"].value = rad_to_deg(rot.x)
+	_nudge_spins["rot_y"].value = rad_to_deg(rot.y)
+	_nudge_spins["rot_z"].value = rad_to_deg(rot.z)
+	_nudge_spins["scale"].value = comp.fit_scale
+	_nudge_loading = false
+
+
+## Applies the spinbox values to the targeted component's socket + fit_scale and rebuilds the preview.
+func _on_nudge_changed() -> void:
+	if _nudge_loading or _building_ui:
+		return
+	var comp: WeaponComponent = _selected_nudge_component()
+	if comp == null:
+		return
+	var pos := Vector3(_nudge_spins["pos_x"].value, _nudge_spins["pos_y"].value, _nudge_spins["pos_z"].value)
+	var rot := Vector3(
+		deg_to_rad(_nudge_spins["rot_x"].value),
+		deg_to_rad(_nudge_spins["rot_y"].value),
+		deg_to_rad(_nudge_spins["rot_z"].value))
+	comp.socket = Transform3D(Basis.from_euler(rot), pos)
+	comp.fit_scale = float(_nudge_spins["scale"].value)
+	_build_preview()
+
+
+func _on_nudge_save() -> void:
+	var comp: WeaponComponent = _selected_nudge_component()
+	if comp == null:
+		_set_status("No component selected to nudge.", false)
+		return
+	var path: String = WeaponComponentRegistry.COMPONENTS_DIR + String(comp.id) + ".tres"
+	var err: int = ResourceSaver.save(comp, path)
+	if err != OK:
+		_set_status("Save component failed (error %d). Project files may be read-only." % err, false)
+		push_warning("BlacksmithEditor: component save failed (error %d) for %s" % [err, comp.id])
+		return
+	WeaponComponentRegistry.reload()
+	_build_preview()
+	_set_status("Saved component '%s' → %s" % [comp.display_name, path.get_file()], true)
+
+
+func _on_nudge_reset() -> void:
+	WeaponComponentRegistry.reload()
+	_build_preview()
+	_load_nudge()
+	_set_status("Reloaded components from disk (nudges discarded).", true)
 
 
 # ── Weapon-type + component selection ──────────────────────────────────────────────────────────────
@@ -298,6 +462,7 @@ func _select_weapon_type(weapon_type: StringName) -> void:
 
 	_build_preview()
 	_update_action_enabled()
+	_refresh_nudge_targets()
 
 
 func _build_class_row(weapon_type: StringName, cls: StringName) -> void:
@@ -328,9 +493,11 @@ func _build_class_row(weapon_type: StringName, cls: StringName) -> void:
 		opt.disabled = true
 		ids.append(NONE_ID)
 
-	# Default: first real component (skip the leading "None" entry on optional classes).
+	# Default: first real component (skip the leading "None" entry on optional classes). The grip is the
+	# exception — it defaults to None (the player adds a grip deliberately, per-weapon) rather than auto-
+	# selecting the first grip variety.
 	var default_index: int = 0
-	if not required and real_count > 0:
+	if not required and real_count > 0 and cls != &"grip":
 		default_index = 1
 	opt.select(default_index)
 	_selection[String(cls)] = ids[default_index]
@@ -347,6 +514,7 @@ func _on_class_changed(index: int, cls: String) -> void:
 		_selection[cls] = ids[index]
 	_build_preview()
 	_update_action_enabled()
+	_refresh_nudge_targets()
 
 
 # ── Preview ────────────────────────────────────────────────────────────────────────────────────────

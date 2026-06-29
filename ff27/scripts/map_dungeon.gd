@@ -2,12 +2,16 @@
 ##
 ## MapRouter stamps the requested map_id (dungeon_<seed>_<index>) onto this node before it
 ## enters the tree. The flat single-territory MapDefinition resolves here (PlazaMap pattern);
-## the carved rooms-and-corridors BuildLayout — canyon walls, floor paint, sparse vegetation,
-## corridor path mask, dressing — is applied by BuildModeController's restore path, so the
-## dungeon is hand-editable in build mode and persists per dungeon id like any map.
+## the actual geometry — a MULTI-LEVEL dungeon of rooms, corridors, rise-1/run-2 ramps, stacked
+## walls, a floor-tile ceiling, cube obstacles and torch lights — is built from the modular GLB
+## kit by ModularDungeonBuilder and map-parented in _ready (no BuildLayout / canyon walls).
 ##
-## One return portal stands in the spawn room, sending the player back to the parent
-## overworld's FromDungeon<index> marker (created beside the entry portal).
+## A dungeon is a self-contained dark INTERIOR: DayNightCycle detects dungeon map ids and swaps
+## the overworld sun/sky/fog/clouds for a dark static environment, so the torches light the space.
+##
+## The spawn room is always level 0, so the spawn marker + return portal seat on the floor with a
+## fixed GROUND_CLEARANCE. One return portal stands in the spawn room, sending the player back to
+## the parent overworld's FromDungeon<index> marker (created beside the entry portal).
 class_name DungeonMap
 extends OverworldMap
 

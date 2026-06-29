@@ -17,6 +17,13 @@ const WEAPON_TEMPLATES: Dictionary = {
 		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard", &"grip"]},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
 	},
+	# Single-Blade: the hand-authored one-handed set (centred-origin handle + basic/cutlas/wide guards +
+	# dagger/knife/sword blades seated onto the guard via per-blade sockets). Its own type so its
+	# coordinate convention never mixes with the split-coords Sword parts above.
+	&"single_blade": {
+		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard", &"grip"]},
+		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
+	},
 	&"axe": {
 		"classes": {"required": [&"handle", &"head"], "optional": [&"grip"]},
 		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.55,

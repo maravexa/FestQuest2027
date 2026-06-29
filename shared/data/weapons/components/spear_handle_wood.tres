@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 1
+schema_version = 2
 id = &"spear_handle_wood"
 display_name = "Wooden Handle"
 component_class = &"handle"
@@ -12,4 +12,15 @@ weapon_families = Array[StringName]([&"spear"])
 mesh_path = "res://ff27/assets/gear/components/spear_handle.glb"
 procedural = &""
 material_maps = {}
+offense = 0
+defense = 0
+speed = 0
+reach = 0
+durability = 0
+crit = 0
+weight = 0
+balance = 0
+slash_pct = 0
+pierce_pct = 0
+chop_pct = 0
 fit_scale = 1.0

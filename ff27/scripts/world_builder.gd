@@ -926,6 +926,9 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	var harvest: StringName = StringName(entry.get("harvest", &""))
 	if harvest != &"":
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+		# Join the damageable layer so a sword/spell can chop it (attacker-driven — see WorldHarvest).
+		if inst is CollisionObject3D:
+			(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
 	# Mineral rocks yield their ore / gem instead of the pickaxe's default stone.
 	var yield_override: String = String(entry.get("yield_item", ""))
 	if yield_override != "":

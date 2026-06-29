@@ -452,14 +452,12 @@ static func build_dungeon_definition(seed_value: int, index: int) -> MapDefiniti
 	return def
 
 
-## The generated BuildLayout for a dungeon: rooms + corridors carved out of a raised plane.
-## Floor vertices stay at 0; everything else rises DUNGEON_WALL_HEIGHT, forming canyon walls
-## too steep to climb. All of it is ordinary build-layout data, so dungeons are hand-editable
-## in build mode and persist per dungeon id like any map.
+## The base BuildLayout for a dungeon: intentionally FLAT. Dungeons are enclosed MULTI-LEVEL interiors
+## built from the modular GLB kit (ModularDungeonBuilder, map-parented in DungeonMap) — rooms at levels
+## 0..MAX_LEVEL joined by rise-1/run-2 ramps, stacked walls, a floor-tile ceiling and torch lights —
+## not carved canyon walls, and lit by DayNightCycle's dark interior environment (no overworld sun/sky/
+## fog). This flat base is just a dark fall-through floor plane the level-0 modular tiles sit on.
 static func build_dungeon_layout(_seed_value: int, _index: int) -> BuildLayout:
-	# Dungeons are now built from the modular GLB kit (ModularDungeonBuilder, map-parented in DungeonMap),
-	# not carved canyon walls. The base layout is FLAT — a dark floor plane the modular floor tiles sit on
-	# (fall-through safety); the modular walls (with collision) enclose the player.
 	return BuildLayout.new()
 
 

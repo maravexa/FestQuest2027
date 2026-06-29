@@ -38,6 +38,16 @@ var world_env: WorldEnvironment
 ## Current phase name for signal dedup.
 var _current_phase: String = ""
 
+## Interior mode: true while the active map is a dungeon. The overworld sun/sky/fog/clouds/weather are
+## swapped for a dark static environment (torches do the lighting); the animated cycle is suspended.
+var _interior: bool = false
+## Dark interior look (dim ambient + torch pools — see ModularDungeonBuilder lights).
+const INTERIOR_BG: Color = Color(0.015, 0.015, 0.022)
+const INTERIOR_AMBIENT: Color = Color(0.35, 0.38, 0.5)
+const INTERIOR_AMBIENT_ENERGY: float = 0.12
+## Short dark fog so the far grid edges melt into black instead of revealing the dungeon's bounds.
+const INTERIOR_FOG_DENSITY: float = 0.012
+
 ## Zone fog tinting.
 var _zone_fog_tint: Color = Color(1, 1, 1)
 var _target_zone_fog_tint: Color = Color(1, 1, 1)
@@ -146,6 +156,8 @@ func _ready() -> void:
 	_update_sun()
 	_update_environment()
 	_emit_phase_if_changed()
+	# If the very first map is a dungeon, drop straight into interior mode.
+	_update_interior()
 
 	# A uniform-fog map (the island's tropical sea haze) applies from the first frame rather than
 	# waiting for the initial territory change; per-territory maps are unaffected (no-op override).
@@ -200,6 +212,11 @@ func _on_video_setting_changed(key: StringName) -> void:
 ## A map swap may bring a different environment; re-resolve and re-apply the current time.
 func _on_map_changed() -> void:
 	_resolve_environment()
+	# Dungeons are dark interiors: suspend the animated cycle and apply the static interior look.
+	# Leaving one restores the outdoor sky/ambient before the normal updates below repaint them.
+	_update_interior()
+	if _interior:
+		return
 	_update_sun()
 	_update_environment()
 	# Apply a uniform-fog map's override immediately on entry rather than waiting for the first
@@ -208,9 +225,67 @@ func _on_map_changed() -> void:
 		refresh_zone_fog(-1)
 
 
-func _physics_process(delta: float) -> void:
-	if paused:
+## Detects whether the active map is a dungeon and toggles interior mode: a dark static environment
+## with the sun off and the cloud/weather layers hidden. Leaving a dungeon restores the outdoor sky +
+## ambient source so the next _update_environment repaints daylight, and un-hides the atmosphere.
+func _update_interior() -> void:
+	var map: Node = MapContext.instance.active_map if MapContext.instance else null
+	var id: StringName = map.map_id if map and "map_id" in map else &""
+	var now_interior: bool = id != &"" and ProceduralMapRegistry.is_dungeon_id(id)
+	if now_interior:
+		_interior = true
+		_apply_interior_environment()
+		_set_atmosphere_visible(false)
+	elif _interior:
+		# Leaving a dungeon: restore the sky background + sky-derived ambient (the per-frame
+		# _update_environment only repaints colours, not these source modes) and the atmosphere.
+		_interior = false
+		if world_env and world_env.environment:
+			world_env.environment.background_mode = Environment.BG_SKY
+			world_env.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		_set_atmosphere_visible(true)
+
+
+## Writes the dark, flat interior environment (no sky, dim cool ambient, short dark fog) and kills the
+## sun. The torch OmniLights placed by ModularDungeonBuilder are then the only meaningful light.
+func _apply_interior_environment() -> void:
+	if not world_env or not world_env.environment:
 		return
+	var env: Environment = world_env.environment
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = INTERIOR_BG
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = INTERIOR_AMBIENT
+	env.ambient_light_energy = INTERIOR_AMBIENT_ENERGY
+	env.fog_enabled = true
+	env.fog_light_color = INTERIOR_BG
+	env.fog_density = INTERIOR_FOG_DENSITY
+	if sun_light:
+		sun_light.light_energy = 0.0
+
+
+## Hides (or restores) the shell's cloud + weather layers while underground. On restore, each layer's
+## own enable logic re-evaluates the Video settings / current map rather than forcing it visible.
+func _set_atmosphere_visible(vis: bool) -> void:
+	var scene: Node = get_tree().current_scene
+	if scene == null:
+		return
+	var clouds: Node = scene.find_child("SkyClouds", true, false)
+	if clouds is Node3D:
+		if not vis:
+			(clouds as Node3D).visible = false
+		elif clouds.has_method("_apply_clouds_enabled"):
+			clouds.call("_apply_clouds_enabled")   # re-applies the Video "Clouds" setting
+		else:
+			(clouds as Node3D).visible = true
+	var weather: Node = scene.find_child("WeatherSystem", true, false)
+	if weather is Node3D:
+		(weather as Node3D).visible = vis
+
+
+func _physics_process(delta: float) -> void:
+	if paused or _interior:
+		return   # interior (dungeon) mode freezes the cycle; torches do the lighting.
 
 	time_of_day = fposmod(time_of_day + delta * time_scale / cycle_duration, 1.0)
 

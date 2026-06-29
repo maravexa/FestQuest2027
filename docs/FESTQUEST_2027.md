@@ -1107,6 +1107,43 @@ Designs a brand-new infinite biome world and either travels there or drops a por
   the plain `infinite_<seed>` (the config token isn't threaded through the `idungeon_*` id),
   so returning from a region dungeon lands in the default-config version of that seed.
 
+## Procedural Dungeons (modular GLB kit)
+
+Dungeon portals (`dungeon_*` / `idungeon_*` / `isldungeon_*` ids) load the generic
+`map_dungeon.tscn` (`DungeonMap extends OverworldMap`). The geometry is built from the
+**Modular Dungeons GLB kit** (`ff27/assets/dungeon/`, registered as `dng_*` assets in
+`SceneAssetRegistry`) by **`ModularDungeonBuilder`** (`ff27/scripts/procgen/`), fully
+deterministic from `(seed, index)`.
+
+- **Multi-level layout.** `plan()` lays out non-overlapping rooms + L-shaped corridors, then
+  assigns each room an elevation `level ∈ 0..MAX_LEVEL` (a bounded random walk; **the spawn
+  room is forced to level 0** so spawn/portal Y stays simple). The per-cell `floor` map holds
+  each cell's level; where two connected rooms differ in level, the corridor cells nearest the
+  higher room become a **rise-1/run-2 ramp** (`ramps` map: cell → `{dir, base, phase}`).
+- **Geometry → one merged mesh.** `build_node()` emits floor tiles (at `level*STEP`), **stacked
+  perimeter walls** 1–3 cubes high (`dng_wall`, one piece per `STEP`), a **floor-tile ceiling**
+  capping each cell, **tilted ramp tiles** + channelling side walls, and free-standing **cube
+  obstacles** — all appended to ONE `BuildingDefinition` and baked by `BuildingMeshMerger` into
+  a single MeshInstance3D + compound box collider (cached per `dungeon_<seed>_<index>` id).
+- **Vertical module `STEP`** = the wall piece's fitted height (so stacked walls tile flush and
+  meet the ceiling), resolved at build time from `_fit()` (falls back to `TILE` pre-import).
+  Everything seats **on top of** the floor surface (`level*STEP + floor_thickness`) — this
+  fixed the old sunken-chest bug.
+- **Dressing** (`_build_dressing`, individual nodes): real saved `NormalChest` loot per room
+  (centre, on the floor), wall-mounted props (`dng_banner`/`dng_cobweb`/`dng_skull`/
+  `dng_sword_mount`), clutter, and **torch lights**.
+- **Lights.** Each room and each tunnel light-spot gets a `dng_torch` carrying a warm
+  `OmniLight3D` with probability `LIGHT_CHANCE` (0.67 → ~⅓ stay dark, per design). Lights are
+  shadowless and distance-faded, hard-capped at `MAX_LIGHTS` (a `push_warning` reports drops).
+- **Interior environment.** A dungeon is NOT lit by the overworld. `DayNightCycle._update_interior`
+  (keyed off `ProceduralMapRegistry.is_dungeon_id`) suspends the animated cycle, kills the sun,
+  swaps the sky for a dark flat background + dim cool ambient (~0.12) + short dark fog, and hides
+  the cloud/weather layers. Leaving a dungeon restores the outdoor sky/ambient automatically.
+
+**Tunables to eyeball in-engine** (`ModularDungeonBuilder` consts): `TILE`, `STEP` (from the
+wall height), wall facing `model_yaw`, the ramp tilt SIGN (`_ramp_piece`) and slope
+(`RAMP_RUN_CELLS`), torch `LIGHT_*`, and `MAX_LIGHTS`.
+
 ## Terminal Interaction
 
 StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.

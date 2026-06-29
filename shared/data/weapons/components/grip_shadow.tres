@@ -4,11 +4,11 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 1
+schema_version = 2
 id = &"grip_shadow"
 display_name = "Shadow Grip"
 component_class = &"grip"
-weapon_families = Array[StringName]([&"sword", &"axe", &"spear", &"hammer", &"bow"])
+weapon_families = Array[StringName]([&"sword", &"axe", &"spear", &"hammer", &"bow", &"single_blade"])
 mesh_path = ""
 procedural = &"grip_sleeve"
 material_maps = {
@@ -22,4 +22,15 @@ material_maps = {
 }
 }
 }
+offense = 0
+defense = 0
+speed = 0
+reach = 0
+durability = 0
+crit = 0
+weight = 0
+balance = 0
+slash_pct = 0
+pierce_pct = 0
+chop_pct = 0
 fit_scale = 1.0

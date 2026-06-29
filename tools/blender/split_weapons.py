@@ -38,6 +38,15 @@ WEAPONS = {
 		"sword_guard": ["DarkSteel"],
 		"sword_blade": ["Steel", "LightSteel"],
 	},
+	# Blade-only splits: dagger + knife blades are reused as single-handed blade options in the Blacksmith
+	# (their handles/guards are not split — the single-blade handle set replaces them). Same Steel material
+	# convention as the sword, so the assembler seats them through the same blade socket.
+	"Dagger.glb": {
+		"dagger_blade": ["Steel", "LightSteel"],
+	},
+	"Knife.glb": {
+		"knife_blade": ["Steel", "LightSteel"],
+	},
 	"Axe Small.glb": {
 		"axe_handle": ["DarkWood", "LightWood"],
 		"axe_head": ["Steel", "LightSteel"],

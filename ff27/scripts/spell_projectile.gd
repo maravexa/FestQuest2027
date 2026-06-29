@@ -86,6 +86,8 @@ func _on_body_entered(body: Node3D) -> void:
 		return   # never hit the caster
 	if body.has_method("apply_damage"):
 		body.apply_damage(_damage, _caster)
+	elif WorldHarvest.is_harvestable(body):
+		WorldHarvest.chop(body, _damage, _caster)   # chop a scattered tree/palm/bush/rock
 	# Burst of purple sparks at the impact point — on ANY solid contact (a damageable actor OR terrain).
 	# Parented to the world (not this node) so it outlives the projectile, which despawns now.
 	spawn_hit_sparks(get_parent(), global_position)

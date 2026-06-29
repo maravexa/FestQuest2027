@@ -193,6 +193,14 @@ const R_COVE: float = 185.0          # central lagoon (flooded caldera) radius
 const COVE_DEPTH: float = 26.0       # lagoon floor below sea level
 const WATERWAY_HALF: float = 80.0    # half-width of the East channel joining the cove to the open sea — HALVED now the island is 3× bigger, so it reads as a narrow entry channel
 const CHANNEL_DEPTH: float = 18.0    # the waterway floor below sea — kept deep enough to clear ship drafts end to end
+# A NATURAL erosion channel rather than a dead-straight cut: the centreline wanders with low-frequency
+# noise and the width wobbles along its length, and a wide band of land flanking it is pulled DOWN so the
+# channel has low, gently-eroded grass/beach banks (shorter than the rest of the island) instead of a
+# steep-walled trench. Tune in-engine.
+const WATERWAY_MEANDER: float = 70.0    # how far (design units) the channel centreline wanders side to side
+const WATERWAY_WIDEN: float = 28.0      # half-width wobble along the channel's length
+const CHANNEL_BANK_WIDTH: float = 130.0 # how far the lowered eroded banks reach past the open water
+const CHANNEL_BANK_LOW: float = 0.35    # land-height scale right at the banks (1.0 = unchanged, lower = shorter)
 const CC_RIM_FRAC: float = 0.38      # rim-crest radius as a fraction from the cove shore (0) to the coast (1)
 const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wide coastal apron / beach)
 ## Inner cove wall easing exponent (cove shore → rim crest). HIGHER = the slope starts gentler, so a
@@ -212,7 +220,7 @@ const CC_CRATER_LIP: float = 14.0    # raised rim lip around the mouth
 const CC_RIM_SHARP: float = 2.0      # how tightly each compass rim height localises around its bearing
 # Rim-crest heights by compass bearing (design units; the West remnant is the island's tallest point).
 const CC_RIM_VOLC: float = 200.0     # West — the surviving volcano remnant
-const CC_RIM_HILLS: float = 72.0     # North — eroded hills
+const CC_RIM_HILLS: float = 38.0     # North — eroded hills (LOWERED from 72 so the north reads noticeably shorter than the south fort headland at 56)
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
 const EROSION_AMP: float = 5.0       # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; kept very subtle so flanks read as smooth, not jagged)
@@ -433,6 +441,9 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 		# Outer shield flank: crest down to ~0 at the coast, concave so it flattens into a wide apron / beach.
 		var t: float = clampf((r - rim_r) / (R_COAST - rim_r), 0.0, 1.0)
 		h = rim_h * pow(1.0 - t, CC_SHIELD_EXP)
+	# Pull the land DOWN where it flanks the channel (low eroded grass/beach banks) before adding the fine
+	# relief, so the cove channel sits in a gentle valley rather than a steep-walled trench.
+	h *= _channel_bank_scale(x, z)
 	return h + _erosion(x, z, h) + _hills_complexity(x, z, h) + _volcano_crater(x, z)
 
 
@@ -498,12 +509,28 @@ static func _cc_centroid(angle: float) -> Vector2:
 	return _crimson_world(unit)
 
 
-## How strongly the East waterway carves a point (0 none … 1 full channel): the +X (East) side, within
-## WATERWAY_HALF of the East axis, feathered smoothly at its banks.
+## The meandering channel centreline offset (design z) at distance `x` out the East breach — low-frequency
+## noise so the channel WINDS like a natural erosion cove instead of running dead-straight along z = 0.
+static func _channel_center(x: float) -> float:
+	return _coast_noise.get_noise_2d(x * 0.6, 113.0) * WATERWAY_MEANDER
+
+
+## How strongly the East waterway carves a point (0 none … 1 full channel): the +X (East) side, within a
+## (wobbling) half-width of the MEANDERING centreline, feathered smoothly at its banks.
 static func _waterway_amount(x: float, z: float) -> float:
 	if x <= 0.0:
 		return 0.0
-	return smoothstep(WATERWAY_HALF, WATERWAY_HALF - 38.0, absf(z))
+	var half: float = WATERWAY_HALF + _coast_noise.get_noise_2d(x * 0.9, 41.0) * WATERWAY_WIDEN
+	return smoothstep(half, half - 38.0, absf(z - _channel_center(x)))
+
+
+## Land-height scale flanking the channel (1.0 away from it, easing down to CHANNEL_BANK_LOW at the banks)
+## so the grass/beach beside the East channel sits LOW and eroded — a gentle cove, not a steep-walled cut.
+static func _channel_bank_scale(x: float, z: float) -> float:
+	if x <= 0.0:
+		return 1.0
+	var d: float = absf(z - _channel_center(x))
+	return lerpf(CHANNEL_BANK_LOW, 1.0, smoothstep(WATERWAY_HALF, WATERWAY_HALF + CHANNEL_BANK_WIDTH, d))
 
 
 ## The Crimson central biome: cove/waterway water → LAGOON, the dock landings → DOCKS, and everything

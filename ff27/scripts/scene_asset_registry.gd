@@ -205,6 +205,7 @@ const ASSETS: Array[Dictionary] = [
 	{"id": &"dng_statue", "name": "Dungeon Statue", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Horse Statue.glb"},
 	{"id": &"dng_coins", "name": "Dungeon Coin Piles", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Coin Piles.glb"},
 	{"id": &"dng_trapdoor", "name": "Dungeon Trap Door", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Trap Door.glb"},
+	{"id": &"dng_sword_mount", "name": "Dungeon Sword Wall Mount", "scene": "res://ff27/scenes/props/glb_prop.tscn", "scale": 1.0, "subtype": &"decoration", "model": "res://ff27/assets/dungeon/Sword Wall Mount.glb"},
 	# Trees and (further down) the non-berry bushes each ship four palette variants: the base plus
 	# three colour-shifted clones — identical geometry, only the trunk/foliage albedo is nudged
 	# (verdant = lusher green, shade = deeper & cooler, amber = warmer & golden). They keep their
