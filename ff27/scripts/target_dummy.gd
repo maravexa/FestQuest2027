@@ -26,6 +26,11 @@ const BODY_HEIGHT: float = 1.8
 ## false = Phase 1H naive sum (flesh = packet.total()), byte-identical to pre-1I.
 const WEAPON_MATRIX: bool = true
 
+## true = apply composable packet riders (silver vs-creature-type flesh multiplier, fire burn DoT) AFTER
+## the core four-type resolution (ranged spec §5). Inert until a ranged source emits riders — melee packets
+## carry none — so this is byte-identical to pre-ranged today.
+const RIDERS_ENABLED: bool = true
+
 ## Flesh damage multiplier per portion (§3/§11).
 const FLESH_MULT: Dictionary = {"slash": 1.30, "pierce": 0.95, "chop": 1.15, "blunt": 1.05}
 ## Per-portion contribution to stagger/poise (§7/§11).
@@ -45,6 +50,10 @@ const BLEED_FRACTION: float = 0.15
 const BLEED_TICK_INTERVAL: float = 1.0
 const BLEED_DURATION: int = 5
 const BLEED_MAX_STACKS: int = 5
+## Burn rider DoT (ranged spec §5/§9) — mirrors bleed's shape on a SEPARATE accumulator so they coexist.
+const BURN_TICK_INTERVAL: float = 1.0
+const BURN_DURATION: int = 4
+const BURN_MAX_STACKS: int = 6
 ## Stagger / poise (§7/§11).
 const POISE_WEIGHT_K: float = 0.02
 const STAGGER_WINDOW: float = 1.2
@@ -80,12 +89,19 @@ var armor_max: float = 0.0
 var poise: float = 0.0
 var poise_max: float = 0.0
 var bleed_stacks: int = 0
+## Creature type for vs-creature-type riders (silver). Default LIVING; set per-enemy when a roster lands.
+var living_type: int = Constants.LivingType.LIVING
 
 # --- Matrix runtime state (Phase 1I) ------------------------------------------------------------------
 ## Bleed DoT: accrues from slash-that-reaches-flesh, ticks on _physics_process.
 var _bleed_per_tick: float = 0.0     # hp lost per bleed tick (sum of capped applications)
 var _bleed_ticks_left: int = 0       # remaining ticks (refreshed on reapply)
 var _bleed_tick_accum: float = 0.0   # time accumulated toward the next tick
+## Burn DoT (fire rider) — a SEPARATE accumulator from bleed so the two coexist (ranged spec §5).
+var burn_stacks: int = 0
+var _burn_per_tick: float = 0.0
+var _burn_ticks_left: int = 0
+var _burn_tick_accum: float = 0.0
 ## Stagger: vulnerability window + post-stagger immunity (anti stun-lock).
 var _staggered: bool = false
 var _stagger_timer: float = 0.0
@@ -252,6 +268,9 @@ func _resolve_matrix(packet: DamagePacket, source: Node) -> Dictionary:
 	var flesh_dmg_f: float = 0.0
 	for t: String in survivor:
 		flesh_dmg_f += survivor[t] * float(FLESH_MULT[t])
+	# Rider: silver (and any vs-creature-type multiplier) scales flesh by the target's living_type (§5).
+	if RIDERS_ENABLED and not packet.riders.is_empty():
+		flesh_dmg_f *= _riders_flesh_mult(packet.riders)
 	var flesh_dmg: int = int(round(flesh_dmg_f))
 	var slash_to_flesh: float = float(survivor["slash"])
 	if flesh_dmg > 0:
@@ -267,19 +286,25 @@ func _resolve_matrix(packet: DamagePacket, source: Node) -> Dictionary:
 		_bleed_ticks_left = BLEED_DURATION
 		push_warning("[COMBAT] bleed +%.2f stacks=%d" % [bleed_applied, bleed_stacks])
 
+	# 4c. BURN — fire rider DoT; a SEPARATE accumulator from bleed so the two coexist (§5).
+	var burn_applied: float = 0.0
+	if RIDERS_ENABLED and not packet.riders.is_empty():
+		burn_applied = _apply_burn_riders(packet.riders)
+
 	# 5. STAGGER — weighted by portion + weapon weight; blunt's transmitted force counts in full (§7).
 	var staggered_now: bool = _accumulate_stagger(stagger_portion, packet.stagger_power)
 
-	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f → shield(%s) → armor(%.1f) → flesh=%d stagger=%s bleed=%.2f" \
+	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f → shield(%s) → armor(%.1f) → flesh=%d stagger=%s bleed=%.2f burn=%.2f" \
 		% [packet.slash, packet.pierce, packet.chop, packet.blunt,
 			("brk" if shield_broke else ("up" if shield_engaged else "none")),
-			armor_integrity, flesh_dmg, str(staggered_now), bleed_applied])
+			armor_integrity, flesh_dmg, str(staggered_now), bleed_applied, burn_applied])
 	return {
 		"flesh_dmg": flesh_dmg,
 		"shield_broke": shield_broke,
 		"armor_remaining": armor_integrity,
 		"staggered": staggered_now,
 		"bleed_applied": bleed_applied,
+		"burn_applied": burn_applied,
 	}
 
 
@@ -321,6 +346,43 @@ func _accumulate_stagger(stagger_portion: Dictionary, weapon_weight: float) -> b
 	return false
 
 
+## Composite vs-creature-type flesh multiplier from any "silver"-style riders, selected by this target's
+## living_type (UNDEAD → vs_undead, LIVING → vs_living, MECH → neutral). Composes if several are present.
+func _riders_flesh_mult(riders: Array[Dictionary]) -> float:
+	var m: float = 1.0
+	for r: Dictionary in riders:
+		if r.get(&"kind", &"") != &"silver":
+			continue
+		match living_type:
+			Constants.LivingType.UNDEAD:
+				m *= float(r.get(&"vs_undead", 1.0))
+			Constants.LivingType.LIVING:
+				m *= float(r.get(&"vs_living", 1.0))
+			_:
+				pass   # MECH (or unknown): silver is neutral
+	return m
+
+
+## Applies any "burn" (fire) riders: pushes a stack onto the burn accumulator (separate from bleed),
+## capped + duration-refreshed like bleed. Returns the burn-per-tick added this hit (0.0 if none).
+func _apply_burn_riders(riders: Array[Dictionary]) -> float:
+	var applied: float = 0.0
+	for r: Dictionary in riders:
+		if r.get(&"kind", &"") != &"burn":
+			continue
+		var per_tick: float = float(r.get(&"per_tick", 0.0))
+		if per_tick <= 0.0:
+			continue
+		applied += per_tick
+		if burn_stacks < BURN_MAX_STACKS:
+			burn_stacks += 1
+			_burn_per_tick += per_tick
+		_burn_ticks_left = BURN_DURATION
+	if applied > 0.0:
+		push_warning("[COMBAT] burn +%.2f stacks=%d" % [applied, burn_stacks])
+	return applied
+
+
 ## Per-frame matrix upkeep (bleed ticks, stagger window/immunity countdowns, shield + poise regen). Only
 ## runs when WEAPON_MATRIX is on; armor integrity is permanent and is never regenerated here.
 func _tick_matrix(delta: float) -> void:
@@ -346,6 +408,20 @@ func _tick_matrix(delta: float) -> void:
 			if _bleed_ticks_left <= 0:
 				_bleed_per_tick = 0.0
 				bleed_stacks = 0
+	# Burn DoT — same fixed-interval shape as bleed, on its own accumulator (ranged spec §5).
+	if _burn_ticks_left > 0 and _burn_per_tick > 0.0:
+		_burn_tick_accum += delta
+		while _burn_tick_accum >= BURN_TICK_INTERVAL and _burn_ticks_left > 0:
+			_burn_tick_accum -= BURN_TICK_INTERVAL
+			_burn_ticks_left -= 1
+			var burn_tick_dmg: int = maxi(1, int(round(_burn_per_tick)))
+			push_warning("[COMBAT] burn tick stacks=%d hp_dmg=%d ticks_left=%d" % [burn_stacks, burn_tick_dmg, _burn_ticks_left])
+			apply_damage(burn_tick_dmg, null)
+			if _dead:
+				return
+			if _burn_ticks_left <= 0:
+				_burn_per_tick = 0.0
+				burn_stacks = 0
 	# Shield integrity regen after the disengage delay (armor never regens; poise below).
 	if shield_max > 0.0 and shield_integrity < shield_max and _time_since_hit >= SHIELD_REGEN_DELAY:
 		shield_integrity = minf(shield_max, shield_integrity + SHIELD_REGEN_RATE * delta)
