@@ -101,6 +101,22 @@ const CLINCH_FRACTION: float = 0.35
 ## Damage multiplier applied to a combat hit that lands inside the dead zone (long weapon, point-blank).
 const CLINCH_PENALTY: float = 0.40
 
+# --- Weapon-geometry hitboxes + hit feedback (exploration) ---
+## true = the swing's hit volumes FOLLOW the equipped weapon's striker geometry (the Part_blade /
+## Part_head / Part_end holders of the assembled weapon), and damage is driven by those volumes — so a hit
+## requires the actual blade/axe/bludgeon to overlap the target. false = the legacy single player-front
+## sphere. Fists always fall back to the front sphere (no weapon geometry to follow).
+const WEAPON_GEOMETRY_HITBOX: bool = true
+## true = trace each weapon hit-volume with a faint red sphere every active frame, so the hitboxes are
+## visible sweeping through space even when they miss (a debug aid for this exploration).
+const HITBOX_DEBUG_DRAW: bool = true
+## Hit-spheres sampled along each striker part's long axis (a coarse capsule following the blade/head).
+const HITBOX_SAMPLES: int = 3
+## Padding added to each sample sphere's radius — a little forgiveness around the raw weapon geometry.
+const HITBOX_MARGIN: float = 0.06
+## Solid-world physics layer, queried for gold-spark feedback when a swing strikes terrain / props.
+const WORLD_MASK: int = 1 << 0   # physics layer 1 (the world body layer; see TargetDummy._ready)
+
 ## Hit-scan mask: the DAMAGEABLE physics layer (must match TargetDummy.DAMAGEABLE_LAYER).
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3
 ## Torso height the hit-sphere centres on, above the player's feet.
@@ -131,6 +147,10 @@ var _rec_anim: StringName = &""
 var _time_mult: float = 1.0    # multiplies windup + recovery (heavy >1.0 slower, light <1.0 faster)
 var _reach_bonus: float = 0.0  # metres added to the hit-volume distance
 var _reach_stat: int = 0       # raw reach stat, for the clinch dead-zone min_range
+
+# Per-swing weapon-geometry hitbox state (set in _start_swing).
+var _striker_cache: Array[Node3D] = []   # the equipped weapon's live Part_blade/head/end holders
+var _sparked_this_swing: bool = false    # gold sparks fire at most once per swing
 var _hit_this_swing: Dictionary = {}
 var _sphere: SphereShape3D = SphereShape3D.new()
 
@@ -268,6 +288,15 @@ func _start_swing(charged: bool) -> void:
 		_reach_bonus = float(_reach_stat) * REACH_SCALE
 		push_warning("[WEAPON] speed=%d time_mult=%.2f reach=%d reach_bonus=%.2f" \
 			% [int(stats.get("speed", 0)), _time_mult, _reach_stat, _reach_bonus])
+	# Cache this swing's weapon striker holders (blade / head / end) for the geometry hitbox, and reset the
+	# once-per-swing gold-spark latch. The holders don't change mid-swing; their world AABBs are re-measured
+	# each active frame (the weapon moves with the hand) in _strike_volumes().
+	_striker_cache.clear()
+	_sparked_this_swing = false
+	if WEAPON_GEOMETRY_HITBOX and weapon and _model != null:
+		for nm: String in ["Part_blade", "Part_head", "Part_end"]:
+			for n: Node in _model.find_children(nm, "Node3D", true, false):
+				_striker_cache.append(n as Node3D)
 	var anim: StringName = &""
 	if charged:
 		_move = CHARGED_MOVE
@@ -363,13 +392,13 @@ func _total_time() -> float:
 	return (_move["startup"] + _move["recovery"]) * _time_mult + _move["active"]
 
 
-## Sweeps the hit-sphere in front of the player and routes each hit to the correct damage bucket:
+## Sweeps this active frame's hit volume(s) — the equipped weapon's blade/head/end geometry (or the legacy
+## player-front sphere for fists / flag off) — and routes each damageable hit to its bucket:
 ##   • Enemy/combatant (apply_damage, not a HarvestableStructure) → combat_damage (offense-scaled).
-##   • WOOD harvestable (TreeHarvestable/BushHarvestable via apply_damage, OR scattered wood via
-##     WorldHarvest.chop) → harvest_amount (chop_power formula, Phase 1D).
-##   • Other-material harvestable (stone/rock/ore via either path) → flat _damage, unchanged.
-## The three buckets are DECOUPLED: offense never leaks into the wood path, preserving the
-## falchion>cutlass>rapier chop gradient from Phase 1D.
+##   • WOOD harvestable (apply_damage OR scattered WorldHarvest.chop) → harvest_amount (chop_power, 1D).
+##   • Other-material harvestable (stone/rock/ore) → stone_amount (blunt_power, 1I) or flat fallback.
+## The buckets are DECOUPLED (offense never leaks into harvest). Health-bar targets get a RED confirm
+## marker; a strike on non-damageable world geometry emits one GOLD spark per swing. See _apply_hit_to.
 func _do_hit_scan() -> void:
 	if _body == null or _model == null:
 		return
@@ -379,15 +408,8 @@ func _do_hit_scan() -> void:
 	# The model faces -Z at yaw 0, so its forward is (sin y, 0, cos y) — same convention the
 	# controller uses for the dodge-roll heading.
 	var fwd: Vector3 = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
-	# Phase 1K: reach extends the hit distance (a polearm connects while a sword-user is still closing).
-	# _reach_bonus is 0.0 when the gate is off / no weapon → identical placement.
-	var eff_reach: float = float(_move["reach"]) + _reach_bonus
-	var center: Vector3 = _body.global_position + fwd * eff_reach + Vector3(0.0, HIT_HEIGHT, 0.0)
-	_sphere.radius = _move["radius"]
 	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 	params.shape = _sphere
-	params.transform = Transform3D(Basis(), center)
-	params.collision_mask = DAMAGEABLE_MASK
 	params.collide_with_bodies = true
 	params.collide_with_areas = false
 
@@ -418,73 +440,176 @@ func _do_hit_scan() -> void:
 					var smult: float = clampf(harvest_blunt_power / BLUNT_REFERENCE, STONE_BLUNT_FLOOR, STONE_BLUNT_CEILING)
 					stone_amount = maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * smult))
 
-	for hit: Dictionary in space.intersect_shape(params, 8):
-		var col: Object = hit.get("collider")
-		if col == null or not is_instance_valid(col):
-			continue
-		var id: int = col.get_instance_id()
-		if _hit_this_swing.has(id):
-			continue
-		if col.has_method("apply_damage"):
-			_hit_this_swing[id] = true
-			if col is HarvestableStructure:
-				# Scripted harvestable (TreeHarvestable, BushHarvestable, RockHarvestable, OreVeinHarvestable).
-				# Classify by HARVEST_KIND_META: wood → harvest_amount; stone/other → flat_hit_damage.
-				var hs_kind: StringName = StringName((col as Node3D).get_meta(
-						SceneAssetRegistry.HARVEST_KIND_META, &""))
-				if hs_kind == SceneAssetRegistry.HARVEST_WOOD:
-					# WOOD bucket: chop_power formula, NOT combat_damage.
-					push_warning("[HARVEST] wood path (scripted) amount=%d" % harvest_amount)
-					col.apply_damage(harvest_amount, _body)
-				elif hs_kind == SceneAssetRegistry.HARVEST_STONE:
-					# STONE/ORE bucket: blunt_power formula (§9). (No ore kind exists yet; a future
-					# &"ore" tag routes here identically.)
-					push_warning("[HARVEST] stone path (scripted) blunt_power=%.1f amount=%d" \
-						% [harvest_blunt_power, stone_amount])
-					col.apply_damage(stone_amount, _body)
-				else:
-					# Any OTHER material: flat constant unchanged.
-					col.apply_damage(flat_hit_damage, _body)
+	# Phase: the swing's hit volume(s) follow the equipped weapon's blade/head/end geometry (or the legacy
+	# player-front sphere for fists / flag off). Each volume queries the DAMAGEABLE layer (route damage +
+	# red confirm marker) and — for armed swings — the WORLD layer (one gold spark on terrain/prop contact).
+	var fx_world: Node = _fx_world()
+	for vol: Dictionary in _strike_volumes(fwd):
+		var center: Vector3 = vol["center"]
+		var radius: float = vol["radius"]
+		_sphere.radius = radius
+		params.transform = Transform3D(Basis(), center)
+		if HITBOX_DEBUG_DRAW and WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped():
+			OverworldHitFx.spawn_marker(fx_world, center, OverworldHitFx.HITBOX_FAINT, radius, 0.06)
+		# Damageable layer (enemies + harvestables = the "has a health bar" set).
+		params.collision_mask = DAMAGEABLE_MASK
+		for hit: Dictionary in space.intersect_shape(params, 8):
+			var col: Object = hit.get("collider")
+			if col == null or not is_instance_valid(col):
+				continue
+			if _hit_this_swing.has(col.get_instance_id()):
+				continue
+			_apply_hit_to(col, center, fwd, flat_hit_damage, harvest_amount, stone_amount,
+				harvest_blunt_power, fx_world)
+		# World layer (terrain / props = no health bar): one gold-spark burst per swing, armed swings only.
+		# Damageables also sit on the world layer (e.g. TargetDummy is on layer 1 + 3), so skip them here —
+		# they get the red marker via the damageable pass; only genuine non-damageable geometry sparks gold.
+		if WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped() and not _sparked_this_swing:
+			params.collision_mask = WORLD_MASK
+			for whit: Dictionary in space.intersect_shape(params, 4):
+				var wc: Object = whit.get("collider")
+				if wc == null or not is_instance_valid(wc) or _is_damageable(wc):
+					continue
+				OverworldHitFx.spawn_sparks(fx_world, center)
+				_sparked_this_swing = true
+				break
+
+
+## Routes a single damageable hit to its bucket (enemy combat / wood / stone / other) — the Phase 1D–1K
+## logic, unchanged — and drops a RED confirm marker at the contact (a health-bar target was struck).
+## `col` must already be deduped against _hit_this_swing by the caller.
+func _apply_hit_to(col: Object, contact: Vector3, fwd: Vector3, flat_hit_damage: int, harvest_amount: int,
+		stone_amount: int, harvest_blunt_power: float, fx_world: Node) -> void:
+	var id: int = col.get_instance_id()
+	if col.has_method("apply_damage"):
+		_hit_this_swing[id] = true
+		if col is HarvestableStructure:
+			# Scripted harvestable (TreeHarvestable, BushHarvestable, RockHarvestable, OreVeinHarvestable).
+			var hs_kind: StringName = StringName((col as Node3D).get_meta(
+					SceneAssetRegistry.HARVEST_KIND_META, &""))
+			if hs_kind == SceneAssetRegistry.HARVEST_WOOD:
+				push_warning("[HARVEST] wood path (scripted) amount=%d" % harvest_amount)
+				col.apply_damage(harvest_amount, _body)
+			elif hs_kind == SceneAssetRegistry.HARVEST_STONE:
+				push_warning("[HARVEST] stone path (scripted) blunt_power=%.1f amount=%d" \
+					% [harvest_blunt_power, stone_amount])
+				col.apply_damage(stone_amount, _body)
 			else:
-				# ENEMY bucket: offense-scaled combat_damage. (_damage was set from _base_attack_damage()
-				# in _start_swing / _next_sword_combo, so it already carries offense when the gate is on.)
-				# Phase 1K: a long weapon is helpless point-blank — inside its dead zone, scale the hit by
-				# CLINCH_PENALTY. clinch == 1.0 (no penalty) when the gate is off / short weapon / outside.
-				var clinch: float = _clinch_mult(col as Node3D)
-				# Phase 1H: when packetised AND the target accepts packets AND a blade profile exists, split
-				# combat_damage across the profile into a DamagePacket; otherwise the identical flat-int path.
-				if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
-					var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
-					if packet != null:
-						if clinch != 1.0:
-							packet.slash *= clinch
-							packet.pierce *= clinch
-							packet.chop *= clinch
-							packet.blunt *= clinch
-						col.apply_damage_packet(packet, _body)
-					else:
-						col.apply_damage(_damage if clinch == 1.0 else int(round(float(_damage) * clinch)), _body)
+				col.apply_damage(flat_hit_damage, _body)
+		else:
+			# ENEMY bucket: offense-scaled combat_damage with the Phase 1K clinch penalty + the 1H packet.
+			var clinch: float = _clinch_mult(col as Node3D)
+			if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
+				var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
+				if packet != null:
+					if clinch != 1.0:
+						packet.slash *= clinch
+						packet.pierce *= clinch
+						packet.chop *= clinch
+						packet.blunt *= clinch
+					col.apply_damage_packet(packet, _body)
 				else:
 					col.apply_damage(_damage if clinch == 1.0 else int(round(float(_damage) * clinch)), _body)
-		elif WorldHarvest.is_harvestable(col):
-			# Path A scattered nodes (plain GLBs — no apply_damage seam). HARVEST_KIND_META is
-			# stamped at spawn by ChunkManager/WorldBuilder (chunk_manager.gd:813, world_builder.gd:928).
-			_hit_this_swing[id] = true
-			var wa_kind: StringName = StringName((col as Node3D).get_meta(
-					SceneAssetRegistry.HARVEST_KIND_META, &""))
-			if wa_kind == SceneAssetRegistry.HARVEST_WOOD:
-				# WOOD bucket: chop_power formula.
-				push_warning("[HARVEST] wood path (scattered) amount=%d" % harvest_amount)
-				WorldHarvest.chop(col as Node3D, harvest_amount, _body)
-			elif wa_kind == SceneAssetRegistry.HARVEST_STONE:
-				# STONE/ORE bucket: blunt_power formula (§9). (No ore kind exists yet; a future
-				# &"ore" tag routes here identically.)
-				push_warning("[HARVEST] stone path (scattered) blunt_power=%.1f amount=%d" \
-					% [harvest_blunt_power, stone_amount])
-				WorldHarvest.chop(col as Node3D, stone_amount, _body)
 			else:
-				# Any OTHER material: flat constant unchanged.
-				WorldHarvest.chop(col as Node3D, flat_hit_damage, _body)
+				col.apply_damage(_damage if clinch == 1.0 else int(round(float(_damage) * clinch)), _body)
+		OverworldHitFx.spawn_marker(fx_world, contact)   # red: a health-bar target was hit.
+	elif WorldHarvest.is_harvestable(col):
+		# Path A scattered nodes (plain GLBs — no apply_damage seam). HARVEST_KIND_META is stamped at spawn.
+		_hit_this_swing[id] = true
+		var wa_kind: StringName = StringName((col as Node3D).get_meta(
+				SceneAssetRegistry.HARVEST_KIND_META, &""))
+		if wa_kind == SceneAssetRegistry.HARVEST_WOOD:
+			push_warning("[HARVEST] wood path (scattered) amount=%d" % harvest_amount)
+			WorldHarvest.chop(col as Node3D, harvest_amount, _body)
+		elif wa_kind == SceneAssetRegistry.HARVEST_STONE:
+			push_warning("[HARVEST] stone path (scattered) blunt_power=%.1f amount=%d" \
+				% [harvest_blunt_power, stone_amount])
+			WorldHarvest.chop(col as Node3D, stone_amount, _body)
+		else:
+			WorldHarvest.chop(col as Node3D, flat_hit_damage, _body)
+		OverworldHitFx.spawn_marker(fx_world, contact)   # red: a scattered harvestable (combat bar) was hit.
+
+
+## The hit-volume sample spheres for this active frame. When armed with the geometry hitbox on, samples a
+## coarse capsule along each cached striker part's CURRENT world AABB (so the volumes follow the swinging
+## blade/head/end). Falls back to the single legacy player-front sphere for fists / flag off / no striker
+## geometry — preserving the old reach (incl. the Phase 1K reach bonus). Returns [{center, radius}, …].
+func _strike_volumes(fwd: Vector3) -> Array:
+	var vols: Array = []
+	if WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped():
+		for holder: Node3D in _striker_cache:
+			if holder == null or not is_instance_valid(holder):
+				continue
+			var ab: AABB = _world_aabb(holder)
+			if ab.size.length() < 0.0001:
+				continue
+			var size: Vector3 = ab.size
+			var axis: int = _longest_axis(size)
+			var radius: float = _other_axes_max(size, axis) * 0.5 + HITBOX_MARGIN
+			var mid: Vector3 = ab.position + size * 0.5
+			for k: int in range(HITBOX_SAMPLES):
+				var t: float = (float(k) + 0.5) / float(HITBOX_SAMPLES)
+				vols.append({"center": _set_axis(mid, axis, ab.position[axis] + size[axis] * t),
+					"radius": radius})
+	if vols.is_empty():
+		# Legacy player-front sphere (fists / no weapon / flag off / weapon not yet mounted).
+		var center: Vector3 = _body.global_position + fwd * (float(_move["reach"]) + _reach_bonus) \
+			+ Vector3(0.0, HIT_HEIGHT, 0.0)
+		vols.append({"center": center, "radius": float(_move["radius"])})
+	return vols
+
+
+## The world-space AABB enclosing every MeshInstance3D under `node` (the live, animated weapon part).
+static func _world_aabb(node: Node3D) -> AABB:
+	var out: AABB = AABB()
+	var have: bool = false
+	for n: Node in node.find_children("*", "MeshInstance3D", true, false):
+		var mi: MeshInstance3D = n as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var wb: AABB = mi.global_transform * mi.get_aabb()
+		out = out.merge(wb) if have else wb
+		have = true
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var wb: AABB = (node as MeshInstance3D).global_transform * (node as MeshInstance3D).get_aabb()
+		out = out.merge(wb) if have else wb
+	return out
+
+
+## Index (0/1/2) of the largest component of `size`.
+static func _longest_axis(size: Vector3) -> int:
+	if size.x >= size.y and size.x >= size.z:
+		return 0
+	return 1 if size.y >= size.z else 2
+
+
+## The larger of the two components of `size` NOT on `axis` (the part's girth, for the sample radius).
+static func _other_axes_max(size: Vector3, axis: int) -> float:
+	var m: float = 0.0
+	for i: int in range(3):
+		if i != axis:
+			m = maxf(m, size[i])
+	return m
+
+
+## `v` with component `axis` set to `val` (Vector3 has no indexed write).
+static func _set_axis(v: Vector3, axis: int, val: float) -> Vector3:
+	match axis:
+		0: v.x = val
+		1: v.y = val
+		_: v.z = val
+	return v
+
+
+## The world node to parent transient hit FX under (the player's parent / level root).
+func _fx_world() -> Node:
+	return _body.get_parent() if _body != null else null
+
+
+## True when `col` is a health-bar target (enemy / scripted or scattered harvestable) — i.e. it should
+## get a RED marker, not gold sparks, even though it may also sit on the solid world layer.
+func _is_damageable(col: Object) -> bool:
+	return col.has_method("apply_damage") or WorldHarvest.is_harvestable(col)
 
 
 ## Builds the enemy-bucket DamagePacket (Phase 1H): splits the already-computed combat_damage (_damage)
