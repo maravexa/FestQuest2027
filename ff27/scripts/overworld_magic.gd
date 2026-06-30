@@ -49,6 +49,13 @@ var _charging: bool = false
 var _charge: float = 0.0
 var _cooldown: float = 0.0
 var _orb: MeshInstance3D = null
+## The equipped spell driving this cast: a SpellData hand-spell id, or &"" for the staff's built-in bolt.
+## Set by PlayerController each press so the staff AND hand spells share this one charge-orb magic system.
+var _spell_id: StringName = &""
+
+## Emitted on release when the cast is a hand SPELL (a buff): PlayerController applies its effect. The staff
+## (and any future projectile spell) instead fires a SpellProjectile here, so both kinds share the wind-up.
+signal spell_cast(spell_id: StringName)
 
 
 ## Wires the controller's body + visible model. Call once after the player is built.
@@ -68,6 +75,12 @@ func set_animator(animator: HumanoidAnimator) -> void:
 	_animator = animator
 	_hand = null
 	_hand_searched = false
+
+
+## Sets the spell this controller casts (a SpellData hand-spell id, or &"" for the staff bolt). Called by
+## PlayerController on each press so left-click drives whatever magic is equipped — staff or hand spell.
+func set_spell(id: StringName) -> void:
+	_spell_id = id
 
 
 ## True while a spell is charging — exposed in case the controller wants to react.
@@ -95,12 +108,16 @@ func on_release() -> void:
 		return
 	_charging = false
 	var frac: float = clampf(_charge / CHARGE_TIME, 0.0, 1.0)
-	if not PlayerVitals.spend_magic(_cost_for(frac)):
+	if not PlayerVitals.spend_magic(_resolved_cost(frac)):
 		cancel(true)   # too little magic → fizzle with the lower-the-hand EXIT beat (no shot)
 		return
-	var diameter: float = lerpf(MIN_DIAMETER, MAX_DIAMETER, frac)
-	var damage: int = int(round(lerpf(float(FAST_DAMAGE), float(MAX_DAMAGE), frac)))
-	_fire(diameter, damage)
+	if _spell_id != &"" and SpellData.is_spell(_spell_id):
+		# A hand SPELL (buff) — PlayerController applies its effect; the orb was the shared wind-up.
+		spell_cast.emit(_spell_id)
+	else:
+		var diameter: float = lerpf(MIN_DIAMETER, MAX_DIAMETER, frac)
+		var damage: int = int(round(lerpf(float(FAST_DAMAGE), float(MAX_DAMAGE), frac)))
+		_fire(diameter, damage)
 	_clear_orb()
 	_cooldown = FIRE_COOLDOWN
 	if _animator != null:
@@ -112,10 +129,17 @@ func _cost_for(frac: float) -> int:
 	return int(round(lerpf(float(MAGIC_COST_FAST), float(MAGIC_COST_FULL), clampf(frac, 0.0, 1.0))))
 
 
+## The cost actually spent on release: a hand spell's fixed magic_cost, else the staff's charge-scaled cost.
+func _resolved_cost(frac: float) -> int:
+	if _spell_id != &"" and SpellData.is_spell(_spell_id):
+		return SpellData.get_magic_cost(_spell_id)
+	return _cost_for(frac)
+
+
 ## The magic cost that WOULD be spent if released right now (drives the HUD's flash preview while
 ## charging). Meaningful only while charging.
 func current_cost() -> int:
-	return _cost_for(_charge / CHARGE_TIME)
+	return _resolved_cost(_charge / CHARGE_TIME)
 
 
 ## Aborts a charge WITHOUT firing. `play_exit` plays the EXIT lower-the-hand clip — used by the

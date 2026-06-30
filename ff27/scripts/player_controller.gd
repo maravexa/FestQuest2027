@@ -309,6 +309,9 @@ func _ready() -> void:
 	_magic.setup(self, player_model)
 	_magic.set_camera(camera)   # so casts fly toward the crosshair (up at the sky, down at the floor)
 	_magic.set_animator(_animator)
+	# Unify hand spells with the staff: a cast buff routes back here to apply its effect (staff / projectile
+	# spells fire inside OverworldMagic). So left-click drives ALL magic — staff or hand spell — the same way.
+	_magic.spell_cast.connect(func(sid: StringName) -> void: _activate_spell(String(sid)))
 
 	# Ranged combat module (firearms / bows). Same lifecycle as the melee / magic modules.
 	_ranged = OverworldRanged.new()
@@ -481,7 +484,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_face_camera_forward()
 			if _ranged_ready():
 				_ranged.on_press()
-			elif _staff_equipped():
+			elif _any_spell_equipped():
+				_magic.set_spell(_active_spell_id())   # staff (&"") fires its bolt; a hand spell casts itself
 				_magic.on_press()
 			else:
 				_melee.on_press()
@@ -489,7 +493,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _ranged_ready():
 				_face_camera_forward()
 				_ranged.on_release()
-			elif _staff_equipped():
+			elif _any_spell_equipped():
 				_face_camera_forward()
 				_magic.on_release()
 			else:
@@ -544,16 +548,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# (the off-hand), so two spells dual-wield. A hand holding a weapon/shield (or empty) doesn't cast, so
 	# the click falls through to the handlers below (the left-click recapture above already handled the
 	# escaped-mouse case).
-	if event is InputEventMouseButton and event.pressed \
-			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if event.button_index == MOUSE_BUTTON_LEFT and _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
-			get_viewport().set_input_as_handled()
-			return
-		if event.button_index == MOUSE_BUTTON_RIGHT and _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_LEFT)
-			get_viewport().set_input_as_handled()
-			return
+	# (Left-click hand-spell casting is now handled by the unified magic branch above — a hand spell routes
+	# through OverworldMagic exactly like the staff. The old instant dual-wield mouse-cast block was removed.)
 
 	# Wave emote: a cosmetic one-shot, played only when on foot. The animator's action lock lets the
 	# wave finish before locomotion resumes (and a no-op when the body has no wave clip / no animator).
@@ -1188,6 +1184,24 @@ func _staff_equipped() -> bool:
 		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) == OverworldMagic.STAFF_ITEM
 
 
+## True when ANY spell is equipped — the Mage Staff OR a hand spell (SPELL_RIGHT / SPELL_LEFT). Locks combat
+## to the magic system: melee punch + shield block are disabled, left-click casts, the crosshair is the circle.
+func _any_spell_equipped() -> bool:
+	return _staff_equipped() \
+		or _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT) \
+		or _has_hand_spell(EquipmentData.Slot.SPELL_LEFT)
+
+
+## The spell id left-click casts through OverworldMagic: a hand spell (right preferred, else left), else &""
+## for the staff (which fires its built-in bolt).
+func _active_spell_id() -> StringName:
+	if _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
+		return StringName(EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT))
+	if _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
+		return StringName(EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT))
+	return &""
+
+
 ## True when a ranged weapon (firearm / bow) is the equipped weapon — gates the reload action + aim reticle.
 func _ranged_equipped() -> bool:
 	if not RangedConstants.RANGED_ENABLED:
@@ -1267,6 +1281,7 @@ func _can_block() -> bool:
 	return _input_enabled and not _build_mode \
 		and _mounted_horse == null and _mounted_boat == null \
 		and not _swimming and not _fly_mode \
+		and not _any_spell_equipped() \
 		and _animator != null \
 		and (_melee == null or not _melee.is_attacking()) \
 		and (_motor == null or not _motor.is_rolling())
@@ -1352,7 +1367,7 @@ func aim_crosshair_mode() -> int:
 	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return AimCrosshair.MODE_NONE
-	return AimCrosshair.MODE_MAGIC if (_staff_equipped() or _ranged_equipped()) else AimCrosshair.MODE_COMBAT
+	return AimCrosshair.MODE_MAGIC if (_any_spell_equipped() or _ranged_equipped()) else AimCrosshair.MODE_COMBAT
 
 
 ## The magic cost that would be spent if the player released the cast right now (drives the HUD magic
