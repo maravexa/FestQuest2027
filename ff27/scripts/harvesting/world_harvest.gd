@@ -115,6 +115,10 @@ static func _should_topple(node: Node3D) -> bool:
 ## felled log: resets the HP pool for the log phase and damages the player if they were underneath.
 static func _topple(node: Node3D) -> void:
 	node.set_meta(_FELLING_META, true)
+	# A clustered palm carries its extra trunks as child harvestable bodies. Detach them BEFORE the
+	# primary tips so they stay upright + grounded (each is independently choppable) instead of swinging
+	# down with the root. A single-trunk palm / split has none, so this is a no-op there.
+	_detach_cluster_splits(node)
 	# Drop the standing health bar; the log phase shows a fresh one on its first hit.
 	var bar: Node = node.get_node_or_null(NodePath(_BAR_NAME))
 	if bar != null:
@@ -178,6 +182,22 @@ static func _impact_player(node: Node3D, dir: Vector3, trunk_len: float) -> void
 	var pp: Vector3 = (player as Node3D).global_position
 	if _dist_point_segment(Vector2(pp.x, pp.z), foot, tip) <= IMPACT_RADIUS:
 		PlayerVitals.damage(IMPACT_DAMAGE)
+
+
+## Reparents a clustered palm's extra "Split*" trunk bodies out to the palm's parent (the chunk/world),
+## preserving their world transform, so when the primary trunk topples they stay standing exactly where
+## they are — each remaining trunk is its own harvestable and fells on its own hit. No-op for a palm with
+## no split children (the common single-trunk case) and for a split being felled (it has none).
+static func _detach_cluster_splits(node: Node3D) -> void:
+	if not node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+		return
+	var parent: Node = node.get_parent()
+	if parent == null:
+		return
+	for child: Node in node.get_children():
+		if child is Node3D and String(child.name).begins_with("Split") \
+				and (child as Node3D).has_meta(PalmMeshBuilder.PALM_MESH_META):
+			(child as Node3D).reparent(parent, true)
 
 
 ## Detaches a felled palm's canopy coconuts onto the ground as gatherable NutPickups (item "coconut"), so

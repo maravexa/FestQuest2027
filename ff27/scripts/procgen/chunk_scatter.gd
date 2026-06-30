@@ -130,9 +130,13 @@ static func _roll_units(rng: RandomNumberGenerator, layer: int, biome: int) -> i
 	if layer == ZoneProfiles.LAYER_TALL_TREES \
 			and rng.randf() < BiomeData.tree_mature_chance(biome):
 		return SceneAssetRegistry.GROWTH_UNITS_MAX
+	# Best-of-THREE draws (was two): pushes the distribution higher so more trees reach full / near-full
+	# height — more towering max-level palms standing among the mixed younger ones — while a low triple
+	# still lands the occasional sapling, so the per-stand size spread (the "variety") widens, not flattens.
 	var a: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	var b: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
-	return maxi(a, b)
+	var c: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+	return maxi(a, maxi(b, c))
 
 
 ## Water gate (pure, worker-safe). Rocks may sit on a riverbed/seabed; other land layers are kept

@@ -56,16 +56,35 @@ func _build_mesh() -> MeshInstance3D:
 
 func _physics_process(delta: float) -> void:
 	_vel.y -= GRAVITY * delta
-	global_position += _vel * delta
+	# Sweep the fall step and stop at the FIRST solid below: a coconut accelerating under gravity moves
+	# far enough per frame to tunnel through the thin terrain heightmap that a bare Area3D overlap would
+	# miss — which is why coconuts used to drop through the ground. The ray catches it every time.
+	var next: Vector3 = global_position + _vel * delta
+	var hit: Dictionary = SpellProjectile.sweep_segment(get_world_3d().direct_space_state,
+			global_position, next, collision_mask, _source_rid())
+	if not hit.is_empty():
+		global_position = hit.get("position", next)
+		_resolve_contact(hit.get("collider") as Node3D)
+		return
+	global_position = next
 	_life -= delta
 	if _life <= 0.0:
 		_land()
 
 
+## body_entered backstop for a contact the per-frame ray starts already inside.
 func _on_body_entered(body: Node3D) -> void:
 	if _resolved or body == _source:
 		return
-	if body.is_in_group(&"player"):
+	_resolve_contact(body)
+
+
+## Resolves a contact: a coconut that lands on the player's head BONKS them; anything else solid (the
+## ground, a prop) settles it as a gatherable pickup. Guarded against double-resolve.
+func _resolve_contact(body: Node3D) -> void:
+	if _resolved or body == _source:
+		return
+	if body != null and body.is_in_group(&"player"):
 		# Bonk: a coconut from the canopy lands on the player's head.
 		_resolved = true
 		PlayerVitals.damage(HEAD_DAMAGE)
@@ -76,6 +95,11 @@ func _on_body_entered(body: Node3D) -> void:
 		return
 	# Hit the ground (or anything else solid) → settle as a gatherable pickup.
 	_land()
+
+
+## The originating palm's body RID, so the fall sweep never stops on its own trunk.
+func _source_rid() -> RID:
+	return (_source as CollisionObject3D).get_rid() if _source is CollisionObject3D else RID()
 
 
 ## Becomes a ground pickup at the landing point, then frees itself.

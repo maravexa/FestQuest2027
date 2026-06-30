@@ -6,7 +6,7 @@
 script = ExtResource("1")
 schema_version = 5
 id = &"barrel_blunderbuss"
-display_name = "Flared Barrel"
+display_name = "Blunderbuss Barrel"
 component_class = &"barrel"
 weapon_families = Array[StringName]([&"blunderbuss"])
 mesh_path = "res://ff27/assets/gear/components/barrel_blunderbuss.glb"

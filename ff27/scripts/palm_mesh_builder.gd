@@ -42,16 +42,18 @@ const TRUNK_BANDS: int = 9            # height bands → a smoother lower-third 
 const TRUNK_BOTTOM_R: float = 0.22
 const TRUNK_TOP_R: float = 0.13
 
-## Height mapping: unit 1 ≈ SAPLING_FRAC of full, unit GROWTH_UNITS_MAX = full.
-const BASE_TRUNK_HEIGHT: float = 6.5
-const SAPLING_FRAC: float = 0.30
+## Height mapping: unit 1 ≈ SAPLING_FRAC of full, unit GROWTH_UNITS_MAX = full. A max-level palm now
+## towers ~6× higher than before (BASE_TRUNK_HEIGHT 6.5 → 39); the lowered SAPLING_FRAC keeps young
+## palms small so the per-level range (sapling → giant) is wide and varied.
+const BASE_TRUNK_HEIGHT: float = 39.0
+const SAPLING_FRAC: float = 0.15
 
 ## Per-level scaling: growth units 1..SCALE_PIVOT scale BOTH trunk thickness + head up; past the pivot the
 ## trunk only grows TALLER (trunk_height_for keeps ramping; thickness + head flat-line). The trunk reaches
-## ~2× its modelled thickness by the pivot (it was far too thin before).
+## ~4× its modelled thickness by the pivot (up to twice as thick at max as the previous tuning).
 const SCALE_PIVOT_UNIT: int = 4
 const TRUNK_RADIUS_SAPLING: float = 0.8   # x/z scale at unit 1
-const TRUNK_RADIUS_MAX: float = 2.0       # x/z scale at + past the pivot (≈ 2× thicker across)
+const TRUNK_RADIUS_MAX: float = 4.0       # x/z scale at + past the pivot (≈ 2× thicker than before)
 const HEAD_SCALE_SAPLING: float = 0.45
 
 ## Trunk curve: an EXTREME bend over the lower third (t ∈ [0, BEND_FRACTION]) that then straightens to
@@ -67,11 +69,11 @@ const BEND_MAX: float = 0.8
 const FROND_COUNT_MIN: int = 9
 const FROND_COUNT_MAX: int = 14
 const FROND_SEGS: int = 6              # segments per frond → 2*segs tris (smooth droop)
-const FROND_LENGTH: float = 1.9        # reach (bigger leaves)
-const FROND_W_ROOT: float = 0.22
-const FROND_W_TIP: float = 0.03
-const FROND_RISE: float = 0.5          # mid-frond arch height
-const FROND_DROOP: float = -0.75       # tip droop below the crown
+const FROND_LENGTH: float = 5.7        # reach — 3× longer leaves (was 1.9)
+const FROND_W_ROOT: float = 0.88       # 4× wider base (was 0.22)
+const FROND_W_TIP: float = 0.12        # 4× wider tip (was 0.03)
+const FROND_RISE: float = 1.5          # mid-frond arch height (scaled ×3 with length to keep the arc)
+const FROND_DROOP: float = -2.25       # tip droop below the crown (scaled ×3 with length)
 const FROND_ANGLE_JITTER: float = 0.18
 const FROND_SCALE_MIN: float = 0.85
 const FROND_SCALE_MAX: float = 1.2
@@ -87,7 +89,7 @@ const COCONUT_OFFSETS: Array[Vector3] = [
 ## through the ground. The collider is a short, wide CylinderShape3D (a "puck") matching the crown
 ## footprint, named so it's only ever added once.
 const FALLEN_HEAD_COLLIDER: StringName = &"FallenHeadCollision"
-const CROWN_COLLISION_RADIUS: float = 1.3
+const CROWN_COLLISION_RADIUS: float = 2.5   # widened for the 3× longer fronds
 const CROWN_COLLISION_HEIGHT: float = 0.6
 
 ## Colours.
@@ -186,11 +188,16 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 			i += 1
 
 
-## Adds 0–3 EXTRA trunks (a "split palm") as child groups of `inst`, sharing the cached trunk/head meshes
+## Adds 0–3 EXTRA trunks (a "split palm") as child bodies of `inst`, sharing the cached trunk/head meshes
 ## (no new ArrayMesh, no extra scatter row → no extra CHUNK_CAP cost). Each extra is offset + rotated at the
 ## base and a little shorter; ~55% of palms stay single. Call AFTER dress()+apply_growth() and BEFORE the
-## spawner's anchor + distance-cull walk so the whole clump seats + culls as one. Extra crowns carry the
-## keep_shadow flag but are NOT flattened on fell (only the primary Head is — a known follow-up).
+## spawner's anchor + distance-cull walk so the whole clump seats + culls as one.
+##
+## Each split is its OWN harvestable StaticBody3D — a trunk-sized collider on the world + damageable
+## physics layers plus the harvest metas — so a sword/spell/E-harvest hits the exact trunk it struck and
+## WorldHarvest fells that ONE trunk independently (its own HP bar, its own topple). The metas are copied
+## from the parent palm so WorldHarvest treats the split exactly like a standalone palm. When the PRIMARY
+## (root) trunk is felled, WorldHarvest detaches these splits first so they stay standing (see _topple).
 static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
 	if inst == null:
 		return
@@ -202,17 +209,39 @@ static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
 	var h: float = trunk_height_for(units)
 	var r: float = trunk_radius_for(units)
 	var head_scale: float = head_scale_for(units)
+	# Harvest metas copied onto each split so it is an independent choppable palm.
+	var growth_mult: float = float(inst.get_meta(SceneAssetRegistry.GROWTH_MULT_META, 1.0))
+	var veg_asset: StringName = inst.get_meta(SceneAssetRegistry.VEG_ASSET_META, &"")
 	for k in range(n):
 		var tv: int = rng.randi() % TRUNK_VARIANT_COUNT
 		var hv: int = rng.randi() % HEAD_VARIANT_COUNT
 		var ang: float = rng.randf() * TAU
 		var off: float = rng.randf_range(0.25, 0.7) * r
 		var hk: float = h * rng.randf_range(0.7, 1.0)
-		var grp: Node3D = Node3D.new()
+		var grp: StaticBody3D = StaticBody3D.new()
 		grp.name = "Split%d" % (k + 2)
 		grp.position = Vector3(cos(ang) * off, 0.0, sin(ang) * off)
 		grp.rotation = Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))
+		# Solid world layer (the player bumps the extra trunk) + the damageable layer (attacks chop it).
+		grp.collision_layer = 0
+		grp.set_collision_layer_value(1, true)
+		grp.set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
+		grp.collision_mask = 0
+		# Its own harvest state, keyed like a standalone palm so WorldHarvest fells it independently.
+		grp.set_meta(PALM_MESH_META, true)
+		grp.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
+		grp.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
+		if veg_asset != &"":
+			grp.set_meta(SceneAssetRegistry.VEG_ASSET_META, veg_asset)
 		inst.add_child(grp)
+		# A trunk-sized vertical collider (child of the tilted group, so it leans with the trunk).
+		var col: CollisionShape3D = CollisionShape3D.new()
+		var cyl: CylinderShape3D = CylinderShape3D.new()
+		cyl.radius = maxf(TRUNK_BOTTOM_R * r * 0.6, 0.2)
+		cyl.height = hk
+		col.shape = cyl
+		col.position = Vector3(0.0, hk * 0.5, 0.0)
+		grp.add_child(col)
 		var tr: MeshInstance3D = MeshInstance3D.new()
 		tr.name = "Trunk"
 		tr.mesh = trunk_mesh(tv)   # builds the variant → populates _trunk_tip[tv]

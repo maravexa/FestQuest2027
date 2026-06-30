@@ -89,25 +89,50 @@ func _build_mesh() -> MeshInstance3D:
 
 
 func _physics_process(delta: float) -> void:
-	global_position += _vel * delta
+	# Sweep the segment we're about to cross so a fast round resolves the FIRST solid/damageable along it
+	# (the bare Area3D body_entered tunnels through the thin terrain heightmap + slim trunks at this
+	# speed). A round that reaches bare ground now impacts there instead of passing through.
+	var next: Vector3 = global_position + _vel * delta
+	var hit: Dictionary = SpellProjectile.sweep_segment(get_world_3d().direct_space_state,
+			global_position, next, collision_mask, _exclude_rid())
+	if not hit.is_empty():
+		global_position = hit.get("position", next)
+		_resolve_hit(hit.get("collider") as Node3D)
+		return
+	global_position = next
 	_life -= delta
 	if _life <= 0.0:
 		_resolve_recovery(false)   # timed out in the air → a terrain "miss"
 		queue_free()
 
 
+## body_entered backstop for a point-blank target the per-frame ray starts already inside.
 func _on_body_entered(body: Node3D) -> void:
 	if _resolved or body == _source:
+		return
+	_resolve_hit(body)
+
+
+## Resolves the round on `body` (single-target or splash), bursts the impact sparks, refunds a recoverable
+## arrow, and despawns. A ground hit (no damage seam, no splash) still sparks + despawns. Guarded so the
+## ray + body_entered can't double-resolve.
+func _resolve_hit(body: Node3D) -> void:
+	if _resolved:
 		return
 	_resolved = true
 	if _splash_radius > 0.0:
 		_resolve_splash()
-	else:
+	elif body != null and body != _source:
 		_resolve_single(body)
 	# Reuse the spell impact spark burst (parented to the world so it outlives this node).
 	SpellProjectile.spawn_hit_sparks(get_parent(), global_position)
 	_resolve_recovery(true)
 	queue_free()
+
+
+## The firer's physics body RID, so the motion sweep never stops on the shooter.
+func _exclude_rid() -> RID:
+	return (_source as CollisionObject3D).get_rid() if _source is CollisionObject3D else RID()
 
 
 ## Single-target resolve: packet through the matrix (enemies), else the legacy int seam (harvestables).
