@@ -14,6 +14,11 @@ const WIDTH: float = 1.1
 const HEIGHT: float = 0.14
 ## Dark border thickness around the fill (the backing quad is this much larger on each side).
 const BORDER: float = 0.02
+## Hide the bar once the camera is past this many metres away (with a little hysteresis so it doesn't
+## flicker right at the edge), so a half-chopped tree's bar fades out as you walk off and reappears when
+## you return — it doesn't linger across the whole map. Generous enough to stay up while you fight a target.
+const HIDE_DISTANCE: float = 22.0
+const SHOW_DISTANCE: float = 20.0
 
 var _fill: MeshInstance3D = null
 var _fill_mat: StandardMaterial3D = null
@@ -92,6 +97,15 @@ func _process(_delta: float) -> void:
 	# Yaw-only billboard: turn to face the active camera horizontally so the bar stays upright.
 	var cam: Camera3D = get_viewport().get_camera_3d()
 	if cam == null:
+		return
+	# View-distance fade: drop the bar far from the camera (it reappears on approach). Hysteresis between
+	# HIDE/SHOW keeps it from blinking at the boundary.
+	var cam_dist: float = global_position.distance_to(cam.global_position)
+	if visible and cam_dist > HIDE_DISTANCE:
+		visible = false
+	elif not visible and cam_dist < SHOW_DISTANCE:
+		visible = true
+	if not visible:
 		return
 	var to_bar: Vector3 = global_position - cam.global_position
 	to_bar.y = 0.0

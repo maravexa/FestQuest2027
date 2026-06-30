@@ -5,8 +5,10 @@
 ## CameraGimbal is a sibling of PlayerModel under the CharacterBody3D.
 extends CharacterBody3D
 
-# Movement
-const MOVE_SPEED: float = 7.0
+# Movement. MOVE_SPEED was reduced 33% (7.0 → 4.69) to slow the whole overworld; run (× sprint) and the
+# mounted speeds below all derive from it, so they slow by the same third. The animator scales the walk/run
+# gait from the live planar speed, so the footwork stays in step automatically.
+const MOVE_SPEED: float = 4.69
 const SPRINT_MULTIPLIER: float = 5.0      # hold Shift to move at 5× speed
 
 # Mounted (horse) movement: a horse moves at 2× the player's normal move speed, and 6× while
@@ -1106,13 +1108,19 @@ func _tick_auto_harvest(delta: float) -> void:
 	if _auto_harvest_timer <= 0.0:
 		_auto_harvest_timer = AUTO_HARVEST_SWING
 		WorldHarvest.chop(t, AUTO_HARVEST_AMOUNT, self)
+		# Harvest completion: that swing may have consumed the log (it's now gone / non-harvestable).
+		# Stop here so the chop loop is cleared THIS frame instead of looping on into the next.
+		if not is_instance_valid(t) or not WorldHarvest.is_harvestable(t):
+			_stop_auto_harvest()
+			_drive_animator(delta)
+			return
 	_drive_animator(delta)
 
 
-## True when the player is pressing a movement key (cancels auto-harvest by walking away).
+## True when the player is feeding any movement input (cancels auto-harvest by walking away). Reads the
+## same WASD-or-arrow input as locomotion so the chop loop reliably drops the moment the player steps off.
 func _wants_to_move() -> bool:
-	return Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_backward") \
-		or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")
+	return _read_move_input().length_squared() > 0.0
 
 
 ## The nearest FELLED harvestable within HARVEST_REACH (for the E-to-auto-harvest affordance), or null.

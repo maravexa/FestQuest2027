@@ -202,12 +202,12 @@ const WATERWAY_WIDEN: float = 28.0      # half-width wobble along the channel's 
 const CHANNEL_BANK_WIDTH: float = 130.0 # how far the lowered eroded banks reach past the open water
 const CHANNEL_BANK_LOW: float = 0.35    # land-height scale right at the banks (1.0 = unchanged, lower = shorter)
 const CC_RIM_FRAC: float = 0.38      # rim-crest radius as a fraction from the cove shore (0) to the coast (1)
-const CC_SHIELD_EXP: float = 2.2     # outer-flank concavity (>1 → gentle, wide coastal apron / beach)
+const CC_SHIELD_EXP: float = 2.6     # outer-flank concavity (>1 → gentle, wide coastal apron / beach; raised for a flatter, wider outer beach)
 ## Inner cove wall easing exponent (cove shore → rim crest). HIGHER = the slope starts gentler, so a
 ## THICK beach band rings the cove before the land climbs; LOWER = a quick, steep transition. Modulated
 ## by bearing so it is thick everywhere EXCEPT in front of the volcano (West), where the fort sits on a
 ## quick, steep hillside down to the cove. (See _cove_inner_exp.)
-const CC_INNER_EXP_BEACH: float = 2.7   # most of the cove: long gentle apron → thick beach
+const CC_INNER_EXP_BEACH: float = 3.2   # most of the cove: long gentle apron → thick beach (raised for an even flatter, wider cove beach)
 const CC_INNER_EXP_FORT: float = 1.0    # in front of the volcano (West): linear = steepest = a CLIFF rising straight from the docks, the embedded-fortress face
 ## Rolling-hills complexity (design units) added in the mid (hills) elevation band, so the hills ringing
 ## the volcano read as broken, rolling terrain rather than a smooth ramp. Smooth noise, not jagged.
@@ -224,6 +224,11 @@ const CC_RIM_HILLS: float = 38.0     # North — eroded hills (LOWERED from 72 s
 const CC_RIM_FORT: float = 56.0      # South — the fort headland
 const CC_RIM_BREACH: float = 12.0    # East — the breached rim the waterway runs out through
 const EROSION_AMP: float = 5.0       # ridged-noise erosion: drainage ridges/valleys corrugate the flanks (scaled by elevation; kept very subtle so flanks read as smooth, not jagged)
+## Lowland flattening: how much of the fine relief (erosion ridges + rolling-hills bumps) survives down in
+## the BEACH + GRASS bands. The factor ramps from this floor at/below the beach up to 1.0 by the time the
+## land climbs into the hills, so the low ground reads as smoothly graded sand/turf while the macro caldera
+## shape and the rough hills/volcano above are untouched. Lower = flatter beaches & meadows.
+const LOWLAND_SMOOTH_FLOOR: float = 0.22
 ## Compass mid-angles (atan2(z, x)): East = waterway, North = hills, West = volcano, South = fort.
 const CC_ANG_EAST: float = 0.0
 const CC_ANG_NORTH: float = PI * 0.5
@@ -444,7 +449,17 @@ static func _crimson_land_height(x: float, z: float, r: float) -> float:
 	# Pull the land DOWN where it flanks the channel (low eroded grass/beach banks) before adding the fine
 	# relief, so the cove channel sits in a gentle valley rather than a steep-walled trench.
 	h *= _channel_bank_scale(x, z)
-	return h + _erosion(x, z, h) + _hills_complexity(x, z, h) + _volcano_crater(x, z)
+	# Damp the fine relief (erosion + rolling bumps) hard in the beach + grass bands so they smooth and
+	# flatten, easing back to full relief up in the hills. The macro wall/flank height `h` and the volcano
+	# crater are left at full strength, so the overall rough elevation shape survives.
+	var fine: float = (_erosion(x, z, h) + _hills_complexity(x, z, h)) * _lowland_smooth(h)
+	return h + fine + _volcano_crater(x, z)
+
+
+## Lowland flattening factor (LOWLAND_SMOOTH_FLOOR … 1.0): tiny across the beach + low grass, ramping to
+## full by the hills band, so only the fine bumpiness of the low ground is calmed.
+static func _lowland_smooth(h: float) -> float:
+	return lerpf(LOWLAND_SMOOTH_FLOOR, 1.0, smoothstep(BIO_BEACH_TOP, BIO_FOREST_TOP, h))
 
 
 ## The volcano-mouth height delta at (x, z): a raised lip rim + a deep central bowl, localised to the
