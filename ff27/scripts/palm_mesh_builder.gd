@@ -186,6 +186,52 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 			i += 1
 
 
+## Adds 0–3 EXTRA trunks (a "split palm") as child groups of `inst`, sharing the cached trunk/head meshes
+## (no new ArrayMesh, no extra scatter row → no extra CHUNK_CAP cost). Each extra is offset + rotated at the
+## base and a little shorter; ~55% of palms stay single. Call AFTER dress()+apply_growth() and BEFORE the
+## spawner's anchor + distance-cull walk so the whole clump seats + culls as one. Extra crowns carry the
+## keep_shadow flag but are NOT flattened on fell (only the primary Head is — a known follow-up).
+static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
+	if inst == null:
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = absi(seed_value) * 2654435761 + 999
+	if rng.randf() <= 0.55:
+		return   # a plain single-trunk palm
+	var n: int = rng.randi_range(1, 3)
+	var h: float = trunk_height_for(units)
+	var r: float = trunk_radius_for(units)
+	var head_scale: float = head_scale_for(units)
+	for k in range(n):
+		var tv: int = rng.randi() % TRUNK_VARIANT_COUNT
+		var hv: int = rng.randi() % HEAD_VARIANT_COUNT
+		var ang: float = rng.randf() * TAU
+		var off: float = rng.randf_range(0.25, 0.7) * r
+		var hk: float = h * rng.randf_range(0.7, 1.0)
+		var grp: Node3D = Node3D.new()
+		grp.name = "Split%d" % (k + 2)
+		grp.position = Vector3(cos(ang) * off, 0.0, sin(ang) * off)
+		grp.rotation = Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))
+		inst.add_child(grp)
+		var tr: MeshInstance3D = MeshInstance3D.new()
+		tr.name = "Trunk"
+		tr.mesh = trunk_mesh(tv)   # builds the variant → populates _trunk_tip[tv]
+		tr.material_override = _trunk_mat()
+		tr.scale = Vector3(r, hk, r)
+		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(tr)
+		var tip_unit: Vector3 = _trunk_tip.get(posmod(tv, TRUNK_VARIANT_COUNT), Vector3.UP)
+		var hd: MeshInstance3D = MeshInstance3D.new()
+		hd.name = "Head"
+		hd.mesh = head_mesh(hv)
+		hd.material_override = _frond_mat()
+		hd.position = Vector3(tip_unit.x * r, tip_unit.y * hk, tip_unit.z * r)
+		hd.scale = Vector3.ONE * head_scale
+		hd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		hd.set_meta(&"keep_shadow", true)
+		grp.add_child(hd)
+
+
 # ── felling (the head rotates independently of the toppling trunk) ────────────
 
 ## Keeps the head + coconut cluster at their STANDING world orientation (fronds horizontal) while

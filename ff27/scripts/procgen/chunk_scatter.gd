@@ -31,6 +31,9 @@ const CHUNK_CAP: int = 220
 ## (index 8) drops from 26 → 12 so its candidate grid is ~4.7× denser — "5× as many rocks".
 ## The aquatic layer (index 9) scatters reeds/cattails on shallow water beds.
 const LAYER_SPACINGS: Array[float] = [24.0, 28.0, 14.0, 18.0, 18.0, 0.0, 12.0, 36.0, 12.0, 14.0]
+## Island palms are the dominant canopy and were too sparse: the tall-tree grid tightens to ~3× the candidate
+## count on ISLAND maps only (24 → 14; ≈ (24/14)² ≈ 2.9×). The infinite map's forests keep the 24.0 spacing.
+const ISLAND_TALL_TREE_SPACING: float = 14.0
 ## How far above the water line (toward the shore) an aquatic plant may still root.
 const AQUATIC_SHORE_CLIP: float = 0.5
 ## Candidates jitter by this fraction of their grid spacing.
@@ -75,6 +78,9 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 		if layer == ZoneProfiles.LAYER_VINES:
 			continue
 		var spacing: float = LAYER_SPACINGS[layer] if layer < LAYER_SPACINGS.size() else 0.0
+		# ~3× denser palms on island maps (the dominant island canopy); the infinite map's forests are unchanged.
+		if layer == ZoneProfiles.LAYER_TALL_TREES and BiomeMap.is_island_mode():
+			spacing = ISLAND_TALL_TREE_SPACING
 		if spacing <= 0.0:
 			continue
 		var steps: int = int(chunk_size / spacing)

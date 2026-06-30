@@ -955,6 +955,7 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	if is_palm:
 		PalmMeshBuilder.dress(inst, entry, PalmMeshBuilder.pos_seed(pos))
 		PalmMeshBuilder.apply_growth(inst, growth_units)
+		PalmMeshBuilder.add_extra_trunks(inst, growth_units, PalmMeshBuilder.pos_seed(pos))
 	# GLB art models dress BEFORE anchoring (like aquatic) so the seat uses the real model bounds, not
 	# the placeholder primitive's. A no-op for assets without a "model" path.
 	ModelMeshBuilder.dress(inst, entry)
