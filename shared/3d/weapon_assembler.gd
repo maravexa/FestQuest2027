@@ -13,10 +13,18 @@ class_name WeaponAssembler
 const GRIP_MAT_NAME: String = "grip"
 ## Component classes whose part the grip sleeve wraps (handle for melee, bow for the bow).
 const SHAFT_CLASSES: Array[StringName] = [&"handle", &"bow"]
+## The long "axis" member of a hafted/polearm weapon — measured so a second end (end2) seats at its butt.
+const AXIS_CLASSES: Array[StringName] = [&"pole", &"long_haft", &"haft"]
 
 
 ## Builds the assembled weapon root for `bp`. Returns a Node3D (empty if no component resolves) or null
 ## for a null blueprint. The root carries each component as a child holder at its socket transform.
+##
+## Phase 1L: a shared head/end pool fills several POSITIONS (side1/side2, end1/end2) from one record, so the
+## assembler stations the SECOND end per slot (the GLB + socket are identical across positions, so the
+## placement difference can only come from here): side2 mirrors 180° about the up axis (back-to-back at the
+## same head station); end2 flips point-down and drops to the measured butt of the pole. side1/end1 + every
+## pre-1L weapon stay identity → byte-identical.
 static func assemble(bp: WeaponBlueprint) -> Node3D:
 	if bp == null:
 		return null
@@ -24,7 +32,11 @@ static func assemble(bp: WeaponBlueprint) -> Node3D:
 	root.name = "WeaponAssembly"
 	var shaft: Node3D = null          # handle / bow — the grip sleeve is sized to wrap it.
 	var grip_comp: WeaponComponent = null
-	for cid: String in bp.ordered_component_ids():
+	var axis_bottom_y: float = 0.0    # min-Y of the pole/long member — where a butt end (end2) seats.
+	var deferred: Array = []          # [comp] for end2, built after the loop measures the axis length.
+	for pair: Array in _ordered_slot_ids(bp):
+		var slot: StringName = StringName(pair[0])
+		var cid: String = pair[1]
 		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(cid))
 		if comp == null:
 			push_warning("WeaponAssembler: unknown component '%s'." % cid)
@@ -32,12 +44,23 @@ static func assemble(bp: WeaponBlueprint) -> Node3D:
 		if comp.procedural == &"grip_sleeve":
 			grip_comp = comp  # built last, once the shaft is known.
 			continue
-		var part: Node3D = _build_mesh_part(comp)
+		if slot == &"end2":
+			deferred.append(comp)  # built after the loop, once the pole length is known.
+			continue
+		var part: Node3D = _build_mesh_part(comp, _slot_station(slot))
 		if part == null:
 			continue
 		root.add_child(part)
 		if SHAFT_CLASSES.has(comp.component_class):
 			shaft = part
+		if AXIS_CLASSES.has(comp.component_class):
+			axis_bottom_y = _merged_aabb(part).position.y
+	# Deferred butt ends (end2): flip 180° about X (point down) and drop to the pole's measured bottom.
+	for comp: WeaponComponent in deferred:
+		var station := Transform3D(Basis(Vector3.RIGHT, PI), Vector3(0.0, axis_bottom_y, 0.0))
+		var part: Node3D = _build_mesh_part(comp, station)
+		if part != null:
+			root.add_child(part)
 	# Grip last: a procedural sleeve sized to the shaft it wraps.
 	if grip_comp != null:
 		var grip: Node3D = _build_grip_sleeve(grip_comp, shaft)
@@ -46,9 +69,34 @@ static func assemble(bp: WeaponBlueprint) -> Node3D:
 	return root
 
 
-## Instances a component's GLB under a socket holder, applies its fit scale, and dyes it. Returns null
-## when the mesh is missing (so the assembly degrades gracefully to its other parts).
-static func _build_mesh_part(comp: WeaponComponent) -> Node3D:
+## The ordered (slot, component_id) pairs for `bp` — mirrors WeaponBlueprint.ordered_component_ids() but
+## keeps the SLOT each part fills (lost by the id-only list), so the assembler can station side2 / end2.
+static func _ordered_slot_ids(bp: WeaponBlueprint) -> Array:
+	var out: Array = []
+	for cls: StringName in WeaponBlueprint.CLASS_ORDER:
+		var key: String = String(cls)
+		if bp.components.has(key) and str(bp.components[key]) != "":
+			out.append([key, str(bp.components[key])])
+	# Forward-compat: any slot not in CLASS_ORDER, in dictionary order.
+	for key: Variant in bp.components:
+		var ks: String = str(key)
+		if str(bp.components[key]) != "" and not WeaponBlueprint.CLASS_ORDER.has(StringName(ks)):
+			out.append([ks, str(bp.components[key])])
+	return out
+
+
+## The per-slot station composed onto a part's holder. side2 mirrors the head 180° about the up axis
+## (back-to-back, same station); every other slot (incl. side1 / end1) is identity → pre-1L weapons
+## assemble byte-identically. (end2 is stationed in assemble() — it needs the measured pole length.)
+static func _slot_station(slot: StringName) -> Transform3D:
+	if slot == &"side2":
+		return Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
+	return Transform3D.IDENTITY
+
+
+## Instances a component's GLB under a socket holder, applies the per-slot `station` + its fit scale, and
+## dyes it. Returns null when the mesh is missing (so the assembly degrades gracefully to its other parts).
+static func _build_mesh_part(comp: WeaponComponent, station: Transform3D = Transform3D.IDENTITY) -> Node3D:
 	if comp.mesh_path == "" or not ResourceLoader.exists(comp.mesh_path):
 		push_warning("WeaponAssembler: component '%s' has no loadable mesh '%s'." % [comp.id, comp.mesh_path])
 		return null
@@ -58,11 +106,11 @@ static func _build_mesh_part(comp: WeaponComponent) -> Node3D:
 	var part: Node3D = packed.instantiate() as Node3D
 	if part == null:
 		return null
-	# A holder carries the socket placement so the component's own (source-coord) internal transform is
-	# left intact — identity sockets reassemble in place; a future foreign part seats via its socket.
+	# A holder carries the socket placement (and any per-slot station) so the component's own (source-coord)
+	# internal transform is left intact — identity sockets reassemble in place; side2/end2 mirror via station.
 	var holder := Node3D.new()
 	holder.name = "Part_%s" % String(comp.component_class)
-	holder.transform = comp.socket
+	holder.transform = station * comp.socket
 	if comp.fit_scale != 1.0:
 		holder.scale = holder.scale * comp.fit_scale
 	holder.add_child(part)
