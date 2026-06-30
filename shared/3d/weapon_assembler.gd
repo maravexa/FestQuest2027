@@ -63,6 +63,13 @@ static func _build_mesh_part(comp: WeaponComponent) -> Node3D:
 	var holder := Node3D.new()
 	holder.name = "Part_%s" % String(comp.component_class)
 	holder.transform = comp.socket
+	# Blade orientation fix: the split blade GLBs curve toward +X about their long (+Y) axis, which —
+	# once the weapon is mounted in the hand — bows the curve and edge BACKWARD, toward the wielder. A
+	# 180° spin about the blade's long axis flips the curve forward again while leaving the spine / tip
+	# in the same place (the grip end sits at the blade origin). Applied here so every blade is corrected
+	# uniformly, and identically in the Blacksmith preview and the live overworld (both call assemble()).
+	if comp.component_class == &"blade":
+		holder.transform *= Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 	if comp.fit_scale != 1.0:
 		holder.scale = holder.scale * comp.fit_scale
 	holder.add_child(part)
