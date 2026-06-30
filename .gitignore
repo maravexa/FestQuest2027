@@ -26,3 +26,4 @@ desktop.ini
 # MakeHuman asset acquisition: raw .mhclo/.obj staging + zip cache (intermediates;
 # only the converted GLBs/.tres under shared/ get committed)
 tools/blender/mh_assets_staging/
+tools/blender/__pycache__/

@@ -1,4 +1,4 @@
-[gd_scene load_steps=2 format=3 uid="uid://bmapmaker0editor01"]
+[gd_scene format=3 uid="uid://jrl40ly5viqi"]
 
 [ext_resource type="Script" path="res://shared/ui/map_maker/map_maker_editor.gd" id="1_mapmaker"]
 
