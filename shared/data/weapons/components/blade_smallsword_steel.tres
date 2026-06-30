@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 3
+schema_version = 4
 id = &"blade_smallsword_steel"
 display_name = "Steel Smallsword Blade"
 component_class = &"blade"
@@ -33,9 +33,10 @@ durability = 14
 crit = 2
 weight = 5
 balance = 0
-slash_pct = 20
-pierce_pct = 75
-chop_pct = 5
+slash_pct = 10
+pierce_pct = 87
+chop_pct = 2
+blunt_pct = 1
 composition = &"steel"
 dmg_mult = 1.2
 crit_bonus = 0

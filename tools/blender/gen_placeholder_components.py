@@ -86,6 +86,60 @@ HANDLES = [
 
 GUARD_THIN = 0.018   # cross-bar thickness along Z (toward/away from blade)
 
+# ── Phase 1L: new melee families ──────────────────────────────────────────────────────────────────────
+# Same baked convention (Blender +Z = Godot +Y up; placement baked, .tres socket = IDENTITY, fit 1.0).
+# INLINE parts (blades/ends) reuse build_blade (base at Z=0, +Z). HAFTS/POLES extend −Z from Z=0, so their
+# head/end station is the top (Z=0). HEADS bake PERPENDICULAR at Z=0 (bit along +X). The assembler mirrors
+# side2 (180° about up) + end2 (flip + drop to the pole butt) — those placements are NOT baked here.
+
+# double_blade blades — scaled single_blade taper (id, length, base_w, thick, tip_w, cross, curve).
+DOUBLE_BLADES = [
+    ("blade_greatcutlass", 0.95, 0.075, 0.014, 0.045, "flat",    0.00),
+    ("blade_zweihander",   1.15, 0.080, 0.014, 0.040, "diamond", 0.00),
+    ("blade_warsaber2h",   1.05, 0.055, 0.013, 0.030, "flat",    0.12),
+    ("blade_greatestoc",   1.20, 0.028, 0.018, 0.008, "diamond", 0.00),
+    ("blade_executioner",  0.90, 0.095, 0.015, 0.060, "flat",    0.00),
+]
+# double_blade guards (wider spans than single_blade) — (id, type, span, depth, drop).
+DOUBLE_GUARDS = [
+    ("guard_2h_cross",       "bar",         0.24, 0.025, 0.00),
+    ("guard_2h_sidering",    "bar+arcs",    0.22, 0.040, 0.06),
+    ("guard_2h_parierhaken", "bar+knuckle", 0.26, 0.050, 0.10),
+]
+# double_blade handles (long grip + pommel) — (id, length, grip_r, pommel, pommel_size).
+DOUBLE_HANDLES = [
+    ("handle_2h_leather",      0.28, 0.014, "sphere",     0.024),
+    ("handle_2h_ricasso",      0.30, 0.014, "disc",       0.022),
+    ("handle_2h_heavy_pommel", 0.26, 0.015, "big_sphere", 0.036),
+]
+# Hafts (single_hafted) + long hafts (double_hafted) + poles (polearm): cylinder, top Z=0, −Z to length.
+SHAFTS = [
+    ("haft_short_ash",       0.45, 0.014),
+    ("haft_short_iron_core", 0.45, 0.015),
+    ("haft_long_ash",        1.30, 0.016),
+    ("haft_long_oak",        1.30, 0.017),
+    ("pole_ash",             1.80, 0.018),
+    ("pole_oak",             1.80, 0.019),
+]
+# Shared HEADS — perpendicular at the haft tip (id, builder_kind, params).
+HEADS = [
+    ("head_hatchet",     "axe",  dict(bit_len=0.14, height=0.10, back="none")),
+    ("head_boarding_axe","axe",  dict(bit_len=0.16, height=0.11, back="spike")),
+    ("head_war_pick",    "pick", dict(spike_len=0.18)),
+    ("head_mace",        "mace", dict(dia=0.09)),
+    ("head_maul",        "maul", dict(sx=0.14, sy=0.11, sz=0.11)),
+    ("head_morningstar", "star", dict(dia=0.10)),
+]
+# polearm END attachments — inline along +Z (point up); the assembler flips end2 to the butt.
+ENDS = [
+    ("end_spearhead",     "blade", dict(length=0.22, base_w=0.040, thick=0.018, tip_w=0.006, cross="diamond", curve=0.0)),
+    ("end_glaive",        "blade", dict(length=0.30, base_w=0.050, thick=0.012, tip_w=0.020, cross="flat",    curve=0.0)),
+    ("end_scythe",        "blade", dict(length=0.30, base_w=0.050, thick=0.012, tip_w=0.018, cross="flat",    curve=0.16)),
+    ("end_poleaxe_blade", "blade", dict(length=0.18, base_w=0.060, thick=0.012, tip_w=0.030, cross="flat",    curve=0.0)),
+    ("end_polehammer",    "poll",  dict()),
+    ("end_spike_buttcap", "blade", dict(length=0.10, base_w=0.020, thick=0.015, tip_w=0.004, cross="diamond", curve=0.0)),
+]
+
 
 # ── Low-level primitive builders (return (verts, faces) lists; faces are index tuples) ────────────────
 
@@ -165,11 +219,14 @@ def _merge(parts):
 # ── Per-class shape builders ──────────────────────────────────────────────────────────────────────────
 
 # Blade cross-sections give a real cutting EDGE, not a flat slab. 'flat' (single-edged: cutlass/saber/
-# hanger/backsword/falchion) becomes a WEDGE — a flat spine on −X plus a sharp cutting edge tapering to a
-# point at +X. 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH
-# ±X (the broadsword profile the design liked). Both also taper to a point at the tip.
+# hanger/backsword/falchion) becomes a WEDGE — a flat spine plus a sharp cutting edge tapering to a point.
+# The blade centreline curves toward +X (cx = curve·t²), so +X is the CONCAVE (inner) side and −X is the
+# CONVEX (outer) side. A saber/cutlass edge lives on the CONVEX side, so the sharp edge sits at −X and the
+# flat spine at +X (putting the edge at +X gave a "backwards scythe": edge on the inward-curving side).
+# 'diamond' (double-edged: broadsword/rapier/smallsword/estoc) stays a rhombus, sharp at BOTH ±X (the
+# broadsword profile the design liked). Both also taper to a point at the tip.
 _PROFILE = {
-    "flat":    [(0.5, 0.0), (-0.5, 0.5), (-0.5, -0.5)],               # single-edge wedge (spine at −X)
+    "flat":    [(-0.5, 0.0), (0.5, 0.5), (0.5, -0.5)],               # single-edge wedge (edge at −X, spine at +X)
     "diamond": [(0.5, 0.0), (0.0, 0.5), (-0.5, 0.0), (0.0, -0.5)],    # double-edge rhombus
 }
 
@@ -238,6 +295,63 @@ def build_handle(length, grip_r, pommel, pommel_size):
     return _merge(parts)
 
 
+# ── Phase 1L builders ─────────────────────────────────────────────────────────────────────────────────
+
+def build_shaft(length, radius):
+    """A plain haft / pole: a cylinder along the long axis, top at Z=0 extending −Z to `length`."""
+    return cyl(0, 0, 0.0, -length, radius, radius, seg=12)
+
+
+def build_axe_head(bit_len, height, back="none", eye=0.024, thick=0.020):
+    """Perpendicular axe head at the haft tip (Z=0): a collar around the haft + a bit projecting +X (edge
+    runs along the up/Z axis, thin in Y). Optional rear spike / hammer poll on −X."""
+    parts = [box(0, 0, 0, eye * 2.0, 0.030, height * 0.55)]               # collar around the haft top
+    parts.append(box(eye + bit_len * 0.5, 0, 0, bit_len, thick, height))  # the bit slab (+X)
+    if back == "spike":
+        parts.append(box(-eye - 0.040, 0, 0, 0.080, thick * 0.9, 0.022))  # rear spike (−X)
+    elif back == "poll":
+        parts.append(box(-eye - 0.025, 0, 0, 0.050, 0.040, 0.040))        # hammer poll (−X)
+    return _merge(parts)
+
+
+def build_pick(spike_len, height=0.05):
+    """War pick: a long spike projecting +X plus a small hammer poll on −X (straight placeholder)."""
+    parts = [box(0, 0, 0, 0.050, 0.030, height)]                          # collar
+    parts.append(box(0.025 + spike_len * 0.5, 0, 0, spike_len, 0.025, 0.030))  # spike (+X)
+    parts.append(box(-0.040, 0, 0, 0.050, 0.035, 0.035))                 # poll (−X)
+    return _merge(parts)
+
+
+def build_mace_head(dia):
+    """Flanged head around the haft axis (Z): a short ball-ish cylinder + four radial flange fins."""
+    r = dia * 0.5
+    parts = [cyl(0, 0, -r, +r, r, r, seg=10)]
+    for k in range(4):
+        a = math.pi * 0.5 * k
+        parts.append(box(math.cos(a) * r, math.sin(a) * r, 0, 0.020, 0.020, dia * 0.7))
+    return _merge(parts)
+
+
+def build_maul_head(sx, sy, sz):
+    """Large symmetric hammer block crossing the haft, centred at the tip (Z=0)."""
+    return box(0, 0, 0, sx, sy, sz)
+
+
+def build_morningstar(dia, spikes=6):
+    """A ball at the tip with a few low-poly box spikes radiating outward."""
+    r = dia * 0.5
+    parts = [uv_sphere(0, 0, 0, r, seg=8, rings=6)]
+    dirs = [(r, 0, 0), (-r, 0, 0), (0, r, 0), (0, -r, 0), (0, 0, r), (0, 0, -r)]
+    for (dx, dy, dz) in dirs[:spikes]:
+        parts.append(box(dx * 1.4, dy * 1.4, dz * 1.4, 0.020, 0.020, 0.020))
+    return _merge(parts)
+
+
+def build_poll(size=0.08):
+    """A hammer poll end block sitting on the pole tip (Z=0), extending +Z."""
+    return box(0, 0, size * 0.5, size, size * 0.75, size)
+
+
 # ── Blender mesh creation + export ────────────────────────────────────────────────────────────────────
 
 def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
@@ -283,7 +397,35 @@ def main():
     for cid, length, grip_r, pommel, psize in HANDLES:
         v, f = build_handle(length, grip_r, pommel, psize)
         _emit(cid, v, f, "Material")
-    print("DONE %d placeholders" % (len(BLADES) + len(GUARDS) + len(HANDLES)))
+
+    # ── Phase 1L families ──────────────────────────────────────────────────────────────────
+    for cid, length, base_w, thick, tip_w, cross, curve in DOUBLE_BLADES:
+        v, f = build_blade(length, base_w, thick, tip_w, cross, curve)
+        _emit(cid, v, f, "Steel")
+    for cid, gtype, span, depth, drop in DOUBLE_GUARDS:
+        v, f = build_guard(gtype, span, depth, drop)
+        bev = 0.003 if gtype in ("bar", "bar+knuckle", "bar+arcs") else 0.0
+        _emit(cid, v, f, "Material", bevel=bev)
+    for cid, length, grip_r, pommel, psize in DOUBLE_HANDLES:
+        v, f = build_handle(length, grip_r, pommel, psize)
+        _emit(cid, v, f, "Material")
+    for cid, length, radius in SHAFTS:
+        v, f = build_shaft(length, radius)
+        _emit(cid, v, f, "Material")
+    for cid, kind, p in HEADS:
+        if kind == "axe":    v, f = build_axe_head(**p)
+        elif kind == "pick": v, f = build_pick(**p)
+        elif kind == "mace": v, f = build_mace_head(**p)
+        elif kind == "maul": v, f = build_maul_head(**p)
+        else:                v, f = build_morningstar(**p)
+        _emit(cid, v, f, "Steel")
+    for cid, kind, p in ENDS:
+        v, f = build_blade(**p) if kind == "blade" else build_poll(**p)
+        _emit(cid, v, f, "Steel")
+
+    n_new = len(DOUBLE_BLADES) + len(DOUBLE_GUARDS) + len(DOUBLE_HANDLES) + len(SHAFTS) + len(HEADS) + len(ENDS)
+    print("DONE %d placeholders (%d single_blade + %d 1L)" \
+          % (len(BLADES) + len(GUARDS) + len(HANDLES) + n_new, len(BLADES) + len(GUARDS) + len(HANDLES), n_new))
 
 
 if __name__ == "__main__":

@@ -11,7 +11,10 @@ class_name BlacksmithDatabase
 ##   slot:     EquipmentData.Slot,                            # equip slot for the assembled weapon
 ##   attach:   StringName,                                    # mount point (RightHand)
 ##   model_height: float,                                     # whole-assembly fit height
+##   hands:    int,                                           # 1 = one-handed (WEAPON), 2 = two-handed (TWO_HANDED)
 ## }
+## Invariant: hands == 2 ⟺ slot == TWO_HANDED (the offhand lock keys off the slot — see EquipmentMgr).
+##
 ## Held-grip nudge (WeaponBlueprint.model_pos) baked into every assembled weapon so the assembly's grip
 ## lines up with the hand bone. Tuned on the one-handed blades and reused for the two-handed weapons —
 ## they all mount RightHand with the same grip convention, so the same hand offset applies. Shared by
@@ -24,43 +27,66 @@ const WEAPON_TEMPLATES: Dictionary = {
 	# optional procedural grip was removed 2026-06-29 — handle + guard + blade is the whole weapon now.
 	&"single_blade": {
 		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard"]},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8,
+		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.8, "hands": 1,
 	},
-	&"axe": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.55,
+	# Double-Blade: a two-handed greatsword. handle / guard / blade like single_blade, but no shield (2H)
+	# and an offense premium in the blade data. Phase 1J.
+	&"double_blade": {
+		"classes": {"required": [&"handle", &"blade"], "optional": [&"guard"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.4, "hands": 2,
 	},
-	&"spear": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.8,
+	# Single-Hafted: a one-handed axe / mace / hammer — a haft plus ONE head (side1) drawn from the shared
+	# head pool (also usable on double_hafted). Phase 1J.
+	&"single_hafted": {
+		"classes": {"required": [&"haft", &"side1"], "optional": []},
+		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.6, "hands": 1,
 	},
-	&"hammer": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.25,
+	# Double-Hafted: a two-handed hafted weapon — a long haft plus a primary head (side1) and an OPTIONAL
+	# second head (side2), heads mixable (e.g. axe + hammer = pollaxe). Shared head pool. Phase 1J.
+	&"double_hafted": {
+		"classes": {"required": [&"long_haft", &"side1"], "optional": [&"side2"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.6, "hands": 2,
 	},
-	&"bow": {
-		"classes": {"required": [&"bow", &"string"], "optional": []},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.9,
+	# Polearm: two-handed reach — a pole plus a primary end attachment (end1) and an OPTIONAL rear end
+	# (end2) for double-ended builds. Phase 1J.
+	&"polearm": {
+		"classes": {"required": [&"pole", &"end1"], "optional": [&"end2"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.9, "hands": 2,
 	},
+	# The legacy axe / spear / hammer / bow families (split from third-party source art) were retired —
+	# single_blade + the Phase 1J families (double_blade / single_hafted / double_hafted / polearm) are the
+	# weapon families now.
 }
 
-## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. Only
-## the fantasy melee/bow weapons break down this round; everything else is non-disassemblable.
-const DISASSEMBLY: Dictionary = {
-	"sword":         ["handle_leather", "guard_cross", "blade_cutlass_iron"],
-	"axe_small":     ["axe_handle_wood", "axe_head_iron"],
-	"spear":         ["spear_handle_wood", "spear_head_iron"],
-	"hammer_double": ["hammer_handle_wood", "hammer_head_iron"],
-	"hunting_bow":   ["bow_hunting", "bowstring_hunter"],
-	"claymore":      ["handle_iron_pommel", "guard_knuckle", "blade_broadsword_steel"],
-	"axe_double":    ["hammer_handle_iron", "axe_head_gold"],
-	"dagger":        ["handle_wire", "blade_smallsword_iron"],
+## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. The
+## legacy one-piece weapons were removed, so there is nothing to break down (kept for the modding seam +
+## future re-population). Everything not listed is non-disassemblable.
+const DISASSEMBLY: Dictionary = {}
+
+
+## Some SLOTS share one component pool: a weapon can have several head/end POSITIONS (side1/side2,
+## end1/end2) all filled from a single class of part. This maps such a slot name to the component_class
+## its parts actually carry, so one shared head/end record fits multiple positions. Slots not listed use
+## their own name as the class (the common case: handle, guard, blade, haft, pole, …).
+const SLOT_CLASS_ALIAS: Dictionary = {
+	&"side1": &"head", &"side2": &"head",   # single_hafted / double_hafted heads (shared head pool)
+	&"end1": &"end", &"end2": &"end",       # polearm end attachments (shared end pool)
 }
+
+
+## The component_class whose parts fill `slot` (the alias, or the slot name itself when not shared).
+static func class_for_slot(slot: StringName) -> StringName:
+	return SLOT_CLASS_ALIAS.get(slot, slot)
 
 
 ## The template for `weapon_type`, or {} when unknown.
 static func template(weapon_type: StringName) -> Dictionary:
 	return WEAPON_TEMPLATES.get(weapon_type, {})
+
+
+## How many hands `weapon_type` needs (1 or 2). Defaults to 1 for unknown types.
+static func hands_for(weapon_type: StringName) -> int:
+	return int(template(weapon_type).get("hands", 1))
 
 
 ## Every weapon type, in authored order (the editor's type selector).

@@ -5,7 +5,7 @@
 ## They are distinct from the FF27 tactical GearDefinition (which equips onto tactical units in
 ## the grid combat): this layer is purely about what the overworld humanoid is holding/wearing.
 ##
-## Pure data, no scene dependencies — any script can call EquipmentData.slot_for("sword").
+## Pure data, no scene dependencies — any script can call EquipmentData.slot_for("shield").
 ## Every entry's `item_id` must also exist in ItemDatabase.ITEMS under Category.EQUIPMENT so the
 ## piece shows up in the inventory list, can be bought/sold, and carries a name + description.
 class_name EquipmentData
@@ -103,24 +103,13 @@ static func spell_attach_for_slot(slot: int) -> StringName:
 ## (user://, per-item) layered on top of these defaults — so MODDED gear that doesn't follow the
 ## convention can be aligned without touching code. See GearFit.
 const EQUIPMENT: Dictionary = {
-	"sword":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword.glb",         "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0), "model_scale": 1.3},
-	"sword_ornate":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Sword Ornate.glb", "model_height": 0.8, "model_pos": Vector3(0.05, -0.02, 0.0), "model_scale": 1.3},
-	"hunting_bow":   {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Wooden Bow.glb",    "model_height": 0.9},
 	"shield":        {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Round.glb",  "model_height": 0.5, "model_pos": Vector3(0.0, 0.04, 0.0)},
-	# One-handed weapons (WEAPON slot — right hand; leaves the off-hand free for a shield).
-	"axe_small":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Small.glb",          "model_height": 0.55},
+	# The legacy one-piece melee/ranged weapons were removed; weapons now come from the Blacksmith
+	# weapon-component system (WeaponBlueprint, assembled by WeaponAssembler). What remains here in a hand
+	# slot is non-weapon held props (book / scroll) and the Mage Staff (which drives overworld magic).
 	"book":          {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Book.glb",               "model_height": 0.28},
-	"dagger":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Dagger.glb",             "model_height": 0.42},
-	"knife":         {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Knife.glb",              "model_height": 0.34, "model_pos": Vector3(0.08, -0.02, 0.04), "model_scale": 1.2},
 	"scroll":        {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/Scroll.glb",             "model_height": 0.32, "model_pos": Vector3(0.05, -0.02, 0.1)},
-	"axe_obsidian":  {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeObsidian.glb",  "model_height": 0.78, "model_pos": Vector3(0.05, -0.02, 0.0)},
-	"axe_rusty":     {"slot": Slot.WEAPON,  "attach": &"RightHand", "model": "res://ff27/assets/gear/WeaponAxeRusty.glb",     "model_height": 0.78},
-	# Two-handed weapons (TWO_HANDED slot — clears the weapon + off-hand).
-	"hammer_double": {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Doublesided Hammer.glb", "model_height": 1.25},
-	"claymore":      {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Claymore.glb",           "model_height": 1.3, "model_pos": Vector3(0.08, -0.03, -0.09), "model_rot": Vector3(-90.0, 180.0, 0.0)},
-	"scythe":        {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Scythe.glb",             "model_height": 1.7},
 	"mage_staff":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Mage Staff.glb",         "model_height": 1.4},
-	"axe_double":    {"slot": Slot.TWO_HANDED, "attach": &"RightHand", "model": "res://ff27/assets/gear/Axe Double.glb",         "model_height": 1.15},
 	# Shields (OFFHAND slot — left hand).
 	"shield_celtic": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Celtic Golden.glb", "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0), "model_scale": 2.0},
 	"shield_heater": {"slot": Slot.OFFHAND, "attach": &"LeftHand",  "model": "res://ff27/assets/gear/Shield Heater.glb",        "model_height": 0.55, "model_pos": Vector3(0.0, 0.04, 0.0)},

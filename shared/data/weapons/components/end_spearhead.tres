@@ -1,0 +1,32 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 4
+id = &"end_spearhead"
+display_name = "Spearhead"
+component_class = &"end"
+weapon_families = Array[StringName]([&"polearm"])
+mesh_path = "res://ff27/assets/gear/components/end_spearhead.glb"
+procedural = &""
+material_maps = {}
+offense = 24
+defense = 0
+speed = -2
+reach = 8
+durability = 16
+crit = 0
+weight = 8
+balance = 0
+slash_pct = 5
+pierce_pct = 90
+chop_pct = 3
+blunt_pct = 2
+composition = &""
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
+fit_scale = 1.0

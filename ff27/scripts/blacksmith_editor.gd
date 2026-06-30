@@ -348,7 +348,9 @@ func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
 	var ids: Array[String] = []
 	if not required:
 		ids.append(NONE_ID)
-	for comp: WeaponComponent in WeaponComponentRegistry.by_class(cls, weapon_type):
+	# Some slots (side1/side2, end1/end2) share a pool: resolve the slot to its component_class so one
+	# shared head/end record offers in every position it fits.
+	for comp: WeaponComponent in WeaponComponentRegistry.by_class(BlacksmithDatabase.class_for_slot(cls), weapon_type):
 		if _crafting_mode and not _owns_component(comp.id):
 			continue
 		ids.append(String(comp.id))

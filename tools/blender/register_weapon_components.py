@@ -2,8 +2,7 @@
 """register_weapon_components.py — write the WeaponComponent + WeaponBlueprint .tres for the Blacksmith.
 
 Pure Python (no Blender). Run after the component GLBs exist:
-  * tools/blender/split_weapons.py        — axe/spear/hammer/bow component GLBs (split by material)
-  * tools/blender/gen_placeholder_components.py — the single_blade ARCHETYPE primitive GLBs
+  * tools/blender/gen_placeholder_components.py — the single_blade + Phase 1J family primitive GLBs
 
     python3 tools/blender/register_weapon_components.py
 
@@ -20,10 +19,10 @@ Idempotent: overwrites the same files.
 Tuple layout per COMPONENTS entry (positional):
   (id, display_name, class, families, mesh_glb_basename_or_None, procedural, fit_scale, material_maps
    [, socket]  — 3-tuple (tx,ty,tz) or 12-tuple (basis9+origin3); None/omit for IDENTITY
-   [, stats]   — dict, subset of the 11 stat keys; absent keys default 0 (blades: slash+pierce+chop = 100)
+   [, stats]   — dict, subset of the 12 stat keys; absent keys default 0 (blades: slash+pierce+chop+blunt = 100)
    [, comp])   — dict, the Composition block (composition/dmg_mult/crit_bonus/vs_living_mult/vs_undead_mult)
 
-Schema version written to component .tres: 3 (WeaponComponent.SCHEMA_VERSION — Composition block added).
+Schema version written to component .tres: 4 (WeaponComponent.SCHEMA_VERSION — blunt_pct added, 4-wide profile).
 """
 import os
 
@@ -47,7 +46,7 @@ STRING_IMPERIAL = {"surfaces": {
 
 # ── Stat helpers ─────────────────────────────────────────────────────────────────────────────────────
 _STAT_KEYS = ["offense", "defense", "speed", "reach", "durability", "crit",
-              "weight", "balance", "slash_pct", "pierce_pct", "chop_pct"]
+              "weight", "balance", "slash_pct", "pierce_pct", "chop_pct", "blunt_pct"]
 # The Composition block keys + defaults (a "plain" composition).
 _COMP_DEFAULTS = {"composition": "", "dmg_mult": 1.0, "crit_bonus": 0,
                   "vs_living_mult": 1.0, "vs_undead_mult": 1.0}
@@ -63,6 +62,18 @@ def _maps(keys, finish):
     return {"surfaces": {k: dict(finish) for k in keys}}
 
 
+def _bstat(off, df, spd, rch, dur, cr, wt, bal, s, p, c, b):
+    """A profile-bearing component's stats (blade / head / end): the 8 numeric axes + 4-wide profile."""
+    return _stats(offense=off, defense=df, speed=spd, reach=rch, durability=dur, crit=cr, weight=wt,
+                  balance=bal, slash_pct=s, pierce_pct=p, chop_pct=c, blunt_pct=b)
+
+
+def _nstat(off, df, spd, rch, dur, cr, wt, bal):
+    """A profile-less component's stats (guard / handle / haft / pole): the 8 numeric axes, no profile."""
+    return _stats(offense=off, defense=df, speed=spd, reach=rch, durability=dur, crit=cr, weight=wt,
+                  balance=bal)
+
+
 COMPONENTS = []
 
 
@@ -76,11 +87,8 @@ def _striker(family, cls, mesh, label):
     COMPONENTS.append((f"{family}_{cls}_gold", f"Gold {label}", cls, [family], mesh, "", 1.0, GOLD))
 
 
-# Handles for the other melee families + bow (each has its own shaft geometry). The single_blade handles
-# are authored further down as their own archetype set.
-_handle("axe", "axe_handle")
-_handle("spear", "spear_handle")
-_handle("hammer", "hammer_handle")
+# The legacy axe / spear / hammer / bow families were retired with the old weapon assets — single_blade
+# (below) and the Phase 1J families are the canonical set now.
 
 # ── Single-blade ARCHETYPES (low-poly primitive GLBs from gen_placeholder_components.py) ──────────────
 # The pre-existing `sb_*` prototype set (third-party split art) was removed 2026-06-29: these generated
@@ -92,17 +100,12 @@ GUARD_FINISH = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}   # p
 HANDLE_FINISH = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}  # leather brown
 
 
-def _ph_blade_stats(length, base_w, cross, curve):
-    """Base per-archetype blade stats (shared by all six compositions of that archetype)."""
-    if cross == "diamond":
-        s, p, c = 20, 75, 5            # thrust profile (double-edged)
-    elif curve > 0.02:
-        s, p, c = 50, 5, 45            # curved cutter
-    else:
-        s, p, c = 62, 8, 30            # straight cutter
+def _ph_blade_stats(length, base_w, slash, pierce, chop, blunt):
+    """Base per-archetype blade stats (shared by all six compositions of that archetype). The 4-wide
+    damage profile (slash/pierce/chop/blunt, must sum to 100) is authored per blade in PH_BLADES."""
     return _stats(offense=int(round(length * 30)), reach=int(round(length * 14)),
                   durability=14, crit=2, weight=int(round(base_w * 260)),
-                  slash_pct=s, pierce_pct=p, chop_pct=c)
+                  slash_pct=slash, pierce_pct=pierce, chop_pct=chop, blunt_pct=blunt)
 
 
 # Blade COMPOSITION: the same blade geometry forged from a different metal. Each modifies the stat output
@@ -122,20 +125,21 @@ COMPOSITIONS = [
         dict(composition="steel", dmg_mult=1.2)),                    # +20% dmg vs all (shinier than iron)
 ]
 
-# id, display, length, base_w, cross, curve  (full geometry dims live in gen_placeholder_components.py)
+# id, display, length, base_w, slash, pierce, chop, blunt  (profile sums to 100; geometry dims live in
+# gen_placeholder_components.py). Profiles re-authored per blade in Phase 1G (4-wide, blunt added).
 PH_BLADES = [
-    ("blade_cutlass", "Cutlass Blade", 0.60, 0.055, "flat", 0.06),
-    ("blade_hanger", "Hanger Blade", 0.62, 0.045, "flat", 0.00),
-    ("blade_saber", "Saber Blade", 0.75, 0.040, "flat", 0.10),
-    ("blade_backsword", "Backsword Blade", 0.72, 0.040, "flat", 0.00),
-    ("blade_broadsword", "Broadsword Blade", 0.78, 0.060, "diamond", 0.00),
-    ("blade_rapier", "Rapier Blade", 0.85, 0.022, "diamond", 0.00),
-    ("blade_smallsword", "Smallsword Blade", 0.65, 0.018, "diamond", 0.00),
-    ("blade_falchion", "Falchion Blade", 0.58, 0.070, "flat", 0.05),
-    ("blade_estoc", "Estoc Blade", 0.80, 0.020, "diamond", 0.00),
+    ("blade_cutlass", "Cutlass Blade", 0.60, 0.055, 53, 5, 38, 4),
+    ("blade_hanger", "Hanger Blade", 0.62, 0.045, 63, 10, 24, 3),
+    ("blade_saber", "Saber Blade", 0.75, 0.040, 73, 10, 14, 3),
+    ("blade_backsword", "Backsword Blade", 0.72, 0.040, 43, 28, 24, 5),
+    ("blade_broadsword", "Broadsword Blade", 0.78, 0.060, 52, 10, 33, 5),
+    ("blade_rapier", "Rapier Blade", 0.85, 0.022, 17, 80, 2, 1),
+    ("blade_smallsword", "Smallsword Blade", 0.65, 0.018, 10, 87, 2, 1),
+    ("blade_falchion", "Falchion Blade", 0.58, 0.070, 33, 5, 57, 5),
+    ("blade_estoc", "Estoc Blade", 0.80, 0.020, 3, 95, 1, 1),
 ]
-for _id, _name, _len, _bw, _cross, _curve in PH_BLADES:
-    _base = _ph_blade_stats(_len, _bw, _cross, _curve)
+for _id, _name, _len, _bw, _slash, _pierce, _chop, _blunt in PH_BLADES:
+    _base = _ph_blade_stats(_len, _bw, _slash, _pierce, _chop, _blunt)
     for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
         COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "blade", [PH], _id, "", 1.0,
             _maps(["steel", "lightsteel"], _cfin), None, _base, _cfields))
@@ -161,18 +165,85 @@ for _id, _name in PH_HANDLES:
     COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], HANDLE_FINISH),
         None, PH_HANDLE_STATS))
 
-# Axe / spear / hammer heads.
-_striker("axe", "head", "axe_head", "Axe Head")
-_striker("spear", "head", "spear_head", "Spearhead")
-_striker("hammer", "head", "hammer_head", "Hammerhead")
+# ── Phase 1J: new melee families ──────────────────────────────────────────────────────────────────────
+# Authored as one variety each (no composition multiplication); placeholder GLBs land in 1L so these
+# list in the Blacksmith editor but won't preview until then. mesh basename = id; no dye (material_maps {}).
+# Slot/class note: shared HEADS carry component_class "head" + weapon_families [single_hafted, double_hafted]
+# and fill side1 (both families) + side2 (double_hafted) via the SLOT_CLASS_ALIAS. Polearm ENDS carry
+# component_class "end" + family [polearm], filling end1 + end2.
 
-# Bow (scale varieties of one bow mesh).
-COMPONENTS.append(("bow_short", "Short Bow", "bow", ["bow"], "bow", "", 0.8, {}))
-COMPONENTS.append(("bow_hunting", "Hunting Bow", "bow", ["bow"], "bow", "", 1.0, {}))
+# double_blade — blades (2H greatswords; offense premium, speed penalty). (id, name, stats)
+DB_BLADES = [
+    ("blade_greatcutlass", "Greatcutlass Blade", _bstat(48, 0, -20, 24, 26, 0, 38, 0, 53, 5, 38, 4)),
+    ("blade_zweihander", "Zweihander Blade", _bstat(52, 0, -24, 30, 24, 0, 44, 0, 55, 15, 28, 2)),
+    ("blade_warsaber2h", "War Saber (2H) Blade", _bstat(46, 0, -18, 28, 22, 0, 34, 0, 78, 8, 12, 2)),
+    ("blade_greatestoc", "Great Estoc Blade", _bstat(44, 0, -18, 32, 22, 0, 30, 0, 5, 90, 3, 2)),
+    ("blade_executioner", "Executioner Blade", _bstat(58, 0, -28, 22, 26, 0, 48, 0, 30, 2, 60, 8)),
+]
+for _id, _name, _st in DB_BLADES:
+    COMPONENTS.append((_id, _name, "blade", ["double_blade"], _id, "", 1.0, {}, None, _st))
 
-# Bowstring.
-COMPONENTS.append(("bowstring_hunter", "Hunter String", "string", ["bow"], "bowstring", "", 1.0, {}))
-COMPONENTS.append(("bowstring_imperial", "Imperial String", "string", ["bow"], "bowstring", "", 1.0, STRING_IMPERIAL))
+# double_blade — guards
+DB_GUARDS = [
+    ("guard_2h_cross", "2H Cross Guard", _nstat(0, 8, 4, 0, 8, 0, 6, 0)),
+    ("guard_2h_sidering", "2H Side-Ring Guard", _nstat(0, 16, 0, 0, 12, 0, 12, 0)),
+    ("guard_2h_parierhaken", "2H Parierhaken Guard", _nstat(0, 22, -4, 2, 14, 0, 16, 0)),
+]
+for _id, _name, _st in DB_GUARDS:
+    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, {}, None, _st))
+
+# double_blade — handles (large balance = counterweight for the heavy blade)
+DB_HANDLES = [
+    ("handle_2h_leather", "2H Leather Handle", _nstat(0, 0, 4, 0, 14, 2, 8, 24)),
+    ("handle_2h_ricasso", "2H Ricasso Handle", _nstat(0, 0, 6, 4, 12, 3, 10, 20)),
+    ("handle_2h_heavy_pommel", "2H Heavy-Pommel Handle", _nstat(0, 0, -2, 0, 18, 1, 16, 34)),
+]
+for _id, _name, _st in DB_HANDLES:
+    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, {}, None, _st))
+
+# Shared HEADS — single_hafted side1 + double_hafted side1/side2 (mixable; e.g. axe + hammer = pollaxe).
+HEADS = [
+    ("head_hatchet", "Hatchet Head", _bstat(26, 0, -6, 4, 18, 0, 14, 0, 20, 2, 73, 5)),
+    ("head_boarding_axe", "Boarding Axe Head", _bstat(30, 0, -8, 6, 20, 0, 18, 0, 25, 3, 67, 5)),
+    ("head_war_pick", "War Pick Head", _bstat(28, 0, -7, 4, 16, 0, 16, 0, 5, 55, 5, 35)),
+    ("head_mace", "Mace Head", _bstat(30, 0, -9, 2, 22, 0, 20, 0, 2, 3, 5, 90)),
+    ("head_maul", "Maul Head", _bstat(40, 0, -16, 2, 24, 0, 30, 0, 0, 0, 5, 95)),
+    ("head_morningstar", "Morningstar Head", _bstat(32, 0, -10, 3, 18, 0, 22, 0, 3, 30, 2, 65)),
+]
+for _id, _name, _st in HEADS:
+    COMPONENTS.append((_id, _name, "head", ["single_hafted", "double_hafted"], _id, "", 1.0, {}, None, _st))
+
+# Hafts — single_hafted (haft) + double_hafted (long_haft)
+HAFTS = [
+    ("haft_short_ash", "Short Ash Haft", "haft", ["single_hafted"], _nstat(0, 0, 2, 2, 10, 1, 6, 8)),
+    ("haft_short_iron_core", "Short Iron-Core Haft", "haft", ["single_hafted"], _nstat(0, 0, -1, 2, 20, 0, 12, 12)),
+    ("haft_long_ash", "Long Ash Haft", "long_haft", ["double_hafted"], _nstat(0, 0, 0, 8, 12, 0, 10, 14)),
+    ("haft_long_oak", "Long Oak Haft", "long_haft", ["double_hafted"], _nstat(0, 0, -2, 8, 18, 0, 14, 16)),
+]
+for _id, _name, _cls, _fam, _st in HAFTS:
+    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, {}, None, _st))
+
+# polearm — poles
+POLES = [
+    ("pole_ash", "Ash Pole", _nstat(0, 0, 2, 16, 12, 0, 10, 10)),
+    ("pole_oak", "Oak Pole", _nstat(0, 0, 0, 16, 18, 0, 14, 12)),
+]
+for _id, _name, _st in POLES:
+    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, {}, None, _st))
+
+# polearm — end attachments (end1 primary / end2 optional rear). component_class "end".
+ENDS = [
+    ("end_spearhead", "Spearhead", _bstat(24, 0, -2, 8, 16, 0, 8, 0, 5, 90, 3, 2)),
+    ("end_glaive", "Glaive", _bstat(30, 0, -6, 6, 18, 0, 14, 0, 55, 10, 33, 2)),
+    ("end_scythe", "Scythe", _bstat(28, 0, -7, 5, 16, 0, 14, 0, 80, 5, 13, 2)),
+    ("end_poleaxe_blade", "Poleaxe Blade", _bstat(30, 0, -7, 5, 20, 0, 16, 0, 22, 3, 70, 5)),
+    ("end_polehammer", "Polehammer", _bstat(30, 0, -9, 3, 22, 0, 20, 0, 2, 5, 3, 90)),
+    ("end_spike_buttcap", "Spike Buttcap", _bstat(14, 0, 0, 4, 16, 0, 4, 0, 3, 93, 2, 2)),
+]
+for _id, _name, _st in ENDS:
+    COMPONENTS.append((_id, _name, "end", ["polearm"], _id, "", 1.0, {}, None, _st))
+
+# (Legacy axe / spear / hammer heads + bow + bowstring removed — see the note above.)
 
 # blueprint: (id, display_name, type, slot, components{class:component_id}, model_height)
 SLOT_WEAPON = 0
@@ -180,14 +251,6 @@ SLOT_TWO_HANDED = 10
 BLUEPRINTS = [
     ("bp_sword_basic", "Iron Cutlass", "single_blade", SLOT_WEAPON,
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_cutlass_iron"}, 0.8),
-    ("bp_axe_basic", "Iron Axe", "axe", SLOT_WEAPON,
-        {"handle": "axe_handle_wood", "head": "axe_head_iron"}, 0.55),
-    ("bp_spear_basic", "Iron Spear", "spear", SLOT_TWO_HANDED,
-        {"handle": "spear_handle_wood", "head": "spear_head_iron"}, 1.8),
-    ("bp_hammer_basic", "Iron Hammer", "hammer", SLOT_TWO_HANDED,
-        {"handle": "hammer_handle_wood", "head": "hammer_head_iron"}, 1.25),
-    ("bp_bow_basic", "Hunting Bow", "bow", SLOT_WEAPON,
-        {"bow": "bow_hunting", "string": "bowstring_hunter"}, 0.9),
     ("bp_single_blade_basic", "Steel Broadsword", "single_blade", SLOT_WEAPON,
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_broadsword_steel"}, 0.8),
 ]
@@ -236,7 +299,7 @@ def write_component(c):
         "",
         "[resource]",
         'script = ExtResource("1")',
-        "schema_version = 3",
+        "schema_version = 4",
         'id = &"%s"' % cid,
         'display_name = "%s"' % name,
         'component_class = &"%s"' % cls,
@@ -281,7 +344,9 @@ def write_blueprint(bp):
         'attach = &"RightHand"',
         "components = %s" % gd_value(comps),
         "model_height = %s" % repr(height),
-        "model_pos = Vector3(0, 0, 0)",
+        # Held-grip nudge so the assembled grip lines up with the hand bone — must match
+        # BlacksmithDatabase.HELD_GRIP_NUDGE (the editor / forge / save-restore default).
+        "model_pos = Vector3(0.09, -0.02, -0.06)",
         "model_scale = 1.0",
         "attack_bonus = 0",
         "defense_bonus = 0",

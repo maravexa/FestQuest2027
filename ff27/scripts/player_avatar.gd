@@ -667,14 +667,10 @@ static func _build_equipment_visual(item_id: String) -> Node3D:
 	if model != null:
 		return model
 	match item_id:
-		"sword":
-			return _build_sword()
 		"shield":
 			return _build_shield()
 		"maras_amulet":
 			return _build_amulet()
-		"hunting_bow":
-			return _build_bow()
 		"arrow_quiver":
 			return _build_quiver()
 	return null
@@ -725,19 +721,6 @@ static func _build_weapon_blueprint(item_id: String) -> Node3D:
 	return root
 
 
-## Sword — held in the right hand, blade pointing up.
-static func _build_sword() -> Node3D:
-	var root := Node3D.new()
-	var steel: ShaderMaterial = _toon(_STEEL)
-	var dark: ShaderMaterial = _toon(_DARK_STEEL)
-	var wood: ShaderMaterial = _toon(_WOOD)
-	root.add_child(_box(Vector3(0.05, 0.6, 0.012), Vector3(0.0, 0.36, 0.0), steel))    # blade
-	root.add_child(_box(Vector3(0.22, 0.04, 0.04), Vector3(0.0, 0.06, 0.0), dark))     # crossguard
-	root.add_child(_cyl(0.025, 0.14, 6, Vector3(0.0, -0.03, 0.0), wood))               # grip
-	root.add_child(_sphere(0.03, 6, 4, Vector3(0.0, -0.11, 0.0), dark))                # pommel
-	return root
-
-
 ## Shield — strapped to the left hand, face toward the model's front (-Z).
 static func _build_shield() -> Node3D:
 	var root := Node3D.new()
@@ -766,18 +749,6 @@ static func _build_amulet() -> Node3D:
 	root.add_child(ring)                                                              # ring (hole along Y)
 
 	root.add_child(_sphere(0.045, 6, 4, Vector3(0.0, -0.14, -0.17), gem))             # pendant gem
-	return root
-
-
-## Hunting bow — held vertically in the right hand: a riser, two angled limbs, and a string.
-static func _build_bow() -> Node3D:
-	var root := Node3D.new()
-	var wood: ShaderMaterial = _toon(_WOOD)
-	var string: ShaderMaterial = _toon(_STRING)
-	root.add_child(_box(Vector3(0.035, 0.22, 0.035), Vector3(0.0, 0.0, 0.0), wood))                       # riser/grip
-	root.add_child(_box(Vector3(0.028, 0.42, 0.028), Vector3(0.0, 0.30, 0.05), wood, Vector3(20.0, 0.0, 0.0)))   # upper limb
-	root.add_child(_box(Vector3(0.028, 0.42, 0.028), Vector3(0.0, -0.30, 0.05), wood, Vector3(-20.0, 0.0, 0.0))) # lower limb
-	root.add_child(_box(Vector3(0.006, 0.92, 0.006), Vector3(0.0, 0.0, -0.07), string))                   # string
 	return root
 
 
