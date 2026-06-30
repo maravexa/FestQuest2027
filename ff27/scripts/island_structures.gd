@@ -16,6 +16,11 @@ const BOAT_SCENE: PackedScene = preload("res://ff27/scenes/npc/boat.tscn")
 ## dock and ships stay proportionate to it.
 const S: float = 2.0
 
+## Hull length (ShipHull.hull_length) at/above which a ship is "big" — it rides at anchor in the MIDDLE of
+## the cove instead of mooring at the pier (brigantine 22 / frigate 30 / galleon 39; small = lifeboat /
+## sloop / schooner ≤ 13). Crimson Cove only.
+const BIG_HULL_LENGTH: float = 20.0
+
 
 ## Builds the fort (inland) and the dock port (on the docks-arc shoreline) as children of `map`. The
 ## sea + seafloor are streamed by the ChunkManager, not built here.
@@ -117,16 +122,25 @@ static func initial_mooring_steps(map: Node3D, seed_value: int) -> Array[Callabl
 	if not anchors.is_empty():
 		var f: Dictionary = _anchor_frame(anchors[0])
 		var seen: Dictionary = {}
-		var i: int = 0
+		var i: int = 0          # small-ship pier slot
+		var big: int = 0        # big-ship cove-anchor slot
 		for bp: ShipBlueprint in ShipRegistry.all_blueprints():
 			if seen.has(bp.hull_id):
 				continue   # one Boat per archetype
 			seen[bp.hull_id] = true
-			var along: float = (20.0 + float(i / 2) * 16.0) * S
-			var side: float = -1.0 if i % 2 == 0 else 1.0
 			var bid: StringName = bp.id
-			steps.append(func() -> void: IslandStructures._moor_ship(map, seed_value, bid, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"]))
-			i += 1
+			var hull: ShipHull = ShipRegistry.get_hull(bp.hull_id)
+			# Big hulls (brigantine/frigate/galleon, length >= 20) ride at anchor in the MIDDLE of the cove;
+			# small ones (lifeboat/sloop/schooner) moor along the pier. Cove-anchoring is crimson-only.
+			if IslandOceanProvider.is_crimson() and hull != null and hull.hull_length >= BIG_HULL_LENGTH:
+				var bslot: int = big
+				steps.append(func() -> void: IslandStructures._anchor_ship_in_cove(map, seed_value, bid, bslot))
+				big += 1
+			else:
+				var along: float = (20.0 + float(i / 2) * 16.0) * S
+				var side: float = -1.0 if i % 2 == 0 else 1.0
+				steps.append(func() -> void: IslandStructures._moor_ship(map, seed_value, bid, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"]))
+				i += 1
 	return steps
 
 
@@ -202,6 +216,11 @@ static func _anchor_frame(anchor: Dictionary) -> Dictionary:
 ## (round-robin) at each dock's own seaward slots. Public so the live ship-purchase hook can add a
 ## newly-bought ship without rebuilding the whole dock.
 static func moor_ship_at_dock(map: Node3D, seed_value: int, blueprint_id: StringName, index: int) -> void:
+	# Big hulls ride at anchor in the cove centre (crimson); small ones moor along the pier.
+	var big_hull: ShipHull = _hull_for(blueprint_id)
+	if IslandOceanProvider.is_crimson() and big_hull != null and big_hull.hull_length >= BIG_HULL_LENGTH:
+		_anchor_ship_in_cove(map, seed_value, blueprint_id, index)
+		return
 	var anchors: Array[Dictionary] = IslandOceanProvider.dock_anchors(seed_value)
 	if anchors.is_empty():
 		return
@@ -236,6 +255,22 @@ static func _moor_ship(map: Node3D, seed_value: int, blueprint_id: StringName, b
 	map.add_child(boat)
 	boat.global_position = Vector3(at.x, IslandOceanProvider.SEA_LEVEL - boat.draft, at.y)
 	boat.rotation.y = yaw
+
+
+## Anchors a big ship in the MIDDLE of the cove (crimson) — deep flat water, so no seaward-stepping is
+## needed. Ships ring the cove centre by `slot` so they don't overlap; the bow faces the centre.
+static func _anchor_ship_in_cove(map: Node3D, seed_value: int, blueprint_id: StringName, slot: int) -> void:
+	var boat: Boat = BOAT_SCENE.instantiate() as Boat
+	if boat == null:
+		return
+	boat.configure_blueprint(blueprint_id, S)
+	var center: Vector3 = IslandOceanProvider.cove_center(seed_value)
+	var ang: float = float(slot) * (TAU / 5.0)
+	var r: float = 30.0 * S
+	var at: Vector2 = Vector2(center.x + cos(ang) * r, center.z + sin(ang) * r)
+	map.add_child(boat)
+	boat.global_position = Vector3(at.x, IslandOceanProvider.SEA_LEVEL - boat.draft, at.y)
+	boat.rotation.y = atan2(center.x - at.x, center.z - at.y)   # bow toward the cove centre
 
 
 ## The hull archetype behind a blueprint, for the mooring clearance maths (null when unresolvable).
