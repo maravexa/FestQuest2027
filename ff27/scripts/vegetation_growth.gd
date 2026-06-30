@@ -110,6 +110,10 @@ func _growth_event() -> void:
 		if not (child is Node3D) or not child.has_meta(SceneAssetRegistry.GROWTH_MULT_META):
 			continue
 		var node: Node3D = child as Node3D
+		# A toppling / felled tree is being logged on the ground — don't grow, re-seat, or spread it
+		# (and for palms, don't re-stretch the trunk out from under the flattened head).
+		if WorldHarvest.is_felled_or_felling(node):
+			continue
 		var mult: float = float(node.get_meta(SceneAssetRegistry.GROWTH_MULT_META))
 		if mult <= 0.0:
 			continue
@@ -118,7 +122,12 @@ func _growth_event() -> void:
 		if units < SceneAssetRegistry.GROWTH_UNITS_MAX and _rng.randf() <= GROWTH_CHANCE:
 			units += 1
 			var new_mult: float = SceneAssetRegistry.growth_mult_for(units)
-			node.scale *= new_mult / mult
+			# Palms grow by lengthening the trunk (constant-size canopy), not by uniform scale, so they
+			# branch to apply_growth; GROWTH_MULT_META still tracks age for harvest yield + nut drops.
+			if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+				PalmMeshBuilder.apply_growth(node, units)
+			else:
+				node.scale *= new_mult / mult
 			node.set_meta(SceneAssetRegistry.GROWTH_MULT_META, new_mult)
 			# Growing changes the visual bounds; re-seat the plant so it never sinks or floats.
 			world_builder.reanchor(node)

@@ -148,6 +148,11 @@ var map_id: String = ""
 ## and the altitude snow cap are switched off here. Vegetation scatter stays on (biome-table driven).
 var island_mode: bool = false
 
+## When false, the per-chunk creeping-vine pass (_build_vines) is skipped entirely — the scatter still
+## spawns its trees/bushes, just no vines strung between them. Maps that read wrong with vines (the
+## Crimson Cove island) clear this before streaming starts. Defaults on for every other map.
+var vines_enabled: bool = true
+
 ## The chunk the player spawns in — the synchronous spawn chunk and the preload ring centre on it.
 ## The infinite map leaves it (0,0) (its spawn IS the origin); the island sets it to the dock's chunk
 ## (the player spawns at the dock, which is offset from the island's origin volcano).
@@ -775,7 +780,8 @@ func _process_scatter_queue() -> void:
 			# front of the queue and resumes next frame (its vines are strung only once it finishes).
 			if float(Time.get_ticks_usec() - start) / 1000.0 >= SCATTER_BUDGET_MS:
 				return
-		_build_vines(chunk, hosts, rng)
+		if vines_enabled:
+			_build_vines(chunk, hosts, rng)
 		_pending_scatter.pop_front()
 
 
@@ -799,10 +805,17 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	inst.rotation.y = rng.randf() * TAU
 	var layer: int = int(row.layer)
 	var base_scale: float = float(entry.get("scale", 1.0))
+	var is_palm: bool = bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false))
 	if layer >= 0:
 		var growth_mult: float = SceneAssetRegistry.growth_mult_for(int(row.units))
-		var s: float = base_scale * growth_mult
-		inst.scale = Vector3(s, s, s)
+		if is_palm:
+			# Palms own their height via the trunk; the constant-size canopy must not inherit a uniform
+			# root scale (see WorldBuilder._spawn_vegetation). Sized below by apply_growth.
+			inst.scale = Vector3.ONE
+			inst.set_meta(PalmMeshBuilder.PALM_MESH_META, true)
+		else:
+			var s: float = base_scale * growth_mult
+			inst.scale = Vector3(s, s, s)
 		inst.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 		inst.set_meta(SceneAssetRegistry.VEG_ASSET_META, asset_id)
 		inst.set_meta(SceneAssetRegistry.VEG_LAYER_META, layer)
@@ -826,6 +839,11 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	# bounds (a GLB whose origin isn't at its base would otherwise float or sink).
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	# Palms build their curved trunk + frond head BEFORE seating so the AABB below measures the real
+	# grown-trunk bounds; the position seed keys the curve variant (no-op without the palm_mesh flag).
+	if is_palm:
+		PalmMeshBuilder.dress(inst, entry, PalmMeshBuilder.pos_seed(pos))
+		PalmMeshBuilder.apply_growth(inst, int(row.units))
 	# Anchor: drop the instance so its LOWEST visible point rests on the ground (the same height the
 	# chunk mesh is built from), accounting for the model's base offset × the growth scale — exactly the
 	# finite map's _anchor_to_ground. This is the systemic fix for the recurring scatter-float bug: both

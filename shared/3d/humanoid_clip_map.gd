@@ -40,6 +40,10 @@ const ROLL: StringName = &"roll"
 const SWIM: StringName = &"swim"
 const SWIM_IDLE: StringName = &"swim_idle"
 const SIT: StringName = &"sit"
+## A boat-driver's held idle — a hand-on-the-tiller, lantern-holding pose. Resolves to the Quaternius
+## UAL2 `Idle_Lantern_Loop` and falls back to SIT (then IDLE) on a rig without it. Driven via
+## HumanoidAnimator.set_boating() while the player steers a ship (see _drive_locomotion).
+const BOAT: StringName = &"boat"
 const ATTACK: StringName = &"attack"
 const ATTACK_2: StringName = &"attack_2"
 const KICK: StringName = &"kick"
@@ -97,7 +101,7 @@ const SPELL_EXIT: StringName = &"spell_exit"
 const ALL_STATES: Array[StringName] = [
 	IDLE, WALK, RUN, RUN_BACK, STRAFE_L, STRAFE_R,
 	JUMP, FALL, LAND, CROUCH_IDLE, CROUCH_WALK, ROLL,
-	SWIM, SWIM_IDLE, SIT,
+	SWIM, SWIM_IDLE, SIT, BOAT,
 	ATTACK, ATTACK_2, KICK, CAST, BLOCK, HIT, DEATH, WAVE, INTERACT,
 	THROW, CHOP, GATHER, BUILD, CARRY,
 	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST,
@@ -137,6 +141,7 @@ const _CANDIDATES: Dictionary = {
 	&"swim":         ["swim", "swim_fwd_loop", "swimming", "swim_forward"],
 	&"swim_idle":    ["swim_idle", "swim_idle_loop", "tread", "treading water", "float", "swim idle"],
 	&"sit":          ["sit", "sitting_idle_loop", "sitting", "mount", "ride", "seated"],
+	&"boat":         ["idle_lantern_loop", "idle_lantern", "lantern", "tiller", "helm", "steer"],
 	&"attack":       ["sword_slash", "attack", "sword_attack", "slash", "melee", "punch_right", "punch", "attack_a"],
 	&"attack_2":     ["punch_left", "attack_2", "slash_2", "combo", "attack_b"],
 	&"kick":         ["kick_right", "kick", "kick_left"],
@@ -193,6 +198,8 @@ const _FALLBACK: Dictionary = {
 	&"swim": &"walk",
 	&"swim_idle": &"idle",
 	&"sit": &"idle",
+	# A boat driver without the lantern idle degrades to the seated pose, then a plain idle.
+	&"boat": &"sit",
 	&"attack_2": &"attack",
 	&"kick": &"attack",
 	&"cast": &"attack",

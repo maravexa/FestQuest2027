@@ -65,6 +65,12 @@ static func is_harvestable(node: Object) -> bool:
 			and not bool((node as Node3D).get_meta(_FELLING_META, false))
 
 
+## True while a node is mid-topple or already toppled (a felled log on the ground). The growth ticker
+## skips these so a downed tree doesn't keep growing, re-seating, or spreading while it's being logged.
+static func is_felled_or_felling(node: Node3D) -> bool:
+	return bool(node.get_meta(_FELLING_META, false)) or bool(node.get_meta(_FELLED_META, false))
+
+
 ## Deals `amount` damage to a harvestable node, sizing the current phase's HP pool on the first hit.
 ## At 0 HP a tall tree TOPPLES (first time) or yields its wood (once felled); everything else yields
 ## immediately. Shows a health bar.
@@ -121,13 +127,21 @@ static func _topple(node: Node3D) -> void:
 	var start_q: Quaternion = node.quaternion
 	var target_q: Quaternion = Quaternion(axis, deg_to_rad(FALL_ANGLE_DEG)) * start_q
 	var trunk_len: float = _trunk_height(node) * maxf(node.scale.y, 0.01)
+	# Palms keep their detachable head + coconuts world-upright (fronds flat) as the trunk tips, so the
+	# leaves don't swing down and clip through the ground; a flat crown collider is added on landing.
+	var is_palm: bool = node.has_meta(PalmMeshBuilder.PALM_MESH_META)
 	# The tween is bound to `node` (Node.create_tween), so it is auto-killed if the chunk unloads the
 	# tree mid-fall; the is_instance_valid guard is belt-and-suspenders.
 	var apply_fall: Callable = func(t: float) -> void:
 		if is_instance_valid(node):
 			node.quaternion = start_q.slerp(target_q, t)
+			if is_palm:
+				PalmMeshBuilder.orient_head_flat(node, start_q)
 	var on_landed: Callable = func() -> void:
 		WorldHarvest._on_landed(node, dir, trunk_len)
+		if is_palm and is_instance_valid(node):
+			PalmMeshBuilder.orient_head_flat(node, start_q)
+			PalmMeshBuilder.add_fallen_head_collision(node)
 	var tween: Tween = node.create_tween()
 	tween.tween_method(apply_fall, 0.0, 1.0, FALL_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_callback(on_landed)
@@ -198,8 +212,11 @@ static func _growth_mult(node: Node3D) -> float:
 
 
 ## The asset's authored trunk height (registry model_height, before the node's growth scale). 0 when the
-## node carries no known veg asset id — such nodes never topple (treated as short).
+## node carries no known veg asset id — such nodes never topple (treated as short). Procedural palms
+## carry no model_height (their trunk is built, not fitted), so they report PalmMeshBuilder's base height.
 static func _trunk_height(node: Node3D) -> float:
+	if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+		return PalmMeshBuilder.BASE_TRUNK_HEIGHT
 	var asset_id: StringName = node.get_meta(SceneAssetRegistry.VEG_ASSET_META, &"")
 	if asset_id == &"":
 		return 0.0

@@ -109,7 +109,10 @@ const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3 (matches OverworldMelee 
 # is lerped along a validated (clear) path, so it briefly bypasses move_and_slide.
 const MANTLE_REACH: float = 0.9       # how far ahead a wall must be to mantle
 const MANTLE_MIN_HEIGHT: float = 0.6  # ledge rise above the feet must be at least this
-const MANTLE_MAX_HEIGHT: float = 1.8  # …and at most this (taller = unclimbable)
+# …and at most this (taller = unclimbable). Set to the player's full standing height
+# (PLAYER_FOOT_OFFSET 0.9 feet→centre + HEAD_TOP_OFFSET 1.0 centre→head = 1.9), so anything the
+# player can see over — up to roughly eye/head level — can be hopped onto with a jump.
+const MANTLE_MAX_HEIGHT: float = 1.9
 const MANTLE_TIME: float = 0.35       # seconds to climb
 const MANTLE_MASK: int = 1 << 0       # world/terrain layer
 const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (camera_rotate_left/right actions)

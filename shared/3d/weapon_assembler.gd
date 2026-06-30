@@ -111,6 +111,13 @@ static func _build_mesh_part(comp: WeaponComponent, station: Transform3D = Trans
 	var holder := Node3D.new()
 	holder.name = "Part_%s" % String(comp.component_class)
 	holder.transform = station * comp.socket
+	# Blade orientation fix (from main): the blade GLBs curve toward +X about their long (+Y) axis, which —
+	# once the weapon is mounted in the hand — bows the curve and edge BACKWARD, toward the wielder. A 180°
+	# spin about the blade's long axis flips it forward again while leaving the spine / tip in place. Applied
+	# AFTER the per-slot station so the two compose (a blade never uses a non-identity station, so for blades
+	# this is exactly main's `comp.socket × flip`).
+	if comp.component_class == &"blade":
+		holder.transform *= Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 	if comp.fit_scale != 1.0:
 		holder.scale = holder.scale * comp.fit_scale
 	holder.add_child(part)

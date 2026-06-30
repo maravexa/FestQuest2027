@@ -232,9 +232,11 @@ const ASSETS: Array[Dictionary] = [
 	# The island palm — a tall canopy tree that also bears coconuts. Its scene carries the
 	# HarvestableBush script (like the fruit trees) so [E] picks coconuts; the axe still
 	# chops it for wood. The Island biome's tall-tree layer.
-	# model is a SINGLE, origin-centred palm (tools/blender/split_palms.py extracted it from the 5-in-a-
-	# row "Palm Trees.glb", whose trees sat ~130u off-origin and rendered far from the scatter point).
-	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/palm_tree_1.glb", "model_height": 7.0, "model_keep_overlay": true},
+	# PROCEDURAL: PalmMeshBuilder.dress() (called by every spawn seam) builds a curved, variable-
+	# height trunk + a constant-size frond head from the "palm_mesh" flag — replacing the old
+	# split-GLB art. The trunk lengthens with age (apply_growth sets Trunk.scale.y) while the
+	# canopy stays a fixed size, which a uniform root scale could never do.
+	{"id": &"palm_tree", "name": "Palm Tree", "scene": "res://ff27/scenes/props/palm_tree.tscn", "scale": 1.0, "harvest": HARVEST_WOOD, "subtype": SUBTYPE_VEGETATION, "palm_mesh": true},
 	# Base rock now uses the GLB boulder instead of the faceted-icosahedron dressing (rock_mesh dropped
 	# here); the ore / gem MINERAL rocks below keep rock_mesh because their tinted ore/gem blobs have no
 	# GLB equivalent (a flagged gap — see docs).
@@ -605,4 +607,9 @@ static func instantiate_dressed(id: StringName, scale_mult: float = 1.0) -> Node
 	RockMeshBuilder.dress(inst, entry)
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	# Palms build their curved trunk + frond head here, then size to an adult (hand-placed /
+	# baked palms aren't growth-driven). A no-op without the palm_mesh flag.
+	PalmMeshBuilder.dress(inst, entry)
+	if bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false)):
+		PalmMeshBuilder.apply_growth(inst, GROWTH_UNITS_MAX)
 	return inst

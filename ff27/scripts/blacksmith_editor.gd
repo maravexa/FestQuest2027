@@ -858,6 +858,7 @@ func _working_blueprint(id: StringName) -> WeaponBlueprint:
 	bp.slot = int(t.get("slot", 0))
 	bp.attach = t.get("attach", &"RightHand")
 	bp.model_height = float(t.get("model_height", 0.8))
+	bp.model_pos = BlacksmithDatabase.HELD_GRIP_NUDGE
 	var comps: Dictionary = {}
 	for cls: Variant in _selection:
 		var cid: String = str(_selection[cls])

@@ -344,7 +344,9 @@ def write_blueprint(bp):
         'attach = &"RightHand"',
         "components = %s" % gd_value(comps),
         "model_height = %s" % repr(height),
-        "model_pos = Vector3(0, 0, 0)",
+        # Held-grip nudge so the assembled grip lines up with the hand bone — must match
+        # BlacksmithDatabase.HELD_GRIP_NUDGE (the editor / forge / save-restore default).
+        "model_pos = Vector3(0.09, -0.02, -0.06)",
         "model_scale = 1.0",
         "attack_bonus = 0",
         "defense_bonus = 0",

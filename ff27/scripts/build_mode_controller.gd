@@ -1709,6 +1709,11 @@ func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 	# placements / restores / ghosts match the WorldBuilder scatter. Both no-op without their flag.
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	# Palms build their curved trunk + frond head and size to an adult (hand placements aren't
+	# growth-driven). A no-op without the palm_mesh flag.
+	PalmMeshBuilder.dress(inst, entry)
+	if bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false)):
+		PalmMeshBuilder.apply_growth(inst, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	return inst
 
 
@@ -2062,6 +2067,10 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 	RockMeshBuilder.dress(inst, entry)
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	# Palms preview with their procedural trunk + frond head at adult size (no-op without the flag).
+	PalmMeshBuilder.dress(inst, entry)
+	if bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false)):
+		PalmMeshBuilder.apply_growth(inst, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	inst.scale = Vector3.ONE * float(entry.scale)
 	# NPCs are tinted at runtime by their (now-stripped) script, so paint the
 	# thumbnail body in its guild colour here instead, to keep the cells distinct.

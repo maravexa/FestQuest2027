@@ -62,6 +62,8 @@ func _enter_tree() -> void:
 	chunk_mgr.seed_value = _seed_value
 	chunk_mgr.map_id = String(map_id)
 	chunk_mgr.island_mode = true
+	# Crimson Cove reads wrong draped in vines — skip the creeping-vine pass on that template only.
+	chunk_mgr.vines_enabled = ProceduralMapRegistry.parse_island_template(map_id) != &"crimson"
 	# The player spawns at the dock (offset from the island's origin volcano), so centre the synchronous
 	# spawn chunk + preload ring there rather than at (0,0), guaranteeing ground underfoot on arrival.
 	var sp: Vector3 = IslandOceanProvider.spawn_point(_seed_value)
