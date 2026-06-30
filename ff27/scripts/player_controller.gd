@@ -105,6 +105,10 @@ const LAND_RECOVERY: float = 0.15
 const LOCK_ON_RANGE: float = 18.0
 const LOCK_ON_LERP: float = 8.0
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3 (matches OverworldMelee / TargetDummy)
+## E-to-auto-harvest a FELLED tree: reach to find one, per-swing cadence, and the hit amount per swing.
+const HARVEST_REACH: float = 3.2
+const AUTO_HARVEST_SWING: float = 0.55
+const AUTO_HARVEST_AMOUNT: int = 6
 # Mantle / vault: jump while pressed against a waist-to-chest-high ledge to climb up onto it. The body
 # is lerped along a validated (clear) path, so it briefly bypasses move_and_slide.
 const MANTLE_REACH: float = 0.9       # how far ahead a wall must be to mantle
@@ -183,6 +187,11 @@ enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, LOCKED_ON, STANCE, BUILD }
 
 var _input_enabled: bool = true
+## Coconut-to-the-head stun: while > 0 the player is frozen (input + movement) and plays the hit-react.
+var _stun_timer: float = 0.0
+## E-to-auto-harvest a felled tree: the target being chopped + the per-swing cadence timer.
+var _auto_harvest_target: Node3D = null
+var _auto_harvest_timer: float = 0.0
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
 var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
@@ -466,6 +475,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if not _input_enabled:
 		return
+	if _stun_timer > 0.0:
+		return
 
 	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE \
@@ -533,6 +544,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		elif _nearby_boat != null:
 			_mount_boat(_nearby_boat)
+			get_viewport().set_input_as_handled()
+			return
+		# No mount nearby — a FELLED tree in reach toggles E-to-auto-harvest (stand + chop it down).
+		var fell_target: Node3D = _find_felled_harvest_target()
+		if fell_target != null:
+			if _auto_harvest_target == fell_target:
+				_stop_auto_harvest()
+			else:
+				_start_auto_harvest(fell_target)
 			get_viewport().set_input_as_handled()
 			return
 
@@ -622,6 +642,21 @@ func _physics_process(delta: float) -> void:
 			camera.position.z = lerpf(camera.position.z, safe_dist, CAMERA_ZOOM_SMOOTH * delta)
 
 	if not _input_enabled:
+		return
+
+	# Coconut stun: frozen in place for the duration, hit-react playing (no input, no movement).
+	if _stun_timer > 0.0:
+		_stun_timer -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		_drive_animator(delta)
+		return
+
+	# Auto-harvesting a felled tree: rooted, looping the chop animation, one hit per swing.
+	if _auto_harvest_target != null:
+		_tick_auto_harvest(delta)
 		return
 
 	if _mouse_cooldown > 0.0:
@@ -1021,6 +1056,89 @@ func _find_lock_target() -> Node3D:
 		var score: float = cam_fwd.dot(to / dist) - dist / LOCK_ON_RANGE
 		if score > best_score:
 			best_score = score
+			best = col as Node3D
+	return best
+
+
+# ── Coconut stun + felled-tree auto-harvest (3rd-pass) ──────────────────────────────────────────────
+
+## Stuns the player for `duration`s (a coconut to the head): freezes input + movement and plays the
+## hit-react clip. Public so PalmFallingCoconut can call it on a head impact.
+func apply_stun(duration: float = 1.0) -> void:
+	_stun_timer = maxf(_stun_timer, duration)
+	_cancel_attacks()
+	_set_blocking(false)
+	_stop_auto_harvest()
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.HIT, duration)
+
+
+## Begins auto-harvesting `target` (a felled tree): the player roots in place and loops the chop swing.
+func _start_auto_harvest(target: Node3D) -> void:
+	_auto_harvest_target = target
+	_auto_harvest_timer = 0.0   # first swing lands immediately
+
+
+## Stops auto-harvesting and drops the chop loop.
+func _stop_auto_harvest() -> void:
+	_auto_harvest_target = null
+	if _animator != null:
+		_animator.clear_loop_action()
+
+
+## Per-frame auto-harvest: roots the player, loops the chop animation, and applies one chop per swing to
+## the felled tree until it's consumed. Exits if the target is gone / cleared or the player moves away.
+func _tick_auto_harvest(delta: float) -> void:
+	var t: Node3D = _auto_harvest_target
+	if t == null or not is_instance_valid(t) or not WorldHarvest.is_harvestable(t) or _wants_to_move():
+		_stop_auto_harvest()
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		_drive_animator(delta)
+		return
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+	if _animator != null and not _animator.set_loop_action(HumanoidClipMap.CHOP):
+		_animator.set_loop_action(HumanoidClipMap.ATTACK)   # fallback if the rig lacks the chop clip
+	_auto_harvest_timer -= delta
+	if _auto_harvest_timer <= 0.0:
+		_auto_harvest_timer = AUTO_HARVEST_SWING
+		WorldHarvest.chop(t, AUTO_HARVEST_AMOUNT, self)
+	_drive_animator(delta)
+
+
+## True when the player is pressing a movement key (cancels auto-harvest by walking away).
+func _wants_to_move() -> bool:
+	return Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_backward") \
+		or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")
+
+
+## The nearest FELLED harvestable within HARVEST_REACH (for the E-to-auto-harvest affordance), or null.
+func _find_felled_harvest_target() -> Node3D:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var sphere := SphereShape3D.new()
+	sphere.radius = HARVEST_REACH
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), global_position)
+	params.collision_mask = DAMAGEABLE_MASK
+	params.collide_with_bodies = true
+	params.collide_with_areas = false
+	var best: Node3D = null
+	var best_d: float = 1.0e20
+	for hit: Dictionary in space.intersect_shape(params, 16):
+		var col: Object = hit.get("collider")
+		if col == null or not (col is Node3D):
+			continue
+		if not WorldHarvest.is_harvestable(col) or not WorldHarvest.is_felled_or_felling(col as Node3D):
+			continue
+		var d: float = global_position.distance_to((col as Node3D).global_position)
+		if d < best_d:
+			best_d = d
 			best = col as Node3D
 	return best
 

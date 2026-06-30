@@ -45,7 +45,12 @@ func _on_body_entered(body: Node3D) -> void:
 func _on_interact() -> void:
 	if not _has_berries:
 		return
-	_harvest()
+	# A palm drops its coconuts by SHAKING (they fall from the canopy) rather than vanishing off a tall
+	# tree; ordinary bushes harvest in place.
+	if has_meta(PalmMeshBuilder.PALM_MESH_META):
+		_shake()
+	else:
+		_harvest()
 
 
 func _harvest() -> void:
@@ -59,6 +64,28 @@ func _harvest() -> void:
 	InventoryManager.add_item(berry_item_id, amount)
 	_flash_message("+%d %s" % [amount, _item_name()])
 
+	interaction_started.emit(self)
+	_complete_interaction()
+	_start_regrow_timer()
+
+
+## Shakes a palm: spawns a falling coconut at each berry's canopy position (they bonk the player or land as
+## pickups), clears the canopy berries, then regrows them after the cooldown (reusing the bush timer).
+func _shake() -> void:
+	_has_berries = false
+	interaction_enabled = false
+	prompt_label.visible = false
+	var world: Node = get_parent()
+	for child: Node in berries_node.get_children():
+		var m: Node3D = child as Node3D
+		if m == null or not m.visible:
+			continue
+		var faller: PalmFallingCoconut = PalmFallingCoconut.new()
+		if world != null:
+			world.add_child(faller)
+			faller.setup(m.global_position, self, berry_item_id)
+	berries_node.visible = false
+	_flash_message("Shaken!")
 	interaction_started.emit(self)
 	_complete_interaction()
 	_start_regrow_timer()
@@ -81,7 +108,10 @@ func _regrow() -> void:
 ## promise, not an estimate, since the yield is the unit count. Public so VegetationGrowth
 ## can refresh the readout when a growth pass resizes this plant.
 func refresh_harvest_prompt() -> void:
-	prompt_text = "[E] Harvest %s (+%d)" % [_item_name(), _harvest_units()]
+	if has_meta(PalmMeshBuilder.PALM_MESH_META):
+		prompt_text = "[E] Shake Palm"
+	else:
+		prompt_text = "[E] Harvest %s (+%d)" % [_item_name(), _harvest_units()]
 	if prompt_label:
 		prompt_label.text = prompt_text
 
