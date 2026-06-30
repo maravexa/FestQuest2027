@@ -148,6 +148,11 @@ var map_id: String = ""
 ## and the altitude snow cap are switched off here. Vegetation scatter stays on (biome-table driven).
 var island_mode: bool = false
 
+## When false, the per-chunk creeping-vine pass (_build_vines) is skipped entirely — the scatter still
+## spawns its trees/bushes, just no vines strung between them. Maps that read wrong with vines (the
+## Crimson Cove island) clear this before streaming starts. Defaults on for every other map.
+var vines_enabled: bool = true
+
 ## The chunk the player spawns in — the synchronous spawn chunk and the preload ring centre on it.
 ## The infinite map leaves it (0,0) (its spawn IS the origin); the island sets it to the dock's chunk
 ## (the player spawns at the dock, which is offset from the island's origin volcano).
@@ -775,7 +780,8 @@ func _process_scatter_queue() -> void:
 			# front of the queue and resumes next frame (its vines are strung only once it finishes).
 			if float(Time.get_ticks_usec() - start) / 1000.0 >= SCATTER_BUDGET_MS:
 				return
-		_build_vines(chunk, hosts, rng)
+		if vines_enabled:
+			_build_vines(chunk, hosts, rng)
 		_pending_scatter.pop_front()
 
 

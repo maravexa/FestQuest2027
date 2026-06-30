@@ -105,6 +105,7 @@ func _make_blueprint(weapon_type: StringName, components: Dictionary) -> WeaponB
 	bp.slot = int(t.get("slot", 0))
 	bp.attach = t.get("attach", &"RightHand")
 	bp.model_height = float(t.get("model_height", 0.8))
+	bp.model_pos = BlacksmithDatabase.HELD_GRIP_NUDGE   # grip-to-hand alignment (shared with the editor)
 	bp.components = _clean_components(components)
 	bp.display_name = _derive_name(weapon_type, bp.components)
 	return bp
@@ -181,6 +182,7 @@ func _bp_to_dict(bp: WeaponBlueprint) -> Dictionary:
 		"slot": bp.slot,
 		"attach": String(bp.attach),
 		"model_height": bp.model_height,
+		"model_pos": [bp.model_pos.x, bp.model_pos.y, bp.model_pos.z],
 		"components": bp.components.duplicate(true),
 	}
 
@@ -195,6 +197,13 @@ func _bp_from_dict(d: Dictionary) -> WeaponBlueprint:
 	bp.slot = int(d.get("slot", 0))
 	bp.attach = StringName(str(d.get("attach", "RightHand")))
 	bp.model_height = float(d.get("model_height", 0.8))
+	# Older saves predate model_pos — default them to the shared held-grip nudge so restored weapons
+	# line up in the hand exactly like freshly forged ones.
+	var mp: Variant = d.get("model_pos", null)
+	if mp is Array and (mp as Array).size() >= 3:
+		bp.model_pos = Vector3(float(mp[0]), float(mp[1]), float(mp[2]))
+	else:
+		bp.model_pos = BlacksmithDatabase.HELD_GRIP_NUDGE
 	var comps: Variant = d.get("components", {})
 	if comps is Dictionary:
 		bp.components = (comps as Dictionary).duplicate(true)

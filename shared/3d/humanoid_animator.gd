@@ -103,11 +103,9 @@ var _crouching: bool = false
 var _swimming: bool = false
 var _sitting: bool = false
 ## True while steering a boat — plays the lantern-holding idle (a hand-on-the-tiller look) instead of
-## the seated pose. Set via set_boating() before tick(). Falls back to SIT on a rig without the clip.
+## the seated pose. Set via set_boating() before tick(). Resolves via HumanoidClipMap.BOAT (the
+## Quaternius UAL2 `Idle_Lantern_Loop`), falling back to SIT then IDLE on a rig without it.
 var _boating: bool = false
-## The literal rig clip a boat driver holds — the Quaternius UAL2 lantern idle (reads as a hand on the
-## tiller holding a lantern). Merged into the default library under its source name (see _merge_one).
-const BOATING_CLIP: String = "Idle_Lantern_Loop"
 ## True while the body is hauling a load — swaps the ground WALK clip for the carry-walk clip (when the
 ## rig has one; else WALK via the clip map's fallback). Set via set_carrying() before tick().
 var _carrying: bool = false
@@ -189,8 +187,9 @@ func _drive_locomotion(planar_speed: float, grounded: bool, vertical_vel: float)
 	var speed_scale: float = 1.0
 
 	if _boating:
-		# Steering a ship: hold the lantern idle (falls back to the seated pose on rigs without it).
-		clip = BOATING_CLIP if is_instance_valid(_player) and _player.has_animation(BOATING_CLIP) else _clip(HumanoidClipMap.SIT)
+		# Steering a ship: hold the lantern idle (the clip map resolves it to the merged clip's actual
+		# name — library prefix included — and falls back to the seated pose, then idle, on rigs without it).
+		clip = _clip(HumanoidClipMap.BOAT)
 	elif _sitting:
 		clip = _clip(HumanoidClipMap.SIT)
 	elif _swimming:
@@ -320,7 +319,7 @@ func set_swimming(on: bool) -> void:
 func set_sitting(on: bool) -> void:
 	_sitting = on
 
-## Marks the body as steering a boat (plays the lantern idle, see BOATING_CLIP). Cheap + idempotent.
+## Marks the body as steering a boat (plays the lantern idle via HumanoidClipMap.BOAT). Cheap + idempotent.
 func set_boating(on: bool) -> void:
 	_boating = on
 
@@ -415,7 +414,7 @@ func _force_loops() -> void:
 		HumanoidClipMap.CROUCH_IDLE, HumanoidClipMap.CROUCH_WALK,
 		HumanoidClipMap.SWIM, HumanoidClipMap.SWIM_IDLE,
 		HumanoidClipMap.JUMP, HumanoidClipMap.FALL, HumanoidClipMap.SIT,
-		HumanoidClipMap.CARRY,
+		HumanoidClipMap.BOAT, HumanoidClipMap.CARRY,
 	]
 	var done: Dictionary = {}
 	for state: StringName in looping:

@@ -12,6 +12,12 @@ class_name BlacksmithDatabase
 ##   attach:   StringName,                                    # mount point (RightHand)
 ##   model_height: float,                                     # whole-assembly fit height
 ## }
+## Held-grip nudge (WeaponBlueprint.model_pos) baked into every assembled weapon so the assembly's grip
+## lines up with the hand bone. Tuned on the one-handed blades and reused for the two-handed weapons —
+## they all mount RightHand with the same grip convention, so the same hand offset applies. Shared by
+## the editor (Save-to-Core), the forge path, and the save-restore default so all three stay in lockstep.
+const HELD_GRIP_NUDGE: Vector3 = Vector3(0.09, -0.02, -0.06)
+
 const WEAPON_TEMPLATES: Dictionary = {
 	# Single-Blade: the canonical one-handed type. Built from the generated low-poly archetype components
 	# (handle / guard / blade); blades come in six compositions (wood/iron/gold/obsidian/silver/steel). The
