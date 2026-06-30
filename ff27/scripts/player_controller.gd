@@ -223,6 +223,9 @@ var _melee: OverworldMelee = null
 # Overworld magical combat: active while the Mage Staff is equipped. Left-mouse is routed here instead
 # of the melee FSM — press charges a growing purple orb, release fires a spell projectile.
 var _magic: OverworldMagic = null
+# Overworld ranged combat: active while a firearm / bow is equipped. Left-click fires a chambered round;
+# the reload action (R) refills from inventory; an empty ranged weapon falls through to the melee club.
+var _ranged: OverworldRanged = null
 # Block stance: holding right mouse raises a guard (shield-idle pose, half move speed). Damage
 # mitigation is a stub for now — the overworld player has no incoming-damage pipeline yet.
 var _blocking: bool = false
@@ -307,6 +310,14 @@ func _ready() -> void:
 	_magic.set_camera(camera)   # so casts fly toward the crosshair (up at the sky, down at the floor)
 	_magic.set_animator(_animator)
 
+	# Ranged combat module (firearms / bows). Same lifecycle as the melee / magic modules.
+	_ranged = OverworldRanged.new()
+	_ranged.name = "OverworldRanged"
+	add_child(_ranged)
+	_ranged.setup(self, player_model)
+	_ranged.set_camera(camera)
+	_ranged.set_animator(_animator)
+
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
 	EquipmentMgr.loadout_changed.connect(_refresh_equipment)
@@ -348,6 +359,8 @@ func _build_player_model() -> void:
 		_melee.set_animator(_animator)
 	if _magic != null:
 		_magic.set_animator(_animator)
+	if _ranged != null:
+		_ranged.set_animator(_animator)
 
 
 ## Build + configure the shared locomotion motor in MOVEMENT facing mode (the body never rotates — the
@@ -466,16 +479,28 @@ func _unhandled_input(event: InputEvent) -> void:
 			and not _build_mode and _can_attack():
 		if event.pressed:
 			_face_camera_forward()
-			if _staff_equipped():
+			if _ranged_ready():
+				_ranged.on_press()
+			elif _staff_equipped():
 				_magic.on_press()
 			else:
 				_melee.on_press()
 		else:
-			if _staff_equipped():
+			if _ranged_ready():
+				_face_camera_forward()
+				_ranged.on_release()
+			elif _staff_equipped():
 				_face_camera_forward()
 				_magic.on_release()
 			else:
 				_melee.on_release()
+		get_viewport().set_input_as_handled()
+		return
+
+	# Reload the equipped ranged weapon (R). Consumed so the press doesn't fall through to other handlers.
+	if event.is_action_pressed("reload"):
+		if _ranged != null and _ranged_equipped() and _can_attack():
+			_ranged.start_reload()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -800,6 +825,8 @@ func _physics_process(delta: float) -> void:
 		_melee.tick(delta)
 	if _magic != null:
 		_magic.tick(delta)
+	if _ranged != null:
+		_ranged.tick(delta)
 
 	_drive_animator(delta)
 
@@ -1153,6 +1180,25 @@ func _staff_equipped() -> bool:
 		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) == OverworldMagic.STAFF_ITEM
 
 
+## True when a ranged weapon (firearm / bow) is the equipped weapon — gates the reload action + aim reticle.
+func _ranged_equipped() -> bool:
+	if not RangedConstants.RANGED_ENABLED:
+		return false
+	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	if id == "":
+		id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if id == "":
+		return false
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(id))
+	return bp != null and RangedConstants.is_ranged_family(bp.weapon_type)
+
+
+## True when a ranged weapon is equipped AND has a chambered round — left-click then FIRES. An empty ranged
+## weapon returns false so the click falls through to the melee club (the §2/§6 fallback).
+func _ranged_ready() -> bool:
+	return _ranged != null and _ranged.has_loaded()
+
+
 ## Faces the model toward the camera's flat forward, so an attack / spell lands where the player looks.
 func _face_camera_forward() -> void:
 	player_model.rotation.y = _camera_flat_yaw()
@@ -1269,7 +1315,7 @@ func aim_crosshair_mode() -> int:
 	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return AimCrosshair.MODE_NONE
-	return AimCrosshair.MODE_MAGIC if _staff_equipped() else AimCrosshair.MODE_COMBAT
+	return AimCrosshair.MODE_MAGIC if (_staff_equipped() or _ranged_equipped()) else AimCrosshair.MODE_COMBAT
 
 
 ## The magic cost that would be spent if the player released the cast right now (drives the HUD magic

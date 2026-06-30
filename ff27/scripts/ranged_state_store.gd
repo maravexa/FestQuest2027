@@ -65,6 +65,84 @@ func loaded_count(iid: StringName) -> int:
 	return n
 
 
+# ── Loaded ammo + reload mutation (driven by OverworldRanged) ───────────────────────────────────────
+
+## Appends `count` rounds of `ammo_id` to the chambered list (merging with a trailing same-type entry).
+## The caller enforces capacity. No-op for an unknown instance.
+func add_round(iid: StringName, ammo_id: StringName, count: int = 1) -> void:
+	if not _instances.has(iid) or count <= 0:
+		return
+	var loaded: Array = _instances[iid]["loaded"]
+	if not loaded.is_empty() and str(loaded[-1].get("ammo_id", "")) == String(ammo_id):
+		loaded[-1]["count"] = int(loaded[-1]["count"]) + count
+	else:
+		loaded.append({"ammo_id": String(ammo_id), "count": count})
+
+
+## The next round's ammo id WITHOUT removing it (FIFO), or &"" when empty.
+func peek_round(iid: StringName) -> StringName:
+	var loaded: Array = _instances.get(iid, {}).get("loaded", [])
+	if loaded.is_empty():
+		return &""
+	return StringName(str(loaded[0].get("ammo_id", "")))
+
+
+## Removes and returns the next round's ammo id (FIFO), or &"" when empty.
+func pop_round(iid: StringName) -> StringName:
+	if not _instances.has(iid):
+		return &""
+	var loaded: Array = _instances[iid]["loaded"]
+	if loaded.is_empty():
+		return &""
+	var ammo_id: String = str(loaded[0].get("ammo_id", ""))
+	loaded[0]["count"] = int(loaded[0]["count"]) - 1
+	if int(loaded[0]["count"]) <= 0:
+		loaded.remove_at(0)
+	return StringName(ammo_id)
+
+
+## Empties the chambered list (e.g. the blunderbuss fires everything at once).
+func clear_loaded(iid: StringName) -> void:
+	if _instances.has(iid):
+		_instances[iid]["loaded"] = []
+
+
+## Begins a reload timer of `seconds` on an instance.
+func begin_reload(iid: StringName, seconds: float) -> void:
+	if not _instances.has(iid):
+		return
+	_instances[iid]["reload_state"] = RELOAD_RELOADING
+	_instances[iid]["reload_remaining"] = maxf(0.0, seconds)
+
+
+## Advances the reload timer; returns true the frame it completes (state → READY). The controller then
+## chambers ammo from inventory and calls clear_reload().
+func tick_reload(iid: StringName, delta: float) -> bool:
+	if not _instances.has(iid):
+		return false
+	var st: Dictionary = _instances[iid]
+	if int(st.get("reload_state", RELOAD_IDLE)) != RELOAD_RELOADING:
+		return false
+	st["reload_remaining"] = float(st["reload_remaining"]) - delta
+	if float(st["reload_remaining"]) <= 0.0:
+		st["reload_remaining"] = 0.0
+		st["reload_state"] = RELOAD_READY
+		return true
+	return false
+
+
+## True while a reload timer is running.
+func is_reloading(iid: StringName) -> bool:
+	return int(_instances.get(iid, {}).get("reload_state", RELOAD_IDLE)) == RELOAD_RELOADING
+
+
+## Resets reload bookkeeping to idle (after the controller has chambered the new rounds).
+func clear_reload(iid: StringName) -> void:
+	if _instances.has(iid):
+		_instances[iid]["reload_state"] = RELOAD_IDLE
+		_instances[iid]["reload_remaining"] = 0.0
+
+
 ## Forgets an instance (a consumed / destroyed weapon) and drops its blueprint alias.
 func destroy_instance(iid: StringName) -> void:
 	_instances.erase(iid)
