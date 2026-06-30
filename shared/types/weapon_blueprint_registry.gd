@@ -8,6 +8,9 @@
 class_name WeaponBlueprintRegistry
 
 const BLUEPRINTS_DIR: String = "res://shared/data/weapons/blueprints/"
+## Injected into the PCK at export time by addons/weapon_manifest (shared with the other weapon registries).
+const MANIFEST_PATH: String = "res://shared/data/weapons/weapon_manifest.json"
+const MANIFEST_SECTION: String = "blueprints"
 
 static var _scanned: bool = false
 static var _by_id: Dictionary = {}      ## core: StringName -> WeaponBlueprint
@@ -21,6 +24,15 @@ static func _ensure_scanned() -> void:
 		return
 	_scanned = true
 	_by_id.clear()
+	# Editor: live directory scan. Exported build: the dir scan returns *.tres.remap stubs and matches
+	# nothing, so load from the manifest injected at export by addons/weapon_manifest.
+	if OS.has_feature("editor"):
+		_scan_dir()
+	else:
+		_load_from_manifest()
+
+
+static func _scan_dir() -> void:
 	var dir: DirAccess = DirAccess.open(BLUEPRINTS_DIR)
 	if dir == null:
 		return  # no core blueprints authored yet — normal before the generator runs.
@@ -28,15 +40,34 @@ static func _ensure_scanned() -> void:
 	var file_name: String = dir.get_next()
 	while file_name != "":
 		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var res: Resource = load(BLUEPRINTS_DIR + file_name)
-			if res is WeaponBlueprint:
-				var bp: WeaponBlueprint = res as WeaponBlueprint
-				var key: StringName = bp.id if bp.id != &"" else StringName(file_name.get_basename())
-				_by_id[key] = bp
-			else:
-				push_warning("WeaponBlueprintRegistry: '%s' is not a WeaponBlueprint; skipped." % file_name)
+			_register(load(BLUEPRINTS_DIR + file_name), BLUEPRINTS_DIR + file_name)
 		file_name = dir.get_next()
 	dir.list_dir_end()
+
+
+## Export path: load core blueprints by explicit res:// path from the injected manifest (runtime-forged
+## and mod blueprints are registered separately and are unaffected).
+static func _load_from_manifest() -> void:
+	if not FileAccess.file_exists(MANIFEST_PATH):
+		push_warning("WeaponBlueprintRegistry: manifest missing at %s — exported build will have no core blueprints." % MANIFEST_PATH)
+		return
+	var f: FileAccess = FileAccess.open(MANIFEST_PATH, FileAccess.READ)
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or not data.has(MANIFEST_SECTION):
+		push_warning("WeaponBlueprintRegistry: manifest malformed at %s" % MANIFEST_PATH)
+		return
+	for p: Variant in data[MANIFEST_SECTION]:
+		_register(ResourceLoader.load(str(p)), str(p))
+
+
+## Shared registration for both the editor scan and the manifest loader.
+static func _register(res: Resource, src: String) -> void:
+	if res is WeaponBlueprint:
+		var bp: WeaponBlueprint = res as WeaponBlueprint
+		var key: StringName = bp.id if bp.id != &"" else StringName(src.get_file().get_basename())
+		_by_id[key] = bp
+	else:
+		push_warning("WeaponBlueprintRegistry: '%s' is not a WeaponBlueprint; skipped." % src)
 
 
 ## Forces a re-scan of the core dir (after authoring a new blueprint at dev time).

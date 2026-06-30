@@ -5,6 +5,9 @@
 class_name AmmoRegistry
 
 const AMMO_DIR: String = "res://shared/data/weapons/ammo/"
+## Injected into the PCK at export time by addons/weapon_manifest (shared with the other weapon registries).
+const MANIFEST_PATH: String = "res://shared/data/weapons/weapon_manifest.json"
+const MANIFEST_SECTION: String = "ammo"
 
 static var _scanned: bool = false
 static var _by_id: Dictionary = {}    ## core: StringName -> AmmoDefinition
@@ -17,6 +20,15 @@ static func _ensure_scanned() -> void:
 		return
 	_scanned = true
 	_by_id.clear()
+	# Editor: live directory scan. Exported build: the dir scan returns *.tres.remap stubs and matches
+	# nothing, so load from the manifest injected at export by addons/weapon_manifest.
+	if OS.has_feature("editor"):
+		_scan_dir()
+	else:
+		_load_from_manifest()
+
+
+static func _scan_dir() -> void:
 	var dir: DirAccess = DirAccess.open(AMMO_DIR)
 	if dir == null:
 		return  # no ammo authored yet — normal before the Phase 2 content pass.
@@ -24,15 +36,34 @@ static func _ensure_scanned() -> void:
 	var file_name: String = dir.get_next()
 	while file_name != "":
 		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var res: Resource = load(AMMO_DIR + file_name)
-			if res is AmmoDefinition:
-				var item: AmmoDefinition = res as AmmoDefinition
-				var key: StringName = item.id if item.id != &"" else StringName(file_name.get_basename())
-				_by_id[key] = item
-			else:
-				push_warning("AmmoRegistry: '%s' is not an AmmoDefinition; skipped." % file_name)
+			_register(load(AMMO_DIR + file_name), AMMO_DIR + file_name)
 		file_name = dir.get_next()
 	dir.list_dir_end()
+
+
+## Export path: load by explicit res:// path from the injected manifest. ResourceLoader follows the
+## .tres.remap, so this works in the packed build where the dir scan cannot.
+static func _load_from_manifest() -> void:
+	if not FileAccess.file_exists(MANIFEST_PATH):
+		push_warning("AmmoRegistry: manifest missing at %s — exported build will have no ammo." % MANIFEST_PATH)
+		return
+	var f: FileAccess = FileAccess.open(MANIFEST_PATH, FileAccess.READ)
+	var data: Variant = JSON.parse_string(f.get_as_text())
+	if typeof(data) != TYPE_DICTIONARY or not data.has(MANIFEST_SECTION):
+		push_warning("AmmoRegistry: manifest malformed at %s" % MANIFEST_PATH)
+		return
+	for p: Variant in data[MANIFEST_SECTION]:
+		_register(ResourceLoader.load(str(p)), str(p))
+
+
+## Shared registration for both the editor scan and the manifest loader.
+static func _register(res: Resource, src: String) -> void:
+	if res is AmmoDefinition:
+		var item: AmmoDefinition = res as AmmoDefinition
+		var key: StringName = item.id if item.id != &"" else StringName(src.get_file().get_basename())
+		_by_id[key] = item
+	else:
+		push_warning("AmmoRegistry: '%s' is not an AmmoDefinition; skipped." % src)
 
 
 ## Forces a re-scan (after authoring new ammo at dev time).
