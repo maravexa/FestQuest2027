@@ -27,9 +27,9 @@ const MIN_HUNT_DEPTH: float = 3.0
 const MODEL_SCALE: float = 2.2
 const MODEL_YAW_DEG: float = 0.0
 
-## Patrol centre + leash radius (set by the spawner; defaults to the spawn position).
-@export var home: Vector3 = Vector3.INF
-@export var home_radius: float = 130.0
+## Patrol centre + leash radius (set by the spawner after add_child; defaults to the spawn position).
+var home: Vector3 = Vector3.INF
+var home_radius: float = 130.0
 
 var _bite_timer: float = 0.0
 var _target: Vector3 = Vector3.ZERO
