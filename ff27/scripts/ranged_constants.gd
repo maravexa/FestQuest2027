@@ -6,6 +6,12 @@
 ## overworld_melee.gd and the matrix block in target_dummy.gd.
 class_name RangedConstants
 
+## Master gate for the Phase 2 ranged system (instance state, firing, special behaviours). OFF → ranged
+## weapons stack like normal gear and behave as inert melee clubs (the §2/§6 fallback), world otherwise
+## unchanged. Inert until ranged content (components/ammo) exists regardless. Mirrors the per-file combat
+## gates (WEAPON_MATRIX, WEAPON_DAMAGE_PACKET, …).
+const RANGED_ENABLED: bool = true
+
 # ── Reload (seconds, baseline before the component reload_mod nudge) ─────────────────────────────────
 const RELOAD_BOW_DRAW: float = 0.6
 const RELOAD_PISTOL: float = 2.0

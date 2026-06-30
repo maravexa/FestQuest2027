@@ -17,6 +17,11 @@ static var _by_id: Dictionary = {}      ## core: StringName -> WeaponBlueprint
 static var _runtime: Dictionary = {}    ## player-forged: StringName -> WeaponBlueprint
 ## mod_id(String) -> Array[WeaponBlueprint]
 static var _mod: Dictionary = {}
+## Per-INSTANCE ranged weapons (ranged spec decision #1): instance_id(StringName) -> blueprint_id(StringName).
+## A ranged weapon equips/stacks by a unique instance id (minted by BlacksmithManager) so two identical guns
+## carry independent loaded ammo; the instance id ALIASES its blueprint (the TYPE: model/stats/name) here, so
+## get_blueprint resolves it everywhere a weapon id is used. Rebuilt from save by RangedStateStore.
+static var _instances: Dictionary = {}
 
 
 static func _ensure_scanned() -> void:
@@ -87,6 +92,10 @@ static func get_blueprint(id: StringName) -> WeaponBlueprint:
 		for bp: WeaponBlueprint in _mod[mid]:
 			if bp.id == id:
 				return bp
+	# Per-instance ranged weapons: an instance id resolves to its blueprint (the TYPE). A blueprint id is
+	# never itself an instance id, so this recurses at most once.
+	if _instances.has(id):
+		return get_blueprint(_instances[id])
 	return null
 
 
@@ -122,6 +131,31 @@ static func register_runtime(bp: WeaponBlueprint) -> void:
 
 static func unregister_runtime(id: StringName) -> void:
 	_runtime.erase(id)
+
+
+# ── Per-instance ranged weapons (instance id → blueprint alias; loaded state owned by RangedStateStore) ─
+
+## Registers a per-instance ranged weapon: `instance_id` resolves to `blueprint_id`'s blueprint everywhere
+## a weapon id is used (equip / inventory / assembler / stats). Idempotent. RangedStateStore mints these on
+## forge and re-registers them from save.
+static func register_instance(instance_id: StringName, blueprint_id: StringName) -> void:
+	if instance_id == &"" or blueprint_id == &"":
+		return
+	_instances[instance_id] = blueprint_id
+
+
+static func unregister_instance(instance_id: StringName) -> void:
+	_instances.erase(instance_id)
+
+
+## True when `id` is a per-instance ranged weapon id (not a plain blueprint/type id).
+static func is_instance(id: StringName) -> bool:
+	return _instances.has(id)
+
+
+## The blueprint (type) id a ranged instance aliases, or &"" when `id` isn't an instance.
+static func blueprint_id_for_instance(id: StringName) -> StringName:
+	return StringName(str(_instances.get(id, &"")))
 
 
 # ── Mod registration (ModLoader-driven, mirrors OutfitItemRegistry) ─────────────────────────────────

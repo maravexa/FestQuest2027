@@ -56,9 +56,9 @@ func forge(weapon_type: StringName, components: Dictionary) -> String:
 		bp = _make_blueprint(weapon_type, components)
 		_forged.append(bp)
 		WeaponBlueprintRegistry.register_runtime(bp)
-	InventoryManager.add_item(String(bp.id), 1)
-	weapon_forged.emit(String(bp.id))
-	return String(bp.id)
+	var item_id: String = _grant_item_for(bp)
+	weapon_forged.emit(item_id)
+	return item_id
 
 
 ## Grants a fully-specified weapon (e.g. BOUGHT from a vendor) WITHOUT consuming components: mints (or
@@ -76,8 +76,21 @@ func grant(weapon_type: StringName, components: Dictionary, display_name: String
 			bp.display_name = display_name
 		_forged.append(bp)
 		WeaponBlueprintRegistry.register_runtime(bp)
+	var item_id: String = _grant_item_for(bp)
+	weapon_forged.emit(item_id)
+	return item_id
+
+
+## Grants ONE assembled weapon `bp` to the inventory and returns its inventory item id. For a RANGED family
+## (and RANGED_ENABLED) each grant mints a fresh per-INSTANCE id (so two identical guns hold independent
+## loaded ammo — ranged spec decision #1); the blueprint stays the shared TYPE. Every other weapon stacks by
+## blueprint id exactly as before (flag-off ranged weapons fall here too → inert stackable melee clubs).
+func _grant_item_for(bp: WeaponBlueprint) -> String:
+	if RangedConstants.RANGED_ENABLED and RangedConstants.is_ranged_family(bp.weapon_type):
+		var iid: StringName = RangedStateStore.create_instance(bp.id)
+		InventoryManager.add_item(String(iid), 1)
+		return String(iid)
 	InventoryManager.add_item(String(bp.id), 1)
-	weapon_forged.emit(String(bp.id))
 	return String(bp.id)
 
 

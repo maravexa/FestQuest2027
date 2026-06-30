@@ -107,6 +107,9 @@ func save_game(slot: String) -> bool:
 	save_data["vitals"] = PlayerVitals.serialize()
 	save_data["equipment"] = EquipmentMgr.serialize()
 	save_data["blacksmith"] = BlacksmithManager.serialize()
+	# Per-instance ranged weapon state (loaded ammo + reload), keyed by instance id. After blacksmith so the
+	# blueprints its instances alias exist on load; loaded before equipment so an equipped instance resolves.
+	save_data["ranged_state"] = RangedStateStore.serialize()
 	save_data["shipyard"] = ShipyardManager.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
@@ -198,6 +201,10 @@ func load_game(slot: String) -> bool:
 	# Before equipment: re-register player-forged weapon blueprints so an equipped forged weapon resolves.
 	if "blacksmith" in save_data:
 		BlacksmithManager.deserialize(save_data.blacksmith)
+	# Per-instance ranged weapon state — after blacksmith (so aliased blueprints exist) and before equipment
+	# (so an equipped instance id resolves via the alias RangedStateStore re-registers).
+	if "ranged_state" in save_data:
+		RangedStateStore.deserialize(save_data.ranged_state)
 	# Re-register the owned fleet so the dock can moor the player's ships on load.
 	if "shipyard" in save_data:
 		ShipyardManager.deserialize(save_data.shipyard)
@@ -559,6 +566,8 @@ func new_game() -> void:
 	PlayerVitals.deserialize({})
 	# Strip any equipped wearable gear so a new game starts with an empty loadout.
 	EquipmentMgr.clear()
+	# Forget any per-instance ranged weapon state (a new game has no forged ranged weapons).
+	RangedStateStore.clear()
 	# A new game starts with no ships — the player buys their first hull at the Shipyard.
 	ShipyardManager.deserialize({})
 
