@@ -31,9 +31,26 @@ const NONE_ID: String = ""
 const WR_AXES: Array = ["DMG", "DEF", "REACH", "CRIT", "DURA", "SPD"]
 const WR_MAX: Array = [50.0, 30.0, 20.0, 30.0, 50.0, 24.0]
 
+## Picker hover-comparison stats: [label, WeaponComponent field, higher_is_better]. Higher damage/range
+## is better; higher spread/reload/weight is worse. Drives the green/red colouring vs the slotted part.
+const STAT_COMPARE: Array = [
+	["Damage", "offense", true], ["Defense", "defense", true], ["Speed", "speed", true],
+	["Reach", "reach", true], ["Durability", "durability", true], ["Crit", "crit", true],
+	["Range", "range_bonus", true], ["Accuracy", "accuracy", true],
+	["Reload", "reload_mod", false], ["Spread", "spread", false], ["Weight", "weight", false],
+]
+## Fields shown as signed deltas (the ranged contributions) rather than absolute values.
+const _SIGNED_STATS: Array = ["range_bonus", "reload_mod", "accuracy", "spread"]
+
 # ── Mode + working state ───────────────────────────────────────────────────────────────────────────
 var _crafting_mode: bool = false
+## The selected TAB (BlacksmithDatabase category key). `_weapon_type` is the live family within it — for a
+## firearm category it tracks the chosen barrel's family; for melee/bow it equals the category's one member.
+var _category: StringName = &""
 var _weapon_type: StringName = &""
+## Ammo-tab sub-section: &"arrows" (head/shaft/fletching assembly) or &"bullets" (the musket-ball/cannonball
+## /rum/junk catalogue). Empty until the Ammo tab is first opened.
+var _ammo_mode: StringName = &""
 ## component_class(String) -> chosen component_id(String) ("" = none, for optional classes).
 var _selection: Dictionary = {}
 var _name: String = ""
@@ -46,6 +63,11 @@ var _yaw: float = 0.6
 var _pitch: float = -0.1
 var _distance: float = 3.0
 var _focus: Vector3 = Vector3.ZERO
+## Mannequin (the selected character posing with the weapon) + its animation preview.
+var _show_mannequin: bool = false
+var _mannequin_animator: HumanoidAnimator = null
+var _anim_dropdown: OptionButton = null
+var _preview_clip: String = ""
 
 # ── UI refs ──────────────────────────────────────────────────────────────────────────────────────
 var _type_tabs: HBoxContainer = null
@@ -61,6 +83,7 @@ var _disassemble_box: VBoxContainer = null
 var _status: Label = null
 var _building_ui: bool = false
 var _grid_overlay: Control = null    ## active component-picker overlay (DEV/forge), or null
+var _picker_tooltip: Control = null  ## the floating hover comparison table inside the grid picker, or null
 
 # ── Nudge tool (DEV only) ──────────────────────────────────────────────────────────────────────────
 var _nudge_target: OptionButton = null
@@ -95,9 +118,9 @@ func _ready() -> void:
 	_building_ui = true
 	_build_ui()
 	_building_ui = false
-	var types: Array[StringName] = BlacksmithDatabase.weapon_types()
-	if not types.is_empty():
-		_select_weapon_type(types[0])
+	var cats: Array[Dictionary] = BlacksmithDatabase.categories()
+	if not cats.is_empty():
+		_select_category(StringName(cats[0]["key"]))
 	if _crafting_mode:
 		_refresh_disassemble_list()
 
@@ -159,14 +182,15 @@ func _build_top_tabs() -> Control:
 	_type_tabs = HBoxContainer.new()
 	_type_tabs.add_theme_constant_override("separation", 4)
 	_type_tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for t: StringName in BlacksmithDatabase.weapon_types():
+	for cat: Dictionary in BlacksmithDatabase.categories():
+		var key: StringName = StringName(cat["key"])
 		var btn := Button.new()
-		btn.text = String(t).capitalize()
+		btn.text = str(cat["label"])
 		btn.toggle_mode = true
 		MenuStyle.style_menu_button(btn, 15, 120, 34)
-		btn.pressed.connect(_on_type_tab.bind(t))
+		btn.pressed.connect(_on_category_tab.bind(key))
 		_type_tabs.add_child(btn)
-		_type_buttons[String(t)] = btn
+		_type_buttons[String(key)] = btn
 	bar.add_child(_type_tabs)
 	var close_btn := Button.new()
 	close_btn.text = "Close"
@@ -202,6 +226,27 @@ func _build_preview_panel() -> Control:
 	_cam = _viewport.get_node("Cam") as Camera3D
 	_world_root = _viewport.get_node("PreviewRoot") as Node3D
 
+	# Mannequin toggle + animation picker: bring out the selected character to pose / animate with the weapon.
+	var mann_row := HBoxContainer.new()
+	mann_row.add_theme_constant_override("separation", 8)
+	mann_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var mann_btn := Button.new()
+	mann_btn.text = "Show Mannequin"
+	mann_btn.toggle_mode = true
+	MenuStyle.style_menu_button(mann_btn, 13, 150, 30)
+	mann_btn.toggled.connect(_on_mannequin_toggled)
+	mann_row.add_child(mann_btn)
+	var anim_lbl := Label.new()
+	anim_lbl.text = "Animation"
+	anim_lbl.add_theme_font_size_override("font_size", 12)
+	mann_row.add_child(anim_lbl)
+	_anim_dropdown = OptionButton.new()
+	_anim_dropdown.custom_minimum_size = Vector2(180, 0)
+	_anim_dropdown.disabled = true
+	_anim_dropdown.item_selected.connect(_on_mannequin_anim_selected)
+	mann_row.add_child(_anim_dropdown)
+	col.add_child(mann_row)
+
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -217,7 +262,7 @@ func _populate_world(vp: SubViewport) -> void:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.11, 0.14)
+	env.background_color = Color(0.07, 0.07, 0.08)   # darker neutral grey for the preview window
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.5, 0.52, 0.58)
 	env.ambient_light_energy = 1.0
@@ -244,7 +289,8 @@ func _populate_world(vp: SubViewport) -> void:
 ## The right panel: Weapon name → windrose (weapon totals) → per-component stat tables → nudge → Save.
 func _build_right_panel() -> Control:
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(320, 0)
+	# Twice as wide as before (320 → 640) so the stat columns are no longer clipped on the right edge.
+	scroll.custom_minimum_size = Vector2(640, 0)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	var col := VBoxContainer.new()
 	col.add_theme_constant_override("separation", 8)
@@ -307,53 +353,190 @@ func _build_right_panel() -> Control:
 	return scroll
 
 
-## The bottom component bar — one big 3D-preview button per class is built per weapon type in
-## _select_weapon_type(); this just creates the host row.
+## The bottom component bar — one big 3D-preview button per class is built per category in
+## _rebuild_bottom_bar(). Wrapped in a horizontal ScrollContainer so the now double-width widgets never
+## clip off-screen on a 4-slot weapon / narrow window.
 func _build_bottom_bar() -> Control:
+	var scroll := ScrollContainer.new()
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 168)
 	_bottom_bar = HBoxContainer.new()
 	_bottom_bar.add_theme_constant_override("separation", 18)
 	_bottom_bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bottom_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bottom_bar.custom_minimum_size = Vector2(0, 150)
-	return _bottom_bar
+	scroll.add_child(_bottom_bar)
+	return scroll
 
 
 # ── Weapon-type selection ──────────────────────────────────────────────────────────────────────────
 
-func _on_type_tab(weapon_type: StringName) -> void:
-	_select_weapon_type(weapon_type)
+func _on_category_tab(category: StringName) -> void:
+	_select_category(category)
 
 
-## Rebuilds the bottom component bar for `weapon_type`, seeds a default selection, then refreshes views.
-func _select_weapon_type(weapon_type: StringName) -> void:
-	_weapon_type = weapon_type
+## Switches to a tab CATEGORY: seeds the default family, clears the selection, and rebuilds the bottom
+## component bar. The Ammo category is special-cased (it builds ammo, not a hand weapon).
+func _select_category(category: StringName) -> void:
+	_category = category
 	_selection.clear()
 	# Toggle the matching tab.
 	for k: Variant in _type_buttons:
-		(_type_buttons[k] as Button).button_pressed = (String(k) == String(weapon_type))
+		(_type_buttons[k] as Button).button_pressed = (String(k) == String(category))
+	if category == &"ammo":
+		_build_ammo_tab()
+		return
+	var members: Array[StringName] = BlacksmithDatabase.category_members(category)
+	_weapon_type = members[0] if not members.is_empty() else category
+	_rebuild_bottom_bar()
 
-	# Rebuild the bottom-bar widgets.
+
+## (Re)builds the bottom component bar for the current `_weapon_type`, preserving any existing `_selection`
+## (so a barrel change that flips the family — and the sights list — keeps the other slots), then refreshes.
+func _rebuild_bottom_bar() -> void:
 	for child: Node in _bottom_bar.get_children():
 		child.queue_free()
 	_class_widgets.clear()
-	for cls: StringName in BlacksmithDatabase.classes_for(weapon_type):
-		_build_class_widget(weapon_type, cls)
-
+	for cls: StringName in BlacksmithDatabase.classes_for(_weapon_type):
+		_build_class_widget(_weapon_type, cls)
 	_refresh_views()
 	_refresh_nudge_targets()
 
 
-## Builds one bottom-bar class widget: ◀ [big 3D-preview panel + name] ▶, with its option list + default.
-func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
-	var required: bool = BlacksmithDatabase.is_required(weapon_type, cls)
+## The component ids offered for `cls` in the current category: a firearm BARREL pools every member
+## family's barrels (so one Pistols/Musket/Special tab shows all its barrels); every other class filters by
+## the live `_weapon_type`. Leading NONE for optional classes. Owned-only in crafting mode.
+func _class_option_ids(cls: StringName) -> Array[String]:
 	var ids: Array[String] = []
-	if not required:
+	if not BlacksmithDatabase.is_required(_weapon_type, cls):
 		ids.append(NONE_ID)
-	# Some slots (side1/side2, end1/end2) share a pool: resolve the slot to its component_class so one
-	# shared head/end record offers in every position it fits.
-	for comp: WeaponComponent in WeaponComponentRegistry.by_class(BlacksmithDatabase.class_for_slot(cls), weapon_type):
+	var members: Array[StringName] = BlacksmithDatabase.category_members(_category)
+	var comps: Array[WeaponComponent] = []
+	if cls == &"barrel" and members.size() > 1:
+		var seen: Dictionary = {}
+		for fam: StringName in members:
+			for comp: WeaponComponent in WeaponComponentRegistry.by_class(&"barrel", fam):
+				if not seen.has(comp.id):
+					seen[comp.id] = true
+					comps.append(comp)
+	else:
+		comps = WeaponComponentRegistry.by_class(BlacksmithDatabase.class_for_slot(cls), _weapon_type)
+	for comp: WeaponComponent in comps:
 		if _crafting_mode and not _owns_component(comp.id):
 			continue
 		ids.append(String(comp.id))
+	return ids
+
+
+## The weapon family implied by the currently-selected barrel (its first weapon_families entry), or &""
+## when no barrel is chosen / it carries no family. Drives the firearm-category family switch.
+func _family_for_selected_barrel() -> StringName:
+	var bid: String = str(_selection.get("barrel", NONE_ID))
+	if bid == NONE_ID:
+		return &""
+	var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(bid))
+	if comp == null or comp.weapon_families.is_empty():
+		return &""
+	return comp.weapon_families[0]
+
+
+# ── Ammo tab (Arrows assembly + Bullets catalogue) ───────────────────────────────────────────────────
+
+## Builds the Ammo tab: a leading Arrows | Bullets toggle, then either the arrow component assembly
+## (head/shaft/fletching — forges to an arrow) or the read-only catalogue of bullet/charge ammo (musket
+## balls, cannonball, rum, junk), so ALL projectile ammo lives under this one tab.
+func _build_ammo_tab() -> void:
+	_weapon_type = &"arrow"
+	if _ammo_mode == &"":
+		_ammo_mode = &"arrows"
+	for child: Node in _bottom_bar.get_children():
+		child.queue_free()
+	_class_widgets.clear()
+	_bottom_bar.add_child(_build_ammo_mode_toggle())
+	if _ammo_mode == &"bullets":
+		_build_bullet_cards()
+		_refresh_views()        # no class widgets → the weapon-assembly views render neutral/empty
+		return
+	# Arrows: the normal head / shaft / fletching assembly (forges into an arrow).
+	for cls: StringName in BlacksmithDatabase.classes_for(&"arrow"):
+		_build_class_widget(&"arrow", cls)
+	_refresh_views()
+	_refresh_nudge_targets()
+
+
+## The Arrows | Bullets sub-section selector for the Ammo tab.
+func _build_ammo_mode_toggle() -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	for mode: StringName in [&"arrows", &"bullets"]:
+		var btn := Button.new()
+		btn.text = String(mode).capitalize()
+		btn.toggle_mode = true
+		btn.button_pressed = (_ammo_mode == mode)
+		MenuStyle.style_menu_button(btn, 15, 120, 40)
+		btn.pressed.connect(_set_ammo_mode.bind(mode))
+		box.add_child(btn)
+	return box
+
+
+func _set_ammo_mode(mode: StringName) -> void:
+	if mode == _ammo_mode:
+		return
+	_ammo_mode = mode
+	_selection.clear()
+	_build_ammo_tab()
+
+
+## Builds the read-only bullet/charge catalogue (every non-arrow ammo family) as info cards in the bottom
+## bar: name + family + magnitude + damage split + any rider + cost, so the player can compare rounds.
+func _build_bullet_cards() -> void:
+	for ammo: AmmoDefinition in AmmoRegistry.all_ammo():
+		if ammo.ammo_family == &"arrow":
+			continue   # arrows live in the Arrows sub-section
+		_bottom_bar.add_child(_build_bullet_card(ammo))
+
+
+func _build_bullet_card(ammo: AmmoDefinition) -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(190, 152)
+	MenuStyle.apply_popup_panel(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	panel.add_child(col)
+	var title := Label.new()
+	title.text = ammo.display_name
+	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42))
+	col.add_child(title)
+	col.add_child(_compact_stat_row("Family", String(ammo.ammo_family).capitalize()))
+	col.add_child(_compact_stat_row("Power", str(ammo.base_magnitude)))
+	col.add_child(_compact_stat_row("S/P/C/B", "%d/%d/%d/%d" % [ammo.slash_pct, ammo.pierce_pct, ammo.chop_pct, ammo.blunt_pct]))
+	var rider: String = _ammo_rider_note(ammo)
+	if rider != "":
+		col.add_child(_compact_stat_row("Rider", rider))
+	if ammo.fouls_rifling:
+		col.add_child(_compact_stat_row("Note", "fouls rifling"))
+	col.add_child(_compact_stat_row("Cost", "%dc" % ammo.credit_cost))
+	return panel
+
+
+## A short label for an ammo round's rider (silver / fire / explode), or "" when it carries none.
+func _ammo_rider_note(ammo: AmmoDefinition) -> String:
+	if ammo.silver:
+		return "silver"
+	if ammo.burn_per_tick > 0.0:
+		return "fire"
+	if ammo.explode_radius > 0.0:
+		return "splash"
+	return ""
+
+
+## Builds one bottom-bar class widget — a DOUBLE-WIDTH picture button: ◀ [ image + name | live stats ] ▶.
+## The left half 3D-previews the component (click opens the grid picker); the right half lists its stats.
+func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
+	var required: bool = BlacksmithDatabase.is_required(weapon_type, cls)
+	var ids: Array[String] = _class_option_ids(cls)
 
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
@@ -364,14 +547,22 @@ func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
 	left.pressed.connect(_cycle_class.bind(cls, -1))
 	row.add_child(left)
 
-	# The big preview "button" (a clickable panel: 3D thumbnail + class/name label).
+	# The big preview "button" — double-width: 3D thumbnail + name on the LEFT, the component's stats on
+	# the RIGHT. Clicking anywhere on it opens the grid picker.
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(132, 150)
+	panel.custom_minimum_size = Vector2(268, 152)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.gui_input.connect(_on_class_panel_input.bind(cls))
+	var phb := HBoxContainer.new()
+	phb.add_theme_constant_override("separation", 6)
+	phb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(phb)
+
+	# Left half: class label, 3D thumbnail, component name.
 	var pcol := VBoxContainer.new()
+	pcol.custom_minimum_size = Vector2(120, 0)
 	pcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(pcol)
+	phb.add_child(pcol)
 	var cls_lbl := Label.new()
 	cls_lbl.text = String(cls).capitalize() + ("" if required else " (opt)")
 	cls_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -382,7 +573,7 @@ func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
 
 	var thumb_svc := SubViewportContainer.new()
 	thumb_svc.stretch = true
-	thumb_svc.custom_minimum_size = Vector2(118, 100)
+	thumb_svc.custom_minimum_size = Vector2(118, 94)
 	thumb_svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pcol.add_child(thumb_svc)
 	var thumb_vp := SubViewport.new()
@@ -399,6 +590,15 @@ func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
 	name_lbl.add_theme_font_size_override("font_size", 12)
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pcol.add_child(name_lbl)
+
+	# Right half: the selected component's stat list (filled per selection in _update_thumbnails).
+	var stats_box := VBoxContainer.new()
+	stats_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stats_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	stats_box.add_theme_constant_override("separation", 1)
+	stats_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	phb.add_child(stats_box)
+
 	row.add_child(panel)
 
 	var right := Button.new()
@@ -409,19 +609,30 @@ func _build_class_widget(weapon_type: StringName, cls: StringName) -> void:
 
 	_bottom_bar.add_child(row)
 
-	# Default selection: first real component (index after the optional leading None).
+	# Default: keep the current selection if it is still offered (a family/sights refresh preserves the
+	# other slots); else the first real component (index after the optional leading None).
 	var default_index: int = 0
 	if not required and ids.size() > 1:
 		default_index = 1
+	var found: int = ids.find(str(_selection.get(String(cls), "")))
+	if found >= 0:
+		default_index = found
 	_class_widgets[String(cls)] = {
 		"viewport": thumb_vp,
 		"world": thumb_vp.get_node("PreviewRoot") as Node3D,
 		"cam": thumb_vp.get_node("Cam") as Camera3D,
 		"name_label": name_lbl,
+		"stats_box": stats_box,
 		"ids": ids,
 		"index": default_index,
 	}
 	_selection[String(cls)] = ids[default_index] if not ids.is_empty() else NONE_ID
+	# A firearm barrel fixes the live family (sights list + archetype). The barrel widget is built before
+	# the optional sights widget, so updating it here flows into the rest of this rebuild pass.
+	if cls == &"barrel":
+		var fam: StringName = _family_for_selected_barrel()
+		if fam != &"":
+			_weapon_type = fam
 
 
 func _cycle_class(cls: StringName, dir: int) -> void:
@@ -440,6 +651,14 @@ func _set_class_index(cls: StringName, idx: int) -> void:
 		return
 	w["index"] = idx
 	_selection[String(cls)] = str(ids[idx])
+	# A firearm barrel that flips the family changes the sights list + archetype → rebuild the bar (which
+	# preserves the other selections). Otherwise just refresh the live views.
+	if cls == &"barrel":
+		var fam: StringName = _family_for_selected_barrel()
+		if fam != &"" and fam != _weapon_type:
+			_weapon_type = fam
+			_rebuild_bottom_bar()
+			return
 	_refresh_views()
 	_refresh_nudge_targets()
 
@@ -493,27 +712,153 @@ func _open_grid_picker(cls: StringName) -> void:
 	scroll.add_child(grid)
 
 	for i: int in range(ids.size()):
-		var id: String = str(ids[i])
-		var cell := Button.new()
-		cell.custom_minimum_size = Vector2(140, 52)
-		cell.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		if id == NONE_ID:
-			cell.text = "— None —"
-		else:
-			var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
-			cell.text = comp.display_name if comp != null else id
-			if comp != null:
-				cell.add_theme_color_override("font_color", _component_swatch(comp))
-		cell.pressed.connect(func() -> void:
-			_set_class_index(cls, i)
-			_close_grid_picker())
-		grid.add_child(cell)
+		grid.add_child(_build_picker_cell(cls, str(ids[i]), i))
 
 	add_child(overlay)
 	_grid_overlay = overlay
 
 
+## One grid-picker cell — a PICTURE button (3D component thumbnail + name) mirroring the bottom-bar button
+## it opens from. Hovering it pops a stat table comparing the option to the currently-slotted component,
+## colour-coded green (better) / red (worse). Clicking selects it.
+func _build_picker_cell(cls: StringName, id: String, index: int) -> Control:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(140, 132)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	MenuStyle.apply_popup_panel(panel)
+	var col := VBoxContainer.new()
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(col)
+	if id == NONE_ID:
+		var none := Label.new()
+		none.text = "— None —"
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		none.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		none.custom_minimum_size = Vector2(132, 118)
+		none.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_child(none)
+	else:
+		col.add_child(_build_static_thumb(cls, id, Vector2(132, 96)))
+		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+		var nl := Label.new()
+		nl.text = comp.display_name if comp != null else id
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nl.add_theme_font_size_override("font_size", 12)
+		nl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if comp != null:
+			nl.add_theme_color_override("font_color", _component_swatch(comp))
+		col.add_child(nl)
+	panel.gui_input.connect(func(e: InputEvent) -> void:
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			_set_class_index(cls, index)
+			_close_grid_picker())
+	if id != NONE_ID:
+		panel.mouse_entered.connect(_show_picker_tooltip.bind(cls, id, panel))
+		panel.mouse_exited.connect(_hide_picker_tooltip)
+	return panel
+
+
+## A static 3D thumbnail control showing one component `id` (assembled + dyed exactly as in a weapon). Used
+## by the grid-picker cells; mirrors the bottom-bar thumbnail look.
+func _build_static_thumb(cls: StringName, id: String, size: Vector2) -> Control:
+	var svc := SubViewportContainer.new()
+	svc.stretch = true
+	svc.custom_minimum_size = size
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.msaa_3d = Viewport.MSAA_2X
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	svc.add_child(vp)
+	_populate_world(vp)
+	if id != NONE_ID:
+		var root: Node3D = _single_component_root(cls, id)
+		if root != null:
+			(vp.get_node("PreviewRoot") as Node3D).add_child(root)
+			_frame_thumb({"cam": vp.get_node("Cam") as Camera3D}, root)
+	return svc
+
+
+## Pops the hover comparison table for `id` next to the hovered `anchor` cell (flipping left near the edge).
+func _show_picker_tooltip(cls: StringName, id: String, anchor: Control) -> void:
+	_hide_picker_tooltip()
+	if _grid_overlay == null:
+		return
+	var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
+	if comp == null:
+		return
+	var tip := PanelContainer.new()
+	MenuStyle.apply_popup_panel(tip)
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 1)
+	box.custom_minimum_size = Vector2(150, 0)
+	tip.add_child(box)
+	var head := Label.new()
+	head.text = comp.display_name
+	head.add_theme_font_size_override("font_size", 13)
+	head.add_theme_color_override("font_color", Color(0.92, 0.78, 0.42))
+	box.add_child(head)
+	for row: Array in _comparison_rows(cls, comp):
+		box.add_child(_colored_stat_row(str(row[0]), str(row[1]), row[2] as Color))
+	_grid_overlay.add_child(tip)
+	tip.reset_size()
+	var pos: Vector2 = anchor.global_position + Vector2(anchor.size.x + 6.0, 0.0)
+	if pos.x + tip.size.x > get_viewport_rect().size.x - 8.0:
+		pos.x = anchor.global_position.x - tip.size.x - 6.0
+	tip.global_position = pos
+	_picker_tooltip = tip
+
+
+func _hide_picker_tooltip() -> void:
+	if _picker_tooltip != null:
+		_picker_tooltip.queue_free()
+		_picker_tooltip = null
+
+
+## Stat rows for a picker option, each coloured vs the currently-slotted component of the same class: green
+## when the option is BETTER on that stat, red when WORSE, neutral when equal / no current pick.
+func _comparison_rows(cls: StringName, other: WeaponComponent) -> Array:
+	var cur: WeaponComponent = WeaponComponentRegistry.get_component(StringName(str(_selection.get(String(cls), ""))))
+	var green := Color(0.45, 0.85, 0.45)
+	var red := Color(0.9, 0.42, 0.42)
+	var neutral := Color(0.78, 0.8, 0.85)
+	var rows: Array = []
+	for spec: Array in STAT_COMPARE:
+		var field: String = str(spec[1])
+		var ov: int = int(other.get(field))
+		var cv: int = int(cur.get(field)) if cur != null else 0
+		if ov == 0 and cv == 0:
+			continue   # stat irrelevant to both
+		var color: Color = neutral
+		if cur != null and ov != cv:
+			color = green if ((ov > cv) == bool(spec[2])) else red
+		var text: String = ("%+d" % ov) if _SIGNED_STATS.has(field) else str(ov)
+		rows.append([str(spec[0]), text, color])
+	return rows
+
+
+## A label:value row with a coloured value (the picker comparison + any other tinted readout).
+func _colored_stat_row(label: String, value: String, color: Color) -> Control:
+	var row := HBoxContainer.new()
+	var l := Label.new()
+	l.text = label
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", Color(0.7, 0.72, 0.78))
+	row.add_child(l)
+	var v := Label.new()
+	v.text = value
+	v.add_theme_font_size_override("font_size", 12)
+	v.add_theme_color_override("font_color", color)
+	row.add_child(v)
+	return row
+
+
 func _close_grid_picker() -> void:
+	_picker_tooltip = null   # freed with the overlay below
 	if _grid_overlay != null:
 		_grid_overlay.queue_free()
 		_grid_overlay = null
@@ -550,15 +895,54 @@ func _update_thumbnails() -> void:
 			child.queue_free()
 		var name_lbl: Label = w["name_label"]
 		var id: String = str(_selection.get(String(cls), NONE_ID))
-		if id == NONE_ID:
-			name_lbl.text = "None"
+		var comp: WeaponComponent = null
+		if id != NONE_ID:
+			comp = WeaponComponentRegistry.get_component(StringName(id))
+		name_lbl.text = "None" if comp == null else comp.display_name
+		_fill_widget_stats(w.get("stats_box"), comp)
+		if comp == null:
 			continue
-		var comp: WeaponComponent = WeaponComponentRegistry.get_component(StringName(id))
-		name_lbl.text = comp.display_name if comp != null else id
 		var root: Node3D = _single_component_root(cls, id)
 		if root != null:
 			world.add_child(root)
 			_frame_thumb(w, root)
+
+
+## Fills a bottom-bar widget's right-hand stat column for `comp` ("—" when none). Compact rows.
+func _fill_widget_stats(box: VBoxContainer, comp: WeaponComponent) -> void:
+	if box == null:
+		return
+	for child: Node in box.get_children():
+		child.queue_free()
+	if comp == null:
+		var none := Label.new()
+		none.text = "—"
+		none.add_theme_font_size_override("font_size", 12)
+		none.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
+		none.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(none)
+		return
+	for r: Array in _component_stat_lines(comp):
+		box.add_child(_compact_stat_row(str(r[0]), str(r[1])))
+
+
+## A small label:value row for the bottom-bar widget stat column (mouse-transparent so clicks open the picker).
+func _compact_stat_row(label: String, value: String) -> Control:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := Label.new()
+	l.text = label
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_color_override("font_color", Color(0.66, 0.68, 0.74))
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(l)
+	var v := Label.new()
+	v.text = value
+	v.add_theme_font_size_override("font_size", 11)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(v)
+	return row
 
 
 ## Builds a Node3D holding just one component (via the assembler, so it dyes/seats exactly as in a weapon).
@@ -647,12 +1031,38 @@ func _component_stat_lines(comp: WeaponComponent) -> Array:
 				rows.append(["Speed", str(comp.speed)])
 			return rows
 		&"handle":
+			# A gun grip carries the ranged stats (reload / accuracy / …); a melee handle does not.
+			if _is_ranged_part(comp):
+				return _ranged_stat_lines(comp)
 			return [
 				["Speed", str(comp.speed)], ["Durability", str(comp.durability)],
 				["Crit", str(comp.crit)], ["Balance", str(comp.balance)], ["Weight", str(comp.weight)],
 			]
+		&"barrel", &"sights":
+			return _ranged_stat_lines(comp)
 		_:
 			return [["Offense", str(comp.offense)], ["Durability", str(comp.durability)]]
+
+
+## True when a component carries ranged contributions (firearm barrels/sights/grips), so the editor shows
+## the range/reload/accuracy/spread view instead of the melee one.
+func _is_ranged_part(comp: WeaponComponent) -> bool:
+	return comp.range_bonus != 0 or comp.reload_mod != 0 or comp.accuracy != 0 or comp.spread != 0
+
+
+## The firearm stat rows (barrel / sights / gun grip): damage + the four ranged contributions + bulk.
+func _ranged_stat_lines(comp: WeaponComponent) -> Array:
+	var rows: Array = []
+	if comp.offense != 0:
+		rows.append(["Damage", str(comp.offense)])
+	rows.append(["Range", "%+d" % comp.range_bonus])
+	rows.append(["Reload", "%+d" % comp.reload_mod])
+	rows.append(["Accuracy", "%+d" % comp.accuracy])
+	rows.append(["Spread", "%+d" % comp.spread])
+	rows.append(["Durability", str(comp.durability)])
+	if comp.weight != 0:
+		rows.append(["Weight", str(comp.weight)])
+	return rows
 
 
 ## Sums the selected components into the windrose axes (offense scaled by composition dmg_mult).
@@ -841,11 +1251,102 @@ func _build_preview() -> void:
 		return
 	for child: Node in _world_root.get_children():
 		child.queue_free()
-	var bp: WeaponBlueprint = _working_blueprint(&"__preview")
-	var root: Node3D = WeaponAssembler.assemble(bp)
-	if root != null:
-		_world_root.add_child(root)
+	_mannequin_animator = null
+	# With the mannequin out (and not on the read-only Ammo tab) the character holds the weapon in hand;
+	# otherwise the weapon shows alone, laid on its side.
+	if _show_mannequin and _category != &"ammo":
+		_build_mannequin_preview()
+	else:
+		var bp: WeaponBlueprint = _working_blueprint(&"__preview")
+		var root: Node3D = WeaponAssembler.assemble(bp)
+		if root != null:
+			# Lay the weapon on its side — long axis horizontal, grip to the LEFT, barrel/blade to the right.
+			root.rotation_degrees = Vector3(0.0, 0.0, -90.0)
+			_world_root.add_child(root)
 	_frame_camera()
+
+
+## Builds the selected character (mannequin) holding the assembled weapon in the right hand, then refreshes
+## the animation picker from the rig's clips. Degrades to the weapon alone if the character can't build.
+func _build_mannequin_preview() -> void:
+	var model_root := Node3D.new()
+	model_root.name = "Mannequin"
+	# The editor overlay runs while the game tree is paused — keep the rig's AnimationPlayer ticking so the
+	# pose animation actually plays in the preview.
+	model_root.process_mode = Node.PROCESS_MODE_ALWAYS
+	_world_root.add_child(model_root)
+	_mannequin_animator = PlayerAvatar.build_player(model_root)
+	# Seat the assembled weapon in the right hand exactly as the live overworld does (fit + held-grip pose).
+	var rh: Node = model_root.find_child("RightHand", true, false)
+	if rh is Node3D:
+		var bp: WeaponBlueprint = _working_blueprint(&"__mannequin")
+		var weapon: Node3D = WeaponAssembler.assemble(bp)
+		if weapon != null:
+			ModelMeshBuilder.fit_node(weapon, bp.model_height, 0.0, 1.0)
+			weapon.position = bp.model_pos
+			weapon.rotation_order = EULER_ORDER_YZX
+			weapon.rotation_degrees = EquipmentData.HELD_DEFAULT_ROT_RIGHT
+			(rh as Node3D).add_child(weapon)
+	_refresh_anim_dropdown()
+
+
+## Repopulates the animation picker with the mannequin rig's clips (Rest + every baked clip), and starts
+## the current / idle pose. Disabled + empty when there is no mannequin / no rig.
+func _refresh_anim_dropdown() -> void:
+	if _anim_dropdown == null:
+		return
+	_anim_dropdown.clear()
+	var player: AnimationPlayer = _mannequin_animator.get_player() if _mannequin_animator != null else null
+	if player == null:
+		_anim_dropdown.disabled = true
+		_preview_clip = ""
+		return
+	_anim_dropdown.disabled = false
+	_anim_dropdown.add_item("— Rest —")
+	_anim_dropdown.set_item_metadata(_anim_dropdown.item_count - 1, "")
+	if not player.animation_finished.is_connected(_on_preview_finished):
+		player.animation_finished.connect(_on_preview_finished)
+	var want: int = 0
+	for clip: String in player.get_animation_list():
+		_anim_dropdown.add_item(clip)
+		_anim_dropdown.set_item_metadata(_anim_dropdown.item_count - 1, clip)
+		if clip == _preview_clip:
+			want = _anim_dropdown.item_count - 1
+	# Default to the previously-chosen clip if it survived the rebuild, else a sensible idle.
+	if want == 0 and _preview_clip == "":
+		for i: int in range(_anim_dropdown.item_count):
+			if String(_anim_dropdown.get_item_text(i)).to_lower().contains("idle"):
+				want = i
+				break
+	_anim_dropdown.select(want)
+	_on_mannequin_anim_selected(want)
+
+
+func _on_mannequin_toggled(on: bool) -> void:
+	_show_mannequin = on
+	if not on and _anim_dropdown != null:
+		_anim_dropdown.clear()
+		_anim_dropdown.disabled = true
+	_build_preview()
+
+
+func _on_mannequin_anim_selected(index: int) -> void:
+	if _anim_dropdown == null or index < 0 or index >= _anim_dropdown.item_count:
+		return
+	_preview_clip = str(_anim_dropdown.get_item_metadata(index))
+	if _mannequin_animator == null:
+		return
+	if _preview_clip == "":
+		if _mannequin_animator.get_player() != null:
+			_mannequin_animator.get_player().stop()
+	else:
+		_mannequin_animator.play_named(_preview_clip)
+
+
+## A non-looping preview clip just ended — re-issue it so the pose animation repeats for study.
+func _on_preview_finished(anim_name: StringName) -> void:
+	if _preview_clip != "" and String(anim_name) == _preview_clip and _mannequin_animator != null:
+		_mannequin_animator.play_named(_preview_clip)
 
 
 ## A transient blueprint from the current type + selection (used for the preview and as the save source).
@@ -955,7 +1456,7 @@ func _forge() -> void:
 		_set_status("Forge failed — you don't have all the chosen components.", false)
 		return
 	_set_status("Forged a weapon! Added to your inventory.", true)
-	_select_weapon_type(_weapon_type)  # refresh owned-only pickers (components were consumed)
+	_select_category(_category)  # refresh owned-only pickers (components were consumed)
 	_refresh_disassemble_list()
 
 
@@ -989,7 +1490,7 @@ func _on_disassemble(item_id: String) -> void:
 	if BlacksmithManager.disassemble(item_id):
 		var def: Dictionary = ItemDatabase.get_item(item_id)
 		_set_status("Broke down %s into components." % str(def.get("name", item_id)), true)
-		_select_weapon_type(_weapon_type)  # newly-owned components appear in the pickers
+		_select_category(_category)  # newly-owned components appear in the pickers
 		_refresh_disassemble_list()
 	else:
 		_set_status("Couldn't disassemble that item.", false)

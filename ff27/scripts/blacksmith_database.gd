@@ -103,6 +103,49 @@ const WEAPON_TEMPLATES: Dictionary = {
 	# weapon families now.
 }
 
+## Editor TABS group the weapon types into CATEGORIES so the firearm families consolidate: within a
+## firearm category the BARREL choice picks the actual weapon family (its weapon_families[0]) — e.g. the
+## Pistols tab offers single + double pistol barrels and the chosen barrel decides pistol vs double_barrel.
+## Melee + bow categories hold a single family (1:1 with their type). The Ammo category is special-cased by
+## the editor (it builds ammo, not a hand weapon). `members[0]` is the default family when a tab opens.
+const CATEGORIES: Array[Dictionary] = [
+	{"key": &"single_blade", "label": "Single Blade", "members": [&"single_blade"]},
+	{"key": &"double_blade", "label": "Double Blade", "members": [&"double_blade"]},
+	{"key": &"single_hafted", "label": "Single Hafted", "members": [&"single_hafted"]},
+	{"key": &"double_hafted", "label": "Double Hafted", "members": [&"double_hafted"]},
+	{"key": &"polearm", "label": "Polearm", "members": [&"polearm"]},
+	{"key": &"pistols", "label": "Pistols", "members": [&"pistol", &"double_barrel"]},
+	{"key": &"musket", "label": "Musket", "members": [&"musket", &"blunderbuss"]},
+	{"key": &"special", "label": "Special", "members": [&"hand_cannon", &"flamespitter", &"spy_musket"]},
+	{"key": &"bow", "label": "Bow", "members": [&"bow"]},
+	{"key": &"ammo", "label": "Ammo", "members": [&"arrow"]},
+]
+
+
+## The editor tab categories, in authored order.
+static func categories() -> Array[Dictionary]:
+	return CATEGORIES
+
+
+## The weapon families a category groups (the default is members[0]). Empty for an unknown key.
+static func category_members(key: StringName) -> Array[StringName]:
+	for cat: Dictionary in CATEGORIES:
+		if StringName(cat["key"]) == key:
+			var out: Array[StringName] = []
+			for m: StringName in cat["members"]:
+				out.append(m)
+			return out
+	return []
+
+
+## The category a weapon family belongs to (its tab), or &"" when none groups it.
+static func category_of(family: StringName) -> StringName:
+	for cat: Dictionary in CATEGORIES:
+		if (cat["members"] as Array).has(family):
+			return StringName(cat["key"])
+	return &""
+
+
 ## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. The
 ## legacy one-piece weapons were removed, so there is nothing to break down (kept for the modding seam +
 ## future re-population). Everything not listed is non-disassemblable.

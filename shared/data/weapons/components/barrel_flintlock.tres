@@ -6,7 +6,7 @@
 script = ExtResource("1")
 schema_version = 5
 id = &"barrel_flintlock"
-display_name = "Flintlock Barrel"
+display_name = "Single Pistol Barrel"
 component_class = &"barrel"
 weapon_families = Array[StringName]([&"pistol"])
 mesh_path = "res://ff27/assets/gear/components/barrel_flintlock.glb"
