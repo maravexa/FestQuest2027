@@ -104,8 +104,20 @@ static func _island_suffix(map_id: StringName) -> String:
 	return String(map_id).get_slice("_", 2)
 
 
-static func make_island_dungeon_id(seed_value: int, index: int) -> StringName:
-	return StringName("%s_%d_%d" % [ISLAND_DUNGEON_PREFIX, seed_value, index])
+## A dungeon entered from the island map. The optional `template` token (appended as a 4th slice) is the
+## parent island's template, so the dungeon's return portal can route home to the SAME island variant
+## (e.g. the tutorial island, not the default circle). A circle/empty template keeps the plain
+## `isldungeon_<seed>_<index>` form, so existing islet-dungeon ids stay byte-identical.
+static func make_island_dungeon_id(seed_value: int, index: int, template: StringName = &"circle") -> StringName:
+	if template == &"" or template == &"circle":
+		return StringName("%s_%d_%d" % [ISLAND_DUNGEON_PREFIX, seed_value, index])
+	return StringName("%s_%d_%d_%s" % [ISLAND_DUNGEON_PREFIX, seed_value, index, template])
+
+
+## The parent island's template token carried by an island-dungeon id (4th slice), or "circle".
+static func parse_island_dungeon_template(map_id: StringName) -> StringName:
+	var tok: String = String(map_id).get_slice("_", 3)
+	return StringName(tok) if tok != "" else &"circle"
 
 
 ## NOTE: the plain infinite overworld is deliberately NOT "procedural" here — it has

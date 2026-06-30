@@ -134,6 +134,11 @@ func _build_left_column(column: VBoxContainer) -> void:
 	cove_btn.tooltip_text = "Crimson Cove — a central cove + waterway east; crescent of Hills (N), Fort (S), Volcano (W), with docks in the cove"
 	cove_btn.pressed.connect(_on_crimson_cove_pressed)
 	_plain_buttons.append(cove_btn)
+
+	var tutorial_btn: Button = _add_button(column, "Crimson Cove Tutorial")
+	tutorial_btn.tooltip_text = "Stranded on a small island: fell palms, mine pebbles, cut ferns/grass, find the trapdoor to a dungeon — and stay out of the shark-filled sea (no boats)."
+	tutorial_btn.pressed.connect(_on_crimson_tutorial_pressed)
+	_plain_buttons.append(tutorial_btn)
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
@@ -474,6 +479,14 @@ func _on_island_pressed() -> void:
 
 func _on_crimson_cove_pressed() -> void:
 	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_island_id(_seed_from_input(), &"crimson")
+	_start_overworld()
+
+
+func _on_crimson_tutorial_pressed() -> void:
+	# The tutorial template — the gentle radial isle (flanks read as grassy hills + beach) content-overridden
+	# by IslandMap into the stranded-survivor sandbox. Kept at the clean `island_<seed>_tutorial` id (default
+	# knobs, no dotted suffix) so the trapdoor dungeon round-trips back to the EXACT same island.
+	OverworldBootParams.initial_map_id = ProceduralMapRegistry.make_island_id(_seed_from_input(), &"tutorial")
 	_start_overworld()
 
 

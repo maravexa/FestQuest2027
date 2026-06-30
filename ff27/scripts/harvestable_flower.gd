@@ -17,6 +17,10 @@ extends Interactable
 ## Seconds before the blossom grows back after a harvest.
 @export var respawn_seconds: float = 60.0
 
+## The damageable physics layer (matches OverworldMelee / WorldHarvest) — joining it lets a weapon swing
+## or spell CUT the plant down, not just an [E] pick.
+const DAMAGEABLE_LAYER: int = 3
+
 var _has_blossom: bool = true
 
 @onready var blossom_node: Node3D = $Blossom
@@ -27,6 +31,32 @@ func _ready() -> void:
 	super._ready()
 	refresh_harvest_prompt()
 	message_label.visible = false
+	# Make the plant destructible by a weapon: join the damageable layer so the melee sphere-cast / spell
+	# projectile can hit it. Ensure there's a collider for the scan to catch (a small base sphere if the
+	# scene shipped none — grass/ferns are walk-through, so the cost of a tiny collider is harmless).
+	set_collision_layer_value(DAMAGEABLE_LAYER, true)
+	if _find_collision_shape(self) == null:
+		var cs: CollisionShape3D = CollisionShape3D.new()
+		var sphere: SphereShape3D = SphereShape3D.new()
+		sphere.radius = 0.55
+		cs.shape = sphere
+		cs.position.y = 0.45
+		add_child(cs)
+
+
+## First CollisionShape3D directly under `node` (the plant's own body collider), or null.
+func _find_collision_shape(node: Node) -> CollisionShape3D:
+	for c: Node in node.get_children():
+		if c is CollisionShape3D:
+			return c as CollisionShape3D
+	return null
+
+
+## Weapon/spell damage seam — a swing CUTS the plant down (grants its yield, like the [E] pick, then it
+## regrows). One hit suffices; the per-swing dedup keeps a single swing from re-cutting it.
+func apply_damage(_amount: int, _source: Node = null) -> void:
+	if _has_blossom and interaction_enabled:
+		_harvest()
 
 
 ## Track proximity even while the blossom is regrowing (interaction disabled), so

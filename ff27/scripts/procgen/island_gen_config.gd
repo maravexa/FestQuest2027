@@ -21,8 +21,12 @@
 class_name IslandGenConfig
 
 # ── Templates (the swappable central layout — see IslandOceanProvider) ──────────────
-const TEMPLATE_NAMES: Array[String] = ["Circle Island", "Crimson Cove"]
-const TEMPLATE_TOKENS: Array[StringName] = [&"circle", &"crimson"]
+## "tutorial" is appended (index 2) so existing template indices stay stable. Shape-wise it behaves like
+## the Circle island (IslandOceanProvider.is_crimson() is false for it → the gentle radial volcano-isle whose
+## flanks read as grassy hills + beach); the tutorial-specific CONTENT (no boats, sharks, the central fern
+## cluster + trapdoor) is handled by IslandMap branching on this template token.
+const TEMPLATE_NAMES: Array[String] = ["Circle Island", "Crimson Cove", "Crimson Cove Tutorial"]
+const TEMPLATE_TOKENS: Array[StringName] = [&"circle", &"crimson", &"tutorial"]
 
 # ── Peak preset: how tall the central island relief is (scales land height) ─────────
 const PEAK_GENTLE: int = 0

@@ -62,7 +62,10 @@ func _ready() -> void:
 	if ProceduralMapRegistry.is_infinite_dungeon_id(map_id):
 		portal.target_map_id = ProceduralMapRegistry.make_infinite_id(_seed_value)
 	elif ProceduralMapRegistry.is_island_dungeon_id(map_id):
-		portal.target_map_id = ProceduralMapRegistry.make_island_id(_seed_value)
+		# Route home to the SAME island variant the trapdoor/portal came from (e.g. the tutorial island),
+		# carried as the template token on the dungeon id.
+		portal.target_map_id = ProceduralMapRegistry.make_island_id(_seed_value,
+			ProceduralMapRegistry.parse_island_dungeon_template(map_id))
 	else:
 		portal.target_map_id = ProceduralMapRegistry.make_overworld_id(_seed_value)
 	portal.target_spawn = StringName("FromDungeon%d" % _index)
