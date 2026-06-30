@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 5
+id = &"head_blunt_tip"
+display_name = "Blunt Tip"
+component_class = &"head"
+weapon_families = Array[StringName]([&"arrow"])
+mesh_path = "res://ff27/assets/gear/components/head_blunt_tip.glb"
+procedural = &""
+material_maps = {}
+offense = 8
+defense = 0
+speed = 0
+reach = 1
+durability = 8
+crit = 0
+weight = 3
+balance = 0
+slash_pct = 4
+pierce_pct = 6
+chop_pct = 5
+blunt_pct = 85
+composition = &""
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
+fit_scale = 1.0

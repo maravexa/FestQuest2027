@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="AmmoDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ammo_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"cannonball"
+display_name = "Cannonball"
+ammo_family = &"cannonball"
+item_id = &"cannonball"
+fouls_rifling = false
+base_magnitude = 40
+slash_pct = 0
+pierce_pct = 20
+chop_pct = 0
+blunt_pct = 80
+silver = false
+vs_undead_mult = 1.0
+vs_living_mult = 1.0
+burn_per_tick = 0.0
+explode_radius = 3.0
+explode_edge_falloff = 0.3
+credit_cost = 8
+recovery_chance = 0.0

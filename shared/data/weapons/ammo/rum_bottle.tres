@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="AmmoDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ammo_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"rum_bottle"
+display_name = "Rum Bottle"
+ammo_family = &"rum"
+item_id = &"rum_bottle"
+fouls_rifling = false
+base_magnitude = 4
+slash_pct = 0
+pierce_pct = 0
+chop_pct = 0
+blunt_pct = 0
+silver = false
+vs_undead_mult = 1.0
+vs_living_mult = 1.0
+burn_per_tick = 3.0
+explode_radius = 0.0
+explode_edge_falloff = 0.3
+credit_cost = 2
+recovery_chance = 0.0

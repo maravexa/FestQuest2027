@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="AmmoDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/ammo_definition.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"musket_ball_steel"
+display_name = "Steel Ball"
+ammo_family = &"ball"
+item_id = &"musket_ball_steel"
+fouls_rifling = false
+base_magnitude = 24
+slash_pct = 3
+pierce_pct = 90
+chop_pct = 2
+blunt_pct = 5
+silver = false
+vs_undead_mult = 1.0
+vs_living_mult = 1.0
+burn_per_tick = 0.0
+explode_radius = 0.0
+explode_edge_falloff = 0.3
+credit_cost = 3
+recovery_chance = 0.0

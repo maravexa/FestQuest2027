@@ -4,7 +4,7 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 4
+schema_version = 5
 id = &"blade_smallsword_obsidian"
 display_name = "Obsidian Smallsword Blade"
 component_class = &"blade"
@@ -42,4 +42,8 @@ dmg_mult = 1.0
 crit_bonus = 0
 vs_living_mult = 1.4
 vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
 fit_scale = 1.0

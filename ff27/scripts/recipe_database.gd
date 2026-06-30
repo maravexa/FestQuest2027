@@ -14,6 +14,43 @@
 class_name RecipeDatabase
 
 const CRAFTING_RECIPES: Dictionary = {
+	# Ranged ammo (Phase 2): craft balls from scrap and arrows from wood (the per-shot credit/powder sink is
+	# separate). Cannonballs are pricier. All default-unlocked so ranged combat is self-supplying from the start.
+	"make_rusty_balls": {
+		"display_name": "Rusty Musket Balls",
+		"inputs": {"iron_scrap": 1},
+		"output": "musket_ball_rusty",
+		"output_qty": 10,
+		"default_unlocked": true
+	},
+	"make_steel_balls": {
+		"display_name": "Steel Musket Balls",
+		"inputs": {"iron_scrap": 2},
+		"output": "musket_ball_steel",
+		"output_qty": 10,
+		"default_unlocked": true
+	},
+	"make_cannonball": {
+		"display_name": "Cannonball",
+		"inputs": {"iron_scrap": 4},
+		"output": "cannonball",
+		"output_qty": 2,
+		"default_unlocked": true
+	},
+	"make_bodkin_arrows": {
+		"display_name": "Bodkin Arrows",
+		"inputs": {"wood": 1},
+		"output": "arrow_bodkin",
+		"output_qty": 8,
+		"default_unlocked": true
+	},
+	"make_broadhead_arrows": {
+		"display_name": "Broadhead Arrows",
+		"inputs": {"wood": 1},
+		"output": "arrow_broadhead",
+		"output_qty": 8,
+		"default_unlocked": true
+	},
 	"make_climbing_rope": {
 		"display_name": "Climbing Rope",
 		"inputs": {"wood": 3},

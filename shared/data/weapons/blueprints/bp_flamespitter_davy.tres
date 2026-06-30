@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="WeaponBlueprint" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_blueprint.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"bp_flamespitter_davy"
+display_name = "Davy's Breath"
+weapon_type = &"flamespitter"
+slot = 10
+attach = &"RightHand"
+components = {
+"handle": "handle_gun_heavy",
+"barrel": "barrel_flamespitter"
+}
+model_height = 1.2
+model_pos = Vector3(0.09, -0.02, -0.06)
+model_scale = 1.0
+attack_bonus = 0
+defense_bonus = 0
