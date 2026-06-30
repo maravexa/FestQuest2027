@@ -380,6 +380,8 @@ func apply_damage(amount: int, _source: Node = null) -> void:
 		return
 	_combat_hp = maxi(_combat_hp - amount, 0)
 	_show_combat_bar()
+	# Debug-feel: pop the damage amount in red above the struck node (it has a combat health bar).
+	FloatingDamageText.spawn_above(self, amount, _combat_bar_height())
 	if _combat_hp <= 0:
 		_combat_dead = true
 		if _combat_bar != null and is_instance_valid(_combat_bar):

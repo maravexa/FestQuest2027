@@ -16,7 +16,9 @@ extends HarvestableStructure
 
 enum TreeState { STANDING, FELLED, DEPLETED }
 
-const FALL_TIME: float = 0.8
+## Longer, harder-eased fall than the old 0.8 s QUAD snap — a slow lean accelerating into the ground
+## (Valheim feel), matching WorldHarvest's scattered-tree topple.
+const FALL_TIME: float = 2.2
 const FALL_ANGLE_DEG: float = 84.0
 ## Seed salts keep the fall direction and break-set independent of (and reproducible from) the
 ## structure seed.
@@ -155,7 +157,7 @@ func fell_tree() -> void:
 	var target_q: Quaternion = _fallen_quat()
 	var tween: Tween = create_tween()
 	tween.tween_method(_apply_fall_rotation.bind(start_q, target_q), 0.0, 1.0, FALL_TIME) \
-		.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 	tween.tween_callback(_on_felled)
 
 

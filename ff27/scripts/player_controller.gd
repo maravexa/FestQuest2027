@@ -1488,12 +1488,17 @@ func _set_stance_foot_ik(on: bool) -> void:
 
 
 ## The aiming reticle the HUD should show this frame (see AimCrosshair): a circle in magic mode (staff
-## equipped), a triangle in melee / combat mode, hidden outside normal on-foot orbit play.
+## equipped), a plus-sign in ranged mode (bow / firearm equipped), a triangle in melee / combat mode,
+## hidden outside normal on-foot orbit play. Magic takes precedence over ranged (a staff is never both).
 func aim_crosshair_mode() -> int:
 	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return AimCrosshair.MODE_NONE
-	return AimCrosshair.MODE_MAGIC if (_any_spell_equipped() or _ranged_equipped()) else AimCrosshair.MODE_COMBAT
+	if _any_spell_equipped():
+		return AimCrosshair.MODE_MAGIC
+	if _ranged_equipped():
+		return AimCrosshair.MODE_RANGED
+	return AimCrosshair.MODE_COMBAT
 
 
 ## The magic cost that would be spent if the player released the cast right now (drives the HUD magic
