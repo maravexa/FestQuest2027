@@ -140,6 +140,75 @@ ENDS = [
     ("end_spike_buttcap", "blade", dict(length=0.10, base_w=0.020, thick=0.015, tip_w=0.004, cross="diamond", curve=0.0)),
 ]
 
+# ── Phase 2: ranged weapon families ────────────────────────────────────────────────────────────────────
+# Same baked convention (Blender +Z = Godot +Y up; placement baked, .tres socket = IDENTITY, fit 1.0).
+# The gun is authored like a sword (the hand-mount orients it in-game; NO assembler change):
+#   barrel       = the long member, base at Z=0 extending +Z (like a blade/pole)            → "Steel"
+#   gun grip     = the handle member, top at Z=0 extending −Z (like the melee handle)        → "Material"
+#   sights       = a small shape baked ATOP the barrel (+Y = Godot +Z) toward the rear (low Z) → "Steel"
+# Bow:
+#   riser grip   = handle member, top Z=0 extending −Z                                        → "Material"
+#   limbs        = a curved/bent stave, base Z=0 extending +Z, bowed along X                  → "Material"
+#   string       = a very thin long cylinder along Z (spans the limb tips, centred)           → "White"
+# Arrow:
+#   head         = a small point/blade at the +Z tip (base at Z=0)                            → "Steel"
+#   shaft        = a thin cylinder, top Z=0 extending −Z (mini-haft; reuses build_shaft)      → "Material"
+#   fletching    = 3 thin vanes radiating around the shaft's rear (−Z) end                    → "Material"
+
+# Barrels — the long member (id, builder_kind, params). r0→r1 cones flare the muzzle.
+BARRELS = [
+    ("barrel_flintlock",   "tube",   dict(length=0.26, radius=0.012)),                       # short pistol tube
+    ("barrel_twin",        "twin",   dict(length=0.30, radius=0.011, sep=0.028)),            # two parallel tubes
+    ("barrel_musket_std",  "tube",   dict(length=0.70, radius=0.012)),                       # long tube
+    ("barrel_musket_long", "tube",   dict(length=0.92, radius=0.012)),                       # longer tube
+    ("barrel_blunderbuss", "flared", dict(length=0.42, radius=0.014, flare_len=0.11, flare_r=0.032)),  # flared muzzle
+    ("barrel_handcannon",  "tube",   dict(length=0.22, radius=0.024)),                       # short fat stub
+    ("barrel_spy_long",    "tube",   dict(length=1.05, radius=0.009)),                       # very long thin tube
+    ("barrel_flamespitter","flame",  dict(length=0.40, radius=0.016)),                       # nozzle + fuel tank
+]
+# Sights — baked atop the barrel (id, style).
+SIGHTS = [
+    ("sights_iron",     "iron"),       # small box + notch ears
+    ("sights_glow",     "glow"),       # small post + glowing bead
+    ("sights_spyglass", "spyglass"),   # a scope tube atop, longer
+]
+# Gun grips — pistol grip, top Z=0 extending −Z (id, params). Vary size light→heavy.
+GUN_HANDLES = [
+    ("handle_gun_light",  dict(length=0.13, width=0.026, depth=0.034, rake=0.012)),
+    ("handle_gun_medium", dict(length=0.15, width=0.030, depth=0.038, rake=0.014)),
+    ("handle_gun_heavy",  dict(length=0.17, width=0.034, depth=0.044, rake=0.016)),
+]
+# Bow riser grip — handle member, top Z=0 extending −Z (id, params).
+BOW_RISERS = [
+    ("handle_bow_yew", dict(length=0.34, width=0.030, depth=0.040)),
+]
+# Bow limbs — curved staves, base Z=0 extending +Z, bowed along X (id, params).
+BOW_LIMBS = [
+    ("limbs_yew",  dict(length=0.55, base_w=0.022, base_t=0.012, tip_w=0.010, tip_t=0.008, curve=0.10)),
+    ("limbs_horn", dict(length=0.50, base_w=0.024, base_t=0.013, tip_w=0.012, tip_t=0.009, curve=0.17)),
+]
+# Bow strings — very thin long cylinders along Z, centred (id, params).
+STRINGS = [
+    ("string_hemp",  dict(length=1.20, radius=0.0016)),
+    ("string_sinew", dict(length=1.14, radius=0.0013)),
+]
+# Arrow heads — small point/blade at the +Z tip (id, style).
+ARROW_HEADS = [
+    ("head_broadhead", "broadhead"),   # wide flat point
+    ("head_bodkin",    "bodkin"),      # narrow spike
+    ("head_blunt_tip", "blunt"),       # rounded nub
+]
+# Arrow shafts — thin mini-hafts, top Z=0 extending −Z (id, params); reuse build_shaft.
+ARROW_SHAFTS = [
+    ("shaft_ash",   dict(length=0.70, radius=0.0040)),
+    ("shaft_birch", dict(length=0.68, radius=0.0038)),
+]
+# Fletching — 3 vanes at the rear (−Z) end (id, params).
+FLETCHINGS = [
+    ("fletching_goose", dict(z_rear=-0.64, vane_len=0.13, vane_h=0.014)),
+    ("fletching_hawk",  dict(z_rear=-0.63, vane_len=0.15, vane_h=0.017)),
+]
+
 
 # ── Low-level primitive builders (return (verts, faces) lists; faces are index tuples) ────────────────
 
@@ -352,6 +421,143 @@ def build_poll(size=0.08):
     return box(0, 0, size * 0.5, size, size * 0.75, size)
 
 
+# ── Phase 2 builders (ranged: guns, bows, arrows) ──────────────────────────────────────────────────────
+
+def build_barrel_tube(length, radius, seg=12):
+    """A single gun-barrel tube: a cylinder along Z, base at Z=0 extending +Z to `length`."""
+    return cyl(0, 0, 0.0, length, radius, radius, seg=seg)
+
+
+def build_barrel_twin(length, radius, sep, seg=10):
+    """Two parallel short tubes, side-by-side along X (separation `sep`)."""
+    return _merge([cyl(+sep * 0.5, 0, 0.0, length, radius, radius, seg=seg),
+                   cyl(-sep * 0.5, 0, 0.0, length, radius, radius, seg=seg)])
+
+
+def build_barrel_flared(length, radius, flare_len, flare_r, seg=12):
+    """A tube with a FLARED (blunderbuss) muzzle: straight bore, then a cone widening to `flare_r`."""
+    return _merge([cyl(0, 0, 0.0, length - flare_len, radius, radius, seg=seg),
+                   cyl(0, 0, length - flare_len, length, radius, flare_r, seg=seg)])
+
+
+def build_barrel_flamespitter(length, radius, seg=12):
+    """A tapering nozzle with a flared mouth + a fuel reservoir 'tank' lump near the grip (Z≈0)."""
+    parts = [cyl(0, 0, 0.05, length, radius, radius * 0.8, seg=seg)]                          # tapering nozzle
+    parts.append(cyl(0, 0, length, length + 0.03, radius * 0.8, radius * 1.5, seg=seg))       # flared mouth
+    parts.append(uv_sphere(0, -radius * 1.6, 0.05, radius * 2.2, seg=10, rings=6))            # tank under the breech
+    return _merge(parts)
+
+
+def build_sights(style, barrel_r=0.013):
+    """A small sight baked ATOP a representative barrel (+Y = Godot +Z) near the rear (low Z)."""
+    crown = barrel_r                                                                          # barrel top surface
+    if style == "iron":
+        base_sy = 0.006
+        parts = [box(0, crown + base_sy * 0.5, 0.045, 0.024, base_sy, 0.012)]                 # rear base block
+        post_h = 0.012
+        for sx in (+1, -1):
+            parts.append(box(sx * 0.009, crown + base_sy + post_h * 0.5, 0.045, 0.005, post_h, 0.010))  # notch ears
+        return _merge(parts)
+    if style == "glow":
+        post_h = 0.012
+        parts = [box(0, crown + post_h * 0.5, 0.05, 0.008, post_h, 0.010)]                    # post
+        parts.append(uv_sphere(0, crown + post_h + 0.005, 0.05, 0.006, seg=8, rings=6))       # glowing bead
+        return _merge(parts)
+    # spyglass — a scope tube atop, longer, parallel to the barrel (axis along Z)
+    tube_r = 0.013
+    cy = crown + 0.006 + tube_r
+    parts = [cyl(0, cy, 0.02, 0.22, tube_r, tube_r, seg=10)]                                  # scope tube atop
+    mh = cy - crown
+    for z in (0.05, 0.19):
+        parts.append(box(0, crown + mh * 0.5, z, 0.010, mh, 0.012))                           # ring mounts to barrel
+    return _merge(parts)
+
+
+def build_gun_handle(length, width, depth, rake=0.012):
+    """A pistol grip: a receiver/frame block at Z≈0, a two-segment grip raked along Y extending −Z,
+    and a base floorplate. Top at Z=0 (mirrors the melee handle station)."""
+    parts = [box(0, 0, 0.0, width * 1.2, depth * 1.3, 0.034)]                                       # receiver / frame
+    parts.append(box(0, -rake * 0.5, -length * 0.30, width, depth, length * 0.62))                  # upper grip
+    parts.append(box(0, -rake * 1.1, -length * 0.78, width * 0.95, depth * 0.95, length * 0.52))    # lower grip
+    parts.append(box(0, -rake * 1.3, -length - 0.005, width * 1.15, depth * 1.15, 0.014))           # floorplate
+    return _merge(parts)
+
+
+def build_bow_riser(length, width, depth):
+    """A bow riser/grip: a narrow central grip with wider limb-mount blocks at top (Z≈0) and bottom
+    (Z≈−length), plus an arrow shelf jutting +X. Top at Z=0 extending −Z."""
+    parts = [box(0, 0, -length * 0.5, width * 0.7, depth, length * 0.56)]                     # narrow grip
+    parts.append(box(0, 0, -length * 0.08, width, depth * 1.1, length * 0.20))               # upper limb mount
+    parts.append(box(0, 0, -length * 0.92, width, depth * 1.1, length * 0.20))               # lower limb mount
+    parts.append(box(width * 0.6, 0, -length * 0.30, width * 0.5, depth * 0.6, length * 0.10))  # arrow shelf (+X)
+    return _merge(parts)
+
+
+def build_bow_limb(length, base_w, base_t, tip_w, tip_t, curve, segs=8):
+    """A bow limb: a tapered rectangular stave, base at Z=0 extending +Z, bowed toward +X (curve·t²)."""
+    verts, faces = [], []
+    for i in range(segs + 1):
+        t = i / segs
+        z = length * t
+        w = _lerp(base_w, tip_w, t)
+        th = _lerp(base_t, tip_t, t)
+        cx = curve * (t * t)
+        hw, ht = w * 0.5, th * 0.5
+        verts.append((cx - hw, -ht, z)); verts.append((cx + hw, -ht, z))
+        verts.append((cx + hw, +ht, z)); verts.append((cx - hw, +ht, z))
+    for r in range(segs):
+        a, b = r * 4, (r + 1) * 4
+        for k in range(4):
+            k2 = (k + 1) % 4
+            faces.append((a + k, a + k2, b + k2, b + k))
+    faces.append((3, 2, 1, 0))                          # base cap
+    last = segs * 4
+    faces.append((last, last + 1, last + 2, last + 3))  # tip cap
+    return verts, faces
+
+
+def build_string(length, radius=0.0015, seg=6):
+    """A bowstring: a very thin long cylinder along Z, centred at the origin (spans both limb tips)."""
+    return cyl(0, 0, -length * 0.5, +length * 0.5, radius, radius, seg=seg)
+
+
+def _fin(dx, dy, r_in, r_out, z0, z1, tt):
+    """A thin radial fin (oriented box) pointing along unit dir (dx,dy): spans z0..z1, radius r_in..r_out,
+    tangential half-thickness tt. Used to build fletching vanes around the shaft axis."""
+    tx, ty = -dy, dx                                    # tangential unit (dir rotated 90° in XY)
+    v = []
+    for z in (z0, z1):
+        for rr in (r_in, r_out):
+            bx, by = dx * rr, dy * rr
+            for s in (-1, +1):
+                v.append((bx + tx * tt * s, by + ty * tt * s, z))
+    f = [(0, 1, 3, 2), (4, 5, 7, 6), (0, 1, 5, 4), (2, 3, 7, 6), (0, 2, 6, 4), (1, 3, 7, 5)]
+    return v, f
+
+
+def build_fletching(z_rear, vane_len, vane_h, shaft_r=0.004, count=3, tt=0.0006):
+    """`count` thin vanes radiating around the shaft near its rear (−Z) end, from z_rear forward."""
+    parts = []
+    for k in range(count):
+        a = 2 * math.pi * k / count
+        parts.append(_fin(math.cos(a), math.sin(a), shaft_r * 0.8, shaft_r + vane_h,
+                          z_rear, z_rear + vane_len, tt))
+    return _merge(parts)
+
+
+def build_arrowhead(style):
+    """A small arrow head at the +Z tip (base at Z=0): broadhead (wide flat point), bodkin (narrow
+    spike), or blunt (rounded nub). Reuses build_blade for the two pointed kinds."""
+    if style == "broadhead":
+        return build_blade(0.060, 0.030, 0.0045, 0.0015, "diamond", 0.0, segs=3)
+    if style == "bodkin":
+        return build_blade(0.075, 0.009, 0.0090, 0.0008, "diamond", 0.0, segs=3)
+    # blunt — a rounded nub: a short fat cylinder + a hemisphere-ish cap at the tip
+    parts = [cyl(0, 0, 0.0, 0.030, 0.010, 0.011, seg=10)]
+    parts.append(uv_sphere(0, 0, 0.030, 0.011, seg=10, rings=6))
+    return _merge(parts)
+
+
 # ── Blender mesh creation + export ────────────────────────────────────────────────────────────────────
 
 def _emit(comp_id, verts, faces, mat_name, bevel=0.0):
@@ -423,9 +629,44 @@ def main():
         v, f = build_blade(**p) if kind == "blade" else build_poll(**p)
         _emit(cid, v, f, "Steel")
 
+    # ── Phase 2: ranged weapon families ─────────────────────────────────────────────────────
+    for cid, kind, p in BARRELS:
+        if kind == "tube":     v, f = build_barrel_tube(**p)
+        elif kind == "twin":   v, f = build_barrel_twin(**p)
+        elif kind == "flared": v, f = build_barrel_flared(**p)
+        else:                  v, f = build_barrel_flamespitter(**p)
+        _emit(cid, v, f, "Steel")
+    for cid, style in SIGHTS:
+        v, f = build_sights(style)
+        _emit(cid, v, f, "Steel")
+    for cid, p in GUN_HANDLES:
+        v, f = build_gun_handle(**p)
+        _emit(cid, v, f, "Material")
+    for cid, p in BOW_RISERS:
+        v, f = build_bow_riser(**p)
+        _emit(cid, v, f, "Material")
+    for cid, p in BOW_LIMBS:
+        v, f = build_bow_limb(**p)
+        _emit(cid, v, f, "Material")
+    for cid, p in STRINGS:
+        v, f = build_string(**p)
+        _emit(cid, v, f, "White")
+    for cid, style in ARROW_HEADS:
+        v, f = build_arrowhead(style)
+        _emit(cid, v, f, "Steel")
+    for cid, p in ARROW_SHAFTS:
+        v, f = build_shaft(**p)
+        _emit(cid, v, f, "Material")
+    for cid, p in FLETCHINGS:
+        v, f = build_fletching(**p)
+        _emit(cid, v, f, "Material")
+
+    n_1f = len(BLADES) + len(GUARDS) + len(HANDLES)
     n_new = len(DOUBLE_BLADES) + len(DOUBLE_GUARDS) + len(DOUBLE_HANDLES) + len(SHAFTS) + len(HEADS) + len(ENDS)
-    print("DONE %d placeholders (%d single_blade + %d 1L)" \
-          % (len(BLADES) + len(GUARDS) + len(HANDLES) + n_new, len(BLADES) + len(GUARDS) + len(HANDLES), n_new))
+    n_p2 = (len(BARRELS) + len(SIGHTS) + len(GUN_HANDLES) + len(BOW_RISERS) + len(BOW_LIMBS)
+            + len(STRINGS) + len(ARROW_HEADS) + len(ARROW_SHAFTS) + len(FLETCHINGS))
+    print("DONE %d placeholders (%d single_blade + %d 1L + %d ranged-p2)" \
+          % (n_1f + n_new + n_p2, n_1f, n_new, n_p2))
 
 
 if __name__ == "__main__":
