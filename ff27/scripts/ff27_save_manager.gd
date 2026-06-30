@@ -437,6 +437,7 @@ func _save_world_objects() -> Dictionary:
 		"gates": {},
 		"npcs": {},
 		"harvestables": {},
+		"dropped_items": [],
 	}
 
 	for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
@@ -468,6 +469,12 @@ func _save_world_objects() -> Dictionary:
 	for node: Node in get_tree().get_nodes_in_group("saveable_harvestable"):
 		if node.has_method("get_save_id") and node.has_method("get_save_state"):
 			data.harvestables[node.get_save_id()] = node.get_save_state()
+
+	# Player-dropped weapons on the ground: a flat list of {item_id, pos}, respawned on load. Loaded ammo
+	# lives in RangedStateStore (saved separately), so a dropped loaded gun survives save/load too.
+	for node: Node in get_tree().get_nodes_in_group("saveable_dropped_item"):
+		if node.has_method("get_drop_data"):
+			data.dropped_items.append(node.get_drop_data())
 
 	return data
 
@@ -532,6 +539,33 @@ func _load_world_objects(data: Dictionary) -> void:
 				var id: String = node.get_save_id()
 				if id in data.harvestables:
 					node.apply_save_state(data.harvestables[id])
+
+	# Player-dropped weapons are dynamic: clear any current ones, then respawn the saved list (so they are
+	# spawned rather than reset-in-place like the map's fixed objects). New-game passes {} → cleared, none spawned.
+	for node: Node in get_tree().get_nodes_in_group("saveable_dropped_item"):
+		node.queue_free()
+	if "dropped_items" in data:
+		var parent: Node = _dropped_item_parent()
+		if parent != null:
+			for entry: Variant in data.dropped_items:
+				if entry is Dictionary:
+					_spawn_dropped_item(parent, entry)
+
+
+## The world node player-dropped items parent under (the player's parent / level root), or null.
+func _dropped_item_parent() -> Node:
+	var player: CharacterBody3D = _find_player()
+	return player.get_parent() if player != null else null
+
+
+## Respawns one saved dropped item ({item_id, pos}) under `parent`.
+func _spawn_dropped_item(parent: Node, entry: Dictionary) -> void:
+	var item: WorldDroppedItem = WorldDroppedItem.new()
+	item.setup(str(entry.get("item_id", "")))
+	parent.add_child(item)
+	var p: Variant = entry.get("pos", null)
+	if p is Array and (p as Array).size() >= 3:
+		item.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
 
 
 ## ---- NEW GAME ----

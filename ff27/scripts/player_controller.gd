@@ -504,6 +504,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 
+	# Drop the equipped weapon (G) into the world as a pickup. A ranged weapon keeps its loaded ammo —
+	# RangedStateStore is keyed by the instance id and untouched here — through the drop→pickup round-trip.
+	if event.is_action_pressed("drop_weapon"):
+		if _can_attack():
+			_drop_equipped_weapon()
+		get_viewport().set_input_as_handled()
+		return
+
 	# Mount / dismount on the interact key. Handled here (not on the horse) so a single key press
 	# can't both mount and dismount, and so it's consumed before nearby Interactables also fire.
 	if event.is_action_pressed("interact"):
@@ -1197,6 +1205,35 @@ func _ranged_equipped() -> bool:
 ## weapon returns false so the click falls through to the melee club (the §2/§6 fallback).
 func _ranged_ready() -> bool:
 	return _ranged != null and _ranged.has_loaded()
+
+
+## Drops the equipped weapon (a blueprint / ranged instance) into the world as a WorldDroppedItem pickup,
+## unequipping it and removing it from inventory. Built-in props (book / staff / shields) are not droppable.
+func _drop_equipped_weapon() -> void:
+	var slot: int = EquipmentData.Slot.TWO_HANDED
+	var id: String = EquipmentMgr.equipped_in_slot(slot)
+	if id == "":
+		slot = EquipmentData.Slot.WEAPON
+		id = EquipmentMgr.equipped_in_slot(slot)
+	if id == "" or not WeaponBlueprintRegistry.is_blueprint(StringName(id)):
+		return
+	EquipmentMgr.unequip_slot(slot)
+	InventoryManager.remove_item(id, 1)
+	_spawn_dropped_weapon(id)
+
+
+## Spawns a WorldDroppedItem holding `item_id` a step in front of the player, parented to the world root.
+func _spawn_dropped_weapon(item_id: String) -> void:
+	var world: Node = get_parent()
+	if world == null:
+		return
+	var item: WorldDroppedItem = WorldDroppedItem.new()
+	item.setup(item_id)
+	world.add_child(item)
+	var fwd: Vector3 = Vector3.FORWARD
+	if player_model != null:
+		fwd = Vector3(sin(player_model.rotation.y), 0.0, cos(player_model.rotation.y))
+	item.global_position = global_position + fwd * 1.0 + Vector3(0.0, 0.2, 0.0)
 
 
 ## Faces the model toward the camera's flat forward, so an attack / spell lands where the player looks.

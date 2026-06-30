@@ -38,6 +38,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"crouch",              "label": "Crouch",                "category": "Movement",   "default": KEY_CTRL},
 	{"action": &"dodge_roll",          "label": "Dodge Roll",            "category": "Movement",   "default": KEY_C},
 	{"action": &"reload",              "label": "Reload Weapon",         "category": "Combat",     "default": KEY_R},
+	{"action": &"drop_weapon",         "label": "Drop Weapon",           "category": "Combat",     "default": KEY_G},
 	{"action": &"toggle_camera_mode",  "label": "Cycle Camera View",     "category": "Camera",     "default": KEY_V},
 	{"action": &"camera_rotate_left",  "label": "Rotate Camera Left",    "category": "Camera",     "default": UNBOUND},
 	{"action": &"camera_rotate_right", "label": "Rotate Camera Right",   "category": "Camera",     "default": UNBOUND},
