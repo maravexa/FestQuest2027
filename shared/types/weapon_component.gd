@@ -15,7 +15,7 @@
 class_name WeaponComponent
 extends Resource
 
-const SCHEMA_VERSION: int = 4
+const SCHEMA_VERSION: int = 5
 
 @export var schema_version: int = SCHEMA_VERSION
 
@@ -71,6 +71,16 @@ const SCHEMA_VERSION: int = 4
 ## Bonus damage multiplier vs the Undead creature type (silver 1.5 = +50% vs Undead).
 @export var vs_undead_mult: float = 1.0
 
+@export_group("Ranged")
+## Ranged-weapon stat contributions (firearms / bows only; melee parts leave all 0). Summed by
+## WeaponBlueprint.get_stats() and consumed by OverworldRanged (Phase 2). range_bonus → effective range;
+## reload_mod → reload-time modifier (light handle / short barrel negative = faster; heavy / extended
+## positive = slower); accuracy → aim steadiness; spread → pellet / shot scatter (short barrel +, extended −).
+@export var range_bonus: int = 0
+@export var reload_mod: int = 0
+@export var accuracy: int = 0
+@export var spread: int = 0
+
 @export_group("Placement")
 ## Local offset of this component within the assembled weapon root. IDENTITY = "reassembles in place"
 ## (the split kept source coords); future cross-family mixing overrides this to seat a foreign part.
@@ -113,7 +123,8 @@ func composition_note() -> String:
 
 ## Migrates a saved dict to the current schema. v1→v2: adds 11 stat fields (default 0). v2→v3: adds the
 ## Composition block (composition "", dmg_mult/vs_*_mult 1.0, crit_bonus 0). v3→v4: adds blunt_pct
-## (default 0, making the damage profile 4-wide) — existing parts unchanged.
+## (default 0, making the damage profile 4-wide). v4→v5: adds the Ranged stat group (range_bonus /
+## reload_mod / accuracy / spread, default 0) — existing parts unchanged.
 static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 	var out: Dictionary = data.duplicate(true)
 	if from_version < 2:
@@ -136,5 +147,10 @@ static func migrate(data: Dictionary, from_version: int) -> Dictionary:
 		out["vs_undead_mult"] = out.get("vs_undead_mult", 1.0)
 	if from_version < 4:
 		out["blunt_pct"] = out.get("blunt_pct", 0)
+	if from_version < 5:
+		out["range_bonus"] = out.get("range_bonus", 0)
+		out["reload_mod"] = out.get("reload_mod", 0)
+		out["accuracy"] = out.get("accuracy", 0)
+		out["spread"] = out.get("spread", 0)
 	out["schema_version"] = SCHEMA_VERSION
 	return out

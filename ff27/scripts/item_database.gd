@@ -23,7 +23,11 @@ enum Category {
 	## Weapon components (handle / guard / blade / head / grip / bow / string), the Blacksmith's
 	## permutation parts. Definitions live in WeaponComponent .tres via WeaponComponentRegistry;
 	## owned counts are inventory stacks (produced by disassembly, consumed by forging).
-	WEAPON_COMPONENT
+	WEAPON_COMPONENT,
+	## Ammo: musket balls, arrows, cannonballs, rum bottles — the consumable side of ranged combat.
+	## Counts are inventory stacks (crafted / bought, consumed on reload, refunded on arrow recovery);
+	## the per-type damage profile + riders live in AmmoDefinition .tres via AmmoRegistry. Phase 2.
+	AMMO
 }
 
 enum Rarity {
@@ -53,7 +57,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.FOOD: "Food",
 	Category.HERB: "Herbs",
 	Category.CODE: "Code Snippets",
-	Category.WEAPON_COMPONENT: "Weapon Components"
+	Category.WEAPON_COMPONENT: "Weapon Components",
+	Category.AMMO: "Ammo"
 }
 
 ## Flat health granted by eating a FOOD item, defaulted from its rarity when the item

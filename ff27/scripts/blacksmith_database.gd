@@ -53,6 +53,51 @@ const WEAPON_TEMPLATES: Dictionary = {
 		"classes": {"required": [&"pole", &"end1"], "optional": [&"end2"]},
 		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.9, "hands": 2,
 	},
+	# ── Ranged (Phase 2) ────────────────────────────────────────────────────────────────────────────
+	# Firearms = handle + barrel (+ optional sights); bows = handle + limbs + string. Each family is a
+	# distinct ARCHETYPE: this template fixes ASSEMBLY (classes / slot / hands / mount); the per-family
+	# ranged TUNING (load capacity, reload, power, accepted ammo, misfire, special behaviour) lives in
+	# RangedConstants.ARCHETYPES. Behaviour is flag-gated behind OverworldRanged (RANGED_ENABLED) — until
+	# lit, a forged firearm assembles + equips as a weak melee club (no blade profile → legacy int path).
+	&"pistol": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.45, "hands": 1,
+	},
+	&"double_barrel": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.5, "hands": 1,
+	},
+	&"musket": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.3, "hands": 2,
+	},
+	&"blunderbuss": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.1, "hands": 2,
+	},
+	&"hand_cannon": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.0, "hands": 2,
+	},
+	&"spy_musket": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.5, "hands": 2,
+	},
+	&"flamespitter": {
+		"classes": {"required": [&"handle", &"barrel"], "optional": [&"sights"]},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.2, "hands": 2,
+	},
+	&"bow": {
+		"classes": {"required": [&"handle", &"limbs", &"string"], "optional": []},
+		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.4, "hands": 2,
+	},
+	# Arrows are AUTHORED here (head + shaft + optional fletching) so the Blacksmith can assemble + preview
+	# them, but a FORGED arrow yields an AmmoDefinition (a consumable), not a hand-equipped weapon — the
+	# forge path special-cases the arrow family (P2-G). Slot QUIVER marks it as non-hand gear.
+	&"arrow": {
+		"classes": {"required": [&"head", &"shaft"], "optional": [&"fletching"]},
+		"slot": EquipmentData.Slot.QUIVER, "attach": &"RightHand", "model_height": 0.8, "hands": 1,
+	},
 	# The legacy axe / spear / hammer / bow families (split from third-party source art) were retired —
 	# single_blade + the Phase 1J families (double_blade / single_hafted / double_hafted / polearm) are the
 	# weapon families now.
