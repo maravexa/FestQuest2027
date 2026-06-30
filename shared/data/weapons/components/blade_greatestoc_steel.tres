@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 5
+id = &"blade_greatestoc_steel"
+display_name = "Steel Great Estoc Blade"
+component_class = &"blade"
+weapon_families = Array[StringName]([&"double_blade"])
+mesh_path = "res://ff27/assets/gear/components/blade_greatestoc.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#aeb4baff",
+"metallic": 1.0,
+"roughness": 0.22
+},
+"lightsteel": {
+"albedo": "#aeb4baff",
+"metallic": 1.0,
+"roughness": 0.22
+}
+}
+}
+offense = 44
+defense = 0
+speed = -18
+reach = 32
+durability = 22
+crit = 0
+weight = 30
+balance = 0
+slash_pct = 5
+pierce_pct = 90
+chop_pct = 3
+blunt_pct = 2
+composition = &"steel"
+dmg_mult = 1.2
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
+fit_scale = 1.0

@@ -47,6 +47,8 @@ STRING_IMPERIAL = {"surfaces": {
 # ── Stat helpers ─────────────────────────────────────────────────────────────────────────────────────
 _STAT_KEYS = ["offense", "defense", "speed", "reach", "durability", "crit",
               "weight", "balance", "slash_pct", "pierce_pct", "chop_pct", "blunt_pct"]
+# Phase 2 ranged stat group (WeaponComponent v5) — firearms/bows author these; melee parts leave them 0.
+_RANGED_KEYS = ["range_bonus", "reload_mod", "accuracy", "spread"]
 # The Composition block keys + defaults (a "plain" composition).
 _COMP_DEFAULTS = {"composition": "", "dmg_mult": 1.0, "crit_bonus": 0,
                   "vs_living_mult": 1.0, "vs_undead_mult": 1.0}
@@ -98,6 +100,27 @@ def _striker(family, cls, mesh, label):
 PH = "single_blade"
 GUARD_FINISH = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}   # plain iron-grey
 HANDLE_FINISH = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}  # leather brown
+
+# Per-material tints for non-striker parts (handle / haft / pole / guard), picked by id keyword so a leather
+# grip reads brown, a wooden haft tan, an iron pommel grey, etc. (second-pass: handle tints).
+TINT_LEATHER = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}   # brown
+TINT_WOOD = {"albedo": "#b5894eff", "metallic": 0.0, "roughness": 0.80}      # tan
+TINT_IRON = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}      # grey metal
+TINT_BRASS = {"albedo": "#c8922eff", "metallic": 0.9, "roughness": 0.35}     # brass / bone
+TINT_DARK = {"albedo": "#3b3a40ff", "metallic": 0.6, "roughness": 0.30}      # rayskin
+
+
+def _grip_finish(cid):
+    """A material tint for a grip/haft/pole id, by keyword: leather->brown, wood/ash/oak->tan, iron->grey..."""
+    if "leather" in cid:
+        return TINT_LEATHER
+    if "ash" in cid or "oak" in cid or "wood" in cid:
+        return TINT_WOOD
+    if "brass" in cid or "bone" in cid:
+        return TINT_BRASS
+    if "rayskin" in cid:
+        return TINT_DARK
+    return TINT_IRON   # wire / iron / steel / pommel / ricasso / core / default
 
 
 def _ph_blade_stats(length, base_w, slash, pierce, chop, blunt):
@@ -162,7 +185,7 @@ PH_HANDLES = [
     ("handle_brass_bone", "Brass & Bone Handle"),
 ]
 for _id, _name in PH_HANDLES:
-    COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], HANDLE_FINISH),
+    COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], _grip_finish(_id)),
         None, PH_HANDLE_STATS))
 
 # ── Phase 1J: new melee families ──────────────────────────────────────────────────────────────────────
@@ -181,7 +204,9 @@ DB_BLADES = [
     ("blade_executioner", "Executioner Blade", _bstat(58, 0, -28, 22, 26, 0, 48, 0, 30, 2, 60, 8)),
 ]
 for _id, _name, _st in DB_BLADES:
-    COMPONENTS.append((_id, _name, "blade", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "blade", ["double_blade"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # double_blade — guards
 DB_GUARDS = [
@@ -190,7 +215,7 @@ DB_GUARDS = [
     ("guard_2h_parierhaken", "2H Parierhaken Guard", _nstat(0, 22, -4, 2, 14, 0, 16, 0)),
 ]
 for _id, _name, _st in DB_GUARDS:
-    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, _maps(["material"], GUARD_FINISH), None, _st))
 
 # double_blade — handles (large balance = counterweight for the heavy blade)
 DB_HANDLES = [
@@ -199,7 +224,7 @@ DB_HANDLES = [
     ("handle_2h_heavy_pommel", "2H Heavy-Pommel Handle", _nstat(0, 0, -2, 0, 18, 1, 16, 34)),
 ]
 for _id, _name, _st in DB_HANDLES:
-    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # Shared HEADS — single_hafted side1 + double_hafted side1/side2 (mixable; e.g. axe + hammer = pollaxe).
 HEADS = [
@@ -211,7 +236,9 @@ HEADS = [
     ("head_morningstar", "Morningstar Head", _bstat(32, 0, -10, 3, 18, 0, 22, 0, 3, 30, 2, 65)),
 ]
 for _id, _name, _st in HEADS:
-    COMPONENTS.append((_id, _name, "head", ["single_hafted", "double_hafted"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "head", ["single_hafted", "double_hafted"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # Hafts — single_hafted (haft) + double_hafted (long_haft)
 HAFTS = [
@@ -221,7 +248,7 @@ HAFTS = [
     ("haft_long_oak", "Long Oak Haft", "long_haft", ["double_hafted"], _nstat(0, 0, -2, 8, 18, 0, 14, 16)),
 ]
 for _id, _name, _cls, _fam, _st in HAFTS:
-    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # polearm — poles
 POLES = [
@@ -229,7 +256,7 @@ POLES = [
     ("pole_oak", "Oak Pole", _nstat(0, 0, 0, 16, 18, 0, 14, 12)),
 ]
 for _id, _name, _st in POLES:
-    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # polearm — end attachments (end1 primary / end2 optional rear). component_class "end".
 ENDS = [
@@ -241,9 +268,68 @@ ENDS = [
     ("end_spike_buttcap", "Spike Buttcap", _bstat(14, 0, 0, 4, 16, 0, 4, 0, 3, 93, 2, 2)),
 ]
 for _id, _name, _st in ENDS:
-    COMPONENTS.append((_id, _name, "end", ["polearm"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "end", ["polearm"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # (Legacy axe / spear / hammer heads + bow + bowstring removed — see the note above.)
+
+# ── Phase 2: ranged families (firearms / bows / arrows) ───────────────────────────────────────────────
+# Firearms = handle + barrel (+ optional sights); bows = handle + limbs + string; arrows = head + shaft +
+# fletching. Launcher parts contribute the ranged stat group (range_bonus / reload_mod / accuracy / spread)
+# plus a little offense / durability / weight; the loaded AmmoDefinition supplies the damage profile + riders.
+# One variety each, placeholder GLBs (gen_placeholder_components.py), no dye (material_maps {}).
+GUN_FAMILIES = ["pistol", "double_barrel", "musket", "blunderbuss", "hand_cannon", "spy_musket", "flamespitter"]
+LONGARM_FAMILIES = ["musket", "blunderbuss", "hand_cannon", "spy_musket"]
+
+
+def _gstat(off, dur, wt, rng=0, rld=0, acc=0, spr=0):
+    """A ranged launcher-part's stats: light base axes + the ranged group (range/reload/accuracy/spread)."""
+    return _stats(offense=off, durability=dur, weight=wt,
+                  range_bonus=rng, reload_mod=rld, accuracy=acc, spread=spr)
+
+
+# Shared firearm grips (fit every gun family): light = faster reload / less steady; heavy = slower / steadier.
+COMPONENTS.append(("handle_gun_light", "Light Grip", "handle", GUN_FAMILIES, "handle_gun_light", "", 1.0, {}, None, _gstat(3, 8, 4, 0, -10, -5, 2)))
+COMPONENTS.append(("handle_gun_medium", "Balanced Grip", "handle", GUN_FAMILIES, "handle_gun_medium", "", 1.0, {}, None, _gstat(4, 12, 6, 0, 0, 2, 0)))
+COMPONENTS.append(("handle_gun_heavy", "Heavy Grip", "handle", GUN_FAMILIES, "handle_gun_heavy", "", 1.0, {}, None, _gstat(5, 16, 10, 0, 10, 8, -2)))
+
+# Shared sights — iron / glow on every gun; the SPYGLASS is LONGARM-ONLY (omits pistol/double_barrel, so the
+# editor's family filter refuses it on pistols — ranged spec §6/§7).
+COMPONENTS.append(("sights_iron", "Iron Sights", "sights", GUN_FAMILIES, "sights_iron", "", 1.0, {}, None, _gstat(0, 4, 1, 4, 0, 6, -1)))
+COMPONENTS.append(("sights_glow", "Glowsight", "sights", GUN_FAMILIES, "sights_glow", "", 1.0, {}, None, _gstat(0, 4, 1, 6, 0, 7, -1)))
+COMPONENTS.append(("sights_spyglass", "Spyglass", "sights", LONGARM_FAMILIES, "sights_spyglass", "", 1.0, {}, None, _gstat(0, 6, 3, 30, 2, 18, -2)))
+
+# Barrels — one distinct silhouette per gun family (the part that defines the gun).
+COMPONENTS.append(("barrel_flintlock", "Flintlock Barrel", "barrel", ["pistol"], "barrel_flintlock", "", 1.0, {}, None, _gstat(6, 12, 8, 6, 0, 4, 3)))
+COMPONENTS.append(("barrel_twin", "Twin Barrel", "barrel", ["double_barrel"], "barrel_twin", "", 1.0, {}, None, _gstat(8, 14, 12, 4, 4, 0, 4)))
+COMPONENTS.append(("barrel_musket_std", "Musket Barrel", "barrel", ["musket"], "barrel_musket_std", "", 1.0, {}, None, _gstat(10, 16, 14, 14, 0, 6, 1)))
+COMPONENTS.append(("barrel_musket_long", "Long Musket Barrel", "barrel", ["musket"], "barrel_musket_long", "", 1.0, {}, None, _gstat(11, 18, 18, 22, 6, 9, -2)))
+COMPONENTS.append(("barrel_blunderbuss", "Flared Barrel", "barrel", ["blunderbuss"], "barrel_blunderbuss", "", 1.0, {}, None, _gstat(9, 16, 16, -6, 4, -4, 18)))
+COMPONENTS.append(("barrel_handcannon", "Hand-Cannon Stub", "barrel", ["hand_cannon"], "barrel_handcannon", "", 1.0, {}, None, _gstat(16, 22, 26, 2, 8, 0, 4)))
+COMPONENTS.append(("barrel_spy_long", "Rifled Long Barrel", "barrel", ["spy_musket"], "barrel_spy_long", "", 1.0, {}, None, _gstat(12, 18, 18, 40, 4, 14, -4)))
+COMPONENTS.append(("barrel_flamespitter", "Flamespitter Nozzle", "barrel", ["flamespitter"], "barrel_flamespitter", "", 1.0, {}, None, _gstat(4, 20, 16, 0, 0, 0, 0)))
+
+# Bow parts: riser (handle), limbs (draw weight → range/power), string (draw speed).
+COMPONENTS.append(("handle_bow_yew", "Yew Riser", "handle", ["bow"], "handle_bow_yew", "", 1.0, {}, None, _gstat(2, 10, 4, 4, 0, 6, 0)))
+COMPONENTS.append(("limbs_yew", "Yew Limbs", "limbs", ["bow"], "limbs_yew", "", 1.0, {}, None, _gstat(6, 10, 4, 10, -4, 2, 0)))
+COMPONENTS.append(("limbs_horn", "Horn Limbs", "limbs", ["bow"], "limbs_horn", "", 1.0, {}, None, _gstat(8, 12, 6, 14, 2, 0, 0)))
+COMPONENTS.append(("string_hemp", "Hemp String", "string", ["bow"], "string_hemp", "", 1.0, {}, None, _gstat(0, 6, 0, 2, -2, 2, 0)))
+COMPONENTS.append(("string_sinew", "Sinew String", "string", ["bow"], "string_sinew", "", 1.0, {}, None, _gstat(0, 8, 0, 4, 0, 4, 0)))
+
+# Arrow parts — the HEAD carries a 4-type profile (feeds the arrow blueprint's get_stats / the arrow ammo);
+# shaft + fletching are profile-less ranged-stat contributors. (Arrows forge to an AmmoDefinition consumable.)
+ARROW_HEADS = [
+    ("head_broadhead", "Broadhead", _bstat(10, 0, 0, 2, 8, 0, 2, 0, 70, 22, 6, 2)),
+    ("head_bodkin", "Bodkin Point", _bstat(10, 0, 0, 3, 8, 0, 2, 0, 8, 88, 2, 2)),
+    ("head_blunt_tip", "Blunt Tip", _bstat(8, 0, 0, 1, 8, 0, 3, 0, 4, 6, 5, 85)),
+]
+for _id, _name, _st in ARROW_HEADS:
+    COMPONENTS.append((_id, _name, "head", ["arrow"], _id, "", 1.0, {}, None, _st))
+COMPONENTS.append(("shaft_ash", "Ash Shaft", "shaft", ["arrow"], "shaft_ash", "", 1.0, {}, None, _gstat(2, 6, 2, 6, 0, 2, 0)))
+COMPONENTS.append(("shaft_birch", "Birch Shaft", "shaft", ["arrow"], "shaft_birch", "", 1.0, {}, None, _gstat(2, 5, 1, 8, 0, 1, 0)))
+COMPONENTS.append(("fletching_goose", "Goose Fletching", "fletching", ["arrow"], "fletching_goose", "", 1.0, {}, None, _gstat(0, 3, 0, 4, 0, 6, 0)))
+COMPONENTS.append(("fletching_hawk", "Hawk Fletching", "fletching", ["arrow"], "fletching_hawk", "", 1.0, {}, None, _gstat(0, 3, 0, 6, 0, 8, 0)))
 
 # blueprint: (id, display_name, type, slot, components{class:component_id}, model_height)
 SLOT_WEAPON = 0
@@ -253,6 +339,23 @@ BLUEPRINTS = [
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_cutlass_iron"}, 0.8),
     ("bp_single_blade_basic", "Steel Broadsword", "single_blade", SLOT_WEAPON,
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_broadsword_steel"}, 0.8),
+    # Ranged (Phase 2) — one nautical/vampirate-named default per family.
+    ("bp_pistol_corsair", "Corsair's Bark", "pistol", SLOT_WEAPON,
+        {"handle": "handle_gun_medium", "barrel": "barrel_flintlock", "sights": "sights_iron"}, 0.45),
+    ("bp_double_barrel_fangs", "Twin Fangs", "double_barrel", SLOT_WEAPON,
+        {"handle": "handle_gun_light", "barrel": "barrel_twin"}, 0.5),
+    ("bp_musket_deadeye", "Deadeye's Word", "musket", SLOT_TWO_HANDED,
+        {"handle": "handle_gun_medium", "barrel": "barrel_musket_std", "sights": "sights_iron"}, 1.3),
+    ("bp_blunderbuss_scattergut", "Scattergut", "blunderbuss", SLOT_TWO_HANDED,
+        {"handle": "handle_gun_heavy", "barrel": "barrel_blunderbuss"}, 1.1),
+    ("bp_hand_cannon_widowmaker", "Widowmaker", "hand_cannon", SLOT_TWO_HANDED,
+        {"handle": "handle_gun_heavy", "barrel": "barrel_handcannon"}, 1.0),
+    ("bp_spy_musket_longeye", "The Long Eye", "spy_musket", SLOT_TWO_HANDED,
+        {"handle": "handle_gun_medium", "barrel": "barrel_spy_long", "sights": "sights_spyglass"}, 1.5),
+    ("bp_flamespitter_davy", "Davy's Breath", "flamespitter", SLOT_TWO_HANDED,
+        {"handle": "handle_gun_heavy", "barrel": "barrel_flamespitter"}, 1.2),
+    ("bp_bow_gull", "Gull's Whisper", "bow", SLOT_TWO_HANDED,
+        {"handle": "handle_bow_yew", "limbs": "limbs_yew", "string": "string_hemp"}, 1.4),
 ]
 
 
@@ -299,7 +402,7 @@ def write_component(c):
         "",
         "[resource]",
         'script = ExtResource("1")',
-        "schema_version = 4",
+        "schema_version = 5",
         'id = &"%s"' % cid,
         'display_name = "%s"' % name,
         'component_class = &"%s"' % cls,
@@ -320,6 +423,9 @@ def write_component(c):
     lines.append("crit_bonus = %d" % int(cf["crit_bonus"]))
     lines.append("vs_living_mult = %s" % repr(float(cf["vs_living_mult"])))
     lines.append("vs_undead_mult = %s" % repr(float(cf["vs_undead_mult"])))
+    # Ranged stat group (v5) — read from the same stats dict (firearms/bows set them; melee leaves 0).
+    for key in _RANGED_KEYS:
+        lines.append("%s = %d" % (key, (stats or {}).get(key, 0)))
     if socket is not None:
         lines.append("socket = %s" % _socket_xform(socket))
     lines.append("fit_scale = %s" % repr(fit))

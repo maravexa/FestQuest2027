@@ -158,6 +158,9 @@ static func _on_landed(node: Node3D, dir: Vector3, trunk_len: float) -> void:
 	node.set_meta(_MAXHP_META, 0)
 	node.set_meta(_HP_META, 0)
 	_impact_player(node, dir, trunk_len)
+	# A felled palm sheds its canopy coconuts to the ground as gatherable pickups.
+	if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+		_detach_palm_coconuts(node)
 
 
 ## Hurts the player if they're standing within IMPACT_RADIUS of the fallen trunk's footprint — the
@@ -175,6 +178,31 @@ static func _impact_player(node: Node3D, dir: Vector3, trunk_len: float) -> void
 	var pp: Vector3 = (player as Node3D).global_position
 	if _dist_point_segment(Vector2(pp.x, pp.z), foot, tip) <= IMPACT_RADIUS:
 		PlayerVitals.damage(IMPACT_DAMAGE)
+
+
+## Detaches a felled palm's canopy coconuts onto the ground as gatherable NutPickups (item "coconut"), so
+## the downed log has no floating coconuts. The Berries node is hidden once shed.
+static func _detach_palm_coconuts(node: Node3D) -> void:
+	var berries: Node = node.get_node_or_null("Berries")
+	if berries == null:
+		return
+	var world: Node = node.get_parent()
+	if world == null:
+		return
+	var scene: PackedScene = preload("res://ff27/scenes/props/nut_pickup.tscn")
+	var ground_y: float = node.global_position.y
+	for child: Node in berries.get_children():
+		var m: Node3D = child as Node3D
+		if m == null or not m.visible:
+			continue
+		var pickup: Node3D = scene.instantiate() as Node3D
+		if pickup == null:
+			continue
+		if "item_id" in pickup:
+			pickup.item_id = "coconut"
+		world.add_child(pickup)
+		pickup.global_position = Vector3(m.global_position.x, ground_y, m.global_position.z)
+	(berries as Node3D).visible = false
 
 
 ## Grants a node's yield and removes it: the kind's item (wood/stone) or a per-node override (ore/gem

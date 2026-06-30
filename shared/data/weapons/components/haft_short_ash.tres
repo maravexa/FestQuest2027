@@ -4,14 +4,22 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 4
+schema_version = 5
 id = &"haft_short_ash"
 display_name = "Short Ash Haft"
 component_class = &"haft"
 weapon_families = Array[StringName]([&"single_hafted"])
 mesh_path = "res://ff27/assets/gear/components/haft_short_ash.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#b5894eff",
+"metallic": 0.0,
+"roughness": 0.8
+}
+}
+}
 offense = 0
 defense = 0
 speed = 2
@@ -29,4 +37,8 @@ dmg_mult = 1.0
 crit_bonus = 0
 vs_living_mult = 1.0
 vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
 fit_scale = 1.0

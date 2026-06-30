@@ -844,6 +844,7 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	if is_palm:
 		PalmMeshBuilder.dress(inst, entry, PalmMeshBuilder.pos_seed(pos))
 		PalmMeshBuilder.apply_growth(inst, int(row.units))
+		PalmMeshBuilder.add_extra_trunks(inst, int(row.units), PalmMeshBuilder.pos_seed(pos))
 	# Anchor: drop the instance so its LOWEST visible point rests on the ground (the same height the
 	# chunk mesh is built from), accounting for the model's base offset × the growth scale — exactly the
 	# finite map's _anchor_to_ground. This is the systemic fix for the recurring scatter-float bug: both

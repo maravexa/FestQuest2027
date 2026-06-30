@@ -175,6 +175,8 @@ func _roll_nut_drop(node: Node3D, units: int, dropped_this_event: int) -> int:
 		return 0
 	if int(node.get_meta(SceneAssetRegistry.VEG_LAYER_META, -1)) != ZoneProfiles.LAYER_TALL_TREES:
 		return 0
+	if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+		return 0   # palms shed coconuts via shake / fell, not generic nut piles
 	if _rng.randf() > NUT_DROP_CHANCE:
 		return 0
 	var angle: float = _rng.randf() * TAU

@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="WeaponBlueprint" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_blueprint.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 1
+id = &"bp_spy_musket_longeye"
+display_name = "The Long Eye"
+weapon_type = &"spy_musket"
+slot = 10
+attach = &"RightHand"
+components = {
+"handle": "handle_gun_medium",
+"barrel": "barrel_spy_long",
+"sights": "sights_spyglass"
+}
+model_height = 1.5
+model_pos = Vector3(0.09, -0.02, -0.06)
+model_scale = 1.0
+attack_bonus = 0
+defense_bonus = 0

@@ -23,7 +23,11 @@ enum Category {
 	## Weapon components (handle / guard / blade / head / grip / bow / string), the Blacksmith's
 	## permutation parts. Definitions live in WeaponComponent .tres via WeaponComponentRegistry;
 	## owned counts are inventory stacks (produced by disassembly, consumed by forging).
-	WEAPON_COMPONENT
+	WEAPON_COMPONENT,
+	## Ammo: musket balls, arrows, cannonballs, rum bottles — the consumable side of ranged combat.
+	## Counts are inventory stacks (crafted / bought, consumed on reload, refunded on arrow recovery);
+	## the per-type damage profile + riders live in AmmoDefinition .tres via AmmoRegistry. Phase 2.
+	AMMO
 }
 
 enum Rarity {
@@ -53,7 +57,8 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.FOOD: "Food",
 	Category.HERB: "Herbs",
 	Category.CODE: "Code Snippets",
-	Category.WEAPON_COMPONENT: "Weapon Components"
+	Category.WEAPON_COMPONENT: "Weapon Components",
+	Category.AMMO: "Ammo"
 }
 
 ## Flat health granted by eating a FOOD item, defaulted from its rarity when the item
@@ -969,7 +974,18 @@ const ITEMS: Dictionary = {
 		"value": 30,
 		"stackable": false,
 		"max_stack": 1
-	}
+	},
+	# ── Ranged ammo (Phase 2): counts stack here; the AmmoDefinition .tres hold the profile + riders. ──
+	"musket_ball_rusty": {"name": "Rusty Ball", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "Salvaged scrap shot — cheap and weak, and it fouls a rifled barrel.", "value": 1, "stackable": true, "max_stack": 99},
+	"musket_ball_steel": {"name": "Steel Ball", "category": Category.AMMO, "rarity": Rarity.UNCOMMON, "description": "A clean-cast lead-and-steel ball — the standard hard-hitting round.", "value": 4, "stackable": true, "max_stack": 99},
+	"musket_ball_silver": {"name": "Silver Ball", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "Blessed silver shot — murder on the undead, gentler on the living.", "value": 9, "stackable": true, "max_stack": 99},
+	"cannonball": {"name": "Cannonball", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "A hand-cannon's iron ball — devastating, with a concussive splash.", "value": 12, "stackable": true, "max_stack": 99},
+	"arrow_bodkin": {"name": "Bodkin Arrow", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A needle-pointed armour-piercing arrow. Often recovered after a shot.", "value": 2, "stackable": true, "max_stack": 99},
+	"arrow_broadhead": {"name": "Broadhead Arrow", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A wide cutting head — bleeds soft targets. Often recovered.", "value": 2, "stackable": true, "max_stack": 99},
+	"arrow_fire": {"name": "Fire Arrow", "category": Category.AMMO, "rarity": Rarity.UNCOMMON, "description": "A pitch-wrapped arrow that sets its mark alight.", "value": 5, "stackable": true, "max_stack": 99},
+	"arrow_silver": {"name": "Silver Arrow", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "A silver-tipped arrow — bane of the undead.", "value": 8, "stackable": true, "max_stack": 99},
+	"arrow_explode": {"name": "Exploding Arrow", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "A powder-charged arrow that bursts on impact.", "value": 10, "stackable": true, "max_stack": 99},
+	"rum_bottle": {"name": "Rum Bottle", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "Cheap grog — fuel for a flamespitter's burning cone.", "value": 3, "stackable": true, "max_stack": 99},
 	# Worn outfits (the MakeHuman wardrobe + any future built-ins) are OutfitDefinitions served by
 	# OutfitRegistry; ItemDatabase.get_item() falls back to it for their name/description, so they need
 	# no entry here. (The Peasant/Ranger sets were removed during curation.)

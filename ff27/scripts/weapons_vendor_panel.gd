@@ -13,8 +13,13 @@ const PITCH_MIN: float = -1.4
 const PITCH_MAX: float = 1.4
 const ZOOM_STEP: float = 0.9
 
+## How many unique proc-gen weapons the armory stocks (a dev/test tool — see them all; Refresh re-rolls).
+const STOCK_COUNT: int = 50
+
 var _offers: Array[Dictionary] = []
 var _sold: Dictionary = {}   ## offer index -> true
+var _seed: int = 0
+var _reroll: int = 0         ## bumped by Refresh so each press shows a different 50
 
 var _list: ItemList = null
 var _buy_btn: Button = null
@@ -31,13 +36,11 @@ var _distance: float = 3.0
 var _focus: Vector3 = Vector3.ZERO
 
 
-## Mounts the panel as a high CanvasLayer overlay over `host`, stocked with `offers`
-## (WeaponShopGenerator.generate output).
-static func open(host: Node, offers: Array) -> WeaponsVendorPanel:
+## Mounts the panel as a high CanvasLayer overlay over `host`, stocked from `seed_value` (the panel rolls
+## its own WeaponShopGenerator offers in _ready, so Refresh can re-roll).
+static func open(host: Node, seed_value: int) -> WeaponsVendorPanel:
 	var panel := WeaponsVendorPanel.new()
-	for o: Variant in offers:
-		if o is Dictionary:
-			panel._offers.append(o)
+	panel._seed = seed_value
 	var layer := CanvasLayer.new()
 	layer.name = "WeaponsVendorLayer"
 	layer.layer = 200
@@ -49,6 +52,7 @@ static func open(host: Node, offers: Array) -> WeaponsVendorPanel:
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	_offers = WeaponShopGenerator.generate(_seed, STOCK_COUNT)
 
 	var backdrop := ColorRect.new()
 	backdrop.color = Color(0.05, 0.05, 0.08, 0.6)
@@ -115,11 +119,19 @@ func _build_list_panel() -> Control:
 		_list.add_item(_offer_label(i))
 	_list.item_selected.connect(_on_offer_selected)
 	col.add_child(_list)
+	var btns := HBoxContainer.new()
 	_buy_btn = Button.new()
 	_buy_btn.text = "Buy"
+	_buy_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	MenuStyle.style_start_button(_buy_btn)
 	_buy_btn.pressed.connect(_on_buy)
-	col.add_child(_buy_btn)
+	btns.add_child(_buy_btn)
+	var refresh_btn := Button.new()
+	refresh_btn.text = "Refresh"
+	MenuStyle.style_back_button(refresh_btn)
+	refresh_btn.pressed.connect(_on_refresh)
+	btns.add_child(refresh_btn)
+	col.add_child(btns)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_status)
@@ -166,6 +178,23 @@ func _on_buy() -> void:
 	_refresh_credits()
 	_update_buy_enabled()
 	_set_status("Bought %s! Equip it from your inventory." % str(o.get("name", "")), true)
+
+
+## Re-rolls the whole stock with a fresh seed (dev tool: rapidly cycle through weapon permutations).
+func _on_refresh() -> void:
+	_reroll += 1
+	_offers = WeaponShopGenerator.generate(_seed + _reroll * 7919, STOCK_COUNT)
+	_sold.clear()
+	_list.clear()
+	for i in range(_offers.size()):
+		_list.add_item(_offer_label(i))
+	if _offers.is_empty():
+		_set_status("The armory is out of stock today.", false)
+		_update_buy_enabled()
+		return
+	_list.select(0)
+	_on_offer_selected(0)
+	_set_status("Re-rolled the wares.", true)
 
 
 func _update_buy_enabled() -> void:

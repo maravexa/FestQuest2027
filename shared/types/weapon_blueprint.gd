@@ -51,8 +51,9 @@ const SCHEMA_VERSION: int = 1
 
 ## The component ids this blueprint references, in a stable class order (handle first, grip last) — so
 ## disassembly and the assembler iterate deterministically.
-const CLASS_ORDER: Array[StringName] = [&"handle", &"haft", &"long_haft", &"pole", &"bow", &"guard",
-	&"blade", &"head", &"side1", &"side2", &"end1", &"end2", &"string", &"grip"]
+const CLASS_ORDER: Array[StringName] = [&"handle", &"haft", &"long_haft", &"pole", &"bow", &"limbs",
+	&"barrel", &"shaft", &"guard", &"blade", &"head", &"side1", &"side2", &"end1", &"end2",
+	&"sights", &"string", &"fletching", &"grip"]
 
 func ordered_component_ids() -> Array[String]:
 	var out: Array[String] = []
@@ -90,6 +91,10 @@ func get_stats() -> Dictionary:
 	var crit: int = 0
 	var wt: int = 0
 	var bal: int = 0
+	var rng: int = 0
+	var rld: int = 0
+	var acc: int = 0
+	var spr: int = 0
 	# Profile-bearing components ("heads": blade / head / side / end). Detected class-agnostically by a
 	# non-zero profile so the blend generalises across families.
 	var heads: Array[WeaponComponent] = []
@@ -105,6 +110,10 @@ func get_stats() -> Dictionary:
 		crit  += comp.crit
 		wt    += comp.weight
 		bal   += comp.balance
+		rng   += comp.range_bonus
+		rld   += comp.reload_mod
+		acc   += comp.accuracy
+		spr   += comp.spread
 		if comp.slash_pct + comp.pierce_pct + comp.chop_pct + comp.blunt_pct > 0:
 			heads.append(comp)
 
@@ -163,6 +172,10 @@ func get_stats() -> Dictionary:
 		"blunt_pct":  blunt,
 		"chop_power": chop_power,
 		"blunt_power": blunt_power,
+		"range_bonus": rng,
+		"reload_mod": rld,
+		"accuracy":   acc,
+		"spread":     spr,
 	}
 
 

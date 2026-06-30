@@ -4,14 +4,22 @@
 
 [resource]
 script = ExtResource("1")
-schema_version = 4
+schema_version = 5
 id = &"haft_short_iron_core"
 display_name = "Short Iron-Core Haft"
 component_class = &"haft"
 weapon_families = Array[StringName]([&"single_hafted"])
 mesh_path = "res://ff27/assets/gear/components/haft_short_iron_core.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#7d8389ff",
+"metallic": 0.8,
+"roughness": 0.4
+}
+}
+}
 offense = 0
 defense = 0
 speed = -1
@@ -29,4 +37,8 @@ dmg_mult = 1.0
 crit_bonus = 0
 vs_living_mult = 1.0
 vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
 fit_scale = 1.0

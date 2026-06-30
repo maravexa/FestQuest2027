@@ -1,0 +1,430 @@
+class_name OverworldRanged
+extends Node3D
+
+## Overworld ranged combat — active when a ranged weapon (firearm / bow, a BlacksmithDatabase ranged family)
+## is equipped. Mirrors the melee / magic controllers' lifecycle (setup + tick + on_press, driven by
+## PlayerController), but FIRES a RangedProjectile built from the launcher (per-family archetype power) ×
+## the loaded AmmoDefinition (4-type profile + riders), resolved by the EXISTING Damageable matrix — ranged
+## is a packet SOURCE (ranged spec §2). Left-click fires one chambered round; the reload action refills from
+## inventory over the archetype's reload time. Firearms misfire (flash in the pan, round wasted — decision #6)
+## and spend the ammo's credit_cost (powder sink, decision #2 = Credits); bows never misfire and recover
+## arrows. An EMPTY weapon never reaches here — PlayerController routes the click to the melee club (§2/§6).
+##
+## All behaviour is gated by RangedConstants.RANGED_ENABLED and only engages for a ranged-family weapon, so
+## it is inert until ranged content (components / ammo) exists.
+
+const FIRE_COOLDOWN: float = 0.18   # min seconds between shots (lets the double-barrel double-tap)
+const MUZZLE_FORWARD: float = 0.45  # how far ahead of the hand the muzzle sits
+const MUZZLE_HEIGHT: float = 1.1    # fallback muzzle height above the feet when no hand bone is found
+
+var _body: CharacterBody3D = null
+var _model: Node3D = null
+var _camera: Camera3D = null
+var _animator: HumanoidAnimator = null
+var _hand: Node3D = null
+var _hand_searched: bool = false
+var _cooldown: float = 0.0
+## True while the fire button is held — drives the flamespitter's sustained cone (other weapons fire once
+## per press and ignore this).
+var _firing_held: bool = false
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
+
+func setup(body: CharacterBody3D, model: Node3D) -> void:
+	_body = body
+	_model = model
+	_rng.randomize()
+
+
+func set_camera(camera: Camera3D) -> void:
+	_camera = camera
+
+
+func set_animator(animator: HumanoidAnimator) -> void:
+	_animator = animator
+	_hand = null
+	_hand_searched = false
+
+
+## Ranged never roots the body (you can move while shooting / reloading) — exposed for symmetry.
+func is_busy() -> bool:
+	return false
+
+
+## True while the equipped weapon is mid-reload (PlayerController dims the crosshair / shows a bar later).
+func is_reloading() -> bool:
+	var iid: StringName = _equipped_instance()
+	return iid != &"" and RangedStateStore.is_reloading(iid)
+
+
+## True when the equipped ranged weapon has at least one chambered round (drives the fire-vs-club routing).
+func has_loaded() -> bool:
+	var iid: StringName = _equipped_instance()
+	return iid != &"" and RangedStateStore.loaded_count(iid) > 0
+
+
+## Left button pressed: fire one chambered round (guns don't charge). A no-op when empty / reloading / on
+## cooldown — PlayerController only routes here when the weapon has ammo.
+func on_press() -> void:
+	if _is_cone_weapon():
+		_firing_held = true   # flamespitter: sustain the cone while held (tick re-fires on the interval)
+	_fire()
+
+
+## Releasing stops the flamespitter's sustained cone; other weapons already fired once on press.
+func on_release() -> void:
+	_firing_held = false
+
+
+func cancel() -> void:
+	_firing_held = false
+
+
+## The reload action (R): start refilling the equipped weapon from inventory over its reload time. No-op
+## when already full, already reloading, or no accepted ammo is owned.
+func start_reload() -> void:
+	if not RangedConstants.RANGED_ENABLED:
+		return
+	var iid: StringName = _equipped_instance()
+	if iid == &"" or RangedStateStore.is_reloading(iid):
+		return
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type)
+	if arch.is_empty():
+		return
+	if RangedStateStore.loaded_count(iid) >= int(arch.get("capacity", 1)):
+		return
+	if _pick_ammo(arch) == &"":
+		return   # nothing to load
+	RangedStateStore.begin_reload(iid, _reload_seconds(bp, arch))
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ATTACK)   # placeholder reload gesture
+
+
+## Per-frame: tick the fire cooldown and, when a reload timer completes, chamber ammo from inventory.
+func tick(delta: float) -> void:
+	if _cooldown > 0.0:
+		_cooldown -= delta
+	if not RangedConstants.RANGED_ENABLED:
+		return
+	var iid: StringName = _equipped_instance()
+	if iid == &"":
+		return
+	if RangedStateStore.tick_reload(iid, delta):
+		var bp: WeaponBlueprint = _equipped_blueprint()
+		if bp != null:
+			_chamber_from_inventory(iid, bp, RangedConstants.archetype(bp.weapon_type))
+		RangedStateStore.clear_reload(iid)
+	# Flamespitter: keep emitting the cone while the trigger is held and rum remains.
+	if _firing_held and _cooldown <= 0.0 and _is_cone_weapon() and RangedStateStore.loaded_count(iid) > 0:
+		_fire()
+
+
+# ── Firing ───────────────────────────────────────────────────────────────────────────────────────
+
+func _fire() -> void:
+	if not RangedConstants.RANGED_ENABLED or _cooldown > 0.0:
+		return
+	var iid: StringName = _equipped_instance()
+	if iid == &"" or RangedStateStore.is_reloading(iid) or RangedStateStore.loaded_count(iid) <= 0:
+		return
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(iid)
+	if bp == null:
+		return
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type)
+	if arch.is_empty():
+		return
+	var special: Array = arch.get("special", [])
+	# Flamespitter (no projectile) and blunderbuss (scatter) take dedicated firing paths.
+	if special.has(&"no_projectile"):
+		_fire_cone(iid, bp, arch)
+		return
+	if special.has(&"scatter"):
+		_fire_scatter(iid, bp, arch)
+		return
+	# Misfire (firearms only): flash in the pan — the chambered round is consumed, no shot (decision #6).
+	var misfire: float = float(arch.get("misfire", 0.0))
+	if misfire > 0.0 and _rng.randf() < misfire:
+		RangedStateStore.pop_round(iid)
+		_cooldown = FIRE_COOLDOWN
+		push_warning("[RANGED] misfire (%.0f%%) — round wasted" % [misfire * 100.0])
+		return
+	var ammo_id: StringName = RangedStateStore.pop_round(iid)
+	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(ammo_id)
+	if ammo == null:
+		return
+	# Powder sink (decision #2 = Credits). Best-effort: the round is already chambered, so a dry purse
+	# still fires (the economic pressure is on acquiring ammo + this per-shot tax, not a hard block).
+	if ammo.credit_cost > 0:
+		CurrencyMgr.spend_credits(ammo.credit_cost)
+	var origin: Vector3 = _muzzle_origin()
+	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
+	_cooldown = FIRE_COOLDOWN
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ATTACK)
+
+
+## Builds the launcher × ammo DamagePacket and launches a RangedProjectile toward `dir`.
+func _spawn_shot(bp: WeaponBlueprint, arch: Dictionary, ammo: AmmoDefinition, origin: Vector3, dir: Vector3, power_scale: float = 1.0) -> void:
+	var world: Node = _body.get_parent() if _body != null else null
+	if world == null:
+		return
+	var mag: float = float(ammo.base_magnitude) * float(arch.get("power", 1.0)) * power_scale
+	var packet: DamagePacket = DamagePacket.new()
+	packet.slash = mag * float(ammo.slash_pct) / 100.0
+	packet.pierce = mag * float(ammo.pierce_pct) / 100.0
+	packet.chop = mag * float(ammo.chop_pct) / 100.0
+	packet.blunt = mag * float(ammo.blunt_pct) / 100.0
+	packet.stagger_power = float(bp.get_stats().get("weight", 0))
+	packet.riders = ammo.build_riders()
+	push_warning("[RANGED] fire %s ammo=%s mag=%.1f s/p/c/b=%.1f/%.1f/%.1f/%.1f riders=%d" \
+		% [str(bp.weapon_type), str(ammo.id), mag, packet.slash, packet.pierce, packet.chop, packet.blunt, packet.riders.size()])
+	var proj: RangedProjectile = RangedProjectile.new()
+	world.add_child(proj)
+	var recover: bool = arch.get("special", []).has(&"recover_arrows")
+	var ritem: StringName = _ammo_item_id(ammo)
+	proj.setup(origin, dir, RangedProjectile.SPEED_DEFAULT, packet, _body,
+		(ritem if recover else &""),
+		(RangedConstants.ARROW_RECOVER_ON_HIT if recover else 0.0),
+		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0))
+
+
+# ── Special firing paths (blunderbuss scatter, flamespitter cone) ──────────────────────────────────
+
+## Blunderbuss: one trigger pull fires EVERY chambered round at once as a random spread (partial loads →
+## proportionally fewer pellets → less total damage). Per-pellet power = archetype power / capacity, so a
+## full 10-load ≈ full power and a half-load ≈ half. A misfire fizzles the whole charge.
+func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> void:
+	var misfire: float = float(arch.get("misfire", 0.0))
+	if misfire > 0.0 and _rng.randf() < misfire:
+		RangedStateStore.clear_loaded(iid)
+		_cooldown = FIRE_COOLDOWN
+		push_warning("[RANGED] blunderbuss misfire — charge wasted")
+		return
+	var capacity: int = maxi(1, int(arch.get("capacity", 1)))
+	var origin: Vector3 = _muzzle_origin()
+	var base_dir: Vector3 = _aim_direction(origin)
+	var spread: float = deg_to_rad(RangedConstants.BLUNDERBUSS_SPREAD_DEG)
+	var pellets: int = 0
+	while RangedStateStore.loaded_count(iid) > 0:
+		var ammo_id: StringName = RangedStateStore.pop_round(iid)
+		var ammo: AmmoDefinition = _resolve_ammo_or_junk(ammo_id)
+		if ammo == null:
+			continue
+		if ammo.credit_cost > 0:
+			CurrencyMgr.spend_credits(ammo.credit_cost)
+		_spawn_shot(bp, arch, ammo, origin, _spread_dir(base_dir, spread), 1.0 / float(capacity))
+		pellets += 1
+	_cooldown = FIRE_COOLDOWN
+	push_warning("[RANGED] blunderbuss scatter — %d pellets" % pellets)
+
+
+## Flamespitter: consume one rum bottle and apply a burn rider to every target in a short forward cone —
+## NO projectile (ranged spec §6). tick() re-fires this while the trigger is held and rum remains.
+func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void:
+	var ammo_id: StringName = RangedStateStore.pop_round(iid)
+	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(ammo_id)
+	var burn: float = RangedConstants.BURN_PER_TICK_DEFAULT
+	if ammo != null:
+		if ammo.burn_per_tick > 0.0:
+			burn = ammo.burn_per_tick
+		if ammo.credit_cost > 0:
+			CurrencyMgr.spend_credits(ammo.credit_cost)
+	_apply_cone_burn(burn)
+	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.ATTACK)
+
+
+## Applies a burn-only DamagePacket (zero physical portions) to every damageable in the flamespitter cone.
+func _apply_cone_burn(burn_per_tick: float) -> void:
+	if _body == null:
+		return
+	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
+	if space == null:
+		return
+	var origin: Vector3 = _muzzle_origin()
+	var axis: Vector3 = _aim_direction(origin)
+	axis.y = 0.0
+	if axis.length() < 0.001:
+		axis = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	axis = axis.normalized()
+	var sphere: SphereShape3D = SphereShape3D.new()
+	sphere.radius = RangedConstants.FLAMESPITTER_CONE_RANGE
+	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), origin)
+	params.collision_mask = 1 << 2   # DAMAGEABLE physics layer
+	params.collide_with_bodies = true
+	var half_cone: float = deg_to_rad(RangedConstants.FLAMESPITTER_CONE_DEG * 0.5)
+	for hit: Dictionary in space.intersect_shape(params, 16):
+		var col: Object = hit.get("collider")
+		if col == null or not is_instance_valid(col) or col == _body:
+			continue
+		if not col.has_method("apply_damage_packet"):
+			continue
+		var to_target: Vector3 = (col as Node3D).global_position - origin
+		to_target.y = 0.0
+		if to_target.length() < 0.001 or to_target.normalized().angle_to(axis) > half_cone:
+			continue
+		var p: DamagePacket = DamagePacket.new()
+		p.source = _body
+		p.hit_dir = to_target.normalized()
+		p.riders = [{&"kind": &"burn", &"per_tick": burn_per_tick}]
+		col.apply_damage_packet(p, _body)
+
+
+## Resolves a chambered round id to its AmmoDefinition, synthesising a generic JUNK pellet for a junk item
+## (the blunderbuss can chamber arbitrary inventory items — ranged spec §6).
+func _resolve_ammo_or_junk(ammo_id: StringName) -> AmmoDefinition:
+	var a: AmmoDefinition = AmmoRegistry.get_ammo(ammo_id)
+	if a != null:
+		return a
+	var junk: AmmoDefinition = AmmoDefinition.new()
+	junk.id = ammo_id
+	junk.item_id = ammo_id
+	junk.base_magnitude = RangedConstants.JUNK_PELLET_MAGNITUDE
+	junk.slash_pct = int(RangedConstants.JUNK_PELLET_PROFILE.get("slash", 0))
+	junk.pierce_pct = int(RangedConstants.JUNK_PELLET_PROFILE.get("pierce", 0))
+	junk.chop_pct = int(RangedConstants.JUNK_PELLET_PROFILE.get("chop", 0))
+	junk.blunt_pct = int(RangedConstants.JUNK_PELLET_PROFILE.get("blunt", 0))
+	return junk
+
+
+## A random direction within `spread` radians of `base_dir` (a small cone) for scatter pellets.
+func _spread_dir(base_dir: Vector3, spread: float) -> Vector3:
+	if spread <= 0.0:
+		return base_dir
+	var yaw: float = _rng.randf_range(-spread, spread)
+	var pitch: float = _rng.randf_range(-spread, spread) * 0.5
+	var d: Vector3 = base_dir.rotated(Vector3.UP, yaw)
+	var right: Vector3 = d.cross(Vector3.UP)
+	if right.length() > 0.001:
+		d = d.rotated(right.normalized(), pitch)
+	return d.normalized()
+
+
+## True when the equipped weapon is a no-projectile cone weapon (flamespitter).
+func _is_cone_weapon() -> bool:
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return false
+	return RangedConstants.archetype(bp.weapon_type).get("special", []).has(&"no_projectile")
+
+
+# ── Reload ───────────────────────────────────────────────────────────────────────────────────────
+
+## Reload time = the archetype baseline nudged by the launcher's summed reload_mod (light/short = faster).
+func _reload_seconds(bp: WeaponBlueprint, arch: Dictionary) -> float:
+	var base: float = float(arch.get("reload", 2.0))
+	var rmod: int = int(bp.get_stats().get("reload_mod", 0))
+	return maxf(0.1, base + float(rmod) * RangedConstants.RELOAD_PER_MOD)
+
+
+## Fills the chamber up to capacity from inventory with the picked ammo, consuming the items.
+func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictionary) -> void:
+	if arch.is_empty():
+		return
+	var room: int = int(arch.get("capacity", 1)) - RangedStateStore.loaded_count(iid)
+	if room <= 0:
+		return
+	var ammo_id: StringName = _pick_ammo(arch)
+	if ammo_id == &"":
+		return
+	var owned: int = InventoryManager.get_quantity(String(ammo_id))
+	var to_load: int = mini(room, owned)
+	if to_load <= 0:
+		return
+	InventoryManager.remove_item(String(ammo_id), to_load)
+	RangedStateStore.add_round(iid, ammo_id, to_load)
+	push_warning("[RANGED] reloaded %d x %s (cap %d)" % [to_load, str(ammo_id), int(arch.get("capacity", 1))])
+
+
+## The inventory item id to load: the first owned ammo whose family the launcher accepts, skipping
+## rifling-fouling rounds (rusty) on a rifled barrel. &"" when none owned.
+func _pick_ammo(arch: Dictionary) -> StringName:
+	var accepted: Array = arch.get("accepted_ammo", [])
+	var rifled: bool = arch.get("special", []).has(&"rifled")
+	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
+		if rifled and a.fouls_rifling:
+			continue
+		var item_id: StringName = _ammo_item_id(a)
+		if InventoryManager.get_quantity(String(item_id)) > 0:
+			return item_id
+	# Blunderbuss overload: with no proper ammo, chamber a junk MATERIAL item as an improvised pellet.
+	if arch.get("special", []).has(&"junk_load"):
+		return _pick_junk()
+	return &""
+
+
+## The first owned MATERIAL-category inventory item id (for blunderbuss junk-loading), or &"" when none.
+func _pick_junk() -> StringName:
+	for entry: Dictionary in InventoryManager.get_all_items():
+		if int(entry.get("category", -1)) == ItemDatabase.Category.MATERIAL and int(entry.get("quantity", 0)) > 0:
+			return StringName(str(entry.get("id", "")))
+	return &""
+
+
+func _ammo_item_id(a: AmmoDefinition) -> StringName:
+	return a.item_id if a.item_id != &"" else a.id
+
+
+# ── Equipped-weapon resolution ───────────────────────────────────────────────────────────────────
+
+## The equipped weapon's instance id IF it is a ranged instance, else &"".
+func _equipped_instance() -> StringName:
+	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	if id == "":
+		id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if id == "":
+		return &""
+	var sid: StringName = StringName(id)
+	return sid if RangedStateStore.is_instance(sid) else &""
+
+
+func _equipped_blueprint() -> WeaponBlueprint:
+	return WeaponBlueprintRegistry.get_blueprint(_equipped_instance())
+
+
+# ── Aim + muzzle (mirrors OverworldMagic) ────────────────────────────────────────────────────────
+
+## The muzzle spawn point: the weapon hand (RightHand) nudged forward, else a point ahead at hand height.
+func _muzzle_origin() -> Vector3:
+	var fwd: Vector3 = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	_ensure_hand()
+	if _hand != null and is_instance_valid(_hand):
+		return _hand.global_position + fwd * MUZZLE_FORWARD
+	return _body.global_position + fwd * (MUZZLE_FORWARD + 0.15) + Vector3(0.0, MUZZLE_HEIGHT, 0.0)
+
+
+## Fire toward the point under the crosshair (camera ray), like the spell aim. Falls back to the body's
+## flat heading with no camera. Excludes the player's own body from the aim ray.
+func _aim_direction(origin: Vector3) -> Vector3:
+	if _camera == null:
+		return Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	var vp: Viewport = _camera.get_viewport()
+	var center: Vector2 = vp.get_visible_rect().size * 0.5
+	var ray_from: Vector3 = _camera.project_ray_origin(center)
+	var ray_dir: Vector3 = _camera.project_ray_normal(center)
+	var target: Vector3 = ray_from + ray_dir * 1000.0
+	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
+	if space != null:
+		var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(ray_from, target, (1 << 0) | (1 << 2))
+		q.exclude = [_body.get_rid()]
+		var hit: Dictionary = space.intersect_ray(q)
+		if not hit.is_empty():
+			target = hit["position"]
+	var dir: Vector3 = target - origin
+	if dir.length_squared() < 0.0001:
+		return Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	return dir.normalized()
+
+
+func _ensure_hand() -> void:
+	if _hand_searched:
+		return
+	_hand_searched = true
+	if _model != null:
+		_hand = _model.find_child("RightHand", true, false) as Node3D

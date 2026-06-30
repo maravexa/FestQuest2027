@@ -675,14 +675,18 @@ static func _cc_dock(seed_value: int, angle: float) -> Dictionary:
 ## cove dock.
 static func spawn_point(seed_value: int) -> Vector3:
 	if is_crimson():
-		var radial: Vector2 = Vector2(cos(CC_ANG_WEST), sin(CC_ANG_WEST))
-		var perp: Vector2 = Vector2(-radial.y, radial.x)
-		# On the flat cove beach BESIDE the West fort/dock — offset along-shore (off the West axis) so the
-		# spawn lands on the thick beach apron, not the steep fort slope or the pier.
-		return _seated(seed_value, _crimson_world(radial * (R_COVE + 22.0) + perp * 60.0))
+		# Spawn at the FOOT of the West dock — on the DOCKS-painted cove-shore beach (walkable regardless of
+		# the pier deck's deferred collider build), so the player starts on the dock facing into the cove.
+		return _cc_dock(seed_value, CC_ANG_WEST)["pos"]
 	var a: float = _docks_angle(seed_value)
 	var c: Vector2 = Vector2(cos(a), sin(a)) * (R_MIDDLE + (R_COAST - R_MIDDLE) * 0.55)
 	return _seated(seed_value, c)
+
+
+## The centre of the cove (world XZ at the water line) — where big ships ride at anchor. Crimson's cove is
+## the flooded caldera centred on the world origin; deep flat water, so any hull floats here.
+static func cove_center(_seed_value: int) -> Vector3:
+	return Vector3(0.0, SEA_LEVEL, 0.0)
 
 
 ## One point per islet plateau (seated on its tabletop), in islet order — the dungeon-portal spots.

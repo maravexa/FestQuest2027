@@ -452,7 +452,7 @@ func _open_weapons_vendor() -> void:
 	var m: Node = MapContext.instance.active_map if MapContext.instance else null
 	if m != null and "map_id" in m:
 		seed_value = ProceduralMapRegistry.parse_seed(m.map_id)
-	var panel: WeaponsVendorPanel = WeaponsVendorPanel.open(self, WeaponShopGenerator.generate(seed_value, 8))
+	var panel: WeaponsVendorPanel = WeaponsVendorPanel.open(self, seed_value)
 	panel.closed.connect(_on_weapons_vendor_closed)
 
 

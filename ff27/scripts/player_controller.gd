@@ -105,6 +105,10 @@ const LAND_RECOVERY: float = 0.15
 const LOCK_ON_RANGE: float = 18.0
 const LOCK_ON_LERP: float = 8.0
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3 (matches OverworldMelee / TargetDummy)
+## E-to-auto-harvest a FELLED tree: reach to find one, per-swing cadence, and the hit amount per swing.
+const HARVEST_REACH: float = 3.2
+const AUTO_HARVEST_SWING: float = 0.55
+const AUTO_HARVEST_AMOUNT: int = 6
 # Mantle / vault: jump while pressed against a waist-to-chest-high ledge to climb up onto it. The body
 # is lerped along a validated (clear) path, so it briefly bypasses move_and_slide.
 const MANTLE_REACH: float = 0.9       # how far ahead a wall must be to mantle
@@ -183,6 +187,11 @@ enum CameraMode { ORBIT, RTS, BIRDS_EYE }
 enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, LOCKED_ON, STANCE, BUILD }
 
 var _input_enabled: bool = true
+## Coconut-to-the-head stun: while > 0 the player is frozen (input + movement) and plays the hit-react.
+var _stun_timer: float = 0.0
+## E-to-auto-harvest a felled tree: the target being chopped + the per-swing cadence timer.
+var _auto_harvest_target: Node3D = null
+var _auto_harvest_timer: float = 0.0
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
 var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
@@ -223,6 +232,9 @@ var _melee: OverworldMelee = null
 # Overworld magical combat: active while the Mage Staff is equipped. Left-mouse is routed here instead
 # of the melee FSM — press charges a growing purple orb, release fires a spell projectile.
 var _magic: OverworldMagic = null
+# Overworld ranged combat: active while a firearm / bow is equipped. Left-click fires a chambered round;
+# the reload action (R) refills from inventory; an empty ranged weapon falls through to the melee club.
+var _ranged: OverworldRanged = null
 # Block stance: holding right mouse raises a guard (shield-idle pose, half move speed). Damage
 # mitigation is a stub for now — the overworld player has no incoming-damage pipeline yet.
 var _blocking: bool = false
@@ -306,6 +318,17 @@ func _ready() -> void:
 	_magic.setup(self, player_model)
 	_magic.set_camera(camera)   # so casts fly toward the crosshair (up at the sky, down at the floor)
 	_magic.set_animator(_animator)
+	# Unify hand spells with the staff: a cast buff routes back here to apply its effect (staff / projectile
+	# spells fire inside OverworldMagic). So left-click drives ALL magic — staff or hand spell — the same way.
+	_magic.spell_cast.connect(func(sid: StringName) -> void: _activate_spell(String(sid)))
+
+	# Ranged combat module (firearms / bows). Same lifecycle as the melee / magic modules.
+	_ranged = OverworldRanged.new()
+	_ranged.name = "OverworldRanged"
+	add_child(_ranged)
+	_ranged.setup(self, player_model)
+	_ranged.set_camera(camera)
+	_ranged.set_animator(_animator)
 
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
@@ -348,6 +371,8 @@ func _build_player_model() -> void:
 		_melee.set_animator(_animator)
 	if _magic != null:
 		_magic.set_animator(_animator)
+	if _ranged != null:
+		_ranged.set_animator(_animator)
 
 
 ## Build + configure the shared locomotion motor in MOVEMENT facing mode (the body never rotates — the
@@ -450,6 +475,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if not _input_enabled:
 		return
+	if _stun_timer > 0.0:
+		return
 
 	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE \
@@ -466,16 +493,37 @@ func _unhandled_input(event: InputEvent) -> void:
 			and not _build_mode and _can_attack():
 		if event.pressed:
 			_face_camera_forward()
-			if _staff_equipped():
+			if _ranged_ready():
+				_ranged.on_press()
+			elif _any_spell_equipped():
+				_magic.set_spell(_active_spell_id())   # staff (&"") fires its bolt; a hand spell casts itself
 				_magic.on_press()
 			else:
 				_melee.on_press()
 		else:
-			if _staff_equipped():
+			if _ranged_ready():
+				_face_camera_forward()
+				_ranged.on_release()
+			elif _any_spell_equipped():
 				_face_camera_forward()
 				_magic.on_release()
 			else:
 				_melee.on_release()
+		get_viewport().set_input_as_handled()
+		return
+
+	# Reload the equipped ranged weapon (R). Consumed so the press doesn't fall through to other handlers.
+	if event.is_action_pressed("reload"):
+		if _ranged != null and _ranged_equipped() and _can_attack():
+			_ranged.start_reload()
+		get_viewport().set_input_as_handled()
+		return
+
+	# Drop the equipped weapon (G) into the world as a pickup. A ranged weapon keeps its loaded ammo —
+	# RangedStateStore is keyed by the instance id and untouched here — through the drop→pickup round-trip.
+	if event.is_action_pressed("drop_weapon"):
+		if _can_attack():
+			_drop_equipped_weapon()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -498,6 +546,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			_mount_boat(_nearby_boat)
 			get_viewport().set_input_as_handled()
 			return
+		# No mount nearby — a FELLED tree in reach toggles E-to-auto-harvest (stand + chop it down).
+		var fell_target: Node3D = _find_felled_harvest_target()
+		if fell_target != null:
+			if _auto_harvest_target == fell_target:
+				_stop_auto_harvest()
+			else:
+				_start_auto_harvest(fell_target)
+			get_viewport().set_input_as_handled()
+			return
 
 	# Cast a spell on the cast_spell key (Q): casts the primary (right-hand) equipped spell. Consumed
 	# here so the key press doesn't fall through to the camera handlers below.
@@ -511,16 +568,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	# (the off-hand), so two spells dual-wield. A hand holding a weapon/shield (or empty) doesn't cast, so
 	# the click falls through to the handlers below (the left-click recapture above already handled the
 	# escaped-mouse case).
-	if event is InputEventMouseButton and event.pressed \
-			and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		if event.button_index == MOUSE_BUTTON_LEFT and _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
-			get_viewport().set_input_as_handled()
-			return
-		if event.button_index == MOUSE_BUTTON_RIGHT and _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
-			_cast_hand_spell(EquipmentData.Slot.SPELL_LEFT)
-			get_viewport().set_input_as_handled()
-			return
+	# (Left-click hand-spell casting is now handled by the unified magic branch above — a hand spell routes
+	# through OverworldMagic exactly like the staff. The old instant dual-wield mouse-cast block was removed.)
 
 	# Wave emote: a cosmetic one-shot, played only when on foot. The animator's action lock lets the
 	# wave finish before locomotion resumes (and a no-op when the body has no wave clip / no animator).
@@ -593,6 +642,21 @@ func _physics_process(delta: float) -> void:
 			camera.position.z = lerpf(camera.position.z, safe_dist, CAMERA_ZOOM_SMOOTH * delta)
 
 	if not _input_enabled:
+		return
+
+	# Coconut stun: frozen in place for the duration, hit-react playing (no input, no movement).
+	if _stun_timer > 0.0:
+		_stun_timer -= delta
+		velocity.x = 0.0
+		velocity.z = 0.0
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		_drive_animator(delta)
+		return
+
+	# Auto-harvesting a felled tree: rooted, looping the chop animation, one hit per swing.
+	if _auto_harvest_target != null:
+		_tick_auto_harvest(delta)
 		return
 
 	if _mouse_cooldown > 0.0:
@@ -800,6 +864,8 @@ func _physics_process(delta: float) -> void:
 		_melee.tick(delta)
 	if _magic != null:
 		_magic.tick(delta)
+	if _ranged != null:
+		_ranged.tick(delta)
 
 	_drive_animator(delta)
 
@@ -994,6 +1060,89 @@ func _find_lock_target() -> Node3D:
 	return best
 
 
+# ── Coconut stun + felled-tree auto-harvest (3rd-pass) ──────────────────────────────────────────────
+
+## Stuns the player for `duration`s (a coconut to the head): freezes input + movement and plays the
+## hit-react clip. Public so PalmFallingCoconut can call it on a head impact.
+func apply_stun(duration: float = 1.0) -> void:
+	_stun_timer = maxf(_stun_timer, duration)
+	_cancel_attacks()
+	_set_blocking(false)
+	_stop_auto_harvest()
+	if _animator != null:
+		_animator.request_action(HumanoidClipMap.HIT, duration)
+
+
+## Begins auto-harvesting `target` (a felled tree): the player roots in place and loops the chop swing.
+func _start_auto_harvest(target: Node3D) -> void:
+	_auto_harvest_target = target
+	_auto_harvest_timer = 0.0   # first swing lands immediately
+
+
+## Stops auto-harvesting and drops the chop loop.
+func _stop_auto_harvest() -> void:
+	_auto_harvest_target = null
+	if _animator != null:
+		_animator.clear_loop_action()
+
+
+## Per-frame auto-harvest: roots the player, loops the chop animation, and applies one chop per swing to
+## the felled tree until it's consumed. Exits if the target is gone / cleared or the player moves away.
+func _tick_auto_harvest(delta: float) -> void:
+	var t: Node3D = _auto_harvest_target
+	if t == null or not is_instance_valid(t) or not WorldHarvest.is_harvestable(t) or _wants_to_move():
+		_stop_auto_harvest()
+		velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+		move_and_slide()
+		_drive_animator(delta)
+		return
+	velocity.x = 0.0
+	velocity.z = 0.0
+	velocity.y = 0.0 if is_on_floor() else velocity.y - GRAVITY * delta
+	move_and_slide()
+	if _animator != null and not _animator.set_loop_action(HumanoidClipMap.CHOP):
+		_animator.set_loop_action(HumanoidClipMap.ATTACK)   # fallback if the rig lacks the chop clip
+	_auto_harvest_timer -= delta
+	if _auto_harvest_timer <= 0.0:
+		_auto_harvest_timer = AUTO_HARVEST_SWING
+		WorldHarvest.chop(t, AUTO_HARVEST_AMOUNT, self)
+	_drive_animator(delta)
+
+
+## True when the player is pressing a movement key (cancels auto-harvest by walking away).
+func _wants_to_move() -> bool:
+	return Input.is_action_pressed("move_forward") or Input.is_action_pressed("move_backward") \
+		or Input.is_action_pressed("move_left") or Input.is_action_pressed("move_right")
+
+
+## The nearest FELLED harvestable within HARVEST_REACH (for the E-to-auto-harvest affordance), or null.
+func _find_felled_harvest_target() -> Node3D:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var sphere := SphereShape3D.new()
+	sphere.radius = HARVEST_REACH
+	var params := PhysicsShapeQueryParameters3D.new()
+	params.shape = sphere
+	params.transform = Transform3D(Basis(), global_position)
+	params.collision_mask = DAMAGEABLE_MASK
+	params.collide_with_bodies = true
+	params.collide_with_areas = false
+	var best: Node3D = null
+	var best_d: float = 1.0e20
+	for hit: Dictionary in space.intersect_shape(params, 16):
+		var col: Object = hit.get("collider")
+		if col == null or not (col is Node3D):
+			continue
+		if not WorldHarvest.is_harvestable(col) or not WorldHarvest.is_felled_or_felling(col as Node3D):
+			continue
+		var d: float = global_position.distance_to((col as Node3D).global_position)
+		if d < best_d:
+			best_d = d
+			best = col as Node3D
+	return best
+
+
 ## Eases the camera to keep the locked target framed: the gimbal looks from the player toward the
 ## target. (+PI because the camera looks down its −Z — same convention as the auto-center fix.)
 func _frame_lock_camera(delta: float) -> void:
@@ -1153,6 +1302,72 @@ func _staff_equipped() -> bool:
 		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) == OverworldMagic.STAFF_ITEM
 
 
+## True when ANY spell is equipped — the Mage Staff OR a hand spell (SPELL_RIGHT / SPELL_LEFT). Locks combat
+## to the magic system: melee punch + shield block are disabled, left-click casts, the crosshair is the circle.
+func _any_spell_equipped() -> bool:
+	return _staff_equipped() \
+		or _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT) \
+		or _has_hand_spell(EquipmentData.Slot.SPELL_LEFT)
+
+
+## The spell id left-click casts through OverworldMagic: a hand spell (right preferred, else left), else &""
+## for the staff (which fires its built-in bolt).
+func _active_spell_id() -> StringName:
+	if _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
+		return StringName(EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT))
+	if _has_hand_spell(EquipmentData.Slot.SPELL_LEFT):
+		return StringName(EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT))
+	return &""
+
+
+## True when a ranged weapon (firearm / bow) is the equipped weapon — gates the reload action + aim reticle.
+func _ranged_equipped() -> bool:
+	if not RangedConstants.RANGED_ENABLED:
+		return false
+	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	if id == "":
+		id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if id == "":
+		return false
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(id))
+	return bp != null and RangedConstants.is_ranged_family(bp.weapon_type)
+
+
+## True when a ranged weapon is equipped AND has a chambered round — left-click then FIRES. An empty ranged
+## weapon returns false so the click falls through to the melee club (the §2/§6 fallback).
+func _ranged_ready() -> bool:
+	return _ranged != null and _ranged.has_loaded()
+
+
+## Drops the equipped weapon (a blueprint / ranged instance) into the world as a WorldDroppedItem pickup,
+## unequipping it and removing it from inventory. Built-in props (book / staff / shields) are not droppable.
+func _drop_equipped_weapon() -> void:
+	var slot: int = EquipmentData.Slot.TWO_HANDED
+	var id: String = EquipmentMgr.equipped_in_slot(slot)
+	if id == "":
+		slot = EquipmentData.Slot.WEAPON
+		id = EquipmentMgr.equipped_in_slot(slot)
+	if id == "" or not WeaponBlueprintRegistry.is_blueprint(StringName(id)):
+		return
+	EquipmentMgr.unequip_slot(slot)
+	InventoryManager.remove_item(id, 1)
+	_spawn_dropped_weapon(id)
+
+
+## Spawns a WorldDroppedItem holding `item_id` a step in front of the player, parented to the world root.
+func _spawn_dropped_weapon(item_id: String) -> void:
+	var world: Node = get_parent()
+	if world == null:
+		return
+	var item: WorldDroppedItem = WorldDroppedItem.new()
+	item.setup(item_id)
+	world.add_child(item)
+	var fwd: Vector3 = Vector3.FORWARD
+	if player_model != null:
+		fwd = Vector3(sin(player_model.rotation.y), 0.0, cos(player_model.rotation.y))
+	item.global_position = global_position + fwd * 1.0 + Vector3(0.0, 0.2, 0.0)
+
+
 ## Faces the model toward the camera's flat forward, so an attack / spell lands where the player looks.
 func _face_camera_forward() -> void:
 	player_model.rotation.y = _camera_flat_yaw()
@@ -1184,6 +1399,7 @@ func _can_block() -> bool:
 	return _input_enabled and not _build_mode \
 		and _mounted_horse == null and _mounted_boat == null \
 		and not _swimming and not _fly_mode \
+		and not _any_spell_equipped() \
 		and _animator != null \
 		and (_melee == null or not _melee.is_attacking()) \
 		and (_motor == null or not _motor.is_rolling())
@@ -1269,7 +1485,7 @@ func aim_crosshair_mode() -> int:
 	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return AimCrosshair.MODE_NONE
-	return AimCrosshair.MODE_MAGIC if _staff_equipped() else AimCrosshair.MODE_COMBAT
+	return AimCrosshair.MODE_MAGIC if (_any_spell_equipped() or _ranged_equipped()) else AimCrosshair.MODE_COMBAT
 
 
 ## The magic cost that would be spent if the player released the cast right now (drives the HUD magic

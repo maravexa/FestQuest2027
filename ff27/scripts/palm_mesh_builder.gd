@@ -32,13 +32,13 @@ const PALM_MESH_META: StringName = &"is_palm"
 ## The chosen curve/head variant, stamped on the instance so a later apply_growth reuses it.
 const PALM_VARIANT_META: StringName = &"palm_variant"
 
-const TRUNK_VARIANT_COUNT: int = 3
-const HEAD_VARIANT_COUNT: int = 2
+const TRUNK_VARIANT_COUNT: int = 5
+const HEAD_VARIANT_COUNT: int = 6
 const PALM_SEED_BASE: int = 707_000
 
-## Trunk geometry (modelled at unit height 1.0; scale.y stretches it to the real height).
-const TRUNK_SIDES: int = 7            # radial segments (≤ 10 budget)
-const TRUNK_BANDS: int = 5            # height bands → 6 ring levels
+## Trunk geometry (modelled at unit height 1.0; scale.y stretches it to the real height, scale.x/z thickens).
+const TRUNK_SIDES: int = 8            # radial segments (≤ 10 budget)
+const TRUNK_BANDS: int = 9            # height bands → a smoother lower-third curve
 const TRUNK_BOTTOM_R: float = 0.22
 const TRUNK_TOP_R: float = 0.13
 
@@ -46,16 +46,35 @@ const TRUNK_TOP_R: float = 0.13
 const BASE_TRUNK_HEIGHT: float = 6.5
 const SAPLING_FRAC: float = 0.30
 
-## Frond head geometry (modelled at final real-world size).
-const FROND_COUNT: int = 7
-const FROND_ROOT_OUT: float = 0.06
-const FROND_MID_OUT: float = 0.6
-const FROND_MID_UP: float = 0.35
-const FROND_TIP_OUT: float = 1.15
-const FROND_TIP_DOWN: float = -0.15
-const FROND_ROOT_W: float = 0.18
-const FROND_MID_W: float = 0.13
-const FROND_TIP_W: float = 0.04
+## Per-level scaling: growth units 1..SCALE_PIVOT scale BOTH trunk thickness + head up; past the pivot the
+## trunk only grows TALLER (trunk_height_for keeps ramping; thickness + head flat-line). The trunk reaches
+## ~2× its modelled thickness by the pivot (it was far too thin before).
+const SCALE_PIVOT_UNIT: int = 4
+const TRUNK_RADIUS_SAPLING: float = 0.8   # x/z scale at unit 1
+const TRUNK_RADIUS_MAX: float = 2.0       # x/z scale at + past the pivot (≈ 2× thicker across)
+const HEAD_SCALE_SAPLING: float = 0.45
+
+## Trunk curve: an EXTREME bend over the lower third (t ∈ [0, BEND_FRACTION]) that then straightens to
+## vertical for the upper two-thirds (smoothstep flat-tops at BEND_FRACTION, so the tangent is vertical
+## above it). The tip ends OFF-AXIS by the bend — apply_growth seats the head at the stored per-variant tip.
+const BEND_FRACTION: float = 0.34
+const BEND_MIN: float = 0.45
+const BEND_MAX: float = 0.8
+
+## Frond head geometry — each frond is a multi-segment drooping blade (the reusable "single frond unit"),
+## and the head is a fan of a RANDOM number of them with slight per-frond scale + angle variation (dynamic,
+## fuller, bigger leaves than the old 4-tri strips). Modelled at final real-world size.
+const FROND_COUNT_MIN: int = 9
+const FROND_COUNT_MAX: int = 14
+const FROND_SEGS: int = 6              # segments per frond → 2*segs tris (smooth droop)
+const FROND_LENGTH: float = 1.9        # reach (bigger leaves)
+const FROND_W_ROOT: float = 0.22
+const FROND_W_TIP: float = 0.03
+const FROND_RISE: float = 0.5          # mid-frond arch height
+const FROND_DROOP: float = -0.75       # tip droop below the crown
+const FROND_ANGLE_JITTER: float = 0.18
+const FROND_SCALE_MIN: float = 0.85
+const FROND_SCALE_MAX: float = 1.2
 
 ## Coconut cluster (constant-size spheres riding just under the canopy).
 const COCONUT_DROP: float = 0.30      # below the trunk tip
@@ -78,6 +97,7 @@ const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
 
 ## Caches (static so the whole map shares one bounded pool, like RockMeshBuilder).
 static var _trunk_cache: Dictionary = {}      # variant -> ArrayMesh
+static var _trunk_tip: Dictionary = {}         # variant -> Vector3 (unit-space tip offset of the curved trunk)
 static var _head_cache: Dictionary = {}        # variant -> ArrayMesh
 static var _coconut_mesh: SphereMesh = null
 static var _trunk_material: ShaderMaterial = null
@@ -113,6 +133,11 @@ static func dress(inst: Node3D, entry: Dictionary, seed_value: int = -1) -> void
 		head.rotation = Vector3.ZERO
 		head.mesh = head_mesh(head_v)
 		head.material_override = _frond_mat()
+		# Palm fronds cast a shadow: the keep_shadow meta exempts the Head from VideoSettings' object-shadow
+		# OFF walk, so it casts whenever the sun's Shadow Quality is enabled (bounded to palm heads — the
+		# global sun shadow stays off by default for the integrated-GPU budget; enable it to see it).
+		head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		head.set_meta(&"keep_shadow", true)
 	var berries: Node = inst.get_node_or_null("Berries")
 	if berries != null:
 		for child: Node in berries.get_children():
@@ -131,12 +156,18 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 		return
 	var h: float = trunk_height_for(units)
 	var head_scale: float = head_scale_for(units)
+	var r: float = trunk_radius_for(units)
 	var trunk: MeshInstance3D = inst.get_node_or_null("Trunk") as MeshInstance3D
 	if trunk != null:
-		# Constant radius (x/z stay 1) — only the length grows.
-		trunk.scale = Vector3(1.0, h, 1.0)
-	# With the sin^2 profile the tip returns to the trunk axis, so the canopy sits at (0, h, 0).
-	var tip: Vector3 = Vector3.UP * h
+		# x/z thicken with growth up to the pivot (then hold); y stretches to the real height.
+		trunk.scale = Vector3(r, h, r)
+	# The lower-third bend leaves the tip OFF-AXIS — seat the canopy at the stored per-variant tip offset,
+	# scaled by the same (r, h, r) as the trunk so it tracks the actual top-centre.
+	var key: int = posmod(int(inst.get_meta(PALM_VARIANT_META, 0)), TRUNK_VARIANT_COUNT)
+	if not _trunk_tip.has(key):
+		trunk_mesh(key)   # ensure the variant (and its tip offset) is built
+	var tip_unit: Vector3 = _trunk_tip.get(key, Vector3.UP)
+	var tip: Vector3 = Vector3(tip_unit.x * r, tip_unit.y * h, tip_unit.z * r)
 	var head: MeshInstance3D = inst.get_node_or_null("Head") as MeshInstance3D
 	if head != null:
 		head.position = tip
@@ -153,6 +184,52 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 			# Local to Berries (already at the canopy); keep the authored cluster jitter.
 			nut.position = COCONUT_OFFSETS[i % COCONUT_OFFSETS.size()]
 			i += 1
+
+
+## Adds 0–3 EXTRA trunks (a "split palm") as child groups of `inst`, sharing the cached trunk/head meshes
+## (no new ArrayMesh, no extra scatter row → no extra CHUNK_CAP cost). Each extra is offset + rotated at the
+## base and a little shorter; ~55% of palms stay single. Call AFTER dress()+apply_growth() and BEFORE the
+## spawner's anchor + distance-cull walk so the whole clump seats + culls as one. Extra crowns carry the
+## keep_shadow flag but are NOT flattened on fell (only the primary Head is — a known follow-up).
+static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
+	if inst == null:
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = absi(seed_value) * 2654435761 + 999
+	if rng.randf() <= 0.55:
+		return   # a plain single-trunk palm
+	var n: int = rng.randi_range(1, 3)
+	var h: float = trunk_height_for(units)
+	var r: float = trunk_radius_for(units)
+	var head_scale: float = head_scale_for(units)
+	for k in range(n):
+		var tv: int = rng.randi() % TRUNK_VARIANT_COUNT
+		var hv: int = rng.randi() % HEAD_VARIANT_COUNT
+		var ang: float = rng.randf() * TAU
+		var off: float = rng.randf_range(0.25, 0.7) * r
+		var hk: float = h * rng.randf_range(0.7, 1.0)
+		var grp: Node3D = Node3D.new()
+		grp.name = "Split%d" % (k + 2)
+		grp.position = Vector3(cos(ang) * off, 0.0, sin(ang) * off)
+		grp.rotation = Vector3(rng.randf_range(-0.18, 0.18), rng.randf() * TAU, rng.randf_range(-0.18, 0.18))
+		inst.add_child(grp)
+		var tr: MeshInstance3D = MeshInstance3D.new()
+		tr.name = "Trunk"
+		tr.mesh = trunk_mesh(tv)   # builds the variant → populates _trunk_tip[tv]
+		tr.material_override = _trunk_mat()
+		tr.scale = Vector3(r, hk, r)
+		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		grp.add_child(tr)
+		var tip_unit: Vector3 = _trunk_tip.get(posmod(tv, TRUNK_VARIANT_COUNT), Vector3.UP)
+		var hd: MeshInstance3D = MeshInstance3D.new()
+		hd.name = "Head"
+		hd.mesh = head_mesh(hv)
+		hd.material_override = _frond_mat()
+		hd.position = Vector3(tip_unit.x * r, tip_unit.y * hk, tip_unit.z * r)
+		hd.scale = Vector3.ONE * head_scale
+		hd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		hd.set_meta(&"keep_shadow", true)
+		grp.add_child(hd)
 
 
 # ── felling (the head rotates independently of the toppling trunk) ────────────
@@ -212,13 +289,26 @@ static func trunk_height_for(units: int) -> float:
 	return BASE_TRUNK_HEIGHT * lerpf(SAPLING_FRAC, 1.0, t)
 
 
-## Head scale by age: small saplings (units 1–2) then a constant full-size canopy.
+## Head scale by age: ramps from a sapling crown up to full size at the SCALE_PIVOT, then holds (past the
+## pivot the trunk grows taller but the canopy stays full-size).
 static func head_scale_for(units: int) -> float:
-	if units <= 1:
-		return 0.45
-	if units == 2:
-		return 0.75
-	return 1.0
+	var u: int = clampi(units, SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+	if u >= SCALE_PIVOT_UNIT:
+		return 1.0
+	var span: int = maxi(SCALE_PIVOT_UNIT - SceneAssetRegistry.GROWTH_UNITS_MIN, 1)
+	var t: float = float(u - SceneAssetRegistry.GROWTH_UNITS_MIN) / float(span)
+	return lerpf(HEAD_SCALE_SAPLING, 1.0, t)
+
+
+## Trunk thickness (x/z scale) by age: ramps from a thin sapling up to ~2× by the SCALE_PIVOT, then holds —
+## past the pivot the trunk gets taller (trunk_height_for) but not thicker.
+static func trunk_radius_for(units: int) -> float:
+	var u: int = clampi(units, SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+	if u >= SCALE_PIVOT_UNIT:
+		return TRUNK_RADIUS_MAX
+	var span: int = maxi(SCALE_PIVOT_UNIT - SceneAssetRegistry.GROWTH_UNITS_MIN, 1)
+	var t: float = float(u - SceneAssetRegistry.GROWTH_UNITS_MIN) / float(span)
+	return lerpf(TRUNK_RADIUS_SAPLING, TRUNK_RADIUS_MAX, t)
 
 
 ## The cached curved-trunk ArrayMesh for `variant`.
@@ -245,14 +335,17 @@ static func _build_trunk(variant: int) -> ArrayMesh:
 	rng.seed = PALM_SEED_BASE + variant
 	var dir_ang: float = rng.randf() * TAU
 	var dir: Vector3 = Vector3(cos(dir_ang), 0.0, sin(dir_ang))
-	var lean_amp: float = rng.randf_range(0.06, 0.12)
+	var bend: float = rng.randf_range(BEND_MIN, BEND_MAX)
+	# Stash the off-axis tip (unit space) so apply_growth can seat the head at the real top-centre.
+	_trunk_tip[posmod(variant, TRUNK_VARIANT_COUNT)] = Vector3(bend * dir.x, 1.0, bend * dir.z)
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Precompute the ring levels (positions + smooth radial normals).
 	var rings: Array = []          # Array of PackedVector3Array (positions)
 	for i in range(TRUNK_BANDS + 1):
 		var t: float = float(i) / float(TRUNK_BANDS)
-		var lean: float = lean_amp * pow(sin(PI * t), 2.0)
+		# Extreme bend over the lower third, then vertical (smoothstep flat-tops at BEND_FRACTION).
+		var lean: float = bend * smoothstep(0.0, BEND_FRACTION, t)
 		var center: Vector3 = Vector3(lean * dir.x, t, lean * dir.z)
 		var radius: float = lerpf(TRUNK_BOTTOM_R, TRUNK_TOP_R, t)
 		var ring: PackedVector3Array = PackedVector3Array()
@@ -275,7 +368,7 @@ static func _build_trunk(variant: int) -> ArrayMesh:
 			_emit_tri(st, lower[n0], upper[n1], upper[n0], rn0, rn1, rn0)
 	# Top cap fan (the head covers it, but a far/low angle would see the hole otherwise).
 	var top: PackedVector3Array = rings[TRUNK_BANDS]
-	var top_center: Vector3 = Vector3(0.0, 1.0, 0.0)   # lean(1)=0 → on the axis
+	var top_center: Vector3 = Vector3(bend * dir.x, 1.0, bend * dir.z)   # off-axis top (the held bend)
 	for sdx in range(TRUNK_SIDES):
 		var n1b: int = (sdx + 1) % TRUNK_SIDES
 		_emit_tri(st, top_center, top[sdx], top[n1b], Vector3.UP, Vector3.UP, Vector3.UP)
@@ -314,23 +407,35 @@ static func _build_head(variant: int) -> ArrayMesh:
 	rng.seed = PALM_SEED_BASE + 5000 + variant
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var count: int = rng.randi_range(FROND_COUNT_MIN, FROND_COUNT_MAX)
 	var offset: float = rng.randf() * TAU
-	for i in range(FROND_COUNT):
-		var ang: float = offset + TAU * float(i) / float(FROND_COUNT) + rng.randf_range(-0.12, 0.12)
-		var dirx: float = cos(ang)
-		var dirz: float = sin(ang)
-		var dir: Vector3 = Vector3(dirx, 0.0, dirz)
-		var perp: Vector3 = Vector3(-dirz, 0.0, dirx)
-		var droop: float = FROND_TIP_DOWN * rng.randf_range(0.7, 1.3)
-		var root: Vector3 = dir * FROND_ROOT_OUT
-		var mid: Vector3 = dir * FROND_MID_OUT + Vector3.UP * FROND_MID_UP
-		var tip: Vector3 = dir * FROND_TIP_OUT + Vector3.UP * droop
-		var pr: Vector3 = perp * FROND_ROOT_W
-		var pm: Vector3 = perp * FROND_MID_W
-		var pt: Vector3 = perp * FROND_TIP_W
-		_add_blade(st, root - pr, root + pr, mid + pm, mid - pm)
-		_add_blade(st, mid - pm, mid + pm, tip + pt, tip - pt)
+	for i in range(count):
+		var ang: float = offset + TAU * float(i) / float(count) + rng.randf_range(-FROND_ANGLE_JITTER, FROND_ANGLE_JITTER)
+		var dir: Vector3 = Vector3(cos(ang), 0.0, sin(ang))
+		var perp: Vector3 = Vector3(-sin(ang), 0.0, cos(ang))
+		var fscale: float = rng.randf_range(FROND_SCALE_MIN, FROND_SCALE_MAX)
+		var droop: float = FROND_DROOP * rng.randf_range(0.8, 1.2)
+		_build_frond(st, dir, perp, FROND_LENGTH * fscale, FROND_W_ROOT * fscale, FROND_W_TIP * fscale,
+			FROND_RISE * fscale, droop * fscale, FROND_SEGS)
 	return st.commit()
+
+
+## One drooping multi-segment palm frond (the reusable "single frond unit"): a tapered blade swept along an
+## arch-then-droop centreline, `segs` segments (2*segs tris). The two-sided material renders both faces.
+static func _build_frond(st: SurfaceTool, dir: Vector3, perp: Vector3, length: float, w_root: float,
+		w_tip: float, rise: float, droop: float, segs: int) -> void:
+	var prev_l: Vector3 = perp * w_root
+	var prev_r: Vector3 = perp * -w_root
+	for k in range(1, segs + 1):
+		var t: float = float(k) / float(segs)
+		var up: float = rise * sin(t * PI) * 0.5 + droop * t   # arches up mid-frond, droops at the tip
+		var center: Vector3 = dir * (length * t) + Vector3.UP * up
+		var w: float = lerpf(w_root, w_tip, t)
+		var cl: Vector3 = center + perp * w
+		var cr: Vector3 = center - perp * w
+		_add_blade(st, prev_l, prev_r, cr, cl)
+		prev_l = cl
+		prev_r = cr
 
 
 ## A tapered blade quad (b0,b1 at the base, t1,t0 at the tip), two triangles, green vertex

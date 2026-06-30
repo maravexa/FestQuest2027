@@ -107,6 +107,9 @@ func save_game(slot: String) -> bool:
 	save_data["vitals"] = PlayerVitals.serialize()
 	save_data["equipment"] = EquipmentMgr.serialize()
 	save_data["blacksmith"] = BlacksmithManager.serialize()
+	# Per-instance ranged weapon state (loaded ammo + reload), keyed by instance id. After blacksmith so the
+	# blueprints its instances alias exist on load; loaded before equipment so an equipped instance resolves.
+	save_data["ranged_state"] = RangedStateStore.serialize()
 	save_data["shipyard"] = ShipyardManager.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
@@ -198,6 +201,10 @@ func load_game(slot: String) -> bool:
 	# Before equipment: re-register player-forged weapon blueprints so an equipped forged weapon resolves.
 	if "blacksmith" in save_data:
 		BlacksmithManager.deserialize(save_data.blacksmith)
+	# Per-instance ranged weapon state — after blacksmith (so aliased blueprints exist) and before equipment
+	# (so an equipped instance id resolves via the alias RangedStateStore re-registers).
+	if "ranged_state" in save_data:
+		RangedStateStore.deserialize(save_data.ranged_state)
 	# Re-register the owned fleet so the dock can moor the player's ships on load.
 	if "shipyard" in save_data:
 		ShipyardManager.deserialize(save_data.shipyard)
@@ -430,6 +437,7 @@ func _save_world_objects() -> Dictionary:
 		"gates": {},
 		"npcs": {},
 		"harvestables": {},
+		"dropped_items": [],
 	}
 
 	for node: Node in get_tree().get_nodes_in_group("saveable_chest"):
@@ -461,6 +469,12 @@ func _save_world_objects() -> Dictionary:
 	for node: Node in get_tree().get_nodes_in_group("saveable_harvestable"):
 		if node.has_method("get_save_id") and node.has_method("get_save_state"):
 			data.harvestables[node.get_save_id()] = node.get_save_state()
+
+	# Player-dropped weapons on the ground: a flat list of {item_id, pos}, respawned on load. Loaded ammo
+	# lives in RangedStateStore (saved separately), so a dropped loaded gun survives save/load too.
+	for node: Node in get_tree().get_nodes_in_group("saveable_dropped_item"):
+		if node.has_method("get_drop_data"):
+			data.dropped_items.append(node.get_drop_data())
 
 	return data
 
@@ -526,6 +540,33 @@ func _load_world_objects(data: Dictionary) -> void:
 				if id in data.harvestables:
 					node.apply_save_state(data.harvestables[id])
 
+	# Player-dropped weapons are dynamic: clear any current ones, then respawn the saved list (so they are
+	# spawned rather than reset-in-place like the map's fixed objects). New-game passes {} → cleared, none spawned.
+	for node: Node in get_tree().get_nodes_in_group("saveable_dropped_item"):
+		node.queue_free()
+	if "dropped_items" in data:
+		var parent: Node = _dropped_item_parent()
+		if parent != null:
+			for entry: Variant in data.dropped_items:
+				if entry is Dictionary:
+					_spawn_dropped_item(parent, entry)
+
+
+## The world node player-dropped items parent under (the player's parent / level root), or null.
+func _dropped_item_parent() -> Node:
+	var player: CharacterBody3D = _find_player()
+	return player.get_parent() if player != null else null
+
+
+## Respawns one saved dropped item ({item_id, pos}) under `parent`.
+func _spawn_dropped_item(parent: Node, entry: Dictionary) -> void:
+	var item: WorldDroppedItem = WorldDroppedItem.new()
+	item.setup(str(entry.get("item_id", "")))
+	parent.add_child(item)
+	var p: Variant = entry.get("pos", null)
+	if p is Array and (p as Array).size() >= 3:
+		item.global_position = Vector3(float(p[0]), float(p[1]), float(p[2]))
+
 
 ## ---- NEW GAME ----
 
@@ -559,6 +600,8 @@ func new_game() -> void:
 	PlayerVitals.deserialize({})
 	# Strip any equipped wearable gear so a new game starts with an empty loadout.
 	EquipmentMgr.clear()
+	# Forget any per-instance ranged weapon state (a new game has no forged ranged weapons).
+	RangedStateStore.clear()
 	# A new game starts with no ships — the player buys their first hull at the Shipyard.
 	ShipyardManager.deserialize({})
 

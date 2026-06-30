@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 5
+id = &"end_polehammer_steel"
+display_name = "Steel Polehammer"
+component_class = &"end"
+weapon_families = Array[StringName]([&"polearm"])
+mesh_path = "res://ff27/assets/gear/components/end_polehammer.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#aeb4baff",
+"metallic": 1.0,
+"roughness": 0.22
+},
+"lightsteel": {
+"albedo": "#aeb4baff",
+"metallic": 1.0,
+"roughness": 0.22
+}
+}
+}
+offense = 30
+defense = 0
+speed = -9
+reach = 3
+durability = 22
+crit = 0
+weight = 20
+balance = 0
+slash_pct = 2
+pierce_pct = 5
+chop_pct = 3
+blunt_pct = 90
+composition = &"steel"
+dmg_mult = 1.2
+crit_bonus = 0
+vs_living_mult = 1.0
+vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
+fit_scale = 1.0
