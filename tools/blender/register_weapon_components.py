@@ -2,8 +2,7 @@
 """register_weapon_components.py — write the WeaponComponent + WeaponBlueprint .tres for the Blacksmith.
 
 Pure Python (no Blender). Run after the component GLBs exist:
-  * tools/blender/split_weapons.py        — axe/spear/hammer/bow component GLBs (split by material)
-  * tools/blender/gen_placeholder_components.py — the single_blade ARCHETYPE primitive GLBs
+  * tools/blender/gen_placeholder_components.py — the single_blade + Phase 1J family primitive GLBs
 
     python3 tools/blender/register_weapon_components.py
 
@@ -88,11 +87,8 @@ def _striker(family, cls, mesh, label):
     COMPONENTS.append((f"{family}_{cls}_gold", f"Gold {label}", cls, [family], mesh, "", 1.0, GOLD))
 
 
-# Handles for the other melee families + bow (each has its own shaft geometry). The single_blade handles
-# are authored further down as their own archetype set.
-_handle("axe", "axe_handle")
-_handle("spear", "spear_handle")
-_handle("hammer", "hammer_handle")
+# The legacy axe / spear / hammer / bow families were retired with the old weapon assets — single_blade
+# (below) and the Phase 1J families are the canonical set now.
 
 # ── Single-blade ARCHETYPES (low-poly primitive GLBs from gen_placeholder_components.py) ──────────────
 # The pre-existing `sb_*` prototype set (third-party split art) was removed 2026-06-29: these generated
@@ -247,18 +243,7 @@ ENDS = [
 for _id, _name, _st in ENDS:
     COMPONENTS.append((_id, _name, "end", ["polearm"], _id, "", 1.0, {}, None, _st))
 
-# Axe / spear / hammer heads.
-_striker("axe", "head", "axe_head", "Axe Head")
-_striker("spear", "head", "spear_head", "Spearhead")
-_striker("hammer", "head", "hammer_head", "Hammerhead")
-
-# Bow (scale varieties of one bow mesh).
-COMPONENTS.append(("bow_short", "Short Bow", "bow", ["bow"], "bow", "", 0.8, {}))
-COMPONENTS.append(("bow_hunting", "Hunting Bow", "bow", ["bow"], "bow", "", 1.0, {}))
-
-# Bowstring.
-COMPONENTS.append(("bowstring_hunter", "Hunter String", "string", ["bow"], "bowstring", "", 1.0, {}))
-COMPONENTS.append(("bowstring_imperial", "Imperial String", "string", ["bow"], "bowstring", "", 1.0, STRING_IMPERIAL))
+# (Legacy axe / spear / hammer heads + bow + bowstring removed — see the note above.)
 
 # blueprint: (id, display_name, type, slot, components{class:component_id}, model_height)
 SLOT_WEAPON = 0
@@ -266,14 +251,6 @@ SLOT_TWO_HANDED = 10
 BLUEPRINTS = [
     ("bp_sword_basic", "Iron Cutlass", "single_blade", SLOT_WEAPON,
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_cutlass_iron"}, 0.8),
-    ("bp_axe_basic", "Iron Axe", "axe", SLOT_WEAPON,
-        {"handle": "axe_handle_wood", "head": "axe_head_iron"}, 0.55),
-    ("bp_spear_basic", "Iron Spear", "spear", SLOT_TWO_HANDED,
-        {"handle": "spear_handle_wood", "head": "spear_head_iron"}, 1.8),
-    ("bp_hammer_basic", "Iron Hammer", "hammer", SLOT_TWO_HANDED,
-        {"handle": "hammer_handle_wood", "head": "hammer_head_iron"}, 1.25),
-    ("bp_bow_basic", "Hunting Bow", "bow", SLOT_WEAPON,
-        {"bow": "bow_hunting", "string": "bowstring_hunter"}, 0.9),
     ("bp_single_blade_basic", "Steel Broadsword", "single_blade", SLOT_WEAPON,
         {"handle": "handle_leather", "guard": "guard_cross", "blade": "blade_broadsword_steel"}, 0.8),
 ]

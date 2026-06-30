@@ -46,36 +46,15 @@ const WEAPON_TEMPLATES: Dictionary = {
 		"classes": {"required": [&"pole", &"end1"], "optional": [&"end2"]},
 		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.9, "hands": 2,
 	},
-	&"axe": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.55,
-	},
-	&"spear": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.8,
-	},
-	&"hammer": {
-		"classes": {"required": [&"handle", &"head"], "optional": []},
-		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.25,
-	},
-	&"bow": {
-		"classes": {"required": [&"bow", &"string"], "optional": []},
-		"slot": EquipmentData.Slot.WEAPON, "attach": &"RightHand", "model_height": 0.9,
-	},
+	# The legacy axe / spear / hammer / bow families (split from third-party source art) were retired —
+	# single_blade + the Phase 1J families (double_blade / single_hafted / double_hafted / polearm) are the
+	# weapon families now.
 }
 
-## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. Only
-## the fantasy melee/bow weapons break down this round; everything else is non-disassemblable.
-const DISASSEMBLY: Dictionary = {
-	"sword":         ["handle_leather", "guard_cross", "blade_cutlass_iron"],
-	"axe_small":     ["axe_handle_wood", "axe_head_iron"],
-	"spear":         ["spear_handle_wood", "spear_head_iron"],
-	"hammer_double": ["hammer_handle_wood", "hammer_head_iron"],
-	"hunting_bow":   ["bow_hunting", "bowstring_hunter"],
-	"claymore":      ["handle_iron_pommel", "guard_knuckle", "blade_broadsword_steel"],
-	"axe_double":    ["hammer_handle_iron", "axe_head_gold"],
-	"dagger":        ["handle_wire", "blade_smallsword_iron"],
-}
+## Existing equipment item_id -> the component ids it yields when disassembled at the Blacksmith. The
+## legacy one-piece weapons were removed, so there is nothing to break down (kept for the modding seam +
+## future re-population). Everything not listed is non-disassemblable.
+const DISASSEMBLY: Dictionary = {}
 
 
 ## Some SLOTS share one component pool: a weapon can have several head/end POSITIONS (side1/side2,

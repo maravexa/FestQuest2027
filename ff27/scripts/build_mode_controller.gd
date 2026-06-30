@@ -2523,11 +2523,9 @@ func _build_systems_tab() -> ScrollContainer:
 	return scroll
 
 
-## Dev helper: grants disassemblable gear + a few loose weapon components so the Blacksmith forge and
-## disassembly can be tried without a play session's worth of looting.
+## Dev helper: grants a few loose weapon components so the Blacksmith forge can be tried without a play
+## session's worth of looting. (The legacy disassemblable one-piece weapons were removed.)
 func _grant_sample_weapon_gear() -> void:
-	InventoryManager.add_item("sword", 1)
-	InventoryManager.add_item("hunting_bow", 1)
 	InventoryManager.add_item("blade_cutlass_gold", 1)
 	InventoryManager.add_item("handle_leather", 1)
 

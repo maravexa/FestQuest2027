@@ -450,18 +450,7 @@ const ASSETS: Array[Dictionary] = [
 
 	# Gear-as-decoration (model_prop wrapper, decoration subtype). The SAME GLBs are also worn on the
 	# character via EquipmentData / PlayerAvatar; these entries make them placeable set-dressing too.
-	{"id": &"deco_sword", "name": "Sword", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Sword.glb", "model_height": 1.0},
-	{"id": &"deco_sword_2", "name": "Sword 2", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Sword-9lLmH8Et4K.glb", "model_height": 1.0},
-	{"id": &"deco_claymore", "name": "Claymore", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Claymore.glb", "model_height": 1.3},
-	{"id": &"deco_dagger", "name": "Dagger", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Dagger.glb", "model_height": 0.5},
-	{"id": &"deco_knife", "name": "Knife", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Knife.glb", "model_height": 0.4},
-	{"id": &"deco_axe_double", "name": "Double Axe", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Axe Double.glb", "model_height": 1.0},
-	{"id": &"deco_axe_small", "name": "Small Axe", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Axe Small.glb", "model_height": 0.7},
-	{"id": &"deco_hammer", "name": "War Hammer", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Doublesided Hammer.glb", "model_height": 1.0},
-	{"id": &"deco_scythe", "name": "Scythe", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Scythe.glb", "model_height": 1.5},
-	{"id": &"deco_spear", "name": "Spear", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Spear.glb", "model_height": 1.8},
-	{"id": &"deco_bow", "name": "Wooden Bow", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Wooden Bow.glb", "model_height": 1.2},
-	{"id": &"deco_arrow", "name": "Arrow", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Arrow.glb", "model_size": 0.8},
+	# (The weapon deco props — sword/axe/spear/bow/etc. — were removed with the legacy weapon assets.)
 	{"id": &"deco_armor_leather", "name": "Leather Armor", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Armor Leather.glb", "model_height": 1.0},
 	{"id": &"deco_armor_metal", "name": "Metal Armor", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Armor Metal.glb", "model_height": 1.0},
 	{"id": &"deco_armor_golden", "name": "Golden Armor", "scene": "res://ff27/scenes/props/model_prop.tscn", "scale": 1.0, "model": "res://ff27/assets/gear/Armor Golden.glb", "model_height": 1.0},
