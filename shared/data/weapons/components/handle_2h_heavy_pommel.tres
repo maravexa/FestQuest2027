@@ -11,7 +11,15 @@ component_class = &"handle"
 weapon_families = Array[StringName]([&"double_blade"])
 mesh_path = "res://ff27/assets/gear/components/handle_2h_heavy_pommel.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#7d8389ff",
+"metallic": 0.8,
+"roughness": 0.4
+}
+}
+}
 offense = 0
 defense = 0
 speed = -2

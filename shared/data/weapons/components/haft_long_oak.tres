@@ -11,7 +11,15 @@ component_class = &"long_haft"
 weapon_families = Array[StringName]([&"double_hafted"])
 mesh_path = "res://ff27/assets/gear/components/haft_long_oak.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#b5894eff",
+"metallic": 0.0,
+"roughness": 0.8
+}
+}
+}
 offense = 0
 defense = 0
 speed = -2

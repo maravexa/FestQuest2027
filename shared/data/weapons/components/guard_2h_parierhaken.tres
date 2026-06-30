@@ -11,7 +11,15 @@ component_class = &"guard"
 weapon_families = Array[StringName]([&"double_blade"])
 mesh_path = "res://ff27/assets/gear/components/guard_2h_parierhaken.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#7d8389ff",
+"metallic": 0.8,
+"roughness": 0.4
+}
+}
+}
 offense = 0
 defense = 22
 speed = -4

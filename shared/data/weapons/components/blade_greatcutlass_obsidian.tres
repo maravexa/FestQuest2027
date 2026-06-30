@@ -1,0 +1,49 @@
+[gd_resource type="Resource" script_class="WeaponComponent" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/weapon_component.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+schema_version = 5
+id = &"blade_greatcutlass_obsidian"
+display_name = "Obsidian Greatcutlass Blade"
+component_class = &"blade"
+weapon_families = Array[StringName]([&"double_blade"])
+mesh_path = "res://ff27/assets/gear/components/blade_greatcutlass.glb"
+procedural = &""
+material_maps = {
+"surfaces": {
+"steel": {
+"albedo": "#0a0a0eff",
+"metallic": 0.6,
+"roughness": 0.12
+},
+"lightsteel": {
+"albedo": "#0a0a0eff",
+"metallic": 0.6,
+"roughness": 0.12
+}
+}
+}
+offense = 48
+defense = 0
+speed = -20
+reach = 24
+durability = 26
+crit = 0
+weight = 38
+balance = 0
+slash_pct = 53
+pierce_pct = 5
+chop_pct = 38
+blunt_pct = 4
+composition = &"obsidian"
+dmg_mult = 1.0
+crit_bonus = 0
+vs_living_mult = 1.4
+vs_undead_mult = 1.0
+range_bonus = 0
+reload_mod = 0
+accuracy = 0
+spread = 0
+fit_scale = 1.0

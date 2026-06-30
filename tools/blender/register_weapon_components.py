@@ -101,6 +101,27 @@ PH = "single_blade"
 GUARD_FINISH = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}   # plain iron-grey
 HANDLE_FINISH = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}  # leather brown
 
+# Per-material tints for non-striker parts (handle / haft / pole / guard), picked by id keyword so a leather
+# grip reads brown, a wooden haft tan, an iron pommel grey, etc. (second-pass: handle tints).
+TINT_LEATHER = {"albedo": "#6e4423ff", "metallic": 0.0, "roughness": 0.85}   # brown
+TINT_WOOD = {"albedo": "#b5894eff", "metallic": 0.0, "roughness": 0.80}      # tan
+TINT_IRON = {"albedo": "#7d8389ff", "metallic": 0.8, "roughness": 0.40}      # grey metal
+TINT_BRASS = {"albedo": "#c8922eff", "metallic": 0.9, "roughness": 0.35}     # brass / bone
+TINT_DARK = {"albedo": "#3b3a40ff", "metallic": 0.6, "roughness": 0.30}      # rayskin
+
+
+def _grip_finish(cid):
+    """A material tint for a grip/haft/pole id, by keyword: leather->brown, wood/ash/oak->tan, iron->grey..."""
+    if "leather" in cid:
+        return TINT_LEATHER
+    if "ash" in cid or "oak" in cid or "wood" in cid:
+        return TINT_WOOD
+    if "brass" in cid or "bone" in cid:
+        return TINT_BRASS
+    if "rayskin" in cid:
+        return TINT_DARK
+    return TINT_IRON   # wire / iron / steel / pommel / ricasso / core / default
+
 
 def _ph_blade_stats(length, base_w, slash, pierce, chop, blunt):
     """Base per-archetype blade stats (shared by all six compositions of that archetype). The 4-wide
@@ -164,7 +185,7 @@ PH_HANDLES = [
     ("handle_brass_bone", "Brass & Bone Handle"),
 ]
 for _id, _name in PH_HANDLES:
-    COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], HANDLE_FINISH),
+    COMPONENTS.append((_id, _name, "handle", [PH], _id, "", 1.0, _maps(["material"], _grip_finish(_id)),
         None, PH_HANDLE_STATS))
 
 # ── Phase 1J: new melee families ──────────────────────────────────────────────────────────────────────
@@ -183,7 +204,9 @@ DB_BLADES = [
     ("blade_executioner", "Executioner Blade", _bstat(58, 0, -28, 22, 26, 0, 48, 0, 30, 2, 60, 8)),
 ]
 for _id, _name, _st in DB_BLADES:
-    COMPONENTS.append((_id, _name, "blade", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "blade", ["double_blade"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # double_blade — guards
 DB_GUARDS = [
@@ -192,7 +215,7 @@ DB_GUARDS = [
     ("guard_2h_parierhaken", "2H Parierhaken Guard", _nstat(0, 22, -4, 2, 14, 0, 16, 0)),
 ]
 for _id, _name, _st in DB_GUARDS:
-    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "guard", ["double_blade"], _id, "", 1.0, _maps(["material"], GUARD_FINISH), None, _st))
 
 # double_blade — handles (large balance = counterweight for the heavy blade)
 DB_HANDLES = [
@@ -201,7 +224,7 @@ DB_HANDLES = [
     ("handle_2h_heavy_pommel", "2H Heavy-Pommel Handle", _nstat(0, 0, -2, 0, 18, 1, 16, 34)),
 ]
 for _id, _name, _st in DB_HANDLES:
-    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "handle", ["double_blade"], _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # Shared HEADS — single_hafted side1 + double_hafted side1/side2 (mixable; e.g. axe + hammer = pollaxe).
 HEADS = [
@@ -213,7 +236,9 @@ HEADS = [
     ("head_morningstar", "Morningstar Head", _bstat(32, 0, -10, 3, 18, 0, 22, 0, 3, 30, 2, 65)),
 ]
 for _id, _name, _st in HEADS:
-    COMPONENTS.append((_id, _name, "head", ["single_hafted", "double_hafted"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "head", ["single_hafted", "double_hafted"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # Hafts — single_hafted (haft) + double_hafted (long_haft)
 HAFTS = [
@@ -223,7 +248,7 @@ HAFTS = [
     ("haft_long_oak", "Long Oak Haft", "long_haft", ["double_hafted"], _nstat(0, 0, -2, 8, 18, 0, 14, 16)),
 ]
 for _id, _name, _cls, _fam, _st in HAFTS:
-    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, _cls, _fam, _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # polearm — poles
 POLES = [
@@ -231,7 +256,7 @@ POLES = [
     ("pole_oak", "Oak Pole", _nstat(0, 0, 0, 16, 18, 0, 14, 12)),
 ]
 for _id, _name, _st in POLES:
-    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, {}, None, _st))
+    COMPONENTS.append((_id, _name, "pole", ["polearm"], _id, "", 1.0, _maps(["material"], _grip_finish(_id)), None, _st))
 
 # polearm — end attachments (end1 primary / end2 optional rear). component_class "end".
 ENDS = [
@@ -243,7 +268,9 @@ ENDS = [
     ("end_spike_buttcap", "Spike Buttcap", _bstat(14, 0, 0, 4, 16, 0, 4, 0, 3, 93, 2, 2)),
 ]
 for _id, _name, _st in ENDS:
-    COMPONENTS.append((_id, _name, "end", ["polearm"], _id, "", 1.0, {}, None, _st))
+    for _ck, _clabel, _cfin, _cfields in COMPOSITIONS:
+        COMPONENTS.append(("%s_%s" % (_id, _ck), "%s %s" % (_clabel, _name), "end", ["polearm"], _id, "", 1.0,
+            _maps(["steel", "lightsteel"], _cfin), None, _st, _cfields))
 
 # (Legacy axe / spear / hammer heads + bow + bowstring removed — see the note above.)
 

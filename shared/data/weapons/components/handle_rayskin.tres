@@ -14,9 +14,9 @@ procedural = &""
 material_maps = {
 "surfaces": {
 "material": {
-"albedo": "#6e4423ff",
-"metallic": 0.0,
-"roughness": 0.85
+"albedo": "#3b3a40ff",
+"metallic": 0.6,
+"roughness": 0.3
 }
 }
 }

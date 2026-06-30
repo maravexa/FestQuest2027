@@ -50,7 +50,7 @@ const WEAPON_TEMPLATES: Dictionary = {
 	# Polearm: two-handed reach — a pole plus a primary end attachment (end1) and an OPTIONAL rear end
 	# (end2) for double-ended builds. Phase 1J.
 	&"polearm": {
-		"classes": {"required": [&"pole", &"end1"], "optional": [&"end2"]},
+		"classes": {"required": [&"pole"], "optional": [&"end1", &"end2"]},
 		"slot": EquipmentData.Slot.TWO_HANDED, "attach": &"RightHand", "model_height": 1.9, "hands": 2,
 	},
 	# ── Ranged (Phase 2) ────────────────────────────────────────────────────────────────────────────

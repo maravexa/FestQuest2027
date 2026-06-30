@@ -11,7 +11,15 @@ component_class = &"handle"
 weapon_families = Array[StringName]([&"double_blade"])
 mesh_path = "res://ff27/assets/gear/components/handle_2h_leather.glb"
 procedural = &""
-material_maps = {}
+material_maps = {
+"surfaces": {
+"material": {
+"albedo": "#6e4423ff",
+"metallic": 0.0,
+"roughness": 0.85
+}
+}
+}
 offense = 0
 defense = 0
 speed = 4
