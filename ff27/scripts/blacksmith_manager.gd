@@ -81,6 +81,19 @@ func grant(weapon_type: StringName, components: Dictionary, display_name: String
 	return item_id
 
 
+## Grants an instance of an ALREADY-REGISTERED blueprint — an authored .tres weapon a vendor sells
+## (e.g. bp_bow_gull) — WITHOUT consuming components. Returns the inventory item id (a fresh per-instance
+## id for a ranged family so its loaded ammo is independent, else the shared blueprint id), or "" when
+## `bp_id` isn't a known blueprint. The authored blueprint stays the shared TYPE (name/model/stats).
+func grant_blueprint(bp_id: StringName) -> String:
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(bp_id)
+	if bp == null:
+		return ""
+	var item_id: String = _grant_item_for(bp)
+	weapon_forged.emit(item_id)
+	return item_id
+
+
 ## Grants ONE assembled weapon `bp` to the inventory and returns its inventory item id. For a RANGED family
 ## (and RANGED_ENABLED) each grant mints a fresh per-INSTANCE id (so two identical guns hold independent
 ## loaded ammo — ranged spec decision #1); the blueprint stays the shared TYPE. Every other weapon stacks by

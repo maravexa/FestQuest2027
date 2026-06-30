@@ -249,10 +249,20 @@ func _build_dock_features() -> void:
 	julia.rotation.y = face_in
 
 	var vendor: WeaponsVendorStation = preload("res://ff27/scenes/terminals/weapons_vendor.tscn").instantiate() as WeaponsVendorStation
+	vendor.ranged_vendor = false
 	add_child(vendor)
 	var vp: Vector2 = ds + ddir * (18.0 * S) + dperp * (5.0 * S)
 	vendor.position = Vector3(vp.x, deck_y, vp.y)
 	vendor.rotation.y = face_in
+
+	# A second stall beside the melee blacksmith: the ranged gunsmith (bows + firearms) so the ranged
+	# weapons can be bought + test-fired too. Set ranged_vendor BEFORE add_child so _ready picks the prompt.
+	var rvendor: WeaponsVendorStation = preload("res://ff27/scenes/terminals/weapons_vendor.tscn").instantiate() as WeaponsVendorStation
+	rvendor.ranged_vendor = true
+	add_child(rvendor)
+	var rvp: Vector2 = ds + ddir * (24.0 * S) + dperp * (5.0 * S)
+	rvendor.position = Vector3(rvp.x, deck_y, rvp.y)
+	rvendor.rotation.y = face_in
 
 
 ## Adds `node` under this map and seats it on the generated island surface at its XZ.

@@ -1135,6 +1135,13 @@ func _handle_back() -> void:
 # Trading mode
 # ---------------------------------------------------------------------------
 
+## Trade currency + weapon-shop mode, decided per-open. A WEAPON shop (the dock blacksmith / fletcher —
+## any shop whose items carry a "weapon_offer" payload) buys forged weapons with CREDITS and is buy-only;
+## an ordinary shopkeeper trade uses gold and allows selling. Lets the one trading UI serve both.
+var _trade_currency: String = "gold"
+var _weapon_shop: bool = false
+
+
 func open_trading(shop_id: String, shop_name: String, shop_items: Array) -> void:
 	trading_mode = true
 	_active_shop_id = shop_id
@@ -1142,6 +1149,12 @@ func open_trading(shop_id: String, shop_name: String, shop_items: Array) -> void
 	_active_shop_items = shop_items
 	_selected_player_item = {}
 	_selected_shop_item = {}
+	_weapon_shop = false
+	for it: Dictionary in shop_items:
+		if it.has("weapon_offer"):
+			_weapon_shop = true
+			break
+	_trade_currency = "credits" if _weapon_shop else "gold"
 	_shop_stock_tracker.clear()
 	for item: Dictionary in _active_shop_items:
 		if item.get("stock_remaining", -1) != -1:
@@ -1155,6 +1168,8 @@ func open_trading(shop_id: String, shop_name: String, shop_items: Array) -> void
 
 func close_trading() -> void:
 	trading_mode = false
+	_weapon_shop = false
+	_trade_currency = "gold"
 	_active_shop_id = ""
 	_active_shop_name = ""
 	_active_shop_items.clear()
@@ -1202,6 +1217,9 @@ func _populate_shop_panel() -> void:
 
 func _populate_player_sell_panel() -> void:
 	ListBuilder.clear_children(_player_trade_list)
+	# Weapon vendors are buy-only — there's no sell-back of forged gear for credits.
+	if _weapon_shop:
+		return
 	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
 	for item: Dictionary in player_items:
 		if item.category == ItemDatabase.Category.QUEST_ITEM:
@@ -1248,7 +1266,7 @@ func _add_shop_row(item: Dictionary) -> void:
 	hbox.add_child(stock_lbl)
 
 	var price_lbl: Label = Label.new()
-	price_lbl.text = "%dg" % item.get("sell_price", 0)
+	price_lbl.text = "%d%s" % [item.get("sell_price", 0), _currency_suffix()]
 	price_lbl.add_theme_font_size_override("font_size", 39)
 	price_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	price_lbl.custom_minimum_size = Vector2(120, 0)
@@ -1424,7 +1442,7 @@ func _update_shop_detail_area(item: Dictionary) -> void:
 	var remaining: int = _get_stock_remaining(item_id)
 	var stock_str: String = "\u221E" if remaining == -1 else str(remaining)
 	_shop_detail_name.text = item.get("name", "???")
-	_shop_detail_info.text = "Price: %dg  |  Stock: %s" % [item.get("sell_price", 0), stock_str]
+	_shop_detail_info.text = "Price: %d%s  |  Stock: %s" % [item.get("sell_price", 0), _currency_suffix(), stock_str]
 	detail_panel.visible = true
 
 
@@ -1468,8 +1486,8 @@ func _on_buy_pressed() -> void:
 	var item_id: String = _selected_shop_item.get("id", "")
 	var price: int = _selected_shop_item.get("sell_price", 0)
 
-	if InventoryManager.get_gold() < price:
-		_show_trade_message("Not enough gold!")
+	if _currency_balance() < price:
+		_show_trade_message("Not enough %s!" % _currency_word())
 		return
 
 	var remaining: int = _get_stock_remaining(item_id)
@@ -1477,8 +1495,14 @@ func _on_buy_pressed() -> void:
 		_show_trade_message("Sold out!")
 		return
 
-	InventoryManager.spend_gold(price)
-	InventoryManager.add_item(item_id, 1)
+	if not _spend_currency(price):
+		_show_trade_message("Purchase failed.")
+		return
+	var weapon_offer: Dictionary = _selected_shop_item.get("weapon_offer", {})
+	if weapon_offer.is_empty():
+		InventoryManager.add_item(item_id, 1)
+	else:
+		_grant_weapon_offer(weapon_offer)
 
 	if remaining > 0:
 		_shop_stock_tracker[item_id] = remaining - 1
@@ -1535,11 +1559,49 @@ func _get_stock_remaining(item_id: String) -> int:
 
 
 # ---------------------------------------------------------------------------
+# Trading — currency (gold for shopkeepers, credits for weapon vendors)
+# ---------------------------------------------------------------------------
+
+## The single-letter price suffix shown in the rows ("g" gold / "c" credits).
+func _currency_suffix() -> String:
+	return "c" if _trade_currency == "credits" else "g"
+
+func _currency_word() -> String:
+	return "credits" if _trade_currency == "credits" else "gold"
+
+func _currency_balance() -> int:
+	return CurrencyMgr.get_credits() if _trade_currency == "credits" else InventoryManager.get_gold()
+
+func _spend_currency(amount: int) -> bool:
+	if _trade_currency == "credits":
+		return CurrencyMgr.spend_credits(amount)
+	return InventoryManager.spend_gold(amount)
+
+
+## Grants a bought weapon offer: an authored blueprint by id, else a forged component build. Hands over a
+## starter ammo stack for ranged weapons so they can actually be fired right after purchase.
+func _grant_weapon_offer(offer: Dictionary) -> void:
+	var bp_id: String = str(offer.get("blueprint_id", ""))
+	if bp_id != "":
+		BlacksmithManager.grant_blueprint(StringName(bp_id))
+	else:
+		BlacksmithManager.grant(StringName(offer.get("weapon_type", &"single_blade")),
+			offer.get("components", {}), str(offer.get("name", "")))
+	var ammo_id: String = str(offer.get("ammo_id", ""))
+	var ammo_qty: int = int(offer.get("ammo_qty", 0))
+	if ammo_id != "" and ammo_qty > 0:
+		InventoryManager.add_item(ammo_id, ammo_qty)
+
+
+# ---------------------------------------------------------------------------
 # Trading — gold display, button states, trade message
 # ---------------------------------------------------------------------------
 
 func _update_gold_displays() -> void:
-	_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
+	if _trade_currency == "credits":
+		_player_gold_label.text = "Credits: %d" % CurrencyMgr.get_credits()
+	else:
+		_player_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
 	_shop_gold_label.text = "SHOP"
 
 

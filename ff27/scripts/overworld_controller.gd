@@ -56,11 +56,6 @@ var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
 var _blacksmith_open: bool = false
 var _mouse_mode_before_blacksmith: int = Input.MOUSE_MODE_CAPTURED
 
-# Dockside weapons vendor — buy random single-blade weapon permutations for Credits. Like the Blacksmith,
-# the WeaponsVendorPanel makes its own overlay layer; the controller pauses + frees the cursor and restores.
-var _weapons_vendor_open: bool = false
-var _mouse_mode_before_weapons_vendor: int = Input.MOUSE_MODE_CAPTURED
-
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -118,7 +113,6 @@ func _ready() -> void:
 	SignalBus.open_cooking_requested.connect(_open_station.bind("cook"))
 	SignalBus.open_script_forge_requested.connect(_open_script_forge)
 	SignalBus.open_blacksmith_requested.connect(_open_blacksmith)
-	SignalBus.open_weapons_vendor_requested.connect(_open_weapons_vendor)
 
 	# Connect the zone HUD to the zone manager so it receives zone-change signals.
 	hud.bind_zone_manager(zone_manager)
@@ -436,32 +430,6 @@ func _on_blacksmith_closed() -> void:
 	_blacksmith_open = false
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_blacksmith
-
-
-## Opens the dockside weapons vendor over the paused overworld (WeaponsVendorStation terminal). Stock is
-## a deterministic roll of single-blade permutations seeded from the active map, previewed + sold for
-## Credits. The panel makes its own overlay layer; we pause + free the cursor and restore on `closed`.
-func _open_weapons_vendor() -> void:
-	if _weapons_vendor_open or _blacksmith_open or _script_forge_open or _station_open or _paused or _cyber_girl_open:
-		return
-	_weapons_vendor_open = true
-	_mouse_mode_before_weapons_vendor = Input.mouse_mode
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	get_tree().paused = true
-	var seed_value: int = 0
-	var m: Node = MapContext.instance.active_map if MapContext.instance else null
-	if m != null and "map_id" in m:
-		seed_value = ProceduralMapRegistry.parse_seed(m.map_id)
-	var panel: WeaponsVendorPanel = WeaponsVendorPanel.open(self, seed_value)
-	panel.closed.connect(_on_weapons_vendor_closed)
-
-
-func _on_weapons_vendor_closed() -> void:
-	if not _weapons_vendor_open:
-		return
-	_weapons_vendor_open = false
-	get_tree().paused = false
-	Input.mouse_mode = _mouse_mode_before_weapons_vendor
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.
