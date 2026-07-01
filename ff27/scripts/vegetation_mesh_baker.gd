@@ -127,16 +127,18 @@ static func _merge(pairs: Array) -> Mesh:
 			order.append(m)
 		(by_mat[m] as Array).append(p)
 	var arr: ArrayMesh = ArrayMesh.new()
-	var surf_i: int = 0
 	for m: Variant in order:
 		var st: SurfaceTool = SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for p: Dictionary in by_mat[m]:
 			st.append_from(p.mesh, int(p.surf), p.xform)
+		# commit() only APPENDS a surface when the tool has geometry — an all-degenerate group adds
+		# none. Bind the material to the surface that was actually added (via the pre-commit count) so
+		# a skipped group never drifts every later surface's material index off by one.
+		var added_at: int = arr.get_surface_count()
 		arr = st.commit(arr)
-		if m != null:
-			arr.surface_set_material(surf_i, m as Material)
-		surf_i += 1
+		if m != null and arr.get_surface_count() > added_at:
+			arr.surface_set_material(added_at, m as Material)
 	return arr
 
 
