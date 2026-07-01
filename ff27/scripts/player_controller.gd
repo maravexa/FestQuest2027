@@ -1498,6 +1498,47 @@ func aim_crosshair_mode() -> int:
 	return AimCrosshair.MODE_COMBAT
 
 
+## The equipped-weapon / ammo readout for the HUD's bottom-left weapon bar (OverworldHUD polls this).
+## Returns { name, offhand, is_ranged, loaded, capacity, reserve, reloading, ammo_name }. `name` is the
+## primary held weapon (or "Unarmed"); `offhand` is a hand-spell in the other hand (else ""); the ranged
+## fields are populated only when a firearm / bow is equipped (from OverworldRanged.hud_ammo()).
+func weapon_hud_status() -> Dictionary:
+	var out: Dictionary = {
+		"name": "", "offhand": "", "is_ranged": false,
+		"loaded": 0, "capacity": 0, "reserve": 0, "reloading": false, "ammo_name": "",
+	}
+	var two: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	var main: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	var spell_r: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_RIGHT)
+	var spell_l: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.SPELL_LEFT)
+	var primary_id: String = two if two != "" else (main if main != "" else spell_r)
+	out["name"] = _weapon_display_name(primary_id, primary_id != "" and primary_id == spell_r)
+	# A hand-spell in the OTHER hand reads as the off-hand weapon (dual-wielded spells).
+	if spell_l != "" and spell_l != primary_id:
+		out["offhand"] = _weapon_display_name(spell_l, true)
+	if _ranged != null and _ranged_equipped():
+		out["is_ranged"] = true
+		var a: Dictionary = _ranged.hud_ammo()
+		out["loaded"] = int(a.get("loaded", 0))
+		out["capacity"] = int(a.get("capacity", 0))
+		out["reserve"] = int(a.get("reserve", 0))
+		out["reloading"] = bool(a.get("reloading", false))
+		out["ammo_name"] = String(a.get("ammo_name", ""))
+	return out
+
+
+## The display name of a held item for the weapon bar: a SpellData name when `is_spell`, else the
+## ItemDatabase item name (covers weapons, the staff / book / scroll, and forged-blueprint instances).
+## "Unarmed" for an empty hand.
+func _weapon_display_name(item_id: String, is_spell: bool) -> String:
+	if item_id == "":
+		return "Unarmed"
+	if is_spell and SpellData.is_spell(item_id):
+		return SpellData.get_display_name(item_id)
+	var item: Dictionary = ItemDatabase.get_item(item_id)
+	return String(item.get("name", item_id)) if not item.is_empty() else item_id
+
+
 ## The magic cost that would be spent if the player released the cast right now (drives the HUD magic
 ## bar's flash preview), or -1 when no spell is charging.
 func magic_cast_preview() -> int:

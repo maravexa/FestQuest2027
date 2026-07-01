@@ -52,6 +52,12 @@ var _effects_label: Label = null
 
 var _crosshair: AimCrosshair = null       # centre-screen aiming reticle (circle = magic, triangle = combat)
 
+# Bottom-left equipped-weapon / ammo bar (replaces the old cell-number indicator). A black translucent
+# strip showing the equipped weapon name(s); for a ranged weapon it also reads the ammo counter
+# (loaded / capacity + reserve stack). Fed each frame from the player's weapon_hud_status().
+var _weapon_bar_bg: ColorRect = null
+var _weapon_label: Label = null
+
 var _favorites_popup: FavoritesPopup = null   # left-side Q quick-equip popup
 var _fav_open_prev: bool = false              # tracks the player's favorites_open() edge for show/hide
 
@@ -64,6 +70,7 @@ func _ready() -> void:
 	_build_vitals_hud()
 	_build_underwater_tint()
 	_build_crosshair()
+	_build_weapon_bar()
 	_build_favorites_popup()
 	# Refresh the favorites popup live as items are starred / unstarred (only matters while it's open).
 	InventoryManager.favorites_changed.connect(_on_favorites_changed)
@@ -226,6 +233,72 @@ func _build_crosshair() -> void:
 	layer.add_child(_crosshair)
 
 
+## Builds the bottom-left equipped-weapon / ammo bar on its own CanvasLayer. A black translucent strip
+## (like the zone HUD's other bars) anchored to the bottom-left corner — where the cell number used to
+## sit — holding a single label. Content is refreshed each frame from the player's weapon_hud_status().
+func _build_weapon_bar() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "WeaponBarLayer"
+	layer.layer = 2
+	add_child(layer)
+
+	_weapon_bar_bg = ColorRect.new()
+	_weapon_bar_bg.name = "WeaponBarBG"
+	_weapon_bar_bg.color = Color(0.0, 0.0, 0.0, 0.5)
+	_weapon_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Bottom-left corner, matching the old cell indicator's placement.
+	_weapon_bar_bg.anchor_left = 0.0
+	_weapon_bar_bg.anchor_right = 0.0
+	_weapon_bar_bg.anchor_top = 1.0
+	_weapon_bar_bg.anchor_bottom = 1.0
+	_weapon_bar_bg.offset_left = 10.0
+	_weapon_bar_bg.offset_right = 380.0
+	_weapon_bar_bg.offset_top = -46.0
+	_weapon_bar_bg.offset_bottom = -10.0
+	_weapon_bar_bg.visible = false
+	layer.add_child(_weapon_bar_bg)
+
+	_weapon_label = Label.new()
+	_weapon_label.text = ""
+	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_weapon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_weapon_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_weapon_label.add_theme_font_size_override("font_size", 15)
+	_weapon_label.add_theme_color_override("font_color", Color(0.92, 0.92, 0.92))
+	_weapon_label.add_theme_constant_override("outline_size", 2)
+	_weapon_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.8))
+	_weapon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weapon_label.offset_left = 8.0
+	_weapon_bar_bg.add_child(_weapon_label)
+
+
+## Refreshes the bottom-left weapon bar from the player's equipped weapon + ammo state. Hides the bar
+## when there's no player (e.g. between map swaps). A ranged weapon appends its ammo readout; while
+## reloading it shows "Reloading…" in place of the loaded/reserve count.
+func _update_weapon_bar(p: CharacterBody3D) -> void:
+	if _weapon_bar_bg == null:
+		return
+	if p == null or not p.has_method("weapon_hud_status"):
+		_weapon_bar_bg.visible = false
+		return
+	var s: Dictionary = p.weapon_hud_status()
+	var text: String = String(s.get("name", ""))
+	var offhand: String = String(s.get("offhand", ""))
+	if offhand != "":
+		text += " + " + offhand
+	if bool(s.get("is_ranged", false)):
+		if bool(s.get("reloading", false)):
+			text += "   ↻ Reloading…"
+		else:
+			var ammo_name: String = String(s.get("ammo_name", ""))
+			var suffix: String = "  " + ammo_name if ammo_name != "" else ""
+			# "loaded/capacity" chambered, then the reserve stack that feeds the next reload.
+			text += "   ◉ %d/%d  (%d%s)" % [
+				int(s.get("loaded", 0)), int(s.get("capacity", 0)), int(s.get("reserve", 0)), suffix]
+	_weapon_label.text = text
+	_weapon_bar_bg.visible = text != ""
+
+
 ## Builds the left-side favorites quick-equip popup on its own CanvasLayer (hidden until Q opens it).
 func _build_favorites_popup() -> void:
 	var layer := CanvasLayer.new()
@@ -265,6 +338,8 @@ func _update_combat_overlays(delta: float) -> void:
 		if p != null and p.has_method("aim_crosshair_mode"):
 			mode = p.aim_crosshair_mode()
 		_crosshair.set_mode(mode)
+
+	_update_weapon_bar(p)
 
 	# Favorites popup: mirror the player's favorites_open() state (refresh + show on the rising edge).
 	if _favorites_popup != null:

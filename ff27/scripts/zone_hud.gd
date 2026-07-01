@@ -1,13 +1,14 @@
-## ZoneHUD — displays zone name, cell indicator, and territory bar in the FF27 overworld.
+## ZoneHUD — displays the zone name banner and the territory bar in the FF27 overworld.
 ## Connects to ZoneManager signals via connect_to_zone_manager().
 ## All UI nodes are created dynamically in _ready() — the .tscn only needs this script.
+## NOTE: the old bottom-left cell-number indicator was replaced by the equipped-weapon / ammo bar,
+## which OverworldHUD owns (it already polls the player) — see OverworldHUD._build_weapon_bar.
 class_name ZoneHUD
 extends CanvasLayer
 
 # Kept as references to the ColorRect containers so we can fade them.
 var _zone_name_bg: ColorRect
 var _zone_name_label: Label
-var _cell_label: Label
 var _territory_label: Label
 
 func _ready() -> void:
@@ -16,32 +17,17 @@ func _ready() -> void:
 
 ## Call from OverworldController after both ZoneManager and ZoneHUD are in the scene tree.
 func connect_to_zone_manager(zone_mgr: ZoneManager) -> void:
-	zone_mgr.cell_changed.connect(_on_cell_changed)
 	zone_mgr.territory_changed.connect(_on_territory_changed)
-	# Initialise labels to reflect the spawn cell immediately.
-	_refresh_cell_indicator(zone_mgr.current_cell)
+	# Initialise the territory bar to reflect the spawn cell immediately.
 	_refresh_territory_bar(ZoneData.cells()[zone_mgr.current_cell].territory)
 
 # --- signal handlers ---
-
-func _on_cell_changed(_old_cell: int, new_cell: int) -> void:
-	_refresh_cell_indicator(new_cell)
 
 func _on_territory_changed(_old_territory: ZoneData.Territory, new_territory: ZoneData.Territory) -> void:
 	_refresh_territory_bar(new_territory)
 	_animate_zone_name(ZoneData.TERRITORY_NAMES[new_territory])
 
 # --- label updaters ---
-
-func _refresh_cell_indicator(cell_id: int) -> void:
-	var cell: Dictionary = ZoneData.cells()[cell_id]
-	var text: String = "Cell %d" % cell_id
-	if cell.guild_hq != null:
-		text += " \u2014 %s HQ" % ZoneData.GUILD_NAMES[cell.guild_hq]
-		_cell_label.add_theme_color_override("font_color", ZoneData.GUILD_COLORS[cell.guild_hq])
-	else:
-		_cell_label.remove_theme_color_override("font_color")
-	_cell_label.text = text
 
 func _refresh_territory_bar(territory: ZoneData.Territory) -> void:
 	_territory_label.text = ZoneData.TERRITORY_NAMES[territory]
@@ -60,7 +46,6 @@ func _animate_zone_name(zone_name: String) -> void:
 func _build_ui() -> void:
 	_build_zone_name_display()
 	_build_territory_bar()
-	_build_cell_indicator()
 
 ## Large centered display near the top — animated on territory entry.
 ## Uses a ColorRect for the semi-transparent background because it respects anchor sizing.
@@ -122,32 +107,3 @@ func _build_territory_bar() -> void:
 	# Indent the text slightly.
 	_territory_label.offset_left = 8.0
 	bg.add_child(_territory_label)
-
-## Small persistent label bottom-left showing cell number and HQ guild if present.
-func _build_cell_indicator() -> void:
-	var bg := ColorRect.new()
-	bg.name = "CellBG"
-	bg.color = Color(0.0, 0.0, 0.0, 0.45)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.anchor_left = 0.0
-	bg.anchor_right = 0.0
-	bg.anchor_top = 1.0
-	bg.anchor_bottom = 1.0
-	bg.offset_left = 10.0
-	bg.offset_right = 350.0
-	bg.offset_top = -46.0
-	bg.offset_bottom = -10.0
-	add_child(bg)
-
-	_cell_label = Label.new()
-	_cell_label.text = ""
-	_cell_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_cell_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_cell_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_cell_label.add_theme_font_size_override("font_size", 15)
-	_cell_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
-	_cell_label.add_theme_constant_override("outline_size", 2)
-	_cell_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.8))
-	_cell_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cell_label.offset_left = 8.0
-	bg.add_child(_cell_label)
