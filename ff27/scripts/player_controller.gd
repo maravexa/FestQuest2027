@@ -51,7 +51,10 @@ const MAGELIGHT_ENERGY: float = 2.0     # the orb's OmniLight3D energy
 # stops a little off the shore and the rider disembarks into the shallows. The rider sits on the
 # boat's deck; the body is seated there directly (no separate model lift like the horse).
 const BOAT_SPEED: float = 13.0
-const BOAT_SPRINT_MULT: float = 1.8
+## Sprint speed multiplier. Kept moderate: a faster hull crosses the (world-space) wave field quicker and
+## so meets crests at a higher rate — the "waves speed up when I sprint" feel — which is a traversal
+## (Doppler) effect, NOT the wave clock (OceanState.time is pure wall-time). A gentler boost tames it.
+const BOAT_SPRINT_MULT: float = 1.55
 const BOAT_SPRINT_STAMINA_DRAIN: float = 16.0  # stamina/sec while sprint-sailing (rider's pool)
 const BOAT_MIN_DEPTH: float = 1.2              # min water depth the boat needs to float over
 
