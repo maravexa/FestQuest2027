@@ -14,6 +14,10 @@ extends Node3D
 ## it is inert until ranged content (components / ammo) exists.
 
 const FIRE_COOLDOWN: float = 0.18   # min seconds between shots (lets the double-barrel double-tap)
+## How long after a shot / reload gesture the upper-body aim HOLD is suppressed so the GUN_SHOOT /
+## GUN_RELOAD one-shot reads on the arms (see is_showing_action / PlayerController._update_stance).
+const FIRE_SHOW_TIME: float = 0.35
+const RELOAD_SHOW_TIME: float = 0.8
 const MUZZLE_FORWARD: float = 0.45  # how far ahead of the hand the muzzle sits
 const MUZZLE_HEIGHT: float = 1.1    # fallback muzzle height above the feet when no hand bone is found
 
@@ -27,6 +31,9 @@ var _cooldown: float = 0.0
 ## True while the fire button is held — drives the flamespitter's sustained cone (other weapons fire once
 ## per press and ignore this).
 var _firing_held: bool = false
+## Counts down while a fire / reload gesture should be showing on the arms (the aim hold is dropped so
+## the one-shot reads); see is_showing_action().
+var _action_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -104,6 +111,7 @@ func start_reload() -> void:
 	if _pick_ammo(arch) == &"":
 		return   # nothing to load
 	RangedStateStore.begin_reload(iid, _reload_seconds(bp, arch))
+	_action_timer = RELOAD_SHOW_TIME
 	if _animator != null:
 		# lock_time 0 → the reload gesture blends in but movement can override it (you can walk while
 		# reloading; the RangedStateStore timer, not the clip, decides when the round is chambered).
@@ -114,6 +122,8 @@ func start_reload() -> void:
 func tick(delta: float) -> void:
 	if _cooldown > 0.0:
 		_cooldown -= delta
+	if _action_timer > 0.0:
+		_action_timer -= delta
 	if not RangedConstants.RANGED_ENABLED:
 		return
 	var iid: StringName = _equipped_instance()
@@ -169,6 +179,7 @@ func _fire() -> void:
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
 	_cooldown = FIRE_COOLDOWN
+	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
 		_animator.request_action(_fire_anim_state(bp), 0.0)
 
@@ -244,6 +255,7 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 	_apply_cone_burn(burn)
 	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
+	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
 		_animator.request_action(_fire_anim_state(bp), 0.0)
 
@@ -350,6 +362,12 @@ func aim_hold_state() -> StringName:
 ## this to hold the gun-point pose while walking + fire the bullet-drop projectile path.
 func firearm_equipped() -> bool:
 	return _is_firearm(_equipped_blueprint())
+
+
+## True for a short window after a shot / reload — the PlayerController drops the held gun-aim pose while
+## this is set so the GUN_SHOOT / GUN_RELOAD one-shot plays on the arms instead of being overridden.
+func is_showing_action() -> bool:
+	return _action_timer > 0.0
 
 
 # ── Reload ───────────────────────────────────────────────────────────────────────────────────────

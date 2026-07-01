@@ -95,6 +95,12 @@ const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
 const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
 const CAMERA_COLLISION_MASK: int = 1 << 0   # spring-arm collides with the world/terrain layer (1)
 const CAMERA_COLLISION_MARGIN: float = 0.3  # keep the camera this far off the surface it would hit
+# Ranged zoom-aim (hold right mouse with a firearm/bow): pull the camera in over the shoulder and narrow
+# the FOV so the crosshair frames a tighter, steadier aim. Eased in/out with the existing zoom smoothing.
+const RANGED_AIM_DISTANCE: float = 3.2       # camera pull-in distance while zoom-aiming
+const CAMERA_FOV_AIM: float = 47.0           # narrowed FOV while zoom-aiming (≈ 0.72 × the resting 65°)
+# Eased per-second rate the upper-body AIM pitch (spine bend toward the look direction) blends in/out.
+const AIM_PITCH_BLEND_SPEED: float = 8.0
 # Sprint FOV kick: the camera FOV eases up by this much while sprinting for a sense of speed.
 const CAMERA_FOV_BASE: float = 65.0
 const CAMERA_FOV_SPRINT: float = 74.0
@@ -253,6 +259,9 @@ var _mantle_to: Vector3 = Vector3.ZERO
 # press so the SAME hold can't then also raise a block (released only when the button comes back up).
 var _rmb_prev: bool = false
 var _rmb_ate_block: bool = false
+# Ranged zoom-aim: holding right mouse with a ranged weapon pulls the camera in (over-the-shoulder) and
+# narrows the FOV instead of raising a block. Set each frame from the RMB state in the movement drive.
+var _aim_zoom_active: bool = false
 var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
 var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
 var _mouse_cooldown: float = 0.0
@@ -638,6 +647,10 @@ func _physics_process(delta: float) -> void:
 		# Spring-arm collision: never let the camera sit further back than the first wall/terrain between
 		# it and the player. Pull IN instantly (no clipping); ease back OUT toward the wanted zoom.
 		var safe_dist: float = _camera_collision_distance()
+		# Ranged zoom-aim pulls the camera no further back than RANGED_AIM_DISTANCE (collision can still pull
+		# it closer). Released → safe_dist returns to the normal zoom and the camera eases back out.
+		if _aim_zoom_active:
+			safe_dist = minf(safe_dist, RANGED_AIM_DISTANCE)
 		if safe_dist < camera.position.z:
 			camera.position.z = safe_dist
 		else:
@@ -759,6 +772,11 @@ func _physics_process(delta: float) -> void:
 	# not mid-swing. Polled each frame so it tracks the held button; the loop-clip is set/cleared only
 	# on the transition (see _set_blocking).
 	_set_blocking(rmb_down and not _rmb_ate_block and _can_block())
+	# Ranged zoom-aim: with a ranged weapon, right mouse pulls the camera in / narrows the FOV instead of
+	# blocking (_can_block already excludes ranged, so the two are mutually exclusive).
+	_aim_zoom_active = rmb_down and not _rmb_ate_block and _ranged_equipped() \
+		and _camera_mode == CameraMode.ORBIT and not _build_mode \
+		and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
 
 	# Hand the frame to the shared motor: it applies crouch (squash + speed), sprint (stamina-gated),
 	# crouch/wade/mount speed via the context knobs, gravity + jump, the roll, model rotation, and
@@ -863,6 +881,8 @@ func _physics_process(delta: float) -> void:
 	# Advance the active combat module on the grounded path: the melee FSM (charge + swing windows +
 	# hit scans) and the magic charge/cooldown. Both are cheap no-ops when not engaged.
 	if _melee != null:
+		# Feed the look pitch so a swing's hit-scan lands where the player is aiming (look down → strike low).
+		_melee.set_aim_pitch(_look_pitch())
 		_melee.tick(delta)
 	if _magic != null:
 		_magic.tick(delta)
@@ -991,7 +1011,8 @@ func _camera_collision_distance() -> float:
 func _update_sprint_fov(sprinting: bool, delta: float) -> void:
 	if _camera_mode != CameraMode.ORBIT:
 		return
-	var target_fov: float = CAMERA_FOV_SPRINT if sprinting else CAMERA_FOV_BASE
+	# Ranged zoom-aim narrows the FOV and takes priority over the sprint kick; otherwise sprint widens it.
+	var target_fov: float = CAMERA_FOV_AIM if _aim_zoom_active else (CAMERA_FOV_SPRINT if sprinting else CAMERA_FOV_BASE)
 	camera.fov = lerpf(camera.fov, target_fov, CAMERA_FOV_LERP * delta)
 
 
@@ -1405,6 +1426,7 @@ func _can_block() -> bool:
 		and _mounted_horse == null and _mounted_boat == null \
 		and not _swimming and not _fly_mode \
 		and not _any_spell_equipped() \
+		and not _ranged_equipped() \
 		and _animator != null \
 		and (_melee == null or not _melee.is_attacking()) \
 		and (_motor == null or not _motor.is_rolling())
@@ -1429,11 +1451,18 @@ func _set_blocking(on: bool) -> void:
 func _update_stance(delta: float) -> void:
 	if _stance == null or _animator == null:
 		return
+	# The held upper-body POSE: the shield block, the spell charge, or — while a firearm is out and not
+	# mid-shot/reload — the gun-point aim (Idle_Gun_Pointing), held on the arms while the legs walk. The
+	# firing / reload one-shot briefly suppresses the gun hold (is_showing_action) so it reads on the arms.
 	var want_clip: StringName = &""
 	if _blocking:
 		want_clip = HumanoidClipMap.BLOCK_IDLE
 	elif _magic != null and _magic.is_charging():
 		want_clip = HumanoidClipMap.SPELL_CHARGE
+	elif _ranged != null and _ranged.firearm_equipped() and not _ranged.is_showing_action() \
+			and _camera_mode == CameraMode.ORBIT and not _swimming and not _fly_mode \
+			and _mounted_horse == null and _mounted_boat == null:
+		want_clip = HumanoidClipMap.AIM_GUN
 	if want_clip != _stance_clip:
 		_stance_clip = want_clip
 		if want_clip != &"":
@@ -1442,14 +1471,39 @@ func _update_stance(delta: float) -> void:
 			_disengage_stance()
 	var target: float = 1.0 if _stance_clip != &"" else 0.0
 	_stance.influence = move_toward(_stance.influence, target, STANCE_BLEND_SPEED * delta)
-	if target == 0.0 and _stance.influence <= 0.001:
-		_stance.active = false
-	# Strafe lock: while the stance holds, keep the body facing the camera / aim direction so the
+	# Aim pitch: bend the spine toward the look direction so attacks/casts/shots go where the camera looks
+	# (all combat modes). Persistent while a firearm is out (aim posture); otherwise only during an actual
+	# swing / cast. Independent of the pose hold above, so melee (no hold) still aims up/down.
+	var aiming: bool = _combat_aiming()
+	_stance.aim_pitch = _look_pitch() if aiming else 0.0
+	_stance.aim_influence = move_toward(_stance.aim_influence, 1.0 if aiming else 0.0, AIM_PITCH_BLEND_SPEED * delta)
+	# The overlay must run while EITHER a pose hold or the aim pitch is in effect.
+	_stance.active = _stance.influence > 0.001 or _stance.aim_influence > 0.001
+	# Strafe lock: while the stance holds a pose, keep the body facing the camera / aim direction so the
 	# movement keys STRAFE (side-step) instead of turning the model toward travel — you keep facing where
 	# you aim, the standard aim-strafe feel. (Runs after the motor's own rotation, overriding it.)
 	# (While locked on a target the motor's AIM facing already points the body at it — don't override.)
 	if _stance_clip != &"" and _lock_target == null:
 		player_model.rotation.y = _camera_flat_yaw()
+
+
+## The camera look pitch (radians, + = up) used to aim the upper body / swings, or 0 outside the
+## over-the-shoulder orbit view (RTS / birds-eye don't express a look pitch to aim along).
+func _look_pitch() -> float:
+	return camera_arm.rotation.x if _camera_mode == CameraMode.ORBIT else 0.0
+
+
+## True when the upper body should bend toward the look pitch: on foot in orbit with a firearm out (a
+## persistent aim posture), or mid-swing / mid-cast (so that one attack aims where you look).
+func _combat_aiming() -> bool:
+	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
+			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
+		return false
+	if _ranged_equipped():
+		return true
+	if _magic != null and _magic.is_charging():
+		return true
+	return _melee != null and _melee.is_attacking()
 
 
 ## Captures the held pose for `clip_state` onto the stance overlay and turns on foot IK. Falls back to a

@@ -177,6 +177,14 @@ func set_animator(animator: HumanoidAnimator) -> void:
 	_animator = animator
 
 
+## The aim pitch (radians, + = up) fed each frame by PlayerController from the camera pitch, so a swing
+## lands where the player is looking (look down → strike low, look up → strike high). Consumed by the
+## hit-scan forward vector; 0 keeps the legacy flat-forward swing.
+var _aim_pitch: float = 0.0
+func set_aim_pitch(pitch: float) -> void:
+	_aim_pitch = pitch
+
+
 ## True while a swing owns the body — the controller roots movement during this.
 func is_attacking() -> bool:
 	return _state != AttackState.NONE
@@ -432,9 +440,12 @@ func _do_hit_scan() -> void:
 	var space: PhysicsDirectSpaceState3D = _body.get_world_3d().direct_space_state
 	if space == null:
 		return
-	# The model faces -Z at yaw 0, so its forward is (sin y, 0, cos y) — same convention the
-	# controller uses for the dodge-roll heading.
-	var fwd: Vector3 = Vector3(sin(_model.rotation.y), 0.0, cos(_model.rotation.y))
+	# The model faces -Z at yaw 0, so its forward is (sin y, 0, cos y) — same convention the controller
+	# uses for the dodge-roll heading. The aim pitch tilts it up/down (spherical forward, + = up) so the
+	# swing's capture volume follows where the player is looking.
+	var yaw: float = _model.rotation.y
+	var cp: float = cos(_aim_pitch)
+	var fwd: Vector3 = Vector3(sin(yaw) * cp, sin(_aim_pitch), cos(yaw) * cp)
 	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
 	params.shape = _sphere
 	params.collide_with_bodies = true
