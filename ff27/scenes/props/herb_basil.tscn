@@ -47,6 +47,7 @@ radius = 2.0
 [node name="HerbBasil" type="StaticBody3D"]
 script = ExtResource("2")
 flower_item_id = "basil"
+frond_bush = true
 harvest_min = 1
 harvest_max = 2
 respawn_seconds = 60.0

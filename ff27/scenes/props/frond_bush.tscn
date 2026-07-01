@@ -1,0 +1,68 @@
+[gd_scene load_steps=7 format=3 uid="uid://frond_bush_prop"]
+
+[ext_resource type="Shader" path="res://ff27/shaders/toon.gdshader" id="1"]
+[ext_resource type="Script" path="res://ff27/scripts/harvestable_flower.gd" id="2"]
+
+[sub_resource type="ShaderMaterial" id="frond_mat"]
+shader = ExtResource("1")
+shader_parameter/albedo_color = Color(0.24, 0.52, 0.22, 1)
+shader_parameter/shadow_threshold = 0.4
+shader_parameter/shadow_softness = 0.02
+shader_parameter/shadow_color = Color(0.6, 0.5, 0.7, 1)
+shader_parameter/rim_power = 3.0
+shader_parameter/rim_intensity = 0.3
+shader_parameter/rim_color = Color(1, 1, 1, 1)
+shader_parameter/use_vertex_color = false
+
+[sub_resource type="SphereMesh" id="crown_mesh"]
+radial_segments = 12
+rings = 6
+radius = 1.15
+height = 0.9
+
+[sub_resource type="BoxShape3D" id="col"]
+size = Vector3(1.8, 0.7, 1.8)
+
+[sub_resource type="SphereShape3D" id="interaction_sphere"]
+radius = 2.2
+
+[node name="FrondBush" type="StaticBody3D"]
+script = ExtResource("2")
+flower_item_id = "palm_fronds"
+frond_bush = true
+regrows = false
+respawn_seconds = 60.0
+
+[node name="Blossom" type="Node3D" parent="."]
+
+[node name="Crown" type="MeshInstance3D" parent="Blossom"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
+material_override = SubResource("frond_mat")
+mesh = SubResource("crown_mesh")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, 0)
+shape = SubResource("col")
+
+[node name="InteractionArea" type="Area3D" parent="."]
+collision_layer = 0
+collision_mask = 1
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="InteractionArea"]
+shape = SubResource("interaction_sphere")
+
+[node name="PromptLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+billboard = 1
+modulate = Color(0, 0.8, 0.6, 1)
+font_size = 20
+outline_size = 8
+
+[node name="MessageLabel" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.8, 0)
+billboard = 1
+modulate = Color(1, 1, 0.7, 1)
+font_size = 20
+outline_size = 8
+width = 300.0
+autowrap_mode = 2

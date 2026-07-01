@@ -100,6 +100,7 @@ const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
 ## Caches (static so the whole map shares one bounded pool, like RockMeshBuilder).
 static var _trunk_cache: Dictionary = {}      # variant -> ArrayMesh
 static var _trunk_tip: Dictionary = {}         # variant -> Vector3 (unit-space tip offset of the curved trunk)
+static var _trunk_bend: Dictionary = {}        # variant -> float (lower-third lean amount; drives felled-log roll)
 static var _head_cache: Dictionary = {}        # variant -> ArrayMesh
 static var _coconut_mesh: SphereMesh = null
 static var _trunk_material: ShaderMaterial = null
@@ -356,6 +357,20 @@ static func head_mesh(variant: int) -> ArrayMesh:
 	return _head_cache[key]
 
 
+## The lower-third lean amount (BEND_MIN..BEND_MAX) of a trunk variant — ensures the variant is built so
+## the stashed bend exists. Used by WorldHarvest to damp a curved felled trunk's roll.
+static func bend_for(variant: int) -> float:
+	var key: int = posmod(variant, TRUNK_VARIANT_COUNT)
+	if not _trunk_bend.has(key):
+		trunk_mesh(key)   # builds the variant → populates _trunk_bend[key]
+	return float(_trunk_bend.get(key, BEND_MIN))
+
+
+## The shared palm-trunk toon material (built once) — reused for felled-log segment meshes.
+static func trunk_material() -> ShaderMaterial:
+	return _trunk_mat()
+
+
 # ── trunk geometry ───────────────────────────────────────────────────────────
 
 ## One curved unit-height trunk: a swept ring along a sin^2 lean whose top tangent is vertical.
@@ -365,8 +380,10 @@ static func _build_trunk(variant: int) -> ArrayMesh:
 	var dir_ang: float = rng.randf() * TAU
 	var dir: Vector3 = Vector3(cos(dir_ang), 0.0, sin(dir_ang))
 	var bend: float = rng.randf_range(BEND_MIN, BEND_MAX)
-	# Stash the off-axis tip (unit space) so apply_growth can seat the head at the real top-centre.
+	# Stash the off-axis tip (unit space) so apply_growth can seat the head at the real top-centre, and the
+	# bend amount so a felled trunk's segments know how curved this palm was (curved ⇒ barely rolls).
 	_trunk_tip[posmod(variant, TRUNK_VARIANT_COUNT)] = Vector3(bend * dir.x, 1.0, bend * dir.z)
+	_trunk_bend[posmod(variant, TRUNK_VARIANT_COUNT)] = bend
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Precompute the ring levels (positions + smooth radial normals).

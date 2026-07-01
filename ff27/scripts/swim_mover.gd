@@ -19,6 +19,10 @@ extends Node3D
 @export var active_range: float = 170.0
 ## How quickly the host turns to face its travel direction (0..1 per frame-ish).
 @export var turn_rate: float = 2.0
+## Mutual separation: push the host away from another aquatic body closer than this, so schooling fish and
+## passing sharks don't clip through one another. Kinematic (no physics body) — a boid-style nudge.
+@export var separation_radius: float = 3.0
+@export var separation_speed: float = 2.5
 
 var _host: Node3D = null
 var _home: Vector3 = Vector3.ZERO
@@ -48,6 +52,7 @@ func _physics_process(delta: float) -> void:
 	var player: Node3D = MapContext.instance.player
 	if player != null and _host.global_position.distance_to(player.global_position) > active_range:
 		return   # off-screen freeze
+	_separate(delta)
 	if _idle > 0.0:
 		_idle -= delta
 		return
@@ -55,6 +60,27 @@ func _physics_process(delta: float) -> void:
 		_choose_target()
 		return
 	_step_toward(delta)
+
+
+## Pushes the host away from any other aquatic body within separation_radius, then re-clamps it into the
+## swim band so it never gets shoved out of the water or into the seabed. Runs only while active (the
+## early off-screen freeze above skips distant schools).
+func _separate(delta: float) -> void:
+	var push: Vector3 = Vector3.ZERO
+	for other: Node in get_tree().get_nodes_in_group(&"aquatic_body"):
+		if other == _host or not (other is Node3D):
+			continue
+		var to: Vector3 = _host.global_position - (other as Node3D).global_position
+		var d: float = to.length()
+		if d > 0.001 and d < separation_radius:
+			push += (to / d) * ((separation_radius - d) / separation_radius)
+	if push == Vector3.ZERO:
+		return
+	var p: Vector3 = _host.global_position + push * separation_speed * delta
+	var band: Vector2 = _swim_band(p.x, p.z)
+	if band.x < band.y:
+		p.y = clampf(p.y, band.x, band.y)
+	_host.global_position = p
 
 
 ## Picks a new 3D wander target within the home territory, at a valid swim depth for that spot.

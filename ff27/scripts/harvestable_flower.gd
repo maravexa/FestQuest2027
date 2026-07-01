@@ -23,6 +23,21 @@ extends Interactable
 ## the tree (before _ready).
 @export var decorative: bool = false
 
+## When true this is a FROND BUSH (a fern, or a felled palm's crown): both harvest paths — the [E] pick
+## AND a weapon chop — drop the FROND_ITEM crafting material (1–2) instead of a herb/flower. Palm fronds
+## are identical to fern fronds, so the same flag drives both.
+@export var frond_bush: bool = false
+## When false the plant does NOT regrow after harvesting — it's removed for good. Frond bushes spawned
+## from a felled palm's crown set this off (the tree is gone); the in-ground ferns leave it on so they
+## replenish like the other ground plants.
+@export var regrows: bool = true
+
+## The crafting material a frond bush yields on either harvest path.
+const FROND_ITEM: String = "palm_fronds"
+## Frond yield bounds — "1 or 2 per bush/frond", independent of the plant's growth size.
+const FROND_MIN: int = 1
+const FROND_MAX: int = 2
+
 ## The damageable physics layer (matches OverworldMelee / WorldHarvest) — joining it lets a weapon swing
 ## or spell CUT the plant down, not just an [E] pick.
 const DAMAGEABLE_LAYER: int = 3
@@ -97,14 +112,21 @@ func _harvest() -> void:
 	blossom_node.visible = false
 	prompt_label.visible = false
 
-	# The yield IS the plant's growth-unit count — exactly what the prompt previewed.
-	var amount: int = _harvest_units()
-	InventoryManager.add_item(flower_item_id, amount)
-	_flash_message("+%d %s" % [amount, _item_name()])
+	# A frond bush drops 1–2 palm fronds (a fixed craft-material yield); an ordinary plant drops its
+	# flower/herb, whose count IS the plant's growth-unit size (exactly what the prompt previewed).
+	var item_id: String = FROND_ITEM if frond_bush else flower_item_id
+	var amount: int = randi_range(FROND_MIN, FROND_MAX) if frond_bush else _harvest_units()
+	InventoryManager.add_item(item_id, amount)
+	_flash_message("+%d %s" % [amount, _display_name(item_id)])
 
 	interaction_started.emit(self)
 	_complete_interaction()
-	_start_regrow_timer()
+	# Frond bushes that don't regrow (a felled palm's crown) are removed once stripped; everything else
+	# replenishes after the cooldown.
+	if regrows:
+		_start_regrow_timer()
+	else:
+		queue_free()
 
 
 func _start_regrow_timer() -> void:
@@ -124,7 +146,10 @@ func _regrow() -> void:
 ## not an estimate, since the yield is the unit count. Public so VegetationGrowth can
 ## refresh the readout when a growth pass resizes this plant.
 func refresh_harvest_prompt() -> void:
-	prompt_text = "[E] Pick %s (+%d)" % [_item_name(), _harvest_units()]
+	if frond_bush:
+		prompt_text = "[E] Gather %s" % _display_name(FROND_ITEM)
+	else:
+		prompt_text = "[E] Pick %s (+%d)" % [_item_name(), _harvest_units()]
 	if prompt_label:
 		prompt_label.text = prompt_text
 
@@ -143,8 +168,13 @@ func _growth_mult() -> float:
 
 
 func _item_name() -> String:
-	var item: Dictionary = ItemDatabase.get_item(flower_item_id)
-	return item.get("name", "Flower")
+	return _display_name(flower_item_id)
+
+
+## Display name for any item id (falls back to a generic label).
+func _display_name(item_id: String) -> String:
+	var item: Dictionary = ItemDatabase.get_item(item_id)
+	return item.get("name", "Fronds" if item_id == FROND_ITEM else "Flower")
 
 
 func _flash_message(text: String) -> void:

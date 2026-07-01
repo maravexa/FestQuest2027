@@ -1006,6 +1006,9 @@ func _physics_process(delta: float) -> void:
 	var pre_fall_vy: float = velocity.y
 	var pre_on_floor: bool = is_on_floor()
 	_motor.step(move_dir, want_sprint, want_crouch, jump_pressed, delta)
+	# Shove any felled-log rigid body we walked into (the motor just ran move_and_slide, so the slide
+	# collisions are current) — a downed trunk slides when pushed instead of being an immovable wall.
+	_push_felled_logs(move_dir)
 	# Sprint FOV kick (orbit only), and the hard-landing recovery clip.
 	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
 	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
@@ -1686,8 +1689,18 @@ func _update_stance(delta: float) -> void:
 	# Aim pitch: bend the spine toward the look direction so attacks/casts/shots go where the camera looks
 	# (all combat modes). Persistent while a firearm is out (aim posture); otherwise only during an actual
 	# swing / cast. Independent of the pose hold above, so melee (no hold) still aims up/down.
+	# FIREARM FIX: the Idle_Gun_Pointing pose aims the gun DOWN at the floor and reads INVERTED (look down →
+	# gun rises to the horizon, look up → gun swings back through the legs). Melee/magic aim the same spine
+	# the correct way, so the correction is scoped to firearms only: negate the look pitch (so up = up) and
+	# add a level offset that lifts the resting aim from the floor to the horizon. AIM_PITCH_FIREARM_OFFSET
+	# is the pose's downward rest angle — tune it in-engine so an idle aim sits on the horizon.
 	var aiming: bool = _combat_aiming()
-	_stance.aim_pitch = _look_pitch() if aiming else 0.0
+	if not aiming:
+		_stance.aim_pitch = 0.0
+	elif _aiming_firearm():
+		_stance.aim_pitch = -_look_pitch() - AIM_PITCH_FIREARM_OFFSET
+	else:
+		_stance.aim_pitch = _look_pitch()
 	_stance.aim_influence = move_toward(_stance.aim_influence, 1.0 if aiming else 0.0, AIM_PITCH_BLEND_SPEED * delta)
 	# The overlay must run while EITHER a pose hold or the aim pitch is in effect.
 	_stance.active = _stance.influence > 0.001 or _stance.aim_influence > 0.001
@@ -1699,10 +1712,22 @@ func _update_stance(delta: float) -> void:
 		player_model.rotation.y = _camera_flat_yaw()
 
 
+## Downward rest angle of the Idle_Gun_Pointing pose (radians): the firearm aim is lifted by this so an idle
+## aim points at the horizon, not the floor. Tune in-engine (a bigger value lifts the resting muzzle higher).
+const AIM_PITCH_FIREARM_OFFSET: float = 0.96   # ≈ 55°
+
+
 ## The camera look pitch (radians, + = up) used to aim the upper body / swings, or 0 outside the
 ## over-the-shoulder orbit view (RTS / birds-eye don't express a look pitch to aim along).
 func _look_pitch() -> float:
 	return camera_arm.rotation.x if _camera_mode == CameraMode.ORBIT else 0.0
+
+
+## True while a firearm is the weapon being aimed (either hand). Scopes the gun-specific aim-pitch fix so
+## melee / magic / bow aiming is left untouched.
+func _aiming_firearm() -> bool:
+	return (_hand_right.is_ranged() and _hand_right.ranged.firearm_equipped()) \
+			or (_hand_left.is_ranged() and _hand_left.ranged.firearm_equipped())
 
 
 ## True when the upper body should bend toward the look pitch: on foot in orbit with a firearm out (a
@@ -1771,6 +1796,37 @@ func aim_crosshair_secondary() -> int:
 func _crosshair_active() -> bool:
 	return _input_enabled and not _build_mode and _camera_mode == CameraMode.ORBIT \
 		and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
+
+
+## The equipped ranged module driving the crosshair (right hand first, then the off hand), or null.
+func _active_ranged() -> OverworldRanged:
+	if _hand_right.is_ranged():
+		return _hand_right.ranged
+	if _hand_left.is_ranged():
+		return _hand_left.ranged
+	return null
+
+
+## Reload progress 0..1 for the crosshair's donut (0 when no ranged weapon / not reloading). HUD polls this.
+func aim_reload_progress() -> float:
+	if not _crosshair_active():
+		return 0.0
+	var r: OverworldRanged = _active_ranged()
+	return r.reload_progress() if r != null else 0.0
+
+
+## True while the equipped ranged weapon is mid-reload (gates the crosshair donut). HUD polls this.
+func aim_is_reloading() -> bool:
+	if not _crosshair_active():
+		return false
+	var r: OverworldRanged = _active_ranged()
+	return r != null and r.is_reloading()
+
+
+## Returns true once after a dry fire / misfire (then clears it) — HUD polls this to pulse the red-X.
+func consume_aim_dry_fire() -> bool:
+	var r: OverworldRanged = _active_ranged()
+	return r != null and r.consume_dry_fire()
 
 
 ## The equipped-weapon / ammo readout for the HUD's bottom-left weapon bar (OverworldHUD polls this).
@@ -2458,3 +2514,31 @@ func set_build_mode_active(enabled: bool) -> void:
 	if not enabled and _fly_mode:
 		_fly_mode = false
 		floor_snap_length = FLOOR_SNAP_LENGTH
+
+
+## Continuous force applied (in the walk direction) to a felled-log rigid body the player is pressing
+## into. Self-limiting: the force only acts while actually touching the log, so the log never travels
+## faster than the player walking behind it — the exact magnitude just needs to overcome inertia + damping.
+const LOG_PUSH_FORCE: float = 220.0
+
+
+## After the motor's move_and_slide, shove any felled-log RigidBody3D the player is walking into so a downed
+## trunk slides when pushed rather than acting as an immovable wall. Driven by the movement INTENT
+## (`move_dir`, world-space) — not the post-slide velocity, which a head-on block would have zeroed — and
+## only pushes a log the player is actually heading toward (horizontal only, so we never launch it skyward).
+func _push_felled_logs(move_dir: Vector3) -> void:
+	var wish: Vector3 = Vector3(move_dir.x, 0.0, move_dir.z)
+	if wish.length_squared() < 0.0001:
+		return
+	wish = wish.normalized()
+	for i: int in get_slide_collision_count():
+		var c: KinematicCollision3D = get_slide_collision(i)
+		var col: Object = c.get_collider()
+		if col is RigidBody3D and (col as Node).is_in_group(WorldHarvest.PUSHABLE_LOG_GROUP):
+			var into: Vector3 = -c.get_normal()
+			into.y = 0.0
+			if into.length_squared() < 0.0001 or wish.dot(into.normalized()) <= 0.0:
+				continue
+			var log_body: RigidBody3D = col as RigidBody3D
+			log_body.sleeping = false   # a continuous force alone won't wake a sleeping body
+			log_body.apply_central_force(wish * LOG_PUSH_FORCE)

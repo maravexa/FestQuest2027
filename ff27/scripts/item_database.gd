@@ -154,6 +154,15 @@ const ITEMS: Dictionary = {
 		"stackable": true,
 		"max_stack": 99
 	},
+	"palm_fronds": {
+		"name": "Palm Fronds",
+		"category": Category.MATERIAL,
+		"rarity": Rarity.COMMON,
+		"description": "Broad, fibrous fronds stripped from a fern or a palm's crown. Woven for thatch, matting and cordage.",
+		"value": 3,
+		"stackable": true,
+		"max_stack": 99
+	},
 	"dried_herbs": {
 		"name": "Dried Herbs",
 		"category": Category.HERB,
