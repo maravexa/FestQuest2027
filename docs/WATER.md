@@ -40,9 +40,21 @@ stepping cell-by-cell. Skipped entirely in `island_mode` (the OceanRenderer owns
 ## The data contract — `WaterConfig`
 `ff27/types/water_config.gd`. One per map. `mode` (LAKE flat / OCEAN waves), `sea_level`, the render
 plane size/tessellation, the depth-tint ramp (shallow/mid/deep + foam, `shallow_depth`/`deep_depth`),
-the wave params (amplitude/length/speed), and the rogue params. A map builds one (see
-`IslandMap._build_water_config`), installs it on `OceanState.set_active()` so the swim/boat surface
-matches, adds an `OceanRenderer` with it, and `OceanState.clear()`s on exit.
+the **murk ramp** (`murk_depth` — the depth by which opacity reaches ~full, usually shallower than
+`deep_depth`, so shallows stay clear while the deep ocean turns murky/dark and hides the seabed at
+range), the **animated shore foam** (`foam_band` width + `foam_scale`/`foam_scroll_speed` for the
+texture-free churn that covers water/shore gaps), the wave params (amplitude/length/speed), and the
+rogue params. A map builds one (see `IslandMap._build_water_config`), installs it on
+`OceanState.set_active()` so the swim/boat surface matches, adds an `OceanRenderer` with it, and
+`OceanState.clear()`s on exit.
+
+## Quality tiers — `VideoSettings.water_quality` (Low / Mid / High)
+Pause → Video → **Water Quality**. `OceanRenderer` reads the tier: it scales the plane subdivision
+(`QUALITY_SUBDIV_MULT`) and pushes a `quality` uniform the shader uses to gate tiered FX, re-applying
+live on change. **Low** = the tuned 1-draw-call plane + cheap fragment FX only (foam churn, depth murk).
+**Mid+** adds the Y2K sun-sparkle glints (and reserves a planar-reflection / ripple pass — plumbed via
+the tier, still to be wired + Measure-Scene-Costs-gated in-editor). **High** reserves foam-spray
+particles. Fragment-only FX never touch the vertex wave sum (which must mirror `WaterWaves`).
 
 ## The clock — `OceanState` (autoload)
 `ff27/scripts/ocean_state.gd`. Owns the wave clock `time` and the rogue scheduler, holds the one active
@@ -56,15 +68,39 @@ at bow/stern/port/starboard to **pitch and roll** onto the swell (`Boat._ride_su
 navigability checks (`PlayerController._navigable`, plant rooting) read the STILL `base_level_at()` so a
 wave trough never falsely beaches a boat or wobbles plant placement.
 
+The **swimmer** is a special case: its swim/wade **classification** (`_evaluate_water`) reads the STILL
+line, and `_process_swim` **clamps the body centre** at the still line (`_clamp_swim_y`, mirroring
+`shark_creature._clamp_y`). Otherwise a crest/rogue could float the player above open water and flip them
+into walk/sprint movement — the old "skate on the surface" bug. The bob target still uses the displaced
+surface, so the visual bob is intact; the clamp only caps the crest.
+
 ## Tuning knobs
 - Ocean look/feel: the `WaterConfig` fields (per map). The island's are in `IslandMap._build_water_config`.
+- Murkiness: `WaterConfig.murk_depth` + a high `color_deep` alpha. Shore foam: `foam_band` (ring width) +
+  `foam_scale`/`foam_scroll_speed` (churn). Wave calm: the shared `WaterWaves` tables (`LEN/AMP/SPD_MULT`)
+  **must be mirrored in `ocean.gdshader::vertex()`** + the per-map `wave_*` fields.
 - Inland shoreline softness: `TerrainGenProfile.shore_fade_depth` (moddable, global).
 - Plane reach vs. fog: `WaterConfig.plane_extent` — size it so the plane edge sits deep in the map's fog.
 
+## The "waves speed up when I sprint" note (analysis)
+Not a bug in the clock. `OceanState.time += delta` is pure wall-time with **no velocity coupling**. The
+apparent speed-up is a **traversal / Doppler** effect — a faster hull crosses the world-space wave field
+quicker and meets crests at a higher rate. The longer/calmer swells (A3) and a moderate `BOAT_SPRINT_MULT`
++ slower `Boat._ride_surface` tilt ease (A4) keep it reading gentle rather than choppy.
+
+## Visual-technique menu & boat-combat roadmap
+The tiered "Y2K ocean" technique options (toon bands → scrolling normals → planar reflection → SSR-out)
+with per-technique perf tradeoffs, and the pirate-ship-wars boat-combat roadmap (ship HP → cannons →
+boarding → naval AI, built on the existing `Boat`/`ShipBlueprint`/`ShipRegistry` foundation), live in the
+approved plan file for this work. Reflection (Mid) and foam-spray particles (High) are the outstanding
+tier features — plumbed via `water_quality` but pending in-editor wiring + a Measure Scene Costs pass.
+
 ## Known follow-ups
+- Wire the reserved **planar reflection** (Mid) and **foam-spray particles** (High) into `OceanRenderer`
+  behind the `quality` tier, and record the draw-call / GPU-ms cost of the reflection pass.
 - Exposing the ocean `WaterConfig` knobs in the Map Maker UI / `IslandGenConfig` token (today they're set
   in code in `IslandMap`). The data seam (`WaterConfig`) is in place; only the editor wiring is pending.
 - The finite festival map's single `WorldBuilder._build_water` mesh is unchanged (only the Bog floods,
-  coarse) — it can adopt the same alpha-feather if more festival water is added.
+  coarse) — it can adopt the same alpha-feather / animated foam if more festival water is added.
 - `OceanState.time` advances in real time even while the overworld is paused behind CyberGIRL (the
   autoload isn't under the paused layer), so the swell phase steps once on resume — cosmetic.
