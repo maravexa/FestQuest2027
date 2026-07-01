@@ -341,7 +341,7 @@ static func _set_cast_shadow_recursive(node: Node, mode: int) -> void:
 	# Nodes flagged keep_shadow (palm fronds) opt OUT of the OFF walk, so they still cast once the sun shadow
 	# is enabled even in the cheap "object shadows off" mode — a bounded set of targeted shadow casters.
 	if node is GeometryInstance3D and not (mode == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and node.has_meta(&"keep_shadow")):
-		(node as GeometryInstance3D).cast_shadow = mode
+		(node as GeometryInstance3D).cast_shadow = mode as GeometryInstance3D.ShadowCastingSetting
 	for child: Node in node.get_children():
 		_set_cast_shadow_recursive(child, mode)
 

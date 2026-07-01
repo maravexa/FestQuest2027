@@ -1011,17 +1011,17 @@ func _setup_dormant_buffer() -> void:
 	_veg_adapter = null
 	if not VegetationBufferConfig.any_buffered():
 		return
-	var profile: VegetationProfile = load("res://ff27/data/vegetation/vegetation_profile_quality.tres") as VegetationProfile
-	if profile == null:
-		profile = VegetationProfile.new()
-	_veg_pool = VegetationMultiMeshPool.new(VegetationTintChannel.new(), profile.spatial_cell_size)
+	var veg_profile: VegetationProfile = load("res://ff27/data/vegetation/vegetation_profile_quality.tres") as VegetationProfile
+	if veg_profile == null:
+		veg_profile = VegetationProfile.new()
+	_veg_pool = VegetationMultiMeshPool.new(VegetationTintChannel.new(), veg_profile.spatial_cell_size)
 	_veg_pool.name = "DormantVegPool"
 	add_child(_veg_pool)
 	_veg_adapter = VegetationSpeciesAdapter.new()
 	_veg_promo = VegetationPromotionManager.new()
 	_veg_promo.name = "VegPromotionMgr"
 	add_child(_veg_promo)
-	_veg_promo.configure(_veg_pool, _veg_adapter, profile)
+	_veg_promo.configure(_veg_pool, _veg_adapter, veg_profile)
 	_veg_promo.observer_group = &"player"  # self-drives update_active_set + growth clock once in-tree
 	_veg_promo.instance_modified.connect(_on_buffered_instance_modified)
 
