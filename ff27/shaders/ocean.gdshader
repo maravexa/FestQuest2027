@@ -44,7 +44,14 @@ uniform vec2 rogue_center = vec2(0.0);
 uniform float rogue_amp = 0.0;
 uniform float rogue_radius = 70.0;
 
+// Animated shore foam: a procedural (texture-free) churn hugging the waterline over the foam_band, so
+// the foam moves instead of sitting as a flat rim — hides the small water/shore gaps. foam_scale is the
+// pattern's spatial frequency; foam_scroll is how fast it churns (driven off the wave clock).
+uniform float foam_scale = 0.25;
+uniform float foam_scroll = 0.6;
+
 varying float v_depth;
+varying vec2 v_world_xz;
 
 float sample_depth(vec2 world_xz) {
 	vec2 uv = (world_xz - region_center) / region_size + 0.5;
@@ -57,10 +64,18 @@ float swell(vec2 p, vec2 dir, float len, float amp, float t) {
 	return amp * sin((dir.x * p.x + dir.y * p.y) * k + t);
 }
 
+// Cheap texture-free foam churn: two crossed scrolling sine lobes remapped to a soft 0..1 blotchy field.
+float foam_churn(vec2 p, float t) {
+	float a = sin(p.x * foam_scale + t) * cos(p.y * foam_scale * 1.3 - t * 0.8);
+	float b = sin((p.x + p.y) * foam_scale * 0.6 - t * 1.3);
+	return clamp(0.5 + 0.35 * a + 0.25 * b, 0.0, 1.0);
+}
+
 void vertex() {
 	vec3 world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float d = sample_depth(world.xz);
 	v_depth = d;
+	v_world_xz = world.xz;
 
 	float df = clamp((d - shallow_depth) / max(deep_depth - shallow_depth, 0.001), 0.0, 1.0);
 	float len_factor = mix(1.0, deep_len_mult, df);
@@ -98,9 +113,15 @@ void fragment() {
 	// keep their clear tint alpha, the deeps go near-opaque so the seabed vanishes at range.
 	float t_murk = clamp((d - shallow_depth) / max(murk_depth - shallow_depth, 0.001), 0.0, 1.0);
 	float opacity = mix(col_shallow.a, col_deep.a, t_murk);
-	// Foam tint + alpha fade-in across the foam band, so the water dissolves into the shore (no hard rim).
+	// Animated shore foam over the foam_band nearest the waterline. A solid core right at the line hides
+	// any water/shore gap; churning blotches ride outward from it. The foam carries its OWN alpha so it
+	// stays opaque at the shore even as the water body's alpha fades in.
+	float shore = 1.0 - clamp(d / foam_band, 0.0, 1.0);            // 1 at waterline → 0 by foam_band depth
+	float core = 1.0 - clamp(d / (foam_band * 0.35), 0.0, 1.0);    // near-solid strip right at the line
+	float foam = max(core, smoothstep(0.35, 0.85, foam_churn(v_world_xz, wave_time * foam_scroll)) * shore);
+	col.rgb = mix(col.rgb, col_foam.rgb, foam);
+	// Alpha fade-in across the foam band, so the open water still dissolves into the dry shore (no hard rim).
 	float edge = clamp(d / foam_band, 0.0, 1.0);
-	col.rgb = mix(col_foam.rgb, col.rgb, edge);
 	ALBEDO = col.rgb;
-	ALPHA = opacity * edge;
+	ALPHA = max(opacity * edge, foam * col_foam.a);
 }

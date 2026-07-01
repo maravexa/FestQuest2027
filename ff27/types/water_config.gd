@@ -55,8 +55,13 @@ enum Mode { LAKE, OCEAN }
 ## shallows stay clear and readable but the deep water turns murky and hides the seabed at range. Pair
 ## with a high color_deep alpha (≈1.0) for the "murky deep ocean" look.
 @export var murk_depth: float = 16.0
-## Depth band over which the foam tint + the alpha fade in from the dry shore (kills a hard water rim).
+## Depth band over which the foam + the alpha fade in from the dry shore (kills a hard water rim). Wider
+## = a broader foam ring that more reliably covers small water/shore gaps.
 @export var foam_band: float = 1.2
+## Spatial frequency of the animated shore-foam churn pattern (higher = smaller foam blotches).
+@export var foam_scale: float = 0.25
+## How fast the shore foam churns (multiplies the wave clock; 0 = a static foam band).
+@export var foam_scroll_speed: float = 0.6
 
 @export_group("Waves (OCEAN mode)")
 ## Base (deep-water) wave amplitude — the vertical half-range of the swell, scaled down toward shore.

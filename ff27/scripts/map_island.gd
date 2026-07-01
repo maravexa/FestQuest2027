@@ -104,7 +104,10 @@ func _build_water_config() -> WaterConfig:
 	# Murk saturates well before "deep tint" so the shallows read clear but the mid/deep water goes
 	# dark and murky — you can no longer see the seabed far out.
 	cfg.murk_depth = 14.0
-	cfg.foam_band = 1.2
+	# A wider foam ring + churn so the animated seafoam reliably hides the odd water/shore gap.
+	cfg.foam_band = 2.6
+	cfg.foam_scale = 0.28
+	cfg.foam_scroll_speed = 0.6
 	# Big, slow, long deep-ocean swells (calm near shore): amplitude + wavelength grow and the clock
 	# slows with depth, so the deeps roll rather than chop (no boat jitter). See WaterWaves / ocean.gdshader.
 	cfg.wave_amplitude = 1.1
