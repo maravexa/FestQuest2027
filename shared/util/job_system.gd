@@ -194,30 +194,30 @@ func pump(budget_ms: float = FINALIZE_BUDGET_MS) -> void:
 
 func _drain(lane: int, budget_ms: float) -> void:
 	_mutex.lock()
-	var ready: Array[Dictionary]
+	var pending: Array[Dictionary]
 	if lane == int(Lane.STREAMING):
-		ready = _stream_results
+		pending = _stream_results
 		_stream_results = []
 	else:
-		ready = _mini_results
+		pending = _mini_results
 		_mini_results = []
 	_mutex.unlock()
-	if ready.is_empty():
+	if pending.is_empty():
 		return
-	ready.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+	pending.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return float(a["sort_key"]) < float(b["sort_key"]))
 	var start: int = Time.get_ticks_usec()
 	var i: int = 0
-	while i < ready.size():
-		var r: Dictionary = ready[i]
+	while i < pending.size():
+		var r: Dictionary = pending[i]
 		i += 1
 		var cb: Callable = r["on_done"]
 		if cb.is_valid():
 			cb.call(r["result"])
 		if float(Time.get_ticks_usec() - start) / 1000.0 >= budget_ms:
 			break
-	if i < ready.size():
-		var leftover: Array[Dictionary] = ready.slice(i)
+	if i < pending.size():
+		var leftover: Array[Dictionary] = pending.slice(i)
 		_mutex.lock()
 		if lane == int(Lane.STREAMING):
 			_stream_results.append_array(leftover)

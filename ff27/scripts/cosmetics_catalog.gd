@@ -387,38 +387,38 @@ static func default_for(id: StringName) -> Dictionary:
 ## against the catalogue, clamps colour indices into range, and canonicalises each axis's custom hex
 ## override (to "#rrggbb" or "" when absent/invalid). Body-shape axes default to NEUTRAL and clamp into
 ## [0, 1] (so older saves with no body keys read as androgynous). Always returns all keys.
-static func normalize(cos: Dictionary) -> Dictionary:
+static func normalize(cosm: Dictionary) -> Dictionary:
 	var out: Dictionary = {
-		"hair": _valid_id(HAIR, cos.get("hair", &"short"), &"none"),
-		"hair_color": clampi(int(cos.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
-		"hair_color_hex": _valid_hex(cos.get("hair_color_hex", "")),
-		"brows": _valid_id(BROWS, cos.get("brows", &"default"), &"default"),
+		"hair": _valid_id(HAIR, cosm.get("hair", &"short"), &"none"),
+		"hair_color": clampi(int(cosm.get("hair_color", 0)), 0, HAIR_COLORS.size() - 1),
+		"hair_color_hex": _valid_hex(cosm.get("hair_color_hex", "")),
+		"brows": _valid_id(BROWS, cosm.get("brows", &"default"), &"default"),
 		# Eyebrow colour: own index into HAIR_COLORS (+ hex override), decoupled from hair_color.
-		"brow_color": clampi(int(cos.get("brow_color", BROW_COLOR_DEFAULT)), 0, HAIR_COLORS.size() - 1),
-		"brow_color_hex": _valid_hex(cos.get("brow_color_hex", "")),
-		"eye_color": clampi(int(cos.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
-		"eye_color_hex": _valid_hex(cos.get("eye_color_hex", "")),
-		"eye_style": _valid_id(EYE_STYLES, cos.get("eye_style", &"human"), &"human"),
-		"skin": clampi(int(cos.get("skin", 0)), 0, SKIN_TONES.size() - 1),
-		"skin_hex": _valid_hex(cos.get("skin_hex", "")),
+		"brow_color": clampi(int(cosm.get("brow_color", BROW_COLOR_DEFAULT)), 0, HAIR_COLORS.size() - 1),
+		"brow_color_hex": _valid_hex(cosm.get("brow_color_hex", "")),
+		"eye_color": clampi(int(cosm.get("eye_color", 0)), 0, EYE_COLORS.size() - 1),
+		"eye_color_hex": _valid_hex(cosm.get("eye_color_hex", "")),
+		"eye_style": _valid_id(EYE_STYLES, cosm.get("eye_style", &"human"), &"human"),
+		"skin": clampi(int(cosm.get("skin", 0)), 0, SKIN_TONES.size() - 1),
+		"skin_hex": _valid_hex(cosm.get("skin_hex", "")),
 		# Lips: a style (Nude = no lipstick) + a lipstick colour index (+ hex override).
-		"lip_style": _valid_id(LIP_STYLES, cos.get("lip_style", &"nude"), &"nude"),
-		"lip_color": clampi(int(cos.get("lip_color", 0)), 0, LIPSTICK_COLORS.size() - 1),
-		"lip_color_hex": _valid_hex(cos.get("lip_color_hex", "")),
+		"lip_style": _valid_id(LIP_STYLES, cosm.get("lip_style", &"nude"), &"nude"),
+		"lip_color": clampi(int(cosm.get("lip_color", 0)), 0, LIPSTICK_COLORS.size() - 1),
+		"lip_color_hex": _valid_hex(cosm.get("lip_color_hex", "")),
 	}
 	# All body-shape keys (master / regions / comp / skeletal): default neutral, clamp to [0,1]. Older saves
 	# with only body_shoulders/chest/hips read the rest as neutral, so they migrate untouched.
 	for key: String in ALL_BODY_KEYS:
-		out[key] = clampf(float(cos.get(key, BODY_NEUTRAL)), 0.0, 1.0)
+		out[key] = clampf(float(cosm.get(key, BODY_NEUTRAL)), 0.0, 1.0)
 	for key: String in ADDITIVE_BODY_KEYS:
-		out[key] = clampf(float(cos.get(key, 0.0)), 0.0, 1.0)
+		out[key] = clampf(float(cosm.get(key, 0.0)), 0.0, 1.0)
 	# Migrate the pre-split single "Limb Length": a save carrying body_limb but not the new split keys seeds
 	# both arm + leg from it. New saves carry body_arm/body_leg directly, so this is a no-op for them.
-	if cos.has("body_limb"):
-		var limb: float = clampf(float(cos.get("body_limb", BODY_NEUTRAL)), 0.0, 1.0)
-		if not cos.has("body_arm"):
+	if cosm.has("body_limb"):
+		var limb: float = clampf(float(cosm.get("body_limb", BODY_NEUTRAL)), 0.0, 1.0)
+		if not cosm.has("body_arm"):
 			out["body_arm"] = limb
-		if not cos.has("body_leg"):
+		if not cosm.has("body_leg"):
 			out["body_leg"] = limb
 	return out
 
@@ -456,27 +456,27 @@ static func skin_tone(i: int) -> Color:
 ## The EFFECTIVE colour for an axis, given a (normalised) cosmetics dict: the custom hex override when
 ## one is set, else the palette preset at the stored index. PlayerAvatar.apply_cosmetics resolves the
 ## tint through these so the live player and every preview honour a picked colour exactly.
-static func effective_hair_color(cos: Dictionary) -> Color:
-	return _effective_color(HAIR_COLORS, int(cos.get("hair_color", 0)), str(cos.get("hair_color_hex", "")))
+static func effective_hair_color(cosm: Dictionary) -> Color:
+	return _effective_color(HAIR_COLORS, int(cosm.get("hair_color", 0)), str(cosm.get("hair_color_hex", "")))
 
 
 ## Eyebrow colour — its OWN axis (not anchored to hair). Reuses the HAIR_COLORS palette (the natural brow
 ## range) with an independent index + hex override, so brows can be coloured separately from the hairstyle.
-static func effective_brow_color(cos: Dictionary) -> Color:
-	return _effective_color(HAIR_COLORS, int(cos.get("brow_color", BROW_COLOR_DEFAULT)), str(cos.get("brow_color_hex", "")))
+static func effective_brow_color(cosm: Dictionary) -> Color:
+	return _effective_color(HAIR_COLORS, int(cosm.get("brow_color", BROW_COLOR_DEFAULT)), str(cosm.get("brow_color_hex", "")))
 
 
-static func effective_eye_color(cos: Dictionary) -> Color:
-	return _effective_color(EYE_COLORS, int(cos.get("eye_color", 0)), str(cos.get("eye_color_hex", "")))
+static func effective_eye_color(cosm: Dictionary) -> Color:
+	return _effective_color(EYE_COLORS, int(cosm.get("eye_color", 0)), str(cosm.get("eye_color_hex", "")))
 
 
-static func effective_skin_color(cos: Dictionary) -> Color:
-	return _effective_color(SKIN_TONES, int(cos.get("skin", 0)), str(cos.get("skin_hex", "")))
+static func effective_skin_color(cosm: Dictionary) -> Color:
+	return _effective_color(SKIN_TONES, int(cosm.get("skin", 0)), str(cosm.get("skin_hex", "")))
 
 
 ## The effective lipstick colour (preset index or hex override) for the lip overlay tint.
-static func effective_lip_color(cos: Dictionary) -> Color:
-	return _effective_color(LIPSTICK_COLORS, int(cos.get("lip_color", 0)), str(cos.get("lip_color_hex", "")))
+static func effective_lip_color(cosm: Dictionary) -> Color:
+	return _effective_color(LIPSTICK_COLORS, int(cosm.get("lip_color", 0)), str(cosm.get("lip_color_hex", "")))
 
 
 ## The body-shape dict in region keys (`shoulders`/`chest`/`hips`), mapped from the stored `body_*`
@@ -484,10 +484,10 @@ static func effective_lip_color(cos: Dictionary) -> Color:
 ## migration, PlayerAvatar passes the whole cosmetics dict to HumanoidBodyShape, which routes the `body_*`
 ## keys through BodyShapeCompat to morph channels itself (see plugin_api/character/). Kept for any tool that
 ## still wants the region view; the keys are unchanged so it round-trips.
-static func body_shape(cos: Dictionary) -> Dictionary:
+static func body_shape(cosm: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for axis: Dictionary in BODY_AXES:
-		out[axis["region"]] = clampf(float(cos.get(axis["key"], BODY_NEUTRAL)), 0.0, 1.0)
+		out[axis["region"]] = clampf(float(cosm.get(axis["key"], BODY_NEUTRAL)), 0.0, 1.0)
 	return out
 
 

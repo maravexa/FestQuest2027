@@ -311,18 +311,18 @@ func _grow(bucket: Dictionary) -> void:
 
 ## Per-instance transform jitter from the species variety fields, anchored at the CELL-LOCAL `local_pos`.
 func _jittered_transform(species: VegetationSpecies, local_pos: Vector3, rng: RandomNumberGenerator) -> Transform3D:
-	var basis: Basis = Basis()
+	var xform_basis: Basis = Basis()
 	if species.rotation_y_random:
-		basis = basis.rotated(Vector3.UP, rng.randf() * TAU)
+		xform_basis = xform_basis.rotated(Vector3.UP, rng.randf() * TAU)
 	if species.tilt_max_deg > 0.0:
 		var axis: Vector3 = Vector3(rng.randf() * 2.0 - 1.0, 0.0, rng.randf() * 2.0 - 1.0)
 		if axis.length() > 0.001:
-			basis = Basis(axis.normalized(), deg_to_rad(rng.randf() * species.tilt_max_deg)) * basis
+			xform_basis = Basis(axis.normalized(), deg_to_rad(rng.randf() * species.tilt_max_deg)) * xform_basis
 	var s: float = species.base_scale
 	if species.scale_jitter > 0.0:
 		s *= 1.0 + rng.randf_range(-species.scale_jitter, species.scale_jitter)
-	basis = basis.scaled(Vector3(s, s, s))
-	return Transform3D(basis, local_pos)
+	xform_basis = xform_basis.scaled(Vector3(s, s, s))
+	return Transform3D(xform_basis, local_pos)
 
 
 ## Squared distance from point `p` to the closest point on `aabb`.

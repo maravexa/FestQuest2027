@@ -59,6 +59,6 @@ func _add_shop_counter() -> void:
 	mat.set_shader_parameter("use_vertex_color", false)
 	counter.material_override = mat
 
-	var mesh_root: Node3D = get_node_or_null("MeshRoot")
-	if mesh_root:
-		mesh_root.add_child(counter)
+	var counter_parent: Node3D = get_node_or_null("MeshRoot")
+	if counter_parent:
+		counter_parent.add_child(counter)

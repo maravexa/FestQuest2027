@@ -651,7 +651,7 @@ static func _slope_design(seed_value: int, x: float, z: float) -> float:
 
 ## Moisture at (x, z), 0 (arid) … 1 (soaked): a windward/leeward gradient (the trade winds arrive from
 ## BIO_WIND_FROM, so that side is wet and the rain-shadowed far side is dry) plus local noise variation.
-static func _moisture(seed_value: int, x: float, z: float) -> float:
+static func _moisture(_seed_value: int, x: float, z: float) -> float:
 	var pos: Vector2 = Vector2(x, z)
 	var windward: float = 0.0
 	if pos.length() > 1.0:

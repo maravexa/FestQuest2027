@@ -19,7 +19,7 @@ const PROMPT_AMBER: Color = Color("#FFD24A")
 
 var _panel: PanelContainer = null
 var _output: RichTextLabel = null
-var _input: LineEdit = null
+var _cmd_line: LineEdit = null
 var _open: bool = false
 var _sliding: bool = false
 var _height: float = 0.0
@@ -84,14 +84,14 @@ func _build_ui() -> void:
 	prompt.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(prompt)
 
-	_input = LineEdit.new()
-	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_input.placeholder_text = "type a cheat and press Enter (try: help)"
-	_input.caret_blink = true
-	_input.add_theme_font_override("font", _mono_font())
-	_input.add_theme_font_size_override("font_size", 20)
-	_input.text_submitted.connect(_on_submit)
-	row.add_child(_input)
+	_cmd_line = LineEdit.new()
+	_cmd_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cmd_line.placeholder_text = "type a cheat and press Enter (try: help)"
+	_cmd_line.caret_blink = true
+	_cmd_line.add_theme_font_override("font", _mono_font())
+	_cmd_line.add_theme_font_size_override("font_size", 20)
+	_cmd_line.text_submitted.connect(_on_submit)
+	row.add_child(_cmd_line)
 
 
 ## Sizes the panel to the top DROP_FRACTION of the screen and parks it (off-screen when closed, flush at
@@ -127,12 +127,12 @@ func _open_console() -> void:
 	_prev_mouse_mode = Input.mouse_mode
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_slide_to(0.0)
-	_input.call_deferred("grab_focus")
+	_cmd_line.call_deferred("grab_focus")
 
 
 func _close() -> void:
 	_open = false
-	_input.release_focus()
+	_cmd_line.release_focus()
 	_slide_to(-_height)
 	var player: Node = _player()
 	if player != null and player.has_method("set_input_enabled"):
@@ -153,7 +153,7 @@ func _slide_to(target_y: float) -> void:
 
 func _on_submit(text: String) -> void:
 	var line: String = text.strip_edges()
-	_input.clear()
+	_cmd_line.clear()
 	if not line.is_empty():
 		_echo("[color=#5CE65C]>[/color] %s" % line)
 		if line.to_lower() == "clear":
@@ -163,7 +163,7 @@ func _on_submit(text: String) -> void:
 				_print_line(entry)
 	# Keep focus so commands can be chained without re-clicking (deferred — a synchronous grab inside
 	# text_submitted is undone as the LineEdit finishes handling the Enter this frame).
-	_input.call_deferred("grab_focus")
+	_cmd_line.call_deferred("grab_focus")
 
 
 func _print_welcome() -> void:

@@ -85,5 +85,5 @@ static func from_dict(data: Dictionary) -> CompiledScript:
 		})
 	s.slots = slot_data
 	s.total_ram = int(data.get("total_ram", 0))
-	s.display_rarity = int(data.get("display_rarity", 0))
+	s.display_rarity = int(data.get("display_rarity", 0)) as Constants.Rarity
 	return s

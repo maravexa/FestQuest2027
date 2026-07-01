@@ -311,7 +311,7 @@ func _display_rarity(firmware_ids: Array, slots: Array, operator_ids: Array) -> 
 		var fn: CodeSnippet = SnippetDatabase.get_snippet(StringName(slot.get("function_id", &"")))
 		if fn != null:
 			best = maxi(best, int(fn.rarity))
-	return best
+	return best as Constants.Rarity
 
 
 # ── Dev helper ───────────────────────────────────────────────────────────────

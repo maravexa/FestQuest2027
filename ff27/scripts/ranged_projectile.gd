@@ -41,10 +41,10 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## drive arrow recovery (leave default for firearms). The packet's hit_dir is recomputed per impact.
 func setup(origin: Vector3, dir: Vector3, speed: float, packet: DamagePacket, source: Node,
 		recover_ammo_id: StringName = &"", recover_hit: float = 0.0, recover_miss: float = 0.0,
-		gravity: float = 0.0) -> void:
+		grav: float = 0.0) -> void:
 	global_position = origin
 	_vel = dir.normalized() * maxf(speed, 1.0)
-	_gravity = maxf(gravity, 0.0)
+	_gravity = maxf(grav, 0.0)
 	_source = source
 	_slash = packet.slash
 	_pierce = packet.pierce
@@ -174,20 +174,20 @@ func _resolve_splash() -> void:
 		var cn: Node3D = col as Node3D
 		var d: float = global_position.distance_to(cn.global_position)
 		var t: float = clampf(d / maxf(_splash_radius, 0.001), 0.0, 1.0)
-		var scale: float = lerpf(1.0, _splash_falloff, t)
+		var falloff: float = lerpf(1.0, _splash_falloff, t)
 		if col.has_method("apply_damage_packet"):
-			col.apply_damage_packet(_make_packet(cn.global_position, scale), _source)
+			col.apply_damage_packet(_make_packet(cn.global_position, falloff), _source)
 		elif col.has_method("apply_damage"):
-			col.apply_damage(int(round(_make_packet(cn.global_position, scale).total())), _source)
+			col.apply_damage(int(round(_make_packet(cn.global_position, falloff).total())), _source)
 
 
 ## A fresh DamagePacket for one target (portions × `scale`), with hit_dir = this round → the target.
-func _make_packet(target_pos: Vector3, scale: float = 1.0) -> DamagePacket:
+func _make_packet(target_pos: Vector3, portion_scale: float = 1.0) -> DamagePacket:
 	var p: DamagePacket = DamagePacket.new()
-	p.slash = _slash * scale
-	p.pierce = _pierce * scale
-	p.chop = _chop * scale
-	p.blunt = _blunt * scale
+	p.slash = _slash * portion_scale
+	p.pierce = _pierce * portion_scale
+	p.chop = _chop * portion_scale
+	p.blunt = _blunt * portion_scale
 	p.stagger_power = _stagger
 	p.source = _source
 	p.riders = _riders
