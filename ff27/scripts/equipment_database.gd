@@ -22,7 +22,11 @@ class_name EquipmentData
 ## WEAPON + OFFHAND, so no shield). SPELL_RIGHT / SPELL_LEFT hold an overworld SpellData spell in a hand
 ## like a weapon — the right-hand spell shares the right hand with WEAPON/TWO_HANDED, the left-hand spell
 ## shares the left hand with OFFHAND/TWO_HANDED (so a hand holds a weapon/shield OR a spell, never both).
-enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED, SPELL_RIGHT, SPELL_LEFT }
+## NOTE: AMMO is appended LAST (a new int) so existing saved loadouts keyed by slot int keep their
+## meaning. It is the invisible ammo pouch: equipping an AMMO-category item (musket ball / arrow) into
+## it SELECTS which round a ranged weapon draws — it mounts no visual (attach_for returns &""), so the
+## chosen ammo rides the character unseen while its inventory stack drives the HUD ammo counter.
+enum Slot { WEAPON, OFFHAND, HELMET, ARMOR, AMULET, QUIVER, HANDS, LEGS, FEET, SUIT, TWO_HANDED, SPELL_RIGHT, SPELL_LEFT, AMMO }
 
 ## Default local rotation for HAND-mounted gear (anything whose `attach` is RightHand / LeftHand). The
 ## normalised GLBs stand with their long axis +Y, but the hand bone's mount frame needs a -90° X tilt to
@@ -68,6 +72,7 @@ const SLOT_NAMES: Dictionary = {
 	Slot.FEET: "Shoes / Boots — Feet",
 	Slot.AMULET: "Amulet — Neck",
 	Slot.QUIVER: "Quiver — Back",
+	Slot.AMMO: "Ammo Pouch",
 	Slot.SUIT: "Full-Body Suit",
 	Slot.TWO_HANDED: "Two-Handed — Both Hands",
 	Slot.SPELL_RIGHT: "Spell — Right Hand",
@@ -135,10 +140,11 @@ const EQUIPMENT: Dictionary = {
 # delegate to OutfitRegistry, so a registered outfit equips, lists and renders like the old built-ins.
 
 
-## True when `item_id` is a wearable equipment piece — a rigid piece, a registered outfit, OR a
-## Blacksmith-assembled weapon blueprint.
+## True when `item_id` is a wearable equipment piece — a rigid piece, a registered outfit, a
+## Blacksmith-assembled weapon blueprint, OR an AMMO item (equippable into the invisible ammo pouch).
 static func is_equipment(item_id: String) -> bool:
-	return EQUIPMENT.has(item_id) or OutfitRegistry.is_outfit(item_id) or WeaponBlueprintRegistry.is_blueprint(item_id)
+	return EQUIPMENT.has(item_id) or OutfitRegistry.is_outfit(item_id) \
+		or WeaponBlueprintRegistry.is_blueprint(item_id) or ItemDatabase.is_ammo(item_id)
 
 
 ## The full catalogue entry for a piece (slot / attach / optional model fields), or {} when `item_id`
@@ -154,6 +160,10 @@ static func entry_for(item_id: String) -> Dictionary:
 			"slot": bp.slot, "attach": bp.attach,
 			"model_height": bp.model_height, "model_pos": bp.model_pos, "model_scale": bp.model_scale,
 		}
+	# Ammo pouch: a slot-only entry with no attach / model, so it equips (selects the round) but never
+	# mounts a visual on the character.
+	if ItemDatabase.is_ammo(item_id):
+		return {"slot": Slot.AMMO, "attach": &""}
 	return {}
 
 
@@ -169,6 +179,8 @@ static func slot_for(item_id: String) -> int:
 	var outfit: OutfitDefinition = OutfitRegistry.get_outfit(item_id)
 	if outfit != null:
 		return outfit.slot
+	if ItemDatabase.is_ammo(item_id):
+		return Slot.AMMO
 	return -1
 
 

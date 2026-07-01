@@ -192,10 +192,13 @@ func _spawn_shot(bp: WeaponBlueprint, arch: Dictionary, ammo: AmmoDefinition, or
 	world.add_child(proj)
 	var recover: bool = arch.get("special", []).has(&"recover_arrows")
 	var ritem: StringName = _ammo_item_id(ammo)
+	# Firearms fly a gravity arc (bullet drop over distance); bows stay straight.
+	var gravity: float = RangedConstants.PROJECTILE_GRAVITY if _is_firearm(bp) else 0.0
 	proj.setup(origin, dir, RangedProjectile.SPEED_DEFAULT, packet, _body,
 		(ritem if recover else &""),
 		(RangedConstants.ARROW_RECOVER_ON_HIT if recover else 0.0),
-		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0))
+		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0),
+		gravity)
 
 
 # ── Special firing paths (blunderbuss scatter, flamespitter cone) ──────────────────────────────────
@@ -377,21 +380,37 @@ func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictio
 	push_warning("[RANGED] reloaded %d x %s (cap %d)" % [to_load, str(ammo_id), int(arch.get("capacity", 1))])
 
 
-## The inventory item id to load: the first owned ammo whose family the launcher accepts, skipping
-## rifling-fouling rounds (rusty) on a rifled barrel. &"" when none owned.
+## The inventory item id to load. Honours the equipped ammo pouch first — whatever AMMO item is equipped
+## in EquipmentData.Slot.AMMO is what a ranged weapon draws, provided the launcher accepts its family, it
+## is owned, and (on a rifled barrel) it doesn't foul the rifling. Falls back to the first owned accepted
+## round when no pouch is equipped (or the pouch holds an incompatible / spent type). &"" when none owned.
 func _pick_ammo(arch: Dictionary) -> StringName:
 	var accepted: Array = arch.get("accepted_ammo", [])
 	var rifled: bool = arch.get("special", []).has(&"rifled")
+	var selected: StringName = _selected_ammo()
+	var fallback: StringName = &""
 	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
 		if rifled and a.fouls_rifling:
 			continue
 		var item_id: StringName = _ammo_item_id(a)
-		if InventoryManager.get_quantity(String(item_id)) > 0:
-			return item_id
+		if InventoryManager.get_quantity(String(item_id)) <= 0:
+			continue
+		if item_id == selected:
+			return item_id            # the equipped pouch wins when it's compatible + owned
+		if fallback == &"":
+			fallback = item_id        # first owned accepted round (used when no pouch is equipped)
+	if fallback != &"":
+		return fallback
 	# Blunderbuss overload: with no proper ammo, chamber a junk MATERIAL item as an improvised pellet.
 	if arch.get("special", []).has(&"junk_load"):
 		return _pick_junk()
 	return &""
+
+
+## The AMMO item id equipped in the invisible ammo pouch (EquipmentData.Slot.AMMO), or &"" when none.
+func _selected_ammo() -> StringName:
+	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.AMMO)
+	return StringName(id) if id != "" else &""
 
 
 ## The first owned MATERIAL-category inventory item id (for blunderbuss junk-loading), or &"" when none.
@@ -421,6 +440,31 @@ func _equipped_instance() -> StringName:
 
 func _equipped_blueprint() -> WeaponBlueprint:
 	return WeaponBlueprintRegistry.get_blueprint(_equipped_instance())
+
+
+## A snapshot of the equipped ranged weapon's ammo state for the HUD weapon bar: { loaded, capacity,
+## reserve, reloading, ammo_name }. `reserve` is the inventory stack of the round the weapon would next
+## chamber (the equipped pouch's round when compatible, else the first accepted owned round). Empty {}
+## when no ranged weapon is equipped.
+func hud_ammo() -> Dictionary:
+	var iid: StringName = _equipped_instance()
+	if iid == &"":
+		return {}
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type) if bp != null else {}
+	var pick: StringName = _pick_ammo(arch)
+	var reserve: int = InventoryManager.get_quantity(String(pick)) if pick != &"" else 0
+	var ammo_name: String = ""
+	if pick != &"":
+		var a: AmmoDefinition = AmmoRegistry.get_ammo(pick)
+		ammo_name = a.display_name if a != null and a.display_name != "" else String(pick)
+	return {
+		"loaded": RangedStateStore.loaded_count(iid),
+		"capacity": int(arch.get("capacity", 1)),
+		"reserve": reserve,
+		"reloading": RangedStateStore.is_reloading(iid),
+		"ammo_name": ammo_name,
+	}
 
 
 # ── Aim + muzzle (mirrors OverworldMagic) ────────────────────────────────────────────────────────

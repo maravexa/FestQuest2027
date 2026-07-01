@@ -1110,3 +1110,16 @@ static func weapon_class_of(item_id: String) -> WeaponClass:
 ## The display name of a WeaponClass ("Melee" / "Ranged" / "Spell"), or "" for NONE.
 static func weapon_class_name(wclass: WeaponClass) -> String:
 	return WEAPON_CLASS_NAMES.get(wclass, "")
+
+
+## The Category of a hand-authored item (ITEMS), or -1 when unknown. Cheap, warning-free — for callers
+## that only need to classify an id (e.g. "is this ammo?") without the full get_item() synthesis.
+static func category_of(item_id: String) -> int:
+	return int(ITEMS[item_id].get("category", -1)) if item_id in ITEMS else -1
+
+
+## True when `item_id` is an AMMO-category item (musket balls, arrows, cannonballs, rum). These are the
+## items that can be equipped into the invisible ammo pouch (EquipmentData.Slot.AMMO) to select which
+## round a ranged weapon draws.
+static func is_ammo(item_id: String) -> bool:
+	return category_of(item_id) == Category.AMMO

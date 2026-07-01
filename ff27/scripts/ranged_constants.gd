@@ -63,6 +63,13 @@ const RANGE_PER_STAT: float = 0.5           # metres of effective range per rang
 const RELOAD_PER_MOD: float = 0.05          # seconds of reload added per reload_mod point
 const ACCURACY_PER_STAT: float = 0.01       # aim-cone tightening per accuracy point (consumed in P2-D)
 
+# ── Bullet drop (firearms fire a gravity-affected arc, not a straight line) ──────────────────────────
+## Downward acceleration (m/s²) applied to a firearm's round in flight, so the shot arcs and drops over
+## distance (aim through the crosshair lands true up close and low far away). Gentler than real gravity
+## (9.8) so the drop reads without making mid-range shots unusable; tune here. Bows/spells stay straight
+## (gravity 0) unless a launcher opts in.
+const PROJECTILE_GRAVITY: float = 9.0
+
 # ── Empty-gun melee club fallback (§2/§6) ───────────────────────────────────────────────────────────
 const EMPTY_CLUB_DAMAGE: int = 4            # low blunt pistol-whip / musket-as-club
 const EMPTY_CLUB_PROFILE: Dictionary = {"slash": 0, "pierce": 0, "chop": 0, "blunt": 100}

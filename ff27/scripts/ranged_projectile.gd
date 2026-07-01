@@ -14,6 +14,9 @@ const HIT_MASK: int = (1 << 0) | (1 << 2)
 const DAMAGEABLE_MASK: int = 1 << 2
 
 var _vel: Vector3 = Vector3.ZERO
+## Downward acceleration (m/s²) applied in flight — firearms pass RangedConstants.PROJECTILE_GRAVITY so
+## the round arcs and drops over distance; 0 (the default) flies dead straight (bows / spell-style rounds).
+var _gravity: float = 0.0
 var _life: float = LIFETIME
 var _source: Node = null
 # Packet portions (already launcher × ammo, split by the ammo profile) + carried riders / stagger.
@@ -37,9 +40,11 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Arms the round at `origin` heading `dir`, carrying `packet` (portions + riders + stagger). `recover_*`
 ## drive arrow recovery (leave default for firearms). The packet's hit_dir is recomputed per impact.
 func setup(origin: Vector3, dir: Vector3, speed: float, packet: DamagePacket, source: Node,
-		recover_ammo_id: StringName = &"", recover_hit: float = 0.0, recover_miss: float = 0.0) -> void:
+		recover_ammo_id: StringName = &"", recover_hit: float = 0.0, recover_miss: float = 0.0,
+		gravity: float = 0.0) -> void:
 	global_position = origin
 	_vel = dir.normalized() * maxf(speed, 1.0)
+	_gravity = maxf(gravity, 0.0)
 	_source = source
 	_slash = packet.slash
 	_pierce = packet.pierce
@@ -89,6 +94,10 @@ func _build_mesh() -> MeshInstance3D:
 
 
 func _physics_process(delta: float) -> void:
+	# Bullet drop: firearms accelerate downward each step so the round follows a gravity arc (bows/spells
+	# pass gravity 0 and stay straight). Applied before the sweep so the tested segment matches the arc.
+	if _gravity > 0.0:
+		_vel += Vector3.DOWN * _gravity * delta
 	# Sweep the segment we're about to cross so a fast round resolves the FIRST solid/damageable along it
 	# (the bare Area3D body_entered tunnels through the thin terrain heightmap + slim trunks at this
 	# speed). A round that reaches bare ground now impacts there instead of passing through.
