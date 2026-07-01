@@ -6,8 +6,9 @@
 ## the grid combat): this layer is purely about what the overworld humanoid is holding/wearing.
 ##
 ## Pure data, no scene dependencies — any script can call EquipmentData.slot_for("shield").
-## Every entry's `item_id` must also exist in ItemDatabase.ITEMS under Category.EQUIPMENT so the
-## piece shows up in the inventory list, can be bought/sold, and carries a name + description.
+## Every entry's `item_id` must also exist in ItemDatabase.ITEMS — weapons/spell-foci under
+## Category.WEAPON, worn gear under Category.ARMOR — so the piece shows up in the inventory list,
+## can be bought/sold, and carries a name + description.
 class_name EquipmentData
 
 ## One worn slot per body location. WEAPON (right hand) is shared by the sword and the bow —

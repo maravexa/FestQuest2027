@@ -8,7 +8,9 @@ enum Category {
 	DATASHARD,
 	CONSUMABLE,
 	QUEST_ITEM,
-	EQUIPMENT,
+	## Worn, non-weapon gear: armour, shields, cloaks, amulets, quivers, outfits. (Formerly the
+	## catch-all "EQUIPMENT" category — weapons now live under WEAPON, so what remains is armour.)
+	ARMOR,
 	CURRENCY,
 	FOOD,
 	## Herbs are "enchanted food": a class of their own. Food always grants flat health
@@ -29,6 +31,28 @@ enum Category {
 	## the per-type damage profile + riders live in AmmoDefinition .tres via AmmoRegistry. Phase 2.
 	AMMO
 }
+
+## Weapon sub-class — the filterable family a WEAPON-category item belongs to. NONE marks a
+## non-weapon (so weapon_class_of() can be called on any item id). MELEE = swords/axes/polearms,
+## RANGED = bows + firearms, SPELL = the Mage Staff / spellbook / scroll spell-foci. Derived, not
+## stored: weapon_class_of() resolves it from the WeaponBlueprint family (see RangedConstants) or the
+## hand-authored spell-focus list, so there is a single source of truth.
+enum WeaponClass {
+	NONE,
+	MELEE,
+	RANGED,
+	SPELL
+}
+
+const WEAPON_CLASS_NAMES: Dictionary = {
+	WeaponClass.MELEE: "Melee",
+	WeaponClass.RANGED: "Ranged",
+	WeaponClass.SPELL: "Spell"
+}
+
+## Held spell-foci that live in a weapon slot but are cast, not swung — classified SPELL. These are the
+## hand-authored ITEMS ids; forged weapons are classified from their blueprint family instead.
+const SPELL_WEAPON_IDS: PackedStringArray = ["mage_staff", "book", "scroll"]
 
 enum Rarity {
 	COMMON,
@@ -52,7 +76,7 @@ const CATEGORY_NAMES: Dictionary = {
 	Category.DATASHARD: "Datashards",
 	Category.CONSUMABLE: "Consumables",
 	Category.QUEST_ITEM: "Quest Items",
-	Category.EQUIPMENT: "Equipment",
+	Category.ARMOR: "Armor",
 	Category.CURRENCY: "Currency",
 	Category.FOOD: "Food",
 	Category.HERB: "Herbs",
@@ -910,10 +934,10 @@ const ITEMS: Dictionary = {
 		"max_stack": 10
 	},
 
-	# === EQUIPMENT ===
+	# === ARMOR (worn, non-weapon gear: charms, cloaks, shields, amulets, quivers) ===
 	"frost_ward_charm": {
 		"name": "Frost Ward Charm",
-		"category": Category.EQUIPMENT,
+		"category": Category.ARMOR,
 		"rarity": Rarity.RARE,
 		"description": "A Mages Guild enchantment that protects against cold. Useful on Pinefrost.",
 		"value": 45,
@@ -922,7 +946,7 @@ const ITEMS: Dictionary = {
 	},
 	"shadow_cloak": {
 		"name": "Shadow Cloak",
-		"category": Category.EQUIPMENT,
+		"category": Category.ARMOR,
 		"rarity": Rarity.EPIC,
 		"description": "A cloak woven by the Shadow Legion. Makes the wearer harder to notice.",
 		"value": 100,
@@ -930,12 +954,13 @@ const ITEMS: Dictionary = {
 		"max_stack": 1
 	},
 
-	# --- Wearable equipment (worn visibly on the overworld character; see EquipmentData) ---
+	# --- Wearable gear (worn visibly on the overworld character; see EquipmentData) ---
 	# The legacy one-piece melee/ranged weapon items were removed; weapons are now Blacksmith
-	# WeaponBlueprints. What remains here is shields, the Mage Staff, held props (book/scroll), accessories.
+	# WeaponBlueprints. What remains here is shields (ARMOR), the Mage Staff + held spell-foci
+	# (WEAPON / WeaponClass.SPELL), and accessories (ARMOR).
 	"shield": {
 		"name": "Wooden Shield",
-		"category": Category.EQUIPMENT,
+		"category": Category.ARMOR,
 		"rarity": Rarity.COMMON,
 		"description": "A sturdy round board with an iron boss. Carried in the left hand.",
 		"value": 35,
@@ -944,22 +969,22 @@ const ITEMS: Dictionary = {
 	},
 	"mage_staff": {
 		"name": "Mage Staff",
-		"category": Category.EQUIPMENT,
+		"category": Category.WEAPON,
 		"rarity": Rarity.RARE,
 		"description": "A gnarled wooden staff crowned with a glowing blue crystal. Held in both hands.",
 		"value": 220,
 		"stackable": false,
 		"max_stack": 1
 	},
-	# One-handed held props (non-weapon; the legacy melee weapons were removed)
-	"book":         {"name": "Spellbook",    "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A leather-bound tome of incantations, carried in one hand.", "value": 80, "stackable": false, "max_stack": 1},
-	"scroll":       {"name": "Scroll",       "category": Category.EQUIPMENT, "rarity": Rarity.UNCOMMON, "description": "A rolled vellum scroll inscribed with runes, held in one hand.", "value": 60, "stackable": false, "max_stack": 1},
-	# Shields (off-hand)
-	"shield_celtic": {"name": "Golden Celtic Shield", "category": Category.EQUIPMENT, "rarity": Rarity.RARE,   "description": "An ornate round shield with golden Celtic knotwork. Carried in the left hand.", "value": 160, "stackable": false, "max_stack": 1},
-	"shield_heater": {"name": "Heater Shield",        "category": Category.EQUIPMENT, "rarity": Rarity.COMMON, "description": "A classic flat-topped knight's shield. Carried in the left hand.", "value": 50, "stackable": false, "max_stack": 1},
+	# One-handed held spell-foci (cast, not swung — WeaponClass.SPELL)
+	"book":         {"name": "Spellbook",    "category": Category.WEAPON, "rarity": Rarity.UNCOMMON, "description": "A leather-bound tome of incantations, carried in one hand.", "value": 80, "stackable": false, "max_stack": 1},
+	"scroll":       {"name": "Scroll",       "category": Category.WEAPON, "rarity": Rarity.UNCOMMON, "description": "A rolled vellum scroll inscribed with runes, held in one hand.", "value": 60, "stackable": false, "max_stack": 1},
+	# Shields (off-hand armour)
+	"shield_celtic": {"name": "Golden Celtic Shield", "category": Category.ARMOR, "rarity": Rarity.RARE,   "description": "An ornate round shield with golden Celtic knotwork. Carried in the left hand.", "value": 160, "stackable": false, "max_stack": 1},
+	"shield_heater": {"name": "Heater Shield",        "category": Category.ARMOR, "rarity": Rarity.COMMON, "description": "A classic flat-topped knight's shield. Carried in the left hand.", "value": 50, "stackable": false, "max_stack": 1},
 	"maras_amulet": {
 		"name": "Mara's Amulet",
-		"category": Category.EQUIPMENT,
+		"category": Category.ARMOR,
 		"rarity": Rarity.RARE,
 		"description": "A simple blue pendant on a slender chain, said to carry Mara's blessing. Worn around the neck.",
 		"value": 80,
@@ -968,7 +993,7 @@ const ITEMS: Dictionary = {
 	},
 	"arrow_quiver": {
 		"name": "Arrow Quiver",
-		"category": Category.EQUIPMENT,
+		"category": Category.ARMOR,
 		"rarity": Rarity.COMMON,
 		"description": "A leather quiver of fletched arrows, slung across the back.",
 		"value": 30,
@@ -1000,6 +1025,8 @@ static func get_item(item_id: String) -> Dictionary:
 		# defs only need to set "food_health" when they want a non-standard value.
 		if item.get("category", -1) == Category.FOOD and not item.has("food_health"):
 			item["food_health"] = FOOD_HEALTH_BY_RARITY.get(item.get("rarity", Rarity.COMMON), 15)
+		if item.get("category", -1) == Category.WEAPON:
+			item["weapon_class"] = weapon_class_of(item_id)
 		return item
 	# Herb-infused meals (id "meal_<recipe>__<herb>") are not hand-authored — their
 	# definition is derived deterministically from the recipe + herb, so the id alone is
@@ -1016,7 +1043,7 @@ static func get_item(item_id: String) -> Dictionary:
 		return {
 			"id": item_id,
 			"name": outfit.display_name if outfit.display_name != "" else item_id,
-			"category": Category.EQUIPMENT,
+			"category": Category.ARMOR,
 			"rarity": Rarity.COMMON,
 			"description": outfit.description,
 			"value": 0,
@@ -1042,7 +1069,8 @@ static func get_item(item_id: String) -> Dictionary:
 		return {
 			"id": item_id,
 			"name": bp.display_name if bp.display_name != "" else item_id,
-			"category": Category.EQUIPMENT,
+			"category": Category.WEAPON,
+			"weapon_class": weapon_class_of(item_id),
 			"rarity": Rarity.COMMON,
 			"description": "A weapon forged at the Blacksmith.",
 			"value": 40,
@@ -1065,3 +1093,20 @@ static func get_items_by_category(category: Category) -> Array[Dictionary]:
 
 static func get_rarity_color(rarity: Rarity) -> Color:
 	return RARITY_COLORS.get(rarity, Color.WHITE)
+
+
+## The WeaponClass (MELEE / RANGED / SPELL) of a weapon item, or WeaponClass.NONE for anything that
+## isn't a weapon. Single source of truth: spell-foci come from SPELL_WEAPON_IDS, everything else is
+## resolved from its WeaponBlueprint family (ranged families per RangedConstants → RANGED, else MELEE).
+static func weapon_class_of(item_id: String) -> WeaponClass:
+	if SPELL_WEAPON_IDS.has(item_id):
+		return WeaponClass.SPELL
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp != null:
+		return WeaponClass.RANGED if RangedConstants.is_ranged_family(bp.weapon_type) else WeaponClass.MELEE
+	return WeaponClass.NONE
+
+
+## The display name of a WeaponClass ("Melee" / "Ranged" / "Spell"), or "" for NONE.
+static func weapon_class_name(wclass: WeaponClass) -> String:
+	return WEAPON_CLASS_NAMES.get(wclass, "")

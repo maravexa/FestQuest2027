@@ -20,6 +20,20 @@ const ZOOM_VIEWS: Array[Dictionary] = [
 ## filter the list is populated from SpellData (equippable spells) instead of InventoryManager items.
 const SPELLS_CATEGORY: int = -2
 
+## Sentinel filters for the WEAPON sub-classes (Melee / Ranged / Spell). Like SPELLS_CATEGORY these are
+## negative so they never collide with an ItemDatabase.Category. When active the list shows only
+## WEAPON-category items whose ItemDatabase.weapon_class_of() matches the chosen sub-class.
+const WCLASS_MELEE: int = -3
+const WCLASS_RANGED: int = -4
+const WCLASS_SPELL: int = -5
+
+## Maps a sub-class sentinel to its ItemDatabase.WeaponClass value.
+const WCLASS_SENTINELS: Dictionary = {
+	WCLASS_MELEE: ItemDatabase.WeaponClass.MELEE,
+	WCLASS_RANGED: ItemDatabase.WeaponClass.RANGED,
+	WCLASS_SPELL: ItemDatabase.WeaponClass.SPELL,
+}
+
 var back_callback: Callable
 
 # --- Solo mode state ---
@@ -168,13 +182,16 @@ func _build_ui() -> void:
 	var filter_categories: Array = [
 		{"label": "All", "category": -1},
 		{"label": "Weapons", "category": ItemDatabase.Category.WEAPON},
+		{"label": "↳ Melee", "category": WCLASS_MELEE},
+		{"label": "↳ Ranged", "category": WCLASS_RANGED},
+		{"label": "↳ Spell", "category": WCLASS_SPELL},
 		{"label": "Materials", "category": ItemDatabase.Category.MATERIAL},
 		{"label": "Food", "category": ItemDatabase.Category.FOOD},
 		{"label": "Herbs", "category": ItemDatabase.Category.HERB},
 		{"label": "Datashards", "category": ItemDatabase.Category.DATASHARD},
 		{"label": "Consumables", "category": ItemDatabase.Category.CONSUMABLE},
 		{"label": "Quest", "category": ItemDatabase.Category.QUEST_ITEM},
-		{"label": "Equipment", "category": ItemDatabase.Category.EQUIPMENT},
+		{"label": "Armor", "category": ItemDatabase.Category.ARMOR},
 		{"label": "Currency", "category": ItemDatabase.Category.CURRENCY},
 		{"label": "Spells", "category": SPELLS_CATEGORY},
 	]
@@ -636,7 +653,16 @@ func _refresh_list() -> void:
 	if _current_category == SPELLS_CATEGORY:
 		_refresh_spell_list()
 		return
-	var items: Array[Dictionary] = InventoryManager.get_items_filtered(_current_category, _current_sort, _sort_ascending)
+	var items: Array[Dictionary]
+	if WCLASS_SENTINELS.has(_current_category):
+		# Weapon sub-class tab: start from all WEAPON items, then keep the matching sub-class.
+		var wclass: int = WCLASS_SENTINELS[_current_category]
+		items = InventoryManager.get_items_filtered(ItemDatabase.Category.WEAPON, _current_sort, _sort_ascending)
+		items = items.filter(func(item: Dictionary) -> bool:
+			return int(item.get("weapon_class", ItemDatabase.WeaponClass.NONE)) == wclass
+		)
+	else:
+		items = InventoryManager.get_items_filtered(_current_category, _current_sort, _sort_ascending)
 	_clear_item_rows()
 	for item: Dictionary in items:
 		_add_item_row(item)

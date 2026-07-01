@@ -1,14 +1,1 @@
-[
-	{
-		"id": "warlord_garb",
-		"display_name": "Warlord Garb (Example)",
-		"description": "An example outfit reusing the shipped peasant parts as primitive stubs.",
-		"slot": 3,
-		"parts": [
-			"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Body.gltf",
-			"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Legs.gltf",
-			"res://ff27/assets/gear/ModularOutfitsFantasy/Exports/glTF (Godot-Unreal)/Modular Parts/Female_Peasant_Feet.gltf"
-		],
-		"hides": ["Torso", "Legs", "Feet"]
-	}
-]
+[]
