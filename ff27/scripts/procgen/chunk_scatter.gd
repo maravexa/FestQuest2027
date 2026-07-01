@@ -130,8 +130,18 @@ static func _roll_units(rng: RandomNumberGenerator, layer: int, biome: int) -> i
 	if layer == ZoneProfiles.LAYER_TALL_TREES \
 			and rng.randf() < BiomeData.tree_mature_chance(biome):
 		return SceneAssetRegistry.GROWTH_UNITS_MAX
+	# Island palms (tall trees on the island map): a BELL distribution centred on the mid levels — the mean
+	# of three uniform draws (central-limit) clusters around level 5–6, with only a small chance of a
+	# level-1 sapling or a level-10 giant (all three draws must land high/low). Replaces the old best-of-
+	# three MAX roll that skewed almost everything to full height, which read as a forest of max-level palms.
+	if layer == ZoneProfiles.LAYER_TALL_TREES and BiomeMap.is_island_mode():
+		var pa: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+		var pb: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+		var pc: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
+		return clampi(int(round(float(pa + pb + pc) / 3.0)),
+				SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	# Best-of-THREE draws (was two): pushes the distribution higher so more trees reach full / near-full
-	# height — more towering max-level palms standing among the mixed younger ones — while a low triple
+	# height — more towering max-level trees standing among the mixed younger ones — while a low triple
 	# still lands the occasional sapling, so the per-stand size spread (the "variety") widens, not flattens.
 	var a: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)
 	var b: int = rng.randi_range(SceneAssetRegistry.GROWTH_UNITS_MIN, SceneAssetRegistry.GROWTH_UNITS_MAX)

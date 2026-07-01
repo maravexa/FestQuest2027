@@ -13,14 +13,16 @@ class_name RangedConstants
 const RANGED_ENABLED: bool = true
 
 # ── Reload (seconds, baseline before the component reload_mod nudge) ─────────────────────────────────
+# Firearm reloads are DOUBLED from the first tuning pass (the powder-and-ball ritual is meant to be a real
+# window of vulnerability); the bow draw is unchanged.
 const RELOAD_BOW_DRAW: float = 0.6
-const RELOAD_PISTOL: float = 2.0
-const RELOAD_DOUBLE_BARREL: float = 3.6     # ≈ +80% vs pistol (the volley tax)
-const RELOAD_MUSKET: float = 3.0
-const RELOAD_SPY_MUSKET: float = 3.2
-const RELOAD_BLUNDERBUSS: float = 4.5
-const RELOAD_HAND_CANNON: float = 6.0
-const RELOAD_FLAMESPITTER: float = 2.5      # per rum bottle
+const RELOAD_PISTOL: float = 4.0            # was 2.0
+const RELOAD_DOUBLE_BARREL: float = 7.2     # was 3.6
+const RELOAD_MUSKET: float = 6.0            # was 3.0
+const RELOAD_SPY_MUSKET: float = 6.4        # was 3.2
+const RELOAD_BLUNDERBUSS: float = 9.0       # was 4.5
+const RELOAD_HAND_CANNON: float = 12.0      # was 6.0
+const RELOAD_FLAMESPITTER: float = 5.0      # per rum bottle (was 2.5)
 
 # ── Launcher raw-power multipliers (× ammo base_magnitude) ───────────────────────────────────────────
 const POWER_BOW: float = 1.0
@@ -67,8 +69,11 @@ const ACCURACY_PER_STAT: float = 0.01       # aim-cone tightening per accuracy p
 ## Downward acceleration (m/s²) applied to a firearm's round in flight, so the shot arcs and drops over
 ## distance (aim through the crosshair lands true up close and low far away). Gentler than real gravity
 ## (9.8) so the drop reads without making mid-range shots unusable; tune here. Bows/spells stay straight
-## (gravity 0) unless a launcher opts in.
-const PROJECTILE_GRAVITY: float = 9.0
+## (gravity 0) unless a launcher opts in. HALVED (was 9.0) so firearm rounds fly flatter with far less drop.
+const PROJECTILE_GRAVITY: float = 4.5
+## Firearm rounds fly at this multiple of the base projectile speed (doubled — a bullet is much faster than
+## an arrow/bolt). Bows/other launchers keep ×1.0. Applied in OverworldRanged._spawn_shot.
+const FIREARM_SPEED_MULT: float = 2.0
 
 # ── Empty-gun melee club fallback (§2/§6) ───────────────────────────────────────────────────────────
 const EMPTY_CLUB_DAMAGE: int = 4            # low blunt pistol-whip / musket-as-club

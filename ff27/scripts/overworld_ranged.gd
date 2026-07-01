@@ -35,6 +35,9 @@ var _firing_held: bool = false
 ## the one-shot reads); see is_showing_action().
 var _action_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+## Set true when a firearm "dry fires" (clicked empty, or a misfire flash-in-the-pan) so the HUD can pulse
+## the red-X on the crosshair. Consumed (cleared) by consume_dry_fire() when the HUD reads it.
+var _dry_fire_pending: bool = false
 ## Guards _adopt_equipped_blueprint_ranged against the re-entrant loadout_changed its own equip() emits.
 var _adopting: bool = false
 ## Which hand this ranged module drives (see set_hand). The RIGHT hand resolves TWO_HANDED then WEAPON;
@@ -92,11 +95,40 @@ func has_loaded() -> bool:
 	return iid != &"" and RangedStateStore.loaded_count(iid) > 0
 
 
+## Reload progress 0..1 (0 = just started, 1 = complete) for the equipped weapon, or 0 when not reloading.
+## Feeds the crosshair's reload donut.
+func reload_progress() -> float:
+	var iid: StringName = _equipped_instance()
+	if iid == &"" or not RangedStateStore.is_reloading(iid):
+		return 0.0
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return 0.0
+	var total: float = _reload_seconds(bp, RangedConstants.archetype(bp.weapon_type))
+	if total <= 0.0:
+		return 1.0
+	var remaining: float = float(RangedStateStore.state_for(iid).get("reload_remaining", 0.0))
+	return clampf(1.0 - remaining / total, 0.0, 1.0)
+
+
+## Returns true ONCE after a dry fire / misfire (then clears the flag) — polled by the HUD to pulse the
+## crosshair's red-X.
+func consume_dry_fire() -> bool:
+	if not _dry_fire_pending:
+		return false
+	_dry_fire_pending = false
+	return true
+
+
 ## Left button pressed: fire one chambered round (guns don't charge). PlayerController routes every
 ## ranged click here (never to the melee club), so an EMPTY weapon starts a reload instead of firing —
 ## a firearm never falls back to a melee swing.
 func on_press() -> void:
 	if not has_loaded():
+		# Dry fire: an empty firearm clicked — flag it for the crosshair's red-X, then auto-reload.
+		var ebp: WeaponBlueprint = _equipped_blueprint()
+		if ebp != null and _is_firearm(ebp):
+			_dry_fire_pending = true
 		if not is_reloading():
 			start_reload()   # click an empty gun → reload (never a melee swing)
 		return
@@ -188,6 +220,7 @@ func _fire() -> void:
 	if misfire > 0.0 and _rng.randf() < misfire:
 		RangedStateStore.pop_round(iid)
 		_cooldown = FIRE_COOLDOWN
+		_dry_fire_pending = true   # flash-in-the-pan: the gun didn't go off → crosshair red-X
 		push_warning("[RANGED] misfire (%.0f%%) — round wasted" % [misfire * 100.0])
 		return
 	var ammo_id: StringName = RangedStateStore.pop_round(iid)
@@ -225,9 +258,12 @@ func _spawn_shot(bp: WeaponBlueprint, arch: Dictionary, ammo: AmmoDefinition, or
 	world.add_child(proj)
 	var recover: bool = arch.get("special", []).has(&"recover_arrows")
 	var ritem: StringName = _ammo_item_id(ammo)
-	# Firearms fly a gravity arc (bullet drop over distance); bows stay straight.
-	var gravity: float = RangedConstants.PROJECTILE_GRAVITY if _is_firearm(bp) else 0.0
-	proj.setup(origin, dir, RangedProjectile.SPEED_DEFAULT, packet, _body,
+	# Firearms fly a gravity arc (bullet drop over distance) and travel FASTER (doubled) than a drawn bow;
+	# bows stay straight (gravity 0) at the base speed.
+	var firearm: bool = _is_firearm(bp)
+	var gravity: float = RangedConstants.PROJECTILE_GRAVITY if firearm else 0.0
+	var speed: float = RangedProjectile.SPEED_DEFAULT * (RangedConstants.FIREARM_SPEED_MULT if firearm else 1.0)
+	proj.setup(origin, dir, speed, packet, _body,
 		(ritem if recover else &""),
 		(RangedConstants.ARROW_RECOVER_ON_HIT if recover else 0.0),
 		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0),

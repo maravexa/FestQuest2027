@@ -24,15 +24,25 @@ const RANGED_COLOR: Color = Color(1.0, 0.85, 0.25, 0.95) # marksman amber/gold
 const RANGED_GAP: float = 2.5                            # centre gap of the plus, in pixels
 const CIRCLE_SEGMENTS: int = 24
 
-## The primary reticle = the RIGHT hand (left-mouse) mode; the secondary = the LEFT hand (right-mouse) mode,
-## drawn smaller and offset when it differs. Independent per hand so a pistol-right + spell-left loadout
-## shows a plus with a small circle beside it.
+## The primary reticle = the RIGHT hand (left-mouse) mode; the secondary = the LEFT hand (right-mouse) mode.
+## For a mixed loadout both are drawn CONCENTRICALLY over each other (the shapes are distinct primitives —
+## a circle, a triangle, a plus — so they read cleanly layered rather than side by side).
 var _mode: int = MODE_NONE
 var _secondary: int = MODE_NONE
 
-## The secondary reticle's scale + offset from centre (lower-right).
-const SECONDARY_SCALE: float = 0.62
-const SECONDARY_OFFSET: Vector2 = Vector2(18.0, 14.0)
+## Reload-progress donut + dry-fire X state (fed by OverworldHUD from the equipped ranged weapon).
+var _reload_progress: float = 0.0    # 0..1 while reloading
+var _reloading: bool = false
+var _dry_fire_flash: float = 0.0     # seconds of red-X remaining after a dry fire / misfire
+
+## Reload donut geometry (a ring just outside the reticle) and the dry-fire flash.
+const RELOAD_RING_RADIUS: float = 15.0
+const RELOAD_RING_WIDTH: float = 2.5
+const RELOAD_RING_BG: Color = Color(1.0, 1.0, 1.0, 0.18)
+const RELOAD_RING_FG: Color = Color(1.0, 0.85, 0.25, 0.95)   # marksman amber, matches the ranged reticle
+const DRY_FIRE_FLASH_TIME: float = 0.5
+const DRY_FIRE_COLOR: Color = Color(1.0, 0.2, 0.2, 0.95)
+const DRY_FIRE_X_RADIUS: float = 9.0
 
 
 func _ready() -> void:
@@ -58,7 +68,21 @@ func set_modes(primary: int, secondary: int) -> void:
 	queue_redraw()
 
 
-func _process(_delta: float) -> void:
+## Feeds the reload state each frame: `progress` is 0..1 (0 = just started, 1 = done), `reloading` gates
+## whether the donut ring shows at all.
+func set_reload(progress: float, reloading: bool) -> void:
+	_reload_progress = clampf(progress, 0.0, 1.0)
+	_reloading = reloading
+
+
+## Pulses the red dry-fire X (a click on an empty chamber / a misfire — the gun didn't go off).
+func flash_dry_fire() -> void:
+	_dry_fire_flash = DRY_FIRE_FLASH_TIME
+
+
+func _process(delta: float) -> void:
+	if _dry_fire_flash > 0.0:
+		_dry_fire_flash = maxf(_dry_fire_flash - delta, 0.0)
 	# Keep the mark centred even if the window resizes (cheap — a few line segments). Only while shown.
 	if visible:
 		queue_redraw()
@@ -68,9 +92,25 @@ func _draw() -> void:
 	# Draw at the live viewport centre (robust regardless of this control's own resolved size).
 	var c: Vector2 = get_viewport_rect().size * 0.5
 	_draw_reticle(c, _mode, 1.0)
-	# The off-hand's mode, smaller + offset, only when it differs from NONE (a shield/empty off hand shows none).
-	if _secondary != MODE_NONE:
-		_draw_reticle(c + SECONDARY_OFFSET, _secondary, SECONDARY_SCALE)
+	# The off-hand's mode is LAYERED concentrically over the primary (not offset beside it): the shapes are
+	# distinct primitives (circle / triangle / plus) so a mixed loadout reads as one stacked reticle.
+	if _secondary != MODE_NONE and _secondary != _mode:
+		_draw_reticle(c, _secondary, 1.0)
+	# Reload-progress donut: a faint full ring with a bright arc sweeping clockwise from 12 o'clock as the
+	# reload completes.
+	if _reloading:
+		draw_arc(c, RELOAD_RING_RADIUS, 0.0, TAU, CIRCLE_SEGMENTS, RELOAD_RING_BG, RELOAD_RING_WIDTH, true)
+		if _reload_progress > 0.0:
+			var start: float = -PI * 0.5   # 12 o'clock
+			draw_arc(c, RELOAD_RING_RADIUS, start, start + TAU * _reload_progress, CIRCLE_SEGMENTS,
+					RELOAD_RING_FG, RELOAD_RING_WIDTH, true)
+	# Dry-fire: a red X over the reticle while the flash lasts (the gun clicked empty / misfired).
+	if _dry_fire_flash > 0.0:
+		var a: float = clampf(_dry_fire_flash / DRY_FIRE_FLASH_TIME, 0.0, 1.0)
+		var col: Color = Color(DRY_FIRE_COLOR.r, DRY_FIRE_COLOR.g, DRY_FIRE_COLOR.b, DRY_FIRE_COLOR.a * a)
+		var d: float = DRY_FIRE_X_RADIUS
+		draw_line(c + Vector2(-d, -d), c + Vector2(d, d), col, LINE_WIDTH * 1.5, true)
+		draw_line(c + Vector2(d, -d), c + Vector2(-d, d), col, LINE_WIDTH * 1.5, true)
 
 
 ## Draws one reticle of `mode` centred at `c`, scaled by `s` (1.0 = full size). Shared by primary + secondary.

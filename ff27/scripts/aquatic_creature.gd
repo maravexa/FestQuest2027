@@ -8,6 +8,9 @@ extends Node3D
 
 
 func _ready() -> void:
+	# Join the shared aquatic-body group so fish/rays/dolphins separate from each other and from sharks
+	# (SwimMover / SharkCreature push apart on this group) instead of clipping through one another.
+	add_to_group(&"aquatic_body")
 	var ap: AnimationPlayer = _find_anim_player(self)
 	if ap == null:
 		return

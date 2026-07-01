@@ -88,7 +88,7 @@ const NORTH_HILLS_AMP: float = 7.0   # gentle rolling on the grass plain (smooth
 
 # ── Seafloor: a SMOOTH, gently-sloping bed (the radial depth gradient) with only minor broad
 # distortion — the dramatic variation comes from the scattered rises below, not a noisy sandy floor. ─
-const FLOOR_DISTORT_AMP: float = 6.0
+const FLOOR_DISTORT_AMP: float = 9.0   # was 6.0 — broader, gentler seabed swells (paired with the lower floor-noise frequency) read as rolling seafloor, not a flat sheet with pointy specks
 
 # ── Scattered ocean rises: an INFINITE field of deterministic high points dotted across the open
 # ocean, ranging from shallow sandbars up to full islands (beach + hills, no fort/dock). Each is a
@@ -291,12 +291,18 @@ static func _ensure(seed_value: int) -> void:
 	# Lower-frequency coastline field → BIG organic lobes (a blob outline) as well as finer headlands and
 	# coves — both the main island and the scattered rises use it.
 	_coast_noise = _make_noise(seed_value + 11, 0.0050, 4)
-	_hill_noise = _make_noise(seed_value + 23, 0.012, 3)
-	# A broad, low-frequency, low-octave field → smooth gentle seabed undulation, not wavy sand.
-	_floor_noise = _make_noise(seed_value + 41, 0.0025, 2)
+	# SMALL-SCALE SMOOTHING PASS: the island footprint is ~half the "realistic" size, so the erosion/relief
+	# noise that looked natural at the big scale reads as choppy, pointy detail here. The hill + ridge fields
+	# are broadened (lower frequency = bigger features) and dropped to 2 octaves (removing the finest, most
+	# jagged layer) so the land rolls in gentle, stylized swells instead of noisy crags.
+	_hill_noise = _make_noise(seed_value + 23, 0.007, 2)   # was 0.012 / 3 octaves
+	# The seabed: a broader, gentler undulation. Lower frequency spreads the swells wider and a slightly
+	# larger amplitude (FLOOR_DISTORT_AMP) makes them read as rolling seafloor rather than a flat sheet with
+	# pointy specks — the "bigger, smoother curves" the procedural map test has.
+	_floor_noise = _make_noise(seed_value + 41, 0.0016, 2)   # was 0.0025
 	# Broader, fewer-octave ridged-erosion field → smoother, more averaged drainage corrugation on the
 	# flanks (the realism pass's fine ridges read as jagged cliffs at the play scale).
-	_ridge_noise = _make_noise(seed_value + 53, 0.010, 3)
+	_ridge_noise = _make_noise(seed_value + 53, 0.006, 2)   # was 0.010 / 3 octaves
 	_islets_cache = _compute_islets(seed_value)
 	_ready = true
 	_mutex.unlock()

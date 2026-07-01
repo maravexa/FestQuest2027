@@ -11,9 +11,19 @@ class_name SharkCreature
 extends Node3D
 
 const MODEL_PATH: String = "res://ff27/assets/creatures/Shark.glb"
-const BITE_DAMAGE: int = 23
+## Doubled (was 23) — a shark bite is a serious threat that punishes lingering in deep water.
+const BITE_DAMAGE: int = 46
 ## A bite lands when the snout is this close to the swimmer.
 const BITE_RANGE: float = 3.2
+## The bite test is taken from a point this far in FRONT of the shark's origin (its snout), so damage
+## lands the instant the nose reaches the swimmer rather than when the body-centre does.
+const NOSE_OFFSET: float = 2.2
+## Shared group for aquatic bodies that separate from each other (see _separate). Sharks + swim-mover fish.
+const AQUATIC_BODY_GROUP: StringName = &"aquatic_body"
+## Mutual separation: push apart from another aquatic body closer than this (world units), so the hunting
+## swarm no longer clips through itself.
+const SEPARATION_RADIUS: float = 4.0
+const SEPARATION_SPEED: float = 4.0
 ## How far the shark senses a swimmer.
 const DETECT_RANGE: float = 70.0
 const BITE_COOLDOWN: float = 1.4
@@ -47,6 +57,7 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 func _ready() -> void:
 	_rng.randomize()
+	add_to_group(AQUATIC_BODY_GROUP)
 	_build_model()
 
 
@@ -86,6 +97,7 @@ func _physics_process(delta: float) -> void:
 		_chase(prey, delta)
 	else:
 		_patrol(delta)
+	_separate(delta)
 
 
 ## The player IF they are valid prey — swimming in deep water within DETECT_RANGE — else null.
@@ -115,7 +127,10 @@ func _hunt_target() -> Node3D:
 func _chase(prey: Node3D, delta: float) -> void:
 	var pp: Vector3 = prey.global_position
 	_move_toward(Vector3(pp.x, _clamp_y(pp.x, pp.z, pp.y), pp.z), CHASE_SPEED, delta)
-	if global_position.distance_to(pp) <= BITE_RANGE and _bite_timer <= 0.0:
+	# Bite from the SNOUT (a point NOSE_OFFSET ahead, along the shark's forward -Z), so the hit lands the
+	# instant the nose reaches the swimmer instead of waiting for the body-centre to overlap them.
+	var nose: Vector3 = global_position - global_transform.basis.z * NOSE_OFFSET
+	if nose.distance_to(pp) <= BITE_RANGE and _bite_timer <= 0.0:
 		_bite_timer = BITE_COOLDOWN
 		PlayerVitals.damage(BITE_DAMAGE)
 
@@ -132,6 +147,24 @@ func _patrol(delta: float) -> void:
 	var surf: float = WaterSurface.base_level_at(cx, cz)
 	var want_y: float = (surf - CLEARANCE) if WaterSurface.has_water(surf) else global_position.y
 	_move_toward(Vector3(cx, _clamp_y(cx, cz, want_y), cz), PATROL_SPEED, delta)
+
+
+## Nudges this shark away from any other aquatic body within SEPARATION_RADIUS so the hunting swarm reads
+## as separate sharks instead of overlapping meshes. Kinematic boid-style separation (these creatures carry
+## no physics body): sum the push-aparts, apply to the position, then re-clamp into the swim band.
+func _separate(delta: float) -> void:
+	var push: Vector3 = Vector3.ZERO
+	for other: Node in get_tree().get_nodes_in_group(AQUATIC_BODY_GROUP):
+		if other == self or not (other is Node3D):
+			continue
+		var to: Vector3 = global_position - (other as Node3D).global_position
+		var d: float = to.length()
+		if d > 0.001 and d < SEPARATION_RADIUS:
+			push += (to / d) * ((SEPARATION_RADIUS - d) / SEPARATION_RADIUS)
+	if push == Vector3.ZERO:
+		return
+	global_position += push * SEPARATION_SPEED * delta
+	global_position.y = _clamp_y(global_position.x, global_position.z, global_position.y)
 
 
 ## Glides toward `dest` at `speed`, kept inside the swim band, turning smoothly to face travel.

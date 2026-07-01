@@ -457,7 +457,8 @@ func _spawn_tutorial_prop(id: StringName, at: Vector3, scale_mult: float) -> voi
 ## the island idly (all the same way, at seed-jittered radii so the ring reads as a loose shoal) and only
 ## break off to beeline the player once they SWIM out into deep water (see SharkCreature).
 func _spawn_sharks(rng: RandomNumberGenerator, dry_r: float) -> void:
-	const SHARK_COUNT: int = 11
+	# A third fewer than before (was 11) — the Crimson Cove tutorial swarm was too dense around the isle.
+	const SHARK_COUNT: int = 7
 	var base_ring: float = dry_r + 45.0
 	var spin: float = 1.0 if rng.randf() < 0.5 else -1.0   # the whole swarm circles the same way
 	for i in range(SHARK_COUNT):
