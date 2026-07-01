@@ -35,12 +35,21 @@ var _firing_held: bool = false
 ## the one-shot reads); see is_showing_action().
 var _action_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+## Guards _adopt_equipped_blueprint_ranged against the re-entrant loadout_changed its own equip() emits.
+var _adopting: bool = false
 
 
 func setup(body: CharacterBody3D, model: Node3D) -> void:
 	_body = body
 	_model = model
 	_rng.randomize()
+	# Heal any equipped ranged BLUEPRINT (type) id into a proper per-INSTANCE id (see
+	# _adopt_equipped_blueprint_ranged): the starter-gear grant and legacy saves hand out bare blueprint
+	# ids, which _equipped_instance() can't recognise — so ammo, reload and the aim pose would all be dead.
+	# Re-check on every loadout change so equipping such a weapon converts it on the spot.
+	if not EquipmentMgr.loadout_changed.is_connected(_on_loadout_changed):
+		EquipmentMgr.loadout_changed.connect(_on_loadout_changed)
+	_adopt_equipped_blueprint_ranged()
 
 
 func set_camera(camera: Camera3D) -> void:
@@ -444,6 +453,41 @@ func _ammo_item_id(a: AmmoDefinition) -> StringName:
 
 
 # ── Equipped-weapon resolution ───────────────────────────────────────────────────────────────────
+
+func _on_loadout_changed() -> void:
+	_adopt_equipped_blueprint_ranged()
+
+
+## If the equipped weapon is a ranged BLUEPRINT (type) id rather than a minted per-INSTANCE id, mint a
+## fresh instance for it and swap it into the slot + inventory so its ammo / reload / aim pose all resolve.
+## Ranged weapons must be per-instance (their loaded ammo lives on the instance — RangedStateStore); a bare
+## blueprint-id firearm (from the starter-gear grant, which add_item()s EquipmentData.all_ids() blueprint
+## ids, or a legacy save) is NOT an instance, so _equipped_instance() returns &"" and the weapon can never
+## load ammo, reload, or hold the AIM_GUN pose. This heals it the moment such a weapon is equipped.
+func _adopt_equipped_blueprint_ranged() -> void:
+	if _adopting or not RangedConstants.RANGED_ENABLED:
+		return
+	for slot: int in [EquipmentData.Slot.TWO_HANDED, EquipmentData.Slot.WEAPON]:
+		var id: String = EquipmentMgr.equipped_in_slot(slot)
+		if id == "":
+			continue
+		var sid: StringName = StringName(id)
+		if RangedStateStore.is_instance(sid):
+			continue   # already a proper per-instance weapon
+		var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(sid)
+		if bp == null or not RangedConstants.is_ranged_family(bp.weapon_type):
+			continue
+		# A bare ranged blueprint id is equipped — mint an instance (aliased to the same blueprint) and
+		# swap it into the inventory + slot. The equip() below re-emits loadout_changed; _adopting guards
+		# the re-entrant pass (by then the slot holds a real instance, so it's a no-op anyway).
+		_adopting = true
+		var iid: StringName = RangedStateStore.create_instance(bp.id)
+		InventoryManager.remove_item(id, 1)
+		InventoryManager.add_item(String(iid), 1)
+		EquipmentMgr.equip(String(iid))
+		_adopting = false
+		return
+
 
 ## The equipped weapon's instance id IF it is a ranged instance, else &"".
 func _equipped_instance() -> StringName:

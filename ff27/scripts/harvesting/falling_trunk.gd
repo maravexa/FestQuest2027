@@ -109,14 +109,17 @@ static func begin(node: Node3D, dir: Vector3, axis: Vector3, start_q: Quaternion
 
 func _ready() -> void:
 	var r: float = clampf(_trunk_len * RADIUS_FRAC, RADIUS_MIN, RADIUS_MAX)
-	# A trunk-length cylinder collider running base→tip along local +Y (origin at the base, so the pose copy
-	# keeps the visible node's base pinned at the stump as it pivots).
+	# A single CAPSULE running the whole trunk base→tip along local +Y. The rounded ends (vs the old flat
+	# cylinder rim) let BOTH ends settle onto the ground and stop the trunk catching an edge and spinning
+	# about its base — the curved palm trunk especially. It's a straight capsule that does NOT follow the
+	# trunk's curve (kept simple, per the felling upgrade). Origin at the base so the pose copy keeps the
+	# visible node's base pinned at the stump as it pivots.
 	var shape: CollisionShape3D = CollisionShape3D.new()
-	var cyl: CylinderShape3D = CylinderShape3D.new()
-	cyl.radius = r
-	cyl.height = _trunk_len
-	shape.shape = cyl
-	shape.position = Vector3(0.0, _trunk_len * 0.5, 0.0)
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = r
+	cap.height = maxf(_trunk_len, 2.0 * r)   # Godot requires height ≥ 2·radius (the two hemisphere caps)
+	shape.shape = cap
+	shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
 	add_child(shape)
 
 	mass = maxf(_trunk_len * MASS_PER_LENGTH, 1.0)

@@ -188,9 +188,7 @@ func _build_ui() -> void:
 	var filter_categories: Array = [
 		{"label": "All", "category": -1},
 		{"label": "Weapons", "category": ItemDatabase.Category.WEAPON},
-		{"label": "↳ Melee", "category": WCLASS_MELEE},
-		{"label": "↳ Ranged", "category": WCLASS_RANGED},
-		{"label": "↳ Spell", "category": WCLASS_SPELL},
+		{"label": "Ammo", "category": ItemDatabase.Category.AMMO},
 		{"label": "Materials", "category": ItemDatabase.Category.MATERIAL},
 		{"label": "Food", "category": ItemDatabase.Category.FOOD},
 		{"label": "Herbs", "category": ItemDatabase.Category.HERB},

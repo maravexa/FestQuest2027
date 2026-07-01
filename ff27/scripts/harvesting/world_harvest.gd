@@ -162,8 +162,8 @@ static func _topple(node: Node3D) -> void:
 
 
 ## Finalises a felled log once FallingTrunk lands it: flips STANDING→FELLED, resets the (smaller) log HP
-## pool, and — for a palm — adds the flat crown collider + sheds its canopy coconuts. When the log came to
-## rest on the ground (not floating) it's also seated on the terrain; a floating log has its Y driven by
+## pool, persists its removal, and — for a palm — sheds its canopy coconuts. When the log came to rest on
+## the ground (not floating) it's also seated on the terrain; a floating log has its Y driven by
 ## FallingTrunk instead. The player impact is handled continuously during the fall (see FallingTrunk).
 static func finish_topple(node: Node3D, dir: Vector3, trunk_len: float, is_palm: bool,
 		seat_on_ground: bool) -> void:
@@ -176,10 +176,15 @@ static func finish_topple(node: Node3D, dir: Vector3, trunk_len: float, is_palm:
 	node.set_meta(_HP_META, 0)
 	if seat_on_ground:
 		seat_fallen_trunk(node, dir, trunk_len)
-	# FallingTrunk already kept the palm crown flat through the fall; here just lock in its collider and
-	# shed the canopy coconuts to the ground as gatherable pickups.
+	# Persist the removal the MOMENT it's felled (not only when finally logged for wood). Otherwise a felled
+	# trunk that its chunk rebuilds before it's logged respawns STANDING — worst of all when it toppled into
+	# the water and drifted off. It stays a choppable-for-wood log while the chunk is loaded; if the chunk
+	# unloads first it's simply gone (no upright respawn, and no re-felling a ghost). Idempotent with the
+	# second _persist_removal in _harvest.
+	_persist_removal(node)
+	# The palm crown was kept world-flat through the fall. Shed the canopy coconuts to the ground as pickups.
+	# The fronds get NO collider — they clip freely through the terrain (kept intentionally simple).
 	if is_palm:
-		PalmMeshBuilder.add_fallen_head_collision(node)
 		_detach_palm_coconuts(node)
 
 
