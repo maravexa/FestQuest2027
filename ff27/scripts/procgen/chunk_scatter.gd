@@ -26,6 +26,10 @@ class_name ChunkScatter
 ## scattered instance is distance-culled at VEG range, so the per-frame draw cost is bounded
 ## by the cull radius, not this total. (Re-run Pause → Performance → Measure Scene Costs.)
 const CHUNK_CAP: int = 220
+## Per Terrain-Density tier (Conservative / Balanced / High) multiplier applied to CHUNK_CAP, so the live
+## scattered-instance total across loaded chunks scales with the video setting. High (index 2) = 1.0 keeps
+## today's behaviour byte-identical; Low / Balanced thin the per-chunk stands for weaker GPUs.
+const DENSITY_CAP_MULT: Array[float] = [0.5, 0.75, 1.0]
 ## Candidate-grid spacing (world units) per scatter layer, index = ZoneProfiles.LAYER_*.
 ## Vines are 0 (grown between hosts afterwards, not ground-scattered). The minerals layer
 ## (index 8) drops from 26 → 12 so its candidate grid is ~4.7× denser — "5× as many rocks".
@@ -64,6 +68,15 @@ static var _patch_noise: Dictionary = {}
 static var _patch_mutex: Mutex = Mutex.new()
 
 
+## CHUNK_CAP scaled by the active Terrain Density tier (≈110 / 165 / 220 for Conservative / Balanced /
+## High). Read once per chunk in generate(), so a settings change takes effect as new chunks stream in;
+## chunks already streamed keep their instance count until they cycle out and regenerate.
+static func effective_chunk_cap() -> int:
+	var tier: int = VideoSettings.terrain_density()
+	var mult: float = DENSITY_CAP_MULT[clampi(tier, 0, DENSITY_CAP_MULT.size() - 1)]
+	return int(round(float(CHUNK_CAP) * mult))
+
+
 ## Generates the scatter rows for chunk (cx, cz) of `chunk_size` world units:
 ##   {asset_id: StringName, layer: int, pos: Vector3 (y = 0), units: int}
 ## Deterministic for (seed_value, cx, cz); rows never depend on neighbouring chunks.
@@ -73,6 +86,8 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 	rng.seed = (seed_value * 73856093) ^ (cx * 19349663) ^ (cz * 83492791)
 	var origin_x: float = float(cx) * chunk_size
 	var origin_z: float = float(cz) * chunk_size
+	# Effective per-chunk cap for this quality tier — sampled once so the whole chunk uses one stable cap.
+	var cap: int = effective_chunk_cap()
 
 	for layer in range(ZoneProfiles.LAYER_COUNT):
 		if layer == ZoneProfiles.LAYER_VINES:
@@ -86,7 +101,7 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 		var steps: int = int(chunk_size / spacing)
 		for ix in range(steps):
 			for iz in range(steps):
-				if rows.size() >= CHUNK_CAP:
+				if rows.size() >= cap:
 					return rows
 				var x: float = origin_x + (float(ix) + 0.5) * spacing + rng.randf_range(-1.0, 1.0) * spacing * JITTER
 				var z: float = origin_z + (float(iz) + 0.5) * spacing + rng.randf_range(-1.0, 1.0) * spacing * JITTER
@@ -117,7 +132,7 @@ static func generate(seed_value: int, cx: int, cz: int, chunk_size: float) -> Ar
 					"units": _roll_units(rng, layer, biome),
 				})
 
-	_append_urban_props(rows, rng, seed_value, origin_x, origin_z, chunk_size)
+	_append_urban_props(rows, rng, seed_value, origin_x, origin_z, chunk_size, cap)
 	return rows
 
 
@@ -203,11 +218,11 @@ static func _patch_value(seed_value: int, sid: StringName, cluster: float, x: fl
 ## Sparse street props for urban biomes (the City's "sparse urban patches"): a coarse
 ## jittered grid, skipping roads, only where the candidate lands in an urban biome.
 static func _append_urban_props(rows: Array[Dictionary], rng: RandomNumberGenerator,
-		seed_value: int, origin_x: float, origin_z: float, chunk_size: float) -> void:
+		seed_value: int, origin_x: float, origin_z: float, chunk_size: float, cap: int) -> void:
 	var steps: int = int(chunk_size / URBAN_SPACING)
 	for ix in range(steps):
 		for iz in range(steps):
-			if rows.size() >= CHUNK_CAP:
+			if rows.size() >= cap:
 				return
 			var x: float = origin_x + (float(ix) + 0.5) * URBAN_SPACING + rng.randf_range(-1.0, 1.0) * URBAN_SPACING * JITTER
 			var z: float = origin_z + (float(iz) + 0.5) * URBAN_SPACING + rng.randf_range(-1.0, 1.0) * URBAN_SPACING * JITTER

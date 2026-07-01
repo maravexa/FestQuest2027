@@ -1525,6 +1525,8 @@ func _make_brush_ghost() -> Node3D:
 		var sphere := SphereMesh.new()
 		sphere.radius = 1.0
 		sphere.height = 2.0
+		sphere.radial_segments = 8
+		sphere.rings = 4
 		inst.mesh = sphere
 	# The paint brush previews its swatch colour so the active ground colour is obvious; the
 	# vegetation brush previews green (plant) or red (clear); the sculpt/flatten brushes use
@@ -1947,6 +1949,8 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		var sphere := SphereMesh.new()
 		sphere.radius = 0.5
 		sphere.height = 1.0
+		sphere.radial_segments = 8
+		sphere.rings = 4
 		icon.mesh = sphere
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.45, 0.78, 1.0)
@@ -1970,6 +1974,8 @@ func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
 		var dome := SphereMesh.new()
 		dome.radius = 0.6
 		dome.height = 0.6
+		dome.radial_segments = 8
+		dome.rings = 4
 		mound.mesh = dome
 		var mound_mat := StandardMaterial3D.new()
 		mound_mat.albedo_color = Color(0.55, 0.75, 0.85)

@@ -153,7 +153,7 @@ func _roll_seed_spread(node: Node3D, units: int, attempts_this_event: int) -> in
 		return 0
 	if _rng.randf() > SPREAD_CHANCE_PER_UNIT * float(units):
 		return 0
-	if world_builder.count_scattered() >= VegetationSuccession.GLOBAL_CAP:
+	if world_builder.count_scattered() >= VegetationSuccession.effective_global_cap():
 		return 1
 	var layer: int = int(node.get_meta(SceneAssetRegistry.VEG_LAYER_META))
 	var asset_id: StringName = StringName(node.get_meta(SceneAssetRegistry.VEG_ASSET_META))

@@ -203,6 +203,13 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	var ei_ship_count := _load_mod_ei_ships(mod_path, mod_id)
 	var ei_faction_count := _load_mod_ei_factions(mod_path, mod_id)
 
+	# Load overworld weapon/ship/ammo content (registers with the shared static registries, tagged by
+	# mod_id so they can be dropped cleanly). Each file is optional — a mod ships only what it targets.
+	var ammo_count := _load_mod_ammo(mod_path, mod_id)
+	var ship_bp_count := _load_mod_ship_blueprints(mod_path, mod_id)
+	var weapon_bp_count := _load_mod_weapon_blueprints(mod_path, mod_id)
+	var weapon_comp_count := _load_mod_weapon_components(mod_path, mod_id)
+
 	# Load art
 	var art_path := mod_path + "art/"
 	if DirAccess.dir_exists_absolute(art_path):
@@ -230,10 +237,14 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"ei_building_count": ei_building_count,
 		"ei_ship_count": ei_ship_count,
 		"ei_faction_count": ei_faction_count,
+		"ammo_count": ammo_count,
+		"ship_bp_count": ship_bp_count,
+		"weapon_bp_count": weapon_bp_count,
+		"weapon_comp_count": weapon_comp_count,
 		"path": mod_path,
 	})
 
-	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits, %d td-levels, %d ei-buildings, %d ei-ships, %d ei-factions)" % [
+	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits, %d td-levels, %d ei-buildings, %d ei-ships, %d ei-factions, %d ammo, %d ship-blueprints, %d weapon-blueprints, %d weapon-components)" % [
 		manifest.get("name", mod_id),
 		manifest.get("author", "Unknown"),
 		card_count,
@@ -243,6 +254,10 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		ei_building_count,
 		ei_ship_count,
 		ei_faction_count,
+		ammo_count,
+		ship_bp_count,
+		weapon_bp_count,
+		weapon_comp_count,
 	])
 
 	# Load mod hook if present — runs after primary content is confirmed valid.
@@ -471,6 +486,83 @@ func _load_mod_ei_factions(mod_path: String, mod_id: String) -> int:
 	return count
 
 
+## Loads ammo.json (array of AmmoDefinition JSON) and registers each with AmmoRegistry. Returns the
+## count registered. The ammo id is prefixed "mod_<mod_id>_" so packs never collide with core ammo.
+func _load_mod_ammo(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "ammo.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_ammo(entry, mod_id)
+		if def != null:
+			AmmoRegistry.register_mod_ammo(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads ships.json (array of ShipBlueprint JSON) and registers each with ShipRegistry.
+func _load_mod_ship_blueprints(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "ships.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_ship_blueprint(entry, mod_id)
+		if def != null:
+			ShipRegistry.register_mod_blueprint(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads weapon_blueprints.json (array of WeaponBlueprint JSON) and registers each with WeaponBlueprintRegistry.
+func _load_mod_weapon_blueprints(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "weapon_blueprints.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_weapon_blueprint(entry, mod_id)
+		if def != null:
+			WeaponBlueprintRegistry.register_mod_blueprint(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads weapon_components.json (array of WeaponComponent JSON) and registers each with WeaponComponentRegistry.
+func _load_mod_weapon_components(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "weapon_components.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_weapon_component(entry, mod_id)
+		if def != null:
+			WeaponComponentRegistry.register_mod_component(def, mod_id)
+			count += 1
+	return count
+
+
 ## Rarity tier from a JSON value that may be a name ("COMMON") or an int (0-3).
 func _rarity_from_json(value: Variant) -> int:
 	if value is String:
@@ -595,6 +687,117 @@ func _convert_ei_faction(data: Dictionary, mod_id: String) -> EIFactionDef:
 	return def
 
 
+func _convert_ammo(data: Dictionary, mod_id: String) -> AmmoDefinition:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Ammo missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := AmmoDefinition.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.ammo_family = StringName(str(data.get("ammo_family", "")))
+	# item_id defaults to the ammo's own (prefixed) id — the inventory stack it consumes.
+	var raw_item: String = str(data.get("item_id", "")).strip_edges()
+	def.item_id = StringName("mod_%s_%s" % [mod_id, raw_item]) if raw_item != "" else def.id
+	def.fouls_rifling = bool(data.get("fouls_rifling", false))
+	def.base_magnitude = int(data.get("base_magnitude", 0))
+	def.slash_pct = int(data.get("slash_pct", 0))
+	def.pierce_pct = int(data.get("pierce_pct", 0))
+	def.chop_pct = int(data.get("chop_pct", 0))
+	def.blunt_pct = int(data.get("blunt_pct", 0))
+	def.silver = bool(data.get("silver", false))
+	def.vs_undead_mult = float(data.get("vs_undead_mult", 1.0))
+	def.vs_living_mult = float(data.get("vs_living_mult", 1.0))
+	def.burn_per_tick = float(data.get("burn_per_tick", 0.0))
+	def.explode_radius = float(data.get("explode_radius", 0.0))
+	def.explode_edge_falloff = float(data.get("explode_edge_falloff", 0.3))
+	def.credit_cost = int(data.get("credit_cost", 0))
+	def.recovery_chance = float(data.get("recovery_chance", 0.0))
+	return def
+
+
+func _convert_ship_blueprint(data: Dictionary, mod_id: String) -> ShipBlueprint:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Ship blueprint missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := ShipBlueprint.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.hull_id = StringName(str(data.get("hull_id", "")))
+	# parts: socket_id(String) -> part_id(String). Referenced ids pass through as authored.
+	if data.get("parts", null) is Dictionary:
+		def.parts = (data["parts"] as Dictionary).duplicate()
+	def.tint_hull = bool(data.get("tint_hull", false))
+	def.hull_color = _color_from_json(data.get("hull_color", null), Color(0.46, 0.33, 0.20))
+	def.sail_color = _color_from_json(data.get("sail_color", null), Color(0.93, 0.90, 0.82))
+	return def
+
+
+func _convert_weapon_blueprint(data: Dictionary, mod_id: String) -> WeaponBlueprint:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Weapon blueprint missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := WeaponBlueprint.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.weapon_type = StringName(str(data.get("weapon_type", "")))
+	def.slot = int(data.get("slot", 0))
+	def.attach = StringName(str(data.get("attach", "RightHand")))
+	# components: class(String) -> component_id(String). Referenced ids pass through as authored.
+	if data.get("components", null) is Dictionary:
+		def.components = (data["components"] as Dictionary).duplicate()
+	def.model_height = float(data.get("model_height", 0.8))
+	def.model_pos = _vector3_from_json(data.get("model_pos", null), Vector3.ZERO)
+	def.model_scale = float(data.get("model_scale", 1.0))
+	def.attack_bonus = int(data.get("attack_bonus", 0))
+	def.defense_bonus = int(data.get("defense_bonus", 0))
+	return def
+
+
+func _convert_weapon_component(data: Dictionary, mod_id: String) -> WeaponComponent:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Weapon component missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := WeaponComponent.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.component_class = StringName(str(data.get("component_class", "")))
+	var families: Array[StringName] = []
+	for f: Variant in data.get("weapon_families", []):
+		families.append(StringName(str(f)))
+	def.weapon_families = families
+	def.mesh_path = str(data.get("mesh_path", ""))
+	def.procedural = StringName(str(data.get("procedural", "")))
+	if data.get("material_maps", null) is Dictionary:
+		def.material_maps = (data["material_maps"] as Dictionary).duplicate()
+	def.offense = int(data.get("offense", 0))
+	def.defense = int(data.get("defense", 0))
+	def.speed = int(data.get("speed", 0))
+	def.reach = int(data.get("reach", 0))
+	def.durability = int(data.get("durability", 0))
+	def.crit = int(data.get("crit", 0))
+	def.weight = int(data.get("weight", 0))
+	def.balance = int(data.get("balance", 0))
+	def.slash_pct = int(data.get("slash_pct", 0))
+	def.pierce_pct = int(data.get("pierce_pct", 0))
+	def.chop_pct = int(data.get("chop_pct", 0))
+	def.blunt_pct = int(data.get("blunt_pct", 0))
+	def.composition = StringName(str(data.get("composition", "")))
+	def.dmg_mult = float(data.get("dmg_mult", 1.0))
+	def.crit_bonus = int(data.get("crit_bonus", 0))
+	def.vs_living_mult = float(data.get("vs_living_mult", 1.0))
+	def.vs_undead_mult = float(data.get("vs_undead_mult", 1.0))
+	def.range_bonus = int(data.get("range_bonus", 0))
+	def.reload_mod = int(data.get("reload_mod", 0))
+	def.accuracy = int(data.get("accuracy", 0))
+	def.spread = int(data.get("spread", 0))
+	def.fit_scale = float(data.get("fit_scale", 1.0))
+	return def
+
+
 ## A Color from a JSON value: a hex string ("#RRGGBB"), an [r,g,b(,a)] array (0-1), or `fallback`.
 func _color_from_json(value: Variant, fallback: Color) -> Color:
 	if value is String and value != "":
@@ -602,6 +805,13 @@ func _color_from_json(value: Variant, fallback: Color) -> Color:
 	if value is Array and value.size() >= 3:
 		var a: float = float(value[3]) if value.size() >= 4 else 1.0
 		return Color(float(value[0]), float(value[1]), float(value[2]), a)
+	return fallback
+
+
+## A Vector3 from a JSON [x,y,z] array, or `fallback` when absent/malformed.
+func _vector3_from_json(value: Variant, fallback: Vector3) -> Vector3:
+	if value is Array and value.size() >= 3:
+		return Vector3(float(value[0]), float(value[1]), float(value[2]))
 	return fallback
 
 # ---------------------------------------------------------------------------
@@ -782,6 +992,10 @@ func disable_mod(mod_id: String) -> void:
 	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
+	AmmoRegistry.unregister_mod(mod_id)
+	ShipRegistry.unregister_mod(mod_id)
+	WeaponBlueprintRegistry.unregister_mod(mod_id)
+	WeaponComponentRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
@@ -805,6 +1019,10 @@ func unregister_mod(mod_id: String) -> void:
 	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
+	AmmoRegistry.unregister_mod(mod_id)
+	ShipRegistry.unregister_mod(mod_id)
+	WeaponBlueprintRegistry.unregister_mod(mod_id)
+	WeaponComponentRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))

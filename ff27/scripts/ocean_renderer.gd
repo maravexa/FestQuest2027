@@ -142,14 +142,12 @@ func _ready() -> void:
 	layers = 1 << (WATER_VISUAL_LAYER - 1)
 	add_to_group(ProfilerGroups.TERRAIN)
 
-	# Ocean-surface FX: drifting marine fog banks + (High-tier) foam spray. Ocean-mode maps only.
+	# Ocean-surface FX: drifting marine fog banks (Mid+) + (High-tier) foam spray. Ocean-mode maps only.
 	if config.is_ocean():
-		_fog = OceanFog.new()
-		_fog.sea_level = config.sea_level
-		add_child(_fog)
 		_foam = OceanFoamSpray.new()
 		_foam.sea_level = config.sea_level
 		add_child(_foam)
+	_apply_fog_tier()
 	_apply_planar_tier()
 
 	# Show a neutral all-deep depth until the first real field bakes in (over the next frames), so the
@@ -182,7 +180,9 @@ func _on_video_setting_changed(key: StringName) -> void:
 		plane.subdivide_depth = subdiv
 	if _mat != null:
 		_mat.set_shader_parameter("quality", VideoSettings.water_quality())
-	# Create / free the true planar reflection as the tier crosses into / out of High.
+	# Create / free the marine fog banks + the true planar reflection as the tier crosses the
+	# Mid / High thresholds.
+	_apply_fog_tier()
 	_apply_planar_tier()
 
 
@@ -296,6 +296,19 @@ func _find_dir_light(n: Node) -> DirectionalLight3D:
 		if found != null:
 			return found
 	return null
+
+
+## Creates the drifting marine fog banks when Water Quality is Medium+ (and this is an ocean map), or frees
+## them on Low — the fog billboards are a Mid+ ocean FX, so Low keeps the tuned cheap plane only.
+func _apply_fog_tier() -> void:
+	var want: bool = config != null and config.is_ocean() and VideoSettings.water_quality() >= 1
+	if want and _fog == null:
+		_fog = OceanFog.new()
+		_fog.sea_level = config.sea_level
+		add_child(_fog)
+	elif not want and _fog != null:
+		_fog.queue_free()
+		_fog = null
 
 
 ## Creates the High-tier planar reflection when Water Quality is High (and this is an ocean map), or frees
