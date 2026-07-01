@@ -139,17 +139,24 @@ const _SALT_ISLES: int = 31
 #     crescent: Hills N, Volcano W, Fort S (Waterway E); docks inside the cove on the N and S shores.
 const TEMPLATE_CIRCLE: StringName = &"circle"
 const TEMPLATE_CRIMSON: StringName = &"crimson"
-## The Crimson Cove Tutorial: a SOLO, TINY castaway island. It shapes like the gentle Circle isle
-## (is_crimson() is false for it), but the generator treats it specially — the horizontal footprint is
-## shrunk to TUTORIAL_ISLAND_SCALE (a 6×-smaller island than the Map Maker default), and BOTH the
-## scattered ocean-rise field and the portal islets are suppressed, so the player sees one lone island
-## ringed by open ocean rather than the usual archipelago. The id stays the plain `island_<seed>_tutorial`
-## (template token only), so this behaviour is fully template-driven and survives the dungeon round-trip.
+## The Crimson Cove Tutorial: a SOLO, TINY castaway island. It is deliberately FLAT — a low grass
+## interior fringed by a beach rim, with NONE of the Circle isle's volcano / crater / hills / fort /
+## lagoon relief (is_crimson() is false for it; see _tutorial_land_height / _tutorial_land_biome). The
+## generator also treats it specially — the horizontal footprint is shrunk to TUTORIAL_ISLAND_SCALE (a
+## 6×-smaller island than the Map Maker default), and BOTH the scattered ocean-rise field and the portal
+## islets are suppressed, so the player sees one lone island ringed by open ocean rather than the usual
+## archipelago. The id stays the plain `island_<seed>_tutorial` (template token only), so this behaviour
+## is fully template-driven and survives the dungeon round-trip.
 const TEMPLATE_TUTORIAL: StringName = &"tutorial"
 ## The tutorial island's horizontal footprint — the Map Maker "Medium" default (0.75) shrunk ~6× so the
 ## castaway isle reads as small and swimmable-around. Vertical relief/water depth are unchanged (those
 ## scale by ISLAND_VSCALE, not this), so the sea stays deep enough to dive + hide sharks.
 const TUTORIAL_ISLAND_SCALE: float = ISLAND_SCALE / 6.0
+## Flat-isle shaping (see _tutorial_land_height / _tutorial_land_biome): a low grass plateau over a beach
+## rim, with no volcano / crater / middle-ring relief, so the tutorial reads relatively flat.
+const TUTORIAL_PLATEAU_H: float = 22.0   # design height of the low grass interior — just clears BIO_BEACH_TOP so inland reads GRASS while the shore rim reads BEACH
+const TUTORIAL_INNER_R: float = 130.0    # design radius by which the plateau reaches full height; the outer ramp IS the gentle beach
+const TUTORIAL_HILLS_AMP: float = 4.0    # a barely-there roll on the interior so the isle still reads flat, faded out toward the beach rim
 static var _template: StringName = TEMPLATE_CIRCLE
 ## The active authored config (Map Maker output). Null = the original defaults (every scalar ×1, the
 ## seed's own islet count). Installed by IslandMap before any chunk reads the seed.
@@ -349,6 +356,10 @@ static func _height_design(seed_value: int, x: float, z: float) -> float:
 static func _land_height(seed_value: int, x: float, z: float, r: float) -> float:
 	if _template == TEMPLATE_CRIMSON:
 		return _crimson_land_height(x, z, r) * _peak_scale()
+	if is_tutorial():
+		# The tutorial castaway isle is deliberately flat: a low grass plateau over a beach rim, with no
+		# volcano / crater / middle-ring relief. Peak-preset independent so it always reads flat.
+		return _tutorial_land_height(x, z, r)
 	# CIRCLE_ISLAND: the radial volcano profile + caldera + the seed-rotated middle-ring features.
 	var h: float = _radial_height(r)
 	if r < CRATER_R:
@@ -399,6 +410,9 @@ static func _biome_design(seed_value: int, x: float, z: float) -> int:
 static func _land_biome(seed_value: int, x: float, z: float, r: float) -> int:
 	if _template == TEMPLATE_CRIMSON:
 		return _crimson_land_biome(seed_value, x, z, r)
+	if is_tutorial():
+		# The tutorial isle is beach + grass only — no volcano / hills / fort / lagoon.
+		return _tutorial_land_biome(seed_value, x, z)
 	# North half (design z > 0): the flattened lowland reads as BEACH on the shore rim and GRASS inland —
 	# no volcano/hills/fort/lagoon up north. Sharp border at the equator (z = 0); the height field is still
 	# seamless across it (see _land_height), matching the engine's single-owner ring/arc colour borders.
@@ -437,6 +451,27 @@ static func _north_lowland_height(x: float, z: float, r: float) -> float:
 ## The northern lowland biome: BEACH on the low shore rim, GRASS on the plain inland — classified by the
 ## (already-flattened) design height so it tracks _north_lowland_height. Beach and grass only, no relief.
 static func _north_lowland_biome(seed_value: int, x: float, z: float) -> int:
+	if _height_design(seed_value, x, z) >= SEA_LEVEL + BIO_BEACH_TOP:
+		return ZoneData.Territory.GRASS
+	return ZoneData.Territory.BEACH
+
+
+# ── Crimson Cove Tutorial (a deliberately FLAT castaway isle: a beach rim + a low grass interior) ──
+
+## The tutorial island height: a low grass plateau easing up from the beach rim with a barely-there
+## roll — no volcano, crater, or middle-ring relief, so the whole isle reads flat. Mirrors the north
+## lowland's shape (radial ramp + faded rolling) but applied across the WHOLE island and kept low.
+static func _tutorial_land_height(x: float, z: float, r: float) -> float:
+	var t: float = clampf((R_COAST - r) / (R_COAST - TUTORIAL_INNER_R), 0.0, 1.0)
+	var base: float = TUTORIAL_PLATEAU_H * smoothstep(0.0, 1.0, t)
+	base += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * TUTORIAL_HILLS_AMP * t
+	return base
+
+
+## The tutorial island biome: BEACH on the low shore rim, GRASS on the flat interior — classified by the
+## (deliberately low) design height so it tracks _tutorial_land_height. Beach and grass only; there is no
+## volcano, hills, fort, or lagoon on the tutorial isle.
+static func _tutorial_land_biome(seed_value: int, x: float, z: float) -> int:
 	if _height_design(seed_value, x, z) >= SEA_LEVEL + BIO_BEACH_TOP:
 		return ZoneData.Territory.GRASS
 	return ZoneData.Territory.BEACH

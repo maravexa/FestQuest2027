@@ -21,10 +21,11 @@
 class_name IslandGenConfig
 
 # ── Templates (the swappable central layout — see IslandOceanProvider) ──────────────
-## "tutorial" is appended (index 2) so existing template indices stay stable. Shape-wise it behaves like
-## the Circle island (IslandOceanProvider.is_crimson() is false for it → the gentle radial volcano-isle whose
-## flanks read as grassy hills + beach); the tutorial-specific CONTENT (no boats, sharks, the central fern
-## cluster + trapdoor) is handled by IslandMap branching on this template token.
+## "tutorial" is appended (index 2) so existing template indices stay stable. Shape-wise it is a
+## deliberately FLAT castaway isle — a low grass interior fringed by a beach rim, with none of the Circle
+## island's volcano / crater / hills / fort / lagoon relief (IslandOceanProvider.is_tutorial() drives its
+## own flat beach+grass height/biome field); the tutorial-specific CONTENT (no boats, sharks, the central
+## fern cluster + trapdoor, clustered ground cover) is handled by IslandMap branching on this template token.
 const TEMPLATE_NAMES: Array[String] = ["Circle Island", "Crimson Cove", "Crimson Cove Tutorial"]
 const TEMPLATE_TOKENS: Array[StringName] = [&"circle", &"crimson", &"tutorial"]
 

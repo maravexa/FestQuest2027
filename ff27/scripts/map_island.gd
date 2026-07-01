@@ -364,21 +364,56 @@ func _build_fern_cluster(center: Vector3, rng: RandomNumberGenerator) -> void:
 		marker.position = Vector3(center.x, cy + GROUND_CLEARANCE, center.z)
 
 
-## Scatters mineable pebbles + decorative ferns + grass over the dry grassy/hills band. The ferns and
-## grass are pure scenery (decorative HarvestableFlowers — no [E] pick / no cut) and are dense ground
-## cover, so the little island reads lush rather than bare.
+## Scatters mineable pebbles + clumped ferns / grass / bushes over the dry grassy band. The ferns and
+## grass are pure scenery (decorative HarvestableFlowers — no [E] pick / no cut); the bushes chop for
+## wood. Rather than an even sprinkle of loners they spawn in dense clumps of 2–8 (see _scatter_cluster),
+## so the little island reads as lush, naturally-clustered ground cover rather than sparse specks.
 func _scatter_tutorial_props(rng: RandomNumberGenerator, dry_r: float) -> void:
 	var pebbles: Array[StringName] = [&"deco_pebble_round", &"deco_pebble_round_2", &"deco_pebble_square"]
 	for _i in range(14):
 		_scatter_one(pebbles[rng.randi() % pebbles.size()], rng, dry_r, 0.8, 1.4)
-	for _i in range(60):
-		_scatter_one(&"herb_marshroot", rng, dry_r, 0.9, 1.4)   # ferns (decorative ground cover)
-	for _i in range(80):
-		_scatter_one(&"grass_tuft_meadow", rng, dry_r, 0.9, 1.5) # grass tufts (decorative ground cover)
+	var bushes: Array[StringName] = [&"bush_plain", &"bush_plain_verdant", &"bush_plain_shade", &"bush_plain_amber"]
+	for _i in range(12):
+		_scatter_cluster(&"herb_marshroot", rng, dry_r, 0.9, 1.5)                      # fern clumps
+	for _i in range(16):
+		_scatter_cluster(&"grass_tuft_meadow", rng, dry_r, 0.9, 1.6)                    # grass clumps
+	for _i in range(7):
+		_scatter_cluster(bushes[rng.randi() % bushes.size()], rng, dry_r, 0.8, 1.5)     # bush clumps
+
+
+## The base world-space radius a scatter CLUMP packs its members into; each clump then randomises this
+## tighter/looser, so the groups themselves vary in size.
+const CLUSTER_SPREAD: float = 3.2
+
+
+## Scatters ONE dense clump of `id`: 2–8 members packed (area-uniform) within a per-clump-varied spread
+## of a dry grassy seed point, each at its own random scale — the "dense groups of 2–8 with varying
+## sizes" look. Skips the clump if no dry seed point is found. Members that land on water are dropped.
+func _scatter_cluster(id: StringName, rng: RandomNumberGenerator, dry_r: float, smin: float, smax: float) -> void:
+	var seed_pt: Vector3 = _find_scatter_spot(rng, dry_r)
+	if seed_pt == Vector3.INF:
+		return
+	var members: int = rng.randi_range(2, 8)                       # group size varies 2–8
+	var spread: float = CLUSTER_SPREAD * rng.randf_range(0.6, 1.4)  # a tighter/looser clump each time
+	for _m in range(members):
+		var a: float = rng.randf() * TAU
+		var d: float = spread * sqrt(rng.randf())                  # area-uniform packing within the clump
+		var x: float = seed_pt.x + cos(a) * d
+		var z: float = seed_pt.z + sin(a) * d
+		var h: float = IslandOceanProvider.surface_height(_seed_value, x, z)
+		if h > SEA + 1.5 and h < SEA + 80.0:
+			_spawn_tutorial_prop(id, Vector3(x, h, z), rng.randf_range(smin, smax))
 
 
 ## Places one `id` at an area-uniform dry grassy point inside `dry_r` (a few attempts to dodge water).
 func _scatter_one(id: StringName, rng: RandomNumberGenerator, dry_r: float, smin: float, smax: float) -> void:
+	var spot: Vector3 = _find_scatter_spot(rng, dry_r)
+	if spot != Vector3.INF:
+		_spawn_tutorial_prop(id, spot, rng.randf_range(smin, smax))
+
+
+## A dry, grassy interior point (area-uniform inside `dry_r`), or Vector3.INF after a few failed tries.
+func _find_scatter_spot(rng: RandomNumberGenerator, dry_r: float) -> Vector3:
 	for _attempt in range(8):
 		var a: float = rng.randf() * TAU
 		var rr: float = dry_r * sqrt(rng.randf())
@@ -386,8 +421,8 @@ func _scatter_one(id: StringName, rng: RandomNumberGenerator, dry_r: float, smin
 		var z: float = sin(a) * rr
 		var h: float = IslandOceanProvider.surface_height(_seed_value, x, z)
 		if h > SEA + 1.5 and h < SEA + 80.0:
-			_spawn_tutorial_prop(id, Vector3(x, h, z), rng.randf_range(smin, smax))
-			return
+			return Vector3(x, h, z)
+	return Vector3.INF
 
 
 ## How far palms are sunk BELOW their ground seat so the trunk base always buries into the terrain — on
