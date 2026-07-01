@@ -144,7 +144,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		# Specials stamp their element into the result (their card instance reports PHYSICAL from
 		# get_active_element()); creature attacks carry no "element" key and fall back correctly.
 		var element: Constants.ElementType = result.get("element", attacker.get_active_element())
-		_bc._attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker))
+		_bc._attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, flash_damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker))
 
 	# Floating damage numbers
 	if _bc._floating_combat_text != null:
@@ -229,7 +229,7 @@ func on_momentum_chain(attacker: TCGCardInstance, _killed_target: TCGCardInstanc
 			else:
 				hop_target_pos = _bc._game_board.get_identity_global_center(false)
 			var hop_damage: int = cr.get("damage", 0)
-			_bc._attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, attacker_element, Vector2.ZERO, 1.0, _tracer_shape(attacker))
+			_bc._attack_arrows_overlay.add_flash_arrow(chain_from, hop_target_pos, hop_damage, attacker_element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker))
 			# Each hop originates from the previous target
 			if t != null:
 				chain_from = hop_target_pos
@@ -273,7 +273,7 @@ func on_splash_resolved(attacker: TCGCardInstance, primary_target: TCGCardInstan
 
 	# Flash arrow from primary target to splash target (width = true damage value).
 	if _bc._attack_arrows_overlay != null and primary_target != null and splash_target != null:
-		_bc._attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element, Vector2.ZERO, 1.0, _tracer_shape(attacker))
+		_bc._attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, total_dmg, splash_element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker))
 
 	# Floating damage numbers on splash target
 	if _bc._floating_combat_text != null and splash_target != null:
@@ -391,7 +391,7 @@ func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, d
 		var attacker_pos: Vector2 = _bc._game_board.get_card_global_center(attacker)
 		var target_pos: Vector2 = _bc._game_board.get_identity_global_center(target_is_player)
 		if attacker_pos != Vector2.ZERO:
-			_bc._attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker))
+			_bc._attack_arrows_overlay.add_flash_arrow(attacker_pos, target_pos, damage, element, Vector2.ZERO, 1.0, _tracer_shape(attacker), _tracer_vfx_scale(attacker))
 
 	# Floating damage number at target player
 	if _bc._floating_combat_text != null and damage > 0:
@@ -410,6 +410,14 @@ func _tracer_shape(attacker: TCGCardInstance) -> int:
 	if attacker == null:
 		return ProjectileShape.Kind.BOLT
 	return AbilityFx.shape_2d_for_ability(attacker.get_active_ability())
+
+## The authored VFX size multiplier for a creature's current attack, sizing its 2D palette particles.
+## Defaults to 1.0 when there's no active ability. Cosmetic only.
+func _tracer_vfx_scale(attacker: TCGCardInstance) -> float:
+	if attacker == null:
+		return 1.0
+	var ability: CardAbility = attacker.get_active_ability()
+	return ability.vfx_scale if ability != null else 1.0
 
 func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState) -> void:
 	var state_names: Array[String] = ["Sleeping", "Awakening", "Active"]
@@ -433,4 +441,4 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 		var direction: Vector2 = (to_pos - from_pos).normalized()
 		var perpendicular: Vector2 = Vector2(-direction.y, direction.x)
 		var offset: Vector2 = perpendicular * 20.0
-		_bc._attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset, 1.0, _tracer_shape(from_creature))
+		_bc._attack_arrows_overlay.add_flash_arrow(from_pos, to_pos, damage, element, offset, 1.0, _tracer_shape(from_creature), _tracer_vfx_scale(from_creature))

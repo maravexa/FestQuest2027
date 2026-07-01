@@ -343,8 +343,9 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	# stays valid this frame) so the tracer + floating number land on the square the creep occupied.
 	var impact: Vector2 = target.world_pos
 	var shape: int = t.get_projectile_shape()
+	var vfx_scale: float = t.get_vfx_scale()
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance)
-	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape)
+	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale)
 	_award_tower_damage_xp(t, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
@@ -363,7 +364,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
-				_emit_hit(impact, splash_impact, element, hit, false, shape)
+				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale)
 				_award_tower_damage_xp(t, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
@@ -372,13 +373,14 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 
 ## Packages a resolved hit's positions + breakdown and emits hit_landed for the field overlays.
 ## `crit` flags a RANGED critical shot so the field floats a CRIT callout on the target.
-func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT) -> void:
+func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0) -> void:
 	var info: Dictionary = hit.duplicate()
 	info["from"] = from
 	info["to"] = to
 	info["element"] = element
 	info["crit"] = crit
 	info["shape"] = shape
+	info["vfx_scale"] = vfx_scale
 	hit_landed.emit(info)
 
 ## Banks XP on `t` for the damage a hit actually inflicted (HP lost + shield absorbed), leveling it up

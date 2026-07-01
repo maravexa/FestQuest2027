@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 ## a spray wedge, BEAM = an instant full-length flash, BURST = an impact flash at the target). The
 ## element still supplies the colour. The LAN relay signal keeps its original 4-arg shape; viewers
 ## fall back to the default arrow (shape is a local cosmetic only).
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT) -> void:
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0) -> void:
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(offset)
 	var life_scale: float = maxf(duration_scale, 0.05)
@@ -87,10 +87,21 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		"hold_time": HOLD_TIME * life_scale,
 		"is_persistent": false,
 		"shape": shape,
+		"vfx_scale": maxf(vfx_scale, 0.05),
+		# A stable per-arrow seed so the palette particle spray is deterministic frame-to-frame (it is
+		# redrawn every frame during the arrow's life) instead of jittering.
+		"seed": _next_fx_seed(),
 	})
 	set_process(true)
 	queue_redraw()
 	flash_arrow_added.emit(from_global, to_global, damage, element)
+
+## Monotonic per-arrow seed source for the particle spray — avoids Time/random calls in _draw and
+## keeps each arrow's motes stable while still differing between arrows.
+var _fx_seed_counter: int = 0
+func _next_fx_seed() -> int:
+	_fx_seed_counter += 1
+	return _fx_seed_counter * 2654435761  # Knuth multiplicative hash spread
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
@@ -251,6 +262,14 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var shape: int = int(arrow.get("shape", ProjectileShape.Kind.BOLT))
 	if shape == ProjectileShape.Kind.AUTO:
 		shape = ProjectileShape.Kind.BOLT
+
+	# Palette particles — the 2D echo of the 3D ImpactBurst/ProjectileFx3D spray. Drawn under the
+	# shape silhouette for live flash tracers only (NONE and static preview/persistent arrows skip it),
+	# so Icons TCG + IconsTD show each element's actual particle flavour instead of a bare line.
+	if not is_persistent and shape != ProjectileShape.Kind.NONE:
+		var head_pos: Vector2 = from.lerp(to, head_t)
+		_draw_particles(arrow, head_pos, to, element_color, element, thickness, opacity)
+
 	match shape:
 		ProjectileShape.Kind.NONE:
 			return
@@ -363,3 +382,69 @@ func _draw_cone(from: Vector2, to: Vector2, thickness: float, line_color: Color,
 	])
 	draw_colored_polygon(poly, fill)
 	draw_polyline(PackedVector2Array([from, to + perp * half, to - perp * half, from]), border_draw, 2.0, true)
+
+# ---------------------------------------------------------------------------
+# Palette particles — the 2D translation of the shared ElementPalette spray. A short comet trail
+# behind the travelling head, then an outward impact burst at the target. Deterministic per arrow
+# (seeded at add time) and cheap (a handful of draw_circle calls), keeping the integrated-GPU budget.
+# ---------------------------------------------------------------------------
+
+## Draws this arrow's element particles for the current frame. `head` is the live projectile head
+## (trail source), `target` the impact point, `element_color` the tint, `thickness`/`opacity` the
+## damage-scaled size and current fade. Motion/accent/count come from the shared ElementPalette so the
+## look matches the 3D layers.
+func _draw_particles(arrow: Dictionary, head: Vector2, target: Vector2, element_color: Color, element: Constants.ElementType, thickness: float, opacity: float) -> void:
+	if opacity <= 0.01:
+		return
+	var palette := ElementPalette.for_element(element)
+	var vfx_scale: float = float(arrow.get("vfx_scale", 1.0))
+	var age: float = arrow.age
+	var travel_time: float = arrow.travel_time
+	var total: float = arrow.total_lifetime
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(arrow.get("seed", 0))
+
+	var accent: Color = palette.accent
+	var mote_r: float = maxf(thickness * 0.32, 2.0) * vfx_scale
+	# Keep the count modest for the Compatibility renderer (a few live arrows may overlap).
+	var count: int = clampi(int(round(float(palette.amount) * 0.5 * vfx_scale)), 4, 16)
+	var move_dir: Vector2 = _motion_bias(palette.motion)
+
+	# --- Impact burst: motes fan outward from the target once the head has arrived. ---
+	if age >= travel_time:
+		var burst_span: float = maxf(total - travel_time, 0.001)
+		var burst_t: float = clampf((age - travel_time) / burst_span, 0.0, 1.0)
+		var spread_rad: float = deg_to_rad(palette.spread)
+		var reach: float = (thickness * 3.0 + 14.0) * vfx_scale
+		for _i in range(count):
+			var ang: float = rng.randf_range(-spread_rad, spread_rad)
+			var dir: Vector2 = move_dir.rotated(ang) if move_dir != Vector2.ZERO else Vector2.RIGHT.rotated(rng.randf_range(0.0, TAU))
+			var speed: float = rng.randf_range(0.4, 1.0)
+			var eased: float = 1.0 - pow(1.0 - burst_t, 2.0)  # fast out, settle
+			var pos: Vector2 = target + dir * reach * speed * eased
+			var a: float = (1.0 - burst_t) * opacity
+			if a <= 0.01:
+				continue
+			var r: float = mote_r * (1.0 - 0.45 * burst_t)
+			draw_circle(pos, r + 1.0, Color(accent.r, accent.g, accent.b, a * 0.5))
+			draw_circle(pos, r, Color(element_color.r, element_color.g, element_color.b, a))
+	# --- Travel trail: a few motes streaming behind the moving head. ---
+	else:
+		var back: Vector2 = (head - target).normalized()  # points back up the flight path
+		for i in range(mini(count, 6)):
+			var t: float = float(i) / 6.0
+			var jitter: Vector2 = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * mote_r
+			var pos: Vector2 = head + back * (t * mote_r * 4.0) + jitter
+			var a: float = (1.0 - t) * opacity * 0.8
+			draw_circle(pos, mote_r * (1.0 - 0.4 * t), Color(accent.r, accent.g, accent.b, a))
+
+## Maps an ElementPalette.Motion to a 2D base spray direction (screen space: -y is up). RISE/GLOW/SMOKE
+## drift up, DRIFT falls, everything else radiates outward (returned as ZERO → random full circle).
+func _motion_bias(motion: int) -> Vector2:
+	match motion:
+		ElementPalette.Motion.RISE, ElementPalette.Motion.GLOW, ElementPalette.Motion.SMOKE:
+			return Vector2(0.0, -1.0)
+		ElementPalette.Motion.DRIFT:
+			return Vector2(0.0, 1.0)
+		_:  # FLICKER / SWIRL / MIST / DUST / SPARK — outward
+			return Vector2.ZERO

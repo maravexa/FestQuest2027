@@ -182,6 +182,12 @@ func is_melee() -> bool:
 func get_projectile_shape() -> int:
 	return AbilityFx.shape_2d_for_ability(_firing_ability_for_stance(stance))
 
+## The authored VFX size multiplier for the current stance's firing ability, sizing the tracer's 2D
+## palette particles. Defaults to 1.0 when the stance has no ability. Cosmetic only.
+func get_vfx_scale() -> float:
+	var ability: CardAbility = _firing_ability_for_stance(stance)
+	return ability.vfx_scale if ability != null else 1.0
+
 ## Splash radius in cells. Uses the card's authored splash_radius; spell attacks that
 ## define none still gain an inherent small AoE (design: spell Icons hit an area).
 func get_splash_radius_cells() -> int:
