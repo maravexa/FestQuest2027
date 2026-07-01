@@ -51,16 +51,25 @@ enum Mode { LAKE, OCEAN }
 ## Depth at which the colour reaches "shallow" / "deep" (also the wave-amplitude ramp bounds).
 @export var shallow_depth: float = 2.5
 @export var deep_depth: float = 30.0
-## Depth band over which the foam tint + the alpha fade in from the dry shore (kills a hard water rim).
+## Depth by which the surface reaches (near) full opacity — usually SHALLOWER than deep_depth, so the
+## shallows stay clear and readable but the deep water turns murky and hides the seabed at range. Pair
+## with a high color_deep alpha (≈1.0) for the "murky deep ocean" look.
+@export var murk_depth: float = 16.0
+## Depth band over which the foam + the alpha fade in from the dry shore (kills a hard water rim). Wider
+## = a broader foam ring that more reliably covers small water/shore gaps.
 @export var foam_band: float = 1.2
+## Spatial frequency of the animated shore-foam churn pattern (higher = smaller foam blotches).
+@export var foam_scale: float = 0.25
+## How fast the shore foam churns (multiplies the wave clock; 0 = a static foam band).
+@export var foam_scroll_speed: float = 0.6
 
 @export_group("Waves (OCEAN mode)")
 ## Base (deep-water) wave amplitude — the vertical half-range of the swell, scaled down toward shore.
-@export var wave_amplitude: float = 1.3
+@export var wave_amplitude: float = 1.1
 ## Base wavelength of the dominant swell (world units between crests).
-@export var wave_length: float = 46.0
+@export var wave_length: float = 60.0
 ## Wave clock multiplier — how fast the swell rolls (higher = quicker).
-@export var wave_speed: float = 0.9
+@export var wave_speed: float = 0.85
 ## At full depth the wavelength is multiplied by this (longer, broader deep-ocean rollers).
 @export var deep_wave_length_mult: float = 2.2
 ## At full depth the wave clock is multiplied by this (< 1 = deep swells roll in SLOWER — big and slow).

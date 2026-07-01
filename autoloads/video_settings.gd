@@ -49,6 +49,11 @@ const SHADOW_LABELS: Array[String] = ["Off", "Low", "High"]
 ## shipped default; Conservative is the low-end fallback, High the smoothest.
 const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High"]
 
+## Ocean water quality tiers (index into these labels). Low = the tuned 1-draw-call plane + cheap shader
+## FX only (foam churn, depth murk, sun sparkle). Mid adds a planar reflection + finer ripple detail.
+## High adds a denser plane + foam-spray particles. Consumed by OceanRenderer / the ocean shader.
+const WATER_QUALITY_LABELS: Array[String] = ["Low", "Mid", "High"]
+
 ## The settings and their shipped defaults. Defaults match the pre-existing behaviour, so a
 ## first run with no saved file behaves exactly as before (clouds + weather on, shadows off,
 ## render distance 2). Preload defaults to 2 so the whole initial render ring (terrain AND its
@@ -66,13 +71,14 @@ const DEFAULTS: Dictionary = {
 	"shadow_quality": 0,     # Off
 	"object_shadows": false,
 	"terrain_density": 1,    # Balanced
+	"water_quality": 1,      # Mid
 }
 
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
 const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
-	&"shadow_quality", &"object_shadows", &"terrain_density",
+	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
 ]
 
 ## Human label shown for each row.
@@ -88,6 +94,7 @@ const LABELS: Dictionary = {
 	&"shadow_quality": "Shadow Quality",
 	&"object_shadows": "Object Shadows",
 	&"terrain_density": "Terrain Density",
+	&"water_quality": "Water Quality",
 }
 
 ## Profiler groups whose meshes object-shadow toggling walks over (the streamed/scattered content).
@@ -189,6 +196,11 @@ func object_shadows_enabled() -> bool:
 func terrain_density() -> int:
 	return clampi(int(get_value(&"terrain_density")), 0, TERRAIN_DENSITY_LABELS.size() - 1)
 
+## Ocean water quality tier (0 = Low, 1 = Mid, 2 = High). Consumed by OceanRenderer (plane density,
+## reflection, foam particles) and the ocean shader (which FX branches are live).
+func water_quality() -> int:
+	return clampi(int(get_value(&"water_quality")), 0, WATER_QUALITY_LABELS.size() - 1)
+
 ## Object cull distance for streamed scatter, derived from render distance. At the default render
 ## distance (2) this lands near 210 units — the reach the day fog density is tuned against
 ## (WorldBuilder.VEG_VISIBILITY_RANGE / DayNightCycle), so the cull pop hides in the haze — and it
@@ -230,6 +242,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % SHADOW_LABELS.size())
 		&"terrain_density":
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
+		&"water_quality":
+			set_value(key, (int(get_value(key)) + 1) % WATER_QUALITY_LABELS.size())
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
 			set_value(key, not bool(get_value(key)))
 
@@ -269,6 +283,8 @@ func display_value(key: StringName) -> String:
 			return SHADOW_LABELS[shadow_quality()]
 		&"terrain_density":
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
+		&"water_quality":
+			return WATER_QUALITY_LABELS[water_quality()]
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))

@@ -369,8 +369,9 @@ func _ride_surface(cx: float, cz: float, yaw: float) -> Dictionary:
 	up = up.normalized()
 	if up.y < 0.0:
 		up = -up
-	# Ease toward the sampled normal so the tilt has inertia (no snap/jitter on the big slow swells).
-	_ride_up = _ride_up.lerp(up, 0.2).normalized()
+	# Ease toward the sampled normal so the tilt has inertia (no snap/jitter on the big slow swells, and
+	# a sprinting hull crossing crests quickly doesn't pitch/roll frantically — see BOAT_SPRINT_MULT).
+	_ride_up = _ride_up.lerp(up, 0.12).normalized()
 	up = _ride_up
 	# Orthonormal basis with bow = +Z facing `yaw`, tilted onto the surface normal.
 	var x_axis: Vector3 = up.cross(fwd).normalized()
