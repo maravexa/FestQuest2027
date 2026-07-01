@@ -50,6 +50,11 @@ uniform float rogue_radius = 70.0;
 uniform float foam_scale = 0.25;
 uniform float foam_scroll = 0.6;
 
+// VideoSettings water-quality tier (0 = Low, 1 = Mid, 2 = High). Gates the tiered fragment FX (sparkle
+// now; a reflection/ripple pass is reserved for Mid+). Fragment-only — never the vertex wave sum, which
+// must stay the exact mirror of water_waves.gd for buoyancy.
+uniform int quality = 1;
+
 varying float v_depth;
 varying vec2 v_world_xz;
 
@@ -120,6 +125,14 @@ void fragment() {
 	float core = 1.0 - clamp(d / (foam_band * 0.35), 0.0, 1.0);    // near-solid strip right at the line
 	float foam = max(core, smoothstep(0.35, 0.85, foam_churn(v_world_xz, wave_time * foam_scroll)) * shore);
 	col.rgb = mix(col.rgb, col_foam.rgb, foam);
+	// Y2K sun-sparkle (Mid+): sparse twinkling glints over the open water — a high-frequency thresholded
+	// churn that shifts over time, so the surface glints like Wave Race / Sunshine. Off on Low, brighter
+	// on High. Suppressed on the foam and right at the shore.
+	if (quality >= 1) {
+		float spk = foam_churn(v_world_xz * 3.7, wave_time * 1.7);
+		float glint = smoothstep(0.86, 0.98, spk) * (1.0 - foam) * clamp(t_shallow, 0.0, 1.0);
+		col.rgb += col_foam.rgb * glint * ((quality >= 2) ? 0.9 : 0.5);
+	}
 	// Alpha fade-in across the foam band, so the open water still dissolves into the dry shore (no hard rim).
 	float edge = clamp(d / foam_band, 0.0, 1.0);
 	ALBEDO = col.rgb;

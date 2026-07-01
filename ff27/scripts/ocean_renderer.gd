@@ -20,6 +20,10 @@ const SHADER: Shader = preload("res://ff27/shaders/ocean.gdshader")
 ## rebake rare; the field stays valid between recentres because the baked region spans the whole plane.
 const DEPTH_RECENTER: float = 128.0
 
+## Plane-subdivision multiplier per VideoSettings water-quality tier (Low / Mid / High): a coarser wave
+## mesh on Low, a denser one on High. Applied on top of the config's authored plane_subdivisions.
+const QUALITY_SUBDIV_MULT: Array[float] = [0.6, 1.0, 1.4]
+
 ## The water body this renderer draws. Set by the owning map BEFORE add_child().
 var config: WaterConfig = null
 
@@ -65,7 +69,7 @@ func _ready() -> void:
 
 	var plane: PlaneMesh = PlaneMesh.new()
 	plane.size = Vector2(config.plane_extent, config.plane_extent)
-	var subdiv: int = maxi(1, config.plane_subdivisions)
+	var subdiv: int = _tier_subdiv()
 	plane.subdivide_width = subdiv
 	plane.subdivide_depth = subdiv
 	mesh = plane
@@ -92,7 +96,12 @@ func _ready() -> void:
 	_mat.set_shader_parameter("wave_time", 0.0)
 	_mat.set_shader_parameter("rogue_amp", 0.0)
 	_mat.set_shader_parameter("rogue_radius", config.rogue_radius)
+	_mat.set_shader_parameter("quality", VideoSettings.water_quality())
 	material_override = _mat
+
+	# Re-apply the tier live when the player changes Water Quality in the Video panel.
+	if not VideoSettings.changed.is_connected(_on_video_setting_changed):
+		VideoSettings.changed.connect(_on_video_setting_changed)
 
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_to_group(ProfilerGroups.TERRAIN)
@@ -104,6 +113,29 @@ func _ready() -> void:
 	var start: Vector2 = _player_xz()
 	global_position = Vector3(start.x, config.sea_level, start.y)
 	_begin_bake(_snapped(start))
+
+
+## The plane subdivision for the active water-quality tier: the config's authored value scaled by the
+## tier multiplier (coarser on Low, denser on High), clamped to at least 1.
+func _tier_subdiv() -> int:
+	var tier: int = VideoSettings.water_quality()
+	var mult: float = QUALITY_SUBDIV_MULT[clampi(tier, 0, QUALITY_SUBDIV_MULT.size() - 1)]
+	return maxi(1, int(round(float(config.plane_subdivisions) * mult)))
+
+
+## Live-applies a Water Quality change: rebuilds the plane at the new density and pushes the `quality`
+## uniform (which gates the shader's tier FX — ripple detail, reflection, sparkle strength). Other video
+## settings are ignored here (each has its own consumer).
+func _on_video_setting_changed(key: StringName) -> void:
+	if key != &"" and key != &"water_quality":
+		return
+	if mesh is PlaneMesh:
+		var plane: PlaneMesh = mesh as PlaneMesh
+		var subdiv: int = _tier_subdiv()
+		plane.subdivide_width = subdiv
+		plane.subdivide_depth = subdiv
+	if _mat != null:
+		_mat.set_shader_parameter("quality", VideoSettings.water_quality())
 
 
 func _process(_delta: float) -> void:
