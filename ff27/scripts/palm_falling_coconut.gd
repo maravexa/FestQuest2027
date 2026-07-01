@@ -1,41 +1,80 @@
 class_name PalmFallingCoconut
-extends Area3D
+extends RigidBody3D
 
-## A coconut shaken loose from a palm: it falls under gravity and, on contact, either BONKS the player on
-## the head (15 damage + a 1s stun + the hit-react) or settles as a ground pickup (a coconut NutPickup the
-## player gathers with E). Built entirely in code; HarvestableBush._shake (the standing palm) spawns one per
-## canopy coconut and parents it to the world.
+## A coconut shaken (or knocked) loose from a palm: a real RigidBody3D that falls, bounces and rolls under
+## physics, and on contact either BONKS the player on the head (15 damage + a 1s stun + the hit-react) or,
+## once it comes to rest, settles as a ground pickup (a coconut NutPickup gathered with E). Built entirely
+## in code; HarvestableBush spawns one per canopy coconut that a shake / attack roll knocks free and parents
+## it to the world.
+##
+## Physics (per the RigidBody upgrade of the tree-felling / coconut mechanics): the coconut uses the engine
+## solver — gravity, terrain/prop collision, and a little restitution so it bounces and rolls realistically
+## instead of the old scripted point integrator. A collision exception with its own palm keeps it from
+## fighting the trunk it drops past. It converts to a NutPickup when it sleeps (comes to rest) or its life
+## expires.
 
-const GRAVITY: float = 16.0
-const LIFETIME: float = 6.0
+const GRAVITY_SCALE: float = 1.6          # ×project gravity → the old punchy ~15.7 m/s² fall
+const LIFETIME: float = 8.0
 const HEAD_DAMAGE: int = 15
 const STUN_SECONDS: float = 1.0
+const RADIUS: float = 0.16
+const MASS: float = 0.8
+## A gentle outward scatter so a cluster shaken at once doesn't drop in a perfect stack.
+const SCATTER_SPEED: float = 1.2
 const NUT_SCENE: PackedScene = preload("res://ff27/scenes/props/nut_pickup.tscn")
 const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
+## The coconut must be airborne at least this long before a rest can settle it — stops a coconut that
+## spawns already touching something from converting to a pickup on frame one.
+const MIN_AIRTIME: float = 0.25
 
-var _vel: Vector3 = Vector3.ZERO
 var _life: float = LIFETIME
+var _airtime: float = 0.0
 var _source: Node = null
 var _item_id: String = "coconut"
 var _resolved: bool = false
 
 
 ## Arms the faller at `origin`, ignoring `source` (its own palm) on contact, granting `item_id` as a pickup.
-func setup(origin: Vector3, source: Node, item_id: String = "coconut") -> void:
+## `impulse_dir` (optional) biases the initial scatter so a knocked coconut flies off in a direction.
+func setup(origin: Vector3, source: Node, item_id: String = "coconut", impulse_dir: Vector3 = Vector3.ZERO) -> void:
 	global_position = origin
 	_source = source
 	_item_id = item_id
+
+	mass = MASS
+	gravity_scale = GRAVITY_SCALE
+	# layer 0 / mask world-layer-1: the coconut is invisible to other queries but still collides with the
+	# terrain, props and the player body (all on layer 1), so it rests on the ground and can bonk the player.
+	collision_layer = 0
+	collision_mask = 1 << 0
+	contact_monitor = true
+	max_contacts_reported = 4
+	can_sleep = true
+	physics_material_override = _bounce_material()
+
 	add_child(_build_mesh())
 	var shape: CollisionShape3D = CollisionShape3D.new()
 	var sph: SphereShape3D = SphereShape3D.new()
-	sph.radius = 0.16
+	sph.radius = RADIUS
 	shape.shape = sph
 	add_child(shape)
-	collision_layer = 0
-	collision_mask = 1 << 0   # the solid world layer (terrain + the player body)
-	monitoring = true
-	monitorable = false
+
+	# Don't fight the trunk it drops past on spawn.
+	if _source is CollisionObject3D:
+		add_collision_exception_with(_source as CollisionObject3D)
+
+	# A small random scatter (biased by impulse_dir when an attack knocked it loose) so shaken coconuts
+	# spread instead of stacking.
+	var scatter: Vector3 = impulse_dir
+	if scatter.length_squared() < 0.001:
+		var a: float = float(get_instance_id() % 628) * 0.01   # deterministic-ish spread without Math.random
+		scatter = Vector3(cos(a), 0.0, sin(a))
+	scatter.y = 0.0
+	if scatter.length_squared() > 0.001:
+		linear_velocity = scatter.normalized() * SCATTER_SPEED
+
 	body_entered.connect(_on_body_entered)
+	sleeping_state_changed.connect(_on_sleeping_changed)
 
 
 func _build_mesh() -> MeshInstance3D:
@@ -54,55 +93,43 @@ func _build_mesh() -> MeshInstance3D:
 	return mi
 
 
+## A little restitution + friction so the coconut bounces once or twice then rolls to a stop.
+func _bounce_material() -> PhysicsMaterial:
+	var pm: PhysicsMaterial = PhysicsMaterial.new()
+	pm.bounce = 0.25
+	pm.friction = 0.9
+	return pm
+
+
 func _physics_process(delta: float) -> void:
-	_vel.y -= GRAVITY * delta
-	# Sweep the fall step and stop at the FIRST solid below: a coconut accelerating under gravity moves
-	# far enough per frame to tunnel through the thin terrain heightmap that a bare Area3D overlap would
-	# miss — which is why coconuts used to drop through the ground. The ray catches it every time.
-	var next: Vector3 = global_position + _vel * delta
-	var hit: Dictionary = SpellProjectile.sweep_segment(get_world_3d().direct_space_state,
-			global_position, next, collision_mask, _source_rid())
-	if not hit.is_empty():
-		global_position = hit.get("position", next)
-		_resolve_contact(hit.get("collider") as Node3D)
-		return
-	global_position = next
+	_airtime += delta
 	_life -= delta
-	if _life <= 0.0:
+	if _life <= 0.0 and not _resolved:
 		_land()
 
 
-## body_entered backstop for a contact the per-frame ray starts already inside.
-func _on_body_entered(body: Node3D) -> void:
+## A coconut that touches the player's head BONKS them; other contacts are handled by the rest→pickup path.
+func _on_body_entered(body: Node) -> void:
 	if _resolved or body == _source:
 		return
-	_resolve_contact(body)
-
-
-## Resolves a contact: a coconut that lands on the player's head BONKS them; anything else solid (the
-## ground, a prop) settles it as a gatherable pickup. Guarded against double-resolve.
-func _resolve_contact(body: Node3D) -> void:
-	if _resolved or body == _source:
-		return
-	if body != null and body.is_in_group(&"player"):
-		# Bonk: a coconut from the canopy lands on the player's head.
+	if body is Node3D and (body as Node3D).is_in_group(&"player"):
 		_resolved = true
 		PlayerVitals.damage(HEAD_DAMAGE)
 		if body.has_method("apply_stun"):
 			body.apply_stun(STUN_SECONDS)
 		ImpactBurst.spawn(get_parent(), global_position, Constants.ElementType.PHYSICAL)
 		queue_free()
-		return
-	# Hit the ground (or anything else solid) → settle as a gatherable pickup.
-	_land()
 
 
-## The originating palm's body RID, so the fall sweep never stops on its own trunk.
-func _source_rid() -> RID:
-	return (_source as CollisionObject3D).get_rid() if _source is CollisionObject3D else RID()
+## The RigidBody has come to rest (or woken). On rest, once it's had a moment of airtime, settle it as a
+## gatherable pickup.
+func _on_sleeping_changed() -> void:
+	if sleeping and not _resolved and _airtime >= MIN_AIRTIME:
+		_land()
 
 
-## Becomes a ground pickup at the landing point, then frees itself.
+## Becomes a ground pickup at the landing point, then frees itself. A single-coconut pickup (amount 1) so a
+## palm never yields more coconuts than the ≤3 that physically fell.
 func _land() -> void:
 	if _resolved:
 		return
@@ -113,6 +140,8 @@ func _land() -> void:
 		if pickup != null:
 			if "item_id" in pickup:
 				pickup.item_id = _item_id
+			if "amount" in pickup:
+				pickup.amount = 1
 			world.add_child(pickup)
 			pickup.global_position = global_position
 	queue_free()

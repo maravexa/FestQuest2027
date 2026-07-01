@@ -16,10 +16,23 @@ extends Interactable
 ## Seconds before the berries grow back after a harvest.
 @export var respawn_seconds: float = 60.0
 
+## Per-coconut chance to drop on a single palm shake / attack hit. A palm needs a few shakes (or hits) to
+## shed all its coconuts, matching the "shake it a few times" feel.
+const COCONUT_DROP_CHANCE: float = 0.33
+## Weighted distribution of how many coconuts a palm carries (index = count 0..3): mostly a full three,
+## sometimes two, occasionally one, rarely none. Seeded per-palm so it's stable across reloads.
+const COCONUT_COUNT_WEIGHTS: Array[float] = [0.10, 0.15, 0.30, 0.45]
+
 var _has_berries: bool = true
 ## The single live fade tween for the floating "+N" message, reused per harvest so rapid
 ## gathering never accumulates one tween per gather.
 var _msg_tween: Tween = null
+## For a palm: the coconut mesh nodes this particular tree actually carries (0..3 of the Berries children,
+## seeded per-palm). The rest are hidden permanently. `_palm_coconuts` is the fixed set this tree ever
+## grows; `_active_coconuts` is the subset still hanging (shaking/attacking sheds these one at a time at
+## 33% each; they regrow together after the cooldown).
+var _palm_coconuts: Array[Node3D] = []
+var _active_coconuts: Array[Node3D] = []
 
 @onready var berries_node: Node3D = $Berries
 @onready var message_label: Label3D = $MessageLabel
@@ -27,8 +40,45 @@ var _msg_tween: Tween = null
 
 func _ready() -> void:
 	super._ready()
+	if has_meta(PalmMeshBuilder.PALM_MESH_META):
+		_init_palm_coconuts()
 	refresh_harvest_prompt()
 	message_label.visible = false
+
+
+## Picks this palm's coconut count (0..3, seeded per-position so it's stable) and hides the surplus Berries
+## children permanently, leaving `_active_coconuts` as the ones that shed + regrow. A palm that rolls zero
+## coconuts has its shake interaction disabled (nothing to shake) but stays choppable.
+func _init_palm_coconuts() -> void:
+	var children: Array[Node] = berries_node.get_children()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = absi(int(round(global_position.x * 41.0 + global_position.z * 13.0))) + 1
+	var count: int = _weighted_coconut_count(rng.randf())
+	count = mini(count, children.size())
+	_palm_coconuts.clear()
+	for i: int in range(children.size()):
+		var nut: Node3D = children[i] as Node3D
+		if nut == null:
+			continue
+		if i < count:
+			nut.visible = true
+			_palm_coconuts.append(nut)
+		else:
+			nut.visible = false
+	_active_coconuts = _palm_coconuts.duplicate()
+	if _active_coconuts.is_empty():
+		_has_berries = false
+		interaction_enabled = false
+
+
+## Maps a 0..1 roll to a coconut count via COCONUT_COUNT_WEIGHTS.
+func _weighted_coconut_count(roll: float) -> int:
+	var acc: float = 0.0
+	for c: int in range(COCONUT_COUNT_WEIGHTS.size()):
+		acc += COCONUT_COUNT_WEIGHTS[c]
+		if roll <= acc:
+			return c
+	return COCONUT_COUNT_WEIGHTS.size() - 1
 
 
 ## Track proximity even while the berries are regrowing (interaction disabled), so
@@ -69,26 +119,66 @@ func _harvest() -> void:
 	_start_regrow_timer()
 
 
-## Shakes a palm: spawns a falling coconut at each berry's canopy position (they bonk the player or land as
-## pickups), clears the canopy berries, then regrows them after the cooldown (reusing the bush timer).
+## Shakes a palm: each still-hanging coconut has a COCONUT_DROP_CHANCE to fall this shake (so it takes a few
+## shakes to clear a full canopy). Dropped coconuts fall as RigidBody fallers that bonk the player or land as
+## pickups. When the last coconut is shed the canopy regrows after the cooldown.
 func _shake() -> void:
-	_has_berries = false
-	interaction_enabled = false
-	prompt_label.visible = false
-	var world: Node = get_parent()
-	for child: Node in berries_node.get_children():
-		var m: Node3D = child as Node3D
-		if m == null or not m.visible:
-			continue
-		var faller: PalmFallingCoconut = PalmFallingCoconut.new()
-		if world != null:
-			world.add_child(faller)
-			faller.setup(m.global_position, self, berry_item_id)
-	berries_node.visible = false
-	_flash_message("Shaken!")
+	if _active_coconuts.is_empty():
+		return
+	var dropped: int = _drop_coconuts(Vector3.ZERO)
+	if dropped > 0:
+		_flash_message("Shaken! (%d)" % dropped)
+	else:
+		_flash_message("Shaken…")
 	interaction_started.emit(self)
 	_complete_interaction()
-	_start_regrow_timer()
+	if _active_coconuts.is_empty():
+		_has_berries = false
+		interaction_enabled = false
+		prompt_label.visible = false
+		_start_regrow_timer()
+
+
+## Public: a palm ATTACKED (chopped) sheds coconuts exactly like a shake — each hanging coconut has a
+## COCONUT_DROP_CHANCE to fall this hit, biased to scatter toward `toward` (the attacker) so a dropped
+## coconut is likely to bonk them. Called by WorldHarvest.chop on every hit to a standing palm. Starts the
+## regrow timer once the canopy is emptied. No-op for a palm with no coconuts.
+func attack_shake(toward: Vector3) -> void:
+	if _active_coconuts.is_empty():
+		return
+	var bias: Vector3 = toward - global_position
+	bias.y = 0.0
+	_drop_coconuts(bias)
+	if _active_coconuts.is_empty():
+		_has_berries = false
+		interaction_enabled = false
+		prompt_label.visible = false
+		_start_regrow_timer()
+
+
+## Rolls each active coconut at COCONUT_DROP_CHANCE; every one that passes spawns a RigidBody faller at its
+## canopy position (scattered toward `impulse_bias`) and is removed from the active set. Returns how many
+## fell.
+func _drop_coconuts(impulse_bias: Vector3) -> int:
+	var world: Node = get_parent()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.randomize()
+	var remaining: Array[Node3D] = []
+	var dropped: int = 0
+	for nut: Node3D in _active_coconuts:
+		if nut == null or not is_instance_valid(nut):
+			continue
+		if rng.randf() <= COCONUT_DROP_CHANCE:
+			if world != null:
+				var faller: PalmFallingCoconut = PalmFallingCoconut.new()
+				world.add_child(faller)
+				faller.setup(nut.global_position, self, berry_item_id, impulse_bias)
+			nut.visible = false
+			dropped += 1
+		else:
+			remaining.append(nut)
+	_active_coconuts = remaining
+	return dropped
 
 
 func _start_regrow_timer() -> void:
@@ -96,9 +186,19 @@ func _start_regrow_timer() -> void:
 
 
 func _regrow() -> void:
+	# A palm that never had coconuts stays inert.
+	if has_meta(PalmMeshBuilder.PALM_MESH_META) and _palm_coconuts.is_empty():
+		return
 	_has_berries = true
 	interaction_enabled = true
 	berries_node.visible = true
+	# Restore the palm's canopy: re-show exactly the coconuts this tree grows (never the permanently-hidden
+	# surplus), and rebuild the active set so it can be shaken again.
+	if has_meta(PalmMeshBuilder.PALM_MESH_META):
+		for nut: Node3D in _palm_coconuts:
+			if nut != null and is_instance_valid(nut):
+				nut.visible = true
+		_active_coconuts = _palm_coconuts.duplicate()
 	refresh_harvest_prompt()
 	if is_player_nearby:
 		prompt_label.visible = true

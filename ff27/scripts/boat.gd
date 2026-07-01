@@ -1,24 +1,55 @@
 ## Boat — a rideable water-borne mount, the seafaring counterpart of Horse. Its hull is one of the
 ## three Empire Icon ship GLBs (Light Boat / Transport Ship / War Ship), fitted by ModelMeshBuilder
 ## and floating at the water line. Walk up from a dock (or swim up) and press the interact key (E) to
-## board: the PlayerController takes over in a water-constrained "boat mode" — camera-relative sailing
-## across the water surface — and carries the hull under the rider each physics frame. Press E again
-## to disembark back into the water, where the swim system takes over.
+## board; press E again to disembark back into the water.
 ##
-## Unlike the Horse it does not wander: a boat stays where it was moored / last left, floating in
-## place. set_ridden_transform locks the hull to the LIVE water surface so it always sits at the
-## waterline as it sails (the island sea is flat, but this keeps it correct over any water).
+## PHYSICS (the RigidBody upgrade): the boat is a real RigidBody3D so hulls no longer clip through one
+## another and can RAM. Buoyancy + orientation are scripted in _integrate_forces (the hull is held at the
+## live water line, pitched/rolled onto the swell, and yawed to its heading), while the HORIZONTAL motion is
+## dynamic — the driver steers by feeding a desired velocity (set_drive) that the body servos toward, and
+## the engine solver resolves hull-to-hull collisions. A hard collision knocks both hulls apart (momentum)
+## and, if this boat is ridden, jolts the driver for impact damage. Only a handful of boats exist at once,
+## so the physics cost is well worth the fluid feel.
+##
+## The driver's body is force-seated at the helm each frame by the PlayerController (rider follows the boat,
+## which is now the movement authority); a moored boat just floats in place with desired velocity zero.
 class_name Boat
-extends Node3D
+extends RigidBody3D
 
 ## Defaults (a light boat) used when configure() isn't called before the node enters the tree.
 const DEFAULT_MODEL: String = "res://empire_icon/assets/Light Boat.glb"
 const DEFAULT_LENGTH: float = 6.0
 
+## Physics layer 4 (bit 3): the ship-vs-ship collision layer, kept separate from the world (layer 1) so
+## hulls collide with each other for no-clip + ramming, but terrain avoidance stays the scripted depth check
+## (boats never physically hit the seabed). The hull ALSO sits on layer 1 so the player body bumps / stands
+## on it.
+const SHIP_BIT: int = 3
+## Minimum water depth the boat needs to float over — it can't sail (or be rammed) onto shallows / the beach.
+const MIN_DEPTH: float = 1.2
+
+## How fast the horizontal velocity servos toward the driver's desired velocity each physics tick (0..1). A
+## collision spikes the velocity; the low blend keeps most of that spike for a frame, so a ram reads as a
+## real knock before the servo eases back.
+const DRIVE_RESPONSE: float = 0.2
+## Clamp on the per-tick buoyancy correction speed so a boat spawned off the water line eases down, never snaps.
+const MAX_BUOYANCY_SPEED: float = 8.0
+
+## Ramming: a hull-to-hull contact closing faster than this (m/s) counts as a ram.
+const RAM_MIN_SPEED: float = 6.0
+## Impact damage per m/s of closing speed above the threshold, capped, dealt to the RIDER of a rammed boat.
+const RAM_DAMAGE_PER_SPEED: float = 2.0
+const RAM_MAX_DAMAGE: int = 40
+## Seconds between counted rams, so one collision doesn't tick damage every physics frame.
+const RAM_COOLDOWN: float = 0.6
+
+## How far forward (as a fraction of the hull length) the rider is seated AFT of the hull centre, so the
+## driver stands behind the ship's wheel rather than amidships.
+const HELM_FRACTION: float = 0.15
+
 ## Human-readable name, shown on the board prompt.
 var display_name: String = "Boat"
-## Rider's feet height above the water line while aboard (where they sit on the deck). The
-## PlayerController seats the rider's body at water + deck_height + its foot offset.
+## Rider's feet height above the water line while aboard (where they sit on the deck).
 var deck_height: float = 0.8
 ## How far the hull sits below the water line, so it reads as floating in the water, not on it.
 var draft: float = 0.3
@@ -28,25 +59,24 @@ var _length: float = DEFAULT_LENGTH
 ## When set, the hull is built from a procedural ShipBlueprint (hull GLB + rigging) via ShipAssembler
 ## instead of the single-GLB path — set by configure_blueprint().
 var _blueprint_id: StringName = &""
+
 var _ridden: bool = false
 var _player: Node3D = null
 var _prompt: Label3D = null
-var _bob_t: float = 0.0
-## Smoothed hull "up" (surface normal), lerped toward the sampled normal each frame so the pitch/roll
-## eases onto the swell with a little inertia instead of snapping — damps any residual frame-to-frame jitter.
+
+## The driver's desired horizontal world velocity (zero when moored) and steering yaw, fed by set_drive().
+var _drive_vel: Vector3 = Vector3.ZERO
+var _yaw: float = 0.0
+## Idle-rock clock, desynced per boat so moored hulls don't rock in lockstep.
+var _clock: float = 0.0
+## Smoothed hull "up" (surface normal), eased toward the sampled normal so pitch/roll has inertia.
 var _ride_up: Vector3 = Vector3.UP
-## Walkable deck collision (the player stands on it as a passenger). On the terrain layer when moored
-## or boarded-as-passenger; switched OFF while STEERING so the driver (whose body is force-seated at
-## the helm) doesn't fight its own deck. Built in _ready.
-var _deck_body: StaticBody3D = null
-
-## How far forward (as a fraction of the hull length) the hull is shifted under the driver, so the
-## driver's body ends up aft — standing behind the ship's wheel — rather than at the hull centre.
-const HELM_FRACTION: float = 0.15
+## Ram debounce.
+var _ram_cd: float = 0.0
 
 
-## Picks which ship this boat is. MUST be called before the node enters the tree (its _ready builds
-## the configured hull). Safe to skip — the defaults build a light boat.
+## Picks which ship this boat is. MUST be called before the node enters the tree. Safe to skip — the
+## defaults build a light boat.
 func configure(model_path: String, length: float, deck_h: float, draft_depth: float, boat_name: String) -> void:
 	_model_path = model_path
 	_length = length
@@ -56,10 +86,8 @@ func configure(model_path: String, length: float, deck_h: float, draft_depth: fl
 
 
 ## Picks a procedurally-built ship from a ShipBlueprint (hull archetype + rigging). Reads the hull
-## archetype's length / deck / draft (multiplied by `scale_mult` for the 5× island ships) so the boat
-## floats and seats the rider correctly, and flags _setup_model to assemble the rigged hull. MUST be
-## called before the node enters the tree, like configure(). Falls back to a light boat when the
-## blueprint / hull can't resolve.
+## archetype's length / deck / draft (×`scale_mult` for the island's 5× ships). MUST be called before the
+## node enters the tree. Falls back to a light boat when the blueprint / hull can't resolve.
 func configure_blueprint(blueprint_id: StringName, scale_mult: float = 1.0) -> void:
 	var bp: ShipBlueprint = ShipRegistry.get_blueprint(blueprint_id)
 	if bp == null:
@@ -78,30 +106,23 @@ func configure_blueprint(blueprint_id: StringName, scale_mult: float = 1.0) -> v
 func _ready() -> void:
 	add_to_group(ProfilerGroups.NPCS)
 	add_to_group("boat")
-	# Desync the idle bob between moored boats so they don't all rock in lockstep.
-	_bob_t = float(get_instance_id() % 1000) * 0.01
+	# Physics body setup: buoyancy is scripted (no gravity), orientation is driven directly each frame
+	# (angular locked so a ram can't set it spinning), horizontal motion is dynamic for collisions/ramming.
+	gravity_scale = 0.0
+	mass = maxf(_length * 12.0, 1.0)      # bigger ships ram harder
+	can_sleep = false                      # keep water-following + steering alive
+	contact_monitor = true
+	max_contacts_reported = 8
+	collision_layer = (1 << 0) | (1 << SHIP_BIT)   # world (player bumps/stands) + ship layer
+	collision_mask = (1 << SHIP_BIT)                # collide only with other ships (terrain stays scripted)
+	# Desync the idle rock between moored boats.
+	_clock = float(get_instance_id() % 1000) * 0.01
+	_yaw = rotation.y
+
 	_setup_model()
-	_build_deck_collision()
+	_build_hull_collision()
 	_build_prompt()
 	_build_interaction_area()
-
-
-## A gentle idle bob/sway while moored so a parked boat reads as floating rather than frozen. While
-## ridden the PlayerController drives the transform, so the bob is suppressed. On a wavy OCEAN the boat
-## rides the real swell (heaves + pitches/rolls with the surface); on still/lake water it falls back to
-## a gentle scripted rock so a moored boat still looks alive.
-func _process(delta: float) -> void:
-	if _ridden:
-		return
-	if OceanState.is_ocean():
-		var ride: Dictionary = _ride_surface(global_position.x, global_position.z, rotation.y)
-		if not ride.is_empty():
-			global_transform.basis = ride["basis"]
-			global_position.y = float(ride["surf"]) - draft
-			return
-	_bob_t += delta
-	rotation.x = sin(_bob_t * 1.1) * 0.025
-	rotation.z = sin(_bob_t * 0.7 + 1.0) * 0.025
 
 
 # ── Construction ───────────────────────────────────────────────────────────────────
@@ -121,14 +142,11 @@ func _setup_model() -> void:
 		_build_fallback()
 		return
 	hull.name = "Hull"
-	# The boat node yaws to the sail heading and seats the hull under the rider, so the hull's
-	# modelled bow (+Z) already leads that heading with no extra spin. An earlier 180° flip here
-	# pointed the bow BACKWARDS while sailing forward, so it has been removed.
 	add_child(hull)
 
 
-## A low-poly fallback hull when the GLB can't load (empire_icon/assets stripped) — a tapered box so
-## the boat is still rideable.
+## A low-poly fallback hull when the GLB can't load (empire_icon/assets stripped) — a tapered box so the
+## boat is still rideable.
 func _build_fallback() -> void:
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_color = Color(0.45, 0.32, 0.2)
@@ -142,6 +160,20 @@ func _build_fallback() -> void:
 	hull.material_override = mat
 	hull.position.y = _length * 0.09
 	add_child(hull)
+
+
+## The boat's physics collider: a box filling the hull's above-water volume. It's the RigidBody's own shape,
+## so it collides with other hulls (ship layer) and, being on the world layer, the player bumps it / stands
+## on its top (the deck line) after disembarking.
+func _build_hull_collision() -> void:
+	var shape := CollisionShape3D.new()
+	shape.name = "HullShape"
+	var box := BoxShape3D.new()
+	var deck_top: float = draft + deck_height   # boat-local deck height above the keel origin
+	box.size = Vector3(maxf(_length * 0.34, 1.0), maxf(deck_top, 0.6), maxf(_length * 0.85, 1.0))
+	shape.shape = box
+	shape.position = Vector3(0.0, deck_top * 0.5, 0.0)
+	add_child(shape)
 
 
 func _build_prompt() -> void:
@@ -164,9 +196,7 @@ func _build_interaction_area() -> void:
 	area.collision_mask = 1   # detect the player (CharacterBody3D on layer 1)
 	var shape: CollisionShape3D = CollisionShape3D.new()
 	var sphere: SphereShape3D = SphereShape3D.new()
-	# Generous, so the player can board from the adjacent dock as well as from the water. Scaled with
-	# the hull so the 5× ships are still boardable from the (also 5×) pier without overlapping their
-	# neighbours' triggers. Centred near the deck so it reaches both the raised pier and the water.
+	# Generous, so the player can board from the adjacent dock as well as from the water.
 	sphere.radius = maxf(5.0, _length * 0.45)
 	shape.shape = sphere
 	shape.position = Vector3(0.0, deck_height, 0.0)
@@ -176,37 +206,92 @@ func _build_interaction_area() -> void:
 	area.body_exited.connect(_on_body_exited)
 
 
-## A solid, walkable deck box on the terrain collision layer, so the player can stand on the ship as a
-## passenger (and board it by stepping on from the dock). It fills the hull's above-water volume — the
-## player walks on its TOP, at the deck line. Switched intangible while steering (see _set_deck_solid).
-func _build_deck_collision() -> void:
-	var body := StaticBody3D.new()
-	body.name = "DeckBody"
-	body.collision_layer = 1   # terrain layer — the player's body (collision_mask 1) walks on it
-	body.collision_mask = 0
-	var shape := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	var deck_top: float = draft + deck_height   # boat-local height of the deck (feet) above the keel origin
-	box.size = Vector3(maxf(_length * 0.30, 1.0), maxf(deck_top, 0.6), maxf(_length * 0.85, 1.0))
-	shape.shape = box
-	shape.position = Vector3(0.0, deck_top * 0.5, 0.0)
-	body.add_child(shape)
-	add_child(body)
-	_deck_body = body
+# ── Physics: buoyancy, steering, ramming ─────────────────────────────────────────────
+
+## Drives the hull every physics tick: hold it at the water line (buoyancy), face + tilt it onto the swell
+## (orientation set directly, angular locked), servo its horizontal velocity toward the driver's desired
+## velocity, keep it off shallows, and count rams. Runs for moored boats too (desired velocity zero).
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	_clock += state.step
+	if _ram_cd > 0.0:
+		_ram_cd = maxf(0.0, _ram_cd - state.step)
+
+	var yaw: float = _yaw if _ridden else rotation.y
+	var origin: Vector3 = state.transform.origin
+	var ride: Dictionary = _ride_surface(origin.x, origin.z, yaw)
+
+	var t: Transform3D = state.transform
+	var vy: float = 0.0
+	if ride.is_empty():
+		# The hull edge overhangs dry ground: keep the current height, just face the heading.
+		t.basis = Basis(Vector3.UP, yaw)
+	else:
+		var surf: float = float(ride["surf"])
+		t.basis = ride["basis"]
+		if not _ridden:
+			# A subtle idle roll so a moored boat reads as alive.
+			t.basis = t.basis * Basis(Vector3.FORWARD, sin(_clock * 0.7) * 0.03)
+		var target_y: float = surf - draft
+		vy = clampf((target_y - origin.y) / maxf(state.step, 0.0001), -MAX_BUOYANCY_SPEED, MAX_BUOYANCY_SPEED)
+	state.transform = t
+
+	# Horizontal servo toward the desired steering velocity.
+	var cur: Vector3 = state.linear_velocity
+	var target_h: Vector3 = Vector3(_drive_vel.x, 0.0, _drive_vel.z)
+	var new_h: Vector3 = Vector3(cur.x, 0.0, cur.z).lerp(target_h, DRIVE_RESPONSE)
+	var vx: float = new_h.x
+	var vz: float = new_h.z
+
+	# Stay off the beach: cancel any horizontal velocity that would push into un-navigable water.
+	var nx: float = origin.x + vx * state.step
+	var nz: float = origin.z + vz * state.step
+	if not _navigable_here(nx, nz):
+		if not _navigable_here(nx, origin.z):
+			vx = 0.0
+		if not _navigable_here(origin.x, nz):
+			vz = 0.0
+
+	state.linear_velocity = Vector3(vx, vy, vz)
+	# Orientation is set directly (above); keep the solver from accumulating any spin from collisions.
+	state.angular_velocity = Vector3.ZERO
+	_check_ram(state)
 
 
-## Solid (player can stand on the deck) when moored or riding as a passenger; intangible while the
-## driver steers, since the driver's body is force-seated at the helm and must not collide with it.
-func _set_deck_solid(on: bool) -> void:
-	if _deck_body != null:
-		_deck_body.collision_layer = 1 if on else 0
+## Counts a ram: a hull-to-hull contact closing above RAM_MIN_SPEED spawns an impact burst and, if THIS boat
+## is ridden, jolts the driver for closing-speed-scaled damage. The knock-apart itself is the solver's doing.
+func _check_ram(state: PhysicsDirectBodyState3D) -> void:
+	if _ram_cd > 0.0:
+		return
+	for i: int in range(state.get_contact_count()):
+		var other: Object = state.get_contact_collider_object(i)
+		if not (other is Boat) or other == self:
+			continue
+		var rel: float = (state.linear_velocity - (other as Boat).linear_velocity).length()
+		if rel < RAM_MIN_SPEED:
+			continue
+		_ram_cd = RAM_COOLDOWN
+		ImpactBurst.spawn(get_parent(), state.get_contact_collider_position(i), Constants.ElementType.PHYSICAL)
+		if _ridden:
+			var dmg: int = clampi(int((rel - RAM_MIN_SPEED) * RAM_DAMAGE_PER_SPEED), 1, RAM_MAX_DAMAGE)
+			PlayerVitals.damage(dmg)
+		return
+
+
+## True when (x, z) has at least MIN_DEPTH of open water (the STILL line, so a passing wave trough can't
+## falsely beach the boat). No terrain query ⇒ assume navigable (flat festival maps).
+func _navigable_here(x: float, z: float) -> bool:
+	var surf: float = WaterSurface.base_level_at(x, z)
+	if not WaterSurface.has_water(surf):
+		return false
+	if MapContext.instance == null or MapContext.instance.terrain == null:
+		return true
+	return surf - MapContext.instance.terrain.get_height_at(x, z) >= MIN_DEPTH
 
 
 # ── Proximity / board handshake ──────────────────────────────────────────────────────
 #
-# Like the Horse, the PlayerController owns the actual board/disembark on the interact key (so one key
-# press can't both board and disembark). The boat just registers as the player's nearby mount and
-# manages its own prompt.
+# Like the Horse, the PlayerController owns the actual board/disembark on the interact key. The boat just
+# registers as the player's nearby mount and manages its own prompt + drive state.
 
 func _on_body_entered(body: Node3D) -> void:
 	if not body.is_in_group("player"):
@@ -228,45 +313,41 @@ func _on_body_exited(body: Node3D) -> void:
 	_prompt.visible = false
 
 
-## Called by the PlayerController when the player boards.
+## Called by the PlayerController when the player boards: the boat becomes driver-steered.
 func on_mounted(rider: Node3D) -> void:
 	_ridden = true
 	_player = rider
 	_prompt.visible = false
-	# Level the bob so the deck is flat while sailing.
-	rotation.x = 0.0
-	rotation.z = 0.0
-	# The driver's body is force-seated at the helm each frame, so the deck must not collide with it.
-	_set_deck_solid(false)
+	_drive_vel = Vector3.ZERO
 
 
-## Called by the PlayerController when the rider disembarks. Re-solidifies the deck so the player, left
-## standing at the helm, stands on it as a passenger (the ship floats in place until re-boarded).
+## Called by the PlayerController when the rider disembarks: the boat floats in place until re-boarded (the
+## player is left standing on the hull's deck collider).
 func on_dismounted() -> void:
 	_ridden = false
-	_set_deck_solid(true)
+	_drive_vel = Vector3.ZERO
 	if _player != null and is_instance_valid(_player):
 		_prompt.visible = true
 
 
-## Seats the hull at the rider's position, locked to the LIVE water surface (so it floats at the
-## waterline as it sails), facing the rider's heading. The hull is shifted FORWARD by HELM_FRACTION of
-## its length so the rider's body ends up aft — standing behind the wheel. Called each frame while ridden.
-func set_ridden_transform(pos: Vector3, yaw: float) -> void:
-	var forward: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))   # the hull's modelled bow (+Z) under this yaw
-	var origin: Vector3 = Vector3(pos.x, pos.y, pos.z) + forward * (_length * HELM_FRACTION)
-	var ride: Dictionary = _ride_surface(pos.x, pos.z, yaw)
-	if ride.is_empty():
-		global_transform = Transform3D(Basis(Vector3.UP, yaw), origin)
-		return
-	# Seat on the displaced surface, pitched/rolled to ride the swell.
-	origin.y = float(ride["surf"]) - draft
-	global_transform = Transform3D(ride["basis"], origin)
+## Fed each frame by the PlayerController while ridden: the driver's desired horizontal world velocity and
+## steering yaw. _integrate_forces servos the hull toward it and faces `yaw`.
+func set_drive(desired_velocity: Vector3, yaw: float) -> void:
+	_drive_vel = Vector3(desired_velocity.x, 0.0, desired_velocity.z)
+	_yaw = yaw
 
 
-## Samples the wave surface around the hull (centre + fore/aft + port/starboard) and returns the seat
-## info to ride the swell facing `yaw`: {surf: centre surface Y, basis: a pitched/rolled orientation
-## Basis (bow = +Z)}. Returns {} on dry ground (no water under the centre) so callers keep their seat.
+## Where the PlayerController seats the rider's feet: on the deck, aft of centre (behind the wheel), facing
+## `yaw`. The caller lifts by the body's foot offset.
+func rider_seat_position(yaw: float) -> Vector3:
+	var fwd: Vector3 = Vector3(sin(yaw), 0.0, cos(yaw))   # the hull's modelled bow (+Z) under this yaw
+	return global_position + Vector3.UP * deck_height - fwd * (_length * HELM_FRACTION)
+
+
+# ── Wave-surface sampling (shared by buoyancy + orientation) ──────────────────────────
+
+## Samples the wave surface around the hull (centre + fore/aft + port/starboard) and returns {surf: centre
+## surface Y, basis: a pitched/rolled orientation Basis with bow = +Z facing `yaw`}. Returns {} on dry ground.
 func _ride_surface(cx: float, cz: float, yaw: float) -> Dictionary:
 	var surf: float = WaterSurface.level_at(cx, cz)
 	if not WaterSurface.has_water(surf):
@@ -297,8 +378,8 @@ func _ride_surface(cx: float, cz: float, yaw: float) -> Dictionary:
 	return {"surf": surf, "basis": Basis(x_axis, up, z_axis)}
 
 
-## The displaced water surface at (x, z), falling back to `default` where there is no water (the hull
-## edge overhangs the shore) so the tilt eases out instead of snapping.
+## The displaced water surface at (x, z), falling back to `default` where there is no water (the hull edge
+## overhangs the shore) so the tilt eases out instead of snapping.
 func _sample_surface(x: float, z: float, default: float) -> float:
 	var s: float = WaterSurface.level_at(x, z)
 	return s if WaterSurface.has_water(s) else default

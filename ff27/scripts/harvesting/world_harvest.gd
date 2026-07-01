@@ -10,9 +10,10 @@
 ##
 ## TALL TREES (trees + palms — model_height ≥ TREE_FELL_MIN_HEIGHT) fell in TWO stages, like the
 ## scripted TreeHarvestable but on the cheap streamed node (metadata-only, no scene swap):
-##   STANDING ──chop to 0 HP──▶ TOPPLE (a seeded Tween tip-over, ~84°, no physics; damages the player
-##   if they're under the trunk on impact) ──▶ FELLED LOG (a fresh HP pool) ──chop to 0 HP──▶ wood
-##   granted + node removed (removal persisted in ChunkStateStore so it stays gone across reloads).
+##   STANDING ──chop to 0 HP──▶ TOPPLE (a real RigidBody3D physics fall via FallingTrunk — the invisible
+##   proxy topples and the visible node follows it, so it crashes into other trees, bonks the player, and
+##   lands/floats naturally) ──▶ FELLED LOG (a fresh HP pool) ──chop to 0 HP──▶ wood granted + node removed
+##   (removal persisted in ChunkStateStore so it stays gone across reloads).
 ## No wood is granted until the felled log is cleared. Reload caveat: only full removal is persisted —
 ## a tree felled-but-not-yet-logged respawns STANDING if its chunk rebuilds first (WorldHarvest has no
 ## per-node state store; the scripted TreeHarvestable does).
@@ -49,9 +50,9 @@ const _LOG_HP_PER_UNIT: int = 6
 ## (bushes) keep the single-stage instant harvest. Trees/palms are 6–7; bushes are ~1.3.
 const TREE_FELL_MIN_HEIGHT: float = 3.0
 
-## Rest tilt a felled trunk comes to lie at (from upright). The fall to this angle is now a kinematic
-## pendulum accelerating under gravity (FallingTrunk), not a fixed-time tween — a real tree hinges slowly
-## then whips down, then rests just past level. Read by FallingTrunk as its target angle.
+## Rest tilt a felled trunk comes to lie at (from upright). The fall is now a real RigidBody3D topple
+## (FallingTrunk), so the trunk settles wherever physics + terrain put it; this constant is retained only as
+## the reference lie angle for seat_fallen_trunk's grounding math.
 const FALL_ANGLE_DEG: float = 84.0
 ## Clearance left under a downed trunk when it's seated onto the terrain (≈ trunk radius), so the log rests
 ## ON the ground rather than half-buried.
@@ -81,6 +82,15 @@ static func is_felled_or_felling(node: Node3D) -> bool:
 static func chop(node: Node3D, amount: int, _source: Node = null) -> void:
 	if amount <= 0 or not is_harvestable(node):
 		return
+	# A STANDING palm sheds coconuts when struck (33% each, like a shake) — they fall on whoever is hitting
+	# it. Splits (bare palm bodies) carry no coconuts and lack the method, so they're skipped.
+	if node.has_meta(PalmMeshBuilder.PALM_MESH_META) and node.has_method("attack_shake") \
+			and not bool(node.get_meta(_FELLED_META, false)):
+		var toward: Vector3 = node.global_position
+		var player: Node = node.get_tree().get_first_node_in_group(&"player")
+		if player is Node3D:
+			toward = (player as Node3D).global_position
+		node.call("attack_shake", toward)
 	var max_hp: int = int(node.get_meta(_MAXHP_META, 0))
 	if max_hp <= 0:
 		max_hp = _phase_max_hp(node)
@@ -118,9 +128,9 @@ static func _should_topple(node: Node3D) -> bool:
 
 
 ## Tips a standing tree over toward a seeded direction, then lands it as a felled log. The fall itself is a
-## kinematic FallingTrunk simulation (pendulum topple + collision sweeps + water buoyancy) — no physics
-## body, matching the coconut/boat pattern — so a toppling trunk now damages trees it falls across and
-## floats if it lands in the sea. See FallingTrunk.
+## real RigidBody3D physics simulation (FallingTrunk: an invisible trunk-sized proxy the visible node
+## follows) — so a toppling trunk crashes into and chops trees it falls across, bonks the player, lands on
+## the terrain, and floats if it comes to rest in the sea. See FallingTrunk.
 static func _topple(node: Node3D) -> void:
 	node.set_meta(_FELLING_META, true)
 	# A clustered palm carries its extra trunks as child harvestable bodies. Detach them BEFORE the
@@ -136,9 +146,16 @@ static func _topple(node: Node3D) -> void:
 	if axis.length() < 0.01:
 		axis = Vector3.RIGHT
 	axis = axis.normalized()
-	var trunk_len: float = _trunk_height(node) * maxf(node.scale.y, 0.01)
 	# Palms keep their detachable head + coconuts world-upright (fronds flat) as the trunk tips.
 	var is_palm: bool = node.has_meta(PalmMeshBuilder.PALM_MESH_META)
+	# The real, growth-scaled trunk length drives the physics proxy's collider. A dressed palm carries its
+	# height as Trunk.scale.y (the unit-height mesh stretched by PalmMeshBuilder), so a young palm gets a
+	# short proxy, not the full base height. Other trees scale from the registry model height.
+	var trunk_len: float = _trunk_height(node) * maxf(node.scale.y, 0.01)
+	if is_palm:
+		var trunk_mi: MeshInstance3D = node.get_node_or_null("Trunk") as MeshInstance3D
+		if trunk_mi != null:
+			trunk_len = maxf(trunk_mi.scale.y, 0.5)
 	# Hand off to the kinematic faller (a child of the node, so it's auto-freed if the chunk unloads the
 	# tree mid-fall). It drives the topple, chops trees in the arc, bonks the player, and lands/floats.
 	FallingTrunk.begin(node, dir, axis, node.quaternion, trunk_len, is_palm)
@@ -202,6 +219,9 @@ static func _detach_palm_coconuts(node: Node3D) -> void:
 			continue
 		if "item_id" in pickup:
 			pickup.item_id = "coconut"
+		# One coconut per physical nut — a palm never yields more than the ≤3 it visibly carried.
+		if "amount" in pickup:
+			pickup.amount = 1
 		world.add_child(pickup)
 		pickup.global_position = Vector3(m.global_position.x, ground_y, m.global_position.z)
 	(berries as Node3D).visible = false
