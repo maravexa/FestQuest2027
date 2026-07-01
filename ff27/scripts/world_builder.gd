@@ -1700,6 +1700,25 @@ func _build_terminals() -> void:
 	_build_access_points()
 
 
+## Shared scaffolding for the station/terminal builders below. Instantiates
+## `scene`, seats it on the terrain at (cell center + scaled `offset`), runs the
+## per-type `configure` (property setup + material tinting), tags it for the
+## profiler, and parents it. `pre_anchor`, if valid, runs BEFORE seating for
+## types whose scale/bounds change the computed seat height (chests spawn at
+## 1.5× — `_anchor_to_ground` factors in `node.scale.y`).
+func _spawn_station(scene: PackedScene, cell: int, offset: Vector3, configure: Callable, pre_anchor: Callable = Callable()) -> Node3D:
+	var inst: Node3D = scene.instantiate()
+	var center: Vector3 = ZoneData.get_cell_center(cell)
+	var world_pos: Vector3 = center + offset * ZoneData.WORLD_SCALE
+	if pre_anchor.is_valid():
+		pre_anchor.call(inst)
+	_anchor_to_ground(inst, world_pos)
+	configure.call(inst)
+	inst.add_to_group(ProfilerGroups.BUILDINGS)
+	add_child(inst)
+	return inst
+
+
 func _build_card_tables() -> void:
 	var scene: PackedScene = preload("res://ff27/scenes/terminals/card_table.tscn")
 	# One card table near each guild HQ building
@@ -1711,14 +1730,10 @@ func _build_card_tables() -> void:
 		{"cell": 1, "offset": Vector3(7, 0, 6), "guild": ZoneData.Guild.MAGES_GUILD},
 	]
 	for def: Dictionary in placements:
-		var inst: Node3D = scene.instantiate()
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(inst, world_pos)
-		inst.guild_affiliation = def.guild
-		_apply_card_table_materials(inst, def.guild)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		var guild: ZoneData.Guild = def.guild
+		_spawn_station(scene, def.cell, def.offset, func(inst: Node3D) -> void:
+			inst.guild_affiliation = guild
+			_apply_card_table_materials(inst, guild))
 
 
 func _apply_card_table_materials(table: Node3D, guild: ZoneData.Guild) -> void:
@@ -1746,13 +1761,7 @@ func _build_crafting_benches() -> void:
 		{"cell": 7, "offset": Vector3(8, 0, 5)},
 	]
 	for def: Dictionary in placements:
-		var inst: Node3D = scene.instantiate()
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(inst, world_pos)
-		_apply_crafting_bench_materials(inst)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		_spawn_station(scene, def.cell, def.offset, _apply_crafting_bench_materials)
 
 
 func _build_blacksmith_stations() -> void:
@@ -1763,13 +1772,7 @@ func _build_blacksmith_stations() -> void:
 		{"cell": 7, "offset": Vector3(10, 0, 5)},
 	]
 	for def: Dictionary in placements:
-		var inst: Node3D = scene.instantiate()
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(inst, world_pos)
-		_apply_blacksmith_station_materials(inst)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		_spawn_station(scene, def.cell, def.offset, _apply_blacksmith_station_materials)
 
 
 func _apply_blacksmith_station_materials(station: Node3D) -> void:
@@ -1789,13 +1792,7 @@ func _build_cooking_stations() -> void:
 		{"cell": 7, "offset": Vector3(8, 0, 7)},
 	]
 	for def: Dictionary in placements:
-		var inst: Node3D = scene.instantiate()
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(inst, world_pos)
-		_apply_cooking_station_materials(inst)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		_spawn_station(scene, def.cell, def.offset, _apply_cooking_station_materials)
 
 
 func _apply_cooking_station_materials(station: Node3D) -> void:
@@ -1835,16 +1832,18 @@ func _build_chests() -> void:
 		{"cell": 4, "offset": Vector3(-4, 0, 6), "loot": [{"item_id": "climbing_rope", "quantity": 1}, {"item_id": "scrap_metal", "quantity": 3}]},
 	]
 	for def: Dictionary in chest_defs:
-		var inst: NormalChest = scene.instantiate() as NormalChest
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		inst.scale = Vector3.ONE * 1.5
-		_anchor_to_ground(inst, world_pos)
-		inst.loot_table.assign(def.loot)
-		inst.save_id = "chest_cell%d" % def.cell
-		_apply_chest_materials(inst, def.cell)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		var cell: int = def.cell
+		var loot: Array = def.loot
+		# Bind both callables to locals first — a multi-line lambda that is NOT the final
+		# call argument is a GDScript parse hazard, so we never inline two of them.
+		var configure: Callable = func(inst: Node3D) -> void:
+			var chest: NormalChest = inst as NormalChest
+			chest.loot_table.assign(loot)
+			chest.save_id = "chest_cell%d" % cell
+			_apply_chest_materials(chest, cell)
+		var pre_anchor: Callable = func(inst: Node3D) -> void:
+			inst.scale = Vector3.ONE * 1.5
+		_spawn_station(scene, cell, def.offset, configure, pre_anchor)
 
 
 func _apply_chest_materials(chest: Node3D, cell_id: int) -> void:
@@ -1883,18 +1882,16 @@ func _build_access_points() -> void:
 		},
 	]
 	for def: Dictionary in ap_defs:
-		var inst: AccessPoint = scene.instantiate() as AccessPoint
-		var center: Vector3 = ZoneData.get_cell_center(def.cell)
-		var world_pos: Vector3 = center + def.offset * ZoneData.WORLD_SCALE
-		_anchor_to_ground(inst, world_pos)
-		inst.reward_type = def.reward_type
-		inst.gate_target_from = def.gate_from
-		inst.gate_target_to = def.gate_to
-		inst.loot_table.assign(def.loot)
-		inst.save_id = "ap_cell%d" % def.cell
-		_apply_access_point_materials(inst)
-		inst.add_to_group(ProfilerGroups.BUILDINGS)
-		add_child(inst)
+		var cell: int = def.cell
+		var d: Dictionary = def
+		_spawn_station(scene, cell, def.offset, func(inst: Node3D) -> void:
+			var ap: AccessPoint = inst as AccessPoint
+			ap.reward_type = d.reward_type
+			ap.gate_target_from = d.gate_from
+			ap.gate_target_to = d.gate_to
+			ap.loot_table.assign(d.loot)
+			ap.save_id = "ap_cell%d" % cell
+			_apply_access_point_materials(ap))
 
 
 func _apply_access_point_materials(ap: Node3D) -> void:

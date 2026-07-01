@@ -208,6 +208,8 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 	var ei_building_count := _load_mod_ei_buildings(mod_path, mod_id)
 	var ei_ship_count := _load_mod_ei_ships(mod_path, mod_id)
 	var ei_faction_count := _load_mod_ei_factions(mod_path, mod_id)
+	var arena_map_count := _load_mod_arena_maps(mod_path, mod_id)
+	var brawl_stage_count := _load_mod_brawl_stages(mod_path, mod_id)
 
 	# Load overworld weapon/ship/ammo content (registers with the shared static registries, tagged by
 	# mod_id so they can be dropped cleanly). Each file is optional — a mod ships only what it targets.
@@ -243,6 +245,8 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"ei_building_count": ei_building_count,
 		"ei_ship_count": ei_ship_count,
 		"ei_faction_count": ei_faction_count,
+		"arena_map_count": arena_map_count,
+		"brawl_stage_count": brawl_stage_count,
 		"ammo_count": ammo_count,
 		"ship_bp_count": ship_bp_count,
 		"weapon_bp_count": weapon_bp_count,
@@ -250,7 +254,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"path": mod_path,
 	})
 
-	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits, %d td-levels, %d ei-buildings, %d ei-ships, %d ei-factions, %d ammo, %d ship-blueprints, %d weapon-blueprints, %d weapon-components)" % [
+	push_warning("ModLoader: Loaded '%s' by %s (%d cards, %d characters, %d outfits, %d td-levels, %d ei-buildings, %d ei-ships, %d ei-factions, %d arena-maps, %d brawl-stages, %d ammo, %d ship-blueprints, %d weapon-blueprints, %d weapon-components)" % [
 		manifest.get("name", mod_id),
 		manifest.get("author", "Unknown"),
 		card_count,
@@ -260,6 +264,8 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		ei_building_count,
 		ei_ship_count,
 		ei_faction_count,
+		arena_map_count,
+		brawl_stage_count,
 		ammo_count,
 		ship_bp_count,
 		weapon_bp_count,
@@ -528,6 +534,46 @@ func _load_mod_ei_factions(mod_path: String, mod_id: String) -> int:
 	return count
 
 
+## Loads arena_maps.json (array of IAMapDef JSON) and registers each with IAMapLibrary. Returns the
+## count registered. The map id is prefixed "mod_<mod_id>_" so packs never collide with the built-ins.
+func _load_mod_arena_maps(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "arena_maps.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_arena_map(entry, mod_id)
+		if def != null:
+			IAMapLibrary.register_mod_map(def, mod_id)
+			count += 1
+	return count
+
+
+## Loads brawl_stages.json (array of IBStageDef JSON) and registers each with IBStageLibrary. Returns the
+## count registered. The stage id is prefixed "mod_<mod_id>_" so packs never collide with the built-ins.
+func _load_mod_brawl_stages(mod_path: String, mod_id: String) -> int:
+	var p := mod_path + "brawl_stages.json"
+	if not FileAccess.file_exists(p):
+		return 0
+	var data: Variant = _read_json_file(p)
+	if not (data is Array):
+		return 0
+	var count := 0
+	for entry: Variant in data:
+		if not (entry is Dictionary):
+			continue
+		var def := _convert_brawl_stage(entry, mod_id)
+		if def != null:
+			IBStageLibrary.register_mod_stage(def, mod_id)
+			count += 1
+	return count
+
+
 ## Loads ammo.json (array of AmmoDefinition JSON) and registers each with AmmoRegistry. Returns the
 ## count registered. The ammo id is prefixed "mod_<mod_id>_" so packs never collide with core ammo.
 func _load_mod_ammo(mod_path: String, mod_id: String) -> int:
@@ -729,6 +775,63 @@ func _convert_ei_faction(data: Dictionary, mod_id: String) -> EIFactionDef:
 	return def
 
 
+func _convert_arena_map(data: Dictionary, mod_id: String) -> IAMapDef:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Arena map missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := IAMapDef.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+	def.ground_size = _vector2_from_json(data.get("ground_size", null), Vector2(60.0, 60.0))
+	def.ground_color = _color_from_json(data.get("ground_color", null), Color(0.30, 0.34, 0.28))
+
+	# obstacles: [{"pos": [x,y,z], "size": [x,y,z]}, ...]
+	var obstacles: Array[Dictionary] = []
+	for o: Variant in data.get("obstacles", []):
+		if not (o is Dictionary):
+			continue
+		obstacles.append({
+			"pos": _vector3_from_json(o.get("pos", null), Vector3.ZERO),
+			"size": _vector3_from_json(o.get("size", null), Vector3.ONE),
+		})
+	def.obstacles = obstacles
+
+	def.spawns = _vector3_array_from_json(data.get("spawns", []))
+	def.command_posts = _vector3_array_from_json(data.get("command_posts", []))
+	def.flags = _vector3_array_from_json(data.get("flags", []))
+	def.default_mode = StringName(str(data.get("default_mode", "deathmatch")))
+	return def
+
+
+func _convert_brawl_stage(data: Dictionary, mod_id: String) -> IBStageDef:
+	var raw_id: String = str(data.get("id", "")).strip_edges()
+	if raw_id == "":
+		push_warning("ModLoader: Brawl stage missing 'id' in mod '%s'" % mod_id)
+		return null
+	var def := IBStageDef.new()
+	def.id = StringName("mod_%s_%s" % [mod_id, raw_id])
+	def.display_name = str(data.get("display_name", raw_id))
+
+	# platforms: [[center_x, center_y, half_width, half_height], ...]
+	var platforms: Array[Vector4] = []
+	for pl: Variant in data.get("platforms", []):
+		if pl is Array and pl.size() >= 4:
+			platforms.append(Vector4(float(pl[0]), float(pl[1]), float(pl[2]), float(pl[3])))
+	def.platforms = platforms
+
+	# pass_through: parallel array of bools (defaults to all-solid when absent/short).
+	var pass_through: Array[bool] = []
+	for b: Variant in data.get("pass_through", []):
+		pass_through.append(bool(b))
+	def.pass_through = pass_through
+
+	def.blast_min = _vector2_from_json(data.get("blast_min", null), Vector2(-26.0, -16.0))
+	def.blast_max = _vector2_from_json(data.get("blast_max", null), Vector2(26.0, 20.0))
+	def.respawn_center = _vector2_from_json(data.get("respawn_center", null), Vector2(0.0, 12.0))
+	return def
+
+
 func _convert_ammo(data: Dictionary, mod_id: String) -> AmmoDefinition:
 	var raw_id: String = str(data.get("id", "")).strip_edges()
 	if raw_id == "":
@@ -855,6 +958,23 @@ func _vector3_from_json(value: Variant, fallback: Vector3) -> Vector3:
 	if value is Array and value.size() >= 3:
 		return Vector3(float(value[0]), float(value[1]), float(value[2]))
 	return fallback
+
+
+## A Vector2 from a JSON [x,y] array, or `fallback` when absent/malformed.
+func _vector2_from_json(value: Variant, fallback: Vector2) -> Vector2:
+	if value is Array and value.size() >= 2:
+		return Vector2(float(value[0]), float(value[1]))
+	return fallback
+
+
+## A typed Array[Vector3] from a JSON array of [x,y,z] arrays (malformed entries skipped).
+func _vector3_array_from_json(value: Variant) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if value is Array:
+		for v: Variant in value:
+			if v is Array and v.size() >= 3:
+				out.append(Vector3(float(v[0]), float(v[1]), float(v[2])))
+	return out
 
 # ---------------------------------------------------------------------------
 # Card conversion
@@ -1034,6 +1154,8 @@ func disable_mod(mod_id: String) -> void:
 	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
+	IAMapLibrary.unregister_mod(mod_id)
+	IBStageLibrary.unregister_mod(mod_id)
 	AmmoRegistry.unregister_mod(mod_id)
 	ShipRegistry.unregister_mod(mod_id)
 	WeaponBlueprintRegistry.unregister_mod(mod_id)
@@ -1061,6 +1183,8 @@ func unregister_mod(mod_id: String) -> void:
 	ClothingPaletteRegistry.unregister_mod(mod_id)
 	TDLevelLibrary.unregister_mod(mod_id)
 	EILibrary.unregister_mod(mod_id)
+	IAMapLibrary.unregister_mod(mod_id)
+	IBStageLibrary.unregister_mod(mod_id)
 	AmmoRegistry.unregister_mod(mod_id)
 	ShipRegistry.unregister_mod(mod_id)
 	WeaponBlueprintRegistry.unregister_mod(mod_id)
