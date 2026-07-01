@@ -85,6 +85,10 @@ static func ability_to_json(ability: CardAbility) -> Dictionary:
 		"element": Constants.ElementType.keys()[ability.element],
 		"elemental_chance": ability.elemental_chance,
 		"elemental_resistances": ability.elemental_resistances.map(func(e: int) -> String: return Constants.ElementType.keys()[e]),
+		# Unified projectile VFX (palette × shape). Written as an int matching ProjectileShape.Kind so
+		# it round-trips straight back into the editor dropdown; ModLoader also accepts shape names.
+		"projectile_shape": ability.projectile_shape,
+		"vfx_scale": ability.vfx_scale,
 	}
 
 
@@ -114,6 +118,8 @@ static func ability_from_json(d: Dictionary) -> CardAbility:
 	for r: Variant in d.get("elemental_resistances", []):
 		if ModLoader.ELEMENT_MAP.has(str(r)):
 			a.elemental_resistances.append(ModLoader.ELEMENT_MAP[str(r)])
+	a.projectile_shape = ModLoader._parse_projectile_shape(d.get("projectile_shape", 0))
+	a.vfx_scale = float(d.get("vfx_scale", 1.0))
 	return a
 
 

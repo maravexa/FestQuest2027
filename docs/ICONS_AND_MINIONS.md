@@ -61,6 +61,8 @@ Layout: Stats → sub-labels → Full Art → Card Name row (name centered; a na
 
 Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (1.5s, full arrow), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
 
+**Unified projectile look (palette × shape).** Each flash tracer carries the attacker's authored `CardAbility.projectile_shape` (`ProjectileShape.Kind`: Auto/Ball/Bolt/Cone/Beam/Burst/None — Auto renders as the classic Bolt arrow) plus its `vfx_scale`, passed to `AttackArrowsOverlay.add_flash_arrow(..., shape, vfx_scale)`. The overlay draws the shape silhouette **and** a deterministic `ElementPalette`-driven 2D particle spray (a short comet trail behind the moving head, then an outward impact burst at the target), so every element reads by its own particle flavour rather than a bare coloured line. Particles are flash-tracer only — persistent/preview arrows stay clean. This is the same `shared/vfx/` palette the 3D layers use; the 2D overlay is its `Control._draw` echo. Cosmetic only — never affects damage timing or resolution. IconsTD reuses the identical path (`td_tower.get_projectile_shape()`/`get_vfx_scale()` → `td_engine._emit_hit` → `td_field` → the shared overlay).
+
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
 **Tracers carry no inline number.** Arrows never draw the small pill number beside the line — every
@@ -555,6 +557,14 @@ composites each onto the card's light-grey badge backing (`_make_badge_thumbnail
 The Guild/Rarity dropdown faces stay tinted to their signature colour; the **element** dropdown faces and
 the resistance **checkbox** labels are element-coloured AND wrapped in a white outline
 (`_apply_element_text_style`) so the dark element colours (POISON is pure black) stay legible.
+
+**Projectile VFX controls.** Each ability section (ATK / DEF / CLASS) also carries a **Projectile** dropdown
+(Auto/Ball/Bolt/Cone/Beam/Burst/None → `CardAbility.projectile_shape`, ids matching `ProjectileShape.Kind`)
+and a **VFX Size** spin (`vfx_scale`, 0.25–4.0). These are built by the shared `_add_projectile_controls`
+helper and round-tripped through `_apply/_load_projectile_controls`, `_merge_ability_from_ui`, and
+`CustomCardCodec.ability_to_json/from_json` (written as an int so it reloads straight into the dropdown;
+`ModLoader` also accepts shape names). They drive the unified palette×shape tracer look in Icons TCG / IconsTD
+(see **Attack Arrows**) — cosmetic only, never touching stats, abilities, or economy.
 
 **Base stats also edit inline on the card.** The four stat numbers on the card's top bar are inline-editable
 (`set_editable(true)`, stats-only): clicking one opens a compact, **stat-coloured** textbox (≈3 characters

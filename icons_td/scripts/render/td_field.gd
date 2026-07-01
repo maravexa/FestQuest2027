@@ -127,7 +127,8 @@ func _on_hit_landed(info: Dictionary) -> void:
 	var element: Constants.ElementType = info.get("element", Constants.ElementType.PHYSICAL)
 	if _attack_arrows != null:
 		var shape: int = int(info.get("shape", ProjectileShape.Kind.BOLT))
-		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape)
+		var vfx_scale: float = float(info.get("vfx_scale", 1.0))
+		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale)
 	if _floating_text == null:
 		return
 	if bool(info.get("dodged", false)):

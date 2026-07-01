@@ -1512,6 +1512,10 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
+	# Projectile VFX — the unified (element palette × shape) look this stance fires. The element above
+	# supplies the colour/particles; this authors the silhouette + size. Cosmetic only.
+	_add_projectile_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
+
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
 	var mod_row := FlowContainer.new()
@@ -1584,6 +1588,49 @@ func _build_ability_section(is_attack: bool) -> Control:
 
 	return panel
 
+## Adds the unified-projectile VFX controls (shape dropdown + size spin) to an ability form block,
+## registering them in `data` as `projectile` / `vfx_scale`. Shape ids match ProjectileShape.Kind, so
+## the dropdown selection maps straight onto CardAbility.projectile_shape. `on_change` is the block's
+## apply+refresh closure (differs for ATK/DEF vs CLASS). The chosen element supplies the palette, so
+## only the silhouette + size are authored here — cosmetic, never affecting damage or economy.
+func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
+	data.projectile = ThemedDropdown.new()
+	data.projectile.add_item("Auto", ProjectileShape.Kind.AUTO)
+	data.projectile.add_item("Ball", ProjectileShape.Kind.BALL)
+	data.projectile.add_item("Bolt", ProjectileShape.Kind.BOLT)
+	data.projectile.add_item("Cone", ProjectileShape.Kind.CONE)
+	data.projectile.add_item("Beam", ProjectileShape.Kind.BEAM)
+	data.projectile.add_item("Burst", ProjectileShape.Kind.BURST)
+	data.projectile.add_item("None", ProjectileShape.Kind.NONE)
+	_reg_option(data.projectile, 24)
+	data.projectile.item_selected.connect(func(_idx: int): on_change.call())
+	section.add_child(_make_labeled_row("Projectile:", data.projectile))
+
+	data.vfx_scale = SpinBox.new()
+	data.vfx_scale.min_value = 0.25
+	data.vfx_scale.max_value = 4.0
+	data.vfx_scale.step = 0.25
+	data.vfx_scale.value = 1.0
+	data.vfx_scale.custom_minimum_size.x = 78
+	_reg_font(data.vfx_scale, 24)
+	data.vfx_scale.value_changed.connect(func(_v: float): on_change.call())
+	section.add_child(_make_labeled_row("VFX Size:", data.vfx_scale))
+
+## Reads the projectile controls from a form block into an ability (no-op when the block predates the
+## controls). Kept beside the builder so the widget keys live in one place.
+func _apply_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
+	if data.has("projectile"):
+		ability.projectile_shape = data.projectile.get_selected_id()
+	if data.has("vfx_scale"):
+		ability.vfx_scale = float(data.vfx_scale.value)
+
+## Loads an ability's projectile shape + vfx scale back into a form block (defaults to Auto / 1.0).
+func _load_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
+	if data.has("projectile"):
+		_select_dropdown_by_id(data.projectile, ability.projectile_shape if ability != null else ProjectileShape.Kind.AUTO)
+	if data.has("vfx_scale"):
+		data.vfx_scale.value = ability.vfx_scale if ability != null else 1.0
+
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	var existing: CardAbility = _preview_definition.attack_ability if is_attack else _preview_definition.defense_ability
 	var ability: CardAbility = existing if existing != null else CardAbility.new()
@@ -1604,6 +1651,7 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	for i: int in range(data.resist_checks.size()):
 		if data.resist_checks[i].button_pressed:
 			ability.elemental_resistances.append(Constants.ElementType.values()[i])
+	_apply_projectile_controls(ability, data)
 	if is_attack:
 		_preview_definition.attack_ability = ability
 	else:
@@ -1669,6 +1717,9 @@ func _build_class_ability_section() -> VBoxContainer:
 	_reg_option(_class_data.atk_type, 24)
 	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
+
+	# Projectile VFX — same unified (palette × shape) controls as the ATK/DEF stances.
+	_add_projectile_controls(section, _class_data, func(): _apply_class_ability(); _refresh_all_previews())
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
@@ -1754,6 +1805,7 @@ func _apply_class_ability() -> void:
 	for i: int in range(_class_data.resist_checks.size()):
 		if _class_data.resist_checks[i].button_pressed:
 			ability.elemental_resistances.append(Constants.ElementType.values()[i])
+	_apply_projectile_controls(ability, _class_data)
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
@@ -2211,6 +2263,10 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		_update_keyword_param_row(ui_data)
 		for cb: CheckBox in ui_data.resist_checks:
 			cb.button_pressed = false
+		if ui_data.has("projectile"):
+			_select_dropdown_by_id(ui_data.projectile, ProjectileShape.Kind.AUTO)
+		if ui_data.has("vfx_scale"):
+			ui_data.vfx_scale.value = 1.0
 		return
 
 	ui_data.ability_name_input.text = ability_data.get("name", "")
@@ -2255,6 +2311,13 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	var resist_keys: Array = ability_data.get("elemental_resistances", [])
 	for i: int in range(ui_data.resist_checks.size()):
 		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.keys()[i] in resist_keys)
+
+	# Projectile VFX — the editor writes projectile_shape as an int; a non-numeric legacy value falls
+	# back to Auto (0). vfx_scale defaults to 1.0.
+	if ui_data.has("projectile"):
+		_select_dropdown_by_id(ui_data.projectile, int(ability_data.get("projectile_shape", 0)))
+	if ui_data.has("vfx_scale"):
+		ui_data.vfx_scale.value = float(ability_data.get("vfx_scale", 1.0))
 
 
 func _select_keyword_in_dropdown(dropdown: OptionButton, keyword_str: String) -> void:
@@ -2370,6 +2433,7 @@ func _on_new_pressed() -> void:
 	_update_keyword_param_row(_atk_data)
 	for cb: CheckBox in _atk_data.resist_checks:
 		cb.button_pressed = false
+	_load_projectile_controls(null, _atk_data)
 
 	# Defense stance — Physical Melee, SHD+1
 	_def_data.ability_name_input.text = "Basic Defense"
@@ -2385,6 +2449,7 @@ func _on_new_pressed() -> void:
 	_update_keyword_param_row(_def_data)
 	for cb: CheckBox in _def_data.resist_checks:
 		cb.button_pressed = false
+	_load_projectile_controls(null, _def_data)
 
 	# Class ability — always required, pre-populate with placeholder data
 	_class_data.ability_name_input.text = "Class Ability"
@@ -2400,6 +2465,7 @@ func _on_new_pressed() -> void:
 	_update_keyword_param_row(_class_data)
 	for cb: CheckBox in _class_data.resist_checks:
 		cb.button_pressed = false
+	_load_projectile_controls(null, _class_data)
 
 	# Identity extras
 	for i: int in range(_season_dropdown.get_item_count()):
@@ -2630,6 +2696,7 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 		_update_keyword_param_row(ui_data)
 		for cb: CheckBox in ui_data.resist_checks:
 			cb.button_pressed = false
+		_load_projectile_controls(null, ui_data)
 		return
 
 	ui_data.ability_name_input.text = ability.ability_name
@@ -2645,6 +2712,7 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 	_update_keyword_param_row(ui_data)
 	for i: int in range(ui_data.resist_checks.size()):
 		ui_data.resist_checks[i].button_pressed = (Constants.ElementType.values()[i] in ability.elemental_resistances)
+	_load_projectile_controls(ability, ui_data)
 
 # ===========================================================================
 # Save to Core — writes the card back to the shipped .tres files
@@ -2775,6 +2843,7 @@ func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardA
 	for i: int in range(ui_data.resist_checks.size()):
 		if ui_data.resist_checks[i].button_pressed:
 			a.elemental_resistances.append(Constants.ElementType.values()[i])
+	_apply_projectile_controls(a, ui_data)
 	return a
 
 ## True when an ability UI block carries no authored content (blank name + description, all
