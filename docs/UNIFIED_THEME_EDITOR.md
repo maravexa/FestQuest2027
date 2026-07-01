@@ -44,7 +44,7 @@ reads from.
 - `signal theme_changed(context_id)` — emitted on every set/preview/revert/save. Themeable
   nodes connect to this and reapply (the CyberGIRL `_apply_theme()` pattern, generalized).
 - `set_active_theme` / `preview_theme` (live, no persist) / `revert_to_committed`.
-- `save_theme_to_core(theme) -> Error` — `ResourceSaver.save` to
+- `save_theme_to_core(theme) -> int` (an Error code) — `ResourceSaver.save` to
   `res://shared/data/themes/<context>/<theme_id>.tres`. Read-only `res://` in exported builds
   returns a non-OK code (the editor shows a status message); works in editor/debug.
 - The player's **active selection** per context persists to `user://ui_theme_prefs.cfg`
@@ -52,7 +52,7 @@ reads from.
 
 ### Contexts
 `UIThemeMgr.CONTEXTS` (per-game taxonomy): `main_title`, `cybergirl`, and per game
-`{tcg,td,empire,fq}_menu`, `{tcg,td,empire,fq}_play`, `{tcg,td,empire}_profile`. Committed
+`{tcg,td,empire,arena,brawl}` × `{menu,play,profile}`. Committed
 defaults live under `shared/data/themes/<context>/default.tres`.
 
 ### CyberGIRL bridge
@@ -143,7 +143,7 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   **context-specific** field list, text overrides, context-aware **real-scene live preview** — the
   actual scene rendered into a scaled, fullscreenable `SubViewport`, now **hover-live** (motion-only
   forwarding), with placeholders for the not-yet-themed play screens — Save to Core, Revert/Reset);
-  entry points (title, CyberGIRL Settings, all four pause screens); the shared `PauseOverlay`; the
+  entry points (title, CyberGIRL Settings, the three pause-screen adopters); the shared `PauseOverlay`; the
   **CyberGIRL bridge** (the whole CyberGIRL UI is live-themeable + savable); the **title screen** and
   the **TCG / TD / Empire menus** (background + plain buttons restyle live via
   `MenuStyle.apply_button_theme`, font sizes left to `normalize_button_fonts`, **plus the title

@@ -245,7 +245,7 @@ silent mismatch would change real damage, untestable here.
   at runtime via flags rather than literals; reconcile `get_splash_preview` / AI scoring with the now-
   populated fields.
 
-## Combat Damage Pipeline (17 steps)
+## Combat Damage Pipeline (16 steps)
 
 1. Declare attack
 2. DODGE check (DODGE_50 or dodge_buff)
@@ -503,10 +503,10 @@ Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD
 
 ## Deck Editor (developer tool)
 
-Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — surfaced only once the Mods submenu's single **DEV TOOLS** toggle is on — `DeckEditorController` (`deck_editor.tscn`) is a developer-mode editor for the game's *pre-authored* deck `.tres` files. It was copied from the Deck Builder and shares its three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder (`DeckBuilderController`) is unchanged and still opens from the ProfileBar's Shop button.
+Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — surfaced only once the Mods submenu's single **DEV TOOLS** toggle is on — the Deck Editor is a **third tab (`Tab.DECK_EDITOR`) of `DeckBuilderController`** (`deck_builder_controller.gd`), sitting beside SHOP and DECK BUILDER; there is no separate `DeckEditorController` class or `deck_editor.tscn` scene. The EditorNavBar's DECK EDITOR view routes to `_set_active_tab(Tab.DECK_EDITOR)`, which swaps in the editor's own deck grid in place (no reload — all three tabs share this scene's catalogue). It's a developer-mode editor for the game's *pre-authored* deck `.tres` files and shares the deck builder's three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder tab is unchanged and still opens from the ProfileBar's Shop button.
 
-Differences from the Deck Builder:
-- **No Shop tab.** The whole screen is the editor; the bottom bar carries only a "DECK EDITOR — DEVELOPER MODE" caption and a Back button.
+Differences from the Deck Builder tab:
+- **No buy/sell.** The Deck Editor tab is the full-screen editor; unlike the Shop tab it carries no Buy-Sell panel — just the catalogue and the editor's deck grid.
 - **Full catalogue, ungated.** The card grid shows every card (`set_owned_only(false)`, `set_season_filter(-1)`) regardless of ownership or campaign unlocks, so any card can be dropped into any deck. No composition caps (size / copies / Icon / Minion) — a developer may build whatever a deck needs; the header shows live `(N cards · XI YM)` counts.
 - **Deck picker.** A dropdown grouped by source directory (`DECK_DIRS`: `starter_decks/`, `default_decks/`, `icon_decks/`, each behind an `OptionButton` separator) lists every shipped deck by `deck_name`. `_picker_entries` is kept index-parallel to the popup items (placeholder + separators carry an empty path) so selecting a real entry loads its `.tres`.
 - **Writes back to disk.** Save mutates the loaded `DeckDefinition` in place (so the cached copy the rest of the game reads stays in sync — no project reload) and `ResourceSaver.save`s it back to its source `.tres`. Reload re-reads past the resource cache (`CACHE_MODE_REPLACE`) to drop unsaved edits. The deck-name field is editable and persisted; the filename is unchanged.
@@ -623,8 +623,8 @@ for that region's editor. (`CardSummaryPanel` keeps its standalone popup mode fo
 
 ### Card3D — the per-card 3D-object editor
 
-The **Card3D** button switches the live edit container to a 3D-object editor for the card's optional 3D
-representation. The 3D model lives on the **Icons & Minions** card itself (`CardDefinition.model_shape` +
+The **3D-object box** sits beside the 2D crop box inside the **ASSETS** edit-mode panel (reached by
+clicking the card-art region) and edits the card's optional 3D representation. The 3D model lives on the **Icons & Minions** card itself (`CardDefinition.model_shape` +
 `CardDefinition.model_scene` + `CardDefinition.model_character_id`, the "3D Model" export group) — **not**
 on any mini-game layer — so any layer that renders a card as a world object reuses it through
 `shared/util/unit_model_factory.gd`. Empire Icon's units are the first consumer (`ei_unit.gd` →
@@ -765,4 +765,4 @@ Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award
 - Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.
 
-The **Settings** tab carries the Audio / Video stubs, a Delete Profile action, and an **About** button. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth, currently `0.3.0-Alpha`) over a **Credits** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
+The **Settings** tab carries the Audio / Video stubs, a Delete Profile action, and an **About** button. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth, currently `0.4.0-Alpha`) over a **Credits** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).

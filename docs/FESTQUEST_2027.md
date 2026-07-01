@@ -2,7 +2,7 @@
 
 ## Overview
 
-Minimal 3D scene. Player walks around, interacts with terminals to open CyberGIRL. All game content is accessed THROUGH CyberGIRL (card game, RPG, deck builder, card editor). The 3D world is the hub.
+Minimal 3D scene. Player walks around and opens CyberGIRL (the **I** key) to reach the nested game content (card game, RPG, deck builder, card editor); in-world stations (card table, crafting bench, etc.) are opened by proximity. The 3D world is the hub.
 
 ## Scene Structure — Persistent Shell + Swappable Maps
 
@@ -179,7 +179,7 @@ day/night cycle and depth fog with no extra wiring.
 
 ### Rideable boats (the island's three ships)
 
-A **`Boat`** (`ff27/scripts/boat.gd`, `boat.tscn`) is the seafaring counterpart of `Horse` — a
+A **`Boat`** (`ff27/scripts/boat.gd`, `ff27/scenes/npc/boat.tscn`) is the seafaring counterpart of `Horse` — a
 water-borne mount. Its hull is one of the **three Empire Icon ship GLBs** (Light Boat / Transport
 Ship / War Ship), fitted by `ModelMeshBuilder.build_fitted` and floating at the water line; the three
 are moored along the island's dock (`IslandStructures._moor_boat`, configured per ship: model /
@@ -216,7 +216,7 @@ ff27/
 
 ## Player Controller
 
-CharacterBody3D. Third-person camera (CameraPivot → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. move_speed=5.0, mouse_sensitivity=0.003. Direction indicator (green cone at feet). Input disable/enable via set_input_enabled().
+CharacterBody3D. Third-person camera (CameraGimbal → CameraArm → Camera3D). WASD movement relative to camera yaw. Mouse look with pitch clamping. MOVE_SPEED = 4.69, MOUSE_SENSITIVITY = 0.002 (radians per pixel). Input disable/enable via set_input_enabled().
 
 The same controller is reused by every overworld map under the persistent shell, so these
 behaviours are identical on the festival, plaza, and infinite maps.
@@ -1236,17 +1236,17 @@ wall height), wall facing `model_yaw`, the ramp tilt SIGN (`_ramp_piece`) and sl
 
 ## Terminal Interaction
 
-StaticBody3D with Area3D proximity trigger. When player enters range: Label3D prompt "Press E to open CyberGIRL" + UI prompt. E key emits interaction_requested signal.
+In-world "terminals" are specific interaction stations (`card_table`, `crafting_bench`, `blacksmith`, `cooking`, `chest`, `access_point`), each StaticBody3D with an Area3D proximity trigger and its own action. (The generic `ff27/scripts/terminal.gd` is an orphan — there is no `terminal.tscn` and nothing references it.) CyberGIRL itself is NOT opened from a terminal — it opens via the **I key** (`open_inventory` action) handled in `overworld_controller.gd`, or from the main menu.
 
 ## CyberGIRL Integration
 
-Opening: pause tree (get_tree().paused = true), show mouse, instance CyberGIRL menu into UILayer/CyberGIRLContainer. UILayer has process_mode = PROCESS_MODE_ALWAYS so menus work while tree is paused.
+Opening: `OverworldController._open_cyber_girl()` disables player input, shows the mouse, and calls `GameLayerMgr.open_cyber_girl()`, which disables the base (FF27) layer via `_base_layer.process_mode = PROCESS_MODE_DISABLED` and instances the CyberGIRL overlay directly under the tree root (`get_tree().root.add_child(...)`). There is no separate `UILayer`/`CyberGIRLContainer` node — the disabled base layer is frozen while the overlay runs above it. `GameLayerMgr` emits `cyber_girl_opened`.
 
-Closing: CyberGIRL emits close_requested → overworld controller removes CyberGIRL instance, unpauses tree, re-enables player input, captures mouse.
+Closing: `GameLayerMgr.close_cyber_girl()` unwinds the layer stack, frees the overlay, and restores the base layer's `process_mode` to `PROCESS_MODE_INHERIT`, then emits `cyber_girl_closed`. The controller's `_on_cyber_girl_closed()` re-enables player input, re-captures the mouse, and auto-saves.
 
 ## Layer Transition Flow
 
-3D World → E on terminal → CyberGIRL menu → Icons & Minions → Quickplay → Guild Select → Match → Post-game → Back chain → CyberGIRL menu → Back → 3D World resumes.
+3D World → I key → CyberGIRL menu → Icons & Minions → Quickplay → Guild Select → Match → Post-game → Back chain → CyberGIRL menu → Back → 3D World resumes.
 
 ## Parallelism (JobSystem)
 

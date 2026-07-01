@@ -15,7 +15,8 @@ path against waves of S25 creatures. Scoped to **Season 25** for now (S26/S27 ig
   - `sim/` — the pure simulation: `td_engine.gd` (orchestrator), `td_tower.gd`, `td_enemy.gd`,
     `td_wave_director.gd` (wave queue + spawn cadence), `td_enemy_pool.gd` (S25 creature resolution).
   - `render/` — `td_field.gd` (the play surface: drives the sim, draws the board, dispatches input,
-    and hosts the shared combat-feedback overlays) and `td_creep_portrait.gd` (the `ArtFocus.crop_rect`
+    and hosts the shared combat-feedback overlays), `td_board_layer.gd` (`TDBoardLayer`, a static-board
+    render layer) and `td_creep_portrait.gd` (the `ArtFocus.crop_rect`
     art-framing draws: `draw_into` clips a creep's portrait to a circle, `draw_square_into` fills a
     tower's square — both the same focal crop as the profile picture).
   - `input/` — `td_preview_controller.gd` (the hover/click info-popup lifecycle).
@@ -38,15 +39,18 @@ You can delete `icons_td/` and `addons/icons_td/` and the rest of the project st
   Hosts the shared `ProfileBar` (top bar: doubloon counter, **SHOP** + **DECK** buttons → deck
   builder/roster, `>_` Dev Console button gated by the global `DevTools` toggle). The DECK button
   (exotic-rarity purple) sits on every top bar across all three mini-games now.
-- `td_mods.tscn` / `TDModsController` — faithful copy of the Icons Mods screen. The single
-  **DEV TOOLS** toggle flips `DevTools` (dev console + log + editor buttons), same as Icons.
+- **Mods** — the shared `UnifiedMods` screen (`TDMainController._show_mods` instantiates
+  `UnifiedMods.new()` in roster mode, `game_id = &"icons_td"`), the same one Icons & Minions uses.
+  Its single **DEV TOOLS** toggle flips `DevTools` (dev console + log + editor buttons), same as Icons.
 - `td_campaign.tscn` / `TDCampaignController` — the **bounty-board** format: tier-coloured
   level posters gated by progress (clear a level to unlock the next).
 - `td_level_select.tscn` / `TDLevelSelectController` — Quick Play: every level freely playable.
-- `td_deck_builder.tscn` / `TDDeckBuilderController` — the "shop": build a roster of up to
-  **8 Icons** from your unlocked S25 Icons (`CardCollectionMgr.get_available_cards([S25])`
-  filtered to `CardClass.ICON`). Falls back to all S25 Icons on a fresh profile. One of each Icon
-  may be on the field per match, so the 8-Icon roster caps the board at 8 towers.
+- **Deck / Shop** — the shared Icons & Minions `ProfileBar` in **roster mode**
+  (`TDMainController._make_profile_bar()` → `bar.configure_roster(...)`); its SHOP and DECK buttons
+  open the **same shared TCG deck builder/shop**. You build a roster of up to **8 Icons** from your
+  unlocked S25 Icons (`CardCollectionMgr.get_available_cards([S25])` filtered to `CardClass.ICON`).
+  Falls back to all S25 Icons on a fresh profile. One of each Icon may be on the field per match, so
+  the 8-Icon roster caps the board at 8 towers.
 
 ## Card → tower translation (`td_tower.gd`)
 
@@ -114,12 +118,12 @@ rarity-coloured level + XP bar, `shared/ui/rarity_xp_bar.gd`, also used by Empir
 IconsTD no longer renders its own projectiles. Every resolved hit reuses the **Icons & Minions
 combat-feedback overlays wholesale**, so a tower zap reads exactly like a card-game attack:
 
-- **`AttackArrowsOverlay`** (`icons_tcg/ui/attack_arrows_overlay.gd`) draws the tracer, with
+- **`AttackArrowsOverlay`** (`shared/ui/attack_arrows_overlay.gd`) draws the tracer, with
   **thickness scaling by the hit's damage** (the same tiered `_draw_arrow` mapping the card game
   uses). `add_flash_arrow` gained an optional `duration_scale` (default `1.0`, unchanged for the card
   game); `TDField` passes `TRACER_DURATION_SCALE` (0.4) so rapid tower fire reads as snappy zaps
   instead of piling up 2-second beams.
-- **`FloatingCombatText`** (`icons_tcg/ui/floating_combat_text.gd`) floats a number **on the creep**
+- **`FloatingCombatText`** (`shared/ui/floating_combat_text.gd`) floats a number **on the creep**
   spelling out the outcome — element-coloured HP damage (via `CombatTextPalette`), a blue `(N)`
   shield-absorbed, a `RESIST N` line, a grey `DODGE`, a green `+N` heal (ROTBORN), or a `0` for a
   fully-negated hit — so a tracer that lands no damage is **never ambiguous**.

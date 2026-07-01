@@ -2,23 +2,28 @@
 
 ## Autoload Order
 
-1. Constants — enums, colors, gameplay constants
-2. CardDatabase — all card definitions (core + mod), texture cache
-3. CardCollectionMgr — player's owned cards
-4. CurrencyMgr — doubloons, credits
-5. TournamentMgr — bracket state
-6. DeckMgr — saved decks
-7. AudioMgr — sound effects, music
-8. ResponsiveUI — DEPRECATED (Godot stretch mode handles scaling)
-9. GameLayerMgr — CyberGIRL menu, push/pop layer stack
-10. SaveManager — JSON save/load to user://
-11. ModLoader — scans user://mods/, loads custom cards and art
+The **authoritative, complete autoload list is `project.godot`** (`[autoload]` section, ~48 entries in dependency order). The list below is a curated subset of the core data spine — not exhaustive.
+
+Five autoloads load **before** Constants (in order): JobSystem, SignalBus, PluginLoader, SaveOrchestrator, ModRegistry. Then the core spine:
+
+- Constants — enums, colors, gameplay constants
+- CardDatabase — all card definitions (core + mod), texture cache
+- CardCollectionMgr — player's owned cards
+- CurrencyMgr — doubloons, credits
+- TournamentMgr — bracket state
+- DeckMgr — saved decks
+- AudioMgr — sound effects, music
+- GameLayerMgr — CyberGIRL menu, push/pop layer stack
+- SaveManager — multi-slot save/load to user://saves/
+- ModLoader — scans res://mods/ + user://mods/, loads custom cards and art
+
+(ResponsiveUI is **not** an autoload — it's a plain util at `shared/util/responsive_ui.gd`; Godot stretch mode handles scaling.)
 
 ## Key Constants
 
 - FRONT_ROW_SIZE: 9
 - BACK_ROW_SIZE: 4
-- PLAYER_MAX_HP: 40
+- PLAYER_MAX_HP: 100
 - TCG_OPENING_HAND_SIZE: 5 (combat-tuning section of tcg_constants.gd, with the damage multipliers / proc chances)
 - CARDS_DRAWN_PER_TURN: 3
 - MAX_HAND_SIZE: 7
@@ -27,14 +32,14 @@
 ## Enums (in Constants)
 
 - Season { S25, S26, S27, MOD }
-- GuildFaction { IMPERIAL_LEGION, MAGES_GUILD, TRASHFIGHTERS, BARDS_COLLEGE, GOURMET_GUILD, SHADOW_LEGION }
+- GuildFaction — 20 values across S25/S26/S27. S25 (6): IMPERIAL_LEGION, MAGES_GUILD, TRASHFIGHTERS, BARDS_COLLEGE, GOURMET_GUILD, SHADOW_LEGION. S26 (7): CRIMSON_ARMADA, CRESCENT_ACADEMY, PAINTED_SIRENS, MOTLEY_FLOTILLA, SCRAPHAULERS, GILDED_GALLEY, BLACK_BANNER. S27 (7): CAMPBELLCORP, MARATECH, REGENSYS, NOURISHCO, LYREWIRE, PRISMACARTA, MERCNET.
 - CardClass { ICON, MINION, GEAR, SPECIAL }
 - Rarity { COMMON, ODD, RARE, EXOTIC }
 - Stance { ATTACK, DEFENSE }
-- LivingType { LIVING, UNDEAD }
+- LivingType { LIVING, UNDEAD, MECH }
 - ElementType { FIRE, STORM, FROST, POISON, MAGIC, PHYSICAL, HEAL, SANGUINE, HEX, SHRED }
 - AttackType { MELEE, RANGED, SPELL }
-- CreatureState { SLEEPING, AWAKENING, ACTIVE }
+- CreatureState { PORTAL, SLEEPING, AWAKE }
 - BoardRow { FRONT, BACK }
 - TurnPhase { DRAW, PLAY, COMBAT, END }
 
@@ -91,7 +96,7 @@ Characters are data-driven and moddable, mirroring cards but as **presets over a
 
 ## Save Format
 
-JSON at user://save_data.json. Contains: player position, card collection, currency, deck configs, FestQuest progress, tournament brackets.
+Multi-slot JSON saves under `SAVE_DIR = "user://saves/"`, one file per slot: `slot_%d.save` (slot 0 = autosave), each with a companion `slot_%d_thumb.png`. `SAVE_VERSION = 3` (older saves migrated on load). Each save is a top-level dict of `version` + `metadata` plus sections that SaveManager delegates to each sub-manager's `serialize()` / `deserialize()`: card_collection, card_variants, deck_mgr, currency, stats, tournament, game_layer_mgr, datashard, and a `plugins` bundle collected via SaveOrchestrator (per-mini-game state). Note: the GameLayerMgr layer stack is not saved — only decryption level persists.
 
 ## Resolution / Scaling
 

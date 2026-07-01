@@ -86,8 +86,10 @@ water / horse / fly / the 3-mode camera on top. See `CHARACTER_ANIMATION.md` →
   (third- ⇄ first-person)**; a **hold-TAB scoreboard** overlays each operative's card portrait + name +
   kill score (sorted). `setup(config)`/`match_finished`/`handle_back()`.
 - `scripts/render/ia_tps_camera_rig.gd` (`IATPSCameraRig`): switchable **THIRD_PERSON** (spring-arm
-  over-the-shoulder) / **FIRST_PERSON** (boom + shoulder collapse to the eyes; the controller hides the
-  local model) via `set_view_mode()`; mouse-look (**non-inverted pitch** — mouse up looks up);
+  over-the-shoulder) / **FIRST_PERSON** (boom collapses; the pivot moves to the eyes, nudged forward
+  of the face so the camera clears the operative's own head — the local model stays **visible in both
+  views**, so looking down shows the player's own body) via `set_view_mode()`; mouse-look
+  (**non-inverted pitch** — mouse up looks up);
   `set_zoom_fov`; `get_aim_direction()` (the camera forward shots trace along).
 - `scripts/sim/ia_pawn.gd` (`IAPawn extends CharacterBody3D`): `setup(card)` via `IconUnitProfile` +
   `CharacterMotor` + starting ammo. `equip_from_card()` derives the **ATTACK / DEFENSE** ability-weapon
@@ -175,8 +177,8 @@ Lives **only** in `icon_brawl/` + `addons/icon_brawl/`. 2.5D = a 3D scene on the
   **eases** (`_update_facing_visual`) so a foe at the same X can't make it flip-flop into "two mirror ghosts".
 - `scripts/sim/ib_stage.gd` (`IBStage`, floating platforms + blast bounds + **top respawn platform**),
   `types/ib_stage_def.gd` + `data/ib_stage_library.gd` (code-default stage), `scripts/ui/ib_stage_editor.gd`
-  (`IBStageEditor`, mirror `td_map_editor.gd`, Save-to-Core → `icon_brawl/data/stages/<id>.tres`). Wire
-  the STAGE EDITOR button (currently a stub in `IBMainController._open_stage_editor`) via `EditorTabHost`.
+  (`IBStageEditor`, mirror `td_map_editor.gd`, Save-to-Core → `icon_brawl/data/stages/<id>.tres`). The
+  STAGE EDITOR button opens it inside the shared `EditorTabHost` (`IBMainController._open_stage_editor`).
 
 ## Fighting-feel rework (in progress)
 

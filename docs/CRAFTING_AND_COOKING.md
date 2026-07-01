@@ -21,8 +21,8 @@ Both systems operate on **`InventoryManager`** (autoload) + **`ItemDatabase`** (
 | `HERB`   | "Enchanted food" — grants an effect (`herb_effect`), not health. |
 
 Herb effects are defined once in `ItemDatabase.HERB_EFFECTS` (`regen` / `vigor` / `resist`):
-each is `{label, potency, duration}`. The four wild herbs (`wintermint`, `sagebrush`,
-`marshroot`, `dried_herbs`) are `HERB`.
+each is `{label, potency, duration}`. Ten items are `HERB` (`wintermint`, `sagebrush`,
+`marshroot`, `dried_herbs`, `mint`, `thyme`, `rosemary`, `onion`, `leeks`, `basil`).
 
 ## Recipes — `RecipeDatabase` (`ff27/scripts/recipe_database.gd`)
 
@@ -51,10 +51,13 @@ Both unlock their `default_unlocked` recipes in `_ready()` and serialize their k
 
 ## Eating & vitals — `PlayerVitals` (autoload `player_vitals.gd`)
 
-The overworld had no health system; `PlayerVitals` adds one: `current_health` / `max_health`,
-active timed effects (ticked in real time — `regen` actually heals), `eat(item_id)` (FOOD heals,
-HERB / infused meals also apply the effect), and serialize/deserialize. Surfaced by a health +
-effects bar in `OverworldHUD`; eaten from the inventory panel's **Eat** button.
+The overworld had no vitals system; `PlayerVitals` adds three Skyrim-style pools:
+`current_health` / `max_health` (the eating/combat pool), plus spendable `current_stamina` and
+`current_magic` (`stamina_changed` / `magic_changed`, `spend_stamina` / `spend_magic` and their
+regen). It also owns active timed effects (ticked in real time — `regen` actually heals),
+`eat(item_id)` (FOOD heals, HERB / infused meals also apply the effect), and serialize/deserialize.
+Surfaced by Skyrim-style health / stamina / magic bars in `OverworldHUD`; food is eaten from the
+inventory panel's **Eat** button.
 
 ## Stations & UI
 

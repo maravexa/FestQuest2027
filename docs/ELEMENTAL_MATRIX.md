@@ -26,7 +26,7 @@ Shred pip color: #555555 (grey).
 
 Base chance: ability.elemental_chance (0-100%). If roll succeeds, apply +1 stack of the ability's element.
 
-grants_stack field: applies +1 stack deterministically in ADDITION to the chance roll. Replaces legacy BURN_ON_HIT.
+BURN_ON_HIT keyword: applies 1 fire stack to the target on every hit, unconditionally (independent of the chance roll).
 
 stack_count field (CardAbility, default 1): how many stacks a successful on-hit proc applies. Arch Mage Mara, Fire Mage Mik, and Ice Mage Ram set this to 2 ("always applies 2 stacks").
 

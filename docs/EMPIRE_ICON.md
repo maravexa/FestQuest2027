@@ -700,6 +700,11 @@ is now a true RTS fog of war: you see only around your own units and buildings.
   effects, win/lose).
 - `EIEconomy`, `EIFactionState`, `EICivProgression`, `EIUnit`, `EIBuilding`, `EIGodAbilities`,
   `EIAIController` — the RefCounted/Node sim classes.
+- `EIFireControl` (`scripts/sim/ei_fire_control.gd`, RefCounted) — the shared "banked shot" accumulator
+  for auto-shooters: `tick(delta, rate, window, fire_one)` advances a per-shooter shot bank (capped at
+  one volley so an idle shooter can't burst), fires whole banked shots, and clears the bank on a miss.
+  Used by both `ei_unit.gd` (ship auto-fire) and `ei_building.gd` (garrisoned outpost) so the logic
+  isn't duplicated.
 - `EIProjectile` (`scripts/sim/`) — the homing bolt a garrisoned outpost, a ship, **or a RANGED/SPELL
   unit** fires (now homes onto units **and** buildings, via `_is_target_live`). Melee units still hit
   instantly; ranged units lob a visible bolt that deals its damage on arrival (`EIUnit._deal_attack`,

@@ -39,6 +39,10 @@ known limitations / verification status.
 | `icons_tcg/scripts/multiplayer_lobby_controller.gd` + `scenes/multiplayer_lobby.tscn` | Pre-match lobby. |
 | `icons_tcg/scripts/multiplayer_battle_view_controller.gd` + `scenes/multiplayer_battle_view.tscn` | Battle destination. Role-driven: every role hosts a `CardBattleController` — HOST runs the authoritative engine + streams snapshots; PLAYER/SPECTATOR run it in **viewer mode** (`setup_viewer` / `apply_snapshot`) so the view is byte-for-byte the single-player scene (the player also relays actions). |
 | `icons_tcg/scripts/tcg_main_controller.gd` | Owns the flow: browser → lobby → battle, plus session lifetime. |
+| `icons_tcg/scripts/net/net_tournament_bridge.gd` (`NetTournamentBridge`) | Tournament-orchestration sync seam — sits alongside `NetMatchBridge`, syncing the LAN tournament bracket/screen state. |
+| `icons_tcg/scripts/tournament_leader_controller.gd` (`TournamentLeaderController`) | The tournament leader (referee) screen — the host peer plays no match and authoritatively owns the bracket. |
+| `icons_tcg/scripts/tournament_client_controller.gd` (`TournamentClientController`) | A tournament contestant / spectator screen — mirrors whatever screen the leader drives; owns no authority. |
+| `icons_tcg/scripts/admin_control_bar.gd` (`AdminControlBar`) | The tournament leader's in-match control strip, sitting where the player hand would be (the leader holds no cards). |
 
 ## Architecture
 
