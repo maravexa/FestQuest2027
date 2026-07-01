@@ -46,7 +46,12 @@ var _node_grid: Dictionary = {}
 var _unit_grid: Dictionary = {}
 var _unit_grid_frame: int = -1
 var _faction_states: Dictionary = {}  # faction int → EIFactionState
-var _ai: EIAIController = null
+## Every non-player faction in the match (one per occupied spoke on FASTEST8; a single guild on the
+## classic 1v1 maps). Kept distinct from player_faction. enemy_faction stays the "primary" enemy (the
+## first of these) for the handful of legacy single-enemy references.
+var _enemy_factions: Array[int] = []
+## One AI controller per enemy faction (was a single _ai). Ticked together in _process.
+var _ai_controllers: Array[EIAIController] = []
 var _content_root: Node3D = null
 var _terrain: EITerrain = null
 ## The live battlefield mesh node and the match seed, kept so a Terrain Density change can re-bake
@@ -72,15 +77,28 @@ var _hero_respawns: Array = []
 # Build
 # ---------------------------------------------------------------------------
 
-func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck: Array, ai_personality: int) -> void:
+## enemy_guilds: the AI-controlled guild(s) — one entry per opponent (an Array so FASTEST8 can seat a
+## faction on each spoke; the classic maps pass a single guild). ai_personalities: aligned personality
+## per enemy (falls back to the first / ATTRITION when short). A single-int enemy_guilds / int
+## ai_personalities is accepted too, so older single-enemy callers keep working.
+func build_match(map: Dictionary, player_guild: int, enemy_guilds, hero_deck: Array, ai_personalities) -> void:
 	half_size = float(map.get("half_size", 60.0))
 	player_faction = player_guild
-	enemy_faction = enemy_guild
-	if enemy_faction == player_faction:
-		enemy_faction = (player_faction + 3) % 6  # ensure a distinct S25 guild
 	_map_seed = int(map.get("seed", 12345))
 	_rng.seed = _map_seed
 	_map_type = int(map.get("map_type", EITerrain.MapType.ISLAND))
+
+	# Build the distinct enemy roster (guilds ≠ player, deduped). Accept either an Array or a lone int.
+	var enemy_list: Array = enemy_guilds if enemy_guilds is Array else [enemy_guilds]
+	_enemy_factions = []
+	for g in enemy_list:
+		var gi: int = int(g)
+		if gi != player_faction and not _enemy_factions.has(gi):
+			_enemy_factions.append(gi)
+	if _enemy_factions.is_empty():
+		_enemy_factions.append((player_faction + 3) % 6)  # guarantee a distinct S25 opponent
+	enemy_faction = _enemy_factions[0]  # primary enemy (legacy single-enemy references)
+	var personalities: Array = ai_personalities if ai_personalities is Array else [ai_personalities]
 
 	_content_root = Node3D.new()
 	_content_root.name = "Content"
@@ -88,9 +106,18 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 
 	_build_environment()
 
-	# Bounded, typed terrain (island / meadows / archipelago / highlands).
+	# Bounded, typed terrain (island / meadows / archipelago / highlands / fastest8). A map may override
+	# the water-plane look (FASTEST8 renders a glowing lava sea) — apply that before building the water.
 	_terrain = EITerrain.new()
 	_terrain.configure(_map_type, _map_seed, half_size)
+	if map.has("water_albedo"):
+		_terrain.water_albedo = map["water_albedo"]
+	if map.has("water_emission"):
+		_terrain.water_emission = map["water_emission"]
+	if map.has("water_emission_energy"):
+		_terrain.water_emission_energy = float(map["water_emission_energy"])
+	if map.has("water_roughness"):
+		_terrain.water_roughness = float(map["water_roughness"])
 	_terrain_mesh = _terrain.build_terrain_mesh()
 	_content_root.add_child(_terrain_mesh)
 	_content_root.add_child(_terrain.build_water())
@@ -102,18 +129,19 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	_content_root.add_child(_fog)
 	_fog.configure(half_size, Callable(self, "get_height_at"))
 
-	# Bases on land near opposite corners, set BACK from the shore so the (now larger) command center
-	# sits fully on land instead of half on the water (scan inland until its footprint clears the coast).
+	# One base per faction (player + each enemy). On FASTEST8 these are spoke-end pads; on the classic
+	# maps they're set BACK from the shore so the (larger) command center clears the coast.
 	var cc_foot: float = EILibrary.building_def(&"command_center").footprint
-	var p_hq := _base_position(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72), cc_foot)
-	var e_hq := _base_position(Vector3(half_size * 0.72, 0.0, half_size * 0.72), cc_foot)
+	var factions: Array[int] = [player_faction]
+	factions.append_array(_enemy_factions)
+	var bases: Array = _compute_base_positions(factions.size(), cc_foot)
 
 	# Plan the resource scatter on a background thread (pure terrain reads + RNG → plain data), then
 	# instantiate the nodes on the main thread spread across frames. Node creation MUST happen on the
 	# main thread (Godot's scene tree is not thread-safe), so the heavy part is amortized behind the
 	# loading veil — whose spinner keeps animating because we yield each batch — exactly like the FF27
 	# overworld defers a finite map's WorldBuilder pass across frames.
-	var plan: Array = await _plan_scatter_threaded(map, [p_hq, e_hq])
+	var plan: Array = await _plan_scatter_threaded(map, bases)
 	# Presize the batched forest from the plan (one MultiMesh per tree-GLB sub-mesh) before the nodes
 	# are instantiated, so each tree can register its visual instead of building its own meshes.
 	_forest = EIForest.new()
@@ -122,13 +150,41 @@ func build_match(map: Dictionary, player_guild: int, enemy_guild: int, hero_deck
 	_forest.build_from_plan(plan)
 	await _instantiate_scatter(plan)
 
-	_setup_faction(player_faction, true, hero_deck, p_hq)
-	_setup_faction(enemy_faction, false, [], e_hq)
-
-	# AI on the enemy side.
-	_ai = EIAIController.new()
-	_ai.setup(_faction_states[enemy_faction], self, ai_personality)
+	# Player on the first base, each AI enemy on the next. One AI controller per enemy faction.
+	_setup_faction(player_faction, true, hero_deck, bases[0])
+	for i in range(_enemy_factions.size()):
+		var guild: int = _enemy_factions[i]
+		_setup_faction(guild, false, [], bases[i + 1])
+		var pers: int = int(personalities[i]) if i < personalities.size() \
+			else (int(personalities[0]) if not personalities.is_empty() else Constants.AIPersonalityMode.ATTRITION)
+		var ai := EIAIController.new()
+		ai.setup(_faction_states[guild], self, pers)
+		_ai_controllers.append(ai)
 	factions_ready.emit()
+
+
+## One base position per faction. FASTEST8 seats them on its 8 spoke-end pads (spread apart so
+## opponents aren't adjacent); the classic procedural maps use opposite corners for a 1v1 and an even
+## ring for 3+ factions — each walked inland with _base_position so the HQ footprint clears the coast.
+func _compute_base_positions(count: int, cc_foot: float) -> Array:
+	var out: Array = []
+	if _map_type == EITerrain.MapType.FASTEST8:
+		var spokes: Array = _terrain.fastest8_base_positions()
+		# Spread factions across non-adjacent spokes (0, opposite, quarters, then the diagonals).
+		var order: Array = [0, 4, 2, 6, 1, 5, 3, 7]
+		for i in range(count):
+			var p: Vector3 = spokes[order[i % order.size()]]
+			out.append(Vector3(p.x, 0.0, p.z))
+		return out
+	if count <= 2:
+		out.append(_base_position(Vector3(-half_size * 0.72, 0.0, -half_size * 0.72), cc_foot))
+		out.append(_base_position(Vector3(half_size * 0.72, 0.0, half_size * 0.72), cc_foot))
+		return out.slice(0, count)
+	for i in range(count):
+		var ang: float = TAU * float(i) / float(count)
+		var corner := Vector3(cos(ang) * half_size * 0.72, 0.0, sin(ang) * half_size * 0.72)
+		out.append(_base_position(corner, cc_foot))
+	return out
 
 
 ## Re-bakes the terrain at the new Terrain Density and swaps the battlefield mesh in place. The bake
@@ -201,11 +257,41 @@ func _plan_scatter_threaded(map: Dictionary, avoid: Array) -> Array:
 ## stone/metal scatter in tight clusters. Each entry carries its rolled yield + biome visual config.
 func _plan_scatter(map: Dictionary, avoid: Array) -> Array:
 	var plan: Array = []
+	# FASTEST8: the OVERSIZED landmark resources ringing every spoke's command center are the real
+	# economy; plan them first (avoid list keeps the scatter off the bases too).
+	if _map_type == EITerrain.MapType.FASTEST8:
+		_plan_fastest8_landmarks(plan)
 	_plan_groves(plan, EILibrary.ResourceKind.WOOD, int(map.get("tree_count", 1500)), avoid, -1.0, 10.0, 40)
 	_plan_groves(plan, EILibrary.ResourceKind.FOOD, int(map.get("food_count", 260)), avoid, 2.5, 6.0, 18)
 	_plan_clusters(plan, EILibrary.ResourceKind.STONE, int(map.get("stone_clusters", 14)), avoid)
 	_plan_clusters(plan, EILibrary.ResourceKind.METAL, int(map.get("metal_clusters", 10)), avoid)
 	return plan
+
+
+## Ring each of the FASTEST8 spoke pads with four huge landmark resources — one per side: a large tree
+## (Wood, +Z), berry bush (Food, −Z), boulder (Stone, +X) and gold-ore vein (Metal, −X), each holding
+## LARGE_RESOURCE_AMOUNT. Placed at EVERY spoke (not just occupied ones) so the arena is symmetric and
+## any spoke is playable. Thread-safe: only reads the baked terrain grid + appends plain data.
+func _plan_fastest8_landmarks(plan: Array) -> void:
+	const RING: float = 14.0  # distance from the command center; well inside the pad, clear of its footprint
+	var sides: Array = [
+		{"res": EILibrary.ResourceKind.WOOD, "off": Vector3(0.0, 0.0, RING)},
+		{"res": EILibrary.ResourceKind.FOOD, "off": Vector3(0.0, 0.0, -RING)},
+		{"res": EILibrary.ResourceKind.STONE, "off": Vector3(RING, 0.0, 0.0)},
+		{"res": EILibrary.ResourceKind.METAL, "off": Vector3(-RING, 0.0, 0.0)},
+	]
+	for center: Vector3 in _terrain.fastest8_base_positions():
+		for side: Dictionary in sides:
+			var off: Vector3 = side["off"]
+			var x: float = center.x + off.x
+			var z: float = center.z + off.z
+			plan.append({
+				"res": int(side["res"]),
+				"x": x,
+				"z": z,
+				"amount": EILibrary.LARGE_RESOURCE_AMOUNT,
+				"visual": EILibrary.large_resource_visual(int(side["res"])),
+			})
 
 
 ## Plan `total` nodes of `res` distributed across spaced-out groves (so open "fields" of bare ground
@@ -927,6 +1013,21 @@ func get_units(faction: int) -> Array:
 	return out
 
 
+## Every live unit NOT owned by the player — across all enemy factions (there can be several on
+## FASTEST8). The match controller's hover/target picks iterate this instead of a single enemy guild.
+func get_enemy_units() -> Array:
+	var out: Array = []
+	for u in _units:
+		if is_instance_valid(u) and u.is_alive() and u.faction != player_faction:
+			out.append(u)
+	return out
+
+
+## The AI-controlled factions in the match (one per occupied spoke on FASTEST8).
+func all_enemy_factions() -> Array:
+	return _enemy_factions.duplicate()
+
+
 func get_units_by_role(faction: int, role: int) -> Array:
 	var out: Array = []
 	for u in _units:
@@ -1138,7 +1239,7 @@ func _check_victory() -> void:
 			continue
 		if b.faction == player_faction:
 			player_has_hq = true
-		elif b.faction == enemy_faction:
+		else:  # any non-player faction still holding a command center keeps the match alive
 			enemy_has_hq = true
 	if not enemy_has_hq:
 		_over = true
@@ -1158,8 +1259,8 @@ func _process(delta: float) -> void:
 	for fs in _faction_states.values():
 		fs.civ.tick(delta)
 		fs.god.tick(delta)
-	if _ai != null:
-		_ai.tick(delta)
+	for ai in _ai_controllers:
+		ai.tick(delta)
 	_tick_hero_respawns(delta)
 	_fog_t -= delta
 	if _fog_t <= 0.0:

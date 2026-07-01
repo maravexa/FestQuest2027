@@ -11,7 +11,18 @@
 class_name EITerrain
 extends RefCounted
 
-enum MapType { ISLAND, MEADOWS, ARCHIPELAGO, HIGHLANDS }
+enum MapType { ISLAND, MEADOWS, ARCHIPELAGO, HIGHLANDS, FASTEST8 }
+
+## FASTEST8 (the "Fastest Map 8" hub-and-spoke arena) geometry, as fractions of half_size so the
+## shape scales with the map. Eight spokes (4 cardinal + 4 diagonal) radiate from a central hub,
+## each joined to it by a THIN land bridge and capped by a wide command-center PAD at its far end.
+## Everything off the hub/bridges/pads sits below the waterline (rendered as glowing lava). The base
+## positions (fastest8_base_positions) reuse FASTEST8_PAD_DIST_FRAC so bases land dead-center on the
+## pads. Keep these in sync — the pad disks in _fastest8_land_field and the base ring share them.
+const FASTEST8_HUB_FRAC: float = 0.17       ## central hub disk radius
+const FASTEST8_PAD_FRAC: float = 0.17       ## command-center pad disk radius
+const FASTEST8_PAD_DIST_FRAC: float = 0.74  ## distance from center to each pad's center
+const FASTEST8_BRIDGE_FRAC: float = 0.05    ## half-width of the thin land bridges
 
 const WATER_LEVEL: float = 0.0
 ## A point counts as land (for spawning/placement) a little above the waterline.
@@ -37,6 +48,13 @@ var map_type: int = MapType.ISLAND
 var half_size: float = 60.0
 var res: int = 80
 var step: float = 1.5
+
+## Water-plane appearance (defaults = the ordinary blue sea). A map can override these before
+## build_water() so, e.g., FASTEST8 renders a red, self-lit LAVA sea between its spokes.
+var water_albedo: Color = Color(0.18, 0.36, 0.55, 0.72)
+var water_emission: Color = Color(0.0, 0.0, 0.0)
+var water_emission_energy: float = 0.0  # > 0 turns the plane into a glowing (emissive) surface
+var water_roughness: float = 0.2
 
 var _noise := FastNoiseLite.new()
 var _noise2 := FastNoiseLite.new()
@@ -105,10 +123,57 @@ func _raw_elevation(x: float, z: float) -> float:
 			var fo3: float = clampf(1.0 - smoothstep(0.85, 1.1, d), 0.0, 1.0)
 			var ridged: float = 1.0 - absf(n * 2.0 - 1.0)  # 0..1, peaks mid-band
 			return fo3 * (2.0 + ridged * 13.0 + detail * 1.5) - (1.0 - fo3) * 3.5
+		MapType.FASTEST8:
+			# Hub-and-spoke arena: a central hub + 8 thin land bridges out to 8 wide pads, all raised
+			# well above the waterline; everything else drops into a deep lava sea. `field` is how far
+			# INSIDE the land silhouette a point is (world units); ramp it smoothly across the coast so
+			# the shore isn't a vertical cliff (units wade / the cursor picks cleanly at the edges).
+			var field: float = _fastest8_land_field(x, z)
+			var ramp: float = smoothstep(-3.0, 1.5, field)  # 0 in the lava gap → 1 on solid land
+			var land_h: float = 1.9 + n * 0.9 + detail * 0.5
+			return lerpf(-5.0, land_h, ramp)
 		_:  # ISLAND
 			# One central landmass with an irregular coastline, sea all around.
 			var fo4: float = clampf(1.0 - smoothstep(0.5, 0.98, d), 0.0, 1.0)
 			return fo4 * (1.5 + n * 6.0) - (1.0 - fo4) * 4.0
+
+
+## Signed "landness" for the FASTEST8 map: > 0 inside the land silhouette (hub disk ∪ the 8 thin
+## bridges ∪ the 8 command-center pads), and increasingly negative out in the lava gaps. The value is
+## roughly world-unit distance inside/outside the coast, so _raw_elevation can ramp a smooth shore.
+func _fastest8_land_field(x: float, z: float) -> float:
+	var hub_r: float = FASTEST8_HUB_FRAC * half_size
+	var pad_c: float = FASTEST8_PAD_DIST_FRAC * half_size
+	var pad_r: float = FASTEST8_PAD_FRAC * half_size
+	var bridge_hw: float = FASTEST8_BRIDGE_FRAC * half_size
+	# Start with the central hub disk.
+	var field: float = hub_r - Vector2(x, z).length()
+	for k in range(8):
+		var ang: float = deg_to_rad(45.0 * float(k))
+		var dx: float = cos(ang)
+		var dz: float = sin(ang)
+		var proj: float = x * dx + z * dz  # distance along the spoke axis
+		if proj <= 0.0:
+			continue  # this spoke points the other way
+		# Thin bridge running from the hub out to the pad (only along the spoke's own axis band).
+		if proj <= pad_c:
+			var perp: float = -x * dz + z * dx
+			field = maxf(field, bridge_hw - absf(perp))
+		# Wide command-center pad disk at the spoke's far end.
+		var to_pad := Vector2(x - dx * pad_c, z - dz * pad_c)
+		field = maxf(field, pad_r - to_pad.length())
+	return field
+
+
+## The eight command-center pad centers (spoke ends) for the FASTEST8 map — where each faction's base
+## is seated. Order is cardinal/diagonal by 45° steps; EIWorld spreads factions across them.
+func fastest8_base_positions() -> Array:
+	var out: Array = []
+	var pad_c: float = FASTEST8_PAD_DIST_FRAC * half_size
+	for k in range(8):
+		var ang: float = deg_to_rad(45.0 * float(k))
+		out.append(Vector3(cos(ang) * pad_c, 0.0, sin(ang) * pad_c))
+	return out
 
 
 func height_at(x: float, z: float) -> float:
@@ -270,9 +335,15 @@ func build_water() -> MeshInstance3D:
 	mi.mesh = plane
 	mi.position = Vector3(0.0, WATER_LEVEL, 0.0)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.18, 0.36, 0.55, 0.72)
+	mat.albedo_color = water_albedo
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.roughness = 0.2
+	mat.roughness = water_roughness
 	mat.metallic = 0.3
+	# A glowing sea (e.g. FASTEST8's lava): light the plane itself so the gaps read as molten.
+	if water_emission_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = water_emission
+		mat.emission_energy_multiplier = water_emission_energy
+		mat.metallic = 0.0
 	mi.material_override = mat
 	return mi

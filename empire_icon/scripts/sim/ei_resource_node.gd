@@ -94,7 +94,7 @@ func _register_in_forest() -> bool:
 	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
 	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
 		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
-	var s: float = lerpf(0.85, 1.5, t)
+	var s: float = float(_visual_cfg.get("scale_override", lerpf(0.85, 1.5, t)))
 	var basis := Basis(Vector3.UP, randf() * TAU).scaled(Vector3.ONE * s)
 	_forest_handle = forest.add_tree(scene_path, Transform3D(basis, global_position))
 	return not _forest_handle.is_empty()
@@ -115,7 +115,7 @@ func _build_tree_model_visual() -> bool:
 	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
 	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
 		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
-	inst.scale = Vector3.ONE * lerpf(0.85, 1.5, t)
+	inst.scale = Vector3.ONE * float(_visual_cfg.get("scale_override", lerpf(0.85, 1.5, t)))
 	inst.rotation.y = randf() * TAU
 	add_child(inst)
 	_apply_tree_culling(inst)
@@ -156,7 +156,7 @@ func _build_fallback_tree_visual() -> void:
 	# Bigger trees carry more wood: map the rolled amount onto a size range, with a little jitter.
 	var t: float = clampf((amount - float(EILibrary.WOOD_PER_TREE_MIN))
 		/ maxf(float(EILibrary.WOOD_PER_TREE_MAX - EILibrary.WOOD_PER_TREE_MIN), 1.0), 0.0, 1.0)
-	root.scale = Vector3.ONE * lerpf(0.75, 1.5, t)
+	root.scale = Vector3.ONE * float(_visual_cfg.get("scale_override", lerpf(0.75, 1.5, t)))
 	root.rotation.y = randf() * TAU
 	add_child(root)
 	_model = root
@@ -227,7 +227,7 @@ func _build_prop_visual() -> bool:
 		var variant: int = absi(int(global_position.x * 31.0 + global_position.z * 17.0))
 		RockMeshBuilder.dress(inst, entry, variant)
 
-	var scale: float = float(_visual_cfg.get("scale", 1.0))
+	var scale: float = float(_visual_cfg.get("scale_override", _visual_cfg.get("scale", 1.0)))
 	inst.scale = Vector3.ONE * scale
 	inst.rotation.y = randf() * TAU
 	add_child(inst)
