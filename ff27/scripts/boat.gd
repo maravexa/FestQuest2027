@@ -25,8 +25,23 @@ const DEFAULT_LENGTH: float = 6.0
 ## (boats never physically hit the seabed). The hull ALSO sits on layer 1 so the player body bumps / stands
 ## on it.
 const SHIP_BIT: int = 3
+## The shared DAMAGEABLE physics layer (bit index 2 = physics layer 3), the one every damage source scans
+## (melee shape-cast, spell/ranged projectile masks, the flamespitter cone). The hull ALSO sits here so
+## attacks land on the ship's HP — see TargetDummy.DAMAGEABLE_LAYER / OverworldMelee.DAMAGEABLE_MASK.
+const DAMAGEABLE_BIT: int = 2
 ## Minimum water depth the boat needs to float over — it can't sail (or be rammed) onto shallows / the beach.
 const MIN_DEPTH: float = 1.2
+
+## Hull HP scales with length (bigger ships take more punishment); floored so even a dinghy has a hull bar.
+const HP_PER_LENGTH: float = 18.0
+const MIN_HP: int = 80
+## Sinking (0 HP): the hull keeps its collisions but loses buoyancy and slides straight down at this speed,
+## listing to starboard as it goes, then despawns once fully below the seabed (SINK_DESPAWN_MARGIN under it).
+const SINK_SPEED: float = 0.7
+const SINK_LIST_DEG: float = 22.0
+const SINK_DESPAWN_MARGIN: float = 4.0
+## Absolute fail-safe floor: despawn if the wreck ever sinks past this Y even with no terrain to measure.
+const SINK_ABS_FLOOR: float = -60.0
 
 ## How fast the horizontal velocity servos toward the driver's desired velocity each physics tick (0..1). A
 ## collision spikes the velocity; the low blend keeps most of that spike for a frame, so a ram reads as a
@@ -74,6 +89,18 @@ var _ride_up: Vector3 = Vector3.UP
 ## Ram debounce.
 var _ram_cd: float = 0.0
 
+## Hull HP (set from the length in _ready). At 0 the boat sinks (see _begin_sink / _sunk).
+var _max_hp: int = MIN_HP
+var _hp: int = MIN_HP
+## True once the hull is destroyed: buoyancy is off and the wreck slides down through the seabed to despawn.
+var _sunk: bool = false
+## Growing list (roll) applied while sinking, for a listing-wreck read.
+var _sink_list: float = 0.0
+## Floating hull-HP readout, flashed above the boat when it takes damage (+ its fade tween, killed + remade
+## on each hit so rapid fire doesn't let an old fade hide a freshly-refreshed readout).
+var _hp_label: Label3D = null
+var _hp_tween: Tween = null
+
 
 ## Picks which ship this boat is. MUST be called before the node enters the tree. Safe to skip — the
 ## defaults build a light boat.
@@ -113,16 +140,22 @@ func _ready() -> void:
 	can_sleep = false                      # keep water-following + steering alive
 	contact_monitor = true
 	max_contacts_reported = 8
-	collision_layer = (1 << 0) | (1 << SHIP_BIT)   # world (player bumps/stands) + ship layer
+	# world (player bumps/stands) + ship layer + DAMAGEABLE (so attacks land on the hull's HP).
+	collision_layer = (1 << 0) | (1 << SHIP_BIT) | (1 << DAMAGEABLE_BIT)
 	collision_mask = (1 << SHIP_BIT)                # collide only with other ships (terrain stays scripted)
 	# Desync the idle rock between moored boats.
 	_clock = float(get_instance_id() % 1000) * 0.01
 	_yaw = rotation.y
 
+	# Hull HP scales with length; a bigger ship soaks up far more fire before it goes under.
+	_max_hp = maxi(MIN_HP, int(round(_length * HP_PER_LENGTH)))
+	_hp = _max_hp
+
 	_setup_model()
 	_build_hull_collision()
 	_build_prompt()
 	_build_interaction_area()
+	_build_hp_label()
 
 
 # ── Construction ───────────────────────────────────────────────────────────────────
@@ -206,6 +239,89 @@ func _build_interaction_area() -> void:
 	area.body_exited.connect(_on_body_exited)
 
 
+## The floating hull-HP readout (hidden until the boat is first damaged).
+func _build_hp_label() -> void:
+	_hp_label = Label3D.new()
+	_hp_label.name = "HullHPLabel"
+	_hp_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_hp_label.no_depth_test = true
+	_hp_label.font_size = 20
+	_hp_label.outline_size = 8
+	_hp_label.modulate = Color(1.0, 0.75, 0.4)
+	_hp_label.position = Vector3(0.0, deck_height + 2.6, 0.0)
+	_hp_label.visible = false
+	add_child(_hp_label)
+
+
+# ── Damage + sinking ─────────────────────────────────────────────────────────────────
+
+## Damageable seam (packet path): any DamagePacket source — projectile, magic, melee, flamespitter cone —
+## chips the hull's HP. Physical portions plus any burn rider (a flaming hull) both count as hull damage;
+## a ship has no flesh/armor/shield matrix, so we take the raw magnitude.
+func apply_damage_packet(packet: DamagePacket, source: Node = null) -> void:
+	var amount: float = packet.total()
+	for r: Dictionary in packet.riders:
+		if r.get(&"kind", &"") == &"burn":
+			amount += float(r.get(&"per_tick", 0.0))
+	_take_hull_damage(int(round(amount)), source)
+
+
+## Damageable seam (legacy int path): flat-damage sources (spell projectile) chip the hull too.
+func apply_damage(amount: int, source: Node = null) -> void:
+	_take_hull_damage(amount, source)
+
+
+## Applies `amount` hull damage, flashes the HP readout, and starts the boat sinking at 0 HP. No-op once
+## already sunk (a wreck can't be re-killed) or for a non-positive amount.
+func _take_hull_damage(amount: int, _source: Node = null) -> void:
+	if _sunk or amount <= 0:
+		return
+	_hp = maxi(0, _hp - amount)
+	_flash_hp()
+	if _hp <= 0:
+		_begin_sink()
+
+
+## Shows / refreshes the hull-HP readout above the boat, then fades it out.
+func _flash_hp() -> void:
+	if _hp_label == null:
+		return
+	_hp_label.text = "Hull %d/%d" % [_hp, _max_hp]
+	_hp_label.visible = true
+	_hp_label.modulate.a = 1.0
+	if _hp_tween != null and _hp_tween.is_valid():
+		_hp_tween.kill()
+	_hp_tween = create_tween()
+	_hp_tween.tween_interval(2.0)
+	_hp_tween.tween_property(_hp_label, "modulate:a", 0.0, 1.0)
+	_hp_tween.tween_callback(func() -> void:
+		if _hp_label != null:
+			_hp_label.visible = false)
+
+
+## The hull is destroyed: eject any rider, drop the board prompt + HP readout, and flip to the sinking
+## state. Collisions stay ON (you can still stand on / bump the wreck as it goes down) — only buoyancy is
+## lost, handled in _integrate_forces. A parting impact burst marks the kill.
+func _begin_sink() -> void:
+	if _sunk:
+		return
+	_sunk = true
+	_hp = 0
+	_drive_vel = Vector3.ZERO
+	_yaw = rotation.y   # freeze the heading the wreck lists / sinks under
+	# Boot the driver so they're not force-seated to a sinking helm (they drop into the water and swim).
+	if _ridden and _player != null and is_instance_valid(_player) and _player.has_method("force_dismount_boat"):
+		_player.force_dismount_boat()
+	_ridden = false
+	if _prompt != null:
+		_prompt.visible = false
+	if _hp_label != null:
+		_hp_label.visible = false
+	# It can no longer be boarded or shot at — drop off the DAMAGEABLE layer (keep world + ship collisions).
+	collision_layer = (1 << 0) | (1 << SHIP_BIT)
+	ImpactBurst.spawn(get_parent(), global_position + Vector3(0.0, deck_height, 0.0), Constants.ElementType.PHYSICAL)
+
+
 # ── Physics: buoyancy, steering, ramming ─────────────────────────────────────────────
 
 ## Drives the hull every physics tick: hold it at the water line (buoyancy), face + tilt it onto the swell
@@ -215,6 +331,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	_clock += state.step
 	if _ram_cd > 0.0:
 		_ram_cd = maxf(0.0, _ram_cd - state.step)
+
+	# A destroyed hull founders: no buoyancy, slide straight down through the seabed, then despawn.
+	if _sunk:
+		_sink(state)
+		return
 
 	var yaw: float = _yaw if _ridden else rotation.y
 	var origin: Vector3 = state.transform.origin
@@ -255,6 +376,30 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	# Orientation is set directly (above); keep the solver from accumulating any spin from collisions.
 	state.angular_velocity = Vector3.ZERO
 	_check_ram(state)
+
+
+## Founders a destroyed hull: eases into a starboard list, slides straight down at SINK_SPEED (buoyancy
+## off), and despawns once the whole hull has passed below the seabed. Collisions stay live the whole way
+## down, so the wreck still bumps other hulls and can be stood on until it's gone.
+func _sink(state: PhysicsDirectBodyState3D) -> void:
+	var origin: Vector3 = state.transform.origin
+	_sink_list = move_toward(_sink_list, deg_to_rad(SINK_LIST_DEG), state.step * 0.4)
+	var t: Transform3D = state.transform
+	t.basis = Basis(Vector3.UP, _yaw) * Basis(Vector3.FORWARD, _sink_list)
+	state.transform = t
+	state.linear_velocity = Vector3(0.0, -SINK_SPEED, 0.0)
+	state.angular_velocity = Vector3.ZERO
+	# Once the hull top is fully below the seabed (or the wreck passes the absolute floor), it's gone.
+	var hull_top: float = origin.y + draft + deck_height
+	if hull_top < _seabed_at(origin.x, origin.z) - SINK_DESPAWN_MARGIN or origin.y < SINK_ABS_FLOOR:
+		call_deferred("queue_free")
+
+
+## The seabed / ground-plane height under (x, z), or the absolute floor when there's no terrain to sample.
+func _seabed_at(x: float, z: float) -> float:
+	if MapContext.instance != null and MapContext.instance.terrain != null:
+		return MapContext.instance.terrain.get_height_at(x, z)
+	return SINK_ABS_FLOOR
 
 
 ## Counts a ram: a hull-to-hull contact closing above RAM_MIN_SPEED spawns an impact burst and, if THIS boat

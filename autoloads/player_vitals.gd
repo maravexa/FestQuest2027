@@ -95,6 +95,9 @@ func heal(amount: int) -> void:
 func damage(amount: int) -> void:
 	if amount <= 0:
 		return
+	# Cheat: rhinotank / godmode — the health bar can't be chipped.
+	if CheatState.health_infinite():
+		return
 	# Skill mitigation: the always-on DAMAGE_TAKEN armor mult (Might/Sustain/Magic ward) times the dynamic
 	# _incoming_scale the controller pushes (block mitigation while guarding, 0 during a roll-dodge).
 	amount = int(round(amount * SkillEffects.get_mult(SkillEffectDef.Channel.DAMAGE_TAKEN) * _incoming_scale))
@@ -163,6 +166,9 @@ func set_incoming_scale(value: float) -> void:
 func spend_stamina(amount: int) -> bool:
 	if amount <= 0:
 		return true
+	# Cheat: stimout / godmode — stamina never drains (spend always succeeds).
+	if CheatState.stamina_infinite():
+		return true
 	if current_stamina < amount:
 		return false
 	current_stamina -= amount
@@ -173,6 +179,9 @@ func spend_stamina(amount: int) -> bool:
 ## Spends `amount` magic, returning false (and spending nothing) when there isn't enough.
 func spend_magic(amount: int) -> bool:
 	if amount <= 0:
+		return true
+	# Cheat: poweroverwhelming / godmode — the magick bar never drains (spend always succeeds).
+	if CheatState.magick_infinite():
 		return true
 	if current_magic < amount:
 		return false

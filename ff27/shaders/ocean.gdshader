@@ -6,7 +6,9 @@
 // artefacts of the old terrain-conforming water mesh. Colour + wave amplitude come from a CPU-baked
 // depth field (depth_tex), so this stays Compatibility/GL3.3-safe (no screen-space depth read).
 //
-// The vertex wave sum is the EXACT mirror of res://ff27/scripts/water_waves.gd — keep the two in sync.
+// The vertex wave SUM is the mirror of res://ff27/scripts/water_waves.gd — keep the two in sync. The one
+// exception is `wave_drift` (a visual-only Doppler-softening offset, see below): it is ~0 whenever the
+// buoyant surface is sampled (in-water = slow movement), so CPU/GPU still agree where it matters.
 shader_type spatial;
 render_mode cull_disabled, unshaded, depth_draw_never, blend_mix;
 
@@ -19,6 +21,13 @@ uniform float wave_len = 34.0;
 // (slower) — deep water = big slow swells, not chop. Mirrors WaterWaves.
 uniform float deep_len_mult = 2.2;
 uniform float deep_spd_mult = 0.55;
+
+// Doppler softening: a world-space offset subtracted from the swell sampling position. OceanRenderer
+// grows it while the observer (the camera-following plane) crosses the wave field faster than a walk —
+// so a 5× sprint on the shore no longer whips the crests past at 5×; the swell reads calm the way it does
+// for a ship (whose gentler BOAT_SPRINT_MULT already limited its traversal Doppler). It decays back to 0
+// when the player slows, so the swell re-settles onto its true world phase. VISUAL ONLY (not depth/foam).
+uniform vec2 wave_drift = vec2(0.0);
 
 // CPU-baked water-column depth, covering a region_size square centred on region_center (world XZ).
 // Stored 8-bit-normalised as depth/(2*depth_encode)+0.5 so it filters linearly on any GPU (RGBA8).
@@ -50,13 +59,38 @@ uniform float rogue_radius = 70.0;
 uniform float foam_scale = 0.25;
 uniform float foam_scroll = 0.6;
 
-// VideoSettings water-quality tier (0 = Low, 1 = Mid, 2 = High). Gates the tiered fragment FX (sparkle
-// now; a reflection/ripple pass is reserved for Mid+). Fragment-only — never the vertex wave sum, which
-// must stay the exact mirror of water_waves.gd for buoyancy.
+// VideoSettings water-quality tier (0 = Low, 1 = Mid, 2 = High). Gates the tiered fragment FX: the
+// organic sun-sparkle glints + the fresnel sky reflection turn on at Mid, brighter on High. Fragment-only
+// — never the vertex wave sum, which must stay the mirror of water_waves.gd for buoyancy.
 uniform int quality = 1;
+
+// ── Fresnel sky reflection (Mid+) ────────────────────────────────────────────────────────────────────
+// A cheap, second-render-free "planar reflection": at grazing angles the surface picks up the sky/horizon
+// colours + a sun glint (fresnel), perturbed by a fine ripple normal so it shimmers. Reflects the SKY,
+// not scene geometry — the right fit for the Compatibility/integrated-GPU budget (the whole ocean is one
+// draw call). OceanRenderer feeds the live sky palette + sun from the environment each frame.
+uniform vec3 cam_pos = vec3(0.0);
+uniform vec4 sky_top_color : source_color = vec4(0.35, 0.55, 0.85, 1.0);
+uniform vec4 sky_horizon_color : source_color = vec4(0.72, 0.80, 0.88, 1.0);
+uniform vec3 sun_dir = vec3(0.3, 0.6, 0.3);
+uniform vec4 sun_color : source_color = vec4(1.0, 0.96, 0.82, 1.0);
+uniform float reflect_strength = 0.55;   // max fresnel blend toward the reflection (0 = off)
+uniform float ripple_scale = 0.35;       // spatial frequency of the reflection ripple normal
+uniform float ripple_strength = 0.35;    // how much the ripple bends the reflection (shimmer amount)
+
+// ── True planar reflection (High tier) ───────────────────────────────────────────────────────────────
+// On HIGH, OceanRenderer renders the scene from a camera mirrored across the sea plane into reflection_tex
+// (a half-res SubViewport). We sample it at the screen position, nudged by the ripple normal so the mirror
+// shimmers. `use_planar` is only set true once that texture is live; otherwise the Mid fresnel-sky path is
+// used. This is the heavier "for High performance tier" reflection — a real second scene render.
+uniform sampler2D reflection_tex : filter_linear;
+uniform bool use_planar = false;
+uniform float planar_distort = 0.03;     // how far the ripple perturbs the mirror sample (screen UV)
+uniform bool reflect_flip_x = true;      // mirror camera renders x-flipped; flip the sample back
 
 varying float v_depth;
 varying vec2 v_world_xz;
+varying vec3 v_world;
 
 float sample_depth(vec2 world_xz) {
 	vec2 uv = (world_xz - region_center) / region_size + 0.5;
@@ -69,11 +103,55 @@ float swell(vec2 p, vec2 dir, float len, float amp, float t) {
 	return amp * sin((dir.x * p.x + dir.y * p.y) * k + t);
 }
 
-// Cheap texture-free foam churn: two crossed scrolling sine lobes remapped to a soft 0..1 blotchy field.
+// ── Organic value noise (replaces the old crossed-sine churn) ────────────────────────────────────────
+// The previous foam/sparkle field was a product of a few sines; thresholding its peaks produced a
+// perfectly regular GRID of white circles (geometric + faintly psychedelic). Value-noise fbm gives an
+// irregular, non-tiling churn at the scales we sample, so the foam blotches and sun glints read organic.
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 345.45));
+	p += dot(p, p + 34.345);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+// Four-octave fbm, ~0..1 (peaks near 0.9). Rotated/offset per octave so the lattice never lines up.
+float fbm(vec2 p) {
+	float v = 0.0;
+	float a = 0.5;
+	for (int i = 0; i < 4; i++) {
+		v += a * vnoise(p);
+		p = p * 2.02 + vec2(11.7, 3.1);
+		a *= 0.5;
+	}
+	return v;
+}
+
+// Organic churn field in 0..1 — a domain-warped fbm scrolling with `t`. Same signature as the old
+// foam_churn so both call sites (shore foam + sparkle) just inherit the organic pattern.
 float foam_churn(vec2 p, float t) {
-	float a = sin(p.x * foam_scale + t) * cos(p.y * foam_scale * 1.3 - t * 0.8);
-	float b = sin((p.x + p.y) * foam_scale * 0.6 - t * 1.3);
-	return clamp(0.5 + 0.35 * a + 0.25 * b, 0.0, 1.0);
+	vec2 q = p * foam_scale;
+	vec2 warp = vec2(fbm(q * 0.5 + vec2(0.0, t * 0.15)), fbm(q * 0.5 + vec2(5.2, -t * 0.12)));
+	return clamp(fbm(q + warp + vec2(t * 0.1, -t * 0.08)), 0.0, 1.0);
+}
+
+// A cheap ripple normal (3 value-noise taps, not full fbm) used to shimmer the fresnel sky reflection.
+vec3 ripple_normal(vec2 p, float t) {
+	vec2 sp = p * ripple_scale + vec2(t * 0.15, -t * 0.1);
+	float e = 2.0;
+	float h0 = vnoise(sp);
+	float hx = vnoise(sp + vec2(e, 0.0));
+	float hz = vnoise(sp + vec2(0.0, e));
+	return normalize(vec3((h0 - hx) * ripple_strength, 1.0, (h0 - hz) * ripple_strength));
 }
 
 void vertex() {
@@ -81,6 +159,10 @@ void vertex() {
 	float d = sample_depth(world.xz);
 	v_depth = d;
 	v_world_xz = world.xz;
+
+	// Swell is sampled at the Doppler-softened position (world.xz - wave_drift). Depth + foam still use the
+	// true world.xz above, so only the crest PHASE eases when the observer sprints — geography is untouched.
+	vec2 swell_xz = world.xz - wave_drift;
 
 	float df = clamp((d - shallow_depth) / max(deep_depth - shallow_depth, 0.001), 0.0, 1.0);
 	float len_factor = mix(1.0, deep_len_mult, df);
@@ -90,10 +172,10 @@ void vertex() {
 	float wl = wave_len * len_factor;
 	float h = 0.0;
 	if (amp > 0.0001) {
-		h += swell(world.xz, vec2(1.0, 0.0), wl * 1.0, amp * 1.0, t * 1.0);
-		h += swell(world.xz, vec2(0.6, 0.8), wl * 1.7, amp * 0.5, t * 0.7);
-		h += swell(world.xz, vec2(-0.8137, 0.5812), wl * 1.4, amp * 0.35, t * 0.85);
-		h += swell(world.xz, vec2(0.2060, -0.9786), wl * 1.1, amp * 0.15, t * 1.0);
+		h += swell(swell_xz, vec2(1.0, 0.0), wl * 1.0, amp * 1.0, t * 1.0);
+		h += swell(swell_xz, vec2(0.6, 0.8), wl * 1.7, amp * 0.5, t * 0.7);
+		h += swell(swell_xz, vec2(-0.8137, 0.5812), wl * 1.4, amp * 0.35, t * 0.85);
+		h += swell(swell_xz, vec2(0.2060, -0.9786), wl * 1.1, amp * 0.15, t * 1.0);
 	}
 	if (rogue_amp > 0.0001) {
 		float rd = distance(world.xz, rogue_center);
@@ -101,6 +183,7 @@ void vertex() {
 		h += rogue_amp * g * sin(rd * 0.03 - t * 1.2);
 	}
 	VERTEX.y += h;
+	v_world = vec3(world.x, world.y + h, world.z);
 }
 
 void fragment() {
@@ -118,19 +201,49 @@ void fragment() {
 	// keep their clear tint alpha, the deeps go near-opaque so the seabed vanishes at range.
 	float t_murk = clamp((d - shallow_depth) / max(murk_depth - shallow_depth, 0.001), 0.0, 1.0);
 	float opacity = mix(col_shallow.a, col_deep.a, t_murk);
+
+	// Fresnel sky reflection (Mid+): at grazing view angles the surface takes on the sky/horizon colour +
+	// a sun glint, rippled for shimmer. A cheap stand-in for a true planar reflection (no second render).
+	if (quality >= 1) {
+		vec3 view_dir = normalize(v_world - cam_pos);          // camera → surface (points downward-ish)
+		vec3 nrm = ripple_normal(v_world_xz, wave_time);       // up, bent by the ripple field
+		float fres = pow(clamp(1.0 - max(dot(-view_dir, nrm), 0.0), 0.0, 1.0), 4.0);   // Schlick-ish
+		vec3 refl_col;
+		if (quality >= 2 && use_planar) {
+			// HIGH: sample the true mirror render at the screen position, rippled for shimmer.
+			vec2 ruv = SCREEN_UV;
+			if (reflect_flip_x) { ruv.x = 1.0 - ruv.x; }
+			ruv += nrm.xz * planar_distort;
+			refl_col = texture(reflection_tex, clamp(ruv, vec2(0.001), vec2(0.999))).rgb;
+		} else {
+			// MID: the cheap fresnel SKY reflection — reflected ray tints from horizon → overhead + a sun streak.
+			vec3 refl = reflect(view_dir, nrm);
+			float sky_t = clamp(refl.y, 0.0, 1.0);
+			refl_col = mix(sky_horizon_color.rgb, sky_top_color.rgb, sky_t);
+			float sun = pow(max(dot(refl, normalize(sun_dir)), 0.0), 48.0);   // tight specular sun streak
+			refl_col += sun_color.rgb * sun;
+		}
+		col.rgb = mix(col.rgb, refl_col, clamp(fres * reflect_strength, 0.0, 1.0));
+	}
+
 	// Animated shore foam over the foam_band nearest the waterline. A solid core right at the line hides
 	// any water/shore gap; churning blotches ride outward from it. The foam carries its OWN alpha so it
 	// stays opaque at the shore even as the water body's alpha fades in.
 	float shore = 1.0 - clamp(d / foam_band, 0.0, 1.0);            // 1 at waterline → 0 by foam_band depth
 	float core = 1.0 - clamp(d / (foam_band * 0.35), 0.0, 1.0);    // near-solid strip right at the line
-	float foam = max(core, smoothstep(0.35, 0.85, foam_churn(v_world_xz, wave_time * foam_scroll)) * shore);
+	float foam = core;
+	// The value-noise churn is only visible over the thin shore band (shore > 0), so skip its (fbm) cost on
+	// the vast deep-water interior — keeps Low tier cheap even though the churn is now organic noise.
+	if (shore > 0.001) {
+		foam = max(core, smoothstep(0.45, 0.80, foam_churn(v_world_xz, wave_time * foam_scroll)) * shore);
+	}
 	col.rgb = mix(col.rgb, col_foam.rgb, foam);
-	// Y2K sun-sparkle (Mid+): sparse twinkling glints over the open water — a high-frequency thresholded
-	// churn that shifts over time, so the surface glints like Wave Race / Sunshine. Off on Low, brighter
-	// on High. Suppressed on the foam and right at the shore.
+	// Organic sun-sparkle (Mid+): sparse twinkling glints over the open water — high-frequency fbm
+	// thresholded to sparse peaks that drift over time, so the surface glints like Wave Race / Sunshine
+	// WITHOUT the old sine-lattice grid. Off on Low, brighter on High. Suppressed on the foam.
 	if (quality >= 1) {
-		float spk = foam_churn(v_world_xz * 3.7, wave_time * 1.7);
-		float glint = smoothstep(0.86, 0.98, spk) * (1.0 - foam) * clamp(t_shallow, 0.0, 1.0);
+		float spk = fbm(v_world_xz * (foam_scale * 4.0) + vec2(wave_time * 0.5, wave_time * 0.37));
+		float glint = smoothstep(0.66, 0.82, spk) * (1.0 - foam) * clamp(t_shallow, 0.0, 1.0);
 		col.rgb += col_foam.rgb * glint * ((quality >= 2) ? 0.9 : 0.5);
 	}
 	// Alpha fade-in across the foam band, so the open water still dissolves into the dry shore (no hard rim).

@@ -413,6 +413,10 @@ class HandCombat extends RefCounted:
 	func is_charging() -> bool:
 		return magic.is_charging()
 
+	## True while this hand holds a ranged weapon that is mid-reload (gates sprint + halves move speed).
+	func is_reloading() -> bool:
+		return is_ranged() and ranged.is_reloading()
+
 	## True when this hand holds a firearm and is not mid fire/reload gesture (drives the aim-hold pose).
 	func firearm_aim_hold() -> bool:
 		return is_ranged() and ranged.firearm_equipped() and not ranged.is_showing_action()
@@ -670,6 +674,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not _input_enabled:
 		return
 	if _stun_timer > 0.0:
+		return
+
+	# Cheat: godmode repurposes the jump key (space) as a FLY toggle — soar anywhere (R/F = up/down,
+	# camera-relative WASD, see _process_fly). Entering flight swallows the same-frame jump.
+	if CheatState.godmode and event.is_action_pressed("jump"):
+		_toggle_fly_mode()
+		get_viewport().set_input_as_handled()
 		return
 
 	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
@@ -965,9 +976,11 @@ func _physics_process(delta: float) -> void:
 	# move_and_slide. The overworld layers the horse-seat carry + auto-center camera on top below.
 	_configure_motor_for_context()
 	# Guarding AND spell-charging are the same stance: half move speed (you can still walk, at half pace,
-	# while the upper-body overlay holds the shield / spell pose — see _update_stance).
+	# while the upper-body overlay holds the shield / spell pose — see _update_stance). Reloading a firearm
+	# is the same: you can still shuffle about while ramming a charge, but only at half pace (and no sprint).
 	var charging: bool = _hand_right.is_charging() or _hand_left.is_charging()
-	if _blocking or charging:
+	var reloading: bool = _hand_right.is_reloading() or _hand_left.is_reloading()
+	if _blocking or charging or reloading:
 		_motor.speed_mult *= 0.5
 	var want_crouch := Input.is_action_pressed("crouch") and _mounted_horse == null
 	var jump_pressed := Input.is_action_just_pressed("jump")
@@ -984,7 +997,9 @@ func _physics_process(delta: float) -> void:
 	# No sprinting or jumping while guarding or charging a spell.
 	if _blocking or charging:
 		jump_pressed = false
-	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking and not charging
+	# No sprinting while reloading a firearm (or guarding / charging) — the reload ties up the hands.
+	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking \
+		and not charging and not reloading
 	# Lock-on: while a target is held, face it (AIM mode) so WASD strafes around it; else free movement
 	# facing. Validated here (clears when the target dies/leaves range).
 	var locked: bool = _update_lock_target()
@@ -1108,6 +1123,10 @@ func _configure_motor_for_context() -> void:
 	_motor.sprint_stamina_drain *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_STAMINA)
 	_motor.jump_velocity = JUMP_VELOCITY * SkillEffects.get_mult(SkillEffectDef.Channel.JUMP_HEIGHT)
 	_motor.roll_stamina_cost = int(round(ROLL_STAMINA_COST * SkillEffects.get_mult(SkillEffectDef.Channel.ROLL_COST)))
+	# Cheat: godmode — double move speed + jump height on top of everything else.
+	if CheatState.godmode:
+		_motor.speed_mult *= 2.0
+		_motor.jump_velocity *= 2.0
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -1496,6 +1515,13 @@ func _toggle_fly_mode() -> void:
 		floor_snap_length = FLOOR_SNAP_LENGTH
 
 
+## Lands the player if they're in cheat flight — called when godmode is switched off so they don't stay
+## stuck aloft with no way to toggle down (the space→fly binding only exists while godmode is on).
+func exit_fly() -> void:
+	if _fly_mode:
+		_toggle_fly_mode()
+
+
 ## Reads movement into a normalized 2D vector (y = forward/back, x = left/right). Shared by the
 ## walking and flying movement paths. The move_* actions are remappable (KeybindManager); the
 ## built-in ui_* arrow actions stay wired as a fixed secondary so the arrow keys always walk.
@@ -1822,6 +1848,22 @@ func aim_is_reloading() -> bool:
 func consume_aim_dry_fire() -> bool:
 	var r: OverworldRanged = _active_ranged()
 	return r != null and r.consume_dry_fire()
+
+
+## Widowmaker fuse: remaining fraction 1→0 for the crosshair's red reversed donut (0 when none armed).
+func aim_fuse_progress() -> float:
+	if not _crosshair_active():
+		return 0.0
+	var r: OverworldRanged = _active_ranged()
+	return r.fuse_progress() if r != null else 0.0
+
+
+## True while a hand-cannon fuse is burning down (gates the crosshair's red reversed donut). HUD polls this.
+func aim_fuse_active() -> bool:
+	if not _crosshair_active():
+		return false
+	var r: OverworldRanged = _active_ranged()
+	return r != null and r.is_fusing()
 
 
 ## The equipped-weapon / ammo readout for the HUD's bottom-left weapon bar (OverworldHUD polls this).
@@ -2360,6 +2402,13 @@ func is_mounted() -> bool:
 	return _mounted_horse != null or _mounted_boat != null
 
 
+## True while sailing a boat. The OceanRenderer reads this to switch OFF the wave-Doppler softening while
+## aboard: a boat samples the true (un-drifted) buoyant surface, so the drawn swell must match it exactly
+## (its own gentler BOAT_SPRINT_MULT already tames the traversal Doppler — see docs/WATER.md).
+func is_boating() -> bool:
+	return _mounted_boat != null
+
+
 ## Mounts `horse`: lifts the rider model onto its back and hands the horse the mount handshake. No-op
 ## if already mounted or the horse is gone.
 func _mount(horse: Node3D) -> void:
@@ -2386,6 +2435,13 @@ func _dismount() -> void:
 	player_model.position.y -= MOUNT_MODEL_LIFT
 	if is_instance_valid(horse) and horse.has_method("on_dismounted"):
 		horse.on_dismounted()
+
+
+## Forces the player off the boat they're riding — called by a Boat when its hull is destroyed and starts
+## to sink, so the rider isn't force-seated to a foundering helm (they drop into the water and swim).
+func force_dismount_boat() -> void:
+	if _mounted_boat != null:
+		_dismount_boat()
 
 
 ## Registers / clears a rideable boat the player is standing next to. Called by Boat from its
@@ -2471,6 +2527,12 @@ func _process_boat(delta: float) -> void:
 	var seat: Vector3 = boat.rider_seat_position(player_model.rotation.y)
 	global_position = Vector3(seat.x, seat.y + PLAYER_FOOT_OFFSET, seat.z)
 	velocity = Vector3.ZERO
+
+
+## True while normal player input is live (no menu / overlay owns it). The cheat console reads this so it
+## won't open over a deeper menu, and restores exactly this state on close.
+func is_input_enabled() -> bool:
+	return _input_enabled
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.

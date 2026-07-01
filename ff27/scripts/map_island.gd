@@ -538,4 +538,9 @@ func _roll_beach_loot(rng: RandomNumberGenerator) -> Array[Dictionary]:
 	for i in range(mini(count, pool.size())):
 		var entry: Dictionary = pool[i]
 		out.append({"item_id": entry["id"], "quantity": rng.randi_range(entry["min"], entry["max"])})
+	# A chance for a rum bottle at a RANDOM fill (0 = empty) — flamespitter fuel washed up in the barrels.
+	# Its item id encodes the fill; the flamespitter draws its rum units from it (see RangedConstants).
+	if rng.randf() < 0.4:
+		var units: int = rng.randi_range(0, RangedConstants.RUM_UNITS_FULL)
+		out.append({"item_id": String(RangedConstants.rum_item_for_units(units)), "quantity": 1})
 	return out

@@ -34,6 +34,10 @@ var _secondary: int = MODE_NONE
 var _reload_progress: float = 0.0    # 0..1 while reloading
 var _reloading: bool = false
 var _dry_fire_flash: float = 0.0     # seconds of red-X remaining after a dry fire / misfire
+## Widowmaker fuse: a RED, REVERSED donut (starts full, drains to empty as the fuse burns down) shown while
+## a hand-cannon fuse is armed. `_fuse_progress` is 1→0 (remaining fraction).
+var _fuse_progress: float = 0.0
+var _fusing: bool = false
 
 ## Reload donut geometry (a ring just outside the reticle) and the dry-fire flash.
 const RELOAD_RING_RADIUS: float = 15.0
@@ -43,6 +47,10 @@ const RELOAD_RING_FG: Color = Color(1.0, 0.85, 0.25, 0.95)   # marksman amber, m
 const DRY_FIRE_FLASH_TIME: float = 0.5
 const DRY_FIRE_COLOR: Color = Color(1.0, 0.2, 0.2, 0.95)
 const DRY_FIRE_X_RADIUS: float = 9.0
+## The armed-fuse donut is drawn thicker + red so the countdown reads as a warning, distinct from the amber
+## reload ring.
+const FUSE_RING_WIDTH: float = 3.5
+const FUSE_RING_COLOR: Color = Color(1.0, 0.15, 0.1, 0.95)
 
 
 func _ready() -> void:
@@ -75,6 +83,13 @@ func set_reload(progress: float, reloading: bool) -> void:
 	_reloading = reloading
 
 
+## Feeds the Widowmaker fuse state: `progress` is the REMAINING fraction 1→0 (drawn as a draining red ring);
+## `active` gates whether the fuse ring shows at all.
+func set_fuse(progress: float, active: bool) -> void:
+	_fuse_progress = clampf(progress, 0.0, 1.0)
+	_fusing = active
+
+
 ## Pulses the red dry-fire X (a click on an empty chamber / a misfire — the gun didn't go off).
 func flash_dry_fire() -> void:
 	_dry_fire_flash = DRY_FIRE_FLASH_TIME
@@ -104,6 +119,13 @@ func _draw() -> void:
 			var start: float = -PI * 0.5   # 12 o'clock
 			draw_arc(c, RELOAD_RING_RADIUS, start, start + TAU * _reload_progress, CIRCLE_SEGMENTS,
 					RELOAD_RING_FG, RELOAD_RING_WIDTH, true)
+	# Widowmaker fuse: a RED, REVERSED donut — full ring at arm, draining clockwise from 12 o'clock to
+	# nothing as the fuse burns down (the opposite sweep to the amber reload donut). Warns the shot is coming.
+	if _fusing and _fuse_progress > 0.0:
+		draw_arc(c, RELOAD_RING_RADIUS, 0.0, TAU, CIRCLE_SEGMENTS, RELOAD_RING_BG, FUSE_RING_WIDTH, true)
+		var fstart: float = -PI * 0.5   # 12 o'clock
+		draw_arc(c, RELOAD_RING_RADIUS, fstart, fstart + TAU * _fuse_progress, CIRCLE_SEGMENTS,
+				FUSE_RING_COLOR, FUSE_RING_WIDTH, true)
 	# Dry-fire: a red X over the reticle while the flash lasts (the gun clicked empty / misfired).
 	if _dry_fire_flash > 0.0:
 		var a: float = clampf(_dry_fire_flash / DRY_FIRE_FLASH_TIME, 0.0, 1.0)

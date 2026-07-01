@@ -363,6 +363,17 @@ func skip_to_phase(phase: StringName) -> void:
 	_jump_to(SKIP_TARGETS[phase])
 
 
+## Forces the depth fog on or off (the `clearsky` cheat). Mirrors the KEY_G debug toggle: _update_environment
+## only ever turns fog ON, so turning it OFF must set env.fog_enabled directly; turning it back on re-applies
+## the phase-driven density/colour.
+func set_fog_enabled(on: bool) -> void:
+	_fog_enabled = on
+	if world_env and world_env.environment:
+		world_env.environment.fog_enabled = on
+	if on:
+		_update_environment()
+
+
 ## Lands the clock on `target` (wrapped into [0, 1)) and refreshes everything driven by it.
 ## time_changed is emitted with the new time, so listeners that integrate elapsed time
 ## (vegetation growth) see the skipped span as having passed rather than missing it.

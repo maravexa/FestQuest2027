@@ -40,6 +40,15 @@ var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _dry_fire_pending: bool = false
 ## Guards _adopt_equipped_blueprint_ranged against the re-entrant loadout_changed its own equip() emits.
 var _adopting: bool = false
+## Widowmaker hand-cannon FUSE: left-click arms it, then it counts down (a red, reversed progress donut on
+## the crosshair) and only fires when it reaches 0. `_fuse_remaining` > 0 while ticking; `_fuse_total` is the
+## armed duration (for the donut). The chambered round is spent when the fuse goes off, not when armed.
+var _fuse_remaining: float = 0.0
+var _fuse_total: float = 0.0
+## Flamespitter fuel clock: rum burns one unit per RangedConstants.RUM_SECONDS_PER_UNIT of spray. Spray
+## time accumulates here and pops one loaded unit each time it crosses that threshold (so a 5-unit bottle
+## sprays for 5 seconds). Reset when a fresh bottle is chambered / the trigger is cancelled.
+var _rum_fuel_accum: float = 0.0
 ## Which hand this ranged module drives (see set_hand). The RIGHT hand resolves TWO_HANDED then WEAPON;
 ## the LEFT hand (dual-wield) resolves OFFHAND. Fires from / adopts into that hand's slot.
 var _hand_name: StringName = &"RightHand"
@@ -124,6 +133,7 @@ func consume_dry_fire() -> bool:
 ## ranged click here (never to the melee club), so an EMPTY weapon starts a reload instead of firing —
 ## a firearm never falls back to a melee swing.
 func on_press() -> void:
+	var iid: StringName = _equipped_instance()
 	if not has_loaded():
 		# Dry fire: an empty firearm clicked — flag it for the crosshair's red-X, then auto-reload.
 		var ebp: WeaponBlueprint = _equipped_blueprint()
@@ -131,6 +141,19 @@ func on_press() -> void:
 			_dry_fire_pending = true
 		if not is_reloading():
 			start_reload()   # click an empty gun → reload (never a melee swing)
+		return
+	# Loaded, but the pan flashed on the last shot (a misfire): the ball is still chambered — re-prime the
+	# powder (a reload that consumes NO new ammo) rather than firing. See the misfire branch in _fire().
+	if iid != &"" and not RangedStateStore.is_primed(iid):
+		_dry_fire_pending = true
+		if not is_reloading():
+			start_reload()
+		return
+	# Widowmaker: arm the fuse (a 2s red reversed-donut countdown) instead of firing now. A second click
+	# while it burns is ignored — the shot goes off on its own when the fuse reaches 0 (see tick()).
+	if _is_fuse_weapon():
+		if _fuse_remaining <= 0.0:
+			_arm_fuse()
 		return
 	if _is_cone_weapon():
 		_firing_held = true   # flamespitter: sustain the cone while held (tick re-fires on the interval)
@@ -144,6 +167,8 @@ func on_release() -> void:
 
 func cancel() -> void:
 	_firing_held = false
+	_fuse_remaining = 0.0
+	_rum_fuel_accum = 0.0
 
 
 ## The reload action (R): start refilling the equipped weapon from inventory over its reload time. No-op
@@ -160,10 +185,14 @@ func start_reload() -> void:
 	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type)
 	if arch.is_empty():
 		return
-	if RangedStateStore.loaded_count(iid) >= int(arch.get("capacity", 1)):
-		return
-	if _pick_ammo(arch) == &"":
-		return   # nothing to load
+	# A re-prime (loaded but not primed — the pan flashed) reloads the powder only: it's allowed even when
+	# the barrel is "full" and consumes NO inventory ammo. A normal reload no-ops when full / out of ammo.
+	var reprime: bool = RangedStateStore.loaded_count(iid) > 0 and not RangedStateStore.is_primed(iid)
+	if not reprime:
+		if RangedStateStore.loaded_count(iid) >= int(arch.get("capacity", 1)):
+			return
+		if _pick_ammo(arch) == &"":
+			return   # nothing to load
 	RangedStateStore.begin_reload(iid, _reload_seconds(bp, arch))
 	_action_timer = RELOAD_SHOW_TIME
 	if _animator != null:
@@ -180,14 +209,31 @@ func tick(delta: float) -> void:
 		_action_timer -= delta
 	if not RangedConstants.RANGED_ENABLED:
 		return
+	# Widowmaker fuse: burn down an armed fuse and fire the shot when it reaches 0. Cancelled if the round
+	# is somehow gone (unequipped / emptied) so it can't fire a weapon you're no longer holding.
+	if _fuse_remaining > 0.0:
+		if not has_loaded():
+			_fuse_remaining = 0.0
+		else:
+			_fuse_remaining -= delta
+			if _fuse_remaining <= 0.0:
+				_fuse_remaining = 0.0
+				_fire()
 	var iid: StringName = _equipped_instance()
 	if iid == &"":
 		return
 	if RangedStateStore.tick_reload(iid, delta):
 		var bp: WeaponBlueprint = _equipped_blueprint()
 		if bp != null:
-			_chamber_from_inventory(iid, bp, RangedConstants.archetype(bp.weapon_type))
+			# Every reload re-primes the powder. Chamber a fresh round only when this wasn't a pure re-prime
+			# (a flashed-pan reload keeps the retained ball and just re-primes it — no inventory ammo spent).
+			if RangedStateStore.is_primed(iid) or RangedStateStore.loaded_count(iid) <= 0:
+				_chamber_from_inventory(iid, bp, RangedConstants.archetype(bp.weapon_type))
+			RangedStateStore.set_primed(iid, true)
 		RangedStateStore.clear_reload(iid)
+	# Cheat: nomags — keep the chamber topped up (for free) so the weapon never needs reloading.
+	if CheatState.no_mags:
+		_nomags_topup(iid)
 	# Flamespitter: keep emitting the cone while the trigger is held and rum remains.
 	if _firing_held and _cooldown <= 0.0 and _is_cone_weapon() and RangedStateStore.loaded_count(iid) > 0:
 		_fire()
@@ -215,13 +261,14 @@ func _fire() -> void:
 	if special.has(&"scatter"):
 		_fire_scatter(iid, bp, arch)
 		return
-	# Misfire (firearms only): flash in the pan — the chambered round is consumed, no shot (decision #6).
+	# Misfire (firearms only): flash in the pan — the powder flashes but the ball STAYS chambered (no ammo
+	# lost). The round is de-primed; a reload just re-primes the powder before it can fire again.
 	var misfire: float = float(arch.get("misfire", 0.0))
 	if misfire > 0.0 and _rng.randf() < misfire:
-		RangedStateStore.pop_round(iid)
+		RangedStateStore.set_primed(iid, false)
 		_cooldown = FIRE_COOLDOWN
 		_dry_fire_pending = true   # flash-in-the-pan: the gun didn't go off → crosshair red-X
-		push_warning("[RANGED] misfire (%.0f%%) — round wasted" % [misfire * 100.0])
+		push_warning("[RANGED] misfire (%.0f%%) — powder flashed, round retained" % [misfire * 100.0])
 		return
 	var ammo_id: StringName = RangedStateStore.pop_round(iid)
 	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(ammo_id)
@@ -229,7 +276,8 @@ func _fire() -> void:
 		return
 	# Powder sink (decision #2 = Credits). Best-effort: the round is already chambered, so a dry purse
 	# still fires (the economic pressure is on acquiring ammo + this per-shot tax, not a hard block).
-	if ammo.credit_cost > 0:
+	# Skipped under ineedammo — infinite ammo shouldn't bleed credits.
+	if ammo.credit_cost > 0 and not CheatState.ammo_free():
 		CurrencyMgr.spend_credits(ammo.credit_cost)
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
@@ -272,9 +320,10 @@ func _spawn_shot(bp: WeaponBlueprint, arch: Dictionary, ammo: AmmoDefinition, or
 
 # ── Special firing paths (blunderbuss scatter, flamespitter cone) ──────────────────────────────────
 
-## Blunderbuss: one trigger pull fires EVERY chambered round at once as a random spread (partial loads →
-## proportionally fewer pellets → less total damage). Per-pellet power = archetype power / capacity, so a
-## full 10-load ≈ full power and a half-load ≈ half. A misfire fizzles the whole charge.
+## Blunderbuss: one trigger pull fires EVERY chambered shell at once (exactly as many pellets as were
+## loaded) as a random spread whose cone WIDENS with the shell count (fewer shells → tighter + weaker).
+## Per-pellet power = archetype power / capacity, so a full 8-load ≈ full power and a half-load ≈ half. A
+## misfire fizzles the whole charge.
 func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> void:
 	var misfire: float = float(arch.get("misfire", 0.0))
 	if misfire > 0.0 and _rng.randf() < misfire:
@@ -283,16 +332,23 @@ func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> vo
 		push_warning("[RANGED] blunderbuss misfire — charge wasted")
 		return
 	var capacity: int = maxi(1, int(arch.get("capacity", 1)))
+	var loaded: int = RangedStateStore.loaded_count(iid)
+	if loaded <= 0:
+		return
 	var origin: Vector3 = _muzzle_origin()
 	var base_dir: Vector3 = _aim_direction(origin)
-	var spread: float = deg_to_rad(RangedConstants.BLUNDERBUSS_SPREAD_DEG)
+	# The cone scales with the number of shells loaded: fewer pellets → tighter spray (each extra shell adds
+	# windage), floored so even a single pellet has a hint of spread. A full 8-shell load = the max cone.
+	var spread_deg: float = maxf(RangedConstants.BLUNDERBUSS_SPREAD_MIN_DEG,
+			RangedConstants.BLUNDERBUSS_SPREAD_DEG * float(loaded) / float(capacity))
+	var spread: float = deg_to_rad(spread_deg)
 	var pellets: int = 0
 	while RangedStateStore.loaded_count(iid) > 0:
 		var ammo_id: StringName = RangedStateStore.pop_round(iid)
 		var ammo: AmmoDefinition = _resolve_ammo_or_junk(ammo_id)
 		if ammo == null:
 			continue
-		if ammo.credit_cost > 0:
+		if ammo.credit_cost > 0 and not CheatState.ammo_free():
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 		_spawn_shot(bp, arch, ammo, origin, _spread_dir(base_dir, spread), 1.0 / float(capacity))
 		pellets += 1
@@ -300,19 +356,24 @@ func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> vo
 	push_warning("[RANGED] blunderbuss scatter — %d pellets" % pellets)
 
 
-## Flamespitter: consume one rum bottle and apply a burn rider to every target in a short forward cone —
-## NO projectile (ranged spec §6). tick() re-fires this while the trigger is held and rum remains.
+## Flamespitter: apply a burn rider to every target in a short forward cone — NO projectile (ranged spec
+## §6). Rum is a FUEL that burns over time (one unit per RUM_SECONDS_PER_UNIT), so a chambered round is NOT
+## popped per tick; instead spray time accumulates and consumes a unit each time it crosses the threshold
+## (a full 5-unit bottle = a 5-second spray). tick() re-fires this while the trigger is held and rum remains.
 func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void:
-	var ammo_id: StringName = RangedStateStore.pop_round(iid)
-	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(ammo_id)
-	var burn: float = RangedConstants.BURN_PER_TICK_DEFAULT
-	if ammo != null:
-		if ammo.burn_per_tick > 0.0:
-			burn = ammo.burn_per_tick
-		if ammo.credit_cost > 0:
-			CurrencyMgr.spend_credits(ammo.credit_cost)
+	# Peek (don't pop) the chambered rum for its burn magnitude — the unit is only spent by the fuel clock.
+	var ammo: AmmoDefinition = AmmoRegistry.get_ammo(RangedStateStore.peek_round(iid))
+	var burn: float = ammo.burn_per_tick if ammo != null and ammo.burn_per_tick > 0.0 \
+		else RangedConstants.BURN_PER_TICK_DEFAULT
 	_apply_cone_burn(burn)
 	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
+	# Burn fuel by elapsed spray time: pop one rum unit per RUM_SECONDS_PER_UNIT (spending its credit tax).
+	_rum_fuel_accum += RangedConstants.FLAMESPITTER_TICK_INTERVAL
+	while _rum_fuel_accum >= RangedConstants.RUM_SECONDS_PER_UNIT and RangedStateStore.loaded_count(iid) > 0:
+		RangedStateStore.pop_round(iid)
+		_rum_fuel_accum -= RangedConstants.RUM_SECONDS_PER_UNIT
+		if ammo != null and ammo.credit_cost > 0 and not CheatState.ammo_free():
+			CurrencyMgr.spend_credits(ammo.credit_cost)
 	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
 		_animator.request_action(_fire_anim_state(bp), 0.0)
@@ -394,6 +455,33 @@ func _is_cone_weapon() -> bool:
 	return RangedConstants.archetype(bp.weapon_type).get("special", []).has(&"no_projectile")
 
 
+## True when the equipped weapon fires on a timed fuse (the Widowmaker hand cannon).
+func _is_fuse_weapon() -> bool:
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return false
+	return RangedConstants.archetype(bp.weapon_type).get("special", []).has(&"fuse")
+
+
+## Arms the fuse: it counts down WIDOWMAKER_FUSE_TIME (a red, reversed donut) and fires when it hits 0.
+func _arm_fuse() -> void:
+	_fuse_total = RangedConstants.WIDOWMAKER_FUSE_TIME
+	_fuse_remaining = _fuse_total
+	_action_timer = FIRE_SHOW_TIME
+
+
+## True while a fuse is burning down (drives the crosshair's red reversed-donut). HUD polls this.
+func is_fusing() -> bool:
+	return _fuse_remaining > 0.0
+
+
+## Fuse progress 1→0 as it burns down (reversed: starts full, empties). 0 when no fuse is armed.
+func fuse_progress() -> float:
+	if _fuse_total <= 0.0 or _fuse_remaining <= 0.0:
+		return 0.0
+	return clampf(_fuse_remaining / _fuse_total, 0.0, 1.0)
+
+
 ## True when `bp` is a firearm (any ranged family except the bow) — firearms use the pistol animation
 ## clips (aim / shoot / reload) and get bullet-drop; the bow keeps the generic draw/release gesture.
 func _is_firearm(bp: WeaponBlueprint) -> bool:
@@ -430,30 +518,86 @@ func is_showing_action() -> bool:
 
 # ── Reload ───────────────────────────────────────────────────────────────────────────────────────
 
+## Cheat: nomags — instantly refills the chamber to capacity (for free, via ammo_free) whenever it dips
+## below, so a ranged weapon is always loaded and never has to reload. Primes the round too. A no-op while
+## a reload is already running or the barrel is full. The loop covers single_load (blunderbuss) which
+## chambers one shell per call; it stops the moment a chamber makes no progress (nothing left to load).
+func _nomags_topup(iid: StringName) -> void:
+	if iid == &"":
+		return
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type)
+	if arch.is_empty() or RangedStateStore.is_reloading(iid):
+		return
+	var capacity: int = int(arch.get("capacity", 1))
+	while RangedStateStore.loaded_count(iid) < capacity:
+		var before: int = RangedStateStore.loaded_count(iid)
+		_chamber_from_inventory(iid, bp, arch)
+		if RangedStateStore.loaded_count(iid) <= before:
+			break   # nothing could be chambered (shouldn't happen under ammo_free) — avoid an infinite loop
+	RangedStateStore.set_primed(iid, true)
+
+
 ## Reload time = the archetype baseline nudged by the launcher's summed reload_mod (light/short = faster).
+## Cheat: gunslinger — reloads finish instantly (0s timer, chambered on the next tick).
 func _reload_seconds(bp: WeaponBlueprint, arch: Dictionary) -> float:
+	if CheatState.instant_reload:
+		return 0.0
 	var base: float = float(arch.get("reload", 2.0))
 	var rmod: int = int(bp.get_stats().get("reload_mod", 0))
 	return maxf(0.1, base + float(rmod) * RangedConstants.RELOAD_PER_MOD)
 
 
-## Fills the chamber up to capacity from inventory with the picked ammo, consuming the items.
+## Fills the chamber from inventory with the picked ammo, consuming the items. The flamespitter takes the
+## fuel-bottle path (a whole bottle → its rum units); single_load weapons (the blunderbuss) chamber ONE
+## round per reload; everything else tops up to capacity.
 func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictionary) -> void:
 	if arch.is_empty():
+		return
+	var special: Array = arch.get("special", [])
+	if special.has(&"fuel_bottle"):
+		_chamber_fuel_bottle(iid, arch)
 		return
 	var room: int = int(arch.get("capacity", 1)) - RangedStateStore.loaded_count(iid)
 	if room <= 0:
 		return
+	if special.has(&"single_load"):
+		room = 1   # one shell rammed home per reload (press R repeatedly to fill the barrel)
 	var ammo_id: StringName = _pick_ammo(arch)
 	if ammo_id == &"":
 		return
+	# Cheat: ineedammo — treat the reserve as unlimited and consume nothing.
+	var infinite: bool = CheatState.ammo_free()
 	var owned: int = InventoryManager.get_quantity(String(ammo_id))
-	var to_load: int = mini(room, owned)
+	var to_load: int = room if infinite else mini(room, owned)
 	if to_load <= 0:
 		return
-	InventoryManager.remove_item(String(ammo_id), to_load)
+	if not infinite:
+		InventoryManager.remove_item(String(ammo_id), to_load)
 	RangedStateStore.add_round(iid, ammo_id, to_load)
 	push_warning("[RANGED] reloaded %d x %s (cap %d)" % [to_load, str(ammo_id), int(arch.get("capacity", 1))])
+
+
+## Flamespitter fuel: consume ONE rum bottle from inventory and load its rum UNITS into the tank (capped at
+## capacity). The chambered round is the canonical `rum_bottle` ammo so _fire_cone resolves the burn value.
+func _chamber_fuel_bottle(iid: StringName, arch: Dictionary) -> void:
+	var item_id: StringName = _pick_rum_bottle()
+	if item_id == &"":
+		return
+	var units: int = RangedConstants.rum_units(item_id)
+	if units <= 0:
+		return   # an empty bottle carries no fuel — leave it in the bag
+	var room: int = int(arch.get("capacity", 1)) - RangedStateStore.loaded_count(iid)
+	var to_load: int = mini(units, room)
+	if to_load <= 0:
+		return
+	if not CheatState.ammo_free():   # ineedammo: don't spend the bottle
+		InventoryManager.remove_item(String(item_id), 1)
+	RangedStateStore.add_round(iid, &"rum_bottle", to_load)
+	_rum_fuel_accum = 0.0   # a fresh tank starts its fuel clock clean
+	push_warning("[RANGED] flamespitter fuelled: %d units from %s" % [to_load, str(item_id)])
 
 
 ## The inventory item id to load. Honours the equipped ammo pouch first — whatever AMMO item is equipped
@@ -461,15 +605,20 @@ func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictio
 ## is owned, and (on a rifled barrel) it doesn't foul the rifling. Falls back to the first owned accepted
 ## round when no pouch is equipped (or the pouch holds an incompatible / spent type). &"" when none owned.
 func _pick_ammo(arch: Dictionary) -> StringName:
+	# Flamespitter: draw from the rum-bottle pool (fill-level item ids), fullest non-empty first.
+	if arch.get("special", []).has(&"fuel_bottle"):
+		return _pick_rum_bottle()
 	var accepted: Array = arch.get("accepted_ammo", [])
 	var rifled: bool = arch.get("special", []).has(&"rifled")
 	var selected: StringName = _selected_ammo()
 	var fallback: StringName = &""
+	# Cheat: ineedammo — accept any compatible round even with none owned (nothing is consumed on reload).
+	var infinite: bool = CheatState.ammo_free()
 	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
 		if rifled and a.fouls_rifling:
 			continue
 		var item_id: StringName = _ammo_item_id(a)
-		if InventoryManager.get_quantity(String(item_id)) <= 0:
+		if not infinite and InventoryManager.get_quantity(String(item_id)) <= 0:
 			continue
 		if item_id == selected:
 			return item_id            # the equipped pouch wins when it's compatible + owned
@@ -489,6 +638,18 @@ func _selected_ammo() -> StringName:
 	return StringName(id) if id != "" else &""
 
 
+## The fullest owned NON-empty rum bottle inventory item id (for the flamespitter), or &"" when none owned.
+## Empty bottles (0 units) are ignored — they carry no fuel.
+func _pick_rum_bottle() -> StringName:
+	if CheatState.ammo_free():
+		return &"rum_bottle"   # ineedammo: an endless full bottle
+	for units: int in range(RangedConstants.RUM_UNITS_FULL, 0, -1):
+		var item_id: StringName = RangedConstants.rum_item_for_units(units)
+		if InventoryManager.get_quantity(String(item_id)) > 0:
+			return item_id
+	return &""
+
+
 ## The first owned MATERIAL-category inventory item id (for blunderbuss junk-loading), or &"" when none.
 func _pick_junk() -> StringName:
 	for entry: Dictionary in InventoryManager.get_all_items():
@@ -504,6 +665,9 @@ func _ammo_item_id(a: AmmoDefinition) -> StringName:
 # ── Equipped-weapon resolution ───────────────────────────────────────────────────────────────────
 
 func _on_loadout_changed() -> void:
+	# Swapping weapons cancels any in-flight fuse / fuel clock so a shot can't go off on the wrong gun.
+	_fuse_remaining = 0.0
+	_rum_fuel_accum = 0.0
 	_adopt_equipped_blueprint_ranged()
 
 
@@ -573,7 +737,12 @@ func hud_ammo() -> Dictionary:
 	var ammo_name: String = ""
 	if pick != &"":
 		var a: AmmoDefinition = AmmoRegistry.get_ammo(pick)
-		ammo_name = a.display_name if a != null and a.display_name != "" else String(pick)
+		if a != null and a.display_name != "":
+			ammo_name = a.display_name
+		else:
+			# No AmmoDefinition (e.g. a rum-bottle fill variant / junk) — use the inventory item's name.
+			var item: Dictionary = ItemDatabase.get_item(String(pick))
+			ammo_name = String(item.get("name", pick)) if not item.is_empty() else String(pick)
 	return {
 		"loaded": RangedStateStore.loaded_count(iid),
 		"capacity": int(arch.get("capacity", 1)),

@@ -51,10 +51,34 @@ rogue params. A map builds one (see `IslandMap._build_water_config`), installs i
 ## Quality tiers — `VideoSettings.water_quality` (Low / Mid / High)
 Pause → Video → **Water Quality**. `OceanRenderer` reads the tier: it scales the plane subdivision
 (`QUALITY_SUBDIV_MULT`) and pushes a `quality` uniform the shader uses to gate tiered FX, re-applying
-live on change. **Low** = the tuned 1-draw-call plane + cheap fragment FX only (foam churn, depth murk).
-**Mid+** adds the Y2K sun-sparkle glints (and reserves a planar-reflection / ripple pass — plumbed via
-the tier, still to be wired + Measure-Scene-Costs-gated in-editor). **High** reserves foam-spray
-particles. Fragment-only FX never touch the vertex wave sum (which must mirror `WaterWaves`).
+live on change. **Low** = the tuned 1-draw-call plane + cheap fragment FX only (organic foam churn, depth
+murk). **Mid** adds the organic sun-sparkle glints + the **fresnel sky reflection** (a second-render-FREE
+reflection: at grazing angles the surface takes the sky/horizon colours + a sun glint, rippled for
+shimmer; `OceanRenderer._update_reflection_uniforms` feeds the live sky palette + sun). **High** swaps the
+fresnel for a **true planar reflection** (`PlanarReflection`: a half-res `SubViewport` renders the scene
+from a camera mirrored across the sea plane, sampled by the shader as `reflection_tex` — a real second
+scene render, so **run Pause → Performance → Measure Scene Costs** after enabling it) and turns on the
+**foam-spray** particles (`OceanFoamSpray`). Fragment-only FX never touch the vertex wave sum (which must
+mirror `WaterWaves`).
+
+### The organic-noise fix (sparkle + foam)
+The old sparkle/foam field was a product of a few sines; thresholding its peaks produced a perfectly
+regular **grid of white circles** (geometric + faintly psychedelic). `ocean.gdshader` now uses hashed
+value-noise **fbm** (`hash21`/`vnoise`/`fbm`, a domain-warped `foam_churn`) for both the shore foam and
+the open-water sparkle, so the blotches/glints read organic and non-tiling. The fresnel/planar reflection
+also uses a cheap `ripple_normal` (3 value-noise taps) to shimmer.
+
+### 3D marine fog patches — `OceanFog`
+The Compatibility renderer has **no `FogVolume`** and the Environment's exponential depth fog is uniform,
+so patchy sea fog is faked with a handful of large, soft, low-alpha camera-following billboards
+(`CPUParticles3D`, the `WeatherSystem` idiom) hanging just above the water line and drifting on the wind.
+Emission is gated to when there's actually water near the player (marine-only). Spawned by `OceanRenderer`
+on OCEAN maps.
+
+### Reflection layer note
+The water plane is moved to its own visual layer (`OceanRenderer.WATER_VISUAL_LAYER`) so the planar-
+reflection camera's cull mask can exclude it (it can't reflect its own underside). The main overworld
+camera renders all layers, so the water still draws normally.
 
 ## The clock — `OceanState` (autoload)
 `ff27/scripts/ocean_state.gd`. Owns the wave clock `time` and the rogue scheduler, holds the one active
@@ -82,11 +106,20 @@ surface, so the visual bob is intact; the clamp only caps the crest.
 - Inland shoreline softness: `TerrainGenProfile.shore_fade_depth` (moddable, global).
 - Plane reach vs. fog: `WaterConfig.plane_extent` — size it so the plane edge sits deep in the map's fog.
 
-## The "waves speed up when I sprint" note (analysis)
+## The "waves speed up when I sprint" note (analysis + the land fix)
 Not a bug in the clock. `OceanState.time += delta` is pure wall-time with **no velocity coupling**. The
-apparent speed-up is a **traversal / Doppler** effect — a faster hull crosses the world-space wave field
-quicker and meets crests at a higher rate. The longer/calmer swells (A3) and a moderate `BOAT_SPRINT_MULT`
-+ slower `Boat._ride_surface` tilt ease (A4) keep it reading gentle rather than choppy.
+apparent speed-up is a **traversal / Doppler** effect — a faster observer crosses the world-space wave
+field quicker and meets crests at a higher rate. For **boats** the longer/calmer swells + a moderate
+`BOAT_SPRINT_MULT` + slower `Boat._ride_surface` tilt ease keep it gentle.
+
+For the **player on land** the on-foot `SPRINT_MULTIPLIER` (5×) is much higher, so sprinting along the
+shore whipped the crests past. `OceanRenderer._update_wave_drift` softens this: a lagged **`wave_anchor`**
+chases the player capped at `WAVE_ANCHOR_FOLLOW_SPEED` (~1.3× walk), and the lag (`player − anchor`,
+capped at `WAVE_DRIFT_MAX`) is pushed to the shader as **`wave_drift`**, subtracted from the swell
+sampling position so the crests ease past instead of racing. It's **visual only** and ~0 whenever the
+buoyant surface matters (walking/swimming are under the cap → drift ~0), so the `WaterWaves` mirror still
+holds where it counts. It is switched **OFF while boating** (`PlayerController.is_boating()`): a boat
+samples the true un-drifted surface, and its own gentler sprint already tames its Doppler.
 
 ## Visual-technique menu & boat-combat roadmap
 The tiered "Y2K ocean" technique options (toon bands → scrolling normals → planar reflection → SSR-out)
@@ -96,8 +129,13 @@ approved plan file for this work. Reflection (Mid) and foam-spray particles (Hig
 tier features — plumbed via `water_quality` but pending in-editor wiring + a Measure Scene Costs pass.
 
 ## Known follow-ups
-- Wire the reserved **planar reflection** (Mid) and **foam-spray particles** (High) into `OceanRenderer`
-  behind the `quality` tier, and record the draw-call / GPU-ms cost of the reflection pass.
+- **Planar reflection + foam-spray are now wired** (Mid = fresnel sky reflection, High = true `SubViewport`
+  mirror + `OceanFoamSpray`). Still to do in-editor: run **Measure Scene Costs** on High to record the
+  second-render GPU-ms, and eyeball the mirror (no Godot in CI here) — `PlanarReflection` uses a proper
+  look-at basis + a shader `reflect_flip_x` toggle (default true); flip it if the mirror is laterally
+  reversed. The Compatibility renderer has no oblique near-plane clip, so the mirror can include seabed
+  just under the waterline near shore (subtle behind the ripple + fresnel weighting; tune `planar_distort`
+  / `reflect_strength`).
 - Exposing the ocean `WaterConfig` knobs in the Map Maker UI / `IslandGenConfig` token (today they're set
   in code in `IslandMap`). The data seam (`WaterConfig`) is in place; only the editor wiring is pending.
 - The finite festival map's single `WorldBuilder._build_water` mesh is unchanged (only the Bog floods,

@@ -24,6 +24,23 @@ const DEPTH_RECENTER: float = 128.0
 ## mesh on Low, a denser one on High. Applied on top of the config's authored plane_subdivisions.
 const QUALITY_SUBDIV_MULT: Array[float] = [0.6, 1.0, 1.4]
 
+## Fresnel sky-reflection tunables (Mid+; the shader also holds these as defaults).
+const REFLECT_STRENGTH: float = 0.5
+const RIPPLE_SCALE: float = 0.35
+const RIPPLE_STRENGTH: float = 0.35
+
+## Doppler softening (see the shader's wave_drift). The wave-phase anchor chases the player but no faster
+## than this (world units/sec); a sprint outruns it and the lag becomes the crest-easing drift, while a
+## walk keeps it pinned (drift ~0). ~1.3× the on-foot walk speed so only sprinting softens the swell.
+const WAVE_ANCHOR_FOLLOW_SPEED: float = 6.2
+## Cap on how far the wave field may lag the player (world units) so the swell never drifts absurdly far.
+const WAVE_DRIFT_MAX: float = 140.0
+
+## The dedicated visual layer the water plane lives on (a single high bit), so the High-tier planar
+## reflection camera can exclude it (it can't reflect its own underside). The main overworld camera renders
+## all 20 layers, so the water still draws normally.
+const WATER_VISUAL_LAYER: int = 20
+
 ## The water body this renderer draws. Set by the owning map BEFORE add_child().
 var config: WaterConfig = null
 
@@ -39,6 +56,17 @@ var height_sampler: Callable = Callable()
 var _mat: ShaderMaterial = null
 var _depth_tex: ImageTexture = null
 var _region_center: Vector2 = Vector2(INF, INF)
+
+## Doppler-softening anchor (lagged player XZ; seeded on the first tick).
+var _wave_anchor: Vector2 = Vector2(INF, INF)
+## Cached sun DirectionalLight3D for the reflection sky palette (found once; refreshed if freed).
+var _sun: DirectionalLight3D = null
+var _sun_searched: bool = false
+## Ocean-surface FX (spawned on OCEAN maps): drifting marine fog banks + the High-tier foam spray.
+var _fog: OceanFog = null
+var _foam: OceanFoamSpray = null
+## The High-tier true planar reflection (a second scene render); null on Low/Mid.
+var _planar: PlanarReflection = null
 
 ## The depth field bake. Two paths, chosen by whether `height_sampler` is set:
 ##   • THREADED (height_sampler set, e.g. IslandMap) — the whole depth_tex_size² field is computed on a
@@ -97,6 +125,12 @@ func _ready() -> void:
 	_mat.set_shader_parameter("rogue_amp", 0.0)
 	_mat.set_shader_parameter("rogue_radius", config.rogue_radius)
 	_mat.set_shader_parameter("quality", VideoSettings.water_quality())
+	# Fresnel sky-reflection tunables + the Doppler drift + the (initially off) planar-mirror toggle.
+	_mat.set_shader_parameter("reflect_strength", REFLECT_STRENGTH)
+	_mat.set_shader_parameter("ripple_scale", RIPPLE_SCALE)
+	_mat.set_shader_parameter("ripple_strength", RIPPLE_STRENGTH)
+	_mat.set_shader_parameter("wave_drift", Vector2.ZERO)
+	_mat.set_shader_parameter("use_planar", false)
 	material_override = _mat
 
 	# Re-apply the tier live when the player changes Water Quality in the Video panel.
@@ -104,7 +138,19 @@ func _ready() -> void:
 		VideoSettings.changed.connect(_on_video_setting_changed)
 
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Put the water on its own visual layer so the planar-reflection camera can exclude it.
+	layers = 1 << (WATER_VISUAL_LAYER - 1)
 	add_to_group(ProfilerGroups.TERRAIN)
+
+	# Ocean-surface FX: drifting marine fog banks + (High-tier) foam spray. Ocean-mode maps only.
+	if config.is_ocean():
+		_fog = OceanFog.new()
+		_fog.sea_level = config.sea_level
+		add_child(_fog)
+		_foam = OceanFoamSpray.new()
+		_foam.sea_level = config.sea_level
+		add_child(_foam)
+	_apply_planar_tier()
 
 	# Show a neutral all-deep depth until the first real field bakes in (over the next frames), so the
 	# shader samples a valid texture (open water) rather than an unset one. The plane is behind the
@@ -136,13 +182,18 @@ func _on_video_setting_changed(key: StringName) -> void:
 		plane.subdivide_depth = subdiv
 	if _mat != null:
 		_mat.set_shader_parameter("quality", VideoSettings.water_quality())
+	# Create / free the true planar reflection as the tier crosses into / out of High.
+	_apply_planar_tier()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var p: Vector2 = _player_xz()
 	# Follow the player continuously — waves use WORLD coordinates in the shader, so the swell never
 	# swims as the plane slides under the camera.
 	global_position = Vector3(p.x, config.sea_level, p.y)
+	# Doppler softening + the live reflection palette (camera + sky + sun).
+	_update_wave_drift(p, delta)
+	_update_reflection_uniforms()
 	# Step an in-progress bake a budget's worth, or start a fresh one when the player has crossed the
 	# coarse depth grid. Only one bake runs at a time; the live texture + region stay put until it
 	# finishes, so a mid-gameplay recentre never blanks the water.
@@ -161,6 +212,108 @@ func _process(_delta: float) -> void:
 		_mat.set_shader_parameter("rogue_center", rogue["center"])
 		_mat.set_shader_parameter("rogue_amp", rogue["amp"])
 		_mat.set_shader_parameter("rogue_radius", rogue["radius"])
+
+
+# ── Doppler softening + reflection palette ─────────────────────────────────────────────────────────
+
+## Grows / decays the wave_drift the shader subtracts from the swell sampling position. The anchor chases
+## the player capped at WAVE_ANCHOR_FOLLOW_SPEED: a sprint outruns it (the lag becomes drift, easing the
+## crest traversal), a walk keeps it pinned (drift ~0). Decays to 0 as the player slows, so the swell
+## re-settles onto its true world phase — softening the "waves whip by when I sprint on the shore" effect.
+func _update_wave_drift(p: Vector2, delta: float) -> void:
+	if _wave_anchor.x == INF:
+		_wave_anchor = p
+	# While sailing, the boat samples the TRUE buoyant surface — the drawn swell must match it, so no drift
+	# (the boat's gentler BOAT_SPRINT_MULT already tames its traversal Doppler). Snap the anchor + clear it.
+	var player: Node3D = MapContext.instance.player if MapContext.instance else null
+	if player != null and player.has_method("is_boating") and player.is_boating():
+		_wave_anchor = p
+		_mat.set_shader_parameter("wave_drift", Vector2.ZERO)
+		return
+	var to_player: Vector2 = p - _wave_anchor
+	var max_step: float = WAVE_ANCHOR_FOLLOW_SPEED * maxf(delta, 0.0)
+	if max_step > 0.0 and to_player.length() > max_step:
+		_wave_anchor += to_player.normalized() * max_step
+	else:
+		_wave_anchor = p
+	var drift: Vector2 = (p - _wave_anchor).limit_length(WAVE_DRIFT_MAX)
+	_mat.set_shader_parameter("wave_drift", drift)
+
+
+## Feeds the reflection its live palette each frame: the camera position (for the fresnel view angle), the
+## sky top/horizon colours + sun (so the water mirrors the day/night sky), and — on High — the planar
+## mirror texture. Falls back to the shader's authored sky defaults when the environment can't be read.
+func _update_reflection_uniforms() -> void:
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null:
+		_mat.set_shader_parameter("cam_pos", cam.global_position)
+	var env: Environment = _world_environment()
+	if env != null and env.sky != null and env.sky.sky_material != null:
+		var sm: Material = env.sky.sky_material
+		if sm is ProceduralSkyMaterial:
+			var pm: ProceduralSkyMaterial = sm as ProceduralSkyMaterial
+			_mat.set_shader_parameter("sky_top_color", pm.sky_top_color)
+			_mat.set_shader_parameter("sky_horizon_color", pm.sky_horizon_color)
+		elif sm is ShaderMaterial:
+			var shm: ShaderMaterial = sm as ShaderMaterial
+			var top: Variant = shm.get_shader_parameter("sky_top_color")
+			var hor: Variant = shm.get_shader_parameter("sky_horizon_color")
+			if top is Color:
+				_mat.set_shader_parameter("sky_top_color", top)
+			if hor is Color:
+				_mat.set_shader_parameter("sky_horizon_color", hor)
+	var sun: DirectionalLight3D = _sun_light()
+	if sun != null:
+		# The vector TOWARD the sun is +Z of the light's basis (a DirectionalLight emits along its −Z).
+		_mat.set_shader_parameter("sun_dir", sun.global_transform.basis.z.normalized())
+		_mat.set_shader_parameter("sun_color", sun.light_color)
+
+
+## The active world's Environment (from the WorldEnvironment node), or null.
+func _world_environment() -> Environment:
+	var w: World3D = get_world_3d()
+	return w.environment if w != null else null
+
+
+## The scene's sun (first DirectionalLight3D) — found once and cached; its transform is read live so the
+## reflection's sun streak tracks the day/night cycle.
+func _sun_light() -> DirectionalLight3D:
+	if _sun != null and is_instance_valid(_sun):
+		return _sun
+	if _sun_searched:
+		return null
+	_sun_searched = true
+	_sun = _find_dir_light(get_tree().root)
+	return _sun
+
+
+## Depth-first search for the first DirectionalLight3D under `n` (used once to cache the sun).
+func _find_dir_light(n: Node) -> DirectionalLight3D:
+	if n is DirectionalLight3D:
+		return n as DirectionalLight3D
+	for c: Node in n.get_children():
+		var found: DirectionalLight3D = _find_dir_light(c)
+		if found != null:
+			return found
+	return null
+
+
+## Creates the High-tier planar reflection when Water Quality is High (and this is an ocean map), or frees
+## it otherwise, toggling the shader's use_planar so it falls back to the Mid fresnel-sky reflection.
+func _apply_planar_tier() -> void:
+	var want: bool = config != null and config.is_ocean() and VideoSettings.water_quality() >= 2
+	if want and _planar == null:
+		_planar = PlanarReflection.new()
+		_planar.name = "PlanarReflection"
+		_planar.sea_level = config.sea_level
+		_planar.exclude_mask = 0xFFFFF & ~(1 << (WATER_VISUAL_LAYER - 1))
+		add_child(_planar)
+		_mat.set_shader_parameter("reflection_tex", _planar.texture())
+		_mat.set_shader_parameter("use_planar", true)
+	elif not want and _planar != null:
+		_mat.set_shader_parameter("use_planar", false)
+		_planar.queue_free()
+		_planar = null
 
 
 ## The player's world XZ (origin before the player exists, e.g. during the first preload frame).

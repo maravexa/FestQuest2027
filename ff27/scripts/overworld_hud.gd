@@ -72,6 +72,7 @@ func _ready() -> void:
 	_build_crosshair()
 	_build_weapon_bar()
 	_build_favorites_popup()
+	_build_cheat_console()
 	# Refresh the favorites popup live as items are starred / unstarred (only matters while it's open).
 	InventoryManager.favorites_changed.connect(_on_favorites_changed)
 	PlayerVitals.health_changed.connect(_on_health_changed)
@@ -313,6 +314,13 @@ func _build_favorites_popup() -> void:
 	layer.add_child(_favorites_popup)
 
 
+## Builds the Quake-style drop-down cheat console (its own high CanvasLayer; toggled with the ` key).
+func _build_cheat_console() -> void:
+	var console: CheatConsole = CheatConsole.new()
+	console.name = "CheatConsole"
+	add_child(console)
+
+
 ## A favorite row was clicked: equip the item (if it's gear), then close the popup (returns the player to
 ## captured-mouse play). Resolves the player so it can flip favorites_open back off.
 func _on_favorite_activated(item_id: String) -> void:
@@ -346,6 +354,9 @@ func _update_combat_overlays(delta: float) -> void:
 			_crosshair.set_reload(p.aim_reload_progress(), p.aim_is_reloading())
 			if p.consume_aim_dry_fire():
 				_crosshair.flash_dry_fire()
+		# Widowmaker fuse: the red reversed countdown donut.
+		if p != null and p.has_method("aim_fuse_progress"):
+			_crosshair.set_fuse(p.aim_fuse_progress(), p.aim_fuse_active())
 
 	_update_weapon_bar(p)
 
