@@ -76,11 +76,11 @@ func setup(origin: Vector3, dir: Vector3, diameter: float, damage: int, caster: 
 	light.shadow_enabled = false
 	add_child(light)
 
-	var shape: CollisionShape3D = CollisionShape3D.new()
+	var col_shape: CollisionShape3D = CollisionShape3D.new()
 	var sphere: SphereShape3D = SphereShape3D.new()
 	sphere.radius = maxf(diameter * 0.5, 0.05)
-	shape.shape = sphere
-	add_child(shape)
+	col_shape.shape = sphere
+	add_child(col_shape)
 
 	# Detect the world/solids layer (terrain + the dummy body) and the dedicated damageable layer.
 	collision_layer = 0
