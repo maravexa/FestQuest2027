@@ -84,7 +84,10 @@ enum Channel {
 	BLOCK_MITIGATION = 50,## × incoming damage while guarding only (magnitude < 0 = shield reduction) (Might)
 	DETECTION = 51,       ## × enemy detection range against the player (magnitude < 0 = stealthier) (Shadow)
 	POISON = 52,          ## flag: melee attacks apply a poison DoT (Shadow)
-	DUAL_WIELD = 53,      ## flag: reserved (true dual-wielding deferred; data-only for now) (Might)
+	# — Might dual-wield proficiency (progressive; each perk's node depends on the previous) —
+	DUAL_WIELD = 53,          ## flag: may equip a 1-handed weapon in the off-hand (Dual Wield I)
+	DUAL_WIELD_2H_MAIN = 54,  ## flag: may single-wield a two-handed weapon in the MAIN hand (Dual Wield II)
+	DUAL_WIELD_2H_OFF = 55,   ## flag: may single-wield a two-handed weapon in the OFF hand (Dual Wield III)
 }
 
 ## The SkillEffectDef.Channel this effect feeds. Stored as int for flexibility; the values are the enum's.

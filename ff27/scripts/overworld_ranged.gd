@@ -37,6 +37,10 @@ var _action_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 ## Guards _adopt_equipped_blueprint_ranged against the re-entrant loadout_changed its own equip() emits.
 var _adopting: bool = false
+## Which hand this ranged module drives (see set_hand). The RIGHT hand resolves TWO_HANDED then WEAPON;
+## the LEFT hand (dual-wield) resolves OFFHAND. Fires from / adopts into that hand's slot.
+var _hand_name: StringName = &"RightHand"
+var _slots: Array[int] = [EquipmentData.Slot.TWO_HANDED, EquipmentData.Slot.WEAPON]
 
 
 func setup(body: CharacterBody3D, model: Node3D) -> void:
@@ -58,6 +62,15 @@ func set_camera(camera: Camera3D) -> void:
 
 func set_animator(animator: HumanoidAnimator) -> void:
 	_animator = animator
+	_hand = null
+	_hand_searched = false
+
+
+## Binds this module to a hand: the attachment point it fires from and the ordered slot list it resolves
+## the equipped ranged weapon from (right = [TWO_HANDED, WEAPON]; left = [OFFHAND]).
+func set_hand(hand_name: StringName, slots: Array[int]) -> void:
+	_hand_name = hand_name
+	_slots = slots
 	_hand = null
 	_hand_searched = false
 
@@ -467,7 +480,7 @@ func _on_loadout_changed() -> void:
 func _adopt_equipped_blueprint_ranged() -> void:
 	if _adopting or not RangedConstants.RANGED_ENABLED:
 		return
-	for slot: int in [EquipmentData.Slot.TWO_HANDED, EquipmentData.Slot.WEAPON]:
+	for slot: int in _slots:
 		var id: String = EquipmentMgr.equipped_in_slot(slot)
 		if id == "":
 			continue
@@ -478,22 +491,27 @@ func _adopt_equipped_blueprint_ranged() -> void:
 		if bp == null or not RangedConstants.is_ranged_family(bp.weapon_type):
 			continue
 		# A bare ranged blueprint id is equipped — mint an instance (aliased to the same blueprint) and
-		# swap it into the inventory + slot. The equip() below re-emits loadout_changed; _adopting guards
-		# the re-entrant pass (by then the slot holds a real instance, so it's a no-op anyway).
+		# swap it into the inventory + the SAME slot (an off-hand pistol must re-adopt into OFFHAND, not its
+		# intrinsic WEAPON). The equip below re-emits loadout_changed; _adopting guards the re-entrant pass.
 		_adopting = true
 		var iid: StringName = RangedStateStore.create_instance(bp.id)
 		InventoryManager.remove_item(id, 1)
 		InventoryManager.add_item(String(iid), 1)
-		EquipmentMgr.equip(String(iid))
+		if slot == EquipmentData.Slot.OFFHAND:
+			EquipmentMgr.equip_to_hand(String(iid), slot)
+		else:
+			EquipmentMgr.equip(String(iid))
 		_adopting = false
 		return
 
 
 ## The equipped weapon's instance id IF it is a ranged instance, else &"".
 func _equipped_instance() -> StringName:
-	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
-	if id == "":
-		id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	var id: String = ""
+	for slot: int in _slots:
+		id = EquipmentMgr.equipped_in_slot(slot)
+		if id != "":
+			break
 	if id == "":
 		return &""
 	var sid: StringName = StringName(id)
@@ -568,4 +586,4 @@ func _ensure_hand() -> void:
 		return
 	_hand_searched = true
 	if _model != null:
-		_hand = _model.find_child("RightHand", true, false) as Node3D
+		_hand = _model.find_child(String(_hand_name), true, false) as Node3D

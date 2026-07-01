@@ -63,8 +63,17 @@ Both authored contexts grant real gameplay perks (the FF27 stub still doesn't).
   `harvesting/world_harvest.gd` + `harvestable_structure.gd` (`HARVEST_YIELD`), `shark_creature.gd`
   (`DETECTION` range), `target_dummy.gd` (poison DoT rider). Max stamina pushed by `SkillEffects`.
 - **Not yet consumed** (effect data present; scheduled follow-ups): flags DOUBLE_JUMP, RESTED_BONUS, CHARM,
-  WATERBREATH, SALVAGE, MERC_COIN, SPELL_PIERCE, CONSUMABLE_NOCD, DUAL_WIELD (true dual-wielding deferred);
-  and HIT_RADIUS, RAM_BUDGET, RESOURCE_YIELD, DATASHARD_RARITY, LOOT_EXTRA_ROLL, CREDIT_REWARD, FALL_DAMAGE.
+  WATERBREATH, SALVAGE, MERC_COIN, SPELL_PIERCE, CONSUMABLE_NOCD; and HIT_RADIUS, RAM_BUDGET, RESOURCE_YIELD,
+  DATASHARD_RARITY, LOOT_EXTRA_ROLL, CREDIT_REWARD, FALL_DAMAGE.
+
+### Dual-wield proficiency (Might tree)
+
+The Might guild tree's left column is a **progressive 3-node dual-wield chain** (each node's prerequisite is
+the one below it), gating what the OFF hand may hold. The flags are consumed by `EquipmentMgr.equip_to_hand()`:
+`DUAL_WIELD` (53, "Dual Wield I") — a 1-handed weapon in the off-hand; `DUAL_WIELD_2H_MAIN` (54, "Dual Wield
+II") — single-wield a two-handed weapon in the main hand; `DUAL_WIELD_2H_OFF` (55, "Dual Wield III") —
+single-wield a two-handed weapon in the off hand. Without any perk the off-hand accepts only shields + spells.
+See the per-hand combat + equipping notes in `docs/FESTQUEST_2027.md`.
 
 ## UI
 

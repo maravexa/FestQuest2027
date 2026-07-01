@@ -44,6 +44,8 @@ var _camera: Camera3D = null            # the player's active camera — spells 
 var _animator: HumanoidAnimator = null
 var _hand: Node3D = null
 var _hand_searched: bool = false
+## Which hand attachment this module casts from (set per-hand by PlayerController; see set_hand).
+var _hand_name: StringName = &"LeftHand"
 
 var _charging: bool = false
 var _charge: float = 0.0
@@ -73,6 +75,14 @@ func set_camera(camera: Camera3D) -> void:
 ## Updates the animator (and re-finds the casting hand) when the player rebuilds its model.
 func set_animator(animator: HumanoidAnimator) -> void:
 	_animator = animator
+	_hand = null
+	_hand_searched = false
+
+
+## Binds this module to the hand attachment it casts from (RightHand / LeftHand). PlayerController sets it
+## per-hand so a right-hand spell fires from the right hand and a left-hand spell from the left.
+func set_hand(hand_name: StringName) -> void:
+	_hand_name = hand_name
 	_hand = null
 	_hand_searched = false
 
@@ -257,4 +267,4 @@ func _ensure_hand() -> void:
 		return
 	_hand_searched = true
 	if _model != null:
-		_hand = _model.find_child("LeftHand", true, false) as Node3D
+		_hand = _model.find_child(String(_hand_name), true, false) as Node3D

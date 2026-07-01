@@ -47,6 +47,8 @@ var _current_category: int = -1  # -1 = all
 var _current_sort: String = "name"
 var _sort_ascending: bool = true
 var _selected_item_id: String = ""
+## Transient message (e.g. a dual-wield gate rejection); built lazily by _toast().
+var _toast_label: Label = null
 
 # --- Trading mode state ---
 var trading_mode: bool = false
@@ -336,14 +338,14 @@ func _build_ui() -> void:
 	_detail_spell_right_btn.text = "Equip Right Hand"
 	MenuStyle.style_menu_button(_detail_spell_right_btn, 22, 220, 52)
 	_detail_spell_right_btn.visible = false
-	_detail_spell_right_btn.pressed.connect(_on_spell_hand_pressed.bind(EquipmentData.Slot.SPELL_RIGHT))
+	_detail_spell_right_btn.pressed.connect(func() -> void: _equip_hand(_selected_item_id, true))
 	_detail_panel.add_child(_detail_spell_right_btn)
 
 	_detail_spell_left_btn = Button.new()
 	_detail_spell_left_btn.text = "Equip Left Hand"
 	MenuStyle.style_menu_button(_detail_spell_left_btn, 22, 220, 52)
 	_detail_spell_left_btn.visible = false
-	_detail_spell_left_btn.pressed.connect(_on_spell_hand_pressed.bind(EquipmentData.Slot.SPELL_LEFT))
+	_detail_spell_left_btn.pressed.connect(func() -> void: _equip_hand(_selected_item_id, false))
 	_detail_panel.add_child(_detail_spell_left_btn)
 
 	# Right: live 3D preview of the player wearing the current loadout.
@@ -840,13 +842,18 @@ func _add_item_row(item: Dictionary) -> void:
 	)
 	hbox.add_child(fav_btn)
 
-	# Row click: single-click selects (shows the detail panel); DOUBLE-click equips the gear directly.
+	# Row click: single-click selects (shows the detail panel); DOUBLE-click equips — double-LEFT to the MAIN
+	# hand, double-RIGHT to the OFF hand (perk-gated for weapons; a toast fires on a gated refusal).
 	row.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not (event is InputEventMouseButton and event.pressed):
+			return
+		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.double_click:
-				_equip_or_toggle(item_id)
+				_equip_hand(item_id, true)
 			else:
 				_on_item_selected(item_id, row)
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.double_click:
+			_equip_hand(item_id, false)
 	)
 
 	# Highlight if already selected
@@ -929,16 +936,26 @@ func _update_detail_panel(item_id: String) -> void:
 		_detail_effect.visible = false
 		_detail_eat_btn.visible = false
 
-	# Equip / Unequip — wearable equipment only; the label reflects the current equipped state.
-	if EquipmentData.is_equipment(item_id):
+	# Weapons show per-HAND equip buttons (choose main / off hand — the off-hand + 2H single-wield are
+	# perk-gated). Other wearables show the single Equip/Unequip. Non-equipment shows neither.
+	if EquipmentData.is_weapon(item_id):
+		_detail_equip_btn.visible = false
+		var in_right: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) == item_id \
+			or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) == item_id
+		var in_left: bool = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.OFFHAND) == item_id
+		_detail_spell_right_btn.visible = true
+		_detail_spell_left_btn.visible = true
+		_detail_spell_right_btn.text = "Unequip Main Hand" if in_right else "Equip Main Hand"
+		_detail_spell_left_btn.text = "Unequip Off Hand" if in_left else "Equip Off Hand"
+	elif EquipmentData.is_equipment(item_id):
 		_detail_equip_btn.visible = true
 		_detail_equip_btn.text = "Unequip" if EquipmentMgr.is_equipped(item_id) else "Equip"
+		_detail_spell_right_btn.visible = false
+		_detail_spell_left_btn.visible = false
 	else:
 		_detail_equip_btn.visible = false
-
-	# Spell hand-equip buttons are spell-only.
-	_detail_spell_right_btn.visible = false
-	_detail_spell_left_btn.visible = false
+		_detail_spell_right_btn.visible = false
+		_detail_spell_left_btn.visible = false
 
 
 ## Detail layout for a selected spell: name / rarity / description, its magic cost + duration, and the
@@ -1059,6 +1076,74 @@ func _on_spell_hand_pressed(slot: int) -> void:
 		EquipmentMgr.unequip_slot(slot)
 	else:
 		EquipmentMgr.equip_spell(slot, _selected_item_id)
+
+
+## Equips (or toggles off) `item_id` into a chosen hand — the RIGHT (main) hand when `is_right`, else the
+## LEFT (off) hand. Spells route through equip_spell; weapons through equip_to_hand (perk-gated → a toast on
+## refusal, and a 2H weapon in the main hand with no single-wield perk equips normally as a two-hander); all
+## other wearables fall back to the plain equip toggle. Shared by the hand buttons + the row double-clicks.
+func _equip_hand(item_id: String, is_right: bool) -> void:
+	if item_id.is_empty():
+		return
+	if SpellData.is_spell(item_id):
+		var slot: int = EquipmentData.Slot.SPELL_RIGHT if is_right else EquipmentData.Slot.SPELL_LEFT
+		if EquipmentMgr.equipped_in_slot(slot) == item_id:
+			EquipmentMgr.unequip_slot(slot)
+		else:
+			EquipmentMgr.equip_spell(slot, item_id)
+		return
+	if EquipmentData.is_weapon(item_id):
+		var slot: int = EquipmentData.Slot.WEAPON if is_right else EquipmentData.Slot.OFFHAND
+		# Toggle off when this weapon already occupies the target hand (or both hands, for the main button).
+		if EquipmentMgr.equipped_in_slot(slot) == item_id \
+				or (is_right and EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) == item_id):
+			EquipmentMgr.unequip_item(item_id)
+			return
+		# A two-handed weapon in the MAIN hand with no single-wield perk equips normally (both hands).
+		if is_right and EquipmentData.weapon_hands_for(item_id) == 2 \
+				and not SkillEffects.has_flag(SkillEffectDef.Channel.DUAL_WIELD_2H_MAIN):
+			EquipmentMgr.equip(item_id)
+			return
+		if not EquipmentMgr.equip_to_hand(item_id, slot):
+			_toast(_hand_lock_reason(item_id, is_right))
+		return
+	# Non-weapon, non-spell gear (shield / armor / prop): the plain equip toggle (shields go off-hand).
+	_equip_or_toggle(item_id)
+
+
+## The reason a hand-equip was refused (which dual-wield perk is missing), for the toast.
+func _hand_lock_reason(item_id: String, is_right: bool) -> String:
+	if EquipmentData.weapon_hands_for(item_id) == 2:
+		return "Locked — needs Dual Wield %s (Might tree)" % ("II" if is_right else "III")
+	return "Locked — needs Dual Wield I (Might tree)"
+
+
+## Flashes a transient message (e.g. a dual-wield gate rejection), fading out. Built lazily as a top-level
+## label so the PanelContainer layout doesn't reflow around it.
+func _toast(message: String) -> void:
+	if message == "":
+		return
+	if _toast_label == null:
+		_toast_label = Label.new()
+		_toast_label.top_level = true
+		_toast_label.add_theme_font_size_override("font_size", 24)
+		_toast_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.4))
+		_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_toast_label)
+	_toast_label.text = message
+	var r: Rect2 = get_global_rect()
+	_toast_label.position = Vector2(r.position.x + r.size.x * 0.5 - 170.0, r.position.y + r.size.y - 64.0)
+	_toast_label.modulate.a = 1.0
+	_toast_label.visible = true
+	var tw: Tween = create_tween()
+	tw.tween_interval(1.6)
+	tw.tween_property(_toast_label, "modulate:a", 0.0, 0.8)
+	tw.tween_callback(_hide_toast)
+
+
+func _hide_toast() -> void:
+	if _toast_label != null and is_instance_valid(_toast_label):
+		_toast_label.visible = false
 
 
 ## Re-applies the equipped loadout to the 3D preview and refreshes the summary + equip button

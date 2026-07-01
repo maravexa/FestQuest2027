@@ -138,6 +138,10 @@ const CHARGED_MOVE: Dictionary = {
 var _body: CharacterBody3D = null
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null
+## Which hand this melee module swings (set per-hand by PlayerController). RIGHT reads [WEAPON, TWO_HANDED];
+## LEFT (dual-wield) reads [OFFHAND]. Scopes the weapon-id resolution + the striker-geometry hitbox subtree.
+var _hand_name: StringName = &"RightHand"
+var _slots: Array[int] = [EquipmentData.Slot.WEAPON, EquipmentData.Slot.TWO_HANDED]
 
 var _state: int = AttackState.NONE
 var _state_time: float = 0.0
@@ -173,6 +177,22 @@ var _chain_timer: float = 0.0
 func setup(body: CharacterBody3D, model: Node3D) -> void:
 	_body = body
 	_model = model
+
+
+## Binds this module to a hand: the attachment point whose weapon geometry it swings and the ordered slot
+## list it resolves its weapon from (right = [WEAPON, TWO_HANDED]; left = [OFFHAND]).
+func set_hand(hand_name: StringName, slots: Array[int]) -> void:
+	_hand_name = hand_name
+	_slots = slots
+
+
+## The item_id of this hand's equipped weapon (first non-empty of its slot list), or "" when unarmed.
+func _equipped_weapon_id() -> String:
+	for slot: int in _slots:
+		var wid: String = EquipmentMgr.equipped_in_slot(slot)
+		if wid != "":
+			return wid
+	return ""
 
 
 ## Updates the animator reference (the player rebuilds it when the chosen character changes).
@@ -293,9 +313,7 @@ static func _equipped_weapon_id_static() -> String:
 ## has no offense data yet. CHARGED_MULT / SWORD_FINISHER_DMG_MULT are applied on top by callers.
 func _base_attack_damage() -> int:
 	if WEAPON_STATS_COMBAT and _is_weapon_equipped():
-		var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-		if weapon_id == "":
-			weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+		var weapon_id: String = _equipped_weapon_id()
 		if weapon_id != "":
 			var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
 			if bp != null:
@@ -338,8 +356,12 @@ func _start_swing(charged: bool) -> void:
 	_striker_cache.clear()
 	_sparked_this_swing = false
 	if WEAPON_GEOMETRY_HITBOX and weapon and _model != null:
+		# Scope the striker search to THIS hand's attachment subtree so a dual-wield swing hits only with its
+		# own blade (not both hands' geometry). Falls back to the whole model if the hand node isn't found.
+		var hand_node: Node = _model.find_child(String(_hand_name), true, false)
+		var scope: Node = hand_node if hand_node != null else _model
 		for nm: String in ["Part_blade", "Part_head", "Part_end"]:
-			for n: Node in _model.find_children(nm, "Node3D", true, false):
+			for n: Node in scope.find_children(nm, "Node3D", true, false):
 				_striker_cache.append(n as Node3D)
 	var anim: StringName = &""
 	if charged:
@@ -674,9 +696,7 @@ func _is_damageable(col: Object) -> bool:
 ## profile (e.g. an axe/bow head, pct sum 0); the caller then uses the identical legacy int path.
 ## stagger_power (= weapon weight) and hit_dir (attacker → target) are carried for 1I; unused now.
 func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
-	var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-	if weapon_id == "":
-		weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	var weapon_id: String = _equipped_weapon_id()
 	if weapon_id == "":
 		return null
 	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
@@ -711,9 +731,7 @@ func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
 ## The equipped weapon blueprint's aggregated stats ({} when nothing/no blueprint is held). Reuses the
 ## WEAPON-then-TWO_HANDED resolution the damage/harvest paths use.
 func _equipped_stats() -> Dictionary:
-	var wid: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-	if wid == "":
-		wid = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	var wid: String = _equipped_weapon_id()
 	if wid == "":
 		return {}
 	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(wid))
@@ -756,7 +774,6 @@ func _combat_damage_mult() -> float:
 	return m
 
 
-## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.
+## True when this hand holds a weapon (one-handed or two-handed). Treated as a sword for now.
 func _is_weapon_equipped() -> bool:
-	return EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) != "" \
-		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) != ""
+	return _equipped_weapon_id() != ""

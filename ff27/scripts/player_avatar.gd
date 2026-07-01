@@ -300,7 +300,12 @@ static func apply_loadout(model_root: Node3D, equipped: Dictionary, palette_by_s
 					has_legacy_outfit = true
 					clip_neck_offset = float(EquipmentData.fit_for(item_id).get("neck_offset", 0.0))
 			continue
-		var attach_name: StringName = EquipmentData.attach_for(item_id)
+		# A held weapon/shield mounts on the hand its SLOT names (WEAPON/TWO_HANDED→right, OFFHAND→left), so a
+		# hand-targeted weapon (1H in off-hand, single-wielded 2H) renders on the correct hand regardless of
+		# the item's intrinsic attach. Non-hand slots (helmet/amulet/…) fall back to the item's own attach.
+		var attach_name: StringName = EquipmentData.hand_attach_for_slot(int(slot_key))
+		if attach_name == &"":
+			attach_name = EquipmentData.attach_for(item_id)
 		if attach_name == &"":
 			continue
 		var ap: Node = model_root.find_child(String(attach_name), true, false)

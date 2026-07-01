@@ -44,25 +44,31 @@ static func perks_for(tree_id: StringName) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# ⚔️ Might — Imperial Legion. Fortress: a broad base rising to three crenellated capstones. Damage +
-# armor (never speed). True dual-wielding is deferred — node 9 grants a melee bonus now + reserves the flag.
+# ⚔️ Might — Imperial Legion. Fortress: a broad base rising to crenellated capstones. Damage + armor (never
+# speed). The LEFT column (nodes 3→6→10) is the progressive dual-wield proficiency chain: I unlocks a 1H
+# weapon in the off-hand, II single-wielding a 2H weapon in the main hand, III single-wielding a 2H weapon
+# in the off hand (each gated behind the previous by its prerequisite).
 # ---------------------------------------------------------------------------
 static func _might() -> Array:
 	return [
 		_n(0, 2, [], "Legionnaire", "+8% melee damage.", 1, [_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.08)]),
 		_n(1, 1, [0], "Toughness", "Take 8% less damage.", 1, [_m(SkillEffectDef.Channel.DAMAGE_TAKEN, -0.08)]),
 		_n(1, 3, [0], "Strong Arm", "+0.3 to your charged-attack multiplier.", 1, [_a(SkillEffectDef.Channel.CHARGED_MULT, 0.3)]),
-		_n(2, 0, [1], "Shield Training", "Take 25% less damage while guarding.", 1, [_m(SkillEffectDef.Channel.BLOCK_MITIGATION, -0.25)]),
+		_n(2, 0, [1], "Dual Wield I", "Wield a one-handed weapon in your off-hand; +10% melee damage.", 1,
+			[_flag(SkillEffectDef.Channel.DUAL_WIELD), _m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.10)]),
 		_n(2, 2, [1, 2], "Discipline", "Melee attacks cost 20% less stamina.", 1, [_m(SkillEffectDef.Channel.ATTACK_STAMINA, -0.20)]),
 		_n(2, 4, [2], "Iron Skin", "Take 10% less damage.", 1, [_m(SkillEffectDef.Channel.DAMAGE_TAKEN, -0.10)]),
-		_n(3, 0, [3], "Heavy Blows", "+12% melee damage.", 1, [_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.12)]),
+		_n(3, 0, [3], "Dual Wield II", "Single-wield a two-handed weapon in your main hand; +10% melee damage.", 2,
+			[_flag(SkillEffectDef.Channel.DUAL_WIELD_2H_MAIN), _m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.10)]),
+		_n(3, 1, [3, 4], "Shield Training", "Take 25% less damage while guarding.", 1, [_m(SkillEffectDef.Channel.BLOCK_MITIGATION, -0.25)]),
 		_n(3, 2, [4], "Bulwark", "Take 15% less damage.", 1, [_m(SkillEffectDef.Channel.DAMAGE_TAKEN, -0.15)]),
 		_n(3, 4, [5], "Executioner's Might", "+0.4 to your combo-finisher multiplier.", 1, [_a(SkillEffectDef.Channel.FINISHER_MULT, 0.4)]),
-		_n(4, 0, [6], "Dual Wield", "+15% melee damage (true off-hand wielding coming later).", 2,
-			[_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.15), _flag(SkillEffectDef.Channel.DUAL_WIELD)]),
-		_n(4, 2, [7], "Juggernaut", "Take 25% less damage, +20 max health.", 2,
+		_n(4, 0, [6], "Dual Wield III", "Single-wield a two-handed weapon in your off-hand; +10% melee damage.", 2,
+			[_flag(SkillEffectDef.Channel.DUAL_WIELD_2H_OFF), _m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.10)]),
+		_n(4, 1, [7], "Heavy Blows", "+12% melee damage.", 1, [_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.12)]),
+		_n(4, 2, [8], "Juggernaut", "Take 25% less damage, +20 max health.", 2,
 			[_m(SkillEffectDef.Channel.DAMAGE_TAKEN, -0.25), _a(SkillEffectDef.Channel.MAX_HEALTH, 20)]),
-		_n(4, 4, [8], "Legion's Wrath", "+20% melee damage.", 2, [_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.20)]),
+		_n(4, 4, [9], "Legion's Wrath", "+20% melee damage.", 2, [_m(SkillEffectDef.Channel.MELEE_DAMAGE, 0.20)]),
 	]
 
 
