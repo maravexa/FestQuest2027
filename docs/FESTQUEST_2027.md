@@ -337,7 +337,10 @@ meshes mounted on those points.
   point. Seven pieces ship: **sword** and **hunting bow** (right hand, shared WEAPON slot — one or
   the other), **shield** (left hand), **helmet** (head), **leather armor** (chest), **Mara's
   amulet** (a blue necklace at the neck), and **arrow quiver** (back). Each also exists in
-  `ItemDatabase` under `Category.EQUIPMENT`, so it lists/buys/sells like any item.
+  `ItemDatabase` — weapons (incl. the Mage Staff / held spell-foci) under `Category.WEAPON`, worn
+  gear (shields, armour, amulets, quivers, outfits) under `Category.ARMOR` — so it lists/buys/sells
+  like any item. Weapons additionally carry a `weapon_class` (Melee / Ranged / Spell, resolved by
+  `ItemDatabase.weapon_class_of()`) that the inventory panel exposes as filter sub-tabs.
 - **`EquipmentMgr`** (autoload, `autoloads/equipment_manager.gd`) holds the equipped state — one
   item per slot — and emits `loadout_changed`. The live `PlayerController` and the inventory preview
   both listen and re-skin their avatars, so equipping in the menu updates the character in the world.

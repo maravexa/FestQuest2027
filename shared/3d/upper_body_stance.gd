@@ -31,6 +31,16 @@ const _EXCLUDE_KEYWORDS: PackedStringArray = ["leg", "thigh", "calf", "shin", "k
 ## bone_index → {"rot": Quaternion (optional), "pos": Vector3 (optional)} captured from the held clip.
 var _poses: Dictionary = {}
 
+## Aim pitch (radians, + = look/aim up) bent into the spine chain AFTER the pose blend, so the upper body
+## leans to aim / strike where the camera looks (look down → strike low, look up → strike high). It is
+## INDEPENDENT of the captured hold pose — it applies even with no pose (melee / magic aim), scaled by
+## `aim_influence` (0 = level, 1 = full pitch). Driven each frame by PlayerController from the camera pitch.
+var aim_pitch: float = 0.0
+var aim_influence: float = 0.0
+## The vertical spine/chest chain the aim pitch bends (cached once), and its cache guard.
+var _spine_bones: Array[int] = []
+var _spine_cached: bool = false
+
 
 ## Attaches a fresh stance modifier under `skeleton` (inactive, zero influence). Mirrors HumanoidIK.attach.
 static func attach(skeleton: Skeleton3D) -> UpperBodyStance:
@@ -91,16 +101,54 @@ func _is_upper(bone_name: String) -> bool:
 ## the legs (and everything not captured) exactly as the locomotion animation set them.
 func _process_modification() -> void:
 	var skel: Skeleton3D = get_skeleton()
-	if skel == null or _poses.is_empty():
+	if skel == null:
 		return
 	var amount: float = clampf(influence, 0.0, 1.0)
-	if amount <= 0.0:
+	if amount > 0.0 and not _poses.is_empty():
+		for bi: int in _poses:
+			var entry: Dictionary = _poses[bi]
+			if entry.has("rot"):
+				var cur_rot: Quaternion = skel.get_bone_pose_rotation(bi)
+				skel.set_bone_pose_rotation(bi, cur_rot.slerp(entry["rot"], amount))
+			if entry.has("pos"):
+				var cur_pos: Vector3 = skel.get_bone_pose_position(bi)
+				skel.set_bone_pose_position(bi, cur_pos.lerp(entry["pos"], amount))
+	# Aim pitch bends the spine AFTER the pose blend — runs even when no pose is held (so a melee swing /
+	# spell cast still aims up/down), which is why _process_modification no longer early-returns on an
+	# empty pose set. The stance must be `active` (PlayerController keeps it active while aiming).
+	_apply_aim_pitch(skel)
+
+
+## Bends the cached spine/chest chain by `aim_pitch` (scaled by aim_influence), spread evenly across the
+## chain so the whole upper body leans smoothly toward the aim. A no-op when the pitch or influence is
+## ~0, or the rig exposes no spine chain.
+func _apply_aim_pitch(skel: Skeleton3D) -> void:
+	var amount: float = clampf(aim_influence, 0.0, 1.0)
+	if amount <= 0.0 or is_zero_approx(aim_pitch):
 		return
-	for bi: int in _poses:
-		var entry: Dictionary = _poses[bi]
-		if entry.has("rot"):
-			var cur_rot: Quaternion = skel.get_bone_pose_rotation(bi)
-			skel.set_bone_pose_rotation(bi, cur_rot.slerp(entry["rot"], amount))
-		if entry.has("pos"):
-			var cur_pos: Vector3 = skel.get_bone_pose_position(bi)
-			skel.set_bone_pose_position(bi, cur_pos.lerp(entry["pos"], amount))
+	if not _spine_cached:
+		_cache_spine_bones(skel)
+	if _spine_bones.is_empty():
+		return
+	var per: float = (aim_pitch * amount) / float(_spine_bones.size())
+	var q: Quaternion = Quaternion(Vector3.RIGHT, per)   # local-X pitch (+ = up), applied per spine bone
+	for bi: int in _spine_bones:
+		skel.set_bone_pose_rotation(bi, skel.get_bone_pose_rotation(bi) * q)
+
+
+## Collects the vertical spine/chest/torso chain (the bones the aim pitch bends), excluding the leg
+## chain. Cached once — the skeleton's bone set is fixed for a given rig.
+func _cache_spine_bones(skel: Skeleton3D) -> void:
+	_spine_cached = true
+	_spine_bones.clear()
+	for bi: int in range(skel.get_bone_count()):
+		var n: String = skel.get_bone_name(bi).to_lower()
+		if not (n.contains("spine") or n.contains("chest") or n.contains("torso")):
+			continue
+		var excluded: bool = false
+		for ex: String in _EXCLUDE_KEYWORDS:
+			if n.contains(ex):
+				excluded = true
+				break
+		if not excluded:
+			_spine_bones.append(bi)

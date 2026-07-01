@@ -483,6 +483,11 @@ const _BEACH_LOOT_TABLE: Array[Dictionary] = [
 	{"id": "wood", "min": 2, "max": 6},
 	{"id": "stone", "min": 2, "max": 5},
 	{"id": "coconut", "min": 1, "max": 3},
+	# Musket balls — the firearm ammunition washed up on the tutorial beach (chests + barrels). Equip a
+	# stack into the ammo pouch to feed a pistol/musket; the plentiful rusty rounds plus a few steel ones
+	# let the castaway try out ranged combat here. See ItemDatabase AMMO items + EquipmentData.Slot.AMMO.
+	{"id": "musket_ball_rusty", "min": 4, "max": 10},
+	{"id": "musket_ball_steel", "min": 1, "max": 4},
 ]
 
 

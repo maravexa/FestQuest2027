@@ -14,6 +14,10 @@ extends Node3D
 ## it is inert until ranged content (components / ammo) exists.
 
 const FIRE_COOLDOWN: float = 0.18   # min seconds between shots (lets the double-barrel double-tap)
+## How long after a shot / reload gesture the upper-body aim HOLD is suppressed so the GUN_SHOOT /
+## GUN_RELOAD one-shot reads on the arms (see is_showing_action / PlayerController._update_stance).
+const FIRE_SHOW_TIME: float = 0.35
+const RELOAD_SHOW_TIME: float = 0.8
 const MUZZLE_FORWARD: float = 0.45  # how far ahead of the hand the muzzle sits
 const MUZZLE_HEIGHT: float = 1.1    # fallback muzzle height above the feet when no hand bone is found
 
@@ -27,6 +31,9 @@ var _cooldown: float = 0.0
 ## True while the fire button is held — drives the flamespitter's sustained cone (other weapons fire once
 ## per press and ignore this).
 var _firing_held: bool = false
+## Counts down while a fire / reload gesture should be showing on the arms (the aim hold is dropped so
+## the one-shot reads); see is_showing_action().
+var _action_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
@@ -63,9 +70,14 @@ func has_loaded() -> bool:
 	return iid != &"" and RangedStateStore.loaded_count(iid) > 0
 
 
-## Left button pressed: fire one chambered round (guns don't charge). A no-op when empty / reloading / on
-## cooldown — PlayerController only routes here when the weapon has ammo.
+## Left button pressed: fire one chambered round (guns don't charge). PlayerController routes every
+## ranged click here (never to the melee club), so an EMPTY weapon starts a reload instead of firing —
+## a firearm never falls back to a melee swing.
 func on_press() -> void:
+	if not has_loaded():
+		if not is_reloading():
+			start_reload()   # click an empty gun → reload (never a melee swing)
+		return
 	if _is_cone_weapon():
 		_firing_held = true   # flamespitter: sustain the cone while held (tick re-fires on the interval)
 	_fire()
@@ -99,14 +111,19 @@ func start_reload() -> void:
 	if _pick_ammo(arch) == &"":
 		return   # nothing to load
 	RangedStateStore.begin_reload(iid, _reload_seconds(bp, arch))
+	_action_timer = RELOAD_SHOW_TIME
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)   # placeholder reload gesture
+		# lock_time 0 → the reload gesture blends in but movement can override it (you can walk while
+		# reloading; the RangedStateStore timer, not the clip, decides when the round is chambered).
+		_animator.request_action(_reload_anim_state(bp), 0.0)
 
 
 ## Per-frame: tick the fire cooldown and, when a reload timer completes, chamber ammo from inventory.
 func tick(delta: float) -> void:
 	if _cooldown > 0.0:
 		_cooldown -= delta
+	if _action_timer > 0.0:
+		_action_timer -= delta
 	if not RangedConstants.RANGED_ENABLED:
 		return
 	var iid: StringName = _equipped_instance()
@@ -162,8 +179,9 @@ func _fire() -> void:
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
 	_cooldown = FIRE_COOLDOWN
+	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)
+		_animator.request_action(_fire_anim_state(bp), 0.0)
 
 
 ## Builds the launcher × ammo DamagePacket and launches a RangedProjectile toward `dir`.
@@ -185,10 +203,13 @@ func _spawn_shot(bp: WeaponBlueprint, arch: Dictionary, ammo: AmmoDefinition, or
 	world.add_child(proj)
 	var recover: bool = arch.get("special", []).has(&"recover_arrows")
 	var ritem: StringName = _ammo_item_id(ammo)
+	# Firearms fly a gravity arc (bullet drop over distance); bows stay straight.
+	var gravity: float = RangedConstants.PROJECTILE_GRAVITY if _is_firearm(bp) else 0.0
 	proj.setup(origin, dir, RangedProjectile.SPEED_DEFAULT, packet, _body,
 		(ritem if recover else &""),
 		(RangedConstants.ARROW_RECOVER_ON_HIT if recover else 0.0),
-		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0))
+		(RangedConstants.ARROW_RECOVER_ON_MISS if recover else 0.0),
+		gravity)
 
 
 # ── Special firing paths (blunderbuss scatter, flamespitter cone) ──────────────────────────────────
@@ -234,8 +255,9 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 	_apply_cone_burn(burn)
 	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
+	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)
+		_animator.request_action(_fire_anim_state(bp), 0.0)
 
 
 ## Applies a burn-only DamagePacket (zero physical portions) to every damageable in the flamespitter cone.
@@ -314,6 +336,40 @@ func _is_cone_weapon() -> bool:
 	return RangedConstants.archetype(bp.weapon_type).get("special", []).has(&"no_projectile")
 
 
+## True when `bp` is a firearm (any ranged family except the bow) — firearms use the pistol animation
+## clips (aim / shoot / reload) and get bullet-drop; the bow keeps the generic draw/release gesture.
+func _is_firearm(bp: WeaponBlueprint) -> bool:
+	return bp != null and bp.weapon_type != &"bow" and RangedConstants.is_ranged_family(bp.weapon_type)
+
+
+## The firing one-shot animation state: GUN_SHOOT for firearms, the generic ATTACK (bow release) otherwise.
+func _fire_anim_state(bp: WeaponBlueprint) -> StringName:
+	return HumanoidClipMap.GUN_SHOOT if _is_firearm(bp) else HumanoidClipMap.ATTACK
+
+
+## The reload animation state: GUN_RELOAD for firearms, the generic ATTACK (bow nock) otherwise.
+func _reload_anim_state(bp: WeaponBlueprint) -> StringName:
+	return HumanoidClipMap.GUN_RELOAD if _is_firearm(bp) else HumanoidClipMap.ATTACK
+
+
+## The held-aim pose state the upper-body stance hangs while a firearm is equipped and not firing
+## (AIM_GUN = Idle_Gun_Pointing). &"" for the bow (no held aim pose — it uses the draw gesture on fire).
+func aim_hold_state() -> StringName:
+	return HumanoidClipMap.AIM_GUN if _is_firearm(_equipped_blueprint()) else &""
+
+
+## True when a firearm (not a bow) is the equipped ranged weapon — the PlayerController stance keys off
+## this to hold the gun-point pose while walking + fire the bullet-drop projectile path.
+func firearm_equipped() -> bool:
+	return _is_firearm(_equipped_blueprint())
+
+
+## True for a short window after a shot / reload — the PlayerController drops the held gun-aim pose while
+## this is set so the GUN_SHOOT / GUN_RELOAD one-shot plays on the arms instead of being overridden.
+func is_showing_action() -> bool:
+	return _action_timer > 0.0
+
+
 # ── Reload ───────────────────────────────────────────────────────────────────────────────────────
 
 ## Reload time = the archetype baseline nudged by the launcher's summed reload_mod (light/short = faster).
@@ -342,21 +398,37 @@ func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictio
 	push_warning("[RANGED] reloaded %d x %s (cap %d)" % [to_load, str(ammo_id), int(arch.get("capacity", 1))])
 
 
-## The inventory item id to load: the first owned ammo whose family the launcher accepts, skipping
-## rifling-fouling rounds (rusty) on a rifled barrel. &"" when none owned.
+## The inventory item id to load. Honours the equipped ammo pouch first — whatever AMMO item is equipped
+## in EquipmentData.Slot.AMMO is what a ranged weapon draws, provided the launcher accepts its family, it
+## is owned, and (on a rifled barrel) it doesn't foul the rifling. Falls back to the first owned accepted
+## round when no pouch is equipped (or the pouch holds an incompatible / spent type). &"" when none owned.
 func _pick_ammo(arch: Dictionary) -> StringName:
 	var accepted: Array = arch.get("accepted_ammo", [])
 	var rifled: bool = arch.get("special", []).has(&"rifled")
+	var selected: StringName = _selected_ammo()
+	var fallback: StringName = &""
 	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
 		if rifled and a.fouls_rifling:
 			continue
 		var item_id: StringName = _ammo_item_id(a)
-		if InventoryManager.get_quantity(String(item_id)) > 0:
-			return item_id
+		if InventoryManager.get_quantity(String(item_id)) <= 0:
+			continue
+		if item_id == selected:
+			return item_id            # the equipped pouch wins when it's compatible + owned
+		if fallback == &"":
+			fallback = item_id        # first owned accepted round (used when no pouch is equipped)
+	if fallback != &"":
+		return fallback
 	# Blunderbuss overload: with no proper ammo, chamber a junk MATERIAL item as an improvised pellet.
 	if arch.get("special", []).has(&"junk_load"):
 		return _pick_junk()
 	return &""
+
+
+## The AMMO item id equipped in the invisible ammo pouch (EquipmentData.Slot.AMMO), or &"" when none.
+func _selected_ammo() -> StringName:
+	var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.AMMO)
+	return StringName(id) if id != "" else &""
 
 
 ## The first owned MATERIAL-category inventory item id (for blunderbuss junk-loading), or &"" when none.
@@ -386,6 +458,31 @@ func _equipped_instance() -> StringName:
 
 func _equipped_blueprint() -> WeaponBlueprint:
 	return WeaponBlueprintRegistry.get_blueprint(_equipped_instance())
+
+
+## A snapshot of the equipped ranged weapon's ammo state for the HUD weapon bar: { loaded, capacity,
+## reserve, reloading, ammo_name }. `reserve` is the inventory stack of the round the weapon would next
+## chamber (the equipped pouch's round when compatible, else the first accepted owned round). Empty {}
+## when no ranged weapon is equipped.
+func hud_ammo() -> Dictionary:
+	var iid: StringName = _equipped_instance()
+	if iid == &"":
+		return {}
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type) if bp != null else {}
+	var pick: StringName = _pick_ammo(arch)
+	var reserve: int = InventoryManager.get_quantity(String(pick)) if pick != &"" else 0
+	var ammo_name: String = ""
+	if pick != &"":
+		var a: AmmoDefinition = AmmoRegistry.get_ammo(pick)
+		ammo_name = a.display_name if a != null and a.display_name != "" else String(pick)
+	return {
+		"loaded": RangedStateStore.loaded_count(iid),
+		"capacity": int(arch.get("capacity", 1)),
+		"reserve": reserve,
+		"reloading": RangedStateStore.is_reloading(iid),
+		"ammo_name": ammo_name,
+	}
 
 
 # ── Aim + muzzle (mirrors OverworldMagic) ────────────────────────────────────────────────────────
