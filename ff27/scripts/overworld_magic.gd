@@ -116,10 +116,10 @@ func on_release() -> void:
 		spell_cast.emit(_spell_id)
 	else:
 		var diameter: float = lerpf(MIN_DIAMETER, MAX_DIAMETER, frac)
-		var damage: int = int(round(lerpf(float(FAST_DAMAGE), float(MAX_DAMAGE), frac)))
+		var damage: int = maxi(1, int(round(lerpf(float(FAST_DAMAGE), float(MAX_DAMAGE), frac) * SkillEffects.get_mult(SkillEffectDef.Channel.SPELL_DAMAGE))))
 		_fire(diameter, damage)
 	_clear_orb()
-	_cooldown = FIRE_COOLDOWN
+	_cooldown = FIRE_COOLDOWN * SkillEffects.get_mult(SkillEffectDef.Channel.SPELL_COOLDOWN)
 	if _animator != null:
 		_animator.request_action(HumanoidClipMap.CAST)
 
@@ -133,7 +133,8 @@ func _cost_for(frac: float) -> int:
 func _resolved_cost(frac: float) -> int:
 	if _spell_id != &"" and SpellData.is_spell(_spell_id):
 		return SpellData.get_magic_cost(_spell_id)
-	return _cost_for(frac)
+	# Pride "Efficient Casting / Archmage" reduce the staff's charge-scaled magic cost (MAGIC_COST).
+	return maxi(1, int(round(_cost_for(frac) * SkillEffects.get_mult(SkillEffectDef.Channel.MAGIC_COST))))
 
 
 ## The magic cost that WOULD be spent if released right now (drives the HUD's flash preview while
@@ -161,7 +162,9 @@ func tick(delta: float) -> void:
 		_cooldown -= delta
 	if not _charging:
 		return
-	_charge = minf(_charge + delta, CHARGE_TIME)
+	# Pride "Quick Study" speeds the charge accrual (SPELL_CHARGE < 1.0 = faster); ×1.0 with no perk. The
+	# frac normalisation still divides by CHARGE_TIME, so full charge is just reached in less real time.
+	_charge = minf(_charge + delta / maxf(0.05, SkillEffects.get_mult(SkillEffectDef.Channel.SPELL_CHARGE)), CHARGE_TIME)
 	if _orb != null:
 		var frac: float = _charge / CHARGE_TIME
 		_orb.scale = Vector3.ONE * lerpf(MIN_DIAMETER, MAX_DIAMETER, frac)

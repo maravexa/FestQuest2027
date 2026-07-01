@@ -306,7 +306,10 @@ func _base_attack_damage() -> int:
 
 func _start_swing(charged: bool) -> void:
 	# Spend stamina up front (strong attacks cost more); a dry pool skips the swing entirely.
-	if not PlayerVitals.spend_stamina(STAMINA_COST_CHARGED if charged else STAMINA_COST_FAST):
+	# Wrath "Cheap Shots" scales the swing's stamina cost (ATTACK_STAMINA; ×1.0 with no perk).
+	var stam_cost: int = STAMINA_COST_CHARGED if charged else STAMINA_COST_FAST
+	stam_cost = maxi(0, int(round(stam_cost * SkillEffects.get_mult(SkillEffectDef.Channel.ATTACK_STAMINA))))
+	if not PlayerVitals.spend_stamina(stam_cost):
 		return
 	var weapon: bool = _is_weapon_equipped()
 	_hit_this_swing.clear()
@@ -326,6 +329,9 @@ func _start_swing(charged: bool) -> void:
 	# Cache this swing's weapon striker holders (blade / head / end) for the geometry hitbox, and reset the
 	# once-per-swing gold-spark latch. The holders don't change mid-swing; their world AABBs are re-measured
 	# each active frame (the weapon moves with the hand) in _strike_volumes().
+	# Wrath "Quick Hands" scales windup+recovery for faster swings (ATTACK_SPEED; ×1.0 with no perk). Folded
+	# into _time_mult so it stacks with the weapon speed stat and applies unarmed too.
+	_time_mult *= SkillEffects.get_mult(SkillEffectDef.Channel.ATTACK_SPEED)
 	_striker_cache.clear()
 	_sparked_this_swing = false
 	if WEAPON_GEOMETRY_HITBOX and weapon and _model != null:
@@ -336,7 +342,7 @@ func _start_swing(charged: bool) -> void:
 	if charged:
 		_move = CHARGED_MOVE
 		var base: int = _base_attack_damage()
-		_damage = int(round(float(base) * CHARGED_MULT))
+		_damage = int(round(float(base) * (CHARGED_MULT + SkillEffects.get_add(SkillEffectDef.Channel.CHARGED_MULT))))
 		push_warning("[WEAPON] swing base=%d charged=true finisher=false combat_damage=%d" \
 			% [base, _damage])
 		if weapon:
@@ -382,7 +388,8 @@ func _next_sword_combo() -> StringName:
 		_:
 			anim = HumanoidClipMap.SWORD_C           # finisher — no dedicated recovery clip
 			recovery = SWORD_FINISHER_RECOVERY
-			dmg_mult = SWORD_FINISHER_DMG_MULT
+			# Wrath "Executioner" adds to the finisher multiplier (0.0 with no perk).
+			dmg_mult = SWORD_FINISHER_DMG_MULT + SkillEffects.get_add(SkillEffectDef.Channel.FINISHER_MULT)
 	# Reuse the fast move's reach / radius / startup / active, overriding only the per-step recovery.
 	_move = {
 		"startup": FAST_MOVE["startup"],
@@ -393,7 +400,7 @@ func _next_sword_combo() -> StringName:
 	}
 	var base: int = _base_attack_damage()
 	_damage = int(round(float(base) * dmg_mult))
-	var is_fin: bool = (dmg_mult == SWORD_FINISHER_DMG_MULT)
+	var is_fin: bool = (step == 2)
 	push_warning("[WEAPON] swing base=%d charged=false finisher=%s combat_damage=%d" \
 		% [base, str(is_fin), _damage])
 	return anim
@@ -537,7 +544,9 @@ func _apply_hit_to(col: Object, contact: Vector3, fwd: Vector3, flat_hit_damage:
 				col.apply_damage(flat_hit_damage, _body)
 		else:
 			# ENEMY bucket: offense-scaled combat_damage with the Phase 1K clinch penalty + the 1H packet.
-			var clinch: float = _clinch_mult(col as Node3D)
+			# Fold the Wrath melee-damage perks (MELEE_DAMAGE + Berserker LOW_HP) into the clinch factor so
+			# every downstream path (packet portions + the flat int) scales by them. 1.0 with no perks.
+			var clinch: float = _clinch_mult(col as Node3D) * _combat_damage_mult()
 			if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
 				var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
 				if packet != null:
@@ -729,6 +738,16 @@ func _clinch_mult(target: Node3D) -> float:
 		push_warning("[WEAPON] clinch: dist=%.2f < min=%.2f → x%.2f" % [dist, min_range, CLINCH_PENALTY])
 		return CLINCH_PENALTY
 	return 1.0
+
+
+## Combined melee-damage multiplier from Wrath skill perks: MELEE_DAMAGE always, plus the Berserker
+## LOW_HP_DAMAGE bonus while below half health. 1.0 with nothing invested. Applied to the ENEMY bucket
+## only (harvest yields are a decoupled bucket and must not pick this up).
+func _combat_damage_mult() -> float:
+	var m: float = SkillEffects.get_mult(SkillEffectDef.Channel.MELEE_DAMAGE)
+	if PlayerVitals.current_health * 2 < PlayerVitals.max_health:
+		m *= SkillEffects.get_mult(SkillEffectDef.Channel.LOW_HP_DAMAGE)
+	return m
 
 
 ## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.

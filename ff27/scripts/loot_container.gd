@@ -104,13 +104,18 @@ func _give_loot() -> void:
 		if bp != null:
 			lines.append(bp.display_name)
 	if credits > 0:
-		CurrencyMgr.add_credits(credits)
-		lines.append("%d Credits" % credits)
+		# Greed GOLD_FIND scales coin from this loot source (×1.0 with no perk).
+		var granted_credits: int = int(round(credits * SkillEffects.get_mult(SkillEffectDef.Channel.GOLD_FIND)))
+		CurrencyMgr.add_credits(granted_credits)
+		lines.append("%d Credits" % granted_credits)
+	# Greed LOOT_QUANTITY scales each rolled item stack (×1.0 with no perk; a real stack never drops below 1).
+	var loot_mult: float = SkillEffects.get_mult(SkillEffectDef.Channel.LOOT_QUANTITY)
 	for entry: Dictionary in loot_items:
 		var iid: String = String(entry.get("item_id", ""))
 		var qty: int = int(entry.get("quantity", 0))
 		if iid == "" or qty <= 0:
 			continue
+		qty = maxi(1, int(round(qty * loot_mult)))
 		InventoryManager.add_item(iid, qty)
 		var item: Dictionary = ItemDatabase.get_item(iid)
 		lines.append("%s x%d" % [item.get("name", iid), qty])

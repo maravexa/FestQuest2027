@@ -110,13 +110,49 @@ static func context_display_name(ctx: int) -> String:
 # Tree building
 # ---------------------------------------------------------------------------
 
-## The trees (tabs) for a context, built from the shared canonical layout. Node ids are namespaced by
-## tree id ("<tree>_n<index>") so they're globally unique in CharacterProgression's unlocked set.
+## The trees (tabs) for a context. FF26 Vampirate trees use bespoke per-sin layouts + real perks
+## (VampiratePerks); FF25/FF27 use the shared stub CANONICAL_LAYOUT. Node ids are namespaced by tree id
+## ("<tree>_n<index>") so they're globally unique in CharacterProgression's unlocked set.
 static func trees_for_context(ctx: int) -> Array[SkillTreeDef]:
 	var out: Array[SkillTreeDef] = []
 	for meta: Dictionary in _context_metas(ctx):
-		out.append(_build_tree(meta))
+		if ctx == Context.FF26:
+			out.append(_build_ff26_tree(meta))
+		else:
+			out.append(_build_tree(meta))
 	return out
+
+
+## Builds one Vampirate sin tree from its authored VampiratePerks node table (a custom layout + perks),
+## falling back to the stub builder if a sin has no table yet. Each table entry fully specifies its node:
+## { tier, col, prereqs:[indices], name, desc, cost, effects:[SkillEffectDef] }.
+static func _build_ff26_tree(meta: Dictionary) -> SkillTreeDef:
+	var tree_id: StringName = meta.get("id", &"tree")
+	var table: Array = VampiratePerks.perks_for(tree_id)
+	if table.is_empty():
+		return _build_tree(meta)
+	var def := SkillTreeDef.new(
+		tree_id,
+		String(meta.get("name", "Skill Tree")),
+		int(meta.get("faction", -1)),
+		meta.get("fill", Color(0.2, 0.2, 0.2)),
+		meta.get("accent", Color(0.9, 0.9, 0.9)))
+	for i: int in table.size():
+		var perk: Dictionary = table[i]
+		var fx: Array[SkillEffectDef] = []
+		for e: Variant in perk.get("effects", []):
+			fx.append(e)
+		var node := SkillNodeDef.new(
+			_node_id(tree_id, i),
+			int(perk.get("tier", 0)),
+			int(perk.get("col", 0)),
+			_prereq_ids(tree_id, perk.get("prereqs", [])),
+			String(perk.get("name", "Skill %d" % (i + 1))),
+			String(perk.get("desc", "")),
+			int(perk.get("cost", 1)),
+			fx)
+		def.nodes.append(node)
+	return def
 
 
 static func _build_tree(meta: Dictionary) -> SkillTreeDef:

@@ -37,14 +37,22 @@ func get_known_recipes() -> Array[StringName]:
 	return _known_recipes.duplicate()
 
 
-## True when the recipe is known and every input is in stock.
+## Effective input quantity after Envy crafting-cost perks (CRAFT_COST). Shared by can_craft/craft_recipe
+## so the affordability check and the consumption always agree. A real input never drops below 1.
+func _input_cost(qty: int) -> int:
+	if qty <= 0:
+		return qty
+	return maxi(1, int(round(qty * SkillEffects.get_mult(SkillEffectDef.Channel.CRAFT_COST))))
+
+
+## True when the recipe is known and every (perk-discounted) input is in stock.
 func can_craft(recipe_id: StringName) -> bool:
 	var recipe: Dictionary = RecipeDatabase.get_crafting_recipe(recipe_id)
 	if recipe.is_empty() or not knows_recipe(recipe_id):
 		return false
 	var inputs: Dictionary = recipe.get("inputs", {})
 	for item_id: String in inputs:
-		if InventoryManager.get_quantity(item_id) < int(inputs[item_id]):
+		if InventoryManager.get_quantity(item_id) < _input_cost(int(inputs[item_id])):
 			return false
 	return true
 
@@ -57,10 +65,11 @@ func craft_recipe(recipe_id: StringName) -> String:
 	var recipe: Dictionary = RecipeDatabase.get_crafting_recipe(recipe_id)
 	var inputs: Dictionary = recipe.get("inputs", {})
 	for item_id: String in inputs:
-		InventoryManager.remove_item(item_id, int(inputs[item_id]))
+		InventoryManager.remove_item(item_id, _input_cost(int(inputs[item_id])))
 	var output_id: String = String(recipe.get("output", ""))
-	var output_qty: int = int(recipe.get("output_qty", 1))
-	InventoryManager.add_item(output_id, output_qty)
+	# Envy CRAFT_OUTPUT perks (Efficient Recycling / Overflow) add flat output on top of the recipe.
+	var output_qty: int = int(recipe.get("output_qty", 1)) + int(round(SkillEffects.get_add(SkillEffectDef.Channel.CRAFT_OUTPUT)))
+	InventoryManager.add_item(output_id, maxi(1, output_qty))
 	crafted.emit(output_id, recipe_id)
 	return output_id
 

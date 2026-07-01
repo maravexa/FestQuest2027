@@ -114,25 +114,28 @@ static func get_shop(shop_id: String) -> Dictionary:
 	return {}
 
 
+# Lust perks scale trade prices: SHOP_BUY lowers what the player PAYS (sell_price), SHOP_SELL raises what
+# the player RECEIVES (buy_price). Both mults are 1.0 with no perk invested, leaving base prices unchanged.
 static func get_sell_price(shop_id: String, item_id: String) -> int:
 	var shop: Dictionary = SHOPS.get(shop_id, {})
 	var stock: Dictionary = shop.get("stock", {})
 	if item_id in stock:
-		return stock[item_id].sell_price
+		return maxi(1, int(round(int(stock[item_id].sell_price) * SkillEffects.get_mult(SkillEffectDef.Channel.SHOP_BUY))))
 	return -1
 
 
 static func get_buy_price(shop_id: String, item_id: String) -> int:
+	var sell_mult: float = SkillEffects.get_mult(SkillEffectDef.Channel.SHOP_SELL)
 	var shop: Dictionary = SHOPS.get(shop_id, {})
 	var stock: Dictionary = shop.get("stock", {})
 	if item_id in stock:
-		return stock[item_id].buy_price
+		return int(round(int(stock[item_id].buy_price) * sell_mult))
 	var item_def: Dictionary = ItemDatabase.get_item(item_id)
 	if item_def.is_empty():
 		return 0
 	if item_def.category == ItemDatabase.Category.QUEST_ITEM:
 		return 0
-	return maxi(1, int(item_def.value * DEFAULT_BUY_RATE))
+	return maxi(1, int(round(item_def.value * DEFAULT_BUY_RATE * sell_mult)))
 
 
 static func get_shop_items_for_display(shop_id: String) -> Array[Dictionary]:
@@ -146,8 +149,9 @@ static func get_shop_items_for_display(shop_id: String) -> Array[Dictionary]:
 		var item: Dictionary = ItemDatabase.get_item(item_id)
 		if item.is_empty():
 			continue
-		item["sell_price"] = stock_info.sell_price
-		item["buy_price"] = stock_info.buy_price
+		# Use the getters so the displayed prices already reflect Lust trade perks.
+		item["sell_price"] = get_sell_price(shop_id, item_id)
+		item["buy_price"] = get_buy_price(shop_id, item_id)
 		item["stock_remaining"] = stock_info.stock
 		result.append(item)
 	return result

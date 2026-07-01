@@ -111,14 +111,17 @@ func set_max_health(value: int) -> void:
 func _regen(delta: float) -> void:
 	if _regen_suppressed:
 		return
+	# Skill perks (Sloth: Second Wind / Lazy River; Pride: Focused Mind / Meditation) scale passive regen.
+	var stam_rate: float = STAMINA_REGEN_PER_SEC * SkillEffects.get_mult(SkillEffectDef.Channel.STAMINA_REGEN)
+	var magic_rate: float = MAGIC_REGEN_PER_SEC * SkillEffects.get_mult(SkillEffectDef.Channel.MAGIC_REGEN)
 	if current_stamina < max_stamina:
-		_stamina_accum += STAMINA_REGEN_PER_SEC * delta
+		_stamina_accum += stam_rate * delta
 		var gained: int = int(_stamina_accum)
 		if gained > 0:
 			_stamina_accum -= float(gained)
 			restore_stamina(gained)
 	if current_magic < max_magic:
-		_magic_accum += MAGIC_REGEN_PER_SEC * delta
+		_magic_accum += magic_rate * delta
 		var mag_gained: int = int(_magic_accum)
 		if mag_gained > 0:
 			_magic_accum -= float(mag_gained)
@@ -227,14 +230,21 @@ func eat(item_id: String) -> bool:
 		return false
 
 	InventoryManager.remove_item(item_id, 1)
-	var healed: int = int(item.get("food_health", 0))
+	# Gluttony perks: Gourmand/Feast scale food healing; Overindulge/Herbalist scale herb potency/duration.
+	var healed: int = int(round(int(item.get("food_health", 0)) * SkillEffects.get_mult(SkillEffectDef.Channel.FOOD_HEAL)))
 	if healed > 0:
 		heal(healed)
 
 	var effect_id: String = item.get("herb_effect", "")
 	if not effect_id.is_empty():
 		var data: Dictionary = ItemDatabase.HERB_EFFECTS.get(effect_id, {})
-		apply_effect(effect_id, int(data.get("potency", 0)), float(data.get("duration", 0.0)))
+		var potency: int = int(round(int(data.get("potency", 0)) * SkillEffects.get_mult(SkillEffectDef.Channel.HERB_POTENCY)))
+		var duration: float = float(data.get("duration", 0.0)) * SkillEffects.get_mult(SkillEffectDef.Channel.HERB_DURATION)
+		apply_effect(effect_id, potency, duration)
+
+	# Gluttony "Well Fed": eating any food grants a short health-regen buff on top.
+	if SkillEffects.has_flag(SkillEffectDef.Channel.WELL_FED):
+		apply_effect("regen", 4, 8.0)
 
 	ate.emit(item_id, healed)
 	return true

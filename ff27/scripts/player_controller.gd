@@ -913,6 +913,13 @@ func _configure_motor_for_context() -> void:
 		_motor.sitting = false
 	# Quickstride (and any future movement buff) multiplies the resolved speed — applies mounted or on foot.
 	_motor.speed_mult *= _speed_buff_mult
+	# Vampirate skill perks (Wrath / Sloth): scale move speed, sprint power/drain, jump height and roll cost.
+	# get_mult returns 1.0 when no perk feeds the channel, so this is a no-op until the player invests.
+	_motor.speed_mult *= SkillEffects.get_mult(SkillEffectDef.Channel.MOVE_SPEED)
+	_motor.sprint_multiplier *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_POWER)
+	_motor.sprint_stamina_drain *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_STAMINA)
+	_motor.jump_velocity = JUMP_VELOCITY * SkillEffects.get_mult(SkillEffectDef.Channel.JUMP_HEIGHT)
+	_motor.roll_stamina_cost = int(round(ROLL_STAMINA_COST * SkillEffects.get_mult(SkillEffectDef.Channel.ROLL_COST)))
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -1967,7 +1974,8 @@ func _process_swim(delta: float) -> void:
 		move = forward * (-input_dir.y) + right * input_dir.x
 	var ascend: float = 1.0 if Input.is_action_pressed("jump") else 0.0
 
-	var speed: float = SWIM_SPEED
+	# Lust "Siren's Grace / Tidecaller / Depths Denizen" scale swim speed (SWIM_SPEED channel; ×1.0 with no perk).
+	var speed: float = SWIM_SPEED * SkillEffects.get_mult(SkillEffectDef.Channel.SWIM_SPEED)
 	if Input.is_action_pressed("sprint"):
 		speed *= SWIM_SPRINT_MULT
 

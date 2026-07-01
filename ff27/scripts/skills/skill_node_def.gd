@@ -19,11 +19,15 @@ var column: int = 0
 var prerequisites: Array[StringName] = []
 ## Skill points spent to unlock this node.
 var cost: int = 1
+## Gameplay modifiers this node grants when unlocked (see SkillEffectDef + the SkillEffects autoload).
+## Empty for the stub trees (FF25/FF27); populated for FF26 Vampirates from VampiratePerks.
+var effects: Array[SkillEffectDef] = []
 
 
 func _init(p_id: StringName = &"", p_tier: int = 0, p_column: int = 0,
 		p_prerequisites: Array[StringName] = [], p_name: String = "",
-		p_description: String = "", p_cost: int = 1) -> void:
+		p_description: String = "", p_cost: int = 1,
+		p_effects: Array[SkillEffectDef] = []) -> void:
 	id = p_id
 	tier = p_tier
 	column = p_column
@@ -31,3 +35,4 @@ func _init(p_id: StringName = &"", p_tier: int = 0, p_column: int = 0,
 	display_name = p_name
 	description = p_description
 	cost = p_cost
+	effects = p_effects
