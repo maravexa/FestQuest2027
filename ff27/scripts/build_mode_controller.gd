@@ -272,10 +272,12 @@ var _deleted_world_ids: Dictionary = {}
 ##   {"kind": &"remove", "node": Node3D, "world_id": int, "to_world": bool} — a delete /
 ##     harvest (removed nodes are DETACHED, not freed, so undo can resurrect the exact node;
 ##     world_id ≥ 0 marks WorldBuilder scenery whose persisted-deletion flag toggles too).
-## Capped at UNDO_LIMIT; cleared (and detached nodes freed for real) on a map swap.
-const UNDO_LIMIT: int = 40
-var _undo_stack: Array[Dictionary] = []
-var _redo_stack: Array[Dictionary] = []
+## Capped at BuildUndoHistory.UNDO_LIMIT; cleared (and detached nodes freed for real) on a
+## map swap. The stack bookkeeping (push/limit/pop/drop orchestration) lives in
+## `_history`; the domain-specific snapshot capture, entry apply, and dropped-node cleanup
+## stay here (see `_stroke_snapshot` / `_apply_history_entry` / `_drop_history_entry`),
+## wired in as callbacks.
+var _history: BuildUndoHistory = null
 ## True while a sculpt / flatten / smooth (heights) or ground-paint (colors) stroke is in
 ## progress, mirroring _veg_stroke_active so each stroke lands one undo entry.
 var _height_stroke_active: bool = false
@@ -286,6 +288,7 @@ var _stroke_before: Variant = null
 
 
 func _ready() -> void:
+	_history = BuildUndoHistory.new(_apply_history_entry, _drop_history_entry)
 	_build_ghost_material()
 	_build_delete_material()
 	_build_harvest_material()
@@ -1293,28 +1296,15 @@ func _stroke_snapshot(kind: StringName) -> Variant:
 ## Records an edit on the undo stack. Any pending redo entries are dropped (their detached
 ## nodes freed for real) — a new edit forks history, exactly like a text editor.
 func _push_undo(entry: Dictionary) -> void:
-	_undo_stack.append(entry)
-	if _undo_stack.size() > UNDO_LIMIT:
-		_drop_history_entry(_undo_stack.pop_front())
-	for stale: Dictionary in _redo_stack:
-		_drop_history_entry(stale)
-	_redo_stack.clear()
+	_history.push(entry)
 
 
 func _undo() -> void:
-	while not _undo_stack.is_empty():
-		var entry: Dictionary = _undo_stack.pop_back()
-		if _apply_history_entry(entry, true):
-			_redo_stack.append(entry)
-			return
+	_history.undo()
 
 
 func _redo() -> void:
-	while not _redo_stack.is_empty():
-		var entry: Dictionary = _redo_stack.pop_back()
-		if _apply_history_entry(entry, false):
-			_undo_stack.append(entry)
-			return
+	_history.redo()
 
 
 ## Applies one history entry in the undo (`undoing` = true) or redo direction. False when
@@ -1395,12 +1385,7 @@ func _drop_history_entry(entry: Dictionary) -> void:
 ## Clears the whole undo history, freeing any detached nodes it still owns. Called on a map
 ## swap — the entries reference the outgoing map's nodes and terrain.
 func _clear_undo_history() -> void:
-	for entry: Dictionary in _undo_stack:
-		_drop_history_entry(entry)
-	for entry: Dictionary in _redo_stack:
-		_drop_history_entry(entry)
-	_undo_stack.clear()
-	_redo_stack.clear()
+	_history.clear()
 	_stroke_before = null
 	_height_stroke_active = false
 	_paint_stroke_active = false

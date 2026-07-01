@@ -86,16 +86,11 @@ const AUTO_CENTER_SPEED: float = 1.5               # lerp factor — intentional
 const DIRECTION_STABLE_THRESHOLD: float = 0.1       # radians/sec — heading must be this still
 const MOUSE_ACTIVE_COOLDOWN: float = 0.3  # seconds before auto-center resumes
 const CAMERA_START_PITCH: float = -25.0   # degrees, initial camera angle
-const CAMERA_DISTANCE_MIN: float = 1.5      # closest zoom — tight over-the-shoulder
-const CAMERA_DISTANCE_MAX: float = 48.0     # furthest zoom — wide overhead / map-editing view
-const CAMERA_ZOOM_STEP: float = 2.5         # meters per scroll tick (covers the wider range)
-const CAMERA_ZOOM_SMOOTH: float = 8.0       # lerp speed for zoom transition
-const CAMERA_PITCH_SMOOTH: float = 10.0     # lerp speed for pitch transitions (mode switches)
-const CAMERA_COLLISION_MASK: int = 1 << 0   # spring-arm collides with the world/terrain layer (1)
-const CAMERA_COLLISION_MARGIN: float = 0.3  # keep the camera this far off the surface it would hit
-# Ranged zoom-aim (hold right mouse with a firearm/bow): pull the camera in over the shoulder and narrow
-# the FOV so the crosshair frames a tighter, steadier aim. Eased in/out with the existing zoom smoothing.
-const RANGED_AIM_DISTANCE: float = 3.2       # camera pull-in distance while zoom-aiming
+# The zoom / collision / mode-distance tuning (CAMERA_DISTANCE_MIN/MAX, CAMERA_ZOOM_*, CAMERA_PITCH_SMOOTH,
+# CAMERA_COLLISION_*, RANGED_AIM_DISTANCE, and the RTS_* / BIRDS_EYE_* view constants) now lives in
+# PlayerCameraRig alongside the management logic that consumes it.
+# Ranged zoom-aim (hold right mouse with a firearm/bow): the camera pull-in lives in the rig; this is the
+# narrowed FOV so the crosshair frames a tighter, steadier aim. Eased in/out with the sprint-FOV lerp.
 const CAMERA_FOV_AIM: float = 47.0           # narrowed FOV while zoom-aiming (≈ 0.72 × the resting 65°)
 # Eased per-second rate the upper-body AIM pitch (spine bend toward the look direction) blends in/out.
 const AIM_PITCH_BLEND_SPEED: float = 8.0
@@ -127,30 +122,8 @@ const MANTLE_TIME: float = 0.35       # seconds to climb
 const MANTLE_MASK: int = 1 << 0       # world/terrain layer
 const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (camera_rotate_left/right actions)
 
-# RTS / isometric camera mode (toggled with V). A shallow-ish overhead angle and a wide
-# pull-back, mouse-look suppressed — pans with the player like a strategy game. The
-# shallower angle lets the view see further along the map, which helps when editing.
-# Zooming is multiplicative (a constant ratio per scroll tick) with its own, much wider
-# clamps than the orbit camera: in to an over-the-shoulder close-up, out far enough to
-# survey most of the map from the isometric angle.
-const RTS_PITCH: float = -45.0              # degrees, fixed isometric look-down angle
-const RTS_DISTANCE: float = 24.0            # meters, default overhead pull-back on entering the mode
-const RTS_DISTANCE_MIN: float = 1.0         # closest isometric zoom — tight on the player
-const RTS_DISTANCE_MAX: float = 600.0       # furthest isometric zoom — half the world span away
-const RTS_ZOOM_FACTOR: float = 1.25         # multiplicative distance change per scroll tick
-
-# Birds-eye full-map mode — the third entry in the V-key view playlist. A straight-down
-# orthographic camera parked over the centre of the world, framing the whole terrain at
-# once for large-scale terraforming. Unlike ORBIT/RTS it does NOT follow the player: it
-# locks to the map so the entire surface stays in view while sculpting, and the straight-
-# down orthographic projection makes the build cursor map 1:1 onto world X/Z.
-const BIRDS_EYE_PITCH: float = -90.0                          # degrees, straight down
-const BIRDS_EYE_ALTITUDE: float = 1000.0                      # meters above the ground plane, clear of peak terrain
-const BIRDS_EYE_SIZE_MARGIN: float = 1.15             # ortho span = live world size × this (frames the whole map + margin)
-const BIRDS_EYE_SIZE_MIN: float = 10.0                        # tightest ortho span — close enough to inspect single props
-# Span change per scroll tick is multiplicative — a fixed step can't serve both the
-# full-map and close-up ends of the (now much wider) zoom range.
-const BIRDS_EYE_ZOOM_FACTOR: float = 1.25
+# The RTS / isometric and birds-eye full-map view constants (RTS_*, BIRDS_EYE_*) moved to
+# PlayerCameraRig with the mode-switching + zoom logic that owns them.
 
 # Physics
 const FLOOR_MAX_ANGLE: float = 50.0       # degrees
@@ -183,7 +156,8 @@ const HEAD_TOP_OFFSET: float = 1.0
 ## rate chips away at health (drowning).
 const SWIM_DRAIN_PER_SEC: float = 12.0
 
-enum CameraMode { ORBIT, RTS, BIRDS_EYE }
+## The camera view mode enum + management state now live in PlayerCameraRig (constructed in _ready);
+## the controller reads the current mode through the rig (_camera_rig.is_orbit() / .is_birds_eye()).
 
 ## High-level movement state, classified each query from the mode flags below. Exposed (movement_state)
 ## so the HUD / debug / external systems can ask what the player is doing without reaching into private
@@ -267,27 +241,20 @@ var _rmb_prev: bool = false
 # Ranged zoom-aim: holding right mouse with a ranged weapon pulls the camera in (over-the-shoulder) and
 # narrows the FOV instead of raising a block. Set each frame from the RMB state in the movement drive.
 var _aim_zoom_active: bool = false
-var _target_camera_distance: float = CAMERA_DISTANCE  # initialize to current default
-var _target_camera_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # pitch the arm lerps toward
+# Camera MANAGEMENT (view mode, pitch/zoom targets, birds-eye span, save/load) lives in PlayerCameraRig,
+# built in _ready over the scene's camera nodes. These members remain here because the auto-center /
+# mouse-look they feed is woven into _physics_process / _input alongside movement facing.
+var _camera_rig: PlayerCameraRig = null
 var _mouse_cooldown: float = 0.0
 var _steady_move_timer: float = 0.0
 var _last_model_yaw: float = 0.0
 var _auto_center_active: bool = false
-var _camera_mode: CameraMode = CameraMode.ORBIT
-var _saved_orbit_pitch: float = deg_to_rad(CAMERA_START_PITCH)  # remembered when leaving ORBIT
-var _saved_orbit_distance: float = CAMERA_DISTANCE             # remembered when leaving ORBIT
-var _birds_eye_size: float = TerrainGenerator.DEFAULT_WORLD_SIZE * BIRDS_EYE_SIZE_MARGIN  # placeholder; _enter_birds_eye reframes to the live map
 
 # --- Overworld spell effects (cast from the equipped hand spells; see SpellData) ---
-var _magic_kit := PlayerMagicKit.new()         # the floating Magelight orb subsystem (orb + timer + bob)
-var _heal_timer: float = 0.0                   # seconds of Heal-over-time remaining
-var _heal_per_sec: float = 0.0                 # HP/sec the active Heal restores
-var _heal_accum: float = 0.0                   # fractional-HP carry so per-frame healing isn't truncated
-var _heal_pulse: float = 0.0                   # phase accumulator for the green highlight pulse
-var _heal_overlay_mat: StandardMaterial3D = null   # additive green glow laid over the body meshes
-var _heal_highlight: Array[MeshInstance3D] = []    # body meshes currently wearing the glow (to clear on expiry)
-var _speed_buff_timer: float = 0.0             # seconds of Quickstride remaining
-var _speed_buff_mult: float = 1.0              # active move-speed multiplier (1.0 = none)
+# The self-contained utility-magic kit owns ALL three overworld spell effects: the floating Magelight
+# orb, the Heal-over-time (+ green body glow), and the Quickstride move-speed buff. The controller ticks
+# it once each frame, applies the returned heal HP, and reads the speed buff back via speed_mult().
+var _magic_kit := PlayerMagicKit.new()
 
 @onready var player_model: Node3D = $PlayerModel
 @onready var camera_gimbal: Node3D = $CameraGimbal
@@ -460,6 +427,10 @@ func _ready() -> void:
 
 	# Start camera roughly facing west (toward The Capitol from spawn Cell 6)
 	camera_gimbal.rotation.y = PI / 2.0
+
+	# Camera management rig: operates on the scene's camera nodes (which stay owned/parented here) and
+	# owns the view-mode / pitch-zoom / birds-eye state. Built before any processing reads it.
+	_camera_rig = PlayerCameraRig.new(camera_gimbal, camera_arm, camera, self)
 
 	_build_player_model()
 	_setup_motor()
@@ -679,7 +650,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE \
-			and not _build_mode and _camera_mode == CameraMode.ORBIT:
+			and not _build_mode and _camera_rig.is_orbit():
 		_toggle_lock_on()
 		get_viewport().set_input_as_handled()
 		return
@@ -772,7 +743,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	# RTS and BIRDS_EYE hold a fixed overhead framing — mouse-look (yaw + pitch) is
 	# suppressed. Scroll-zoom above still works: it pulls the RTS view in/out, and in
 	# BIRDS_EYE it tightens/widens the orthographic span (see adjust_camera_zoom).
-	if _camera_mode == CameraMode.RTS or _camera_mode == CameraMode.BIRDS_EYE:
+	if not _camera_rig.is_orbit():
 		if event.is_action_pressed("ui_cancel"):
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -791,7 +762,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			deg_to_rad(CAMERA_PITCH_MAX)
 		)
 		# Keep the lerp target synced so a later mode switch animates from here.
-		_target_camera_pitch = camera_arm.rotation.x
+		_camera_rig.set_target_pitch(camera_arm.rotation.x)
 		_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 	if event.is_action_pressed("ui_cancel"):
@@ -809,25 +780,16 @@ func _notification(what: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _physics_process(delta: float) -> void:
-	if _camera_mode == CameraMode.BIRDS_EYE:
+	if _camera_rig.is_birds_eye():
 		# The map-locked overhead view ignores the follow-cam rig and is driven straight
 		# from the world geometry, so the player can keep walking/flying underneath it.
-		_apply_birds_eye_camera()
+		_camera_rig.apply_birds_eye()
 	else:
-		# Pitch lerp first so the arm transform is current for the collision ray below. (Runs even when
-		# input is disabled so in-progress transitions — incl. the orbit ⇄ RTS switch — finish cleanly.)
-		camera_arm.rotation.x = lerp_angle(camera_arm.rotation.x, _target_camera_pitch, CAMERA_PITCH_SMOOTH * delta)
-		# Spring-arm collision: never let the camera sit further back than the first wall/terrain between
-		# it and the player. Pull IN instantly (no clipping); ease back OUT toward the wanted zoom.
-		var safe_dist: float = _camera_collision_distance()
-		# Ranged zoom-aim pulls the camera no further back than RANGED_AIM_DISTANCE (collision can still pull
-		# it closer). Released → safe_dist returns to the normal zoom and the camera eases back out.
-		if _aim_zoom_active:
-			safe_dist = minf(safe_dist, RANGED_AIM_DISTANCE)
-		if safe_dist < camera.position.z:
-			camera.position.z = safe_dist
-		else:
-			camera.position.z = lerpf(camera.position.z, safe_dist, CAMERA_ZOOM_SMOOTH * delta)
+		# The follow-arm pitch lerp + spring-arm collision + zoom smoothing (runs even when input is
+		# disabled so in-progress transitions — incl. the orbit ⇄ RTS switch — finish cleanly). The
+		# aim-zoom flag holds LAST frame's value here (set later in the movement drive), matching the
+		# former inline ordering.
+		_camera_rig.update_arm(delta, _aim_zoom_active)
 
 	if not _input_enabled:
 		return
@@ -962,7 +924,7 @@ func _physics_process(delta: float) -> void:
 		# main hand pulls the over-the-shoulder aim-zoom.
 		_set_blocking(rmb_down and _can_block())
 		_aim_zoom_active = rmb_down and not _blocking and _hand_right.is_ranged() \
-			and _camera_mode == CameraMode.ORBIT and not _build_mode \
+			and _camera_rig.is_orbit() and not _build_mode \
 			and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
 
 	# Hand the frame to the shared motor: it applies crouch (squash + speed), sprint (stamina-gated),
@@ -1038,7 +1000,7 @@ func _physics_process(delta: float) -> void:
 	if locked:
 		_frame_lock_camera(delta)
 	elif move_dir.length_squared() > 0.0:
-		if _camera_mode == CameraMode.ORBIT and _mouse_cooldown <= 0.0:
+		if _camera_rig.is_orbit() and _mouse_cooldown <= 0.0:
 			# Check if the player's heading has been stable (not turning)
 			var yaw_rate: float = abs(angle_difference(player_model.rotation.y, _last_model_yaw)) / delta
 			if yaw_rate < DIRECTION_STABLE_THRESHOLD:
@@ -1109,7 +1071,7 @@ func _configure_motor_for_context() -> void:
 		_motor.allow_crouch = true
 		_motor.sitting = false
 	# Quickstride (and any future movement buff) multiplies the resolved speed — applies mounted or on foot.
-	_motor.speed_mult *= _speed_buff_mult
+	_motor.speed_mult *= _magic_kit.speed_mult()
 	# Vampirate skill perks (Wrath / Sloth): scale move speed, sprint power/drain, jump height and roll cost.
 	# get_mult returns 1.0 when no perk feeds the channel, so this is a no-op until the player invests.
 	_motor.speed_mult *= SkillEffects.get_mult(SkillEffectDef.Channel.MOVE_SPEED)
@@ -1122,102 +1084,21 @@ func _configure_motor_for_context() -> void:
 		_motor.speed_mult *= 2.0
 		_motor.jump_velocity *= 2.0
 
-## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
-## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
-## rig (their pitch/zoom transitions are smoothed by the lerps in _physics_process);
-## BIRDS_EYE swaps to a map-locked orthographic overview for large-scale terraforming.
-## The player's hand-tuned orbit angle/zoom is saved when leaving ORBIT and restored when
-## the cycle wraps back around to it.
+## Cycles the camera through the V-key view playlist (delegated to PlayerCameraRig): third-person
+## ORBIT → top-down isometric RTS → full-map BIRDS_EYE → back to ORBIT. Entering RTS / BIRDS_EYE drops
+## the pending auto-center (whose state stays here) so the view doesn't drift mid-switch — the rig
+## returns the mode it just entered so this reset matches the former inline _enter_rts / _enter_birds_eye.
 func _toggle_camera_mode() -> void:
-	match _camera_mode:
-		CameraMode.ORBIT:
-			# Remember where the orbit camera was so the cycle can return to it.
-			_saved_orbit_pitch = _target_camera_pitch
-			_saved_orbit_distance = _target_camera_distance
-			_enter_rts()
-		CameraMode.RTS:
-			_enter_birds_eye()
-		_:  # BIRDS_EYE → wrap back to the third-person orbit view
-			_enter_orbit()
-
-
-## Enters the fixed top-down isometric RTS view. Only reached from ORBIT (which is always
-## perspective), so the projection is already correct. Drops any pending auto-center so
-## the view doesn't drift mid-switch.
-func _enter_rts() -> void:
-	_camera_mode = CameraMode.RTS
-	_target_camera_pitch = deg_to_rad(RTS_PITCH)
-	_target_camera_distance = RTS_DISTANCE
-	_auto_center_active = false
-	_steady_move_timer = 0.0
-
-
-## Enters the full-map birds-eye view: switches the camera to orthographic and lets
-## _apply_birds_eye_camera (run each physics frame) park it over the map and set the span.
-func _enter_birds_eye() -> void:
-	_camera_mode = CameraMode.BIRDS_EYE
-	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	# Reframe to the active map's live extent (the island world is several times larger than the
-	# festival default), so birds-eye always opens framing the whole current map.
-	_birds_eye_size = _birds_eye_size_full()
-	_auto_center_active = false
-	_steady_move_timer = 0.0
-
-
-## The orthographic span that frames the whole of the currently loaded map (its live world extent
-## plus a margin). Computed from TerrainGenerator.WORLD_SIZE so it tracks per-map size changes.
-static func _birds_eye_size_full() -> float:
-	return TerrainGenerator.WORLD_SIZE * BIRDS_EYE_SIZE_MARGIN
-
-
-## Returns to the third-person orbit view. Only reached from BIRDS_EYE, whose per-frame
-## override leaves the camera node carrying a stale ortho/global transform — so restore
-## perspective and reseat the camera on the follow rig before the pitch/zoom lerps resume.
-func _enter_orbit() -> void:
-	_camera_mode = CameraMode.ORBIT
-	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-	camera.rotation = Vector3.ZERO
-	camera.position = Vector3(CAMERA_SHOULDER_OFFSET, 0.0, _saved_orbit_distance)
-	_target_camera_pitch = _saved_orbit_pitch
-	_target_camera_distance = _saved_orbit_distance
-
-
-## Parks the camera straight above the centre of the world looking down, framing the whole
-## terrain orthographically. Runs every physics frame while in BIRDS_EYE so the map stays
-## locked in view no matter where the player walks; the span (_birds_eye_size) is adjusted
-## with the scroll wheel to zoom into a region. The terrain spans x∈[0, WORLD_SIZE] and
-## z∈[-WORLD_SIZE, 0], so its centre sits at (WORLD_SIZE/2, -WORLD_SIZE/2).
-func _apply_birds_eye_camera() -> void:
-	var half: float = TerrainGenerator.WORLD_SIZE * 0.5
-	camera.global_transform = Transform3D(
-		Basis.from_euler(Vector3(deg_to_rad(BIRDS_EYE_PITCH), 0.0, 0.0)),
-		Vector3(half, BIRDS_EYE_ALTITUDE, -half)
-	)
-	camera.size = _birds_eye_size
-
-
-## Manual spring-arm: the furthest the camera may sit behind the player without a wall/terrain between
-## them. Casts from the shoulder pivot to the wanted camera spot (world layer 1); on a hit, clamps to
-## just short of it. Returns the wanted zoom when the line of sight is clear.
-func _camera_collision_distance() -> float:
-	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
-	if space == null:
-		return _target_camera_distance
-	var arm: Transform3D = camera_arm.global_transform
-	var origin: Vector3 = arm.origin + arm.basis.x * CAMERA_SHOULDER_OFFSET
-	var desired: Vector3 = origin + arm.basis.z * _target_camera_distance   # camera sits at +Z local of the arm
-	var q := PhysicsRayQueryParameters3D.create(origin, desired, CAMERA_COLLISION_MASK)
-	q.exclude = [get_rid()]
-	var hit: Dictionary = space.intersect_ray(q)
-	if hit.is_empty():
-		return _target_camera_distance
-	return clampf(origin.distance_to(hit["position"]) - CAMERA_COLLISION_MARGIN, CAMERA_DISTANCE_MIN, _target_camera_distance)
+	var entered: int = _camera_rig.toggle_mode()
+	if entered != PlayerCameraRig.CameraMode.ORBIT:
+		_auto_center_active = false
+		_steady_move_timer = 0.0
 
 
 ## Eases the camera FOV toward the sprint kick while sprinting on foot (orbit view only), back to base
 ## otherwise — a subtle sense of speed.
 func _update_sprint_fov(sprinting: bool, delta: float) -> void:
-	if _camera_mode != CameraMode.ORBIT:
+	if not _camera_rig.is_orbit():
 		return
 	# Ranged zoom-aim narrows the FOV and takes priority over the sprint kick; otherwise sprint widens it.
 	var target_fov: float = CAMERA_FOV_AIM if _aim_zoom_active else (CAMERA_FOV_SPRINT if sprinting else CAMERA_FOV_BASE)
@@ -1492,7 +1373,7 @@ func _handle_build_input(event: InputEvent) -> void:
 				deg_to_rad(CAMERA_PITCH_MAX)
 			)
 			# Keep the lerp target synced so the pitch doesn't spring back next frame.
-			_target_camera_pitch = camera_arm.rotation.x
+			_camera_rig.set_target_pitch(camera_arm.rotation.x)
 			_mouse_cooldown = MOUSE_ACTIVE_COOLDOWN
 
 
@@ -1690,7 +1571,7 @@ func _update_stance(delta: float) -> void:
 	elif _hand_right.is_charging() or _hand_left.is_charging():
 		want_clip = HumanoidClipMap.SPELL_CHARGE
 	elif (_hand_right.firearm_aim_hold() or _hand_left.firearm_aim_hold()) \
-			and _camera_mode == CameraMode.ORBIT and not _swimming and not _fly_mode \
+			and _camera_rig.is_orbit() and not _swimming and not _fly_mode \
 			and _mounted_horse == null and _mounted_boat == null:
 		want_clip = HumanoidClipMap.AIM_GUN
 	if want_clip != _stance_clip:
@@ -1735,7 +1616,7 @@ const AIM_PITCH_FIREARM_OFFSET: float = 0.96   # ≈ 55°
 ## The camera look pitch (radians, + = up) used to aim the upper body / swings, or 0 outside the
 ## over-the-shoulder orbit view (RTS / birds-eye don't express a look pitch to aim along).
 func _look_pitch() -> float:
-	return camera_arm.rotation.x if _camera_mode == CameraMode.ORBIT else 0.0
+	return camera_arm.rotation.x if _camera_rig.is_orbit() else 0.0
 
 
 ## True while a firearm is the weapon being aimed (either hand). Scopes the gun-specific aim-pitch fix so
@@ -1748,7 +1629,7 @@ func _aiming_firearm() -> bool:
 ## True when the upper body should bend toward the look pitch: on foot in orbit with a firearm out (a
 ## persistent aim posture), or mid-swing / mid-cast (so that one attack aims where you look).
 func _combat_aiming() -> bool:
-	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
+	if not _input_enabled or _build_mode or not _camera_rig.is_orbit() \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return false
 	if _hand_right.is_ranged() or _hand_left.is_ranged():
@@ -1809,7 +1690,7 @@ func aim_crosshair_secondary() -> int:
 
 ## True in normal on-foot orbit play (the only state that shows an aim reticle).
 func _crosshair_active() -> bool:
-	return _input_enabled and not _build_mode and _camera_mode == CameraMode.ORBIT \
+	return _input_enabled and not _build_mode and _camera_rig.is_orbit() \
 		and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
 
 
@@ -1955,84 +1836,18 @@ func _activate_spell(spell_id: String) -> void:
 		SpellData.Effect.MAGELIGHT:
 			_magic_kit.start(self, SpellData.get_duration(spell_id), SpellData.get_color(spell_id))
 		SpellData.Effect.HEAL:
-			_start_heal(SpellData.get_duration(spell_id), float(spell.get("potency", 10)))
+			_magic_kit.start_heal(player_model, SpellData.get_duration(spell_id), float(spell.get("potency", 10)))
 		SpellData.Effect.QUICKSTRIDE:
-			_start_quickstride(SpellData.get_duration(spell_id), float(spell.get("speed_mult", 2.0)))
+			_magic_kit.start_quickstride(SpellData.get_duration(spell_id), float(spell.get("speed_mult", 2.0)))
 
 
-## Advances the active overworld spell effects each frame: floats + expires the Magelight orb, ticks the
-## Heal-over-time (fractional-accumulated so 10 HP/sec lands cleanly) and pulses its green body glow, and
-## counts the Quickstride buff down. Independent timers — casting again refreshes that one effect.
+## Advances the active overworld spell effects each frame (Magelight orb hover/expiry, Heal-over-time +
+## green glow, Quickstride countdown) via the magic kit, and applies the heal HP the kit accrued this
+## frame. The Quickstride speed multiplier is read back in _configure_motor_for_context.
 func _update_spell_effects(delta: float) -> void:
-	# Magelight — the floating amber lantern follows the player (it is parented to the body).
-	_magic_kit.tick(delta)
-
-	# Heal — restore HP/sec for the duration, pulsing the additive green body glow.
-	if _heal_timer > 0.0:
-		_heal_timer -= delta
-		_heal_accum += _heal_per_sec * delta
-		var whole: int = int(_heal_accum)
-		if whole > 0:
-			_heal_accum -= float(whole)
-			PlayerVitals.heal(whole)
-		if _heal_overlay_mat != null:
-			_heal_pulse += delta
-			_heal_overlay_mat.albedo_color.a = 0.3 + 0.45 * (sin(_heal_pulse * 6.0) * 0.5 + 0.5)
-		if _heal_timer <= 0.0:
-			_end_heal()
-
-	# Quickstride — expire the move-speed buff (applied each frame in _configure_motor_for_context).
-	if _speed_buff_timer > 0.0:
-		_speed_buff_timer -= delta
-		if _speed_buff_timer <= 0.0:
-			_speed_buff_timer = 0.0
-			_speed_buff_mult = 1.0
-
-
-## Heal: starts (or refreshes) the heal-over-time and the green body glow.
-func _start_heal(duration: float, per_sec: float) -> void:
-	_heal_timer = duration
-	_heal_per_sec = per_sec
-	_apply_heal_highlight()
-
-
-## Lays a pulsing additive-green glow over every body mesh via material_overlay, so the character still
-## shows through (the overlay is an extra additive pass, not a material replacement). The pulse alpha is
-## animated in _update_spell_effects; the glow is cleared on expiry.
-func _apply_heal_highlight() -> void:
-	if _heal_overlay_mat == null:
-		_heal_overlay_mat = StandardMaterial3D.new()
-		_heal_overlay_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_heal_overlay_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_heal_overlay_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		_heal_overlay_mat.albedo_color = Color(0.1, 1.0, 0.35, 0.5)
-	_clear_heal_highlight()
-	for node: Node in player_model.find_children("*", "MeshInstance3D", true, false):
-		var mi: MeshInstance3D = node as MeshInstance3D
-		if mi != null:
-			mi.material_overlay = _heal_overlay_mat
-			_heal_highlight.append(mi)
-
-
-## Removes the green glow from every body mesh it was applied to.
-func _clear_heal_highlight() -> void:
-	for mi: MeshInstance3D in _heal_highlight:
-		if is_instance_valid(mi):
-			mi.material_overlay = null
-	_heal_highlight.clear()
-
-
-## Ends the Heal effect: stops the heal-over-time and clears the green glow.
-func _end_heal() -> void:
-	_heal_timer = 0.0
-	_heal_accum = 0.0
-	_clear_heal_highlight()
-
-
-## Quickstride: starts (or refreshes) the timed movement-speed multiplier.
-func _start_quickstride(duration: float, mult: float) -> void:
-	_speed_buff_timer = duration
-	_speed_buff_mult = mult
+	var heal_hp: int = _magic_kit.tick(delta)
+	if heal_hp > 0:
+		PlayerVitals.heal(heal_hp)
 
 
 ## Gravity-free flight step (build mode only). Movement is relative to the full camera
@@ -2260,72 +2075,21 @@ func _clamp_swim_y() -> void:
 	global_position.y = clampf(global_position.y, bottom, top)
 
 
-## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
-## or +1 to zoom out (further). Public so build mode can drive the zoom while it owns the
-## mouse and suppresses the normal handler. In ORBIT/RTS this changes the follow-cam
-## distance; in BIRDS_EYE it tightens/widens the orthographic span over the map instead.
-## The two overhead modes zoom multiplicatively against their own (much wider) clamps,
-## so each tick stays meaningful from full-map framing down to a close-up.
+## Adjusts the camera zoom by one scroll tick (delegated to PlayerCameraRig). `direction` is -1 to zoom
+## in (closer) or +1 to zoom out (further). Public so build mode (BuildModeController) can drive the zoom
+## while it owns the mouse and suppresses the normal handler.
 func adjust_camera_zoom(direction: int) -> void:
-	if _camera_mode == CameraMode.BIRDS_EYE:
-		var span_factor: float = BIRDS_EYE_ZOOM_FACTOR if direction > 0 else 1.0 / BIRDS_EYE_ZOOM_FACTOR
-		_birds_eye_size = clampf(
-			_birds_eye_size * span_factor,
-			BIRDS_EYE_SIZE_MIN,
-			_birds_eye_size_full()
-		)
-		return
-	if _camera_mode == CameraMode.RTS:
-		var dist_factor: float = RTS_ZOOM_FACTOR if direction > 0 else 1.0 / RTS_ZOOM_FACTOR
-		_target_camera_distance = clampf(
-			_target_camera_distance * dist_factor,
-			RTS_DISTANCE_MIN,
-			RTS_DISTANCE_MAX
-		)
-		return
-	_target_camera_distance = clampf(
-		_target_camera_distance + float(direction) * CAMERA_ZOOM_STEP,
-		CAMERA_DISTANCE_MIN,
-		CAMERA_DISTANCE_MAX
-	)
+	_camera_rig.adjust_zoom(direction)
 
 
-## Returns camera state for save/load.
+## Returns camera state for save/load (delegated to PlayerCameraRig). Public — FF27SaveManager reads it.
 func get_camera_state() -> Dictionary:
-	return {
-		"yaw": camera_gimbal.rotation.y,
-		"pitch": camera_arm.rotation.x,
-		"zoom": _target_camera_distance,
-		"mode": int(_camera_mode),
-		"birds_eye_size": _birds_eye_size,
-	}
+	return _camera_rig.get_state()
 
 
-## Restores camera state from save data.
+## Restores camera state from save data (delegated to PlayerCameraRig). Public — FF27SaveManager writes it.
 func set_camera_state(data: Dictionary) -> void:
-	if "yaw" in data:
-		camera_gimbal.rotation.y = data.yaw
-	if "pitch" in data:
-		camera_arm.rotation.x = data.pitch
-		_target_camera_pitch = data.pitch
-	if "zoom" in data:
-		_target_camera_distance = data.zoom
-		camera.position.z = data.zoom
-	if "birds_eye_size" in data:
-		_birds_eye_size = data.birds_eye_size
-	if "mode" in data:
-		# Restore the saved mode and put the camera projection back in the matching state.
-		# When BIRDS_EYE is restored, _apply_birds_eye_camera re-parks the rig next frame.
-		var saved_mode: int = int(data.mode)
-		if saved_mode == int(CameraMode.BIRDS_EYE):
-			_camera_mode = CameraMode.BIRDS_EYE
-			camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-		elif saved_mode == int(CameraMode.RTS):
-			_camera_mode = CameraMode.RTS
-			camera.projection = Camera3D.PROJECTION_PERSPECTIVE
-		else:
-			_camera_mode = CameraMode.ORBIT
-			camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_camera_rig.set_state(data)
 
 
 ## Registers / clears a mountable horse the player is standing next to. Called by Horse from its
