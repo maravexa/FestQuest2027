@@ -346,6 +346,9 @@ func _update_combat_overlays(delta: float) -> void:
 			_crosshair.set_reload(p.aim_reload_progress(), p.aim_is_reloading())
 			if p.consume_aim_dry_fire():
 				_crosshair.flash_dry_fire()
+		# Widowmaker fuse: the red reversed countdown donut.
+		if p != null and p.has_method("aim_fuse_progress"):
+			_crosshair.set_fuse(p.aim_fuse_progress(), p.aim_fuse_active())
 
 	_update_weapon_bar(p)
 

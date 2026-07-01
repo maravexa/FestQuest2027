@@ -28,6 +28,19 @@ const RANGED_STOCK: Array[Dictionary] = [
 	{"bp": &"bp_flamespitter_davy", "ammo": "rum_bottle", "qty": 18, "price": 220},
 ]
 
+## Ranged AMMUNITION the gunsmith also stocks (bought with Credits, buy-only, unlimited). Each purchase
+## grants `bundle` rounds for `price` Credits. Rows whose ammo item id is unknown are skipped at open time.
+const AMMO_STOCK: Array[Dictionary] = [
+	{"id": "musket_ball_rusty", "bundle": 20, "price": 20},
+	{"id": "musket_ball_steel", "bundle": 20, "price": 80},
+	{"id": "musket_ball_silver", "bundle": 10, "price": 90},
+	{"id": "cannonball", "bundle": 8, "price": 96},
+	{"id": "arrow_bodkin", "bundle": 25, "price": 30},
+	{"id": "arrow_broadhead", "bundle": 25, "price": 30},
+	{"id": "arrow_fire", "bundle": 15, "price": 75},
+	{"id": "rum_bottle", "bundle": 6, "price": 60},
+]
+
 
 func _ready() -> void:
 	super._ready()
@@ -44,7 +57,8 @@ func _on_interact() -> void:
 	_complete_interaction()
 
 
-## Authored ranged-weapon offers (blueprint + starter ammo), as InventoryPanel shop-item dicts.
+## Authored ranged-weapon offers (blueprint + starter ammo) followed by loose ammunition, as InventoryPanel
+## shop-item dicts. The gunsmith sells both the guns AND the rounds to feed them.
 func _ranged_offers() -> Array:
 	var offers: Array = []
 	for s: Dictionary in RANGED_STOCK:
@@ -62,6 +76,20 @@ func _ranged_offers() -> Array:
 				"ammo_id": String(s["ammo"]),
 				"ammo_qty": int(s["qty"]),
 			},
+		})
+	# Loose ammunition: unlimited stock, bought in bundles. `bundle_qty` grants a whole stack per purchase
+	# (InventoryPanel adds that many when a plain — non-weapon_offer — row is bought).
+	for a: Dictionary in AMMO_STOCK:
+		var item: Dictionary = ItemDatabase.get_item(String(a["id"]))
+		if item.is_empty():
+			continue   # ammo item not defined in this build — skip the dead row.
+		var bundle: int = int(a["bundle"])
+		offers.append({
+			"id": String(a["id"]),
+			"name": "%s x%d" % [String(item.get("name", a["id"])), bundle],
+			"rarity": int(item.get("rarity", 1)),
+			"sell_price": int(a["price"]),
+			"bundle_qty": bundle,
 		})
 	return offers
 

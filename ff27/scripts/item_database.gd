@@ -1019,7 +1019,15 @@ const ITEMS: Dictionary = {
 	"arrow_fire": {"name": "Fire Arrow", "category": Category.AMMO, "rarity": Rarity.UNCOMMON, "description": "A pitch-wrapped arrow that sets its mark alight.", "value": 5, "stackable": true, "max_stack": 99},
 	"arrow_silver": {"name": "Silver Arrow", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "A silver-tipped arrow — bane of the undead.", "value": 8, "stackable": true, "max_stack": 99},
 	"arrow_explode": {"name": "Exploding Arrow", "category": Category.AMMO, "rarity": Rarity.RARE, "description": "A powder-charged arrow that bursts on impact.", "value": 10, "stackable": true, "max_stack": 99},
-	"rum_bottle": {"name": "Rum Bottle", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "Cheap grog — fuel for a flamespitter's burning cone.", "value": 3, "stackable": true, "max_stack": 99},
+	# Rum bottles fuel the flamespitter — one UNIT of rum per second of flame. The canonical "rum_bottle" is
+	# a FULL 5-unit bottle (what the gunsmith sells); partial + empty bottles turn up in loot at random fill.
+	# See RangedConstants.RUM_BOTTLE_ITEMS (index = units) and the flamespitter fuel path in OverworldRanged.
+	"rum_bottle_empty": {"name": "Rum Bottle (Empty)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "An empty grog bottle — no fuel left for a flamespitter.", "value": 1, "stackable": true, "max_stack": 99},
+	"rum_bottle_1": {"name": "Rum Bottle (1/5)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A near-empty grog bottle — 1 unit of flamespitter fuel (1s of flame).", "value": 1, "stackable": true, "max_stack": 99},
+	"rum_bottle_2": {"name": "Rum Bottle (2/5)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A part-drunk grog bottle — 2 units of flamespitter fuel (2s of flame).", "value": 2, "stackable": true, "max_stack": 99},
+	"rum_bottle_3": {"name": "Rum Bottle (3/5)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A half-full grog bottle — 3 units of flamespitter fuel (3s of flame).", "value": 2, "stackable": true, "max_stack": 99},
+	"rum_bottle_4": {"name": "Rum Bottle (4/5)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A mostly-full grog bottle — 4 units of flamespitter fuel (4s of flame).", "value": 3, "stackable": true, "max_stack": 99},
+	"rum_bottle": {"name": "Rum Bottle (Full)", "category": Category.AMMO, "rarity": Rarity.COMMON, "description": "A full grog bottle — 5 units of fuel for a flamespitter's burning cone (5s of flame).", "value": 3, "stackable": true, "max_stack": 99},
 	# Worn outfits (the MakeHuman wardrobe + any future built-ins) are OutfitDefinitions served by
 	# OutfitRegistry; ItemDatabase.get_item() falls back to it for their name/description, so they need
 	# no entry here. (The Peasant/Ranger sets were removed during curation.)

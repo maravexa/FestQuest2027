@@ -20,9 +20,13 @@ const RELOAD_PISTOL: float = 4.0            # was 2.0
 const RELOAD_DOUBLE_BARREL: float = 7.2     # was 3.6
 const RELOAD_MUSKET: float = 6.0            # was 3.0
 const RELOAD_SPY_MUSKET: float = 6.4        # was 3.2
-const RELOAD_BLUNDERBUSS: float = 9.0       # was 4.5
+## The blunderbuss loads ONE shell per reload (single_load), so this is the time to ram home a single
+## pellet — press R up to BLUNDERBUSS_MAX_LOAD times to fill the barrel (1 second each).
+const RELOAD_BLUNDERBUSS: float = 1.0
 const RELOAD_HAND_CANNON: float = 12.0      # was 6.0
-const RELOAD_FLAMESPITTER: float = 5.0      # per rum bottle (was 2.5)
+## Time to swap a fresh rum bottle into the flamespitter (the bottle's rum UNITS then dictate the burn
+## time — RUM_SECONDS_PER_UNIT each; a full 5-unit bottle sprays for 5s). Not "per unit".
+const RELOAD_FLAMESPITTER: float = 2.5
 
 # ── Launcher raw-power multipliers (× ammo base_magnitude) ───────────────────────────────────────────
 const POWER_BOW: float = 1.0
@@ -42,8 +46,13 @@ const ARROW_RECOVER_ON_HIT: float = 0.5
 const ARROW_RECOVER_ON_MISS: float = 0.7
 
 # ── Blunderbuss (overload / windage knob) ───────────────────────────────────────────────────────────
-const BLUNDERBUSS_MAX_LOAD: int = 10
-const BLUNDERBUSS_SPREAD_DEG: float = 35.0  # wide cone
+## Max shells the barrel holds. Loaded ONE at a time (single_load) — press R up to this many times.
+const BLUNDERBUSS_MAX_LOAD: int = 8
+## The FULL-load spread (all BLUNDERBUSS_MAX_LOAD shells). The cone scales DOWN with the number of shells
+## actually loaded (fewer pellets → tighter spray): spread = BLUNDERBUSS_SPREAD_DEG × pellets / max_load,
+## floored at BLUNDERBUSS_SPREAD_MIN_DEG so a single pellet still has a hint of windage.
+const BLUNDERBUSS_SPREAD_DEG: float = 35.0  # wide cone at a full 8-shell load
+const BLUNDERBUSS_SPREAD_MIN_DEG: float = 3.0
 const BLUNDERBUSS_RANGE: float = 8.0        # short
 ## Junk-loaded improvised pellet: low fixed magnitude + a blunt-heavy profile (windage scrap).
 const JUNK_PELLET_MAGNITUDE: int = 6
@@ -59,6 +68,23 @@ const BURN_PER_TICK_DEFAULT: float = 3.0
 const FLAMESPITTER_CONE_RANGE: float = 6.0
 const FLAMESPITTER_CONE_DEG: float = 40.0
 const FLAMESPITTER_TICK_INTERVAL: float = 0.25   # cone re-applies burn this often while held
+
+# ── Rum bottles (flamespitter fuel) ─────────────────────────────────────────────────────────────────
+## A full rum bottle holds this many UNITS of rum; the flamespitter burns one unit per RUM_SECONDS_PER_UNIT
+## of spray, so a full bottle = RUM_UNITS_FULL seconds of flame before it needs a fresh bottle.
+const RUM_UNITS_FULL: int = 5
+const RUM_SECONDS_PER_UNIT: float = 1.0
+## Rum-bottle inventory item ids by fill level (index = units of rum, 0 = empty). The canonical `rum_bottle`
+## id is the FULL 5-unit bottle (what the gunsmith sells); partial + empty bottles turn up in loot. All are
+## Category.AMMO in ItemDatabase; the flamespitter fuel path reads a bottle's units via rum_units().
+const RUM_BOTTLE_ITEMS: Array[StringName] = [
+	&"rum_bottle_empty", &"rum_bottle_1", &"rum_bottle_2", &"rum_bottle_3", &"rum_bottle_4", &"rum_bottle",
+]
+
+# ── Widowmaker hand-cannon fuse (special = "fuse") ───────────────────────────────────────────────────
+## Left-click ARMS the fuse; it counts down this many seconds (a red, reversed progress donut on the
+## crosshair) and only then does the cannon fire. Arming is free — the round is spent when it goes off.
+const WIDOWMAKER_FUSE_TIME: float = 2.0
 
 # ── Stat → effect conversion (component range_bonus / reload_mod consumed via get_stats) ─────────────
 const RANGE_PER_STAT: float = 0.5           # metres of effective range per range_bonus point
@@ -100,19 +126,22 @@ const ARCHETYPES: Dictionary = {
 	&"blunderbuss": {
 		"capacity": BLUNDERBUSS_MAX_LOAD, "reload": RELOAD_BLUNDERBUSS, "power": POWER_BLUNDERBUSS,
 		"misfire": MISFIRE_FIREARM, "accepted_ammo": [&"ball", &"junk"], "range": BLUNDERBUSS_RANGE,
-		"special": [&"partial_fire", &"junk_load", &"scatter"],
+		"special": [&"partial_fire", &"junk_load", &"scatter", &"single_load"],
 	},
 	&"hand_cannon": {
 		"capacity": 1, "reload": RELOAD_HAND_CANNON, "power": POWER_HAND_CANNON, "misfire": MISFIRE_FIREARM,
-		"accepted_ammo": [&"cannonball"], "range": 22.0, "special": [&"splash"],
+		"accepted_ammo": [&"cannonball"], "range": 22.0, "special": [&"splash", &"fuse"],
 	},
 	&"spy_musket": {
 		"capacity": 1, "reload": RELOAD_SPY_MUSKET, "power": POWER_SPY_MUSKET, "misfire": MISFIRE_FIREARM,
 		"accepted_ammo": [&"ball"], "range": 60.0, "special": [&"rifled"],   # rifled rejects fouls_rifling ammo
 	},
 	&"flamespitter": {
-		"capacity": 1, "reload": RELOAD_FLAMESPITTER, "power": POWER_FLAMESPITTER, "misfire": MISFIRE_FIREARM,
-		"accepted_ammo": [&"rum"], "range": FLAMESPITTER_CONE_RANGE, "special": [&"cone", &"no_projectile"],
+		# Capacity is measured in rum UNITS (not bottles) — a fresh bottle loads up to RUM_UNITS_FULL units,
+		# each worth RUM_SECONDS_PER_UNIT of spray. fuel_bottle routes reload/chamber through the rum path.
+		"capacity": RUM_UNITS_FULL, "reload": RELOAD_FLAMESPITTER, "power": POWER_FLAMESPITTER,
+		"misfire": MISFIRE_FIREARM, "accepted_ammo": [&"rum"], "range": FLAMESPITTER_CONE_RANGE,
+		"special": [&"cone", &"no_projectile", &"fuel_bottle"],
 	},
 	&"bow": {
 		"capacity": 1, "reload": RELOAD_BOW_DRAW, "power": POWER_BOW, "misfire": MISFIRE_BOW,
@@ -134,3 +163,16 @@ static func is_ranged_family(family: StringName) -> bool:
 ## True when `family` carries the given special-behaviour flag (volley / scatter / splash / …).
 static func has_special(family: StringName, flag: StringName) -> bool:
 	return archetype(family).get("special", []).has(flag)
+
+
+## Units of rum in a bottle inventory item id (its index in RUM_BOTTLE_ITEMS), or 0 when it isn't a rum
+## bottle / is empty. The canonical `rum_bottle` id is the full RUM_UNITS_FULL bottle.
+static func rum_units(item_id: StringName) -> int:
+	var idx: int = RUM_BOTTLE_ITEMS.find(item_id)
+	return idx if idx > 0 else 0
+
+
+## The rum-bottle inventory item id for a given fill (clamped 0..RUM_UNITS_FULL). Used by loot generation
+## to drop bottles at a random fill (0 = empty).
+static func rum_item_for_units(units: int) -> StringName:
+	return RUM_BOTTLE_ITEMS[clampi(units, 0, RUM_UNITS_FULL)]

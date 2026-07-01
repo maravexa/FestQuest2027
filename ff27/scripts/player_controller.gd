@@ -413,6 +413,10 @@ class HandCombat extends RefCounted:
 	func is_charging() -> bool:
 		return magic.is_charging()
 
+	## True while this hand holds a ranged weapon that is mid-reload (gates sprint + halves move speed).
+	func is_reloading() -> bool:
+		return is_ranged() and ranged.is_reloading()
+
 	## True when this hand holds a firearm and is not mid fire/reload gesture (drives the aim-hold pose).
 	func firearm_aim_hold() -> bool:
 		return is_ranged() and ranged.firearm_equipped() and not ranged.is_showing_action()
@@ -965,9 +969,11 @@ func _physics_process(delta: float) -> void:
 	# move_and_slide. The overworld layers the horse-seat carry + auto-center camera on top below.
 	_configure_motor_for_context()
 	# Guarding AND spell-charging are the same stance: half move speed (you can still walk, at half pace,
-	# while the upper-body overlay holds the shield / spell pose — see _update_stance).
+	# while the upper-body overlay holds the shield / spell pose — see _update_stance). Reloading a firearm
+	# is the same: you can still shuffle about while ramming a charge, but only at half pace (and no sprint).
 	var charging: bool = _hand_right.is_charging() or _hand_left.is_charging()
-	if _blocking or charging:
+	var reloading: bool = _hand_right.is_reloading() or _hand_left.is_reloading()
+	if _blocking or charging or reloading:
 		_motor.speed_mult *= 0.5
 	var want_crouch := Input.is_action_pressed("crouch") and _mounted_horse == null
 	var jump_pressed := Input.is_action_just_pressed("jump")
@@ -984,7 +990,9 @@ func _physics_process(delta: float) -> void:
 	# No sprinting or jumping while guarding or charging a spell.
 	if _blocking or charging:
 		jump_pressed = false
-	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking and not charging
+	# No sprinting while reloading a firearm (or guarding / charging) — the reload ties up the hands.
+	var want_sprint: bool = Input.is_action_pressed("sprint") and not attacking and not _blocking \
+		and not charging and not reloading
 	# Lock-on: while a target is held, face it (AIM mode) so WASD strafes around it; else free movement
 	# facing. Validated here (clears when the target dies/leaves range).
 	var locked: bool = _update_lock_target()
@@ -1824,6 +1832,22 @@ func consume_aim_dry_fire() -> bool:
 	return r != null and r.consume_dry_fire()
 
 
+## Widowmaker fuse: remaining fraction 1→0 for the crosshair's red reversed donut (0 when none armed).
+func aim_fuse_progress() -> float:
+	if not _crosshair_active():
+		return 0.0
+	var r: OverworldRanged = _active_ranged()
+	return r.fuse_progress() if r != null else 0.0
+
+
+## True while a hand-cannon fuse is burning down (gates the crosshair's red reversed donut). HUD polls this.
+func aim_fuse_active() -> bool:
+	if not _crosshair_active():
+		return false
+	var r: OverworldRanged = _active_ranged()
+	return r != null and r.is_fusing()
+
+
 ## The equipped-weapon / ammo readout for the HUD's bottom-left weapon bar (OverworldHUD polls this).
 ## Returns { name, offhand, is_ranged, loaded, capacity, reserve, reloading, ammo_name }. `name` is the
 ## primary held weapon (or "Unarmed"); `offhand` is a hand-spell in the other hand (else ""); the ranged
@@ -2386,6 +2410,13 @@ func _dismount() -> void:
 	player_model.position.y -= MOUNT_MODEL_LIFT
 	if is_instance_valid(horse) and horse.has_method("on_dismounted"):
 		horse.on_dismounted()
+
+
+## Forces the player off the boat they're riding — called by a Boat when its hull is destroyed and starts
+## to sink, so the rider isn't force-seated to a foundering helm (they drop into the water and swim).
+func force_dismount_boat() -> void:
+	if _mounted_boat != null:
+		_dismount_boat()
 
 
 ## Registers / clears a rideable boat the player is standing next to. Called by Boat from its

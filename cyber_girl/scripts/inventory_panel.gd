@@ -1615,7 +1615,8 @@ func _on_buy_pressed() -> void:
 		return
 	var weapon_offer: Dictionary = _selected_shop_item.get("weapon_offer", {})
 	if weapon_offer.is_empty():
-		InventoryManager.add_item(item_id, 1)
+		# A plain row grants one item, or a whole `bundle_qty` stack (e.g. an ammo bundle) per purchase.
+		InventoryManager.add_item(item_id, maxi(1, int(_selected_shop_item.get("bundle_qty", 1))))
 	else:
 		_grant_weapon_offer(weapon_offer)
 

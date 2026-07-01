@@ -36,6 +36,7 @@ func create_instance(blueprint_id: StringName) -> StringName:
 		"loaded": [],
 		"reload_state": RELOAD_IDLE,
 		"reload_remaining": 0.0,
+		"primed": true,   # false after a misfire flashes the pan — the ball stays, the powder must be re-primed
 	}
 	WeaponBlueprintRegistry.register_instance(iid, blueprint_id)
 	return iid
@@ -105,6 +106,20 @@ func pop_round(iid: StringName) -> StringName:
 func clear_loaded(iid: StringName) -> void:
 	if _instances.has(iid):
 		_instances[iid]["loaded"] = []
+
+
+# ── Primed state (misfire re-prime — firearms keep their ball on a dry fire) ─────────────────────────
+
+## True when the chambered round is primed and ready to fire. False after a misfire flashed the pan: the
+## ball is still in the barrel (never popped), but the powder must be re-primed (a reload that consumes no
+## new ammo) before it will fire again. Defaults true (covers legacy saves + unloaded guns).
+func is_primed(iid: StringName) -> bool:
+	return bool(_instances.get(iid, {}).get("primed", true))
+
+
+func set_primed(iid: StringName, value: bool) -> void:
+	if _instances.has(iid):
+		_instances[iid]["primed"] = value
 
 
 ## Begins a reload timer of `seconds` on an instance.
