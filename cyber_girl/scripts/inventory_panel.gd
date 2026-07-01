@@ -27,12 +27,18 @@ const WCLASS_MELEE: int = -3
 const WCLASS_RANGED: int = -4
 const WCLASS_SPELL: int = -5
 
-## Maps a sub-class sentinel to its ItemDatabase.WeaponClass value.
-const WCLASS_SENTINELS: Dictionary = {
-	WCLASS_MELEE: ItemDatabase.WeaponClass.MELEE,
-	WCLASS_RANGED: ItemDatabase.WeaponClass.RANGED,
-	WCLASS_SPELL: ItemDatabase.WeaponClass.SPELL,
-}
+## The ItemDatabase.WeaponClass a sub-class sentinel filters to, or WeaponClass.NONE when `cat` isn't a
+## weapon sub-class sentinel. (A function, not a const dict, so it doesn't reference another class's enum
+## at parse time.)
+func _weapon_class_for_filter(cat: int) -> int:
+	match cat:
+		WCLASS_MELEE:
+			return ItemDatabase.WeaponClass.MELEE
+		WCLASS_RANGED:
+			return ItemDatabase.WeaponClass.RANGED
+		WCLASS_SPELL:
+			return ItemDatabase.WeaponClass.SPELL
+	return ItemDatabase.WeaponClass.NONE
 
 var back_callback: Callable
 
@@ -654,9 +660,9 @@ func _refresh_list() -> void:
 		_refresh_spell_list()
 		return
 	var items: Array[Dictionary]
-	if WCLASS_SENTINELS.has(_current_category):
+	if _current_category == WCLASS_MELEE or _current_category == WCLASS_RANGED or _current_category == WCLASS_SPELL:
 		# Weapon sub-class tab: start from all WEAPON items, then keep the matching sub-class.
-		var wclass: int = WCLASS_SENTINELS[_current_category]
+		var wclass: int = _weapon_class_for_filter(_current_category)
 		items = InventoryManager.get_items_filtered(ItemDatabase.Category.WEAPON, _current_sort, _sort_ascending)
 		items = items.filter(func(item: Dictionary) -> bool:
 			return int(item.get("weapon_class", ItemDatabase.WeaponClass.NONE)) == wclass
