@@ -169,6 +169,12 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		push_warning("ModLoader: Skipping '%s' — invalid mod.json" % folder_name)
 		return
 
+	# Reject clearly-malformed manifests (missing required identity fields) and warn on suspicious ones
+	# (unknown top-level keys / unknown game targets) before any content is loaded.
+	if not _validate_manifest(manifest, folder_name):
+		mod_error.emit(folder_name, "Invalid manifest")
+		return
+
 	var mod_id: String = manifest.get("mod_id", folder_name)
 
 	# Load cards
@@ -262,6 +268,42 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 
 	# Load mod hook if present — runs after primary content is confirmed valid.
 	_load_mod_hook(mod_path, mod_id)
+
+# ---------------------------------------------------------------------------
+# Manifest validation
+# ---------------------------------------------------------------------------
+
+## Known top-level mod.json keys (everything _load_mod reads). Unknown keys are warned about but ignored.
+const KNOWN_MANIFEST_KEYS := ["mod_id", "name", "author", "version", "games"]
+
+## Known mini-game ids a pack may target in its "games" list (mirrors the registered plugin GAME_ IDs).
+## Unknown values are warned about but tolerated (empty/absent games = applies to all games).
+const KNOWN_GAME_IDS := ["icons_and_minions", "icons_td", "empire_icon", "icon_brawl", "icon_arena"]
+
+## Light pre-load validation of a parsed mod.json. Requires the identity fields (mod_id, name, version)
+## to be present and non-empty — returns false to SKIP a mod whose manifest is clearly malformed. Unknown
+## top-level keys and unknown "games" values only warn (returns true) so the mod still loads. Does not
+## touch how a valid manifest is interpreted — the defaults in _load_mod still apply to optional fields.
+func _validate_manifest(data: Dictionary, folder_name: String) -> bool:
+	for key: String in ["mod_id", "name", "version"]:
+		var value: Variant = data.get(key, "")
+		if not (value is String) or String(value).strip_edges() == "":
+			push_warning("ModLoader: Skipping '%s' — mod.json missing required '%s'" % [folder_name, key])
+			return false
+
+	for key: Variant in data.keys():
+		if not KNOWN_MANIFEST_KEYS.has(String(key)):
+			push_warning("ModLoader: Unknown mod.json key '%s' in mod '%s' (ignored)" % [String(key), folder_name])
+
+	var games: Variant = data.get("games", [])
+	if games is Array:
+		for g: Variant in games:
+			if not KNOWN_GAME_IDS.has(String(g)):
+				push_warning("ModLoader: Unknown game target '%s' in mod '%s'" % [String(g), folder_name])
+	elif data.has("games"):
+		push_warning("ModLoader: mod.json 'games' should be an array in mod '%s'" % folder_name)
+
+	return true
 
 # ---------------------------------------------------------------------------
 # Hook loading

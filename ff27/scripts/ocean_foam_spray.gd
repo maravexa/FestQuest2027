@@ -27,7 +27,7 @@ var _gate_accum: float = 0.0
 
 
 func _ready() -> void:
-	add_to_group(ProfilerGroups.PROPS)
+	add_to_group(ProfilerGroups.PARTICLES)
 	_particles = _build_particles()
 	add_child(_particles)
 	if not VideoSettings.changed.is_connected(_on_video_setting_changed):

@@ -480,6 +480,7 @@ static func _place_torch_light(root: Node3D, at: Vector3, yaw: float) -> void:
 	light.omni_range = TILE * 2.2
 	light.omni_attenuation = 1.5
 	light.shadow_enabled = false   # Compatibility budget — no per-light shadows.
+	light.add_to_group(ProfilerGroups.LIGHTS)
 	# Cull distant lights so a big dungeon doesn't pay for off-screen omnis.
 	light.distance_fade_enabled = true
 	light.distance_fade_begin = TILE * 8.0

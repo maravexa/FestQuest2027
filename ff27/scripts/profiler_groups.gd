@@ -14,6 +14,8 @@ const PROPS: StringName = &"profiler_props"
 const NPCS: StringName = &"profiler_npcs"
 const TERRAIN: StringName = &"profiler_terrain"
 const BUILDINGS: StringName = &"profiler_buildings"
+const PARTICLES: StringName = &"profiler_particles"
+const LIGHTS: StringName = &"profiler_lights"
 
 
 ## The hideable categories the Performance panel measures, in display order. Each entry
@@ -26,4 +28,6 @@ static func categories() -> Array[Dictionary]:
 		{"label": "Buildings & Terminals", "group": BUILDINGS},
 		{"label": "NPCs", "group": NPCS},
 		{"label": "Terrain", "group": TERRAIN},
+		{"label": "Particles", "group": PARTICLES},
+		{"label": "Lights", "group": LIGHTS},
 	]

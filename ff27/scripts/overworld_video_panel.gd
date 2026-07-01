@@ -18,6 +18,11 @@ var _rows: Dictionary = {}
 
 var _status_label: Label = null
 
+## The master Quality preset value button (Low / Medium / High / Custom). Reflects
+## VideoSettings.current_preset(); any individual-knob change can flip it to "Custom", so it is
+## refreshed on every `changed` signal (not just its own key).
+var _preset_button: Button = null
+
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -65,6 +70,10 @@ func _build_ui() -> void:
 	hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 	vbox.add_child(hint)
 
+	# Master quality preset selector: one Low / Medium / High choice that drives every effect knob
+	# below. Sits above the individual rows; shows "Custom" once a power user tweaks any single row.
+	vbox.add_child(_build_preset_row())
+
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 420)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -103,6 +112,45 @@ func _build_ui() -> void:
 	MenuStyle.style_back_button(back_btn)
 	back_btn.pressed.connect(_emit_back)
 	footer.add_child(back_btn)
+
+## Builds the master Quality preset row: a "Quality Preset" label on the left and a value button on
+## the right that cycles Low → Medium → High (wrapping) via VideoSettings.apply_preset(), and shows
+## "Custom" whenever the live knobs match no preset. Mirrors _build_row's shape so it reads the same.
+func _build_preset_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var name_label := Label.new()
+	name_label.text = "Quality Preset"
+	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+
+	_preset_button = Button.new()
+	_preset_button.text = _preset_display()
+	_preset_button.clip_text = true
+	MenuStyle.style_menu_button(_preset_button, 15, 190, 38)
+	_preset_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_preset_button.pressed.connect(_on_preset_pressed)
+	row.add_child(_preset_button)
+
+	return row
+
+## The current-value text for the preset button: the matched tier's label, or "Custom" when the
+## individual knobs diverge from every preset (VideoSettings.current_preset() == -1).
+func _preset_display() -> String:
+	var p: int = VideoSettings.current_preset()
+	if p < 0:
+		return "Custom"
+	return VideoSettings.QUALITY_PRESET_LABELS[p]
+
+## Advances the preset one step (Low → Medium → High, wrapping); from "Custom" it snaps to Low. Each
+## apply_preset() write fans out through VideoSettings.changed, refreshing every affected row.
+func _on_preset_pressed() -> void:
+	var p: int = VideoSettings.current_preset()
+	var next: int = 0 if p < 0 else (p + 1) % VideoSettings.QUALITY_PRESET_LABELS.size()
+	VideoSettings.apply_preset(next)
 
 ## Builds a single settings row: the setting label on the left, the current-value button on the right.
 func _build_row(key: StringName) -> HBoxContainer:
@@ -146,10 +194,17 @@ func _on_setting_changed(key: StringName) -> void:
 		return
 	if _rows.has(key):
 		(_rows[key] as Button).text = VideoSettings.display_value(key)
+	# Any single-knob change can flip the master preset to "Custom" (or onto a tier), so refresh it too.
+	_refresh_preset()
 
 func _refresh_all() -> void:
 	for key: StringName in _rows:
 		(_rows[key] as Button).text = VideoSettings.display_value(key)
+	_refresh_preset()
+
+func _refresh_preset() -> void:
+	if _preset_button != null:
+		_preset_button.text = _preset_display()
 
 func _on_reset_all() -> void:
 	VideoSettings.reset_all()

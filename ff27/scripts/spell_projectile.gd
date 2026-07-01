@@ -74,6 +74,7 @@ func setup(origin: Vector3, dir: Vector3, diameter: float, damage: int, caster: 
 	light.light_energy = 1.6
 	light.omni_range = maxf(diameter * 4.0, 2.0)
 	light.shadow_enabled = false
+	light.add_to_group(ProfilerGroups.LIGHTS)
 	add_child(light)
 
 	var col_shape: CollisionShape3D = CollisionShape3D.new()

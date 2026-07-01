@@ -193,6 +193,7 @@ func _spawn_orb() -> void:
 	light.light_energy = 1.6
 	light.omni_range = 2.5
 	light.shadow_enabled = false
+	light.add_to_group(ProfilerGroups.LIGHTS)
 	_orb.add_child(light)
 
 
