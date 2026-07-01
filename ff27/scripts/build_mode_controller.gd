@@ -128,7 +128,6 @@ const LAYOUT_PATH_TEMPLATE: String = "user://build_mode_layout_%s.json"
 ## The authored, committable layout (per map). When running from the Godot editor "Save to
 ## Core" writes this .tres so placements become shipped content; at runtime it is
 ## the baseline that loads on startup (overridden by the player's user:// layout).
-const LAYOUT_RES_DIR: String = "res://ff27/data/"
 const LAYOUT_RES_PATH_TEMPLATE: String = "res://ff27/data/build_layout_%s.tres"
 ## Meta key stamped on every placed object so the layout can be serialised and so
 ## the ghost (which carries no such stamp) is never mistaken for a placement.
@@ -1931,7 +1930,7 @@ func _build_thumbnails() -> void:
 		light.rotation_degrees = Vector3(-45.0, -40.0, 0.0)
 		sub.add_child(light)
 
-		var inst: Node3D = _make_thumbnail_subject(entry)
+		var inst: Node3D = BuildThumbnailFactory.build_subject(entry)
 		sub.add_child(inst)
 
 		var cam := Camera3D.new()
@@ -1939,236 +1938,6 @@ func _build_thumbnails() -> void:
 		_frame_camera(cam, inst, float(entry.scale))
 
 		_thumb_textures.append(sub.get_texture())
-
-
-## Builds the 3D subject rendered into a palette thumbnail. Props load their scene;
-## the terrain-sculpt tool has no scene, so it shows a simple sphere icon.
-func _make_thumbnail_subject(entry: Dictionary) -> Node3D:
-	if entry.get("tool", &"") == SCULPT_TOOL_ID:
-		var icon := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.5
-		sphere.height = 1.0
-		sphere.radial_segments = 8
-		sphere.rings = 4
-		icon.mesh = sphere
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.45, 0.78, 1.0)
-		icon.material_override = mat
-		return icon
-
-	# The Plane Normalizer shows a flat square slab — its leveling footprint.
-	if entry.get("tool", &"") == FLATTEN_TOOL_ID:
-		var slab := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(1.0, 0.16, 1.0)
-		slab.mesh = box
-		var slab_mat := StandardMaterial3D.new()
-		slab_mat.albedo_color = Color(0.55, 0.85, 0.6)
-		slab.material_override = slab_mat
-		return slab
-
-	# The smoothing brush shows a low rounded mound — a softened hill.
-	if entry.get("tool", &"") == SMOOTH_TOOL_ID:
-		var mound := MeshInstance3D.new()
-		var dome := SphereMesh.new()
-		dome.radius = 0.6
-		dome.height = 0.6
-		dome.radial_segments = 8
-		dome.rings = 4
-		mound.mesh = dome
-		var mound_mat := StandardMaterial3D.new()
-		mound_mat.albedo_color = Color(0.55, 0.75, 0.85)
-		mound.material_override = mound_mat
-		return mound
-
-	# The eyedropper shows a tilted pipette: a slim shaft with a darker tip.
-	if entry.get("tool", &"") == EYEDROPPER_TOOL_ID:
-		var dropper := Node3D.new()
-		var shaft := MeshInstance3D.new()
-		var shaft_box := BoxMesh.new()
-		shaft_box.size = Vector3(0.18, 1.2, 0.18)
-		shaft.mesh = shaft_box
-		var shaft_mat := StandardMaterial3D.new()
-		shaft_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		shaft_mat.albedo_color = Color(0.8, 0.82, 0.88)
-		shaft.material_override = shaft_mat
-		shaft.rotation_degrees = Vector3(0.0, 0.0, 30.0)
-		dropper.add_child(shaft)
-		var tip := MeshInstance3D.new()
-		var tip_box := BoxMesh.new()
-		tip_box.size = Vector3(0.16, 0.3, 0.16)
-		tip.mesh = tip_box
-		var tip_mat := StandardMaterial3D.new()
-		tip_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		tip_mat.albedo_color = Color(0.25, 0.55, 0.95)
-		tip.material_override = tip_mat
-		tip.position = Vector3(0.36, -0.62, 0.0)
-		tip.rotation_degrees = Vector3(0.0, 0.0, 30.0)
-		dropper.add_child(tip)
-		return dropper
-
-	# The delete tool shows a red X built from two crossed bars.
-	if entry.get("tool", &"") == DELETE_TOOL_ID:
-		return _make_x_icon()
-
-	# Harvest tools show a tool icon: an axe for wood, a pickaxe for stone.
-	if entry.get("tool", &"") == HARVEST_TOOL_ID:
-		return _make_harvest_icon(StringName(entry.get("harvest", &"")))
-
-	# A paint swatch shows a flat tile in its ground colour — an unmistakable colour chip.
-	if entry.get("tool", &"") == PAINT_TOOL_ID:
-		var swatch := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(1.0, 0.16, 1.0)
-		swatch.mesh = box
-		var swatch_mat := StandardMaterial3D.new()
-		swatch_mat.albedo_color = entry.get("paint_color", Color.WHITE)
-		swatch.material_override = swatch_mat
-		return swatch
-
-	# A vegetation brush shows a flat tile: green for planting, red for clearing.
-	if entry.get("tool", &"") == VEGETATION_TOOL_ID:
-		var veg_tile := MeshInstance3D.new()
-		var veg_box := BoxMesh.new()
-		veg_box.size = Vector3(1.0, 0.16, 1.0)
-		veg_tile.mesh = veg_box
-		var veg_mat := StandardMaterial3D.new()
-		veg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		veg_mat.albedo_color = Color(0.2, 0.8, 0.3) if float(entry.get("veg_value", 1.0)) >= 0.5 else Color(0.8, 0.3, 0.25)
-		veg_tile.material_override = veg_mat
-		return veg_tile
-
-	# A zone brush shows a flat tile: violet for painting a territory (the live colour
-	# tracks the Zone tab's selection at brush time), red for clearing back to the grid.
-	if entry.get("tool", &"") == ZONE_TOOL_ID:
-		var zone_tile := MeshInstance3D.new()
-		var zone_box := BoxMesh.new()
-		zone_box.size = Vector3(1.0, 0.16, 1.0)
-		zone_tile.mesh = zone_box
-		var zone_mat := StandardMaterial3D.new()
-		zone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		zone_mat.albedo_color = Color(0.55, 0.4, 0.85) if not bool(entry.get("zone_clear", false)) else Color(0.8, 0.3, 0.25)
-		zone_tile.material_override = zone_mat
-		return zone_tile
-
-	# A path brush shows a flat tile: tan for painting a path, red for clearing.
-	if entry.get("tool", &"") == PATH_TOOL_ID:
-		var path_tile := MeshInstance3D.new()
-		var path_box := BoxMesh.new()
-		path_box.size = Vector3(1.0, 0.16, 1.0)
-		path_tile.mesh = path_box
-		var path_mat := StandardMaterial3D.new()
-		path_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		path_mat.albedo_color = Color(0.82, 0.66, 0.38) if float(entry.get("path_value", 1.0)) >= 0.5 else Color(0.8, 0.3, 0.25)
-		path_tile.material_override = path_mat
-		return path_tile
-
-	var inst: Node3D = (load(entry.scene) as PackedScene).instantiate() as Node3D
-	# Strip scripts before entering the tree so a scripted asset (the chest, or an
-	# NPC) doesn't run its _ready and register itself off-screen in this viewport.
-	inst.set_script(null)
-	# Rocks preview with their real faceted mesh (and mineral tint), aquatic plants with their
-	# blades, and GLB-backed assets with their art model — so thumbnails match the placed look.
-	RockMeshBuilder.dress(inst, entry)
-	AquaticMeshBuilder.dress(inst, entry)
-	ModelMeshBuilder.dress(inst, entry)
-	# Palms preview with their procedural trunk + frond head at adult size (no-op without the flag).
-	PalmMeshBuilder.dress(inst, entry)
-	if bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false)):
-		PalmMeshBuilder.apply_growth(inst, SceneAssetRegistry.GROWTH_UNITS_MAX)
-	inst.scale = Vector3.ONE * float(entry.scale)
-	# NPCs are tinted at runtime by their (now-stripped) script, so paint the
-	# thumbnail body in its guild colour here instead, to keep the cells distinct.
-	if entry.get("category", &"") == NPC_CATEGORY:
-		_tint_npc_thumbnail(inst, entry.guild)
-	return inst
-
-
-## Paints an NPC thumbnail body in its guild colour. The script that would normally
-## do this (NPCInteractable._setup_guild_appearance) is stripped for thumbnails, so we
-## apply a simple flat material to the body parts and an emissive cap to the indicator.
-func _tint_npc_thumbnail(root: Node3D, guild: int) -> void:
-	var guild_color: Color = ZoneData.GUILD_COLORS.get(guild, Color.WHITE)
-	var mesh_root: Node3D = root.get_node_or_null("MeshRoot")
-	if mesh_root:
-		var body_mat := StandardMaterial3D.new()
-		body_mat.albedo_color = guild_color.lerp(Color(0.5, 0.5, 0.5), 0.4)
-		for child_name: String in ["Body", "Head", "NoseIndicator", "LeftArm", "RightArm"]:
-			var part: MeshInstance3D = mesh_root.get_node_or_null(child_name)
-			if part:
-				part.material_override = body_mat
-	var indicator: MeshInstance3D = root.get_node_or_null("GuildIndicator")
-	if indicator:
-		var cap_mat := StandardMaterial3D.new()
-		cap_mat.albedo_color = guild_color
-		cap_mat.emission_enabled = true
-		cap_mat.emission = guild_color
-		cap_mat.emission_energy_multiplier = 2.0
-		indicator.material_override = cap_mat
-
-
-## Builds the red "X" thumbnail subject for the delete tool: two crossed bars facing
-## the framing camera, so the palette cell reads as an unmistakable delete affordance.
-func _make_x_icon() -> Node3D:
-	var root := Node3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.95, 0.25, 0.25)
-	for angle: float in [45.0, -45.0]:
-		var bar := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(1.3, 0.28, 0.28)
-		bar.mesh = box
-		bar.material_override = mat
-		bar.rotation_degrees = Vector3(0.0, 0.0, angle)
-		root.add_child(bar)
-	return root
-
-
-## Builds a simple tool thumbnail for a harvest tool: a wooden handle plus a grey head —
-## a single angled blade for the axe (wood), or a double-pointed pick for the pickaxe
-## (stone). Both read clearly enough in the small palette cell to tell them apart.
-func _make_harvest_icon(kind: StringName) -> Node3D:
-	var root := Node3D.new()
-
-	var wood_mat := StandardMaterial3D.new()
-	wood_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wood_mat.albedo_color = Color(0.5, 0.33, 0.18)
-	var metal_mat := StandardMaterial3D.new()
-	metal_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	metal_mat.albedo_color = Color(0.7, 0.72, 0.75)
-
-	# Shared handle: a slim vertical shaft.
-	var handle := MeshInstance3D.new()
-	var handle_box := BoxMesh.new()
-	handle_box.size = Vector3(0.14, 1.4, 0.14)
-	handle.mesh = handle_box
-	handle.material_override = wood_mat
-	root.add_child(handle)
-
-	if kind == SceneAssetRegistry.HARVEST_STONE:
-		# Pickaxe: a long thin head across the top of the handle, tilted like a pick.
-		var head := MeshInstance3D.new()
-		var head_box := BoxMesh.new()
-		head_box.size = Vector3(1.1, 0.16, 0.16)
-		head.mesh = head_box
-		head.material_override = metal_mat
-		head.position = Vector3(0.0, 0.62, 0.0)
-		head.rotation_degrees = Vector3(0.0, 0.0, 18.0)
-		root.add_child(head)
-	else:
-		# Axe: a single blade offset to one side of the handle's top.
-		var blade := MeshInstance3D.new()
-		var blade_box := BoxMesh.new()
-		blade_box.size = Vector3(0.5, 0.5, 0.12)
-		blade.mesh = blade_box
-		blade.material_override = metal_mat
-		blade.position = Vector3(0.32, 0.55, 0.0)
-		blade.rotation_degrees = Vector3(0.0, 0.0, -12.0)
-		root.add_child(blade)
-
-	return root
 
 
 ## Positions an orthographic camera to neatly frame `inst` from a 3/4 angle.
@@ -3159,8 +2928,8 @@ func _save_to_core() -> bool:
 		return false
 	var placements: Array = _collect_placements()
 	if _is_editor():
-		return _save_layout_resource(placements)
-	return _save_layout_json(placements)
+		return BuildLayoutSerializer.save_resource(placements, _terrain, _deleted_world_ids, _layout_res_path())
+	return BuildLayoutSerializer.save_json(placements, _terrain, _deleted_world_ids, _layout_json_path())
 
 
 ## Gathers every hand-placed object as {id: StringName, position: Vector3,
@@ -3382,163 +3151,6 @@ func _next_structure_id() -> StringName:
 	return StringName("structure_%d" % n)
 
 
-## The set of removed WorldBuilder-scenery ids as a PackedInt32Array, for the .tres path.
-func _deleted_world_ids_array() -> PackedInt32Array:
-	var ids := PackedInt32Array()
-	for id: int in _deleted_world_ids:
-		ids.append(id)
-	return ids
-
-
-## Editor path — builds a BuildLayout resource and saves it as a .tres that can be
-## committed so the placements ship with the game.
-func _save_layout_resource(placements: Array) -> bool:
-	if not DirAccess.dir_exists_absolute(LAYOUT_RES_DIR):
-		DirAccess.make_dir_recursive_absolute(LAYOUT_RES_DIR)
-
-	var layout: BuildLayout = BuildLayout.new()
-	for p: Dictionary in placements:
-		var entry: BuildPlacement = BuildPlacement.new()
-		entry.asset_id = p.id
-		entry.position = p.position
-		entry.rotation = p.rotation
-		entry.scale_mult = float(p.get("scale", 1.0))
-		entry.extra = p.get("extra", {})
-		layout.placements.append(entry)
-
-	# Capture any terrain the sculpt tool has deformed so it ships with the layout.
-	if _terrain and _terrain.has_sculpt_edits():
-		layout.terrain_offsets = _terrain.get_height_offsets()
-		layout.terrain_resolution = _terrain.get_sculpt_resolution()
-
-	# Capture any ground the paint tool has recoloured so it ships with the layout.
-	if _terrain and _terrain.has_paint_edits():
-		layout.terrain_paint_colors = _terrain.get_vertex_colors()
-		layout.terrain_paint_resolution = _terrain.get_sculpt_resolution()
-
-	# Capture any vegetation mask the Vegetation painter has edited so it ships with the layout.
-	if _terrain and _terrain.has_vegetation_edits():
-		layout.vegetation_mask = _terrain.get_vegetation_mask()
-		layout.vegetation_resolution = _terrain.get_sculpt_resolution()
-
-	# Capture any path mask the Path painter has edited so it ships with the layout.
-	if _terrain and _terrain.has_path_edits():
-		layout.path_mask = _terrain.get_path_mask()
-		layout.path_resolution = _terrain.get_sculpt_resolution()
-
-	# Capture any painted territory borders (Zone painter) so they ship with the layout.
-	if _terrain and _terrain.has_territory_edits():
-		layout.territory_mask = _terrain.get_territory_mask()
-		layout.territory_resolution = _terrain.get_sculpt_resolution()
-
-	# Capture any zone-profile edits (Zone tab) so they ship with the layout.
-	layout.zone_profiles = ZoneProfiles.get_runtime_if_edited()
-
-	# Capture Delete-tool removals of WorldBuilder scenery so they ship with the layout.
-	layout.deleted_world_ids = _deleted_world_ids_array()
-
-	var err: int = ResourceSaver.save(layout, _layout_res_path())
-	if err != OK:
-		push_warning("BuildModeController: could not save layout resource (%s)" % error_string(err))
-		return false
-	return true
-
-
-## Runtime path — writes the player's layout to user:// as JSON.
-func _save_layout_json(placements: Array) -> bool:
-	var arr: Array = []
-	for p: Dictionary in placements:
-		var pos: Vector3 = p.position
-		var rot: Vector3 = p.rotation
-		arr.append({
-			"id": String(p.id),
-			"position": {"x": pos.x, "y": pos.y, "z": pos.z},
-			"rotation": {"x": rot.x, "y": rot.y, "z": rot.z},
-			"scale": float(p.get("scale", 1.0)),
-			"extra": p.get("extra", {}),
-		})
-
-	var data: Dictionary = {"placements": arr}
-
-	# Persist sculpted terrain as a flat array of per-vertex height offsets.
-	if _terrain and _terrain.has_sculpt_edits():
-		var offsets: PackedFloat32Array = _terrain.get_height_offsets()
-		var off_arr: Array = []
-		for v: float in offsets:
-			off_arr.append(v)
-		data["terrain"] = {
-			"resolution": _terrain.get_sculpt_resolution(),
-			"offsets": off_arr,
-		}
-
-	# Persist painted terrain as a flat r,g,b triple per vertex (alpha is always 1).
-	if _terrain and _terrain.has_paint_edits():
-		var colors: PackedColorArray = _terrain.get_vertex_colors()
-		var col_arr: Array = []
-		for c: Color in colors:
-			col_arr.append(c.r)
-			col_arr.append(c.g)
-			col_arr.append(c.b)
-		data["terrain_paint"] = {
-			"resolution": _terrain.get_sculpt_resolution(),
-			"colors": col_arr,
-		}
-
-	# Persist the vegetation mask as a flat array of per-vertex coverage values.
-	if _terrain and _terrain.has_vegetation_edits():
-		var mask: PackedFloat32Array = _terrain.get_vegetation_mask()
-		var mask_arr: Array = []
-		for v: float in mask:
-			mask_arr.append(v)
-		data["vegetation"] = {
-			"resolution": _terrain.get_sculpt_resolution(),
-			"mask": mask_arr,
-		}
-
-	# Persist the path mask as a flat array of per-vertex coverage values.
-	if _terrain and _terrain.has_path_edits():
-		var path_mask_data: PackedFloat32Array = _terrain.get_path_mask()
-		var path_mask_arr: Array = []
-		for v: float in path_mask_data:
-			path_mask_arr.append(v)
-		data["path"] = {
-			"resolution": _terrain.get_sculpt_resolution(),
-			"mask": path_mask_arr,
-		}
-
-	# Persist the painted territory borders as a flat array of per-vertex territory ids.
-	if _terrain and _terrain.has_territory_edits():
-		var territory_mask_data: PackedInt32Array = _terrain.get_territory_mask()
-		var territory_arr: Array = []
-		for v: int in territory_mask_data:
-			territory_arr.append(v)
-		data["territory"] = {
-			"resolution": _terrain.get_sculpt_resolution(),
-			"mask": territory_arr,
-		}
-
-	# Persist any zone-profile edits (Zone tab) as a JSON-safe block.
-	var edited_profiles: Dictionary = ZoneProfiles.get_runtime_if_edited()
-	if not edited_profiles.is_empty():
-		data["zone_profiles"] = ZoneProfiles.serialize_json(edited_profiles)
-
-	# Persist Delete-tool removals of WorldBuilder scenery (build-order ids).
-	if not _deleted_world_ids.is_empty():
-		var del_arr: Array = []
-		for id: int in _deleted_world_ids:
-			del_arr.append(id)
-		data["deleted_world_objects"] = del_arr
-
-	var json_path: String = _layout_json_path()
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.WRITE)
-	if file == null:
-		push_warning("BuildModeController: could not write layout to " + json_path)
-		return false
-	file.store_string(JSON.stringify(data, "  "))
-	file.close()
-	return true
-
-
 ## Recreates saved objects at startup. From the editor the committed .tres is the
 ## authoritative source; at runtime the player's user:// layout (if any) overrides
 ## the authored .tres baseline. A procedural map with no saved layout yet falls back
@@ -3582,12 +3194,8 @@ func _reanchor_pinned_placements() -> void:
 ## Spawns the placements stored in the committed BuildLayout .tres. False when no layout
 ## file exists (or it fails to load), so the caller can fall back to a generated baseline.
 func _restore_from_resource() -> bool:
-	var res_path: String = _layout_res_path()
-	if not ResourceLoader.exists(res_path):
-		return false
-	var layout: BuildLayout = load(res_path) as BuildLayout
+	var layout: BuildLayout = BuildLayoutSerializer.load_resource(_layout_res_path())
 	if layout == null:
-		push_warning("BuildModeController: could not load layout " + res_path)
 		return false
 	_apply_layout(layout)
 	return true
@@ -3629,34 +3237,18 @@ func _apply_layout(layout: BuildLayout, anchor_placements: bool = false) -> void
 ## Spawns the placements stored in the player's user:// JSON layout. False when the file
 ## is missing or unreadable, so the caller can fall back to a generated baseline.
 func _restore_from_json() -> bool:
-	var json_path: String = _layout_json_path()
-	var file: FileAccess = FileAccess.open(json_path, FileAccess.READ)
-	if file == null:
-		return false
-	var text: String = file.get_as_text()
-	file.close()
-
-	var json: JSON = JSON.new()
-	if json.parse(text) != OK:
-		push_warning("BuildModeController: could not parse layout " + json_path)
-		return false
-	var data: Variant = json.data
-	if not (data is Dictionary) or not ("placements" in data):
+	var data: Dictionary = BuildLayoutSerializer.load_json(_layout_json_path())
+	if data.is_empty():
 		return false
 
-	for entry: Variant in data.placements:
-		if not (entry is Dictionary):
-			continue
-		var pos: Dictionary = entry.get("position", {})
-		var rot: Dictionary = entry.get("rotation", {})
-		var extra_v: Variant = entry.get("extra", {})
+	for record: Dictionary in BuildLayoutSerializer.records_from_json(data):
 		_spawn_restored(
-			StringName(entry.get("id", "")),
-			Vector3(pos.get("x", 0.0), pos.get("y", 0.0), pos.get("z", 0.0)),
-			Vector3(rot.get("x", 0.0), rot.get("y", 0.0), rot.get("z", 0.0)),
-			float(entry.get("scale", 1.0)),
+			record.id,
+			record.position,
+			record.rotation,
+			record.scale,
 			false,
-			extra_v if extra_v is Dictionary else {},
+			record.extra,
 		)
 
 	if _terrain and ("terrain" in data) and (data.terrain is Dictionary):
