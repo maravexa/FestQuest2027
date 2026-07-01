@@ -2,11 +2,10 @@
 ##
 ## A Node owned by the match controller, given the pawn + camera rig. It drives the pawn's shared
 ## CharacterMotor each physics frame (move dir from the aim yaw + the held sprint/crouch intents + a
-## jump edge) and feeds mouse-look to the camera rig. Controls (remapped per the Icon Arena brief):
-##   LEFT-CLICK   → SHOOT (hold to auto-fire the primary)
-##   RIGHT-CLICK  → ZOOM (aim-down-sights), OR off-hand fire while DUAL-WIELDING (the sidearm)
+## jump edge) and feeds mouse-look to the camera rig. Controls (old-school arena redesign — no reload):
+##   LEFT-CLICK   → SHOOT (hold to auto-fire the active weapon at its fire rate until its ammo runs dry)
 ##   MOUSE        → look (yaw + pitch; pitch is non-inverted — mouse up looks up)
-##   R            → reload (discards the partial clip)        Q → swap to the back-holstered weapon
+##   Q            → swap the ACTIVE slot (attack ⇄ defense ability weapon)
 ##   SPRINT/CROUCH/JUMP/MOVE → the SHARED project actions (sprint, crouch, jump, move_*), so the
 ##                  keybinds match the overworld by default (Shift / Ctrl / Space / WASD) and rebinding
 ##                  them in the overworld Controls panel rebinds them here too. Dodge-roll on `dodge_roll`.
@@ -22,12 +21,8 @@ var rig: IATPSCameraRig = null
 
 ## When false (paused / menu open) input is ignored and the mouse is released.
 var _active: bool = true
-## LEFT mouse held → auto-fire the primary weapon each frame (gated by the weapon's fire rate).
+## LEFT mouse held → auto-fire the active weapon each frame (gated by the weapon's fire rate + ammo).
 var _fire_held: bool = false
-## RIGHT mouse held WHILE dual-wielding → auto-fire the off-hand weapon.
-var _offhand_held: bool = false
-## RIGHT mouse held while NOT dual-wielding → aim-down-sights zoom.
-var _zoom_held: bool = false
 
 
 func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
@@ -35,7 +30,7 @@ func setup(pawn_ref: IAPawn, rig_ref: IATPSCameraRig) -> void:
 	rig = rig_ref
 
 
-## Enable/disable input. Disabling releases the mouse + drops held fire/zoom; enabling re-captures it.
+## Enable/disable input. Disabling releases the mouse + drops held fire; enabling re-captures it.
 func set_active(on: bool) -> void:
 	_active = on
 	if on:
@@ -43,9 +38,6 @@ func set_active(on: bool) -> void:
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_fire_held = false
-		_offhand_held = false
-		_zoom_held = false
-		_apply_zoom()
 
 
 # ---------------------------------------------------------------------------
@@ -67,44 +59,17 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_mouse_button(mb: InputEventMouseButton) -> void:
-	match mb.button_index:
-		MOUSE_BUTTON_LEFT:
-			# LEFT-CLICK = shoot (hold to keep firing).
-			_fire_held = mb.pressed
-		MOUSE_BUTTON_RIGHT:
-			# RIGHT-CLICK = off-hand fire while dual-wielding, otherwise aim-down-sights zoom.
-			if pawn.dual_wield:
-				_offhand_held = mb.pressed
-				_zoom_held = false
-			else:
-				_zoom_held = mb.pressed and pawn.can_zoom()
-			_apply_zoom()
+	if mb.button_index == MOUSE_BUTTON_LEFT:
+		# LEFT-CLICK = shoot (hold to keep firing).
+		_fire_held = mb.pressed
 
 
 func _handle_key(key: InputEventKey) -> void:
 	if not key.pressed or key.echo:
 		return
-	match key.keycode:
-		KEY_R:
-			pawn.reload()
-		KEY_Q:
-			pawn.swap_weapon()
-			# A swap can change whether zoom / dual-wield apply; re-evaluate the held states.
-			if _zoom_held and not pawn.can_zoom():
-				_zoom_held = false
-			if _offhand_held and not pawn.dual_wield:
-				_offhand_held = false
-			_apply_zoom()
-
-
-## Push the current zoom state to the camera rig (the active weapon's zoom FOV, or hip when not zoomed).
-func _apply_zoom() -> void:
-	if rig == null:
-		return
-	if _zoom_held and pawn != null and pawn.can_zoom():
-		rig.set_zoom_fov(pawn.active_weapon.zoom_fov)
-	else:
-		rig.set_zoom_fov(0.0)
+	if key.keycode == KEY_Q:
+		# Q = swap the active ability-weapon slot (attack ⇄ defense).
+		pawn.swap_weapon()
 
 
 # ---------------------------------------------------------------------------
@@ -132,11 +97,9 @@ func _physics_process(delta: float) -> void:
 	var jump: bool = _jump_just_pressed()
 	pawn.step_locomotion(move_dir, sprint, crouch, jump, delta)
 
-	# Continuous fire while the buttons are held (each gated by its own cooldown in the pawn).
+	# Continuous fire while LEFT is held (gated by the active weapon's fire rate + ammo in the pawn).
 	if _fire_held:
 		pawn.fire()
-	if _offhand_held and pawn.dual_wield:
-		pawn.fire_offhand()
 
 
 ## Aim the pawn's shots at the world point under the centre crosshair. The rig raycasts from the CAMERA

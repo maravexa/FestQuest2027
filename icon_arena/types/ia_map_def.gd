@@ -36,8 +36,6 @@ extends Resource
 @export_group("Defaults")
 ## The mode id this map defaults to (matches IAModeRegistry mode ids).
 @export var default_mode: StringName = &"deathmatch"
-## The default active + holstered weapon ids for a fresh pawn on this map (IAWeaponLibrary ids).
-@export var default_loadout: Array[StringName] = []
 
 
 ## The player's spawn (first entry), or the origin when none are authored.

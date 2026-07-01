@@ -8,24 +8,26 @@
 ## Locomotion is delegated to the shared CharacterMotor (the SAME component the FF27 overworld player
 ## uses), in AIM facing mode: the body always turns to face the camera/aim yaw and strafes, with the
 ## overworld's sprint / crouch / jump / dodge-roll feel. The motor squashes the model on crouch and
-## drives the animator each frame; this pawn just hands it the per-frame move direction + intents from
-## the input component.
+## drives the animator each frame; this pawn just hands it the per-frame move direction + intents.
 ##
-## Two weapon slots: an ACTIVE weapon and a HOLSTERED weapon whose model is parented to a back
-## attachment Node3D (so the spare reads as slung across the operative's back). swap() exchanges them.
-## A dual_wield flag mirrors the active weapon into a second copy: the primary fires from the right
-## hand (fire), the off-hand from the left (fire_offhand), each with its own cooldown; zoom is
-## suppressed while dual-wielding. fire() is a hitscan that spends a round and reports the muzzle ray
-## (origin + aim direction) via `fired` — the world turns that into a tracer + damage trace.
+## WEAPONS — the old-school arena redesign: no clips, no reloading. Two slots hold ABILITY weapons
+## derived from the card's abilities (IAWeapon.from_card_ability): an ATTACK slot (the card's attack
+## ability) and a DEFENSE slot (its defense ability). One slot is ACTIVE (swap with Q); the active
+## weapon fires with LEFT-CLICK at its fire rate until the matching AMMO POOL runs dry. Ammo is held
+## per type (MELEE / RANGED / SPELL) on the pawn — a shotgun draws melee ammo, a rifle ranged, a sniper
+## spell. On death the pawn drops both abilities (red/blue orbs) + an ammo orb for the active type; a
+## picked-up orb replaces the walker's matching slot (equip_attack_weapon / equip_defense_weapon).
 class_name IAPawn
 extends CharacterBody3D
 
-## Emitted when this pawn fires (so the world/HUD can react). `origin`/`dir` are the hitscan ray;
-## `weapon` is the IAWeapon that fired.
+## Emitted for each pellet fired (so the world/HUD can react). `origin`/`dir` are the hitscan ray;
+## `weapon` is the IAWeapon that fired (a shotgun emits several in one trigger pull).
 signal fired(origin: Vector3, dir: Vector3, weapon: IAWeapon)
 
-## Movement speed floor + per-card-speed scale (card.speed → m/s), so a faster Icon runs faster. This
-## feeds the motor's base walk speed; sprint/crouch multipliers then layer on top in the motor.
+## Which slot is currently active (fired by LEFT-CLICK).
+enum Slot { ATTACK, DEFENSE }
+
+## Movement speed floor + per-card-speed scale (card.speed → m/s), so a faster Icon runs faster.
 const MOVE_SPEED_BASE: float = 5.0
 const MOVE_SPEED_PER_SPEED: float = 0.4
 
@@ -47,22 +49,27 @@ var deaths: int = 0
 var spawn_point: Vector3 = Vector3.ZERO
 
 # --- weapons ---
-## The currently-wielded weapon.
-var active_weapon: IAWeapon = null
-## The slung (back-holstered) weapon; its model lives on _back_attachment.
-var holstered_weapon: IAWeapon = null
-## When true the pawn carries two copies of the active weapon; zoom is suppressed (input enforces it too).
-var dual_wield: bool = false
+## The ATTACK-slot ability weapon (card attack ability) and DEFENSE-slot ability weapon (defense ability).
+var attack_weapon: IAWeapon = null
+var defense_weapon: IAWeapon = null
+## Which slot is active. The active weapon is whichever slot this points at (see the active_weapon getter).
+var active_slot: Slot = Slot.ATTACK
+## The currently-wielded weapon (read-only view over the active slot).
+var active_weapon: IAWeapon:
+	get:
+		return defense_weapon if active_slot == Slot.DEFENSE else attack_weapon
+
+# --- ammo (per type: MELEE / RANGED / SPELL) ---
+var _ammo: Dictionary = {}
 
 # --- runtime ---
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null    # null for primitive models — null-check every use
 var _motor: CharacterMotor = null         # shared locomotion core (AIM facing)
 var _back_attachment: Node3D = null       # holster anchor on the pawn's back
-var _holster_model: Node3D = null         # the slung weapon's placeholder model
-var _fire_cd: float = 0.0                  # seconds until the next primary shot is allowed
-var _offhand_cd: float = 0.0               # seconds until the next off-hand (dual-wield) shot is allowed
-var _aim_dir: Vector3 = Vector3.FORWARD    # world-space aim direction shots travel (set by input from the camera)
+var _holster_model: Node3D = null         # the slung (inactive-slot) weapon's placeholder model
+var _fire_cd: float = 0.0                  # seconds until the next shot is allowed
+var _aim_dir: Vector3 = Vector3.FORWARD    # world-space aim direction shots travel (set by input)
 var _alive: bool = true
 
 
@@ -71,7 +78,7 @@ var _alive: bool = true
 # ---------------------------------------------------------------------------
 
 ## Configure this pawn from an Icon card via the shared profile. Builds the body collider, the visual
-## (humanoid or primitive), the back-holster anchor, and the shared locomotion motor.
+## (humanoid or primitive), the back-holster anchor, the shared locomotion motor, and the ammo pools.
 func setup(card: CardDefinition) -> void:
 	definition = card
 	var profile: IconUnitProfile = IconUnitProfile.from_card(card)
@@ -86,6 +93,7 @@ func setup(card: CardDefinition) -> void:
 	_build_visual(card)
 	_build_back_attachment()
 	_build_motor()
+	_reset_ammo()
 
 
 func _build_collider() -> void:
@@ -115,8 +123,7 @@ func _build_back_attachment() -> void:
 
 
 ## Build the shared locomotion motor in AIM facing mode. The body is the facing node (it turns to the
-## aim yaw and strafes); the model is the crouch-squash node; the animator (null-safe) is driven by the
-## motor. Stamina hooks stay at their unlimited defaults — an arcade shooter never tires.
+## aim yaw and strafes); the model is the crouch-squash node; the animator (null-safe) is driven by it.
 func _build_motor() -> void:
 	_motor = CharacterMotor.new()
 	_motor.facing_mode = CharacterMotor.FacingMode.AIM
@@ -124,49 +131,60 @@ func _build_motor() -> void:
 	_motor.setup(self, self, _animator, _model)
 
 
+## Reset every ammo pool to its starting amount.
+func _reset_ammo() -> void:
+	_ammo.clear()
+	for atype: int in IAWeapon.ammo_types():
+		_ammo[atype] = IAWeapon.start_ammo(atype)
+
+
 # ---------------------------------------------------------------------------
 # Weapons
 # ---------------------------------------------------------------------------
 
-## Equip the active + holstered weapons (fresh instances). Rebuilds the back-holster model and clears
-## the dual-wield flag (re-set it via set_dual_wield after equipping a dual-wieldable active weapon).
-func equip(active: IAWeapon, holstered: IAWeapon) -> void:
-	active_weapon = active
-	holstered_weapon = holstered
-	if active_weapon != null:
-		active_weapon.ensure_loaded()
-	if holstered_weapon != null:
-		holstered_weapon.ensure_loaded()
-	# A dual-wieldable active weapon is carried in both hands (so RIGHT-CLICK fires the off-hand);
-	# a non-dual weapon keeps RIGHT-CLICK as aim-down-sights zoom.
-	set_dual_wield(true)
+## Derive both slots from this pawn's OWN card (attack ability → attack slot, defense ability → defense
+## slot) and make the attack slot active. Called at spawn — a pawn starts "as itself".
+func equip_from_card(card: CardDefinition) -> void:
+	attack_weapon = IAWeapon.from_card_ability(card, false)
+	defense_weapon = IAWeapon.from_card_ability(card, true)
+	active_slot = Slot.ATTACK
 	_refresh_holster_model()
 
 
-## Swap the active and holstered weapons (the spare comes off the back; the previous active goes onto it).
+## Replace the ATTACK slot with a picked-up ability weapon (from a red orb).
+func equip_attack_weapon(w: IAWeapon) -> void:
+	attack_weapon = w
+	_refresh_holster_model()
+
+
+## Replace the DEFENSE slot with a picked-up ability weapon (from a blue orb).
+func equip_defense_weapon(w: IAWeapon) -> void:
+	defense_weapon = w
+	_refresh_holster_model()
+
+
+## Swap which slot is active (ATTACK ⇄ DEFENSE). No-op if the other slot is empty.
 func swap_weapon() -> void:
-	if holstered_weapon == null:
+	if active_slot == Slot.ATTACK and defense_weapon == null:
 		return
-	var tmp: IAWeapon = active_weapon
-	active_weapon = holstered_weapon
-	holstered_weapon = tmp
-	# Re-evaluate dual-wield for the new active weapon (on for a dual-wieldable sidearm, off otherwise).
-	set_dual_wield(true)
+	if active_slot == Slot.DEFENSE and attack_weapon == null:
+		return
+	active_slot = Slot.DEFENSE if active_slot == Slot.ATTACK else Slot.ATTACK
 	_refresh_holster_model()
 
 
-## Toggle dual-wielding. Only valid when the active weapon is dual_wieldable; otherwise forced off.
-func set_dual_wield(on: bool) -> void:
-	dual_wield = on and active_weapon != null and active_weapon.dual_wieldable
+## The weapon slung on the back is whichever slot is NOT active.
+func _holstered_weapon() -> IAWeapon:
+	return attack_weapon if active_slot == Slot.DEFENSE else defense_weapon
 
 
-## (Re)build the placeholder model slung on the back attachment for the holstered weapon. A cheap low-poly
-## box stands in for the gun mesh (budget: one MeshInstance3D, explicit tessellation isn't needed for a box).
+## (Re)build the placeholder model slung on the back attachment for the holstered (inactive) weapon. A
+## cheap low-poly box stands in for the gun mesh (budget: one MeshInstance3D; a box needs no tessellation).
 func _refresh_holster_model() -> void:
 	if _holster_model != null and is_instance_valid(_holster_model):
 		_holster_model.queue_free()
 		_holster_model = null
-	if holstered_weapon == null or _back_attachment == null:
+	if _holstered_weapon() == null or _back_attachment == null:
 		return
 	var box := BoxMesh.new()
 	box.size = Vector3(0.12, 0.12, 0.7)
@@ -181,9 +199,23 @@ func _refresh_holster_model() -> void:
 	_back_attachment.add_child(_holster_model)
 
 
-## True if the active weapon can aim-down-sights right now (has a zoom FOV AND is not dual-wielded).
-func can_zoom() -> bool:
-	return active_weapon != null and active_weapon.can_zoom() and not dual_wield
+# ---------------------------------------------------------------------------
+# Ammo
+# ---------------------------------------------------------------------------
+
+## Rounds currently held for an ammo type (MELEE / RANGED / SPELL).
+func ammo_for(atype: int) -> int:
+	return int(_ammo.get(atype, 0))
+
+
+## Ammo held for the ACTIVE weapon's type (the HUD readout).
+func active_ammo() -> int:
+	return ammo_for(active_weapon.ammo_type) if active_weapon != null else 0
+
+
+## Add ammo to a type's pool (from an ammo orb).
+func add_ammo(atype: int, amount: int) -> void:
+	_ammo[atype] = ammo_for(atype) + maxi(amount, 0)
 
 
 # ---------------------------------------------------------------------------
@@ -221,8 +253,7 @@ func try_roll(dir: Vector3) -> bool:
 
 
 ## Tick a non-controlled pawn (the dummies have no input driver): a stationary motor step settles it on
-## the floor (so the animator sees it grounded) and plays the idle clip. A dead pawn just holds its
-## death pose.
+## the floor (so the animator sees it grounded) and plays the idle clip. A dead pawn holds its pose.
 func idle_tick(delta: float) -> void:
 	if _motor == null:
 		return
@@ -241,36 +272,22 @@ func set_model_visible(v: bool) -> void:
 # Firing (hitscan)
 # ---------------------------------------------------------------------------
 
-## True when the active weapon can fire the primary (a round is chambered and the cooldown has elapsed).
+## True when the active weapon can fire: alive, has a weapon, cooldown elapsed, and ammo in its pool.
 func can_fire() -> bool:
-	return _alive and active_weapon != null and active_weapon.can_fire() and _fire_cd <= 0.0
+	return _alive and active_weapon != null and _fire_cd <= 0.0 and active_ammo() > 0
 
 
-## Primary fire (right hand). Spends a round, plays the cast/attack clip, sets the fire-rate cooldown,
-## and emits `fired` with the muzzle ray. Returns true if a shot went out.
+## Fire the active weapon: spends ONE round of its ammo type, plays the cast/attack clip, sets the
+## fire-rate cooldown, and emits `fired` once per pellet (a shotgun sprays several). Returns true if a
+## shot went out.
 func fire() -> bool:
 	if not can_fire():
 		return false
-	if not active_weapon.consume_round():
-		return false
-	_fire_cd = 1.0 / maxf(active_weapon.fire_rate, 0.01)
+	var w: IAWeapon = active_weapon
+	_ammo[w.ammo_type] = ammo_for(w.ammo_type) - 1
+	_fire_cd = 1.0 / maxf(w.fire_rate, 0.01)
 	_play_fire_anim()
-	_emit_shot(1.0)
-	return true
-
-
-## Off-hand fire (left hand) — only while dual-wielding. Has its own cooldown so holding both buttons
-## doubles the volume of fire; shares the active weapon's ammo pool (bootstrap).
-func fire_offhand() -> bool:
-	if not _alive or active_weapon == null or not dual_wield:
-		return false
-	if _offhand_cd > 0.0 or not active_weapon.can_fire():
-		return false
-	if not active_weapon.consume_round():
-		return false
-	_offhand_cd = 1.0 / maxf(active_weapon.fire_rate, 0.01)
-	_play_fire_anim()
-	_emit_shot(-1.0)
+	_emit_shots(w)
 	return true
 
 
@@ -284,19 +301,28 @@ func _play_fire_anim() -> void:
 		_animator.request_action(HumanoidClipMap.ATTACK, 0.0)
 
 
-## Emit the hitscan ray for a shot. `side` (+1 right / -1 left) offsets the muzzle laterally so the two
-## dual-wielded guns read as separate barrels; the direction is the aim direction (camera forward).
-func _emit_shot(side: float) -> void:
-	var lateral: Vector3 = global_transform.basis.x * (0.3 * side)
-	var origin: Vector3 = global_position + Vector3(0.0, 1.5, 0.0) + lateral
-	fired.emit(origin, _aim_dir, active_weapon)
+## Emit the hitscan ray(s) for a shot from the muzzle: `pellets` rays, each jittered inside the spread
+## cone. A single-pellet weapon (rifle / sniper) fires straight down the aim direction.
+func _emit_shots(w: IAWeapon) -> void:
+	var origin: Vector3 = global_position + Vector3(0.0, 1.5, 0.0)
+	var pellets: int = maxi(w.pellets, 1)
+	for _i: int in pellets:
+		var dir: Vector3 = _aim_dir
+		if w.spread_deg > 0.0:
+			dir = _spread_dir(_aim_dir, w.spread_deg)
+		fired.emit(origin, dir, w)
 
 
-## Reload the active weapon (discards the partial clip — see IAWeapon.reload).
-func reload() -> bool:
-	if active_weapon == null:
-		return false
-	return active_weapon.reload()
+## A direction jittered within a cone of half-angle `deg` around `base` (shotgun spread).
+func _spread_dir(base: Vector3, deg: float) -> Vector3:
+	var t: Vector3 = base.normalized()
+	var up: Vector3 = Vector3.UP if absf(t.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
+	var right: Vector3 = up.cross(t).normalized()
+	var real_up: Vector3 = t.cross(right).normalized()
+	var rad: float = deg_to_rad(deg)
+	var a: float = tan(randf_range(-rad, rad))
+	var b: float = tan(randf_range(-rad, rad))
+	return (t + right * a + real_up * b).normalized()
 
 
 # ---------------------------------------------------------------------------
@@ -338,13 +364,11 @@ func respawn() -> void:
 	current_shield = max_shield
 	_alive = true
 	_fire_cd = 0.0
-	_offhand_cd = 0.0
 	velocity = Vector3.ZERO
 	global_position = spawn_point
+	_reset_ammo()
 	if _animator != null:
 		_animator.set_dead(false)
-	if active_weapon != null:
-		active_weapon.reload()
 
 
 # ---------------------------------------------------------------------------
@@ -354,5 +378,3 @@ func respawn() -> void:
 func _physics_process(delta: float) -> void:
 	if _fire_cd > 0.0:
 		_fire_cd -= delta
-	if _offhand_cd > 0.0:
-		_offhand_cd -= delta

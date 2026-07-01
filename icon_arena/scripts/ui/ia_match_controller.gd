@@ -249,7 +249,8 @@ func _refresh_hud() -> void:
 	if _shield_bar != null:
 		_shield_bar.value = float(pawn.current_shield) / float(maxi(pawn.max_shield, 1)) if pawn.max_shield > 0 else 0.0
 	if _ammo_label != null and pawn.active_weapon != null:
-		_ammo_label.text = "%s\n%s" % [pawn.active_weapon.display_name, pawn.active_weapon.ammo_text()]
+		var w: IAWeapon = pawn.active_weapon
+		_ammo_label.text = "%s\n%s  %d" % [w.display_name, w.style_label(), pawn.active_ammo()]
 
 
 func _on_player_fired(_origin: Vector3, _dir: Vector3, weapon: IAWeapon) -> void:
