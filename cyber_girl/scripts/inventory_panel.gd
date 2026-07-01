@@ -1600,8 +1600,10 @@ func _on_buy_pressed() -> void:
 
 	var item_id: String = _selected_shop_item.get("id", "")
 	var price: int = _selected_shop_item.get("sell_price", 0)
+	# Cheat: speech100 — every vendor item is free (skip the balance check + the spend).
+	var free: bool = CheatState.free_shopping
 
-	if _currency_balance() < price:
+	if not free and _currency_balance() < price:
 		_show_trade_message("Not enough %s!" % _currency_word())
 		return
 
@@ -1610,7 +1612,7 @@ func _on_buy_pressed() -> void:
 		_show_trade_message("Sold out!")
 		return
 
-	if not _spend_currency(price):
+	if not free and not _spend_currency(price):
 		_show_trade_message("Purchase failed.")
 		return
 	var weapon_offer: Dictionary = _selected_shop_item.get("weapon_offer", {})

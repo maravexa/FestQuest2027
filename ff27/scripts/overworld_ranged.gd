@@ -231,6 +231,9 @@ func tick(delta: float) -> void:
 				_chamber_from_inventory(iid, bp, RangedConstants.archetype(bp.weapon_type))
 			RangedStateStore.set_primed(iid, true)
 		RangedStateStore.clear_reload(iid)
+	# Cheat: nomags — keep the chamber topped up (for free) so the weapon never needs reloading.
+	if CheatState.no_mags:
+		_nomags_topup(iid)
 	# Flamespitter: keep emitting the cone while the trigger is held and rum remains.
 	if _firing_held and _cooldown <= 0.0 and _is_cone_weapon() and RangedStateStore.loaded_count(iid) > 0:
 		_fire()
@@ -274,7 +277,7 @@ func _fire() -> void:
 	# Powder sink (decision #2 = Credits). Best-effort: the round is already chambered, so a dry purse
 	# still fires (the economic pressure is on acquiring ammo + this per-shot tax, not a hard block).
 	# Skipped under ineedammo — infinite ammo shouldn't bleed credits.
-	if ammo.credit_cost > 0 and not CheatState.ammo_infinite():
+	if ammo.credit_cost > 0 and not CheatState.ammo_free():
 		CurrencyMgr.spend_credits(ammo.credit_cost)
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
@@ -345,7 +348,7 @@ func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> vo
 		var ammo: AmmoDefinition = _resolve_ammo_or_junk(ammo_id)
 		if ammo == null:
 			continue
-		if ammo.credit_cost > 0 and not CheatState.ammo_infinite():
+		if ammo.credit_cost > 0 and not CheatState.ammo_free():
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 		_spawn_shot(bp, arch, ammo, origin, _spread_dir(base_dir, spread), 1.0 / float(capacity))
 		pellets += 1
@@ -369,7 +372,7 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 	while _rum_fuel_accum >= RangedConstants.RUM_SECONDS_PER_UNIT and RangedStateStore.loaded_count(iid) > 0:
 		RangedStateStore.pop_round(iid)
 		_rum_fuel_accum -= RangedConstants.RUM_SECONDS_PER_UNIT
-		if ammo != null and ammo.credit_cost > 0 and not CheatState.ammo_infinite():
+		if ammo != null and ammo.credit_cost > 0 and not CheatState.ammo_free():
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
@@ -515,8 +518,33 @@ func is_showing_action() -> bool:
 
 # ── Reload ───────────────────────────────────────────────────────────────────────────────────────
 
+## Cheat: nomags — instantly refills the chamber to capacity (for free, via ammo_free) whenever it dips
+## below, so a ranged weapon is always loaded and never has to reload. Primes the round too. A no-op while
+## a reload is already running or the barrel is full. The loop covers single_load (blunderbuss) which
+## chambers one shell per call; it stops the moment a chamber makes no progress (nothing left to load).
+func _nomags_topup(iid: StringName) -> void:
+	if iid == &"":
+		return
+	var bp: WeaponBlueprint = _equipped_blueprint()
+	if bp == null:
+		return
+	var arch: Dictionary = RangedConstants.archetype(bp.weapon_type)
+	if arch.is_empty() or RangedStateStore.is_reloading(iid):
+		return
+	var capacity: int = int(arch.get("capacity", 1))
+	while RangedStateStore.loaded_count(iid) < capacity:
+		var before: int = RangedStateStore.loaded_count(iid)
+		_chamber_from_inventory(iid, bp, arch)
+		if RangedStateStore.loaded_count(iid) <= before:
+			break   # nothing could be chambered (shouldn't happen under ammo_free) — avoid an infinite loop
+	RangedStateStore.set_primed(iid, true)
+
+
 ## Reload time = the archetype baseline nudged by the launcher's summed reload_mod (light/short = faster).
+## Cheat: gunslinger — reloads finish instantly (0s timer, chambered on the next tick).
 func _reload_seconds(bp: WeaponBlueprint, arch: Dictionary) -> float:
+	if CheatState.instant_reload:
+		return 0.0
 	var base: float = float(arch.get("reload", 2.0))
 	var rmod: int = int(bp.get_stats().get("reload_mod", 0))
 	return maxf(0.1, base + float(rmod) * RangedConstants.RELOAD_PER_MOD)
@@ -541,7 +569,7 @@ func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictio
 	if ammo_id == &"":
 		return
 	# Cheat: ineedammo — treat the reserve as unlimited and consume nothing.
-	var infinite: bool = CheatState.ammo_infinite()
+	var infinite: bool = CheatState.ammo_free()
 	var owned: int = InventoryManager.get_quantity(String(ammo_id))
 	var to_load: int = room if infinite else mini(room, owned)
 	if to_load <= 0:
@@ -565,7 +593,7 @@ func _chamber_fuel_bottle(iid: StringName, arch: Dictionary) -> void:
 	var to_load: int = mini(units, room)
 	if to_load <= 0:
 		return
-	if not CheatState.ammo_infinite():   # ineedammo: don't spend the bottle
+	if not CheatState.ammo_free():   # ineedammo: don't spend the bottle
 		InventoryManager.remove_item(String(item_id), 1)
 	RangedStateStore.add_round(iid, &"rum_bottle", to_load)
 	_rum_fuel_accum = 0.0   # a fresh tank starts its fuel clock clean
@@ -585,7 +613,7 @@ func _pick_ammo(arch: Dictionary) -> StringName:
 	var selected: StringName = _selected_ammo()
 	var fallback: StringName = &""
 	# Cheat: ineedammo — accept any compatible round even with none owned (nothing is consumed on reload).
-	var infinite: bool = CheatState.ammo_infinite()
+	var infinite: bool = CheatState.ammo_free()
 	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
 		if rifled and a.fouls_rifling:
 			continue
@@ -613,7 +641,7 @@ func _selected_ammo() -> StringName:
 ## The fullest owned NON-empty rum bottle inventory item id (for the flamespitter), or &"" when none owned.
 ## Empty bottles (0 units) are ignored — they carry no fuel.
 func _pick_rum_bottle() -> StringName:
-	if CheatState.ammo_infinite():
+	if CheatState.ammo_free():
 		return &"rum_bottle"   # ineedammo: an endless full bottle
 	for units: int in range(RangedConstants.RUM_UNITS_FULL, 0, -1):
 		var item_id: StringName = RangedConstants.rum_item_for_units(units)

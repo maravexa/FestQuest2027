@@ -38,6 +38,12 @@ static func run(raw: String, player: Node = null) -> Array:
 			return _cmd_stamina(args)
 		"godmode":
 			return _cmd_godmode(args, player)
+		"gunslinger":
+			return _cmd_gunslinger(args)
+		"nomags":
+			return _cmd_nomags(args)
+		"speech100":
+			return _cmd_speech100(args)
 		"ilovemoney":
 			return _cmd_ilovemoney()
 		"levelup":
@@ -99,6 +105,9 @@ static func _cmd_help() -> Array:
 		_info("  rhinotank [on|off]          infinite health bar"),
 		_info("  stimout [on|off]            infinite stamina bar"),
 		_info("  godmode [on|off]            all bars + fly (space) + double move/jump"),
+		_info("  gunslinger [on|off]         instant reload (no reload wait time)"),
+		_info("  nomags [on|off]             never reload — ranged weapons stay loaded"),
+		_info("  speech100 [on|off]          all vendor items are free"),
 		_info("  ilovemoney                  +100,000,000 credits"),
 		_info("  levelup                     +1 character level and 1 perk point"),
 		_info("  maxlevel                    jump to level 50 with 50 perk points"),
@@ -123,6 +132,30 @@ static func _cmd_godmode(args: PackedStringArray, player: Node) -> Array:
 	if player != null and player.has_method("exit_fly"):
 		player.exit_fly()
 	return [_ok("godmode off.")]
+
+
+static func _cmd_gunslinger(args: PackedStringArray) -> Array:
+	var on: Variant = _parse_toggle(args, CheatState.instant_reload)
+	if on == null:
+		return [_err("usage: gunslinger [on|off]")]
+	CheatState.instant_reload = bool(on)
+	return [_ok("instant reload (no reload wait) %s." % ("ON" if on else "off"))]
+
+
+static func _cmd_nomags(args: PackedStringArray) -> Array:
+	var on: Variant = _parse_toggle(args, CheatState.no_mags)
+	if on == null:
+		return [_err("usage: nomags [on|off]")]
+	CheatState.no_mags = bool(on)
+	return [_ok("no reloading — ranged weapons stay loaded %s." % ("ON" if on else "off"))]
+
+
+static func _cmd_speech100(args: PackedStringArray) -> Array:
+	var on: Variant = _parse_toggle(args, CheatState.free_shopping)
+	if on == null:
+		return [_err("usage: speech100 [on|off]")]
+	CheatState.free_shopping = bool(on)
+	return [_ok("all vendor items free %s." % ("ON" if on else "off"))]
 
 
 static func _cmd_ilovemoney() -> Array:

@@ -19,6 +19,12 @@ static var infinite_stamina: bool = false
 static var godmode: bool = false
 ## Set by the `clearsky` cheat — stops the marine fog patches (the depth fog is cleared on DayNightCycle).
 static var fog_disabled: bool = false
+## gunslinger — reloads finish instantly (no reload timer). nomags — the chamber is kept full for free, so
+## a ranged weapon never needs reloading (implies free ammo, so it stays loaded with an empty inventory).
+static var instant_reload: bool = false
+static var no_mags: bool = false
+## speech100 — every vendor purchase is free (no currency spent), across all shops.
+static var free_shopping: bool = false
 
 
 static func health_infinite() -> bool:
@@ -37,9 +43,16 @@ static func ammo_infinite() -> bool:
 	return infinite_ammo   # godmode does NOT grant infinite ammo (bars + mobility only)
 
 
+## True when a ranged weapon should draw ammo for free (no owned round required, none consumed). Both the
+## infinite-ammo cheat and nomags (which keeps the chamber full) qualify.
+static func ammo_free() -> bool:
+	return infinite_ammo or no_mags
+
+
 ## True when any cheat is engaged (for a status line / save-guard hooks if ever needed).
 static func any_active() -> bool:
-	return infinite_ammo or infinite_magick or infinite_health or infinite_stamina or godmode or fog_disabled
+	return infinite_ammo or infinite_magick or infinite_health or infinite_stamina or godmode \
+		or fog_disabled or instant_reload or no_mags or free_shopping
 
 
 ## Clears every flag (e.g. on new game / map teardown) so cheats never leak across sessions.
@@ -50,3 +63,6 @@ static func reset() -> void:
 	infinite_stamina = false
 	godmode = false
 	fog_disabled = false
+	instant_reload = false
+	no_mags = false
+	free_shopping = false
