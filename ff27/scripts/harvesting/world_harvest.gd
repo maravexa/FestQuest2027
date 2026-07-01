@@ -417,7 +417,7 @@ static func _make_segment_log(parent: Node, world_xform: Transform3D, length: fl
 	body.add_to_group(ProfilerGroups.VEGETATION)
 	# Choppable-for-wood via the shared WorldHarvest.chop path. Pre-stamped HP + FELLED so it never
 	# re-topples and takes a few hits before dropping its capped wood (see chop / _harvest / _bar_height).
-	body.set_meta(SceneAssetRegistry.HARVEST_KIND_META, HARVEST_WOOD)
+	body.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
 	body.set_meta(_FELLED_META, true)
 	var hp: int = maxi(6, 4 * wood)
 	body.set_meta(_MAXHP_META, hp)

@@ -36,11 +36,10 @@ const JUMP_STAMINA_COST: int = 15              # stamina per jump
 ## Eased per-second rate the shared upper-body stance overlay (shield block / spell charge) blends its
 ## influence in and out — see _update_stance / UpperBodyStance.
 const STANCE_BLEND_SPEED: float = 8.0
-const SPELL_MAGIC_COST: int = 20               # magic for the bare cast_spell fallback (no hand spell equipped)
 
 # Overworld spells — a small utility-magic kit cast from the spells equipped into the hands (LEFT mouse
-# = right-hand spell, RIGHT mouse = left-hand spell; the Q cast_spell key casts the right-hand one). Each
-# spell's per-cast magic cost / duration / colour live in SpellData; these tune the shared visuals.
+# = right-hand spell, RIGHT mouse = left-hand spell). Each spell's per-cast magic cost / duration /
+# colour live in SpellData; these tune the shared visuals.
 const _EMISSIVE_SHADER: Shader = preload("res://ff27/shaders/emissive.gdshader")
 const MAGELIGHT_HEIGHT: float = 2.2     # how high above the body centre the Magelight orb floats
 const MAGELIGHT_RANGE: float = 12.0     # the orb's OmniLight3D range — modest for the iGPU / Compatibility budget
@@ -739,13 +738,6 @@ func _unhandled_input(event: InputEvent) -> void:
 				_start_auto_harvest(fell_target)
 			get_viewport().set_input_as_handled()
 			return
-
-	# Cast a spell on the cast_spell key (Q): casts the primary (right-hand) equipped spell. Consumed
-	# here so the key press doesn't fall through to the camera handlers below.
-	if event.is_action_pressed("cast_spell"):
-		_try_cast_spell()
-		get_viewport().set_input_as_handled()
-		return
 
 	# Dual-wield spell casting with the mouse, only while actually playing (mouse captured): LEFT click
 	# casts the RIGHT-hand spell (the primary, gaming convention) and RIGHT click casts the LEFT-hand spell
@@ -1910,32 +1902,11 @@ func movement_state() -> int:
 	if not is_on_floor():
 		return MovementState.AIRBORNE
 	return MovementState.GROUNDED
-## The cast_spell key (Q): a keyboard alternative that casts the primary (right-hand) spell when one is
-## held, otherwise falls back to the bare magic-spend cast so the keybind still drives the blue pool / gesture.
-func _try_cast_spell() -> void:
-	if _has_hand_spell(EquipmentData.Slot.SPELL_RIGHT):
-		_cast_hand_spell(EquipmentData.Slot.SPELL_RIGHT)
-		return
-	if PlayerVitals.spend_magic(SPELL_MAGIC_COST) and _animator != null:
-		_animator.request_action(HumanoidClipMap.CAST)
 
 
 ## True when the spell equipped in `slot` (SPELL_RIGHT / SPELL_LEFT) is a castable SpellData spell.
 func _has_hand_spell(slot: int) -> bool:
 	return SpellData.is_spell(EquipmentMgr.equipped_in_slot(slot))
-
-
-## Casts the spell held in `slot`: spends its magic cost (fizzling with no effect when the pool is
-## short), plays the cast gesture, then activates the effect.
-func _cast_hand_spell(slot: int) -> void:
-	var spell_id: String = EquipmentMgr.equipped_in_slot(slot)
-	if not SpellData.is_spell(spell_id):
-		return
-	if not PlayerVitals.spend_magic(SpellData.get_magic_cost(spell_id)):
-		return
-	if _animator != null:
-		_animator.request_action(HumanoidClipMap.CAST)
-	_activate_spell(spell_id)
 
 
 ## Dispatches a cast spell to its runtime effect (re-casting refreshes that effect's timer).

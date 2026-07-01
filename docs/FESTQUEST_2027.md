@@ -237,11 +237,10 @@ automatically through `PlayerVitals.stamina_changed` / `magic_changed`):
   (half height, dropped by `CROUCH_MODEL_DROP` so the feet stay grounded) and halves move speed
   (`CROUCH_SPEED_MULT`). Crouch always overrides sprint, is on-foot only, and is forced off when
   mounting so the squash never fights the horse-seat model lift.
-- **Cast spell** (`cast_spell` action, default Q): a keyboard alternative that casts the **primary
-  (right-hand) equipped spell** (see "Overworld spells" below); with no hand spell equipped it falls back
-  to the bare `SPELL_MAGIC_COST` magic spend + cast gesture so the keybind still drives the blue pool.
+Spells are cast directly from the equipped hand slots with the mouse (see "Overworld spells" below) —
+there is no separate cast keybind.
 
-All four actions are rebindable through `KeybindManager` (Movement / World categories).
+These actions are rebindable through `KeybindManager` (Movement / World categories).
 
 ### Melee combat (left mouse)
 
@@ -485,7 +484,7 @@ Cycling snaps to the next mode. ORBIT⇄RTS share the follow-cam rig and their p
 
 The overworld's player-facing input actions are seeded and made rebindable by the **`KeybindManager`** autoload (`autoloads/keybind_manager.gd`), registered right after `Constants` so every action exists before the overworld scene's `_ready`. `KeybindManager.ACTIONS` is the authored list (id, label, category, default keycode); on startup it seeds the defaults into the `InputMap`, then overlays per-user overrides loaded from `user://settings/keybinds.json` (`{ "<action>": <keycode> }`, `0` = Unbound). Bindings are stored **globally** (a device preference), not per profile, so they survive profile switches and a fresh first-run.
 
-The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift, `jump` Space, `crouch` Ctrl), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I, `cast_spell` Q), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
+The managed actions are **Movement** (`move_forward` W, `move_backward` S, `move_left` A, `move_right` D, `sprint` Shift, `jump` Space, `crouch` Ctrl), **Camera** (`toggle_camera_mode` V, `camera_rotate_left` / `camera_rotate_right` — both **Unbound** by default), **World** (`interact` E, `open_inventory` I), and **Build Mode** (`build_fly_toggle` Space, `fly_up` R, `fly_down` F). The `PlayerController` reads every one of these through `Input.is_action_pressed(...)` (the old hard-coded `KEY_W`/`KEY_SHIFT`/`KEY_Q`/`KEY_E`/… checks were removed so a rebind actually takes effect); arrow-key movement remains wired as a fixed secondary via Godot's built-in `ui_*` actions.
 
 The **Controls** sub-screen (`OverworldControlsPanel`) lists every action grouped by category with a button showing its current key. Clicking a button enters "listening" mode and the next key press commits the rebind (Esc cancels). One key per action: if the chosen key already belongs to another managed action, `KeybindManager.rebind` **unbinds that other action first** (no double-assignment; the displaced row updates to "Unbound" via the `binding_changed` signal and a status note appears). "Reset to Defaults" restores the whole list. All edits go through `KeybindManager`, which re-applies the `InputMap` and re-saves on every change.
 

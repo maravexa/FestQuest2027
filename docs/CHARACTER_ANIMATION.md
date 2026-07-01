@@ -177,7 +177,7 @@ the fighter's own timer paces the recovery). See `docs/ICON_BRAWL_ARENA.md` → 
   - **Dodge roll** — `dodge_roll` (default **C**): a grounded evade in the input/facing direction,
     costs stamina, locks movement to the roll for `ROLL_DURATION` while the `Roll` clip plays.
   - **Wave emote** — `emote_wave` (default **T**): cosmetic one-shot, on foot.
-  - **Cast** — the existing `cast_spell` (Q) now plays a cast gesture on a successful cast.
+  - **Cast** — casting an equipped hand spell (mouse) plays a cast gesture on a successful cast.
 - IK is attached but **disabled**; toggle with `PlayerController.set_ik_enabled(head, foot)`.
 
 The **Character Creator** preview also gets an animator (it instances bodies through `PlayerAvatar`),
