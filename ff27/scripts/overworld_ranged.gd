@@ -63,9 +63,14 @@ func has_loaded() -> bool:
 	return iid != &"" and RangedStateStore.loaded_count(iid) > 0
 
 
-## Left button pressed: fire one chambered round (guns don't charge). A no-op when empty / reloading / on
-## cooldown — PlayerController only routes here when the weapon has ammo.
+## Left button pressed: fire one chambered round (guns don't charge). PlayerController routes every
+## ranged click here (never to the melee club), so an EMPTY weapon starts a reload instead of firing —
+## a firearm never falls back to a melee swing.
 func on_press() -> void:
+	if not has_loaded():
+		if not is_reloading():
+			start_reload()   # click an empty gun → reload (never a melee swing)
+		return
 	if _is_cone_weapon():
 		_firing_held = true   # flamespitter: sustain the cone while held (tick re-fires on the interval)
 	_fire()
@@ -100,7 +105,9 @@ func start_reload() -> void:
 		return   # nothing to load
 	RangedStateStore.begin_reload(iid, _reload_seconds(bp, arch))
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)   # placeholder reload gesture
+		# lock_time 0 → the reload gesture blends in but movement can override it (you can walk while
+		# reloading; the RangedStateStore timer, not the clip, decides when the round is chambered).
+		_animator.request_action(_reload_anim_state(bp), 0.0)
 
 
 ## Per-frame: tick the fire cooldown and, when a reload timer completes, chamber ammo from inventory.
@@ -163,7 +170,7 @@ func _fire() -> void:
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
 	_cooldown = FIRE_COOLDOWN
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)
+		_animator.request_action(_fire_anim_state(bp), 0.0)
 
 
 ## Builds the launcher × ammo DamagePacket and launches a RangedProjectile toward `dir`.
@@ -235,7 +242,7 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 	_apply_cone_burn(burn)
 	_cooldown = RangedConstants.FLAMESPITTER_TICK_INTERVAL
 	if _animator != null:
-		_animator.request_action(HumanoidClipMap.ATTACK)
+		_animator.request_action(_fire_anim_state(bp), 0.0)
 
 
 ## Applies a burn-only DamagePacket (zero physical portions) to every damageable in the flamespitter cone.
@@ -312,6 +319,34 @@ func _is_cone_weapon() -> bool:
 	if bp == null:
 		return false
 	return RangedConstants.archetype(bp.weapon_type).get("special", []).has(&"no_projectile")
+
+
+## True when `bp` is a firearm (any ranged family except the bow) — firearms use the pistol animation
+## clips (aim / shoot / reload) and get bullet-drop; the bow keeps the generic draw/release gesture.
+func _is_firearm(bp: WeaponBlueprint) -> bool:
+	return bp != null and bp.weapon_type != &"bow" and RangedConstants.is_ranged_family(bp.weapon_type)
+
+
+## The firing one-shot animation state: GUN_SHOOT for firearms, the generic ATTACK (bow release) otherwise.
+func _fire_anim_state(bp: WeaponBlueprint) -> StringName:
+	return HumanoidClipMap.GUN_SHOOT if _is_firearm(bp) else HumanoidClipMap.ATTACK
+
+
+## The reload animation state: GUN_RELOAD for firearms, the generic ATTACK (bow nock) otherwise.
+func _reload_anim_state(bp: WeaponBlueprint) -> StringName:
+	return HumanoidClipMap.GUN_RELOAD if _is_firearm(bp) else HumanoidClipMap.ATTACK
+
+
+## The held-aim pose state the upper-body stance hangs while a firearm is equipped and not firing
+## (AIM_GUN = Idle_Gun_Pointing). &"" for the bow (no held aim pose — it uses the draw gesture on fire).
+func aim_hold_state() -> StringName:
+	return HumanoidClipMap.AIM_GUN if _is_firearm(_equipped_blueprint()) else &""
+
+
+## True when a firearm (not a bow) is the equipped ranged weapon — the PlayerController stance keys off
+## this to hold the gun-point pose while walking + fire the bullet-drop projectile path.
+func firearm_equipped() -> bool:
+	return _is_firearm(_equipped_blueprint())
 
 
 # ── Reload ───────────────────────────────────────────────────────────────────────────────────────

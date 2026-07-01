@@ -495,15 +495,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			and not _build_mode and _can_attack():
 		if event.pressed:
 			_face_camera_forward()
-			if _ranged_ready():
-				_ranged.on_press()
+			if _ranged != null and _ranged_equipped():
+				_ranged.on_press()   # fires if loaded, else starts a reload — never a melee swing
 			elif _any_spell_equipped():
 				_magic.set_spell(_active_spell_id())   # staff (&"") fires its bolt; a hand spell casts itself
 				_magic.on_press()
 			else:
 				_melee.on_press()
 		else:
-			if _ranged_ready():
+			if _ranged != null and _ranged_equipped():
 				_face_camera_forward()
 				_ranged.on_release()
 			elif _any_spell_equipped():
@@ -1342,11 +1342,6 @@ func _ranged_equipped() -> bool:
 	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(id))
 	return bp != null and RangedConstants.is_ranged_family(bp.weapon_type)
 
-
-## True when a ranged weapon is equipped AND has a chambered round — left-click then FIRES. An empty ranged
-## weapon returns false so the click falls through to the melee club (the §2/§6 fallback).
-func _ranged_ready() -> bool:
-	return _ranged != null and _ranged.has_loaded()
 
 
 ## Drops the equipped weapon (a blueprint / ranged instance) into the world as a WorldDroppedItem pickup,

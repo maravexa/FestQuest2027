@@ -96,6 +96,15 @@ const BLOCK_IDLE: StringName = &"block_idle"
 const SPELL_CHARGE: StringName = &"spell_charge"
 const SPELL_ENTER: StringName = &"spell_enter"
 const SPELL_EXIT: StringName = &"spell_exit"
+# Firearm (pistol / musket) animation set — the Quaternius "Ultimate Animated Characters" gun clips
+# (`Idle_Gun_Pointing`, `Gun_Shoot`) the overworld characters carry. AIM_GUN is the HELD aiming pose the
+# upper-body stance overlay hangs on the torso + arms while the legs keep walking (mirrors the shield
+# BLOCK_IDLE / spell SPELL_CHARGE holds); GUN_SHOOT is the firing one-shot; GUN_RELOAD is the reload
+# gesture. AIM_GUN falls back to a plain IDLE, GUN_SHOOT to the generic ATTACK, and GUN_RELOAD to the
+# INTERACT reach (the shipped rig has no dedicated reload) so firearms still read on a rig without them.
+const AIM_GUN: StringName = &"aim_gun"
+const GUN_SHOOT: StringName = &"gun_shoot"
+const GUN_RELOAD: StringName = &"gun_reload"
 
 ## All logical states, in a stable order — used by the animator to build its resolved table.
 const ALL_STATES: Array[StringName] = [
@@ -107,6 +116,7 @@ const ALL_STATES: Array[StringName] = [
 	PUNCH_JAB, PUNCH_CROSS, MELEE_HOOK, MELEE_HOOK_REC, HIT_CHEST,
 	SWORD_A, SWORD_B, SWORD_C, SWORD_A_REC, SWORD_B_REC, BLOCK_IDLE,
 	SPELL_CHARGE, SPELL_ENTER, SPELL_EXIT,
+	AIM_GUN, GUN_SHOOT, GUN_RELOAD,
 ]
 
 ## logical → ordered candidate keywords. Lower-cased; matched against each clip's lower-cased base
@@ -182,6 +192,12 @@ const _CANDIDATES: Dictionary = {
 	&"spell_charge":   ["spell_simple_idle_loop", "spell_idle_loop", "spell_charge", "cast_loop", "channel"],
 	&"spell_enter":    ["spell_simple_enter", "spell_enter", "cast_enter", "cast_start"],
 	&"spell_exit":     ["spell_simple_exit", "spell_exit", "cast_exit", "cast_end"],
+	# Firearm clips. `idle_gun_pointing` / `gun_shoot` exact-match the shipped Quaternius UAC gun clips;
+	# the extra synonyms pin an aim / fire / reload clip on other rigs. GUN_RELOAD has no shipped clip, so
+	# its synonyms only hit rigs that carry one (else it degrades to INTERACT via the fallback below).
+	&"aim_gun":        ["idle_gun_pointing", "idle_gun", "aim_pistol", "pistol_aim", "gun_aim", "aim", "aiming"],
+	&"gun_shoot":      ["gun_shoot", "idle_gun_shoot", "pistol_shoot", "shoot", "fire", "shooting"],
+	&"gun_reload":     ["gun_reload", "reload", "reloading", "pistol_reload"],
 }
 
 ## logical → logical fallback when the state itself can't be resolved. Followed transitively (RUN_BACK
@@ -223,6 +239,11 @@ const _FALLBACK: Dictionary = {
 	&"sword_c": &"attack",
 	&"block_idle": &"idle",
 	&"spell_charge": &"idle",
+	# A firearm without gun clips degrades: the held aim to a plain idle, the shot to the generic ATTACK,
+	# and the reload to the INTERACT reach gesture — so pistols still read on a rig without gun clips.
+	&"aim_gun": &"idle",
+	&"gun_shoot": &"attack",
+	&"gun_reload": &"interact",
 	# melee_hook_rec deliberately has NO fallback (like jump / fall / roll): a rig without a recovery
 	# clip just holds its pose while the fighter's own phase timer paces the recovery beat.
 	# jump / fall / land / roll / hit / death / wave / interact / chop / gather / build deliberately
