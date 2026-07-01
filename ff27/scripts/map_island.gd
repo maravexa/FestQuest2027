@@ -62,8 +62,12 @@ func _enter_tree() -> void:
 	chunk_mgr.seed_value = _seed_value
 	chunk_mgr.map_id = String(map_id)
 	chunk_mgr.island_mode = true
-	# Crimson Cove reads wrong draped in vines — skip the creeping-vine pass on that template only.
-	chunk_mgr.vines_enabled = ProceduralMapRegistry.parse_island_template(map_id) != &"crimson"
+	# Crimson Cove (and its Tutorial isle) read wrong draped in vines — skip the creeping-vine pass on
+	# those templates so the beach + palms stay clean.
+	var template: StringName = ProceduralMapRegistry.parse_island_template(map_id)
+	chunk_mgr.vines_enabled = template not in [&"crimson", &"tutorial"]
+	# On the Tutorial isle the streamed grass/ferns are decorative ground cover, not [E]-pickable resources.
+	chunk_mgr.flowers_decorative = template == &"tutorial"
 	# The player spawns at the dock (offset from the island's origin volcano), so centre the synchronous
 	# spawn chunk + preload ring there rather than at (0,0), guaranteeing ground underfoot on arrival.
 	var sp: Vector3 = IslandOceanProvider.spawn_point(_seed_value)
@@ -296,9 +300,12 @@ func _build_tutorial_content() -> void:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = _seed_value * 977 + 13
 	var dry_r: float = _dry_radius()
+	# The first chest/barrel the castaway opens always hands out an Iron Cutlass (bp_sword_basic).
+	LootContainer.arm_guaranteed_weapon(&"bp_sword_basic")
 	var center: Vector3 = _find_dry_spot(dry_r * 0.35, rng)
 	_build_fern_cluster(center, rng)
 	_scatter_tutorial_props(rng, dry_r)
+	_scatter_beach_loot(rng, dry_r)
 	_spawn_sharks(rng, dry_r)
 
 
@@ -357,15 +364,17 @@ func _build_fern_cluster(center: Vector3, rng: RandomNumberGenerator) -> void:
 		marker.position = Vector3(center.x, cy + GROUND_CLEARANCE, center.z)
 
 
-## Scatters mineable pebbles + cuttable ferns (bushes) + grass over the dry grassy/hills band.
+## Scatters mineable pebbles + decorative ferns + grass over the dry grassy/hills band. The ferns and
+## grass are pure scenery (decorative HarvestableFlowers — no [E] pick / no cut) and are dense ground
+## cover, so the little island reads lush rather than bare.
 func _scatter_tutorial_props(rng: RandomNumberGenerator, dry_r: float) -> void:
 	var pebbles: Array[StringName] = [&"deco_pebble_round", &"deco_pebble_round_2", &"deco_pebble_square"]
 	for _i in range(14):
 		_scatter_one(pebbles[rng.randi() % pebbles.size()], rng, dry_r, 0.8, 1.4)
-	for _i in range(18):
-		_scatter_one(&"herb_marshroot", rng, dry_r, 0.9, 1.4)   # ferns → bushes
-	for _i in range(22):
-		_scatter_one(&"grass_tuft_meadow", rng, dry_r, 0.9, 1.5) # grass tufts
+	for _i in range(60):
+		_scatter_one(&"herb_marshroot", rng, dry_r, 0.9, 1.4)   # ferns (decorative ground cover)
+	for _i in range(80):
+		_scatter_one(&"grass_tuft_meadow", rng, dry_r, 0.9, 1.5) # grass tufts (decorative ground cover)
 
 
 ## Places one `id` at an area-uniform dry grassy point inside `dry_r` (a few attempts to dodge water).
@@ -381,9 +390,14 @@ func _scatter_one(id: StringName, rng: RandomNumberGenerator, dry_r: float, smin
 			return
 
 
+## How far palms are sunk BELOW their ground seat so the trunk base always buries into the terrain — on
+## hilly ground the base would otherwise lift off and show a floating stump.
+const PALM_SINK: float = 1.2
+
+
 ## Dresses + seats a registry prop, stamping the harvest kind + damageable layer so palms fell and pebbles
-## mine like scattered scenery. Ferns/grass (HarvestableFlower) carry no harvest kind — they self-join the
-## damageable layer in their own _ready and are cut, not chopped.
+## mine like scattered scenery. Ferns/grass (HarvestableFlower) are made DECORATIVE here (no [E] pick, no
+## cut) so a field of them isn't a wheat/marshroot resource node — they're just ground cover.
 func _spawn_tutorial_prop(id: StringName, at: Vector3, scale_mult: float) -> void:
 	var inst: Node3D = SceneAssetRegistry.instantiate_dressed(id, scale_mult)
 	if inst == null:
@@ -393,15 +407,27 @@ func _spawn_tutorial_prop(id: StringName, at: Vector3, scale_mult: float) -> voi
 	if harvest != &"" and inst is CollisionObject3D:
 		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
 		(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
+	# Ferns + grass become pure scenery (set before add_child so their _ready reads it).
+	if inst is HarvestableFlower:
+		(inst as HarvestableFlower).decorative = true
 	add_child(inst)
-	inst.global_position = Vector3(at.x, IslandOceanProvider.surface_height(_seed_value, at.x, at.z), at.z)
+	# Sink palms slightly so the trunk base clips into the ground even on the island's hills.
+	var sink: float = PALM_SINK if id == &"palm_tree" else 0.0
+	inst.global_position = Vector3(at.x, IslandOceanProvider.surface_height(_seed_value, at.x, at.z) - sink, at.z)
+	# Mass-spawned ground cover — distance-cull it so far plants drop into the fog (scene-budget rule).
+	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
 
 
-## Spawns a few sharks patrolling the deep water just past the shallows — the player's "fence".
+## Spawns the SWARM of sharks circling the island out past the shallows — the player's "fence". They orbit
+## the island idly (all the same way, at seed-jittered radii so the ring reads as a loose shoal) and only
+## break off to beeline the player once they SWIM out into deep water (see SharkCreature).
 func _spawn_sharks(rng: RandomNumberGenerator, dry_r: float) -> void:
-	var ring: float = dry_r + 60.0
-	for i in range(6):
-		var a: float = TAU * float(i) / 6.0 + rng.randf() * 0.6
+	const SHARK_COUNT: int = 11
+	var base_ring: float = dry_r + 45.0
+	var spin: float = 1.0 if rng.randf() < 0.5 else -1.0   # the whole swarm circles the same way
+	for i in range(SHARK_COUNT):
+		var a: float = TAU * float(i) / float(SHARK_COUNT) + rng.randf_range(-0.15, 0.15)
+		var ring: float = base_ring + rng.randf_range(-10.0, 14.0)
 		var x: float = cos(a) * ring
 		var z: float = sin(a) * ring
 		var surf: float = WaterSurface.base_level_at(x, z)
@@ -409,5 +435,60 @@ func _spawn_sharks(rng: RandomNumberGenerator, dry_r: float) -> void:
 		var shark: SharkCreature = SharkCreature.new()
 		add_child(shark)
 		shark.global_position = Vector3(x, y, z)
-		shark.home = Vector3(x, y, z)
-		shark.home_radius = 100.0
+		shark.patrol_center = Vector3(0.0, y, 0.0)
+		shark.orbit_radius = ring
+		shark.orbit_angle = a
+		shark.orbit_dir = spin
+
+
+# ── Beach loot: chests + barrels scattered on the shore ──────────────────────────────────────────
+## The loot table for a beach container: the item id + its quantity range. Credits are rolled separately.
+## The guaranteed Iron Cutlass in the first-opened container is handled by LootContainer.
+const _BEACH_LOOT_TABLE: Array[Dictionary] = [
+	{"id": "wood", "min": 2, "max": 6},
+	{"id": "stone", "min": 2, "max": 5},
+	{"id": "coconut", "min": 1, "max": 3},
+]
+
+
+## Scatters chests + barrels across the beach band (low, gentle ground just above the waterline), each
+## with a small random loot roll. Placed on the SAME dry surface as the other props so they sit on the sand.
+func _scatter_beach_loot(rng: RandomNumberGenerator, dry_r: float) -> void:
+	for _i in range(9):
+		var spot: Vector3 = _find_beach_spot(rng, dry_r)
+		if spot == Vector3.INF:
+			continue
+		var kind: StringName = LootContainer.KIND_BARREL if rng.randf() < 0.5 else LootContainer.KIND_CHEST
+		var box: LootContainer = LootContainer.new()
+		box.kind = kind
+		box.loot_items = _roll_beach_loot(rng)
+		box.credits = rng.randi_range(15, 60) if rng.randf() < 0.65 else 0
+		add_child(box)
+		box.global_position = spot
+		box.rotation.y = rng.randf() * TAU
+
+
+## A dry, LOW beach point (surface just above the waterline) near the shore, or Vector3.INF if none found
+## in a few tries. Kept low (below the grass line) so the containers wash up on the sand, not up the hills.
+func _find_beach_spot(rng: RandomNumberGenerator, dry_r: float) -> Vector3:
+	for _attempt in range(12):
+		var a: float = rng.randf() * TAU
+		var rr: float = dry_r * rng.randf_range(0.82, 1.0)   # out near the shore
+		var x: float = cos(a) * rr
+		var z: float = sin(a) * rr
+		var h: float = IslandOceanProvider.surface_height(_seed_value, x, z)
+		if h > SEA + 0.6 and h < SEA + 6.0:   # low sand band, above the water but below the grass
+			return Vector3(x, h, z)
+	return Vector3.INF
+
+
+## Rolls 1–3 item stacks from the beach loot table (each a distinct entry).
+func _roll_beach_loot(rng: RandomNumberGenerator) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var pool: Array[Dictionary] = _BEACH_LOOT_TABLE.duplicate()
+	pool.shuffle()
+	var count: int = rng.randi_range(1, 3)
+	for i in range(mini(count, pool.size())):
+		var entry: Dictionary = pool[i]
+		out.append({"item_id": entry["id"], "quantity": rng.randi_range(entry["min"], entry["max"])})
+	return out

@@ -17,6 +17,12 @@ extends Interactable
 ## Seconds before the blossom grows back after a harvest.
 @export var respawn_seconds: float = 60.0
 
+## When true this plant is pure scenery: no [E] pick, no weapon-cut, no floating prompt — it never
+## yields its flower_item_id. Set on decorative ground cover (e.g. the Crimson Cove Tutorial's ferns +
+## grass) so a field of them isn't a wheat/marshroot resource node. Must be set BEFORE the node enters
+## the tree (before _ready).
+@export var decorative: bool = false
+
 ## The damageable physics layer (matches OverworldMelee / WorldHarvest) — joining it lets a weapon swing
 ## or spell CUT the plant down, not just an [E] pick.
 const DAMAGEABLE_LAYER: int = 3
@@ -29,8 +35,13 @@ var _has_blossom: bool = true
 
 func _ready() -> void:
 	super._ready()
-	refresh_harvest_prompt()
 	message_label.visible = false
+	# Decorative ground cover: skip the prompt AND the damageable layer so it can't be picked ([E]) or cut
+	# (weapon/spell). interaction_enabled = false gates both seams (_unhandled_input + apply_damage).
+	if decorative:
+		interaction_enabled = false
+		return
+	refresh_harvest_prompt()
 	# Make the plant destructible by a weapon: join the damageable layer so the melee sphere-cast / spell
 	# projectile can hit it. Ensure there's a collider for the scan to catch (a small base sphere if the
 	# scene shipped none — grass/ferns are walk-through, so the cost of a tiny collider is harmless).
