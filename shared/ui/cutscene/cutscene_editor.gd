@@ -522,7 +522,7 @@ func _build_cutscene_fields() -> void:
 	_add_section("Cutscene")
 	_add_line_edit("Title", _working.title, func(t: String) -> void: _working.title = t)
 	_add_line_edit("ID (file name)", String(_working.cutscene_id), func(t: String) -> void: _working.cutscene_id = StringName(t))
-	_add_option("Type", ["2D", "3D (stub)"], int(_working.cutscene_type), func(v: int) -> void: _working.cutscene_type = v)
+	_add_option("Type", ["2D", "3D (stub)"], int(_working.cutscene_type), func(v: int) -> void: _working.cutscene_type = v as CutsceneDefinition.CutsceneType)
 
 	_add_section("Playback")
 	_add_option_rebuild("Advance Mode", ["Manual (Next)", "Timer (auto)"], int(_working.advance_mode), func(v: int) -> void: _working.advance_mode = v)
@@ -552,7 +552,7 @@ func _build_beat_fields() -> void:
 
 	_add_section("Beat %d — Background" % (_sel_index + 1))
 	_add_texture("Background Image", beat.background, func(tex: Texture2D) -> void: beat.background = tex)
-	_add_option("Fill", ["Cover", "Contain"], int(beat.background_fill), func(v: int) -> void: beat.background_fill = v)
+	_add_option("Fill", ["Cover", "Contain"], int(beat.background_fill), func(v: int) -> void: beat.background_fill = v as CutsceneBeat.BackgroundFill)
 
 	_add_section("Beat %d — Dialogue" % (_sel_index + 1))
 	_add_check_rebuild("Has Dialogue", beat.dialogue != null, func(v: bool) -> void: beat.dialogue = DialogueLine.new() if v else null)
