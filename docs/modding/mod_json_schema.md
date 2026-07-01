@@ -1,0 +1,419 @@
+# Mod JSON Schema Reference
+
+This is the authoritative reference for the JSON files a FestQuest mod ships. Every field below is read
+by `ModLoader` (`autoloads/11_mod_loader.gd`) or by the `from_json` converter of the resource it builds —
+nothing here is aspirational. If a key isn't listed, the loader ignores it.
+
+For the *conceptual* overview (scan roots, the `mod_` id prefix, per-game content) see
+`docs/CORE_DATA_SPINE.md` → "Modding Pipeline". For hands-on outfit/head/tattoo authoring see the sibling
+guides in this folder.
+
+## Where mods live
+
+`ModLoader` scans two roots at startup, in order:
+
+1. `res://mods/` — read-only packs bundled in the repo (flagged `builtin`, can never be disabled). The repo
+   ships one starter pack per mini-game: `example_im`, `example_td`, `example_ei`.
+2. `user://mods/` — user-installed packs (enable/disable moves them to/from `user://mods/_disabled/`).
+
+A mod is a **folder** containing a `mod.json` manifest plus any of the optional per-content JSON files and
+an `art/` folder. Folders beginning with `.`, and the reserved `_disabled` / `_custom_cards` names, are
+skipped. Every file except `mod.json` is optional — a pack ships only what it targets.
+
+All ids you author are re-prefixed at load time to `mod_<mod_id>_<your_id>` so packs never collide with
+core content or each other. Reference an id from *within the same mod* by its bare authored form only where
+a converter says so (e.g. ship `parts`, weapon `components`); cross-references pass through verbatim.
+
+---
+
+## `mod.json` — the manifest (required)
+
+The one required file. Read in `_load_mod`. Top-level object. All fields are technically optional to the
+loader (each has a fallback), **but `_validate_manifest` now requires `mod_id`, `name`, and `version` to be
+present and non-empty — a manifest missing any of them is skipped.**
+
+| Key | Type | Required | Default | Notes |
+|-----|------|----------|---------|-------|
+| `mod_id` | String | yes* | folder name | The pack id. Everything in the pack is prefixed `mod_<mod_id>_`. Keep it short, lowercase, unique. |
+| `name` | String | yes* | `mod_id` | Human-readable pack name shown in Mods screens. |
+| `version` | String | yes* | `"0.0.1"` | Free-form version string. |
+| `author` | String | no | `"Unknown"` | Shown in Mods screens. |
+| `games` | Array of String | no | `[]` (all) | Which mini-game(s) this pack targets. Empty/absent = applies to all. Known values: `icons_and_minions`, `icons_td`, `empire_icon`, `icon_brawl`, `icon_arena`. Unknown values load anyway but log a warning. |
+
+\* Required by `_validate_manifest`, which skips the mod (with a `push_warning`) if the field is
+missing/empty. Unknown top-level keys and unknown `games` values only warn — the mod still loads.
+
+```json
+{
+  "mod_id": "example_ei",
+  "name": "Example Pack — Empire Icon",
+  "author": "FestQuest Team",
+  "version": "1.0.0",
+  "games": ["empire_icon"]
+}
+```
+
+---
+
+## `cards.json` — Icons & Minions cards
+
+Top-level **array** of card objects. Converted by `_convert_mod_card` (+ `_convert_ability`,
+`_convert_art_focus`). A card with no `id` is skipped. Season is forced to `MOD`.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | Bare id; final card id is `mod_<mod_id>_<id>`. |
+| `name` | String | `id` | Display name. |
+| `rarity` | String | `"COMMON"` | `COMMON` / `ODD` / `RARE` / `EXOTIC`. |
+| `card_class` | String | `"MINION"` | `ICON` / `MINION` / `GEAR` / `SPECIAL`. |
+| `guild` | String | `"IMPERIAL_LEGION"` | `IMPERIAL_LEGION` / `MAGES_GUILD` / `TRASHFIGHTERS` / `BARDS_COLLEGE` / `GOURMET_GUILD` / `SHADOW_LEGION`. |
+| `default_life_state` | String | `"LIVING"` | `LIVING` / `UNDEAD` (mods cannot author `MECH`). |
+| `base_health` | int | `1` | HP. |
+| `base_damage` | int | `1` | Attack. |
+| `base_shield` | int | `1` | Defense. |
+| `base_speed` | int | `1` | Speed. |
+| `subclass` | String | `""` | Free-form subclass tag. |
+| `flavor_text` | String | `""` | Flavor. |
+| `keywords` | Array of String | `[]` | Each validated against `Constants.is_keyword_known`; unknown keywords are dropped with a warning. |
+| `attack_ability` / `defense_ability` / `class_ability` / `gear_ability` / `special_ability` | Object | (none) | Ability blocks — see below. Only parsed when the value is an object. |
+| `art_focus` | Object | (none, centered) | `{ "focal_point": [x, y], "zoom": float }` — crop framing (0–1 coords, default `[0.5, 0.5]`, zoom `1.0`). |
+| `model_shape` | int | `0` | Placeholder-primitive selector for 3D layers (Empire Icon). |
+| `model_scene` | String | `""` | A `res://` GLB/PackedScene path loaded instead of the primitive (only if it exists). |
+| `model_character_id` | String | `""` | A saved-character id rendered by UnitModelFactory; takes precedence over `model_scene`. |
+
+Card art: drop a PNG/JPG in the pack's `art/` folder named `<id>.png` (see `art/` below).
+
+### Ability block (`_convert_ability`)
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `name` | String | `""` | |
+| `description` | String | `""` | |
+| `keyword` | String | `""` | Stored as StringName; not validated here. |
+| `damage_modifier` / `shield_modifier` / `speed_modifier` / `health_modifier` | int | `0` | Stat modifiers. |
+| `attack_type` | String | `"MELEE"` | `MELEE` / `RANGED` / `SPELL`. |
+| `element` | String | `"PHYSICAL"` | `FIRE` `STORM` `FROST` `POISON` `MAGIC` `PHYSICAL` `HEAL` `SANGUINE` `HEX` `SHRED` (`SPELL` aliases `MAGIC`). |
+| `elemental_chance` | int | `0` | Proc chance. |
+| `stack_count` | int | `1` | |
+| `projectile_shape` | String or int | `0`/`AUTO` | `AUTO` `BALL` `BOLT` `CONE` `BEAM` `BURST` `NONE`, or a raw int 0–6. Cosmetic. |
+| `vfx_scale` | float | `1.0` | |
+| `keyword_value` | int | `-1` | Standardized 0–100 keyword param; `-1` = unset (engine uses legacy floats). |
+| `resist_percent` | float | `0.0` | |
+| `stun_chance` | float | `0.0` | |
+| `dodge_chance` | float | `0.0` | |
+| `elemental_resistances` | Array of String | `[]` | Element names (same table as `element`); unknown entries dropped. |
+
+---
+
+## `characters.json` — playable character presets
+
+Top-level **array**. Built by `CharacterRegistry.from_json` (`shared/types/character_registry.gd`). A
+preset over a **built-in base rig** — no GLB shipped. Skipped if `id` is empty or `base_id` isn't a known
+built-in playable.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | Final id `mod_<mod_id>_<id>`. |
+| `display_name` | String | `id` | |
+| `description` | String | `""` | |
+| `base_id` | String | `"hero"` | Must be a built-in playable base (`CharacterRoster.is_builtin_playable`), else skipped. |
+| `cosmetics` | Object | `{}` | Normalized by `CosmeticsCatalog.normalize`. |
+| `loadout` | Object | `{}` | `{ slot_index(String) → item_id(String) }` (int-keyed after decode). |
+| `loadout_palettes` | Object | `{}` | Same shape as `loadout`, for palette assignments. |
+
+---
+
+## `outfits.json` — skinned clothing
+
+Top-level **array**. Built by `OutfitRegistry.from_json` (`shared/types/outfit_registry.gd`). Skipped if
+`id` is empty or `parts` resolves to nothing. See `making_an_outfit.md` for the full authoring pipeline.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | Final id `mod_<mod_id>_<id>`. |
+| `display_name` | String | `id` | |
+| `description` | String | `""` | |
+| `slot` | int | `SLOT_ARMOR` (3) | OutfitDefinition slot int. |
+| `parts` | Array of String | `[]` | GLTF/GLB paths. A `res://`/`user://` path is kept; a bare filename resolves relative to the mod folder. Empty = skipped. |
+| `hides` | Array of String | `BELOW_NECK` if absent | Body regions to delete: `head` `torso` `arms` `hands` `legs` `feet` (or `below_neck`). |
+| `fit_scale` | float | `1.0` | |
+| `fit_offset` | Array `[x,y,z]` | `(0,0,0)` | |
+| `neck_clip_offset` | float | `0.0` | |
+| `conforming` | bool | `false` | When `true`, the mod also registers a Phase-2 `OutfitItem` (morph-following baked cloth) — see below. |
+
+**Conforming path** — when `conforming: true`, the same entry is *additionally* passed to
+`OutfitItem.from_json` (`plugin_api/character/outfit_item.gd`), which reads: `id`, `display_name`,
+`skin_offset` (float), `slots` (Array of String, default `["body"]`), `driven_channels` (Array of String),
+`hides` (as above), `mesh_paths` **or** `parts` (Array of String), `fit_scale` (float), and `material_maps`
+(Object — dye override; see `making_an_outfit.md` §7).
+
+---
+
+## `cosmetics.json` — hair / eyebrow dye variants
+
+Top-level **array**. Built by `CosmeticItem.from_json` (`shared/types/cosmetic_item.gd`). Reuses a
+**shipped** base hair/brow mesh and only overrides its materials. Skipped if `id` or `file` is empty.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | Final id `mod_<mod_id>_<id>`. |
+| `display_name` | String | `id` | |
+| `category` | String | `"hair"` | Cosmetic category (e.g. `hair`, brow). |
+| `file` | String | — (required) | The shipped base mesh to reuse. Empty = skipped. |
+| `fit_scale` | float | `1.0` | |
+| `material_maps` | Object | `{}` | Dye/material overrides (deep-copied). |
+
+---
+
+## `palettes.json` — garment colourways
+
+Top-level **array**. Built by `ClothingPalette.from_json` (`plugin_api/character/clothing_palette.gd`).
+Pure colour data applied to any base garment at equip time. Skipped if `id` is empty.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | Final id `mod_<mod_id>_<id>`. |
+| `display_name` | String | `id` | |
+| `category` | String | `""` | |
+| `main` / `alt` / `accent` | String (hex) | `"#ffffff"` | HTML hex colours (invalid → white). |
+| `finish` | Object | `{}` | Metallic/roughness/glow finish block (deep-copied). |
+
+---
+
+## `td_levels.json` — IconsTD maps
+
+Top-level **array**. Converted by `_convert_td_level` → `TDMapDef`. Skipped if `id` is empty. Level id
+becomes `mod_<mod_id>_<id>`, appended after the campaign levels.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | — (required) | |
+| `display_name` | String | `id` | |
+| `tier` | String or int | `"COMMON"` | Rarity name or int. |
+| `cols` | int | `14` | Grid width. |
+| `rows` | int | `9` | Grid height. |
+| `path` | Array of `[col,row]` | `[]` | Creep path cells. |
+| `base_hp` | int | `20` | |
+| `start_essence` | int | `Constants.TD_START_ESSENCE` | |
+| `waves` | Array of Object | `[]` | Per-wave dicts — see below. |
+
+Wave object: `rarity` (String/int, `COMMON`), `count` (int, `1`), `hp_mult` (float, `1.0`),
+`interval` (float, `1.0`), optional `boss` (bool), optional `reward` (int).
+
+---
+
+## `ei_buildings.json` — Empire Icon buildings
+
+Top-level **array**. `_convert_ei_building` → `EIBuildingDef`. Skipped if `id` empty. Id →
+`mod_<mod_id>_<id>`.
+
+| Key | Type | Default |
+|-----|------|---------|
+| `id` | String | required |
+| `display_name` | String | `id` |
+| `cost` | Object | `{}` — see cost dicts below |
+| `build_cost` | float | `20.0` |
+| `footprint` | float | `2.0` |
+| `hp` | int | `400` |
+| `model_shape` | int | `2` |
+| `model_height` | float | `0.0` |
+| `pop_provided` | int | `0` |
+| `max_level` | int | `1` |
+
+## `ei_ships.json` — Empire Icon ships
+
+Top-level **array**. `_convert_ei_ship` → `EIShipDef`. Skipped if `id` empty.
+
+| Key | Type | Default |
+|-----|------|---------|
+| `id` | String | required |
+| `display_name` | String | `id` |
+| `cost` | Object | `{}` |
+| `build_time` | float | `12.0` |
+| `pop_cost` | int | `2` |
+| `hp` | int | `200` |
+| `garrison_capacity` | int | `3` |
+| `attack_range` | float | `11.0` |
+| `projectile_damage` | int | `8` |
+| `fire_window` | float | `2.0` |
+| `move_speed` | float | `5.0` |
+| `model_shape` | int | `2` |
+| `model_height` | float | `0.7` |
+| `model_radius` | float | `0.9` |
+| `length_scale` | float | `1.7` |
+
+**Cost dicts** (`cost` on buildings/ships): `{ resource → amount }` where the resource key is a name
+(`FOOD` `WOOD` `STONE` `METAL`) or its int id as a string (`"1"`); amounts are ints.
+
+## `ei_factions.json` — Empire Icon faction override
+
+Top-level **array**. `_convert_ei_faction` → `EIFactionDef`. **Overrides one of the six S25 guilds'
+identity — it does not add a new guild.** Not id-prefixed (keyed by the guild it overrides).
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `faction` | String or int | `IMPERIAL_LEGION` | Which guild to override (guild enum name or int). |
+| `display_name` | String | `""` | |
+| `fill_color` | hex or `[r,g,b(,a)]` | grey | See colour values below. |
+| `secondary_color` | hex or `[r,g,b(,a)]` | light grey | |
+| `edge_color` | hex or `[r,g,b(,a)]` | near-black | |
+| `art_code` | String | `"IL"` | |
+| `building_names` | Object | (none) | Per-building name overrides. |
+
+---
+
+## `ammo.json` — overworld ammo
+
+Top-level **array**. `_convert_ammo` → `AmmoDefinition` → `AmmoRegistry`. Skipped if `id` empty. Id →
+`mod_<mod_id>_<id>`.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | required | |
+| `display_name` | String | `id` | |
+| `ammo_family` | String | `""` | |
+| `item_id` | String | own id | Inventory stack consumed; bare id is prefixed like `id`. |
+| `fouls_rifling` | bool | `false` | |
+| `base_magnitude` | int | `0` | |
+| `slash_pct` / `pierce_pct` / `chop_pct` / `blunt_pct` | int | `0` | Damage split. |
+| `silver` | bool | `false` | |
+| `vs_undead_mult` / `vs_living_mult` | float | `1.0` | |
+| `burn_per_tick` | float | `0.0` | |
+| `explode_radius` | float | `0.0` | |
+| `explode_edge_falloff` | float | `0.3` | |
+| `credit_cost` | int | `0` | |
+| `recovery_chance` | float | `0.0` | |
+
+## `ships.json` — overworld ship blueprints
+
+Top-level **array**. `_convert_ship_blueprint` → `ShipBlueprint` → `ShipRegistry`. Skipped if `id` empty.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | required | |
+| `display_name` | String | `id` | |
+| `hull_id` | String | `""` | |
+| `parts` | Object | `{}` | `socket_id(String) → part_id(String)`; referenced ids pass through as authored. |
+| `tint_hull` | bool | `false` | |
+| `hull_color` | hex or `[r,g,b(,a)]` | brown | |
+| `sail_color` | hex or `[r,g,b(,a)]` | off-white | |
+
+## `weapon_blueprints.json` — overworld weapon blueprints
+
+Top-level **array**. `_convert_weapon_blueprint` → `WeaponBlueprint` → `WeaponBlueprintRegistry`. Skipped
+if `id` empty.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | required | |
+| `display_name` | String | `id` | |
+| `weapon_type` | String | `""` | |
+| `slot` | int | `0` | |
+| `attach` | String | `"RightHand"` | Attach bone. |
+| `components` | Object | `{}` | `class(String) → component_id(String)`; passes through as authored. |
+| `model_height` | float | `0.8` | |
+| `model_pos` | Array `[x,y,z]` | `(0,0,0)` | |
+| `model_scale` | float | `1.0` | |
+| `attack_bonus` / `defense_bonus` | int | `0` | |
+
+## `weapon_components.json` — overworld weapon components
+
+Top-level **array**. `_convert_weapon_component` → `WeaponComponent` → `WeaponComponentRegistry`. Skipped
+if `id` empty.
+
+| Key | Type | Default |
+|-----|------|---------|
+| `id` | String | required |
+| `display_name` | String | `id` |
+| `component_class` | String | `""` |
+| `weapon_families` | Array of String | `[]` |
+| `mesh_path` | String | `""` |
+| `procedural` | String | `""` |
+| `material_maps` | Object | `{}` |
+| `offense` / `defense` / `speed` / `reach` / `durability` / `crit` / `weight` / `balance` | int | `0` |
+| `slash_pct` / `pierce_pct` / `chop_pct` / `blunt_pct` | int | `0` |
+| `composition` | String | `""` |
+| `dmg_mult` | float | `1.0` |
+| `crit_bonus` | int | `0` |
+| `vs_living_mult` / `vs_undead_mult` | float | `1.0` |
+| `range_bonus` / `reload_mod` / `accuracy` / `spread` | int | `0` |
+| `fit_scale` | float | `1.0` |
+
+---
+
+## `art/` folder — card textures
+
+Any `.png` / `.jpg` in the pack's `art/` folder is loaded at runtime (`Image.load`, no import step) and
+keyed to `mod_<mod_id>_<filename-without-extension>`. So a card with `id: "festival_sprite"` gets its art
+from `art/festival_sprite.png`. Cards without matching art fall back to a guild-coloured rectangle.
+
+## `hook.gd` — code hook (advanced)
+
+Optional. A GDScript file implementing the `IModHook` interface (`get_mod_id`, `get_hook_names`,
+`on_hook`). Compiled from source at load and registered with `ModRegistry`. A hook that fails to compile
+or doesn't implement all three methods is skipped with a warning.
+
+---
+
+## Common value formats
+
+- **Colours** (`_color_from_json`): a hex string (`"#RRGGBB"` / `"#RRGGBBAA"`), an `[r,g,b]` or `[r,g,b,a]`
+  array of 0–1 floats, or the field's default when absent/malformed.
+- **Vector3** (`_vector3_from_json`): an `[x, y, z]` array of floats, else the default.
+- **Rarity** (`_rarity_from_json`): a name (`COMMON`/`ODD`/`RARE`/`EXOTIC`) or a raw int.
+
+---
+
+## Minimal example mod tree
+
+```
+my_mod/
+├── mod.json                 # required manifest
+├── cards.json               # Icons & Minions cards
+├── art/
+│   └── festival_sprite.png  # matches card id "festival_sprite"
+├── td_levels.json           # IconsTD map (only if games includes icons_td)
+└── hook.gd                  # optional code hook
+```
+
+`mod.json`:
+
+```json
+{
+  "mod_id": "my_mod",
+  "name": "My First Pack",
+  "author": "you",
+  "version": "1.0.0",
+  "games": ["icons_and_minions"]
+}
+```
+
+`cards.json`:
+
+```json
+[
+  {
+    "id": "festival_sprite",
+    "name": "Festival Sprite",
+    "rarity": "COMMON",
+    "card_class": "MINION",
+    "guild": "BARDS_COLLEGE",
+    "default_life_state": "LIVING",
+    "base_health": 4,
+    "base_damage": 2,
+    "base_shield": 1,
+    "base_speed": 3,
+    "flavor_text": "A test minion.",
+    "attack_ability": {
+      "name": "Spark Jab",
+      "attack_type": "MELEE",
+      "element": "PHYSICAL",
+      "damage_modifier": 0
+    }
+  }
+]
+```
+
+Drop the folder in `user://mods/`, launch, and check the console: `ModLoader` logs
+`Loaded 'My First Pack' by you (…)`. See the shipped `res://mods/example_{im,td,ei}/` packs for one
+working example of every content type.

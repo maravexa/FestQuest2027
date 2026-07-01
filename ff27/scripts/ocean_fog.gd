@@ -33,7 +33,7 @@ static var _soft_tex: Texture2D = null
 
 
 func _ready() -> void:
-	add_to_group(ProfilerGroups.PROPS)
+	add_to_group(ProfilerGroups.PARTICLES)
 	_particles = _build_particles()
 	add_child(_particles)
 

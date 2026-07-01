@@ -29,7 +29,7 @@ var _zone_mgr: Node = null
 
 
 func _ready() -> void:
-	add_to_group(ProfilerGroups.PROPS)
+	add_to_group(ProfilerGroups.PARTICLES)
 	_rain = _build_rain()
 	_snow = _build_snow()
 	add_child(_rain)

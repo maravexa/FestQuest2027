@@ -51,6 +51,7 @@ var _count_label: Label
 var _detail_text: RichTextLabel
 
 # Viewer.
+var _preview: ModelPreviewViewport = null
 var _viewport: SubViewport
 var _cam: Camera3D
 var _world_root: Node3D
@@ -251,51 +252,19 @@ func _build_viewer_column() -> Control:
 	viewer_frame.gui_input.connect(_on_viewer_input)
 	column.add_child(viewer_frame)
 
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Shared model-preview rig (SubViewport + own World3D + key/fill lights + neutral env + camera + content
+	# root). We drive its camera from our own orbit state below; the mouse falls through to viewer_frame.
+	_preview = ModelPreviewViewport.new()
+	_preview.set_background_color(Color(0.10, 0.11, 0.14))
+	_preview.set_ambient(Color(0.5, 0.52, 0.58), 1.0)
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Let mouse fall through to viewer_frame, which drives orbit / zoom / pan.
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	viewer_frame.add_child(svc)
-
-	_viewport = SubViewport.new()
-	_viewport.own_world_3d = true
-	_viewport.transparent_bg = false
-	_viewport.msaa_3d = Viewport.MSAA_2X
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(_viewport)
-
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.10, 0.11, 0.14)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.52, 0.58)
-	env.ambient_light_energy = 1.0
-	we.environment = env
-	_viewport.add_child(we)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
-	key.light_energy = 1.15
-	key.shadow_enabled = false
-	_viewport.add_child(key)
-
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
-	fill.light_energy = 0.45
-	fill.shadow_enabled = false
-	_viewport.add_child(fill)
-
-	_cam = Camera3D.new()
-	_cam.fov = 45.0
-	_cam.current = true
-	_viewport.add_child(_cam)
-
-	_world_root = Node3D.new()
-	_world_root.name = "ModelRoot"
-	_viewport.add_child(_world_root)
+	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	viewer_frame.add_child(_preview)
+	_viewport = _preview.sub_viewport
+	_cam = _preview.camera
+	_world_root = _preview.subject_root
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · Wheel to zoom · Right-drag to pan"

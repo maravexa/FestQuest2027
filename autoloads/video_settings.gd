@@ -54,6 +54,50 @@ const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High
 ## High adds a denser plane + foam-spray particles. Consumed by OceanRenderer / the ocean shader.
 const WATER_QUALITY_LABELS: Array[String] = ["Low", "Mid", "High"]
 
+## Master quality-preset tiers. Index into these labels; -1 (past the end) is the "Custom" state the
+## panel shows when the individual knobs no longer match any preset exactly (see current_preset).
+const QUALITY_PRESET_LABELS: Array[String] = ["Low", "Medium", "High"]
+
+## The master Low / Medium / High presets: a snapshot of every effect knob per tier (index 0 = Low,
+## 1 = Medium, 2 = High). apply_preset() writes each key through set_value(); current_preset() reports
+## which of these the live settings match exactly (or -1 = "Custom"). Additive-only: a preset drives
+## the same per-effect keys the individual rows already edit — it never introduces new behaviour.
+const PRESETS: Array[Dictionary] = [
+	{  # 0 = Low
+		&"water_quality": 0,
+		&"clouds": true,
+		&"volumetric_clouds": false,
+		&"weather": false,
+		&"volumetric_fog": true,
+		&"shadow_quality": 0,
+		&"object_shadows": false,
+		&"terrain_density": 0,
+		&"glow": false,
+	},
+	{  # 1 = Medium
+		&"water_quality": 1,
+		&"clouds": true,
+		&"volumetric_clouds": false,
+		&"weather": true,
+		&"volumetric_fog": true,
+		&"shadow_quality": 0,
+		&"object_shadows": false,
+		&"terrain_density": 1,
+		&"glow": true,
+	},
+	{  # 2 = High
+		&"water_quality": 2,
+		&"clouds": true,
+		&"volumetric_clouds": true,
+		&"weather": true,
+		&"volumetric_fog": true,
+		&"shadow_quality": 1,
+		&"object_shadows": true,
+		&"terrain_density": 2,
+		&"glow": true,
+	},
+]
+
 ## The settings and their shipped defaults. Defaults match the pre-existing behaviour, so a
 ## first run with no saved file behaves exactly as before (clouds + weather on, shadows off,
 ## render distance 2). Preload defaults to 2 so the whole initial render ring (terrain AND its
@@ -72,6 +116,7 @@ const DEFAULTS: Dictionary = {
 	"object_shadows": false,
 	"terrain_density": 1,    # Balanced
 	"water_quality": 1,      # Mid
+	"glow": true,            # bloom/glow pass (Low preset drops it for the cheapest fill-rate)
 }
 
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
@@ -79,6 +124,7 @@ const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
 	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
+	&"glow",
 ]
 
 ## Human label shown for each row.
@@ -95,6 +141,7 @@ const LABELS: Dictionary = {
 	&"object_shadows": "Object Shadows",
 	&"terrain_density": "Terrain Density",
 	&"water_quality": "Water Quality",
+	&"glow": "Glow / Bloom",
 }
 
 ## Profiler groups whose meshes object-shadow toggling walks over (the streamed/scattered content).
@@ -191,6 +238,11 @@ func shadow_quality() -> int:
 func object_shadows_enabled() -> bool:
 	return bool(get_value(&"object_shadows"))
 
+## Whether the glow / bloom post pass runs. Off on the Low preset so the cheapest tier drops the
+## bloom fill-rate cost entirely (consumed by DayNightCycle when it applies the environment).
+func glow_enabled() -> bool:
+	return bool(get_value(&"glow"))
+
 ## Terrain density tier (0 = Conservative, 1 = Balanced, 2 = High). Consumed by the three terrain
 ## systems to pick their vertex spacing at (re)generation time.
 func terrain_density() -> int:
@@ -244,7 +296,7 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
 		&"water_quality":
 			set_value(key, (int(get_value(key)) + 1) % WATER_QUALITY_LABELS.size())
-		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
+		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			set_value(key, not bool(get_value(key)))
 
 
@@ -260,6 +312,34 @@ func reset_all() -> void:
 	_save()
 	_apply_window()
 	changed.emit(&"")
+
+
+## Applies a master quality preset (0 = Low, 1 = Medium, 2 = High), writing every effect knob it
+## covers through set_value(). Each set_value() persists and emits `changed(key)` for the keys that
+## actually move, so listeners (DayNightCycle, the Video panel rows) update exactly as if the player
+## had cycled each row by hand. Out-of-range levels are ignored.
+func apply_preset(level: int) -> void:
+	if level < 0 or level >= PRESETS.size():
+		return
+	var preset: Dictionary = PRESETS[level]
+	for key: StringName in preset:
+		set_value(key, preset[key])
+
+
+## Reports which master preset the live settings match exactly (0 = Low, 1 = Medium, 2 = High), or
+## -1 = "Custom" when at least one covered knob diverges from every preset. This is how the panel's
+## quality selector shows "Custom" the moment a power user tweaks an individual row.
+func current_preset() -> int:
+	for level: int in range(PRESETS.size()):
+		var preset: Dictionary = PRESETS[level]
+		var matches: bool = true
+		for key: StringName in preset:
+			if _values.get(key) != preset[key]:
+				matches = false
+				break
+		if matches:
+			return level
+	return -1
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +365,7 @@ func display_value(key: StringName) -> String:
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
 		&"water_quality":
 			return WATER_QUALITY_LABELS[water_quality()]
-		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
+		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))
 

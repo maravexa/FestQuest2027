@@ -221,9 +221,10 @@ func _apply_shadow_settings() -> void:
 func _on_video_setting_changed(key: StringName) -> void:
 	if key == &"shadow_quality" or key == &"object_shadows" or key == &"":
 		_apply_shadow_settings()
-	# The volumetric fog / cloud toggles change fog density + sky uniforms; re-apply the environment
-	# so they take effect immediately (skipped underground, where the sky/fog are the interior look).
-	if key == &"volumetric_fog" or key == &"volumetric_clouds" or key == &"clouds" or key == &"":
+	# The volumetric fog / cloud toggles change fog density + sky uniforms, and the Glow toggle gates
+	# the bloom pass — re-apply the environment so they take effect immediately (skipped underground,
+	# where the sky/fog are the interior look).
+	if key == &"volumetric_fog" or key == &"volumetric_clouds" or key == &"clouds" or key == &"glow" or key == &"":
 		if not _interior:
 			_update_environment()
 
@@ -495,8 +496,9 @@ func _update_environment() -> void:
 	env.tonemap_exposure = props.get("exposure", 1.0)
 
 	# Glow intensity varies with the phase keyframes; the rest of the glow setup is
-	# static (see _apply_static_environment).
-	env.glow_enabled = true
+	# static (see _apply_static_environment). The glow/bloom pass itself is gated by the Video
+	# panel's Glow toggle (the Low quality preset drops it to save fill-rate).
+	env.glow_enabled = VideoSettings.glow_enabled()
 	env.glow_intensity = props["glow_intensity"]
 
 

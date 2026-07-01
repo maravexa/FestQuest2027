@@ -14,7 +14,9 @@ extends Control
 
 signal closed
 
-const CORE_BLUEPRINTS_DIR: String = "res://shared/data/ships/blueprints/"
+## Save-to-Core subdir under res://shared/data/ (see EditorPersistence). Blueprints land in
+## res://shared/data/ships/blueprints/ — immediately moorable + selectable.
+const CORE_BLUEPRINTS_SUBDIR: String = "ships/blueprints"
 
 ## Orbit-preview tuning (mirrors BlacksmithEditor).
 const ORBIT_SENS: float = 0.01
@@ -44,6 +46,7 @@ var _socket_spins: Dictionary = {}
 var _socket_loading: bool = false
 
 # ── Preview ─────────────────────────────────────────────────────────────────────────────────────────
+var _preview: ModelPreviewViewport = null
 var _viewport: SubViewport = null
 var _cam: Camera3D = null
 var _world_root: Node3D = null
@@ -204,47 +207,18 @@ func _build_preview_panel() -> Control:
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	col.add_child(frame)
 
-	var svc := SubViewportContainer.new()
-	svc.stretch = true
-	svc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	svc.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	svc.gui_input.connect(_on_viewer_input)
-	frame.add_child(svc)
-
-	_viewport = SubViewport.new()
-	_viewport.own_world_3d = true
-	_viewport.transparent_bg = false
-	_viewport.msaa_3d = Viewport.MSAA_2X
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	svc.add_child(_viewport)
-
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.16, 0.22, 0.30)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.54, 0.6)
-	env.ambient_light_energy = 1.0
-	we.environment = env
-	_viewport.add_child(we)
-
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-45.0, 40.0, 0.0)
-	key.light_energy = 1.15
-	_viewport.add_child(key)
-	var fill := DirectionalLight3D.new()
-	fill.rotation_degrees = Vector3(-20.0, -130.0, 0.0)
-	fill.light_energy = 0.45
-	_viewport.add_child(fill)
-
-	_cam = Camera3D.new()
-	_cam.fov = 45.0
-	_cam.current = true
-	_viewport.add_child(_cam)
-
-	_world_root = Node3D.new()
-	_world_root.name = "PreviewRoot"
-	_viewport.add_child(_world_root)
+	# Shared model-preview rig (SubViewport + own World3D + key/fill lights + neutral env + camera + content
+	# root). We drive its camera from our own orbit state; its gui_input feeds the orbit / zoom handler.
+	_preview = ModelPreviewViewport.new()
+	_preview.set_background_color(Color(0.16, 0.22, 0.30))
+	_preview.set_ambient(Color(0.5, 0.54, 0.6), 1.0)
+	_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_preview.gui_input.connect(_on_viewer_input)
+	frame.add_child(_preview)
+	_viewport = _preview.sub_viewport
+	_cam = _preview.camera
+	_world_root = _preview.subject_root
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom"
@@ -505,14 +479,12 @@ func _on_tint_hull_toggled(on: bool) -> void:
 # ── Preview ────────────────────────────────────────────────────────────────────────────────────────
 
 func _build_preview() -> void:
-	if _world_root == null or _hull == null:
+	if _preview == null or _hull == null:
 		return
-	for child: Node in _world_root.get_children():
-		child.queue_free()
 	var bp: ShipBlueprint = _full_rig_blueprint(&"__preview") if _mode == Mode.SOCKETS else _working_blueprint(&"__preview")
 	var root: Node3D = ShipAssembler.assemble(bp)
-	if root != null:
-		_world_root.add_child(root)
+	# Reparent the assembled ship into the preview's content root (clears the previous build; null-safe).
+	_preview.set_subject(root)
 	_frame_camera()
 
 
@@ -668,15 +640,13 @@ func _save_core() -> void:
 		_set_status("Enter a ship name before saving.", false)
 		return
 	var id: String = _sanitized_id()
-	var path: String = CORE_BLUEPRINTS_DIR + id + ".tres"
-	DirAccess.make_dir_recursive_absolute(CORE_BLUEPRINTS_DIR)
 	var bp: ShipBlueprint = _working_blueprint(StringName(id))
-	var err: int = ResourceSaver.save(bp, path)
+	var err: Error = EditorPersistence.save_core(bp, CORE_BLUEPRINTS_SUBDIR, id)
 	if err != OK:
 		_set_status("Save to core failed (error %d). Project files may be read-only." % err, false)
-		push_warning("ShipBuilderEditor: save to core failed (error %d) for %s" % [err, id])
 		return
 	ShipRegistry.reload()
+	var path: String = EditorPersistence.core_path(CORE_BLUEPRINTS_SUBDIR, id)
 	_set_status("Saved ship '%s' → %s" % [_name.strip_edges(), path.get_file()], true)
 
 

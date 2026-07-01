@@ -2036,6 +2036,7 @@ func _build_magelight_orb(color: Color) -> Node3D:
 	light.light_energy = MAGELIGHT_ENERGY
 	light.omni_range = MAGELIGHT_RANGE
 	light.shadow_enabled = false
+	light.add_to_group(ProfilerGroups.LIGHTS)
 	root.add_child(light)
 	return root
 
