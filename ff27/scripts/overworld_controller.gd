@@ -31,7 +31,7 @@ var _pause_layer: CanvasLayer = null
 var _pause_menu: OverworldPauseMenu = null
 var _quit_dialog: StyledConfirmDialog = null
 var _paused: bool = false
-var _mouse_mode_before_pause: int = Input.MOUSE_MODE_CAPTURED
+var _mouse_mode_before_pause: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # --- Crafting / Cooking station menu ---
 # The shared StationMenu (StationMenu) opens over the paused overworld when the player
@@ -40,7 +40,7 @@ var _mouse_mode_before_pause: int = Input.MOUSE_MODE_CAPTURED
 var _station_layer: CanvasLayer = null
 var _station_menu: StationMenu = null
 var _station_open: bool = false
-var _mouse_mode_before_station: int = Input.MOUSE_MODE_CAPTURED
+var _mouse_mode_before_station: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # --- Script Forge menu ---
 # The ScriptForgeMenu (compile/decompile Scripts from code snippets) opens over the paused
@@ -48,20 +48,20 @@ var _mouse_mode_before_station: int = Input.MOUSE_MODE_CAPTURED
 # CanvasLayer host — only one of these menus is ever open at a time.
 var _script_forge_menu: ScriptForgeMenu = null
 var _script_forge_open: bool = false
-var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
+var _mouse_mode_before_forge: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # Blacksmith forge — the player-facing weapon assembler (BlacksmithEditor in crafting mode), opened
 # from the Blacksmith station terminal / Dev Menu. Creates its own overlay layer; the controller only
 # pauses the tree + frees the cursor and restores both on close.
 var _blacksmith_open: bool = false
-var _mouse_mode_before_blacksmith: int = Input.MOUSE_MODE_CAPTURED
+var _mouse_mode_before_blacksmith: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 # --- Character Level menu ---
 # The CharacterLevelMenu (level + XP bar + per-context skill-tree tabs) opens over the paused overworld
 # when the player presses P. Shares the station CanvasLayer host and the same pause pattern.
 var _character_menu: CharacterLevelMenu = null
 var _character_open: bool = false
-var _mouse_mode_before_character: int = Input.MOUSE_MODE_CAPTURED
+var _mouse_mode_before_character: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,

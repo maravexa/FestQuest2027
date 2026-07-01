@@ -1,7 +1,7 @@
 [gd_scene load_steps=5 format=3 uid="uid://bovr1dh2u7wld"]
 
 [ext_resource type="Script" path="res://ff27/scripts/overworld_hud.gd" id="1_hud"]
-[ext_resource type="PackedScene" uid="uid://c3d0onehud01" path="res://ff27/scenes/zone_hud.tscn" id="2_zonehud"]
+[ext_resource type="PackedScene" path="res://ff27/scenes/zone_hud.tscn" id="2_zonehud"]
 [ext_resource type="PackedScene" uid="uid://compass_bar_hud" path="res://ff27/scenes/compass_bar.tscn" id="3_compass"]
 [ext_resource type="PackedScene" path="res://ff27/scenes/loot_popup.tscn" id="4_loot"]
 
