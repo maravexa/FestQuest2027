@@ -36,7 +36,10 @@ func set_items(items: Array, options: Dictionary = {}) -> void:
 
 	if _container != null and is_instance_valid(_container):
 		_container.queue_free()
-	_container = VBoxContainer.new() if vertical else HBoxContainer.new()
+	if vertical:
+		_container = VBoxContainer.new()
+	else:
+		_container = HBoxContainer.new()
 	_container.add_theme_constant_override("separation", 6 if vertical else 14)
 	_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_container.mouse_filter = Control.MOUSE_FILTER_IGNORE

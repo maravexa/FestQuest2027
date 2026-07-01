@@ -273,7 +273,7 @@ func set_editable(on: bool) -> void:
 			if c != null:
 				c.gui_input.connect(_on_editable_gui_input.bind(path))
 	# Toggle hit-testing + cursor on the four stat numbers; the rest of the card face stays transparent.
-	var filter: int = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+	var filter: Control.MouseFilter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
 	for path: StringName in _editable_targets():
 		var c: Control = _editable_targets()[path]
 		if c != null:

@@ -136,7 +136,7 @@ func _compute_defense() -> void:
 
 ## The two elements the creature fights with (attack-stance, defense-stance), each with its display
 ## colour, so the panel can show them as element pips ("double yellow = pure storm").
-func _gather_elements(def: CardDefinition) -> void:
+func _gather_elements(_def: CardDefinition) -> void:
 	stance_elements = []
 	for entry: Array in [["ATK", attack_stance.get("element", Constants.ElementType.PHYSICAL)],
 			["DEF", defense_stance.get("element", Constants.ElementType.PHYSICAL)]]:

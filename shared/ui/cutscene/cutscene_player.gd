@@ -250,7 +250,7 @@ func _set_background(tex: Texture2D, fill_mode: int) -> void:
 	_bg_back.visible = _bg_back.texture != null
 
 	_bg_front.texture = tex
-	_bg_front.stretch_mode = fill_mode
+	_bg_front.stretch_mode = fill_mode as TextureRect.StretchMode
 	_bg_front.visible = tex != null
 	_bg_front.modulate.a = 0.0
 

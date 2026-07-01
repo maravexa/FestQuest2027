@@ -1261,7 +1261,7 @@ func _build_identity_section() -> VBoxContainer:
 		_guild_dropdown.set_item_text_color(i,
 			ColorUtil.readable_on_dark(Constants.GUILD_FILL_COLORS.get(_guild_dropdown.get_item_id(i), Color.GRAY)))
 	_guild_dropdown.item_selected.connect(func(idx: int):
-		_preview_definition.faction = _guild_dropdown.get_item_id(idx)
+		_preview_definition.faction = _guild_dropdown.get_item_id(idx) as Constants.GuildFaction
 		# Auto-set season based on guild using GUILD_SEASON_MAP
 		var guild_id: int = _guild_dropdown.get_item_id(idx)
 		if Constants.GUILD_SEASON_MAP.has(guild_id):
