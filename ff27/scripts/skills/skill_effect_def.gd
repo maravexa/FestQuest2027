@@ -77,6 +77,14 @@ enum Channel {
 	DATASHARD_RARITY = 44,## + datashard rarity-tier bump
 	CREDIT_REWARD = 45, ## × combat/quest credit rewards
 	MERC_COIN = 46,     ## flag: defeated enemies drop coin
+	# — FF25 guild additions (appended; never renumber the above so existing saves/enums are stable) —
+	MAX_STAMINA = 47,     ## + flat max stamina (Life)
+	HEALTH_REGEN = 48,    ## + passive health regen, HP/sec (Life / Sustain)
+	DAMAGE_TAKEN = 49,    ## × incoming damage (magnitude < 0 = armor / less damage) (Might / Sustain / Magic ward)
+	BLOCK_MITIGATION = 50,## × incoming damage while guarding only (magnitude < 0 = shield reduction) (Might)
+	DETECTION = 51,       ## × enemy detection range against the player (magnitude < 0 = stealthier) (Shadow)
+	POISON = 52,          ## flag: melee attacks apply a poison DoT (Shadow)
+	DUAL_WIELD = 53,      ## flag: reserved (true dual-wielding deferred; data-only for now) (Might)
 }
 
 ## The SkillEffectDef.Channel this effect feeds. Stored as int for flexibility; the values are the enum's.

@@ -97,7 +97,9 @@ func _hunt_target() -> Node3D:
 	if not (player is Node3D):
 		return null
 	var pp: Vector3 = (player as Node3D).global_position
-	if global_position.distance_to(pp) > DETECT_RANGE:
+	# Shadow DETECTION perks shrink the range at which the shark senses the player (×1.0 with no perk).
+	var detect_range: float = DETECT_RANGE * SkillEffects.get_mult(SkillEffectDef.Channel.DETECTION)
+	if global_position.distance_to(pp) > detect_range:
 		return null
 	var surf: float = WaterSurface.base_level_at(pp.x, pp.z)
 	if not WaterSurface.has_water(surf):

@@ -677,6 +677,11 @@ func _physics_process(delta: float) -> void:
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
 
+	# Default the incoming-damage scale to 1.0 each frame; the grounded path below re-applies the block
+	# mitigation / roll-dodge factor. Reset here so a stale block scale can't leak into the swim/boat/fly
+	# early-return paths (exactly where sharks / boat rams deal damage).
+	PlayerVitals.set_incoming_scale(1.0)
+
 	# Tick the active overworld spell effects (Magelight orb hover/expiry, Heal-over-time + glow,
 	# Quickstride countdown) every frame, before the movement mode is resolved below.
 	_update_spell_effects(delta)
@@ -823,6 +828,14 @@ func _physics_process(delta: float) -> void:
 	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
 	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
 		_animator.request_action(HumanoidClipMap.LAND, LAND_RECOVERY)
+
+	# Skill damage-mitigation state (grounded path): a roll with the ROLL_IFRAMES perk fully dodges
+	# incoming damage; otherwise a Might BLOCK_MITIGATION factor applies while guarding. PlayerVitals
+	# multiplies this by the always-on DAMAGE_TAKEN armor mult.
+	if _motor.is_rolling() and SkillEffects.has_flag(SkillEffectDef.Channel.ROLL_IFRAMES):
+		PlayerVitals.set_incoming_scale(0.0)
+	elif _blocking:
+		PlayerVitals.set_incoming_scale(SkillEffects.get_mult(SkillEffectDef.Channel.BLOCK_MITIGATION))
 
 	# A roll owns the body for its duration — skip the auto-center + horse carry (mirrors the old
 	# early-return while the roll plays out).

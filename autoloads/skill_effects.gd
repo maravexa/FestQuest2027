@@ -72,11 +72,13 @@ func has_flag(channel: int) -> bool:
 
 func _build_lookup() -> void:
 	_lookup.clear()
-	# Only the FF26 Vampirate trees carry effects; scan just that context.
-	for tree: SkillTreeDef in SkillTreeLibrary.trees_for_context(SkillTreeLibrary.Context.FF26):
-		for node: SkillNodeDef in tree.nodes:
-			if not node.effects.is_empty():
-				_lookup[String(node.id)] = node.effects
+	# FF25 guild + FF26 Vampirate trees carry effects (FF27 is a stub). Node ids are globally unique
+	# (namespaced by tree), so one flat lookup spans both contexts without collision.
+	for ctx: int in [SkillTreeLibrary.Context.FF25, SkillTreeLibrary.Context.FF26]:
+		for tree: SkillTreeDef in SkillTreeLibrary.trees_for_context(ctx):
+			for node: SkillNodeDef in tree.nodes:
+				if not node.effects.is_empty():
+					_lookup[String(node.id)] = node.effects
 	_lookup_built = true
 
 
@@ -100,3 +102,4 @@ func _recompute() -> void:
 func _apply_pool_perks() -> void:
 	PlayerVitals.set_max_health(PlayerVitals.DEFAULT_MAX_HEALTH + int(round(get_add(SkillEffectDef.Channel.MAX_HEALTH))))
 	PlayerVitals.set_max_magic(PlayerVitals.DEFAULT_MAX_MAGIC + int(round(get_add(SkillEffectDef.Channel.MAX_MAGIC))))
+	PlayerVitals.set_max_stamina(PlayerVitals.DEFAULT_MAX_STAMINA + int(round(get_add(SkillEffectDef.Channel.MAX_STAMINA))))

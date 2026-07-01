@@ -243,10 +243,14 @@ func _piece_world_pos(piece: HarvestPieceData) -> Vector3:
 ## SceneAssetRegistry curve; hand-placed scene instances (no meta) stay at the base amount.
 func _yield_amount(piece: HarvestPieceData) -> int:
 	var mult: float = _growth_mult()
-	if is_equal_approx(mult, 1.0):
-		return piece.amount
-	var units: int = SceneAssetRegistry.growth_units_for(mult)  # 1..10, 2 == 100%
-	return maxi(piece.amount, int(round(piece.amount * float(units) / 2.0)))
+	var base: int = piece.amount
+	if not is_equal_approx(mult, 1.0):
+		var units: int = SceneAssetRegistry.growth_units_for(mult)  # 1..10, 2 == 100%
+		base = maxi(piece.amount, int(round(piece.amount * float(units) / 2.0)))
+	# Envy/Sustain HARVEST_YIELD perks scale the piece yield (×1.0 with no perk; a real piece stays ≥1).
+	if base <= 0:
+		return base
+	return maxi(1, int(round(base * SkillEffects.get_mult(SkillEffectDef.Channel.HARVEST_YIELD))))
 
 
 ## Size multiplier of this instance: growth meta (scattered spawns) → build-placement scale → 1.0.

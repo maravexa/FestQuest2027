@@ -28,38 +28,43 @@ Each tree maps to a `Constants.GuildFaction` and carries authored vivid colours.
   (`save_data["progression"]`), reset by its `new_game()`. Intentionally decoupled from `SkillNodeDef` —
   it takes ids/prereqs/cost as plain values, so it has no load-order dependency on the tree data.
 - **`SkillNodeDef`** / **`SkillTreeDef`** (`ff27/scripts/skills/`) — runtime data holders (not `.tres`).
-  `SkillNodeDef` carries an `effects: Array[SkillEffectDef]` — empty for the FF25/FF27 stubs, populated
-  for FF26 Vampirate nodes.
+  `SkillNodeDef` carries an `effects: Array[SkillEffectDef]` — empty for the FF27 stub, populated for FF25
+  guild + FF26 Vampirate nodes.
 - **`SkillTreeLibrary`** (`ff27/scripts/skills/skill_tree_library.gd`) — the context resolver + tree data.
-  FF25/FF27 trees share ONE canonical stub layout (`CANONICAL_LAYOUT`: a 12-node branching diamond, tier 0
-  at the bottom, unlocked upward) via `_build_tree()` and carry no effects. **FF26 Vampirate trees are
-  different**: each sin has its OWN bespoke layout + real perks, built by `_build_ff26_tree()` from the
-  `VampiratePerks` tables. Node ids are `"<tree_id>_n<index>"` (globally unique).
+  FF27 (and any tree without an authored table) uses ONE canonical stub layout (`CANONICAL_LAYOUT`) via
+  `_build_tree()`. **FF25 guild + FF26 Vampirate trees** each have their OWN bespoke layout + real perks,
+  built by `_build_authored_tree(meta, table)` from `GuildPerks` (FF25) / `VampiratePerks` (FF26). Node ids
+  are `"<tree_id>_n<index>"` (globally unique across contexts).
 
-## FF26 Vampirate perks (the effect system)
+## Skill perks (the effect system) — FF25 guilds + FF26 Vampirates
 
-The 7 deadly-sins trees grant real gameplay perks (the FF25/FF27 stubs still don't).
+Both authored contexts grant real gameplay perks (the FF27 stub still doesn't).
 
 - **`SkillEffectDef`** (`ff27/scripts/skills/skill_effect_def.gd`) — one modifier: a `Channel` (the
   authoritative enum, defined here on the leaf class to avoid a cyclic dependency), an `Op` (ADD / MULT),
-  and a `magnitude`. MULT magnitudes are fractions (0.08 = +8%); flags author as ADD 1.0. Mirrors Empire
-  Icon's `EIResearchEffect`.
-- **`VampiratePerks`** (`ff27/scripts/skills/vampirate_perks.gd`) — pure data: one node table per sin
-  (`{tier, col, prereqs, name, desc, cost, effects}`). Each sin's table IS its custom layout + perks.
-  Themed silhouettes: Wrath arrowhead, Pride pyramid, Lust twin-tail, Envy salvage-web, Gluttony chalice,
-  Sloth vine, Greed treasure-pile. `SkillTreeCanvas` renders any `(tier, column, prereqs)` graph unchanged.
+  and a `magnitude`. MULT magnitudes are fractions (0.08 = +8%, −0.10 = 10% less); flags author as ADD 1.0.
+  Mirrors Empire Icon's `EIResearchEffect`. New channels are **appended** (never renumbered) so saves stay stable.
+- **`VampiratePerks`** / **`GuildPerks`** (`ff27/scripts/skills/`) — pure data: one node table per tree
+  (`{tier, col, prereqs, name, desc, cost, effects}`). Each table IS its tree's custom layout + perks.
+  Themed silhouettes — FF26: Wrath arrowhead, Pride pyramid, Lust twin-tail, Envy salvage-web, Gluttony
+  chalice, Sloth vine, Greed treasure-pile; FF25: Might fortress, Magic spire, Life river, Heart lyre,
+  Sustain chalice, Shadow dagger. `SkillTreeCanvas` renders any `(tier, column, prereqs)` graph unchanged.
 - **`SkillEffects`** (autoload, `autoloads/skill_effects.gd`, registered after `CharacterProgression` +
-  `PlayerVitals`) — the coupling layer. Builds an id→effects lookup from the FF26 trees, listens to
-  `CharacterProgression.node_unlocked` (+ `skill_points_changed` for a save load) and re-aggregates
-  per-channel totals. **PUSHES** pool perks (max health/magic → `PlayerVitals`); consumers **PULL**
-  everything else via `get_mult(channel)` (1.0 + Σ), `get_add(channel)` (Σ), `has_flag(channel)`.
-- **Wired consumers** (each a point-of-use one-liner): `player_controller.gd` (move/sprint/jump/roll,
-  swim), `overworld_melee.gd` (damage, attack speed, stamina, charged/finisher, low-HP), `overworld_magic.gd`
-  (cost, charge, cooldown, damage), `player_vitals.gd` (regen, food heal, herb potency/duration, Well Fed),
-  `07_crafting_manager.gd` (cost, output), `shop_data.gd` (buy/sell), `loot_container.gd` (gold, loot qty).
-- **Not yet consumed** (effect data present; scheduled follow-ups): flags DOUBLE_JUMP, ROLL_IFRAMES,
-  RESTED_BONUS, CHARM, WATERBREATH, SALVAGE, MERC_COIN, SPELL_PIERCE, CONSUMABLE_NOCD; and HIT_RADIUS,
-  FALL_DAMAGE, RAM_BUDGET, HARVEST_YIELD, RESOURCE_YIELD, DATASHARD_RARITY, LOOT_EXTRA_ROLL, CREDIT_REWARD.
+  `PlayerVitals`) — the coupling layer. Builds an id→effects lookup from BOTH the FF25 and FF26 trees,
+  listens to `CharacterProgression.node_unlocked` (+ `skill_points_changed` for a save load) and
+  re-aggregates per-channel totals. **PUSHES** pool perks (max health/magic/stamina → `PlayerVitals`);
+  consumers **PULL** everything else via `get_mult(channel)` (1.0 + Σ), `get_add(channel)` (Σ), `has_flag()`.
+- **Wired consumers** (point-of-use pulls): `player_controller.gd` (move/sprint/jump/roll/swim + per-frame
+  incoming-damage scale for block mitigation & roll i-frames), `player_vitals.gd` (armor `DAMAGE_TAKEN` +
+  dynamic `_incoming_scale` in `damage()`, passive `HEALTH_REGEN`, stamina/magic regen, food heal, herb
+  potency/duration, Well Fed), `overworld_melee.gd` (damage, attack speed, stamina, charged/finisher,
+  low-HP, poison rider), `overworld_magic.gd` (cost, charge, cooldown, damage), `07_crafting_manager.gd`
+  (cost, output), `shop_data.gd` (buy/sell), `loot_container.gd` (gold, loot qty),
+  `harvesting/world_harvest.gd` + `harvestable_structure.gd` (`HARVEST_YIELD`), `shark_creature.gd`
+  (`DETECTION` range), `target_dummy.gd` (poison DoT rider). Max stamina pushed by `SkillEffects`.
+- **Not yet consumed** (effect data present; scheduled follow-ups): flags DOUBLE_JUMP, RESTED_BONUS, CHARM,
+  WATERBREATH, SALVAGE, MERC_COIN, SPELL_PIERCE, CONSUMABLE_NOCD, DUAL_WIELD (true dual-wielding deferred);
+  and HIT_RADIUS, RAM_BUDGET, RESOURCE_YIELD, DATASHARD_RARITY, LOOT_EXTRA_ROLL, CREDIT_REWARD, FALL_DAMAGE.
 
 ## UI
 

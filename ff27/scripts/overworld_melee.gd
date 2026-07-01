@@ -68,6 +68,9 @@ const SWORD_FINISHER_RECOVERY: float = 0.40  # longer recovery on the C finisher
 const STAMINA_COST_FAST: int = 4
 const STAMINA_COST_CHARGED: int = 20
 
+## Poison DoT per tick added by the Shadow "Venom Blade" perk (as a packet rider; see _build_combat_packet).
+const POISON_PER_TICK: float = 2.0
+
 # --- Charge timing ---
 ## Holding the button continuously for this long auto-commits a charged attack (with immediate,
 ## consistent feedback). Releasing before this is always a fast attack — so quick taps and rapid
@@ -697,6 +700,9 @@ func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
 	var to_target: Vector3 = target.global_position - _body.global_position
 	to_target.y = 0.0
 	packet.hit_dir = to_target.normalized() if to_target.length() > 0.001 else fwd
+	# Shadow "Venom Blade" perk: a poison DoT rider the target's resolver applies alongside its four portions.
+	if SkillEffects.has_flag(SkillEffectDef.Channel.POISON):
+		packet.riders.append({&"kind": &"poison", &"per_tick": POISON_PER_TICK})
 	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f total=%.1f (naive)" \
 		% [packet.slash, packet.pierce, packet.chop, packet.blunt, packet.total()])
 	return packet

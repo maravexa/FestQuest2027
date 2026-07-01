@@ -4,7 +4,7 @@
 ## each Vampirate sin has its OWN bespoke node graph (a themed silhouette) and real gameplay perks. This
 ## module is pure data: one node table per sin, each entry fully specifying a node —
 ##   { tier, col, prereqs:[indices into this table], name, desc, cost, effects:[SkillEffectDef] }.
-## SkillTreeLibrary._build_ff26_tree() turns a table into SkillNodeDefs (index = on-screen node number,
+## SkillTreeLibrary._build_authored_tree() turns a table into SkillNodeDefs (index = on-screen node number,
 ## as the renderer numbers them). SkillEffects aggregates the effects of whatever the player has unlocked.
 ##
 ## Layout rules honoured by every table (so SkillTreeCanvas renders them unchanged): tiers 0..≤5 (0 =

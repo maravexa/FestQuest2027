@@ -35,10 +35,16 @@ var current_magic: int = DEFAULT_MAX_MAGIC
 ## Float accumulators so fractional per-frame regen isn't lost to int truncation.
 var _stamina_accum: float = 0.0
 var _magic_accum: float = 0.0
-## When true, passive stamina/magic regen is paused — set while the player is underwater so
+## Passive HEALTH regen accumulator (Life / Sustain perks; 0 HP/sec unless a perk grants it).
+var _health_accum: float = 0.0
+## When true, passive stamina/magic/health regen is paused — set while the player is underwater so
 ## the swim drain actually depletes the stamina pool (and then health) instead of being
 ## cancelled out by the steady refill.
 var _regen_suppressed: bool = false
+## Dynamic per-frame multiplier on INCOMING damage, pushed by the player controller: 1.0 normally,
+## a Might BLOCK_MITIGATION factor while guarding, or 0.0 during a roll with the ROLL_IFRAMES perk.
+## Multiplied on top of the always-on DAMAGE_TAKEN armor mult in damage().
+var _incoming_scale: float = 1.0
 
 ## Active effects. Each: {effect_id, label, potency, duration, elapsed, accum}.
 ## "regen" heals potency HP per second; "vigor"/"resist" are tracked timed buffs surfaced
@@ -89,6 +95,11 @@ func heal(amount: int) -> void:
 func damage(amount: int) -> void:
 	if amount <= 0:
 		return
+	# Skill mitigation: the always-on DAMAGE_TAKEN armor mult (Might/Sustain/Magic ward) times the dynamic
+	# _incoming_scale the controller pushes (block mitigation while guarding, 0 during a roll-dodge).
+	amount = int(round(amount * SkillEffects.get_mult(SkillEffectDef.Channel.DAMAGE_TAKEN) * _incoming_scale))
+	if amount <= 0:
+		return
 	var before: int = current_health
 	current_health = maxi(0, current_health - amount)
 	if current_health != before:
@@ -126,12 +137,26 @@ func _regen(delta: float) -> void:
 		if mag_gained > 0:
 			_magic_accum -= float(mag_gained)
 			restore_magic(mag_gained)
+	# Passive HEALTH regen — 0 HP/sec unless a Life/Sustain perk grants it (get_add, a flat HP/sec rate).
+	var hp_rate: float = SkillEffects.get_add(SkillEffectDef.Channel.HEALTH_REGEN)
+	if hp_rate > 0.0 and current_health < max_health:
+		_health_accum += hp_rate * delta
+		var hp_gained: int = int(_health_accum)
+		if hp_gained > 0:
+			_health_accum -= float(hp_gained)
+			heal(hp_gained)
 
 
 ## Pauses (or resumes) passive stamina/magic regen. Used by the swimming system to let the
 ## underwater drain deplete the pools — passing the same value repeatedly is cheap and safe.
 func set_regen_suppressed(value: bool) -> void:
 	_regen_suppressed = value
+
+
+## Sets the dynamic incoming-damage multiplier (see _incoming_scale). Pushed each frame by the player
+## controller: 1.0 normally, a block-mitigation factor while guarding, or 0.0 during a roll-dodge.
+func set_incoming_scale(value: float) -> void:
+	_incoming_scale = maxf(0.0, value)
 
 
 ## Spends `amount` stamina, returning false (and spending nothing) when there isn't enough.

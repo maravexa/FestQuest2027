@@ -110,27 +110,36 @@ static func context_display_name(ctx: int) -> String:
 # Tree building
 # ---------------------------------------------------------------------------
 
-## The trees (tabs) for a context. FF26 Vampirate trees use bespoke per-sin layouts + real perks
-## (VampiratePerks); FF25/FF27 use the shared stub CANONICAL_LAYOUT. Node ids are namespaced by tree id
-## ("<tree>_n<index>") so they're globally unique in CharacterProgression's unlocked set.
+## The trees (tabs) for a context. FF26 Vampirate + FF25 guild trees use bespoke per-tree layouts + real
+## perks (VampiratePerks / GuildPerks); FF27 (and any tree without a table) falls back to the shared stub
+## CANONICAL_LAYOUT. Node ids are namespaced by tree id ("<tree>_n<index>"), globally unique in
+## CharacterProgression's unlocked set.
 static func trees_for_context(ctx: int) -> Array[SkillTreeDef]:
 	var out: Array[SkillTreeDef] = []
 	for meta: Dictionary in _context_metas(ctx):
-		if ctx == Context.FF26:
-			out.append(_build_ff26_tree(meta))
-		else:
+		var table: Array = _authored_table_for(ctx, meta.get("id", &"tree"))
+		if table.is_empty():
 			out.append(_build_tree(meta))
+		else:
+			out.append(_build_authored_tree(meta, table))
 	return out
 
 
-## Builds one Vampirate sin tree from its authored VampiratePerks node table (a custom layout + perks),
-## falling back to the stub builder if a sin has no table yet. Each table entry fully specifies its node:
-## { tier, col, prereqs:[indices], name, desc, cost, effects:[SkillEffectDef] }.
-static func _build_ff26_tree(meta: Dictionary) -> SkillTreeDef:
+## The authored node table for a tree id in a context (VampiratePerks for FF26, GuildPerks for FF25), or
+## an empty array when the context/tree has no authored perks (→ the stub builder).
+static func _authored_table_for(ctx: int, tree_id: StringName) -> Array:
+	match ctx:
+		Context.FF26:
+			return VampiratePerks.perks_for(tree_id)
+		Context.FF25:
+			return GuildPerks.perks_for(tree_id)
+	return []
+
+
+## Builds one tree from an authored node table (a custom layout + perks). Each table entry fully specifies
+## its node: { tier, col, prereqs:[indices], name, desc, cost, effects:[SkillEffectDef] }.
+static func _build_authored_tree(meta: Dictionary, table: Array) -> SkillTreeDef:
 	var tree_id: StringName = meta.get("id", &"tree")
-	var table: Array = VampiratePerks.perks_for(tree_id)
-	if table.is_empty():
-		return _build_tree(meta)
 	var def := SkillTreeDef.new(
 		tree_id,
 		String(meta.get("name", "Skill Tree")),
