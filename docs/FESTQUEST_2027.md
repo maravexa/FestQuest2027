@@ -506,6 +506,16 @@ row click cycles the setting; "Reset to Defaults" and "Back" footer. Settings + 
   generation worker starts, which also warms the procgen caches the worker then reads lock-free.
 - **Clouds** / **Weather** — toggle `SkyClouds` / `WeatherSystem` live (they connect to
   `VideoSettings.changed`).
+- **Volumetric Clouds** (On / Off) — **opt-in, high-perf**. Off keeps the low-poly `SkyClouds`
+  puffs; On stands those down and lets `overworld_sky.gdshader` draw layered fbm cloud cover
+  (chunky low cumulus + wispy high stratus) for tropical ocean skies. Gated behind a uniform +
+  the radiance pass so it costs nothing when off (doesn't count against the GPU budget). Driven by
+  `DayNightCycle` (`cloud_amount`).
+- **Volumetric Fog** (On / Off) — **opt-in, high-perf**. A stylized *horizon haze*, not Godot's
+  volumetric fog (unsupported on the Compatibility renderer): `DayNightCycle` thickens the depth
+  fog (`FOG_HAZE_DENSITY_MULT`) so the distant ocean fades out, and the sky shader draws a matching
+  low-sky haze band (`haze_strength`/`haze_color`), so the sea and sky blur together at the ocean
+  horizon. Off by default; costs nothing when off.
 - **Shadow Quality** (Off / Low / High) — the sun `DirectionalLight3D`'s shadow (split count +
   max distance + blur). **Off by default** — the performance budget keeps sun shadows disabled
   until the player opts in here. Driven by `DayNightCycle`.
@@ -516,6 +526,31 @@ row click cycles the setting; "Reset to Defaults" and "Back" footer. Settings + 
 Consumers connect to `VideoSettings.changed(key)` and pull the typed getters; nothing else writes
 these settings. The window/resolution settings have no per-scene consumer, so `VideoSettings`
 applies them itself.
+
+### Day/night sky (`DayNightCycle` + `overworld_sky.gdshader`)
+
+`DayNightCycle` interpolates four `PHASES` keyframes (night / dawn / day / dusk) across the cycle,
+rotating the single sun `DirectionalLight3D` and repainting the `WorldEnvironment`. The shell's sky
+is a **custom Sky shader** (`ff27/shaders/overworld_sky.gdshader`) rather than a
+`ProceduralSkyMaterial`, so the sun and moon are actually visible in the sky:
+
+- **Sun & moon discs.** The shader draws a glowing sun disc exactly where the light points
+  (`sun_direction` = the light's +Z basis, the direction the light comes *from*) and a full-moon
+  disc on the opposite side (`-sun_direction`), so both are clearly visible where the light source
+  sits. `DayNightCycle._update_sky` feeds the directions + the phase's `sun_color` each frame.
+- **Stars.** A sparse hash-cell star field fades in at night (`star_intensity`, driven by the sun's
+  elevation) and out by day.
+- **Brightness curve.** Each phase carries an `exposure` value that drives `tonemap_exposure` — 1.0
+  at noon, ~0.8 at dawn/dusk, ~0.55 at night — so the world is brightest at midday and darkest (but
+  not dungeon-black) at night. Night also uses darker sky/ambient/fog keyframes so it reads as
+  "harder to see." (Interior/dungeon mode resets exposure to 1.0; torches light the space.)
+- **The two opt-in layers** (Volumetric Clouds / Volumetric Fog) are Video toggles, described above,
+  driven through the same `_update_sky` uniforms. A per-map `ProceduralSkyMaterial` (if a map ever
+  ships its own environment) still gets its two gradient colours via the same method's fallback.
+
+The shader keeps the base look cheap: stars, clouds, and the haze band are each gated behind a
+uniform *and* skipped in the radiance (cubemap) pass, and the `Sky` uses incremental radiance, so
+only the two opt-in toggles add cost.
 
 ### Performance panel
 
