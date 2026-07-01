@@ -76,6 +76,7 @@ func _ready() -> void:
 	_mat.set_shader_parameter("depth_encode", config.depth_encode_range)
 	_mat.set_shader_parameter("shallow_depth", config.shallow_depth)
 	_mat.set_shader_parameter("deep_depth", config.deep_depth)
+	_mat.set_shader_parameter("murk_depth", config.murk_depth)
 	_mat.set_shader_parameter("foam_band", config.foam_band)
 	_mat.set_shader_parameter("col_shallow", config.color_shallow)
 	_mat.set_shader_parameter("col_mid", config.color_mid)

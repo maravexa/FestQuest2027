@@ -93,14 +93,17 @@ func _build_water_config() -> WaterConfig:
 	var cfg: WaterConfig = WaterConfig.new()
 	cfg.mode = WaterConfig.Mode.OCEAN
 	cfg.sea_level = IslandOceanProvider.SEA_LEVEL
-	cfg.color_shallow = Color(0.20, 0.64, 0.68, 0.58)
-	cfg.color_mid = Color(0.10, 0.42, 0.60, 0.80)
-	cfg.color_deep = Color(0.03, 0.14, 0.34, 0.93)
+	cfg.color_shallow = Color(0.20, 0.64, 0.68, 0.55)
+	cfg.color_mid = Color(0.08, 0.36, 0.54, 0.88)
+	cfg.color_deep = Color(0.02, 0.09, 0.24, 1.0)
 	cfg.color_foam = Color(0.88, 0.97, 1.0, 0.9)
 	# Depth ramp tuned to the (ISLAND_VSCALE=0.75) seabed so the deep ocean still reaches full deep tint
 	# + full swell amplitude.
 	cfg.shallow_depth = 3.0
 	cfg.deep_depth = 42.0
+	# Murk saturates well before "deep tint" so the shallows read clear but the mid/deep water goes
+	# dark and murky — you can no longer see the seabed far out.
+	cfg.murk_depth = 14.0
 	cfg.foam_band = 1.2
 	# Big, slow, long deep-ocean swells (calm near shore): amplitude + wavelength grow and the clock
 	# slows with depth, so the deeps roll rather than chop (no boat jitter). See WaterWaves / ocean.gdshader.

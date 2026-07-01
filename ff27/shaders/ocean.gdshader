@@ -31,6 +31,9 @@ uniform float depth_encode = 90.0;
 uniform float shallow_depth = 2.5;
 uniform float deep_depth = 30.0;
 uniform float foam_band = 1.2;
+// Murk: the depth by which the water reaches (near) full opacity — usually SHALLOWER than deep_depth,
+// so the shallows stay clear but you can't see the seabed far out in deeper water.
+uniform float murk_depth = 16.0;
 uniform vec4 col_shallow : source_color = vec4(0.20, 0.62, 0.66, 0.60);
 uniform vec4 col_mid : source_color = vec4(0.13, 0.43, 0.60, 0.80);
 uniform vec4 col_deep : source_color = vec4(0.04, 0.16, 0.36, 0.92);
@@ -91,9 +94,13 @@ void fragment() {
 	float t_deep = clamp((d - shallow_depth) / max(deep_depth - shallow_depth, 0.001), 0.0, 1.0);
 	vec4 col = mix(col_shallow, col_mid, t_shallow);
 	col = mix(col, col_deep, t_deep);
+	// Murk opacity ramps toward the deep alpha by murk_depth (faster than the colour ramp): the shallows
+	// keep their clear tint alpha, the deeps go near-opaque so the seabed vanishes at range.
+	float t_murk = clamp((d - shallow_depth) / max(murk_depth - shallow_depth, 0.001), 0.0, 1.0);
+	float opacity = mix(col_shallow.a, col_deep.a, t_murk);
 	// Foam tint + alpha fade-in across the foam band, so the water dissolves into the shore (no hard rim).
 	float edge = clamp(d / foam_band, 0.0, 1.0);
 	col.rgb = mix(col_foam.rgb, col.rgb, edge);
 	ALBEDO = col.rgb;
-	ALPHA = col.a * edge;
+	ALPHA = opacity * edge;
 }

@@ -51,6 +51,10 @@ enum Mode { LAKE, OCEAN }
 ## Depth at which the colour reaches "shallow" / "deep" (also the wave-amplitude ramp bounds).
 @export var shallow_depth: float = 2.5
 @export var deep_depth: float = 30.0
+## Depth by which the surface reaches (near) full opacity — usually SHALLOWER than deep_depth, so the
+## shallows stay clear and readable but the deep water turns murky and hides the seabed at range. Pair
+## with a high color_deep alpha (≈1.0) for the "murky deep ocean" look.
+@export var murk_depth: float = 16.0
 ## Depth band over which the foam tint + the alpha fade in from the dry shore (kills a hard water rim).
 @export var foam_band: float = 1.2
 
