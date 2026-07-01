@@ -69,6 +69,18 @@ func add_xp(amount: int) -> void:
 	xp_changed.emit(xp, current_xp_to_next(), level)
 
 
+## Cheat helper (the `maxlevel` console command): force the level + spendable skill-point pool to at
+## least the given values and reset the XP bar, emitting the usual signals so the Character menu + save
+## refresh. Never lowers an already-higher level / point balance.
+func debug_set_level(new_level: int, new_points: int) -> void:
+	level = maxi(level, maxi(1, new_level))
+	skill_points = maxi(skill_points, maxi(0, new_points))
+	xp = 0
+	leveled_up.emit(level, skill_points)
+	skill_points_changed.emit(skill_points)
+	xp_changed.emit(xp, current_xp_to_next(), level)
+
+
 # ---------------------------------------------------------------------------
 # Skill unlocks
 # ---------------------------------------------------------------------------

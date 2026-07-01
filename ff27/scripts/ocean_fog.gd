@@ -88,7 +88,9 @@ func _process(delta: float) -> void:
 	_gate_accum += delta
 	if _gate_accum >= GATE_INTERVAL:
 		_gate_accum = 0.0
-		_particles.emitting = WaterSurface.has_water(WaterSurface.base_level_at(pos.x, pos.z))
+		# Marine fog only over water — and cleared entirely by the `clearsky` cheat.
+		_particles.emitting = not CheatState.fog_disabled \
+			and WaterSurface.has_water(WaterSurface.base_level_at(pos.x, pos.z))
 
 
 ## Unshaded, soft, billboarded, depth-test-soft fog material — the banks blend without a hard edge.

@@ -273,7 +273,8 @@ func _fire() -> void:
 		return
 	# Powder sink (decision #2 = Credits). Best-effort: the round is already chambered, so a dry purse
 	# still fires (the economic pressure is on acquiring ammo + this per-shot tax, not a hard block).
-	if ammo.credit_cost > 0:
+	# Skipped under ineedammo — infinite ammo shouldn't bleed credits.
+	if ammo.credit_cost > 0 and not CheatState.ammo_infinite():
 		CurrencyMgr.spend_credits(ammo.credit_cost)
 	var origin: Vector3 = _muzzle_origin()
 	_spawn_shot(bp, arch, ammo, origin, _aim_direction(origin))
@@ -344,7 +345,7 @@ func _fire_scatter(iid: StringName, bp: WeaponBlueprint, arch: Dictionary) -> vo
 		var ammo: AmmoDefinition = _resolve_ammo_or_junk(ammo_id)
 		if ammo == null:
 			continue
-		if ammo.credit_cost > 0:
+		if ammo.credit_cost > 0 and not CheatState.ammo_infinite():
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 		_spawn_shot(bp, arch, ammo, origin, _spread_dir(base_dir, spread), 1.0 / float(capacity))
 		pellets += 1
@@ -368,7 +369,7 @@ func _fire_cone(iid: StringName, bp: WeaponBlueprint, _arch: Dictionary) -> void
 	while _rum_fuel_accum >= RangedConstants.RUM_SECONDS_PER_UNIT and RangedStateStore.loaded_count(iid) > 0:
 		RangedStateStore.pop_round(iid)
 		_rum_fuel_accum -= RangedConstants.RUM_SECONDS_PER_UNIT
-		if ammo != null and ammo.credit_cost > 0:
+		if ammo != null and ammo.credit_cost > 0 and not CheatState.ammo_infinite():
 			CurrencyMgr.spend_credits(ammo.credit_cost)
 	_action_timer = FIRE_SHOW_TIME
 	if _animator != null:
@@ -539,11 +540,14 @@ func _chamber_from_inventory(iid: StringName, _bp: WeaponBlueprint, arch: Dictio
 	var ammo_id: StringName = _pick_ammo(arch)
 	if ammo_id == &"":
 		return
+	# Cheat: ineedammo — treat the reserve as unlimited and consume nothing.
+	var infinite: bool = CheatState.ammo_infinite()
 	var owned: int = InventoryManager.get_quantity(String(ammo_id))
-	var to_load: int = mini(room, owned)
+	var to_load: int = room if infinite else mini(room, owned)
 	if to_load <= 0:
 		return
-	InventoryManager.remove_item(String(ammo_id), to_load)
+	if not infinite:
+		InventoryManager.remove_item(String(ammo_id), to_load)
 	RangedStateStore.add_round(iid, ammo_id, to_load)
 	push_warning("[RANGED] reloaded %d x %s (cap %d)" % [to_load, str(ammo_id), int(arch.get("capacity", 1))])
 
@@ -561,7 +565,8 @@ func _chamber_fuel_bottle(iid: StringName, arch: Dictionary) -> void:
 	var to_load: int = mini(units, room)
 	if to_load <= 0:
 		return
-	InventoryManager.remove_item(String(item_id), 1)
+	if not CheatState.ammo_infinite():   # ineedammo: don't spend the bottle
+		InventoryManager.remove_item(String(item_id), 1)
 	RangedStateStore.add_round(iid, &"rum_bottle", to_load)
 	_rum_fuel_accum = 0.0   # a fresh tank starts its fuel clock clean
 	push_warning("[RANGED] flamespitter fuelled: %d units from %s" % [to_load, str(item_id)])
@@ -579,11 +584,13 @@ func _pick_ammo(arch: Dictionary) -> StringName:
 	var rifled: bool = arch.get("special", []).has(&"rifled")
 	var selected: StringName = _selected_ammo()
 	var fallback: StringName = &""
+	# Cheat: ineedammo — accept any compatible round even with none owned (nothing is consumed on reload).
+	var infinite: bool = CheatState.ammo_infinite()
 	for a: AmmoDefinition in AmmoRegistry.for_families(accepted):
 		if rifled and a.fouls_rifling:
 			continue
 		var item_id: StringName = _ammo_item_id(a)
-		if InventoryManager.get_quantity(String(item_id)) <= 0:
+		if not infinite and InventoryManager.get_quantity(String(item_id)) <= 0:
 			continue
 		if item_id == selected:
 			return item_id            # the equipped pouch wins when it's compatible + owned
@@ -606,6 +613,8 @@ func _selected_ammo() -> StringName:
 ## The fullest owned NON-empty rum bottle inventory item id (for the flamespitter), or &"" when none owned.
 ## Empty bottles (0 units) are ignored — they carry no fuel.
 func _pick_rum_bottle() -> StringName:
+	if CheatState.ammo_infinite():
+		return &"rum_bottle"   # ineedammo: an endless full bottle
 	for units: int in range(RangedConstants.RUM_UNITS_FULL, 0, -1):
 		var item_id: StringName = RangedConstants.rum_item_for_units(units)
 		if InventoryManager.get_quantity(String(item_id)) > 0:

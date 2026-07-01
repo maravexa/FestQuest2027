@@ -676,6 +676,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _stun_timer > 0.0:
 		return
 
+	# Cheat: godmode repurposes the jump key (space) as a FLY toggle — soar anywhere (R/F = up/down,
+	# camera-relative WASD, see _process_fly). Entering flight swallows the same-frame jump.
+	if CheatState.godmode and event.is_action_pressed("jump"):
+		_toggle_fly_mode()
+		get_viewport().set_input_as_handled()
+		return
+
 	# Lock-on toggle (middle mouse): grab/drop the nearest damageable so the camera + body track it.
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_MIDDLE \
 			and not _build_mode and _camera_mode == CameraMode.ORBIT:
@@ -1116,6 +1123,10 @@ func _configure_motor_for_context() -> void:
 	_motor.sprint_stamina_drain *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_STAMINA)
 	_motor.jump_velocity = JUMP_VELOCITY * SkillEffects.get_mult(SkillEffectDef.Channel.JUMP_HEIGHT)
 	_motor.roll_stamina_cost = int(round(ROLL_STAMINA_COST * SkillEffects.get_mult(SkillEffectDef.Channel.ROLL_COST)))
+	# Cheat: godmode — double move speed + jump height on top of everything else.
+	if CheatState.godmode:
+		_motor.speed_mult *= 2.0
+		_motor.jump_velocity *= 2.0
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -1502,6 +1513,13 @@ func _toggle_fly_mode() -> void:
 		velocity = Vector3.ZERO
 	else:
 		floor_snap_length = FLOOR_SNAP_LENGTH
+
+
+## Lands the player if they're in cheat flight — called when godmode is switched off so they don't stay
+## stuck aloft with no way to toggle down (the space→fly binding only exists while godmode is on).
+func exit_fly() -> void:
+	if _fly_mode:
+		_toggle_fly_mode()
 
 
 ## Reads movement into a normalized 2D vector (y = forward/back, x = left/right). Shared by the
@@ -2509,6 +2527,12 @@ func _process_boat(delta: float) -> void:
 	var seat: Vector3 = boat.rider_seat_position(player_model.rotation.y)
 	global_position = Vector3(seat.x, seat.y + PLAYER_FOOT_OFFSET, seat.z)
 	velocity = Vector3.ZERO
+
+
+## True while normal player input is live (no menu / overlay owns it). The cheat console reads this so it
+## won't open over a deeper menu, and restores exactly this state on close.
+func is_input_enabled() -> bool:
+	return _input_enabled
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
