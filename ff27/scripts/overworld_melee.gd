@@ -447,9 +447,12 @@ func _do_hit_scan() -> void:
 	for vol: Dictionary in _strike_volumes(fwd):
 		var center: Vector3 = vol["center"]
 		var radius: float = vol["radius"]
+		# A "world_spark" volume follows the actual weapon geometry; the forgiving front capture sphere is
+		# tagged false so it neither traces a debug blob nor sparks on the ground/terrain every swing.
+		var is_geom: bool = bool(vol.get("world_spark", true))
 		_sphere.radius = radius
 		params.transform = Transform3D(Basis(), center)
-		if HITBOX_DEBUG_DRAW and WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped():
+		if HITBOX_DEBUG_DRAW and WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped() and is_geom:
 			OverworldHitFx.spawn_marker(fx_world, center, OverworldHitFx.HITBOX_FAINT, radius, 0.06)
 		# Damageable layer (enemies + harvestables = the "has a health bar" set).
 		params.collision_mask = DAMAGEABLE_MASK
@@ -464,7 +467,8 @@ func _do_hit_scan() -> void:
 		# World layer (terrain / props = no health bar): one gold-spark burst per swing, armed swings only.
 		# Damageables also sit on the world layer (e.g. TargetDummy is on layer 1 + 3), so skip them here —
 		# they get the red marker via the damageable pass; only genuine non-damageable geometry sparks gold.
-		if WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped() and not _sparked_this_swing:
+		# Only the blade-geometry volumes spark (the forgiving capture sphere would spark on the ground).
+		if WEAPON_GEOMETRY_HITBOX and _is_weapon_equipped() and is_geom and not _sparked_this_swing:
 			params.collision_mask = WORLD_MASK
 			for whit: Dictionary in space.intersect_shape(params, 4):
 				var wc: Object = whit.get("collider")
@@ -550,12 +554,16 @@ func _strike_volumes(fwd: Vector3) -> Array:
 			for k: int in range(HITBOX_SAMPLES):
 				var t: float = (float(k) + 0.5) / float(HITBOX_SAMPLES)
 				vols.append({"center": _set_axis(mid, axis, ab.position[axis] + size[axis] * t),
-					"radius": radius})
-	if vols.is_empty():
-		# Legacy player-front sphere (fists / no weapon / flag off / weapon not yet mounted).
-		var center: Vector3 = _body.global_position + fwd * (float(_move["reach"]) + _reach_bonus) \
-			+ Vector3(0.0, HIT_HEIGHT, 0.0)
-		vols.append({"center": center, "radius": float(_move["radius"])})
+					"radius": radius, "world_spark": true})
+	# ALWAYS include the forgiving player-front capture sphere — not just as a fallback. The thin
+	# blade-geometry spheres sweep only where the actual blade is, across the few active frames, so they
+	# can slip past a target between frames (a palm trunk, an enemy at the arc edge), leaving the hit
+	# unregistered. This generous sphere guarantees a swing connects with whatever is in front of the
+	# player; the per-swing dedup (_hit_this_swing) stops it double-hitting a target a blade sphere also
+	# caught. Tagged world_spark:false so it doesn't trace a debug blob or spark on the ground each swing.
+	var center: Vector3 = _body.global_position + fwd * (float(_move["reach"]) + _reach_bonus) \
+		+ Vector3(0.0, HIT_HEIGHT, 0.0)
+	vols.append({"center": center, "radius": float(_move["radius"]), "world_spark": false})
 	return vols
 
 

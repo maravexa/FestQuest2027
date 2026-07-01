@@ -181,6 +181,7 @@ func apply_damage(amount: int, _source: Node = null) -> void:
 	_hp = maxi(_hp - amount, 0)
 	if _bar != null:
 		_bar.set_fraction(float(_hp) / float(MAX_HP))
+	FloatingDamageText.spawn_above(self, amount, BODY_HEIGHT + 0.7)
 	_flash()
 	if _hp <= 0:
 		_die()

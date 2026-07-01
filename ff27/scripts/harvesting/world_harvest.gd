@@ -49,9 +49,16 @@ const _LOG_HP_PER_UNIT: int = 6
 ## (bushes) keep the single-stage instant harvest. Trees/palms are 6–7; bushes are ~1.3.
 const TREE_FELL_MIN_HEIGHT: float = 3.0
 
-## Topple tween shape (mirrors TreeHarvestable): tip ~84° over FALL_TIME seconds, eased-in like gravity.
-const FALL_TIME: float = 0.8
+## Topple tween shape (mirrors TreeHarvestable). Audit note: the tween_method + Quaternion.slerp drive is
+## the right tool here (a kinematic StaticBody can't be physics-driven, and a real pendulum-accel would need
+## a custom integrator) — the felt problem was purely TUNING: 0.8 s with a mild QUAD ease read as an instant
+## snap. A real tree hinges slowly then whips down, so the topple is now a longer fall on a stronger ease-in
+## (QUART): a slow lean for the first second, accelerating into the ground — the Valheim feel.
+const FALL_TIME: float = 2.2
 const FALL_ANGLE_DEG: float = 84.0
+## Clearance left under a downed trunk when it's seated onto the terrain (≈ trunk radius), so the log rests
+## ON the ground rather than half-buried.
+const FALLEN_CLEARANCE: float = 0.25
 ## A falling trunk that lands within this horizontal distance of the player hurts them on impact.
 const IMPACT_RADIUS: float = 1.8
 const IMPACT_DAMAGE: int = 10
@@ -85,6 +92,8 @@ static func chop(node: Node3D, amount: int, _source: Node = null) -> void:
 	var hp: int = int(node.get_meta(_HP_META, max_hp)) - amount
 	node.set_meta(_HP_META, hp)
 	_show_bar(node, clampf(float(hp) / float(max_hp), 0.0, 1.0))
+	# Debug-feel: pop the damage amount in red above the struck node (it has a combat health bar).
+	FloatingDamageText.spawn_above(node, amount, _bar_height(node))
 	if hp <= 0:
 		if _should_topple(node):
 			_topple(node)
@@ -147,7 +156,7 @@ static func _topple(node: Node3D) -> void:
 			PalmMeshBuilder.orient_head_flat(node, start_q)
 			PalmMeshBuilder.add_fallen_head_collision(node)
 	var tween: Tween = node.create_tween()
-	tween.tween_method(apply_fall, 0.0, 1.0, FALL_TIME).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tween.tween_method(apply_fall, 0.0, 1.0, FALL_TIME).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 	tween.tween_callback(on_landed)
 
 
@@ -161,6 +170,8 @@ static func _on_landed(node: Node3D, dir: Vector3, trunk_len: float) -> void:
 	# Force the next chop to re-size the (smaller) log HP pool.
 	node.set_meta(_MAXHP_META, 0)
 	node.set_meta(_HP_META, 0)
+	# Seat the downed trunk on the terrain so it rests on the ground instead of clipping through a hill.
+	_seat_fallen_trunk(node, dir, trunk_len)
 	_impact_player(node, dir, trunk_len)
 	# A felled palm sheds its canopy coconuts to the ground as gatherable pickups.
 	if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
@@ -273,13 +284,59 @@ static func _trunk_height(node: Node3D) -> float:
 
 
 ## Deterministic horizontal fall direction, seeded from the node's world position so the same tree tips
-## the same way each time (and would survive a future per-node state store).
+## the same way each time. Terrain-aware: of several seeded candidate directions it picks the one whose
+## ground drops the most (the most downhill), so a felled trunk leans away from rising terrain and lies
+## along / above the slope instead of plunging into a hillside. Falls back to a plain seeded direction
+## when no terrain query is available (e.g. a flat festival map).
 static func _fall_direction(node: Node3D) -> Vector3:
 	var p: Vector3 = node.global_position
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = absi(int(round(p.x * 73.0 + p.z * 19.0))) + 1
-	var a: float = rng.randf() * TAU
-	return Vector3(cos(a), 0.0, sin(a))
+	var start_a: float = rng.randf() * TAU
+	var terrain: Node = _terrain()
+	if terrain == null or not terrain.has_method("get_height_at"):
+		return Vector3(cos(start_a), 0.0, sin(start_a))
+	var probe: float = maxf(_trunk_height(node) * maxf(node.scale.y, 0.01) * 0.6, 2.0)
+	var base_y: float = float(terrain.call("get_height_at", p.x, p.z))
+	var best_dir: Vector3 = Vector3(cos(start_a), 0.0, sin(start_a))
+	var best_rise: float = INF
+	var samples: int = 8
+	for i: int in range(samples):
+		var a: float = start_a + TAU * float(i) / float(samples)
+		var d: Vector3 = Vector3(cos(a), 0.0, sin(a))
+		var tip_y: float = float(terrain.call("get_height_at", p.x + d.x * probe, p.z + d.z * probe))
+		var rise: float = tip_y - base_y
+		if rise < best_rise - 0.01:
+			best_rise = rise
+			best_dir = d
+	return best_dir
+
+
+## The active map's terrain query node (MapContext seam), or null when there is none (dungeons, headless).
+static func _terrain() -> Node:
+	if MapContext.instance == null:
+		return null
+	return MapContext.instance.terrain
+
+
+## Lifts a downed trunk so it rests on the HIGHEST terrain under its footprint (stump → tip), so a rise in
+## the ground can't poke through the log. Only ever lifts (never sinks), mirroring the build system's
+## "buoyed out of the ground" seating rule. No-op without a terrain query.
+static func _seat_fallen_trunk(node: Node3D, dir: Vector3, trunk_len: float) -> void:
+	var terrain: Node = _terrain()
+	if terrain == null or not terrain.has_method("get_height_at"):
+		return
+	var base: Vector3 = node.global_position
+	var max_t: float = base.y
+	var steps: int = 5
+	for i: int in range(steps + 1):
+		var f: float = float(i) / float(steps)
+		var sx: float = base.x + dir.x * trunk_len * f
+		var sz: float = base.z + dir.z * trunk_len * f
+		max_t = maxf(max_t, float(terrain.call("get_height_at", sx, sz)))
+	var rest_y: float = max_t + FALLEN_CLEARANCE
+	if rest_y > base.y:
+		node.global_position = Vector3(base.x, rest_y, base.z)
 
 
 ## Shortest distance from point `p` to the segment a→b, all in the XZ plane.

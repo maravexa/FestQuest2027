@@ -176,6 +176,13 @@ func _build_content_deferred() -> void:
 			return
 	_content_ready = true
 
+	# The tutorial island is a stranded-survivor sandbox: NONE of the fort / dock / boats / vendors / islet
+	# portals below are built. Instead it gets sharks, the central fern+palm cluster, the trapdoor dungeon
+	# entrance, and scattered mineable pebbles + cuttable ferns/grass.
+	if _is_tutorial():
+		_build_tutorial_content()
+		return
+
 	# A blue dungeon portal on each islet, routed to this seed's islet dungeons (which return to
 	# FromDungeon<i> beside the portal — see DungeonMap).
 	for i in range(_islet_points.size()):
@@ -249,13 +256,158 @@ func _build_dock_features() -> void:
 	julia.rotation.y = face_in
 
 	var vendor: WeaponsVendorStation = preload("res://ff27/scenes/terminals/weapons_vendor.tscn").instantiate() as WeaponsVendorStation
+	vendor.ranged_vendor = false
 	add_child(vendor)
 	var vp: Vector2 = ds + ddir * (18.0 * S) + dperp * (5.0 * S)
 	vendor.position = Vector3(vp.x, deck_y, vp.y)
 	vendor.rotation.y = face_in
+
+	# A second stall beside the melee blacksmith: the ranged gunsmith (bows + firearms) so the ranged
+	# weapons can be bought + test-fired too. Set ranged_vendor BEFORE add_child so _ready picks the prompt.
+	var rvendor: WeaponsVendorStation = preload("res://ff27/scenes/terminals/weapons_vendor.tscn").instantiate() as WeaponsVendorStation
+	rvendor.ranged_vendor = true
+	add_child(rvendor)
+	var rvp: Vector2 = ds + ddir * (24.0 * S) + dperp * (5.0 * S)
+	rvendor.position = Vector3(rvp.x, deck_y, rvp.y)
+	rvendor.rotation.y = face_in
 
 
 ## Adds `node` under this map and seats it on the generated island surface at its XZ.
 func _seat_on_surface(node: Node3D, at: Vector3) -> void:
 	add_child(node)
 	node.position = Vector3(at.x, IslandOceanProvider.surface_height(_seed_value, at.x, at.z), at.z)
+
+
+# ── Crimson Cove Tutorial content ────────────────────────────────────────────────────────────────
+## A high dungeon index for the tutorial's single trapdoor dungeon, clear of any islet dungeon indices.
+const TUTORIAL_DUNGEON_INDEX: int = 90
+const SEA: float = 0.0   # IslandOceanProvider.SEA_LEVEL
+
+
+## True when this island id carries the tutorial template (Crimson Cove Tutorial).
+func _is_tutorial() -> bool:
+	return ProceduralMapRegistry.parse_island_template(map_id) == &"tutorial"
+
+
+## Builds the stranded-survivor sandbox: a central dense fern + palm cluster hiding a trapdoor to a
+## procedural dungeon, mineable pebbles + cuttable ferns/grass scattered over the grassy/hills band, and
+## sharks patrolling the deep water so the boatless player can't simply swim away.
+func _build_tutorial_content() -> void:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = _seed_value * 977 + 13
+	var dry_r: float = _dry_radius()
+	var center: Vector3 = _find_dry_spot(dry_r * 0.35, rng)
+	_build_fern_cluster(center, rng)
+	_scatter_tutorial_props(rng, dry_r)
+	_spawn_sharks(rng, dry_r)
+
+
+## The approximate radius (from the island origin) out to which the land is dry — probed along +X until
+## the surface drops to the waterline. Bounds the scatter + the shark ring.
+func _dry_radius() -> float:
+	var last_dry: float = 12.0
+	var r: float = 12.0
+	while r < 800.0:
+		if IslandOceanProvider.surface_height(_seed_value, r, 0.0) > SEA + 1.0:
+			last_dry = r
+		else:
+			break
+		r += 8.0
+	return last_dry
+
+
+## A dry, grassy interior spot near radius `approx_r` (above the waterline, below the bare steep summit),
+## for the central cluster. Falls back to the island origin.
+func _find_dry_spot(approx_r: float, rng: RandomNumberGenerator) -> Vector3:
+	for _i in range(48):
+		var a: float = rng.randf() * TAU
+		var rr: float = approx_r * rng.randf_range(0.35, 1.0)
+		var x: float = cos(a) * rr
+		var z: float = sin(a) * rr
+		var h: float = IslandOceanProvider.surface_height(_seed_value, x, z)
+		if h > SEA + 3.0 and h < SEA + 70.0:
+			return Vector3(x, h, z)
+	return Vector3(0.0, IslandOceanProvider.surface_height(_seed_value, 0.0, 0.0), 0.0)
+
+
+## The central dense fern cluster (overlapping ferns + a few palms) with the trapdoor at its heart and a
+## return marker for the dungeon.
+func _build_fern_cluster(center: Vector3, rng: RandomNumberGenerator) -> void:
+	for i in range(3):
+		var pa: float = TAU * float(i) / 3.0 + rng.randf()
+		var po: Vector3 = Vector3(cos(pa), 0.0, sin(pa)) * rng.randf_range(2.6, 4.4)
+		_spawn_tutorial_prop(&"palm_tree", center + po, rng.randf_range(0.8, 1.1))
+	for _i in range(12):
+		var fa: float = rng.randf() * TAU
+		var fr: float = rng.randf_range(0.0, 3.0)
+		var fo: Vector3 = Vector3(cos(fa), 0.0, sin(fa)) * fr
+		_spawn_tutorial_prop(&"herb_marshroot", center + fo, rng.randf_range(0.9, 1.5))
+
+	var trap: Trapdoor = Trapdoor.new()
+	trap.target_dungeon_id = ProceduralMapRegistry.make_island_dungeon_id(_seed_value, TUTORIAL_DUNGEON_INDEX, &"tutorial")
+	add_child(trap)
+	var cy: float = IslandOceanProvider.surface_height(_seed_value, center.x, center.z)
+	trap.global_position = Vector3(center.x, cy, center.z)
+
+	var marker: Marker3D = Marker3D.new()
+	marker.name = "FromDungeon%d" % TUTORIAL_DUNGEON_INDEX
+	var pts: Node = get_node_or_null("SpawnPoints")
+	if pts != null:
+		pts.add_child(marker)
+		marker.position = Vector3(center.x, cy + GROUND_CLEARANCE, center.z)
+
+
+## Scatters mineable pebbles + cuttable ferns (bushes) + grass over the dry grassy/hills band.
+func _scatter_tutorial_props(rng: RandomNumberGenerator, dry_r: float) -> void:
+	var pebbles: Array[StringName] = [&"deco_pebble_round", &"deco_pebble_round_2", &"deco_pebble_square"]
+	for _i in range(14):
+		_scatter_one(pebbles[rng.randi() % pebbles.size()], rng, dry_r, 0.8, 1.4)
+	for _i in range(18):
+		_scatter_one(&"herb_marshroot", rng, dry_r, 0.9, 1.4)   # ferns → bushes
+	for _i in range(22):
+		_scatter_one(&"grass_tuft_meadow", rng, dry_r, 0.9, 1.5) # grass tufts
+
+
+## Places one `id` at an area-uniform dry grassy point inside `dry_r` (a few attempts to dodge water).
+func _scatter_one(id: StringName, rng: RandomNumberGenerator, dry_r: float, smin: float, smax: float) -> void:
+	for _attempt in range(8):
+		var a: float = rng.randf() * TAU
+		var rr: float = dry_r * sqrt(rng.randf())
+		var x: float = cos(a) * rr
+		var z: float = sin(a) * rr
+		var h: float = IslandOceanProvider.surface_height(_seed_value, x, z)
+		if h > SEA + 1.5 and h < SEA + 80.0:
+			_spawn_tutorial_prop(id, Vector3(x, h, z), rng.randf_range(smin, smax))
+			return
+
+
+## Dresses + seats a registry prop, stamping the harvest kind + damageable layer so palms fell and pebbles
+## mine like scattered scenery. Ferns/grass (HarvestableFlower) carry no harvest kind — they self-join the
+## damageable layer in their own _ready and are cut, not chopped.
+func _spawn_tutorial_prop(id: StringName, at: Vector3, scale_mult: float) -> void:
+	var inst: Node3D = SceneAssetRegistry.instantiate_dressed(id, scale_mult)
+	if inst == null:
+		return
+	var entry: Dictionary = SceneAssetRegistry.get_entry(id)
+	var harvest: StringName = StringName(entry.get("harvest", &""))
+	if harvest != &"" and inst is CollisionObject3D:
+		inst.set_meta(SceneAssetRegistry.HARVEST_KIND_META, harvest)
+		(inst as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
+	add_child(inst)
+	inst.global_position = Vector3(at.x, IslandOceanProvider.surface_height(_seed_value, at.x, at.z), at.z)
+
+
+## Spawns a few sharks patrolling the deep water just past the shallows — the player's "fence".
+func _spawn_sharks(rng: RandomNumberGenerator, dry_r: float) -> void:
+	var ring: float = dry_r + 60.0
+	for i in range(6):
+		var a: float = TAU * float(i) / 6.0 + rng.randf() * 0.6
+		var x: float = cos(a) * ring
+		var z: float = sin(a) * ring
+		var surf: float = WaterSurface.base_level_at(x, z)
+		var y: float = (surf - 2.5) if WaterSurface.has_water(surf) else (SEA - 2.5)
+		var shark: SharkCreature = SharkCreature.new()
+		add_child(shark)
+		shark.global_position = Vector3(x, y, z)
+		shark.home = Vector3(x, y, z)
+		shark.home_radius = 100.0
