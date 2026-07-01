@@ -2,5 +2,5 @@
 
 [ext_resource type="Script" path="res://ff27/scripts/boat.gd" id="1"]
 
-[node name="Boat" type="Node3D"]
+[node name="Boat" type="RigidBody3D"]
 script = ExtResource("1")
