@@ -36,6 +36,18 @@ const _FELLED_META: StringName = &"combat_felled"
 ## Busy flag during the topple tween: the node is mid-fall and ignores further hits.
 const _FELLING_META: StringName = &"combat_felling"
 const _BAR_NAME: StringName = &"CombatHealthBar"
+## Stamped on a felled-trunk SEGMENT log: the wood it grants when chopped through, INDEPENDENT of the
+## node's growth size (segments are pre-sized, so the yield/HP don't use the growth curve).
+const _SEG_YIELD_META: StringName = &"seg_wood_yield"
+
+## A felled trunk splits into this many independently-choppable SEGMENT logs, by growth level (units):
+## levels 1–2 → 1 segment, 3–4 → 2, 5–6 → 3, 7–8 → 4, 9–10 → 5 (Valheim-style trunk splitting). Chopping
+## a segment drops its wood and removes THAT segment; the rest stay until each is chopped in turn.
+const SEGMENTS_MAX: int = 5
+## Each segment tops out at this much wood (a big trunk = more segments, not more wood per segment).
+const MAX_WOOD_PER_SEGMENT: int = 6
+## Segment group so the player controller can push a downed log with its collisions.
+const PUSHABLE_LOG_GROUP: StringName = &"pushable_log"
 
 ## Base HP per growth-unit (×1..10 by size), by harvest kind. Wood fells in a few hits; stone is tougher.
 const _BASE_HP: Dictionary = {
@@ -238,7 +250,10 @@ static func _harvest(node: Node3D) -> void:
 	node.set_meta(_DEAD_META, true)
 	var kind: StringName = node.get_meta(SceneAssetRegistry.HARVEST_KIND_META)
 	var item_id: String = String(node.get_meta(SceneAssetRegistry.YIELD_ITEM_META, kind))
-	var amount: int = SceneAssetRegistry.growth_units_for(_growth_mult(node))
+	# A felled-trunk segment grants its pre-sized wood (capped per segment); everything else grants the
+	# size-scaled growth-unit count.
+	var amount: int = int(node.get_meta(_SEG_YIELD_META)) if node.has_meta(_SEG_YIELD_META) \
+			else SceneAssetRegistry.growth_units_for(_growth_mult(node))
 	# Envy/Sustain HARVEST_YIELD perks scale the gathered amount (×1.0 with no perk; a real yield stays ≥1).
 	if amount > 0:
 		amount = maxi(1, int(round(amount * SkillEffects.get_mult(SkillEffectDef.Channel.HARVEST_YIELD))))
@@ -337,6 +352,126 @@ static func seat_fallen_trunk(node: Node3D, dir: Vector3, trunk_len: float) -> v
 	var rest_y: float = max_t + FALLEN_CLEARANCE
 	if rest_y > base.y:
 		node.global_position = Vector3(base.x, rest_y, base.z)
+
+
+## Felled-trunk segment count for a growth level (units 1..10): every 2 levels adds a segment, capped at
+## SEGMENTS_MAX. 1–2 → 1, 3–4 → 2, 5–6 → 3, 7–8 → 4, 9–10 → 5.
+static func segments_for_units(units: int) -> int:
+	return clampi((units + 1) / 2, 1, SEGMENTS_MAX)
+
+
+## Replaces a landed palm trunk with a row of pushable, choppable SEGMENT logs laid end-to-end along the
+## fall direction. Each segment is its own RigidBody3D (world + damageable layers) so the player bumps and
+## PUSHES it, an attack chops THAT segment (it drops ≤ MAX_WOOD_PER_SEGMENT wood and vanishes), and a
+## curved palm's segments barely roll while a straight one's roll freely (angular damping from `bend`).
+## `base` is the stump position (already seated on the ground); `dir` the horizontal lie direction.
+static func spawn_felled_segments(parent: Node, base: Vector3, dir: Vector3, trunk_len: float,
+		units: int, bend: float, radius: float) -> void:
+	if parent == null:
+		return
+	var n: int = segments_for_units(units)
+	var seg_len: float = maxf(trunk_len / float(n), 0.5)
+	var seg_wood: int = clampi(units, 1, MAX_WOOD_PER_SEGMENT)
+	# Curvature 0 (straight) → 1 (fully bent): a straight log rolls easily (low damp), a curved one barely
+	# rolls before settling (high damp). Palm bends run ~0.45–0.8; a hypothetical straight trunk (bend 0)
+	# sits at the free-rolling end of the range.
+	var curve_t: float = clampf(bend / PalmMeshBuilder.BEND_MAX, 0.0, 1.0)
+	var ang_damp: float = lerpf(1.5, 12.0, curve_t)
+	# Long axis = fall direction; build an orthonormal basis with local +Y along it (the capsule/cylinder
+	# run along local Y, so the log lies along `dir` and rolls about it).
+	var y_axis: Vector3 = dir.normalized()
+	var x_axis: Vector3 = Vector3.UP.cross(y_axis)
+	if x_axis.length() < 0.01:
+		x_axis = Vector3.RIGHT
+	x_axis = x_axis.normalized()
+	var z_axis: Vector3 = x_axis.cross(y_axis).normalized()
+	var log_basis: Basis = Basis(x_axis, y_axis, z_axis)
+	var terrain: Node = _terrain()
+	for i: int in range(n):
+		var center_dist: float = seg_len * (float(i) + 0.5)
+		var pos: Vector3 = base + dir * center_dist
+		# Rest each segment ON the terrain under its centre (never sink into a rise).
+		var ground: float = base.y
+		if terrain != null and terrain.has_method("get_height_at"):
+			ground = float(terrain.call("get_height_at", pos.x, pos.z))
+		pos.y = ground + radius
+		_make_segment_log(parent, Transform3D(log_basis, pos), seg_len, radius, seg_wood, ang_damp)
+
+
+## Builds one felled-trunk segment log as a pushable, choppable RigidBody3D and adds it to `parent`.
+static func _make_segment_log(parent: Node, world_xform: Transform3D, length: float, radius: float,
+		wood: int, ang_damp: float) -> void:
+	var body: RigidBody3D = RigidBody3D.new()
+	body.name = "FelledLogSegment"
+	# World layer (player bump + push) + damageable layer (attacks chop it); collides only with the world.
+	body.collision_layer = 0
+	body.set_collision_layer_value(1, true)
+	body.set_collision_layer_value(DAMAGEABLE_LAYER, true)
+	body.collision_mask = 1 << 0
+	body.mass = maxf(length * 3.0, 1.0)
+	body.gravity_scale = 1.0
+	body.angular_damp = ang_damp
+	body.linear_damp = 0.6
+	body.can_sleep = true
+	body.add_to_group(PUSHABLE_LOG_GROUP)
+	body.add_to_group(ProfilerGroups.VEGETATION)
+	# Choppable-for-wood via the shared WorldHarvest.chop path. Pre-stamped HP + FELLED so it never
+	# re-topples and takes a few hits before dropping its capped wood (see chop / _harvest / _bar_height).
+	body.set_meta(SceneAssetRegistry.HARVEST_KIND_META, HARVEST_WOOD)
+	body.set_meta(_FELLED_META, true)
+	var hp: int = maxi(6, 4 * wood)
+	body.set_meta(_MAXHP_META, hp)
+	body.set_meta(_HP_META, hp)
+	body.set_meta(_SEG_YIELD_META, wood)
+	# Collider: a capsule running the segment length (rounded ends settle without catching an edge).
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = radius
+	cap.height = maxf(length, 2.0 * radius)
+	shape.shape = cap
+	body.add_child(shape)
+	# Visual: a matching cylinder in the palm trunk material.
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var cyl: CylinderMesh = CylinderMesh.new()
+	cyl.radial_segments = 10
+	cyl.rings = 0
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = length
+	mi.mesh = cyl
+	mi.material_override = PalmMeshBuilder.trunk_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(mi)
+	# Seat the pose as a LOCAL transform BEFORE entering the tree (avoids poking a physics-server transform
+	# on an already-simulated body, mirroring FallingTrunk.begin).
+	if parent is Node3D:
+		body.transform = (parent as Node3D).global_transform.affine_inverse() * world_xform
+	else:
+		body.transform = world_xform
+	parent.add_child(body)
+	WorldBuilder.apply_distance_culling(body, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
+
+
+## Spawns a walk-through frond bush (palm_fronds harvestable) at a felled palm's crown, so the downed
+## canopy can be gathered for fronds like a fern. No-op if the palm has no Head or no parent.
+static func spawn_frond_bush(node: Node3D) -> void:
+	var head: Node3D = node.get_node_or_null("Head") as Node3D
+	var parent: Node = node.get_parent()
+	if head == null or parent == null:
+		return
+	var scene: PackedScene = load("res://ff27/scenes/props/frond_bush.tscn")
+	if scene == null:
+		return
+	var bush: Node3D = scene.instantiate() as Node3D
+	if bush == null:
+		return
+	var crown: Vector3 = head.global_position
+	var ground: float = crown.y
+	var terrain: Node = _terrain()
+	if terrain != null and terrain.has_method("get_height_at"):
+		ground = float(terrain.call("get_height_at", crown.x, crown.z))
+	parent.add_child(bush)
+	bush.global_position = Vector3(crown.x, ground, crown.z)
 
 
 ## Creates (once) and updates a floating combat health bar above the node, counter-scaled so it reads at

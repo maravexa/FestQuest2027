@@ -1006,6 +1006,9 @@ func _physics_process(delta: float) -> void:
 	var pre_fall_vy: float = velocity.y
 	var pre_on_floor: bool = is_on_floor()
 	_motor.step(move_dir, want_sprint, want_crouch, jump_pressed, delta)
+	# Shove any felled-log rigid body we walked into (the motor just ran move_and_slide, so the slide
+	# collisions are current) — a downed trunk slides when pushed instead of being an immovable wall.
+	_push_felled_logs(move_dir)
 	# Sprint FOV kick (orbit only), and the hard-landing recovery clip.
 	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
 	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
@@ -2458,3 +2461,31 @@ func set_build_mode_active(enabled: bool) -> void:
 	if not enabled and _fly_mode:
 		_fly_mode = false
 		floor_snap_length = FLOOR_SNAP_LENGTH
+
+
+## Continuous force applied (in the walk direction) to a felled-log rigid body the player is pressing
+## into. Self-limiting: the force only acts while actually touching the log, so the log never travels
+## faster than the player walking behind it — the exact magnitude just needs to overcome inertia + damping.
+const LOG_PUSH_FORCE: float = 220.0
+
+
+## After the motor's move_and_slide, shove any felled-log RigidBody3D the player is walking into so a downed
+## trunk slides when pushed rather than acting as an immovable wall. Driven by the movement INTENT
+## (`move_dir`, world-space) — not the post-slide velocity, which a head-on block would have zeroed — and
+## only pushes a log the player is actually heading toward (horizontal only, so we never launch it skyward).
+func _push_felled_logs(move_dir: Vector3) -> void:
+	var wish: Vector3 = Vector3(move_dir.x, 0.0, move_dir.z)
+	if wish.length_squared() < 0.0001:
+		return
+	wish = wish.normalized()
+	for i: int in get_slide_collision_count():
+		var c: KinematicCollision3D = get_slide_collision(i)
+		var col: Object = c.get_collider()
+		if col is RigidBody3D and (col as Node).is_in_group(WorldHarvest.PUSHABLE_LOG_GROUP):
+			var into: Vector3 = -c.get_normal()
+			into.y = 0.0
+			if into.length_squared() < 0.0001 or wish.dot(into.normalized()) <= 0.0:
+				continue
+			var log_body: RigidBody3D = col as RigidBody3D
+			log_body.sleeping = false   # a continuous force alone won't wake a sleeping body
+			log_body.apply_central_force(wish * LOG_PUSH_FORCE)
