@@ -56,6 +56,13 @@ var _mouse_mode_before_forge: int = Input.MOUSE_MODE_CAPTURED
 var _blacksmith_open: bool = false
 var _mouse_mode_before_blacksmith: int = Input.MOUSE_MODE_CAPTURED
 
+# --- Character Level menu ---
+# The CharacterLevelMenu (level + XP bar + per-context skill-tree tabs) opens over the paused overworld
+# when the player presses P. Shares the station CanvasLayer host and the same pause pattern.
+var _character_menu: CharacterLevelMenu = null
+var _character_open: bool = false
+var _mouse_mode_before_character: int = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -322,6 +329,11 @@ func _process(_delta: float) -> void:
 	if build_mode and build_mode.active:
 		return
 
+	# P key opens the Character Level menu (level + skill trees) from anywhere in the overworld.
+	if Input.is_action_just_pressed("open_character"):
+		_open_character()
+		return
+
 	# I key opens CyberGIRL from anywhere in the overworld.
 	if Input.is_action_just_pressed("open_inventory"):
 		_open_cyber_girl()
@@ -337,7 +349,7 @@ func _input(event: InputEvent) -> void:
 	# CyberGIRL drives its own Esc handling; while it's open the base layer (and this
 	# controller) are disabled, so this is belt-and-suspenders. Build mode owns input
 	# while engaged. When already paused, the dialog handles its own Esc (Resume).
-	if _cyber_girl_open or _paused:
+	if _cyber_girl_open or _paused or _character_open:
 		return
 	# A loading transition is in progress — swallow Esc so the pause menu can't open behind the veil.
 	if _loading_screen != null and _loading_screen.is_active():
@@ -355,7 +367,7 @@ func _input(event: InputEvent) -> void:
 ## Opens the crafting/cooking station menu over the paused overworld. Triggered by the
 ## station terminals and the Dev Menu via SignalBus. Built once, then reused per mode.
 func _open_station(mode: String) -> void:
-	if _station_open or _script_forge_open or _paused or _cyber_girl_open:
+	if _station_open or _script_forge_open or _paused or _cyber_girl_open or _character_open:
 		return
 	_station_open = true
 
@@ -384,7 +396,7 @@ func _on_station_closed() -> void:
 ## Opens the Script Forge over the paused overworld. Triggered by the Dev Menu via SignalBus.
 ## Built once, then reused. Shares the station CanvasLayer host.
 func _open_script_forge() -> void:
-	if _script_forge_open or _station_open or _paused or _cyber_girl_open:
+	if _script_forge_open or _station_open or _paused or _cyber_girl_open or _character_open:
 		return
 	_script_forge_open = true
 
@@ -413,7 +425,7 @@ func _on_script_forge_closed() -> void:
 ## via SignalBus. The BlacksmithEditor (crafting mode) creates its own overlay layer; we just pause the
 ## tree + free the cursor and restore on its `closed`.
 func _open_blacksmith() -> void:
-	if _blacksmith_open or _script_forge_open or _station_open or _paused or _cyber_girl_open:
+	if _blacksmith_open or _script_forge_open or _station_open or _paused or _cyber_girl_open or _character_open:
 		return
 	_blacksmith_open = true
 	_mouse_mode_before_blacksmith = Input.mouse_mode
@@ -430,6 +442,34 @@ func _on_blacksmith_closed() -> void:
 	_blacksmith_open = false
 	get_tree().paused = false
 	Input.mouse_mode = _mouse_mode_before_blacksmith
+
+
+## Opens the Character Level menu (level + XP + per-context skill-tree tabs) over the paused overworld.
+## Triggered by the P hotkey. Built once, then reused; hosted on the shared station CanvasLayer.
+func _open_character() -> void:
+	if _character_open or _paused or _station_open or _script_forge_open or _blacksmith_open or _cyber_girl_open:
+		return
+	_character_open = true
+
+	if _character_menu == null:
+		_character_menu = CharacterLevelMenu.new()
+		_character_menu.process_mode = Node.PROCESS_MODE_ALWAYS
+		_character_menu.closed.connect(_on_character_closed)
+		_station_layer.add_child(_character_menu)
+
+	_mouse_mode_before_character = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().paused = true
+	_character_menu.open()
+
+
+## Character Level menu closed (Close button or Escape): unpause and restore the prior cursor mode.
+func _on_character_closed() -> void:
+	if not _character_open:
+		return
+	_character_open = false
+	get_tree().paused = false
+	Input.mouse_mode = _mouse_mode_before_character
 
 
 ## Freezes the world and shows the pause menu (Resume / Controls / Quit). Built once, then reused.
