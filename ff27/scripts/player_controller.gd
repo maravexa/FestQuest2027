@@ -2055,9 +2055,10 @@ func _dismount_boat() -> void:
 		boat.on_dismounted()
 
 
-## Water-borne mount step. Camera-relative XZ sailing at BOAT_SPEED (sprint-boosted + stamina-gated),
-## kept over navigable water so the boat can't beach, with the body locked to the water surface at the
-## boat's deck height and the hull carried under the rider. Mirrors _process_swim's "owns the body".
+## Water-borne mount step. Camera-relative XZ sailing at BOAT_SPEED (sprint-boosted + stamina-gated). The
+## boat is now the movement AUTHORITY (a RigidBody3D): the driver feeds it a desired velocity + heading and
+## the rider's body is force-seated onto the boat's helm each frame (rider follows the boat, so hull-to-hull
+## collisions + ramming resolve in physics). The boat itself keeps off the beach + at the water line.
 func _process_boat(delta: float) -> void:
 	var boat: Boat = _mounted_boat as Boat
 	if boat == null:
@@ -2085,45 +2086,18 @@ func _process_boat(delta: float) -> void:
 			_boat_stamina_accum -= float(whole)
 			PlayerVitals.spend_stamina(mini(whole, PlayerVitals.current_stamina))
 
+	var desired: Vector3 = Vector3.ZERO
 	if move.length_squared() > 0.0:
 		var dirn: Vector3 = move.normalized()
-		_sail_step(dirn * speed * delta)
+		desired = dirn * speed
 		player_model.rotation.y = lerp_angle(player_model.rotation.y, atan2(dirn.x, dirn.z), ROTATION_SPEED * delta)
 
-	# Seat the body on the water surface at the boat's deck height, then carry the hull under it.
-	var surf: float = WaterSurface.level_at(global_position.x, global_position.z)
-	if WaterSurface.has_water(surf):
-		global_position.y = surf + boat.deck_height + PLAYER_FOOT_OFFSET
+	# Hand the desired velocity + heading to the boat (the physics authority), then seat the rider onto its
+	# helm so the body rides the hull wherever the solver carries it.
+	boat.set_drive(desired, player_model.rotation.y)
+	var seat: Vector3 = boat.rider_seat_position(player_model.rotation.y)
+	global_position = Vector3(seat.x, seat.y + PLAYER_FOOT_OFFSET, seat.z)
 	velocity = Vector3.ZERO
-	boat.set_ridden_transform(global_position, player_model.rotation.y)
-
-
-## Moves the body (and so the carried boat) by `step`, but only onto navigable water — so the boat
-## slides along the shore instead of beaching. Tries the full step, then each axis alone.
-func _sail_step(step: Vector3) -> void:
-	var x: float = global_position.x
-	var z: float = global_position.z
-	if _navigable(x + step.x, z + step.z):
-		global_position.x = x + step.x
-		global_position.z = z + step.z
-		return
-	if absf(step.x) > 0.0 and _navigable(x + step.x, z):
-		global_position.x = x + step.x
-	if absf(step.z) > 0.0 and _navigable(x, z + step.z):
-		global_position.z = z + step.z
-
-
-## True when (x, z) has at least BOAT_MIN_DEPTH of open water — so the boat floats there and can't
-## sail onto the beach.
-func _navigable(x: float, z: float) -> bool:
-	# The STILL water line (not the displaced wave surface) — a passing wave trough must not falsely
-	# read as "too shallow" and beach the boat.
-	var surf: float = WaterSurface.base_level_at(x, z)
-	if not WaterSurface.has_water(surf):
-		return false
-	if MapContext.instance == null or MapContext.instance.terrain == null:
-		return false
-	return surf - MapContext.instance.terrain.get_height_at(x, z) >= BOAT_MIN_DEPTH
 
 
 ## Called by OverworldController when CyberGIRL opens or closes.
