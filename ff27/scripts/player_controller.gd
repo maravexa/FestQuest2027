@@ -2163,20 +2163,23 @@ func _evaluate_water() -> void:
 		return
 	var wx: float = global_position.x
 	var wz: float = global_position.z
-	var surface_y: float = WaterSurface.level_at(wx, wz)
-	if not WaterSurface.has_water(surface_y):
+	# CLASSIFY against the STILL waterline (base_level_at), not the wave-displaced surface: a passing
+	# crest / rogue swell must never flip the player out of "swimming" (which is what let them float up
+	# and skate on the surface). The DISPLACED surface (level_at) still drives the visual bob target.
+	var still_y: float = WaterSurface.base_level_at(wx, wz)
+	if not WaterSurface.has_water(still_y):
 		return
 	var ground_y: float = terrain.get_height_at(wx, wz)
-	var column: float = surface_y - ground_y      # total water depth at this spot
+	var column: float = still_y - ground_y        # still-line water depth (doesn't flicker with the swell)
 	if column <= 0.0:
 		return
-	_water_surface_y = surface_y
+	_water_surface_y = WaterSurface.level_at(wx, wz)   # displaced surface — the bob target for _process_swim
 	var feet_y: float = global_position.y - PLAYER_FOOT_OFFSET
-	var submersion: float = surface_y - feet_y    # how deep the feet sit below the surface
+	var submersion: float = still_y - feet_y      # how deep the feet sit below the still surface
 	_in_water = submersion > WATER_ENTER_DEPTH
 	# Swim once the water is too deep to stand in (head would submerge) AND the body is at or
 	# below the surface — so standing on a high bank beside a deep pool doesn't trigger it.
-	var body_at_surface: bool = global_position.y < surface_y + 0.5
+	var body_at_surface: bool = global_position.y < still_y + 0.5
 	_swimming = _in_water and body_at_surface and column >= SWIM_STAND_DEPTH
 
 
@@ -2244,6 +2247,31 @@ func _process_swim(delta: float) -> void:
 			)
 
 	move_and_slide()
+	_clamp_swim_y()
+
+
+## Clamps the swimmer's body centre into the navigable band so a wave crest / rogue swell can't
+## float the player up and let them skate across the surface (the "walk on water" bug). Mirrors
+## shark_creature._clamp_y, but ceilings on the STILL waterline (base_level_at) so the body bobs down
+## into troughs yet never rises above open water — the feet stay submerged, so the swim state holds and
+## the slow in-water movement is preserved. Diving (down to the seabed) and climbing out at the shore
+## (where the state flips to walking) are unaffected.
+func _clamp_swim_y() -> void:
+	if MapContext.instance == null:
+		return
+	var terrain: TerrainGenerator = MapContext.instance.terrain
+	if terrain == null:
+		return
+	var wx: float = global_position.x
+	var wz: float = global_position.z
+	var still_y: float = WaterSurface.base_level_at(wx, wz)
+	if not WaterSurface.has_water(still_y):
+		return
+	var top: float = still_y                                          # body centre never crests the still line
+	var bottom: float = terrain.get_height_at(wx, wz) + PLAYER_FOOT_OFFSET   # feet clear the seabed
+	if bottom > top:
+		return
+	global_position.y = clampf(global_position.y, bottom, top)
 
 
 ## Adjusts the camera zoom by one scroll tick. `direction` is -1 to zoom in (closer)
