@@ -64,16 +64,18 @@ func _ready() -> void:
 	_apply_clouds_enabled()
 
 
-## Shows/hides the whole cloud layer per the "Clouds" video setting and skips _process while it
-## is hidden (no drift / tint work when there are no visible clouds).
+## Shows/hides the low-poly puff layer and skips _process while it is hidden (no drift / tint work
+## when there are no visible clouds). The puffs are the FALLBACK cloud look: they show only when
+## clouds are enabled AND "Volumetric Clouds" is off — with volumetric clouds on, the sky shader
+## draws the realistic layered cover instead and these puffs stand down.
 func _apply_clouds_enabled() -> void:
-	var enabled: bool = VideoSettings.is_clouds_enabled()
+	var enabled: bool = VideoSettings.is_clouds_enabled() and not VideoSettings.is_volumetric_clouds_enabled()
 	visible = enabled
 	set_process(enabled)
 
 
 func _on_video_setting_changed(key: StringName) -> void:
-	if key == &"clouds" or key == &"":
+	if key == &"clouds" or key == &"volumetric_clouds" or key == &"":
 		_apply_clouds_enabled()
 
 

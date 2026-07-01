@@ -65,19 +65,24 @@ var _debug_preset_idx: int = 0
 
 ## Phase keyframe structure.
 ## time_start/time_end define the phase window. Properties are interpolated between phases.
+# The `exposure` key drives tonemap_exposure and is the primary "brightness curve" lever: it peaks
+# at noon (1.0) and dips at night (0.55), with dawn/dusk in between, so the world is brightest at
+# midday, dimmer in the morning/evening, and darkest — but not dungeon-black — at night. Night is
+# also given darker sky/ambient/fog values so it reads as "harder to see" without going fully dark.
 const PHASES: Array[Dictionary] = [
 	{  # NIGHT: 0.0 – 0.2 (and wraps from 0.85 – 1.0)
 		"name": "night",
 		"time_center": 0.0,
 		"sun_color": Color(0.4, 0.5, 0.8),
-		"sun_energy": 0.25,
-		"fog_color": Color(0.15, 0.15, 0.3),
+		"sun_energy": 0.16,
+		"fog_color": Color(0.1, 0.1, 0.2),
 		"fog_density": 0.004,
-		"sky_top": Color(0.05, 0.05, 0.15),
-		"sky_horizon": Color(0.1, 0.1, 0.2),
-		"ambient_color": Color(0.2, 0.2, 0.35),
-		"ambient_energy": 0.15,
+		"sky_top": Color(0.03, 0.03, 0.09),
+		"sky_horizon": Color(0.06, 0.06, 0.13),
+		"ambient_color": Color(0.16, 0.16, 0.28),
+		"ambient_energy": 0.11,
 		"glow_intensity": 0.6,
+		"exposure": 0.55,
 	},
 	{  # DAWN: 0.2 – 0.35
 		"name": "dawn",
@@ -91,6 +96,7 @@ const PHASES: Array[Dictionary] = [
 		"ambient_color": Color(0.6, 0.5, 0.5),
 		"ambient_energy": 0.3,
 		"glow_intensity": 0.4,
+		"exposure": 0.82,
 	},
 	{  # DAY: 0.35 – 0.65
 		"name": "day",
@@ -107,6 +113,7 @@ const PHASES: Array[Dictionary] = [
 		"ambient_color": Color(0.7, 0.7, 0.75),
 		"ambient_energy": 0.4,
 		"glow_intensity": 0.4,
+		"exposure": 1.0,
 	},
 	{  # DUSK: 0.65 – 0.85
 		"name": "dusk",
@@ -120,8 +127,15 @@ const PHASES: Array[Dictionary] = [
 		"ambient_color": Color(0.5, 0.3, 0.4),
 		"ambient_energy": 0.25,
 		"glow_intensity": 0.5,
+		"exposure": 0.8,
 	},
 ]
+
+## Depth-fog density multiplier applied when the "Volumetric Fog" video toggle is on, thickening the
+## haze so the distant ocean melts into the horizon band the sky shader draws (sea + sky blur).
+const FOG_HAZE_DENSITY_MULT: float = 2.2
+## Cloud coverage fed to the sky shader when "Volumetric Clouds" is on (tropical ocean cover).
+const VOLUMETRIC_CLOUD_AMOUNT: float = 0.5
 
 # Per-territory fog tints and density multipliers live in ZoneProfiles (the editable
 # zone-profile store behind the Dev Menu's Zone tab); the defaults there reproduce the
@@ -207,6 +221,11 @@ func _apply_shadow_settings() -> void:
 func _on_video_setting_changed(key: StringName) -> void:
 	if key == &"shadow_quality" or key == &"object_shadows" or key == &"":
 		_apply_shadow_settings()
+	# The volumetric fog / cloud toggles change fog density + sky uniforms; re-apply the environment
+	# so they take effect immediately (skipped underground, where the sky/fog are the interior look).
+	if key == &"volumetric_fog" or key == &"volumetric_clouds" or key == &"clouds" or key == &"":
+		if not _interior:
+			_update_environment()
 
 
 ## A map swap may bring a different environment; re-resolve and re-apply the current time.
@@ -260,6 +279,8 @@ func _apply_interior_environment() -> void:
 	env.fog_enabled = true
 	env.fog_light_color = INTERIOR_BG
 	env.fog_density = INTERIOR_FOG_DENSITY
+	# Neutral exposure underground so the torch-lit interior doesn't inherit the night dip.
+	env.tonemap_exposure = 1.0
 	if sun_light:
 		sun_light.light_energy = 0.0
 
@@ -436,7 +457,8 @@ func _update_environment() -> void:
 	var env: Environment = world_env.environment
 	var props: Dictionary = _get_interpolated_properties()
 
-	# Fog.
+	# Fog. The "Volumetric Fog" toggle thickens the haze so the distant ocean fades into the sky
+	# shader's horizon band (sea + sky blur together). It stays off by default (budget-safe).
 	if _fog_enabled:
 		env.fog_enabled = true
 		var base_fog: Color = props["fog_color"]
@@ -446,21 +468,85 @@ func _update_environment() -> void:
 			base_fog.b * _zone_fog_tint.b
 		)
 		env.fog_density = props["fog_density"] * _zone_fog_density_scale
+		if _volumetric_fog_active():
+			env.fog_density *= FOG_HAZE_DENSITY_MULT
 
-	# Sky — update ProceduralSkyMaterial if available.
-	if env.sky and env.sky.sky_material is ProceduralSkyMaterial:
-		var sky_mat: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
-		sky_mat.sky_top_color = props["sky_top"]
-		sky_mat.sky_horizon_color = props["sky_horizon"]
+	# Sky — drive the custom sky shader (sun/moon/stars/clouds/haze), or fall back to a per-map
+	# ProceduralSkyMaterial's two gradient colours. Runs after the fog block so the haze band can
+	# read the freshly-tinted fog colour.
+	_update_sky(env, props)
 
 	# Ambient light.
 	env.ambient_light_color = props["ambient_color"]
 	env.ambient_light_energy = props["ambient_energy"]
 
+	# Brightness curve: tonemap exposure peaks at noon and dips at night (see PHASES.exposure).
+	env.tonemap_exposure = props.get("exposure", 1.0)
+
 	# Glow intensity varies with the phase keyframes; the rest of the glow setup is
 	# static (see _apply_static_environment).
 	env.glow_enabled = true
 	env.glow_intensity = props["glow_intensity"]
+
+
+## Feeds the current sky look to the environment's sky material. The shell uses the custom Sky shader
+## (overworld_sky.gdshader) — gradient + a glowing sun disk where the light points, an opposing full
+## moon, a night star field, and the two opt-in Video layers (volumetric clouds / horizon-haze fog).
+## A per-map ProceduralSkyMaterial (no custom shader) still gets its two gradient colours.
+func _update_sky(env: Environment, props: Dictionary) -> void:
+	if env.sky == null:
+		return
+	if env.sky.sky_material is ProceduralSkyMaterial:
+		var pm: ProceduralSkyMaterial = env.sky.sky_material as ProceduralSkyMaterial
+		pm.sky_top_color = props["sky_top"]
+		pm.sky_horizon_color = props["sky_horizon"]
+		return
+	if not (env.sky.sky_material is ShaderMaterial):
+		return
+	var mat: ShaderMaterial = env.sky.sky_material as ShaderMaterial
+
+	var sky_horizon: Color = props["sky_horizon"]
+	mat.set_shader_parameter(&"sky_top_color", props["sky_top"])
+	mat.set_shader_parameter(&"sky_horizon_color", sky_horizon)
+	mat.set_shader_parameter(&"ground_color", sky_horizon * 0.4)
+
+	# Sun/moon directions: the light shines along its -Z, so +Z of its basis points TOWARD the sun.
+	# The moon rides the opposite side of the sky. star_intensity / a day factor follow the sun's
+	# elevation so stars fade in after dusk and the clouds darken at night.
+	var sun_dir: Vector3 = Vector3(0.0, 1.0, 0.0)
+	if sun_light:
+		sun_dir = sun_light.global_transform.basis.z.normalized()
+	var night: float = clampf((0.08 - sun_dir.y) / 0.25, 0.0, 1.0)
+	var day_factor: float = 1.0 - night
+
+	mat.set_shader_parameter(&"sun_direction", sun_dir)
+	mat.set_shader_parameter(&"sun_color", props["sun_color"])
+	mat.set_shader_parameter(&"moon_direction", -sun_dir)
+	mat.set_shader_parameter(&"moon_brightness", 0.35 + 0.95 * night)
+	mat.set_shader_parameter(&"star_intensity", night)
+
+	# Volumetric clouds (opt-in): coverage on/off, tinted by daylight so they grey down at night.
+	mat.set_shader_parameter(&"cloud_amount", VOLUMETRIC_CLOUD_AMOUNT if _volumetric_clouds_active() else 0.0)
+	var lit: Color = Color(1, 1, 1).lerp(props["fog_color"], 0.12)
+	var cloud_col: Color = lit * (0.35 + 0.65 * day_factor)
+	mat.set_shader_parameter(&"cloud_color", cloud_col)
+	mat.set_shader_parameter(&"cloud_dark", cloud_col * 0.5)
+
+	# Volumetric fog (opt-in): the horizon haze band, matched to the live fog colour so the sea and
+	# sky blur to the same tone at the horizon.
+	mat.set_shader_parameter(&"haze_strength", 0.7 if _volumetric_fog_active() else 0.0)
+	mat.set_shader_parameter(&"haze_color", env.fog_light_color)
+
+
+## Whether the "Volumetric Clouds" look is active: the master Clouds toggle on AND the volumetric
+## variant selected. When active the sky shader draws the layered cover and SkyClouds stands down.
+func _volumetric_clouds_active() -> bool:
+	return VideoSettings.is_clouds_enabled() and VideoSettings.is_volumetric_clouds_enabled()
+
+
+## Whether the "Volumetric Fog" horizon haze is active.
+func _volumetric_fog_active() -> bool:
+	return VideoSettings.is_volumetric_fog_enabled()
 
 
 ## Returns interpolated properties between the two nearest phase keyframes.

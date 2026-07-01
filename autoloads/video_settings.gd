@@ -60,7 +60,9 @@ const DEFAULTS: Dictionary = {
 	"render_distance": 2,
 	"preload_radius": 2,
 	"clouds": true,
+	"volumetric_clouds": false,   # opt-in (high-perf): realistic layered sky clouds vs low-poly puffs
 	"weather": true,
+	"volumetric_fog": false,      # opt-in (high-perf): horizon haze blurring the sea into the sky
 	"shadow_quality": 0,     # Off
 	"object_shadows": false,
 	"terrain_density": 1,    # Balanced
@@ -69,7 +71,8 @@ const DEFAULTS: Dictionary = {
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
 const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
-	&"clouds", &"weather", &"shadow_quality", &"object_shadows", &"terrain_density",
+	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
+	&"shadow_quality", &"object_shadows", &"terrain_density",
 ]
 
 ## Human label shown for each row.
@@ -79,7 +82,9 @@ const LABELS: Dictionary = {
 	&"render_distance": "Render Distance",
 	&"preload_radius": "Chunk Preload",
 	&"clouds": "Clouds",
+	&"volumetric_clouds": "Volumetric Clouds",
 	&"weather": "Weather",
+	&"volumetric_fog": "Volumetric Fog",
 	&"shadow_quality": "Shadow Quality",
 	&"object_shadows": "Object Shadows",
 	&"terrain_density": "Terrain Density",
@@ -154,6 +159,16 @@ func get_value(key: StringName) -> Variant:
 func is_clouds_enabled() -> bool:
 	return bool(get_value(&"clouds"))
 
+## Volumetric (realistic layered) clouds — opt-in for high-performance systems. Only meaningful when
+## clouds are enabled: it swaps the low-poly SkyClouds puffs for the sky shader's fbm cloud layers.
+func is_volumetric_clouds_enabled() -> bool:
+	return bool(get_value(&"volumetric_clouds"))
+
+## Volumetric fog (horizon haze) — opt-in for high-performance systems. Boosts the depth fog and adds
+## a sky-shader horizon band so the sea and sky blur together at the ocean horizon.
+func is_volumetric_fog_enabled() -> bool:
+	return bool(get_value(&"volumetric_fog"))
+
 func is_weather_enabled() -> bool:
 	return bool(get_value(&"weather"))
 
@@ -215,7 +230,7 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % SHADOW_LABELS.size())
 		&"terrain_density":
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
-		&"fullscreen", &"clouds", &"weather", &"object_shadows":
+		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
 			set_value(key, not bool(get_value(key)))
 
 
@@ -254,7 +269,7 @@ func display_value(key: StringName) -> String:
 			return SHADOW_LABELS[shadow_quality()]
 		&"terrain_density":
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
-		&"fullscreen", &"clouds", &"weather", &"object_shadows":
+		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))
 
