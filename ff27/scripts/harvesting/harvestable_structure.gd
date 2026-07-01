@@ -110,7 +110,7 @@ func _process(delta: float) -> void:
 ## launches, which is what lets saved `harvested` flags line up on load.
 func _generate_structure(seed_value: int, stage: int) -> HarvestableStructureData:
 	var d: HarvestableStructureData = HarvestableStructureData.new()
-	d.seed = seed_value
+	d.structure_seed = seed_value
 	d.growth_stage = stage
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = seed_value

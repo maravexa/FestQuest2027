@@ -1,9 +1,9 @@
 [gd_scene load_steps=5 format=3 uid="uid://dmapfestival27a"]
 
 [ext_resource type="Script" path="res://ff27/scripts/overworld_map.gd" id="1_map"]
-[ext_resource type="Script" uid="uid://bnaioch605ll8" path="res://ff27/scripts/terrain_generator.gd" id="2_terrain"]
-[ext_resource type="Script" uid="uid://8fpry0antybn" path="res://ff27/scripts/world_builder.gd" id="3_worldbuilder"]
-[ext_resource type="PackedScene" uid="uid://cportalfestq27a" path="res://ff27/scenes/portal.tscn" id="4_portal"]
+[ext_resource type="Script" path="res://ff27/scripts/terrain_generator.gd" id="2_terrain"]
+[ext_resource type="Script" path="res://ff27/scripts/world_builder.gd" id="3_worldbuilder"]
+[ext_resource type="PackedScene" path="res://ff27/scenes/portal.tscn" id="4_portal"]
 
 [node name="Map_Festival" type="Node3D"]
 script = ExtResource("1_map")

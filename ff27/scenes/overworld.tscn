@@ -6,7 +6,7 @@
 [ext_resource type="Script" uid="uid://butaetylt2wgj" path="res://ff27/scripts/day_night_cycle.gd" id="7_daynightcycle"]
 [ext_resource type="Script" uid="uid://cfsbvhve3ibp3" path="res://ff27/scripts/map_manager.gd" id="11_mapmanager"]
 [ext_resource type="Script" path="res://ff27/scripts/build_mode_controller.gd" id="13_buildmode"]
-[ext_resource type="PackedScene" uid="uid://bovr1dh2u7wld" path="res://ff27/scenes/overworld_hud.tscn" id="14_hud"]
+[ext_resource type="PackedScene" path="res://ff27/scenes/overworld_hud.tscn" id="14_hud"]
 [ext_resource type="Script" path="res://ff27/scripts/map_context.gd" id="15_mapcontext"]
 [ext_resource type="PackedScene" uid="uid://dmapfestival27a" path="res://ff27/scenes/maps/map_festival.tscn" id="16_map"]
 [ext_resource type="Script" path="res://ff27/scripts/map_router.gd" id="17_maprouter"]

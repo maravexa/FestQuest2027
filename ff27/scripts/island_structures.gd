@@ -137,6 +137,7 @@ static func initial_mooring_steps(map: Node3D, seed_value: int) -> Array[Callabl
 				steps.append(func() -> void: IslandStructures._anchor_ship_in_cove(map, seed_value, bid, bslot))
 				big += 1
 			else:
+				@warning_ignore("integer_division")
 				var along: float = (20.0 + float(i / 2) * 16.0) * S
 				var side: float = -1.0 if i % 2 == 0 else 1.0
 				steps.append(func() -> void: IslandStructures._moor_ship(map, seed_value, bid, f["start"] + f["dir"] * along, f["dir"], f["perp"], f["deck_w"], side, f["yaw"]))
@@ -225,6 +226,7 @@ static func moor_ship_at_dock(map: Node3D, seed_value: int, blueprint_id: String
 	if anchors.is_empty():
 		return
 	var f: Dictionary = _anchor_frame(anchors[index % anchors.size()])
+	@warning_ignore("integer_division")
 	var slot: int = index / anchors.size()
 	# Start toward the deeper, seaward end of the pier (the depth check in _moor_ship pushes further out
 	# if the slot still grounds), so a moored ship always floats in water it can actually sail out of.

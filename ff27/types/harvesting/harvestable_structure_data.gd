@@ -11,7 +11,7 @@
 class_name HarvestableStructureData
 extends Resource
 
-@export var seed: int = 0
+@export var structure_seed: int = 0
 @export var growth_stage: int = 0
 ## Subtype-specific state (TreeHarvestable.TreeState); 0 for structures with no states.
 @export var tree_state: int = 0
@@ -25,7 +25,7 @@ func serialize() -> Dictionary:
 	for i: int in pieces.size():
 		flags[i] = pieces[i].harvested
 	return {
-		"seed": seed,
+		"seed": structure_seed,
 		"growth_stage": growth_stage,
 		"tree_state": tree_state,
 		"harvested": flags,
@@ -36,7 +36,7 @@ func serialize() -> Dictionary:
 ## array that is shorter/longer than the current piece list (clamps to the overlap), so a
 ## content change that alters piece counts degrades gracefully instead of crashing.
 func deserialize(snapshot: Dictionary) -> void:
-	seed = int(snapshot.get("seed", seed))
+	structure_seed = int(snapshot.get("seed", structure_seed))
 	growth_stage = int(snapshot.get("growth_stage", growth_stage))
 	tree_state = int(snapshot.get("tree_state", tree_state))
 	var flags: Array = snapshot.get("harvested", [])

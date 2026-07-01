@@ -1470,7 +1470,7 @@ func _toggle_palette() -> void:
 ## palette toggle for immediacy. No-op when the cursor is already in the wanted mode.
 func _sync_build_cursor() -> void:
 	var menu_open: bool = _palette_layer.visible or (_maps_layer != null and _maps_layer.visible)
-	var want: int = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
+	var want: Input.MouseMode = Input.MOUSE_MODE_VISIBLE if menu_open else Input.MOUSE_MODE_CAPTURED
 	if Input.mouse_mode != want:
 		Input.mouse_mode = want
 
