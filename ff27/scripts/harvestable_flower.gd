@@ -36,6 +36,10 @@ var _has_blossom: bool = true
 func _ready() -> void:
 	super._ready()
 	message_label.visible = false
+	# Ground cover is always walk-through: drop the world/player-collision layer (layer 1) that the scene's
+	# StaticBody3D root ships with, so the player never bumps into grass/flowers. Harvest still works via the
+	# InteractionArea ([E]) and, below, the damageable layer (weapon-cut). Done for decorative plants too.
+	set_collision_layer_value(1, false)
 	# Decorative ground cover: skip the prompt AND the damageable layer so it can't be picked ([E]) or cut
 	# (weapon/spell). interaction_enabled = false gates both seams (_unhandled_input + apply_damage).
 	if decorative:

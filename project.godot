@@ -66,6 +66,7 @@ DevTools="*res://autoloads/dev_tools.gd"
 SnippetDatabase="*res://autoloads/snippet_database.gd"
 ScriptForge="*res://autoloads/script_forge.gd"
 PlayerCharacter="*res://autoloads/player_character.gd"
+CharacterProgression="*res://autoloads/character_progression.gd"
 UIThemeMgr="*res://autoloads/ui_theme_mgr.gd"
 
 [debug]

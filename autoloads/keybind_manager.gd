@@ -44,6 +44,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"camera_rotate_right", "label": "Rotate Camera Right",   "category": "Camera",     "default": UNBOUND},
 	{"action": &"interact",            "label": "Interact",              "category": "World",      "default": KEY_E},
 	{"action": &"open_inventory",      "label": "Open CyberGIRL",        "category": "World",      "default": KEY_I},
+	{"action": &"open_character",      "label": "Character Level",       "category": "World",      "default": KEY_P},
 	{"action": &"toggle_favorites",    "label": "Quick Favorites",       "category": "World",      "default": KEY_Q},
 	{"action": &"emote_wave",          "label": "Wave (Emote)",          "category": "World",      "default": KEY_T},
 	{"action": &"build_toggle",        "label": "Toggle Build Mode",     "category": "Build Mode", "default": KEY_B},

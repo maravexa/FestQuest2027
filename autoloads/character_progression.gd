@@ -1,0 +1,152 @@
+## CharacterProgression — the player character's level, XP, and skill-point spend state.
+##
+## One shared level/XP track and one skill-point pool for the overworld character. Levelling up
+## grants exactly one skill point; points are spent to unlock skill-tree nodes (see SkillTreeLibrary
+## and the Character Level menu opened with P). Unlocked nodes are stored as a flat set of node ids —
+## node ids are globally unique (namespaced by tree, e.g. "ff25_might_n3"), so one set spans every
+## context and tree.
+##
+## Persisted PER SAVE by FF27SaveManager (serialize/deserialize), reset by its new_game(). Registered
+## as an autoload so the menu and any future XP source (combat, quests) can reach it from anywhere.
+## Kept decoupled from the SkillNodeDef type on purpose — can_unlock()/try_unlock() take the id +
+## prerequisites + cost as plain values, so this autoload has no load-order dependency on the tree data.
+extends Node
+
+## XP and level changed (a plain XP gain that did NOT cross a level boundary, or after level-ups).
+signal xp_changed(xp: int, xp_to_next: int, level: int)
+## A level was gained. Fires once per level crossed, after the skill point for it is granted.
+signal leveled_up(level: int, skill_points: int)
+## The spendable skill-point pool changed (level-up granted one, or one was spent).
+signal skill_points_changed(skill_points: int)
+## A skill-tree node was unlocked (a point was spent on `node_id`).
+signal node_unlocked(node_id: StringName)
+
+## XP required to advance FROM `level` to `level + 1`.
+const XP_BASE: int = 100
+const XP_PER_LEVEL: int = 50
+
+var level: int = 1
+var xp: int = 0
+var skill_points: int = 0
+
+## node_id (String) -> true for every unlocked skill-tree node.
+var _unlocked: Dictionary = {}
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+# ---------------------------------------------------------------------------
+# XP / levelling
+# ---------------------------------------------------------------------------
+
+## XP needed to go from `lvl` to `lvl + 1`. Grows linearly so later levels cost more.
+func xp_to_next(lvl: int) -> int:
+	return XP_BASE + maxi(0, lvl - 1) * XP_PER_LEVEL
+
+
+## XP needed to finish the CURRENT level (drives the header progress bar's max).
+func current_xp_to_next() -> int:
+	return xp_to_next(level)
+
+
+## Adds `amount` XP, rolling over as many level boundaries as it crosses. Each level grants one skill
+## point. Negative amounts are ignored. Emits leveled_up per level gained, then a single xp_changed.
+func add_xp(amount: int) -> void:
+	if amount <= 0:
+		return
+	xp += amount
+	var gained: bool = false
+	while xp >= xp_to_next(level):
+		xp -= xp_to_next(level)
+		level += 1
+		skill_points += 1
+		gained = true
+		leveled_up.emit(level, skill_points)
+	if gained:
+		skill_points_changed.emit(skill_points)
+	xp_changed.emit(xp, current_xp_to_next(), level)
+
+
+# ---------------------------------------------------------------------------
+# Skill unlocks
+# ---------------------------------------------------------------------------
+
+func is_unlocked(node_id: StringName) -> bool:
+	return _unlocked.has(String(node_id))
+
+
+## True when every prerequisite id is already unlocked (an empty prereq list = a root, always met).
+func prerequisites_met(prerequisites: Array) -> bool:
+	for pre: Variant in prerequisites:
+		if not _unlocked.has(String(pre)):
+			return false
+	return true
+
+
+## True when `node_id` can still be unlocked: not already owned and all prerequisites satisfied.
+## Does NOT check the point balance — that's affordability (see can_afford), kept separate so the UI
+## can show "reachable but you need points" distinctly from "locked behind prerequisites".
+func can_unlock(node_id: StringName, prerequisites: Array) -> bool:
+	if _unlocked.has(String(node_id)):
+		return false
+	return prerequisites_met(prerequisites)
+
+
+func can_afford(cost: int) -> bool:
+	return skill_points >= maxi(0, cost)
+
+
+## Spends `cost` points to unlock `node_id` when it's reachable and affordable. Returns true on success
+## (emits node_unlocked + skill_points_changed), false when blocked (already owned, prereqs unmet, or
+## not enough points) so the caller can give feedback.
+func try_unlock(node_id: StringName, prerequisites: Array, cost: int = 1) -> bool:
+	if not can_unlock(node_id, prerequisites) or not can_afford(cost):
+		return false
+	skill_points -= maxi(0, cost)
+	_unlocked[String(node_id)] = true
+	node_unlocked.emit(node_id)
+	skill_points_changed.emit(skill_points)
+	return true
+
+
+## Count of unlocked nodes whose ids start with `prefix` (e.g. a tree id) — used for per-tree summaries.
+func unlocked_count_with_prefix(prefix: String) -> int:
+	var n: int = 0
+	for key: String in _unlocked.keys():
+		if key.begins_with(prefix):
+			n += 1
+	return n
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+func serialize() -> Dictionary:
+	return {
+		"level": level,
+		"xp": xp,
+		"skill_points": skill_points,
+		"unlocked": _unlocked.keys(),
+	}
+
+
+func deserialize(data: Dictionary) -> void:
+	level = maxi(1, int(data.get("level", 1)))
+	xp = maxi(0, int(data.get("xp", 0)))
+	skill_points = maxi(0, int(data.get("skill_points", 0)))
+	_unlocked.clear()
+	var ids: Variant = data.get("unlocked", [])
+	if ids is Array:
+		for id: Variant in ids:
+			_unlocked[String(id)] = true
+	# Broadcast so any open UI rebinds to the restored state.
+	skill_points_changed.emit(skill_points)
+	xp_changed.emit(xp, current_xp_to_next(), level)
+
+
+## Resets to a fresh level-1 character with no points spent (called by FF27SaveManager.new_game()).
+func reset_new_game() -> void:
+	deserialize({})

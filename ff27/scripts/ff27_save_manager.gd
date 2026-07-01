@@ -111,6 +111,8 @@ func save_game(slot: String) -> bool:
 	# blueprints its instances alias exist on load; loaded before equipment so an equipped instance resolves.
 	save_data["ranged_state"] = RangedStateStore.serialize()
 	save_data["shipyard"] = ShipyardManager.serialize()
+	# Character level / XP / spent skill points (the Character Level menu — P hotkey).
+	save_data["progression"] = CharacterProgression.serialize()
 
 	var path: String = SAVE_DIR + slot + SAVE_EXTENSION
 	var file: FileAccess = FileAccess.open(path, FileAccess.WRITE)
@@ -208,6 +210,9 @@ func load_game(slot: String) -> bool:
 	# Re-register the owned fleet so the dock can moor the player's ships on load.
 	if "shipyard" in save_data:
 		ShipyardManager.deserialize(save_data.shipyard)
+	# Character level / XP / spent skill points.
+	if "progression" in save_data:
+		CharacterProgression.deserialize(save_data.progression)
 	if "equipment" in save_data:
 		EquipmentMgr.deserialize(save_data.equipment)
 
@@ -604,6 +609,8 @@ func new_game() -> void:
 	RangedStateStore.clear()
 	# A new game starts with no ships — the player buys their first hull at the Shipyard.
 	ShipyardManager.deserialize({})
+	# Reset the character to level 1 with no XP and no skill points spent.
+	CharacterProgression.reset_new_game()
 
 	var spawn_cell: int = ZoneData.spawn_cell()
 	_load_zone_manager({"current_cell": spawn_cell, "visited_cells": [spawn_cell], "shortcut_unlocked": false})
