@@ -250,6 +250,33 @@ func tick(delta: float) -> void:
 		_start_swing(kind == KIND_CHARGED)
 
 
+## The wood-chop amount a SINGLE swing (or [E] auto-harvest tick) deals: WEAPON_BASE_DAMAGE scaled by the
+## equipped weapon's chop_power (clamped), or the flat fist/weapon base when it has no chop profile. Static
+## so the player's [E] auto-harvest loop (PlayerController._tick_auto_harvest) chops for the EXACT same
+## amount as a fast attack — reads only the live global equipment, no swing state. Mirrors the WOOD bucket
+## in _do_hit_scan; keep the two in sync.
+static func wood_chop_amount() -> int:
+	var wid: String = _equipped_weapon_id_static()
+	var flat: int = WEAPON_BASE_DAMAGE if wid != "" else FIST_BASE_DAMAGE
+	if WEAPON_STATS_HARVEST and wid != "":
+		var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(wid))
+		if bp != null:
+			var chop_power: float = bp.get_stats().get("chop_power", 0.0)
+			if chop_power > 0.0:
+				var mult: float = clampf(chop_power / CHOP_REFERENCE, WOOD_CHOP_FLOOR, WOOD_CHOP_CEILING)
+				return maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * mult))
+	return flat
+
+
+## The equipped weapon id (WEAPON slot, else TWO_HANDED), or "" when unarmed. Static twin of the instance
+## resolution the damage/harvest paths use, for wood_chop_amount().
+static func _equipped_weapon_id_static() -> String:
+	var wid: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
+	if wid == "":
+		wid = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	return wid
+
+
 ## Returns the per-swing base attack value from the equipped weapon's offense stat (Phase 1E).
 ## Falls back to the flat constant when the gate is off, no weapon is equipped, or the blueprint
 ## has no offense data yet. CHARGED_MULT / SWORD_FINISHER_DMG_MULT are applied on top by callers.
@@ -419,7 +446,8 @@ func _do_hit_scan() -> void:
 	#   flat_hit_damage — the pre-Phase-1E flat constant (any OTHER material stays on the flat fallback).
 	# combat_damage (_damage) is already stored from _start_swing / _next_sword_combo.
 	var flat_hit_damage: int = WEAPON_BASE_DAMAGE if _is_weapon_equipped() else FIST_BASE_DAMAGE
-	var harvest_amount: int = flat_hit_damage
+	# WOOD bucket: the shared chop-power formula (identical to the [E] auto-harvest — see wood_chop_amount).
+	var harvest_amount: int = wood_chop_amount()
 	var stone_amount: int = flat_hit_damage
 	var harvest_blunt_power: float = 0.0
 	if WEAPON_STATS_HARVEST:
@@ -430,11 +458,7 @@ func _do_hit_scan() -> void:
 			var harvest_bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(harvest_weapon_id))
 			if harvest_bp != null:
 				var harvest_stats: Dictionary = harvest_bp.get_stats()
-				var chop_power: float = harvest_stats.get("chop_power", 0.0)
-				if chop_power > 0.0:
-					var mult: float = clampf(chop_power / CHOP_REFERENCE, WOOD_CHOP_FLOOR, WOOD_CHOP_CEILING)
-					harvest_amount = maxi(1, roundi(float(WEAPON_BASE_DAMAGE) * mult))
-				# STONE/ORE bucket: same shape, driven by blunt_power (§9).
+				# STONE/ORE bucket: same shape as wood, driven by blunt_power (§9).
 				harvest_blunt_power = harvest_stats.get("blunt_power", 0.0)
 				if harvest_blunt_power > 0.0:
 					var smult: float = clampf(harvest_blunt_power / BLUNT_REFERENCE, STONE_BLUNT_FLOOR, STONE_BLUNT_CEILING)
