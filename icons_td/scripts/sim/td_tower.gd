@@ -175,6 +175,13 @@ func get_stack_count() -> int:
 func is_melee() -> bool:
 	return get_attack_type() == Constants.AttackType.MELEE
 
+## The authored unified projectile SHAPE (ProjectileShape.Kind) for the current stance's firing
+## ability, driving the 2D tracer look on the field overlay. Returns the RAW authored value: AUTO
+## (0) renders as the classic arrow (BOLT) in the overlay, so existing towers are unchanged; only a
+## card that explicitly picked BALL/CONE/etc. reads differently.
+func get_projectile_shape() -> int:
+	return AbilityFx.shape_2d_for_ability(_firing_ability_for_stance(stance))
+
 ## Splash radius in cells. Uses the card's authored splash_radius; spell attacks that
 ## define none still gain an inherent small AoE (design: spell Icons hit an area).
 func get_splash_radius_cells() -> int:

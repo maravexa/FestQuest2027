@@ -401,9 +401,11 @@ func on_hit_connected(world_pos: Vector3, element: int, is_counter: bool = false
 		_flash_status(COUNTER_FX_COLOR)
 	else:
 		_flash_element(world_pos, element)
-	# Drop a debug sphere where the hitbox connected (the stage is at world origin, so the hitbox world
-	# position is also its local position under the stage).
+	# A palette impact burst tinted by the hit's element (a fire jab bursts orange, a frost special cyan,
+	# etc.), plus the debug sphere where the hitbox connected (the stage is at world origin, so the hitbox
+	# world position is also its local position under the stage).
 	if _stage != null:
+		ImpactBurst.spawn(_stage, world_pos, element)
 		IBDebugFx.spawn_hit_marker(_stage, world_pos, marker)
 
 

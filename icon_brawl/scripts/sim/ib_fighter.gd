@@ -654,6 +654,8 @@ func _enter_attack_state(state: int) -> void:
 		AttackState.ACTIVE:
 			_attack_state_time = _current_move.active
 			_refresh_live_hitbox()
+			if _current_move.kind == AttackKind.SPECIAL:
+				_spawn_special_cast_fx()
 		AttackState.RECOVERY:
 			_attack_state_time = _current_move.recovery
 			live_hitbox = {}
@@ -707,6 +709,18 @@ func _refresh_live_hitbox() -> void:
 		"knock_scale": _current_move.knockback_scale,
 		"priority": _current_move.priority,
 	}
+
+
+## A cosmetic elemental flourish when a SPECIAL enters its ACTIVE frames: a short palette CONE from the
+## fighter's chest toward the strike, tinted by the card special's element (a fire special sprays orange,
+## a frost special cyan). Purely visual — the live hitbox still does the damage.
+func _spawn_special_cast_fx() -> void:
+	var world: Node = get_parent()
+	if world == null or _current_move == null:
+		return
+	var chest: Vector3 = global_position + Vector3(0.0, 0.9, 0.0)
+	var reach_off: Vector3 = _hitbox_offset(_current_attack_dir, maxf(_current_move.reach, 1.0))
+	ProjectileFx3D.spawn_cone(world, chest, global_position + reach_off, _special_element)
 
 
 ## Clear the attack back to NONE (no committed move, no live hitbox, no swing-hit record). Called when an
