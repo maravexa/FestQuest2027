@@ -55,11 +55,26 @@ func _init() -> void:
 
 func _ready() -> void:
 	# Live-refresh when XP / points / unlocks change (e.g. the dev XP button, or a future combat source).
-	CharacterProgression.xp_changed.connect(func(_x: int, _n: int, _l: int) -> void: _refresh_header())
-	CharacterProgression.skill_points_changed.connect(func(_p: int) -> void:
-		_refresh_header()
-		_refresh_all_canvases())
-	CharacterProgression.leveled_up.connect(func(_l: int, _p: int) -> void: _refresh_header())
+	# Guarded so re-entering the tree (which re-runs _ready) doesn't double-connect.
+	if not CharacterProgression.xp_changed.is_connected(_on_xp_changed):
+		CharacterProgression.xp_changed.connect(_on_xp_changed)
+	if not CharacterProgression.skill_points_changed.is_connected(_on_skill_points_changed):
+		CharacterProgression.skill_points_changed.connect(_on_skill_points_changed)
+	if not CharacterProgression.leveled_up.is_connected(_on_leveled_up):
+		CharacterProgression.leveled_up.connect(_on_leveled_up)
+
+
+func _on_xp_changed(_x: int, _n: int, _l: int) -> void:
+	_refresh_header()
+
+
+func _on_skill_points_changed(_p: int) -> void:
+	_refresh_header()
+	_refresh_all_canvases()
+
+
+func _on_leveled_up(_l: int, _p: int) -> void:
+	_refresh_header()
 
 
 # ---------------------------------------------------------------------------

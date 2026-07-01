@@ -82,10 +82,26 @@ const AQUATIC_SHORE_CLIP: float = 0.5
 ## Performance "Measure Scene Costs" draw-call / triangle / GPU-ms numbers.
 const GLOBAL_CAP: int = 5400
 
+## Per Terrain-Density tier (Conservative / Balanced / High) multiplier applied to GLOBAL_CAP, so the
+## scattered-plant ceiling scales with the video setting — a lighter world on low-end GPUs, the full
+## GLOBAL_CAP at High. High (index 2) = 1.0 keeps today's behaviour byte-identical.
+const DENSITY_CAP_MULT: Array[float] = [0.444, 0.667, 1.0]
+
+## GLOBAL_CAP scaled by the active Terrain Density tier (≈2400 / 3600 / 5400 for Conservative / Balanced /
+## High). Read at the cap-enforcement points so a settings change takes effect on the next world
+## (re)generation; an already-generated world keeps its plant count until it regenerates.
+static func effective_global_cap() -> int:
+	var tier: int = VideoSettings.terrain_density()
+	var mult: float = DENSITY_CAP_MULT[clampi(tier, 0, DENSITY_CAP_MULT.size() - 1)]
+	return int(round(float(GLOBAL_CAP) * mult))
+
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _terrain: TerrainGenerator = null
 var _is_blocked: Callable
 var _world: float = 0.0
+## Effective plant ceiling for THIS run — GLOBAL_CAP scaled by the Terrain Density tier, sampled once
+## at generate() so the whole succession honours one stable cap (and doesn't re-read the setting per seed).
+var _global_cap: int = GLOBAL_CAP
 
 ## Parallel plant arrays — index identifies the plant; offspring append at the tail so
 ## iteration by stable index keeps the RNG stream deterministic.
@@ -116,6 +132,7 @@ func generate(terrain: TerrainGenerator, seed_value: int, is_blocked: Callable) 
 	_clusters = PackedFloat32Array()
 	_species = []
 	_buckets = {}
+	_global_cap = effective_global_cap()
 
 	_sow_pioneers()
 	for _step in range(MACRO_STEPS):
@@ -195,7 +212,7 @@ func _macro_step() -> void:
 		if _rng.randf() < expected - float(spawn_count):
 			spawn_count += 1
 		for _n in range(spawn_count):
-			if _positions.size() >= GLOBAL_CAP:
+			if _positions.size() >= _global_cap:
 				return
 			_try_spawn_offspring(i)
 
