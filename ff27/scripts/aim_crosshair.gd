@@ -24,7 +24,15 @@ const RANGED_COLOR: Color = Color(1.0, 0.85, 0.25, 0.95) # marksman amber/gold
 const RANGED_GAP: float = 2.5                            # centre gap of the plus, in pixels
 const CIRCLE_SEGMENTS: int = 24
 
+## The primary reticle = the RIGHT hand (left-mouse) mode; the secondary = the LEFT hand (right-mouse) mode,
+## drawn smaller and offset when it differs. Independent per hand so a pistol-right + spell-left loadout
+## shows a plus with a small circle beside it.
 var _mode: int = MODE_NONE
+var _secondary: int = MODE_NONE
+
+## The secondary reticle's scale + offset from centre (lower-right).
+const SECONDARY_SCALE: float = 0.62
+const SECONDARY_OFFSET: Vector2 = Vector2(18.0, 14.0)
 
 
 func _ready() -> void:
@@ -34,12 +42,19 @@ func _ready() -> void:
 	visible = false
 
 
-## Sets the reticle mode; redraws only on an actual change. MODE_NONE hides the reticle entirely.
+## Sets the single (primary) reticle mode — kept for callers that don't distinguish hands.
 func set_mode(mode: int) -> void:
-	if mode == _mode:
+	set_modes(mode, MODE_NONE)
+
+
+## Sets the primary (right-hand) + secondary (left-hand) reticle modes; redraws only on a change. Both
+## MODE_NONE hides the reticle entirely.
+func set_modes(primary: int, secondary: int) -> void:
+	if primary == _mode and secondary == _secondary:
 		return
-	_mode = mode
-	visible = _mode != MODE_NONE
+	_mode = primary
+	_secondary = secondary
+	visible = _mode != MODE_NONE or _secondary != MODE_NONE
 	queue_redraw()
 
 
@@ -52,21 +67,33 @@ func _process(_delta: float) -> void:
 func _draw() -> void:
 	# Draw at the live viewport centre (robust regardless of this control's own resolved size).
 	var c: Vector2 = get_viewport_rect().size * 0.5
-	match _mode:
+	_draw_reticle(c, _mode, 1.0)
+	# The off-hand's mode, smaller + offset, only when it differs from NONE (a shield/empty off hand shows none).
+	if _secondary != MODE_NONE:
+		_draw_reticle(c + SECONDARY_OFFSET, _secondary, SECONDARY_SCALE)
+
+
+## Draws one reticle of `mode` centred at `c`, scaled by `s` (1.0 = full size). Shared by primary + secondary.
+func _draw_reticle(c: Vector2, mode: int, s: float) -> void:
+	var r: float = RADIUS * s
+	var lw: float = LINE_WIDTH * s
+	var dot: float = DOT_RADIUS * s
+	match mode:
 		MODE_MAGIC:
-			draw_arc(c, RADIUS, 0.0, TAU, CIRCLE_SEGMENTS, MAGIC_COLOR, LINE_WIDTH, true)
-			draw_circle(c, DOT_RADIUS, MAGIC_COLOR)
+			draw_arc(c, r, 0.0, TAU, CIRCLE_SEGMENTS, MAGIC_COLOR, lw, true)
+			draw_circle(c, dot, MAGIC_COLOR)
 		MODE_COMBAT:
 			# An upward-pointing triangle outline (closed polyline).
-			var top: Vector2 = c + Vector2(0.0, -RADIUS)
-			var bl: Vector2 = c + Vector2(-RADIUS * 0.9, RADIUS * 0.7)
-			var br: Vector2 = c + Vector2(RADIUS * 0.9, RADIUS * 0.7)
-			draw_polyline(PackedVector2Array([top, bl, br, top]), COMBAT_COLOR, LINE_WIDTH, true)
-			draw_circle(c, DOT_RADIUS, COMBAT_COLOR)
+			var top: Vector2 = c + Vector2(0.0, -r)
+			var bl: Vector2 = c + Vector2(-r * 0.9, r * 0.7)
+			var br: Vector2 = c + Vector2(r * 0.9, r * 0.7)
+			draw_polyline(PackedVector2Array([top, bl, br, top]), COMBAT_COLOR, lw, true)
+			draw_circle(c, dot, COMBAT_COLOR)
 		MODE_RANGED:
 			# A precise plus-sign crosshair: four arms with a small centre gap + a dot.
-			draw_line(c + Vector2(-RADIUS, 0.0), c + Vector2(-RANGED_GAP, 0.0), RANGED_COLOR, LINE_WIDTH, true)
-			draw_line(c + Vector2(RANGED_GAP, 0.0), c + Vector2(RADIUS, 0.0), RANGED_COLOR, LINE_WIDTH, true)
-			draw_line(c + Vector2(0.0, -RADIUS), c + Vector2(0.0, -RANGED_GAP), RANGED_COLOR, LINE_WIDTH, true)
-			draw_line(c + Vector2(0.0, RANGED_GAP), c + Vector2(0.0, RADIUS), RANGED_COLOR, LINE_WIDTH, true)
-			draw_circle(c, DOT_RADIUS, RANGED_COLOR)
+			var gap: float = RANGED_GAP * s
+			draw_line(c + Vector2(-r, 0.0), c + Vector2(-gap, 0.0), RANGED_COLOR, lw, true)
+			draw_line(c + Vector2(gap, 0.0), c + Vector2(r, 0.0), RANGED_COLOR, lw, true)
+			draw_line(c + Vector2(0.0, -r), c + Vector2(0.0, -gap), RANGED_COLOR, lw, true)
+			draw_line(c + Vector2(0.0, gap), c + Vector2(0.0, r), RANGED_COLOR, lw, true)
+			draw_circle(c, dot, RANGED_COLOR)

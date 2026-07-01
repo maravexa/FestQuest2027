@@ -68,6 +68,9 @@ const SWORD_FINISHER_RECOVERY: float = 0.40  # longer recovery on the C finisher
 const STAMINA_COST_FAST: int = 4
 const STAMINA_COST_CHARGED: int = 20
 
+## Poison DoT per tick added by the Shadow "Venom Blade" perk (as a packet rider; see _build_combat_packet).
+const POISON_PER_TICK: float = 2.0
+
 # --- Charge timing ---
 ## Holding the button continuously for this long auto-commits a charged attack (with immediate,
 ## consistent feedback). Releasing before this is always a fast attack — so quick taps and rapid
@@ -135,6 +138,10 @@ const CHARGED_MOVE: Dictionary = {
 var _body: CharacterBody3D = null
 var _model: Node3D = null
 var _animator: HumanoidAnimator = null
+## Which hand this melee module swings (set per-hand by PlayerController). RIGHT reads [WEAPON, TWO_HANDED];
+## LEFT (dual-wield) reads [OFFHAND]. Scopes the weapon-id resolution + the striker-geometry hitbox subtree.
+var _hand_name: StringName = &"RightHand"
+var _slots: Array[int] = [EquipmentData.Slot.WEAPON, EquipmentData.Slot.TWO_HANDED]
 
 var _state: int = AttackState.NONE
 var _state_time: float = 0.0
@@ -170,6 +177,22 @@ var _chain_timer: float = 0.0
 func setup(body: CharacterBody3D, model: Node3D) -> void:
 	_body = body
 	_model = model
+
+
+## Binds this module to a hand: the attachment point whose weapon geometry it swings and the ordered slot
+## list it resolves its weapon from (right = [WEAPON, TWO_HANDED]; left = [OFFHAND]).
+func set_hand(hand_name: StringName, slots: Array[int]) -> void:
+	_hand_name = hand_name
+	_slots = slots
+
+
+## The item_id of this hand's equipped weapon (first non-empty of its slot list), or "" when unarmed.
+func _equipped_weapon_id() -> String:
+	for slot: int in _slots:
+		var wid: String = EquipmentMgr.equipped_in_slot(slot)
+		if wid != "":
+			return wid
+	return ""
 
 
 ## Updates the animator reference (the player rebuilds it when the chosen character changes).
@@ -290,9 +313,7 @@ static func _equipped_weapon_id_static() -> String:
 ## has no offense data yet. CHARGED_MULT / SWORD_FINISHER_DMG_MULT are applied on top by callers.
 func _base_attack_damage() -> int:
 	if WEAPON_STATS_COMBAT and _is_weapon_equipped():
-		var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-		if weapon_id == "":
-			weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+		var weapon_id: String = _equipped_weapon_id()
 		if weapon_id != "":
 			var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
 			if bp != null:
@@ -306,7 +327,10 @@ func _base_attack_damage() -> int:
 
 func _start_swing(charged: bool) -> void:
 	# Spend stamina up front (strong attacks cost more); a dry pool skips the swing entirely.
-	if not PlayerVitals.spend_stamina(STAMINA_COST_CHARGED if charged else STAMINA_COST_FAST):
+	# Wrath "Cheap Shots" scales the swing's stamina cost (ATTACK_STAMINA; ×1.0 with no perk).
+	var stam_cost: int = STAMINA_COST_CHARGED if charged else STAMINA_COST_FAST
+	stam_cost = maxi(0, int(round(stam_cost * SkillEffects.get_mult(SkillEffectDef.Channel.ATTACK_STAMINA))))
+	if not PlayerVitals.spend_stamina(stam_cost):
 		return
 	var weapon: bool = _is_weapon_equipped()
 	_hit_this_swing.clear()
@@ -326,17 +350,24 @@ func _start_swing(charged: bool) -> void:
 	# Cache this swing's weapon striker holders (blade / head / end) for the geometry hitbox, and reset the
 	# once-per-swing gold-spark latch. The holders don't change mid-swing; their world AABBs are re-measured
 	# each active frame (the weapon moves with the hand) in _strike_volumes().
+	# Wrath "Quick Hands" scales windup+recovery for faster swings (ATTACK_SPEED; ×1.0 with no perk). Folded
+	# into _time_mult so it stacks with the weapon speed stat and applies unarmed too.
+	_time_mult *= SkillEffects.get_mult(SkillEffectDef.Channel.ATTACK_SPEED)
 	_striker_cache.clear()
 	_sparked_this_swing = false
 	if WEAPON_GEOMETRY_HITBOX and weapon and _model != null:
+		# Scope the striker search to THIS hand's attachment subtree so a dual-wield swing hits only with its
+		# own blade (not both hands' geometry). Falls back to the whole model if the hand node isn't found.
+		var hand_node: Node = _model.find_child(String(_hand_name), true, false)
+		var scope: Node = hand_node if hand_node != null else _model
 		for nm: String in ["Part_blade", "Part_head", "Part_end"]:
-			for n: Node in _model.find_children(nm, "Node3D", true, false):
+			for n: Node in scope.find_children(nm, "Node3D", true, false):
 				_striker_cache.append(n as Node3D)
 	var anim: StringName = &""
 	if charged:
 		_move = CHARGED_MOVE
 		var base: int = _base_attack_damage()
-		_damage = int(round(float(base) * CHARGED_MULT))
+		_damage = int(round(float(base) * (CHARGED_MULT + SkillEffects.get_add(SkillEffectDef.Channel.CHARGED_MULT))))
 		push_warning("[WEAPON] swing base=%d charged=true finisher=false combat_damage=%d" \
 			% [base, _damage])
 		if weapon:
@@ -382,7 +413,8 @@ func _next_sword_combo() -> StringName:
 		_:
 			anim = HumanoidClipMap.SWORD_C           # finisher — no dedicated recovery clip
 			recovery = SWORD_FINISHER_RECOVERY
-			dmg_mult = SWORD_FINISHER_DMG_MULT
+			# Wrath "Executioner" adds to the finisher multiplier (0.0 with no perk).
+			dmg_mult = SWORD_FINISHER_DMG_MULT + SkillEffects.get_add(SkillEffectDef.Channel.FINISHER_MULT)
 	# Reuse the fast move's reach / radius / startup / active, overriding only the per-step recovery.
 	_move = {
 		"startup": FAST_MOVE["startup"],
@@ -393,7 +425,7 @@ func _next_sword_combo() -> StringName:
 	}
 	var base: int = _base_attack_damage()
 	_damage = int(round(float(base) * dmg_mult))
-	var is_fin: bool = (dmg_mult == SWORD_FINISHER_DMG_MULT)
+	var is_fin: bool = (step == 2)
 	push_warning("[WEAPON] swing base=%d charged=false finisher=%s combat_damage=%d" \
 		% [base, str(is_fin), _damage])
 	return anim
@@ -537,7 +569,9 @@ func _apply_hit_to(col: Object, contact: Vector3, fwd: Vector3, flat_hit_damage:
 				col.apply_damage(flat_hit_damage, _body)
 		else:
 			# ENEMY bucket: offense-scaled combat_damage with the Phase 1K clinch penalty + the 1H packet.
-			var clinch: float = _clinch_mult(col as Node3D)
+			# Fold the Wrath melee-damage perks (MELEE_DAMAGE + Berserker LOW_HP) into the clinch factor so
+			# every downstream path (packet portions + the flat int) scales by them. 1.0 with no perks.
+			var clinch: float = _clinch_mult(col as Node3D) * _combat_damage_mult()
 			if WEAPON_DAMAGE_PACKET and _is_weapon_equipped() and col.has_method("apply_damage_packet"):
 				var packet: DamagePacket = _build_combat_packet(col as Node3D, fwd)
 				if packet != null:
@@ -662,9 +696,7 @@ func _is_damageable(col: Object) -> bool:
 ## profile (e.g. an axe/bow head, pct sum 0); the caller then uses the identical legacy int path.
 ## stagger_power (= weapon weight) and hit_dir (attacker → target) are carried for 1I; unused now.
 func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
-	var weapon_id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-	if weapon_id == "":
-		weapon_id = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	var weapon_id: String = _equipped_weapon_id()
 	if weapon_id == "":
 		return null
 	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(weapon_id))
@@ -688,6 +720,9 @@ func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
 	var to_target: Vector3 = target.global_position - _body.global_position
 	to_target.y = 0.0
 	packet.hit_dir = to_target.normalized() if to_target.length() > 0.001 else fwd
+	# Shadow "Venom Blade" perk: a poison DoT rider the target's resolver applies alongside its four portions.
+	if SkillEffects.has_flag(SkillEffectDef.Channel.POISON):
+		packet.riders.append({&"kind": &"poison", &"per_tick": POISON_PER_TICK})
 	push_warning("[COMBAT] packet s/p/c/b=%.1f/%.1f/%.1f/%.1f total=%.1f (naive)" \
 		% [packet.slash, packet.pierce, packet.chop, packet.blunt, packet.total()])
 	return packet
@@ -696,9 +731,7 @@ func _build_combat_packet(target: Node3D, fwd: Vector3) -> DamagePacket:
 ## The equipped weapon blueprint's aggregated stats ({} when nothing/no blueprint is held). Reuses the
 ## WEAPON-then-TWO_HANDED resolution the damage/harvest paths use.
 func _equipped_stats() -> Dictionary:
-	var wid: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON)
-	if wid == "":
-		wid = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED)
+	var wid: String = _equipped_weapon_id()
 	if wid == "":
 		return {}
 	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(wid))
@@ -731,7 +764,16 @@ func _clinch_mult(target: Node3D) -> float:
 	return 1.0
 
 
-## True when the player holds a weapon (one-handed or two-handed). Treated as a sword for now.
+## Combined melee-damage multiplier from Wrath skill perks: MELEE_DAMAGE always, plus the Berserker
+## LOW_HP_DAMAGE bonus while below half health. 1.0 with nothing invested. Applied to the ENEMY bucket
+## only (harvest yields are a decoupled bucket and must not pick this up).
+func _combat_damage_mult() -> float:
+	var m: float = SkillEffects.get_mult(SkillEffectDef.Channel.MELEE_DAMAGE)
+	if PlayerVitals.current_health * 2 < PlayerVitals.max_health:
+		m *= SkillEffects.get_mult(SkillEffectDef.Channel.LOW_HP_DAMAGE)
+	return m
+
+
+## True when this hand holds a weapon (one-handed or two-handed). Treated as a sword for now.
 func _is_weapon_equipped() -> bool:
-	return EquipmentMgr.equipped_in_slot(EquipmentData.Slot.WEAPON) != "" \
-		or EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) != ""
+	return _equipped_weapon_id() != ""

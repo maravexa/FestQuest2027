@@ -274,8 +274,31 @@ post-cast cooldown keeps tap-fire from spamming. The full animation set (UAL1 `S
 **ENTER** wind-up (`SPELL_ENTER`) on press → **held loop** (`SPELL_CHARGE` → `Spell_Simple_Idle_Loop`)
 while charging → **shoot** (`CAST` → `Spell_Simple_Shoot`) on release, or **exit** (`SPELL_EXIT`) on the
 right-click cancel. The orb and bolt share one glowing-sphere builder (emissive purple mesh + a
-short-range point light). Left-mouse routing picks melee vs magic by the equipped weapon; both modules
-cancel on roll / swim / boat / fly / block / weapon-swap / menu.
+short-range point light). Both modules cancel on roll / swim / boat / fly / block / weapon-swap / menu.
+
+### Independent per-hand combat + dual-wield
+
+Combat is resolved **per hand**: the **LEFT mouse button drives the RIGHT hand, the RIGHT mouse button
+drives the LEFT hand**, and each hand independently resolves its own mode (melee / ranged / spell / shield-
+block) from what it holds. A `HandCombat` inner class in `player_controller.gd` wraps a full set of
+melee/magic/ranged FSM instances per hand (`set_hand(name, slots)` scopes each module to that hand's
+attachment point + slot list), so any one-handed combination works — e.g. sword-right + spell-left (left
+click swings, right click casts), pistol + shield, or dual pistols. Block now requires a **guard** (a shield
+in the off hand, or a two-handed melee weapon's parry); a bare / spell / firearm hand no longer blocks — the
+right mouse button drives the off hand instead (this fixes the old bug where an off-hand spell couldn't cast
+because right-mouse was hardcoded to block). A two-handed weapon (both hands) keeps the legacy right-click
+block (melee) / aim-zoom (ranged). One shared upper body → **last-writer-wins** animation (the primary hand
+owns the rooting swing clip; the off-hand still hit-scans + deals damage). The `AimCrosshair` shows the right
+hand's reticle as the primary + a small secondary glyph for the left hand's mode (`set_modes`).
+
+**Equipping to a hand.** Slots are reinterpreted: `WEAPON` = right-hand held, `OFFHAND` = left-hand held (a
+shield OR — with a perk — a weapon), `TWO_HANDED` = a 2H weapon in both hands. `EquipmentMgr.equip_to_hand
+(item_id, slot)` places a weapon in a chosen hand, **perk-gated** by the Might dual-wield chain
+(`SkillEffects.has_flag(DUAL_WIELD / DUAL_WIELD_2H_MAIN / DUAL_WIELD_2H_OFF)`); a refusal returns false and
+the inventory shows a toast. `player_avatar.apply_loadout` mounts a held weapon on the hand its SLOT names
+(`EquipmentData.hand_attach_for_slot`), and `EquipmentMgr.deserialize` treats the stored hand slot as
+authoritative (so an off-hand weapon survives save/reload). The CyberGIRL inventory offers **Equip Main /
+Off Hand** buttons for weapons, and **double-left-click = main hand, double-right-click = off hand** on rows.
 
 The logic lives in **`OverworldMelee`** (`ff27/scripts/overworld_melee.gd`), a child node of the
 player created in `_ready` and ticked from `_physics_process` on the grounded path (cancelled when

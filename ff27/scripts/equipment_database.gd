@@ -91,6 +91,32 @@ static func spell_attach_for_slot(slot: int) -> StringName:
 			return &"LeftHand"
 	return &""
 
+## The hand attachment point for a HELD item placed in `slot` (weapon / shield), independent of the item's
+## intrinsic attach — so a 1H or single-wielded 2H weapon placed in the OFF-HAND mounts on the LEFT hand.
+## &"" for any non-hand slot (falls back to the item's own attach_for). Mirrors spell_attach_for_slot.
+static func hand_attach_for_slot(slot: int) -> StringName:
+	match slot:
+		Slot.WEAPON, Slot.TWO_HANDED:
+			return &"RightHand"
+		Slot.OFFHAND:
+			return &"LeftHand"
+	return &""
+
+
+## True when `item_id` is a Blacksmith-assembled weapon (blueprint) — the pieces that can be hand-targeted
+## (WEAPON / OFFHAND) with the dual-wield perks. Shields, spells, props and outfits keep intrinsic routing.
+static func is_weapon(item_id: String) -> bool:
+	return WeaponBlueprintRegistry.is_blueprint(item_id)
+
+
+## Hands a held weapon needs (1 or 2), or 0 when `item_id` isn't a Blacksmith weapon blueprint.
+static func weapon_hands_for(item_id: String) -> int:
+	var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(item_id))
+	if bp == null:
+		return 0
+	return BlacksmithDatabase.hands_for(bp.weapon_type)
+
+
 ## The wearable catalogue: item_id → { slot, attach, [model, model_height/model_size, model_pos,
 ## model_rot] }. `attach` is the name of the attachment point Node3D PlayerAvatar builds under the
 ## player model; the visual is parented there. When an entry carries a `model` GLB path, PlayerAvatar

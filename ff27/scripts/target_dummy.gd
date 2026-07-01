@@ -54,6 +54,10 @@ const BLEED_MAX_STACKS: int = 5
 const BURN_TICK_INTERVAL: float = 1.0
 const BURN_DURATION: int = 4
 const BURN_MAX_STACKS: int = 6
+## Poison rider DoT (Shadow "Venom Blade" perk) — same shape as burn on its own accumulator.
+const POISON_TICK_INTERVAL: float = 1.0
+const POISON_DURATION: int = 5
+const POISON_MAX_STACKS: int = 5
 ## Stagger / poise (§7/§11).
 const POISE_WEIGHT_K: float = 0.02
 const STAGGER_WINDOW: float = 1.2
@@ -102,6 +106,11 @@ var burn_stacks: int = 0
 var _burn_per_tick: float = 0.0
 var _burn_ticks_left: int = 0
 var _burn_tick_accum: float = 0.0
+## Poison DoT (Shadow "Venom Blade" rider) — its own accumulator, coexisting with bleed + burn.
+var poison_stacks: int = 0
+var _poison_per_tick: float = 0.0
+var _poison_ticks_left: int = 0
+var _poison_tick_accum: float = 0.0
 ## Stagger: vulnerability window + post-stagger immunity (anti stun-lock).
 var _staggered: bool = false
 var _stagger_timer: float = 0.0
@@ -291,6 +300,8 @@ func _resolve_matrix(packet: DamagePacket, source: Node) -> Dictionary:
 	var burn_applied: float = 0.0
 	if RIDERS_ENABLED and not packet.riders.is_empty():
 		burn_applied = _apply_burn_riders(packet.riders)
+		# 4d. POISON — Shadow "Venom Blade" rider DoT; its own accumulator alongside bleed + burn.
+		_apply_poison_riders(packet.riders)
 
 	# 5. STAGGER — weighted by portion + weapon weight; blunt's transmitted force counts in full (§7).
 	var staggered_now: bool = _accumulate_stagger(stagger_portion, packet.stagger_power)
@@ -384,6 +395,26 @@ func _apply_burn_riders(riders: Array[Dictionary]) -> float:
 	return applied
 
 
+## Applies any "poison" riders (Shadow "Venom Blade"): pushes a stack onto the poison accumulator,
+## capped + duration-refreshed like burn/bleed. Returns the poison-per-tick added this hit (0.0 if none).
+func _apply_poison_riders(riders: Array[Dictionary]) -> float:
+	var applied: float = 0.0
+	for r: Dictionary in riders:
+		if r.get(&"kind", &"") != &"poison":
+			continue
+		var per_tick: float = float(r.get(&"per_tick", 0.0))
+		if per_tick <= 0.0:
+			continue
+		applied += per_tick
+		if poison_stacks < POISON_MAX_STACKS:
+			poison_stacks += 1
+			_poison_per_tick += per_tick
+		_poison_ticks_left = POISON_DURATION
+	if applied > 0.0:
+		push_warning("[COMBAT] poison +%.2f stacks=%d" % [applied, poison_stacks])
+	return applied
+
+
 ## Per-frame matrix upkeep (bleed ticks, stagger window/immunity countdowns, shield + poise regen). Only
 ## runs when WEAPON_MATRIX is on; armor integrity is permanent and is never regenerated here.
 func _tick_matrix(delta: float) -> void:
@@ -423,6 +454,20 @@ func _tick_matrix(delta: float) -> void:
 			if _burn_ticks_left <= 0:
 				_burn_per_tick = 0.0
 				burn_stacks = 0
+	# Poison DoT — same fixed-interval shape as burn/bleed, on its own accumulator (Shadow "Venom Blade").
+	if _poison_ticks_left > 0 and _poison_per_tick > 0.0:
+		_poison_tick_accum += delta
+		while _poison_tick_accum >= POISON_TICK_INTERVAL and _poison_ticks_left > 0:
+			_poison_tick_accum -= POISON_TICK_INTERVAL
+			_poison_ticks_left -= 1
+			var poison_tick_dmg: int = maxi(1, int(round(_poison_per_tick)))
+			push_warning("[COMBAT] poison tick stacks=%d hp_dmg=%d ticks_left=%d" % [poison_stacks, poison_tick_dmg, _poison_ticks_left])
+			apply_damage(poison_tick_dmg, null)
+			if _dead:
+				return
+			if _poison_ticks_left <= 0:
+				_poison_per_tick = 0.0
+				poison_stacks = 0
 	# Shield integrity regen after the disengage delay (armor never regens; poise below).
 	if shield_max > 0.0 and shield_integrity < shield_max and _time_since_hit >= SHIELD_REGEN_DELAY:
 		shield_integrity = minf(shield_max, shield_integrity + SHIELD_REGEN_RATE * delta)

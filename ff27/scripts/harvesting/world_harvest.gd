@@ -239,6 +239,9 @@ static func _harvest(node: Node3D) -> void:
 	var kind: StringName = node.get_meta(SceneAssetRegistry.HARVEST_KIND_META)
 	var item_id: String = String(node.get_meta(SceneAssetRegistry.YIELD_ITEM_META, kind))
 	var amount: int = SceneAssetRegistry.growth_units_for(_growth_mult(node))
+	# Envy/Sustain HARVEST_YIELD perks scale the gathered amount (×1.0 with no perk; a real yield stays ≥1).
+	if amount > 0:
+		amount = maxi(1, int(round(amount * SkillEffects.get_mult(SkillEffectDef.Channel.HARVEST_YIELD))))
 	if item_id != "" and amount > 0:
 		InventoryManager.add_item(item_id, amount)
 	_persist_removal(node)

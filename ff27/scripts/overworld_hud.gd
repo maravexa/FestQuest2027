@@ -335,9 +335,12 @@ func _update_combat_overlays(delta: float) -> void:
 	var p: CharacterBody3D = _resolve_player()
 	if _crosshair != null:
 		var mode: int = AimCrosshair.MODE_NONE
+		var secondary: int = AimCrosshair.MODE_NONE
 		if p != null and p.has_method("aim_crosshair_mode"):
 			mode = p.aim_crosshair_mode()
-		_crosshair.set_mode(mode)
+			if p.has_method("aim_crosshair_secondary"):
+				secondary = p.aim_crosshair_secondary()
+		_crosshair.set_modes(mode, secondary)
 
 	_update_weapon_bar(p)
 

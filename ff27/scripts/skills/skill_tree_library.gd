@@ -110,13 +110,58 @@ static func context_display_name(ctx: int) -> String:
 # Tree building
 # ---------------------------------------------------------------------------
 
-## The trees (tabs) for a context, built from the shared canonical layout. Node ids are namespaced by
-## tree id ("<tree>_n<index>") so they're globally unique in CharacterProgression's unlocked set.
+## The trees (tabs) for a context. FF26 Vampirate + FF25 guild trees use bespoke per-tree layouts + real
+## perks (VampiratePerks / GuildPerks); FF27 (and any tree without a table) falls back to the shared stub
+## CANONICAL_LAYOUT. Node ids are namespaced by tree id ("<tree>_n<index>"), globally unique in
+## CharacterProgression's unlocked set.
 static func trees_for_context(ctx: int) -> Array[SkillTreeDef]:
 	var out: Array[SkillTreeDef] = []
 	for meta: Dictionary in _context_metas(ctx):
-		out.append(_build_tree(meta))
+		var table: Array = _authored_table_for(ctx, meta.get("id", &"tree"))
+		if table.is_empty():
+			out.append(_build_tree(meta))
+		else:
+			out.append(_build_authored_tree(meta, table))
 	return out
+
+
+## The authored node table for a tree id in a context (VampiratePerks for FF26, GuildPerks for FF25), or
+## an empty array when the context/tree has no authored perks (→ the stub builder).
+static func _authored_table_for(ctx: int, tree_id: StringName) -> Array:
+	match ctx:
+		Context.FF26:
+			return VampiratePerks.perks_for(tree_id)
+		Context.FF25:
+			return GuildPerks.perks_for(tree_id)
+	return []
+
+
+## Builds one tree from an authored node table (a custom layout + perks). Each table entry fully specifies
+## its node: { tier, col, prereqs:[indices], name, desc, cost, effects:[SkillEffectDef] }.
+static func _build_authored_tree(meta: Dictionary, table: Array) -> SkillTreeDef:
+	var tree_id: StringName = meta.get("id", &"tree")
+	var def := SkillTreeDef.new(
+		tree_id,
+		String(meta.get("name", "Skill Tree")),
+		int(meta.get("faction", -1)),
+		meta.get("fill", Color(0.2, 0.2, 0.2)),
+		meta.get("accent", Color(0.9, 0.9, 0.9)))
+	for i: int in table.size():
+		var perk: Dictionary = table[i]
+		var fx: Array[SkillEffectDef] = []
+		for e: Variant in perk.get("effects", []):
+			fx.append(e)
+		var node := SkillNodeDef.new(
+			_node_id(tree_id, i),
+			int(perk.get("tier", 0)),
+			int(perk.get("col", 0)),
+			_prereq_ids(tree_id, perk.get("prereqs", [])),
+			String(perk.get("name", "Skill %d" % (i + 1))),
+			String(perk.get("desc", "")),
+			int(perk.get("cost", 1)),
+			fx)
+		def.nodes.append(node)
+	return def
 
 
 static func _build_tree(meta: Dictionary) -> SkillTreeDef:

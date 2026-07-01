@@ -243,6 +243,15 @@ var _magic: OverworldMagic = null
 # Overworld ranged combat: active while a firearm / bow is equipped. Left-click fires a chambered round;
 # the reload action (R) refills from inventory; an empty ranged weapon falls through to the melee club.
 var _ranged: OverworldRanged = null
+# Per-hand combat: the LEFT mouse button drives the RIGHT hand, the RIGHT mouse button drives the LEFT hand,
+# each resolving its own melee / ranged / spell / shield mode. The _melee/_magic/_ranged above are the RIGHT
+# set; these mirror them for the LEFT (off) hand. _hand_right / _hand_left (HandCombat) wrap each set.
+var _melee_l: OverworldMelee = null
+var _magic_l: OverworldMagic = null
+var _ranged_l: OverworldRanged = null
+# Untyped (not `: HandCombat`) so the declaration doesn't forward-reference the inner class defined below.
+var _hand_right = null
+var _hand_left = null
 # Block stance: holding right mouse raises a guard (shield-idle pose, half move speed). Damage
 # mitigation is a stub for now — the overworld player has no incoming-damage pipeline yet.
 var _blocking: bool = false
@@ -255,10 +264,8 @@ var _lock_target: Node3D = null
 var _mantle_timer: float = 0.0
 var _mantle_from: Vector3 = Vector3.ZERO
 var _mantle_to: Vector3 = Vector3.ZERO
-# Right-mouse edge tracking: a tap while charging a spell cancels it; _rmb_ate_block latches that
-# press so the SAME hold can't then also raise a block (released only when the button comes back up).
+# Right-mouse edge tracking (press/release detection for the off-hand combat action + block/zoom poll).
 var _rmb_prev: bool = false
-var _rmb_ate_block: bool = false
 # Ranged zoom-aim: holding right mouse with a ranged weapon pulls the camera in (over-the-shoulder) and
 # narrows the FOV instead of raising a block. Set each frame from the RMB state in the movement drive.
 var _aim_zoom_active: bool = false
@@ -291,6 +298,149 @@ var _speed_buff_mult: float = 1.0              # active move-speed multiplier (1
 @onready var camera_arm: Node3D = $CameraGimbal/CameraArm
 @onready var camera: Camera3D = $CameraGimbal/CameraArm/Camera3D
 @onready var interaction_ray: RayCast3D = $InteractionRaycast
+
+
+## One hand's combat: its own melee / magic / ranged FSM instances plus which slots + hand it reads. The
+## controller drives the RIGHT hand from the left mouse button and the LEFT hand from the right mouse button,
+## each resolving its own mode independently — so any one-handed combination (sword+spell, pistol+shield,
+## dual pistols, …) works. Same-type dual wield (sword+sword) keeps independent state because the two sets
+## are separate module instances.
+class HandCombat extends RefCounted:
+	const MODE_NONE: int = 0
+	const MODE_MELEE: int = 1
+	const MODE_RANGED: int = 2
+	const MODE_SPELL: int = 3
+	const MODE_SHIELD: int = 4
+
+	var melee: OverworldMelee
+	var magic: OverworldMagic
+	var ranged: OverworldRanged
+	var is_right: bool
+	var spell_slot: int
+	var weapon_slots: Array[int]
+
+	func _init(p_melee: OverworldMelee, p_magic: OverworldMagic, p_ranged: OverworldRanged,
+			p_is_right: bool, p_spell_slot: int, p_weapon_slots: Array[int]) -> void:
+		melee = p_melee
+		magic = p_magic
+		ranged = p_ranged
+		is_right = p_is_right
+		spell_slot = p_spell_slot
+		weapon_slots = p_weapon_slots
+
+	## The item_id of this hand's held weapon (first non-empty of its slot list), or "" when none.
+	func weapon_id() -> String:
+		for slot: int in weapon_slots:
+			var id: String = EquipmentMgr.equipped_in_slot(slot)
+			if id != "":
+				return id
+		return ""
+
+	## True when this hand holds a ranged-family weapon.
+	func is_ranged() -> bool:
+		if not RangedConstants.RANGED_ENABLED:
+			return false
+		var id: String = weapon_id()
+		if id == "":
+			return false
+		var bp: WeaponBlueprint = WeaponBlueprintRegistry.get_blueprint(StringName(id))
+		return bp != null and RangedConstants.is_ranged_family(bp.weapon_type)
+
+	## True when this hand holds a spell (a hand spell, or — right hand only — the Mage Staff).
+	func has_spell() -> bool:
+		if SpellData.is_spell(EquipmentMgr.equipped_in_slot(spell_slot)):
+			return true
+		if is_right:
+			for slot: int in weapon_slots:
+				if EquipmentMgr.equipped_in_slot(slot) == OverworldMagic.STAFF_ITEM:
+					return true
+		return false
+
+	## The spell id this hand casts: its hand spell, or &"" for the right hand's staff (built-in bolt).
+	func spell_id() -> StringName:
+		var s: String = EquipmentMgr.equipped_in_slot(spell_slot)
+		return StringName(s) if SpellData.is_spell(s) else &""
+
+	## True when the OFF hand holds a shield (an OFFHAND item that isn't a weapon). Left hand only.
+	func has_shield() -> bool:
+		if is_right:
+			return false
+		var id: String = EquipmentMgr.equipped_in_slot(EquipmentData.Slot.OFFHAND)
+		return id != "" and not EquipmentData.is_weapon(id)
+
+	## This hand's resolved combat mode from what it currently holds.
+	func resolve_mode() -> int:
+		if is_ranged():
+			return MODE_RANGED
+		if has_spell():
+			return MODE_SPELL
+		if has_shield():
+			return MODE_SHIELD
+		if weapon_id() != "":
+			return MODE_MELEE
+		return MODE_MELEE if is_right else MODE_NONE   # right hand unarmed = fists; empty off-hand = nothing
+
+	func on_press() -> void:
+		match resolve_mode():
+			MODE_RANGED:
+				ranged.on_press()
+			MODE_SPELL:
+				magic.set_spell(spell_id())
+				magic.on_press()
+			MODE_MELEE:
+				melee.on_press()
+
+	func on_release() -> void:
+		match resolve_mode():
+			MODE_RANGED:
+				ranged.on_release()
+			MODE_SPELL:
+				magic.on_release()
+			MODE_MELEE:
+				melee.on_release()
+
+	func tick(delta: float, aim_pitch: float) -> void:
+		melee.set_aim_pitch(aim_pitch)
+		melee.tick(delta)
+		magic.tick(delta)
+		ranged.tick(delta)
+
+	func is_attacking() -> bool:
+		return melee.is_attacking()
+
+	func is_charging() -> bool:
+		return magic.is_charging()
+
+	## True when this hand holds a firearm and is not mid fire/reload gesture (drives the aim-hold pose).
+	func firearm_aim_hold() -> bool:
+		return is_ranged() and ranged.firearm_equipped() and not ranged.is_showing_action()
+
+	func cancel() -> void:
+		melee.cancel()
+		magic.cancel()
+		ranged.cancel()
+
+	func set_animator(anim: HumanoidAnimator) -> void:
+		melee.set_animator(anim)
+		magic.set_animator(anim)
+		ranged.set_animator(anim)
+
+	## The AimCrosshair mode this hand would show (NONE when it holds nothing / a shield).
+	func crosshair_mode() -> int:
+		match resolve_mode():
+			MODE_SPELL:
+				return AimCrosshair.MODE_MAGIC
+			MODE_RANGED:
+				return AimCrosshair.MODE_RANGED
+			MODE_MELEE:
+				return AimCrosshair.MODE_COMBAT
+		return AimCrosshair.MODE_NONE
+
+	## Starts a reload if this hand holds a ranged weapon (no-op otherwise).
+	func reload() -> void:
+		if is_ranged():
+			ranged.start_reload()
+
 
 func _ready() -> void:
 	add_to_group("player")
@@ -341,6 +491,42 @@ func _ready() -> void:
 	_ranged.set_camera(camera)
 	_ranged.set_animator(_animator)
 
+	# Bind the RIGHT-hand set to the main-hand slots (two-hander then weapon) + the right-hand attachment.
+	var right_slots: Array[int] = [EquipmentData.Slot.TWO_HANDED, EquipmentData.Slot.WEAPON]
+	_melee.set_hand(&"RightHand", right_slots)
+	_magic.set_hand(&"RightHand")
+	_ranged.set_hand(&"RightHand", right_slots)
+
+	# LEFT-hand (off-hand) set — mirrors the right set but reads the OFFHAND slot + the left-hand attachment,
+	# so the right mouse button can independently swing / cast / block whatever the off hand holds.
+	var left_slots: Array[int] = [EquipmentData.Slot.OFFHAND]
+	_melee_l = OverworldMelee.new()
+	_melee_l.name = "OverworldMeleeL"
+	add_child(_melee_l)
+	_melee_l.setup(self, player_model)
+	_melee_l.set_animator(_animator)
+	_melee_l.set_hand(&"LeftHand", left_slots)
+	_magic_l = OverworldMagic.new()
+	_magic_l.name = "OverworldMagicL"
+	add_child(_magic_l)
+	_magic_l.setup(self, player_model)
+	_magic_l.set_camera(camera)
+	_magic_l.set_animator(_animator)
+	_magic_l.set_hand(&"LeftHand")
+	_magic_l.spell_cast.connect(func(sid: StringName) -> void: _activate_spell(String(sid)))
+	_ranged_l = OverworldRanged.new()
+	_ranged_l.name = "OverworldRangedL"
+	add_child(_ranged_l)
+	# Bind the hand (slot list) BEFORE setup(): setup runs the initial blueprint-adoption, which must scan the
+	# OFF-HAND slot — not the default main-hand slots — so it can't grab a right-hand weapon at init.
+	_ranged_l.set_hand(&"LeftHand", left_slots)
+	_ranged_l.setup(self, player_model)
+	_ranged_l.set_camera(camera)
+	_ranged_l.set_animator(_animator)
+
+	_hand_right = HandCombat.new(_melee, _magic, _ranged, true, EquipmentData.Slot.SPELL_RIGHT, right_slots)
+	_hand_left = HandCombat.new(_melee_l, _magic_l, _ranged_l, false, EquipmentData.Slot.SPELL_LEFT, left_slots)
+
 	# Wearable equipment: skin the worn meshes from the current loadout and keep them in sync as
 	# the player equips / unequips from the CyberGIRL inventory (EquipmentMgr.loadout_changed).
 	EquipmentMgr.loadout_changed.connect(_refresh_equipment)
@@ -376,14 +562,12 @@ func _build_player_model() -> void:
 	# so only the animator changes). Null before _setup_motor runs the first time (handled there).
 	if _motor != null:
 		_motor.animator = _animator
-	# Likewise keep the melee + magic modules pointed at the new animator (null on the first build,
-	# before they're created in _ready — they read _animator there).
-	if _melee != null:
-		_melee.set_animator(_animator)
-	if _magic != null:
-		_magic.set_animator(_animator)
-	if _ranged != null:
-		_ranged.set_animator(_animator)
+	# Likewise keep BOTH hands' combat modules pointed at the new animator (null on the first build, before
+	# they're created in _ready — they read _animator there).
+	if _hand_right != null:
+		_hand_right.set_animator(_animator)
+	if _hand_left != null:
+		_hand_left.set_animator(_animator)
 
 
 ## Build + configure the shared locomotion motor in MOVEMENT facing mode (the body never rotates — the
@@ -435,12 +619,9 @@ func _on_cosmetics_changed(id: StringName) -> void:
 
 ## Re-skins the worn equipment meshes on the player model to match the equipped loadout.
 func _refresh_equipment() -> void:
-	# A weapon swap changes which combat mode left-mouse drives — drop any in-progress swing / charge
-	# so it can't carry across (e.g. a charging spell orb left hanging after un-equipping the staff).
-	if _melee != null:
-		_melee.cancel()
-	if _magic != null:
-		_magic.cancel()
+	# A weapon swap changes which combat mode each button drives — drop any in-progress swing / charge on
+	# BOTH hands so it can't carry across (e.g. a charging orb left hanging after un-equipping a hand spell).
+	_cancel_attacks()
 	PlayerAvatar.apply_loadout(player_model, EquipmentMgr.get_equipped(), EquipmentMgr.get_palettes())
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -502,31 +683,23 @@ func _unhandled_input(event: InputEvent) -> void:
 	# foot — the recapture guard above already claimed a left-click when the cursor had escaped.
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT \
 			and not _build_mode and _can_attack():
+		# Left mouse drives the RIGHT hand — it resolves its own mode (ranged / spell / melee) from what it
+		# holds. (The LEFT hand is driven by the right mouse button in _physics_process.)
 		if event.pressed:
 			_face_camera_forward()
-			if _ranged != null and _ranged_equipped():
-				_ranged.on_press()   # fires if loaded, else starts a reload — never a melee swing
-			elif _any_spell_equipped():
-				_magic.set_spell(_active_spell_id())   # staff (&"") fires its bolt; a hand spell casts itself
-				_magic.on_press()
-			else:
-				_melee.on_press()
+			_hand_right.on_press()
 		else:
-			if _ranged != null and _ranged_equipped():
-				_face_camera_forward()
-				_ranged.on_release()
-			elif _any_spell_equipped():
-				_face_camera_forward()
-				_magic.on_release()
-			else:
-				_melee.on_release()
+			_face_camera_forward()
+			_hand_right.on_release()
 		get_viewport().set_input_as_handled()
 		return
 
-	# Reload the equipped ranged weapon (R). Consumed so the press doesn't fall through to other handlers.
+	# Reload the equipped ranged weapon (R) — whichever hand holds one. Consumed so the press doesn't fall
+	# through to other handlers.
 	if event.is_action_pressed("reload"):
-		if _ranged != null and _ranged_equipped() and _can_attack():
-			_ranged.start_reload()
+		if _can_attack():
+			_hand_right.reload()
+			_hand_left.reload()
 		get_viewport().set_input_as_handled()
 		return
 
@@ -677,6 +850,11 @@ func _physics_process(delta: float) -> void:
 	if _mouse_cooldown > 0.0:
 		_mouse_cooldown -= delta
 
+	# Default the incoming-damage scale to 1.0 each frame; the grounded path below re-applies the block
+	# mitigation / roll-dodge factor. Reset here so a stale block scale can't leak into the swim/boat/fly
+	# early-return paths (exactly where sharks / boat rams deal damage).
+	PlayerVitals.set_incoming_scale(1.0)
+
 	# Tick the active overworld spell effects (Magelight orb hover/expiry, Heal-over-time + glow,
 	# Quickstride countdown) every frame, before the movement mode is resolved below.
 	_update_spell_effects(delta)
@@ -757,26 +935,35 @@ func _physics_process(delta: float) -> void:
 		# input_dir.y = -1 for W (forward), +1 for S (backward)
 		move_dir = (forward * (-input_dir.y) + right * input_dir.x).normalized()
 
-	# Right mouse: while charging a spell, a TAP cancels it (plays the spell-exit beat); otherwise it
-	# HOLDS the block guard. The just-pressed cancel latches the hold (_rmb_ate_block) so the same press
-	# can't immediately also raise a block; the latch clears when the button comes back up.
+	# Right mouse drives the LEFT hand — its own mode decides the action: an off-hand spell charges/fires, an
+	# off-hand weapon swings/fires, a shield (or a two-handed melee weapon's parry) raises a block, and a solo
+	# ranged main hand pulls the aim-zoom. A two-handed weapon (both hands) keeps the legacy block/zoom path.
 	var rmb_down: bool = Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	var rmb_just_pressed: bool = rmb_down and not _rmb_prev
+	var rmb_just_released: bool = (not rmb_down) and _rmb_prev
 	_rmb_prev = rmb_down
-	if not rmb_down:
-		_rmb_ate_block = false
-	if rmb_just_pressed and _magic != null and _magic.is_charging():
-		_magic.cancel(true)        # right-click cancel → play the SPELL_EXIT beat
-		_rmb_ate_block = true
-	# Block stance: holding right mouse raises a guard (shield-idle pose + half speed) when on foot and
-	# not mid-swing. Polled each frame so it tracks the held button; the loop-clip is set/cleared only
-	# on the transition (see _set_blocking).
-	_set_blocking(rmb_down and not _rmb_ate_block and _can_block())
-	# Ranged zoom-aim: with a ranged weapon, right mouse pulls the camera in / narrows the FOV instead of
-	# blocking (_can_block already excludes ranged, so the two are mutually exclusive).
-	_aim_zoom_active = rmb_down and not _rmb_ate_block and _ranged_equipped() \
-		and _camera_mode == CameraMode.ORBIT and not _build_mode \
-		and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
+	var two_handed: bool = _two_handed_equipped()
+	var left_mode: int = _hand_left.resolve_mode()
+	# The off hand actively claims the right mouse button (its own combat action) only when it holds a
+	# weapon or a spell and no two-hander occupies both hands.
+	var left_driving: bool = not two_handed and (left_mode == HandCombat.MODE_SPELL \
+		or left_mode == HandCombat.MODE_MELEE or left_mode == HandCombat.MODE_RANGED)
+	if left_driving and _can_attack():
+		if rmb_just_pressed:
+			_face_camera_forward()
+			_hand_left.on_press()
+		elif rmb_just_released:
+			_face_camera_forward()
+			_hand_left.on_release()
+		_set_blocking(false)
+		_aim_zoom_active = false
+	else:
+		# Block (a shield in the off hand, or a two-handed melee weapon's parry). Otherwise, a solo ranged
+		# main hand pulls the over-the-shoulder aim-zoom.
+		_set_blocking(rmb_down and _can_block())
+		_aim_zoom_active = rmb_down and not _blocking and _hand_right.is_ranged() \
+			and _camera_mode == CameraMode.ORBIT and not _build_mode \
+			and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
 
 	# Hand the frame to the shared motor: it applies crouch (squash + speed), sprint (stamina-gated),
 	# crouch/wade/mount speed via the context knobs, gravity + jump, the roll, model rotation, and
@@ -784,7 +971,7 @@ func _physics_process(delta: float) -> void:
 	_configure_motor_for_context()
 	# Guarding AND spell-charging are the same stance: half move speed (you can still walk, at half pace,
 	# while the upper-body overlay holds the shield / spell pose — see _update_stance).
-	var charging: bool = _magic != null and _magic.is_charging()
+	var charging: bool = _hand_right.is_charging() or _hand_left.is_charging()
 	if _blocking or charging:
 		_motor.speed_mult *= 0.5
 	var want_crouch := Input.is_action_pressed("crouch") and _mounted_horse == null
@@ -795,7 +982,7 @@ func _physics_process(delta: float) -> void:
 		return
 	# A swing roots the player: zero the move input and suppress sprint/jump so the model doesn't slide
 	# out from under the attack animation. Charging (before release) still allows movement (at half speed).
-	var attacking: bool = _melee != null and _melee.is_attacking()
+	var attacking: bool = _hand_right.is_attacking() or _hand_left.is_attacking()
 	if attacking:
 		move_dir = Vector3.ZERO
 		jump_pressed = false
@@ -823,6 +1010,14 @@ func _physics_process(delta: float) -> void:
 	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
 	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
 		_animator.request_action(HumanoidClipMap.LAND, LAND_RECOVERY)
+
+	# Skill damage-mitigation state (grounded path): a roll with the ROLL_IFRAMES perk fully dodges
+	# incoming damage; otherwise a Might BLOCK_MITIGATION factor applies while guarding. PlayerVitals
+	# multiplies this by the always-on DAMAGE_TAKEN armor mult.
+	if _motor.is_rolling() and SkillEffects.has_flag(SkillEffectDef.Channel.ROLL_IFRAMES):
+		PlayerVitals.set_incoming_scale(0.0)
+	elif _blocking:
+		PlayerVitals.set_incoming_scale(SkillEffects.get_mult(SkillEffectDef.Channel.BLOCK_MITIGATION))
 
 	# A roll owns the body for its duration — skip the auto-center + horse carry (mirrors the old
 	# early-return while the roll plays out).
@@ -878,16 +1073,11 @@ func _physics_process(delta: float) -> void:
 		# The horse was freed out from under us (e.g. teardown) — drop the ride cleanly.
 		_dismount()
 
-	# Advance the active combat module on the grounded path: the melee FSM (charge + swing windows +
-	# hit scans) and the magic charge/cooldown. Both are cheap no-ops when not engaged.
-	if _melee != null:
-		# Feed the look pitch so a swing's hit-scan lands where the player is aiming (look down → strike low).
-		_melee.set_aim_pitch(_look_pitch())
-		_melee.tick(delta)
-	if _magic != null:
-		_magic.tick(delta)
-	if _ranged != null:
-		_ranged.tick(delta)
+	# Advance BOTH hands' combat modules on the grounded path (melee FSM + hit scans, magic charge/cooldown,
+	# ranged cooldown/reload). Cheap no-ops when not engaged. The look pitch aims each hand's swing/shot.
+	var pitch: float = _look_pitch()
+	_hand_right.tick(delta, pitch)
+	_hand_left.tick(delta, pitch)
 
 	_drive_animator(delta)
 
@@ -913,6 +1103,13 @@ func _configure_motor_for_context() -> void:
 		_motor.sitting = false
 	# Quickstride (and any future movement buff) multiplies the resolved speed — applies mounted or on foot.
 	_motor.speed_mult *= _speed_buff_mult
+	# Vampirate skill perks (Wrath / Sloth): scale move speed, sprint power/drain, jump height and roll cost.
+	# get_mult returns 1.0 when no perk feeds the channel, so this is a no-op until the player invests.
+	_motor.speed_mult *= SkillEffects.get_mult(SkillEffectDef.Channel.MOVE_SPEED)
+	_motor.sprint_multiplier *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_POWER)
+	_motor.sprint_stamina_drain *= SkillEffects.get_mult(SkillEffectDef.Channel.SPRINT_STAMINA)
+	_motor.jump_velocity = JUMP_VELOCITY * SkillEffects.get_mult(SkillEffectDef.Channel.JUMP_HEIGHT)
+	_motor.roll_stamina_cost = int(round(ROLL_STAMINA_COST * SkillEffects.get_mult(SkillEffectDef.Channel.ROLL_COST)))
 
 ## Cycles the camera through the V-key view playlist: third-person ORBIT → top-down
 ## isometric RTS → full-map BIRDS_EYE → back to ORBIT. ORBIT and RTS share the follow-cam
@@ -1413,23 +1610,36 @@ func _camera_flat_yaw() -> float:
 ## state changes that should interrupt combat: rolling, swimming, boating, flying, blocking, a weapon
 ## swap, or a menu taking input.
 func _cancel_attacks() -> void:
-	if _melee != null:
-		_melee.cancel()
-	if _magic != null:
-		_magic.cancel()
+	# Cancel BOTH hands so a roll / swim / menu can't strand a charging off-hand spell orb or a queued swing.
+	if _hand_right != null:
+		_hand_right.cancel()
+	if _hand_left != null:
+		_hand_left.cancel()
 
 
-## True when the player may raise a block: on foot, not in a menu / build / water / flight / mount,
-## not mid-roll, and not mid-swing (finish the swing first).
+## True when a two-handed weapon (both hands) is equipped — its left-click drives the weapon and its right
+## click keeps the legacy block (melee) / aim-zoom (ranged) behaviour.
+func _two_handed_equipped() -> bool:
+	return EquipmentMgr.equipped_in_slot(EquipmentData.Slot.TWO_HANDED) != ""
+
+
+## True when the player may raise a block. Block now requires a GUARD: a shield in the off hand, OR a
+## two-handed melee weapon (a weapon parry). A bare / sword-only / spell / firearm hand no longer blocks —
+## the right mouse button drives the off hand instead. Still gated on foot, not mid-roll / mid-swing.
 func _can_block() -> bool:
-	return _input_enabled and not _build_mode \
-		and _mounted_horse == null and _mounted_boat == null \
-		and not _swimming and not _fly_mode \
-		and not _any_spell_equipped() \
-		and not _ranged_equipped() \
-		and _animator != null \
-		and (_melee == null or not _melee.is_attacking()) \
-		and (_motor == null or not _motor.is_rolling())
+	if not (_input_enabled and not _build_mode \
+			and _mounted_horse == null and _mounted_boat == null \
+			and not _swimming and not _fly_mode \
+			and _animator != null \
+			and not _hand_right.is_attacking() and not _hand_left.is_attacking() \
+			and (_motor == null or not _motor.is_rolling())):
+		return false
+	# A shield in the off hand guards; so does a two-handed MELEE weapon (not a ranged two-hander).
+	if _hand_left.resolve_mode() == HandCombat.MODE_SHIELD:
+		return true
+	if _two_handed_equipped() and not _hand_right.is_ranged():
+		return true
+	return false
 
 
 ## Enters / leaves the block stance, acting only on the transition: entering cancels any charging /
@@ -1454,12 +1664,14 @@ func _update_stance(delta: float) -> void:
 	# The held upper-body POSE: the shield block, the spell charge, or — while a firearm is out and not
 	# mid-shot/reload — the gun-point aim (Idle_Gun_Pointing), held on the arms while the legs walk. The
 	# firing / reload one-shot briefly suppresses the gun hold (is_showing_action) so it reads on the arms.
+	# Precedence across BOTH hands: a block pose wins, then a spell charge (either hand), then a firearm aim
+	# hold (either hand). One shared upper body → last-writer-wins; the other hand's FSM still ticks + fires.
 	var want_clip: StringName = &""
 	if _blocking:
 		want_clip = HumanoidClipMap.BLOCK_IDLE
-	elif _magic != null and _magic.is_charging():
+	elif _hand_right.is_charging() or _hand_left.is_charging():
 		want_clip = HumanoidClipMap.SPELL_CHARGE
-	elif _ranged != null and _ranged.firearm_equipped() and not _ranged.is_showing_action() \
+	elif (_hand_right.firearm_aim_hold() or _hand_left.firearm_aim_hold()) \
 			and _camera_mode == CameraMode.ORBIT and not _swimming and not _fly_mode \
 			and _mounted_horse == null and _mounted_boat == null:
 		want_clip = HumanoidClipMap.AIM_GUN
@@ -1499,11 +1711,11 @@ func _combat_aiming() -> bool:
 	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
 			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
 		return false
-	if _ranged_equipped():
+	if _hand_right.is_ranged() or _hand_left.is_ranged():
 		return true
-	if _magic != null and _magic.is_charging():
+	if _hand_right.is_charging() or _hand_left.is_charging():
 		return true
-	return _melee != null and _melee.is_attacking()
+	return _hand_right.is_attacking() or _hand_left.is_attacking()
 
 
 ## Captures the held pose for `clip_state` onto the stance overlay and turns on foot IK. Falls back to a
@@ -1542,14 +1754,23 @@ func _set_stance_foot_ik(on: bool) -> void:
 ## equipped), a plus-sign in ranged mode (bow / firearm equipped), a triangle in melee / combat mode,
 ## hidden outside normal on-foot orbit play. Magic takes precedence over ranged (a staff is never both).
 func aim_crosshair_mode() -> int:
-	if not _input_enabled or _build_mode or _camera_mode != CameraMode.ORBIT \
-			or _mounted_horse != null or _mounted_boat != null or _swimming or _fly_mode:
+	if not _crosshair_active():
 		return AimCrosshair.MODE_NONE
-	if _any_spell_equipped():
-		return AimCrosshair.MODE_MAGIC
-	if _ranged_equipped():
-		return AimCrosshair.MODE_RANGED
-	return AimCrosshair.MODE_COMBAT
+	return _hand_right.crosshair_mode()
+
+
+## The OFF-hand (right mouse) combat mode, drawn as a small secondary reticle beside the primary. NONE when
+## the off hand is empty or holding a shield (no aim reticle for those). Fed to AimCrosshair.set_modes.
+func aim_crosshair_secondary() -> int:
+	if not _crosshair_active():
+		return AimCrosshair.MODE_NONE
+	return _hand_left.crosshair_mode()
+
+
+## True in normal on-foot orbit play (the only state that shows an aim reticle).
+func _crosshair_active() -> bool:
+	return _input_enabled and not _build_mode and _camera_mode == CameraMode.ORBIT \
+		and _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode
 
 
 ## The equipped-weapon / ammo readout for the HUD's bottom-left weapon bar (OverworldHUD polls this).
@@ -1598,6 +1819,8 @@ func _weapon_display_name(item_id: String, is_spell: bool) -> String:
 func magic_cast_preview() -> int:
 	if _magic != null and _magic.is_charging():
 		return _magic.current_cost()
+	if _magic_l != null and _magic_l.is_charging():
+		return _magic_l.current_cost()
 	return -1
 
 
@@ -1625,7 +1848,8 @@ func movement_state() -> int:
 		return MovementState.ROLLING
 	if _lock_target != null:
 		return MovementState.LOCKED_ON
-	if _blocking or (_magic != null and _magic.is_charging()):
+	if _blocking or (_hand_right != null and _hand_right.is_charging()) \
+			or (_hand_left != null and _hand_left.is_charging()):
 		return MovementState.STANCE
 	if not is_on_floor():
 		return MovementState.AIRBORNE
@@ -1967,7 +2191,8 @@ func _process_swim(delta: float) -> void:
 		move = forward * (-input_dir.y) + right * input_dir.x
 	var ascend: float = 1.0 if Input.is_action_pressed("jump") else 0.0
 
-	var speed: float = SWIM_SPEED
+	# Lust "Siren's Grace / Tidecaller / Depths Denizen" scale swim speed (SWIM_SPEED channel; ×1.0 with no perk).
+	var speed: float = SWIM_SPEED * SkillEffects.get_mult(SkillEffectDef.Channel.SWIM_SPEED)
 	if Input.is_action_pressed("sprint"):
 		speed *= SWIM_SPRINT_MULT
 

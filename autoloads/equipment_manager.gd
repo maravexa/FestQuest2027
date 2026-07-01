@@ -21,6 +21,11 @@ const TWO_HANDED_LOCKS_OFFHAND: bool = true
 ## Hand slots a shield / off-hand piece occupies — blocked while a 2H weapon is held.
 const _OFFHAND_SLOTS: Array[int] = [EquipmentData.Slot.OFFHAND, EquipmentData.Slot.SPELL_LEFT]
 
+## The held-gear hand slots (a weapon/shield/prop can occupy any of these). Used to relax save validation
+## so a hand-targeted weapon (e.g. a 1H sword placed in OFFHAND) survives a save/reload — the STORED slot is
+## authoritative for these, not the item's intrinsic slot_for.
+const _HAND_SLOTS: Array[int] = [EquipmentData.Slot.WEAPON, EquipmentData.Slot.OFFHAND, EquipmentData.Slot.TWO_HANDED]
+
 ## slot(int, EquipmentData.Slot) → item_id(String). Only occupied slots are present.
 var _equipped: Dictionary = {}
 ## slot(int) → palette_id(String) — the worn garment's colourway (ClothingPalette). Parallel to _equipped;
@@ -74,6 +79,40 @@ func equip_spell(slot: int, spell_id: String) -> bool:
 	return true
 
 
+## Equips a HELD WEAPON directly into a chosen hand — WEAPON (main / right) or OFFHAND (off / left) —
+## bypassing the item's intrinsic slot so a 1H weapon can go off-hand and a 2H weapon can be single-wielded
+## in either hand. Perk-gated (Might dual-wield chain); returns false (nothing changed) when the perk isn't
+## unlocked so the UI can surface a toast. Non-weapons keep the plain equip() / equip_spell() paths.
+func equip_to_hand(item_id: String, slot: int) -> bool:
+	if slot != EquipmentData.Slot.WEAPON and slot != EquipmentData.Slot.OFFHAND:
+		return false
+	if not EquipmentData.is_weapon(item_id):
+		return false
+	if _equipped.get(slot, "") == item_id:
+		return true
+	var hands: int = EquipmentData.weapon_hands_for(item_id)
+	# Perk gates. A 1H weapon in the MAIN hand is always allowed (the default). The off-hand and the
+	# single-wielded two-hander each require their Might perk flag.
+	if slot == EquipmentData.Slot.OFFHAND and hands == 1:
+		if not SkillEffects.has_flag(SkillEffectDef.Channel.DUAL_WIELD):
+			return false
+	elif slot == EquipmentData.Slot.WEAPON and hands == 2:
+		if not SkillEffects.has_flag(SkillEffectDef.Channel.DUAL_WIELD_2H_MAIN):
+			return false
+	elif slot == EquipmentData.Slot.OFFHAND and hands == 2:
+		if not SkillEffects.has_flag(SkillEffectDef.Channel.DUAL_WIELD_2H_OFF):
+			return false
+	# Clear the target hand's conflicts (WEAPON clears TWO_HANDED/SPELL_RIGHT; OFFHAND clears
+	# TWO_HANDED/SPELL_LEFT) — but NOT the other hand, so a single-wielded 2H in one hand frees the other.
+	for s: int in EquipmentData.conflicting_slots(slot):
+		_equipped.erase(s)
+		_palettes.erase(s)
+	_equipped[slot] = item_id
+	_palettes.erase(slot)
+	loadout_changed.emit()
+	return true
+
+
 ## Clears whatever is equipped in `slot`. No-op (and no signal) when the slot is already empty.
 func unequip_slot(slot: int) -> void:
 	if _equipped.has(slot):
@@ -107,17 +146,21 @@ func get_palettes() -> Dictionary:
 	return _palettes.duplicate()
 
 
-## Unequips `item_id` if it is the piece currently occupying its slot.
+## Unequips `item_id` from whatever slot it actually occupies (searched — a weapon may be hand-targeted
+## into a non-intrinsic slot, so trusting slot_for() would miss it).
 func unequip_item(item_id: String) -> void:
-	var slot: int = EquipmentData.slot_for(item_id)
-	if slot >= 0 and _equipped.get(slot, "") == item_id:
-		unequip_slot(slot)
+	for slot: int in _equipped.keys():
+		if _equipped[slot] == item_id:
+			unequip_slot(slot)
+			return
 
 
-## True when `item_id` is the piece currently equipped in its slot.
+## True when `item_id` currently occupies ANY equipped slot (searched, for the same hand-targeting reason).
 func is_equipped(item_id: String) -> bool:
-	var slot: int = EquipmentData.slot_for(item_id)
-	return slot >= 0 and _equipped.get(slot, "") == item_id
+	for slot: int in _equipped:
+		if _equipped[slot] == item_id:
+			return true
+	return false
 
 
 ## The item_id equipped in `slot`, or "" when the slot is empty.
@@ -162,9 +205,15 @@ func deserialize(data: Dictionary) -> void:
 		var slot: int = int(str(key))
 		var item_id: String = str(eq[key])
 		# Hand-spell slots hold a SpellData id (not an EquipmentData piece), so validate them against
-		# SpellData; every other slot validates that the item still maps to that slot (drops stale gear).
+		# SpellData. The held-gear HAND slots (WEAPON/OFFHAND/TWO_HANDED) accept any held piece — a weapon
+		# may have been hand-targeted into a non-intrinsic slot (1H sword in OFFHAND, single-wielded 2H), so
+		# the STORED slot is authoritative; we only require the item still resolves to some hand slot. Every
+		# other slot keeps strict validation (drops stale/renamed gear).
 		if slot == EquipmentData.Slot.SPELL_RIGHT or slot == EquipmentData.Slot.SPELL_LEFT:
 			if SpellData.is_spell(item_id):
+				_equipped[slot] = item_id
+		elif _HAND_SLOTS.has(slot):
+			if _HAND_SLOTS.has(EquipmentData.slot_for(item_id)):
 				_equipped[slot] = item_id
 		elif EquipmentData.slot_for(item_id) == slot:
 			_equipped[slot] = item_id
