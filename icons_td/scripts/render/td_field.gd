@@ -126,7 +126,8 @@ func _on_hit_landed(info: Dictionary) -> void:
 	var to_g: Vector2 = xform * (info.get("to", Vector2.ZERO) as Vector2)
 	var element: Constants.ElementType = info.get("element", Constants.ElementType.PHYSICAL)
 	if _attack_arrows != null:
-		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE)
+		var shape: int = int(info.get("shape", ProjectileShape.Kind.BOLT))
+		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape)
 	if _floating_text == null:
 		return
 	if bool(info.get("dodged", false)):

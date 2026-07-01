@@ -124,8 +124,9 @@ func _resolve_hit(body: Node3D) -> void:
 		_resolve_splash()
 	elif body != null and body != _source:
 		_resolve_single(body)
-	# Reuse the spell impact spark burst (parented to the world so it outlives this node).
-	SpellProjectile.spawn_hit_sparks(get_parent(), global_position)
+	# Palette-tinted impact burst (parented to the world so it outlives this node). A physical round
+	# reads as a neutral dust puff.
+	ImpactBurst.spawn(get_parent(), global_position, Constants.ElementType.PHYSICAL)
 	_resolve_recovery(true)
 	queue_free()
 

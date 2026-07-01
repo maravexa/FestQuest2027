@@ -169,12 +169,14 @@ func tick(delta: float) -> void:
 
 
 func _spawn_orb() -> void:
-	_orb = SpellProjectile.build_glow_sphere(MIN_DIAMETER)
+	# The charge orb matches the shot it becomes: tinted by the spell's element (staff = MAGIC).
+	var col: Color = ElementPalette.for_element(_projectile_element()).core_color()
+	_orb = SpellProjectile.build_glow_sphere(MIN_DIAMETER, col)
 	add_child(_orb)
 	_orb.global_position = _cast_origin()
 	# A glow light on the orb itself (mirrors the projectile).
 	var light: OmniLight3D = OmniLight3D.new()
-	light.light_color = SpellProjectile.PURPLE
+	light.light_color = col
 	light.light_energy = 1.6
 	light.omni_range = 2.5
 	light.shadow_enabled = false
@@ -197,7 +199,17 @@ func _fire(diameter: float, damage: int) -> void:
 	if world == null:
 		return
 	world.add_child(proj)
-	proj.setup(origin, _aim_direction(origin), diameter, damage, _body)
+	proj.setup(origin, _aim_direction(origin), diameter, damage, _body, _projectile_element(), _projectile_shape())
+
+
+## The element + shape of the currently-cast projectile. The staff's built-in bolt is MAGIC / BALL;
+## structured as helpers so future element-tinted staves or projectile spells can override per cast.
+func _projectile_element() -> int:
+	return Constants.ElementType.MAGIC
+
+
+func _projectile_shape() -> int:
+	return ProjectileShape.Kind.BALL
 
 
 ## The direction the bolt should fly: toward the point under the crosshair (screen centre). A ray is cast

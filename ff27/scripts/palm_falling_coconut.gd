@@ -90,7 +90,7 @@ func _resolve_contact(body: Node3D) -> void:
 		PlayerVitals.damage(HEAD_DAMAGE)
 		if body.has_method("apply_stun"):
 			body.apply_stun(STUN_SECONDS)
-		SpellProjectile.spawn_hit_sparks(get_parent(), global_position)
+		ImpactBurst.spawn(get_parent(), global_position, Constants.ElementType.PHYSICAL)
 		queue_free()
 		return
 	# Hit the ground (or anything else solid) → settle as a gatherable pickup.

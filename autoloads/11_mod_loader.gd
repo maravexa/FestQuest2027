@@ -73,6 +73,12 @@ const ATTACK_TYPE_MAP := {
 	"SPELL": Constants.AttackType.SPELL,
 }
 
+## Unified projectile-shape names → ProjectileShape.Kind ints (see shared/vfx/projectile_shape.gd).
+## Mods may also give projectile_shape as a raw int; _parse_projectile_shape() handles both.
+const PROJECTILE_SHAPE_MAP := {
+	"AUTO": 0, "BALL": 1, "BOLT": 2, "CONE": 3, "BEAM": 4, "BURST": 5, "NONE": 6,
+}
+
 ## Empire Icon resource kinds (mirrors EILibrary.ResourceKind) for parsing string-keyed cost dicts in
 ## ei_buildings.json / ei_ships.json. A cost may use either the name ("WOOD") or the int id ("1").
 const EI_RESOURCE_MAP := {
@@ -667,6 +673,15 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	return card
 
 
+## Accepts a projectile_shape from mod JSON as either a name ("BALL") or a raw int, clamped to the
+## valid ProjectileShape.Kind range. Unknown values fall back to Auto (0).
+func _parse_projectile_shape(raw: Variant) -> int:
+	if raw is String or raw is StringName:
+		return PROJECTILE_SHAPE_MAP.get(String(raw).to_upper(), 0)
+	var v: int = int(raw)
+	return v if v >= 0 and v <= 6 else 0
+
+
 func _convert_art_focus(json_focus: Dictionary) -> ArtFocus:
 	var focus := ArtFocus.new()
 	var fp: Variant = json_focus.get("focal_point", [0.5, 0.5])
@@ -689,6 +704,9 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	ability.element = ELEMENT_MAP.get(json_ability.get("element", "PHYSICAL"), Constants.ElementType.PHYSICAL)
 	ability.elemental_chance = json_ability.get("elemental_chance", 0)
 	ability.stack_count = json_ability.get("stack_count", 1)
+	# Unified projectile VFX (cosmetic). Shape may be a name ("BALL") or a raw int; default Auto (0).
+	ability.projectile_shape = _parse_projectile_shape(json_ability.get("projectile_shape", 0))
+	ability.vfx_scale = float(json_ability.get("vfx_scale", 1.0))
 	# Standardized keyword parameter (0-100). Preferred over the legacy float fields, which are
 	# still read for back-compat. -1 leaves it unset so the engine falls back to the floats.
 	ability.keyword_value = json_ability.get("keyword_value", -1)

@@ -21,6 +21,14 @@ extends Resource
 @export var stack_count: int = 1  ## Number of element stacks applied when the proc lands (default 1)
 @export var elemental_resistances: Array[Constants.ElementType] = []
 
+@export_group("VFX")
+## The unified projectile SHAPE this ability fires (the element supplies the palette). Authored as an
+## int matching ProjectileShape.Kind; 0 = Auto derives the shape from attack_type (SPELL→ball,
+## RANGED→bolt, MELEE→burst). See shared/vfx/. Cosmetic only — never affects damage or economy.
+@export_enum("Auto", "Ball", "Bolt", "Cone", "Beam", "Burst", "None") var projectile_shape: int = 0
+## Size multiplier for this ability's projectile/impact VFX (1.0 = nominal). Cosmetic only.
+@export var vfx_scale: float = 1.0
+
 @export_group("Keyword Parameter")
 ## The standardized single keyword argument — a whole-number percentage 0-100 for chance/resist
 ## keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE). This is the canonical way to

@@ -1297,11 +1297,21 @@ func _deal_attack(target) -> void:
 	if target == null or not is_instance_valid(target):
 		return
 	if is_ranged_attacker and world != null and world.has_method("spawn_projectile"):
-		var color: Color = EILibrary.faction_fill_color(faction)
+		var color: Color = _projectile_color()
 		var muzzle: Vector3 = global_position + Vector3(0.0, 1.0, 0.0)
 		world.spawn_projectile(muzzle, target, attack_damage, color, self)
 	else:
 		target.take_hit(attack_damage, self)
+
+
+## The bolt colour for this unit's ranged shot: the on-hit element's palette core colour for a real
+## elemental attack, else the faction fill colour so ordinary physical shots still read as "ours vs
+## theirs". Cosmetic only — the shot's damage is unchanged.
+func _projectile_color() -> Color:
+	var el: int = CardStatProfile.element(definition)
+	if el != Constants.ElementType.PHYSICAL:
+		return ElementPalette.for_element(el).core_color()
+	return EILibrary.faction_fill_color(faction)
 
 
 ## Walk to the target garrison building; only enter once actually INSIDE its footprint.
@@ -1412,7 +1422,7 @@ func _fire_ship_projectile() -> bool:
 	if target == null or not is_instance_valid(target):
 		return false
 	if world.has_method("spawn_projectile"):
-		var color: Color = EILibrary.faction_fill_color(faction)
+		var color: Color = _projectile_color()
 		var muzzle: Vector3 = global_position + Vector3(0.0, _ship_height + 0.4, 0.0)
 		world.spawn_projectile(muzzle, target, attack_damage, color, self)
 	return true

@@ -205,6 +205,8 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
+	# The shot's element drives the tracer/impact palette (the shooter's on-hit element, PHYSICAL default).
+	var element: int = CardStatProfile.element(shooter.definition) if shooter != null else Constants.ElementType.PHYSICAL
 
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if get_world_3d() != null else null
 	if space != null:
@@ -215,14 +217,16 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 		var hit: Dictionary = space.intersect_ray(q)
 		if not hit.is_empty():
 			endpoint = hit.get("position", endpoint)
+			# Palette impact burst wherever the hitscan lands (a pawn or a wall).
+			ImpactBurst.spawn(self, endpoint, element)
 			var collider: Object = hit.get("collider", null)
 			if collider is IAPawn and collider != shooter:
 				var victim: IAPawn = collider as IAPawn
-				IADebugFx.spawn_hit_marker(self, endpoint)
 				if victim.take_damage(damage):
 					_on_pawn_killed(shooter, victim)
 
-	IADebugFx.spawn_tracer(self, origin, endpoint)
+	# Element-coloured beam streak along the shot (the hitscan look).
+	IADebugFx.spawn_tracer(self, origin, endpoint, ElementPalette.for_element(element).core_color())
 
 
 ## Tally a kill on the killer / death on the victim, route it into the mode, and respawn the victim.
