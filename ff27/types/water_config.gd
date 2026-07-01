@@ -60,11 +60,11 @@ enum Mode { LAKE, OCEAN }
 
 @export_group("Waves (OCEAN mode)")
 ## Base (deep-water) wave amplitude — the vertical half-range of the swell, scaled down toward shore.
-@export var wave_amplitude: float = 1.3
+@export var wave_amplitude: float = 1.1
 ## Base wavelength of the dominant swell (world units between crests).
-@export var wave_length: float = 46.0
+@export var wave_length: float = 60.0
 ## Wave clock multiplier — how fast the swell rolls (higher = quicker).
-@export var wave_speed: float = 0.9
+@export var wave_speed: float = 0.85
 ## At full depth the wavelength is multiplied by this (longer, broader deep-ocean rollers).
 @export var deep_wave_length_mult: float = 2.2
 ## At full depth the wave clock is multiplied by this (< 1 = deep swells roll in SLOWER — big and slow).

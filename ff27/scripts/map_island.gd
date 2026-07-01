@@ -107,9 +107,9 @@ func _build_water_config() -> WaterConfig:
 	cfg.foam_band = 1.2
 	# Big, slow, long deep-ocean swells (calm near shore): amplitude + wavelength grow and the clock
 	# slows with depth, so the deeps roll rather than chop (no boat jitter). See WaterWaves / ocean.gdshader.
-	cfg.wave_amplitude = 1.3
-	cfg.wave_length = 46.0
-	cfg.wave_speed = 1.0
+	cfg.wave_amplitude = 1.1
+	cfg.wave_length = 60.0
+	cfg.wave_speed = 0.85
 	cfg.deep_wave_length_mult = 2.4
 	cfg.deep_wave_speed_mult = 0.6
 	cfg.rogue_min_depth = 34.0

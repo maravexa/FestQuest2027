@@ -71,9 +71,9 @@ void vertex() {
 	float h = 0.0;
 	if (amp > 0.0001) {
 		h += swell(world.xz, vec2(1.0, 0.0), wl * 1.0, amp * 1.0, t * 1.0);
-		h += swell(world.xz, vec2(0.6, 0.8), wl * 1.7, amp * 0.55, t * 0.7);
-		h += swell(world.xz, vec2(-0.8137, 0.5812), wl * 1.2, amp * 0.6, t * 0.9);
-		h += swell(world.xz, vec2(0.2060, -0.9786), wl * 0.85, amp * 0.3, t * 1.2);
+		h += swell(world.xz, vec2(0.6, 0.8), wl * 1.7, amp * 0.5, t * 0.7);
+		h += swell(world.xz, vec2(-0.8137, 0.5812), wl * 1.4, amp * 0.35, t * 0.85);
+		h += swell(world.xz, vec2(0.2060, -0.9786), wl * 1.1, amp * 0.15, t * 1.0);
 	}
 	if (rogue_amp > 0.0001) {
 		float rd = distance(world.xz, rogue_center);
