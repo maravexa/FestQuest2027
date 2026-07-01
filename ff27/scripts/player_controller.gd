@@ -2384,6 +2384,13 @@ func is_mounted() -> bool:
 	return _mounted_horse != null or _mounted_boat != null
 
 
+## True while sailing a boat. The OceanRenderer reads this to switch OFF the wave-Doppler softening while
+## aboard: a boat samples the true (un-drifted) buoyant surface, so the drawn swell must match it exactly
+## (its own gentler BOAT_SPRINT_MULT already tames the traversal Doppler — see docs/WATER.md).
+func is_boating() -> bool:
+	return _mounted_boat != null
+
+
 ## Mounts `horse`: lifts the rider model onto its back and hands the horse the mount handshake. No-op
 ## if already mounted or the horse is gone.
 func _mount(horse: Node3D) -> void:
