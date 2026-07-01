@@ -18,7 +18,9 @@ const BITE_RANGE: float = 3.2
 const DETECT_RANGE: float = 70.0
 const BITE_COOLDOWN: float = 1.4
 const PATROL_SPEED: float = 5.0
-const CHASE_SPEED: float = 9.5
+## Speed while beelining the player (see _chase) — 20% faster than the old 9.5 so a fleeing swimmer
+## can't simply out-crawl the shark back to shore.
+const CHASE_SPEED: float = 11.4
 ## Stay this far below the surface / above the seabed while swimming.
 const CLEARANCE: float = 1.6
 ## Only hunts the player while they are over water at least this deep (i.e. past the shallows), so the
