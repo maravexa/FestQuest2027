@@ -1,9 +1,10 @@
 ## IAMapEditor — a dev-tool for editing Icon Arena arena maps and saving them to core.
 ##
 ## Mirrors TDMapEditor's drop-in pattern: a Map dropdown picks which arena to edit; the body edits the
-## ground size, the box-cover obstacle list, the spawn points, the command-post markers, the default
-## mode, and the default loadout. "Save to Core" writes the edited IAMapDef to
-## icon_arena/data/maps/<id>.tres and reloads IAMapLibrary so the change is live.
+## ground size, the box-cover obstacle list, the spawn points, the command-post markers, and the default
+## mode. (Weapons are no longer a map default — each operative derives its ability-weapons from its own
+## card.) "Save to Core" writes the edited IAMapDef to icon_arena/data/maps/<id>.tres and reloads
+## IAMapLibrary so the change is live.
 ##
 ## Works both as an EditorTabHost primary editor (embedded = true: the host owns the chrome / Close /
 ## Esc) and — via open_for(host) — as a stand-alone overlay on its own high CanvasLayer. The structure
@@ -26,8 +27,6 @@ var _name_edit: LineEdit = null
 var _ground_x: SpinBox = null
 var _ground_z: SpinBox = null
 var _mode_opt: OptionButton = null
-var _active_weapon_opt: OptionButton = null
-var _holstered_weapon_opt: OptionButton = null
 ## Editable text lists (one entry per line) for the vector lists, kept simple for the bootstrap.
 var _obstacles_edit: TextEdit = null
 var _spawns_edit: TextEdit = null
@@ -105,12 +104,6 @@ func _build_ui() -> void:
 		_mode_opt.add_item(IAModeRegistry.display_name(mid))
 		_mode_opt.set_item_metadata(_mode_opt.item_count - 1, mid)
 	body.add_child(_labeled("Default mode", _mode_opt))
-
-	# Default loadout (active + holstered weapon).
-	_active_weapon_opt = _make_weapon_option()
-	_holstered_weapon_opt = _make_weapon_option()
-	body.add_child(_labeled("Loadout — active", _active_weapon_opt))
-	body.add_child(_labeled("Loadout — holstered", _holstered_weapon_opt))
 
 	# Vector lists (one "x,y,z" per line; obstacles add a size as "x,y,z|sx,sy,sz").
 	_obstacles_edit = _make_text_area()
@@ -196,14 +189,6 @@ func _build_top_bar() -> Control:
 	return bar
 
 
-func _make_weapon_option() -> OptionButton:
-	var opt: OptionButton = ThemedDropdown.make(&"arena_menu")
-	for wid: StringName in IAWeaponLibrary.weapon_ids():
-		opt.add_item(String(wid))
-		opt.set_item_metadata(opt.item_count - 1, wid)
-	return opt
-
-
 # ---------------------------------------------------------------------------
 # Map load / dropdown
 # ---------------------------------------------------------------------------
@@ -238,7 +223,6 @@ func _load_map(map_id: StringName) -> void:
 	_ground_x.value = _def.ground_size.x
 	_ground_z.value = _def.ground_size.y
 	_select_mode(_def.default_mode)
-	_select_loadout()
 	_obstacles_edit.text = _obstacles_to_text(_def.obstacles)
 	_spawns_edit.text = _vectors_to_text(_def.spawns)
 	_posts_edit.text = _vectors_to_text(_def.command_posts)
@@ -254,21 +238,6 @@ func _select_mode(mode_id: StringName) -> void:
 	_mode_opt.select(0)
 
 
-func _select_loadout() -> void:
-	var active_id: StringName = _def.default_loadout[0] if _def.default_loadout.size() > 0 else IAWeaponLibrary.RIFLE_ID
-	var holster_id: StringName = _def.default_loadout[1] if _def.default_loadout.size() > 1 else IAWeaponLibrary.PISTOL_ID
-	_select_weapon(_active_weapon_opt, active_id)
-	_select_weapon(_holstered_weapon_opt, holster_id)
-
-
-func _select_weapon(opt: OptionButton, weapon_id: StringName) -> void:
-	for i: int in opt.item_count:
-		if StringName(opt.get_item_metadata(i)) == weapon_id:
-			opt.select(i)
-			return
-	opt.select(0)
-
-
 # ---------------------------------------------------------------------------
 # Save
 # ---------------------------------------------------------------------------
@@ -281,12 +250,6 @@ func _on_save_pressed() -> void:
 	_def.ground_size = Vector2(_ground_x.value, _ground_z.value)
 	if _mode_opt.selected >= 0:
 		_def.default_mode = StringName(_mode_opt.get_item_metadata(_mode_opt.selected))
-	var loadout: Array[StringName] = []
-	if _active_weapon_opt.selected >= 0:
-		loadout.append(StringName(_active_weapon_opt.get_item_metadata(_active_weapon_opt.selected)))
-	if _holstered_weapon_opt.selected >= 0:
-		loadout.append(StringName(_holstered_weapon_opt.get_item_metadata(_holstered_weapon_opt.selected)))
-	_def.default_loadout = loadout
 	_def.obstacles = _text_to_obstacles(_obstacles_edit.text)
 	_def.spawns = _text_to_vectors(_spawns_edit.text)
 	_def.command_posts = _text_to_vectors(_posts_edit.text)

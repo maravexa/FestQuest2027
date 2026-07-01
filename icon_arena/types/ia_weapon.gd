@@ -1,98 +1,163 @@
-## IAWeapon — a single Icon Arena firearm definition + its live ammo state.
+## IAWeapon — an Icon Arena ability-weapon: an Icon card ABILITY turned into an old-school arena gun.
 ##
-## Bootstrap weapon model for the third-person shooter: a clip (the loaded rounds) backed by a reserve
-## pool, a fire rate, a per-shot damage / range, and an optional zoom (aim-down-sights) FOV. Both the
-## authored stats AND the runtime clip count live on the same Resource so a pawn can hold a couple of
-## these directly; a deeper game would split the live state out, but the bootstrap keeps it together so
-## a weapon instance is fully self-describing.
+## The shooter redesign drops the Halo-style firearm model (clips / reloads / dual-wield / ADS) for a
+## Quake/Doom/Unreal feel: there is no reloading — a weapon just fires at its fire rate until its ammo
+## pool (held on the pawn, per ammo type) runs dry. There are no authored "guns" either; every weapon is
+## derived from a card's attack or defense ability, so the projectile element, proc chance, and the
+## damage/speed stats are the card's own (via the shared CardStatProfile kernel).
 ##
-## Reloading deliberately DISCARDS whatever is left in the clip (an arcade reload, not round-conserving)
-## and tops the clip back up from the reserve — see reload().
+## The ability's AttackType fixes the weapon STYLE (and its ammo type):
+##   • MELEE  → SHOTGUN  — short range, a spread of pellets per shot, moderate fire rate.
+##   • RANGED → RIFLE    — medium range, a single accurate round, fast fire rate.
+##   • SPELL  → SNIPER   — long range, a single high-damage round, slow fire rate.
+##
+## Attack abilities fill the ATTACK slot; defense abilities the DEFENSE slot (is_defense). On death a
+## pawn drops both as pickup orbs (red = attack, blue = defense) that replace the walker's matching slot.
 class_name IAWeapon
 extends Resource
 
 @export_group("Identity")
-## Stable id for the weapon (save / library key). StringName for fast comparison.
+## Stable id for the weapon (derived from the source card + slot). StringName for fast comparison.
 @export var weapon_id: StringName = &""
-@export var display_name: String = "Weapon"
+@export var display_name: String = "Ability"
+## The card this ability-weapon was derived from (portrait / provenance).
+@export var source_card_id: StringName = &""
+## True when this weapon came from a DEFENSE ability (blue orb / defense slot); false = attack (red orb).
+@export var is_defense: bool = false
 
-@export_group("Ammo")
-## Rounds a full clip holds.
-@export var clip_size: int = 12
-## Spare rounds held outside the clip (drawn on reload).
-@export var reserve: int = 48
+@export_group("Ammo / style")
+## Which ammo pool this weapon draws from (also its firing STYLE): MELEE / RANGED / SPELL.
+@export var ammo_type: Constants.AttackType = Constants.AttackType.MELEE
+## Pellets emitted per trigger pull (>1 = shotgun spread). One round of ammo is spent regardless.
+@export var pellets: int = 1
+## Half-angle of the pellet spread cone in degrees (0 = pin-point accurate).
+@export var spread_deg: float = 0.0
 
 @export_group("Ballistics")
 ## Shots per second (gates fire()).
 @export var fire_rate: float = 4.0
-## Damage dealt per placeholder hitscan shot.
+## Damage dealt per hitscan pellet (from the card's attack/defense stat).
 @export var damage: int = 10
 ## Maximum hitscan range in world units.
 @export var range: float = 60.0
 
-@export_group("Handling")
-## Aim-down-sights field of view in degrees. 0 = this weapon cannot zoom (e.g. the pistol).
-@export var zoom_fov: float = 0.0
-## When true two of this weapon may be equipped at once (dual-wield); zoom is suppressed while dual-wielding.
-@export var dual_wieldable: bool = false
+@export_group("Element / VFX")
+## On-hit element carried by the shot (drives the tracer/impact palette).
+@export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
+## 0–100 chance the element procs on hit (carried from the ability; cosmetic in the bootstrap).
+@export var proc_chance: int = 0
+## The unified projectile SHAPE (ProjectileShape.Kind int; 0 = Auto). Cosmetic only.
+@export var projectile_shape: int = 0
+## Projectile/impact VFX size multiplier (cosmetic only).
+@export var vfx_scale: float = 1.0
 
-## Live rounds currently in the clip. Initialised to clip_size the first time the weapon is readied.
-var current_clip: int = -1
 
+## Build an ability-weapon from a card's attack (is_defense = false) or defense (true) ability. Falls
+## back to the other ability, then to a bare melee default, so a slot is ALWAYS populated. Damage comes
+## from the shared CardStatProfile kernel (attack stat for the attack slot, shield stat for defense).
+static func from_card_ability(card: CardDefinition, is_defense: bool) -> IAWeapon:
+	var w := IAWeapon.new()
+	w.is_defense = is_defense
+	if card != null:
+		w.source_card_id = card.id
+	var ability: CardAbility = null
+	if card != null:
+		ability = card.defense_ability if is_defense else card.attack_ability
+		if ability == null:
+			ability = card.attack_ability if is_defense else card.defense_ability
+	var atype: int = ability.attack_type if ability != null else Constants.AttackType.MELEE
+	w.ammo_type = atype
+	w.element = ability.element if ability != null else Constants.ElementType.PHYSICAL
+	w.proc_chance = ability.elemental_chance if ability != null else 0
+	w.projectile_shape = ability.projectile_shape if ability != null else 0
+	w.vfx_scale = ability.vfx_scale if ability != null else 1.0
 
-## Make a deep, independent copy of this weapon (its own live clip state) so two pawns — or two
-## dual-wielded copies — never share an ammo counter. Resets the live clip to a full magazine.
-func make_instance() -> IAWeapon:
-	var w: IAWeapon = duplicate(true) as IAWeapon
-	w.current_clip = w.clip_size
+	# Damage from the card stats: attack stat for the attack slot, shield stat for the defense slot.
+	var base_damage: int
+	if is_defense:
+		base_damage = maxi(CardStatProfile.shield_for_stance(card, Constants.Stance.DEFENSE), 1)
+	else:
+		base_damage = maxi(CardStatProfile.attack_for_stance(card, Constants.Stance.ATTACK), 1)
+
+	var style: Dictionary = _style_for(atype)
+	w.range = style["range"]
+	w.pellets = style["pellets"]
+	w.spread_deg = style["spread_deg"]
+	# `damage` is PER PELLET, so a shotgun's total-on-target stays ~= the card stat (spread across its
+	# pellets) instead of hitting N× harder than the single-round rifle / sniper.
+	w.damage = maxi(ceili(float(base_damage) / float(maxi(w.pellets, 1))), 1)
+	# Fire rate: the style base nudged slightly by the card's speed stat (a faster Icon cycles faster).
+	var speed: int = maxi(card.speed, 1) if card != null else 1
+	w.fire_rate = float(style["fire_rate"]) * (1.0 + float(speed) * 0.02)
+
+	w.display_name = _weapon_name(card, ability)
+	w.weapon_id = StringName("%s_%s" % [String(w.source_card_id), "def" if is_defense else "atk"])
 	return w
 
 
-## Ensure the live clip is initialised (a freshly loaded library weapon starts at -1 = "not readied").
-func ensure_loaded() -> void:
-	if current_clip < 0:
-		current_clip = clip_size
+## A fresh, independent copy of this weapon (its own Resource instance) — pickups carry a copy so a
+## dropped weapon never shares state with the pawn it fell from.
+func make_instance() -> IAWeapon:
+	return duplicate(true) as IAWeapon
 
 
-## True while there is at least one round in the clip to fire.
-func can_fire() -> bool:
-	ensure_loaded()
-	return current_clip > 0
+## Short style tag for the HUD: SHOTGUN / RIFLE / SNIPER.
+func style_label() -> String:
+	match ammo_type:
+		Constants.AttackType.RANGED:
+			return "RIFLE"
+		Constants.AttackType.SPELL:
+			return "SNIPER"
+		_:
+			return "SHOTGUN"
 
 
-## Consume one round for a shot. Returns true if a round was actually spent.
-func consume_round() -> bool:
-	ensure_loaded()
-	if current_clip <= 0:
-		return false
-	current_clip -= 1
-	return true
+# ---------------------------------------------------------------------------
+# Style / ammo tables (keyed by AttackType) — the whole gun feel lives here.
+# ---------------------------------------------------------------------------
+
+## Firing style for an AttackType: range / fire_rate / pellets / spread. MELEE = shotgun default.
+static func _style_for(atype: int) -> Dictionary:
+	match atype:
+		Constants.AttackType.RANGED:
+			return {"range": 55.0, "fire_rate": 8.0, "pellets": 1, "spread_deg": 1.5}
+		Constants.AttackType.SPELL:
+			return {"range": 200.0, "fire_rate": 1.1, "pellets": 1, "spread_deg": 0.0}
+		_:
+			return {"range": 12.0, "fire_rate": 2.0, "pellets": 6, "spread_deg": 9.0}
 
 
-## True when this weapon supports aim-down-sights zoom (a non-zero zoom FOV).
-func can_zoom() -> bool:
-	return zoom_fov > 0.0
+## The three ammo types, in HUD order.
+static func ammo_types() -> Array[int]:
+	return [Constants.AttackType.MELEE, Constants.AttackType.RANGED, Constants.AttackType.SPELL]
 
 
-## Reload: DISCARD whatever is left in the clip, then refill from the reserve up to a full clip
-## (min(clip_size, reserve)), decrementing the reserve by what was loaded. The discarded rounds are
-## gone — an arcade reload. A no-op (returns false) when the reserve is empty or the clip is already
-## full from a fresh, untouched magazine.
-func reload() -> bool:
-	ensure_loaded()
-	if reserve <= 0:
-		return false
-	# Discard the partial clip — the remaining rounds are thrown away — then top up from the reserve.
-	current_clip = 0
-	var load_amount: int = mini(clip_size, reserve)
-	if load_amount <= 0:
-		return false
-	current_clip = load_amount
-	reserve -= load_amount
-	return true
+## Starting ammo a fresh pawn holds for an ammo type.
+static func start_ammo(atype: int) -> int:
+	match atype:
+		Constants.AttackType.RANGED:
+			return 90
+		Constants.AttackType.SPELL:
+			return 15
+		_:
+			return 30
 
 
-## A compact "clip / reserve" ammo readout string for the HUD.
-func ammo_text() -> String:
-	ensure_loaded()
-	return "%d / %d" % [current_clip, reserve]
+## Ammo granted by an ammo-orb pickup of this type.
+static func pickup_ammo(atype: int) -> int:
+	match atype:
+		Constants.AttackType.RANGED:
+			return 40
+		Constants.AttackType.SPELL:
+			return 6
+		_:
+			return 12
+
+
+## Display name for the weapon: the ability's name, else the card name, else a generic label.
+static func _weapon_name(card: CardDefinition, ability: CardAbility) -> String:
+	if ability != null and ability.ability_name != "":
+		return ability.ability_name
+	if card != null and card.card_name != "":
+		return card.card_name
+	return "Ability"

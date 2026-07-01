@@ -50,10 +50,21 @@ Each game mirrors the Empire Icon / IconsTD template:
   `CONTEXT_NAMES`; `arena_menu`/`brawl_menu` are in `TITLE_WORDS`. `DevCheats.Game` gained
   `ICON_ARENA`/`ICON_BRAWL` (appended), and `ProfileBar._profile_context()` maps them.
 
-## Phase 2 — Icon Arena match (DONE — shared controller, TPS/FPS, debug FX)
+## Phase 2 — Icon Arena match (DONE — old-school arena shooter, ability-weapons, pickups)
 
 Lives entirely in `icon_arena/` + `addons/icon_arena/`. A playable bootstrap: real hitscan, a
 toggleable third-/first-person camera, and the shared overworld locomotion feel.
+
+**Design = Quake / Doom / Unreal, not Halo.** There are **no reloads** (a weapon fires at its rate
+until its ammo pool runs dry) and **no authored guns** — every weapon is an **Icon card ABILITY**. The
+two slots are the **ATTACK slot** (the card's attack ability) and the **DEFENSE slot** (its defense
+ability); the active slot fires with LEFT-CLICK and **Q swaps** which slot is active. Each ability's
+`AttackType` fixes the weapon style + ammo type: **MELEE → short-range shotgun** (a pellet spread),
+**RANGED → medium-range rifle**, **SPELL → long-range sniper**. Element / proc / damage all come from
+the source card (via `CardStatProfile`), so a picked-up weapon keeps its card's element. Ammo is held
+**per type** (MELEE / RANGED / SPELL) on the pawn. On death an operative **drops its abilities as orbs**
+— a **red** attack orb + a **blue** defense orb + an **ammo orb** for the active type — that a survivor
+walks over to grab (replacing the matching slot / topping up ammo); ungrabbed orbs **despawn after 30 s**.
 
 ### Shared character controller (`CharacterMotor`)
 
@@ -79,21 +90,32 @@ water / horse / fly / the 3-mode camera on top. See `CHARACTER_ANIMATION.md` →
   local model) via `set_view_mode()`; mouse-look (**non-inverted pitch** — mouse up looks up);
   `set_zoom_fov`; `get_aim_direction()` (the camera forward shots trace along).
 - `scripts/sim/ia_pawn.gd` (`IAPawn extends CharacterBody3D`): `setup(card)` via `IconUnitProfile` +
-  `CharacterMotor`; two weapon slots (active + **holstered model on a back attachment**); a
-  dual-wieldable active weapon auto-enters dual-wield (right + left hand). `fire()` / `fire_offhand()`
-  emit a hitscan ray (`fired`); `kills`/`deaths` + `respawn()` keep the loop testable; `set_model_visible`.
-- `scripts/input/ia_player_input.gd`: **LEFT-CLICK = shoot** (hold = auto-fire); **RIGHT-CLICK = zoom,
-  or off-hand fire while dual-wielding**; R = reload, Q = swap. Move / **sprint (Shift)** / **crouch
-  (Ctrl)** / jump / dodge-roll read the **shared project actions** (so keybinds match the overworld and
-  rebinding in the overworld Controls panel rebinds them here), with a physical-key fallback.
-- `scripts/sim/ia_world.gd` (`IAWorld`, **land-only** map): resolves every `fired` into a real hitscan
-  — a **red laser tracer** (`IADebugFx.spawn_tracer`) along the shot and, on a pawn hit, a **red damage
-  sphere** (`IADebugFx.spawn_hit_marker`) + the weapon's damage; a kill scores the killer + schedules a
-  respawn. `scripts/render/ia_debug_fx.gd` (`IADebugFx`) is the throwaway-FX factory (unshaded, low-poly,
-  self-freeing). Dummies idle-tick through the motor.
-- `types/ia_weapon.gd` (`IAWeapon extends Resource`): `clip_size`, `reserve`, `fire_rate`, `damage`,
-  `range`, `zoom_fov` (0 = none), `dual_wieldable`; `reload()` **discards the remaining clip** then
-  refills `min(clip_size, reserve)`; `can_zoom()`. + `data/ia_weapon_library.gd` (pistol/rifle/sniper).
+  `CharacterMotor` + starting ammo. `equip_from_card()` derives the **ATTACK / DEFENSE** ability-weapon
+  slots from the card; `active_weapon` is a getter over the active `Slot`; `swap_weapon()` toggles it
+  (the inactive weapon shows as the **back-holster model**). `fire()` spends **one round** of the active
+  weapon's ammo type and emits `fired` **once per pellet** (a shotgun sprays a cone); `equip_attack_weapon`
+  / `equip_defense_weapon` / `add_ammo` are the pickup entry points; `ammo_for` / `active_ammo` read the
+  pools. `kills`/`deaths` + `respawn()` (refills ammo) keep the loop testable; `set_model_visible`.
+- `scripts/sim/ia_pickup.gd` (`IAPickup extends Area3D`): a floating drop orb — `Kind.{ATTACK, DEFENSE,
+  AMMO}`. `make_ability(kind, weapon)` (red / blue orb, element-tinted core) and `make_ammo(type, amount)`
+  (neutral orb floating the **Icons-TCG `AttackType` badge** — swords / bow / pentagram — via
+  `Constants.get_attack_type_icon`). Grants its payload to the first live `IAPawn` that overlaps it, then
+  frees; ungrabbed orbs **despawn after `LIFETIME` (30 s)**. Bobs + spins under the pausable world.
+- `scripts/input/ia_player_input.gd`: **LEFT-CLICK = shoot** (hold = auto-fire until out of ammo);
+  **Q = swap** the active ability-weapon slot. Move / **sprint (Shift)** / **crouch (Ctrl)** / jump /
+  dodge-roll read the **shared project actions** (so keybinds match the overworld and rebinding in the
+  overworld Controls panel rebinds them here), with a physical-key fallback. (No reload / zoom / dual-wield.)
+- `scripts/sim/ia_world.gd` (`IAWorld`, **land-only** map): spawns every pawn from its **own** card
+  (`equip_from_card`), and resolves every `fired` into a real hitscan — a **tracer** (`IADebugFx.spawn_tracer`,
+  tinted by the **weapon's element**) along the shot and, on a pawn hit, an `ImpactBurst` + the weapon's
+  damage; a kill **drops the victim's pickups** (`_drop_death_pickups`), scores the killer, and schedules a
+  respawn. `scripts/render/ia_debug_fx.gd` (`IADebugFx`) is the throwaway-FX factory. Dummies idle-tick.
+- `types/ia_weapon.gd` (`IAWeapon extends Resource`): an **ability-weapon**. `from_card_ability(card,
+  is_defense)` reads the ability + `CardStatProfile` into `ammo_type` / `pellets` / `spread_deg` /
+  `fire_rate` / `damage` / `range` / `element` / `proc_chance`; the **style / ammo tables** (shotgun /
+  rifle / sniper, per-type `start_ammo` / `pickup_ammo`) are static funcs keyed by `AttackType`.
+  `style_label()` → SHOTGUN / RIFLE / SNIPER for the HUD. (The old `ia_weapon_library.gd` pistol/rifle/
+  sniper defaults are **gone** — weapons come from cards now.)
 - **GameMode**: `scripts/sim/ia_game_mode.gd` (`IAGameMode`) + `modes/ia_mode_{deathmatch,ctf,control}.gd`
   + `scripts/sim/ia_mode_registry.gd`. Deathmatch counts toward 25 kills but does not auto-end yet.
 - `types/ia_map_def.gd` + `data/ia_map_library.gd` (code-default map); `scripts/ui/ia_map_editor.gd`

@@ -156,9 +156,8 @@ func _spawn_pawn(card: CardDefinition, pos: Vector3, is_player: bool) -> IAPawn:
 	var spawn: Vector3 = Vector3(pos.x, GROUND_Y, pos.z)
 	p.global_position = spawn
 	p.spawn_point = spawn
-	# Equip the map's default loadout (active + holstered).
-	var loadout: Array[IAWeapon] = _resolve_loadout()
-	p.equip(loadout[0], loadout[1])
+	# Every operative starts "as itself": its two ability-weapons are derived from its own card.
+	p.equip_from_card(card)
 	# The world resolves every pawn's shots into a tracer + damage trace (the shooter is bound in).
 	p.fired.connect(_on_pawn_fired.bind(p))
 	return p
@@ -173,16 +172,6 @@ func all_pawns() -> Array[IAPawn]:
 		if d != null:
 			out.append(d)
 	return out
-
-
-## Resolve the map's default loadout ids to fresh weapon instances; falls back to the library default.
-func _resolve_loadout() -> Array[IAWeapon]:
-	if map != null and map.default_loadout.size() >= 2:
-		var active: IAWeapon = IAWeaponLibrary.make(map.default_loadout[0])
-		var holstered: IAWeapon = IAWeaponLibrary.make(map.default_loadout[1])
-		if active != null and holstered != null:
-			return [active, holstered]
-	return IAWeaponLibrary.default_loadout()
 
 
 # ---------------------------------------------------------------------------
@@ -205,8 +194,9 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 	var range_m: float = weapon.range if weapon != null else 60.0
 	var damage: int = weapon.damage if weapon != null else 1
 	var endpoint: Vector3 = origin + dir.normalized() * range_m
-	# The shot's element drives the tracer/impact palette (the shooter's on-hit element, PHYSICAL default).
-	var element: int = CardStatProfile.element(shooter.definition) if shooter != null else Constants.ElementType.PHYSICAL
+	# The shot's element (from the ability-weapon itself) drives the tracer/impact palette, so a
+	# picked-up weapon keeps its source card's element — PHYSICAL when none.
+	var element: int = weapon.element if weapon != null else Constants.ElementType.PHYSICAL
 
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state if get_world_3d() != null else null
 	if space != null:
@@ -229,14 +219,38 @@ func _on_pawn_fired(origin: Vector3, dir: Vector3, weapon: IAWeapon, shooter: IA
 	IADebugFx.spawn_tracer(self, origin, endpoint, ElementPalette.for_element(element).core_color())
 
 
-## Tally a kill on the killer / death on the victim, route it into the mode, and respawn the victim.
+## Tally a kill on the killer / death on the victim, route it into the mode, drop the victim's
+## abilities + ammo as pickup orbs, and respawn the victim.
 func _on_pawn_killed(killer: IAPawn, victim: IAPawn) -> void:
 	if killer != null and is_instance_valid(killer):
 		killer.kills += 1
 	if victim != null and is_instance_valid(victim):
 		victim.deaths += 1
+		_drop_death_pickups(victim)
 	report_kill(killer, victim)
 	_schedule_respawn(victim)
+
+
+## On death an operative drops its abilities as orbs a survivor can grab: a RED attack orb, a BLUE
+## defense orb, and an AMMO orb for whichever weapon was active. Orbs float, then despawn after 30 s.
+func _drop_death_pickups(victim: IAPawn) -> void:
+	var base: Vector3 = Vector3(victim.global_position.x, GROUND_Y, victim.global_position.z)
+	if victim.attack_weapon != null:
+		_add_pickup(IAPickup.make_ability(IAPickup.Kind.ATTACK, victim.attack_weapon.make_instance()), base + Vector3(-0.9, 0.0, 0.0))
+	if victim.defense_weapon != null:
+		_add_pickup(IAPickup.make_ability(IAPickup.Kind.DEFENSE, victim.defense_weapon.make_instance()), base + Vector3(0.9, 0.0, 0.0))
+	var active: IAWeapon = victim.active_weapon
+	if active != null:
+		var atype: int = active.ammo_type
+		_add_pickup(IAPickup.make_ammo(atype, IAWeapon.pickup_ammo(atype)), base + Vector3(0.0, 0.0, 0.9))
+
+
+## Parent a pickup orb into the world at `pos`.
+func _add_pickup(pickup: IAPickup, pos: Vector3) -> void:
+	if pickup == null:
+		return
+	add_child(pickup)
+	pickup.global_position = pos
 
 
 func _schedule_respawn(victim: IAPawn) -> void:
