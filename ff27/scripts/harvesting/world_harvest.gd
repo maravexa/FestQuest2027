@@ -49,12 +49,9 @@ const _LOG_HP_PER_UNIT: int = 6
 ## (bushes) keep the single-stage instant harvest. Trees/palms are 6–7; bushes are ~1.3.
 const TREE_FELL_MIN_HEIGHT: float = 3.0
 
-## Topple tween shape (mirrors TreeHarvestable). Audit note: the tween_method + Quaternion.slerp drive is
-## the right tool here (a kinematic StaticBody can't be physics-driven, and a real pendulum-accel would need
-## a custom integrator) — the felt problem was purely TUNING: 0.8 s with a mild QUAD ease read as an instant
-## snap. A real tree hinges slowly then whips down, so the topple is now a longer fall on a stronger ease-in
-## (QUART): a slow lean for the first second, accelerating into the ground — the Valheim feel.
-const FALL_TIME: float = 2.2
+## Rest tilt a felled trunk comes to lie at (from upright). The fall to this angle is now a kinematic
+## pendulum accelerating under gravity (FallingTrunk), not a fixed-time tween — a real tree hinges slowly
+## then whips down, then rests just past level. Read by FallingTrunk as its target angle.
 const FALL_ANGLE_DEG: float = 84.0
 ## Clearance left under a downed trunk when it's seated onto the terrain (≈ trunk radius), so the log rests
 ## ON the ground rather than half-buried.
@@ -120,8 +117,10 @@ static func _should_topple(node: Node3D) -> bool:
 			and _trunk_height(node) >= TREE_FELL_MIN_HEIGHT
 
 
-## Tips a standing tree over toward a seeded direction using a Tween (no physics), then lands it as a
-## felled log: resets the HP pool for the log phase and damages the player if they were underneath.
+## Tips a standing tree over toward a seeded direction, then lands it as a felled log. The fall itself is a
+## kinematic FallingTrunk simulation (pendulum topple + collision sweeps + water buoyancy) — no physics
+## body, matching the coconut/boat pattern — so a toppling trunk now damages trees it falls across and
+## floats if it lands in the sea. See FallingTrunk.
 static func _topple(node: Node3D) -> void:
 	node.set_meta(_FELLING_META, true)
 	# A clustered palm carries its extra trunks as child harvestable bodies. Detach them BEFORE the
@@ -137,32 +136,20 @@ static func _topple(node: Node3D) -> void:
 	if axis.length() < 0.01:
 		axis = Vector3.RIGHT
 	axis = axis.normalized()
-	var start_q: Quaternion = node.quaternion
-	var target_q: Quaternion = Quaternion(axis, deg_to_rad(FALL_ANGLE_DEG)) * start_q
 	var trunk_len: float = _trunk_height(node) * maxf(node.scale.y, 0.01)
-	# Palms keep their detachable head + coconuts world-upright (fronds flat) as the trunk tips, so the
-	# leaves don't swing down and clip through the ground; a flat crown collider is added on landing.
+	# Palms keep their detachable head + coconuts world-upright (fronds flat) as the trunk tips.
 	var is_palm: bool = node.has_meta(PalmMeshBuilder.PALM_MESH_META)
-	# The tween is bound to `node` (Node.create_tween), so it is auto-killed if the chunk unloads the
-	# tree mid-fall; the is_instance_valid guard is belt-and-suspenders.
-	var apply_fall: Callable = func(t: float) -> void:
-		if is_instance_valid(node):
-			node.quaternion = start_q.slerp(target_q, t)
-			if is_palm:
-				PalmMeshBuilder.orient_head_flat(node, start_q)
-	var on_landed: Callable = func() -> void:
-		WorldHarvest._on_landed(node, dir, trunk_len)
-		if is_palm and is_instance_valid(node):
-			PalmMeshBuilder.orient_head_flat(node, start_q)
-			PalmMeshBuilder.add_fallen_head_collision(node)
-	var tween: Tween = node.create_tween()
-	tween.tween_method(apply_fall, 0.0, 1.0, FALL_TIME).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	tween.tween_callback(on_landed)
+	# Hand off to the kinematic faller (a child of the node, so it's auto-freed if the chunk unloads the
+	# tree mid-fall). It drives the topple, chops trees in the arc, bonks the player, and lands/floats.
+	FallingTrunk.begin(node, dir, axis, node.quaternion, trunk_len, is_palm)
 
 
-## Topple landed: the node becomes a felled log (fresh HP pool) and a player caught under the trunk
-## takes impact damage.
-static func _on_landed(node: Node3D, dir: Vector3, trunk_len: float) -> void:
+## Finalises a felled log once FallingTrunk lands it: flips STANDING→FELLED, resets the (smaller) log HP
+## pool, and — for a palm — adds the flat crown collider + sheds its canopy coconuts. When the log came to
+## rest on the ground (not floating) it's also seated on the terrain; a floating log has its Y driven by
+## FallingTrunk instead. The player impact is handled continuously during the fall (see FallingTrunk).
+static func finish_topple(node: Node3D, dir: Vector3, trunk_len: float, is_palm: bool,
+		seat_on_ground: bool) -> void:
 	if not is_instance_valid(node):
 		return
 	node.set_meta(_FELLING_META, false)
@@ -170,29 +157,13 @@ static func _on_landed(node: Node3D, dir: Vector3, trunk_len: float) -> void:
 	# Force the next chop to re-size the (smaller) log HP pool.
 	node.set_meta(_MAXHP_META, 0)
 	node.set_meta(_HP_META, 0)
-	# Seat the downed trunk on the terrain so it rests on the ground instead of clipping through a hill.
-	_seat_fallen_trunk(node, dir, trunk_len)
-	_impact_player(node, dir, trunk_len)
-	# A felled palm sheds its canopy coconuts to the ground as gatherable pickups.
-	if node.has_meta(PalmMeshBuilder.PALM_MESH_META):
+	if seat_on_ground:
+		seat_fallen_trunk(node, dir, trunk_len)
+	# FallingTrunk already kept the palm crown flat through the fall; here just lock in its collider and
+	# shed the canopy coconuts to the ground as gatherable pickups.
+	if is_palm:
+		PalmMeshBuilder.add_fallen_head_collision(node)
 		_detach_palm_coconuts(node)
-
-
-## Hurts the player if they're standing within IMPACT_RADIUS of the fallen trunk's footprint — the
-## segment from the stump (node origin) out along the fall direction for the trunk's length.
-static func _impact_player(node: Node3D, dir: Vector3, trunk_len: float) -> void:
-	var tree: SceneTree = node.get_tree()
-	if tree == null:
-		return
-	var player: Node = tree.get_first_node_in_group(&"player")
-	if not (player is Node3D):
-		return
-	var origin: Vector3 = node.global_position
-	var foot: Vector2 = Vector2(origin.x, origin.z)
-	var tip: Vector2 = foot + Vector2(dir.x, dir.z) * trunk_len
-	var pp: Vector3 = (player as Node3D).global_position
-	if _dist_point_segment(Vector2(pp.x, pp.z), foot, tip) <= IMPACT_RADIUS:
-		PlayerVitals.damage(IMPACT_DAMAGE)
 
 
 ## Reparents a clustered palm's extra "Split*" trunk bodies out to the palm's parent (the chunk/world),
@@ -321,8 +292,9 @@ static func _terrain() -> Node:
 
 ## Lifts a downed trunk so it rests on the HIGHEST terrain under its footprint (stump → tip), so a rise in
 ## the ground can't poke through the log. Only ever lifts (never sinks), mirroring the build system's
-## "buoyed out of the ground" seating rule. No-op without a terrain query.
-static func _seat_fallen_trunk(node: Node3D, dir: Vector3, trunk_len: float) -> void:
+## "buoyed out of the ground" seating rule. No-op without a terrain query. Public — FallingTrunk seats a
+## log here when it lands on (or drifts back onto) dry ground.
+static func seat_fallen_trunk(node: Node3D, dir: Vector3, trunk_len: float) -> void:
 	var terrain: Node = _terrain()
 	if terrain == null or not terrain.has_method("get_height_at"):
 		return
@@ -337,16 +309,6 @@ static func _seat_fallen_trunk(node: Node3D, dir: Vector3, trunk_len: float) -> 
 	var rest_y: float = max_t + FALLEN_CLEARANCE
 	if rest_y > base.y:
 		node.global_position = Vector3(base.x, rest_y, base.z)
-
-
-## Shortest distance from point `p` to the segment a→b, all in the XZ plane.
-static func _dist_point_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab: Vector2 = b - a
-	var len_sq: float = ab.length_squared()
-	if len_sq < 0.0001:
-		return p.distance_to(a)
-	var t: float = clampf((p - a).dot(ab) / len_sq, 0.0, 1.0)
-	return p.distance_to(a + ab * t)
 
 
 ## Creates (once) and updates a floating combat health bar above the node, counter-scaled so it reads at

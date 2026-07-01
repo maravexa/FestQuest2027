@@ -1,11 +1,12 @@
-## SharkCreature — a predatory shark that patrols the deep ocean and BEELINES any player swimming past
-## the shallows, biting for BITE_DAMAGE on a cooldown. It is the tutorial island's "fence": with no boats
-## moored, a player who tries to swim out to sea is harried and chewed back toward the beach.
+## SharkCreature — one shark in the tutorial island's circling SWARM. Idle, the sharks glide in a slow
+## ring AROUND the island (orbiting patrol_center at orbit_radius), minding their own business. The moment
+## the player SWIMS out past the shallows, any shark in range breaks the ring and BEELINES them, biting for
+## BITE_DAMAGE on a cooldown — the boatless castaway's "fence" back onto the beach.
 ##
 ## Self-contained — it loads + loops the Shark GLB, swims itself within the deep-water band (queried from
 ## WaterSurface + the active terrain), and damages PlayerVitals on a bite. No SwimMover / spawner needed:
-## just `add_child(SharkCreature.new())` with `home` set to the patrol centre. The model scale / facing are
-## first-pass values to eyeball in-engine (see MODEL_SCALE / MODEL_YAW), per the no-Godot build constraint.
+## just `add_child(SharkCreature.new())` and set patrol_center / orbit_radius / orbit_angle for its slot in
+## the ring. The model scale / facing are eyeballed in-engine (see MODEL_SCALE / MODEL_YAW).
 class_name SharkCreature
 extends Node3D
 
@@ -16,31 +17,33 @@ const BITE_RANGE: float = 3.2
 ## How far the shark senses a swimmer.
 const DETECT_RANGE: float = 70.0
 const BITE_COOLDOWN: float = 1.4
-const PATROL_SPEED: float = 6.0
+const PATROL_SPEED: float = 5.0
 const CHASE_SPEED: float = 9.5
 ## Stay this far below the surface / above the seabed while swimming.
 const CLEARANCE: float = 1.6
 ## Only hunts the player while they are over water at least this deep (i.e. past the shallows), so the
 ## shark never beaches itself chasing a wader on the sand.
 const MIN_HUNT_DEPTH: float = 3.0
-## First-pass model placement — tune in-engine.
-const MODEL_SCALE: float = 2.2
-const MODEL_YAW_DEG: float = 0.0
+## A swarm shark is much smaller than the old lone giant.
+const MODEL_SCALE: float = 0.95
+## The Shark GLB's nose points +Z; looking_at aims -Z down travel, so it needs a 180° flip to swim
+## FORWARD (nose-first) instead of tail-first.
+const MODEL_YAW_DEG: float = 180.0
 
-## Patrol centre + leash radius (set by the spawner after add_child; defaults to the spawn position).
-var home: Vector3 = Vector3.INF
-var home_radius: float = 130.0
+## The point the idle ring is centred on (the island origin) and the radius this shark orbits it at. Set
+## by the spawner; defaults keep a lone shark circling the world origin.
+var patrol_center: Vector3 = Vector3.ZERO
+var orbit_radius: float = 100.0
+## This shark's current bearing around patrol_center, and which way it circles (+1 / -1). The spawner
+## seeds the angle so the swarm is spread around the ring; the whole swarm shares a direction.
+var orbit_angle: float = 0.0
+var orbit_dir: float = 1.0
 
 var _bite_timer: float = 0.0
-var _target: Vector3 = Vector3.ZERO
-var _has_target: bool = false
-var _idle: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	if home == Vector3.INF:
-		home = global_position
 	_rng.randomize()
 	_build_model()
 
@@ -113,32 +116,18 @@ func _chase(prey: Node3D, delta: float) -> void:
 		PlayerVitals.damage(BITE_DAMAGE)
 
 
+## Idle: glide along the ring around the island. Advance the bearing so the shark's linear pace is ~
+## PATROL_SPEED, aim a little ahead on the circle and steer toward it — so the swarm reads as slowly
+## circling the island rather than darting to random spots.
 func _patrol(delta: float) -> void:
-	if _idle > 0.0:
-		_idle -= delta
-		return
-	if not _has_target:
-		_choose_target()
-	if _has_target:
-		_move_toward(_target, PATROL_SPEED, delta)
-		if global_position.distance_to(_target) < 2.0:
-			_has_target = false
-			_idle = _rng.randf_range(0.5, 2.0)
-
-
-func _choose_target() -> void:
-	var ang: float = _rng.randf() * TAU
-	var dist: float = _rng.randf_range(15.0, 45.0)
-	var cand: Vector2 = Vector2(home.x, home.z) + Vector2(cos(ang), sin(ang)) * dist
-	var from_home: Vector2 = cand - Vector2(home.x, home.z)
-	if from_home.length() > home_radius:
-		cand = Vector2(home.x, home.z) + from_home.normalized() * home_radius
-	var surf: float = WaterSurface.base_level_at(cand.x, cand.y)
-	if not WaterSurface.has_water(surf):
-		_idle = 0.6   # not water here — pause, then pick elsewhere.
-		return
-	_target = Vector3(cand.x, _clamp_y(cand.x, cand.y, surf - CLEARANCE), cand.y)
-	_has_target = true
+	var ang_vel: float = orbit_dir * PATROL_SPEED / maxf(orbit_radius, 1.0)
+	orbit_angle = wrapf(orbit_angle + ang_vel * delta, 0.0, TAU)
+	var ahead: float = orbit_angle + orbit_dir * 0.25
+	var cx: float = patrol_center.x + cos(ahead) * orbit_radius
+	var cz: float = patrol_center.z + sin(ahead) * orbit_radius
+	var surf: float = WaterSurface.base_level_at(cx, cz)
+	var want_y: float = (surf - CLEARANCE) if WaterSurface.has_water(surf) else global_position.y
+	_move_toward(Vector3(cx, _clamp_y(cx, cz, want_y), cz), PATROL_SPEED, delta)
 
 
 ## Glides toward `dest` at `speed`, kept inside the swim band, turning smoothly to face travel.

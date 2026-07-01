@@ -139,6 +139,17 @@ const _SALT_ISLES: int = 31
 #     crescent: Hills N, Volcano W, Fort S (Waterway E); docks inside the cove on the N and S shores.
 const TEMPLATE_CIRCLE: StringName = &"circle"
 const TEMPLATE_CRIMSON: StringName = &"crimson"
+## The Crimson Cove Tutorial: a SOLO, TINY castaway island. It shapes like the gentle Circle isle
+## (is_crimson() is false for it), but the generator treats it specially — the horizontal footprint is
+## shrunk to TUTORIAL_ISLAND_SCALE (a 6×-smaller island than the Map Maker default), and BOTH the
+## scattered ocean-rise field and the portal islets are suppressed, so the player sees one lone island
+## ringed by open ocean rather than the usual archipelago. The id stays the plain `island_<seed>_tutorial`
+## (template token only), so this behaviour is fully template-driven and survives the dungeon round-trip.
+const TEMPLATE_TUTORIAL: StringName = &"tutorial"
+## The tutorial island's horizontal footprint — the Map Maker "Medium" default (0.75) shrunk ~6× so the
+## castaway isle reads as small and swimmable-around. Vertical relief/water depth are unchanged (those
+## scale by ISLAND_VSCALE, not this), so the sea stays deep enough to dive + hide sharks.
+const TUTORIAL_ISLAND_SCALE: float = ISLAND_SCALE / 6.0
 static var _template: StringName = TEMPLATE_CIRCLE
 ## The active authored config (Map Maker output). Null = the original defaults (every scalar ×1, the
 ## seed's own islet count). Installed by IslandMap before any chunk reads the seed.
@@ -161,6 +172,10 @@ static func set_template(template: StringName) -> void:
 static func is_crimson() -> bool:
 	return _template == TEMPLATE_CRIMSON
 
+## The Crimson Cove Tutorial template — a solo, tiny castaway island (see TEMPLATE_TUTORIAL).
+static func is_tutorial() -> bool:
+	return _template == TEMPLATE_TUTORIAL
+
 # Authored-scalar accessors (default when no config is installed) — applied at one site each below.
 static func _peak_scale() -> float:
 	return _config.peak_scale() if _config != null else 1.0
@@ -169,6 +184,9 @@ static func _depth_scale() -> float:
 	return _config.depth_scale() if _config != null else 1.0
 
 static func _rise_density() -> float:
+	# The tutorial is a SOLO island — no scattered ocean-rise islands at all, whatever the config says.
+	if is_tutorial():
+		return 0.0
 	return _config.rise_density() if _config != null else RISE_DENSITY
 
 static func _portal_override() -> int:
@@ -176,6 +194,9 @@ static func _portal_override() -> int:
 
 ## Horizontal footprint scale (config Size preset, or the ISLAND_SCALE default). Public for the preview.
 static func island_scale() -> float:
+	# The tutorial castaway island is a fixed, ~6×-smaller footprint regardless of any Size preset.
+	if is_tutorial():
+		return TUTORIAL_ISLAND_SCALE
 	return _config.size_scale() if _config != null else ISLAND_SCALE
 
 static func _erosion_mult() -> float:
@@ -879,6 +900,9 @@ static func _in_docks_arc(seed_value: int, x: float, z: float) -> bool:
 ## Seeded flat-topped islets scattered in the SHALLOW ocean ring only (so each rises from a gentle
 ## shallow seabed, not a deep drop). Deterministic per seed; spaced apart and kept in the shallow band.
 static func _compute_islets(seed_value: int) -> Array:
+	# The tutorial is a SOLO island — no portal islets rising from the shallows around it.
+	if is_tutorial():
+		return []
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = seed_value * 1000003 + _SALT_ISLES
 	# The seed's own count, unless the config pins an exact number of islet dungeon portals.

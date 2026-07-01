@@ -153,6 +153,11 @@ var island_mode: bool = false
 ## Crimson Cove island) clear this before streaming starts. Defaults on for every other map.
 var vines_enabled: bool = true
 
+## When true, streamed HarvestableFlowers (grass tufts / ferns / wildflowers) are spawned DECORATIVE — no
+## [E] pick, no cut. Set by the Crimson Cove Tutorial island so its dense ground cover is pure scenery
+## rather than a field of wheat/marshroot resource nodes. Defaults off for every other map.
+var flowers_decorative: bool = false
+
 ## The chunk the player spawns in — the synchronous spawn chunk and the preload ring centre on it.
 ## The infinite map leaves it (0,0) (its spawn IS the origin); the island sets it to the dock's chunk
 ## (the player spawns at the dock, which is offset from the island's origin volcano).
@@ -859,6 +864,9 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
 	VideoSettings.apply_object_shadows_to(inst)
 	inst.add_to_group(ProfilerGroups.VEGETATION if layer >= 0 else ProfilerGroups.PROPS)
+	# Tutorial island: grass/ferns/wildflowers are pure scenery (set before add_child so _ready reads it).
+	if flowers_decorative and inst is HarvestableFlower:
+		(inst as HarvestableFlower).decorative = true
 	chunk.add_child(inst)
 	return inst
 
@@ -1198,9 +1206,21 @@ func _aquatic_pick(biome: int, rng: RandomNumberGenerator) -> StringName:
 	return table[rng.randi() % table.size()]
 
 
+## The small fish that shoal into schools rather than swimming solo.
+const _SCHOOLING_FISH: Array[StringName] = [&"creature_fish", &"creature_fish_b"]
+## A fish school is this many fish, packed within SCHOOL_RADIUS of the spot so they read as one shoal.
+const SCHOOL_MIN: int = 4
+const SCHOOL_MAX: int = 7
+const SCHOOL_RADIUS: float = 4.0
+
+
 ## Drops one swimmer mid-water at (x, z) and attaches a SwimMover (bigger animals roam wider + faster).
+## The little fish instead spawn as a tight SCHOOL (a small cluster milling together).
 func _spawn_aquatic(chunk: Node3D, x: float, z: float, surf: float, seabed: float,
 		rng: RandomNumberGenerator, asset_id: StringName) -> void:
+	if asset_id in _SCHOOLING_FISH:
+		_spawn_fish_school(chunk, x, z, surf, seabed, rng, asset_id)
+		return
 	var creature: Node3D = _instantiate_creature(asset_id)
 	if creature == null:
 		return
@@ -1213,6 +1233,28 @@ func _spawn_aquatic(chunk: Node3D, x: float, z: float, surf: float, seabed: floa
 	VideoSettings.apply_object_shadows_to(creature)
 	var big: bool = asset_id == &"creature_whale" or asset_id == &"creature_shark"
 	SwimMover.attach(creature, 90.0 if big else 55.0, 1.6 if big else 1.0)
+
+
+## Spawns a shoal of `asset_id` fish packed around (x, z): each fish sits within SCHOOL_RADIUS of the
+## centre with a tight SwimMover home, so they mill together as one school instead of scattering.
+func _spawn_fish_school(chunk: Node3D, x: float, z: float, surf: float, seabed: float,
+		rng: RandomNumberGenerator, asset_id: StringName) -> void:
+	var count: int = rng.randi_range(SCHOOL_MIN, SCHOOL_MAX)
+	var lo: float = seabed + 1.5
+	var hi: float = surf - 1.5
+	var band_y: float = lerpf(lo, hi, rng.randf_range(0.3, 0.8))   # the school shares a depth band
+	for _f in range(count):
+		var fish: Node3D = _instantiate_creature(asset_id)
+		if fish == null:
+			continue
+		var off: Vector2 = Vector2(rng.randf_range(-1.0, 1.0), rng.randf_range(-1.0, 1.0)) * SCHOOL_RADIUS
+		var fy: float = clampf(band_y + rng.randf_range(-1.0, 1.0), lo, hi)
+		fish.position = Vector3(x + off.x, fy, z + off.y)
+		fish.rotation.y = rng.randf() * TAU
+		chunk.add_child(fish)
+		WorldBuilder.apply_distance_culling(fish, WorldBuilder.NPC_VISIBILITY_RANGE, WorldBuilder.VEG_VISIBILITY_MARGIN)
+		VideoSettings.apply_object_shadows_to(fish)
+		SwimMover.attach(fish, 14.0, 1.0)   # tight home radius keeps the shoal together
 
 
 ## Spawns and configures one wandering villager from a path-table entry (id/name/guild/barks). Props

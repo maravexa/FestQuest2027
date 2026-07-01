@@ -107,10 +107,10 @@ const LAND_RECOVERY: float = 0.15
 const LOCK_ON_RANGE: float = 18.0
 const LOCK_ON_LERP: float = 8.0
 const DAMAGEABLE_MASK: int = 1 << 2   # physics layer 3 (matches OverworldMelee / TargetDummy)
-## E-to-auto-harvest a FELLED tree: reach to find one, per-swing cadence, and the hit amount per swing.
+## E-to-auto-harvest a FELLED tree: reach to find one and the per-swing cadence. The per-swing hit amount
+## is OverworldMelee.wood_chop_amount() (the chop_power-scaled fast-attack value), so [E] matches swinging.
 const HARVEST_REACH: float = 3.2
 const AUTO_HARVEST_SWING: float = 0.55
-const AUTO_HARVEST_AMOUNT: int = 6
 # Mantle / vault: jump while pressed against a waist-to-chest-high ledge to climb up onto it. The body
 # is lerped along a validated (clear) path, so it briefly bypasses move_and_slide.
 const MANTLE_REACH: float = 0.9       # how far ahead a wall must be to mantle
@@ -1107,7 +1107,9 @@ func _tick_auto_harvest(delta: float) -> void:
 	_auto_harvest_timer -= delta
 	if _auto_harvest_timer <= 0.0:
 		_auto_harvest_timer = AUTO_HARVEST_SWING
-		WorldHarvest.chop(t, AUTO_HARVEST_AMOUNT, self)
+		# Chop for the SAME amount a fast attack would (chop_power-scaled by the equipped weapon), so [E]
+		# auto-harvest and manual swinging deal identical wood damage per hit.
+		WorldHarvest.chop(t, OverworldMelee.wood_chop_amount(), self)
 		# Harvest completion: that swing may have consumed the log (it's now gone / non-harvestable).
 		# Stop here so the chop loop is cleared THIS frame instead of looping on into the next.
 		if not is_instance_valid(t) or not WorldHarvest.is_harvestable(t):
