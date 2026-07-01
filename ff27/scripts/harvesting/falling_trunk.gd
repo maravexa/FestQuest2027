@@ -1,98 +1,143 @@
-## FallingTrunk — the kinematic simulation that topples a felled tree/palm trunk, replacing the old fixed
-## Tween in WorldHarvest. It follows the codebase's no-RigidBody pattern (like PalmFallingCoconut's manual
-## integrator and the boat's WaterSurface ride): a lightweight component attached to the trunk that drives
-## it each physics frame.
+## FallingTrunk — the RigidBody3D simulation that topples a felled tree/palm trunk. Per the tree-felling
+## physics upgrade this is now a REAL rigid body (collisions + the engine solver) rather than the old scripted
+## pendulum: the amount of trees felled at once is small, so the physics cost is well worth a core mechanic
+## that feels fluid.
 ##
-## Lifecycle:
-##   TOPPLING — the trunk hinges about its base under GRAVITY-like angular acceleration (a real tree leans,
-##              then whips down), instead of a constant-time eased tween. Each frame the trunk's swept body
-##              is sampled against the DAMAGEABLE layer, so any OTHER tree it falls across is chopped, and a
-##              player caught under the arc is bonked once.
-##   land     — on reaching the rest angle it asks WorldHarvest to finalise the felled log (FELLED meta,
-##              coconuts, palm crown collider). If it came to rest OVER WATER it FLOATS; otherwise it seats
-##              on the terrain and the component retires.
-##   FLOATING — the log rides the live water surface (bobbing with the swell) and drifts slowly in the fall
-##              direction, so a trunk felled into the sea floats away. It settles + retires if it drifts
-##              back onto dry ground.
+## It works as an INVISIBLE physics PROXY so the streamed harvestable node keeps owning the felled-log
+## harvest model (HP metas, health bar, choppable-for-wood) exactly as before:
+##   • begin() spawns a proxy RigidBody3D (a trunk-sized cylinder collider, no mesh) at the tree's base and
+##     disables the visible node's own collider so only the proxy participates in physics.
+##   • Each physics frame the visible tree node COPIES the proxy's pose (keeping its own scale + a palm's
+##     world-flat crown), so the player sees the real tree fall.
+##   • The proxy collides with the terrain, the player (a one-time bonk) and OTHER trees — a trunk crashing
+##     across another wood tree CHOPS it (chain-fell), all through the solver's contacts instead of manual
+##     sphere sweeps.
+##   • On coming to rest it hands the felled log back to WorldHarvest.finish_topple. On the ground the node's
+##     collider is re-enabled (a proper lying-down log) and the proxy is freed. Over water it keeps the proxy
+##     as a kinematic float that rides the live swell and drifts out to sea.
 ##
-## Attach via FallingTrunk.begin(trunk, …); it frees itself once the trunk has settled (or the chunk
-## unloads the trunk, taking this child with it).
+## Attach via FallingTrunk.begin(node, …); it frees itself once the trunk has settled (or its chunk unloads,
+## taking this sibling with it).
 class_name FallingTrunk
-extends Node
+extends RigidBody3D
 
-# ── Topple (pendulum about the base) ──────────────────────────────────────────────────────────────
-## Peak angular acceleration (rad/s², reached as the trunk nears horizontal). Tuned for a ~1.5–2s fall
-## that starts as a slow lean and accelerates into the ground — the Valheim feel the old tween chased.
-const TOPPLE_ACCEL: float = 3.4
-## A small initial lean so the cut trunk begins to tip (sin(0) would otherwise stall it upright).
-const START_LEAN: float = 0.05
-## Cap so a very tall trunk can't spin unrealistically fast.
-const MAX_ANG_VEL: float = 4.5
+# ── Topple (rigid-body fall) ───────────────────────────────────────────────────────────────────────
+## Initial angular velocity (rad/s) given about the horizontal hinge axis to tip the upright trunk toward
+## its fall direction; gravity + the ground contact at the base then pivot it over like a real felled tree.
+const TOPPLE_KICK: float = 1.2
+## ×project gravity — a touch heavier so a tall trunk whips down in ~1.5–2s instead of drifting.
+const GRAVITY_SCALE: float = 1.5
+## Trunk mass ≈ length × this, so a big palm carries the momentum to knock others down when it lands on them.
+const MASS_PER_LENGTH: float = 6.0
+## Proxy collider radius as a fraction of trunk length, clamped — a fat trunk for a tall palm, a thin one
+## for a short tree.
+const RADIUS_FRAC: float = 0.03
+const RADIUS_MIN: float = 0.2
+const RADIUS_MAX: float = 1.0
+## Hard cap on the topple before it's force-settled, so a trunk that lands wedged can never spin forever.
+const SETTLE_TIMEOUT: float = 8.0
+## Once toppled past this tilt AND barely moving, it's treated as landed even if the solver hasn't slept it.
+const REST_TILT_DOT: float = 0.35        # trunk up·world-up ≤ this ⇒ lying down enough
+const REST_SPEED: float = 0.4            # linear+angular speed below which it's "stopped"
 
-# ── Collision sweep (tree-on-tree damage + player bonk) ───────────────────────────────────────────
-## Chop dealt to another tree the falling trunk sweeps across (once per tree).
+# ── Collision sweep (tree-on-tree damage + player bonk) ────────────────────────────────────────────
+## Chop dealt to another tree the falling trunk crashes across (once per tree).
 const FALL_TREE_CHOP: int = 5
-## The sweep places one overlap sphere per ~this many trunk-units (a tall palm ≈ 39u gets many; a short
-## tree a few), clamped to [MIN, MAX], so long and short trunks both get gap-free coverage.
-const SWEEP_SPACING: float = 2.5
-const SWEEP_SAMPLES_MIN: int = 4
-const SWEEP_SAMPLES_MAX: int = 20
-const SWEEP_RADIUS: float = 0.6
 ## Harvestables within this horizontal distance of the trunk BASE are skipped — they're the trunk's own
 ## clustered-palm splits / stump, not a neighbour it's falling onto.
 const CLUSTER_SKIP_DIST: float = 1.3
 
-# ── Float (drift on water) ────────────────────────────────────────────────────────────────────────
+# ── Float (drift on water) ─────────────────────────────────────────────────────────────────────────
 ## How fast a floating log drifts along the fall direction (m/s) — a gentle "washed out to sea" glide.
 const DRIFT_SPEED: float = 0.4
 ## How far the log sits below the water line (so it reads as half-submerged, not skating on top).
 const FLOAT_SUBMERGE: float = 0.22
-## How quickly the log eases to the water line (per-second lerp) — smooths the drop when a trunk topples
-## off a beach into the sea instead of snapping down.
-const FLOAT_SETTLE: float = 3.0
 ## Gentle roll about the log's long axis as it bobs.
 const ROLL_FREQ: float = 1.4
 const ROLL_AMP: float = 0.09
 
 enum Phase { TOPPLING, FLOATING, DONE }
 
-var _trunk: Node3D = null
+var _node: Node3D = null                 # the visible harvestable tree that copies this proxy's pose
 var _dir: Vector3 = Vector3.FORWARD      # horizontal fall direction (the trunk's lie direction)
 var _axis: Vector3 = Vector3.RIGHT       # horizontal hinge axis (UP × dir)
 var _start_q: Quaternion = Quaternion.IDENTITY
 var _trunk_len: float = 4.0
 var _is_palm: bool = false
-
-var _target_angle: float = 0.0           # rest tilt (WorldHarvest.FALL_ANGLE_DEG)
-var _theta: float = 0.0                  # current tilt from upright
-var _ang_vel: float = 0.0
-var _rest_q: Quaternion = Quaternion.IDENTITY   # pose captured when it lands (for the float roll)
+var _node_layer: int = 0                 # the node's original collision layer, restored when it grounds
 
 var _hit_trees: Dictionary = {}          # instance ids already chopped by this fall
 var _player_hit: bool = false
+var _age: float = 0.0
 var _float_time: float = 0.0
+var _rest_q: Quaternion = Quaternion.IDENTITY   # pose captured when it lands (for the float roll)
 var _phase: int = Phase.TOPPLING
 
 
-## Attaches a topple simulation to `trunk` and starts it. `dir`/`axis`/`start_q`/`trunk_len` come from
+## Attaches a topple simulation to `node` and starts it. `dir`/`axis`/`start_q`/`trunk_len` come from
 ## WorldHarvest (the seeded fall direction, hinge axis, upright pose and world trunk length); `is_palm`
 ## keeps the frond crown world-flat during the fall.
-static func begin(trunk: Node3D, dir: Vector3, axis: Vector3, start_q: Quaternion, trunk_len: float,
+static func begin(node: Node3D, dir: Vector3, axis: Vector3, start_q: Quaternion, trunk_len: float,
 		is_palm: bool) -> void:
+	var parent: Node = node.get_parent()
+	if parent == null:
+		return
 	var ft: FallingTrunk = FallingTrunk.new()
 	ft.name = "FallingTrunk"
-	ft._trunk = trunk
+	ft._node = node
 	ft._dir = dir
-	ft._axis = axis
+	ft._axis = axis.normalized()
 	ft._start_q = start_q
 	ft._trunk_len = maxf(trunk_len, 0.5)
 	ft._is_palm = is_palm
-	ft._target_angle = deg_to_rad(WorldHarvest.FALL_ANGLE_DEG)
-	trunk.add_child(ft)
+	# Disable the visible node's own collider so only the proxy drives the physics; remembered so a
+	# grounded log gets a proper (now horizontal) collider back.
+	ft._node_layer = node.collision_layer if node is CollisionObject3D else 0
+	if node is CollisionObject3D:
+		(node as CollisionObject3D).collision_layer = 0
+	# Seat the proxy at the trunk base, upright (unit scale — the collider is already in world units). Set it
+	# as a LOCAL transform before entering the tree, so it spawns exactly on the trunk without poking a
+	# physics-server transform on an already-simulated body.
+	var rot: Quaternion = node.global_transform.basis.get_rotation_quaternion()
+	var world: Transform3D = Transform3D(Basis(rot), node.global_position)
+	if parent is Node3D:
+		ft.transform = (parent as Node3D).global_transform.affine_inverse() * world
+	else:
+		ft.transform = world
+	parent.add_child(ft)
+
+
+func _ready() -> void:
+	var r: float = clampf(_trunk_len * RADIUS_FRAC, RADIUS_MIN, RADIUS_MAX)
+	# A trunk-length cylinder collider running base→tip along local +Y (origin at the base, so the pose copy
+	# keeps the visible node's base pinned at the stump as it pivots).
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var cyl: CylinderShape3D = CylinderShape3D.new()
+	cyl.radius = r
+	cyl.height = _trunk_len
+	shape.shape = cyl
+	shape.position = Vector3(0.0, _trunk_len * 0.5, 0.0)
+	add_child(shape)
+
+	mass = maxf(_trunk_len * MASS_PER_LENGTH, 1.0)
+	gravity_scale = GRAVITY_SCALE
+	# Collide with the world (terrain, props, the player body) and the DAMAGEABLE layer (other trees), so it
+	# lands on the ground, bonks the player and chops trees it crashes across.
+	collision_layer = 1 << 0
+	collision_mask = (1 << 0) | (1 << (WorldHarvest.DAMAGEABLE_LAYER - 1))
+	contact_monitor = true
+	max_contacts_reported = 12
+	can_sleep = true
+
+	# Tip toward the fall direction: +θ about axis (= UP × dir) rotates the trunk's up toward dir. The base
+	# rests on the terrain, so gravity + that ground contact pivot the trunk over like a real felled tree.
+	angular_velocity = _axis * TOPPLE_KICK
+
+	body_entered.connect(_on_body_entered)
 
 
 func _physics_process(delta: float) -> void:
-	if _trunk == null or not is_instance_valid(_trunk):
+	if _node == null or not is_instance_valid(_node):
 		queue_free()
 		return
 	match _phase:
@@ -104,59 +149,52 @@ func _physics_process(delta: float) -> void:
 			queue_free()
 
 
-## One topple step: accelerate the hinge under (pendulum) gravity, rotate the trunk about its base, keep a
-## palm's crown flat, and sweep for trees/player in the arc. Lands on reaching the rest angle.
+## One topple step: drive the visible node onto the proxy's pose (keeping a palm's crown flat), then check
+## whether it has come to rest.
 func _tick_topple(delta: float) -> void:
-	var accel: float = TOPPLE_ACCEL * sin(_theta + START_LEAN)
-	_ang_vel = minf(_ang_vel + accel * delta, MAX_ANG_VEL)
-	_theta += _ang_vel * delta
-	var landed: bool = _theta >= _target_angle
-	if landed:
-		_theta = _target_angle
-	_trunk.quaternion = Quaternion(_axis, _theta) * _start_q
+	_age += delta
+	_apply_pose_to_node()
 	if _is_palm:
-		PalmMeshBuilder.orient_head_flat(_trunk, _start_q)
-	_sweep_impacts()
-	if landed:
+		PalmMeshBuilder.orient_head_flat(_node, _start_q)
+	if _has_settled():
 		_land()
 
 
-## Samples spheres along the trunk (base→tip) against the DAMAGEABLE layer: chops each OTHER wood tree it
-## overlaps (once), and bonks the player once if they're under the trunk.
-func _sweep_impacts() -> void:
-	var space: PhysicsDirectSpaceState3D = _trunk.get_world_3d().direct_space_state
-	if space == null:
+## Copies the proxy's rotation + position onto the visible tree node, preserving the node's own scale.
+func _apply_pose_to_node() -> void:
+	var proxy_rot: Quaternion = global_transform.basis.get_rotation_quaternion()
+	var b: Basis = Basis(proxy_rot).scaled(_node.scale)
+	_node.global_transform = Transform3D(b, global_position)
+
+
+## True once the trunk has tipped down far enough and (nearly) stopped, or the settle timeout has elapsed —
+## belt-and-braces around the solver's own sleep so a wedged trunk still finalises.
+func _has_settled() -> bool:
+	if sleeping:
+		return true
+	if _age >= SETTLE_TIMEOUT:
+		return true
+	var up_dot: float = global_transform.basis.y.normalized().dot(Vector3.UP)
+	var slow: bool = linear_velocity.length() + angular_velocity.length() < REST_SPEED
+	return up_dot <= REST_TILT_DOT and slow
+
+
+## A one-time player bonk and tree-on-tree chop, driven by the solver's contact reports as the trunk swings.
+func _on_body_entered(body: Node) -> void:
+	if _phase != Phase.TOPPLING:
 		return
-	var base: Vector3 = _trunk.global_position
-	var up: Vector3 = _trunk.global_transform.basis.y.normalized()
-	# Player bonk (continuous, one-time): distance from the player to the trunk segment.
-	if not _player_hit:
-		var player: Node = get_tree().get_first_node_in_group(&"player")
-		if player is Node3D:
-			var d: float = _dist_point_segment(player.global_position, base, base + up * _trunk_len)
-			if d <= WorldHarvest.IMPACT_RADIUS:
-				_player_hit = true
-				PlayerVitals.damage(WorldHarvest.IMPACT_DAMAGE)
-	# Tree-on-tree chop: sphere-overlap the DAMAGEABLE layer at samples along the trunk.
-	var params: PhysicsShapeQueryParameters3D = PhysicsShapeQueryParameters3D.new()
-	var sph: SphereShape3D = SphereShape3D.new()
-	sph.radius = SWEEP_RADIUS
-	params.shape = sph
-	params.collide_with_bodies = true
-	params.collide_with_areas = false
-	params.collision_mask = 1 << (WorldHarvest.DAMAGEABLE_LAYER - 1)
-	var samples: int = clampi(roundi(_trunk_len / SWEEP_SPACING), SWEEP_SAMPLES_MIN, SWEEP_SAMPLES_MAX)
-	for k in range(1, samples + 1):
-		var t: float = float(k) / float(samples)
-		params.transform = Transform3D(Basis(), base + up * (_trunk_len * t))
-		for hit: Dictionary in space.intersect_shape(params, 8):
-			_try_chop_tree(hit.get("collider"), base)
+	if body is Node3D and (body as Node3D).is_in_group(&"player"):
+		if not _player_hit:
+			_player_hit = true
+			PlayerVitals.damage(WorldHarvest.IMPACT_DAMAGE)
+		return
+	_try_chop_tree(body)
 
 
-## Chops `col` if it's another standing/felled wood tree (not this trunk, not its own cluster, not already
-## hit this fall).
-func _try_chop_tree(col: Object, base: Vector3) -> void:
-	if col == null or col == _trunk or not is_instance_valid(col):
+## Chops `col` if it's another standing/felled wood tree (not this trunk's own cluster, not already hit this
+## fall). Reached through a solver contact rather than the old manual sweep.
+func _try_chop_tree(col: Object) -> void:
+	if col == null or col == _node or not is_instance_valid(col):
 		return
 	var id: int = col.get_instance_id()
 	if _hit_trees.has(id) or not WorldHarvest.is_harvestable(col):
@@ -165,48 +203,50 @@ func _try_chop_tree(col: Object, base: Vector3) -> void:
 	if StringName(node.get_meta(SceneAssetRegistry.HARVEST_KIND_META, &"")) != SceneAssetRegistry.HARVEST_WOOD:
 		return
 	# Skip the trunk's own clustered splits / stump sitting right at its base.
+	var base: Vector3 = global_position
 	var flat: Vector2 = Vector2(node.global_position.x - base.x, node.global_position.z - base.z)
 	if flat.length() < CLUSTER_SKIP_DIST:
 		return
 	_hit_trees[id] = true
-	WorldHarvest.chop(node, FALL_TREE_CHOP, _trunk)
+	WorldHarvest.chop(node, FALL_TREE_CHOP, _node)
 
 
-## The trunk reached its rest angle: finalise the felled log and either FLOAT (over water) or seat + retire.
+## The trunk reached rest: finalise the felled log and either FLOAT (over water) or seat + retire the proxy.
 func _land() -> void:
-	_rest_q = _trunk.quaternion
-	var center: Vector3 = _trunk.global_position + _dir * (_trunk_len * 0.5)
+	_apply_pose_to_node()
+	_rest_q = _node.quaternion
+	var center: Vector3 = _node.global_position + _dir * (_trunk_len * 0.5)
 	var floats: bool = WaterSurface.has_water(WaterSurface.base_level_at(center.x, center.z))
-	WorldHarvest.finish_topple(_trunk, _dir, _trunk_len, _is_palm, not floats)
+	WorldHarvest.finish_topple(_node, _dir, _trunk_len, _is_palm, not floats)
 	if floats:
+		# Ride the water as a kinematic float (set the mode BEFORE freezing) — the node keeps copying the
+		# proxy. Its own collider stays off (it's drifting out to sea).
+		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
+		freeze = true
 		_phase = Phase.FLOATING
 	else:
+		# Grounded: re-enable the node's (now horizontal) collider so the log is solid + choppable, and retire.
+		if _node is CollisionObject3D:
+			(_node as CollisionObject3D).collision_layer = _node_layer
 		_phase = Phase.DONE
 		queue_free()
 
 
-## One float step: drift along the fall direction, ride the live (bobbing) water surface, and roll gently.
-## Settles on the ground + retires if it drifts back onto dry land.
+## One float step: drift along the fall direction, ride the live (bobbing) water surface, roll gently, and
+## drive the node onto the result. Settles on the ground + retires if it drifts back onto dry land.
 func _tick_float(delta: float) -> void:
 	_float_time += delta
-	var pos: Vector3 = _trunk.global_position + _dir * DRIFT_SPEED * delta
+	var pos: Vector3 = global_position + _dir * DRIFT_SPEED * delta
 	var lvl: float = WaterSurface.level_at(pos.x, pos.z)
 	if not WaterSurface.has_water(lvl):
-		_trunk.global_position = pos
-		WorldHarvest.seat_fallen_trunk(_trunk, _dir, _trunk_len)
+		global_position = pos
+		_apply_pose_to_node()
+		WorldHarvest.seat_fallen_trunk(_node, _dir, _trunk_len)
+		if _node is CollisionObject3D:
+			(_node as CollisionObject3D).collision_layer = _node_layer
 		_phase = Phase.DONE
 		queue_free()
 		return
-	pos.y = lerpf(pos.y, lvl - FLOAT_SUBMERGE, clampf(FLOAT_SETTLE * delta, 0.0, 1.0))
-	_trunk.global_position = pos
-	_trunk.quaternion = Quaternion(_dir, sin(_float_time * ROLL_FREQ) * ROLL_AMP) * _rest_q
-
-
-## Shortest distance from point `p` to the segment a→b, in 3D.
-static func _dist_point_segment(p: Vector3, a: Vector3, b: Vector3) -> float:
-	var ab: Vector3 = b - a
-	var len_sq: float = ab.length_squared()
-	if len_sq < 0.0001:
-		return p.distance_to(a)
-	var t: float = clampf((p - a).dot(ab) / len_sq, 0.0, 1.0)
-	return p.distance_to(a + ab * t)
+	pos.y = lvl - FLOAT_SUBMERGE
+	global_transform = Transform3D(Basis(Quaternion(_dir, sin(_float_time * ROLL_FREQ) * ROLL_AMP) * _rest_q), pos)
+	_apply_pose_to_node()
