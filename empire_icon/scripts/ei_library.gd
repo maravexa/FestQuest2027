@@ -1101,6 +1101,10 @@ const FOOD_PER_BUSH: int = 120
 const CLUSTER_MIN: int = 1
 const CLUSTER_MAX: int = 20
 
+## Yield of each LANDMARK resource ringing a FASTEST8 command center (large tree/rock/gold-ore/berry
+## bush). A deliberately huge stockpile so a spoke can fuel a whole civ-research/build test run.
+const LARGE_RESOURCE_AMOUNT: int = 55555
+
 ## Roll a single node's starting yield for a resource kind.
 static func roll_node_amount(res: int, rng: RandomNumberGenerator) -> int:
 	match res:
@@ -1190,6 +1194,23 @@ static func resource_visual(map_type: int, res: int, rng: RandomNumberGenerator)
 			return {"scene": PROP_BASE + "rock_mineral.tscn", "rock": true,
 				"mineral_color": ore["color"], "ore_name": ore["name"], "scale": rng.randf_range(1.1, 1.8)}
 
+## Visual config for one of the four OVERSIZED landmark resources that ring a FASTEST8 command center:
+## a large tree (Wood), a large boulder (Stone), a large GOLD ore vein (Metal), and a large berry
+## bush (Food). `scale_override` makes them read as giant map features regardless of their (huge) yield.
+static func large_resource_visual(res: int) -> Dictionary:
+	match res:
+		ResourceKind.WOOD:
+			return {"tree": true, "tree_scene": TERRAIN_BASE + "Tree.glb",
+				"foliage_color": Color("#2F7E3D"), "scale_override": 3.6}
+		ResourceKind.FOOD:
+			return {"scene": PROP_BASE + "bush_plain_verdant.tscn", "scale_override": 4.0}
+		ResourceKind.STONE:
+			return {"scene": PROP_BASE + "rock.tscn", "rock": true, "scale_override": 3.4}
+		_:  # METAL → a large GOLD ore landmark (always gold, unlike the random scatter ores)
+			return {"scene": PROP_BASE + "rock_mineral.tscn", "rock": true,
+				"mineral_color": Color("#E0B23A"), "ore_name": "Gold", "scale_override": 3.2}
+
+
 static func _pick(options: Array, rng: RandomNumberGenerator) -> String:
 	if options.is_empty():
 		return ""
@@ -1255,6 +1276,28 @@ static func maps() -> Array[Dictionary]:
 			"food_count": 300,
 			"stone_clusters": 16,
 			"metal_clusters": 11,
+		},
+		# Fastest Map 8 — a StarCraft-"fastest-map"-style hub-and-spoke arena: 8 spokes (4 cardinal + 4
+		# diagonal) joined to a central hub by thin land bridges, with a glowing LAVA sea in the gaps.
+		# Each spoke seats a command center ringed by four OVERSIZED landmark resources (large tree /
+		# rock / gold ore / berry bush) worth LARGE_RESOURCE_AMOUNT each, so civ research + build orders
+		# can be tested fast. Supports one faction per spoke (up to the number of S25 guilds). The light
+		# procedural scatter just dresses the land; the landmark rings are the real economy.
+		{
+			"id": &"ei_fastest_map_8",
+			"display_name": "Fastest Map 8 (Hub & Spoke)",
+			"map_type": EITerrain.MapType.FASTEST8,
+			"seed": 80808,
+			"half_size": 220.0,
+			"tree_count": 360,
+			"food_count": 60,
+			"stone_clusters": 6,
+			"metal_clusters": 6,
+			# A red, self-lit molten sea instead of blue water.
+			"water_albedo": Color(0.62, 0.10, 0.03, 0.92),
+			"water_emission": Color(0.95, 0.28, 0.05),
+			"water_emission_energy": 1.6,
+			"water_roughness": 0.55,
 		},
 	]
 

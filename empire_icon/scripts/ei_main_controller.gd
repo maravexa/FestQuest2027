@@ -26,6 +26,7 @@ var _menu: Control = null
 var _setup: Control = null
 var _faction_opt: OptionButton = null
 var _map_opt: OptionButton = null
+var _opp_opt: OptionButton = null
 var _profile_bar: ProfileBar = null
 var _mods_instance: Control = null
 var _match_instance: Control = null
@@ -135,6 +136,7 @@ func _build_setup_screen() -> void:
 
 	column.add_child(_labeled_row("Faction", _make_faction_option()))
 	column.add_child(_labeled_row("Map", _make_map_option()))
+	column.add_child(_labeled_row("Opponents", _make_opponents_option()))
 
 	var buttons := HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -189,6 +191,18 @@ func _make_map_option() -> OptionButton:
 		i += 1
 	_map_opt.selected = 0
 	return _map_opt
+
+
+## Number of AI opponents. 1 keeps the classic duel; FASTEST8 (and the ring placement on the classic
+## maps) can seat more. Capped at the S25 guild count minus the player, since each faction is a distinct
+## guild — so up to 5 rivals (6 guilds total) even though the map draws all 8 spokes.
+func _make_opponents_option() -> OptionButton:
+	_opp_opt = ThemedDropdown.make(&"empire_menu")
+	var max_opp: int = S25_GUILDS.size() - 1
+	for n: int in range(1, max_opp + 1):
+		_opp_opt.add_item("%d opponent%s" % [n, "" if n == 1 else "s"], n)
+	_opp_opt.selected = 0  # default: 1 opponent
+	return _opp_opt
 
 
 # ---------------------------------------------------------------------------
@@ -284,16 +298,22 @@ func _on_play_pressed() -> void:
 	var maps: Array = EILibrary.maps()
 	var m: Dictionary = maps[clampi(_map_opt.selected, 0, maps.size() - 1)]
 
-	# Enemy = a different S25 guild.
+	# Enemies = N distinct S25 guilds (≠ player), each with a random personality. N comes from the
+	# Opponents selector; it's clamped to how many rival guilds actually exist.
 	var enemy_pool: Array = S25_GUILDS.filter(func(g): return g != player_faction)
-	var enemy_faction: int = enemy_pool[randi() % enemy_pool.size()]
+	enemy_pool.shuffle()
+	var opponents: int = clampi(_opp_opt.get_selected_id() if _opp_opt != null else 1, 1, enemy_pool.size())
+	var enemy_factions: Array = enemy_pool.slice(0, opponents)
+	var ai_personalities: Array = []
+	for _i in range(enemy_factions.size()):
+		ai_personalities.append(randi() % 5)
 
 	var config := {
 		"map_id": m.get("id", &"ei_island_verdant"),
 		"player_faction": player_faction,
-		"enemy_faction": enemy_faction,
+		"enemy_factions": enemy_factions,
 		"hero_deck": _resolve_hero_deck(player_faction),
-		"ai_personality": randi() % 5,
+		"ai_personalities": ai_personalities,
 	}
 	_start_match(config)
 

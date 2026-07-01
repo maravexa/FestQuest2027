@@ -116,7 +116,7 @@ then builds one vertex-colored terrain mesh (single draw call) + a water plane. 
 bilinear-sample the same baked grid the mesh is built from, so units stand and the cursor picks
 exactly on the visible surface (`WorldPicker.pick_terrain` ray-marches `EIWorld.get_height_at`).
 
-Four map types ship, each a menu option:
+Five map types ship, each a menu option:
 
 | Type | Shape |
 |---|---|
@@ -124,8 +124,27 @@ Four map types ship, each a menu option:
 | **Meadows** | land almost to the edge, gentle rolling hills, thin water rim |
 | **Archipelago** | scattered islands in open water |
 | **Highlands** | large land mass with tall ridged hills |
+| **Fastest8** | **hub-and-spoke arena** — a central hub + 8 spokes (4 cardinal + 4 diagonal), each joined by a **thin land bridge** and capped by a wide command-center **pad**, with a glowing **lava sea** in the gaps |
 
-Bases are placed on land near opposite corners, **set back from the shore** so the (larger) command
+### Fastest Map 8 (the "fastest map" test arena)
+
+`EITerrain.MapType.FASTEST8` (map id `ei_fastest_map_8`, half_size 220) is a StarCraft-"fastest-map"-style
+money map for **fast civ-research / build-order testing**. Its elevation is DETERMINISTIC (not
+noise-driven): `_fastest8_land_field(x,z)` unions a hub disk, 8 thin bridges, and 8 pad disks (sized by
+the `FASTEST8_*_FRAC` constants) into a signed "landness" field that `_raw_elevation` ramps smoothly
+across the coast; everything off the silhouette drops to a deep floor rendered as **lava** — the water
+plane is recolored red + **emissive** via the per-map `water_albedo` / `water_emission` /
+`water_emission_energy` / `water_roughness` overrides on `EITerrain` (defaults keep the classic blue sea).
+
+Each of the 8 spoke pads is ringed by four **OVERSIZED landmark resources** (a large tree / boulder /
+**gold** ore vein / berry bush — one per side), each holding `EILibrary.LARGE_RESOURCE_AMOUNT` (**55,555**)
+so a spoke can bankroll a whole progression test. `EIWorld._plan_fastest8_landmarks` seeds them at EVERY
+spoke (occupied or not) so the arena is symmetric; they render at their full size via the new
+`scale_override` visual key on `EIResourceNode` (independent of the yield-derived size). A light
+procedural scatter still dresses the land.
+
+Bases are seated on the 8 spoke pads (`EITerrain.fastest8_base_positions`, spread across non-adjacent
+spokes by `EIWorld._compute_base_positions`); the classic procedural maps still place bases on land near opposite corners, **set back from the shore** so the (larger) command
 center sits fully on land instead of half on the water: `EIWorld._base_position` walks inland from the
 first coast point until the command center's whole footprint clears the coast (`_footprint_on_land`).
 Building on water is rejected; units wade on the water surface (`get_height_at` clamps to the
@@ -535,7 +554,17 @@ centred in the ring. The buttons **stretch to fill** the section (see "HUD & on-
 
 Six playable factions = the six S25 guilds (Imperial Legion, Mages Guild, Trashfighters, Bards
 College, Gourmet Guild, Shadow Legion). The player picks one in skirmish setup; `EIAIController`
-drives a rival faction (economy → army → attack loop, flavored by `AIPersonalityMode`).
+drives each rival faction (economy → army → attack loop, flavored by `AIPersonalityMode`).
+
+**Multiple opponents.** The skirmish setup carries an **Opponents** selector; `EIWorld.build_match`
+takes an **array** of enemy guilds (and aligned personalities) and seats **one AI-driven faction per
+base** — so Fastest8 can host a faction on each spoke. `_faction_states` is keyed by guild int and each
+enemy gets its own `EIAIController` (all ticked in `_process`); victory is generalized to "player wins
+when NO non-player command center remains, loses when it has none". Because each faction is a distinct
+**guild**, the count is capped at the guild total — up to **5 rivals (6 factions)** even though the
+Fastest8 arena draws all 8 spokes. `EIWorld.get_enemy_units()` / `all_enemy_factions()` expose the full
+opponent set to the match controller's hover/target picks (the single `enemy_faction` var remains the
+"primary" enemy for legacy references).
 
 ## Controls
 

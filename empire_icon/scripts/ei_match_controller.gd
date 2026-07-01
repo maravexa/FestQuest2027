@@ -166,12 +166,18 @@ func setup(cfg: Dictionary) -> void:
 	_loading_veil = EILoadingVeil.new()
 	add_child(_loading_veil)
 	await _loading_veil.fade_in()
+	# Enemies can be a list (FASTEST8 seats one faction per spoke) or the classic single guild. Prefer
+	# the "enemy_factions"/"ai_personalities" arrays when present, else fall back to the single-enemy keys.
+	var enemy_factions: Array = cfg.get("enemy_factions",
+		[int(cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION))])
+	var ai_personalities: Array = cfg.get("ai_personalities",
+		[int(cfg.get("ai_personality", Constants.AIPersonalityMode.ATTRITION))])
 	await _world.build_match(
 		map,
 		int(cfg.get("player_faction", Constants.GuildFaction.IMPERIAL_LEGION)),
-		int(cfg.get("enemy_faction", Constants.GuildFaction.SHADOW_LEGION)),
+		enemy_factions,
 		cfg.get("hero_deck", []),
-		int(cfg.get("ai_personality", Constants.AIPersonalityMode.ATTRITION)))
+		ai_personalities)
 
 	_rig.bounds_half = _world.half_size
 	# hq is the untyped EIBuilding cross-reference on EIFactionState (see `var hq = null`
@@ -660,7 +666,7 @@ func _hover_pick(camera: Camera3D, mouse_local: Vector2):
 	var best_d: float = 36.0
 	var candidates: Array = []
 	candidates.append_array(_world.get_units(_world.player_faction))
-	candidates.append_array(_world.get_units(_world.enemy_faction))
+	candidates.append_array(_world.get_enemy_units())
 	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
 	candidates.append_array(_world.nodes_near(ground, 6.0))
 	for c in candidates:
@@ -936,7 +942,7 @@ func _pick_target(camera: Camera3D, mouse_local: Vector2):
 	var best = null
 	var best_d: float = 32.0
 	var candidates: Array = []
-	candidates.append_array(_world.get_units(_world.enemy_faction))
+	candidates.append_array(_world.get_enemy_units())
 	# Friendly ships are pickable so selected land units can right-click one to board it.
 	candidates.append_array(_world.get_units_by_role(_world.player_faction, EIUnit.Role.SHIP))
 	# Only resource nodes near the cursor's ground point (cheap with 12 000+ trees).
