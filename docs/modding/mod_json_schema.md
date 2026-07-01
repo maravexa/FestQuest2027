@@ -262,6 +262,41 @@ identity — it does not add a new guild.** Not id-prefixed (keyed by the guild 
 
 ---
 
+## `arena_maps.json` — Icon Arena maps
+
+Top-level **array**. Converted by `_convert_arena_map` → `IAMapDef` → `IAMapLibrary`. Skipped if `id`
+empty. Id → `mod_<mod_id>_<id>`, appended after the built-in maps. Only loaded for a pack targeting
+`icon_arena` (but the file is read regardless of the `games` list).
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | required | |
+| `display_name` | String | `id` | |
+| `ground_size` | Array `[x,z]` | `[60,60]` | Flat ground extent in world units. |
+| `ground_color` | hex or `[r,g,b(,a)]` | dark green | |
+| `obstacles` | Array of Object | `[]` | Box cover: each `{ "pos": [x,y,z], "size": [x,y,z] }` (size = full box extent; pos defaults `(0,0,0)`, size `(1,1,1)`). |
+| `spawns` | Array of `[x,y,z]` | `[]` | Spawn points on the ground. First is the player's; the rest are dummies. |
+| `command_posts` | Array of `[x,y,z]` | `[]` | Control-mode marker positions (data only). |
+| `flags` | Array of `[x,y,z]` | `[]` | CTF-mode marker positions (data only). |
+| `default_mode` | String | `"deathmatch"` | Mode id the map defaults to (matches IAModeRegistry). |
+
+## `brawl_stages.json` — Icon Brawl stages
+
+Top-level **array**. Converted by `_convert_brawl_stage` → `IBStageDef` → `IBStageLibrary`. Skipped if
+`id` empty. Id → `mod_<mod_id>_<id>`, appended after the built-in stages.
+
+| Key | Type | Default | Notes |
+|-----|------|---------|-------|
+| `id` | String | required | |
+| `display_name` | String | `id` | |
+| `platforms` | Array of `[cx,cy,hw,hh]` | `[]` | One 4-float array per platform: `(center_x, center_y, half_width, half_height)` on the XY plane. Entries with fewer than 4 numbers are skipped. |
+| `pass_through` | Array of bool | `[]` | Parallel to `platforms`: `true` = soft (jump-through) platform, `false` = solid. Missing/short = solid. |
+| `blast_min` | Array `[x,y]` | `[-26,-16]` | Bottom-left of the KO blast boundary. |
+| `blast_max` | Array `[x,y]` | `[26,20]` | Top-right of the KO blast boundary. |
+| `respawn_center` | Array `[x,y]` | `[0,12]` | Center of the top respawn platform. |
+
+---
+
 ## `ammo.json` — overworld ammo
 
 Top-level **array**. `_convert_ammo` → `AmmoDefinition` → `AmmoRegistry`. Skipped if `id` empty. Id →

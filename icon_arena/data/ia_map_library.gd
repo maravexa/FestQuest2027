@@ -17,8 +17,9 @@ const PROVING_GROUND_ID: StringName = &"ia_m1_proving_ground"
 static var _cache: Array[IAMapDef] = []
 static var _loaded: bool = false
 
-## Mod-contributed maps (bootstrap stub), keyed by id.
-static var _mod_maps: Dictionary = {}
+## Mod-contributed maps, keyed by mod_id → Array[IAMapDef] (mirrors ShipRegistry/AmmoRegistry) so a
+## whole pack's maps can be dropped cleanly by unregister_mod(mod_id).
+static var _mod: Dictionary = {}
 
 
 ## Every arena map (authored .tres wins per id), followed by any mod-contributed maps.
@@ -26,8 +27,8 @@ static func get_maps() -> Array[IAMapDef]:
 	_ensure_loaded()
 	var out: Array[IAMapDef] = []
 	out.append_array(_cache)
-	for k: StringName in _mod_maps:
-		out.append(_mod_maps[k])
+	for mid: String in _mod:
+		out.append_array(_mod[mid])
 	return out
 
 
@@ -41,8 +42,10 @@ static func get_map_def(map_id: StringName) -> IAMapDef:
 			return def.duplicate(true) as IAMapDef
 	if map_id == PROVING_GROUND_ID:
 		return _proving_ground()
-	if _mod_maps.has(map_id):
-		return (_mod_maps[map_id] as IAMapDef).duplicate(true) as IAMapDef
+	for mid: String in _mod:
+		for def: IAMapDef in _mod[mid]:
+			if def.id == map_id:
+				return def.duplicate(true) as IAMapDef
 	return null
 
 
@@ -124,9 +127,17 @@ static func _proving_ground() -> IAMapDef:
 # Mod hook (bootstrap stub)
 # ---------------------------------------------------------------------------
 
-## Registers (or replaces) a mod-contributed arena map. Bootstrap stub — the full ModLoader pipeline
-## lands later; for now it just appends to the active map list.
-static func register_mod_map(def: IAMapDef) -> void:
+## Registers (or replaces) a mod-contributed arena map under `mod_id` (ModLoader-driven, mirrors
+## ShipRegistry.register_mod_blueprint). A re-register with the same map id within a pack replaces it.
+static func register_mod_map(def: IAMapDef, mod_id: String) -> void:
 	if def == null or def.id == &"":
 		return
-	_mod_maps[def.id] = def
+	var list: Array = _mod.get(mod_id, [])
+	list = list.filter(func(m: IAMapDef) -> bool: return m.id != def.id)
+	list.append(def)
+	_mod[mod_id] = list
+
+
+## Drops every map contributed by `mod_id` (called by ModLoader on disable/unregister).
+static func unregister_mod(mod_id: String) -> void:
+	_mod.erase(mod_id)

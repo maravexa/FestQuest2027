@@ -510,14 +510,7 @@ func _add_float_field(label_text: String, value: float, min_v: float, max_v: flo
 
 
 func _make_field_row(label_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(210, 0)
-	lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
-	row.add_child(lbl)
+	var row := FormBuilder.field_row(label_text, 210)
 	_fields_container.add_child(row)
 	return row
 

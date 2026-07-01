@@ -630,14 +630,7 @@ func _add_section(title: String) -> void:
 
 
 func _make_field_row(label_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(180, 0)
-	lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
-	row.add_child(lbl)
+	var row := FormBuilder.field_row(label_text, 180)
 	_fields.add_child(row)
 	return row
 

@@ -3,7 +3,7 @@
 ## Mirrors EILibrary / TDLevelLibrary's "code default + saved .tres" pattern: it always offers at least
 ## one code-built stage (so the bootstrap runs with no authored assets), then layers any .tres stages
 ## found under icon_brawl/data/stages/ (written by the IBStageEditor's Save-to-Core) on top. Mod stages
-## can be registered at runtime via register_mod_stage (stubbed: just appends to the in-memory list).
+## can be registered at runtime via register_mod_stage(def, mod_id) and dropped via unregister_mod(mod_id).
 ##
 ## Static-only (no autoload): callers use IBStageLibrary.stages() / get_stage(id) / stage_def_path(id).
 class_name IBStageLibrary
@@ -17,8 +17,9 @@ const STAGE_DIR: String = "res://icon_brawl/data/stages/"
 static var _cache: Array[IBStageDef] = []
 static var _built: bool = false
 ## Runtime-registered mod stages (kept across a reload so a mod's stage isn't dropped when the on-disk
-## set is rescanned). Keyed by id so a re-register replaces rather than duplicates.
-static var _mod_stages: Dictionary = {}
+## set is rescanned). Keyed by mod_id → Array[IBStageDef] (mirrors ShipRegistry/AmmoRegistry) so a whole
+## pack's stages can be dropped cleanly by unregister_mod(mod_id).
+static var _mod: Dictionary = {}
 
 
 ## Every available stage (code default first, then saved .tres, then registered mods). Never empty.
@@ -43,22 +44,31 @@ static func stage_def_path(id: StringName) -> String:
 	return STAGE_DIR + String(id) + ".tres"
 
 
-## Register (or replace) a mod-supplied stage in memory. Stub for the modding pipeline: it does not
-## persist to disk (that is the editor's Save-to-Core job) — it just makes the stage selectable this
-## session. Ignored for a null def or an empty id.
-static func register_mod_stage(def: IBStageDef) -> void:
+## Register (or replace) a mod-supplied stage in memory under `mod_id` (ModLoader-driven, mirrors
+## ShipRegistry.register_mod_blueprint). Does not persist to disk (that is the editor's Save-to-Core job)
+## — it just makes the stage selectable this session. Ignored for a null def or an empty id.
+static func register_mod_stage(def: IBStageDef, mod_id: String) -> void:
 	if def == null or def.id == &"":
 		return
-	_mod_stages[def.id] = def
+	var list: Array = _mod.get(mod_id, [])
+	list = list.filter(func(s: IBStageDef) -> bool: return s.id != def.id)
+	list.append(def)
+	_mod[mod_id] = list
 	# Fold it into the live cache immediately (replacing a same-id entry) so it shows up without a reload.
 	if not _built:
 		reload()
 		return
-	for i: int in _cache.size():
-		if _cache[i] != null and _cache[i].id == def.id:
-			_cache[i] = def
-			return
-	_cache.append(def)
+	_merge_stage(def)
+
+
+## Drops every stage contributed by `mod_id` and rebuilds the cache so the folded copies are removed too
+## (called by ModLoader on disable/unregister).
+static func unregister_mod(mod_id: String) -> void:
+	if not _mod.has(mod_id):
+		return
+	_mod.erase(mod_id)
+	if _built:
+		reload()
 
 
 ## Rebuild the stage list from the code default + every .tres under STAGE_DIR + the registered mods.
@@ -68,8 +78,9 @@ static func reload() -> void:
 	_cache = []
 	_cache.append(_build_default_stage())
 	_scan_disk_stages()
-	for id: StringName in _mod_stages:
-		_merge_stage(_mod_stages[id])
+	for mid: String in _mod:
+		for def: IBStageDef in _mod[mid]:
+			_merge_stage(def)
 
 
 ## Scan STAGE_DIR for saved stage resources, merging each (by id) over the code default.
