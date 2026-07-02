@@ -271,18 +271,9 @@ func _get_default_texture(card_id: StringName) -> Texture2D:
 			_texture_cache[card_id] = mod_texture
 			return mod_texture
 
-	for season_folder: String in ["s25", "s26", "s27"]:
-		var filename: String = str(card_id).trim_prefix(season_folder + "_")
-		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + filename + ".png"
-		if ResourceLoader.exists(path):
-			var texture: Texture2D = load(path) as Texture2D
-			if texture:
-				_texture_cache[card_id] = texture
-				return texture
-
-	var flat_path: String = CARD_ART_BASE_PATH + str(card_id) + ".png"
-	if ResourceLoader.exists(flat_path):
-		var texture: Texture2D = load(flat_path) as Texture2D
+	var art_path: String = _default_texture_path(card_id)
+	if art_path != "":
+		var texture: Texture2D = load(art_path) as Texture2D
 		if texture:
 			_texture_cache[card_id] = texture
 			return texture
@@ -292,6 +283,20 @@ func _get_default_texture(card_id: StringName) -> Texture2D:
 	_texture_cache[card_id] = null
 	push_warning("CardDatabase: card art not found for: %s" % card_id)
 	return null
+
+## The on-disk res:// path of a card's base art, or "" when no image exists. Searches the
+## season subfolders in order, then the flat base folder — the convention the sync and async
+## texture getters both resolve through.
+func _default_texture_path(card_id: StringName) -> String:
+	for season_folder: String in ["s25", "s26", "s27"]:
+		var filename: String = str(card_id).trim_prefix(season_folder + "_")
+		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + filename + ".png"
+		if ResourceLoader.exists(path):
+			return path
+	var flat_path: String = CARD_ART_BASE_PATH + str(card_id) + ".png"
+	if ResourceLoader.exists(flat_path):
+		return flat_path
+	return ""
 
 ## Loads the themed variant image for a card, or null when none exists on disk (no fallback, no
 ## warning — callers decide how to fall back). Not cached here; get_card_texture owns the cache.
@@ -357,6 +362,67 @@ func get_active_card_texture(card_id: StringName) -> Texture2D:
 	if mgr != null and mgr.has_method("get_active_theme"):
 		theme = mgr.get_active_theme(card_id)
 	return get_card_texture(card_id, theme)
+
+## Async counterpart of get_card_texture, for UI floods (card grids, browsers): a cached
+## texture — or a cached miss — invokes `apply` immediately; otherwise the image loads on the
+## ResourceLoader's background thread and `apply` runs with the result when it lands. `apply`
+## receives the resolved Texture2D or null (callers keep their guild-color fallback).
+## Resolution order and cache keys match the sync getter exactly, so the two can be mixed —
+## whichever resolves a card first primes the shared cache for the other.
+func get_card_texture_async(card_id: StringName, apply: Callable, theme: StringName = DEFAULT_ART_THEME) -> void:
+	var cache_key: StringName = card_id
+	if theme != &"" and theme != DEFAULT_ART_THEME:
+		cache_key = StringName("%s|%s" % [theme, card_id])
+	if cache_key in _texture_cache:
+		apply.call(_texture_cache[cache_key])
+		return
+	# Mod textures are already in memory — resolve them synchronously, like the sync getter.
+	if theme == &"" or theme == DEFAULT_ART_THEME:
+		var mod_loader: Node = get_node_or_null("/root/ModLoader")
+		if mod_loader and mod_loader.has_method("get_mod_texture"):
+			var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
+			if mod_texture:
+				_texture_cache[card_id] = mod_texture
+				apply.call(mod_texture)
+				return
+	_load_texture_async(card_id, theme, cache_key, apply)
+
+## Async variant-theme resolution point, mirroring get_active_card_texture.
+func get_active_card_texture_async(card_id: StringName, apply: Callable) -> void:
+	var theme: StringName = DEFAULT_ART_THEME
+	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
+	if mgr != null and mgr.has_method("get_active_theme"):
+		theme = mgr.get_active_theme(card_id)
+	get_card_texture_async(card_id, apply, theme)
+
+## The background half of get_card_texture_async: resolves the on-disk path (themed art falls
+## back to the base art, matching the sync getter), loads it off the main thread, fills the
+## shared cache, and delivers. Coroutine — fire-and-forget from get_card_texture_async.
+func _load_texture_async(card_id: StringName, theme: StringName, cache_key: StringName, apply: Callable) -> void:
+	var path: String
+	if theme == &"" or theme == DEFAULT_ART_THEME:
+		path = _default_texture_path(card_id)
+		if path == "":
+			_texture_cache[cache_key] = null
+			push_warning("CardDatabase: card art not found for: %s" % card_id)
+			apply.call(null)
+			return
+	else:
+		path = _theme_texture_path(card_id, theme)
+		if path == "":
+			# Themed art missing → fall back to the base art so the card never renders blank.
+			path = _default_texture_path(card_id)
+		if path == "":
+			_texture_cache[cache_key] = null
+			apply.call(null)
+			return
+	var texture: Texture2D = await ThreadedLoads.load_async(get_tree(), path, "Texture2D") as Texture2D
+	# A concurrent request (sync or async) may have filled the cache first — first write wins,
+	# so every caller applies the same instance.
+	if cache_key not in _texture_cache:
+		_texture_cache[cache_key] = texture
+	if apply.is_valid():
+		apply.call(_texture_cache[cache_key])
 
 ## Preloads all card textures into cache. Blocking variant — used by tests/tools.
 ## At runtime the autoload calls _preload_textures_async() instead so startup

@@ -74,19 +74,32 @@ func _scene_path_for(map_id: StringName) -> String:
 
 
 ## Swaps to map_id, seating the player at spawn_name (or the map's default spawn). Safe to
-## call from gameplay. No-ops with a warning on a bad id or misconfiguration.
+## call from gameplay. No-ops with a warning on a bad id or misconfiguration. The scene load
+## here is SYNCHRONOUS (it blocks the calling frame) — this is the raw swap for callers that
+## sequence their own readiness (the save loader, headless tests). Player-facing transitions
+## go through transition_to(), which loads the scene on the ResourceLoader's background
+## thread so the veil's spinner keeps animating.
 func load_map(map_id: StringName, spawn_name: StringName = &"") -> void:
 	var scene_path: String = _scene_path_for(map_id)
 	if scene_path.is_empty():
 		push_warning("MapRouter: unknown map_id '%s'" % map_id)
 		return
-	var container: Node = get_node_or_null(map_container_path)
-	if container == null:
-		push_warning("MapRouter: map_container_path is unset or invalid")
-		return
 	var scene: PackedScene = load(scene_path) as PackedScene
 	if scene == null:
 		push_warning("MapRouter: could not load scene for '%s'" % map_id)
+		return
+	_swap_map(scene, map_id, spawn_name)
+
+
+## The swap itself: tears down the current map, instances `scene` under the container,
+## reseats the player, and fans the map-changed refresh out to the shell. Shared by the
+## synchronous load_map() and the veiled transition_to() (which background-loads `scene`
+## first). Main-thread by nature — instantiate/add_child run the new map's _enter_tree
+## and _ready synchronously below.
+func _swap_map(scene: PackedScene, map_id: StringName, spawn_name: StringName) -> void:
+	var container: Node = get_node_or_null(map_container_path)
+	if container == null:
+		push_warning("MapRouter: map_container_path is unset or invalid")
 		return
 
 	map_load_started.emit(map_id)
@@ -142,19 +155,43 @@ func transition_to(map_id: StringName, spawn_name: StringName = &"", freeze_play
 		return
 	_transitioning = true
 
+	var scene_path: String = _scene_path_for(map_id)
+	if scene_path.is_empty():
+		push_warning("MapRouter: unknown map_id '%s'" % map_id)
+		_transitioning = false
+		return
+
 	var ctx: MapContext = MapContext.instance
 	var player: CharacterBody3D = ctx.player if ctx else null
 	var froze: bool = freeze_player and player != null and player.has_method("set_input_enabled")
 	if froze:
 		player.set_input_enabled(false)
 
+	# Kick the scene load onto the ResourceLoader's background thread BEFORE the fade, so the
+	# disk read + import overlaps the fade frames instead of following them.
+	var requested: bool = ThreadedLoads.request(scene_path, "PackedScene")
+
 	# 1) Fade to opaque black (the spinner animates over these frames).
 	await veil.fade_in()
 
-	# 2) Swap the map subtree behind the opaque veil. The heavy world build no longer happens here —
+	# 2) Finish the background scene load (the spinner keeps animating over the poll frames).
+	# The old synchronous load() here froze the spinner for the whole read; only the
+	# instantiate/add_child swap below remains on the main thread, behind the opaque veil.
+	var scene: PackedScene = null
+	if requested:
+		scene = await ThreadedLoads.await_result(get_tree(), scene_path) as PackedScene
+	if scene == null:
+		push_warning("MapRouter: could not load scene for '%s'" % map_id)
+		if froze and is_instance_valid(player):
+			player.set_input_enabled(true)
+		await veil.fade_out()
+		_transitioning = false
+		return
+
+	# Swap the map subtree behind the opaque veil. The heavy world build no longer happens here —
 	# it streams in off the main thread during step 3 (the infinite map's spawn ring on the STREAMING
 	# lane; a finite map's WorldBuilder pass deferred + spread across frames).
-	load_map(map_id, spawn_name)
+	_swap_map(scene, map_id, spawn_name)
 
 	# 3) Wait until the new map is ready to show (its world streams in off the main thread, so the
 	# veil's spinner keeps animating throughout this wait).
@@ -193,6 +230,13 @@ func await_map_ready() -> void:
 ## each call (the swap already removed the old map, so these are the new map's, or null for a map
 ## kind that lacks one — which then passes). No awaits here, so the nodes can't be freed mid-check.
 func _is_world_showable() -> bool:
+	# The ground itself: a finite map's TerrainGenerator now builds off the main thread, and a
+	# restored sculpt/paint layout can queue one more surface cook right after the initial
+	# build — hold the veil until the drawn mesh matches the edit state. Streamed maps' chunk
+	# terrain isn't a TerrainGenerator (the cast nulls out) and reports through ChunkManager.
+	var tg: TerrainGenerator = get_tree().get_first_node_in_group(&"terrain") as TerrainGenerator
+	if tg != null and not tg.is_surface_current():
+		return false
 	var wb: WorldBuilder = get_tree().get_first_node_in_group(&"world_builder") as WorldBuilder
 	if wb != null and not wb.is_world_built():
 		return false

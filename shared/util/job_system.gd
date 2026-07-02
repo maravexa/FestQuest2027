@@ -4,13 +4,23 @@
 ## spent deliberately:
 ##
 ##   Main thread  — overworld scene tree, physics, current-chunk finalization (never here).
-##   STREAMING    — chunk generation / prefetch during exploration (≈2 workers on a quad-core).
+##   STREAMING    — chunk generation / prefetch, terrain cooks, bakes, thumbnail/art decodes.
 ##   MINIGAME     — the active minigame's heavy CPU (Icons TCG AI scoring), 1 reserved worker.
 ##
 ## Godot's main thread can't be split across cores, and only one minigame runs at a time WITH
 ## the overworld paused (GameLayerMgr disables the parent's process), so the two lanes are
 ## naturally time-exclusive with the main thread's two modes (exploring vs. in a minigame).
 ## "Reserve a core" therefore means a dedicated worker lane for pure-CPU work, not CPU affinity.
+##
+## Sizing: the STREAMING pool follows the Worker Threads video setting (Auto / 4 / 8 / 16 / 32;
+## see VideoSettings.worker_threads) and resizes LIVE via set_streaming_workers(). Honest note
+## on diminishing returns: streaming jobs are chunk/tile-granular, so extra workers beyond the
+## pending-job count idle. 16–32 genuinely helps the initial preload ring (dozens of chunk
+## computes in flight), fast-travel re-rings, and bulk thumbnail/art decode floods — it cannot
+## speed up the single terrain cook, and past ~8–16 workers the main-thread finalize (node
+## creation from results, budgeted in pump) becomes the bottleneck during steady streaming,
+## which is why the Auto tier caps at 16 and 32 stays an explicit opt-in. MINIGAME stays at 1
+## worker: match AI is a serial decision pipeline — one plan at a time, more workers is waste.
 ##
 ## Contract: a submitted `compute` Callable MUST be pure — it runs on a worker thread and may
 ## NOT touch the scene tree, add/free nodes, or emit signals. Its return value is handed back to
@@ -22,7 +32,11 @@ enum Lane { STREAMING, MINIGAME }
 
 ## Per-frame wall-clock budget for invoking completed jobs' on_done callbacks (per lane), so a
 ## backlog (e.g. fast travel queuing many chunks) is worked off over a few frames without a hitch.
+## This is the 4-worker base; pump() widens it gently with the streaming worker count (more
+## workers finish results faster, so the drain window grows to keep the backlog from piling up)
+## up to FINALIZE_BUDGET_CAP_MS — capped hard, because this is main-thread time.
 const FINALIZE_BUDGET_MS: float = 4.0
+const FINALIZE_BUDGET_CAP_MS: float = 8.0
 
 # Job dict:    {compute: Callable, on_done: Callable, sort_key: float}
 # Result dict: {on_done: Callable, result: Variant, sort_key: float}
@@ -45,9 +59,15 @@ var _stream_active: int = 0
 ## jobs while this is true; otherwise the minigame worker simply idles.
 var _minigame_active: bool = false
 
-## Worker counts, derived from the CPU at startup (exposed for diagnostics / the Performance panel).
+## Worker counts, derived from the Worker Threads setting (exposed for diagnostics / the
+## Performance panel). streaming_workers is the TARGET live count; during a shrink a retiring
+## worker may briefly still be running (see set_streaming_workers).
 var streaming_workers: int = 0
 var minigame_workers: int = 0
+
+## Streaming workers asked to retire (cooperative shrink): each woken worker consumes one
+## token — instead of a job — and exits its loop. Guarded by _mutex.
+var _retire_streaming: int = 0
 
 
 func _ready() -> void:
@@ -55,9 +75,10 @@ func _ready() -> void:
 	# minigame lane's results still need delivering).
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	var cores: int = OS.get_processor_count()
-	var available: int = maxi(cores - 1, 1)        # leave the main thread a core
+	# JobSystem registers FIRST, so VideoSettings doesn't exist yet — start from the CPU
+	# heuristic, then adopt (and follow) the Worker Threads setting one frame later.
 	minigame_workers = 1
-	streaming_workers = maxi(available - 1, 1)
+	streaming_workers = maxi(cores - 2, 1)
 	if cores < 4:
 		push_warning("JobSystem: %d CPU core(s) detected; FestQuest 2027 targets a 4-core minimum. Running a degraded layout (streaming=%d, minigame=%d, oversubscribed)." % [cores, streaming_workers, minigame_workers])
 	for _i in range(streaming_workers):
@@ -68,15 +89,83 @@ func _ready() -> void:
 		var t: Thread = Thread.new()
 		t.start(_worker_loop.bind(int(Lane.MINIGAME)))
 		_workers.append(t)
+	_adopt_worker_setting.call_deferred()
 
 
-## Stops every worker cleanly on shutdown. Posts each lane's semaphore enough times to wake all
-## of its workers out of their wait, then joins them.
+## Adopts the Worker Threads video setting once VideoSettings (registered after this autoload)
+## exists, and follows every later change live. Loosely coupled via /root lookup so this shared
+## bootstrap autoload keeps working in harnesses without the settings autoload.
+func _adopt_worker_setting() -> void:
+	var vs: Node = get_node_or_null("/root/VideoSettings")
+	if vs == null or not vs.has_method("worker_threads"):
+		return
+	vs.connect("changed", _on_video_setting_changed)
+	set_streaming_workers(int(vs.call("worker_threads")))
+
+
+func _on_video_setting_changed(key: StringName) -> void:
+	if key != &"worker_threads" and key != &"":
+		return
+	var vs: Node = get_node_or_null("/root/VideoSettings")
+	if vs != null and vs.has_method("worker_threads"):
+		set_streaming_workers(int(vs.call("worker_threads")))
+
+
+## Live-resizes the STREAMING pool to `target` workers (the Worker Threads setting). Growth
+## spawns threads immediately. Shrinking is cooperative: retire tokens are queued and the
+## semaphore posted once per token; each woken worker consumes a token INSTEAD of a job and
+## exits its loop — in-flight computes always finish, and a wake meant for a queued job is
+## never lost (semaphore counts are per-post, so the job's own post still wakes another
+## worker). Retired Thread objects stay parked in _workers until reaped here or joined at
+## shutdown — joining a finished thread returns immediately.
+func set_streaming_workers(target: int) -> void:
+	target = clampi(target, 1, 64)
+	if target == streaming_workers:
+		return
+	_reap_finished_workers()
+	var delta: int = target - streaming_workers
+	if delta > 0:
+		# Reclaim un-consumed retire tokens from a recent shrink first: each token is a live
+		# worker already subtracted from the bookkeeping, so cancelling one equals spawning a
+		# worker — without the thread churn, and without a fresh worker racing to consume a
+		# stale token and exiting immediately. (The shrink's semaphore posts remain counted;
+		# a worker woken by one finds no token and no job and just waits again — harmless.)
+		_mutex.lock()
+		var reclaimed: int = mini(_retire_streaming, delta)
+		_retire_streaming -= reclaimed
+		_mutex.unlock()
+		delta -= reclaimed
+		for _i in range(delta):
+			var t: Thread = Thread.new()
+			t.start(_worker_loop.bind(int(Lane.STREAMING)))
+			_workers.append(t)
+	else:
+		_mutex.lock()
+		_retire_streaming += -delta
+		_mutex.unlock()
+		for _i in range(-delta):
+			_sem_stream.post()
+	streaming_workers = target
+
+
+## Joins worker threads whose loop has already exited (retired by a shrink) and drops them
+## from the roster. wait_to_finish on a finished thread returns immediately.
+func _reap_finished_workers() -> void:
+	var live: Array[Thread] = []
+	for t: Thread in _workers:
+		if t.is_started() and not t.is_alive():
+			t.wait_to_finish()
+		else:
+			live.append(t)
+	_workers = live
+
+
+## Stops every worker cleanly on shutdown. Posts each lane's semaphore enough times to wake
+## every thread ever started (live or retiring — extra posts are harmless), then joins them.
 func _exit_tree() -> void:
 	_exit = true
-	for _i in range(streaming_workers + 1):
+	for _i in range(_workers.size() + 1):
 		_sem_stream.post()
-	for _i in range(minigame_workers + 1):
 		_sem_mini.post()
 	for t: Thread in _workers:
 		if t.is_started():
@@ -160,6 +249,12 @@ func _worker_loop(lane: int) -> void:
 		if _exit:
 			return
 		_mutex.lock()
+		# A shrink queued retire tokens: consume one instead of a job and exit this loop.
+		# The thread object is reaped by set_streaming_workers / joined at shutdown.
+		if lane == int(Lane.STREAMING) and _retire_streaming > 0:
+			_retire_streaming -= 1
+			_mutex.unlock()
+			return
 		var pending: Array[Dictionary] = _stream_pending if lane == int(Lane.STREAMING) else _mini_pending
 		var has: bool = not pending.is_empty()
 		var job: Dictionary = pending.pop_front() if has else {}
@@ -185,9 +280,14 @@ func _process(_delta: float) -> void:
 	pump()
 
 
-## Delivers completed jobs to their on_done callbacks, nearest-first, within FINALIZE_BUDGET_MS
-## per lane. Leftovers stay queued for the next frame. Called every frame from _process.
-func pump(budget_ms: float = FINALIZE_BUDGET_MS) -> void:
+## Delivers completed jobs to their on_done callbacks, nearest-first, within a per-lane
+## wall-clock budget. Leftovers stay queued for the next frame. Called every frame from
+## _process. The default budget widens with the streaming worker count (4 ms at ≤4 workers
+## → 8 ms at 32) so a bigger pool's results don't back up behind a fixed drain window; pass
+## an explicit budget_ms to override.
+func pump(budget_ms: float = -1.0) -> void:
+	if budget_ms <= 0.0:
+		budget_ms = minf(FINALIZE_BUDGET_MS + maxf(float(streaming_workers - 4), 0.0) / 7.0, FINALIZE_BUDGET_CAP_MS)
 	_drain(int(Lane.STREAMING), budget_ms)
 	_drain(int(Lane.MINIGAME), budget_ms)
 

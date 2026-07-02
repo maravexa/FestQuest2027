@@ -167,10 +167,12 @@ func _ready() -> void:
 	# The main-thread population fan-out shares this manager's scene cache via the _load_scene Callable.
 	_populator = ChunkPopulator.new(seed_value, _load_scene)
 	VideoSettings.changed.connect(_on_video_setting_changed)
-	# Warm the BiomeMap noise/roster cache on the main thread BEFORE any streaming worker reads it —
-	# from here the workers only ever read the warm cache. (ChunkScatter's lazy patch-noise cache is
-	# Mutex-guarded, so the concurrent workers warm it safely without a synchronous prewarm here.)
-	BiomeMap.prewarm(seed_value)
+	# Warm the BiomeMap noise/roster cache OFF the main thread, as the streaming lane's first job
+	# (sort_key -1.0 beats every chunk's distance key). BiomeMap._ensure is double-checked-mutex
+	# guarded, so a chunk compute that lands on another worker before the warm finishes simply
+	# blocks on the mutex ON ITS WORKER and then reads the warm cache — the main thread never
+	# pays the prewarm. (ChunkScatter's lazy patch-noise cache is Mutex-guarded the same way.)
+	JobSystem.submit_streaming(BiomeMap.prewarm.bind(seed_value), func(_result: Variant) -> void: pass, -1.0)
 	# Radius is the player's Chunk Preload setting, capped to the render distance.
 	var radius: int = mini(_preload_radius(), _load_radius())
 	# Queue the WHOLE preload ring — the spawn chunk included — onto JobSystem's STREAMING lane,

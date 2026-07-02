@@ -42,6 +42,9 @@ var _filtered: Array[Dictionary] = []
 var _category_filter: String = ""       # "" = all
 var _search_text: String = ""
 var _current_path: String = ""
+## Bumped per selection; an in-flight background model load from a superseded selection sees
+## the newer value on resume and discards itself.
+var _select_generation: int = 0
 
 # Chrome.
 var _list: ItemList
@@ -380,9 +383,17 @@ func _select_model(index: int) -> void:
 	_current_path = String(entry["path"])
 	_clear_model()
 
+	# Background-load the GLB so flicking down the list never stalls the frame on a heavy
+	# model. The generation guard discards this load if a newer selection (or a rebuild)
+	# superseded it while the file was still reading.
+	_select_generation += 1
+	var generation: int = _select_generation
 	var packed: PackedScene = null
 	if ResourceLoader.exists(_current_path):
-		packed = load(_current_path) as PackedScene
+		_detail_text.text = "[b]%s[/b]\n[color=#888]%s[/color]\n\n[color=#888]Loading…[/color]" % [_bb(String(entry["name"])), _bb(_current_path)]
+		packed = await ThreadedLoads.load_async(get_tree(), _current_path, "PackedScene") as PackedScene
+		if not is_inside_tree() or generation != _select_generation:
+			return
 	var model: Node3D = null
 	if packed != null:
 		model = packed.instantiate() as Node3D

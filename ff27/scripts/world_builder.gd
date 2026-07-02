@@ -192,6 +192,14 @@ func _build_world() -> void:
 	# cleanly instead of building into a freed tree.
 	if not is_inside_tree():
 		return
+	# The terrain now builds off the main thread (TerrainComputeJob): every builder below
+	# seats content through _terrain.get_height_at and the scatter reads its vegetation/path
+	# masks, so wait for the real ground before spawning anything. If a map swap frees the
+	# terrain mid-wait the signal never fires and this coroutine is dropped with the subtree.
+	if _terrain != null and not _terrain.is_terrain_built():
+		await _terrain.terrain_built
+		if not is_inside_tree():
+			return
 	# The authored content below hardcodes festival coordinates and rosters, so only the
 	# &"full" profile builds it. Mushrooms derive from the active MapDefinition, so the
 	# &"scatter" profile keeps them — placed in the same build-order slot (before the
