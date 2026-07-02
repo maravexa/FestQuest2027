@@ -595,15 +595,18 @@ func apply_vegetation_mask(mask: PackedFloat32Array, resolution: int) -> void:
 	_rebuild_veg_overlay()
 
 ## Shows or hides the vegetation mask overlay (the build-mode Vegetation painter toggles it).
-## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface.
+## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface — the overlay
+## mesh is built lazily, so this on-show rebuild is where a fresh overlay first gets geometry.
 func set_vegetation_overlay_visible(visible_state: bool) -> void:
 	if _veg_overlay == null:
 		return
+	_veg_overlay.visible = visible_state
 	if visible_state:
 		_rebuild_veg_overlay()
-	_veg_overlay.visible = visible_state
 
 ## Builds the (initially hidden) vegetation overlay mesh instance and its translucent material.
+## The mesh itself is NOT built here: a full-resolution overlay pass is expensive and only matters
+## once the painter shows the overlay, so geometry waits for the on-show rebuild.
 func _build_veg_overlay() -> void:
 	_veg_overlay_material = StandardMaterial3D.new()
 	_veg_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -616,13 +619,14 @@ func _build_veg_overlay() -> void:
 	_veg_overlay.material_override = _veg_overlay_material
 	_veg_overlay.visible = false
 	add_child(_veg_overlay)
-	_rebuild_veg_overlay()
 
 ## Rebuilds the overlay mesh from the current mask: it mirrors the deformed terrain surface a
 ## little above it, tinting each vertex green with alpha = mask so the painted vegetation zone
-## reads clearly (and fully transparent where the mask is zero).
+## reads clearly (and fully transparent where the mask is zero). A hidden overlay skips the
+## rebuild outright — the on-show rebuild in set_vegetation_overlay_visible covers any edits
+## (mask paints, density changes) made while it was hidden.
 func _rebuild_veg_overlay() -> void:
-	if _veg_overlay == null or _base_positions.is_empty():
+	if _veg_overlay == null or not _veg_overlay.visible or _base_positions.is_empty():
 		return
 	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
@@ -726,15 +730,17 @@ func apply_path_mask(mask: PackedFloat32Array, resolution: int) -> void:
 	_rebuild_path_overlay()
 
 ## Shows or hides the path mask overlay (the build-mode Path painter toggles it). Rebuilds it on
-## show so it hugs the current (possibly sculpted) terrain surface.
+## show so it hugs the current (possibly sculpted) terrain surface — the overlay mesh is built
+## lazily, so this on-show rebuild is where a fresh overlay first gets geometry.
 func set_path_overlay_visible(visible_state: bool) -> void:
 	if _path_overlay == null:
 		return
+	_path_overlay.visible = visible_state
 	if visible_state:
 		_rebuild_path_overlay()
-	_path_overlay.visible = visible_state
 
 ## Builds the (initially hidden) path overlay mesh instance and its translucent material.
+## Geometry waits for the on-show rebuild, mirroring the vegetation overlay.
 func _build_path_overlay() -> void:
 	_path_overlay_material = StandardMaterial3D.new()
 	_path_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -747,14 +753,14 @@ func _build_path_overlay() -> void:
 	_path_overlay.material_override = _path_overlay_material
 	_path_overlay.visible = false
 	add_child(_path_overlay)
-	_rebuild_path_overlay()
 
 ## Rebuilds the overlay mesh from the current mask: it mirrors the deformed terrain surface a little
 ## above it, tinting each vertex tan with alpha = mask so the painted path zone reads clearly (and
 ## fully transparent where the mask is zero). Sits a touch higher than the vegetation overlay so the
-## two don't z-fight when both happen to be visible.
+## two don't z-fight when both happen to be visible. A hidden overlay skips the rebuild — the
+## on-show rebuild covers any edits made while it was hidden.
 func _rebuild_path_overlay() -> void:
-	if _path_overlay == null or _base_positions.is_empty():
+	if _path_overlay == null or not _path_overlay.visible or _base_positions.is_empty():
 		return
 	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
@@ -841,15 +847,17 @@ func apply_territory_mask(mask: PackedInt32Array, resolution: int) -> void:
 	_rebuild_territory_overlay()
 
 ## Shows or hides the territory overlay (the build-mode Zone painter toggles it).
-## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface.
+## Rebuilds it on show so it hugs the current (possibly sculpted) terrain surface — the overlay
+## mesh is built lazily, so this on-show rebuild is where a fresh overlay first gets geometry.
 func set_territory_overlay_visible(visible_state: bool) -> void:
 	if _territory_overlay == null:
 		return
+	_territory_overlay.visible = visible_state
 	if visible_state:
 		_rebuild_territory_overlay()
-	_territory_overlay.visible = visible_state
 
 ## Builds the (initially hidden) territory overlay mesh instance and its material.
+## Geometry waits for the on-show rebuild, mirroring the vegetation overlay.
 func _build_territory_overlay() -> void:
 	_territory_overlay_material = StandardMaterial3D.new()
 	_territory_overlay_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -862,13 +870,13 @@ func _build_territory_overlay() -> void:
 	_territory_overlay.material_override = _territory_overlay_material
 	_territory_overlay.visible = false
 	add_child(_territory_overlay)
-	_rebuild_territory_overlay()
 
 ## Rebuilds the overlay mesh from the current mask: painted vertices wear their
 ## territory's colour, inherited (-1) vertices are fully transparent. Sits a touch above
-## the path overlay (+0.4 vs +0.35) so the three overlays never z-fight.
+## the path overlay (+0.4 vs +0.35) so the three overlays never z-fight. A hidden overlay
+## skips the rebuild — the on-show rebuild covers any edits made while it was hidden.
 func _rebuild_territory_overlay() -> void:
-	if _territory_overlay == null or _base_positions.is_empty():
+	if _territory_overlay == null or not _territory_overlay.visible or _base_positions.is_empty():
 		return
 	var verts_per_side: int = _resolution + 1
 	var st := SurfaceTool.new()
