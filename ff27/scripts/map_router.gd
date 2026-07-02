@@ -230,6 +230,13 @@ func await_map_ready() -> void:
 ## each call (the swap already removed the old map, so these are the new map's, or null for a map
 ## kind that lacks one — which then passes). No awaits here, so the nodes can't be freed mid-check.
 func _is_world_showable() -> bool:
+	# The ground itself: a finite map's TerrainGenerator now builds off the main thread, and a
+	# restored sculpt/paint layout can queue one more surface cook right after the initial
+	# build — hold the veil until the drawn mesh matches the edit state. Streamed maps' chunk
+	# terrain isn't a TerrainGenerator (the cast nulls out) and reports through ChunkManager.
+	var tg: TerrainGenerator = get_tree().get_first_node_in_group(&"terrain") as TerrainGenerator
+	if tg != null and not tg.is_surface_current():
+		return false
 	var wb: WorldBuilder = get_tree().get_first_node_in_group(&"world_builder") as WorldBuilder
 	if wb != null and not wb.is_world_built():
 		return false

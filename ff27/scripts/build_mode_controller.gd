@@ -3142,6 +3142,18 @@ func _next_structure_id() -> StringName:
 ## to its generated baseline (ProceduralMapRegistry) — saved layouts are complete
 ## snapshots, so the first "Save to Core" fully supersedes regeneration.
 func _restore_layout() -> void:
+	# The terrain builds asynchronously behind the loading veil (TerrainComputeJob). Saved
+	# terrain edits and anchored placements both need the real ground — apply_* validate
+	# against the live grid, _anchor_to_ground reads get_height_at — so wait for it. The
+	# surface re-cook the restored sculpt/paint triggers runs off-thread too; the veil holds
+	# through it via TerrainGenerator.is_surface_current(). If a map swap frees the awaited
+	# terrain the signal never fires and this coroutine is dropped; _on_map_changed starts a
+	# fresh restore for the new map (the stale-terrain check below covers the same race).
+	var terrain: TerrainGenerator = _terrain
+	if terrain != null and not terrain.is_terrain_built():
+		await terrain.terrain_built
+		if _terrain != terrain:
+			return
 	var restored: bool = false
 	if _is_editor():
 		restored = _restore_from_resource()

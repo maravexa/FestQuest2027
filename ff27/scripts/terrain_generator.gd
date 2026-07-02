@@ -115,14 +115,86 @@ var _territory_overlay_material: StandardMaterial3D = null
 ## deep edge). Every other finite map leaves this true and stays enclosed.
 @export var enclose_world: bool = true
 
+## Async build state. The heavy build — the (res+1)² base arrays, the surface mesh, and the
+## trimesh collision cook — runs on JobSystem's STREAMING lane as a pure TerrainComputeJob
+## snapshot, so a map load never freezes the loading veil's spinner. terrain_built fires (and
+## _terrain_built flips) once the initial build lands and every height/mask query is valid;
+## WorldBuilder and the build-layout restore await it. Post-build surface cooks (sculpt,
+## paint, restored layouts) also run off-thread and COALESCE: edits during an in-flight cook
+## set _surface_dirty and one follow-up cook picks them all up. get_height_at reads the
+## arrays directly, so gameplay stays exact while the drawn mesh trails an edit by one job.
+signal terrain_built
+var _terrain_built: bool = false
+var _surface_dirty: bool = false
+var _surface_job_inflight: bool = false
+## Resident main-thread snapshot the _sample_elevation/_sample_color delegates read — the
+## same class the off-thread build runs, so the two can never drift apart.
+var _sampler: TerrainComputeJob = null
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
 	_build_zone_grids()
-	_generate_terrain()
+	_resolution = TerrainGenerator.current_resolution()
+	_sampler = _make_compute_job()
+	_create_terrain_nodes()
 	_add_boundary_walls()
 	# Live re-tessellation when the player changes the Terrain Density video setting.
 	VideoSettings.changed.connect(_on_video_setting_changed)
+	# The expensive build runs off the main thread so the loading veil's spinner keeps
+	# animating. MapRouter holds the veil on is_surface_current(); WorldBuilder and the
+	# build-layout restore await terrain_built before reading heights or masks. The compute
+	# is a self-contained snapshot, so no _exit_tree cancel is needed — JobSystem skips the
+	# callback if a map swap frees this node mid-compute.
+	JobSystem.submit_streaming(_make_compute_job().compute_full, _on_terrain_computed, -1.0)
+
+## True once the initial async build has landed — heights, masks, and the editable layers are
+## all valid from this point on. Consumers that need the real ground (WorldBuilder's content
+## seating, the build-layout restore) gate on this or await terrain_built.
+func is_terrain_built() -> bool:
+	return _terrain_built
+
+## True when the drawn mesh + collision match the current edit state — built, no cook in
+## flight, nothing dirty. MapRouter holds the loading veil on this so a map never reveals
+## with its terrain mid-cook (e.g. a saved sculpt restored right after the initial build).
+func is_surface_current() -> bool:
+	return _terrain_built and not _surface_job_inflight and not _surface_dirty
+
+## Snapshots everything the pure compute reads — the interpolation grids and the per-cell
+## layout data behind ZoneData's MapContext-backed accessors — on the main thread. The
+## snapshot is what makes the job thread-safe: the worker never touches this node, ZoneData's
+## active-map accessors, or any autoload.
+func _make_compute_job() -> TerrainComputeJob:
+	var job := TerrainComputeJob.new()
+	job.resolution = _resolution
+	job.world_size = WORLD_SIZE
+	job.elev_grid = _elev_grid.duplicate(true)
+	job.color_grid = _color_grid.duplicate(true)
+	job.cell_spacing = _cell_spacing
+	var cell_table: Dictionary = ZoneData.cells()
+	var veg_tables: Dictionary = ZoneData.vegetation_tables()
+	for cell_id: int in cell_table.keys():
+		var cell: Dictionary = cell_table[cell_id]
+		job.cell_cols[cell_id] = int(cell.grid_col)
+		job.cell_rows[cell_id] = int(cell.grid_row)
+		job.cell_centers[cell_id] = ZoneData.get_cell_center(cell_id)
+		var table: Array = veg_tables.get(cell.territory, [])
+		job.veg_defaults[cell_id] = 1.0 if not table.is_empty() else 0.0
+	return job
+
+## Main-thread finalizer for the initial off-thread build: adopts the computed base arrays,
+## derives the editable layers, applies the cooked surface, and announces readiness. Runs
+## from JobSystem.pump(); JobSystem skips it if a map swap freed this node mid-compute.
+func _on_terrain_computed(result: Dictionary) -> void:
+	if not is_inside_tree():
+		return
+	_adopt_base_arrays(result[&"positions"], result[&"colors"], result[&"veg"])
+	_apply_surface(result)
+	_terrain_built = true
+	terrain_built.emit()
+	# An edit that slipped in pre-build (it could only mark the surface dirty) cooks now.
+	if _surface_dirty:
+		_submit_surface_job()
 
 ## Populates _elev_grid, _color_grid, and _cell_spacing from ZoneData cell definitions.
 ## Mapping: t_idx = 3 - grid_row, s_idx = 3 - grid_col.
@@ -144,10 +216,10 @@ func _build_zone_grids() -> void:
 	# Cell 9 (col 3, west) and cell 8 (col 2, center) share row 3; one column step apart.
 	_cell_spacing = ZoneData.get_cell_center(8).x - ZoneData.get_cell_center(9).x
 
-func _generate_terrain() -> void:
-	_resolution = TerrainGenerator.current_resolution()
-	_rebuild_base_arrays()
-
+## Creates the node shells the async build fills in — the mesh instance, the static body +
+## collision shape, and the (hidden, geometry-less) overlays. Cheap by design: everything
+## expensive happens in the TerrainComputeJob.
+func _create_terrain_nodes() -> void:
 	_mesh_instance = MeshInstance3D.new()
 	_mesh_instance.name = "TerrainMesh"
 	_mesh_instance.add_to_group(ProfilerGroups.TERRAIN)
@@ -160,32 +232,28 @@ func _generate_terrain() -> void:
 	_col_shape = CollisionShape3D.new()
 	static_body.add_child(_col_shape)
 
-	_rebuild_surface()
 	_build_veg_overlay()
 	_build_path_overlay()
 	_build_territory_overlay()
 
 ## (Re)builds the per-vertex base arrays (undeformed positions, procedural colours, the
 ## zone-inherited vegetation default) and resets the editable masks to their baselines, all sized
-## (_resolution + 1)². Split out of _generate_terrain so a density change can rebuild the grid at a
-## new resolution without recreating the mesh/collision/overlay nodes.
+## (_resolution + 1)². Synchronous — this is the live density-change path, where the player is
+## mid-game and expects the retessellation now; the initial build computes the same arrays
+## off-thread via TerrainComputeJob.compute_full and adopts them in _on_terrain_computed.
 func _rebuild_base_arrays() -> void:
-	var verts_per_side: int = _resolution + 1
+	var base: Dictionary = _make_compute_job().compute_base()
+	_adopt_base_arrays(base[&"positions"], base[&"colors"], base[&"veg"])
 
-	# Cache the undeformed surface so the sculpt tool can rebuild from a stable base.
-	# z_idx=0 → north edge (z=0), z_idx=_resolution → south edge.
-	_base_positions = PackedVector3Array()
-	_base_colors = PackedColorArray()
-	_base_veg_mask = PackedFloat32Array()
-	for z_idx in range(verts_per_side):
-		for x_idx in range(verts_per_side):
-			var x: float = float(x_idx) * WORLD_SIZE / float(_resolution)
-			var z: float = -float(z_idx) * WORLD_SIZE / float(_resolution)
-			_base_positions.append(Vector3(x, _sample_elevation(x, z), z))
-			_base_colors.append(_sample_color(x, z))
-			# Seed the vegetation mask from the zone the vertex sits in, so the natural
-			# biomes are vegetated by default and the built-up zones start bare.
-			_base_veg_mask.append(ZoneData.default_vegetation_at(x, z))
+## Adopts freshly computed base arrays (from the initial async build or a synchronous
+## re-tessellation) and resets the editable layers to their baselines.
+func _adopt_base_arrays(positions: PackedVector3Array, colors: PackedColorArray, veg: PackedFloat32Array) -> void:
+	# The undeformed surface, cached so the sculpt tool can rebuild from a stable base.
+	# Row-major order: index = z_idx * (_resolution+1) + x_idx; z_idx=0 → north edge (z=0).
+	_base_positions = positions
+	_base_colors = colors
+	# The zone-inherited default: natural biomes vegetated out of the box, built-up zones bare.
+	_base_veg_mask = veg
 
 	_height_offsets = PackedFloat32Array()
 	_height_offsets.resize(_base_positions.size())
@@ -251,91 +319,62 @@ func _on_video_setting_changed(key: StringName) -> void:
 	_rebuild_path_overlay()
 	_rebuild_territory_overlay()
 
-## Rebuilds the visual mesh and its trimesh collision from _base_positions plus the
-## current _height_offsets. Runs once at startup and after every sculpt edit; both
-## the drawn mesh and the collision shape are committed from the same vertex data so
-## they can never drift apart.
+## Requests a rebuild of the visual mesh + trimesh collision from _base_positions plus the
+## current _height_offsets/_vertex_colors. The cook runs on JobSystem's STREAMING lane and
+## COALESCES: edits landing while a cook is in flight mark the surface dirty and a single
+## follow-up cook picks them all up when the current one lands. Height queries
+## (get_height_at) read the arrays directly, so gameplay, anchoring, and collision-relevant
+## logic stay exact while the drawn mesh trails an edit by one job's latency. Before the
+## initial build lands this only marks the surface dirty — _on_terrain_computed folds the
+## pending edit into a follow-up cook.
 func _rebuild_surface() -> void:
-	var verts_per_side: int = _resolution + 1
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	if not _terrain_built or _surface_job_inflight:
+		_surface_dirty = true
+		return
+	_submit_surface_job()
 
-	for i in range(_base_positions.size()):
-		var base: Vector3 = _base_positions[i]
-		st.set_color(_vertex_colors[i])
-		st.add_vertex(Vector3(base.x, base.y + _height_offsets[i], base.z))
+## Submits one off-thread surface cook from the CURRENT edit state. The arrays are
+## duplicated at submit time — the worker reads its private copies while the main thread
+## keeps mutating the live ones (brush strokes between submit and completion).
+func _submit_surface_job() -> void:
+	_surface_dirty = false
+	_surface_job_inflight = true
+	var job := TerrainComputeJob.new()
+	job.resolution = _resolution
+	job.positions = _base_positions.duplicate()
+	job.colors = _vertex_colors.duplicate()
+	job.offsets = _height_offsets.duplicate()
+	JobSystem.submit_streaming(job.compute_surface, _on_surface_cooked, -1.0)
 
-	# Build triangle indices (two triangles per quad, consistent winding).
-	for z_idx in range(_resolution):
-		for x_idx in range(_resolution):
-			var tl: int = z_idx * verts_per_side + x_idx
-			var tr: int = tl + 1
-			var bl: int = (z_idx + 1) * verts_per_side + x_idx
-			var br: int = bl + 1
-			st.add_index(tl)
-			st.add_index(bl)
-			st.add_index(tr)
-			st.add_index(tr)
-			st.add_index(bl)
-			st.add_index(br)
+## Main-thread finalizer for a post-build surface cook. Applies the cooked surface, then
+## immediately re-cooks if edits arrived while this one was in flight.
+func _on_surface_cooked(result: Dictionary) -> void:
+	_surface_job_inflight = false
+	if not is_inside_tree():
+		return
+	_apply_surface(result)
+	if _surface_dirty:
+		_submit_surface_job()
 
-	st.generate_normals()
-	var array_mesh: ArrayMesh = st.commit()
+## Assembles the rendered mesh + collision from a cook result — the cheap main-thread half
+## of a surface rebuild (one mesh upload + one shape assignment). Both come from the same
+## vertex data inside the compute, so drawn mesh and collision can never drift apart.
+func _apply_surface(result: Dictionary) -> void:
+	var array_mesh := ArrayMesh.new()
+	array_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, result[&"mesh_arrays"])
 	array_mesh.surface_set_material(0, preload("res://ff27/materials/toon_terrain.tres"))
 	_mesh_instance.mesh = array_mesh
+	_col_shape.shape = result[&"shape"]
 
-	# create_trimesh_shape() mirrors the freshly committed mesh exactly — no sync drift.
-	_col_shape.shape = array_mesh.create_trimesh_shape()
-
-## Returns bilinearly interpolated elevation for world position (x, z).
+## Returns bilinearly interpolated elevation for world position (x, z). Delegates to the
+## resident TerrainComputeJob snapshot — the same implementation the off-thread build runs.
 func _sample_elevation(x: float, z: float) -> float:
-	var st: Vector2 = _grid_coords(x, z)
-	var si: int = clampi(int(st.x), 0, 1)
-	var ti: int = clampi(int(st.y), 0, 1)
-	var sf: float = st.x - float(si)
-	var tf: float = st.y - float(ti)
-
-	var e00: float = _elev_grid[ti][si]
-	var e10: float = _elev_grid[ti][si + 1]
-	var e01: float = _elev_grid[ti + 1][si]
-	var e11: float = _elev_grid[ti + 1][si + 1]
-
-	return lerpf(lerpf(e00, e10, sf), lerpf(e01, e11, sf), tf)
+	return _sampler.sample_elevation(x, z)
 
 ## Returns bilinearly interpolated vertex color for world position (x, z).
 ## Smooth transitions across cell boundaries are a side-effect of bilinear blending.
 func _sample_color(x: float, z: float) -> Color:
-	var st: Vector2 = _grid_coords(x, z)
-	var si: int = clampi(int(st.x), 0, 1)
-	var ti: int = clampi(int(st.y), 0, 1)
-	var sf: float = st.x - float(si)
-	var tf: float = st.y - float(ti)
-
-	var c00: Color = _color_grid[ti][si]
-	var c10: Color = _color_grid[ti][si + 1]
-	var c01: Color = _color_grid[ti + 1][si]
-	var c11: Color = _color_grid[ti + 1][si + 1]
-
-	return c00.lerp(c10, sf).lerp(c01.lerp(c11, sf), tf)
-
-## Maps world (x, z) to continuous grid coords (s, t) for bilinear interpolation.
-## Uses ZoneData.get_cell_from_position() to identify the owning cell and
-## ZoneData.get_cell_center() to compute the fractional offset within it.
-## s ∈ [0, 2]: 0 = west cell centers (col 3), 2 = east cell centers (col 1).
-## t ∈ [0, 2]: 0 = north cell centers (row 3), 2 = south cell centers (row 1).
-func _grid_coords(x: float, z: float) -> Vector2:
-	# Clamp into valid world bounds so get_cell_from_position always returns a valid cell.
-	var pos := Vector3(clampf(x, 0.5, WORLD_SIZE - 0.5), 0.0, clampf(z, -WORLD_SIZE + 0.5, -0.5))
-	var cell_id: int = ZoneData.get_cell_from_position(pos)
-	if cell_id == -1:
-		return Vector2(1.0, 1.0)
-	var cell: Dictionary = ZoneData.cells()[cell_id]
-	var center: Vector3 = ZoneData.get_cell_center(cell_id)
-	# s_idx for this cell, offset by fractional position relative to its center.
-	var s: float = float(3 - cell.grid_col) + (x - center.x) / _cell_spacing
-	# t_idx for this cell; (-z) used so t increases southward, matching _elev_grid layout.
-	var t: float = float(3 - cell.grid_row) + ((-z) - (-center.z)) / _cell_spacing
-	return Vector2(clampf(s, 0.0, 2.0), clampf(t, 0.0, 2.0))
+	return _sampler.sample_color(x, z)
 
 ## Adds four invisible StaticBody3D walls at the world perimeter.
 ## Each wall spans from below the lowest cell to above the tallest peak (plus

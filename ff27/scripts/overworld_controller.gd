@@ -184,9 +184,9 @@ func _lower_boot_veil() -> void:
 	if _loading_screen == null or not _loading_screen.is_active():
 		return
 	# Freeze the player while the world finishes building behind the veil: a streamed map (infinite /
-	# island) now streams its spawn chunk in off the main thread, so without this the un-frozen player
-	# could fall before that chunk's ground/collision lands. (A finite map builds its ground in _ready,
-	# so this is a no-op for it.) Mirrors transition_to / _load_save_veiled.
+	# island) streams its spawn chunk in off the main thread, and a finite map's TerrainGenerator now
+	# cooks its ground mesh + collision off the main thread too, so without this the un-frozen player
+	# could fall before the ground lands. Mirrors transition_to / _load_save_veiled.
 	var p: CharacterBody3D = MapContext.instance.player if MapContext.instance else null
 	var froze: bool = p != null and p.has_method("set_input_enabled")
 	if froze:
