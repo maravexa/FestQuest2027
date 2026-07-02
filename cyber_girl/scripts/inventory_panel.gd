@@ -110,15 +110,57 @@ var _trade_msg_tween: Tween
 # --- Active filter highlight tracking ---
 var _active_filter_btn: Button
 
+# --- Pooled list rows (see ListPool) ---
+# The three item lists reuse their rows across refreshes: a filter/sort click or an
+# inventory_changed refresh costs label re-binds, not a teardown + rebuild of ~8 nodes per
+# item — the panel's old population path froze the frame once inventories passed ~100 items.
+var _item_pool: ListPool
+var _shop_pool: ListPool
+var _sell_pool: ListPool
+## The data currently bound to each pool's rows, by row index. The update_row callbacks read
+## these; they are replaced (never mutated in place) on every refresh.
+var _solo_rows: Array[Dictionary] = []
+var _shop_rows_data: Array[Dictionary] = []
+var _sell_rows_data: Array[Dictionary] = []
+## Shared row styleboxes — one instance per look, swapped onto rows by reference. The old
+## path allocated a fresh StyleBoxFlat per row per refresh (and per row per selection).
+var _row_bg_normal: StyleBoxFlat
+var _row_bg_selected: StyleBoxFlat
+var _row_bg_shop_selected: StyleBoxFlat
+var _row_bg_sell_selected: StyleBoxFlat
+
 
 func _ready() -> void:
 	_build_ui()
+	_row_bg_normal = _make_row_stylebox(Color(0.1, 0.1, 0.14, 0.6), Color(0.0, 0.0, 0.0, 0.0))
+	_row_bg_selected = _make_row_stylebox(Color(0.18, 0.18, 0.28, 0.9), Color(0.4, 0.4, 0.6, 0.8))
+	_row_bg_shop_selected = _make_row_stylebox(Color(0.08, 0.12, 0.22, 0.9), Color(0.3, 0.4, 0.7, 0.85))
+	_row_bg_sell_selected = _make_row_stylebox(Color(0.07, 0.17, 0.1, 0.9), Color(0.2, 0.55, 0.35, 0.85))
+	_item_pool = ListPool.new(_item_list_container, _make_solo_row)
+	_shop_pool = ListPool.new(_shop_trade_list, _make_trade_row.bind(true))
+	_sell_pool = ListPool.new(_player_trade_list, _make_trade_row.bind(false))
 	add_to_group("inventory_panel")
 	InventoryManager.inventory_changed.connect(_refresh_list)
 	EquipmentMgr.loadout_changed.connect(_on_loadout_changed)
 	_refresh_list()
 	CyberDeckThemeMgr.theme_changed.connect(_apply_theme)
 	_apply_theme()
+
+
+## One shared row stylebox (all rows use the same corner radius + content margins; only the
+## background/border vary per look). A transparent border draws nothing.
+func _make_row_stylebox(bg: Color, border: Color) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.border_color = border
+	if border.a > 0.0:
+		sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.content_margin_left = 4
+	sb.content_margin_right = 8
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	return sb
 
 
 func _apply_theme() -> void:
@@ -669,9 +711,8 @@ func _refresh_list() -> void:
 		)
 	else:
 		items = InventoryManager.get_items_filtered(_current_category, _current_sort, _sort_ascending)
-	_clear_item_rows()
-	for item: Dictionary in items:
-		_add_item_row(item)
+	_solo_rows = items
+	_item_pool.populate(items.size(), _update_item_row)
 	_update_item_count(items.size())
 	_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
 
@@ -682,70 +723,43 @@ func _refresh_list() -> void:
 ## Populates the list with the equippable overworld spells (SpellData) for the Spells tab. Mirrors the
 ## item-list layout so selection / detail / the 3D preview all work unchanged.
 func _refresh_spell_list() -> void:
-	_clear_item_rows()
-	var ids: Array[String] = SpellData.all_ids()
-	for spell_id: String in ids:
-		_add_spell_row(spell_id)
-	_update_item_count(ids.size())
+	var spells: Array[Dictionary] = []
+	for spell_id: String in SpellData.all_ids():
+		spells.append({"id": spell_id})
+	_solo_rows = spells
+	_item_pool.populate(spells.size(), _update_spell_row)
+	_update_item_count(spells.size())
 	_gold_label.text = "Gold: %d" % InventoryManager.get_gold()
 	if not _selected_item_id.is_empty():
 		_update_detail_panel(_selected_item_id)
 
 
-func _add_spell_row(spell_id: String) -> void:
+## Re-binds one pooled row to the spell at `index` in _solo_rows (the Spells tab layout:
+## rarity bar + name + equipped-hand tag; the item-only columns and the star hide).
+func _update_spell_row(row: Control, index: int) -> void:
+	var spell_id: String = _solo_rows[index].id
 	var spell: Dictionary = SpellData.get_spell(spell_id)
 	var rarity: int = int(spell.get("rarity", ItemDatabase.Rarity.COMMON))
 	var rarity_color: Color = ItemDatabase.get_rarity_color(rarity)
-
-	var row: PanelContainer = PanelContainer.new()
-	row.custom_minimum_size = Vector2(0, 81)
-
-	var row_bg: StyleBoxFlat = StyleBoxFlat.new()
-	row_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
-	row_bg.set_corner_radius_all(3)
-	row_bg.content_margin_left = 4
-	row_bg.content_margin_right = 8
-	row_bg.content_margin_top = 4
-	row_bg.content_margin_bottom = 4
-	row.add_theme_stylebox_override("panel", row_bg)
-
-	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 8)
-	row.add_child(hbox)
-
-	# Rarity bar
-	var rarity_bar: ColorRect = ColorRect.new()
-	rarity_bar.custom_minimum_size = Vector2(9, 0)
-	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rarity_bar.color = rarity_color
-	hbox.add_child(rarity_bar)
-
-	# Name
-	var name_label: Label = Label.new()
+	var refs: Dictionary = row.get_meta(&"refs")
+	row.set_meta(&"item_id", spell_id)
+	(refs[&"rarity"] as ColorRect).color = rarity_color
+	var name_label: Label = refs[&"name"]
 	name_label.text = SpellData.get_display_name(spell_id)
-	name_label.add_theme_font_size_override("font_size", 34)
 	name_label.add_theme_color_override("font_color", rarity_color)
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_child(name_label)
-
-	# Equipped-hand tag (which hand currently holds this spell, if any)
-	var hand_label: Label = Label.new()
-	hand_label.text = _spell_hand_tag(spell_id)
-	hand_label.add_theme_font_size_override("font_size", 27)
-	hand_label.add_theme_color_override("font_color", Color(0.5, 0.7, 0.9))
-	hand_label.custom_minimum_size = Vector2(170, 0)
-	hand_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hbox.add_child(hand_label)
-
-	row.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_on_item_selected(spell_id, row)
-	)
-
-	if spell_id == _selected_item_id:
-		_highlight_row(row)
-
-	_item_list_container.add_child(row)
+	# The shared info column wears the equipped-hand tag ("Left Hand" / "L + R" / "").
+	var info_label: Label = refs[&"info"]
+	info_label.text = _spell_hand_tag(spell_id)
+	info_label.add_theme_color_override("font_color", Color(0.5, 0.7, 0.9))
+	info_label.custom_minimum_size = Vector2(170, 0)
+	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Spell rows never had qty/value/star columns — hide (not blank) so they take no space
+	# and the hand tag stays flush right.
+	(refs[&"qty"] as Label).visible = false
+	(refs[&"val"] as Label).visible = false
+	(refs[&"fav"] as Button).visible = false
+	row.add_theme_stylebox_override("panel",
+		_row_bg_selected if spell_id == _selected_item_id else _row_bg_normal)
 
 
 ## The "Left Hand" / "Right Hand" / "L + R" tag for a spell, or "" when it isn't equipped in either hand.
@@ -761,119 +775,135 @@ func _spell_hand_tag(spell_id: String) -> String:
 	return ""
 
 
-func _clear_item_rows() -> void:
-	ListBuilder.clear_children(_item_list_container)
-
-
-func _add_item_row(item: Dictionary) -> void:
+## Builds one blank pooled row for the solo list (items and spells share the layout: rarity
+## bar + name + info column + qty + value + favorite star). Nodes are created and signals
+## connected exactly ONCE per pooled row; _update_item_row / _update_spell_row re-bind the
+## content, reading per-row identity from the &"item_id" metadata.
+func _make_solo_row() -> Control:
 	var row: PanelContainer = PanelContainer.new()
 	row.custom_minimum_size = Vector2(0, 81)
-
-	var row_bg: StyleBoxFlat = StyleBoxFlat.new()
-	row_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
-	row_bg.set_corner_radius_all(3)
-	row_bg.content_margin_left = 4
-	row_bg.content_margin_right = 8
-	row_bg.content_margin_top = 4
-	row_bg.content_margin_bottom = 4
-	row.add_theme_stylebox_override("panel", row_bg)
+	row.add_theme_stylebox_override("panel", _row_bg_normal)
 
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
 	row.add_child(hbox)
 
-	# Rarity bar
 	var rarity_bar: ColorRect = ColorRect.new()
 	rarity_bar.custom_minimum_size = Vector2(9, 0)
 	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rarity_bar.color = ItemDatabase.get_rarity_color(item.rarity)
 	hbox.add_child(rarity_bar)
 
-	# Name
 	var name_label: Label = Label.new()
-	name_label.text = item.name
 	name_label.add_theme_font_size_override("font_size", 34)
-	name_label.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.rarity))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(name_label)
 
-	# Category
-	var cat_label: Label = Label.new()
-	cat_label.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "")
-	cat_label.add_theme_font_size_override("font_size", 27)
-	cat_label.add_theme_color_override("font_color", Color(0.45, 0.45, 0.5))
-	cat_label.custom_minimum_size = Vector2(180, 0)
-	hbox.add_child(cat_label)
+	# Item category on the items tabs; the equipped-hand tag on the Spells tab.
+	var info_label: Label = Label.new()
+	info_label.add_theme_font_size_override("font_size", 27)
+	hbox.add_child(info_label)
 
-	# Quantity
 	var qty_label: Label = Label.new()
-	qty_label.text = "x%d" % item.quantity if item.get("stackable", false) and item.quantity > 1 else ""
 	qty_label.add_theme_font_size_override("font_size", 32)
 	qty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	qty_label.custom_minimum_size = Vector2(90, 0)
 	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(qty_label)
 
-	# Value
 	var val_label: Label = Label.new()
-	val_label.text = "%dg" % item.value if item.value > 0 else ""
 	val_label.add_theme_font_size_override("font_size", 29)
 	val_label.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
 	val_label.custom_minimum_size = Vector2(113, 0)
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(val_label)
 
-	var item_id: String = item.id
-
 	# Favorite (★) toggle — stars the item for the overworld Q quick-equip popup (InventoryManager owns
 	# the list + persistence). The Button consumes its own clicks, so starring never selects/equips the row.
 	var fav_btn: Button = Button.new()
 	fav_btn.toggle_mode = true
-	fav_btn.button_pressed = InventoryManager.is_favorite(item_id)
-	fav_btn.text = "★" if fav_btn.button_pressed else "☆"
 	fav_btn.focus_mode = Control.FOCUS_NONE
 	fav_btn.custom_minimum_size = Vector2(48, 0)
 	fav_btn.add_theme_font_size_override("font_size", 26)
 	fav_btn.add_theme_color_override("font_color", Color(0.95, 0.85, 0.3))
 	fav_btn.tooltip_text = "Favorite (Q quick-equip)"
-	fav_btn.toggled.connect(func(on: bool) -> void:
-		InventoryManager.toggle_favorite(item_id)
-		fav_btn.text = "★" if on else "☆"
-	)
+	fav_btn.toggled.connect(_on_fav_toggled.bind(fav_btn))
 	hbox.add_child(fav_btn)
 
-	# Row click: single-click selects (shows the detail panel); DOUBLE-click equips — double-LEFT to the MAIN
-	# hand, double-RIGHT to the OFF hand (perk-gated for weapons; a toast fires on a gated refusal).
-	row.gui_input.connect(func(event: InputEvent) -> void:
-		if not (event is InputEventMouseButton and event.pressed):
-			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			if event.double_click:
-				_equip_hand(item_id, true)
-			else:
-				_on_item_selected(item_id, row)
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.double_click:
-			_equip_hand(item_id, false)
-	)
+	row.set_meta(&"refs", {
+		&"rarity": rarity_bar,
+		&"name": name_label,
+		&"info": info_label,
+		&"qty": qty_label,
+		&"val": val_label,
+		&"fav": fav_btn,
+	})
+	row.gui_input.connect(_on_solo_row_input.bind(row))
+	return row
 
-	# Highlight if already selected
-	if item.id == _selected_item_id:
-		_highlight_row(row)
 
-	_item_list_container.add_child(row)
+## Re-binds one pooled row to the item at `index` in _solo_rows.
+func _update_item_row(row: Control, index: int) -> void:
+	var item: Dictionary = _solo_rows[index]
+	var item_id: String = item.id
+	var rarity_color: Color = ItemDatabase.get_rarity_color(item.rarity)
+	var refs: Dictionary = row.get_meta(&"refs")
+	row.set_meta(&"item_id", item_id)
+	(refs[&"rarity"] as ColorRect).color = rarity_color
+	var name_label: Label = refs[&"name"]
+	name_label.text = item.name
+	name_label.add_theme_color_override("font_color", rarity_color)
+	var info_label: Label = refs[&"info"]
+	info_label.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "")
+	info_label.add_theme_color_override("font_color", Color(0.45, 0.45, 0.5))
+	info_label.custom_minimum_size = Vector2(180, 0)
+	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var qty_label: Label = refs[&"qty"]
+	qty_label.visible = true
+	qty_label.text = "x%d" % item.quantity if item.get("stackable", false) and item.quantity > 1 else ""
+	var val_label: Label = refs[&"val"]
+	val_label.visible = true
+	val_label.text = "%dg" % item.value if item.value > 0 else ""
+	var fav_btn: Button = refs[&"fav"]
+	fav_btn.visible = true
+	fav_btn.set_meta(&"item_id", item_id)
+	var starred: bool = InventoryManager.is_favorite(item_id)
+	fav_btn.set_pressed_no_signal(starred)
+	fav_btn.text = "★" if starred else "☆"
+	row.add_theme_stylebox_override("panel",
+		_row_bg_selected if item_id == _selected_item_id else _row_bg_normal)
+
+
+## Row click: single-click selects (shows the detail panel); DOUBLE-click equips an item —
+## double-LEFT to the MAIN hand, double-RIGHT to the OFF hand (perk-gated for weapons; a
+## toast fires on a gated refusal). Spell rows select on any left click, like before.
+func _on_solo_row_input(event: InputEvent, row: PanelContainer) -> void:
+	if not (event is InputEventMouseButton and event.pressed):
+		return
+	var item_id: String = str(row.get_meta(&"item_id", ""))
+	if item_id.is_empty():
+		return
+	var is_spell: bool = SpellData.is_spell(item_id)
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		if event.double_click and not is_spell:
+			_equip_hand(item_id, true)
+		else:
+			_on_item_selected(item_id, row)
+	elif event.button_index == MOUSE_BUTTON_RIGHT and event.double_click and not is_spell:
+		_equip_hand(item_id, false)
+
+
+## The pooled fav star's one-time handler; the row it currently represents travels in the
+## button's &"item_id" metadata (re-set on every bind).
+func _on_fav_toggled(on: bool, btn: Button) -> void:
+	var item_id: String = str(btn.get_meta(&"item_id", ""))
+	if item_id.is_empty():
+		return
+	InventoryManager.toggle_favorite(item_id)
+	btn.text = "★" if on else "☆"
 
 
 func _highlight_row(row: PanelContainer) -> void:
-	var highlight_bg: StyleBoxFlat = StyleBoxFlat.new()
-	highlight_bg.bg_color = Color(0.18, 0.18, 0.28, 0.9)
-	highlight_bg.border_color = Color(0.4, 0.4, 0.6, 0.8)
-	highlight_bg.set_border_width_all(1)
-	highlight_bg.set_corner_radius_all(3)
-	highlight_bg.content_margin_left = 4
-	highlight_bg.content_margin_right = 8
-	highlight_bg.content_margin_top = 4
-	highlight_bg.content_margin_bottom = 4
-	row.add_theme_stylebox_override("panel", highlight_bg)
+	row.add_theme_stylebox_override("panel", _row_bg_selected)
 
 
 func _update_item_count(count: int) -> void:
@@ -1024,17 +1054,10 @@ func _on_sort_pressed(sort_field: String, _btn: Button) -> void:
 
 func _on_item_selected(item_id: String, row: PanelContainer) -> void:
 	_selected_item_id = item_id
-	# Reset all row styles and highlight selected
+	# Reset every row to the shared normal box (reference swap, no allocation), then highlight.
 	for child: Node in _item_list_container.get_children():
 		if child is PanelContainer:
-			var default_bg: StyleBoxFlat = StyleBoxFlat.new()
-			default_bg.bg_color = Color(0.1, 0.1, 0.14, 0.6)
-			default_bg.set_corner_radius_all(3)
-			default_bg.content_margin_left = 4
-			default_bg.content_margin_right = 8
-			default_bg.content_margin_top = 4
-			default_bg.content_margin_bottom = 4
-			child.add_theme_stylebox_override("panel", default_bg)
+			child.add_theme_stylebox_override("panel", _row_bg_normal)
 	_highlight_row(row)
 	_update_detail_panel(item_id)
 
@@ -1313,47 +1336,46 @@ func _refresh_trading() -> void:
 
 
 func _populate_shop_panel() -> void:
-	ListBuilder.clear_children(_shop_trade_list)
+	var in_stock: Array[Dictionary] = []
 	for item: Dictionary in _active_shop_items:
-		var remaining: int = _get_stock_remaining(item.get("id", ""))
-		if remaining == 0:
+		if _get_stock_remaining(item.get("id", "")) == 0:
 			continue
-		_add_shop_row(item)
-	# Re-hide detail area if selected item is gone
+		in_stock.append(item)
+	_shop_rows_data = in_stock
+	_shop_pool.populate(in_stock.size(), _update_shop_row)
+	# Re-hide detail area if the selected item sold out of the list.
 	if not _selected_shop_item.is_empty():
-		var still_exists: bool = false
-		for child: Node in _shop_trade_list.get_children():
-			if child.get_meta("item_id", "") == _selected_shop_item.get("id", ""):
-				still_exists = true
-				break
+		var sel_id: String = _selected_shop_item.get("id", "")
+		var still_exists: bool = in_stock.any(func(it: Dictionary) -> bool:
+			return it.get("id", "") == sel_id)
 		if not still_exists:
 			_shop_trade_list.get_meta("detail_panel").visible = false
 
 
 func _populate_player_sell_panel() -> void:
-	ListBuilder.clear_children(_player_trade_list)
+	var sellable: Array[Dictionary] = []
 	# Weapon vendors are buy-only — there's no sell-back of forged gear for credits.
-	if _weapon_shop:
-		return
-	var player_items: Array[Dictionary] = InventoryManager.get_all_items()
-	for item: Dictionary in player_items:
-		if item.category == ItemDatabase.Category.QUEST_ITEM:
-			continue
-		var sell_value: int = ShopData.get_buy_price(_active_shop_id, item.get("id", ""))
-		if sell_value <= 0:
-			continue
-		item["trade_price"] = sell_value
-		_add_player_sell_row(item)
+	if not _weapon_shop:
+		for item: Dictionary in InventoryManager.get_all_items():
+			if item.category == ItemDatabase.Category.QUEST_ITEM:
+				continue
+			var sell_value: int = ShopData.get_buy_price(_active_shop_id, item.get("id", ""))
+			if sell_value <= 0:
+				continue
+			item["trade_price"] = sell_value
+			sellable.append(item)
+	_sell_rows_data = sellable
+	_sell_pool.populate(sellable.size(), _update_sell_row)
 
 
-func _add_shop_row(item: Dictionary) -> void:
-	var item_id: String = item.get("id", "")
-	var is_selected: bool = (item_id == _selected_shop_item.get("id", ""))
-
+## Builds one blank pooled trade row (both trade lists share the layout: rarity bar + name +
+## two info columns; is_shop picks the column widths/colors \u2014 stock+price vs qty+sell value).
+## Nodes created and signals connected exactly ONCE per pooled row; the _update_*_row
+## re-binds read per-row identity from the &"trade_item" metadata.
+func _make_trade_row(is_shop: bool) -> Control:
 	var row: PanelContainer = PanelContainer.new()
 	row.custom_minimum_size = Vector2(0, 96)
-	row.set_meta("item_id", item_id)
-	_apply_trade_row_style(row, is_selected, true)
+	row.add_theme_stylebox_override("panel", _row_bg_normal)
 
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 8)
@@ -1362,89 +1384,81 @@ func _add_shop_row(item: Dictionary) -> void:
 	var rarity_bar: ColorRect = ColorRect.new()
 	rarity_bar.custom_minimum_size = Vector2(9, 0)
 	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
 	hbox.add_child(rarity_bar)
 
 	var name_lbl: Label = Label.new()
-	name_lbl.text = item.get("name", "???")
 	name_lbl.add_theme_font_size_override("font_size", 42)
-	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(name_lbl)
 
+	# Shop rows: stock count. Sell rows: owned quantity.
+	var a_lbl: Label = Label.new()
+	a_lbl.add_theme_font_size_override("font_size", 39)
+	a_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6) if is_shop else Color(0.7, 0.7, 0.7))
+	a_lbl.custom_minimum_size = Vector2(210 if is_shop else 96, 0)
+	hbox.add_child(a_lbl)
+
+	# Shop rows: buy price. Sell rows: sell value.
+	var b_lbl: Label = Label.new()
+	b_lbl.add_theme_font_size_override("font_size", 39)
+	b_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3) if is_shop else Color(0.85, 0.72, 0.2))
+	b_lbl.custom_minimum_size = Vector2(120 if is_shop else 210, 0)
+	b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(b_lbl)
+
+	row.set_meta(&"refs", {&"rarity": rarity_bar, &"name": name_lbl, &"a": a_lbl, &"b": b_lbl})
+	row.gui_input.connect(_on_trade_row_input.bind(row, is_shop))
+	return row
+
+
+## Re-binds one pooled row to the shop item at `index` in _shop_rows_data.
+func _update_shop_row(row: Control, index: int) -> void:
+	var item: Dictionary = _shop_rows_data[index]
+	var item_id: String = item.get("id", "")
+	var rarity_color: Color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
+	var refs: Dictionary = row.get_meta(&"refs")
+	row.set_meta("item_id", item_id)
+	row.set_meta(&"trade_item", item)
+	(refs[&"rarity"] as ColorRect).color = rarity_color
+	var name_lbl: Label = refs[&"name"]
+	name_lbl.text = item.get("name", "???")
+	name_lbl.add_theme_color_override("font_color", rarity_color)
 	var remaining: int = _get_stock_remaining(item_id)
-	var stock_lbl: Label = Label.new()
-	stock_lbl.text = "Stock: %s" % ("\u221E" if remaining == -1 else str(remaining))
-	stock_lbl.add_theme_font_size_override("font_size", 39)
-	stock_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
-	stock_lbl.custom_minimum_size = Vector2(210, 0)
-	hbox.add_child(stock_lbl)
-
-	var price_lbl: Label = Label.new()
-	price_lbl.text = "%d%s" % [item.get("sell_price", 0), _currency_suffix()]
-	price_lbl.add_theme_font_size_override("font_size", 39)
-	price_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
-	price_lbl.custom_minimum_size = Vector2(120, 0)
-	price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hbox.add_child(price_lbl)
-
-	row.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_on_shop_item_selected(item, row)
-	)
-
-	_shop_trade_list.add_child(row)
+	(refs[&"a"] as Label).text = "Stock: %s" % ("\u221E" if remaining == -1 else str(remaining))
+	(refs[&"b"] as Label).text = "%d%s" % [item.get("sell_price", 0), _currency_suffix()]
+	_apply_trade_row_style(row, item_id == _selected_shop_item.get("id", ""), true)
 
 
-func _add_player_sell_row(item: Dictionary) -> void:
+## Re-binds one pooled row to the sellable item at `index` in _sell_rows_data.
+func _update_sell_row(row: Control, index: int) -> void:
+	var item: Dictionary = _sell_rows_data[index]
 	var item_id: String = item.get("id", "")
-	var is_selected: bool = (item_id == _selected_player_item.get("id", ""))
-
-	var row: PanelContainer = PanelContainer.new()
-	row.custom_minimum_size = Vector2(0, 96)
+	var rarity_color: Color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
+	var refs: Dictionary = row.get_meta(&"refs")
 	row.set_meta("item_id", item_id)
-	_apply_trade_row_style(row, is_selected, false)
-
-	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 8)
-	row.add_child(hbox)
-
-	var rarity_bar: ColorRect = ColorRect.new()
-	rarity_bar.custom_minimum_size = Vector2(9, 0)
-	rarity_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rarity_bar.color = ItemDatabase.get_rarity_color(item.get("rarity", 0))
-	hbox.add_child(rarity_bar)
-
-	var name_lbl: Label = Label.new()
+	row.set_meta(&"trade_item", item)
+	(refs[&"rarity"] as ColorRect).color = rarity_color
+	var name_lbl: Label = refs[&"name"]
 	name_lbl.text = item.get("name", "???")
-	name_lbl.add_theme_font_size_override("font_size", 42)
-	name_lbl.add_theme_color_override("font_color", ItemDatabase.get_rarity_color(item.get("rarity", 0)))
-	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_child(name_lbl)
-
+	name_lbl.add_theme_color_override("font_color", rarity_color)
 	var qty: int = item.get("quantity", 1)
-	var qty_lbl: Label = Label.new()
-	qty_lbl.text = "x%d" % qty if qty > 1 else ""
-	qty_lbl.add_theme_font_size_override("font_size", 39)
-	qty_lbl.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	qty_lbl.custom_minimum_size = Vector2(96, 0)
-	hbox.add_child(qty_lbl)
+	(refs[&"a"] as Label).text = "x%d" % qty if qty > 1 else ""
+	(refs[&"b"] as Label).text = "Sell: %dg" % item.get("trade_price", 0)
+	_apply_trade_row_style(row, item_id == _selected_player_item.get("id", ""), false)
 
-	var sell_price: int = item.get("trade_price", 0)
-	var sell_lbl: Label = Label.new()
-	sell_lbl.text = "Sell: %dg" % sell_price
-	sell_lbl.add_theme_font_size_override("font_size", 39)
-	sell_lbl.add_theme_color_override("font_color", Color(0.85, 0.72, 0.2))
-	sell_lbl.custom_minimum_size = Vector2(210, 0)
-	sell_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hbox.add_child(sell_lbl)
 
-	row.gui_input.connect(func(event: InputEvent) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			_on_player_item_selected(item, row)
-	)
-
-	_player_trade_list.add_child(row)
+## The pooled trade rows' one-time click handler; the item a row currently represents
+## travels in its &"trade_item" metadata (re-set on every bind).
+func _on_trade_row_input(event: InputEvent, row: PanelContainer, is_shop: bool) -> void:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	var item: Dictionary = row.get_meta(&"trade_item", {})
+	if item.is_empty():
+		return
+	if is_shop:
+		_on_shop_item_selected(item, row)
+	else:
+		_on_player_item_selected(item, row)
 
 
 # ---------------------------------------------------------------------------
@@ -1503,24 +1517,11 @@ func _style_sort_button(btn: Button) -> void:
 # ---------------------------------------------------------------------------
 
 func _apply_trade_row_style(row: PanelContainer, selected: bool, is_shop: bool) -> void:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	if selected:
-		if is_shop:
-			style.bg_color = Color(0.08, 0.12, 0.22, 0.9)
-			style.border_color = Color(0.3, 0.4, 0.7, 0.85)
-		else:
-			style.bg_color = Color(0.07, 0.17, 0.1, 0.9)
-			style.border_color = Color(0.2, 0.55, 0.35, 0.85)
-		style.set_border_width_all(1)
+	# Shared stylebox instances (built once in _ready) — a reference swap, not an allocation.
+	if not selected:
+		row.add_theme_stylebox_override("panel", _row_bg_normal)
 	else:
-		style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
-		style.border_color = Color(0.0, 0.0, 0.0, 0.0)
-	style.set_corner_radius_all(3)
-	style.content_margin_left = 4
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
-	row.add_theme_stylebox_override("panel", style)
+		row.add_theme_stylebox_override("panel", _row_bg_shop_selected if is_shop else _row_bg_sell_selected)
 
 
 # ---------------------------------------------------------------------------

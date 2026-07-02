@@ -16,6 +16,14 @@ var _inventory: Dictionary = {}
 ## Favorited item ids, in the order they were starred — drives the Q quick-equip popup. Persisted by
 ## FF27SaveManager (its own "favorites" save key, since _save_inventory only round-trips the counts).
 var _favorites: Array[String] = []
+## Built-item cache: item_id -> the merged ItemDatabase dict with a live "quantity" field.
+## ItemDatabase.get_item duplicates its record on every call, so get_all_items() used to
+## re-allocate a dict per owned item on every UI refresh — with 100+ items the inventory
+## panel paid that on each filter/sort/inventory_changed. Item defs are static, so each dict
+## is built once and its quantity patched in place. Consumers treat the dicts as read-mostly
+## and shared across calls (the trading panel stamps a transient "trade_price" on them —
+## harmless, it is recomputed on every trade-panel populate).
+var _item_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -74,9 +82,12 @@ func get_all_items() -> Array[Dictionary]:
 	for item_id: String in _inventory:
 		if _inventory[item_id] <= 0:
 			continue
-		var item: Dictionary = ItemDatabase.get_item(item_id)
+		var item: Dictionary = _item_cache.get(item_id, {})
 		if item.is_empty():
-			continue
+			item = ItemDatabase.get_item(item_id)
+			if item.is_empty():
+				continue
+			_item_cache[item_id] = item
 		item["quantity"] = _inventory[item_id]
 		result.append(item)
 	return result
