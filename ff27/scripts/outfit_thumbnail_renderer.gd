@@ -51,7 +51,11 @@ func render_thumbnail(item_id: String, px: int = DEFAULT_PX) -> Texture2D:
 	_clear_content()
 	var any: bool = false
 	for path: String in paths:
-		any = _add_model(path) or any
+		var added: bool = await _add_model(path)
+		if not is_instance_valid(_viewport):
+			_busy = false
+			return null  # the owning screen freed the renderer while a model loaded
+		any = added or any
 	if not any:
 		return _cache_and_return(item_id, _fallback_tile(item_id, px))
 
@@ -138,12 +142,17 @@ func _clear_content() -> void:
 
 ## Instantiates one GLB/GLTF under the content root (PackedScene for imported res://, runtime glTF parse for
 ## a user:// mod path — mirrors HumanoidCosmetics._instantiate). Returns true when a mesh was added.
+## Coroutine: the imported-resource path loads on the ResourceLoader's background thread so a heavy
+## garment GLB doesn't stall the frame; the rare user:// mod parse stays synchronous (GLTFDocument
+## has no threaded path).
 func _add_model(scene_path: String) -> bool:
 	if scene_path == "":
 		return false
 	var inst: Node = null
 	if ResourceLoader.exists(scene_path):
-		var packed: PackedScene = load(scene_path) as PackedScene
+		var packed: PackedScene = await ThreadedLoads.load_async(get_tree(), scene_path, "PackedScene") as PackedScene
+		if not is_instance_valid(_content):
+			return false  # renderer freed while the model loaded
 		if packed != null:
 			inst = packed.instantiate()
 	if inst == null:

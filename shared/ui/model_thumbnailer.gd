@@ -49,7 +49,9 @@ func request(path: String, cb: Callable) -> void:
 		cb.call(_cache[path])
 		return
 	var p: String = path
-	_queue.append({"key": path, "make": func() -> Node3D: return _instance_model(p), "cb": cb})
+	# The maker awaits _instance_model (a coroutine — it background-loads the GLB), so the
+	# maker itself is a coroutine; _render_job awaits it transitively.
+	_queue.append({"key": path, "make": func() -> Node3D: return await _instance_model(p), "cb": cb})
 	_drain()
 
 
@@ -118,7 +120,13 @@ func _render_job(job: Dictionary) -> void:
 	var maker: Callable = job["make"]
 	var model: Node3D = null
 	if maker.is_valid():
-		model = maker.call() as Node3D
+		# The maker may be a coroutine (_instance_model background-loads its GLB); awaiting a
+		# plain synchronous maker (request_built) just returns its value immediately.
+		model = await maker.call() as Node3D
+	if not is_instance_valid(_viewport):
+		if is_instance_valid(model):
+			model.queue_free()
+		return  # picker was freed while the model loaded
 	if model == null:
 		_finish(cb, null)
 		return
@@ -154,10 +162,13 @@ func _finish(cb: Callable, tex: Texture2D) -> void:
 	_drain.call_deferred()
 
 
+## Coroutine: the GLB loads on the ResourceLoader's background thread (a big model no longer
+## stalls the frame the way the old synchronous load() here did); only instantiate() — cheap
+## for a thumbnail-scale model — runs on the main thread.
 func _instance_model(path: String) -> Node3D:
 	if not ResourceLoader.exists(path):
 		return null
-	var ps: PackedScene = load(path) as PackedScene
+	var ps: PackedScene = await ThreadedLoads.load_async(get_tree(), path, "PackedScene") as PackedScene
 	if ps == null:
 		return null
 	var inst: Node = ps.instantiate()

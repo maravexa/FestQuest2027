@@ -44,6 +44,9 @@ var _pv_placeholder: Control
 var _pv_placeholder_label: Label
 var _pv_scene_instance: Node = null
 var _pv_loaded_path: String = ""
+## Bumped per preview rebuild; an in-flight background scene load from a superseded rebuild
+## sees the newer value on resume and discards itself.
+var _pv_load_generation: int = 0
 var _pv_fullscreen: bool = false
 var _pv_fullscreen_btn: Button
 
@@ -618,7 +621,15 @@ func _rebuild_preview_scene() -> void:
 		_show_placeholder(_placeholder_text(_context))
 		return
 
-	var packed: PackedScene = load(path) as PackedScene
+	# Background-load the preview scene so switching contexts never stalls the editor frame.
+	# The generation guard discards this load when a newer rebuild superseded it mid-read.
+	_pv_load_generation += 1
+	var generation: int = _pv_load_generation
+	_pv_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_show_placeholder("Loading preview…")
+	var packed: PackedScene = await ThreadedLoads.load_async(get_tree(), path, "PackedScene") as PackedScene
+	if not is_inside_tree() or generation != _pv_load_generation:
+		return
 	var inst: Node = packed.instantiate() if packed != null else null
 	if inst == null:
 		_pv_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED

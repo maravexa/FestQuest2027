@@ -233,23 +233,26 @@ func _build_environment() -> void:
 ## GLB tree model is far heavier to instantiate than a primitive — so a heavy batch blew the frame.
 ## Time-boxing bounds the frame regardless of how expensive each node turns out to be.
 const SCATTER_FRAME_BUDGET_MS: float = 6.0
-## Holds the thread's scatter plan until the main thread consumes it (synchronised by the task
-## completion check + wait_for_task_completion, so no lock is needed).
-var _scatter_plan: Array = []
 
 
-## Plans the whole resource scatter on a WorkerThreadPool task, yielding frames until it finishes so
-## the loading veil animates. The task only reads the (already-baked) terrain grid + a local RNG and
-## builds plain data, so it never touches the scene tree. Returns the plan: Array of
-## {res, x, z, amount, visual}.
+## Plans the whole resource scatter off the main thread on JobSystem's MINIGAME lane (idle
+## during Empire Icon world generation — no AI decisions are in flight yet), yielding frames
+## until it finishes so the loading veil animates. The compute only reads the (already-baked)
+## terrain grid + a local RNG and builds plain data, so it never touches the scene tree, and
+## the result is handed back on the main thread by JobSystem.pump() — no member is ever
+## written from a worker. Returns the plan: Array of {res, x, z, amount, visual}.
 func _plan_scatter_threaded(map: Dictionary, avoid: Array) -> Array:
-	_scatter_plan = []
-	var task_id: int = WorkerThreadPool.add_task(func() -> void:
-		_scatter_plan = _plan_scatter(map, avoid))
-	while not WorkerThreadPool.is_task_completed(task_id):
+	# A Dictionary, not two locals: GDScript lambdas capture by value, but a captured
+	# Dictionary is a shared reference, so the on_done mutation is visible to this loop.
+	var state: Dictionary = {&"done": false, &"plan": []}
+	JobSystem.submit_minigame(_plan_scatter.bind(map, avoid), func(result: Variant) -> void:
+		state[&"plan"] = result
+		state[&"done"] = true)
+	while not state[&"done"]:
 		await get_tree().process_frame
-	WorkerThreadPool.wait_for_task_completion(task_id)
-	return _scatter_plan
+		if not is_inside_tree():
+			return []
+	return state[&"plan"]
 
 
 ## Build the scatter plan (thread-safe — no scene access). Trees and food scatter in GROVES with open

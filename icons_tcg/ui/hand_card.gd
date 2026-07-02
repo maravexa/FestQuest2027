@@ -317,16 +317,23 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_art_panel.add_theme_stylebox_override("panel", art_style)
 	_guild_fallback.color = guild_fill * Color(1, 1, 1, 0.3)
 
-	# Card art — resolves the player's active variant theme (DEFAULT == base art).
-	var texture: Texture2D = CardDatabase.get_active_card_texture(card.definition.id)
-	if texture:
-		_art_rect.texture = texture
-		_art_rect.visible = true
-		_guild_fallback.visible = false
-	else:
-		_art_rect.visible = false
-		_guild_fallback.visible = true
-		_fallback_name_label.text = card.definition.card_name
+	# Card art — resolves the player's active variant theme (DEFAULT == base art). A cache hit
+	# applies synchronously; a miss loads on the ResourceLoader's background thread and swaps
+	# in when it lands (the guild-colored fallback shows meanwhile), so a grid full of
+	# first-seen cards never stalls the frame on art loads. The id check drops a stale
+	# delivery when this pooled card is re-bound to a different card mid-load.
+	var art_card_id: StringName = card.definition.id
+	_art_rect.visible = false
+	_guild_fallback.visible = true
+	_fallback_name_label.text = card.definition.card_name
+	CardDatabase.get_active_card_texture_async(art_card_id, func(texture: Texture2D) -> void:
+		if _card == null or _card.definition.id != art_card_id:
+			return
+		if texture != null:
+			_art_rect.texture = texture
+			_art_rect.visible = true
+			_guild_fallback.visible = false
+	)
 
 	# Name cell: same guild-colored bg as stats bar and type row
 	var name_bg: Color = guild_dark.lerp(guild_fill, 0.35)
