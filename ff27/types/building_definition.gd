@@ -25,7 +25,7 @@ extends Resource
 ## Which biomes the map generator may spawn this structure in, ZoneData.Territory int → weight (>0).
 ## Empty = not auto-spawned (e.g. a one-off landmark placed explicitly, like the island fort).
 @export var biome_weights: Dictionary = {}
-## How far the structure's base sinks into the ground when seated (matches ChunkManager.STRUCTURE_SINK
+## How far the structure's base sinks into the ground when seated (matches ChunkPopulator.STRUCTURE_SINK
 ## feel; a touch of sink hides small terrain gaps under the footprint).
 @export var seat_sink: float = 0.3
 ## Distance-cull multiplier vs the base object cull range — landmarks stay visible further out.
