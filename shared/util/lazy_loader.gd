@@ -69,8 +69,14 @@ func _process(_delta: float) -> void:
 		# delivers it, so dumping hundreds at once would spike memory on the 4 GB target. JobSystem
 		# delivers each result to its on_done on the main thread within its own finalize budget; `apply`
 		# is passed straight through (JobSystem skips it when it has gone invalid — target freed).
+		# The dispatch cap follows the live worker count (read per frame — the Worker Threads
+		# setting can resize the pool at runtime) so a 16-thread rig keeps 16 decodes in
+		# flight instead of drip-feeding the default 6.
+		var cap: int = per_frame
+		if "streaming_workers" in js:
+			cap = maxi(per_frame, int(js.get("streaming_workers")))
 		var n: int = 0
-		while not _queue.is_empty() and n < per_frame:
+		while not _queue.is_empty() and n < cap:
 			var job: Dictionary = _queue.pop_front()
 			js.call("submit_streaming", job["produce"], job["apply"], 0.0)
 			n += 1

@@ -56,6 +56,7 @@ const _STAT_ROWS: Array[Dictionary] = [
 	{"id": &"texture_mem", "label": "Texture memory"},
 	{"id": &"buffer_mem", "label": "Buffer memory"},
 	{"id": &"nodes", "label": "Scene tree nodes"},
+	{"id": &"workers", "label": "Worker threads"},
 ]
 
 
@@ -260,6 +261,8 @@ func _refresh_stats() -> void:
 	_set_stat(&"texture_mem", _format_mb(Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED)))
 	_set_stat(&"buffer_mem", _format_mb(Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED)))
 	_set_stat(&"nodes", "%d" % int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)))
+	# The live JobSystem pool sizes (streaming follows the Worker Threads video setting).
+	_set_stat(&"workers", "%d streaming + %d minigame" % [JobSystem.streaming_workers, JobSystem.minigame_workers])
 
 
 func _set_stat(id: StringName, text: String) -> void:

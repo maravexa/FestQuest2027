@@ -54,6 +54,13 @@ const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High
 ## High adds a denser plane + foam-spray particles. Consumed by OceanRenderer / the ocean shader.
 const WATER_QUALITY_LABELS: Array[String] = ["Low", "Mid", "High"]
 
+## Worker Threads tiers: how many background JobSystem STREAMING workers run (chunk streaming,
+## terrain cooks, thumbnail/art decodes). Index 0 = Auto (scale with the CPU, capped — see
+## worker_threads()); the explicit tiers are the player's floor-to-ceiling choice, 4 being the
+## 4-core-minimum baseline and 32 headroom for big rigs and pathological streaming bursts.
+const WORKER_LABELS: Array[String] = ["Auto", "4 (Low)", "8 (Medium)", "16 (High)", "32 (Ultra)"]
+const WORKER_COUNTS: Array[int] = [0, 4, 8, 16, 32]  # 0 = the Auto sentinel
+
 ## Master quality-preset tiers. Index into these labels; -1 (past the end) is the "Custom" state the
 ## panel shows when the individual knobs no longer match any preset exactly (see current_preset).
 const QUALITY_PRESET_LABELS: Array[String] = ["Low", "Medium", "High"]
@@ -73,6 +80,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": false,
 		&"terrain_density": 0,
 		&"glow": false,
+		&"worker_threads": 1,  # 4 workers — the 4-core-minimum floor
 	},
 	{  # 1 = Medium
 		&"water_quality": 1,
@@ -84,6 +92,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": false,
 		&"terrain_density": 1,
 		&"glow": true,
+		&"worker_threads": 2,  # 8 workers
 	},
 	{  # 2 = High
 		&"water_quality": 2,
@@ -95,6 +104,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": true,
 		&"terrain_density": 2,
 		&"glow": true,
+		&"worker_threads": 3,  # 16 workers
 	},
 ]
 
@@ -117,11 +127,13 @@ const DEFAULTS: Dictionary = {
 	"terrain_density": 1,    # Balanced
 	"water_quality": 1,      # Mid
 	"glow": true,            # bloom/glow pass (Low preset drops it for the cheapest fill-rate)
+	"worker_threads": 0,     # Auto — scale the JobSystem pool with the CPU
 }
 
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
 const ORDER: Array[StringName] = [
 	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
+	&"worker_threads",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
 	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
 	&"glow",
@@ -142,6 +154,7 @@ const LABELS: Dictionary = {
 	&"terrain_density": "Terrain Density",
 	&"water_quality": "Water Quality",
 	&"glow": "Glow / Bloom",
+	&"worker_threads": "Worker Threads",
 }
 
 ## Profiler groups whose meshes object-shadow toggling walks over (the streamed/scattered content).
@@ -253,6 +266,18 @@ func terrain_density() -> int:
 func water_quality() -> int:
 	return clampi(int(get_value(&"water_quality")), 0, WATER_QUALITY_LABELS.size() - 1)
 
+## The requested background (JobSystem STREAMING) worker count. Auto scales with the CPU —
+## cores minus two (one for the main thread, one for the reserved minigame worker), clamped
+## to [4, 16]: past ~16 the main-thread finalize (node creation from results) becomes the
+## bottleneck, so Auto stops there and 32 stays an explicit opt-in. Explicit tiers return
+## their count as chosen; the 4-thread floor holds even below 4 cores (JobSystem warns and
+## runs oversubscribed on degraded hardware — the jobs are short and mostly I/O-interleaved).
+func worker_threads() -> int:
+	var idx: int = clampi(int(get_value(&"worker_threads")), 0, WORKER_COUNTS.size() - 1)
+	if idx == 0:
+		return clampi(OS.get_processor_count() - 2, 4, 16)
+	return clampi(WORKER_COUNTS[idx], 4, 32)
+
 ## Object cull distance for streamed scatter, derived from render distance. At the default render
 ## distance (2) this lands near 210 units — the reach the day fog density is tuned against
 ## (WorldBuilder.VEG_VISIBILITY_RANGE / DayNightCycle), so the cull pop hides in the haze — and it
@@ -296,6 +321,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
 		&"water_quality":
 			set_value(key, (int(get_value(key)) + 1) % WATER_QUALITY_LABELS.size())
+		&"worker_threads":
+			set_value(key, (int(get_value(key)) + 1) % WORKER_LABELS.size())
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			set_value(key, not bool(get_value(key)))
 
@@ -365,6 +392,11 @@ func display_value(key: StringName) -> String:
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
 		&"water_quality":
 			return WATER_QUALITY_LABELS[water_quality()]
+		&"worker_threads":
+			var idx: int = clampi(int(get_value(key)), 0, WORKER_LABELS.size() - 1)
+			if idx == 0:
+				return "Auto (%d)" % worker_threads()
+			return WORKER_LABELS[idx]
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))
