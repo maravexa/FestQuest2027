@@ -131,6 +131,16 @@ var _surface_job_inflight: bool = false
 ## same class the off-thread build runs, so the two can never drift apart.
 var _sampler: TerrainComputeJob = null
 
+## Strong references to the compute jobs currently submitted to JobSystem. A Godot Callable
+## created from `object.method` stores the object by ID only — it does NOT keep a RefCounted
+## alive — so a compute job whose sole referent is its submitted Callable is freed the moment
+## the submitting frame returns. The worker then finds compute.is_valid() == false, hands back
+## null, and _on_terrain_computed(null) trips a Nil→Dictionary error. Holding the job here
+## keeps it alive until its finalizer runs. At most one of each is in flight (the initial build
+## fires once; surface cooks coalesce behind _surface_job_inflight).
+var _build_job: TerrainComputeJob = null
+var _surface_job: TerrainComputeJob = null
+
 func _ready() -> void:
 	# Joined so MapContext can resolve the active map's terrain regardless of nesting.
 	add_to_group("terrain")
@@ -145,8 +155,10 @@ func _ready() -> void:
 	# animating. MapRouter holds the veil on is_surface_current(); WorldBuilder and the
 	# build-layout restore await terrain_built before reading heights or masks. The compute
 	# is a self-contained snapshot, so no _exit_tree cancel is needed — JobSystem skips the
-	# callback if a map swap frees this node mid-compute.
-	JobSystem.submit_streaming(_make_compute_job().compute_full, _on_terrain_computed, -1.0)
+	# callback if a map swap frees this node mid-compute. Held in _build_job so the Callable's
+	# target survives until the worker runs it (see the field's note).
+	_build_job = _make_compute_job()
+	JobSystem.submit_streaming(_build_job.compute_full, _on_terrain_computed, -1.0)
 
 ## True once the initial async build has landed — heights, masks, and the editable layers are
 ## all valid from this point on. Consumers that need the real ground (WorldBuilder's content
@@ -186,6 +198,9 @@ func _make_compute_job() -> TerrainComputeJob:
 ## derives the editable layers, applies the cooked surface, and announces readiness. Runs
 ## from JobSystem.pump(); JobSystem skips it if a map swap freed this node mid-compute.
 func _on_terrain_computed(result: Dictionary) -> void:
+	# The initial build has landed (or the node is being torn down); either way the compute job
+	# is done, so drop our strong reference to it.
+	_build_job = null
 	if not is_inside_tree():
 		return
 	_adopt_base_arrays(result[&"positions"], result[&"colors"], result[&"veg"])
@@ -339,17 +354,21 @@ func _rebuild_surface() -> void:
 func _submit_surface_job() -> void:
 	_surface_dirty = false
 	_surface_job_inflight = true
-	var job := TerrainComputeJob.new()
-	job.resolution = _resolution
-	job.positions = _base_positions.duplicate()
-	job.colors = _vertex_colors.duplicate()
-	job.offsets = _height_offsets.duplicate()
-	JobSystem.submit_streaming(job.compute_surface, _on_surface_cooked, -1.0)
+	# Held in _surface_job so the Callable's target isn't freed before the worker runs it (see
+	# the field's note). Only one cook is ever in flight — coalesced behind _surface_job_inflight.
+	_surface_job = TerrainComputeJob.new()
+	_surface_job.resolution = _resolution
+	_surface_job.positions = _base_positions.duplicate()
+	_surface_job.colors = _vertex_colors.duplicate()
+	_surface_job.offsets = _height_offsets.duplicate()
+	JobSystem.submit_streaming(_surface_job.compute_surface, _on_surface_cooked, -1.0)
 
 ## Main-thread finalizer for a post-build surface cook. Applies the cooked surface, then
 ## immediately re-cooks if edits arrived while this one was in flight.
 func _on_surface_cooked(result: Dictionary) -> void:
 	_surface_job_inflight = false
+	# The cook is done; drop our strong reference (a re-cook below allocates a fresh job).
+	_surface_job = null
 	if not is_inside_tree():
 		return
 	_apply_surface(result)
