@@ -350,7 +350,7 @@ Per `CLAUDE.md`, this scaffold was hand-traced, not compiled. When you next open
 
 - [ ] Walk the overworld player: Idle ↔ Walk ↔ Run crossfade with movement; legs don't slide badly.
 - [ ] Crouch (Ctrl) / swim / mount → corresponding clips (or graceful fallback) play.
-- [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) and Cast (Q) play their one-shots.
+- [ ] Dodge roll (C) moves + plays `Roll`; Wave (T) plays its one-shot; casting (LEFT / RIGHT mouse) plays the cast gesture.
 - [ ] Character Creator is **two equal panels**: left preview starts facing the character (front, not
   back), idles, rotates with Q/E, **scrolls to zoom smoothly** (continuous full-body↔face, no locked
   stops), and **left-drag turns the head to look around** (eases back to a slightly-downward resting gaze

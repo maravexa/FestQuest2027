@@ -2,7 +2,7 @@
 
 ## Project Identity
 
-FestQuest 2027 is a Godot 4.6 / GDScript game with nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
+FestQuest 2027 is a Godot 4.7 / GDScript game with nested game layers sharing a persistent data spine. The target is a 2027 release running on modest hardware (integrated graphics, 4GB RAM). Use the Compatibility renderer (OpenGL 3.3).
 
 ## Architecture Documentation
 
@@ -15,7 +15,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/FESTQUEST_2027.md` | 3D overworld: player controller, terminal interaction, CyberGIRL integration, layer transitions, scene organization |
 | `docs/CHARACTER_ANIMATION.md` | Humanoid skeletal animation: the shared Quaternius rig, the reusable `HumanoidAnimator` (overworld player + 3D minigame units), `HumanoidClipMap` clip resolution, `HumanoidIK`, `HumanoidAttachments`, dodge-roll/emote actions, supplemental animation downloads (asset file types), the **3D Object Editor** dev tool (`ObjectEditor` + `GlbLibrary`: browse every GLB, inspect cost/rig, preview rig-compatible animations) |
 | `docs/CHARACTER_SKILLS.md` | Overworld Character Level menu (P hotkey): `CharacterProgression` (level/XP/skill-points autoload, per-save), the overworld sub-context split (`SkillTreeLibrary`: FF25 Younger Scrolls = 6 guild trees, FF26 Vampirates = 7 deadly sins, FF27 Cyberfest stub), the canonical stub layout (FF27) vs the FF25 guild (`GuildPerks`) + FF26 sin (`VampiratePerks`) bespoke per-tree layouts + real perks, the `SkillEffectDef`/`SkillEffects` effect system (per-channel modifiers pushed/pulled into movement/melee/magic/vitals+armor/regen/crafting/shops/loot/harvest/stealth/poison), `SkillTreeCanvas` (faction-tinted tab, square nodes + dependency lines, unlock-upward), and `CharacterLevelMenu` (Q/E carousel tabs + hover popups) |
-| `docs/CHARACTER_SYSTEM.md` | Character standard (`plugin_api/character/`): the frozen `skeleton_v1` (`SkeletonProfileHumanoid`) + `body_v1` (MakeHuman-derived, paint-grade UV) contracts, the additive-only `MorphRegistry`/`SlotRegistry` (+ snapshot guard), the versioned schemas (`CharacterDefinition`/`MorphSet`/`OutfitItem`/`TattooDesign`), `CharacterBoneMap` + `validate_bonemap()`, `CharacterAssembler`, the morph migration of `HumanoidBodyShape` via `BodyShapeCompat` (bones = height/limb only now), and the `RenderProfile` native/retro render path. Phases 2–4 are interface stubs (`i_*.gd`). |
+| `docs/CHARACTER_SYSTEM.md` | Character standard (`plugin_api/character/`): the frozen `skeleton_v1` (`SkeletonProfileHumanoid`) + `body_v1` (MakeHuman-derived, paint-grade UV) contracts, the additive-only `MorphRegistry`/`SlotRegistry` (+ snapshot guard), the versioned schemas (`CharacterDefinition`/`MorphSet`/`OutfitItem`/`TattooDesign`), `CharacterBoneMap` + `validate_bonemap()`, `CharacterAssembler`, the morph migration of `HumanoidBodyShape` via `BodyShapeCompat` (bones = height/limb only now), and the `RenderProfile` native/retro render path. The Phase 2–4 interfaces (`i_*.gd`: clothing autofit, face portrait, tattoo painter) are now implemented (delegating to `PortraitRenderer`/`TattooBaker`). |
 | `docs/AI_LOGIC.md` | AI personalities, deck analysis, flavor detection, synergy-aware decisions, spawn/target/stance/gear scoring |
 | `docs/ELEMENTAL_MATRIX.md` | Element types, stacking mechanics, proc resolution, damage modifiers, resistances, HealEffMatrix |
 | `docs/MULTIPLAYER_LAN.md` | Icons TCG LAN multiplayer: server browser, UDP discovery, ENet host/join/spectate, lobby, deck handshake, in-match sync seam |
@@ -126,7 +126,7 @@ Plus the FF27 **Scripts** autoloads: **`SnippetDatabase`** (`autoloads/snippet_d
 Datashards are sealed loot containers. Earned from tactical battles and purchased from the 3D shop.
 
 - Rarity tiers: Common (green, 1–2 items), Odd (blue, 1–3), Rare (orange, 2–4), Exotic (purple, 3–5, max 2 exotic items)
-- Contents: Cards, Credits, Crafting Specs, Hacks (cyber-spells)
+- Contents: Cards, Credits, Crafting Specs, Code Snippets (for Scripts — the cyber-magic pipeline that replaced Hacks; see `docs/SCRIPTS_AND_HACKING.md`)
 - Card gate (50% chance) is set at DROP time. Specific card is resolved at OPEN time
 - Exotic datashards are bracket-exclusive — never from battles or shop
 - Opened from CyberGIRL menu → items route to appropriate managers
@@ -143,21 +143,21 @@ The FF27 overworld shop:
 
 | Shop | Currency | Sells | Rotation |
 |------|----------|-------|----------|
-| FF27 3D | Credits | Datashards, crafting resources, specs, basic gear, hacks (rare rates), decryption upgrades | In-game timer (~30 min FF27 play) |
+| FF27 3D | Credits | Datashards, crafting resources, specs, basic gear, code snippets (rare rates), decryption upgrades | In-game timer (~30 min FF27 play) |
 
 - Timer pauses when layer is not active
 - Rotation is deterministic from seed (save/reload doesn't reroll)
-- Rare hacks: ~10% chance per rotation. Exotic hacks: ~2% chance per rotation
+- Rare snippets: ~10% chance per rotation. Exotic snippets: ~2% chance per rotation
 
 ## FF27 Gear Economy
 
 Separate from Icons TCG gear slots — these are tactical RPG equipment.
 
-- 4 slots per unit: Weapon, Armor, Accessory, Hack Slot
+- 4 slots per unit: Weapon, Armor, Accessory, Script Slot (still named `equipped_hack` in code — rename deferred)
 - Gear is crafted from Crafting Specs + Crafting Resources at the Crafting Table
 - Resources drop immediately from tactical battles (1–3 per battle), from shops, and from world chests
 - Crafting Specs found in datashards, shop rotations, and world chests
-- Hacks (cyber-spells) found in datashards, shop (low rates), world chests (low rates)
+- Scripts (cyber-magic, compiled from Code Snippets) — snippets found in datashards, shop (low rates), world chests (low rates)
 - Some gear is type-restricted (Mech-only, Undead-only, Living-only)
 - Basic pre-made gear available in shop
 
@@ -165,7 +165,7 @@ Separate from Icons TCG gear slots — these are tactical RPG equipment.
 
 - 6 shared enums: LivingType, Season, Rarity, AIPersonalityMode, ElementType, GuildFaction
 - 10 shared resources: CardDefinition, DeckDefinition, AIPersonality, BoardCondition, TournamentBracket, IconChallenge, CasualOpponent, DeckTemplate, BracketProgress, ShopListing
-- 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition, CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, CyberGirlState, TerrainType
+- 14 FF27 resources: Protagonist, RecruitedAlly, TacticalUnit, TacticalAbility, TacticalEncounter, GearDefinition, HackDefinition (deprecated — replaced by the Scripts/`CompiledScript` pipeline; kept for save compat), CraftingResource, CraftingSpec, Datashard, DatashardContents, ShopRotation, CyberGirlState, TerrainType
 
 ## Coding Standards
 

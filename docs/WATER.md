@@ -86,10 +86,10 @@ camera renders all layers, so the water still draws normally.
 
 ## Buoyancy seam
 `WaterSurface.level_at()` (displaced) is the single seam: the player's swim float target
-(`_process_swim`), the boat seating (`_process_boat`) and the hull transform (`Boat.set_ridden_transform`)
-all read it, so they bob with the drawn waves automatically. The boat additionally samples the surface
+(`_process_swim`) and the boat seating (`_process_boat`) all read it, so they bob with the drawn waves
+automatically. The boat additionally samples the surface
 at bow/stern/port/starboard to **pitch and roll** onto the swell (`Boat._ride_surface`). Depth /
-navigability checks (`PlayerController._navigable`, plant rooting) read the STILL `base_level_at()` so a
+navigability checks (`Boat._navigable_here`, plant rooting) read the STILL `base_level_at()` so a
 wave trough never falsely beaches a boat or wobbles plant placement.
 
 The **swimmer** is a special case: its swim/wade **classification** (`_evaluate_water`) reads the STILL

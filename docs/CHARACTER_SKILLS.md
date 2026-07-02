@@ -61,7 +61,9 @@ Both authored contexts grant real gameplay perks (the FF27 stub still doesn't).
   low-HP, poison rider), `overworld_magic.gd` (cost, charge, cooldown, damage), `07_crafting_manager.gd`
   (cost, output), `shop_data.gd` (buy/sell), `loot_container.gd` (gold, loot qty),
   `harvesting/world_harvest.gd` + `harvestable_structure.gd` (`HARVEST_YIELD`), `shark_creature.gd`
-  (`DETECTION` range), `target_dummy.gd` (poison DoT rider). Max stamina pushed by `SkillEffects`.
+  (`DETECTION` range). (`target_dummy.gd` only applies the incoming poison rider as a DoT — it does
+  not itself pull `SkillEffects`; the `POISON` flag pull lives in `overworld_melee.gd`, above.) Max
+  stamina pushed by `SkillEffects`.
 - **Not yet consumed** (effect data present; scheduled follow-ups): flags DOUBLE_JUMP, RESTED_BONUS, CHARM,
   WATERBREATH, SALVAGE, MERC_COIN, SPELL_PIERCE, CONSUMABLE_NOCD; and HIT_RADIUS, RAM_BUDGET, RESOURCE_YIELD,
   DATASHARD_RARITY, LOOT_EXTRA_ROLL, CREDIT_REWARD, FALL_DAMAGE.

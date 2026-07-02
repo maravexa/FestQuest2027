@@ -58,10 +58,10 @@ Run once at match start. Scans full deck to produce a profile:
 
 All AI decisions use scoring functions that combine personality weights + deck profile:
 
-- _score_spawn_priority(): synergy groups influence spawn order
-- _score_attack_target(): element stacking, keyword interactions
+- _score_spawn(): synergy groups influence spawn order
+- _choose_target() / _find_*_target(): element stacking, keyword interactions (target selection lives in `AIController`)
 - _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend)
-- _score_gear_target(): protect key synergy pieces
+- _score_gear(): protect key synergy pieces
 
 ### Off-thread play-phase planning
 
