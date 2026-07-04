@@ -67,18 +67,31 @@ var _cycle_progress: float = 0.0
 ## first sample arrives.
 var _last_time_of_day: float = -1.0
 
+## The DayNightCycle we connected to, if any. DayNightCycle lives in the persistent overworld
+## shell and outlives any one map's WorldBuilder/VegetationGrowth subtree, so this connection
+## must be torn down explicitly on _exit_tree — otherwise a map-swapped-out, not-yet-freed
+## instance can still receive time_changed (e.g. from the new map's _ready synchronously
+## jumping the shared cycle) after it's no longer inside the tree.
+var _day_night: Node = null
+
 
 func _ready() -> void:
 	_rng.randomize()
-	var day_night: Node = get_tree().get_first_node_in_group("day_night")
-	if day_night and day_night.has_signal("time_changed"):
-		day_night.time_changed.connect(_on_time_changed)
+	_day_night = get_tree().get_first_node_in_group("day_night")
+	if _day_night and _day_night.has_signal("time_changed"):
+		_day_night.time_changed.connect(_on_time_changed)
 	else:
+		_day_night = null
 		var timer: Timer = Timer.new()
 		timer.wait_time = FALLBACK_EVENT_SECONDS
 		timer.autostart = true
 		timer.timeout.connect(_growth_event)
 		add_child(timer)
+
+
+func _exit_tree() -> void:
+	if _day_night and is_instance_valid(_day_night) and _day_night.time_changed.is_connected(_on_time_changed):
+		_day_night.time_changed.disconnect(_on_time_changed)
 
 
 ## Integrates day/night progress and fires a growth event each time another
@@ -102,6 +115,8 @@ func _on_time_changed(time_of_day: float) -> void:
 ## a chance to seed an offspring within its cluster radius, and — for fully grown tall
 ## trees — a chance to drop a nut pickup. The vine system (if present) advances too.
 func _growth_event() -> void:
+	if not is_inside_tree():
+		return
 	if world_builder == null or not is_instance_valid(world_builder):
 		return
 	var spread_attempts: int = 0
