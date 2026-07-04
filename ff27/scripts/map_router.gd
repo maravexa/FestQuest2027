@@ -22,6 +22,7 @@ signal map_load_completed(map_id: StringName)
 @export var map_scenes: Dictionary = {
 	&"festival": "res://ff27/scenes/maps/map_festival.tscn",
 	&"plaza": "res://ff27/scenes/maps/map_plaza.tscn",
+	&"fq_apartment": "res://ff27/scenes/maps/map_fq_apartment.tscn",
 }
 
 ## Scene fallbacks for procedurally generated maps, keyed by id prefix (the token before the

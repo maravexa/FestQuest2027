@@ -1,4 +1,5 @@
-## CyberGirlMenu — triptych slide menu for the CyberGIRL overlay.
+## CyberGirlMenu — sliding tab menu for the CyberGIRL overlay (the "triptych" pattern,
+## now four panels: Games | Mini-games | Inventory | Controls).
 ## Attached to cyber_girl/scenes/cyber_girl_menu.tscn (PanelContainer root).
 ## Handles panel sliding, tab indicators, boot overlay, and panel population.
 ## Input (Q/E/ESC) is handled upstream by CyberGirlController on the CanvasLayer.
@@ -9,10 +10,17 @@ const SLIDE_DURATION := 0.15
 const BUMP_OVERSHOOT := 20.0
 const BUMP_OUT_DURATION := 0.08
 const BUMP_BACK_DURATION := 0.12
-const TAB_COUNT := 3
+const TAB_COUNT := 4
 const BOOT_DURATION := 0.8
 
 const TCG_MAIN_PATH: StringName = "res://icons_tcg/scenes/tcg_main.tscn"
+
+## The Games tab launches the VR RPG games — full overworld maps, booted the same way the
+## title screen does it (OverworldBootParams mailbox + a scene change to the overworld shell),
+## NOT push_layer (which is only for nested mini-game layers inside the open CyberGIRL).
+const OVERWORLD_SCENE_PATH: String = "res://ff27/scenes/overworld.tscn"
+## Fixed seed for the Vampirates island so the Games tab always boots the same isles.
+const VAMPIRATES_ISLAND_SEED: int = 26
 
 ## Non-plugin layers that appear in the MiniGames panel until they migrate to the plugin API.
 ## Keys must match the layer_id strings passed to _launch_layer().
@@ -31,19 +39,22 @@ const _CleanDigitalShader: Shader = preload("res://cyber_girl/theme/shaders/clea
 const _CRTScanlineShader: Shader = preload("res://cyber_girl/theme/shaders/crt_scanline.gdshader")
 const _EInkShader: Shader = preload("res://cyber_girl/theme/shaders/e_ink.gdshader")
 
-var current_tab: int = 1
+var current_tab: int = 2
 var is_sliding: bool = false
 var panel_width: float
 var _active_detail: Control = null
 
 @onready var _clip_container: Control = $MarginContainer/DeviceLayout/ClipContainer
 @onready var _panel_strip: HBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip
+@onready var _games_panel: VBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip/GamesPanel
 @onready var _minigames_panel: VBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip/MiniGamesPanel
 @onready var _inventory_panel: VBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip/InventoryPanel
 @onready var _controls_panel: VBoxContainer = $MarginContainer/DeviceLayout/ClipContainer/PanelStrip/ControlsPanel
+@onready var _dot_games: ColorRect = $MarginContainer/DeviceLayout/HeaderBar/TabIndicator/DotGames
 @onready var _dot0: ColorRect = $MarginContainer/DeviceLayout/HeaderBar/TabIndicator/Dot0
 @onready var _dot1: ColorRect = $MarginContainer/DeviceLayout/HeaderBar/TabIndicator/Dot1
 @onready var _dot2: ColorRect = $MarginContainer/DeviceLayout/HeaderBar/TabIndicator/Dot2
+@onready var _tab_btn_games: Button = $MarginContainer/DeviceLayout/TabBar/TabGamesButton
 @onready var _tab_btn0: Button = $MarginContainer/DeviceLayout/TabBar/Tab0Button
 @onready var _tab_btn1: Button = $MarginContainer/DeviceLayout/TabBar/Tab1Button
 @onready var _tab_btn2: Button = $MarginContainer/DeviceLayout/TabBar/Tab2Button
@@ -69,6 +80,8 @@ var _panel_header_labels: Array[Label] = []
 var _shader_map: Dictionary = {}
 
 const _BOOT_MESSAGES: Dictionary = {
+	"vr_younger_scrolls": "ENTERING VR — THE YOUNGER SCROLLS...",
+	"vr_vampirates": "ENTERING VR — VAMPIRATES...",
 	"icons_tcg": "LOADING CARD DATABASE...",
 	"inventory_detail": "SYNCING DATASHARD CACHE...",
 	"datashard_detail": "DECRYPTING LORE FRAGMENTS...",
@@ -82,8 +95,8 @@ const _BOOT_MESSAGES: Dictionary = {
 
 
 func _ready() -> void:
-	_tab_dots = [_dot0, _dot1, _dot2]
-	_tab_buttons = [_tab_btn0, _tab_btn1, _tab_btn2]
+	_tab_dots = [_dot_games, _dot0, _dot1, _dot2]
+	_tab_buttons = [_tab_btn_games, _tab_btn0, _tab_btn1, _tab_btn2]
 
 	_create_panel_styles()
 	_init_screen_effects()
@@ -102,13 +115,13 @@ func _ready() -> void:
 	PluginLoader.plugin_registered.connect(_on_plugin_registered)
 
 
-## Called by CyberGirlController every time CyberGIRL is opened.
+## Called by CyberGirlController every time CyberGIRL is opened. Opens on the Inventory tab.
 func open() -> void:
-	current_tab = 1
+	current_tab = 2
 	_boot_overlay.visible = false
 	_close_detail()
 	if panel_width > 0.0:
-		_panel_strip.position.x = -panel_width
+		_panel_strip.position.x = -current_tab * panel_width
 	_update_tab_indicators()
 
 
@@ -120,7 +133,7 @@ func slide_left() -> void:
 	_slide_to_tab(current_tab - 1)
 
 
-## Public: slide one step right (toward panel 2). No-op while a detail scene is open (see slide_left).
+## Public: slide one step right (toward the last panel). No-op while a detail scene is open (see slide_left).
 func slide_right() -> void:
 	if _active_detail != null:
 		return
@@ -144,7 +157,7 @@ func _on_clip_container_resized() -> void:
 
 
 func _set_panel_widths() -> void:
-	for panel: VBoxContainer in [_minigames_panel, _inventory_panel, _controls_panel]:
+	for panel: VBoxContainer in [_games_panel, _minigames_panel, _inventory_panel, _controls_panel]:
 		panel.custom_minimum_size.x = panel_width
 
 
@@ -328,9 +341,42 @@ func _show_exit_confirmation() -> void:
 # ---------------------------------------------------------------------------
 
 func _populate_panels() -> void:
+	_populate_games_panel()
 	_populate_minigames_panel()
 	_populate_inventory_panel()
 	_populate_controls_panel()
+
+
+## The Games tab: the full VR RPG games the FQ meta layer's resident plays from home. Each
+## entry boots the overworld shell onto its map — a scene change (the MainMenu pattern), so it
+## works identically whether CyberGIRL was opened from the title screen, the FQ apartment, or
+## inside a VR game already.
+func _populate_games_panel() -> void:
+	var label := _make_panel_header("Games")
+	_games_panel.add_child(label)
+
+	var scrolls_item := _make_item("The Younger Scrolls", "S25 VR RPG — the festival overworld", "25")
+	scrolls_item.pressed.connect(func() -> void:
+		_launch_vr_game("vr_younger_scrolls", &"festival"))
+	_games_panel.add_child(scrolls_item)
+
+	var vampirates_item := _make_item("Vampirates", "S26 VR RPG — the Crimson Cove isles", "26")
+	vampirates_item.pressed.connect(func() -> void:
+		_launch_vr_game("vr_vampirates",
+				ProceduralMapRegistry.make_island_id(VAMPIRATES_ISLAND_SEED, &"crimson")))
+	_games_panel.add_child(vampirates_item)
+
+
+## Boots a VR RPG game: plays the boot animation, hands the target map to the overworld via
+## the OverworldBootParams mailbox, closes the CyberGIRL (which frees this menu — the tree
+## reference is captured first), and swaps the root scene to the overworld shell.
+func _launch_vr_game(boot_id: String, map_id: StringName) -> void:
+	_play_boot_sequence(boot_id, func() -> void:
+		var tree: SceneTree = get_tree()
+		OverworldBootParams.initial_map_id = map_id
+		GameLayerMgr.close_cyber_girl()
+		tree.change_scene_to_file(OVERWORLD_SCENE_PATH)
+	)
 
 
 func _populate_minigames_panel() -> void:
@@ -485,9 +531,10 @@ func _make_item(title: String, subtitle: String, icon: String) -> CyberGirlMenuI
 # ---------------------------------------------------------------------------
 
 func _setup_tab_buttons() -> void:
-	_tab_btn0.pressed.connect(func() -> void: _slide_to_tab(0))
-	_tab_btn1.pressed.connect(func() -> void: _slide_to_tab(1))
-	_tab_btn2.pressed.connect(func() -> void: _slide_to_tab(2))
+	_tab_btn_games.pressed.connect(func() -> void: _slide_to_tab(0))
+	_tab_btn0.pressed.connect(func() -> void: _slide_to_tab(1))
+	_tab_btn1.pressed.connect(func() -> void: _slide_to_tab(2))
+	_tab_btn2.pressed.connect(func() -> void: _slide_to_tab(3))
 	_update_tab_indicators()
 
 

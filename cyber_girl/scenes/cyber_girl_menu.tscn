@@ -38,6 +38,11 @@ size_flags_horizontal = 3
 layout_mode = 2
 theme_override_constants/separation = 6
 
+[node name="DotGames" type="ColorRect" parent="MarginContainer/DeviceLayout/HeaderBar/TabIndicator"]
+layout_mode = 2
+custom_minimum_size = Vector2(8, 8)
+color = Color(1, 1, 1, 1)
+
 [node name="Dot0" type="ColorRect" parent="MarginContainer/DeviceLayout/HeaderBar/TabIndicator"]
 layout_mode = 2
 custom_minimum_size = Vector2(8, 8)
@@ -61,6 +66,11 @@ alignment = 1
 [node name="QHint" type="Label" parent="MarginContainer/DeviceLayout/TabBar"]
 layout_mode = 2
 text = "[Q]"
+
+[node name="TabGamesButton" type="Button" parent="MarginContainer/DeviceLayout/TabBar"]
+layout_mode = 2
+text = "Games"
+flat = true
 
 [node name="Tab0Button" type="Button" parent="MarginContainer/DeviceLayout/TabBar"]
 layout_mode = 2
@@ -89,6 +99,11 @@ size_flags_vertical = 3
 [node name="PanelStrip" type="HBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer"]
 anchor_bottom = 1.0
 grow_vertical = 2
+
+[node name="GamesPanel" type="VBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer/PanelStrip"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/separation = 16
 
 [node name="MiniGamesPanel" type="VBoxContainer" parent="MarginContainer/DeviceLayout/ClipContainer/PanelStrip"]
 layout_mode = 2
