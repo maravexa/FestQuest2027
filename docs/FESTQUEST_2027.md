@@ -4,6 +4,12 @@
 
 Minimal 3D scene. Player walks around and opens CyberGIRL (the **I** key) to reach the nested game content (card game, RPG, deck builder, card editor); in-world stations (card table, crafting bench, etc.) are opened by proximity. The 3D world is the hub.
 
+**Layer perspective (2026 reframe).** The overworld shell hosts TWO conceptual layers as maps:
+the **VR RPG layer** — the Younger Scrolls (FF25) festival overworld + the Vampirates (FF26)
+island maps — and, above everything, the **FestQuest (FQ) meta layer**, the cyberpunk future
+RPG whose resident plays those VR games from home (see "The FQ Meta Layer" below). The
+mini-games are their own parallel, persistent layer reachable anywhere through the CyberGIRL.
+
 ## Scene Structure — Persistent Shell + Swappable Maps
 
 The overworld is split into a **persistent shell** (player, camera, HUD, managers) and a
@@ -197,6 +203,58 @@ it can't beach — it slides along the shore and the rider disembarks (`E`) into
 swim system takes back over. The rider plays the shared **sitting pose** (`_motor.sitting`, reused
 from the horse). **Note:** there is no separate ferry/garrison mechanic — a boat carries only the
 rider.
+
+### The FQ Meta Layer — Megabuilding Apartment (`fq_apartment`)
+
+The **FestQuest (FQ) meta layer** is the game's highest layer: the cyberpunk future RPG, the
+"real world" above the VR RPG games. Its first map is a studio apartment high inside a sci-fi
+megabuilding — `scenes/maps/map_fq_apartment.tscn` / `fq_apartment_map.gd`
+(`class_name FQApartmentMap`), registered as `&"fq_apartment"` in `MapRouter.map_scenes` and
+booted from the title screen's **FestQuest** button (middle column, beneath Credits →
+`OverworldBootParams.initial_map_id = &"fq_apartment"`). It is an ordinary `OverworldMap`
+riding the persistent shell, so the player controller, HUD, pause menu, day/night cycle and
+CyberGIRL-on-**I** all work with zero extra wiring.
+
+- **The room.** Built entirely from primitives in `_ready` (the dungeon / island-structures
+  pattern): floor, ceiling, three solid walls each carrying a **closed decorative door** (slab
+  + jambs + lintel + a red emissive "locked" indicator), and a fourth wall that opens onto a
+  protruding **bay window** (solid sill, corner posts, three mullions, alpha-transparent glass
+  panes). Every shell piece and the glass get StaticBody3D box colliders (layer 1), so the
+  player can walk, hop on the bed, and lean into the bay — but never leave the room. Exactly
+  **two interior light sources**: a warm ceiling lamp and a cool cyan floor lamp by the window,
+  both shadowless OmniLights with small emissive fixtures (tagged `ProfilerGroups.LIGHTS`).
+- **The city outside.** Primitive-cube towers with emissive window squares, deterministic from
+  `CITY_SEED`: ONE MultiMesh of per-instance-coloured `BoxMesh` towers + TWO MultiMeshes of
+  emissive `QuadMesh` windows (amber / cyan, capped at `CITY_WINDOW_CAP` each) — the whole
+  vista is **3 draw calls**, which is why it skips per-node distance culling (the fog swallows
+  the far rows). The map root sits 60 m up (`(-300, 60, 300)` — deliberately off the festival
+  zone grid so `ZoneData.territory_at` returns -1 and the shell's biome weather/zone systems
+  stay quiet), with tower bases far below, so the view reads as mid-megabuilding.
+- **Midnight + the cycle.** `_ready` jumps the shell's `DayNightCycle` to
+  `skip_to_phase(&"midnight")`; the cycle keeps running (dawn eventually breaks). The map id is
+  NOT a dungeon id, so interior mode stays off and the live sky/cycle shows through the glass.
+- **Fog + rain.** `fog_override()` (the island-map hook) forces a dense cool-tinted uniform
+  haze (`{tint: (0.7, 0.85, 1.0), density: 2.6}`). Two static `CPUParticles3D` rain sheets hang
+  outside the glass (near curtain + wide far sheet over the city), with explicit
+  `visibility_aabb`s covering the full fall column (unlike the shell `WeatherSystem`, these
+  don't follow the player) — tagged `ProfilerGroups.PARTICLES`.
+
+### The CyberGIRL Games tab (launching the VR RPG layer)
+
+The CyberGIRL's sliding menu gained a fourth panel, **Games**, LEFT of Mini-games (tab order:
+Games | Mini-games | Inventory | Controls; the menu still opens on Inventory). It lists the VR
+RPG games as `CyberGirlMenuItem` rows whose text thumbnails are the season numbers:
+
+- **The Younger Scrolls** (icon "25") → the festival overworld (`&"festival"`).
+- **Vampirates** (icon "26") → the Crimson Cove isles
+  (`ProceduralMapRegistry.make_island_id(VAMPIRATES_ISLAND_SEED, &"crimson")`, fixed seed so
+  the tab always boots the same isles).
+
+Launching plays the boot animation, writes the target map into the `OverworldBootParams`
+mailbox, closes the CyberGIRL, and swaps the root scene to the overworld shell — the exact
+MainMenu pattern, NOT `push_layer` (that stays reserved for nested mini-game layers). This
+works identically whether the CyberGIRL was opened from the title screen, the FQ apartment, or
+inside a VR game already (relaunching just reboots the shell onto the chosen map).
 
 ### Legacy script layout
 

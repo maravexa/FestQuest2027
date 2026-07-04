@@ -12,7 +12,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 |-----|------------------------|
 | `docs/CORE_DATA_SPINE.md` | Autoloads, Constants, CardDatabase, CardDefinition, TCGCardInstance, season filtering, save/load, modding pipeline |
 | `docs/ICONS_AND_MINIONS.md` | Card game: combat engine, damage pipeline, keywords, stance system, card slots, card preview, deck builder, card editor, card browser |
-| `docs/FESTQUEST_2027.md` | 3D overworld: player controller, terminal interaction, CyberGIRL integration, layer transitions, scene organization |
+| `docs/FESTQUEST_2027.md` | 3D overworld: player controller, terminal interaction, CyberGIRL integration, layer transitions, scene organization, the FQ meta layer + megabuilding apartment map (`fq_apartment`), the CyberGIRL Games tab |
 | `docs/CHARACTER_ANIMATION.md` | Humanoid skeletal animation: the shared Quaternius rig, the reusable `HumanoidAnimator` (overworld player + 3D minigame units), `HumanoidClipMap` clip resolution, `HumanoidIK`, `HumanoidAttachments`, dodge-roll/emote actions, supplemental animation downloads (asset file types), the **3D Object Editor** dev tool (`ObjectEditor` + `GlbLibrary`: browse every GLB, inspect cost/rig, preview rig-compatible animations) |
 | `docs/CHARACTER_SKILLS.md` | Overworld Character Level menu (P hotkey): `CharacterProgression` (level/XP/skill-points autoload, per-save), the overworld sub-context split (`SkillTreeLibrary`: FF25 Younger Scrolls = 6 guild trees, FF26 Vampirates = 7 deadly sins, FF27 Cyberfest stub), the canonical stub layout (FF27) vs the FF25 guild (`GuildPerks`) + FF26 sin (`VampiratePerks`) bespoke per-tree layouts + real perks, the `SkillEffectDef`/`SkillEffects` effect system (per-channel modifiers pushed/pulled into movement/melee/magic/vitals+armor/regen/crafting/shops/loot/harvest/stealth/poison), `SkillTreeCanvas` (faction-tinted tab, square nodes + dependency lines, unlock-upward), and `CharacterLevelMenu` (Q/E carousel tabs + hover popups) |
 | `docs/CHARACTER_SYSTEM.md` | Character standard (`plugin_api/character/`): the frozen `skeleton_v1` (`SkeletonProfileHumanoid`) + `body_v1` (MakeHuman-derived, paint-grade UV) contracts, the additive-only `MorphRegistry`/`SlotRegistry` (+ snapshot guard), the versioned schemas (`CharacterDefinition`/`MorphSet`/`OutfitItem`/`TattooDesign`), `CharacterBoneMap` + `validate_bonemap()`, `CharacterAssembler`, the morph migration of `HumanoidBodyShape` via `BodyShapeCompat` (bones = height/limb only now), and the `RenderProfile` native/retro render path. The Phase 2–4 interfaces (`i_*.gd`: clothing autofit, face portrait, tattoo painter) are now implemented (delegating to `PortraitRenderer`/`TattooBaker`). |
@@ -34,13 +34,27 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 Multiple game layers exist inside a single Godot project. They share autoload singletons but are otherwise independent scene trees.
 
 ```
-FF27 RPG (3D tactical grid) → pauses when CyberGIRL opens
-  └── CyberGIRL Menu (diegetic layer manager)
-        ├── Option 1: Icons TCG (card game engine)
-        └── Option 2: Datashards (open loot containers)
+FestQuest (FQ) meta layer — the cyberpunk future RPG, the game's HIGHEST layer (the "real world")
+  ├── VR RPG layer — played from FQ like mini-games (CyberGIRL → Games tab)
+  │     ├── The Younger Scrolls (FF25/S25): the festival overworld maps
+  │     └── Vampirates (FF26/S26): the island maps
+  └── Mini-games layer — PARALLEL & PERSISTENT, accessible anywhere via CyberGIRL
+        (Icons TCG, Icons TD, Empire Icon, Icon Brawl, Icon Arena — from FQ these are
+         games inside a game inside the game: the double mini-game absurdity is intentional)
 ```
 
-The CyberGIRL IS the `GameLayerMgr`. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. Layers nest by pausing their parent: e.g. `FF27 (paused) → Icons TCG`.
+- **FQ meta layer**: the cyberpunk future RPG. Its resident plays the VR RPG layer from home.
+  First map: the megabuilding studio apartment (`fq_apartment`), booted from the title screen's
+  **FestQuest** button. See `docs/FESTQUEST_2027.md` → "The FQ Meta Layer".
+- **VR RPG layer**: the 3D overworld maps (Younger Scrolls festival overworld + Vampirates
+  islands). Launched from the CyberGIRL **Games** tab or the title screen's overworld buttons.
+- **Mini-games layer**: not nested under any one RPG — it is its own parallel layer, reachable
+  from every other layer through the CyberGIRL (and standalone from the title screen).
+- **Implementation note**: FQ and the VR RPG maps all run in the same persistent overworld
+  shell (`ff27/scenes/overworld.tscn`) as swappable `OverworldMap`s; the layer split is a
+  *perspective* (which map you're on + which season context), not a separate engine.
+
+The CyberGIRL IS the `GameLayerMgr` and travels across every layer. It pauses the parent layer's scene tree via `process_mode = PROCESS_MODE_DISABLED` and pushes child layers onto a stack. Popping restores the parent. Layers nest by pausing their parent: e.g. `FQ apartment (paused) → Icons TCG`. Its **Games** tab (left of Mini-games) boots the VR RPG games via the `OverworldBootParams` mailbox + a root-scene change (not `push_layer`, which is reserved for nested mini-game layers).
 
 ## Season System
 

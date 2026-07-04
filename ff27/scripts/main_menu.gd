@@ -2,8 +2,9 @@
 ## columns: the left column holds the Overworld entries (working ones — Continue / Enter the
 ## Overworld / Procedural & Infinite Map Test / Quit — plus greyed-out stubs for features still
 ## under development); the middle column lists all five mini-games and, beneath them, the CyberGIRL
-## layer manager (in its signature cyan) and the Credits button (which re-uses the Icons & Minions
-## credits screen, AboutScreen); and the right column holds every editor / creator dev tool (Character
+## layer manager (in its signature cyan), the Credits button (which re-uses the Icons & Minions
+## credits screen, AboutScreen) and the FestQuest button (boots the FQ meta layer's megabuilding
+## apartment map); and the right column holds every editor / creator dev tool (Character
 ## Creator, Clothing Editor, Theme Editor, Card / 3D Object / Cutscene editors, Script Forge).
 ## Overworld buttons hand the chosen start mode to the overworld scene through OverworldBootParams,
 ## since change_scene_to_file() takes no arguments. Mini-game buttons launch each layer's main scene
@@ -192,6 +193,13 @@ func _build_minigames_column(column: VBoxContainer) -> void:
 	credits_btn.pressed.connect(_on_credits_pressed)
 	_plain_buttons.append(credits_btn)
 
+	# The FestQuest (FQ) meta layer — the cyberpunk future RPG that sits above everything else.
+	# Boots the overworld shell straight into the megabuilding apartment map.
+	var festquest_btn: Button = _add_button(column, "FestQuest")
+	festquest_btn.tooltip_text = "FQ meta layer — a studio apartment high in a megabuilding, at midnight, in the rain"
+	festquest_btn.pressed.connect(_on_festquest_pressed)
+	_plain_buttons.append(festquest_btn)
+
 
 ## Right column — every editor / creator dev tool.
 func _build_editors_column(column: VBoxContainer) -> void:
@@ -323,6 +331,13 @@ func _on_continue_pressed() -> void:
 
 func _on_enter_overworld_pressed() -> void:
 	OverworldBootParams.initial_map_id = &"festival"
+	_start_overworld()
+
+
+## Boots the FQ meta layer: the overworld shell loaded straight onto the megabuilding
+## apartment map (the cyberpunk "real world" the VR RPG is played from).
+func _on_festquest_pressed() -> void:
+	OverworldBootParams.initial_map_id = &"fq_apartment"
 	_start_overworld()
 
 
