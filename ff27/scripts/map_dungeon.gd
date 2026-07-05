@@ -52,6 +52,10 @@ func _build_spawn_points() -> void:
 
 
 func _ready() -> void:
+	# Entering a NEVER-seen dungeon grants one-time "explore" XP (deduped by map_id in CharacterProgression).
+	if CharacterProgression.mark_dungeon_visited(map_id):
+		CharacterProgression.add_xp(CharacterProgression.XP_DUNGEON)
+
 	# The modular tile geometry (merged floors + walls + dressing) — built here, parented to the map.
 	add_child(ModularDungeonBuilder.build_node(_seed_value, _index, _plan))
 

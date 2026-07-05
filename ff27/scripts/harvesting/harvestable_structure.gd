@@ -172,6 +172,7 @@ func harvest() -> bool:
 	if is_depleted():
 		_on_depleted()
 	_request_auto_save()
+	CharacterProgression.add_xp(CharacterProgression.XP_HARVEST)   # harvesting a resource piece feeds the level track
 	return true
 
 

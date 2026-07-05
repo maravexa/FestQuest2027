@@ -152,6 +152,9 @@ func apply_damage(amount: int, _source: Node = null) -> void:
 	if _bar != null:
 		_bar.set_fraction(float(_hp) / float(MAX_HP))
 	FloatingDamageText.spawn_above(self, amount, BAR_HEIGHT + 0.4)
+	# Harming a sea creature: feed the level track, and sour the Painted Sirens' Friend of the Sea standing.
+	CharacterProgression.add_xp(CharacterProgression.XP_CREATURE_HIT)
+	CharacterProgression.harm_sea_creature()
 	if _hp <= 0:
 		_die()
 
@@ -162,6 +165,9 @@ func _die() -> void:
 	if _dead:
 		return
 	_dead = true
+	# Slaying a sea creature: a kill-XP bonus + a heavier hit to the Friend of the Sea standing.
+	CharacterProgression.add_xp(CharacterProgression.XP_CREATURE_KILL)
+	CharacterProgression.harm_sea_creature(true)
 	collision_layer = 0
 	remove_from_group(AQUATIC_BODY_GROUP)
 	if _bar != null:

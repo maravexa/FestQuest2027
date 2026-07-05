@@ -48,6 +48,13 @@ enum Mode { LAKE, OCEAN }
 @export var color_deep: Color = Color(0.04, 0.16, 0.36, 0.92)
 ## A foam tint blended in right at the waterline (depth → 0).
 @export var color_foam: Color = Color(0.85, 0.95, 1.0, 0.9)
+## Y2K toon seafoam: a bright, cel-shaded foam ring quantised into hard steps hugging the waterline,
+## layered over the softer shore foam. Colour, the depth band it fades over (tighter than foam_band for
+## a crisp ring), the number of hard rings, and how much the churn field wobbles the ring edges.
+@export var color_seafoam: Color = Color(0.90, 1.0, 1.0, 0.95)
+@export var seafoam_band: float = 1.0
+@export var seafoam_steps: int = 3
+@export var seafoam_churn: float = 0.6
 ## Depth at which the colour reaches "shallow" / "deep" (also the wave-amplitude ramp bounds).
 @export var shallow_depth: float = 2.5
 @export var deep_depth: float = 30.0

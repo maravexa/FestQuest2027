@@ -117,6 +117,7 @@ func _harvest() -> void:
 	var item_id: String = FROND_ITEM if frond_bush else flower_item_id
 	var amount: int = randi_range(FROND_MIN, FROND_MAX) if frond_bush else _harvest_units()
 	InventoryManager.add_item(item_id, amount)
+	CharacterProgression.add_xp(CharacterProgression.XP_HARVEST)   # picking a flower / frond feeds the level track
 	_flash_message("+%d %s" % [amount, _display_name(item_id)])
 
 	interaction_started.emit(self)

@@ -249,6 +249,9 @@ var _blocking: bool = false
 # Favorites quick-equip popup open state. While open the cursor is freed and the rest of player input is
 # gated (set_input_enabled(false)); the OverworldHUD polls favorites_open() to show/hide the popup.
 var _favorites_open: bool = false
+# The favorites popup's active tab (FavoritesPopup.Tab). Reset to 0 (Favorites) each open; TAB cycles it.
+# The OverworldHUD polls favorites_tab() to keep the popup's tab in sync.
+var _favorites_tab: int = 0
 # Lock-on: the damageable the camera + body are locked onto (null = free look). Set by middle-mouse.
 var _lock_target: Node3D = null
 # Mantle: while >0 the body is climbing a ledge along _mantle_from → _mantle_to (movement suspended).
@@ -661,6 +664,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	# same key closes it again while it holds the cursor (opening it disables the rest of player input).
 	if event.is_action_pressed("toggle_favorites"):
 		set_favorites_open(not _favorites_open)
+		get_viewport().set_input_as_handled()
+		return
+	# While the popup is open, TAB cycles its quick-access tab (Favorites → Weapons → Gear → Consumables).
+	# Handled before the _input_enabled gate too, since opening the popup disables the rest of player input.
+	if _favorites_open and event.is_action_pressed("favorites_cycle_tab"):
+		_favorites_tab = (_favorites_tab + 1) % FavoritesPopup.TAB_COUNT
 		get_viewport().set_input_as_handled()
 		return
 	# While the popup is open, Esc closes it (instead of toggling mouse capture).
@@ -2518,6 +2527,11 @@ func favorites_open() -> bool:
 	return _favorites_open
 
 
+## The favorites popup's active tab (FavoritesPopup.Tab) — polled by OverworldHUD to sync the popup.
+func favorites_tab() -> int:
+	return _favorites_tab
+
+
 ## Opens / closes the favorites quick-equip popup: frees the cursor + gates the rest of player input
 ## while open (so the popup can be clicked and the player can't act / recapture the mouse underneath),
 ## restoring captured-mouse play on close. The OverworldHUD shows the popup when favorites_open() is true.
@@ -2528,6 +2542,8 @@ func set_favorites_open(open: bool) -> void:
 	if open and (_build_mode or not _input_enabled):
 		return
 	_favorites_open = open
+	if open:
+		_favorites_tab = 0   # always open on the Favorites tab; TAB cycles from there
 	set_input_enabled(not open)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 

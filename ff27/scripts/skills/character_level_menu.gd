@@ -33,6 +33,8 @@ var _level_label: Label = null
 var _xp_bar: ProgressBar = null
 var _xp_label: Label = null
 var _points_label: Label = null
+var _sea_bar: ProgressBar = null
+var _sea_label: Label = null
 var _tree_name_label: Label = null
 var _dots_row: HBoxContainer = null
 var _clip: Control = null
@@ -62,6 +64,8 @@ func _ready() -> void:
 		CharacterProgression.skill_points_changed.connect(_on_skill_points_changed)
 	if not CharacterProgression.leveled_up.is_connected(_on_leveled_up):
 		CharacterProgression.leveled_up.connect(_on_leveled_up)
+	if not CharacterProgression.sea_relationship_changed.is_connected(_on_sea_relationship_changed):
+		CharacterProgression.sea_relationship_changed.connect(_on_sea_relationship_changed)
 
 
 func _on_xp_changed(_x: int, _n: int, _l: int) -> void:
@@ -74,6 +78,10 @@ func _on_skill_points_changed(_p: int) -> void:
 
 
 func _on_leveled_up(_l: int, _p: int) -> void:
+	_refresh_header()
+
+
+func _on_sea_relationship_changed(_v: float) -> void:
 	_refresh_header()
 
 
@@ -204,6 +212,37 @@ func _build_ui() -> void:
 	MenuStyle.style_menu_button(dev_btn, 14, 150, 40)
 	dev_btn.pressed.connect(func() -> void: CharacterProgression.add_xp(DEV_XP_PER_CLICK))
 	lvl_row.add_child(dev_btn)
+
+	# --- Friend of the Sea relationship (the Painted Sirens faction track). Starts neutral and slides
+	# toward the negative as the player harms sea creatures; the sirens will read this later.
+	var sea_row := HBoxContainer.new()
+	sea_row.add_theme_constant_override("separation", 14)
+	root.add_child(sea_row)
+
+	var sea_title := Label.new()
+	sea_title.text = "Friend of the Sea"
+	sea_title.add_theme_font_size_override("font_size", 16)
+	sea_title.add_theme_color_override("font_color", Color(0.55, 0.8, 0.95))
+	sea_title.custom_minimum_size = Vector2(180, 0)
+	sea_title.tooltip_text = "Your standing with the Painted Sirens. Harming sea creatures lowers it."
+	sea_row.add_child(sea_title)
+
+	_sea_bar = ProgressBar.new()
+	_sea_bar.show_percentage = false
+	_sea_bar.min_value = CharacterProgression.SEA_REL_MIN
+	_sea_bar.max_value = CharacterProgression.SEA_REL_MAX
+	_sea_bar.step = 0.01
+	_sea_bar.custom_minimum_size = Vector2(0, 18)
+	_sea_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sea_row.add_child(_sea_bar)
+
+	_sea_label = Label.new()
+	_sea_label.add_theme_font_size_override("font_size", 13)
+	_sea_label.add_theme_color_override("font_color", Color(0.72, 0.75, 0.82))
+	_sea_label.custom_minimum_size = Vector2(150, 0)
+	_sea_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_sea_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	sea_row.add_child(_sea_label)
 
 	# --- Tab header: ◀  tree name  ▶  + dots.
 	var tab_row := HBoxContainer.new()
@@ -375,6 +414,22 @@ func _refresh_header() -> void:
 	_xp_label.text = "%d / %d XP to next level" % [CharacterProgression.xp, to_next]
 	var pts: int = CharacterProgression.skill_points
 	_points_label.text = "Skill Points: %d" % pts
+	if _sea_bar != null:
+		var sea: float = CharacterProgression.sea_relationship
+		_sea_bar.value = sea
+		_sea_label.text = _sea_standing_text(sea)
+
+
+## A short word for the current Friend of the Sea standing. Only neutral-and-below tiers exist so far
+## (harming sea creatures is the only mover); positive tiers are reserved for future sea-friendly deeds.
+func _sea_standing_text(v: float) -> String:
+	if v <= -0.6:
+		return "Reviled"
+	if v <= -0.25:
+		return "Disliked"
+	if v < -0.02:
+		return "Wary"
+	return "Neutral"
 
 
 func _refresh_all_canvases() -> void:

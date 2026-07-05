@@ -60,6 +60,7 @@ var _weapon_label: Label = null
 
 var _favorites_popup: FavoritesPopup = null   # left-side Q quick-equip popup
 var _fav_open_prev: bool = false              # tracks the player's favorites_open() edge for show/hide
+var _fav_tab_prev: int = -1                   # tracks the player's favorites_tab() so TAB cycles re-list
 
 var _underwater_rect: ColorRect = null
 var _underwater_alpha: float = 0.0
@@ -321,11 +322,15 @@ func _build_cheat_console() -> void:
 	add_child(console)
 
 
-## A favorite row was clicked: equip the item (if it's gear), then close the popup (returns the player to
-## captured-mouse play). Resolves the player so it can flip favorites_open back off.
+## A quick-access row was clicked: equip it if it's a weapon/gear, or eat it if it's food/herb, then close
+## the popup (returns the player to captured-mouse play). Resolves the player to flip favorites_open off.
 func _on_favorite_activated(item_id: String) -> void:
 	if EquipmentData.is_equipment(item_id):
 		EquipmentMgr.equip(item_id)
+	else:
+		var cat: int = ItemDatabase.category_of(item_id)
+		if cat == ItemDatabase.Category.FOOD or cat == ItemDatabase.Category.HERB:
+			PlayerVitals.eat(item_id)
 	var p: CharacterBody3D = _resolve_player()
 	if p != null and p.has_method("set_favorites_open"):
 		p.set_favorites_open(false)
@@ -360,14 +365,22 @@ func _update_combat_overlays(delta: float) -> void:
 
 	_update_weapon_bar(p)
 
-	# Favorites popup: mirror the player's favorites_open() state (refresh + show on the rising edge).
+	# Favorites popup: mirror the player's favorites_open() state (show on the rising edge) and its active
+	# tab (TAB cycles Favorites → Weapons → Gear → Consumables), re-listing whenever either changes.
 	if _favorites_popup != null:
 		var fav_open: bool = p != null and p.has_method("favorites_open") and p.favorites_open()
+		var fav_tab: int = 0
+		if p != null and p.has_method("favorites_tab"):
+			fav_tab = p.favorites_tab()
 		if fav_open != _fav_open_prev:
 			_fav_open_prev = fav_open
 			if fav_open:
-				_favorites_popup.refresh()
+				_fav_tab_prev = fav_tab
+				_favorites_popup.set_tab(fav_tab)   # sets tab + refreshes the list
 			_favorites_popup.visible = fav_open
+		elif fav_open and fav_tab != _fav_tab_prev:
+			_fav_tab_prev = fav_tab
+			_favorites_popup.set_tab(fav_tab)
 
 	if _magic_preview == null or _magic_bar == null:
 		return

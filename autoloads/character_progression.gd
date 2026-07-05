@@ -20,17 +20,39 @@ signal leveled_up(level: int, skill_points: int)
 signal skill_points_changed(skill_points: int)
 ## A skill-tree node was unlocked (a point was spent on `node_id`).
 signal node_unlocked(node_id: StringName)
+## The Friend of the Sea relationship changed (harming sea creatures pushes it toward the negative).
+signal sea_relationship_changed(value: float)
 
 ## XP required to advance FROM `level` to `level + 1`.
 const XP_BASE: int = 100
 const XP_PER_LEVEL: int = 50
 
+## XP rewards for the overworld activities that now feed the level track (combat / harvest / exploration).
+const XP_CREATURE_HIT: int = 2     # per damaging hit landed on a creature (shark) or ship
+const XP_CREATURE_KILL: int = 12   # bonus when a creature is slain
+const XP_HARVEST: int = 3          # per resource piece harvested (tree / rock / bush) or flower picked
+const XP_DUNGEON: int = 40         # one-time reward for entering a dungeon never explored before
+
+## Friend of the Sea relationship (the Painted Sirens faction track). Runs SEA_REL_MIN..SEA_REL_MAX with
+## 0 = NEUTRAL, the default. Harming sea creatures pushes it DOWN (toward the sirens' enmity); it never
+## rises yet (no sea-friendly deeds exist so far). Serialized per save. See adjust_sea_relationship.
+const SEA_REL_MIN: float = -1.0
+const SEA_REL_MAX: float = 1.0
+const SEA_REL_HARM_PER_HIT: float = 0.03    # each damaging hit on a sea creature
+const SEA_REL_HARM_PER_KILL: float = 0.12   # extra drop when a sea creature is slain
+
 var level: int = 1
 var xp: int = 0
 var skill_points: int = 0
 
+## Friend of the Sea standing (SEA_REL_MIN..SEA_REL_MAX, 0 = neutral). See the SEA_REL_* constants.
+var sea_relationship: float = 0.0
+
 ## node_id (String) -> true for every unlocked skill-tree node.
 var _unlocked: Dictionary = {}
+
+## dungeon map_id (String) -> true for every dungeon the player has entered (dedupes explore XP).
+var _visited_dungeons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -79,6 +101,40 @@ func debug_set_level(new_level: int, new_points: int) -> void:
 	leveled_up.emit(level, skill_points)
 	skill_points_changed.emit(skill_points)
 	xp_changed.emit(xp, current_xp_to_next(), level)
+
+
+# ---------------------------------------------------------------------------
+# Friend of the Sea relationship (Painted Sirens faction track)
+# ---------------------------------------------------------------------------
+
+## Nudges the Friend of the Sea standing by `delta` (clamped to [SEA_REL_MIN, SEA_REL_MAX]) and emits
+## sea_relationship_changed when it actually moves. Negative deltas = harming the sea.
+func adjust_sea_relationship(delta: float) -> void:
+	var next: float = clampf(sea_relationship + delta, SEA_REL_MIN, SEA_REL_MAX)
+	if is_equal_approx(next, sea_relationship):
+		return
+	sea_relationship = next
+	sea_relationship_changed.emit(sea_relationship)
+
+
+## Registers harm done to a sea creature: drops the Friend of the Sea standing (more for a kill). The
+## Painted Sirens read this later — the more sea creatures harmed, the further it falls into the negative.
+func harm_sea_creature(killed: bool = false) -> void:
+	adjust_sea_relationship(-(SEA_REL_HARM_PER_KILL if killed else SEA_REL_HARM_PER_HIT))
+
+
+# ---------------------------------------------------------------------------
+# Dungeon exploration
+# ---------------------------------------------------------------------------
+
+## Marks a dungeon (by map_id) as entered. Returns true the FIRST time a given dungeon is seen, so the
+## caller can grant one-time explore XP; false on re-entry (or an empty id).
+func mark_dungeon_visited(dungeon_id: StringName) -> bool:
+	var key: String = String(dungeon_id)
+	if key == "" or _visited_dungeons.has(key):
+		return false
+	_visited_dungeons[key] = true
+	return true
 
 
 # ---------------------------------------------------------------------------
@@ -142,6 +198,8 @@ func serialize() -> Dictionary:
 		"xp": xp,
 		"skill_points": skill_points,
 		"unlocked": _unlocked.keys(),
+		"sea_relationship": sea_relationship,
+		"visited_dungeons": _visited_dungeons.keys(),
 	}
 
 
@@ -149,14 +207,21 @@ func deserialize(data: Dictionary) -> void:
 	level = maxi(1, int(data.get("level", 1)))
 	xp = maxi(0, int(data.get("xp", 0)))
 	skill_points = maxi(0, int(data.get("skill_points", 0)))
+	sea_relationship = clampf(float(data.get("sea_relationship", 0.0)), SEA_REL_MIN, SEA_REL_MAX)
 	_unlocked.clear()
 	var ids: Variant = data.get("unlocked", [])
 	if ids is Array:
 		for id: Variant in ids:
 			_unlocked[String(id)] = true
+	_visited_dungeons.clear()
+	var visited: Variant = data.get("visited_dungeons", [])
+	if visited is Array:
+		for vid: Variant in visited:
+			_visited_dungeons[String(vid)] = true
 	# Broadcast so any open UI rebinds to the restored state.
 	skill_points_changed.emit(skill_points)
 	xp_changed.emit(xp, current_xp_to_next(), level)
+	sea_relationship_changed.emit(sea_relationship)
 
 
 ## Resets to a fresh level-1 character with no points spent (called by FF27SaveManager.new_game()).
