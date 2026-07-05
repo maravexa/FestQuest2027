@@ -181,13 +181,25 @@ func _drop_coconuts(impulse_bias: Vector3) -> int:
 	return dropped
 
 
+## Called by WorldHarvest when this palm topples: its canopy coconuts were shed to the ground as
+## pickups, so clear the shake state and disable the [E] interaction for the felled log's lifetime.
+func notify_felled() -> void:
+	_active_coconuts.clear()
+	_has_berries = false
+	interaction_enabled = false
+	if prompt_label != null:
+		prompt_label.visible = false
+
+
 func _start_regrow_timer() -> void:
 	get_tree().create_timer(respawn_seconds).timeout.connect(_regrow)
 
 
 func _regrow() -> void:
-	# A palm that never had coconuts stays inert.
-	if has_meta(PalmMeshBuilder.PALM_MESH_META) and _palm_coconuts.is_empty():
+	# A palm that never had coconuts stays inert, and a felled/downed palm never regrows its canopy
+	# (a pre-fell shake could have armed this timer).
+	if has_meta(PalmMeshBuilder.PALM_MESH_META) \
+			and (_palm_coconuts.is_empty() or WorldHarvest.is_felled_or_felling(self)):
 		return
 	_has_berries = true
 	interaction_enabled = true

@@ -270,27 +270,13 @@ func _land() -> void:
 		freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		freeze = true
 		_phase = Phase.FLOATING
-	elif _is_palm:
-		# Grounded palm: split the trunk into pushable, choppable SEGMENT logs (Valheim-style) laid along the
-		# fall line, and turn the crown into a gatherable frond bush. The original palm node — now redundant —
-		# is removed (its felled state was already persisted by finish_topple). The proxy retires with it.
-		var units: int = SceneAssetRegistry.growth_units_for(
-				float(_node.get_meta(SceneAssetRegistry.GROWTH_MULT_META, 1.0)))
-		var variant: int = int(_node.get_meta(PalmMeshBuilder.PALM_VARIANT_META, 0))
-		var bend: float = PalmMeshBuilder.bend_for(variant)
-		var radius: float = clampf(PalmMeshBuilder.TRUNK_BOTTOM_R * PalmMeshBuilder.trunk_radius_for(units),
-				0.3, 1.2)
-		WorldHarvest.spawn_felled_segments(_node.get_parent(), _node.global_position, _dir, _trunk_len,
-				units, bend, radius)
-		WorldHarvest.spawn_frond_bush(_node)
-		_node.queue_free()
-		_phase = Phase.DONE
-		queue_free()
 	else:
-		# Grounded non-palm tree: KEEP the proxy alive as the felled log's body — a full-length pushable
-		# rigid body the player bumps + shoves — instead of falling back to the node's short base collider.
-		# The visible tree keeps copying the proxy (see _tick_rest); the node is moved to the damageable
-		# layer ONLY so attacks still chop it (the proxy owns the world/player collision).
+		# Grounded tree (palm or not): KEEP the proxy alive as the felled log's body — a full-length
+		# pushable rigid body the player bumps + shoves. The visible tree keeps copying the proxy (see
+		# _tick_rest); the node is moved to the damageable layer ONLY so attacks still chop it (the
+		# proxy owns the world/player collision). A palm's whole log keeps its fern crown anchored to
+		# the trunk tip; chopping the log's second HP pool to zero is what splits it into segment logs
+		# and detaches the crown (WorldHarvest._split_felled_palm).
 		if _node is CollisionObject3D:
 			(_node as CollisionObject3D).collision_layer = 0
 			(_node as CollisionObject3D).set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
@@ -322,8 +308,11 @@ func _tick_float(delta: float) -> void:
 	_apply_pose_to_node()
 
 
-## Resting (grounded non-palm): drive the visible tree onto the pushable proxy each frame, so shoving the
-## log moves the tree with it. Retires automatically once the node is chopped away (the node-validity guard
-## at the top of _physics_process frees this proxy when its tree is gone).
+## Resting (grounded whole log): drive the visible tree onto the pushable proxy each frame, so shoving the
+## log moves the tree with it. A palm's crown stays world-flat as the log is shoved/rolled. Retires
+## automatically once the node is chopped away (the node-validity guard at the top of _physics_process
+## frees this proxy when its tree is gone).
 func _tick_rest() -> void:
 	_apply_pose_to_node()
+	if _is_palm:
+		PalmMeshBuilder.orient_head_flat(_node, _start_q)
