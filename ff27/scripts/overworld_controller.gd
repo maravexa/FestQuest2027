@@ -63,6 +63,13 @@ var _character_menu: CharacterLevelMenu = null
 var _character_open: bool = false
 var _mouse_mode_before_character: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
 
+# --- Death screen ---
+# The "You Died" overlay (DeathScreen) raised when PlayerVitals.died fires. Built once, then reused.
+# Retry restores health + repositions the persistent player at the map spawn — no map reload.
+var _death_screen: DeathScreen = null
+var _player_dead: bool = false
+var _mouse_mode_before_death: Input.MouseMode = Input.MOUSE_MODE_CAPTURED
+
 func _ready() -> void:
 	# The overworld's input actions (interact, open_inventory, toggle_camera_mode, movement, sprint,
 	# fly, camera-rotate, …) are seeded and made remappable by the KeybindManager autoload, which
@@ -73,6 +80,9 @@ func _ready() -> void:
 	GameLayerMgr.register_base_layer(get_parent())
 
 	GameLayerMgr.cyber_girl_closed.connect(_on_cyber_girl_closed)
+
+	# Player death → the "You Died" screen (the player controller separately freezes + plays the death clip).
+	PlayerVitals.died.connect(_on_player_died)
 
 	# Build the loading veil first, so it exists before _apply_boot_params() (below) can request a
 	# veiled transition into a starting map, and before any portal fires.
@@ -279,6 +289,37 @@ func _on_dummy_died(pos: Vector3) -> void:
 	timer.timeout.connect(_spawn_dummy_at.bind(pos))
 
 
+## Player health hit 0 (PlayerVitals.died): raise the "You Died" screen and free the cursor for its Retry
+## button. The player controller has already frozen input + started the death animation. The world keeps
+## running behind the screen; a downed player takes no further damage (health can't drop below 0).
+func _on_player_died() -> void:
+	if _player_dead:
+		return
+	_player_dead = true
+	if _death_screen == null:
+		_death_screen = DeathScreen.new()
+		_death_screen.retry_requested.connect(_on_death_retry)
+		add_child(_death_screen)
+	_mouse_mode_before_death = Input.mouse_mode
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_death_screen.show_death()
+
+
+## Retry pressed on the death screen: restore full health, put the persistent player back at the active
+## map's spawn (no map reload — the same body just teleports), revive it, and recapture the cursor.
+func _on_death_retry() -> void:
+	if not _player_dead:
+		return
+	_player_dead = false
+	if _death_screen != null:
+		_death_screen.hide_death()
+	PlayerVitals.revive_full()
+	_spawn_player_at_map_start()
+	if is_instance_valid(player) and player.has_method("revive"):
+		player.revive()
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
 func _open_cyber_girl() -> void:
 	_cyber_girl_open = true
 
@@ -321,6 +362,10 @@ func _process(_delta: float) -> void:
 	if _cyber_girl_open:
 		return
 
+	# The "You Died" screen owns the moment — no hotkeys (CyberGIRL / Character) while down.
+	if _player_dead:
+		return
+
 	# Don't act on hotkeys (I → CyberGIRL) while a loading veil is up.
 	if _loading_screen != null and _loading_screen.is_active():
 		return
@@ -350,6 +395,10 @@ func _input(event: InputEvent) -> void:
 	# controller) are disabled, so this is belt-and-suspenders. Build mode owns input
 	# while engaged. When already paused, the dialog handles its own Esc (Resume).
 	if _cyber_girl_open or _paused or _character_open:
+		return
+	# While dead, Esc does nothing (the only way forward is Retry on the "You Died" screen).
+	if _player_dead:
+		get_viewport().set_input_as_handled()
 		return
 	# A loading transition is in progress — swallow Esc so the pause menu can't open behind the veil.
 	if _loading_screen != null and _loading_screen.is_active():

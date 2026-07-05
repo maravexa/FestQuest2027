@@ -104,6 +104,13 @@ const CROWN_PLATFORM_RADIUS: float = 2.0
 const CROWN_PLATFORM_HEIGHT: float = 0.3
 const CROWN_PLATFORM_LIFT: float = 0.15   # disc centre above the trunk tip
 
+## Palm stump: the flared trunk BASE left standing after a palm is felled and logged (Valheim-style —
+## a separate choppable object with its own health bar; see WorldHarvest.spawn_palm_stump). Built at real
+## size (no node scaling) with a base wider than its cut top.
+const STUMP_HEIGHT: float = 1.15
+const STUMP_BASE_FLARE: float = 1.6   # base radius = this × the trunk's base radius (a bit wider at the base)
+const STUMP_BANDS: int = 4
+
 ## Colours.
 const TRUNK_COLOR: Color = Color(0.55, 0.42, 0.25)
 const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
@@ -498,6 +505,58 @@ static func straight_trunk_mesh() -> ArrayMesh:
 	return _straight_trunk
 
 
+## Builds a palm STUMP mesh at real size: a short vertical trunk section, base wider than its cut top,
+## with a flat "fresh cut" cap on top. `r_scale` is the grown trunk's radius scale (trunk_radius_for), so
+## the stump matches the girth of the palm it was cut from. Wears the shared (fern-tinted) trunk material.
+static func build_stump_mesh(r_scale: float) -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var top_r: float = TRUNK_BOTTOM_R * maxf(r_scale, 0.1)
+	var base_r: float = top_r * STUMP_BASE_FLARE
+	var rings: Array = []
+	for i in range(STUMP_BANDS + 1):
+		var t: float = float(i) / float(STUMP_BANDS)
+		var radius: float = lerpf(base_r, top_r, smoothstep(0.0, 1.0, t))
+		var y: float = STUMP_HEIGHT * t
+		var ring: PackedVector3Array = PackedVector3Array()
+		for sdx in range(TRUNK_SIDES):
+			var a: float = TAU * float(sdx) / float(TRUNK_SIDES)
+			ring.append(Vector3(cos(a) * radius, y, sin(a) * radius))
+		rings.append(ring)
+	for i in range(STUMP_BANDS):
+		var lower: PackedVector3Array = rings[i]
+		var upper: PackedVector3Array = rings[i + 1]
+		var v_lo: float = float(i) / float(STUMP_BANDS)
+		var v_hi: float = float(i + 1) / float(STUMP_BANDS)
+		for sdx in range(TRUNK_SIDES):
+			var n0: int = sdx
+			var n1: int = (sdx + 1) % TRUNK_SIDES
+			var a0: float = TAU * float(n0) / float(TRUNK_SIDES)
+			var a1: float = TAU * float(n1) / float(TRUNK_SIDES)
+			var rn0: Vector3 = Vector3(cos(a0), 0.0, sin(a0))
+			var rn1: Vector3 = Vector3(cos(a1), 0.0, sin(a1))
+			var u0: float = float(sdx) / float(TRUNK_SIDES)
+			var u1: float = float(sdx + 1) / float(TRUNK_SIDES)
+			_emit_tri(st, lower[n0], lower[n1], upper[n1], rn0, rn1, rn1,
+					Vector2(u0, v_lo), Vector2(u1, v_lo), Vector2(u1, v_hi))
+			_emit_tri(st, lower[n0], upper[n1], upper[n0], rn0, rn1, rn0,
+					Vector2(u0, v_lo), Vector2(u1, v_hi), Vector2(u0, v_hi))
+	# Flat cut cap on top (points up, so it reads as a sawn-off surface).
+	var top: PackedVector3Array = rings[STUMP_BANDS]
+	var top_center: Vector3 = Vector3(0.0, STUMP_HEIGHT, 0.0)
+	for sdx in range(TRUNK_SIDES):
+		var n1b: int = (sdx + 1) % TRUNK_SIDES
+		_emit_tri(st, top_center, top[sdx], top[n1b], Vector3.UP, Vector3.UP, Vector3.UP,
+				Vector2(0.5, 0.5), Vector2(0.5, 0.5), Vector2(0.5, 0.5))
+	return st.commit()
+
+
+## The real-world base/top radii of a stump at `r_scale` — WorldHarvest sizes the stump's collider with these.
+static func stump_radii(r_scale: float) -> Vector2:
+	var top_r: float = TRUNK_BOTTOM_R * maxf(r_scale, 0.1)
+	return Vector2(top_r * STUMP_BASE_FLARE, top_r)
+
+
 ## Sweeps the ringed trunk wall + top cap along the lower-third lean curve (bend 0 = straight).
 static func _sweep_trunk(dir: Vector3, bend: float) -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
@@ -515,10 +574,14 @@ static func _sweep_trunk(dir: Vector3, bend: float) -> ArrayMesh:
 			var a: float = TAU * float(sdx) / float(TRUNK_SIDES)
 			ring.append(center + Vector3(cos(a) * radius, 0.0, sin(a) * radius))
 		rings.append(ring)
-	# Side wall: one quad band per (ring i → i+1) × side.
+	# Side wall: one quad band per (ring i → i+1) × side. UVs wrap the trunk cylindrically (u around,
+	# v up the height, both 0..1) so the tinted fern texture tiles via the material's uv_scale. The seam
+	# column's right edge uses the unwrapped index (u = 1.0, not 0.0) so the texture runs cleanly around.
 	for i in range(TRUNK_BANDS):
 		var lower: PackedVector3Array = rings[i]
 		var upper: PackedVector3Array = rings[i + 1]
+		var v_lo: float = float(i) / float(TRUNK_BANDS)
+		var v_hi: float = float(i + 1) / float(TRUNK_BANDS)
 		for sdx in range(TRUNK_SIDES):
 			var n0: int = sdx
 			var n1: int = (sdx + 1) % TRUNK_SIDES
@@ -526,14 +589,20 @@ static func _sweep_trunk(dir: Vector3, bend: float) -> ArrayMesh:
 			var a1: float = TAU * float(n1) / float(TRUNK_SIDES)
 			var rn0: Vector3 = Vector3(cos(a0), 0.0, sin(a0))   # smooth radial normals
 			var rn1: Vector3 = Vector3(cos(a1), 0.0, sin(a1))
-			_emit_tri(st, lower[n0], lower[n1], upper[n1], rn0, rn1, rn1)
-			_emit_tri(st, lower[n0], upper[n1], upper[n0], rn0, rn1, rn0)
+			var u0: float = float(sdx) / float(TRUNK_SIDES)
+			var u1: float = float(sdx + 1) / float(TRUNK_SIDES)
+			_emit_tri(st, lower[n0], lower[n1], upper[n1], rn0, rn1, rn1,
+					Vector2(u0, v_lo), Vector2(u1, v_lo), Vector2(u1, v_hi))
+			_emit_tri(st, lower[n0], upper[n1], upper[n0], rn0, rn1, rn0,
+					Vector2(u0, v_lo), Vector2(u1, v_hi), Vector2(u0, v_hi))
 	# Top cap fan (the head covers it, but a far/low angle would see the hole otherwise).
 	var top: PackedVector3Array = rings[TRUNK_BANDS]
 	var top_center: Vector3 = Vector3(bend * dir.x, 1.0, bend * dir.z)   # off-axis top (the held bend)
 	for sdx in range(TRUNK_SIDES):
 		var n1b: int = (sdx + 1) % TRUNK_SIDES
-		_emit_tri(st, top_center, top[sdx], top[n1b], Vector3.UP, Vector3.UP, Vector3.UP)
+		_emit_tri(st, top_center, top[sdx], top[n1b], Vector3.UP, Vector3.UP, Vector3.UP,
+				Vector2(0.5, 1.0), Vector2(float(sdx) / float(TRUNK_SIDES), 1.0),
+				Vector2(float(sdx + 1) / float(TRUNK_SIDES), 1.0))
 	return st.commit()
 
 
@@ -541,22 +610,29 @@ static func _sweep_trunk(dir: Vector3, bend: float) -> ArrayMesh:
 ## the clockwise-wound side as front — i.e. the winding's geometric normal must point inward),
 ## while keeping the supplied SMOOTH normals for lighting. `outward` is the triangle's outward
 ## reference (the average of its vertex normals).
-static func _emit_tri(st: SurfaceTool, pa: Vector3, pb: Vector3, pc: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
+static func _emit_tri(st: SurfaceTool, pa: Vector3, pb: Vector3, pc: Vector3, na: Vector3, nb: Vector3, nc: Vector3,
+		uva: Vector2 = Vector2.ZERO, uvb: Vector2 = Vector2.ZERO, uvc: Vector2 = Vector2.ZERO) -> void:
 	var outward: Vector3 = (na + nb + nc).normalized()
 	var gn: Vector3 = (pb - pa).cross(pc - pa)
 	if gn.dot(outward) > 0.0:
-		# Geometric normal points outward → flip winding (swap b and c, and their normals).
+		# Geometric normal points outward → flip winding (swap b and c, and their normals + UVs).
 		var tp: Vector3 = pb
 		pb = pc
 		pc = tp
 		var tn: Vector3 = nb
 		nb = nc
 		nc = tn
+		var tuv: Vector2 = uvb
+		uvb = uvc
+		uvc = tuv
 	st.set_normal(na)
+	st.set_uv(uva)
 	st.add_vertex(pa)
 	st.set_normal(nb)
+	st.set_uv(uvb)
 	st.add_vertex(pb)
 	st.set_normal(nc)
+	st.set_uv(uvc)
 	st.add_vertex(pc)
 
 
@@ -587,14 +663,23 @@ static func _coconut() -> SphereMesh:
 
 static func _trunk_mat() -> ShaderMaterial:
 	if _trunk_material == null:
-		_trunk_material = _toon_material(TRUNK_COLOR)
+		# The trunk borrows the fern frond atlas as tinted bark detail — the same texture the crown
+		# fronds use, luminance-mapped onto the wood colour (see toon.gdshader use_albedo_texture). Tiles
+		# a couple of times around and several up the tall trunk so the mottling reads at any height.
+		_trunk_material = _toon_textured_material(TRUNK_COLOR, Vector2(2.0, 6.0))
 	return _trunk_material
 
 
 static func _coconut_mat() -> ShaderMaterial:
 	if _coconut_material == null:
-		_coconut_material = _toon_material(COCONUT_COLOR)
+		# Coconuts reuse the same fern texture tinted to the husk colour (one wrap over the little sphere).
+		_coconut_material = _toon_textured_material(COCONUT_COLOR, Vector2(1.0, 1.0))
 	return _coconut_material
+
+
+## The shared coconut material — public so PalmFallingCoconut's physics nut matches the canopy coconuts.
+static func coconut_material() -> ShaderMaterial:
+	return _coconut_mat()
 
 
 ## The shared two-sided fern frond material (FrondFanBuilder's) — one material for palm crowns
@@ -615,4 +700,16 @@ static func _toon_material(color: Color) -> ShaderMaterial:
 	mat.set_shader_parameter("rim_intensity", 0.3)
 	mat.set_shader_parameter("rim_color", Color(1.0, 1.0, 1.0, 1.0))
 	mat.set_shader_parameter("use_vertex_color", false)
+	return mat
+
+
+## A toon ShaderMaterial tinted `color` that also samples the fern frond texture as bark-like detail
+## (see toon.gdshader use_albedo_texture). `uv_scale` tiles the atlas across the surface. Falls back to
+## the plain flat-tint toon material if the fern texture can't be found.
+static func _toon_textured_material(color: Color, uv_scale: Vector2) -> ShaderMaterial:
+	var mat: ShaderMaterial = _toon_material(color)
+	if ResourceLoader.exists(FrondFanBuilder.FERN_TEXTURE_PATH):
+		mat.set_shader_parameter("use_albedo_texture", true)
+		mat.set_shader_parameter("albedo_texture", load(FrondFanBuilder.FERN_TEXTURE_PATH) as Texture2D)
+		mat.set_shader_parameter("uv_scale", uv_scale)
 	return mat

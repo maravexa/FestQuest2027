@@ -406,6 +406,9 @@ static func _split_felled_palm(node: Node3D) -> void:
 		spawn_felled_segments(parent, node.global_position, dir, trunk_len, units, bend, radius,
 				node if not straight else null, variant)
 		spawn_frond_bush(node)
+		# Leave a flared palm STUMP standing at the base (Valheim-style) — its own choppable object with a
+		# separate health bar, dropping a little more wood when finished off.
+		spawn_palm_stump(parent, node.global_position, PalmMeshBuilder.trunk_radius_for(units), clampi(units, 1, 3))
 	_persist_removal(node)
 	node.queue_free()
 
@@ -554,6 +557,52 @@ static func spawn_frond_bush(node: Node3D) -> void:
 			crown_mi.mesh = fan
 			crown_mi.material_override = FrondFanBuilder.frond_material()
 			crown_mi.position = Vector3(0.0, 0.35, 0.0)
+
+
+## Spawns a palm STUMP at the felled palm's base: the flared trunk base left standing after the trunk is
+## logged (Valheim-style). It's a StaticBody3D on the world + damageable layers with its own HP pool +
+## health bar, pre-stamped FELLED + segment-yield (and NO palm meta) so WorldHarvest.chop takes a few hits,
+## drops `wood`, and removes it — it never re-topples or re-splits. `r_scale` is the grown trunk radius scale.
+static func spawn_palm_stump(parent: Node, base_pos: Vector3, r_scale: float, wood: int) -> void:
+	if parent == null:
+		return
+	var body: StaticBody3D = StaticBody3D.new()
+	body.name = "PalmStump"
+	# Solid on the world layer (the player bumps it) + tagged damageable (attacks chop it); collides with nothing.
+	body.collision_layer = 0
+	body.set_collision_layer_value(1, true)
+	body.set_collision_layer_value(DAMAGEABLE_LAYER, true)
+	body.collision_mask = 0
+	body.add_to_group(ProfilerGroups.VEGETATION)
+	body.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
+	body.set_meta(_FELLED_META, true)
+	var hp: int = maxi(8, 5 * wood)
+	body.set_meta(_MAXHP_META, hp)
+	body.set_meta(_HP_META, hp)
+	body.set_meta(_SEG_YIELD_META, wood)
+	# Collider: a cylinder matching the stump's girth + height (base radius, the wider end).
+	var radii: Vector2 = PalmMeshBuilder.stump_radii(r_scale)
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var cyl: CylinderShape3D = CylinderShape3D.new()
+	cyl.radius = maxf(radii.x, 0.2)
+	cyl.height = PalmMeshBuilder.STUMP_HEIGHT
+	shape.shape = cyl
+	shape.position.y = PalmMeshBuilder.STUMP_HEIGHT * 0.5   # mesh origin is at the base; centre the collider
+	body.add_child(shape)
+	# Visual: the flared stump mesh in the shared (fern-tinted) trunk material.
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = PalmMeshBuilder.build_stump_mesh(r_scale)
+	mi.material_override = PalmMeshBuilder.trunk_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	body.add_child(mi)
+	parent.add_child(body)
+	# Seat the base on the terrain under it (sunk a touch so the flare tucks into the ground, not floating).
+	var y: float = base_pos.y
+	var terrain: Node = _terrain()
+	if terrain != null and terrain.has_method("get_height_at"):
+		y = float(terrain.call("get_height_at", base_pos.x, base_pos.z))
+	body.global_position = Vector3(base_pos.x, y - 0.15, base_pos.z)
+	WorldBuilder.apply_distance_culling(body, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
 
 
 ## Creates (once) and updates a floating combat health bar above the node, counter-scaled so it reads at

@@ -35,6 +35,13 @@ var _ocean: OceanRenderer = null
 ## _build_content_deferred). Polled by MapRouter via OverworldMap.is_content_ready.
 var _content_ready: bool = false
 
+## The circling tutorial shark swarm (see _spawn_sharks). Tracked so a ~minute timer can top the ring back
+## up as sharks are slain, keeping the "fence" populated. `_shark_base_ring` / `_shark_spin` are captured at
+## first spawn so replacements join the same ring, circling the same way.
+var _sharks: Array[SharkCreature] = []
+var _shark_base_ring: float = 0.0
+var _shark_spin: float = 1.0
+
 
 ## The island's uniform tropical fog (see FOG_TINT). DayNightCycle calls this.
 func fog_override() -> Dictionary:
@@ -459,28 +466,67 @@ func _spawn_tutorial_prop(id: StringName, at: Vector3, scale_mult: float) -> voi
 	WorldBuilder.apply_distance_culling(inst, VideoSettings.cull_range(), WorldBuilder.VEG_VISIBILITY_MARGIN)
 
 
+## The circling swarm's size, and how often the ring is topped back up as sharks are slain.
+const SHARK_COUNT: int = 7
+const SHARK_RESPAWN_INTERVAL: float = 60.0
+
+
 ## Spawns the SWARM of sharks circling the island out past the shallows — the player's "fence". They orbit
 ## the island idly (all the same way, at seed-jittered radii so the ring reads as a loose shoal) and only
-## break off to beeline the player once they SWIM out into deep water (see SharkCreature).
+## break off to beeline the player once they SWIM out into deep water (see SharkCreature). Each shark now
+## has a health bar and can be killed; a ~minute timer replaces the slain ones so the ring stays populated.
 func _spawn_sharks(rng: RandomNumberGenerator, dry_r: float) -> void:
 	# A third fewer than before (was 11) — the Crimson Cove tutorial swarm was too dense around the isle.
-	const SHARK_COUNT: int = 7
-	var base_ring: float = dry_r + 45.0
-	var spin: float = 1.0 if rng.randf() < 0.5 else -1.0   # the whole swarm circles the same way
+	_shark_base_ring = dry_r + 45.0
+	_shark_spin = 1.0 if rng.randf() < 0.5 else -1.0   # the whole swarm circles the same way
 	for i in range(SHARK_COUNT):
 		var a: float = TAU * float(i) / float(SHARK_COUNT) + rng.randf_range(-0.15, 0.15)
-		var ring: float = base_ring + rng.randf_range(-10.0, 14.0)
-		var x: float = cos(a) * ring
-		var z: float = sin(a) * ring
-		var surf: float = WaterSurface.base_level_at(x, z)
-		var y: float = (surf - 2.5) if WaterSurface.has_water(surf) else (SEA - 2.5)
-		var shark: SharkCreature = SharkCreature.new()
-		add_child(shark)
-		shark.global_position = Vector3(x, y, z)
-		shark.patrol_center = Vector3(0.0, y, 0.0)
-		shark.orbit_radius = ring
-		shark.orbit_angle = a
-		shark.orbit_dir = spin
+		var ring: float = _shark_base_ring + rng.randf_range(-10.0, 14.0)
+		_spawn_one_shark(a, ring)
+	# Top the ring back up ~every minute so slain sharks are replaced. The timer pauses with the tree, so it
+	# only counts down during active FF27 play (menus / CyberGIRL don't burn it down).
+	var timer: Timer = Timer.new()
+	timer.name = "SharkRespawnTimer"
+	timer.wait_time = SHARK_RESPAWN_INTERVAL
+	timer.autostart = true
+	timer.timeout.connect(_replenish_sharks)
+	add_child(timer)
+
+
+## Spawns one circling shark at `angle` on a ring of radius `ring`, seated in the deep-water band, and
+## tracks it in `_sharks`. Shared by the initial swarm and the periodic top-up.
+func _spawn_one_shark(angle: float, ring: float) -> void:
+	var x: float = cos(angle) * ring
+	var z: float = sin(angle) * ring
+	var surf: float = WaterSurface.base_level_at(x, z)
+	var y: float = (surf - 2.5) if WaterSurface.has_water(surf) else (SEA - 2.5)
+	var shark: SharkCreature = SharkCreature.new()
+	add_child(shark)
+	shark.global_position = Vector3(x, y, z)
+	shark.patrol_center = Vector3(0.0, y, 0.0)
+	shark.orbit_radius = ring
+	shark.orbit_angle = angle
+	shark.orbit_dir = _shark_spin
+	_sharks.append(shark)
+
+
+## Periodic top-up: prune sharks that have been killed + freed, then spawn fresh ones (at random new ring
+## slots) up to SHARK_COUNT so the encircling fence is replenished over time.
+func _replenish_sharks() -> void:
+	var alive: Array[SharkCreature] = []
+	for s: SharkCreature in _sharks:
+		if is_instance_valid(s):
+			alive.append(s)
+	_sharks = alive
+	var missing: int = SHARK_COUNT - _sharks.size()
+	if missing <= 0:
+		return
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.randomize()
+	for i in range(missing):
+		var a: float = rng.randf() * TAU
+		var ring: float = _shark_base_ring + rng.randf_range(-10.0, 14.0)
+		_spawn_one_shark(a, ring)
 
 
 # ── Beach loot: chests + barrels scattered on the shore ──────────────────────────────────────────

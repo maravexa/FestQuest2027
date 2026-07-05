@@ -85,10 +85,8 @@ func _build_mesh() -> MeshInstance3D:
 	sphere.radius = 0.28
 	sphere.height = 0.56
 	mi.mesh = sphere
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = COCONUT_COLOR
-	mat.roughness = 1.0
-	mi.material_override = mat
+	# Wear the same fern-tinted coconut material as the canopy coconuts so a knocked-loose nut matches.
+	mi.material_override = PalmMeshBuilder.coconut_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 

@@ -7,10 +7,28 @@
 ## WaterSurface + the active terrain), and damages PlayerVitals on a bite. No SwimMover / spawner needed:
 ## just `add_child(SharkCreature.new())` and set patrol_center / orbit_radius / orbit_angle for its slot in
 ## the ring. The model scale / facing are eyeballed in-engine (see MODEL_SCALE / MODEL_YAW).
+##
+## It is also a DAMAGEABLE overworld enemy: a CharacterBody3D on the damageable physics layer with a
+## MAX_HP pool + a floating health bar. The player's melee / spells find it via the shared layer-3 shape
+## query and call apply_damage(); at 0 HP it rolls belly-up, sinks, and despawns (emitting `died`, which
+## the island map uses to keep the ring topped up).
 class_name SharkCreature
-extends Node3D
+extends CharacterBody3D
 
 const MODEL_PATH: String = "res://ff27/assets/creatures/Shark.glb"
+## Damageable physics layer (matches OverworldMelee.DAMAGEABLE_MASK / TargetDummy.DAMAGEABLE_LAYER) so the
+## player's attacks find the shark; it collides with NOTHING (mask 0) — the body is only a hit target, not
+## a physical obstacle, so its per-frame kinematic swim never shoves the player or props.
+const DAMAGEABLE_LAYER: int = 3
+## A big deep-water predator: several solid hits to bring down.
+const MAX_HP: int = 200
+## Hit box (a box around the body — the GLB's nose points +Z, so length runs along Z).
+const HITBOX_SIZE: Vector3 = Vector3(1.8, 1.4, 4.6)
+## Health bar height above the shark's origin.
+const BAR_HEIGHT: float = 2.0
+## Death: roll belly-up + sink over this long, then despawn.
+const DEATH_SINK: float = 3.5
+const DEATH_TIME: float = 3.0
 ## Doubled (was 23) — a shark bite is a serious threat that punishes lingering in deep water.
 const BITE_DAMAGE: int = 46
 ## A bite lands when the snout is this close to the swimmer.
@@ -51,14 +69,35 @@ var orbit_radius: float = 100.0
 var orbit_angle: float = 0.0
 var orbit_dir: float = 1.0
 
+## Emitted once when the shark's health hits 0 (before its sink + despawn), so the island map can top the
+## circling swarm back up.
+signal died()
+
 var _bite_timer: float = 0.0
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _hp: int = MAX_HP
+var _dead: bool = false
+var _model: Node3D = null
+var _bar: WorldHealthBar = null
 
 
 func _ready() -> void:
 	_rng.randomize()
 	add_to_group(AQUATIC_BODY_GROUP)
+	# Damageable-only body: on layer 3 (so attacks hit it) but colliding with nothing, so the kinematic
+	# swim (direct global_position moves) never pushes the player / other bodies around.
+	collision_layer = 0
+	collision_mask = 0
+	set_collision_layer_value(DAMAGEABLE_LAYER, true)
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var box: BoxShape3D = BoxShape3D.new()
+	box.size = HITBOX_SIZE
+	shape.shape = box
+	add_child(shape)
 	_build_model()
+	_bar = WorldHealthBar.new()
+	_bar.position.y = BAR_HEIGHT
+	add_child(_bar)
 
 
 func _build_model() -> void:
@@ -71,6 +110,7 @@ func _build_model() -> void:
 	model.scale = Vector3.ONE * MODEL_SCALE
 	model.rotation.y = deg_to_rad(MODEL_YAW_DEG)
 	add_child(model)
+	_model = model
 	var ap: AnimationPlayer = _find_anim_player(model)
 	if ap == null:
 		return
@@ -90,6 +130,8 @@ func _build_model() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if _dead:
+		return
 	if _bite_timer > 0.0:
 		_bite_timer -= delta
 	var prey: Node3D = _hunt_target()
@@ -98,6 +140,38 @@ func _physics_process(delta: float) -> void:
 	else:
 		_patrol(delta)
 	_separate(delta)
+
+
+## The overworld damageable seam: the player's melee / spells find the shark by its layer-3 collider and
+## call this. Subtracts `amount`, updates the health bar + damage pop, and kills it at 0. No packet path —
+## the shark takes flat damage (OverworldMelee falls back to this when apply_damage_packet is absent).
+func apply_damage(amount: int, _source: Node = null) -> void:
+	if _dead or amount <= 0:
+		return
+	_hp = maxi(_hp - amount, 0)
+	if _bar != null:
+		_bar.set_fraction(float(_hp) / float(MAX_HP))
+	FloatingDamageText.spawn_above(self, amount, BAR_HEIGHT + 0.4)
+	if _hp <= 0:
+		_die()
+
+
+## Killed: stop hunting, drop off the damageable + separation systems, then roll belly-up and sink before
+## despawning. Emits `died` so the island map can schedule a replacement into the ring.
+func _die() -> void:
+	if _dead:
+		return
+	_dead = true
+	collision_layer = 0
+	remove_from_group(AQUATIC_BODY_GROUP)
+	if _bar != null:
+		_bar.visible = false
+	died.emit()
+	var tw: Tween = create_tween()
+	tw.tween_property(self, "position:y", position.y - DEATH_SINK, DEATH_TIME)
+	if _model != null:
+		tw.parallel().tween_property(_model, "rotation:z", PI, DEATH_TIME)   # roll belly-up
+	tw.tween_callback(queue_free)
 
 
 ## The player IF they are valid prey — swimming in deep water within DETECT_RANGE — else null.

@@ -14,6 +14,9 @@ signal health_changed(current_health: int, max_health: int)
 signal stamina_changed(current_stamina: int, max_stamina: int)
 signal magic_changed(current_magic: int, max_magic: int)
 signal effects_changed()
+## Emitted once when health crosses to 0 (the transition, not every hit at 0). Drives the overworld
+## death → "You Died" → respawn flow. Cleared implicitly by revive_full() restoring health.
+signal died()
 @warning_ignore("unused_signal")
 signal ate(item_id: String, health_restored: int)
 
@@ -107,6 +110,26 @@ func damage(amount: int) -> void:
 	current_health = maxi(0, current_health - amount)
 	if current_health != before:
 		health_changed.emit(current_health, max_health)
+		# Fire the death event exactly on the 0 transition (before != 0, so a second hit while already
+		# down doesn't re-emit — the guard above is only passed on a real change).
+		if current_health == 0:
+			died.emit()
+
+
+## Restores all pools to full and clears active effects — used by the respawn flow after a death, so
+## the retried player starts fresh without a save reload.
+func revive_full() -> void:
+	current_health = max_health
+	current_stamina = max_stamina
+	current_magic = max_magic
+	_health_accum = 0.0
+	_stamina_accum = 0.0
+	_magic_accum = 0.0
+	_effects.clear()
+	effects_changed.emit()
+	health_changed.emit(current_health, max_health)
+	stamina_changed.emit(current_stamina, max_stamina)
+	magic_changed.emit(current_magic, max_magic)
 
 
 func set_max_health(value: int) -> void:
