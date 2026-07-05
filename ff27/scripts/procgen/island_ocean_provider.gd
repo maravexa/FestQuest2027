@@ -157,7 +157,7 @@ const TUTORIAL_ISLAND_SCALE: float = ISLAND_SCALE / 5.0
 ## rim, with no volcano / crater / middle-ring relief, so the tutorial reads relatively flat.
 const TUTORIAL_PLATEAU_H: float = 22.0   # design height of the low grass interior — just clears BIO_BEACH_TOP so inland reads GRASS while the shore rim reads BEACH
 const TUTORIAL_INNER_R: float = 100.0    # design radius by which the plateau reaches full height; the outer ramp IS the gentle beach (widened for a longer, gentler dome slope)
-const TUTORIAL_HILLS_AMP: float = 4.0    # a barely-there roll on the interior so the isle still reads flat, faded out toward the beach rim
+const TUTORIAL_HILLS_AMP: float = 2.5    # a barely-there roll confined to the grass crown so the isle reads smooth (lowered + faded off the whole beach — no tiny detail on the sand)
 static var _template: StringName = TEMPLATE_CIRCLE
 ## The active authored config (Map Maker output). Null = the original defaults (every scalar ×1, the
 ## seed's own islet count). Installed by IslandMap before any chunk reads the seed.
@@ -470,12 +470,17 @@ static func _north_lowland_biome(seed_value: int, x: float, z: float) -> int:
 ## lowland's shape (radial ramp + faded rolling) but applied across the WHOLE island and kept low.
 static func _tutorial_land_height(x: float, z: float, r: float) -> float:
 	var t: float = clampf((R_COAST - r) / (R_COAST - TUTORIAL_INNER_R), 0.0, 1.0)
-	# A gentle DOME: a rounded, convex rise (ease-out parabola) that climbs smoothly off the beach rim
-	# and eases flat across the grass crown, instead of the old S-curve step. Beach → grass now reads as
-	# one continuous mound — softest right at the waterline, so the sand melts into the grass.
-	var dome: float = 1.0 - (1.0 - t) * (1.0 - t)
+	# An EASE-IN shelf (a biased smoothstep): the land stays low and near-flat over a WIDE apron off the
+	# waterline — a broad, smooth, gently-sloping beach — then rises into the grass crown and eases flat
+	# across it. Both ends are flat (zero-slope at the shore AND the crown), so there are no hard edges.
+	# Beach-dominant: the beach/grass line (BIO_BEACH_TOP) isn't crossed until well inland, so sand takes
+	# up far more area than grass, and the sand melts smoothly into the shallows at the waterline.
+	var dome: float = smoothstep(0.0, 1.0, pow(t, 1.6))
 	var base: float = TUTORIAL_PLATEAU_H * dome
-	base += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * TUTORIAL_HILLS_AMP * t
+	# A broad, gentle interior swell — a LOW-FREQUENCY roll confined to the grass crown (faded to zero
+	# across the whole beach), so the sand reads perfectly smooth and the isle carries no tiny detail.
+	var roll: float = _hill_noise.get_noise_2d(x * 0.5, z * 0.5) * 0.5 + 0.5
+	base += roll * TUTORIAL_HILLS_AMP * smoothstep(0.45, 1.0, dome)
 	return base
 
 
