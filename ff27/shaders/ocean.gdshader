@@ -48,6 +48,15 @@ uniform vec4 col_mid : source_color = vec4(0.13, 0.43, 0.60, 0.80);
 uniform vec4 col_deep : source_color = vec4(0.04, 0.16, 0.36, 0.92);
 uniform vec4 col_foam : source_color = vec4(0.85, 0.95, 1.0, 0.9);
 
+// ── Y2K toon seafoam ──────────────────────────────────────────────────────────────────────────────
+// A bright, cel-shaded surf ring hugging the sea/land waterline: the near-shore depth band is quantised
+// into a few HARD stepped rings (no soft gradient) and warped by the churn field, for that late-'90s /
+// early-2000s toon-water look. Layered OVER the softer procedural shore foam above.
+uniform vec4 col_seafoam : source_color = vec4(0.90, 1.0, 1.0, 0.95);
+uniform float seafoam_band = 1.0;    // depth over which the toon rings fade out (usually tighter than foam_band)
+uniform int seafoam_steps = 3;       // number of hard cel-shaded rings (higher = finer stepping)
+uniform float seafoam_churn = 0.6;   // how much the churn field warps the ring edges (the cartoon-surf wobble)
+
 // Live rogue swell (deep ocean only) — amplitude is enveloped on the CPU (OceanState) and pushed here.
 uniform vec2 rogue_center = vec2(0.0);
 uniform float rogue_amp = 0.0;
@@ -238,6 +247,17 @@ void fragment() {
 		foam = max(core, smoothstep(0.45, 0.80, foam_churn(v_world_xz, wave_time * foam_scroll)) * shore);
 	}
 	col.rgb = mix(col.rgb, col_foam.rgb, foam);
+	// Y2K toon seafoam: quantise the near-shore depth band into HARD cel-shaded rings hugging the
+	// waterline, warped by the same churn so the rings wobble like cartoon surf. Layered over the foam.
+	float sf_toon = 0.0;
+	float sf = 1.0 - clamp(d / seafoam_band, 0.0, 1.0);          // 1 at the waterline → 0 by seafoam_band depth
+	if (sf > 0.001) {
+		float sf_churn = foam_churn(v_world_xz, wave_time * foam_scroll);
+		float sf_ramp = clamp(sf + (sf_churn - 0.5) * seafoam_churn, 0.0, 1.0);
+		float sf_steps = max(float(seafoam_steps), 1.0);
+		sf_toon = ceil(sf_ramp * sf_steps) / sf_steps;          // hard stepped rings, 0 outside the band
+		col.rgb = mix(col.rgb, col_seafoam.rgb, sf_toon * col_seafoam.a);
+	}
 	// Organic sun-sparkle (Mid+): sparse twinkling glints over the open water — high-frequency fbm
 	// thresholded to sparse peaks that drift over time, so the surface glints like Wave Race / Sunshine
 	// WITHOUT the old sine-lattice grid. Off on Low, brighter on High. Suppressed on the foam.
@@ -249,5 +269,6 @@ void fragment() {
 	// Alpha fade-in across the foam band, so the open water still dissolves into the dry shore (no hard rim).
 	float edge = clamp(d / foam_band, 0.0, 1.0);
 	ALBEDO = col.rgb;
-	ALPHA = max(opacity * edge, foam * col_foam.a);
+	// The toon seafoam carries its own opacity too, so its bright rings stay solid right at the shore.
+	ALPHA = max(opacity * edge, max(foam * col_foam.a, sf_toon * col_seafoam.a));
 }

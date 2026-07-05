@@ -277,8 +277,10 @@ func _take_hull_damage(amount: int, _source: Node = null) -> void:
 	if _sunk or amount <= 0:
 		return
 	_hp = maxi(0, _hp - amount)
+	CharacterProgression.add_xp(CharacterProgression.XP_CREATURE_HIT)   # damaging a ship feeds the level track
 	_flash_hp()
 	if _hp <= 0:
+		CharacterProgression.add_xp(CharacterProgression.XP_CREATURE_KILL)   # sinking a ship: a kill bonus
 		_begin_sink()
 
 

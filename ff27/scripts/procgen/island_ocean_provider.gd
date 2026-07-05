@@ -148,14 +148,15 @@ const TEMPLATE_CRIMSON: StringName = &"crimson"
 ## archipelago. The id stays the plain `island_<seed>_tutorial` (template token only), so this behaviour
 ## is fully template-driven and survives the dungeon round-trip.
 const TEMPLATE_TUTORIAL: StringName = &"tutorial"
-## The tutorial island's horizontal footprint — the Map Maker "Medium" default (0.75) shrunk ~6× so the
-## castaway isle reads as small and swimmable-around. Vertical relief/water depth are unchanged (those
+## The tutorial island's horizontal footprint — the Map Maker "Medium" default (0.75) shrunk 5× so the
+## castaway isle reads as small and swimmable-around. Expanded 20% over the original ISLAND_SCALE/6.0
+## footprint (a roomier tutorial beach + interior). Vertical relief/water depth are unchanged (those
 ## scale by ISLAND_VSCALE, not this), so the sea stays deep enough to dive + hide sharks.
-const TUTORIAL_ISLAND_SCALE: float = ISLAND_SCALE / 6.0
+const TUTORIAL_ISLAND_SCALE: float = ISLAND_SCALE / 5.0
 ## Flat-isle shaping (see _tutorial_land_height / _tutorial_land_biome): a low grass plateau over a beach
 ## rim, with no volcano / crater / middle-ring relief, so the tutorial reads relatively flat.
 const TUTORIAL_PLATEAU_H: float = 22.0   # design height of the low grass interior — just clears BIO_BEACH_TOP so inland reads GRASS while the shore rim reads BEACH
-const TUTORIAL_INNER_R: float = 130.0    # design radius by which the plateau reaches full height; the outer ramp IS the gentle beach
+const TUTORIAL_INNER_R: float = 100.0    # design radius by which the plateau reaches full height; the outer ramp IS the gentle beach (widened for a longer, gentler dome slope)
 const TUTORIAL_HILLS_AMP: float = 4.0    # a barely-there roll on the interior so the isle still reads flat, faded out toward the beach rim
 static var _template: StringName = TEMPLATE_CIRCLE
 ## The active authored config (Map Maker output). Null = the original defaults (every scalar ×1, the
@@ -469,7 +470,11 @@ static func _north_lowland_biome(seed_value: int, x: float, z: float) -> int:
 ## lowland's shape (radial ramp + faded rolling) but applied across the WHOLE island and kept low.
 static func _tutorial_land_height(x: float, z: float, r: float) -> float:
 	var t: float = clampf((R_COAST - r) / (R_COAST - TUTORIAL_INNER_R), 0.0, 1.0)
-	var base: float = TUTORIAL_PLATEAU_H * smoothstep(0.0, 1.0, t)
+	# A gentle DOME: a rounded, convex rise (ease-out parabola) that climbs smoothly off the beach rim
+	# and eases flat across the grass crown, instead of the old S-curve step. Beach → grass now reads as
+	# one continuous mound — softest right at the waterline, so the sand melts into the grass.
+	var dome: float = 1.0 - (1.0 - t) * (1.0 - t)
+	var base: float = TUTORIAL_PLATEAU_H * dome
 	base += (_hill_noise.get_noise_2d(x, z) * 0.5 + 0.5) * TUTORIAL_HILLS_AMP * t
 	return base
 

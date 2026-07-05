@@ -104,6 +104,11 @@ func _build_water_config() -> WaterConfig:
 	cfg.color_mid = Color(0.08, 0.36, 0.54, 0.88)
 	cfg.color_deep = Color(0.02, 0.09, 0.24, 1.0)
 	cfg.color_foam = Color(0.88, 0.97, 1.0, 0.9)
+	# Y2K toon seafoam: a bright cyan-white cel-shaded surf ring at the shoreline, a few hard steps wide.
+	cfg.color_seafoam = Color(0.85, 1.0, 0.98, 0.95)
+	cfg.seafoam_band = 2.2
+	cfg.seafoam_steps = 3
+	cfg.seafoam_churn = 0.7
 	# Depth ramp tuned to the (ISLAND_VSCALE=0.75) seabed so the deep ocean still reaches full deep tint
 	# + full swell amplitude.
 	cfg.shallow_depth = 3.0
@@ -547,7 +552,8 @@ const _BEACH_LOOT_TABLE: Array[Dictionary] = [
 ## Scatters chests + barrels across the beach band (low, gentle ground just above the waterline), each
 ## with a small random loot roll. Placed on the SAME dry surface as the other props so they sit on the sand.
 func _scatter_beach_loot(rng: RandomNumberGenerator, dry_r: float) -> void:
-	for _i in range(9):
+	# Doubled from 9 → 18 containers so the (now 20%-larger) tutorial beach is more richly lootable.
+	for _i in range(18):
 		var spot: Vector3 = _find_beach_spot(rng, dry_r)
 		if spot == Vector3.INF:
 			continue
@@ -564,7 +570,7 @@ func _scatter_beach_loot(rng: RandomNumberGenerator, dry_r: float) -> void:
 ## A dry, LOW beach point (surface just above the waterline) near the shore, or Vector3.INF if none found
 ## in a few tries. Kept low (below the grass line) so the containers wash up on the sand, not up the hills.
 func _find_beach_spot(rng: RandomNumberGenerator, dry_r: float) -> Vector3:
-	for _attempt in range(12):
+	for _attempt in range(16):
 		var a: float = rng.randf() * TAU
 		var rr: float = dry_r * rng.randf_range(0.82, 1.0)   # out near the shore
 		var x: float = cos(a) * rr
