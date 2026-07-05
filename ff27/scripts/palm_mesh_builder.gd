@@ -84,13 +84,15 @@ const COCONUT_OFFSETS: Array[Vector3] = [
 	Vector3(0.42, 0.0, 0.24), Vector3(-0.33, -0.08, 0.27), Vector3(0.08, -0.03, -0.45),
 ]
 
-## Felling: the head/coconuts stay world-upright (fronds flat) while the trunk tips, and a flat
-## collider is dropped under the fallen crown so the player bumps it instead of the leaves clipping
-## through the ground. The collider is a short, wide CylinderShape3D (a "puck") matching the crown
-## footprint, named so it's only ever added once.
-const FALLEN_HEAD_COLLIDER: StringName = &"FallenHeadCollision"
-const CROWN_COLLISION_RADIUS: float = 2.5   # widened for the 3× longer fronds
-const CROWN_COLLISION_HEIGHT: float = 0.6
+## Felling: the head/coconuts stay world-upright (fronds flat) while the trunk tips. On the LOW
+## felling-fidelity tier the trunk visually straightens to a perfect cylinder at fell time
+## (straighten_for_fell), stamped with this meta so the segment split lays out straight too.
+const PALM_STRAIGHT_META: StringName = &"palm_straightened"
+
+## Standing-trunk collider: TRUNK_COL_SEGMENTS cylinders stacked along the trunk's real curve,
+## fitted by apply_growth (the scene's authored 3 m stub covered ~8% of a full-grown trunk).
+const TRUNK_COL_SEGMENTS: int = 3
+const TRUNK_COL_PREFIX: String = "TrunkCol"
 
 ## Colours.
 const TRUNK_COLOR: Color = Color(0.55, 0.42, 0.25)
@@ -100,6 +102,8 @@ const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
 static var _trunk_cache: Dictionary = {}      # variant -> ArrayMesh
 static var _trunk_tip: Dictionary = {}         # variant -> Vector3 (unit-space tip offset of the curved trunk)
 static var _trunk_bend: Dictionary = {}        # variant -> float (lower-third lean amount; drives felled-log roll)
+static var _trunk_dir: Dictionary = {}         # variant -> Vector3 (horizontal bend direction; drives curve_point)
+static var _straight_trunk: ArrayMesh = null   # the bend-0 trunk swapped in by straighten_for_fell (LOW felling)
 static var _head_cache: Dictionary = {}        # variant -> ArrayMesh
 static var _coconut_mesh: SphereMesh = null
 static var _trunk_material: ShaderMaterial = null
@@ -185,6 +189,9 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 			# Local to Berries (already at the canopy); keep the authored cluster jitter.
 			nut.position = COCONUT_OFFSETS[i % COCONUT_OFFSETS.size()]
 			i += 1
+	# Fit the body collider to the real grown trunk (the authored scene stub is a fixed 3 m
+	# cylinder — ~8% of a full-grown trunk). Absolute like everything above: refits every call.
+	fit_trunk_collider(inst, key, r, h)
 
 
 ## Adds 0–3 EXTRA trunks (a "split palm") as child bodies of `inst`, sharing the cached trunk/head meshes
@@ -233,14 +240,8 @@ static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
 		if veg_asset != &"":
 			grp.set_meta(SceneAssetRegistry.VEG_ASSET_META, veg_asset)
 		inst.add_child(grp)
-		# A trunk-sized vertical collider (child of the tilted group, so it leans with the trunk).
-		var col: CollisionShape3D = CollisionShape3D.new()
-		var cyl: CylinderShape3D = CylinderShape3D.new()
-		cyl.radius = maxf(TRUNK_BOTTOM_R * r * 0.6, 0.2)
-		cyl.height = hk
-		col.shape = cyl
-		col.position = Vector3(0.0, hk * 0.5, 0.0)
-		grp.add_child(col)
+		# A curve-following trunk collider (children of the tilted group, so they lean with it).
+		fit_trunk_collider(grp, tv, r, hk)
 		var tr: MeshInstance3D = MeshInstance3D.new()
 		tr.name = "Trunk"
 		tr.mesh = trunk_mesh(tv)   # builds the variant → populates _trunk_tip[tv]
@@ -280,28 +281,90 @@ static func orient_head_flat(inst: Node3D, root_start_q: Quaternion) -> void:
 		berries.quaternion = counter
 
 
-## Drops a flat collider under the fallen crown so the player collides with the downed head instead
-## of walking through the leaves. A world-space upright puck at the head's footprint, independent of
-## the tipped trunk's rotation. Idempotent (added once). Call on topple landing.
-static func add_fallen_head_collision(inst: Node3D) -> void:
-	if inst == null or inst.has_node(NodePath(String(FALLEN_HEAD_COLLIDER))):
+## LOW felling fidelity: swaps the visible curved trunk for the straight (bend-0) cylinder of the
+## same radius/height and recentres the head + coconuts onto the axis, so the falling proxy's
+## single straight capsule matches exactly what the player sees (Valheim-style). Stamps
+## PALM_STRAIGHT_META so the later segment split lays out straight too. Idempotent.
+static func straighten_for_fell(inst: Node3D) -> void:
+	if inst == null or bool(inst.get_meta(PALM_STRAIGHT_META, false)):
 		return
+	var trunk: MeshInstance3D = inst.get_node_or_null("Trunk") as MeshInstance3D
+	if trunk == null:
+		return
+	trunk.mesh = straight_trunk_mesh()
+	inst.set_meta(PALM_STRAIGHT_META, true)
+	var h: float = maxf(trunk.scale.y, 0.01)
 	var head: Node3D = inst.get_node_or_null("Head") as Node3D
-	if head == null:
+	var head_scale: float = 1.0
+	if head != null:
+		head.position = Vector3(0.0, h, 0.0)
+		head_scale = maxf(head.scale.y, 0.05)
+	var berries: Node3D = inst.get_node_or_null("Berries") as Node3D
+	if berries != null:
+		berries.position = Vector3(0.0, h - COCONUT_DROP * head_scale, 0.0)
+
+
+## A point on a trunk variant's centreline in UNIT space (t 0 = base → 1 = tip): the same
+## lower-third-bend curve _build_trunk sweeps. Multiply by the instance's (r, h, r) trunk scale
+## for node-local space. Ensures the variant (and its stored bend/direction) is built.
+static func curve_point(variant: int, t: float) -> Vector3:
+	var key: int = posmod(variant, TRUNK_VARIANT_COUNT)
+	if not _trunk_dir.has(key):
+		trunk_mesh(key)   # builds the variant → populates _trunk_dir/_trunk_bend
+	var dir: Vector3 = _trunk_dir.get(key, Vector3.RIGHT)
+	var tc: float = clampf(t, 0.0, 1.0)
+	var lean: float = float(_trunk_bend.get(key, BEND_MIN)) * smoothstep(0.0, BEND_FRACTION, tc)
+	return Vector3(lean * dir.x, tc, lean * dir.z)
+
+
+## Fits a palm body's collider to its real grown trunk: TRUNK_COL_SEGMENTS cylinders stacked
+## along the curve (curve_point × the (r, h, r) trunk scale). The scene's authored fixed-size
+## stub ("CollisionShape3D") is retired on the first fit — its CylinderShape3D resource is shared
+## across instances, so it is replaced rather than resized. Absolute + idempotent: growth events
+## re-fit the same named shapes in place. Public — add_extra_trunks fits each split's group too.
+static func fit_trunk_collider(inst: Node3D, variant: int, r: float, h: float) -> void:
+	if not (inst is CollisionObject3D):
 		return
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	shape.name = FALLEN_HEAD_COLLIDER
-	var cyl: CylinderShape3D = CylinderShape3D.new()
-	var head_scale: float = maxf(head.scale.y, 0.05)
-	cyl.radius = CROWN_COLLISION_RADIUS * head_scale
-	cyl.height = CROWN_COLLISION_HEIGHT
-	shape.shape = cyl
-	inst.add_child(shape)
-	# Upright basis → the cylinder's axis is world-up, so it's a flat disc resting on the terrain at
-	# the crown's XZ, seated on the stump's ground level (inst origin Y) regardless of the root's tip.
-	var crown: Vector3 = head.global_position
-	var ground_y: float = inst.global_position.y + CROWN_COLLISION_HEIGHT * 0.5
-	shape.global_transform = Transform3D(Basis(), Vector3(crown.x, ground_y, crown.z))
+	var stub: CollisionShape3D = inst.get_node_or_null("CollisionShape3D") as CollisionShape3D
+	if stub != null:
+		stub.name = "RetiredTrunkStub"   # renamed so re-entry can't find (and re-free) it pre-idle
+		stub.queue_free()
+	var radius: float = maxf(TRUNK_BOTTOM_R * r * 0.85, 0.25)
+	for i in range(TRUNK_COL_SEGMENTS):
+		var t0: float = float(i) / float(TRUNK_COL_SEGMENTS)
+		var t1: float = float(i + 1) / float(TRUNK_COL_SEGMENTS)
+		var p0: Vector3 = curve_point(variant, t0) * Vector3(r, h, r)
+		var p1: Vector3 = curve_point(variant, t1) * Vector3(r, h, r)
+		var seg_name: String = TRUNK_COL_PREFIX + str(i)
+		var col: CollisionShape3D = inst.get_node_or_null(seg_name) as CollisionShape3D
+		var cyl: CylinderShape3D = null
+		if col == null:
+			col = CollisionShape3D.new()
+			col.name = seg_name
+			cyl = CylinderShape3D.new()
+			col.shape = cyl
+			inst.add_child(col)
+		else:
+			cyl = col.shape as CylinderShape3D
+			if cyl == null:
+				cyl = CylinderShape3D.new()
+				col.shape = cyl
+		var seg: Vector3 = p1 - p0
+		cyl.radius = radius
+		cyl.height = maxf(seg.length(), 0.1)
+		col.transform = Transform3D(segment_basis(seg), (p0 + p1) * 0.5)
+
+
+## An orthonormal basis whose local +Y runs along `seg` (cylinders/capsules extend along local Y).
+## Public — FallingTrunk orients its curve-following capsule chain with it too.
+static func segment_basis(seg: Vector3) -> Basis:
+	var y_axis: Vector3 = seg.normalized()
+	var x_axis: Vector3 = y_axis.cross(Vector3.FORWARD)
+	if x_axis.length() < 0.01:
+		x_axis = Vector3.RIGHT
+	x_axis = x_axis.normalized()
+	var z_axis: Vector3 = x_axis.cross(y_axis).normalized()
+	return Basis(x_axis, y_axis, z_axis)
 
 
 ## Stable per-position variant seed (matches RockMeshBuilder.dress's hashing trick).
@@ -378,10 +441,24 @@ static func _build_trunk(variant: int) -> ArrayMesh:
 	var dir_ang: float = rng.randf() * TAU
 	var dir: Vector3 = Vector3(cos(dir_ang), 0.0, sin(dir_ang))
 	var bend: float = rng.randf_range(BEND_MIN, BEND_MAX)
-	# Stash the off-axis tip (unit space) so apply_growth can seat the head at the real top-centre, and the
-	# bend amount so a felled trunk's segments know how curved this palm was (curved ⇒ barely rolls).
+	# Stash the off-axis tip (unit space) so apply_growth can seat the head at the real top-centre, the
+	# bend amount so a felled trunk's segments know how curved this palm was (curved ⇒ barely rolls),
+	# and the bend direction so curve_point can retrace the centreline (colliders, climbing).
 	_trunk_tip[posmod(variant, TRUNK_VARIANT_COUNT)] = Vector3(bend * dir.x, 1.0, bend * dir.z)
 	_trunk_bend[posmod(variant, TRUNK_VARIANT_COUNT)] = bend
+	_trunk_dir[posmod(variant, TRUNK_VARIANT_COUNT)] = dir
+	return _sweep_trunk(dir, bend)
+
+
+## The straight (bend-0) unit-height trunk swapped in by straighten_for_fell (LOW felling tier).
+static func straight_trunk_mesh() -> ArrayMesh:
+	if _straight_trunk == null:
+		_straight_trunk = _sweep_trunk(Vector3.RIGHT, 0.0)
+	return _straight_trunk
+
+
+## Sweeps the ringed trunk wall + top cap along the lower-third lean curve (bend 0 = straight).
+static func _sweep_trunk(dir: Vector3, bend: float) -> ArrayMesh:
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	# Precompute the ring levels (positions + smooth radial normals).

@@ -34,6 +34,8 @@ const MASS_PER_LENGTH: float = 6.0
 const RADIUS_FRAC: float = 0.03
 const RADIUS_MIN: float = 0.2
 const RADIUS_MAX: float = 1.0
+## Capsules in the HIGH-fidelity curve-following collider chain (palms only; see _add_curved_collider).
+const CURVED_COLLIDER_SEGMENTS: int = 4
 ## Hard cap on the topple before it's force-settled, so a trunk that lands wedged can never spin forever.
 const SETTLE_TIMEOUT: float = 8.0
 ## Once toppled past this tilt AND barely moving, it's treated as landed even if the solver hasn't slept it.
@@ -109,18 +111,17 @@ static func begin(node: Node3D, dir: Vector3, axis: Vector3, start_q: Quaternion
 
 func _ready() -> void:
 	var r: float = clampf(_trunk_len * RADIUS_FRAC, RADIUS_MIN, RADIUS_MAX)
-	# A single CAPSULE running the whole trunk base→tip along local +Y. The rounded ends (vs the old flat
-	# cylinder rim) let BOTH ends settle onto the ground and stop the trunk catching an edge and spinning
-	# about its base — the curved palm trunk especially. It's a straight capsule that does NOT follow the
-	# trunk's curve (kept simple, per the felling upgrade). Origin at the base so the pose copy keeps the
-	# visible node's base pinned at the stump as it pivots.
-	var shape: CollisionShape3D = CollisionShape3D.new()
-	var cap: CapsuleShape3D = CapsuleShape3D.new()
-	cap.radius = r
-	cap.height = maxf(_trunk_len, 2.0 * r)   # Godot requires height ≥ 2·radius (the two hemisphere caps)
-	shape.shape = cap
-	shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
-	add_child(shape)
+	# Collider by the Tree Felling Physics tier (VideoSettings):
+	#   LOW  — the palm trunk visually STRAIGHTENS to a perfect cylinder and falls with one straight
+	#          capsule (Valheim-style; also every non-palm tree, which has no stored curve).
+	#   HIGH — the palm keeps its curve and the proxy carries a chain of capsules sampled along it,
+	#          so the bend shapes how the trunk tumbles and settles.
+	if _is_palm and VideoSettings.felling_high():
+		_add_curved_collider(r)
+	else:
+		if _is_palm:
+			PalmMeshBuilder.straighten_for_fell(_node)
+		_add_straight_collider(r)
 
 	mass = maxf(_trunk_len * MASS_PER_LENGTH, 1.0)
 	gravity_scale = GRAVITY_SCALE
@@ -137,6 +138,46 @@ func _ready() -> void:
 	angular_velocity = _axis * TOPPLE_KICK
 
 	body_entered.connect(_on_body_entered)
+
+
+## A single CAPSULE running the whole trunk base→tip along local +Y. The rounded ends (vs the old
+## flat cylinder rim) let BOTH ends settle onto the ground and stop the trunk catching an edge and
+## spinning about its base. Origin at the base so the pose copy keeps the visible node's base
+## pinned at the stump as it pivots.
+func _add_straight_collider(r: float) -> void:
+	var shape: CollisionShape3D = CollisionShape3D.new()
+	var cap: CapsuleShape3D = CapsuleShape3D.new()
+	cap.radius = r
+	cap.height = maxf(_trunk_len, 2.0 * r)   # Godot requires height ≥ 2·radius (the two hemisphere caps)
+	shape.shape = cap
+	shape.position = Vector3(0.0, cap.height * 0.5, 0.0)
+	add_child(shape)
+
+
+## HIGH felling tier: a chain of capsules sampled along the palm's real curve (curve_point × the
+## grown (r, h, r) trunk scale), matched per-segment to the tapering trunk radius. The proxy spawns
+## at the node's base with the node's upright rotation and the node's root scale is 1 (palms carry
+## their size on the Trunk child), so node-local curve points ARE proxy-local points.
+func _add_curved_collider(fallback_r: float) -> void:
+	var units: int = SceneAssetRegistry.growth_units_for(
+			float(_node.get_meta(SceneAssetRegistry.GROWTH_MULT_META, 1.0)))
+	var variant: int = int(_node.get_meta(PalmMeshBuilder.PALM_VARIANT_META, 0))
+	var rs: float = PalmMeshBuilder.trunk_radius_for(units)
+	for i in range(CURVED_COLLIDER_SEGMENTS):
+		var t0: float = float(i) / float(CURVED_COLLIDER_SEGMENTS)
+		var t1: float = float(i + 1) / float(CURVED_COLLIDER_SEGMENTS)
+		var p0: Vector3 = PalmMeshBuilder.curve_point(variant, t0) * Vector3(rs, _trunk_len, rs)
+		var p1: Vector3 = PalmMeshBuilder.curve_point(variant, t1) * Vector3(rs, _trunk_len, rs)
+		var seg: Vector3 = p1 - p0
+		var tmid: float = (t0 + t1) * 0.5
+		var shape: CollisionShape3D = CollisionShape3D.new()
+		var cap: CapsuleShape3D = CapsuleShape3D.new()
+		cap.radius = clampf(lerpf(PalmMeshBuilder.TRUNK_BOTTOM_R, PalmMeshBuilder.TRUNK_TOP_R, tmid) * rs,
+				RADIUS_MIN, maxf(fallback_r, RADIUS_MIN))
+		cap.height = maxf(seg.length(), 2.0 * cap.radius)
+		shape.shape = cap
+		shape.transform = Transform3D(PalmMeshBuilder.segment_basis(seg), (p0 + p1) * 0.5)
+		add_child(shape)
 
 
 func _physics_process(delta: float) -> void:
