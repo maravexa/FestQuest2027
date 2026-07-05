@@ -37,6 +37,9 @@ const ACTIONS: Array[Dictionary] = [
 	{"action": &"jump",                "label": "Jump",                  "category": "Movement",   "default": KEY_SPACE},
 	{"action": &"crouch",              "label": "Crouch",                "category": "Movement",   "default": KEY_CTRL},
 	{"action": &"dodge_roll",          "label": "Dodge Roll",            "category": "Movement",   "default": KEY_C},
+	# Climb defaults to X — it overlaps build-mode's "Rotate Object Right" (also X) only across modes
+	# that never read input at the same time (build mode owns its own input path); both are rebindable.
+	{"action": &"climb",               "label": "Climb (Palms)",         "category": "Movement",   "default": KEY_X},
 	{"action": &"reload",              "label": "Reload Weapon",         "category": "Combat",     "default": KEY_R},
 	{"action": &"drop_weapon",         "label": "Drop Weapon",           "category": "Combat",     "default": KEY_G},
 	{"action": &"toggle_camera_mode",  "label": "Cycle Camera View",     "category": "Camera",     "default": KEY_V},

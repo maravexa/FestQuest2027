@@ -120,6 +120,16 @@ const MANTLE_MIN_HEIGHT: float = 0.6  # ledge rise above the feet must be at lea
 const MANTLE_MAX_HEIGHT: float = 1.9
 const MANTLE_TIME: float = 0.35       # seconds to climb
 const MANTLE_MASK: int = 1 << 0       # world/terrain layer
+# Climbing (X near a palm trunk): the body parks on the trunk's curved centreline and moves
+# kinematically (no move_and_slide) — W/S ascend/descend (slower than walking), A/D orbit around
+# the trunk, X detaches (fall). Climbing past the top seats the player on the palm's crown
+# platform; the crown discs are one-way, gated by _gate_crown_platforms (solid only from above).
+const CLIMB_REACH: float = 2.2            # how close to a trunk X must find one
+const CLIMB_SPEED: float = 2.2            # vertical climb speed, m/s (≈ half the walk speed)
+const CLIMB_ORBIT_SPEED: float = 1.6      # orbit around the trunk, rad/s
+const CLIMB_BODY_GAP: float = 0.55        # body centre clearance off the trunk surface
+const CROWN_GATE_INTERVAL: float = 0.1    # seconds between crown-platform gating passes
+const CROWN_GATE_RANGE: float = 10.0      # palms within this range get their discs gated
 const CAMERA_KEY_ROTATE_SPEED: float = 2.0  # radians/sec — keyboard orbit (camera_rotate_left/right actions)
 
 # The RTS / isometric and birds-eye full-map view constants (RTS_*, BIRDS_EYE_*) moved to
@@ -164,7 +174,7 @@ const SWIM_DRAIN_PER_SEC: float = 12.0
 ## flags. NOTE: a full explicit state-machine REWRITE of _physics_process was intentionally deferred —
 ## the existing chain drives many working modes (swim/boat/horse/fly/build/stance/lock-on/mantle) that
 ## can't be regression-tested without the engine; this classifier is the safe consolidation for now.
-enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, LOCKED_ON, STANCE, BUILD }
+enum MovementState { GROUNDED, AIRBORNE, SWIMMING, FLYING, BOATING, MOUNTED, ROLLING, MANTLING, CLIMBING, LOCKED_ON, STANCE, BUILD }
 
 var _input_enabled: bool = true
 ## Coconut-to-the-head stun: while > 0 the player is frozen (input + movement) and plays the hit-react.
@@ -236,6 +246,16 @@ var _lock_target: Node3D = null
 var _mantle_timer: float = 0.0
 var _mantle_from: Vector3 = Vector3.ZERO
 var _mantle_to: Vector3 = Vector3.ZERO
+# Climbing: the palm being climbed (null = not climbing), the trunk-curve param t (0 base → 1 tip)
+# and the orbit angle around the trunk. _crown_stand_palm is the palm whose crown disc the player
+# is currently standing on (found by the gating pass; X there drops back into a climb).
+var _climbing: bool = false
+var _climb_palm: Node3D = null
+var _climb_t: float = 0.0
+var _climb_yaw: float = 0.0
+var _crown_gate_timer: float = 0.0
+var _gated_crowns: Array[CollisionShape3D] = []
+var _crown_stand_palm: Node3D = null
 # Right-mouse edge tracking (press/release detection for the off-hand combat action + block/zoom poll).
 var _rmb_prev: bool = false
 # Ranged zoom-aim: holding right mouse with a ranged weapon pulls the camera in (over-the-shoulder) and
@@ -718,6 +738,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 			return
 
+	# Climb (X): while climbing, X detaches (fall). Standing on a palm's crown disc, X drops back
+	# into a climb down through the fronds. Otherwise, a standing palm trunk in reach latches on at
+	# the player's current height. Only on foot (no mount/boat/swim/fly, no vault or roll mid-way).
+	if event.is_action_pressed("climb"):
+		if _climbing:
+			_exit_climb()
+			get_viewport().set_input_as_handled()
+			return
+		if _mounted_horse == null and _mounted_boat == null and not _swimming and not _fly_mode \
+				and _mantle_timer <= 0.0 and (_motor == null or not _motor.is_rolling()):
+			if _crown_stand_palm != null and is_instance_valid(_crown_stand_palm):
+				_enter_climb(_crown_stand_palm, 1.0)
+				get_viewport().set_input_as_handled()
+				return
+			var palm: Node3D = _find_climbable_palm()
+			if palm != null:
+				_enter_climb(palm, _climb_t_for_height(palm))
+				get_viewport().set_input_as_handled()
+				return
+
 	# Dual-wield spell casting with the mouse, only while actually playing (mouse captured): LEFT click
 	# casts the RIGHT-hand spell (the primary, gaming convention) and RIGHT click casts the LEFT-hand spell
 	# (the off-hand), so two spells dual-wield. A hand holding a weapon/shield (or empty) doesn't cast, so
@@ -829,10 +869,23 @@ func _physics_process(delta: float) -> void:
 	if not _build_mode:
 		_apply_keyboard_camera_rotation(delta)
 
+	# Crown one-way platforms: periodically gate nearby palm crown discs by the player's height
+	# (solid only from above), and track the crown being stood on for the X drop-through.
+	_crown_gate_timer -= delta
+	if _crown_gate_timer <= 0.0:
+		_gate_crown_platforms()
+
 	# A mantle (ledge climb) owns the body for its short duration: lerp along the validated path and
 	# skip all normal movement until it finishes.
 	if _mantle_timer > 0.0:
 		_advance_mantle(delta)
+		_drive_animator(delta)
+		return
+
+	# Climbing a palm trunk owns the body: kinematic placement on the trunk's curved centreline
+	# (see _process_climb). Entered/exited on X in _unhandled_input.
+	if _climbing:
+		_process_climb(delta)
 		_drive_animator(delta)
 		return
 
@@ -1181,6 +1234,9 @@ func apply_stun(duration: float = 1.0) -> void:
 	_cancel_attacks()
 	_set_blocking(false)
 	_stop_auto_harvest()
+	# A bonk mid-climb knocks the player off the trunk (the stun path runs gravity, so they fall).
+	if _climbing:
+		_exit_climb()
 	if _animator != null:
 		_animator.request_action(HumanoidClipMap.HIT, duration)
 
@@ -1331,6 +1387,186 @@ func _ray(from: Vector3, to: Vector3) -> PhysicsRayQueryParameters3D:
 	return q
 
 
+# ── Climbing (palm trunks) ────────────────────────────────────────────────────
+
+## Latches onto `palm` at curve param `t` and enters climb mode: attacks/guard cancelled, gravity
+## suspended (the body is placed kinematically each frame by _process_climb). The orbit angle keeps
+## the player's current side of the trunk so the latch doesn't teleport them around it.
+func _enter_climb(palm: Node3D, t: float) -> void:
+	_cancel_attacks()
+	_set_blocking(false)
+	_stop_auto_harvest()
+	_climbing = true
+	_climb_palm = palm
+	_climb_t = clampf(t, 0.0, 1.0)
+	velocity = Vector3.ZERO
+	floor_snap_length = 0.0
+	var v: Vector3 = global_position - _climb_axis_point(_climb_t)
+	v.y = 0.0
+	if v.length() < 0.05:
+		v = global_position - palm.global_position
+		v.y = 0.0
+	_climb_yaw = atan2(v.z, v.x) if v.length() > 0.001 else 0.0
+	_gate_crown_platforms()   # drop this palm's crown disc immediately (descend-through)
+
+
+## Detaches from the trunk: gravity resumes and the body falls free (X mid-climb, reaching the
+## ground, or the climbed palm being felled / freed out from under us).
+func _exit_climb() -> void:
+	_climbing = false
+	_climb_palm = null
+	floor_snap_length = FLOOR_SNAP_LENGTH
+	velocity = Vector3.ZERO
+	_gate_crown_platforms()
+
+
+## Climbed past the crown: seat the player standing on the crown platform and leave climb mode
+## (the gating pass runs immediately so the disc is solid before the next physics step).
+func _top_out() -> void:
+	var axis: Vector3 = _climb_axis_point(1.0)
+	_climbing = false
+	_climb_palm = null
+	floor_snap_length = FLOOR_SNAP_LENGTH
+	velocity = Vector3.ZERO
+	global_position = axis + Vector3.UP * (PalmMeshBuilder.CROWN_PLATFORM_LIFT \
+			+ PalmMeshBuilder.CROWN_PLATFORM_HEIGHT * 0.5 + PLAYER_FOOT_OFFSET + 0.05)
+	_gate_crown_platforms()
+
+
+## One climbing step: W/S ascend/descend along the trunk's curved centreline (CLIMB_SPEED — slower
+## than walking), A/D orbit around it, the body held at CLIMB_BODY_GAP off the tapering trunk
+## surface and faced into it. Top: ascending past t=1 seats the player on the crown platform.
+## Bottom: descending past t=0 (the trunk base is at ground level) releases to a step-off. The palm
+## being felled or freed mid-climb releases to a fall.
+func _process_climb(delta: float) -> void:
+	var trunk: MeshInstance3D = _climb_trunk()
+	if trunk == null or WorldHarvest.is_felled_or_felling(_climb_palm):
+		_exit_climb()
+		return
+	var input_dir: Vector2 = _read_move_input()
+	var up_input: float = -input_dir.y   # W = up the trunk, S = down
+	var trunk_len: float = maxf(trunk.scale.y, 0.5)
+	_climb_t += up_input * CLIMB_SPEED * delta / trunk_len
+	_climb_yaw -= input_dir.x * CLIMB_ORBIT_SPEED * delta
+	if _climb_t >= 1.0 and up_input > 0.0:
+		_top_out()
+		return
+	if _climb_t <= 0.0 and up_input < 0.0:
+		_exit_climb()
+		return
+	_climb_t = clampf(_climb_t, 0.0, 1.0)
+	var axis: Vector3 = _climb_axis_point(_climb_t)
+	var surface_r: float = lerpf(PalmMeshBuilder.TRUNK_BOTTOM_R, PalmMeshBuilder.TRUNK_TOP_R, _climb_t) \
+			* maxf(trunk.scale.x, 0.01) + CLIMB_BODY_GAP
+	var radial: Vector3 = Vector3(cos(_climb_yaw), 0.0, sin(_climb_yaw))
+	global_position = axis + radial * surface_r
+	velocity = Vector3.ZERO
+	# Face into the trunk (model forward = (sin yaw, cos yaw), so aim it along -radial).
+	player_model.rotation.y = atan2(-radial.x, -radial.z)
+
+
+## The climbed palm's Trunk MeshInstance3D — its scale carries the real thickness (x) + length (y).
+## Null when the palm is gone (chunk unload / chopped away).
+func _climb_trunk() -> MeshInstance3D:
+	if _climb_palm == null or not is_instance_valid(_climb_palm):
+		return null
+	return _climb_palm.get_node_or_null("Trunk") as MeshInstance3D
+
+
+## World-space point on the climbed trunk's centreline at curve param `t` (PalmMeshBuilder's
+## lower-third-bend curve × the trunk's grown (r, len, r) scale, through the palm's transform).
+func _climb_axis_point(t: float) -> Vector3:
+	var trunk: MeshInstance3D = _climb_trunk()
+	var variant: int = int(_climb_palm.get_meta(PalmMeshBuilder.PALM_VARIANT_META, 0))
+	var r: float = trunk.scale.x if trunk != null else 1.0
+	var trunk_len: float = trunk.scale.y if trunk != null else 4.0
+	return _climb_palm.to_global(PalmMeshBuilder.curve_point(variant, t) * Vector3(r, trunk_len, r))
+
+
+## The curve param matching the player's current height on `palm`, so X latches on in place.
+func _climb_t_for_height(palm: Node3D) -> float:
+	var trunk: MeshInstance3D = palm.get_node_or_null("Trunk") as MeshInstance3D
+	var trunk_len: float = maxf(trunk.scale.y if trunk != null else 4.0, 0.5)
+	return clampf(palm.to_local(global_position).y / trunk_len, 0.02, 0.95)
+
+
+## The nearest standing palm trunk within CLIMB_REACH of the body, or null. Palms live on the
+## damageable layer and carry PALM_MESH_META (clustered splits included); felled / felling ones
+## (and felled-log segments, which lack the meta) don't climb.
+func _find_climbable_palm() -> Node3D:
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return null
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = CLIMB_REACH
+	q.shape = sph
+	q.transform = Transform3D(Basis(), global_position)
+	q.collision_mask = DAMAGEABLE_MASK
+	q.exclude = [get_rid()]
+	var best: Node3D = null
+	var best_d: float = INF
+	for hit: Dictionary in space.intersect_shape(q, 12):
+		var palm: Node3D = hit.get("collider") as Node3D
+		if palm == null or not palm.has_meta(PalmMeshBuilder.PALM_MESH_META):
+			continue
+		if WorldHarvest.is_felled_or_felling(palm):
+			continue
+		var d: float = (palm.global_position - global_position).length_squared()
+		if d < best_d:
+			best_d = d
+			best = palm
+	return best
+
+
+## One-way crown platforms: Godot 3D has no one-way collision, so the palm crown discs (added
+## DISABLED by PalmMeshBuilder) are enabled here only while the player's FEET are above the disc
+## and this palm isn't being climbed or already felled — walk/fall onto a crown from above and
+## it's solid; approach from below (climbing through the fronds, or descending after X on the
+## crown) and it doesn't exist. Discs that leave range are re-disabled. Also records the crown
+## being stood on (_crown_stand_palm) for the X drop-through.
+func _gate_crown_platforms() -> void:
+	_crown_gate_timer = CROWN_GATE_INTERVAL
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	if space == null:
+		return
+	var previous: Array[CollisionShape3D] = _gated_crowns
+	_gated_crowns = []
+	_crown_stand_palm = null
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = CROWN_GATE_RANGE
+	q.shape = sph
+	q.transform = Transform3D(Basis(), global_position)
+	q.collision_mask = DAMAGEABLE_MASK
+	q.exclude = [get_rid()]
+	var feet_y: float = global_position.y - PLAYER_FOOT_OFFSET
+	for hit: Dictionary in space.intersect_shape(q, 16):
+		var palm: Node3D = hit.get("collider") as Node3D
+		if palm == null or not palm.has_meta(PalmMeshBuilder.PALM_MESH_META):
+			continue
+		var disc: CollisionShape3D = palm.get_node_or_null(
+				PalmMeshBuilder.CROWN_PLATFORM_NAME) as CollisionShape3D
+		if disc == null:
+			continue
+		_gated_crowns.append(disc)
+		var top_y: float = disc.global_position.y + PalmMeshBuilder.CROWN_PLATFORM_HEIGHT * 0.5
+		var above: bool = feet_y >= top_y - 0.1
+		var climbing_this: bool = _climbing and _climb_palm == palm
+		disc.disabled = not above or climbing_this or WorldHarvest.is_felled_or_felling(palm)
+		# Standing on this crown? (solid disc, on the floor, feet at its top, inside its footprint)
+		if not disc.disabled and is_on_floor() and absf(feet_y - top_y) < 0.5:
+			var flat: Vector2 = Vector2(global_position.x - disc.global_position.x,
+					global_position.z - disc.global_position.z)
+			var cyl: CylinderShape3D = disc.shape as CylinderShape3D
+			if cyl != null and flat.length() <= cyl.radius + 0.3:
+				_crown_stand_palm = palm
+	# Discs that left the gating range stay one-way: re-disable them.
+	for disc: CollisionShape3D in previous:
+		if is_instance_valid(disc) and not _gated_crowns.has(disc):
+			disc.disabled = true
+
+
 ## The camera_rotate_left / camera_rotate_right actions orbit the camera left / right around the
 ## player at a steady rate while held — a keyboard alternative to mouse-look that works in both the
 ## third-person orbit and the top-down isometric (RTS) view (RTS suppresses mouse-look but still
@@ -1419,7 +1655,7 @@ func _read_move_input() -> Vector2:
 func _can_attack() -> bool:
 	return _input_enabled and not _build_mode and not _blocking \
 		and _mounted_horse == null and _mounted_boat == null \
-		and not _swimming and not _fly_mode \
+		and not _swimming and not _fly_mode and not _climbing \
 		and _melee != null and (_motor == null or not _motor.is_rolling())
 
 
@@ -1804,6 +2040,8 @@ func movement_state() -> int:
 		return MovementState.BUILD
 	if _mantle_timer > 0.0:
 		return MovementState.MANTLING
+	if _climbing:
+		return MovementState.CLIMBING
 	if _fly_mode:
 		return MovementState.FLYING
 	if _mounted_boat != null:

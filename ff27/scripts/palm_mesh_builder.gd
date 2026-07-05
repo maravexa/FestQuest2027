@@ -94,6 +94,16 @@ const PALM_STRAIGHT_META: StringName = &"palm_straightened"
 const TRUNK_COL_SEGMENTS: int = 3
 const TRUNK_COL_PREFIX: String = "TrunkCol"
 
+## Crown platform: a thin standable disc seated just above the trunk tip, under the frond fan.
+## It ships DISABLED — Godot 3D has no one-way bodies, so the PLAYER CONTROLLER enables it only
+## while the player is above the crown and not climbing this palm (PlayerController's
+## _gate_crown_platforms): climb up through the fronds, land on them from above, and X drops
+## back into a climb down through them.
+const CROWN_PLATFORM_NAME: String = "CrownPlatform"
+const CROWN_PLATFORM_RADIUS: float = 2.0
+const CROWN_PLATFORM_HEIGHT: float = 0.3
+const CROWN_PLATFORM_LIFT: float = 0.15   # disc centre above the trunk tip
+
 ## Colours.
 const TRUNK_COLOR: Color = Color(0.55, 0.42, 0.25)
 const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
@@ -192,6 +202,8 @@ static func apply_growth(inst: Node3D, units: int) -> void:
 	# Fit the body collider to the real grown trunk (the authored scene stub is a fixed 3 m
 	# cylinder — ~8% of a full-grown trunk). Absolute like everything above: refits every call.
 	fit_trunk_collider(inst, key, r, h)
+	# The one-way crown platform rides the tip with the head (disabled until the player is above it).
+	_fit_crown_platform(inst, tip, head_scale)
 
 
 ## Adds 0–3 EXTRA trunks (a "split palm") as child bodies of `inst`, sharing the cached trunk/head meshes
@@ -234,7 +246,10 @@ static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
 		grp.set_collision_layer_value(WorldHarvest.DAMAGEABLE_LAYER, true)
 		grp.collision_mask = 0
 		# Its own harvest state, keyed like a standalone palm so WorldHarvest fells it independently.
+		# The variant meta records THIS trunk's curve so felling colliders, segment splitting and
+		# climbing all retrace the right centreline (the root palm's variant would be wrong here).
 		grp.set_meta(PALM_MESH_META, true)
+		grp.set_meta(PALM_VARIANT_META, tv)
 		grp.set_meta(SceneAssetRegistry.HARVEST_KIND_META, SceneAssetRegistry.HARVEST_WOOD)
 		grp.set_meta(SceneAssetRegistry.GROWTH_MULT_META, growth_mult)
 		if veg_asset != &"":
@@ -250,15 +265,17 @@ static func add_extra_trunks(inst: Node3D, units: int, seed_value: int) -> void:
 		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		grp.add_child(tr)
 		var tip_unit: Vector3 = _trunk_tip.get(posmod(tv, TRUNK_VARIANT_COUNT), Vector3.UP)
+		var split_tip: Vector3 = Vector3(tip_unit.x * r, tip_unit.y * hk, tip_unit.z * r)
 		var hd: MeshInstance3D = MeshInstance3D.new()
 		hd.name = "Head"
 		hd.mesh = head_mesh(hv)
 		hd.material_override = _frond_mat()
-		hd.position = Vector3(tip_unit.x * r, tip_unit.y * hk, tip_unit.z * r)
+		hd.position = split_tip
 		hd.scale = Vector3.ONE * head_scale
 		hd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		hd.set_meta(&"keep_shadow", true)
 		grp.add_child(hd)
+		_fit_crown_platform(grp, split_tip, head_scale)
 
 
 # ── felling (the head rotates independently of the toppling trunk) ────────────
@@ -353,6 +370,30 @@ static func fit_trunk_collider(inst: Node3D, variant: int, r: float, h: float) -
 		cyl.radius = radius
 		cyl.height = maxf(seg.length(), 0.1)
 		col.transform = Transform3D(segment_basis(seg), (p0 + p1) * 0.5)
+
+
+## Fits (or re-fits) the one-way crown platform disc at `tip` on a palm body. Created DISABLED —
+## the player controller gates it by the player's height (see CROWN_PLATFORM_NAME docs above).
+static func _fit_crown_platform(inst: Node3D, tip: Vector3, head_scale: float) -> void:
+	if not (inst is CollisionObject3D):
+		return
+	var plat: CollisionShape3D = inst.get_node_or_null(CROWN_PLATFORM_NAME) as CollisionShape3D
+	var cyl: CylinderShape3D = null
+	if plat == null:
+		plat = CollisionShape3D.new()
+		plat.name = CROWN_PLATFORM_NAME
+		cyl = CylinderShape3D.new()
+		plat.shape = cyl
+		plat.disabled = true
+		inst.add_child(plat)
+	else:
+		cyl = plat.shape as CylinderShape3D
+		if cyl == null:
+			cyl = CylinderShape3D.new()
+			plat.shape = cyl
+	cyl.radius = CROWN_PLATFORM_RADIUS * maxf(head_scale, 0.05)
+	cyl.height = CROWN_PLATFORM_HEIGHT
+	plat.position = tip + Vector3.UP * CROWN_PLATFORM_LIFT
 
 
 ## An orthonormal basis whose local +Y runs along `seg` (cylinders/capsules extend along local Y).
