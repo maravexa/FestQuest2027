@@ -967,6 +967,9 @@ func _spawn_vegetation(asset_id: StringName, pos: Vector3, growth_units: int, rn
 	# GLB art models dress BEFORE anchoring (like aquatic) so the seat uses the real model bounds, not
 	# the placeholder primitive's. A no-op for assets without a "model" path.
 	ModelMeshBuilder.dress(inst, entry)
+	# Ground ferns build their frond fan BEFORE anchoring too (same bounds reasoning); the position
+	# seed keys the per-plant leaf count/scale. A no-op without the fern_mesh flag.
+	FrondFanBuilder.dress(inst, entry, FrondFanBuilder.pos_seed(pos))
 	_anchor_to_ground(inst, pos)
 	if not is_aquatic:
 		RockMeshBuilder.dress(inst, entry)

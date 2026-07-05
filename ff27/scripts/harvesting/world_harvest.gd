@@ -8,14 +8,18 @@
 ## HP is tracked in node metadata, scaled by the plant's growth size (bigger = more hits). A floating
 ## health bar shows the damage.
 ##
-## TALL TREES (trees + palms — model_height ≥ TREE_FELL_MIN_HEIGHT) fell in TWO stages, like the
+## TALL TREES (trees + palms — model_height ≥ TREE_FELL_MIN_HEIGHT) fell in stages, like the
 ## scripted TreeHarvestable but on the cheap streamed node (metadata-only, no scene swap):
 ##   STANDING ──chop to 0 HP──▶ TOPPLE (a real RigidBody3D physics fall via FallingTrunk — the invisible
 ##   proxy topples and the visible node follows it, so it crashes into other trees, bonks the player, and
-##   lands/floats naturally) ──▶ FELLED LOG (a fresh HP pool) ──chop to 0 HP──▶ wood granted + node removed
-##   (removal persisted in ChunkStateStore so it stays gone across reloads).
-## No wood is granted until the felled log is cleared. Reload caveat: only full removal is persisted —
-## a tree felled-but-not-yet-logged respawns STANDING if its chunk rebuilds first (WorldHarvest has no
+##   lands/floats naturally) ──▶ FELLED LOG (the WHOLE trunk, a fresh HP pool) ──chop to 0 HP──▶
+##   • non-palm: wood granted + node removed.
+##   • palm: the trunk SPLITS into all its segment logs at once and the fern crown (which rode the
+##     whole log, anchored to the tip) detaches into a gatherable frond bush where it fell
+##     (_split_felled_palm). Each segment then has its own HP pool and drops its wood when chopped.
+## Removals persist in ChunkStateStore so they stay gone across reloads. No wood is granted until the
+## felled log (or its segments) is cleared. Reload caveat: only full removal is persisted — a tree
+## felled-but-not-yet-logged respawns STANDING if its chunk rebuilds first (WorldHarvest has no
 ## per-node state store; the scripted TreeHarvestable does).
 ##
 ## Everything else (bushes, rocks/ore) keeps the single-stage instant harvest: chop to 0 HP grants the
@@ -72,6 +76,10 @@ const FALLEN_CLEARANCE: float = 0.25
 ## A falling trunk that lands within this horizontal distance of the player hurts them on impact.
 const IMPACT_RADIUS: float = 1.8
 const IMPACT_DAMAGE: int = 10
+
+## The felled-crown frond bush's fern fan (spawn_frond_bush): a sprawled, near-flat downed canopy.
+const FROND_BUSH_COUNT: int = 10
+const FROND_BUSH_REACH: float = 2.6
 
 
 ## True when `node` is a scattered harvestable that can still be chopped/mined (carries a harvest kind,
@@ -198,6 +206,10 @@ static func finish_topple(node: Node3D, dir: Vector3, trunk_len: float, is_palm:
 	# The fronds get NO collider — they clip freely through the terrain (kept intentionally simple).
 	if is_palm:
 		_detach_palm_coconuts(node)
+		# The nuts are ground pickups now — clear the bush's shake state so the felled log can't be
+		# [E]-shaken into dropping the same coconuts again (splits carry no script; guarded).
+		if node.has_method("notify_felled"):
+			node.call("notify_felled")
 
 
 ## Reparents a clustered palm's extra "Split*" trunk bodies out to the palm's parent (the chunk/world),
@@ -247,6 +259,14 @@ static func _detach_palm_coconuts(node: Node3D) -> void:
 ## Grants a node's yield and removes it: the kind's item (wood/stone) or a per-node override (ore/gem
 ## rocks), × growth units. Records the removal so it stays gone after the chunk rebuilds.
 static func _harvest(node: Node3D) -> void:
+	# A felled PALM's whole-log phase ends by SPLITTING, not by a wood grant: the trunk breaks into
+	# all its segment logs at once and the fern crown detaches to rest where it fell. The wood comes
+	# only from the segments (each with its own HP bar). Segment logs themselves carry
+	# _SEG_YIELD_META and fall through to the normal grant below.
+	if node.has_meta(PalmMeshBuilder.PALM_MESH_META) and bool(node.get_meta(_FELLED_META, false)) \
+			and not node.has_meta(_SEG_YIELD_META):
+		_split_felled_palm(node)
+		return
 	node.set_meta(_DEAD_META, true)
 	var kind: StringName = node.get_meta(SceneAssetRegistry.HARVEST_KIND_META)
 	var item_id: String = String(node.get_meta(SceneAssetRegistry.YIELD_ITEM_META, kind))
@@ -360,42 +380,94 @@ static func segments_for_units(units: int) -> int:
 	return clampi((units + 1) / 2, 1, SEGMENTS_MAX)
 
 
+## The whole-log chop finished on a felled palm: split the trunk into ALL its segment logs at once
+## (laid along the trunk's actual lie — following its curve when it kept one) and detach the fern
+## crown into a gatherable frond bush where it fell. The palm node (and its resting FallingTrunk
+## proxy, which frees itself once the node is gone) is removed; its removal was already persisted at
+## fell time and is re-persisted here (idempotent).
+static func _split_felled_palm(node: Node3D) -> void:
+	node.set_meta(_DEAD_META, true)
+	var parent: Node = node.get_parent()
+	if parent != null:
+		var units: int = SceneAssetRegistry.growth_units_for(_growth_mult(node))
+		var variant: int = int(node.get_meta(PalmMeshBuilder.PALM_VARIANT_META, 0))
+		# A LOW-fidelity fell straightened the trunk (PALM_STRAIGHT_META) — split it straight; a
+		# curved trunk splits along its curve and its segments barely roll (bend-scaled damping).
+		var straight: bool = bool(node.get_meta(PalmMeshBuilder.PALM_STRAIGHT_META, false))
+		var bend: float = 0.0 if straight else PalmMeshBuilder.bend_for(variant)
+		var radius: float = clampf(PalmMeshBuilder.TRUNK_BOTTOM_R * PalmMeshBuilder.trunk_radius_for(units),
+				0.3, 1.2)
+		var trunk: MeshInstance3D = node.get_node_or_null("Trunk") as MeshInstance3D
+		var trunk_len: float = maxf(trunk.scale.y, 0.5) if trunk != null else 4.0
+		# The lying trunk's direction is its local +Y flattened onto the ground plane.
+		var dir: Vector3 = node.global_transform.basis.y
+		dir.y = 0.0
+		dir = dir.normalized() if dir.length() > 0.01 else Vector3.FORWARD
+		spawn_felled_segments(parent, node.global_position, dir, trunk_len, units, bend, radius,
+				node if not straight else null, variant)
+		spawn_frond_bush(node)
+	_persist_removal(node)
+	node.queue_free()
+
+
 ## Replaces a landed palm trunk with a row of pushable, choppable SEGMENT logs laid end-to-end along the
-## fall direction. Each segment is its own RigidBody3D (world + damageable layers) so the player bumps and
+## trunk's lie. Each segment is its own RigidBody3D (world + damageable layers) so the player bumps and
 ## PUSHES it, an attack chops THAT segment (it drops ≤ MAX_WOOD_PER_SEGMENT wood and vanishes), and a
 ## curved palm's segments barely roll while a straight one's roll freely (angular damping from `bend`).
-## `base` is the stump position (already seated on the ground); `dir` the horizontal lie direction.
+## `base` is the stump position; `dir` the horizontal lie direction. When `curve_source` (the lying palm
+## node) is given, segment centres/orientations follow the trunk's ACTUAL curved centreline through the
+## node's transform (curve_point × the grown (r, len, r) scale), so the split visibly matches the trunk
+## it replaces; without it the row is laid straight along `dir`.
 static func spawn_felled_segments(parent: Node, base: Vector3, dir: Vector3, trunk_len: float,
-		units: int, bend: float, radius: float) -> void:
+		units: int, bend: float, radius: float, curve_source: Node3D = null, variant: int = 0) -> void:
 	if parent == null:
 		return
 	var n: int = segments_for_units(units)
 	var seg_len: float = maxf(trunk_len / float(n), 0.5)
 	var seg_wood: int = clampi(units, 1, MAX_WOOD_PER_SEGMENT)
 	# Curvature 0 (straight) → 1 (fully bent): a straight log rolls easily (low damp), a curved one barely
-	# rolls before settling (high damp). Palm bends run ~0.45–0.8; a hypothetical straight trunk (bend 0)
-	# sits at the free-rolling end of the range.
+	# rolls before settling (high damp). Palm bends run ~0.45–0.8; a straightened trunk (bend 0) sits at
+	# the free-rolling end of the range.
 	var curve_t: float = clampf(bend / PalmMeshBuilder.BEND_MAX, 0.0, 1.0)
 	var ang_damp: float = lerpf(1.5, 12.0, curve_t)
-	# Long axis = fall direction; build an orthonormal basis with local +Y along it (the capsule/cylinder
-	# run along local Y, so the log lies along `dir` and rolls about it).
+	var r_scale: float = PalmMeshBuilder.trunk_radius_for(units)
+	var terrain: Node = _terrain()
+	for i: int in range(n):
+		var p0: Vector3
+		var p1: Vector3
+		if curve_source != null:
+			var t0: float = float(i) / float(n)
+			var t1: float = float(i + 1) / float(n)
+			p0 = curve_source.to_global(PalmMeshBuilder.curve_point(variant, t0)
+					* Vector3(r_scale, trunk_len, r_scale))
+			p1 = curve_source.to_global(PalmMeshBuilder.curve_point(variant, t1)
+					* Vector3(r_scale, trunk_len, r_scale))
+		else:
+			p0 = base + dir * (seg_len * float(i))
+			p1 = base + dir * (seg_len * float(i + 1))
+		# Lie direction of THIS segment, flattened (the log rests on the ground and rolls about it).
+		var seg_dir: Vector3 = p1 - p0
+		seg_dir.y = 0.0
+		seg_dir = seg_dir.normalized() if seg_dir.length() > 0.01 else dir
+		var pos: Vector3 = (p0 + p1) * 0.5
+		# Rest each segment ON the terrain under its centre (never sink into a rise).
+		var ground: float = base.y
+		if terrain != null and terrain.has_method("get_height_at"):
+			ground = float(terrain.call("get_height_at", pos.x, pos.z))
+		pos.y = ground + radius
+		_make_segment_log(parent, Transform3D(_log_basis(seg_dir), pos), seg_len, radius, seg_wood, ang_damp)
+
+
+## An orthonormal basis with local +Y along the horizontal `dir` (capsules/cylinders run along local
+## Y, so the log lies along it and rolls about it).
+static func _log_basis(dir: Vector3) -> Basis:
 	var y_axis: Vector3 = dir.normalized()
 	var x_axis: Vector3 = Vector3.UP.cross(y_axis)
 	if x_axis.length() < 0.01:
 		x_axis = Vector3.RIGHT
 	x_axis = x_axis.normalized()
 	var z_axis: Vector3 = x_axis.cross(y_axis).normalized()
-	var log_basis: Basis = Basis(x_axis, y_axis, z_axis)
-	var terrain: Node = _terrain()
-	for i: int in range(n):
-		var center_dist: float = seg_len * (float(i) + 0.5)
-		var pos: Vector3 = base + dir * center_dist
-		# Rest each segment ON the terrain under its centre (never sink into a rise).
-		var ground: float = base.y
-		if terrain != null and terrain.has_method("get_height_at"):
-			ground = float(terrain.call("get_height_at", pos.x, pos.z))
-		pos.y = ground + radius
-		_make_segment_log(parent, Transform3D(log_basis, pos), seg_len, radius, seg_wood, ang_damp)
+	return Basis(x_axis, y_axis, z_axis)
 
 
 ## Builds one felled-trunk segment log as a pushable, choppable RigidBody3D and adds it to `parent`.
@@ -472,6 +544,16 @@ static func spawn_frond_bush(node: Node3D) -> void:
 		ground = float(terrain.call("get_height_at", crown.x, crown.z))
 	parent.add_child(bush)
 	bush.global_position = Vector3(crown.x, ground, crown.z)
+	# Dress the bush's placeholder sphere crown with a wide, near-flat fern fan — the downed palm
+	# canopy sprawled on the ground (same frond unit as the standing crown, smaller + flatter).
+	var crown_mi: MeshInstance3D = bush.get_node_or_null("Blossom/Crown") as MeshInstance3D
+	if crown_mi != null:
+		var fan: ArrayMesh = FrondFanBuilder.build_fan(FROND_BUSH_COUNT, FROND_BUSH_REACH, 0.8, 1.2,
+				-6.0, 10.0, FrondFanBuilder.pos_seed(bush.global_position))
+		if fan != null:
+			crown_mi.mesh = fan
+			crown_mi.material_override = FrondFanBuilder.frond_material()
+			crown_mi.position = Vector3(0.0, 0.35, 0.0)
 
 
 ## Creates (once) and updates a floating combat health bar above the node, counter-scaled so it reads at

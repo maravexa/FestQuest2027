@@ -54,6 +54,13 @@ const TERRAIN_DENSITY_LABELS: Array[String] = ["Conservative", "Balanced", "High
 ## High adds a denser plane + foam-spray particles. Consumed by OceanRenderer / the ocean shader.
 const WATER_QUALITY_LABELS: Array[String] = ["Low", "Mid", "High"]
 
+## Tree-felling physics fidelity (index into these labels). Low = a felled palm trunk visually
+## straightens into a perfect cylinder and falls with ONE straight capsule collider
+## (Valheim-style, the cheapest). High = the trunk keeps its curve and the falling proxy carries a
+## chain of capsules sampled along it, so the bend shapes how it tumbles and settles. Consumed by
+## FallingTrunk / WorldHarvest.
+const FELLING_LABELS: Array[String] = ["Low", "High"]
+
 ## Worker Threads tiers: how many background JobSystem STREAMING workers run (chunk streaming,
 ## terrain cooks, thumbnail/art decodes). Index 0 = Auto (scale with the CPU, capped — see
 ## worker_threads()); the explicit tiers are the player's floor-to-ceiling choice, 4 being the
@@ -80,6 +87,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": false,
 		&"terrain_density": 0,
 		&"glow": false,
+		&"felling_fidelity": 0,
 		&"worker_threads": 1,  # 4 workers — the 4-core-minimum floor
 	},
 	{  # 1 = Medium
@@ -92,6 +100,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": false,
 		&"terrain_density": 1,
 		&"glow": true,
+		&"felling_fidelity": 1,
 		&"worker_threads": 2,  # 8 workers
 	},
 	{  # 2 = High
@@ -104,6 +113,7 @@ const PRESETS: Array[Dictionary] = [
 		&"object_shadows": true,
 		&"terrain_density": 2,
 		&"glow": true,
+		&"felling_fidelity": 1,
 		&"worker_threads": 3,  # 16 workers
 	},
 ]
@@ -127,6 +137,7 @@ const DEFAULTS: Dictionary = {
 	"terrain_density": 1,    # Balanced
 	"water_quality": 1,      # Mid
 	"glow": true,            # bloom/glow pass (Low preset drops it for the cheapest fill-rate)
+	"felling_fidelity": 1,   # High — keep the curved trunks (the shipped look), better colliders
 	"worker_threads": 0,     # Auto — scale the JobSystem pool with the CPU
 }
 
@@ -136,7 +147,7 @@ const ORDER: Array[StringName] = [
 	&"worker_threads",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
 	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
-	&"glow",
+	&"glow", &"felling_fidelity",
 ]
 
 ## Human label shown for each row.
@@ -154,6 +165,7 @@ const LABELS: Dictionary = {
 	&"terrain_density": "Terrain Density",
 	&"water_quality": "Water Quality",
 	&"glow": "Glow / Bloom",
+	&"felling_fidelity": "Tree Felling Physics",
 	&"worker_threads": "Worker Threads",
 }
 
@@ -266,6 +278,15 @@ func terrain_density() -> int:
 func water_quality() -> int:
 	return clampi(int(get_value(&"water_quality")), 0, WATER_QUALITY_LABELS.size() - 1)
 
+## Tree-felling physics fidelity tier (0 = Low, 1 = High). See FELLING_LABELS.
+func felling_fidelity() -> int:
+	return clampi(int(get_value(&"felling_fidelity")), 0, FELLING_LABELS.size() - 1)
+
+## True on the High felling tier: curved trunks fall with a curve-following capsule chain instead
+## of straightening onto a single capsule.
+func felling_high() -> bool:
+	return felling_fidelity() >= 1
+
 ## The requested background (JobSystem STREAMING) worker count. Auto scales with the CPU —
 ## cores minus two (one for the main thread, one for the reserved minigame worker), clamped
 ## to [4, 16]: past ~16 the main-thread finalize (node creation from results) becomes the
@@ -321,6 +342,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % TERRAIN_DENSITY_LABELS.size())
 		&"water_quality":
 			set_value(key, (int(get_value(key)) + 1) % WATER_QUALITY_LABELS.size())
+		&"felling_fidelity":
+			set_value(key, (int(get_value(key)) + 1) % FELLING_LABELS.size())
 		&"worker_threads":
 			set_value(key, (int(get_value(key)) + 1) % WORKER_LABELS.size())
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
@@ -392,6 +415,8 @@ func display_value(key: StringName) -> String:
 			return TERRAIN_DENSITY_LABELS[terrain_density()]
 		&"water_quality":
 			return WATER_QUALITY_LABELS[water_quality()]
+		&"felling_fidelity":
+			return FELLING_LABELS[felling_fidelity()]
 		&"worker_threads":
 			var idx: int = clampi(int(get_value(key)), 0, WORKER_LABELS.size() - 1)
 			if idx == 0:
