@@ -101,6 +101,13 @@ const CAMERA_FOV_LERP: float = 6.0
 # Landing recovery: a touchdown faster than this (downward, m/s) plays the LAND clip for a brief beat.
 const LAND_HARD_VY: float = -7.0
 const LAND_RECOVERY: float = 0.15
+# Fall damage: a hard landing hurts, scaling with how far the impact speed exceeds a safe threshold — the
+# excess speed SQUARED, which (since fall speed ∝ √height) is the classic damage-∝-fall-height curve.
+# Landing INTO water takes none (the splash breaks the fall); landing on SAND/beach takes half (a soft
+# cushion). Tuned so short hops/jumps are free, ~10 m stings, and ~40 m (a full-grown palm) is lethal.
+const FALL_SAFE_VY: float = -14.0            # impacts slower (less negative) than this deal no damage
+const FALL_DAMAGE_SCALE: float = 0.09        # dmg = SCALE × (excess downward speed)²
+const FALL_SAND_MULT: float = 0.5            # beach / wet-sand landings are halved
 # Lock-on (middle mouse): hold the camera + body facing on the nearest damageable so the player strafes
 # around it. LOCK_ON_RANGE acquires/keeps a target; the camera eases to keep it framed.
 const LOCK_ON_RANGE: float = 18.0
@@ -182,6 +189,8 @@ var _stun_timer: float = 0.0
 ## E-to-auto-harvest a felled tree: the target being chopped + the per-swing cadence timer.
 var _auto_harvest_target: Node3D = null
 var _auto_harvest_timer: float = 0.0
+## True from the moment health hits 0 until revive(): input is frozen and the death clip is held.
+var _dead: bool = false
 var _build_mode: bool = false             # true while the overworld build editor is engaged
 var _nearby_horse: Node3D = null          # a mountable horse the player is standing next to
 var _mounted_horse: Node3D = null         # the horse currently being ridden (null = on foot)
@@ -432,6 +441,10 @@ class HandCombat extends RefCounted:
 func _ready() -> void:
 	add_to_group("player")
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+	# Death: when the shared vitals pool hits 0, play the death animation + freeze input. The
+	# OverworldController raises the "You Died" screen and drives the respawn, which calls revive().
+	PlayerVitals.died.connect(_on_died)
 
 	floor_snap_length = FLOOR_SNAP_LENGTH
 	floor_max_angle = deg_to_rad(FLOOR_MAX_ANGLE)
@@ -1028,10 +1041,13 @@ func _physics_process(delta: float) -> void:
 	# Shove any felled-log rigid body we walked into (the motor just ran move_and_slide, so the slide
 	# collisions are current) — a downed trunk slides when pushed instead of being an immovable wall.
 	_push_felled_logs(move_dir)
-	# Sprint FOV kick (orbit only), and the hard-landing recovery clip.
+	# Sprint FOV kick (orbit only), and the hard-landing recovery clip + fall damage.
 	_update_sprint_fov(want_sprint and move_dir.length_squared() > 0.0 and is_on_floor(), delta)
-	if is_on_floor() and not pre_on_floor and pre_fall_vy < LAND_HARD_VY and _animator != null:
+	var landed: bool = is_on_floor() and not pre_on_floor
+	if landed and pre_fall_vy < LAND_HARD_VY and _animator != null:
 		_animator.request_action(HumanoidClipMap.LAND, LAND_RECOVERY)
+	if landed:
+		_apply_fall_damage(pre_fall_vy)
 
 	# Skill damage-mitigation state (grounded path): a roll with the ROLL_IFRAMES perk fully dodges
 	# incoming damage; otherwise a Might BLOCK_MITIGATION factor applies while guarding. PlayerVitals
@@ -2480,6 +2496,10 @@ func is_input_enabled() -> bool:
 
 ## Called by OverworldController when CyberGIRL opens or closes.
 func set_input_enabled(enabled: bool) -> void:
+	# While dead, input stays frozen no matter who asks to re-enable it (loading veil, CyberGIRL close):
+	# only revive() lifts the freeze. Disabling is always honoured.
+	if _dead and enabled:
+		return
 	_input_enabled = enabled
 	if not enabled:
 		velocity = Vector3.ZERO
@@ -2549,3 +2569,56 @@ func _push_felled_logs(move_dir: Vector3) -> void:
 			var log_body: RigidBody3D = col as RigidBody3D
 			log_body.sleeping = false   # a continuous force alone won't wake a sleeping body
 			log_body.apply_central_force(wish * LOG_PUSH_FORCE)
+
+
+## Applies fall damage for a hard landing at impact speed `impact_vy` (negative = downward). No damage
+## when landing into water (the splash breaks the fall), and half on sand/beach. Damage scales with the
+## SQUARE of how far the impact speed exceeds the safe threshold (∝ fall height). Below the threshold, or
+## while a cheat god-mode is on, this is a no-op (PlayerVitals.damage ignores mitigated-to-zero amounts).
+func _apply_fall_damage(impact_vy: float) -> void:
+	# Landing into water is fully cushioned (a deep-water plunge never even reaches this grounded path).
+	if _in_water:
+		return
+	var excess: float = (-impact_vy) - (-FALL_SAFE_VY)   # how much faster than the safe touchdown speed
+	if excess <= 0.0:
+		return
+	var dmg: int = int(round(FALL_DAMAGE_SCALE * excess * excess))
+	if dmg <= 0:
+		return
+	# Sand / beach cushions the landing: half damage (min 1 so a graze still registers).
+	if _on_sand():
+		dmg = maxi(1, int(round(float(dmg) * FALL_SAND_MULT)))
+	PlayerVitals.damage(dmg)
+
+
+## True when the player is standing on a sandy territory (beach or the wet-sand dock apron), used to
+## soften fall damage. Interior grass/hills/rock are NOT sand, so only shore landings are cushioned.
+func _on_sand() -> bool:
+	var terr: int = ZoneData.territory_at(global_position)
+	return terr == ZoneData.Territory.BEACH or terr == ZoneData.Territory.DOCKS
+
+
+## Health hit 0 (PlayerVitals.died): freeze input and hold the death animation. The OverworldController
+## shows the "You Died" screen (it also listens to PlayerVitals.died) and calls revive() on Retry.
+func _on_died() -> void:
+	if _dead:
+		return
+	_dead = true
+	_cancel_attacks()
+	_set_blocking(false)
+	set_input_enabled(false)
+	velocity = Vector3.ZERO
+	if _animator != null:
+		_animator.set_dead(true)
+
+
+## Respawn after a death: clear the death state, restore the death-frozen animator, and re-enable input.
+## The OverworldController has already restored health + repositioned the body at the map spawn.
+func revive() -> void:
+	if not _dead:
+		return
+	_dead = false
+	if _animator != null:
+		_animator.set_dead(false)
+	velocity = Vector3.ZERO
+	set_input_enabled(true)
