@@ -19,8 +19,9 @@
 ##
 ## apply_growth() is ABSOLUTE (it sets scale/positions from the unit count, never multiplies),
 ## so a missed growth event or a re-anchor can never compound drift. Trunk + coconut use the
-## shared toon shader; the two-sided fronds use a vertex-coloured StandardMaterial3D like the
-## aquatic blades (the toon shader culls back faces, which a flat drooping frond can't afford).
+## shared toon shader; the fronds are FrondFanBuilder fern fans (the same frond unit as the
+## ground fern bushes) with its two-sided alpha-scissor material — readable from below, which
+## the single-sided Fern.glb art itself is not.
 class_name PalmMeshBuilder
 extends RefCounted
 
@@ -63,20 +64,18 @@ const BEND_FRACTION: float = 0.34
 const BEND_MIN: float = 0.45
 const BEND_MAX: float = 0.8
 
-## Frond head geometry — each frond is a multi-segment drooping blade (the reusable "single frond unit"),
-## and the head is a fan of a RANDOM number of them with slight per-frond scale + angle variation (dynamic,
-## fuller, bigger leaves than the old 4-tri strips). Modelled at final real-world size.
+## Frond head geometry — the head is a fan of a RANDOM number of fern fronds (the canonical frond
+## FrondFanBuilder extracts from Fern.glb) with per-frond scale + angle + droop variation. Modelled
+## at final real-world size.
 const FROND_COUNT_MIN: int = 9
 const FROND_COUNT_MAX: int = 14
-const FROND_SEGS: int = 6              # segments per frond → 2*segs tris (smooth droop)
-const FROND_LENGTH: float = 5.7        # reach — 3× longer leaves (was 1.9)
-const FROND_W_ROOT: float = 0.88       # 4× wider base (was 0.22)
-const FROND_W_TIP: float = 0.12        # 4× wider tip (was 0.03)
-const FROND_RISE: float = 1.5          # mid-frond arch height (scaled ×3 with length to keep the arc)
-const FROND_DROOP: float = -2.25       # tip droop below the crown (scaled ×3 with length)
-const FROND_ANGLE_JITTER: float = 0.18
+const FROND_LENGTH: float = 5.7        # reach (horizontal metres per frond at scale 1)
 const FROND_SCALE_MIN: float = 0.85
 const FROND_SCALE_MAX: float = 1.2
+## Per-frond droop band (degrees below horizontal) — palm fronds arch out then hang, unlike the
+## raised ground-fern spread.
+const FROND_PITCH_MIN_DEG: float = 6.0
+const FROND_PITCH_MAX_DEG: float = 30.0
 
 ## Coconut cluster (constant-size spheres riding just under the canopy). Offsets are spread wide
 ## enough that the 2×-diameter nuts (r 0.28) don't interpenetrate.
@@ -95,7 +94,6 @@ const CROWN_COLLISION_HEIGHT: float = 0.6
 
 ## Colours.
 const TRUNK_COLOR: Color = Color(0.55, 0.42, 0.25)
-const FROND_COLOR: Color = Color(0.24, 0.52, 0.22)
 const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
 
 ## Caches (static so the whole map shares one bounded pool, like RockMeshBuilder).
@@ -105,7 +103,6 @@ static var _trunk_bend: Dictionary = {}        # variant -> float (lower-third l
 static var _head_cache: Dictionary = {}        # variant -> ArrayMesh
 static var _coconut_mesh: SphereMesh = null
 static var _trunk_material: ShaderMaterial = null
-static var _frond_material: StandardMaterial3D = null
 static var _coconut_material: ShaderMaterial = null
 
 
@@ -447,51 +444,15 @@ static func _emit_tri(st: SurfaceTool, pa: Vector3, pb: Vector3, pc: Vector3, na
 
 # ── head geometry ────────────────────────────────────────────────────────────
 
-## A radial fan of drooping frond blades (vertex-coloured green, two-sided material). Each frond
-## is two tapered quad segments: root → mid (rising) → tip (drooping below the crown).
+## A radial fan of fern fronds (the shared FrondFanBuilder unit — the palm head and the ground
+## fern bush are the same object at different counts/scales). Falls back to null (bare trunk +
+## a builder warning) only if the fern asset itself cannot be extracted.
 static func _build_head(variant: int) -> ArrayMesh:
 	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 	rng.seed = PALM_SEED_BASE + 5000 + variant
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var count: int = rng.randi_range(FROND_COUNT_MIN, FROND_COUNT_MAX)
-	var offset: float = rng.randf() * TAU
-	for i in range(count):
-		var ang: float = offset + TAU * float(i) / float(count) + rng.randf_range(-FROND_ANGLE_JITTER, FROND_ANGLE_JITTER)
-		var dir: Vector3 = Vector3(cos(ang), 0.0, sin(ang))
-		var perp: Vector3 = Vector3(-sin(ang), 0.0, cos(ang))
-		var fscale: float = rng.randf_range(FROND_SCALE_MIN, FROND_SCALE_MAX)
-		var droop: float = FROND_DROOP * rng.randf_range(0.8, 1.2)
-		_build_frond(st, dir, perp, FROND_LENGTH * fscale, FROND_W_ROOT * fscale, FROND_W_TIP * fscale,
-			FROND_RISE * fscale, droop * fscale, FROND_SEGS)
-	return st.commit()
-
-
-## One drooping multi-segment palm frond (the reusable "single frond unit"): a tapered blade swept along an
-## arch-then-droop centreline, `segs` segments (2*segs tris). The two-sided material renders both faces.
-static func _build_frond(st: SurfaceTool, dir: Vector3, perp: Vector3, length: float, w_root: float,
-		w_tip: float, rise: float, droop: float, segs: int) -> void:
-	var prev_l: Vector3 = perp * w_root
-	var prev_r: Vector3 = perp * -w_root
-	for k in range(1, segs + 1):
-		var t: float = float(k) / float(segs)
-		var up: float = rise * sin(t * PI) * 0.5 + droop * t   # arches up mid-frond, droops at the tip
-		var center: Vector3 = dir * (length * t) + Vector3.UP * up
-		var w: float = lerpf(w_root, w_tip, t)
-		var cl: Vector3 = center + perp * w
-		var cr: Vector3 = center - perp * w
-		_add_blade(st, prev_l, prev_r, cr, cl)
-		prev_l = cl
-		prev_r = cr
-
-
-## A tapered blade quad (b0,b1 at the base, t1,t0 at the tip), two triangles, green vertex
-## colour, normal up. The two-sided material renders it from both faces.
-static func _add_blade(st: SurfaceTool, b0: Vector3, b1: Vector3, t1: Vector3, t0: Vector3) -> void:
-	for v: Vector3 in [b0, b1, t1, b0, t1, t0]:
-		st.set_color(FROND_COLOR)
-		st.set_normal(Vector3.UP)
-		st.add_vertex(v)
+	return FrondFanBuilder.build_fan(rng.randi_range(FROND_COUNT_MIN, FROND_COUNT_MAX),
+			FROND_LENGTH, FROND_SCALE_MIN, FROND_SCALE_MAX,
+			FROND_PITCH_MIN_DEG, FROND_PITCH_MAX_DEG, rng.randi())
 
 
 # ── shared meshes / materials (built once, reused map-wide) ───────────────────
@@ -518,15 +479,10 @@ static func _coconut_mat() -> ShaderMaterial:
 	return _coconut_material
 
 
-## The two-sided, vertex-coloured frond material (built once). Two-sided so the flat drooping
-## fronds read from above and below without doubling the geometry (the toon shader culls backs).
+## The shared two-sided fern frond material (FrondFanBuilder's) — one material for palm crowns
+## and ground fern bushes alike.
 static func _frond_mat() -> StandardMaterial3D:
-	if _frond_material == null:
-		_frond_material = StandardMaterial3D.new()
-		_frond_material.vertex_color_use_as_albedo = true
-		_frond_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_frond_material.roughness = 0.9
-	return _frond_material
+	return FrondFanBuilder.frond_material()
 
 
 ## One shared toon ShaderMaterial in `color` (matches the trunk/coconut look across the map).

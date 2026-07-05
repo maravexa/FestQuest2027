@@ -619,6 +619,9 @@ func _spawn_row(chunk: Node3D, row: Dictionary, rng: RandomNumberGenerator, coor
 	# bounds (a GLB whose origin isn't at its base would otherwise float or sink).
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	# Ground ferns build their frond fan before seating; the position seed keys the per-plant leaf
+	# count/scale (no-op without the fern_mesh flag).
+	FrondFanBuilder.dress(inst, entry, FrondFanBuilder.pos_seed(pos))
 	# Palms build their curved trunk + frond head BEFORE seating so the AABB below measures the real
 	# grown-trunk bounds; the position seed keys the curve variant (no-op without the palm_mesh flag).
 	if is_palm:

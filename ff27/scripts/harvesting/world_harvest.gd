@@ -73,6 +73,10 @@ const FALLEN_CLEARANCE: float = 0.25
 const IMPACT_RADIUS: float = 1.8
 const IMPACT_DAMAGE: int = 10
 
+## The felled-crown frond bush's fern fan (spawn_frond_bush): a sprawled, near-flat downed canopy.
+const FROND_BUSH_COUNT: int = 10
+const FROND_BUSH_REACH: float = 2.6
+
 
 ## True when `node` is a scattered harvestable that can still be chopped/mined (carries a harvest kind,
 ## isn't already felled-out, and isn't mid-topple). A toppled-but-not-yet-logged tree stays harvestable.
@@ -472,6 +476,16 @@ static func spawn_frond_bush(node: Node3D) -> void:
 		ground = float(terrain.call("get_height_at", crown.x, crown.z))
 	parent.add_child(bush)
 	bush.global_position = Vector3(crown.x, ground, crown.z)
+	# Dress the bush's placeholder sphere crown with a wide, near-flat fern fan — the downed palm
+	# canopy sprawled on the ground (same frond unit as the standing crown, smaller + flatter).
+	var crown_mi: MeshInstance3D = bush.get_node_or_null("Blossom/Crown") as MeshInstance3D
+	if crown_mi != null:
+		var fan: ArrayMesh = FrondFanBuilder.build_fan(FROND_BUSH_COUNT, FROND_BUSH_REACH, 0.8, 1.2,
+				-6.0, 10.0, FrondFanBuilder.pos_seed(bush.global_position))
+		if fan != null:
+			crown_mi.mesh = fan
+			crown_mi.material_override = FrondFanBuilder.frond_material()
+			crown_mi.position = Vector3(0.0, 0.35, 0.0)
 
 
 ## Creates (once) and updates a floating combat health bar above the node, counter-scaled so it reads at

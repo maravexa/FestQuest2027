@@ -139,6 +139,7 @@ static func build_subject(entry: Dictionary) -> Node3D:
 	RockMeshBuilder.dress(inst, entry)
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	FrondFanBuilder.dress(inst, entry)
 	# Palms preview with their procedural trunk + frond head at adult size (no-op without the flag).
 	PalmMeshBuilder.dress(inst, entry)
 	if bool(entry.get(PalmMeshBuilder.PALM_MESH_FLAG, false)):

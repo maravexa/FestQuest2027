@@ -338,14 +338,17 @@ const ASSETS: Array[Dictionary] = [
 	# (gap) — mapped to the generic plant models as the closest stand-in.
 	{"id": &"herb_wintermint", "name": "Wintermint", "scene": "res://ff27/scenes/props/herb_wintermint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant.glb", "model_height": 0.55},
 	{"id": &"herb_sagebrush", "name": "Sagebrush", "scene": "res://ff27/scenes/props/herb_sagebrush.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant-xH5gNlQxAZ.glb", "model_height": 0.55},
-	{"id": &"herb_marshroot", "name": "Marshroot", "scene": "res://ff27/scenes/props/herb_marshroot.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Fern.glb", "model_height": 0.6},
+	# Marshroot + basil are the ground FERNS: dressed by FrondFanBuilder (the same procedural fern
+	# frond fan as the palm crowns — leaf count/scale randomised per plant) instead of the raw
+	# Fern.glb, whose single-sided leaves vanish when viewed from below.
+	{"id": &"herb_marshroot", "name": "Marshroot", "scene": "res://ff27/scenes/props/herb_marshroot.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "fern_mesh": true, "fern_reach": 1.0},
 	# Culinary herbs — small pickable plants ([E] via HarvestableFlower with a HERB item id).
 	{"id": &"herb_mint", "name": "Mint", "scene": "res://ff27/scenes/props/herb_mint.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant.glb", "model_height": 0.5},
 	{"id": &"herb_thyme", "name": "Thyme", "scene": "res://ff27/scenes/props/herb_thyme.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Clover.glb", "model_height": 0.45},
 	{"id": &"herb_rosemary", "name": "Rosemary", "scene": "res://ff27/scenes/props/herb_rosemary.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant-xH5gNlQxAZ.glb", "model_height": 0.55},
 	{"id": &"herb_onion", "name": "Onion", "scene": "res://ff27/scenes/props/herb_onion.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant.glb", "model_height": 0.45},
 	{"id": &"herb_leeks", "name": "Leeks", "scene": "res://ff27/scenes/props/herb_leeks.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Plant-xH5gNlQxAZ.glb", "model_height": 0.6},
-	{"id": &"herb_basil", "name": "Basil", "scene": "res://ff27/scenes/props/herb_basil.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Fern.glb", "model_height": 0.5},
+	{"id": &"herb_basil", "name": "Basil", "scene": "res://ff27/scenes/props/herb_basil.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "fern_mesh": true, "fern_reach": 0.85},
 	# Grass tufts — picked for grain ([E] via HarvestableFlower). Vegetation layer 7 (Grass).
 	{"id": &"grass_tuft_meadow", "name": "Meadow Grass", "scene": "res://ff27/scenes/props/grass_tuft_meadow.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Grass.glb", "model_height": 0.7},
 	{"id": &"grass_tuft_marsh", "name": "Marsh Grass", "scene": "res://ff27/scenes/props/grass_tuft_marsh.tscn", "scale": 1.0, "subtype": SUBTYPE_VEGETATION, "model": "res://ff27/assets/terrain/Tall Grass.glb", "model_height": 0.85},
@@ -608,6 +611,7 @@ static func instantiate_dressed(id: StringName, scale_mult: float = 1.0) -> Node
 	RockMeshBuilder.dress(inst, entry)
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	FrondFanBuilder.dress(inst, entry)
 	# Palms build their curved trunk + frond head here, then size to an adult (hand-placed /
 	# baked palms aren't growth-driven). A no-op without the palm_mesh flag.
 	PalmMeshBuilder.dress(inst, entry)

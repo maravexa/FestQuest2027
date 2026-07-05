@@ -1691,10 +1691,12 @@ func _instantiate_asset(index: int, scale_mult: float = 1.0) -> Node3D:
 	# Rocks (and the ore / gem mineral rocks) get their faceted mesh + blob tint here so
 	# placements, restores and ghosts all match the WorldBuilder-scattered look.
 	RockMeshBuilder.dress(inst, entry)
-	# Aquatic plants get their blade mesh, and GLB-backed assets get their art model, so hand
-	# placements / restores / ghosts match the WorldBuilder scatter. Both no-op without their flag.
+	# Aquatic plants get their blade mesh, GLB-backed assets get their art model, and ground ferns
+	# get their frond fan, so hand placements / restores / ghosts match the WorldBuilder scatter.
+	# All no-op without their flag.
 	AquaticMeshBuilder.dress(inst, entry)
 	ModelMeshBuilder.dress(inst, entry)
+	FrondFanBuilder.dress(inst, entry)
 	# Palms build their curved trunk + frond head and size to an adult (hand placements aren't
 	# growth-driven). A no-op without the palm_mesh flag.
 	PalmMeshBuilder.dress(inst, entry)
