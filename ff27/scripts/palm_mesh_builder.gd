@@ -78,10 +78,11 @@ const FROND_ANGLE_JITTER: float = 0.18
 const FROND_SCALE_MIN: float = 0.85
 const FROND_SCALE_MAX: float = 1.2
 
-## Coconut cluster (constant-size spheres riding just under the canopy).
-const COCONUT_DROP: float = 0.30      # below the trunk tip
+## Coconut cluster (constant-size spheres riding just under the canopy). Offsets are spread wide
+## enough that the 2×-diameter nuts (r 0.28) don't interpenetrate.
+const COCONUT_DROP: float = 0.45      # below the trunk tip
 const COCONUT_OFFSETS: Array[Vector3] = [
-	Vector3(0.28, 0.0, 0.16), Vector3(-0.22, -0.05, 0.18), Vector3(0.05, -0.02, -0.30),
+	Vector3(0.42, 0.0, 0.24), Vector3(-0.33, -0.08, 0.27), Vector3(0.08, -0.03, -0.45),
 ]
 
 ## Felling: the head/coconuts stay world-upright (fronds flat) while the trunk tips, and a flat
@@ -500,8 +501,8 @@ static func _coconut() -> SphereMesh:
 		_coconut_mesh = SphereMesh.new()
 		_coconut_mesh.radial_segments = 8
 		_coconut_mesh.rings = 4
-		_coconut_mesh.radius = 0.14
-		_coconut_mesh.height = 0.28
+		_coconut_mesh.radius = 0.28
+		_coconut_mesh.height = 0.56
 	return _coconut_mesh
 
 

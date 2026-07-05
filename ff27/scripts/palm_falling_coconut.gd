@@ -2,7 +2,7 @@ class_name PalmFallingCoconut
 extends RigidBody3D
 
 ## A coconut shaken (or knocked) loose from a palm: a real RigidBody3D that falls, bounces and rolls under
-## physics, and on contact either BONKS the player on the head (15 damage + a 1s stun + the hit-react) or,
+## physics, and on contact either BONKS the player on the head (30 damage + a 2s stun + the hit-react) or,
 ## once it comes to rest, settles as a ground pickup (a coconut NutPickup gathered with E). Built entirely
 ## in code; HarvestableBush spawns one per canopy coconut that a shake / attack roll knocks free and parents
 ## it to the world.
@@ -15,9 +15,9 @@ extends RigidBody3D
 
 const GRAVITY_SCALE: float = 1.6          # ×project gravity → the old punchy ~15.7 m/s² fall
 const LIFETIME: float = 8.0
-const HEAD_DAMAGE: int = 15
-const STUN_SECONDS: float = 1.0
-const RADIUS: float = 0.16
+const HEAD_DAMAGE: int = 30
+const STUN_SECONDS: float = 2.0
+const RADIUS: float = 0.32
 const MASS: float = 0.8
 ## A gentle outward scatter so a cluster shaken at once doesn't drop in a perfect stack.
 const SCATTER_SPEED: float = 1.2
@@ -82,8 +82,8 @@ func _build_mesh() -> MeshInstance3D:
 	var sphere: SphereMesh = SphereMesh.new()
 	sphere.radial_segments = 8
 	sphere.rings = 4
-	sphere.radius = 0.14
-	sphere.height = 0.28
+	sphere.radius = 0.28
+	sphere.height = 0.56
 	mi.mesh = sphere
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_color = COCONUT_COLOR
