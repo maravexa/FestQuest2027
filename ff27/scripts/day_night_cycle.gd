@@ -58,6 +58,14 @@ var _fog_tint_speed: float = 0.5  ## Lerp speed for zone fog transitions (~2-3 s
 var _zone_fog_density_scale: float = 1.0
 var _target_zone_fog_density_scale: float = 1.0
 
+## How strongly the depth fog tints the SKY (Environment.fog_sky_affect). At the default 1.0 the fog
+## fully repaints the sky at the horizon — which, on a map with a strong uniform fog tint (the island's
+## blue tropical haze), flattens the whole horizon to that tint and BURIES the phase's warm sunrise /
+## sunset sky gradient. On such maps we drop it so the skybox's dawn/dusk colours read through the haze
+## while the distant sea (geometry, unaffected by this) still fogs. 1.0 on every per-territory map.
+const SKY_FOG_AFFECT_OVERRIDE: float = 0.35
+var _sky_fog_affect: float = 1.0
+
 ## DEBUG — remove before release
 var _fog_enabled: bool = true
 var _debug_skip_order: Array[StringName] = [&"morning", &"noon", &"evening", &"midnight"]
@@ -189,6 +197,9 @@ func _ready() -> void:
 ## (A map that ships its own WorldEnvironment should leave the shell without one, since a
 ## viewport renders a single environment.)
 func _resolve_environment() -> void:
+	# Default: the fog tints the sky fully (a per-territory map's near-neutral fog reads as atmosphere).
+	# A uniform-fog map lowers this in refresh_zone_fog so its strong tint doesn't bury the sunrise/sunset.
+	_sky_fog_affect = 1.0
 	var map: Node = MapContext.instance.active_map if MapContext.instance else null
 	var map_sun: Node = _find_child_of_type(map, "DirectionalLight3D") if map else null
 	var map_env: Node = _find_child_of_type(map, "WorldEnvironment") if map else null
@@ -484,6 +495,9 @@ func _update_environment() -> void:
 			base_fog.b * _zone_fog_tint.b
 		)
 		env.fog_density = props["fog_density"] * _zone_fog_density_scale
+		# Let the phase's sunrise/sunset sky gradient read through a strong uniform fog tint (the island):
+		# see SKY_FOG_AFFECT_OVERRIDE. Distant sea geometry still fogs — this only governs the sky.
+		env.fog_sky_affect = _sky_fog_affect
 		if _volumetric_fog_active():
 			env.fog_density *= FOG_HAZE_DENSITY_MULT
 
@@ -647,9 +661,13 @@ func refresh_zone_fog(territory: int) -> void:
 	if not ov.is_empty():
 		_target_zone_fog_tint = ov.get("tint", Color(1, 1, 1)) as Color
 		_target_zone_fog_density_scale = float(ov.get("density", 1.0))
+		# The uniform tint would otherwise repaint the whole horizon sky and hide the sunrise/sunset —
+		# ease the fog's grip on the SKY so the dawn/dusk gradient shows through (the sea still fogs).
+		_sky_fog_affect = SKY_FOG_AFFECT_OVERRIDE
 		return
 	_target_zone_fog_tint = ZoneProfiles.fog_tint(territory)
 	_target_zone_fog_density_scale = ZoneProfiles.fog_density_scale(territory)
+	_sky_fog_affect = 1.0
 
 
 ## The active map's uniform-fog override ({tint, density}), or an empty Dictionary when the

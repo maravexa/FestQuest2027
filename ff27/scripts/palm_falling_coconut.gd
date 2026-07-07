@@ -21,6 +21,10 @@ const RADIUS: float = 0.32
 const MASS: float = 0.8
 ## A gentle outward scatter so a cluster shaken at once doesn't drop in a perfect stack.
 const SCATTER_SPEED: float = 1.2
+## The head BONK bounce: the coconut pops UP and OUT off the skull it hits (m/s) instead of vanishing,
+## so it visibly ricochets, then falls again and settles as a ground pickup.
+const BONK_BOUNCE_UP: float = 5.0
+const BONK_BOUNCE_OUT: float = 2.5
 const NUT_SCENE: PackedScene = preload("res://ff27/scenes/props/nut_pickup.tscn")
 const COCONUT_COLOR: Color = Color(0.42, 0.3, 0.18)
 ## The coconut must be airborne at least this long before a rest can settle it — stops a coconut that
@@ -32,6 +36,9 @@ var _airtime: float = 0.0
 var _source: Node = null
 var _item_id: String = "coconut"
 var _resolved: bool = false
+## True once it has bonked a head — the damage/stun happen once, but the coconut keeps living so it can
+## bounce off and later settle as a pickup.
+var _bonked: bool = false
 
 
 ## Arms the faller at `origin`, ignoring `source` (its own palm) on contact, granting `item_id` as a pickup.
@@ -106,17 +113,35 @@ func _physics_process(delta: float) -> void:
 		_land()
 
 
-## A coconut that touches the player's head BONKS them; other contacts are handled by the rest→pickup path.
+## A coconut that touches the player's head BONKS them (damage + stun + burst) ONCE and then physically
+## BOUNCES off the skull instead of vanishing; other contacts are handled by the rest→pickup path.
 func _on_body_entered(body: Node) -> void:
-	if _resolved or body == _source:
+	if _resolved or _bonked or body == _source:
 		return
 	if body is Node3D and (body as Node3D).is_in_group(&"player"):
-		_resolved = true
+		_bonked = true
 		PlayerVitals.damage(HEAD_DAMAGE)
 		if body.has_method("apply_stun"):
 			body.apply_stun(STUN_SECONDS)
 		ImpactBurst.spawn(get_parent(), global_position, Constants.ElementType.PHYSICAL)
-		queue_free()
+		_bounce_off_head(body as Node3D)
+
+
+## Ricochets the coconut UP and AWAY from the head it just bonked (with a bit of spin), so it visibly
+## bounces off rather than disappearing. It stays a live RigidBody — gravity pulls it back down and it
+## settles into a gatherable pickup once it comes to rest (see _on_sleeping_changed).
+func _bounce_off_head(body: Node3D) -> void:
+	var away: Vector3 = global_position - body.global_position
+	away.y = 0.0
+	if away.length_squared() < 0.001:
+		var a: float = float(get_instance_id() % 628) * 0.01   # a deterministic sideways nudge if straight overhead
+		away = Vector3(cos(a), 0.0, sin(a))
+	away = away.normalized()
+	linear_velocity = away * BONK_BOUNCE_OUT + Vector3.UP * BONK_BOUNCE_UP
+	angular_velocity = Vector3(away.z, 1.0, -away.x) * 6.0
+	sleeping = false
+	# Restart the airtime guard so the fresh bounce must land again before it can convert to a pickup.
+	_airtime = 0.0
 
 
 ## The RigidBody has come to rest (or woken). On rest, once it's had a moment of airtime, settle it as a
