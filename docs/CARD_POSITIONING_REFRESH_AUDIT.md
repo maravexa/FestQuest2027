@@ -273,3 +273,46 @@ throughout, the flip animates smoothly, and pips render as intended.
   now only sizes the un-wrapped identity/deck/graveyard squares (F2).
 
 F5 (pip clipping) and F6 (signature-drift comment) are left as advisory follow-ups, untouched.
+
+---
+
+## Follow-up — F7: content-driven minimum size (the residual shift) — HIGH, RESOLVED
+
+The F1/F2 fix removed the *stale-input* race, but the symptom kept recurring in a narrower form:
+cards drifting **right** and overlapping their neighbours mid-combat (typically while the opponent was
+attacking), snapping back only at the start of the player's turn. That residue had a second, independent
+cause the original audit did not cover: **the card's own content was still sizing the square.**
+
+`CardSlot` is a `PanelContainer` and `_frame_arc` was its direct child, so Godot's container rules ran
+in both directions:
+
+- **Upward:** `PanelContainer.get_minimum_size()` = max over sortable children → `_frame_arc` (a
+  Container) → `_card_frame` → `_portrait_layout`. The stats row (four labels at font 26) and the stance
+  cells (24 px attack-type icon + modifier pills at font 24) gave an occupied slot a minimum width of
+  roughly 145–150 px. That minimum travelled up into the wrapper arc and the row `HBoxContainer`. When
+  the summed row minimum exceeded the board's width, `BoxContainer::_resort` clamps its stretch space to
+  zero, hands every cell its minimum, and the row **overflows to the right**.
+- **Downward:** `AspectRatioContainer::_resort` ends with `child_size = child_size.max(child_minsize)`.
+  On a square narrower than the content minimum, both arcs handed their child a rect **wider than the
+  arc**, centered — so the slot itself hung out past its square over the neighbouring columns.
+
+Both are load-bearing on *live* values: the stat labels' minimum width changes with the digits drawn
+(HP `9` → `12`, a shield `●` → `5`), and `_style_cell` rebuilds the pill row with `queue_free()`, which
+leaves the outgoing pills in the tree — and in the minimum-size sum — for the rest of the frame. Hence
+"sometimes", "while being attacked", and a reset only on the next board `resized` (the hand panel
+auto-closing in `_on_combat_action_needed` at the start of the player's turn).
+
+**Fix (implemented):** two plain `Control` hosts, which report no minimum size for their children and do
+not resize them — `_content_host` between the slot and `_frame_arc`, and `_frame_host` between
+`_frame_arc` and `_card_frame`. The first stops the card's minimum size ever reaching the slot, its
+wrapper, or the row; the second leaves the arc's clamp nothing to clamp to, so the frame is exactly the
+ratio-fit centered rect. A square can no longer be widened, offset, or overflowed by its contents.
+
+Content that would not fit is now scaled instead of allowed to overflow: `CardSlot` derives
+`_content_scale` from `_card_frame`'s live width against `REF_FRAME_WIDTH` (150 px, clamped to
+`[MIN_CONTENT_SCALE, 1.0]` — down only, never up) and every authored font/outline/icon/margin size goes
+through `_scaled()`. `_card_frame.clip_contents` is the backstop. See
+`docs/ICONS_AND_MINIONS.md` → "Card-centering invariant".
+
+Side effect worth noting: with occupied slots no longer carrying a large minimum width, the row's cells
+now divide the width evenly, so columns stay uniform whether or not a creature is standing in them.

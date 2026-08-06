@@ -30,6 +30,10 @@ var selected_attacker: TCGCardInstance = null
 var _combat_creature: TCGCardInstance = null
 var _arrow_preview_attackers: Array[TCGCardInstance] = []
 var _attack_toggles: Dictionary = {}  ## TCGCardInstance → bool (true = attacking) during attack selection
+## True while the arrow preview is SUSPENDED rather than torn down: the player clicked a healer /
+## conjurer / recycler out of the preview to direct its ability, so the face tracers stay on screen
+## and the preview is restored (toggles intact) the moment that detour ends without an attack.
+var _arrow_preview_suspended: bool = false
 var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is launching
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
 var _is_processing_input: bool = false
@@ -652,6 +656,10 @@ func _cancel_current_selection() -> void:
 			_launch_sacrifice = null
 			_launch_attacker = null
 			_deselect_attacker()
+			# Backing out of an ability the player was directing OUT OF the arrow preview returns to
+			# that preview (tracers untouched, toggles intact) rather than dropping to COMBAT_IDLE.
+			if _arrow_preview_suspended:
+				_restore_arrow_preview()
 		InteractionState.COMBAT_LAUNCHER_SACRIFICE:
 			# Cancel launch sacrifice selection — return to COMBAT_IDLE
 			_launch_attacker = null
@@ -661,6 +669,7 @@ func _cancel_current_selection() -> void:
 			_paint_attacker_highlights(_get_player_attackers())
 		InteractionState.COMBAT_ARROW_PREVIEW:
 			# Cancelling from attack selection returns to COMBAT_IDLE
+			_arrow_preview_suspended = false
 			_clear_attack_arrows()
 			_arrow_preview_attackers.clear()
 			_attack_toggles.clear()
@@ -1388,8 +1397,13 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 
 	# Clicking a different friendly attackable creature → switch to it
 	if is_player and creature != null and creature.can_attack():
+		# Switching straight from one attacker to another is not "backing out" of the arrow preview,
+		# so carry the suspension across the cancel: the face tracers stay up and a later cancel still
+		# returns to the preview instead of stranding them.
+		var carry_suspension: bool = _arrow_preview_suspended
 		_cancel_current_selection()
 		_select_attacker(creature)
+		_arrow_preview_suspended = carry_suspension
 		return
 
 	# Clicking a valid enemy target → execute the attack
@@ -1533,6 +1547,11 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 			_is_processing_input = false
 			return
 		_toggle_stance(preview_creature)
+		# The flip may have changed WHAT this creature attacks with (its stance ability's element, and
+		# whether an equipped weapon's element applies at all). Re-check face eligibility so a creature
+		# that just became a healer drops out of the face preview in the same frame.
+		if not _can_attack_face(preview_creature):
+			_attack_toggles[preview_creature] = false
 		_game_board.refresh_full_board()
 		_game_board.clear_all_highlights()
 		_refresh_attack_selection_highlights()
@@ -1567,8 +1586,12 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		# Do NOT call _select_attacker here: it would force ATTACK stance before the
 		# toggle (producing 0→0 in the trace) and trigger an extra refresh_full_board.
 		# The deferred refresh below handles the single board update.
+		# Like the left-click switch, this is a hand-off between attackers rather than a cancel, so a
+		# suspended arrow preview is carried across (see _handle_combat_attacker_click).
+		var carry_suspension_rclick: bool = _arrow_preview_suspended
 		if selected_attacker != null:
 			_cancel_current_selection()
+		_arrow_preview_suspended = carry_suspension_rclick
 		selected_attacker = creature
 		interaction_state = InteractionState.COMBAT_ATTACKER_SELECTED
 		var valid_targets_rclick: Array[TCGCardInstance] = match_manager.board_state.get_valid_targets(creature, true)
@@ -1756,15 +1779,29 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 
 	# A creature with a non-damage ability that actually has somewhere to use it (an injured ally to
 	# mend, a graveyard to conjure / recycle from) is SELECTED so the player can direct that action —
-	# or send it at the face — rather than just toggling its attack. The face-tracer preview is torn
-	# down while it's being directed; it rebuilds afterward through _check_arrow_preview_transition.
+	# or send it at the face — rather than just toggling its attack. The face tracers stay up for the
+	# whole detour (SUSPENDED, not cleared): every other creature is still committed to the face, so
+	# hiding their previews here made a click on a healer look like it had cancelled the attack.
+	# Cancelling the detour restores the preview verbatim (see _cancel_current_selection); directing
+	# the ability hands off to _check_arrow_preview_transition as before.
 	if _creature_has_nondamage_ability(creature) and _attacker_has_ally_or_graveyard_action(creature):
-		_clear_attack_arrows()
+		_arrow_preview_suspended = true
 		_game_board.clear_all_highlights()
 		_select_attacker(creature)
 		return
 
-	# Plain attacker (or an ability creature with no action available) — toggle ON/OFF.
+	# Plain attacker (or an ability creature with no action available) — toggle ON/OFF. A creature
+	# whose live swing is a heal can never be aimed at the face, so it stays OFF and says why
+	# instead of silently accepting a toggle the resolve step would drop anyway.
+	if not _can_attack_face(creature):
+		_attack_toggles[creature] = false
+		_combat_log.add_event("%s attacks with %s — a heal can't be sent at the opponent; right-click to change stance" % [
+			_cname(creature), _celem(creature.get_active_element())], "combat", "stance")
+		_game_board.clear_all_highlights()
+		_refresh_attack_selection_highlights()
+		_draw_attack_arrows()
+		return
+
 	_attack_toggles[creature] = not _attack_toggles[creature]
 	var is_on: bool = _attack_toggles[creature]
 
@@ -1801,19 +1838,30 @@ func _get_remaining_attackers() -> Array[TCGCardInstance]:
 			result.append(creature)
 	return result
 
-func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
+## The default attack toggle for a creature entering the arrow preview. Plain attackers default ON
+## (their face tracers show immediately). A creature whose CURRENT attack is a heal defaults OFF —
+## its heal is the point, and the direct-attack paths refuse to send a HEAL swing at the face
+## anyway — as does a Scholar (RESEARCH). Read live via _creature_attacks_with_heal, so a healer
+## carrying a fire staff defaults ON (it really is a damage attacker now) and a fighter carrying a
+## heal staff defaults OFF. GRAVE_ROB / RECYCLE creatures keep a normal damage attack → ON.
+func _default_attack_toggle(creature: TCGCardInstance) -> bool:
+	return _can_attack_face(creature) and not _creature_has_research_ability(creature)
+
+## Enters (or re-enters) the end-of-combat face-tracer preview. `preserve_toggles` keeps the ON/OFF
+## choices the player already made for creatures that are still in the preview — used when returning
+## from an ability detour so the detour never silently rewrites the player's attack plan.
+func _enter_arrow_preview(attackers: Array[TCGCardInstance], preserve_toggles: bool = false) -> void:
 	interaction_state = InteractionState.COMBAT_ARROW_PREVIEW
 	_arrow_preview_attackers = attackers
 	selected_attacker = null
-	_attack_toggles.clear()
+	_arrow_preview_suspended = false
 
-	# Default plain attackers to attack ON (their face tracers show immediately). HEAL-ability
-	# creatures default OFF: their heal is the point, and the End-Phase direct-attack path likewise
-	# excludes HEAL element — the player can still click one to mend an ally or toggle/select it onto
-	# the face. GRAVE_ROB / RECYCLE creatures keep a normal damage attack, so they default ON.
+	var previous: Dictionary = _attack_toggles.duplicate() if preserve_toggles else {}
+	_attack_toggles.clear()
 	for creature: TCGCardInstance in attackers:
 		if creature.is_alive():
-			_attack_toggles[creature] = not (_creature_has_heal_ability(creature) or _creature_has_research_ability(creature))
+			_attack_toggles[creature] = bool(previous[creature]) if previous.has(creature) \
+				else _default_attack_toggle(creature)
 
 	_game_board.clear_all_highlights()
 	_refresh_attack_selection_highlights()
@@ -1830,6 +1878,20 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance]) -> void:
 		"%d creature(s) ready — click to toggle attacks, right-click for stance, End Turn to confirm (%d damage)" % [
 		attackers.size(), total_damage], "combat", "combat")
 
+## Restores a SUSPENDED arrow preview after an ability detour ended without an attack (the player
+## cancelled, or the ability had nowhere to land). The tracers were never cleared, so this only has
+## to put the state machine and the highlights back — with the player's toggles intact. Falls back
+## to a normal teardown if there is nothing left to preview.
+func _restore_arrow_preview() -> void:
+	_arrow_preview_suspended = false
+	var remaining: Array[TCGCardInstance] = _get_remaining_attackers()
+	if remaining.is_empty():
+		_clear_attack_arrows()
+		_arrow_preview_attackers.clear()
+		_attack_toggles.clear()
+		return
+	_enter_arrow_preview(remaining, true)
+
 func _draw_attack_arrows() -> void:
 	if _attack_arrows_overlay == null:
 		return
@@ -1839,6 +1901,10 @@ func _draw_attack_arrows() -> void:
 
 	for attacker: TCGCardInstance in _arrow_preview_attackers:
 		if not attacker.can_attack():
+			continue
+		# A HEAL-element swing can't be sent at the face, so it never gets a tracer (or a share of
+		# the summed face damage) however its toggle happens to be set.
+		if not _can_attack_face(attacker):
 			continue
 		# Only draw arrows for creatures toggled ON
 		if not _attack_toggles.get(attacker, false):
@@ -1884,7 +1950,10 @@ func _update_face_damage_preview(face_pos: Vector2, total_damage: int) -> void:
 func _redraw_attack_arrows() -> void:
 	_draw_attack_arrows()
 
+## Tears the face-tracer preview down. Also ends any SUSPENDED preview: this is the one primitive
+## that removes the tracers, so once it has run there is nothing left to restore.
 func _clear_attack_arrows() -> void:
+	_arrow_preview_suspended = false
 	if _attack_arrows_overlay != null:
 		_attack_arrows_overlay.clear_persistent_arrows()
 	# Drop the summed direct-attack number painted on the opponent's identity square. Safe here:
@@ -1897,6 +1966,10 @@ func _check_arrow_preview_transition() -> void:
 	var remaining_attackers: Array[TCGCardInstance] = _get_remaining_attackers()
 
 	if remaining_attackers.is_empty():
+		# Combat is over — no preview to keep alive, so drop any suspended tracers with it.
+		_clear_attack_arrows()
+		_arrow_preview_attackers.clear()
+		_attack_toggles.clear()
 		interaction_state = InteractionState.WAITING
 		match_manager.request_skip_combat()
 		return
@@ -1910,7 +1983,11 @@ func _check_arrow_preview_transition() -> void:
 			break
 
 	if has_creature_targets:
-		# Some attackers still have creature targets — stay in COMBAT_IDLE
+		# Some attackers still have creature targets — stay in COMBAT_IDLE. The face preview does not
+		# apply while defenders are up, so a suspended one is torn down here rather than restored.
+		_clear_attack_arrows()
+		_arrow_preview_attackers.clear()
+		_attack_toggles.clear()
 		interaction_state = InteractionState.COMBAT_IDLE
 		_game_board.clear_all_highlights()
 		_paint_attacker_highlights(remaining_attackers)
@@ -1923,6 +2000,9 @@ func _check_arrow_preview_transition() -> void:
 	# they were spent; they no longer block it — see below.)
 	for attacker: TCGCardInstance in remaining_attackers:
 		if attacker.can_surface_to_attack():
+			_clear_attack_arrows()
+			_arrow_preview_attackers.clear()
+			_attack_toggles.clear()
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
 			_paint_attacker_highlights(remaining_attackers)
@@ -1932,13 +2012,15 @@ func _check_arrow_preview_transition() -> void:
 	# tracers. Creatures with a non-damage ability (HEAL / GRAVE_ROB / RECYCLE) are carried into the
 	# preview keeping their blue "has_ability" highlight and stay selectable — clicking one directs
 	# its heal / conjure / recycle (or sends it at the face) — so they no longer suppress the preview
-	# for the plain attackers beside them.
-	_enter_arrow_preview(remaining_attackers)
+	# for the plain attackers beside them. Coming back from a suspended preview keeps the player's
+	# ON/OFF toggles; a fresh entry starts from the defaults.
+	_enter_arrow_preview(remaining_attackers, _arrow_preview_suspended)
 
 ## True if the attacker has a useful combat action that does NOT require an enemy creature:
-## raising a creature via Conjure Minion (GRAVE_ROB), or healing an injured ally (any slot with a
-## HEAL-element ability — checked stance-independently, since the player can toggle stance to use
-## the heal ability after selecting the creature).
+## raising a creature via Conjure Minion (GRAVE_ROB), recycling from a graveyard, or healing an
+## injured ally (HEAL in either stance INCLUDING an equipped weapon's element — checked stance-
+## independently, since the player can toggle stance to use the heal ability after selecting the
+## creature; see _creature_has_heal_ability).
 func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 	if match_manager == null or match_manager.board_state == null:
 		return false
@@ -1970,17 +2052,39 @@ func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
 func _attacker_has_recycle(attacker: TCGCardInstance) -> bool:
 	return attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE")
 
-## True if any of the creature's ability slots uses the HEAL element (stance-independent).
+## True if the creature would attack with the HEAL element in EITHER stance right now — the
+## "is this a healer?" capability question (highlight colour, click routing), asked stance-
+## independently because the player can right-click to flip into the healing stance.
+##
+## Live and gear-aware: it resolves through TCGCardInstance.get_element_for_stance, so equipping a
+## fire staff (or any weapon with a non-PHYSICAL element) STOPS a healer reading as a healer, and
+## equipping a heal staff MAKES a plain fighter read as one — both from the moment the gear lands,
+## with no cached state to go stale. It deliberately does NOT look at the class ability: a class
+## ability is never what a creature attacks with, so a HEAL-element one could never be directed at
+## an ally and only ever produced a dead-end blue highlight.
 func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
-	var def: CardDefinition = creature.definition
-	for ability: Variant in [def.attack_ability, def.defense_ability, def.class_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.element == Constants.ElementType.HEAL:
-			return true
-	return false
+	return creature != null and creature.can_heal_in_any_stance()
+
+## True if the creature's attack in its CURRENT stance is a heal (gear-aware). This is the live
+## question — "if this creature swings right now, does it heal?" — and it is what the direct-attack
+## paths use to keep healers off the opponent's face (see TCGMatchManager._auto_attack_undefended_player
+## and the End-Phase forfeit path), so the arrow preview's default toggle reads it too.
+func _creature_attacks_with_heal(creature: TCGCardInstance) -> bool:
+	return creature != null and creature.attacks_with_heal()
+
+## True when the creature may commit its attack to the OPPONENT'S FACE. A HEAL-element swing never
+## can: healing a player square is meaningless, and every other direct-attack path already refuses it
+## (TCGMatchManager._auto_attack_undefended_player and the End-Phase forfeit path both drop
+## get_active_element() == HEAL). Routing the arrow preview, the toggle, and the sequential resolve
+## through this one predicate is what keeps them from disagreeing — and because it reads the LIVE
+## element, swapping a fire staff onto a healer (now a face attacker) or a heal staff onto a fighter
+## (no longer one) takes effect at once, as does a stance flip mid-preview.
+func _can_attack_face(creature: TCGCardInstance) -> bool:
+	return creature != null and creature.is_alive() and not _creature_attacks_with_heal(creature)
 
 ## True if the creature carries a RESEARCH (Tutelage) ability — it can "attack" a friendly Icon to
-## permanently empower it instead of dealing damage. Stance-independent (matches _creature_has_heal_ability).
+## permanently empower it instead of dealing damage. Stance-independent, like _creature_has_heal_ability,
+## but keyword-based: no gear grants RESEARCH, so it is read straight off the printed abilities.
 func _creature_has_research_ability(creature: TCGCardInstance) -> bool:
 	if creature == null:
 		return false
@@ -2039,15 +2143,17 @@ func _resolve_sequential_attacks() -> void:
 	_clear_attack_arrows()
 	_game_board.clear_all_highlights()
 
-	# Collect selected attackers in board order (front L→R, back L→R)
+	# Collect selected attackers in board order (front L→R, back L→R). _can_attack_face is the same
+	# gate the preview drew its tracers with, so what resolves here is exactly what the player saw —
+	# a HEAL-element swing is never committed to the opponent's face.
 	var attackers: Array[TCGCardInstance] = []
 	var front: Array = match_manager.board_state.get_front_row(true)
 	for card in front:
-		if card != null and _attack_toggles.get(card, false) and card.is_alive():
+		if card != null and _attack_toggles.get(card, false) and _can_attack_face(card):
 			attackers.append(card)
 	var back: Array = match_manager.board_state.get_back_row(true)
 	for card in back:
-		if card != null and _attack_toggles.get(card, false) and card.is_alive():
+		if card != null and _attack_toggles.get(card, false) and _can_attack_face(card):
 			attackers.append(card)
 
 	_attack_toggles.clear()
@@ -2197,16 +2303,13 @@ func _on_end_phase_pressed() -> void:
 					match_manager.request_skip_combat()
 				else:
 					# Enemy board is empty — resolve direct attacks immediately (single click).
-					# HEAL-element attackers are excluded: they either already used their heal
-					# turns or the player is forfeiting them by pressing End Phase.
+					# HEAL-element attackers are excluded by the shared _can_attack_face gate: they
+					# either already used their heal turns or the player is forfeiting them by
+					# pressing End Phase.
 					_cancel_current_selection()
-					var direct_attackers: Array[TCGCardInstance] = []
-					for creature: TCGCardInstance in remaining:
-						if creature.get_active_element() != Constants.ElementType.HEAL:
-							direct_attackers.append(creature)
 					_attack_toggles.clear()
-					for creature: TCGCardInstance in direct_attackers:
-						if creature.is_alive():
+					for creature: TCGCardInstance in remaining:
+						if _can_attack_face(creature):
 							_attack_toggles[creature] = true
 					_resolve_sequential_attacks()
 		InteractionState.COMBAT_ARROW_PREVIEW:

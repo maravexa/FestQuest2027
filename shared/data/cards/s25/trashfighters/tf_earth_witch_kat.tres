@@ -26,8 +26,8 @@ attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"tf_earth_witch_cat"
-card_name = "Earth Witch Cat"
+id = &"tf_earth_witch_kat"
+card_name = "Earth Witch Kat"
 rarity = 3
 card_class = 0
 subclass = "Witch"
@@ -39,8 +39,8 @@ keywords = Array[StringName]([&"VITALITY", &"MAX_HEAL", &"TRANSMUTATION_WARD"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &"tf_earth_witch_cat"
-creature_tag = &"tf_earth_witch_cat"
+unlock_source = &"tf_earth_witch_kat"
+creature_tag = &"tf_earth_witch_kat"
 flavor_text = "The master of stone, earth, and clay"
 original_csv_id = "64"
 model_scene = ExtResource("3_superhero_model")

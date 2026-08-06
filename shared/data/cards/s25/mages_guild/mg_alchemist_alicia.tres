@@ -20,8 +20,9 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Antidote"
-description = "Resist Poison, Fire, and Frost (50%)"
+description = "Resist Poison (50%)"
 keyword = &"ANTIDOTE"
+elemental_resistances = Array[int]([3])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

@@ -43,6 +43,41 @@ re-introduced regression is caught in QA. Display-side: `project.godot` pins `wi
 and `ResponsiveUI` scales fonts off the **logical** viewport height (not the physical window size), so
 Linux fractional DPI can't desync font size from layout.
 
+### Card-centering invariant: the card never sizes its square (DO NOT REGRESS)
+
+A square's geometry is decided by the **board** (row width → wrapper `AspectRatioContainer` → slot).
+What the card *shows* must never feed back into it. Godot Containers do exactly that by default: they
+propagate children's minimum sizes upward **and** clamp children back up to them
+(`Container.fit_child_in_rect`, `AspectRatioContainer`'s `child_size.max(child_minsize)`). So a card
+whose stats row or stance cells were naturally wider than its square used to push that minimum out
+through the frame, the slot and its wrapper into the board's `HBoxContainer` row — and once the row's
+summed minimum exceeded the board width, the HBox laid every cell out at its minimum and the whole row
+**spilled to the right**, cards straddling their neighbours. It only snapped back on the next board
+`resized` (e.g. the hand panel auto-closing at the start of the player's turn) — the "cards shift right
+mid-combat, reset on my turn" bug.
+
+`CardSlot._build_ui()` severs that chain with two **plain `Control`s** (a Control is not a Container:
+it reports no minimum size for its children and does not resize them — they ride its rect via anchors):
+
+```
+CardSlot (PanelContainer, clip_contents)
+ └ _content_host : Control            ← slot / row / board can never see the card's minimum size
+    └ _frame_arc : AspectRatioContainer   (ratio = stance, STRETCH_FIT)
+       └ _frame_host : Control        ← the arc's min-size clamp has nothing to clamp to, so
+          └ _card_frame : PanelContainer   the frame is EXACTLY the ratio-fit centered rect
+```
+
+Rules: never re-parent `_frame_arc` directly to the slot or `_card_frame` directly to the arc, and never
+give `_content_host` / `_frame_host` a `custom_minimum_size` — any of those re-arms the bug.
+
+Content that would not fit is handled by **scaling**, not by growing the square: `CardSlot` watches
+`_card_frame.resized` and derives `_content_scale` from the frame's width against `REF_FRAME_WIDTH`
+(150 px), clamped to `[MIN_CONTENT_SCALE, 1.0]` — content is scaled **down** on small boards and never
+up, so at the authored size nothing changes. Every hard-coded font size, outline, icon side and pill
+margin goes through `CardSlot._scaled()`; add new ones the same way. `_card_frame.clip_contents` is the
+backstop for anything still oversized. The scale re-applies with hysteresis (`CONTENT_SCALE_EPSILON`)
+so dragging the window doesn't rebuild the stance cells every frame.
+
 ## Card Instance Display (Board)
 
 Top: Stats bar (HP green, DMG red, SHD blue, SPD purple) — white outline, size 16. Stat-colored circles (●) replace default values (0 for HP/DMG/SHD, 1 for SPD).
@@ -109,14 +144,52 @@ non-damage combat action — a HEAL ability, GRAVE_ROB conjure/resurrect, or REC
 immediately so the plain attackers' face-damage tracers show right away — a held-up healer/conjurer no
 longer blocks them. Inside the preview the ability creatures keep their **light-blue `has_ability`**
 highlight for the whole turn (`_refresh_attack_selection_highlights` paints any
-`_creature_has_nondamage_ability` creature blue regardless of its attack toggle). HEAL-ability
-creatures default toggled **OFF** (their heal is the point, and the End-Phase direct path excludes HEAL
-element); GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
+`_creature_has_nondamage_ability` creature blue regardless of its attack toggle). Healers default
+toggled **OFF** (their heal is the point, and no direct-attack path will send a heal at the face);
+GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
 ability creature that has a real action available (`_attacker_has_ally_or_graveyard_action`) **selects**
 it so the player can direct the heal/conjure/recycle (or send it at the face), rather than just toggling
 its attack; clicking a plain attacker toggles its face attack as before. After the ability resolves the
 preview rebuilds via `_check_arrow_preview_transition`. The only thing that still holds the state in
 `COMBAT_IDLE` is a burrowed creature that must surface first (`can_surface_to_attack`).
+
+### "Healer" is the LIVE element, not the printed card
+
+Whether a creature counts as a healer is asked of `TCGCardInstance`, never of `CardDefinition`:
+
+| Question | Helper | Meaning |
+|---|---|---|
+| Is this a healer? (highlight colour, click routing) | `can_heal_in_any_stance()` | HEAL in **either** stance — the player can still flip stance to reach it |
+| Is it healing *right now*? | `attacks_with_heal()` | HEAL in the **current** stance |
+| May it be committed to the face? | `_can_attack_face()` (battle controller) | alive **and** not currently healing |
+
+All three resolve through `TCGCardInstance.get_element_for_stance()`, the single source of truth for
+"what element does this creature hit with", which `get_active_element()` is now just a live-stance call
+of. It applies the equipped-weapon element override, so **equipping a fire staff on a healer makes it a
+plain face attacker (default ON) and equipping a heal staff on a fighter makes it a healer (default OFF,
+blue, directable)** — immediately, with nothing cached. A stance flip inside the preview re-checks
+`_can_attack_face` in the same frame and drops a newly-healing creature out of the face plan.
+
+`_can_attack_face` is the ONE gate for face damage: it filters `_draw_attack_arrows` (no tracer, no
+share of the summed `-N`), the toggle click (a heal swing refuses to toggle ON and says why in the log),
+`_resolve_sequential_attacks`, and the End-Phase single-click resolve. Previously the preview and the
+End-Phase path disagreed — a toggled-ON healer could land HEAL-element damage on the player square that
+the AI's own path (`TCGMatchManager._auto_attack_undefended_player`) would never allow. Route any new
+face-damage path through it too.
+
+### Tracers stay up for the whole preview
+
+The face tracers must remain visible from the moment the preview opens until the attack actually
+resolves. Clicking a healer / conjurer / recycler to direct its ability does **not** tear them down: it
+sets `_arrow_preview_suspended` and leaves the overlay alone, so the other creatures' commitments stay
+on screen (previously `_clear_attack_arrows()` here made a click on a healer look like it had cancelled
+the whole attack). Backing out of that detour — Escape, clicking the creature again, clicking empty
+space — restores the preview through `_restore_arrow_preview()` with the player's ON/OFF toggles intact
+(`_enter_arrow_preview(attackers, preserve_toggles = true)`); switching straight to another attacker
+carries the suspension across the cancel instead of ending it. `_clear_attack_arrows()` is the single
+teardown primitive and clears the flag, so once tracers are gone there is nothing to restore; the
+`_check_arrow_preview_transition` branches that leave the preview for good (combat over, defenders back
+on the board, a burrowed creature holding things up) call it explicitly.
 
 When a selected attacker has **no enemy creatures to defend**, the opponent's identity square lights
 red (`highlight_identity(false, "valid_target")`) and is **manually targetable**: clicking it runs a
@@ -756,7 +829,7 @@ Per-match detail accumulates in the typed **`TCGMatchStats`** object (`icons_tcg
 
 Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. A match in which the in-match Sandbox dev tool is engaged never flushes — `_suppress_rewards_for_sandbox` clears the battle's `reward_provider`, so the match-end payout/stat path is skipped.
 
-**Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses). A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
+**Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses) and finally by that tier's `LOSS_PENALTY_TIER_SCALE` softener — **Common and Rare are halved** (0.5), Odd / Exotic / Tournament are unscaled — because Common and Rare are where players grind and experiment. The dictionary is keyed by the `CampaignMainController.TIERS` ids and read against `_campaign_tier_id`; a missing entry means 1.0. A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
 
 ### Player Profile screen
 

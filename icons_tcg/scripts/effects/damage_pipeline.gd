@@ -133,9 +133,11 @@ static func defense_modifiers(
 			resisted_total += dmg - mr_reduced
 			dmg = mr_reduced
 
-	# ANTIDOTE — resist Fire / Poison / Frost: 50% damage reduction (floored).
-	# Stack immunity for these elements is enforced separately in apply_element_stack().
-	if target.has_keyword(&"ANTIDOTE") and attack_element in Constants.ANTIDOTE_ELEMENTS and dmg > 0:
+	# ANTIDOTE — 50% damage reduction (floored) on every element the creature's ANTIDOTE covers.
+	# That set defaults to Fire / Poison / Frost but a card may narrow it (the Mages Guild
+	# alchemists resist Poison only) — TCGCardInstance.get_antidote_elements owns the scope.
+	# Stack immunity for the same elements is enforced separately in apply_element_stack().
+	if target.resists_element_via_antidote(attack_element) and dmg > 0:
 		var antidote_reduced: int = int(dmg * Constants.RESIST_MULT_ANTIDOTE)
 		events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
 			target.definition.card_name,
