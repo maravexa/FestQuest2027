@@ -603,6 +603,7 @@ func _connect_signals() -> void:
 	match_manager.shield_reset.connect(_results.on_shield_reset)
 	match_manager.deckout_damage.connect(_results.on_deckout)
 	match_manager.creature_state_changed.connect(_results.on_creature_state_changed)
+	match_manager.creature_stance_changed.connect(_results.on_creature_stance_changed)
 
 # ---------------------------------------------------------------------------
 # Refresh helpers

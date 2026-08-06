@@ -82,8 +82,15 @@ const SPAWN_COST_MINION_COMMON: int = 1
 # ---------------------------------------------------------------------------
 # Summoning sickness duration (turns until AWAKE)
 # ---------------------------------------------------------------------------
+## Icons and Minions share the SAME one-turn sickness: Sleeping → Awake, one draw phase.
+## Icons used to sit out two turns (Portal → Sleeping → Awake); at 3 spawn points that made
+## them far too slow to ever contest a board the opponent already held. They still pay the
+## higher spawn cost and still can't be sniped while asleep (see TCGCardInstance.is_untargetable),
+## but they come online on the same schedule as a minion. HASTE skips the sickness entirely.
+## A value of 2 or more still resolves to the face-down PORTAL state, so the state remains
+## available to effects and the sandbox tools.
 const SUMMON_SICKNESS: Dictionary = {
-	CardClass.ICON:   2,  # Portal → Sleeping → Awake (2 draw phases)
+	CardClass.ICON:   1,  # Sleeping → Awake (1 draw phase)
 	CardClass.MINION: 1,  # Sleeping → Awake (1 draw phase)
 }
 

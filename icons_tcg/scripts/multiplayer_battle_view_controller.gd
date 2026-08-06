@@ -217,6 +217,7 @@ func _setup_host() -> void:
 			&"turn_started", &"phase_changed", &"creature_spawned", &"creature_killed",
 			&"attack_resolved", &"special_played", &"gear_equipped", &"direct_damage_dealt",
 			&"element_stack_applied", &"conjure_resolved", &"creature_state_changed",
+			&"creature_stance_changed",
 		]:
 			mm.connect(sig, Callable(self, "_on_host_state_changed"))
 		# Capture the played card for the viewers' flash preview (both sides for spectators).

@@ -9,6 +9,28 @@
 - COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
 - END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
 
+## Spawn Timing
+
+Spawn points reset to 3 each turn (`Constants.SPAWN_POINTS_PER_TURN`). Costs: Icon 3, Odd Minion 2,
+Common Minion 1 (`TCGCardInstance.get_spawn_cost`).
+
+**Summoning sickness is one turn for every creature class** (`Constants.SUMMON_SICKNESS`): a spawned
+creature enters `SLEEPING` and wakes to `AWAKE` in the next DRAW phase, so it attacks on the turn
+after it lands. **HASTE** skips the sickness entirely — the creature enters `AWAKE` and can attack
+the turn it is spawned.
+
+Icons previously served *two* turns of sickness (`PORTAL` → `SLEEPING` → `AWAKE`). Combined with the
+3-point cost — a whole turn's spawn budget — an Icon took three turns to threaten anything, which
+made Icons unplayable once an opponent had any board momentum. Icons now come online on the same
+schedule as Minions; the 3-point cost is the only thing that still makes them slower to deploy.
+
+What Icons keep over Minions: they are **untargetable while asleep** (`is_untargetable()` returns
+true for any non-`AWAKE` Icon), so an Icon can't be sniped on the turn it lands.
+
+The `PORTAL` state (face-down card back, untargetable, skipped by upkeep healing and by AI gear
+targeting) is no longer reached by a normal spawn. It stays in `CreatureState` and is still
+produced by anything configuring 2+ turns of sickness, and by the sandbox/debug tools.
+
 ## Turns vs Rounds (special card durations)
 
 A round = two game-turns (one per player). Temp stat/dodge buffs tick once per game-turn (both sides, in END phase), so card-facing durations are DOUBLED inside `apply_buff`/`apply_dodge_buff`: a special that reads "for 1 turn" stores 2 game-turns and persists through the caster's turn and the opponent's following turn. Card text and result strings stay in card-facing turns ("1 turn"); the engine doubles the stored count. Stuns (`lost_turn_count`) are NOT doubled — they decrement once per round (only on the owner's turn END) and already mean "skip N of your turns".

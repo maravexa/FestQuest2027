@@ -17,6 +17,10 @@ signal coin_flip_resolved(player_goes_first: bool)
 
 signal creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int)
 signal creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState)
+## An engine-driven stance flip (as opposed to the player's own right-click toggle, which mutates
+## stance silently). Currently fired when the AI surfaces a BURROW creature to attack and when it
+## dives back under, so the board repaints the BURROWED overlay and viewers get a fresh snapshot.
+signal creature_stance_changed(card: TCGCardInstance, new_stance: Constants.Stance)
 signal creature_killed(card: TCGCardInstance)
 signal creature_stunned(card: TCGCardInstance)
 signal creature_frozen(card: TCGCardInstance)
@@ -1210,9 +1214,47 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 	return result
 
 ## Runs AI combat — fully automated, using ai_controller.decide_combat_action().
+##
+## The loop gate is can_act_in_combat(), not can_attack(), so BURROW creatures are considered:
+## a burrowed creature answers false to can_attack() and used to be skipped outright, which is
+## why an AI Scraphopper (spawned in DEFENSE stance like every creature) stayed underground for
+## whole matches. It now surfaces when AIBurrowPlanner says the risk is worth it, and dives back
+## under with its spare combat sub-turns.
 func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 	for attacker: TCGCardInstance in attackers:
-		while attacker.can_attack():
+		# Per-activation burrow bookkeeping: `surfaced` stops the creature from surfacing twice in
+		# one phase. Without it a creature that dives back under would answer true to
+		# can_surface_to_attack() again and the loop would surface/dive forever.
+		var surfaced: bool = false
+		while attacker.can_act_in_combat():
+			# Only a stance-gated BURROW is holding this creature back (can_surface_to_attack()).
+			if not attacker.can_attack():
+				if surfaced or not ai_controller.should_surface_from_burrow(attacker):
+					break  # Stays underground this phase — untargetable, but contributes nothing.
+				attacker.switch_stance(Constants.Stance.ATTACK)
+				creature_stance_changed.emit(attacker, attacker.stance)
+				surfaced = true
+				if not attacker.can_attack():
+					break  # Surfacing didn't free it (non-stance BURROW) — never spin on it.
+				continue
+
+			# Attack, then dive: a surfaced creature that has already swung spends its remaining
+			# combat sub-turns going back underground rather than swinging again. This is the whole
+			# point of a multi-attack burrower (Scraphopper hits at speed 2 in ATTACK stance via
+			# Fury): one hit lands, then the untargetable shell is back up before the player's turn.
+			# The planner keeps it up instead when it can kill something, or when it is an
+			# expendable body the AI is deliberately trading away. Not gated on `surfaced` — a
+			# creature left standing in ATTACK stance from an earlier turn must be able to dive too,
+			# otherwise its first surfacing would strand it above ground for the rest of the match.
+			if attacker.stance == Constants.Stance.ATTACK \
+					and attacker.has_acted_this_combat() \
+					and attacker.combat_turns_remaining > 0 \
+					and AIBurrowPlanner.can_release_burrow(attacker) \
+					and ai_controller.should_reburrow(attacker):
+				attacker.switch_stance(Constants.Stance.DEFENSE)
+				creature_stance_changed.emit(attacker, attacker.stance)
+				break
+
 			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a random minion
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
