@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Blood Rite"
+description = "Melee SANGUINE attack. LIFESTEAL: heal 1 HP whenever this deals damage."
+keyword = &""
+damage_modifier = 2
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 7
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Crimson Veil"
+description = "+1 Shield to self."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_war_priestess"
+card_name = "War Priestess"
+season = 1
+rarity = 1
+card_class = 1
+subclass = "Priestess"
+faction = 6
+living_type = 1
+hp = 3
+attack = 3
+defense = 1
+speed = 1
+keywords = Array[StringName]([&"LIFESTEAL"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+creature_tag = &"s26_ra_war_priestess"
+flavor_text = "She offers no mercy and no medicine — only the red rite."
+model_scene = ExtResource("3_superhero_model")

@@ -174,7 +174,8 @@ static func _score_offensive_potion(
 			continue
 		if enemy.is_untargetable():
 			continue  # UNTARGETABLE (e.g. Burrow) — the potion can't be attached to it
-		if enemy.has_keyword(&"ROTBORN") or enemy.is_immune_to_poison() or enemy.has_keyword(&"ANTIDOTE"):
+		if enemy.has_keyword(&"ROTBORN") or enemy.is_immune_to_poison() \
+				or enemy.resists_element_via_antidote(Constants.ElementType.POISON):
 			continue  # ROTBORN heals from poison, undead are immune, ANTIDOTE blocks it — no value
 
 		# Poison is true damage that bypasses shields, so value scales with the stack count and

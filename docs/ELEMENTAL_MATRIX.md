@@ -41,6 +41,7 @@ stack_count field (CardAbility, default 1): how many stacks a successful on-hit 
   the holder +1 HP per tick (stacks decay normally). Overrides the undead immunity, so an undead
   ROTBORN heals rather than ignoring poison.
 - ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_PARRY, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
+  - **Per-card scoping.** Fire/Poison/Frost is the *default* set (`Constants.ANTIDOTE_ELEMENTS`). A card may NARROW it by listing the elements on its ANTIDOTE ability's `elemental_resistances` — e.g. the Mages Guild alchemists (`mg_alchemist_alicia`, `mg_alchemist_cadence`) resist **Poison only**. `TCGCardInstance.get_antidote_elements()` / `resists_element_via_antidote()` own the scope and are read by BOTH the damage reduction (`DamagePipeline.defense_modifiers`) and the stack immunity, so the two can never disagree. Never test `has_keyword(&"ANTIDOTE")` against `ANTIDOTE_ELEMENTS` inline.
 
 ## Interaction with Keywords
 

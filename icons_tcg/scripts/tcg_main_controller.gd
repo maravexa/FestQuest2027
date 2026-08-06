@@ -77,6 +77,15 @@ var _tournament_reported: bool = false
 ## same tier multiplier a win would have used. Quickplay/Sandbox losses are never penalized.
 const LOSS_PENALTY_FRACTION: float = 0.4
 
+## Per-tier softening of the loss penalty, applied on top of LOSS_PENALTY_FRACTION and the tier
+## multiplier. The Common and Rare bounties are where players grind and experiment, so a defeat
+## there costs half of what the flat formula would charge; Odd / Exotic / Tournament are unscaled
+## (a missing entry means 1.0). Keyed by the Campaign tier ids in CampaignMainController.TIERS.
+const LOSS_PENALTY_TIER_SCALE: Dictionary = {
+	"common": 0.5,
+	"rare": 0.5,
+}
+
 ## The full doubloon win-reward range before the tier multiplier — the floor of the lowest
 ## HP band and the full-health ceiling produced by _compute_base_reward (an HP-scaled 15–50).
 ## The loss penalty draws a random value across 40% of this same range.
@@ -1143,10 +1152,12 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 
 ## Rolls the doubloon penalty for a lost Campaign match: a random value across 40% of the
 ## win-reward range, scaled by the active tier multiplier (the same multiplier a win would
-## have used). Returns a positive amount to deduct. Penalizing losses discourages players
+## have used) and then by that tier's LOSS_PENALTY_TIER_SCALE softener (Common / Rare are
+## halved). Returns a positive amount to deduct. Penalizing losses discourages players
 ## from quitting or throwing matches to dodge the cost of a defeat.
 func _compute_loss_penalty() -> int:
 	var penalty_min: int = int(round(WIN_REWARD_MIN * LOSS_PENALTY_FRACTION))
 	var penalty_max: int = int(round(WIN_REWARD_MAX * LOSS_PENALTY_FRACTION))
 	var base: int = randi_range(penalty_min, penalty_max)
-	return maxi(int(round(base * _reward_multiplier)), 0)
+	var tier_scale: float = float(LOSS_PENALTY_TIER_SCALE.get(_campaign_tier_id, 1.0))
+	return maxi(int(round(base * _reward_multiplier * tier_scale)), 0)

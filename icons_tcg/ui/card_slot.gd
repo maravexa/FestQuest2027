@@ -48,13 +48,30 @@ const LANDSCAPE_RATIO := 7.0 / 5.0  # DEFENSE stance (wide)
 # See docs/ICONS_AND_MINIONS.md → "Board sizing invariant".
 const MIN_SLOT_PX: float = 48.0
 
+# Card-frame width (px) the hard-coded font / icon sizes below were authored against. When a board
+# square gives the frame LESS width than this, every one of those sizes is scaled down by the same
+# factor so the stats row and the stance cells always fit inside the card. Content is never scaled
+# UP, so at the reference width (and wider) the card looks exactly as authored.
+const REF_FRAME_WIDTH: float = 150.0
+const MIN_CONTENT_SCALE: float = 0.45
+# Hysteresis on the content scale: ignore changes smaller than this so dragging the window edge
+# doesn't rebuild every slot's stance cells on every frame.
+const CONTENT_SCALE_EPSILON: float = 0.02
+
 # ---------------------------------------------------------------------------
 # UI references — card frame (aspect-ratio card rectangle inside square slot)
 # ---------------------------------------------------------------------------
 
+## Plain Control (NOT a Container) hosting the whole card. See _build_ui for why this matters.
+var _content_host: Control = null
 var _frame_arc: AspectRatioContainer = null
+## Plain Control the frame arc actually sizes; the card frame rides its rect via anchors.
+var _frame_host: Control = null
 var _card_frame: PanelContainer = null
 var _card_frame_style: StyleBoxFlat = null
+
+## Current font/icon scale (see REF_FRAME_WIDTH), driven by the card frame's live width.
+var _content_scale: float = 1.0
 
 # ---------------------------------------------------------------------------
 # UI references — portrait layout (ATTACK stance)
@@ -122,24 +139,58 @@ func _ready() -> void:
 	mouse_exited.connect(_on_mouse_exited)
 	# The card frame is sized by its AspectRatioContainer (_frame_arc), which re-fits it to the
 	# slot's current square automatically on every layout pass — no manual re-fit on resize needed.
+	# Its width additionally drives the content scale so the card's text/icons always fit inside it.
+	_card_frame.resized.connect(_on_card_frame_resized)
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
 	_update_font_sizes()
 
+## Scales an authored pixel size (font size, outline, icon side, margin) by the current content
+## scale, never below 1 px.
+func _scaled(px: int) -> int:
+	return maxi(1, int(round(float(px) * _content_scale)))
+
+## Recomputes the content scale from the card frame's live width and re-applies it when it moved
+## meaningfully. Safe against feedback: the frame's rect comes from the board's square (slot →
+## _content_host → _frame_arc → _frame_host), never from the content's minimum size, so re-sizing
+## the fonts can't resize the frame back.
+func _on_card_frame_resized() -> void:
+	if _card_frame == null or _card_frame.size.x <= 0.0:
+		return
+	var target: float = clampf(_card_frame.size.x / REF_FRAME_WIDTH, MIN_CONTENT_SCALE, 1.0)
+	if absf(target - _content_scale) < CONTENT_SCALE_EPSILON:
+		return
+	_content_scale = target
+	_apply_content_scale()
+
+## Re-applies every scale-dependent size. The stats bar and the stance cells write their own font
+## sizes as they render, so both are re-rendered rather than patched in place.
+func _apply_content_scale() -> void:
+	_update_font_sizes()
+	if _card == null:
+		return
+	_update_stats_bar(_card, _portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label)
+	_update_bottom_row(_card)
+
 func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
 	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
-		lbl.add_theme_font_size_override("font_size", 26)
-		lbl.add_theme_constant_override("outline_size", 5)
+		lbl.add_theme_font_size_override("font_size", _scaled(26))
+		lbl.add_theme_constant_override("outline_size", _scaled(5))
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
 	# modifier pills use per-pill Label font overrides set in _add_modifier_pill
 	if _portrait_gear_type_label != null:
-		_portrait_gear_type_label.add_theme_font_size_override("font_size", 24)
-		_portrait_gear_type_label.add_theme_constant_override("outline_size", 4)
+		_portrait_gear_type_label.add_theme_font_size_override("font_size", _scaled(24))
+		_portrait_gear_type_label.add_theme_constant_override("outline_size", _scaled(4))
 		_portrait_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	if _portrait_fallback_name_label != null:
+		_portrait_fallback_name_label.add_theme_font_size_override("font_size", _scaled(10))
+		_portrait_fallback_name_label.add_theme_constant_override("outline_size", _scaled(3))
+	if _overlay_label != null:
+		_overlay_label.add_theme_font_size_override("font_size", _scaled(11))
 
 
 ## Sets the card frame's aspect ratio for a stance. The frame's AspectRatioContainer then fits it
@@ -164,6 +215,38 @@ func _build_ui() -> void:
 	# pass pins its real square height (see MIN_SLOT_PX). Width stays driven by EXPAND_FILL.
 	custom_minimum_size.y = MIN_SLOT_PX
 
+	# ---------------------------------------------------------------------
+	# THE CENTERING INVARIANT — read before restructuring this subtree.
+	#
+	# A board square's geometry must be decided by the BOARD alone (row width → wrapper
+	# AspectRatioContainer → slot), never by what a card happens to be showing. Godot Containers
+	# propagate their children's minimum sizes upward AND clamp their children back up to it
+	# (`fit_child_in_rect` / AspectRatioContainer's `child_size.max(child_minsize)`), so a card whose
+	# stats row or stance cells are naturally wider than its square used to push that minimum out
+	# through the frame, the slot, and its wrapper into the board's HBox row. Once the row's summed
+	# minimum exceeded the board width the HBox laid every cell out at its minimum and the whole row
+	# spilled to the RIGHT, cards straddling their neighbours — and it only snapped back on the next
+	# board resize (e.g. the hand panel auto-closing at the start of the player's turn), which is
+	# exactly the "shifts right mid-combat, resets on my turn" report.
+	#
+	# The fix is two plain Controls. A Control is NOT a Container: it reports no minimum size for its
+	# children and does not resize them (they follow its rect via anchors). Putting one at each
+	# boundary severs the minimum-size chain in both directions:
+	#
+	#   CardSlot (PanelContainer, clip_contents)
+	#    └ _content_host : Control          ← slot/row/board can never see the card's minimum size
+	#       └ _frame_arc : AspectRatioContainer (ratio = stance, STRETCH_FIT)
+	#          └ _frame_host : Control      ← the arc's min-size clamp has nothing to clamp to,
+	#             └ _card_frame             ←   so the frame is EXACTLY the ratio-fit centered rect
+	#
+	# Content that still cannot fit is handled by scaling it down (see REF_FRAME_WIDTH) and, as a
+	# backstop, by clipping it inside the card frame. Neither can move the card out of its square.
+	# ---------------------------------------------------------------------
+	_content_host = Control.new()
+	_content_host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_content_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_content_host)
+
 	# AspectRatioContainer fills the slot and sizes the card frame to the card's aspect ratio,
 	# centered. The board lays each slot out as a square (GameBoardController._wrap_slot_in_arc),
 	# so STRETCH_FIT reproduces the old portrait/landscape sizing reactively on every layout pass —
@@ -174,20 +257,30 @@ func _build_ui() -> void:
 	_frame_arc.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	_frame_arc.alignment_horizontal = AspectRatioContainer.ALIGNMENT_CENTER
 	_frame_arc.alignment_vertical = AspectRatioContainer.ALIGNMENT_CENTER
-	_frame_arc.mouse_filter = Control.MOUSE_FILTER_PASS
-	add_child(_frame_arc)
+	_frame_arc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_content_host.add_child(_frame_arc)
 
-	# CardFrame is the actual card rectangle with guild-colored border
+	# The zero-minimum-size stand-in the arc actually fits. SIZE_FILL (Control's default) makes
+	# fit_child_in_rect hand it the computed ratio rect verbatim.
+	_frame_host = Control.new()
+	_frame_host.size_flags_horizontal = Control.SIZE_FILL
+	_frame_host.size_flags_vertical = Control.SIZE_FILL
+	_frame_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame_arc.add_child(_frame_host)
+
+	# CardFrame is the actual card rectangle with guild-colored border. It rides _frame_host's rect
+	# via anchors, and clips so oversized content is trimmed at the card edge instead of spilling
+	# into (or past) the square.
 	_card_frame = PanelContainer.new()
-	_card_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_card_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_card_frame.clip_contents = true
 	_card_frame_style = StyleBoxFlat.new()
 	_card_frame_style.bg_color = Color("#1E1E2E")
 	_card_frame_style.border_color = EMPTY_BORDER
 	_card_frame_style.set_border_width_all(2)
 	_card_frame_style.set_corner_radius_all(4)
 	_card_frame.add_theme_stylebox_override("panel", _card_frame_style)
-	_frame_arc.add_child(_card_frame)
+	_frame_host.add_child(_card_frame)
 
 	_build_portrait_layout()
 	_build_overlays()
@@ -385,6 +478,11 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		clear_display()
 		return
 
+	# Re-sync the content scale before deciding anything: an empty slot's frame is hidden, and a
+	# hidden Control's `resized` may never have fired for the square this card is landing in.
+	# Cheap and idempotent — it early-outs unless the scale actually moved.
+	_on_card_frame_resized()
+
 	# Skip the (expensive) rebuild when this slot already shows this exact card state.
 	# refresh_full_board() re-displays all 18 slots on every action; most are unchanged.
 	var sig: Dictionary = _compute_display_sig(_card)
@@ -576,15 +674,15 @@ func _update_stats_bar(
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
 		label.text = "●"
-		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_font_size_override("font_size", _scaled(13))
 		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", 3)
+		label.add_theme_constant_override("outline_size", _scaled(3))
 		label.add_theme_color_override("font_outline_color", Color.WHITE)
 	else:
 		label.text = str(value)
-		label.add_theme_font_size_override("font_size", 26)
+		label.add_theme_font_size_override("font_size", _scaled(26))
 		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", 5)
+		label.add_theme_constant_override("outline_size", _scaled(5))
 		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -710,17 +808,17 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_at
 	bg_style.set_corner_radius_all(3)
 	bg_style.set_border_width_all(1)
 	bg_style.border_color = Color.BLACK
-	bg_style.content_margin_top = 1
-	bg_style.content_margin_bottom = 1
-	bg_style.content_margin_left = 2
-	bg_style.content_margin_right = 2
+	bg_style.content_margin_top = _scaled(1)
+	bg_style.content_margin_bottom = _scaled(1)
+	bg_style.content_margin_left = _scaled(2)
+	bg_style.content_margin_right = _scaled(2)
 	bg.add_theme_stylebox_override("panel", bg_style)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(bg)
 
 	var icon := TextureRect.new()
 	icon.texture = tex
-	icon.custom_minimum_size = Vector2(24, 24)
+	icon.custom_minimum_size = Vector2(_scaled(24), _scaled(24))
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -734,10 +832,10 @@ func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color)
 	pill_style.set_corner_radius_all(3)
 	pill_style.set_border_width_all(1)
 	pill_style.border_color = Color.BLACK
-	pill_style.content_margin_top = 1
-	pill_style.content_margin_bottom = 1
-	pill_style.content_margin_left = 4
-	pill_style.content_margin_right = 4
+	pill_style.content_margin_top = _scaled(1)
+	pill_style.content_margin_bottom = _scaled(1)
+	pill_style.content_margin_left = _scaled(4)
+	pill_style.content_margin_right = _scaled(4)
 	pill.add_theme_stylebox_override("panel", pill_style)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(pill)
@@ -746,9 +844,9 @@ func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color)
 	num_label.text = ("+%d" % value) if value > 0 else str(value)
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	num_label.add_theme_font_size_override("font_size", 24)
+	num_label.add_theme_font_size_override("font_size", _scaled(24))
 	num_label.add_theme_color_override("font_color", Color.WHITE)
-	num_label.add_theme_constant_override("outline_size", 3)
+	num_label.add_theme_constant_override("outline_size", _scaled(3))
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	num_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pill.add_child(num_label)

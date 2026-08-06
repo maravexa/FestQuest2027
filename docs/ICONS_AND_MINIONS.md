@@ -43,6 +43,41 @@ re-introduced regression is caught in QA. Display-side: `project.godot` pins `wi
 and `ResponsiveUI` scales fonts off the **logical** viewport height (not the physical window size), so
 Linux fractional DPI can't desync font size from layout.
 
+### Card-centering invariant: the card never sizes its square (DO NOT REGRESS)
+
+A square's geometry is decided by the **board** (row width → wrapper `AspectRatioContainer` → slot).
+What the card *shows* must never feed back into it. Godot Containers do exactly that by default: they
+propagate children's minimum sizes upward **and** clamp children back up to them
+(`Container.fit_child_in_rect`, `AspectRatioContainer`'s `child_size.max(child_minsize)`). So a card
+whose stats row or stance cells were naturally wider than its square used to push that minimum out
+through the frame, the slot and its wrapper into the board's `HBoxContainer` row — and once the row's
+summed minimum exceeded the board width, the HBox laid every cell out at its minimum and the whole row
+**spilled to the right**, cards straddling their neighbours. It only snapped back on the next board
+`resized` (e.g. the hand panel auto-closing at the start of the player's turn) — the "cards shift right
+mid-combat, reset on my turn" bug.
+
+`CardSlot._build_ui()` severs that chain with two **plain `Control`s** (a Control is not a Container:
+it reports no minimum size for its children and does not resize them — they ride its rect via anchors):
+
+```
+CardSlot (PanelContainer, clip_contents)
+ └ _content_host : Control            ← slot / row / board can never see the card's minimum size
+    └ _frame_arc : AspectRatioContainer   (ratio = stance, STRETCH_FIT)
+       └ _frame_host : Control        ← the arc's min-size clamp has nothing to clamp to, so
+          └ _card_frame : PanelContainer   the frame is EXACTLY the ratio-fit centered rect
+```
+
+Rules: never re-parent `_frame_arc` directly to the slot or `_card_frame` directly to the arc, and never
+give `_content_host` / `_frame_host` a `custom_minimum_size` — any of those re-arms the bug.
+
+Content that would not fit is handled by **scaling**, not by growing the square: `CardSlot` watches
+`_card_frame.resized` and derives `_content_scale` from the frame's width against `REF_FRAME_WIDTH`
+(150 px), clamped to `[MIN_CONTENT_SCALE, 1.0]` — content is scaled **down** on small boards and never
+up, so at the authored size nothing changes. Every hard-coded font size, outline, icon side and pill
+margin goes through `CardSlot._scaled()`; add new ones the same way. `_card_frame.clip_contents` is the
+backstop for anything still oversized. The scale re-applies with hysteresis (`CONTENT_SCALE_EPSILON`)
+so dragging the window doesn't rebuild the stance cells every frame.
+
 ## Card Instance Display (Board)
 
 Top: Stats bar (HP green, DMG red, SHD blue, SPD purple) — white outline, size 16. Stat-colored circles (●) replace default values (0 for HP/DMG/SHD, 1 for SPD).
@@ -109,14 +144,52 @@ non-damage combat action — a HEAL ability, GRAVE_ROB conjure/resurrect, or REC
 immediately so the plain attackers' face-damage tracers show right away — a held-up healer/conjurer no
 longer blocks them. Inside the preview the ability creatures keep their **light-blue `has_ability`**
 highlight for the whole turn (`_refresh_attack_selection_highlights` paints any
-`_creature_has_nondamage_ability` creature blue regardless of its attack toggle). HEAL-ability
-creatures default toggled **OFF** (their heal is the point, and the End-Phase direct path excludes HEAL
-element); GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
+`_creature_has_nondamage_ability` creature blue regardless of its attack toggle). Healers default
+toggled **OFF** (their heal is the point, and no direct-attack path will send a heal at the face);
+GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
 ability creature that has a real action available (`_attacker_has_ally_or_graveyard_action`) **selects**
 it so the player can direct the heal/conjure/recycle (or send it at the face), rather than just toggling
 its attack; clicking a plain attacker toggles its face attack as before. After the ability resolves the
 preview rebuilds via `_check_arrow_preview_transition`. The only thing that still holds the state in
 `COMBAT_IDLE` is a burrowed creature that must surface first (`can_surface_to_attack`).
+
+### "Healer" is the LIVE element, not the printed card
+
+Whether a creature counts as a healer is asked of `TCGCardInstance`, never of `CardDefinition`:
+
+| Question | Helper | Meaning |
+|---|---|---|
+| Is this a healer? (highlight colour, click routing) | `can_heal_in_any_stance()` | HEAL in **either** stance — the player can still flip stance to reach it |
+| Is it healing *right now*? | `attacks_with_heal()` | HEAL in the **current** stance |
+| May it be committed to the face? | `_can_attack_face()` (battle controller) | alive **and** not currently healing |
+
+All three resolve through `TCGCardInstance.get_element_for_stance()`, the single source of truth for
+"what element does this creature hit with", which `get_active_element()` is now just a live-stance call
+of. It applies the equipped-weapon element override, so **equipping a fire staff on a healer makes it a
+plain face attacker (default ON) and equipping a heal staff on a fighter makes it a healer (default OFF,
+blue, directable)** — immediately, with nothing cached. A stance flip inside the preview re-checks
+`_can_attack_face` in the same frame and drops a newly-healing creature out of the face plan.
+
+`_can_attack_face` is the ONE gate for face damage: it filters `_draw_attack_arrows` (no tracer, no
+share of the summed `-N`), the toggle click (a heal swing refuses to toggle ON and says why in the log),
+`_resolve_sequential_attacks`, and the End-Phase single-click resolve. Previously the preview and the
+End-Phase path disagreed — a toggled-ON healer could land HEAL-element damage on the player square that
+the AI's own path (`TCGMatchManager._auto_attack_undefended_player`) would never allow. Route any new
+face-damage path through it too.
+
+### Tracers stay up for the whole preview
+
+The face tracers must remain visible from the moment the preview opens until the attack actually
+resolves. Clicking a healer / conjurer / recycler to direct its ability does **not** tear them down: it
+sets `_arrow_preview_suspended` and leaves the overlay alone, so the other creatures' commitments stay
+on screen (previously `_clear_attack_arrows()` here made a click on a healer look like it had cancelled
+the whole attack). Backing out of that detour — Escape, clicking the creature again, clicking empty
+space — restores the preview through `_restore_arrow_preview()` with the player's ON/OFF toggles intact
+(`_enter_arrow_preview(attackers, preserve_toggles = true)`); switching straight to another attacker
+carries the suspension across the cancel instead of ending it. `_clear_attack_arrows()` is the single
+teardown primitive and clears the flag, so once tracers are gone there is nothing to restore; the
+`_check_arrow_preview_transition` branches that leave the preview for good (combat over, defenders back
+on the board, a burrowed creature holding things up) call it explicitly.
 
 When a selected attacker has **no enemy creatures to defend**, the opponent's identity square lights
 red (`highlight_identity(false, "valid_target")`) and is **manually targetable**: clicking it runs a
@@ -350,6 +423,101 @@ as Scholars pile permanent stat buffs onto them across the match.
   seven Crescent Academy specials are standard AoE damage / heal / team-buff effects (see
   `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
   `accelerated_curriculum`, `headmistress_decree`).
+
+## S26 Vampirates Named Roster
+
+S26 ships **two layers** of creature card. The original set is *archetypal* — the chair, not the person
+("Professor of Voltaics", "Corsair Initiate", "Salvager"). On top of it sits the **named roster**: the
+43 Crimson Cove characters from the Vampirates character bible, each an individual with a name, a guild
+and (where the lore exists) a mechanic drawn from their own story. Both layers coexist; the archetypes
+remain the commons that fill a deck out.
+
+**Guild naming.** The wrath guild is the **Redfang Armada** everywhere — `GuildFaction.REDFANG_ARMADA`,
+`shared/data/cards/s26/redfang_armada/`, the `s26_ra_` id prefix, `assets/card_art/s26/ra_*.png`, and
+the `redfang_armada*.tres` deck files. It was renamed wholesale from the old "Crimson Armada" to match
+the bible; no `CRIMSON_ARMADA` / `cra_` reference survives. Note the deck-file name is load-bearing:
+`GuildSelectController._get_starter_deck` derives it from the enum key
+(`s26_starter_decks/<guild key lowercased>_starter.tres`), so the enum member and that filename must
+always agree. The card ids "Crimson Fang", "Crimson Flintlock" and "Crimson Tithe" keep their names —
+crimson is the guild's colour, not its name.
+
+The one remaining bible/game divergence is **Gilded Galleon** ↔ `GILDED_GALLEY` (`gilded_galley` /
+`s26_gg_`), left as-is.
+
+**Conventions for the batch:**
+
+- **Ids** are `s26_<guild>_<snake_case of the display name>` — `s26_ra_blood_capt_cyd`,
+  `s26_ca_prof_khloe`, `s26_bb_slayer_jenna`. The bible's rank prefixes (**Prof.**, **Blood Capt.**,
+  **Scrap Capt.**, **Chef Capt.**) are part of the card name and the id, so the four different kinds of
+  "Captain" never collide.
+- **`subclass`** follows each guild's own existing habit, not one global rule: Redfang Armada and
+  Scraphaulers use the ROLE ("Captain", "Blacksmith", "Salvager"), Crescent Academy uses the CHAIR
+  ("Professor of Electricity"), and Painted Sirens / Gilded Galley / Motley Flotilla / Black Banner use
+  the character's own name.
+- **Species → `living_type`:** Vampire → `UNDEAD`, Human and Siren → `LIVING`. The mixed-composition
+  guilds (Scraphaulers, Motley Flotilla, Black Banner) therefore carry both, which is new for them —
+  heal, poison immunity and undead physical resistance now split within a guild deck.
+- **Rarity** is assigned from the bible's own structure: guild head or boss-tier outsider → EXOTIC
+  (`Scrap Capt. Julia`, `Jenna, The Blade`), a character with a written bio (`status: canon`) → RARE,
+  a stub with a titled specialist role → ODD, rank-and-file stub → COMMON.
+- **Stats** are slotted into each guild's measured per-rarity band rather than invented, so nothing
+  lands off its guild's power curve. Effective attack is `attack + attack_ability.damage_modifier`
+  (ATTACK stance only) — read both columns together when comparing cards.
+- **Art** follows the standard convention: `assets/card_art/s26/<id without the s26_ prefix>.png`, e.g.
+  `assets/card_art/s26/bb_slayer_jenna.png`. None of the 43 ship art yet, so they render the
+  guild-coloured fallback and warn once each at load.
+
+**The archetype Icons they replaced were deleted.** The original S26 Icon roster was AI-generated
+placeholder art with no images ever authored, so all of it was removed: **53 Icon cards**, leaving only
+the three that had art (Headmistress Mara, Blood Empress Rachel, The Muse Hannah) plus two kept by
+name — **Big Daddy Ghøt** and **Chef Admiral Tony**. S26 went from 269 to 216 cards and from 86 Icons
+to 33. Every S26 Icon that remains is either art-backed or a named-roster character.
+
+Deleting them would have punched holes in 43 bounty/starter decks, which are all exactly **40 cards**,
+so each removed Icon was **substituted, not dropped** — replaced in place by a surviving Icon of the
+same guild at the nearest rarity, preferring one not already in that deck. Deck sizes and guild
+identity are unchanged; the new roster now actually plays in the AI decks.
+
+Two consequences of that substitution worth knowing:
+
+- **S26 has no COMMON Icons any more.** The named roster's commons are all rank-and-file *Minions* by
+  design, so the Common-tier bounty decks now field ODD (or, for Painted Sirens and Scraphaulers, RARE)
+  Icons instead of COMMON ones — a small power bump at the easiest tier. Authoring a COMMON Icon per
+  guild is the fix if that matters.
+- **Small survivor pools force some duplicate Icons.** Black Banner and Painted Sirens are down to
+  three Icons each, so their 5-Icon Exotic/Tournament decks repeat one. `DeckDefinition` is just an
+  ordered id list, so this is legal — but those two guilds are the first place to spend new Icon art.
+  Relatedly, Black Banner and Motley Flotilla now have no RARE Icon at all, so their Rare bounty
+  posters take `get_profile_card_id`'s Icon fallback instead of an exact rarity match. Graceful, not a
+  crash — the poster just shows an ODD Icon.
+
+**Dual affiliation is modelled with COMPANION.** The bible cross-links two characters who hold a chair
+in one guild and a berth in another; each gets its own card in its own guild, and the pair is wired
+together with the data-driven `COMPANION` keyword (class ability + `companion_partner_ids`) so playing
+both gives each +2 DMG:
+
+- `s26_ca_prof_katie` ↔ `s26_sh_scrap_capt_katie` (Poison chair ↔ salvage science vessel)
+- `s26_ca_prof_jerren` ↔ `s26_mf_flamesurfer_jerren` (Fire chair ↔ Flotilla flamesurfer)
+
+The bible's other relationships use the same mechanism: `Chef Capt. Evan` ↔ `Sea Witch Jenny` and
+`Scrap Capt. Julia` ↔ `Scrap Capt. Maddi` (partners, reciprocal), `Scrap Capt. Moose` ↔ `Prof. Khloe`
+(he recruited her, reciprocal). `Prof. Katie` → `Blood Capt. Cyd` is deliberately **one-way**: COMPANION
+is directional (only the creature carrying the keyword is buffed), and the friendship is her story hook,
+not his.
+
+**No new card for Rachel — the existing one was renamed instead.** The bible lists *Blood Empress
+Rachel* as the Redfang guild head, but she was already in the game twice: as the S26 Armada Exotic Icon
+and as the S25 `il_empress_rachel`. Rather than mint a third Rachel, the S26 card was renamed in place
+to match the bible: `s26_cra_warlord_rachel` → **`s26_ra_blood_empress_rachel`**, "Warlady Rachel" →
+"Blood Empress Rachel", `subclass` "Warlord" → "Blood Empress", her class ability "Warlord's Banner" →
+"Blood Empress's Banner", her three art files (base + `beach` + `halloween` variants) renamed to match
+the id, and the Armada's Exotic + Tournament bounty decks repointed (their `deck_name` "Warlord's
+Wrath" → "Blood Empress's Wrath"). Stats, keywords and abilities are untouched. **The S25
+`il_empress_rachel` is a separate character card and was deliberately left alone.**
+
+Two knock-on notes: the id change means an existing save's copy of the old card no longer resolves
+(there is no card-id alias table), and `s26_ra_warlords_standard` ("Warlord's Standard") keeps its
+name — it is the Armada's battle standard, a distinct GEAR card, not Rachel's title.
 
 ## Sandbox Mode
 
@@ -756,7 +924,7 @@ Per-match detail accumulates in the typed **`TCGMatchStats`** object (`icons_tcg
 
 Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. A match in which the in-match Sandbox dev tool is engaged never flushes — `_suppress_rewards_for_sandbox` clears the battle's `reward_provider`, so the match-end payout/stat path is skipped.
 
-**Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses). A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
+**Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses) and finally by that tier's `LOSS_PENALTY_TIER_SCALE` softener — **Common and Rare are halved** (0.5), Odd / Exotic / Tournament are unscaled — because Common and Rare are where players grind and experiment. The dictionary is keyed by the `CampaignMainController.TIERS` ids and read against `_campaign_tier_id`; a missing entry means 1.0. A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
 
 ### Player Profile screen
 

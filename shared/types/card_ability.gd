@@ -19,6 +19,11 @@ extends Resource
 @export var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 @export var elemental_chance: int = 0  ## Percentage chance to proc elemental effect (0-100)
 @export var stack_count: int = 1  ## Number of element stacks applied when the proc lands (default 1)
+## Elements this ability resists, used to NARROW a resist keyword's default element set. Today only
+## ANTIDOTE reads it: left empty the keyword resists its default trio (Constants.ANTIDOTE_ELEMENTS —
+## Fire / Poison / Frost); listing elements here restricts it to exactly those (the Mages Guild
+## alchemists list POISON only). Resolved through TCGCardInstance.get_antidote_elements(), which both
+## the damage reduction and the stack immunity read, so the two can never disagree.
 @export var elemental_resistances: Array[Constants.ElementType] = []
 
 @export_group("VFX")

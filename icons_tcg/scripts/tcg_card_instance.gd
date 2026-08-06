@@ -321,20 +321,51 @@ func get_active_ability() -> CardAbility:
 		return definition.attack_ability
 	return null
 
-## Returns the element the creature attacks with given its current stance.
-## If a weapon with a non-PHYSICAL element is equipped and the creature is in ATTACK stance,
-## the weapon's element overrides the creature's natural element.
-func get_active_element() -> Constants.ElementType:
-	if stance == Constants.Stance.ATTACK and equipped_weapon != null:
+## Returns the ability that would drive the creature's attack in `p_stance` (independent of the
+## stance it is actually in). Mirrors get_active_ability's fallback to attack_ability.
+func get_ability_for_stance(p_stance: Constants.Stance) -> CardAbility:
+	if definition == null:
+		return null
+	if p_stance == Constants.Stance.DEFENSE and definition.defense_ability != null:
+		return definition.defense_ability
+	return definition.attack_ability
+
+## Returns the element the creature would attack with in `p_stance`, weapon override included:
+## an equipped weapon with a non-PHYSICAL element replaces the creature's natural element in
+## ATTACK stance. This is the ONE place the "what element does this creature hit with" rule lives —
+## get_active_element() is just this evaluated for the live stance. Anything that asks "is this a
+## healer / a fire attacker right now?" must go through here so a gear swap or a stance flip is
+## reflected immediately rather than reading the printed card.
+func get_element_for_stance(p_stance: Constants.Stance) -> Constants.ElementType:
+	if p_stance == Constants.Stance.ATTACK and equipped_weapon != null:
 		var weapon_def: CardDefinition = equipped_weapon.definition
 		if weapon_def != null:
 			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
 			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
 				return weapon_ability.element
-	var ability: CardAbility = get_active_ability()
+	var ability: CardAbility = get_ability_for_stance(p_stance)
 	if ability != null:
 		return ability.element
 	return Constants.ElementType.PHYSICAL
+
+## Returns the element the creature attacks with given its current stance.
+## If a weapon with a non-PHYSICAL element is equipped and the creature is in ATTACK stance,
+## the weapon's element overrides the creature's natural element.
+func get_active_element() -> Constants.ElementType:
+	return get_element_for_stance(stance)
+
+## True when the creature's attack in its CURRENT stance is a heal (HEAL element, gear included).
+## The live "is it healing right now?" question — a fire staff on a healer makes this false, a heal
+## staff on a fighter makes it true.
+func attacks_with_heal() -> bool:
+	return get_active_element() == Constants.ElementType.HEAL
+
+## True when EITHER stance would attack with the HEAL element right now (gear included). The
+## "is this creature a healer?" question, used where the player may still flip stance to reach the
+## heal — capability, not the live attack.
+func can_heal_in_any_stance() -> bool:
+	return get_element_for_stance(Constants.Stance.ATTACK) == Constants.ElementType.HEAL \
+		or get_element_for_stance(Constants.Stance.DEFENSE) == Constants.ElementType.HEAL
 
 ## Returns the attack type the creature uses given its current stance.
 func get_active_attack_type() -> Constants.AttackType:
@@ -463,18 +494,45 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	return {"damage": int(resolved["damage"]), "immune": false}
 
 # ---------------------------------------------------------------------------
+# ANTIDOTE scope
+# ---------------------------------------------------------------------------
+
+## The elements this creature's ANTIDOTE keyword actually resists — the single source of truth for
+## both the 50% damage reduction (DamagePipeline.defense_modifiers) and the full stack immunity
+## (apply_element_stack below). Empty when the creature has no ANTIDOTE at all.
+##
+## The default is the classic trio (Constants.ANTIDOTE_ELEMENTS: Fire / Poison / Frost). A card may
+## NARROW that set by listing the elements it resists on the ANTIDOTE ability's `elemental_resistances`
+## — e.g. the Mages Guild alchemists' "Antidote" resists Poison only. Data-driven so a mod/card can
+## scope the keyword without a second keyword id, and so gear granting ANTIDOTE is honoured too
+## (find_ability_with_keyword searches abilities AND equipped gear).
+func get_antidote_elements() -> Array[Constants.ElementType]:
+	var empty: Array[Constants.ElementType] = []
+	if not has_keyword(&"ANTIDOTE"):
+		return empty
+	var ability: CardAbility = find_ability_with_keyword(&"ANTIDOTE")
+	if ability != null and not ability.elemental_resistances.is_empty():
+		return ability.elemental_resistances
+	return Constants.ANTIDOTE_ELEMENTS
+
+## True when ANTIDOTE on this creature covers `element` (50% damage reduction + stack immunity).
+func resists_element_via_antidote(element: Constants.ElementType) -> bool:
+	return element in get_antidote_elements()
+
+# ---------------------------------------------------------------------------
 # Element stacks
 # ---------------------------------------------------------------------------
 
 ## Applies element stacks. Only valid for STACKING_ELEMENTS.
 ## SHRED also immediately drains the current shield buffer by the stack count,
 ## mirroring how HEX reduces get_effective_attack() inline on every attack.
-## ANTIDOTE blocks Fire / Poison / Frost stacks entirely (the creature "resists" them),
-## so no DoT or freeze ever accrues from those elements regardless of the source.
+## ANTIDOTE blocks the stacks of every element it covers (see get_antidote_elements) entirely —
+## the creature "resists" them — so no DoT or freeze ever accrues from those elements, whatever
+## the source.
 func apply_element_stack(element: Constants.ElementType, count: int) -> void:
 	if element not in Constants.STACKING_ELEMENTS:
 		return
-	if element in Constants.ANTIDOTE_ELEMENTS and has_keyword(&"ANTIDOTE"):
+	if resists_element_via_antidote(element):
 		return
 	# UNDEAD never accrue poison — they are immune (poison only affects the living). ROTBORN
 	# is excluded by is_immune_to_poison() so it keeps the stack and heals from it on tick.

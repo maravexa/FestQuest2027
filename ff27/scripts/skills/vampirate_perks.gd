@@ -47,7 +47,7 @@ static func perks_for(tree_id: StringName) -> Array:
 
 
 # ---------------------------------------------------------------------------
-# 🩸 Wrath — Crimson Armada. Arrowhead: aggression funnels up to a lone killing-blow apex.
+# 🩸 Wrath — Redfang Armada. Arrowhead: aggression funnels up to a lone killing-blow apex.
 # ---------------------------------------------------------------------------
 static func _wrath() -> Array:
 	return [

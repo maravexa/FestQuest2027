@@ -380,7 +380,7 @@ func _strip_bbcode(text: String) -> String:
 # ---------------------------------------------------------------------------
 
 ## Wraps a card/creature name in its faction's vibrant fill colour, lifted so dark factions
-## (Crimson Armada, MercNet, …) stay legible on the dark log background.
+## (Redfang Armada, MercNet, …) stay legible on the dark log background.
 static func fmt_creature(name: String, faction: int) -> String:
 	var col: Color = Constants.GUILD_FILL_COLORS.get(faction, Color(0.8, 0.8, 0.8))
 	if col.get_luminance() < 0.25:

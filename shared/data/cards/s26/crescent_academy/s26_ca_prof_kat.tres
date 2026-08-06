@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fired Ceramic Shot"
+description = "FIRE damage from a kiln-hardened cannonball."
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 0
+elemental_chance = 50
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Ceramic Bulwark"
+description = "+2 Shield to self. PARRY: a melee attacker takes this creature's DMG straight back."
+keyword = &"PARRY"
+damage_modifier = 0
+shield_modifier = 2
+speed_modifier = 0
+attack_type = 0
+element = 0
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Kiln-Fired"
+description = "HIGH_HEAT: takes half damage from FIRE. Her armour is the same clay as her pottery."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 0
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ca_prof_kat"
+card_name = "Prof. Kat"
+season = 1
+rarity = 2
+card_class = 0
+subclass = "Professor of Geology and Shields"
+faction = 7
+living_type = 1
+hp = 7
+attack = 1
+defense = 3
+speed = 1
+keywords = Array[StringName]([&"HIGH_HEAT", &"PARRY"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"s26_ca_prof_kat"
+flavor_text = "Exceptional pottery. Incidentally, exceptional armour."
+model_scene = ExtResource("3_superhero_model")
