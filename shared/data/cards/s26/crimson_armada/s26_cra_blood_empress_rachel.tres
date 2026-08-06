@@ -32,7 +32,7 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Warlord's Banner"
+ability_name = "Blood Empress's Banner"
 description = "VALOR: all friendly Armada creatures gain +1 ATK. MOMENTUM: kills carry overkill into the next enemy."
 keyword = &"VALOR"
 damage_modifier = 0
@@ -45,12 +45,12 @@ elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"s26_cra_warlord_rachel"
-card_name = "Warlady Rachel"
+id = &"s26_cra_blood_empress_rachel"
+card_name = "Blood Empress Rachel"
 season = 1
 rarity = 3
 card_class = 0
-subclass = "Warlord"
+subclass = "Blood Empress"
 faction = 6
 living_type = 1
 hp = 8
@@ -61,7 +61,7 @@ keywords = Array[StringName]([&"LIFESTEAL", &"VALOR", &"MOMENTUM"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &"s26_cra_warlord_rachel"
-creature_tag = &"s26_cra_warlord_rachel"
+unlock_source = &"s26_cra_blood_empress_rachel"
+creature_tag = &"s26_cra_blood_empress_rachel"
 flavor_text = "She doesn't need to fight. Everything that dies makes her stronger."
 model_scene = ExtResource("3_superhero_model")

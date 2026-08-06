@@ -477,11 +477,19 @@ The bible's other relationships use the same mechanism: `Chef Capt. Evan` ↔ `S
 is directional (only the creature carrying the keyword is buffed), and the friendship is her story hook,
 not his.
 
-**Deliberate omission — Rachel.** The bible lists *Blood Empress Rachel* as the Redfang guild head, but
-she is already in the game twice: `s26_cra_warlord_rachel` ("Warlady Rachel", EXOTIC Icon, plus the
-`s26_cra_special_wrath_of_rachel` special) and the S25 `il_empress_rachel`. No third card was created.
-Renaming the S26 card to "Blood Empress Rachel" would align it with the bible and is a one-line change,
-but it was not requested and is left open.
+**No new card for Rachel — the existing one was renamed instead.** The bible lists *Blood Empress
+Rachel* as the Redfang guild head, but she was already in the game twice: as the S26 Armada Exotic Icon
+and as the S25 `il_empress_rachel`. Rather than mint a third Rachel, the S26 card was renamed in place
+to match the bible: `s26_cra_warlord_rachel` → **`s26_cra_blood_empress_rachel`**, "Warlady Rachel" →
+"Blood Empress Rachel", `subclass` "Warlord" → "Blood Empress", her class ability "Warlord's Banner" →
+"Blood Empress's Banner", her three art files (base + `beach` + `halloween` variants) renamed to match
+the id, and the Armada's Exotic + Tournament bounty decks repointed (their `deck_name` "Warlord's
+Wrath" → "Blood Empress's Wrath"). Stats, keywords and abilities are untouched. **The S25
+`il_empress_rachel` is a separate character card and was deliberately left alone.**
+
+Two knock-on notes: the id change means an existing save's copy of the old card no longer resolves
+(there is no card-id alias table), and `s26_cra_warlords_standard` ("Warlord's Standard") keeps its
+name — it is the Armada's battle standard, a distinct GEAR card, not Rachel's title.
 
 ## Sandbox Mode
 

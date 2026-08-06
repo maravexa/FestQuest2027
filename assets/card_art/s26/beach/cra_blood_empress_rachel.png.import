@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://c8uk3l58p34eh"
-path="res://.godot/imported/cra_warlord_rachel.png-96260d03c52d2621785328b00318562c.ctex"
+path="res://.godot/imported/cra_blood_empress_rachel.png-96260d03c52d2621785328b00318562c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s26/beach/cra_warlord_rachel.png"
-dest_files=["res://.godot/imported/cra_warlord_rachel.png-96260d03c52d2621785328b00318562c.ctex"]
+source_file="res://assets/card_art/s26/beach/cra_blood_empress_rachel.png"
+dest_files=["res://.godot/imported/cra_blood_empress_rachel.png-96260d03c52d2621785328b00318562c.ctex"]
 
 [params]
 
