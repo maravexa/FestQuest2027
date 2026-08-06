@@ -45,7 +45,7 @@ No `.gd` reads them and no `.tres` uses them. Pure dead registry entries from ea
 **`SPECIAL_EFFECT` group (never dispatched — specials run by id):**
 `CHAIN_DAMAGE`, `AOE_MAX_HP`, `AOE_CLEANSE_HEAL`, `STUN_AND_HEAL`, `EXECUTE`, `SACRIFICE_DAMAGE`
 
-**`CRIMSON_ARMADA` legacy (the registry already comments "defined but not used"):**
+**`REDFANG_ARMADA` legacy (the registry already comments "defined but not used"):**
 `BLOODLUST_FURY`, `BLOODLUST_FRENZY`, `BLOODLUST_ARMOR`, `BLOODLUST_RESILIENCE`, `BLOODLUST_HUNGER`, `RAID_PLUNDER`, `RAID_BURN`, `RAID_CRIMSON_TIDE`, `RAID_TERROR`
 
 **`MOTLEY_FLOTILLA`:** `VANISH`, `PERFORMER`, `STAGEHAND`
@@ -136,7 +136,7 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 - `CLEANSE` — `tcg_match_manager.gd:1583`
 - `RESEARCH` — `tcg_match_manager.gd` (Tutelage path)
 - `GRAVE_ROB` / `RECYCLE` / `REUSE` — `tcg_match_manager.gd:886…`, `card_battle_controller.gd`, `graveyard_menus_controller.gd`
-- `HASTE` — `tcg_card_instance.gd:169–171` *(implemented and on 4 cards — note the registry's "not used" comment for the Crimson Armada block is **stale**; `HASTE` is the one functional keyword in that block)*
+- `HASTE` — `tcg_card_instance.gd:169–171` *(implemented and on 4 cards — note the registry's "not used" comment for the Redfang Armada block is **stale**; `HASTE` is the one functional keyword in that block)*
 
 ### Per-turn healing scan (`tcg_upkeep_resolver.gd`)
 - `REGENERATE` — `:` (healing)
@@ -168,7 +168,7 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 1. **Delete Group A (24 keywords)** from `KEYWORD_REGISTRY` — zero blast radius.
 2. **Strip Group B keywords from their cards** (Painted Sirens cards + `lw_jessamy_wren` + `mt_espionage`), then delete those 12 registry entries — *or* decide to actually implement the Painted Sirens charm/note mechanic.
 3. **Drop Group C (4 deprecated aliases)** when ready to break external-mod back-compat.
-4. **Fix the stale comment** on the `CRIMSON_ARMADA` block — `HASTE` is functional; only the `BLOODLUST_*` / `RAID_*` siblings are dead.
+4. **Fix the stale comment** on the `REDFANG_ARMADA` block — `HASTE` is functional; only the `BLOODLUST_*` / `RAID_*` siblings are dead.
 
 Because the public `KEYWORDS` / `ALL_KEYWORDS` arrays are **derived** from `KEYWORD_REGISTRY`, removing an entry there automatically removes it from the authoring dropdowns and mod validation — no other file needs editing for the deletions themselves (only the card `.tres` edits in step 2).
 
@@ -197,7 +197,7 @@ specials are unaffected (they dispatch by `card_def.id`), and the Painted Sirens
 as before (nothing ever read `CHARM`/`NOTE_*`). The cards' description/flavour text still references the
 intended chord/charm fantasy; only the inert keyword data was removed.
 
-**Stale comment fixed** — the `CRIMSON_ARMADA` registry comment no longer claims its keywords are unused;
+**Stale comment fixed** — the `REDFANG_ARMADA` registry comment no longer claims its keywords are unused;
 `HASTE` is correctly noted as the one implemented keyword in that block.
 
 **Still honored / kept** — the deprecated-but-live aliases `INSPIRATION` (INSPIRE alias, read by

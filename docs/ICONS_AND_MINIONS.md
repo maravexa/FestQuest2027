@@ -432,21 +432,25 @@ S26 ships **two layers** of creature card. The original set is *archetypal* — 
 and (where the lore exists) a mechanic drawn from their own story. Both layers coexist; the archetypes
 remain the commons that fill a deck out.
 
-**Guild-name mapping.** The lore bible and the game use different names for two guilds. The game's enum
-and folder names are authoritative and were NOT renamed:
+**Guild naming.** The wrath guild is the **Redfang Armada** everywhere — `GuildFaction.REDFANG_ARMADA`,
+`shared/data/cards/s26/redfang_armada/`, the `s26_ra_` id prefix, `assets/card_art/s26/ra_*.png`, and
+the `redfang_armada*.tres` deck files. It was renamed wholesale from the old "Crimson Armada" to match
+the bible; no `CRIMSON_ARMADA` / `cra_` reference survives. Note the deck-file name is load-bearing:
+`GuildSelectController._get_starter_deck` derives it from the enum key
+(`s26_starter_decks/<guild key lowercased>_starter.tres`), so the enum member and that filename must
+always agree. The card ids "Crimson Fang", "Crimson Flintlock" and "Crimson Tithe" keep their names —
+crimson is the guild's colour, not its name.
 
-| Lore bible | Game (`GuildFaction`) | Folder / id prefix |
-|---|---|---|
-| Redfang Armada | `CRIMSON_ARMADA` | `crimson_armada` / `s26_cra_` |
-| Gilded Galleon | `GILDED_GALLEY` | `gilded_galley` / `s26_gg_` |
+The one remaining bible/game divergence is **Gilded Galleon** ↔ `GILDED_GALLEY` (`gilded_galley` /
+`s26_gg_`), left as-is.
 
 **Conventions for the batch:**
 
-- **Ids** are `s26_<guild>_<snake_case of the display name>` — `s26_cra_blood_capt_cyd`,
+- **Ids** are `s26_<guild>_<snake_case of the display name>` — `s26_ra_blood_capt_cyd`,
   `s26_ca_prof_khloe`, `s26_bb_slayer_jenna`. The bible's rank prefixes (**Prof.**, **Blood Capt.**,
   **Scrap Capt.**, **Chef Capt.**) are part of the card name and the id, so the four different kinds of
   "Captain" never collide.
-- **`subclass`** follows each guild's own existing habit, not one global rule: Crimson Armada and
+- **`subclass`** follows each guild's own existing habit, not one global rule: Redfang Armada and
   Scraphaulers use the ROLE ("Captain", "Blacksmith", "Salvager"), Crescent Academy uses the CHAIR
   ("Professor of Electricity"), and Painted Sirens / Gilded Galley / Motley Flotilla / Black Banner use
   the character's own name.
@@ -461,7 +465,31 @@ and folder names are authoritative and were NOT renamed:
   (ATTACK stance only) — read both columns together when comparing cards.
 - **Art** follows the standard convention: `assets/card_art/s26/<id without the s26_ prefix>.png`, e.g.
   `assets/card_art/s26/bb_slayer_jenna.png`. None of the 43 ship art yet, so they render the
-  guild-coloured fallback and warn once each at load — the same state most of the S26 set is in.
+  guild-coloured fallback and warn once each at load.
+
+**The archetype Icons they replaced were deleted.** The original S26 Icon roster was AI-generated
+placeholder art with no images ever authored, so all of it was removed: **53 Icon cards**, leaving only
+the three that had art (Headmistress Mara, Blood Empress Rachel, The Muse Hannah) plus two kept by
+name — **Big Daddy Ghøt** and **Chef Admiral Tony**. S26 went from 269 to 216 cards and from 86 Icons
+to 33. Every S26 Icon that remains is either art-backed or a named-roster character.
+
+Deleting them would have punched holes in 43 bounty/starter decks, which are all exactly **40 cards**,
+so each removed Icon was **substituted, not dropped** — replaced in place by a surviving Icon of the
+same guild at the nearest rarity, preferring one not already in that deck. Deck sizes and guild
+identity are unchanged; the new roster now actually plays in the AI decks.
+
+Two consequences of that substitution worth knowing:
+
+- **S26 has no COMMON Icons any more.** The named roster's commons are all rank-and-file *Minions* by
+  design, so the Common-tier bounty decks now field ODD (or, for Painted Sirens and Scraphaulers, RARE)
+  Icons instead of COMMON ones — a small power bump at the easiest tier. Authoring a COMMON Icon per
+  guild is the fix if that matters.
+- **Small survivor pools force some duplicate Icons.** Black Banner and Painted Sirens are down to
+  three Icons each, so their 5-Icon Exotic/Tournament decks repeat one. `DeckDefinition` is just an
+  ordered id list, so this is legal — but those two guilds are the first place to spend new Icon art.
+  Relatedly, Black Banner and Motley Flotilla now have no RARE Icon at all, so their Rare bounty
+  posters take `get_profile_card_id`'s Icon fallback instead of an exact rarity match. Graceful, not a
+  crash — the poster just shows an ODD Icon.
 
 **Dual affiliation is modelled with COMPANION.** The bible cross-links two characters who hold a chair
 in one guild and a berth in another; each gets its own card in its own guild, and the pair is wired
@@ -480,7 +508,7 @@ not his.
 **No new card for Rachel — the existing one was renamed instead.** The bible lists *Blood Empress
 Rachel* as the Redfang guild head, but she was already in the game twice: as the S26 Armada Exotic Icon
 and as the S25 `il_empress_rachel`. Rather than mint a third Rachel, the S26 card was renamed in place
-to match the bible: `s26_cra_warlord_rachel` → **`s26_cra_blood_empress_rachel`**, "Warlady Rachel" →
+to match the bible: `s26_cra_warlord_rachel` → **`s26_ra_blood_empress_rachel`**, "Warlady Rachel" →
 "Blood Empress Rachel", `subclass` "Warlord" → "Blood Empress", her class ability "Warlord's Banner" →
 "Blood Empress's Banner", her three art files (base + `beach` + `halloween` variants) renamed to match
 the id, and the Armada's Exotic + Tournament bounty decks repointed (their `deck_name` "Warlord's
@@ -488,7 +516,7 @@ Wrath" → "Blood Empress's Wrath"). Stats, keywords and abilities are untouched
 `il_empress_rachel` is a separate character card and was deliberately left alone.**
 
 Two knock-on notes: the id change means an existing save's copy of the old card no longer resolves
-(there is no card-id alias table), and `s26_cra_warlords_standard` ("Warlord's Standard") keeps its
+(there is no card-id alias table), and `s26_ra_warlords_standard` ("Warlord's Standard") keeps its
 name — it is the Armada's battle standard, a distinct GEAR card, not Rachel's title.
 
 ## Sandbox Mode

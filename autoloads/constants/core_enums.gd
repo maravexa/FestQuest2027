@@ -36,7 +36,7 @@ enum GuildFaction {
 	GOURMET_GUILD    = 4,
 	SHADOW_LEGION    = 5,
 	# S26 guilds
-	CRIMSON_ARMADA   = 6,
+	REDFANG_ARMADA   = 6,
 	CRESCENT_ACADEMY = 7,
 	PAINTED_SIRENS   = 8,
 	MOTLEY_FLOTILLA  = 9,
@@ -251,7 +251,7 @@ const GUILD_COLORS: Dictionary = {
 	GuildFaction.BARDS_COLLEGE:    Color(0.141, 0.078, 0.192),
 	GuildFaction.GOURMET_GUILD:    Color(0.192, 0.141, 0.063),
 	GuildFaction.SHADOW_LEGION:    Color(0.075, 0.078, 0.086),
-	GuildFaction.CRIMSON_ARMADA:     Color(0.137, 0.020, 0.020),
+	GuildFaction.REDFANG_ARMADA:     Color(0.137, 0.020, 0.020),
 	GuildFaction.CRESCENT_ACADEMY: Color(0.039, 0.039, 0.141),
 	GuildFaction.PAINTED_SIRENS:   Color(0.192, 0.078, 0.094),
 	GuildFaction.MOTLEY_FLOTILLA:  Color(0.094, 0.020, 0.160),
@@ -259,7 +259,7 @@ const GUILD_COLORS: Dictionary = {
 	GuildFaction.GILDED_GALLEY:    Color(0.192, 0.165, 0.039),
 	GuildFaction.BLACK_BANNER:     Color(0.055, 0.055, 0.055),
 	# S27 guilds
-	GuildFaction.CAMPBELLCORP:     Color(0.080, 0.000, 0.000),  # Very dark red (darker than Crimson Armada)
+	GuildFaction.CAMPBELLCORP:     Color(0.080, 0.000, 0.000),  # Very dark red (darker than Redfang Armada)
 	GuildFaction.MARATECH:         Color(0.020, 0.060, 0.070),  # Very dark cyan
 	GuildFaction.REGENSYS:         Color(0.030, 0.065, 0.020),  # Very dark forest green
 	GuildFaction.NOURISHCO:        Color(0.140, 0.110, 0.000),  # Very dark sunflower
@@ -276,7 +276,7 @@ const GUILD_ALT_COLORS: Dictionary = {
 	GuildFaction.GOURMET_GUILD:    Color(1.000, 0.733, 0.267),
 	GuildFaction.SHADOW_LEGION:    Color(0.733, 0.733, 0.733),
 	# S26 accent colors — used as card border color for contrast against fill backgrounds
-	GuildFaction.CRIMSON_ARMADA:     Color(0.000, 0.000, 0.000),  # Black
+	GuildFaction.REDFANG_ARMADA:     Color(0.000, 0.000, 0.000),  # Black
 	GuildFaction.CRESCENT_ACADEMY: Color(0.710, 0.651, 0.259),  # Brass
 	GuildFaction.SCRAPHAULERS:     Color(0.439, 0.259, 0.078),  # Coffee Brown
 	GuildFaction.GILDED_GALLEY:    Color(0.400, 1.000, 0.000),  # Lime Green
@@ -300,7 +300,7 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.BARDS_COLLEGE:    Color(0.533, 0.133, 0.800),
 	GuildFaction.GOURMET_GUILD:    Color(0.867, 0.533, 0.000),
 	GuildFaction.SHADOW_LEGION:    Color(0.133, 0.133, 0.133),
-	GuildFaction.CRIMSON_ARMADA:     Color(0.545, 0.000, 0.000),
+	GuildFaction.REDFANG_ARMADA:     Color(0.545, 0.000, 0.000),
 	GuildFaction.CRESCENT_ACADEMY: Color(0.098, 0.098, 0.439),
 	GuildFaction.PAINTED_SIRENS:   Color(1.000, 0.294, 0.490),  # Bright pink (was coral)
 	GuildFaction.MOTLEY_FLOTILLA:  Color(0.267, 0.020, 0.533),
@@ -308,7 +308,7 @@ const GUILD_FILL_COLORS: Dictionary = {
 	GuildFaction.GILDED_GALLEY:    Color(0.800, 0.667, 0.000),
 	GuildFaction.BLACK_BANNER:     Color(0.200, 0.200, 0.200),
 	# S27 fill colors
-	GuildFaction.CAMPBELLCORP:     Color(0.380, 0.000, 0.000),  # Darker red than Crimson Armada
+	GuildFaction.CAMPBELLCORP:     Color(0.380, 0.000, 0.000),  # Darker red than Redfang Armada
 	GuildFaction.MARATECH:         Color(0.000, 0.500, 0.520),  # Darker cyan
 	GuildFaction.REGENSYS:         Color(0.100, 0.270, 0.060),  # Dark forest green
 	GuildFaction.NOURISHCO:        Color(1.000, 0.780, 0.000),  # Sunflower yellow
@@ -324,7 +324,7 @@ const GUILD_DISPLAY_NAMES: Dictionary = {
 	GuildFaction.BARDS_COLLEGE:    "Bards College",
 	GuildFaction.GOURMET_GUILD:    "Gourmet Guild",
 	GuildFaction.SHADOW_LEGION:    "Shadow Legion",
-	GuildFaction.CRIMSON_ARMADA:     "Crimson Armada",
+	GuildFaction.REDFANG_ARMADA:     "Redfang Armada",
 	GuildFaction.CRESCENT_ACADEMY: "Crescent Academy",
 	GuildFaction.PAINTED_SIRENS:   "Painted Sirens",
 	GuildFaction.MOTLEY_FLOTILLA:  "Motley Flotilla",
@@ -351,7 +351,7 @@ const GUILD_SEASON_MAP: Dictionary = {
 	GuildFaction.BARDS_COLLEGE:    Season.S25,
 	GuildFaction.GOURMET_GUILD:    Season.S25,
 	GuildFaction.SHADOW_LEGION:    Season.S25,
-	GuildFaction.CRIMSON_ARMADA:     Season.S26,
+	GuildFaction.REDFANG_ARMADA:     Season.S26,
 	GuildFaction.CRESCENT_ACADEMY: Season.S26,
 	GuildFaction.PAINTED_SIRENS:   Season.S26,
 	GuildFaction.MOTLEY_FLOTILLA:  Season.S26,
@@ -386,7 +386,7 @@ const GUILD_LOAD_ORDER: Array[GuildFaction] = [
 	GuildFaction.GOURMET_GUILD,
 	GuildFaction.SHADOW_LEGION,
 	# S26
-	GuildFaction.CRIMSON_ARMADA,
+	GuildFaction.REDFANG_ARMADA,
 	GuildFaction.CRESCENT_ACADEMY,
 	GuildFaction.SCRAPHAULERS,
 	GuildFaction.MOTLEY_FLOTILLA,

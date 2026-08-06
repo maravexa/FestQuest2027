@@ -253,10 +253,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
 	# combat still treats it as a LOOT alias, kept for mod validation only.
 	{"id": &"LOOT!", "status": &"DEPRECATED", "group": &"DEPRECATED"},
-	# S26 — Crimson Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
+	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
 	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
 	# removed in the keyword audit cleanup.
-	{"id": &"HASTE", "group": &"CRIMSON_ARMADA"},
+	{"id": &"HASTE", "group": &"REDFANG_ARMADA"},
 	# S26 — Crescent Academy
 	{"id": &"RESEARCH", "group": &"CRESCENT_ACADEMY"},
 	# S26 — Painted Sirens (NOTE_A..NOTE_I + CHARM), Motley Flotilla (VANISH, PERFORMER, STAGEHAND),

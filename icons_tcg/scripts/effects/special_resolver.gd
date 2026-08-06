@@ -92,15 +92,15 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"s26_bb_special_dead_mans_chest": {"damage": 2, "element": Constants.ElementType.HEX},
 	&"s26_bb_special_smoke_and_mirrors": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
 	&"s26_bb_special_no_quarter": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "speed", "amount": 1}]},
-	# ── New S26 specials: Crimson Armada (aggro lifesteal) / Gilded Galley (gourmet fire+feast) / Painted Sirens (song magic) ──
-	&"s26_cra_special_boarding_broadside": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
-	&"s26_cra_special_crimson_tithe": {"damage": 3, "element": Constants.ElementType.SANGUINE},
-	&"s26_cra_special_bloodlust": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"s26_cra_special_feeding_frenzy": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "speed", "amount": 1}]},
-	&"s26_cra_special_powder_keg": {"damage": 4, "element": Constants.ElementType.FIRE},
-	&"s26_cra_special_drain_the_prize": {"damage": 5, "element": Constants.ElementType.SANGUINE},
-	&"s26_cra_special_wrath_of_rachel": {"damage": 4, "element": Constants.ElementType.SANGUINE},
-	&"s26_cra_special_no_survivors": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	# ── New S26 specials: Redfang Armada (aggro lifesteal) / Gilded Galley (gourmet fire+feast) / Painted Sirens (song magic) ──
+	&"s26_ra_special_boarding_broadside": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"s26_ra_special_crimson_tithe": {"damage": 3, "element": Constants.ElementType.SANGUINE},
+	&"s26_ra_special_bloodlust": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"s26_ra_special_feeding_frenzy": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "speed", "amount": 1}]},
+	&"s26_ra_special_powder_keg": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_ra_special_drain_the_prize": {"damage": 5, "element": Constants.ElementType.SANGUINE},
+	&"s26_ra_special_wrath_of_rachel": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_ra_special_no_survivors": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
 	&"s26_gg_special_galley_fire": {"damage": 3, "element": Constants.ElementType.FIRE},
 	&"s26_gg_special_hearty_broth": {"heal": 3},
 	&"s26_gg_special_spiced_rations": {"buffs": [{"stat": "attack", "amount": 2}]},
@@ -689,42 +689,42 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		# ── New S26 specials (Crimson Armada / Gilded Galley / Painted Sirens) ──
-		# ── Crimson Armada (S26) ──
-		&"s26_cra_special_boarding_broadside":
+		# ── New S26 specials (Redfang Armada / Gilded Galley / Painted Sirens) ──
+		# ── Redfang Armada (S26) ──
+		&"s26_ra_special_boarding_broadside":
 			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 3, 0, results)
 
-		&"s26_cra_special_crimson_tithe":
+		&"s26_ra_special_crimson_tithe":
 			if target:
 				_single_damage(target, Constants.ElementType.SANGUINE, 3, 0, results)
 			_aoe_heal(friendly, 2, false, false, results)
 
-		&"s26_cra_special_bloodlust":
+		&"s26_ra_special_bloodlust":
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 2, 2)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"s26_cra_special_feeding_frenzy":
+		&"s26_ra_special_feeding_frenzy":
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 1, 2)
 				creature.apply_buff("speed", 1, 2)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"s26_cra_special_powder_keg":
+		&"s26_ra_special_powder_keg":
 			if target:
 				_single_damage(target, Constants.ElementType.FIRE, 4, 2, results)
 
-		&"s26_cra_special_drain_the_prize":
+		&"s26_ra_special_drain_the_prize":
 			if target:
 				_single_damage(target, Constants.ElementType.SANGUINE, 5, 0, results)
 			_aoe_heal(friendly, 3, false, false, results)
 
-		&"s26_cra_special_wrath_of_rachel":
+		&"s26_ra_special_wrath_of_rachel":
 			_aoe_damage(enemies, Constants.ElementType.SANGUINE, 4, 0, results)
 
-		&"s26_cra_special_no_survivors":
+		&"s26_ra_special_no_survivors":
 			if target and target.is_alive():
 				var dmg_result: Dictionary = target.take_true_damage(5)
 				results["targets_hit"].append({"creature": target, "damage": 5, "result": dmg_result})
