@@ -424,6 +424,65 @@ as Scholars pile permanent stat buffs onto them across the match.
   `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
   `accelerated_curriculum`, `headmistress_decree`).
 
+## S26 Vampirates Named Roster
+
+S26 ships **two layers** of creature card. The original set is *archetypal* — the chair, not the person
+("Professor of Voltaics", "Corsair Initiate", "Salvager"). On top of it sits the **named roster**: the
+43 Crimson Cove characters from the Vampirates character bible, each an individual with a name, a guild
+and (where the lore exists) a mechanic drawn from their own story. Both layers coexist; the archetypes
+remain the commons that fill a deck out.
+
+**Guild-name mapping.** The lore bible and the game use different names for two guilds. The game's enum
+and folder names are authoritative and were NOT renamed:
+
+| Lore bible | Game (`GuildFaction`) | Folder / id prefix |
+|---|---|---|
+| Redfang Armada | `CRIMSON_ARMADA` | `crimson_armada` / `s26_cra_` |
+| Gilded Galleon | `GILDED_GALLEY` | `gilded_galley` / `s26_gg_` |
+
+**Conventions for the batch:**
+
+- **Ids** are `s26_<guild>_<snake_case of the display name>` — `s26_cra_blood_capt_cyd`,
+  `s26_ca_prof_khloe`, `s26_bb_slayer_jenna`. The bible's rank prefixes (**Prof.**, **Blood Capt.**,
+  **Scrap Capt.**, **Chef Capt.**) are part of the card name and the id, so the four different kinds of
+  "Captain" never collide.
+- **`subclass`** follows each guild's own existing habit, not one global rule: Crimson Armada and
+  Scraphaulers use the ROLE ("Captain", "Blacksmith", "Salvager"), Crescent Academy uses the CHAIR
+  ("Professor of Electricity"), and Painted Sirens / Gilded Galley / Motley Flotilla / Black Banner use
+  the character's own name.
+- **Species → `living_type`:** Vampire → `UNDEAD`, Human and Siren → `LIVING`. The mixed-composition
+  guilds (Scraphaulers, Motley Flotilla, Black Banner) therefore carry both, which is new for them —
+  heal, poison immunity and undead physical resistance now split within a guild deck.
+- **Rarity** is assigned from the bible's own structure: guild head or boss-tier outsider → EXOTIC
+  (`Scrap Capt. Julia`, `Jenna, The Blade`), a character with a written bio (`status: canon`) → RARE,
+  a stub with a titled specialist role → ODD, rank-and-file stub → COMMON.
+- **Stats** are slotted into each guild's measured per-rarity band rather than invented, so nothing
+  lands off its guild's power curve. Effective attack is `attack + attack_ability.damage_modifier`
+  (ATTACK stance only) — read both columns together when comparing cards.
+- **Art** follows the standard convention: `assets/card_art/s26/<id without the s26_ prefix>.png`, e.g.
+  `assets/card_art/s26/bb_slayer_jenna.png`. None of the 43 ship art yet, so they render the
+  guild-coloured fallback and warn once each at load — the same state most of the S26 set is in.
+
+**Dual affiliation is modelled with COMPANION.** The bible cross-links two characters who hold a chair
+in one guild and a berth in another; each gets its own card in its own guild, and the pair is wired
+together with the data-driven `COMPANION` keyword (class ability + `companion_partner_ids`) so playing
+both gives each +2 DMG:
+
+- `s26_ca_prof_katie` ↔ `s26_sh_scrap_capt_katie` (Poison chair ↔ salvage science vessel)
+- `s26_ca_prof_jerren` ↔ `s26_mf_flamesurfer_jerren` (Fire chair ↔ Flotilla flamesurfer)
+
+The bible's other relationships use the same mechanism: `Chef Capt. Evan` ↔ `Sea Witch Jenny` and
+`Scrap Capt. Julia` ↔ `Scrap Capt. Maddi` (partners, reciprocal), `Scrap Capt. Moose` ↔ `Prof. Khloe`
+(he recruited her, reciprocal). `Prof. Katie` → `Blood Capt. Cyd` is deliberately **one-way**: COMPANION
+is directional (only the creature carrying the keyword is buffed), and the friendship is her story hook,
+not his.
+
+**Deliberate omission — Rachel.** The bible lists *Blood Empress Rachel* as the Redfang guild head, but
+she is already in the game twice: `s26_cra_warlord_rachel` ("Warlady Rachel", EXOTIC Icon, plus the
+`s26_cra_special_wrath_of_rachel` special) and the S25 `il_empress_rachel`. No third card was created.
+Renaming the S26 card to "Blood Empress Rachel" would align it with the bible and is a one-line change,
+but it was not requested and is left open.
+
 ## Sandbox Mode
 
 Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `/sandbox` into the combat-log console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.

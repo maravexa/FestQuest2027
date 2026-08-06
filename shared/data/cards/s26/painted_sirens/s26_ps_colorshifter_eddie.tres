@@ -1,0 +1,67 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Shifting Hue"
+description = "HEX damage — the affinity she attacks with changed while you were reading this."
+keyword = &""
+damage_modifier = 3
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 8
+elemental_chance = 50
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Run of Colour"
+description = "+1 Shield to self."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 1
+element = 2
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "The Sirens' Wildcard"
+description = "Her chromaphore is dynamic: appearance and magical affinity both change at will."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 4
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ps_colorshifter_eddie"
+card_name = "Colorshifter Eddie"
+season = 1
+rarity = 2
+card_class = 0
+subclass = "Colorshifter Eddie"
+faction = 8
+living_type = 0
+hp = 8
+attack = 2
+defense = 2
+speed = 2
+keywords = Array[StringName]([])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+unlock_source = &""
+creature_tag = &"s26_ps_colorshifter_eddie"
+flavor_text = "Ask her what colour she is and she'll answer honestly. Twice. Differently."
+model_scene = ExtResource("3_superhero_model")
