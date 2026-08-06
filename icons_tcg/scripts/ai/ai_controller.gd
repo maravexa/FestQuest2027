@@ -74,6 +74,24 @@ func decide_play_phase(
 	)
 
 # ---------------------------------------------------------------------------
+# Burrow decisions
+# ---------------------------------------------------------------------------
+
+## True when a burrowed creature should come up and fight this combat phase. The match
+## manager asks this before the creature's first swing — a burrowed creature reports
+## can_attack() == false, so without an explicit surface decision it is never activated at
+## all. See AIBurrowPlanner for the risk math.
+func should_surface_from_burrow(attacker: TCGCardInstance) -> bool:
+	return AIBurrowPlanner.should_surface(
+		attacker, board_state, current_mode, personality.difficulty_tier
+	)
+
+## True when a surfaced creature should spend its remaining combat sub-turns diving back
+## under rather than swinging again (the safe attack-then-re-burrow pattern).
+func should_reburrow(attacker: TCGCardInstance) -> bool:
+	return AIBurrowPlanner.should_reburrow(attacker, board_state, current_mode)
+
+# ---------------------------------------------------------------------------
 # Combat phase decisions
 # ---------------------------------------------------------------------------
 
@@ -91,7 +109,19 @@ func decide_combat_action(
 	return {"stance": stance, "target": target}
 
 ## Chooses stance based on the active personality profile's stance rule.
+##
+## Two overrides run before the rule. A creature that surfaced from a BURROW this activation
+## must stay in ATTACK stance — sending it back to DEFENSE mid-activation would re-bury it
+## while its attack still resolves, so it would swing from underground and hand back the
+## untargetable shell for free. And an expendable creature (its row is full, a stronger card
+## is stranded in hand behind it) stops playing for survival: shields no longer matter when
+## the plan is to trade it away, so it swings in ATTACK stance for maximum damage.
 func _choose_stance(attacker: TCGCardInstance) -> Constants.Stance:
+	if AIBurrowPlanner.can_release_burrow(attacker) and attacker.stance == Constants.Stance.ATTACK:
+		return Constants.Stance.ATTACK
+	if AIBurrowPlanner.is_expendable(attacker, board_state, current_mode):
+		return Constants.Stance.ATTACK
+
 	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
 	match profile.stance_rule:
 		AIPersonalityProfile.StanceRule.DEFENSE_UNLESS_DOMINANT:
@@ -112,10 +142,17 @@ func _choose_stance(attacker: TCGCardInstance) -> Constants.Stance:
 ## Chooses target based on the active personality profile's target rule.
 ## (MOMENTUM-aware targeting is a roadmap item: every profile resolves to a
 ## rule below, so keyword-driven target overrides would slot in before this.)
+##
+## An expendable creature — one the AI has already written off to free its board slot — always
+## trades: it hunts the target it can actually kill rather than chipping the biggest threat,
+## since the swing it is taking is likely its last.
 func _choose_target(
 	attacker: TCGCardInstance,
 	targets: Array[TCGCardInstance]
 ) -> TCGCardInstance:
+	if AIBurrowPlanner.is_expendable(attacker, board_state, current_mode):
+		return _find_most_efficient_target(attacker, targets)
+
 	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
 	match profile.target_rule:
 		AIPersonalityProfile.TargetRule.LOWEST_HP:

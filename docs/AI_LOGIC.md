@@ -60,7 +60,7 @@ All AI decisions use scoring functions that combine personality weights + deck p
 
 - _score_spawn(): synergy groups influence spawn order
 - _choose_target() / _find_*_target(): element stacking, keyword interactions (target selection lives in `AIController`)
-- _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend)
+- _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend); surfaced burrowers and expendable sacrifice bodies are forced to ATTACK (see "Burrow Surfacing & Sacrifice Trades")
 - _score_gear(): protect key synergy pieces
 
 ### Off-thread play-phase planning
@@ -78,6 +78,71 @@ synchronous. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
 ### Gear vs. offensive potions
 
 `AIPlayScorer._score_gear` treats most gear as a self-buff (targets the AI's own creatures). The exception is the offensive **POISON-element potion** (Health Poison): `subclass == "potion"` + gear ability `element == POISON`. It is a DEBUFF, so `_score_offensive_potion` aims it at ENEMY creatures, skips ROTBORN/ANTIDOTE targets (immune to / blocks poison), and values it by stack count and target HP. The potion is consumed on equip via the shared `tcg_match_manager._consume_offensive_potion_if_needed` (used by both the player and AI equip paths).
+
+## Burrow Surfacing & Sacrifice Trades (AIBurrowPlanner)
+
+`icons_tcg/scripts/ai/ai_burrow_planner.gd` owns two related decisions the AI used to have no
+answer for: when a burrowed creature comes up to fight, and when the AI writes off one of its own
+creatures to free a board slot. `AIController` exposes it as `should_surface_from_burrow()` /
+`should_reburrow()`, and `TCGMatchManager._run_ai_combat` drives it.
+
+**The bug it fixes.** Every creature spawns in DEFENSE stance, and a burrowed creature answers
+`false` to `can_attack()`. The AI combat loop gated on `can_attack()`, so a burrowed creature was
+never activated at all — an AI Trashfighters Scraphopper (BURROW on its `defense_ability`) stayed
+underground for the whole match: untargetable, but never attacking and never trading, while the
+player's board grew unopposed. The loop now gates on `can_act_in_combat()` and asks the planner.
+
+**Surfacing** (`should_surface`, scored once per activation, before the first swing):
+
+| Signal | Effect |
+|---|---|
+| A swing would kill a valid target outright | +5 |
+| Enemy board is empty (free face damage) | +5 |
+| Projected board damage (ATTACK-stance attack × swings) | ×0.75 |
+| Biggest enemy hit would kill it above ground (single-swing burrowers only) | −4 |
+| Biggest enemy hit, non-lethal (single-swing burrowers only) | ×−0.5 |
+| `AIPersonalityProfile.surface_bias` | ALL_IN +4, ATTRITION +1, CONTROL 0, COUNTERSTEAL −1, DEFENSIVE −1.5 |
+| Difficulty tier 1–2 | −2 / −1 |
+
+Score ≥ 4 surfaces, ≤ −2 stays under, and **anything between is a 35% coin flip** — the deliberate
+"risk it every now and then" band that stops a burrower from being fully predictable.
+
+The retaliation term is priced only for creatures that would be **stuck** above ground. Diving back
+costs a combat sub-turn, so a multi-swing burrower hits once and re-buries itself inside the same
+combat phase — it is never exposed on the player's turn, so it ignores the risk entirely. A
+single-swing burrower has no spare sub-turn and pays the full penalty. In practice a Scraphopper
+(2 attack, 2 swings, no kill on the board) scores 3.0 + bias: ALL_IN and ATTRITION surface every
+turn, CONTROL and COUNTERSTEAL land in the coin-flip band, DEFENSIVE flips at 1.5 and surfaces
+outright whenever a kill is available. Stat
+projection accounts for the stance swap the creature hasn't made yet: `surfaced_attack` /
+`surfaced_speed` add the attack ability's modifiers (Scraphopper's Fury is +1 speed, so it swings
+twice above ground), and `surfaced_toughness` subtracts the defense ability's shield_modifier,
+since that shell is shed on the way up.
+
+**Attack, then dive** (`should_reburrow`, checked after each swing while sub-turns remain): the
+safe default is one swing, then spend the remaining sub-turn(s) going back under, so the
+untargetable shell is up again before the player's turn. Three cases keep it above ground: a swing
+that kills something outright (a dead attacker can't retaliate), an undefended player (anything
+spawned in reply lands asleep, so there is little to hide from), and sacrifice mode below. This
+check is **not** gated on having surfaced this phase — a creature left standing in ATTACK stance
+from an earlier turn dives too, otherwise its first surfacing would strand it above ground forever.
+A single-swing burrower can't both attack and re-burrow; spending a sub-turn is the cost of coming up.
+
+**Sacrifice mode** (`is_expendable`): true when the creature's row is full, a stronger creature is
+stranded in the AI's hand behind it (`best_blocked_hand_value`), and this one is worth less than
+90% of what it is blocking (`AIEvaluator.evaluate_card_value`). Board space, not spawn points, is
+the constraint — points refresh every turn, slots don't. An expendable creature stops playing for
+survival:
+
+- it surfaces unconditionally (the risk math is skipped — dying clears the slot, which is the point);
+- it never re-burrows;
+- `_choose_stance` forces ATTACK stance (shields are worthless on a body you plan to trade), and
+- `_choose_target` switches to `EFFICIENT_TRADE` targeting so it hunts a kill rather than chipping
+  the biggest threat.
+
+Stance flips made by the engine emit `TCGMatchManager.creature_stance_changed`, which repaints the
+board (BURROWED overlay, card orientation) and marks the LAN snapshot dirty. The player's own
+right-click toggle still mutates stance silently and repaints through `board_display_changed`.
 
 ## Spawn Placement Strategy
 

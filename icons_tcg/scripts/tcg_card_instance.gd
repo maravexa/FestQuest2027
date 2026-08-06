@@ -222,6 +222,13 @@ func commit_combat_turns() -> void:
 		_combat_turns_set = true
 		combat_turns_remaining = get_effective_speed()
 
+## True once the creature has committed to an action this COMBAT phase (every action path
+## calls commit_combat_turns() before resolving). Read by the AI combat loop to tell a
+## creature's first activation from a follow-up sub-turn — a surfaced BURROW creature dives
+## back under only AFTER it has landed a swing, never instead of one.
+func has_acted_this_combat() -> bool:
+	return _combat_turns_set
+
 ## Switches stance to the given value.
 ## Adjusts current_shield by the delta in effective shield so the buffer stays
 ## in sync with the new maximum (e.g. switching to DEFENSE adds the defense

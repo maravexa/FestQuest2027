@@ -60,6 +60,11 @@ enum TargetRule {
 ## Flat adjustment applied to every spawn (negative = hold resources).
 @export var spawn_flat_adjust: float = 0.0
 
+@export_group("Burrow / Surfacing")
+## Flat score adjustment applied when AIBurrowPlanner decides whether to bring a burrowed
+## creature up to fight. Positive = takes the risk more often, negative = stays underground.
+@export var surface_bias: float = 0.0
+
 @export_group("Gear Scoring")
 ## Flat adjustment for equipping gear on own creatures.
 @export var gear_flat_adjust: float = 0.0
@@ -96,6 +101,7 @@ static func _build_registry() -> void:
 	all_in.mull_hp_weight = -0.3
 	all_in.mull_icon_adjust = -3.0
 	all_in.spawn_cheap_bonus = 5.0
+	all_in.surface_bias = 4.0  # Never leaves a body underground while it could be swinging
 	all_in.gear_flat_adjust = -2.0
 	all_in.potion_dot_adjust = -1.0
 	all_in.special_flat_adjust = -1.0
@@ -113,6 +119,7 @@ static func _build_registry() -> void:
 	defensive.mull_hp_weight = 1.5
 	defensive.spawn_defense_weight = 0.5
 	defensive.spawn_flat_adjust = -2.0
+	defensive.surface_bias = -1.5  # Surfaces for a kill, otherwise stays in the shell
 	defensive.gear_flat_adjust = 3.0
 	defensive.special_flat_adjust = 1.0
 	_registry[Constants.AIPersonalityMode.DEFENSIVE] = defensive
@@ -127,6 +134,7 @@ static func _build_registry() -> void:
 	control.mull_hp_weight = 1.0 / 3.0
 	control.mull_icon_adjust = 2.0
 	control.spawn_icon_bonus = 4.0
+	control.surface_bias = 0.0  # Purely situational — the raw risk math decides
 	control.potion_dot_adjust = 2.0
 	control.special_flat_adjust = 3.0
 	_registry[Constants.AIPersonalityMode.CONTROL] = control
@@ -139,6 +147,7 @@ static func _build_registry() -> void:
 	attrition.mull_attack_weight = 1.0 / 3.0
 	attrition.mull_defense_weight = 1.0 / 3.0
 	attrition.mull_hp_weight = 1.0 / 3.0
+	attrition.surface_bias = 1.0  # Happy to trade bodies, so it comes up for one
 	attrition.potion_dot_adjust = 2.0
 	_registry[Constants.AIPersonalityMode.ATTRITION] = attrition
 
@@ -151,6 +160,7 @@ static func _build_registry() -> void:
 	countersteal.mull_defense_weight = 1.0
 	countersteal.mull_hp_weight = 1.0
 	countersteal.spawn_flat_adjust = -3.0
+	countersteal.surface_bias = -1.0  # Would rather bank the body for a counter-swing
 	countersteal.special_flat_adjust = 4.0
 	countersteal.special_swarm_bonus = 3.0
 	countersteal.special_swarm_threshold = 3

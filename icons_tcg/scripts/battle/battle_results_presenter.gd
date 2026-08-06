@@ -424,6 +424,21 @@ func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.Creat
 	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
 	_bc._combat_log.add_event("%s is now %s" % [_bc._cname(card), state_label], "normal", "state")
 
+## An engine-driven stance flip — currently the AI surfacing a BURROW creature to attack or
+## diving it back under. The board is repainted so the BURROWED overlay and the card's
+## attack/defense orientation follow the flip immediately instead of waiting for the next
+## attack result.
+func on_creature_stance_changed(card: TCGCardInstance, new_stance: Constants.Stance) -> void:
+	var name_text: String = _bc._cname(card)
+	var burrows: bool = card.has_keyword(&"BURROW")
+	var text: String = ""
+	if new_stance == Constants.Stance.ATTACK:
+		text = "%s surfaced from its burrow" % name_text if burrows else "%s switched to ATTACK stance" % name_text
+	else:
+		text = "%s burrowed back under" % name_text if burrows else "%s switched to DEFENSE stance" % name_text
+	_bc._combat_log.add_event(text, "combat", "stance")
+	_bc._refresh_all()
+
 func on_parry_resolved(defender: TCGCardInstance, attacker: TCGCardInstance, damage: int, element: Constants.ElementType) -> void:
 	_fire_delayed_tracer(defender, attacker, damage, element, 0.3)
 
