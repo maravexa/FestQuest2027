@@ -47,7 +47,7 @@ enum TargetRule {
 @export var mull_attack_weight: float = 1.0 / 3.0
 @export var mull_defense_weight: float = 1.0 / 3.0
 @export var mull_hp_weight: float = 1.0 / 3.0
-## Extra mulligan adjustment for ICON-class cards (2-turn sickness).
+## Extra mulligan adjustment for ICON-class cards (full-turn spawn cost).
 @export var mull_icon_adjust: float = 0.0
 
 @export_group("Spawn Scoring")

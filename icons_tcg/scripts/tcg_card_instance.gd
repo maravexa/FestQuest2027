@@ -157,7 +157,8 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 	inst.controller_is_player = is_player
 	inst.current_living_type = card_def.living_type
 
-	# Summoning sickness based on card class
+	# Summoning sickness based on card class. Icons and Minions both sit out a single turn
+	# (SLEEPING → AWAKE); only a sickness of 2+ uses the face-down PORTAL state.
 	var sickness: int = Constants.SUMMON_SICKNESS.get(card_def.card_class, 1)
 	inst.turns_until_active = sickness
 	if sickness >= 2:
@@ -759,9 +760,9 @@ func can_be_targeted() -> bool:
 ##    an attack/defense-ability one only applies in its stance);
 ##  - the BURROW keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability, so it
 ##    only applies in DEFENSE stance — BURROW also blocks attacking, see can_attack()); and
-##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (it spends a turn
-##    in PORTAL then a turn SLEEPING before waking), so opponents can't snipe it while it sleeps.
-##    Minions stay targetable while sleeping.
+##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (one SLEEPING
+##    turn, the same one-turn sickness a Minion serves), so opponents can't snipe it on the turn
+##    it lands. Minions stay targetable while sleeping.
 func is_untargetable() -> bool:
 	if has_active_stance_keyword(&"UNTARGETABLE"):
 		return true

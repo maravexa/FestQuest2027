@@ -1041,8 +1041,9 @@ func _ensure_fullscreen_overlay() -> void:
 
 func _rebuild_preview_instance() -> void:
 	_preview_instance = TCGCardInstance.create_from_definition(_preview_definition, true)
-	# Fix face-down bug: force AWAKE state so editor previews always show face-up.
-	# Without this, ICONs get PORTAL (sickness=2) and show the card-back overlay.
+	# Force AWAKE state so editor previews always show a face-up, un-overlaid card:
+	# a freshly created instance carries its summoning sickness (SLEEPING, or PORTAL for any
+	# card class configured with 2+ turns of sickness) and would render the "can't act" overlay.
 	_preview_instance.creature_state = Constants.CreatureState.AWAKE
 	_preview_instance.turns_until_active = 0
 

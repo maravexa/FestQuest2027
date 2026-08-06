@@ -46,7 +46,7 @@ static func _score_card_for_mulligan(card: TCGCardInstance, mode: Constants.AIPe
 	# Card class awareness
 	match card.definition.card_class:
 		Constants.CardClass.ICON:
-			# Icons have 2-turn sickness — aggressive modes penalize, control rewards
+			# Icons cost a full turn of spawn points — aggressive modes penalize, control rewards
 			base += profile.mull_icon_adjust
 		Constants.CardClass.GEAR:
 			# Gear needs creatures first — less useful in opening
