@@ -127,6 +127,9 @@ const RESIST_MULT_HIGH_HEAT: float = 0.5
 const RESIST_MULT_UNDEAD_PHYSICAL: float = 0.5
 ## ANTIDOTE — fraction of Fire/Poison/Frost damage that lands.
 const RESIST_MULT_ANTIDOTE: float = 0.5
+## COLORSHIFT — fraction of damage that lands from the LAST element that struck this creature
+## (50% resist). Strong vs mono-element boards; countered by alternating attack elements.
+const RESIST_MULT_COLORSHIFT: float = 0.5
 ## SPLASH — fraction of the primary hit dealt/healed to each adjacent target (floored).
 const SPLASH_FRACTION: float = 0.5
 ## SPLASH — chance to apply 1 element stack to each adjacent target.
@@ -266,6 +269,28 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"HASTE", "group": &"REDFANG_ARMADA"},
 	# S26 — Crescent Academy
 	{"id": &"RESEARCH", "group": &"CRESCENT_ACADEMY"},
+	# TENURE — a Professor's class ability. Broadcasts the Professor's ACTIVE-STANCE ability's stat
+	# modifiers + keyword to every friendly creature as an aura (AuraCalculator); the stat portion
+	# doubles once the Professor has held the board TENURE_DOUBLE_TURNS (10) turns. Engine-implemented.
+	{"id": &"TENURE", "group": &"CRESCENT_ACADEMY"},
+	# STUDY — a Scholar's defense ability. While the Scholar is in DEFENSE stance (studying), it
+	# DOUBLES that Scholar's RESEARCH contribution to friendly Professor TENURE auras (AuraCalculator).
+	{"id": &"STUDY", "group": &"CRESCENT_ACADEMY"},
+	# MAGNUM_OPUS — Headmistress Mara's class ability. Like RESEARCH it amplifies friendly Professor
+	# TENURE auras, but by +10% PER TURN on the board (stacking with turns_on_board). It also marks
+	# Mara as a keyword broadcaster: her active-stance ability keyword is granted to allies
+	# (AuraCalculator.get_aura_keywords) — MOMENTUM in ATTACK, TWILIGHT_WARD in DEFENSE.
+	{"id": &"MAGNUM_OPUS", "group": &"CRESCENT_ACADEMY"},
+	# TWILIGHT_WARD — granted to friendly Undead by Mara's Twilight Elixir defense ability. An Undead
+	# with it takes NO damage from healing effects (it still cannot be healed). Read in the heal-vs-
+	# undead branch of TCGMatchManager (live + preview).
+	{"id": &"TWILIGHT_WARD", "group": &"CRESCENT_ACADEMY"},
+	# S26 — Painted Sirens: COLORSHIFT (class ability) grants 50% resistance to the last element
+	# that struck this creature; LURE (defense ability) copies the target's active-stance element
+	# onto BOTH of this creature's stance elements on a successful hit. Both are engine-implemented
+	# (TCGCardInstance + DamagePipeline + TCGMatchManager._resolve_attack).
+	{"id": &"COLORSHIFT", "group": &"PAINTED_SIRENS"},
+	{"id": &"LURE", "group": &"PAINTED_SIRENS"},
 	# S26 — Painted Sirens (NOTE_A..NOTE_I + CHARM), Motley Flotilla (VANISH, PERFORMER, STAGEHAND),
 	# ScrapHaulers (SALVAGE, RETROFIT, ELEMENTAL_SCRAPPER), Gilded Galley (DEVOUR) and Black Banner
 	# (STEAL_GEAR, STEAL_STATS, STEAL_ABILITY) were keyword stubs for unfinished S26-guild mechanics.

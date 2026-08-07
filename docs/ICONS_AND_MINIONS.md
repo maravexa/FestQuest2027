@@ -413,13 +413,80 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 - RALLY: front-row minions +1 damage
 - COMPANION: specific pairs +2 damage
 - FORMATION: +1 shield per adjacent creature (max +2)
+- **TENURE** (Crescent Academy Professors' class ability): a stance-aware, field-wide broadcast. A
+  tenured Professor projects its **active-stance ability's** stat modifiers (`damage`/`shield`/`speed`)
+  AND that ability's keyword onto **every** friendly creature — attack modifiers while the Prof is in
+  ATTACK stance, shield while in DEFENSE. The **stat** half doubles once the Prof has held the board
+  `AuraCalculator.TENURE_DOUBLE_TURNS` (10) turns (`turns_on_board`). The **keyword** half is the one
+  case where the aura system grants a *keyword* to allies, not just stats:
+  `AuraCalculator.get_aura_keywords()` returns them, cached as `_cached_aura_keywords`. `has_keyword()`
+  reports intrinsic **or** granted keywords (so combat honours the grant) while `has_intrinsic_keyword()`
+  reports only the card's own — **AuraCalculator scans allies with the intrinsic form**, so a granted
+  keyword can never feed another aura (no recursion). Granted keywords also "always fire" through
+  `has_active_stance_keyword()`, so broadcast per-turn effects (REGENERATE/MENDING) reach the field.
+  Each Professor's *unique* element + attribute/keyword identity lives on their stance abilities (the
+  payload TENURE broadcasts).
 
-## RESEARCH (Tutelage) — Crescent Academy
+## RESEARCH / STUDY (Crescent Academy) — Scholars amplify Professor auras
 
-The S26 **Crescent Academy** runs on **Tutelage**: Scholars (Minions) spend their combat action
-"attacking" a FRIENDLY creature to permanently empower it instead of attacking an enemy. The Icons
-(Professors / Deans / Headmistress Mara) start deliberately weak and snowball into overpowered threats
-as Scholars pile permanent stat buffs onto them across the match.
+The S26 **Crescent Academy** engine pairs **Professors** (Icons, the TENURE broadcasters — see Aura
+System) with **Scholars** (Minions, the amplifiers). Each Scholar's three slots:
+- **Class ability `Research` (`RESEARCH`)** — a passive that boosts friendly Professors' TENURE aura
+  stats by **+25%** each. Computed in `AuraCalculator._research_multiplier` and applied multiplicatively
+  in the TENURE branch of `get_aura_bonuses` (stacks with the Professor's own 10-turn ×2).
+- **Defense ability `Study` (`STUDY`)** — while the Scholar holds **DEFENSE** stance (studying), it
+  **doubles** that Scholar's own RESEARCH share to **+50%**. So two studying Scholars = +100% (a ×2
+  aura on every Professor). `_research_multiplier` checks `stance == DEFENSE and has STUDY`.
+- **Attack ability** — a weak (dmg 1) elemental strike mapped to an existing Icons TCG move matching
+  the Scholar's element (e.g. Fire → *Fired Ceramic Shot*, Hex → *Compound Interest*). Chip damage when
+  a Scholar has nothing better to do; the real value is the passive RESEARCH aura.
+
+Both `RESEARCH` and `STUDY` use intrinsic keyword checks inside AuraCalculator, so they never interact
+with TENURE keyword-granting.
+
+**Professor identities (Phase 2, DONE).** Each of the 8 Professors has a unique **element** (their
+attack ability) plus a **base attribute** carried on their **defense ability** — the payload TENURE
+broadcasts while they hold their default DEFENSE stance (a Prof flipped to ATTACK broadcasts its attack
+damage instead). Attributes are `+1` at source because `_research_multiplier` × the 10-turn ×2 scale
+them up fast:
+
+| Prof | Element | Broadcast attribute |
+|---|---|---|
+| Jerren | FIRE | +1 DMG |
+| Julie | MAGIC | +1 DMG |
+| Kat | SHRED | +1 Shield |
+| Katie | POISON | POISON_BLADES (keyword) |
+| Ketsia | HEAL | REGENERATE (keyword — field mends 1/turn) |
+| Khloe | STORM | +1 Speed |
+| Mik | FROST | +1 Shield |
+| Zia | HEX | +1 DMG |
+
+Stat attributes (DMG/Shield/Speed) ride the TENURE stat channel; keyword attributes (POISON_BLADES,
+REGENERATE) ride the keyword-grant channel. HEAL's "health" attribute is delivered as REGENERATE
+because the aura has no max-HP channel.
+
+**Headmistress Mara** is the capstone. Her three slots:
+- **Class ability `Magnum Opus` (`MAGNUM_OPUS`)** — like RESEARCH it feeds `_research_multiplier`, but
+  by **+10% per turn** she has held the board (`turns_on_board`, stacking — turn 10 ≈ +100%). It also
+  marks her as a keyword **broadcaster** (same `get_aura_keywords` path as TENURE): her active-stance
+  ability keyword is granted to all friendly creatures.
+- **Attack ability `Sunwalker's Blend` (`HIGH_HEAT`)** — so in ATTACK stance she grants a **50% FIRE
+  resistance aura** (HIGH_HEAT halves FIRE damage). HIGH_HEAT is `has_keyword`-driven, so the grant
+  works through `_cached_aura_keywords`.
+- **Defense ability `Twilight Elixir` (`TWILIGHT_WARD`)** — so in DEFENSE stance she grants
+  TWILIGHT_WARD, which makes friendly **Undead immune to healing damage** (they take 0 from a
+  heal-element hit instead of 150%, and still can't be healed). Read at the heal-vs-undead branch of
+  `TCGMatchManager._resolve_attack` (live) and its preview mirror. Granted broadly; inert on non-Undead.
+
+Mara flips stance to choose which aura she projects (offense MOMENTUM vs defensive Undead ward), since
+only the active-stance ability keyword broadcasts.
+
+### Legacy Tutelage path (retained in code, unused by shipped cards)
+
+An earlier design put `RESEARCH` on a Scholar's **`attack_ability`**: the Scholar "attacked" a friendly
+Icon to permanently empower it (attack-to-buff). Shipped Scholars no longer carry RESEARCH on a stance
+ability, so this path is dormant — but the code remains and any future card putting RESEARCH on an
+attack/defense ability re-activates it (the interception keys on `get_active_ability().keyword`):
 
 - **Keyword:** `RESEARCH`, carried on a Scholar's `attack_ability`. The grant is read from that
   ability's modifier fields — `damage_modifier` → +ATK, `shield_modifier` → +SHD (defense),

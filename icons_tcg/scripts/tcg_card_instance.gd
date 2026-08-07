@@ -49,6 +49,22 @@ var slain_counted: bool = false
 var element_stacks: Dictionary = {}
 
 # ---------------------------------------------------------------------------
+# Painted Sirens colour mechanics (COLORSHIFT / LURE)
+# ---------------------------------------------------------------------------
+
+## COLORSHIFT (class ability): the last element that landed an attack on this creature, or -1 when
+## none yet. DamagePipeline.defense_modifiers reads it to grant 50% resistance to a repeated
+## element; TCGMatchManager records it on the commit path ONLY (never the side-effect-free preview),
+## so the first hit of a new element lands full and only repeats are resisted. Plain int (a
+## Constants.ElementType value) so -1 can mark "unset".
+var colorshift_last_hit_element: int = -1
+
+## LURE (defense ability): an element stolen from a target that overrides BOTH stance elements
+## (attack and defense) until the next LURE hit overwrites it. -1 = no steal active. Read at the top
+## of get_element_for_stance so the stolen affinity survives stance flips and gear swaps.
+var lure_element_override: int = -1
+
+# ---------------------------------------------------------------------------
 # Gear slots — each holds a TCGCardInstance (gear card) or null
 # ---------------------------------------------------------------------------
 
@@ -112,6 +128,10 @@ var bonus_shield: int = 0
 
 ## Cached aura stat bonuses from friendly sources. Updated by update_aura_bonuses().
 var _cached_aura_bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
+## Keywords granted to this creature by friendly TENURE auras (Crescent Academy Professors).
+## Recomputed every aura refresh; reported by has_keyword() but NOT has_intrinsic_keyword(), so a
+## granted keyword can drive combat yet never feeds another aura (no recursion).
+var _cached_aura_keywords: Array[StringName] = []
 
 ## True if at least one other friendly creature exists. Used by BODY_DOUBLE.
 var _has_friendly_allies: bool = false
@@ -345,6 +365,10 @@ func get_ability_for_stance(p_stance: Constants.Stance) -> CardAbility:
 ## healer / a fire attacker right now?" must go through here so a gear swap or a stance flip is
 ## reflected immediately rather than reading the printed card.
 func get_element_for_stance(p_stance: Constants.Stance) -> Constants.ElementType:
+	# LURE: a stolen element overrides everything in BOTH stances — the siren's whole affinity
+	# becomes what it last copied off a target. Highest precedence, above weapon and ability.
+	if lure_element_override >= 0:
+		return lure_element_override as Constants.ElementType
 	if p_stance == Constants.Stance.ATTACK and equipped_weapon != null:
 		var weapon_def: CardDefinition = equipped_weapon.definition
 		if weapon_def != null:
@@ -816,12 +840,20 @@ func transmutes_poison() -> bool:
 func is_immune_to_poison() -> bool:
 	return is_undead() and not has_keyword(&"ROTBORN")
 
-## Returns true if the card's definition has the given keyword.
+## True if the card has this keyword intrinsically (definition / abilities / gear) OR is being
+## granted it right now by a friendly TENURE aura. Combat and per-turn logic use this so an
+## aura-granted keyword actually takes effect. AuraCalculator MUST use has_intrinsic_keyword()
+## instead, so a granted keyword can never feed another aura (no recursion / runaway stacking).
+func has_keyword(keyword: StringName) -> bool:
+	if has_intrinsic_keyword(keyword):
+		return true
+	return keyword in _cached_aura_keywords
+
 ## Checks the top-level keywords array AND each ability's keyword field,
 ## since migration stored keywords on abilities rather than the flat array.
 ## Also scans equipped gear so amulets/armor can grant keywords (e.g. ROTBORN,
-## FIRE_IMMUNE) to the wearer.
-func has_keyword(keyword: StringName) -> bool:
+## FIRE_IMMUNE) to the wearer. Excludes TENURE-granted keywords by design (see has_keyword).
+func has_intrinsic_keyword(keyword: StringName) -> bool:
 	var kw_str: String = str(keyword)
 	for kw: StringName in definition.keywords:
 		if str(kw) == kw_str:
@@ -853,6 +885,8 @@ func has_keyword(keyword: StringName) -> bool:
 ## Keywords on attack_ability fire only in ATTACK stance.
 ## Keywords on defense_ability fire only in DEFENSE stance.
 ## Keywords on the top-level array or class_ability always fire (not stance-gated).
+## A TENURE-granted keyword (from a friendly Professor's aura) also always fires here, like a
+## top-level keyword, so broadcast per-turn keywords (REGENERATE / MENDING) reach the whole field.
 ## Use has_keyword() for combat checks that must see all abilities regardless of stance.
 func has_active_stance_keyword(keyword: StringName) -> bool:
 	var kw_str: String = str(keyword)
@@ -860,6 +894,8 @@ func has_active_stance_keyword(keyword: StringName) -> bool:
 		if str(kw) == kw_str:
 			return true
 	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
+		return true
+	if keyword in _cached_aura_keywords:
 		return true
 	if stance == Constants.Stance.ATTACK:
 		if definition.attack_ability and str(definition.attack_ability.keyword) == kw_str:
@@ -873,6 +909,7 @@ func has_active_stance_keyword(keyword: StringName) -> bool:
 ## Call this every time board state changes (creature spawned, killed, or moved).
 func update_aura_bonuses(board_state: TCGBoardState, is_player: bool) -> void:
 	_cached_aura_bonuses = AuraCalculator.get_aura_bonuses(self, board_state, is_player)
+	_cached_aura_keywords = AuraCalculator.get_aura_keywords(self, board_state, is_player)
 
 ## Updates board awareness flags (e.g., whether other friendly creatures exist).
 ## Call this every time board state changes, alongside update_aura_bonuses().

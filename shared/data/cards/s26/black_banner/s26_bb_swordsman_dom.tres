@@ -1,0 +1,43 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Back Slash"
+speed_modifier = 1
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Bounty Hunter"
+description = "+1 DMG to Icons"
+keyword = &"BOUNTY_HUNTER"
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Parry"
+description = "Counter Melee Attacks"
+keyword = &"PARRY"
+shield_modifier = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_bb_swordsman_dom"
+card_name = "Swordsman Dom"
+season = 1
+rarity = 3
+card_class = 0
+subclass = "Merc"
+faction = 12
+hp = 6
+attack = 3
+defense = 3
+keywords = Array[StringName]([&"PARRY", &"BOUNTY_HUNTER"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_bb_swordsman_dom"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "The Infamous Swordsman of the Seven Seas"

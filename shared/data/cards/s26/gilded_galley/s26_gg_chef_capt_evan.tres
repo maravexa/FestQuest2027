@@ -1,68 +1,47 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "The Finest Loaf"
 description = "HEAL a friendly creature. CHEF_MASTERY doubles the amount."
-keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Chef Mastery"
+description = "Healing effects are doubled"
+keyword = &"CHEF_MASTERY"
+element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Oven Guard"
 description = "+2 Shield to self."
-keyword = &""
-damage_modifier = 0
 shield_modifier = 2
-speed_modifier = 0
-attack_type = 0
 element = 0
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Unmatched at Bread"
-description = "CHEF_MASTERY: doubles every heal this creature gives. COMPANION: +2 DMG beside Sea Witch Jenny."
-keyword = &"COMPANION"
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_gg_chef_capt_evan"
 card_name = "Chef Capt. Evan"
 season = 1
-rarity = 2
+rarity = 3
 card_class = 0
-subclass = "Chef Capt. Evan"
+subclass = "Chef"
 faction = 11
-living_type = 0
 hp = 9
 attack = 2
 defense = 3
-speed = 1
-keywords = Array[StringName]([&"CHEF_MASTERY", &"COMPANION"])
-companion_partner_ids = Array[StringName]([&"s26_bb_sea_witch_jenny"])
+keywords = Array[StringName]([&"CHEF_MASTERY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_gg_chef_capt_evan"
-flavor_text = "Broad repertoire. Unbeatable bread. The seven seas have voted."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "Broad repertoire. Unbeatable bread. The seven seas have voted."

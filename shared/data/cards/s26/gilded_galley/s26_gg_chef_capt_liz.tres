@@ -1,67 +1,47 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Long Braise"
 description = "HEAL a friendly creature — slowly, thoroughly."
-keyword = &""
 damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
 attack_type = 1
 element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Chef Mastery"
+description = "Healing effects are doubled"
+keyword = &"CHEF_MASTERY"
+element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Stockpot Guard"
 description = "+2 Shield to self."
-keyword = &""
-damage_modifier = 0
 shield_modifier = 2
-speed_modifier = 0
-attack_type = 0
 element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Nothing Leaves Underdone"
-description = "REGENERATE: heals 2 HP at the start of every turn."
-keyword = &"REGENERATE"
-damage_modifier = 2
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 6
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_gg_chef_capt_liz"
 card_name = "Chef Capt. Liz"
 season = 1
-rarity = 1
+rarity = 2
 card_class = 0
-subclass = "Chef Capt. Liz"
+subclass = "Chef"
 faction = 11
-living_type = 0
 hp = 7
 attack = 2
 defense = 2
-speed = 1
-keywords = Array[StringName]([&"REGENERATE"])
+keywords = Array[StringName]([&"CHEF_MASTERY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-unlock_source = &""
 creature_tag = &"s26_gg_chef_capt_liz"
-flavor_text = "Chef of the Gilded Galleon. Her galley runs on patience and salt."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "Chef of the Gilded Galleon. Her galley runs on patience and salt."

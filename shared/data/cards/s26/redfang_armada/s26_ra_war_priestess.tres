@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -30,6 +30,12 @@ element = 5
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Rally Cry"
+description = "INSPIRE: all friendly creatures gain +1 Shield while this is on the board."
+keyword = &"INSPIRE"
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_ra_war_priestess"
@@ -44,9 +50,10 @@ hp = 3
 attack = 3
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"LIFESTEAL"])
+keywords = Array[StringName]([&"LIFESTEAL", &"INSPIRE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
 creature_tag = &"s26_ra_war_priestess"
 flavor_text = "She offers no mercy and no medicine — only the red rite."
 model_scene = ExtResource("3_superhero_model")

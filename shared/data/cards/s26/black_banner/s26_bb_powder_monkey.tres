@@ -32,17 +32,10 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
+ability_name = "Slip Away"
+description = "DODGE: 15% chance to dodge an incoming attack."
+keyword = &"DODGE"
+keyword_value = 15
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_bb_powder_monkey"
@@ -50,14 +43,14 @@ card_name = "Powder Monkey"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Powder Monkey"
+subclass = "Cutpurse"
 faction = 12
 living_type = 0
 hp = 3
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"SPLASH"])
+keywords = Array[StringName]([&"SPLASH", &"DODGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

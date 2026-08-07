@@ -19,30 +19,18 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Shell Guard"
-description = "+1 Shield to self."
-keyword = &""
-damage_modifier = 0
+ability_name = "Salt Scale"
+description = "RESIST: takes 50% reduced MAGIC damage. +1 Shield in DEF."
+keyword = &"RESIST"
 shield_modifier = 1
-speed_modifier = 0
-attack_type = 1
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
+element = 4
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = ""
-keyword = &""
-damage_modifier = 0
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
-
+ability_name = "Blood in the Water"
+description = "HASTE: can attack the same turn it is spawned."
+keyword = &"HASTE"
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_ps_coralline_striker"
@@ -50,14 +38,14 @@ card_name = "Coralline Striker"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Coralline Striker"
+subclass = "Tidecaller"
 faction = 8
 living_type = 0
 hp = 2
 attack = 2
 defense = 1
 speed = 2
-keywords = Array[StringName]([])
+keywords = Array[StringName]([&"HASTE", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
