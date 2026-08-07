@@ -32,9 +32,9 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Nothing Is Waste"
-description = "REUSE: attack either graveyard to return a GEAR or SPECIAL card to hand. LOOT: steal a kill's gear. COMPANION: +2 DMG beside Scrap Capt. Maddi."
-keyword = &"COMPANION"
+ability_name = "Salvage"
+description = "REUSE: attack either graveyard to return a GEAR or SPECIAL card to hand. LOOT: steal a kill's gear."
+keyword = &"REUSE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -57,8 +57,7 @@ hp = 8
 attack = 2
 defense = 3
 speed = 1
-keywords = Array[StringName]([&"REUSE", &"LOOT", &"COMPANION"])
-companion_partner_ids = Array[StringName]([&"s26_sh_scrap_capt_maddi"])
+keywords = Array[StringName]([&"REUSE", &"LOOT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

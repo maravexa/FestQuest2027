@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -25,6 +25,12 @@ attack_type = 0
 element = 5
 dodge_chance = 0.25
 
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Hide in Plain Sight"
+description = "BODY_DOUBLE: cannot be targeted while you control another creature."
+keyword = &"BODY_DOUBLE"
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_mf_fog_machinist"
@@ -32,17 +38,17 @@ card_name = "Fog Machinist"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Fog Machinist"
+subclass = "Contortionist"
 faction = 9
 living_type = 0
 hp = 3
 attack = 2
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"DODGE"])
+keywords = Array[StringName]([&"DODGE", &"BODY_DOUBLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = null
+class_ability = SubResource("CardAbility_3")
 unlock_source = &""
 creature_tag = &"s26_mf_fog_machinist"
 flavor_text = "The fog is never accidental."

@@ -1482,9 +1482,9 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
 		return _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
 
-	# Step 8c: HEAL vs undead deals 150% true damage
+	# Step 8c: HEAL vs undead deals 150% true damage — unless TWILIGHT_WARD makes the Undead immune.
 	if element == Constants.ElementType.HEAL and target.is_undead():
-		raw = DamagePipeline.heal_vs_undead_damage(attacker, raw)
+		raw = 0 if target.has_keyword(&"TWILIGHT_WARD") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
 
 	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
@@ -1639,11 +1639,17 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	# Step 8c: HEAL vs undead — 150% damage (heal reverses against undead).
 	# CHEF_MASTERY doubles the base before the 150% multiplier.
+	# TWILIGHT_WARD (Headmistress Mara's Twilight Elixir aura) makes a friendly Undead IMMUNE to that
+	# healing damage — it takes nothing (it still cannot be healed either).
 	if attack_element == Constants.ElementType.HEAL and target.is_undead():
-		if attacker.has_keyword(&"CHEF_MASTERY"):
-			keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
-		effective_damage = DamagePipeline.heal_vs_undead_damage(attacker, effective_damage)
-		keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
+		if target.has_keyword(&"TWILIGHT_WARD"):
+			effective_damage = 0
+			keyword_events.append({"keyword": "TWILIGHT_WARD", "text": "TWILIGHT_WARD: %s is immune to healing damage!" % target.definition.card_name})
+		else:
+			if attacker.has_keyword(&"CHEF_MASTERY"):
+				keyword_events.append({"keyword": "CHEF_MASTERY", "text": "CHEF_MASTERY: %s doubles heal/damage amount!" % attacker.definition.card_name})
+			effective_damage = DamagePipeline.heal_vs_undead_damage(attacker, effective_damage)
+			keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
 	# Steps 6 + 8 + 8d-8f: target-side resistance chain (HIGH_HEAT, undead
 	# physical, RESIST, RESIST_ALL, RESIST_MELEE, ANTIDOTE, resist buff) —
@@ -1654,6 +1660,26 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	)
 	resisted_total += int(defense["resisted"])
 	effective_damage = int(defense["damage"])
+
+	# COLORSHIFT: record this hit's element so a REPEAT of it is resisted next time. Recorded on the
+	# commit path only (defense_modifiers already read the prior value above), never in the side-
+	# effect-free preview. Records regardless of final damage — an element still "struck" this creature.
+	if target.has_keyword(&"COLORSHIFT"):
+		target.colorshift_last_hit_element = int(attack_element)
+
+	# LURE: when this creature attacks in DEFENSE stance with the LURE defense ability, copy the
+	# target's active-stance element so BOTH of this creature's stance elements become it (steal-to-
+	# mix). Fires on any non-dodged hit (the DODGE early-return is above), independent of damage dealt.
+	if attacker.stance == Constants.Stance.DEFENSE \
+			and attacker.definition.defense_ability != null \
+			and attacker.definition.defense_ability.keyword == &"LURE":
+		var stolen_element: Constants.ElementType = target.get_active_element()
+		attacker.lure_element_override = int(stolen_element)
+		keyword_events.append({"keyword": "LURE", "text": "LURE: %s copies %s's %s affinity!" % [
+			attacker.definition.card_name,
+			target.definition.card_name,
+			Constants.ElementType.keys()[stolen_element],
+		]})
 
 	# Step 9: Apply damage (shields first, then HP)
 	var damage_result: Dictionary = target.take_damage(effective_damage)
