@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://3rwscjg7bibg"
-path="res://.godot/imported/ra_silver_edge_blade.png-9dc725f518dcc8444f66f887d6cf6a94.ctex"
+path="res://.godot/imported/ra_silver_edge_blade.png-efabbb6bf7a159e5cc4efdaac9dd105e.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/beach/ra_silver_edge_blade.png"
-dest_files=["res://.godot/imported/ra_silver_edge_blade.png-9dc725f518dcc8444f66f887d6cf6a94.ctex"]
+dest_files=["res://.godot/imported/ra_silver_edge_blade.png-efabbb6bf7a159e5cc4efdaac9dd105e.ctex"]
 
 [params]
 

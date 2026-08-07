@@ -1,4 +1,4 @@
-[gd_scene load_steps=4 format=3 uid="uid://dmapinfinite27a"]
+[gd_scene format=3 uid="uid://d1qmcxm3wr3v1"]
 
 [ext_resource type="Script" path="res://ff27/scripts/map_infinite.gd" id="1_map"]
 [ext_resource type="Script" path="res://ff27/scripts/chunk_terrain.gd" id="2_terrain"]

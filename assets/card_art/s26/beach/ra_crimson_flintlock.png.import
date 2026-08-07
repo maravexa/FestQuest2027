@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://xl6nqovxnjms"
-path="res://.godot/imported/ra_crimson_flintlock.png-56354d5b76ad4e2fc50cfb81e5c91184.ctex"
+path="res://.godot/imported/ra_crimson_flintlock.png-48dcc31f17cea8a135722bc83b04db62.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/beach/ra_crimson_flintlock.png"
-dest_files=["res://.godot/imported/ra_crimson_flintlock.png-56354d5b76ad4e2fc50cfb81e5c91184.ctex"]
+dest_files=["res://.godot/imported/ra_crimson_flintlock.png-48dcc31f17cea8a135722bc83b04db62.ctex"]
 
 [params]
 

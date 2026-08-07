@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://intk33vrortk"
-path="res://.godot/imported/ra_silver_edge_blade.png-ecbd7c0b9ae989aca83bb642d9f60e27.ctex"
+path="res://.godot/imported/ra_silver_edge_blade.png-cb698dd0a3e7501f19c4ee2323049616.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/halloween/ra_silver_edge_blade.png"
-dest_files=["res://.godot/imported/ra_silver_edge_blade.png-ecbd7c0b9ae989aca83bb642d9f60e27.ctex"]
+dest_files=["res://.godot/imported/ra_silver_edge_blade.png-cb698dd0a3e7501f19c4ee2323049616.ctex"]
 
 [params]
 

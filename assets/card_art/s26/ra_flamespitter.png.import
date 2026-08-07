@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://b28davetet5pj"
-path="res://.godot/imported/ra_flamespitter.png-5425164f70d8fbe7d9d72387d1b621dd.ctex"
+path="res://.godot/imported/ra_flamespitter.png-c33bf3a6db6f510b92430dd84300e2d5.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/ra_flamespitter.png"
-dest_files=["res://.godot/imported/ra_flamespitter.png-5425164f70d8fbe7d9d72387d1b621dd.ctex"]
+dest_files=["res://.godot/imported/ra_flamespitter.png-c33bf3a6db6f510b92430dd84300e2d5.ctex"]
 
 [params]
 

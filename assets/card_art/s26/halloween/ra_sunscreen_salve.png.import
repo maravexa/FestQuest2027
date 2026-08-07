@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://1we85fhluuok"
-path="res://.godot/imported/ra_sunscreen_salve.png-50b47cc615dee72b5f74c9000fec70ac.ctex"
+path="res://.godot/imported/ra_sunscreen_salve.png-02b429823b1514490a5c19c2335033c7.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/halloween/ra_sunscreen_salve.png"
-dest_files=["res://.godot/imported/ra_sunscreen_salve.png-50b47cc615dee72b5f74c9000fec70ac.ctex"]
+dest_files=["res://.godot/imported/ra_sunscreen_salve.png-02b429823b1514490a5c19c2335033c7.ctex"]
 
 [params]
 

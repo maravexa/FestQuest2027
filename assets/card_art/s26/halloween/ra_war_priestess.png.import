@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cke1a46blgxqr"
-path="res://.godot/imported/ra_war_priestess.png-2c06b40677565e8b11a68508d2e6b963.ctex"
+path="res://.godot/imported/ra_war_priestess.png-66f6d37d34b355fc901e1a34904dbb1a.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/halloween/ra_war_priestess.png"
-dest_files=["res://.godot/imported/ra_war_priestess.png-2c06b40677565e8b11a68508d2e6b963.ctex"]
+dest_files=["res://.godot/imported/ra_war_priestess.png-66f6d37d34b355fc901e1a34904dbb1a.ctex"]
 
 [params]
 

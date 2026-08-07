@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bbfnexy4vm68b"
-path="res://.godot/imported/ra_warlords_standard.png-942600a9a65291ca7cf8e3f1c9af3396.ctex"
+path="res://.godot/imported/ra_warlords_standard.png-706dd3167e10cf68bbde2ca6156fe52a.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/ra_warlords_standard.png"
-dest_files=["res://.godot/imported/ra_warlords_standard.png-942600a9a65291ca7cf8e3f1c9af3396.ctex"]
+dest_files=["res://.godot/imported/ra_warlords_standard.png-706dd3167e10cf68bbde2ca6156fe52a.ctex"]
 
 [params]
 

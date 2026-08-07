@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dycqy5w6b8xld"
-path="res://.godot/imported/ra_boarding_hook.png-8ea63e85017e632c80c7f638b3ab69fc.ctex"
+path="res://.godot/imported/ra_boarding_hook.png-731922c0aeb4d1c68c116f2e97200fd7.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/ra_boarding_hook.png"
-dest_files=["res://.godot/imported/ra_boarding_hook.png-8ea63e85017e632c80c7f638b3ab69fc.ctex"]
+dest_files=["res://.godot/imported/ra_boarding_hook.png-731922c0aeb4d1c68c116f2e97200fd7.ctex"]
 
 [params]
 

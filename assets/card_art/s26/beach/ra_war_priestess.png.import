@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://oclruw0kemy7"
-path="res://.godot/imported/ra_war_priestess.png-1002180608b9807ad463ca4c15ba6a1b.ctex"
+path="res://.godot/imported/ra_war_priestess.png-f91ac0e9db16ef7d19067ccfdc24d974.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/beach/ra_war_priestess.png"
-dest_files=["res://.godot/imported/ra_war_priestess.png-1002180608b9807ad463ca4c15ba6a1b.ctex"]
+dest_files=["res://.godot/imported/ra_war_priestess.png-f91ac0e9db16ef7d19067ccfdc24d974.ctex"]
 
 [params]
 

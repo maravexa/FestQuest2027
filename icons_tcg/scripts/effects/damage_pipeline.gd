@@ -147,6 +147,20 @@ static func defense_modifiers(
 		resisted_total += dmg - antidote_reduced
 		dmg = antidote_reduced
 
+	# COLORSHIFT (Painted Sirens) — 50% resistance to the LAST element that struck this creature.
+	# Reads the instance's recorded colorshift_last_hit_element (the commit path records it AFTER
+	# this runs, so the first hit of a new element lands full and only repeats are resisted). Read-
+	# only here, so the side-effect-free preview path shows the same reduction it will take.
+	if target.has_keyword(&"COLORSHIFT") and target.colorshift_last_hit_element == int(attack_element) and dmg > 0:
+		var cs_reduced: int = int(dmg * Constants.RESIST_MULT_COLORSHIFT)
+		events.append({"keyword": "COLORSHIFT", "text": "COLORSHIFT: %s resists repeated %s damage (%d → %d)!" % [
+			target.definition.card_name,
+			Constants.ElementType.keys()[attack_element],
+			dmg, cs_reduced,
+		]})
+		resisted_total += dmg - cs_reduced
+		dmg = cs_reduced
+
 	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
 	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and dmg > 0:
 		var resist_reduced: int = int(dmg * (1.0 - target.damage_resist_buff_pct))

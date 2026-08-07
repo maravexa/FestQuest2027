@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cgfbwhpente5c"
-path="res://.godot/imported/ra_boarding_lancer.png-5972557c35a75e870cd693322206796f.ctex"
+path="res://.godot/imported/ra_boarding_lancer.png-319c125277c35272af90c9fda317512c.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/beach/ra_boarding_lancer.png"
-dest_files=["res://.godot/imported/ra_boarding_lancer.png-5972557c35a75e870cd693322206796f.ctex"]
+dest_files=["res://.godot/imported/ra_boarding_lancer.png-319c125277c35272af90c9fda317512c.ctex"]
 
 [params]
 

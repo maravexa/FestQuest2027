@@ -3,7 +3,7 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://bdjelq6vkhpnm"
-path="res://.godot/imported/ra_iron_cutlass.png-269587e768eac0b0dc6a0bc2c38baa81.ctex"
+path="res://.godot/imported/ra_iron_cutlass.png-4fa61f89efc93e5316f39626ddf7490f.ctex"
 metadata={
 "vram_texture": false
 }
@@ -11,7 +11,7 @@ metadata={
 [deps]
 
 source_file="res://assets/card_art/s26/halloween/ra_iron_cutlass.png"
-dest_files=["res://.godot/imported/ra_iron_cutlass.png-269587e768eac0b0dc6a0bc2c38baa81.ctex"]
+dest_files=["res://.godot/imported/ra_iron_cutlass.png-4fa61f89efc93e5316f39626ddf7490f.ctex"]
 
 [params]
 
