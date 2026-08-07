@@ -628,10 +628,15 @@ sits on the **class** ability rather than the defense ability deliberately: `has
 Their own attacks are MELEE (`attack_type` 0) — unlike the RANGED Tidecallers and Painters — which is
 what puts them in contact range in the first place.
 
-The seven Stingers cover the seven `Constants.STACKING_ELEMENTS` exactly once, so the subclass reads as
-one complete elemental set: Mara FIRE · Julia STORM · Jen FROST · Cam POISON · Cyd SANGUINE · Eddie HEX
-· Maddi SHRED. Each attacks at `elemental_chance` 100, so each applies its own pip while the shared
-sting always answers in poison.
+The Stingers each claim a different one of the seven `Constants.STACKING_ELEMENTS`: Mara FIRE · Julia
+STORM · Jen FROST · Cam POISON · Cyd SANGUINE · Maddi SHRED. Each attacks at `elemental_chance` 100, so
+each applies its own pip while the shared sting always answers in poison.
+
+**HEX is the open berth.** The subclass used to cover all seven elements exactly once — `Stinger Eddie`
+held HEX — but that card was **deleted outright** (not renamed, not substituted), so the set is six of
+seven today. Nothing outside the card file referenced `s26_ps_stinger_eddie`, so no deck needed
+repointing; as with every id change in this doc, an existing save's copy of the id no longer resolves.
+Authoring a HEX Stinger is what closes the set again.
 
 **Cross-guild name reuse is the norm here, not a collision.** A Cove Icon named for a character who
 already holds a berth elsewhere (Stinger Julia ↔ `s26_sh_scrap_capt_julia`, Tidecaller Ruby ↔
@@ -646,38 +651,82 @@ necessarily a class-ability move: he traded HASTE/RESIST and his STORM call for 
 brush and shield coat. Nothing outside the card file referenced the old id, so no deck needed
 repointing — but as with Rachel, an existing save's copy of the old id no longer resolves.
 
-### Black Banner subclasses (Pirate / Rum Runner)
+### Black Banner subclasses (Pirate / Surgeon)
 
 Black Banner's rank-and-file Icons were all one subclass, **Pirate**, sharing the class ability "Loot"
-(`RECYCLE` — spend a turn to pull a GEAR card from either graveyard back to hand). **Rum Runner** splits
-the smugglers out of that pool: same guild, same chassis, but the class ability is "Running the
-Blockade" (`HASTE` — attack the turn they spawn) instead of Loot. The crew that hauls contraband under
-fire arrives already moving; the crew that boards ships picks the wrecks over afterwards.
+(`RECYCLE` — spend a turn to pull a GEAR card from either graveyard back to hand). The crew that boards
+ships picks the wrecks over afterwards. (The guild's other subclasses — Cutpurse, Merc, Witch, Beast —
+are unaffected by everything below.)
 
 | Subclass | Class ability | Members |
 |---|---|---|
 | Pirate | "Loot" (RECYCLE) | Chris, Kim, Mikey, Ram, Sophia, Contraband Runner, Deep Diver, Shadow Broker, Trader Teegan |
-| Rum Runner | "Running the Blockade" (HASTE) | Neal, Matt, Ram |
+| Surgeon | "Ship's Surgeon" (REGENERATE) | Dr Misha |
 
-**Neal and Matt moved Pirate → Rum Runner.** `s26_bb_pirate_neal` → **`s26_bb_rum_runner_neal`** and
-`s26_bb_pirate_matt` → **`s26_bb_rum_runner_matt`** ("Pirate Neal"/"Pirate Matt" → "Rum Runner
-Neal"/"Rum Runner Matt"). Per the one-subclass-one-class-ability rule the move swaps only the class
-ability — RECYCLE out, HASTE in, with the flat `keywords` array updated to match. Their ATTACK and
-DEFENSE abilities, stats, models and flavor are untouched, since those are per-character rather than
-per-subclass. Nothing outside the two card files referenced either old id, so no deck needed
-repointing; as with Ram and Rachel, an existing save's copy of an old id no longer resolves.
+**Dr Misha is the Banner's healer** (`s26_bb_dr_misha`, RARE Icon, 6/2/2/1, Living). She is modelled on
+the S25 `mg_heal_mage_misha`: the same "Grand Healing" SPELL attack at `element` HEAL and the same
+"Barrier" defense (+2 Shield, `RESIST` 50% vs magic). Two deliberate differences from the Mages Guild
+card: the RESIST amount is authored as `keyword_value = 50` (the canonical 0-100 field) rather than the
+deprecated `resist_percent` float, and her class ability is a new one-member subclass, **Surgeon** —
+"Ship's Surgeon" (`REGENERATE`) — instead of MAGIC_CIRCLE, so the one-subclass-one-class-ability rule
+holds without touching any existing Banner subclass. Being a HEAL-element attacker she never auto-swings
+at the face, heals Living allies for 2, and burns Undead for 150% (the `HealEffMatrix` path, not a
+per-card rule).
 
-**`s26_bb_rum_runner_ram` is a stat/ability clone of Rum Runner Matt** — identical chassis, abilities,
-keywords, model and flavor, differing only in `id`, `card_name` and `creature_tag`. It is an ADD, not a
-move: `s26_bb_pirate_ram` ("Pirate Ram", Loot/RECYCLE) stays exactly as it is, so Black Banner
-deliberately carries two Ram Icons in two subclasses. That makes Ram the guild's own instance of the
-same-name-different-role pattern the Cove uses across guilds — and, counting `s26_ps_painter_ram`,
-three Ram cards across S26. If the two Black Banner Rams are ever meant to be one character, the fix is
-to retire the Pirate card rather than to merge the ids.
+**The Rum Runners moved Black Banner → Gilded Galley.** The three smugglers left the Banner wholesale:
+`s26_bb_rum_runner_neal` / `_matt` / `_ram` → **`s26_gg_rum_runner_neal` / `_matt` / `_ram`**, with
+`faction` `BLACK_BANNER` → `GILDED_GALLEY` and the files relocated to
+`shared/data/cards/s26/gilded_galley/`. **Rum Runner** stays one subclass with one class ability —
+"Running the Blockade" (`HASTE`, attack the turn they spawn) — it just hangs off the Galley now: the
+crew that hauls contraband under fire is the same crew that runs drinks out of the galley. Card names,
+stats, keywords, ATTACK/DEFENSE abilities and models are untouched; only Matt's and Ram's flavor changed
+("New to the Banner" → "New to the Galley"), since it named the guild they left. Nothing outside the
+three card files referenced the old ids, so no deck needed repointing; as with Rachel and Ram, an
+existing save's copy of an old id no longer resolves.
 
-Note `s26_gg_rum_runner` ("Rum Runner", Gilded Galley) is unrelated — a Line Cook MINION who runs
-drinks out of the galley, not a Black Banner smuggler. Same words, different guild and different card
-class.
+`s26_gg_rum_runner_ram` is still a stat/ability clone of Rum Runner Matt — identical chassis, abilities,
+keywords and model, differing only in `id`, `card_name` and `creature_tag` — and `s26_bb_pirate_ram`
+("Pirate Ram", Loot/RECYCLE) stays in the Banner exactly as it is. The two Rams are now a genuine
+cross-guild name reuse rather than one guild carrying two subclasses of the same character, which is the
+same pattern the Cove uses; counting `s26_ps_painter_ram` that is three Ram cards across S26.
+
+Note `s26_gg_rum_runner` ("Rum Runner", no forename) is a *different card* from the three above and was
+already in the Galley: a Line Cook **MINION** who runs drinks out of the galley, where Neal/Matt/Ram are
+Rum Runner **Icons**. Same guild and same words now, but different card class and different subclass —
+the ids do not collide.
+
+### Bar Capt. Crissi commands the Rum Runners
+
+`s26_gg_bartender_crissi` → **`s26_gg_bar_capt_crissi`**, "Bartender Crissi" → **"Bar Capt. Crissi"**,
+with her flavor rewritten to name the post: she is the Rum Runners' captain, which is what gives the
+subclass a head now that it berths in the Galley. Stats, keywords and all three abilities are untouched.
+
+She keeps `subclass` "Barkeep" rather than moving to "Rum Runner", deliberately. A captaincy in this
+guild is a rank in the card *name*, not a subclass — exactly like `s26_gg_chef_capt_christian` /
+`_evan` / `_liz`, who are all still Chefs. Moving her would be a class-ability move under the
+one-subclass-one-class-ability rule, and it would cost her "Round on the House" (`REGENERATE`) for the
+Rum Runners' "Running the Blockade" (`HASTE`) — a real nerf to a card the rename was only meant to
+retitle. Nothing outside her card file referenced the old id.
+
+### Danny D. Orito (Motley Flotilla)
+
+`s26_mf_danny_dorito` → **`s26_mf_danny_d_orito`**, "Danny Dorito" → **"Danny D. Orito"**, plus a full
+re-kit of both stance abilities (his class ability "Never Bombs" and his 7/2/3/1 Bard chassis are
+unchanged):
+
+- **ATTACK is now "Cheese Snack"** — a heal. `element` HEAL with `damage_modifier` 2, so it restores 2
+  HP to a Living ally, no-ops on Mech, and burns Undead for 150% through the shared `HealEffMatrix`; as
+  a HEAL-element creature he also stops auto-swinging at the enemy face. This replaces "Merciless
+  Heckle" (STORM + `TAUNT`), so `TAUNT` left the flat `keywords` array with it.
+- **DEFENSE is now "Couch Locked"** — `BURROW`, replacing "Thick Skin" (+2 Shield). Authored exactly
+  like `tf_scraphopper`'s Burrow: the keyword sits on `defense_ability` **only** and is deliberately
+  *not* in the flat `keywords` array, because `has_active_stance_keyword()` reads the flat array as
+  unconditional. Listed there, BURROW would block him from ever attacking; on the defense ability it is
+  stance-gated — untargetable while defending, and he surfaces by switching to ATTACK stance. No shield
+  modifier, since an untargetable creature has nothing to shield against.
+
+That leaves his `keywords` array empty, which is correct: BURROW is stance-gated and he has no
+unconditional keyword left. Nothing outside his card file referenced the old id.
 
 ## Sandbox Mode
 
