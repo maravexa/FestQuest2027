@@ -646,6 +646,39 @@ necessarily a class-ability move: he traded HASTE/RESIST and his STORM call for 
 brush and shield coat. Nothing outside the card file referenced the old id, so no deck needed
 repointing — but as with Rachel, an existing save's copy of the old id no longer resolves.
 
+### Black Banner subclasses (Pirate / Rum Runner)
+
+Black Banner's rank-and-file Icons were all one subclass, **Pirate**, sharing the class ability "Loot"
+(`RECYCLE` — spend a turn to pull a GEAR card from either graveyard back to hand). **Rum Runner** splits
+the smugglers out of that pool: same guild, same chassis, but the class ability is "Running the
+Blockade" (`HASTE` — attack the turn they spawn) instead of Loot. The crew that hauls contraband under
+fire arrives already moving; the crew that boards ships picks the wrecks over afterwards.
+
+| Subclass | Class ability | Members |
+|---|---|---|
+| Pirate | "Loot" (RECYCLE) | Chris, Kim, Mikey, Ram, Sophia, Contraband Runner, Deep Diver, Shadow Broker, Trader Teegan |
+| Rum Runner | "Running the Blockade" (HASTE) | Neal, Matt, Ram |
+
+**Neal and Matt moved Pirate → Rum Runner.** `s26_bb_pirate_neal` → **`s26_bb_rum_runner_neal`** and
+`s26_bb_pirate_matt` → **`s26_bb_rum_runner_matt`** ("Pirate Neal"/"Pirate Matt" → "Rum Runner
+Neal"/"Rum Runner Matt"). Per the one-subclass-one-class-ability rule the move swaps only the class
+ability — RECYCLE out, HASTE in, with the flat `keywords` array updated to match. Their ATTACK and
+DEFENSE abilities, stats, models and flavor are untouched, since those are per-character rather than
+per-subclass. Nothing outside the two card files referenced either old id, so no deck needed
+repointing; as with Ram and Rachel, an existing save's copy of an old id no longer resolves.
+
+**`s26_bb_rum_runner_ram` is a stat/ability clone of Rum Runner Matt** — identical chassis, abilities,
+keywords, model and flavor, differing only in `id`, `card_name` and `creature_tag`. It is an ADD, not a
+move: `s26_bb_pirate_ram` ("Pirate Ram", Loot/RECYCLE) stays exactly as it is, so Black Banner
+deliberately carries two Ram Icons in two subclasses. That makes Ram the guild's own instance of the
+same-name-different-role pattern the Cove uses across guilds — and, counting `s26_ps_painter_ram`,
+three Ram cards across S26. If the two Black Banner Rams are ever meant to be one character, the fix is
+to retire the Pirate card rather than to merge the ids.
+
+Note `s26_gg_rum_runner` ("Rum Runner", Gilded Galley) is unrelated — a Line Cook MINION who runs
+drinks out of the galley, not a Black Banner smuggler. Same words, different guild and different card
+class.
+
 ## Sandbox Mode
 
 Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `/sandbox` into the combat-log console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.

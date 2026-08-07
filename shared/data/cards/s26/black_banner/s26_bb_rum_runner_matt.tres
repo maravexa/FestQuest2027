@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=7 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -18,28 +18,28 @@ shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Loot"
-description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
-keyword = &"RECYCLE"
+ability_name = "Running the Blockade"
+description = "HASTE: can attack the same turn they are spawned."
+keyword = &"HASTE"
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"s26_bb_pirate_matt"
-card_name = "Pirate Matt"
+id = &"s26_bb_rum_runner_matt"
+card_name = "Rum Runner Matt"
 season = 1
 rarity = 2
 card_class = 0
-subclass = "Pirate"
+subclass = "Rum Runner"
 faction = 12
 living_type = 0
 hp = 6
 attack = 3
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"LOOT", &"RECYCLE"])
+keywords = Array[StringName]([&"LOOT", &"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-creature_tag = &"s26_bb_pirate_matt"
+creature_tag = &"s26_bb_rum_runner_matt"
 model_scene = ExtResource("3_model")
 flavor_text = "New to the Banner, old to the work."
