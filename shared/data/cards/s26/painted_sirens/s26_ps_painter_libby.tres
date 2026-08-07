@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Metronome Stroke"
+description = "MAGIC damage — laid down on the beat, one coat per count."
+damage_modifier = 2
+attack_type = 1
+element = 4
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Painter of the Measure"
+description = "Came to the Cove with an instrument and left the brush holding the tempo."
+attack_type = 1
+element = 4
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Held Note"
+description = "+1 Shield to self."
+shield_modifier = 1
+attack_type = 1
+element = 4
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ps_painter_libby"
+card_name = "Painter Libby"
+season = 1
+rarity = 2
+card_class = 0
+subclass = "Painter"
+faction = 8
+living_type = 0
+hp = 3
+attack = 3
+speed = 3
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+class_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_ps_painter_libby"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "Her sirens come out with a rhythm in them. You can hear it before you can see it."

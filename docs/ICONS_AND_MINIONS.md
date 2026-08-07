@@ -608,6 +608,44 @@ Two knock-on notes: the id change means an existing save's copy of the old card 
 (there is no card-id alias table), and `s26_ra_warlords_standard` ("Warlord's Standard") keeps its
 name — it is the Armada's battle standard, a distinct GEAR card, not Rachel's title.
 
+### Painted Sirens subclasses (Tidecaller / Painter / Colorshifter / Venomsinger / Stinger)
+
+The Cove's Icons are grouped by **what they do to the water**, and — per the "one subclass = one class
+ability" rule from the subclass audit — every Icon in a subclass carries the *same* class ability. Only
+the ATTACK ability (its element and its name) distinguishes one character from another:
+
+| Subclass | Class ability | Keywords | Chassis (RARE) |
+|---|---|---|---|
+| Tidecaller | "Haste" (HASTE) + shared "Salt Scale" DEF (RESIST 50% MAGIC) | HASTE, RESIST | 2/2/1/2 |
+| Painter | flavor-only (each Painter's own role in the studio) + "+1 Shield to self" DEF | — | 3/3/1/3 or 6/2/2/2 |
+| Stinger | "Sting" (ELEMENTAL_PARRY, POISON) + "Bell Fold" DEF (+1 Shield) | ELEMENTAL_PARRY | 5/2/2/2 |
+
+**Stinger** is the newest subclass — the Cove's bell-sirens, a contact strain that punishes whoever
+closes on them. Their class ability puts `ELEMENTAL_PARRY` (element POISON) on every Stinger, so a
+melee attacker takes 1 POISON damage plus a poison pip on the way in (`TCGMatchManager` step 14). It
+sits on the **class** ability rather than the defense ability deliberately: `has_keyword()` and
+`find_ability_with_keyword()` are both stance-independent, so the sting is live in ATTACK stance too.
+Their own attacks are MELEE (`attack_type` 0) — unlike the RANGED Tidecallers and Painters — which is
+what puts them in contact range in the first place.
+
+The seven Stingers cover the seven `Constants.STACKING_ELEMENTS` exactly once, so the subclass reads as
+one complete elemental set: Mara FIRE · Julia STORM · Jen FROST · Cam POISON · Cyd SANGUINE · Eddie HEX
+· Maddi SHRED. Each attacks at `elemental_chance` 100, so each applies its own pip while the shared
+sting always answers in poison.
+
+**Cross-guild name reuse is the norm here, not a collision.** A Cove Icon named for a character who
+already holds a berth elsewhere (Stinger Julia ↔ `s26_sh_scrap_capt_julia`, Tidecaller Ruby ↔
+`s26_mf_flamesurfer_ruby`, Painter Tony ↔ `s26_gg_chef_admiral_tony`, Tidecaller Jemma ↔
+`s26_bb_captain_jemma`) is a separate card in a separate guild, exactly like `s26_bb_pirate_ram`. Wire
+a pair together with `COMPANION` only when the bible calls for a dual affiliation; none of these do
+yet.
+
+**Ram moved Tidecaller → Painter.** `s26_ps_tidecaller_ram` was renamed to **`s26_ps_painter_ram`**
+("Tidecaller Ram" → "Painter Ram") and re-kitted into the Painter chassis, because a subclass move is
+necessarily a class-ability move: he traded HASTE/RESIST and his STORM call for the Painter's MAGIC
+brush and shield coat. Nothing outside the card file referenced the old id, so no deck needed
+repointing — but as with Rachel, an existing save's copy of the old id no longer resolves.
+
 ## Sandbox Mode
 
 Sandbox is a **runtime toggle on the normal match**, not a separate scene — `CardBattleController` carries the debug tooling (`sandbox_mode`), off by default. It is enabled by typing `/sandbox` into the combat-log console (see Dev Console below) and can be turned on in any mode **except a multiplayer client** (a guest/spectator viewer); the multiplayer **host** runs a real match, so it's allowed there. Engaging sandbox is gated on Dev Tools being enabled, and it neutralizes the match's rewards/stats for the rest of the match (`_suppress_rewards_for_sandbox` clears `reward_provider` and the campaign/tournament flags) so the dev tool can't farm doubloons or pollute lifetime stats — mirroring the old dedicated Sandbox mode.
