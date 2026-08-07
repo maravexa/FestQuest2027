@@ -657,7 +657,7 @@ fire arrives already moving; the crew that boards ships picks the wrecks over af
 | Subclass | Class ability | Members |
 |---|---|---|
 | Pirate | "Loot" (RECYCLE) | Chris, Kim, Mikey, Ram, Sophia, Contraband Runner, Deep Diver, Shadow Broker, Trader Teegan |
-| Rum Runner | "Running the Blockade" (HASTE) | Neal, Matt |
+| Rum Runner | "Running the Blockade" (HASTE) | Neal, Matt, Ram |
 
 **Neal and Matt moved Pirate → Rum Runner.** `s26_bb_pirate_neal` → **`s26_bb_rum_runner_neal`** and
 `s26_bb_pirate_matt` → **`s26_bb_rum_runner_matt`** ("Pirate Neal"/"Pirate Matt" → "Rum Runner
@@ -666,6 +666,14 @@ ability — RECYCLE out, HASTE in, with the flat `keywords` array updated to mat
 DEFENSE abilities, stats, models and flavor are untouched, since those are per-character rather than
 per-subclass. Nothing outside the two card files referenced either old id, so no deck needed
 repointing; as with Ram and Rachel, an existing save's copy of an old id no longer resolves.
+
+**`s26_bb_rum_runner_ram` is a stat/ability clone of Rum Runner Matt** — identical chassis, abilities,
+keywords, model and flavor, differing only in `id`, `card_name` and `creature_tag`. It is an ADD, not a
+move: `s26_bb_pirate_ram` ("Pirate Ram", Loot/RECYCLE) stays exactly as it is, so Black Banner
+deliberately carries two Ram Icons in two subclasses. That makes Ram the guild's own instance of the
+same-name-different-role pattern the Cove uses across guilds — and, counting `s26_ps_painter_ram`,
+three Ram cards across S26. If the two Black Banner Rams are ever meant to be one character, the fix is
+to retire the Pirate card rather than to merge the ids.
 
 Note `s26_gg_rum_runner` ("Rum Runner", Gilded Galley) is unrelated — a Line Cook MINION who runs
 drinks out of the galley, not a Black Banner smuggler. Same words, different guild and different card
