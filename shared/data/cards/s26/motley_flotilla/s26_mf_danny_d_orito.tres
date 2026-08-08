@@ -6,20 +6,17 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Merciless Heckle"
-description = "STORM damage. TAUNT: target is taunted on successful attacks."
-keyword = &"TAUNT"
+ability_name = "Cheese Snack"
+description = "HEAL: restores 2 HP to a Living ally — a heal, so it burns Undead instead of mending them."
 damage_modifier = 2
 attack_type = 1
-element = 1
-elemental_chance = 50
+element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Thick Skin"
-description = "+2 Shield to self."
-shield_modifier = 2
-element = 1
+ability_name = "Couch Locked"
+description = "BURROW: sinks into the cushions while defending — untargetable and cannot attack (no attacks, specials, or gear can be used on it). Switch to attack stance to peel himself off."
+keyword = &"BURROW"
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -29,8 +26,8 @@ element = 1
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"s26_mf_danny_dorito"
-card_name = "Danny Dorito"
+id = &"s26_mf_danny_d_orito"
+card_name = "Danny D. Orito"
 season = 1
 rarity = 2
 card_class = 0
@@ -41,10 +38,10 @@ hp = 7
 attack = 2
 defense = 3
 speed = 1
-keywords = Array[StringName]([&"TAUNT"])
+keywords = Array[StringName]([])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
-creature_tag = &"s26_mf_danny_dorito"
+creature_tag = &"s26_mf_danny_d_orito"
 model_scene = ExtResource("3_superhero_model")
 flavor_text = "The name is a stage name. He has declined, for two decades, to say what it's a stage name for."

@@ -316,3 +316,47 @@ through `_scaled()`. `_card_frame.clip_contents` is the backstop. See
 
 Side effect worth noting: with occupied slots no longer carrying a large minimum width, the row's cells
 now divide the width evenly, so columns stay uniform whether or not a creature is standing in them.
+
+---
+
+## Follow-up — F8: the frame's OWN min-size clamp (ATTACK stance only) — HIGH, RESOLVED
+
+F7's two hosts fixed DEFENSE stance and left ATTACK stance visibly broken: the card art rendered at the
+wrong zoom and the card read as unreadable. Same root cause family, one level lower down.
+
+F7 severed the minimum-size chain **above** `_card_frame` (`_content_host` for the slot/row/board,
+`_frame_host` for the arc's `child_size.max(child_minsize)` clamp). But `Control::_size_changed()`
+applies the *same* clamp to a control's own anchored rect:
+
+```cpp
+Size2 minimum_size = get_combined_minimum_size();
+if (minimum_size.width > new_size_cache.width) { ... new_size_cache.width = minimum_size.width; }
+```
+
+`_card_frame` is a `PanelContainer`, so its combined minimum size **is** `_portrait_layout`'s — the same
+~145 px the audit measured. Anchored `PRESET_FULL_RECT` to `_frame_host`, it therefore clamped itself
+back up to that minimum and, with the default `GROW_DIRECTION_END`, grew rightward out of its square.
+
+Why only ATTACK stance: `_frame_arc` fits the frame into a square, so a landscape (DEFENSE, ratio 7/5)
+frame gets the **full** square width and stayed wider than its content, while a portrait (ATTACK,
+ratio 5/7) frame gets only ~0.71× the square's width and did not. DEFENSE looked fixed; ATTACK was not.
+
+Second-order failure — the content scale could not rescue it, because it was measuring the symptom.
+`_content_scale` was derived from `_card_frame.size.x`, i.e. the *clamped* width. A frame widened to its
+content's 145 px minimum reported ~0.97 of `REF_FRAME_WIDTH`, so the content stayed full size, so the
+minimum stayed 145 px. A stable fixed point at the wrong value — "the art doesn't resize properly".
+
+**Fix (implemented):**
+
+- A third plain `Control`, `_card_body`, between `_card_frame` and the portrait layout + overlays.
+  The frame's combined minimum size drops to zero, so it is exactly `_frame_host`'s ratio-fit rect in
+  both stances. `_portrait_layout` gains `PRESET_FULL_RECT` anchors (its parent no longer fits it);
+  overlays already carried them.
+- `_content_scale` is now driven by `_frame_host.resized` and measures `_frame_host.size.x` — the arc's
+  ratio-fit rect by construction, and the only node in the chain that cannot be clamped by content.
+  `_on_card_frame_resized()` was renamed `_sync_content_scale()` to stop inviting the old mistake.
+- The remaining unscaled contributors to the content's minimum width now go through `_scaled()` too:
+  the stance row's separation, and `_style_cell`'s cell content margins and inner separation.
+
+Rule of thumb this leaves behind: **an anchored Container is never bounded by its parent.** Anywhere a
+rect must not be grown by its contents, the thing holding the contents has to be a plain `Control`.

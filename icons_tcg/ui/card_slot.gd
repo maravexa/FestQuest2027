@@ -66,8 +66,12 @@ const CONTENT_SCALE_EPSILON: float = 0.02
 var _content_host: Control = null
 var _frame_arc: AspectRatioContainer = null
 ## Plain Control the frame arc actually sizes; the card frame rides its rect via anchors.
+## This is the AUTHORITY on the card frame's geometry — see _sync_content_scale().
 var _frame_host: Control = null
 var _card_frame: PanelContainer = null
+## Plain Control hosting everything drawn inside the card frame. See _build_ui for why this
+## third host exists (a PanelContainer clamps its OWN rect up to its children's minimum size).
+var _card_body: Control = null
 var _card_frame_style: StyleBoxFlat = null
 
 ## Current font/icon scale (see REF_FRAME_WIDTH), driven by the card frame's live width.
@@ -139,8 +143,10 @@ func _ready() -> void:
 	mouse_exited.connect(_on_mouse_exited)
 	# The card frame is sized by its AspectRatioContainer (_frame_arc), which re-fits it to the
 	# slot's current square automatically on every layout pass — no manual re-fit on resize needed.
-	# Its width additionally drives the content scale so the card's text/icons always fit inside it.
-	_card_frame.resized.connect(_on_card_frame_resized)
+	# _frame_host's width additionally drives the content scale so the card's text/icons always fit
+	# inside it. Track _frame_host, NOT _card_frame: _frame_host is the arc's ratio-fit rect by
+	# construction, while _card_frame merely rides it (see _sync_content_scale).
+	_frame_host.resized.connect(_sync_content_scale)
 	clear_display()
 	# Make all child nodes ignore mouse so only the root CardSlot catches clicks.
 	_set_children_mouse_passthrough(self)
@@ -151,14 +157,23 @@ func _ready() -> void:
 func _scaled(px: int) -> int:
 	return maxi(1, int(round(float(px) * _content_scale)))
 
-## Recomputes the content scale from the card frame's live width and re-applies it when it moved
-## meaningfully. Safe against feedback: the frame's rect comes from the board's square (slot →
-## _content_host → _frame_arc → _frame_host), never from the content's minimum size, so re-sizing
-## the fonts can't resize the frame back.
-func _on_card_frame_resized() -> void:
-	if _card_frame == null or _card_frame.size.x <= 0.0:
+## Recomputes the content scale from the card frame's INTENDED width and re-applies it when it moved
+## meaningfully.
+##
+## The width is read off `_frame_host` — the plain Control the AspectRatioContainer fits — and never
+## off `_card_frame`. That distinction is the whole fix for the ATTACK-stance blow-up: `_card_frame`
+## is a PanelContainer, and `Control::_size_changed()` clamps ANY control's anchored rect up to its
+## own combined minimum size. So a frame narrower than the card's content (which is exactly the
+## portrait/ATTACK case — a portrait frame is only ~0.71x the square's width, where a landscape /
+## DEFENSE frame gets the full width) was silently widened to the content's minimum and grew to the
+## right, out of its square. Worse, scaling off that clamped width was self-defeating: a frame
+## widened to ~145 px reported "plenty of room", the content stayed full size, and the scale settled
+## at the wrong value instead of shrinking to fit. `_frame_host` carries no minimum size, so its
+## width is the true ratio-fit width and the loop can't form.
+func _sync_content_scale() -> void:
+	if _frame_host == null or _frame_host.size.x <= 0.0:
 		return
-	var target: float = clampf(_card_frame.size.x / REF_FRAME_WIDTH, MIN_CONTENT_SCALE, 1.0)
+	var target: float = clampf(_frame_host.size.x / REF_FRAME_WIDTH, MIN_CONTENT_SCALE, 1.0)
 	if absf(target - _content_scale) < CONTENT_SCALE_EPSILON:
 		return
 	_content_scale = target
@@ -180,6 +195,9 @@ func _update_font_sizes() -> void:
 		lbl.add_theme_font_size_override("font_size", _scaled(26))
 		lbl.add_theme_constant_override("outline_size", _scaled(5))
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
+	# Gaps count toward the content's width just like the glyphs do, so they scale with it.
+	if _portrait_stance_row != null:
+		_portrait_stance_row.add_theme_constant_override("separation", _scaled(2))
 	# modifier pills use per-pill Label font overrides set in _add_modifier_pill
 	if _portrait_gear_type_label != null:
 		_portrait_gear_type_label.add_theme_font_size_override("font_size", _scaled(24))
@@ -229,8 +247,8 @@ func _build_ui() -> void:
 	# board resize (e.g. the hand panel auto-closing at the start of the player's turn), which is
 	# exactly the "shifts right mid-combat, resets on my turn" report.
 	#
-	# The fix is two plain Controls. A Control is NOT a Container: it reports no minimum size for its
-	# children and does not resize them (they follow its rect via anchors). Putting one at each
+	# The fix is three plain Controls. A Control is NOT a Container: it reports no minimum size for
+	# its children and does not resize them (they follow its rect via anchors). Putting one at each
 	# boundary severs the minimum-size chain in both directions:
 	#
 	#   CardSlot (PanelContainer, clip_contents)
@@ -238,6 +256,17 @@ func _build_ui() -> void:
 	#       └ _frame_arc : AspectRatioContainer (ratio = stance, STRETCH_FIT)
 	#          └ _frame_host : Control      ← the arc's min-size clamp has nothing to clamp to,
 	#             └ _card_frame             ←   so the frame is EXACTLY the ratio-fit centered rect
+	#                └ _card_body : Control ← the frame's OWN min-size clamp likewise has nothing
+	#                   └ portrait layout + overlays          to clamp to
+	#
+	# _card_body is the third sever and is NOT optional. Severing the chain at the arc is not enough,
+	# because `Control::_size_changed()` clamps a control's anchored rect up to its own combined
+	# minimum size — and a PanelContainer's minimum size is its children's. So `_card_frame` used to
+	# be widened past `_frame_host` by the very content it was supposed to bound, growing rightward
+	# (default GROW_DIRECTION_END) out of its square. It only bit in ATTACK stance: a portrait frame
+	# gets ~0.71x the square's width, where the landscape DEFENSE frame gets the full width and stayed
+	# wider than its content. Hosting the content under a plain Control drops the frame's minimum size
+	# to zero, so the frame is the ratio-fit rect in both stances.
 	#
 	# Content that still cannot fit is handled by scaling it down (see REF_FRAME_WIDTH) and, as a
 	# backstop, by clipping it inside the card frame. Neither can move the card out of its square.
@@ -282,16 +311,25 @@ func _build_ui() -> void:
 	_card_frame.add_theme_stylebox_override("panel", _card_frame_style)
 	_frame_host.add_child(_card_frame)
 
+	# The zero-minimum-size body every card visual lives under (see the invariant above). The frame
+	# is a PanelContainer, so it fits this to its content rect (inset by the border) automatically.
+	_card_body = Control.new()
+	_card_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card_frame.add_child(_card_body)
+
 	_build_portrait_layout()
 	_build_overlays()
 	_build_pip_overlay()
 
 func _build_portrait_layout() -> void:
 	_portrait_layout = VBoxContainer.new()
+	# _card_body is a plain Control, so the layout rides its rect via anchors rather than being
+	# fitted by a container. Overflow (if the content scale bottoms out) is clipped by _card_frame.
+	_portrait_layout.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_portrait_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_portrait_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_portrait_layout.add_theme_constant_override("separation", 1)
-	_card_frame.add_child(_portrait_layout)
+	_card_body.add_child(_portrait_layout)
 
 	# Stats bar: PanelContainer with guild dark color, fixed height strip
 	_portrait_title_panel = PanelContainer.new()
@@ -418,14 +456,14 @@ func _build_overlays() -> void:
 	sleep_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sleep_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_sleeping_card_back.add_child(sleep_label)
-	_card_frame.add_child(_sleeping_card_back)
+	_card_body.add_child(_sleeping_card_back)
 
 	# Stun/frozen overlay — covers the card frame contents
 	_overlay_container = Control.new()
 	_overlay_container.visible = false
 	_overlay_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_card_frame.add_child(_overlay_container)
+	_card_body.add_child(_overlay_container)
 
 	_overlay_bg = ColorRect.new()
 	_overlay_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -478,10 +516,10 @@ func update_display(card_instance: TCGCardInstance) -> void:
 		clear_display()
 		return
 
-	# Re-sync the content scale before deciding anything: an empty slot's frame is hidden, and a
-	# hidden Control's `resized` may never have fired for the square this card is landing in.
-	# Cheap and idempotent — it early-outs unless the scale actually moved.
-	_on_card_frame_resized()
+	# Re-sync the content scale before deciding anything: `resized` may not have fired for the
+	# square this card is landing in yet. Cheap and idempotent — it early-outs unless the scale
+	# actually moved.
+	_sync_content_scale()
 
 	# Skip the (expensive) rebuild when this slot already shows this exact card state.
 	# refresh_full_board() re-displays all 18 slots on every action; most are unchanged.
@@ -765,10 +803,10 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	style.corner_radius_top_right = 2
 	style.corner_radius_bottom_left = 2
 	style.corner_radius_bottom_right = 2
-	style.content_margin_top = 2
-	style.content_margin_bottom = 2
-	style.content_margin_left = 2
-	style.content_margin_right = 2
+	style.content_margin_top = _scaled(2)
+	style.content_margin_bottom = _scaled(2)
+	style.content_margin_left = _scaled(2)
+	style.content_margin_right = _scaled(2)
 	cell.add_theme_stylebox_override("panel", style)
 
 	for child: Node in mod_container.get_children():
@@ -779,7 +817,7 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	# unmodified stats are omitted entirely.
 	var inner := HBoxContainer.new()
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
-	inner.add_theme_constant_override("separation", 3)
+	inner.add_theme_constant_override("separation", _scaled(3))
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE

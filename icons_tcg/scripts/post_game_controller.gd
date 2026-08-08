@@ -30,13 +30,24 @@ var viewer_mode: bool = false
 var _slot_section: VBoxContainer = null
 var _slot_machine: SlotMachineController = null
 var _rewards_doubloon_label: Label = null
-var _rewards_row: HBoxContainer = null
+## Fixed-size plain Control that reserves the rewards grid's footprint. See _reserve_rewards_space().
+var _rewards_host: Control = null
+var _rewards_row: HFlowContainer = null
 var _won_cards: Array[CardDefinition] = []
 
 ## Won-card tile dimensions for the rewards readout. Mirrors the slot reel's
 ## art + caption presentation so reward cards stay legible (rather than the
 ## smushed full hand-card instance they used to render as).
 const _REWARD_TILE_SIZE: Vector2 = Vector2(100, 140)
+## Gap between reward tiles, on both axes.
+const _REWARD_TILE_GAP: int = 10
+## Panel minimum size with the slot machine up, and without it. The reserved rewards grid is
+## measured against the slot panel's WIDTH so its column count is deterministic and known before
+## the first spin — see _reserve_rewards_space().
+const _SLOT_PANEL_MIN_SIZE: Vector2 = Vector2(780, 660)
+const _COMPACT_PANEL_MIN_SIZE: Vector2 = Vector2(500, 350)
+## Content margin baked into the centre panel's stylebox, on every side.
+const _PANEL_CONTENT_MARGIN: float = 20.0
 
 func _ready() -> void:
 	_build_ui()
@@ -60,13 +71,13 @@ func _build_ui() -> void:
 	add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(500, 350)
+	panel.custom_minimum_size = _COMPACT_PANEL_MIN_SIZE
 	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
 	panel_style.bg_color = Color("#1A1A2E")
 	panel_style.set_border_width_all(2)
 	panel_style.border_color = Color("#444466")
 	panel_style.set_corner_radius_all(8)
-	panel_style.set_content_margin_all(20)
+	panel_style.set_content_margin_all(_PANEL_CONTENT_MARGIN)
 	panel.add_theme_stylebox_override("panel", panel_style)
 	center.add_child(panel)
 	_panel = panel
@@ -194,13 +205,25 @@ func _build_slot_section(vbox: VBoxContainer) -> void:
 	_rewards_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
 	_slot_section.add_child(_rewards_doubloon_label)
 
-	# Won cards render as compact slot-style tiles (art + small name caption),
-	# laid out left-to-right and anchored to the left edge.
-	_rewards_row = HBoxContainer.new()
-	_rewards_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_rewards_row.add_theme_constant_override("separation", 10)
-	_rewards_row.size_flags_horizontal = Control.SIZE_FILL
-	_slot_section.add_child(_rewards_row)
+	# Won cards render as compact slot-style tiles (art + small name caption), laid out
+	# left-to-right from the left edge and wrapping onto a second line.
+	#
+	# The grid lives inside a plain Control whose height is RESERVED up front for every card the
+	# tier can award (_reserve_rewards_space). Two things follow from that, and both are the point:
+	# a Control reports no minimum size for its children, so a tile landing mid-animation cannot
+	# push the victory panel taller; and wrapping means a long win streak cannot push it wider
+	# either. Before this the row was an empty HBox that jumped from 0 to 140 px the instant the
+	# first card was won, resizing and re-centring the whole screen under the player's cursor.
+	_rewards_host = Control.new()
+	_rewards_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_slot_section.add_child(_rewards_host)
+
+	# Default alignment is already BEGIN (left), which is what the tiles want.
+	_rewards_row = HFlowContainer.new()
+	_rewards_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rewards_row.add_theme_constant_override("h_separation", _REWARD_TILE_GAP)
+	_rewards_row.add_theme_constant_override("v_separation", _REWARD_TILE_GAP)
+	_rewards_host.add_child(_rewards_row)
 
 func show_results(
 	result: String,
@@ -356,16 +379,35 @@ func _setup_slot_machine(
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
 	_slot_section.visible = show_slots
 	if not show_slots:
-		_panel.custom_minimum_size = Vector2(500, 350)
+		_panel.custom_minimum_size = _COMPACT_PANEL_MIN_SIZE
 		return
 
 	# When the slot machine is up, the match doubloons are reported in the
 	# Rewards section rather than on the top reward line.
 	_reward_label.visible = false
 	_rewards_doubloon_label.text = "Doubloons won: +%d" % doubloons_won
+	# Claim the rewards grid's full footprint BEFORE the first spin, so the screen is already at the
+	# size it will still be after the last card lands.
+	_reserve_rewards_space(int(SlotMachineController.TIER_SPINS.get(campaign_tier, 1)))
 	_refresh_rewards_hand()
-	_panel.custom_minimum_size = Vector2(780, 660)
+	_panel.custom_minimum_size = _SLOT_PANEL_MIN_SIZE
 	_slot_machine.configure(opponent_cards, campaign_tier)
+
+## Pins the rewards grid to the footprint of the most cards this tier can award — one card per
+## spin, so the tier's spin count IS the ceiling. Columns are derived from the slot panel's minimum
+## width rather than the panel's live width so the reservation is fixed before layout runs; a panel
+## that ends up wider just wraps into fewer rows and leaves slack, which costs nothing. At the
+## widest tier (Tournament, 10 spins) this is two rows.
+func _reserve_rewards_space(max_cards: int) -> void:
+	if _rewards_host == null:
+		return
+	var usable_w: float = _SLOT_PANEL_MIN_SIZE.x - _PANEL_CONTENT_MARGIN * 2.0
+	var stride: float = _REWARD_TILE_SIZE.x + float(_REWARD_TILE_GAP)
+	var columns: int = maxi(1, int((usable_w + float(_REWARD_TILE_GAP)) / stride))
+	var rows: int = maxi(1, ceili(float(max_cards) / float(columns)))
+	_rewards_host.custom_minimum_size.y = (
+		float(rows) * _REWARD_TILE_SIZE.y + float(rows - 1) * float(_REWARD_TILE_GAP)
+	)
 
 ## A reel match landed — bank the card and refresh the rewards hand view.
 func _on_slot_card_won(card_def: CardDefinition) -> void:
