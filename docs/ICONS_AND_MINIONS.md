@@ -78,7 +78,7 @@ summed minimum exceeded the board width, the HBox laid every cell out at its min
 `resized` (e.g. the hand panel auto-closing at the start of the player's turn) — the "cards shift right
 mid-combat, reset on my turn" bug.
 
-`CardSlot._build_ui()` severs that chain with two **plain `Control`s** (a Control is not a Container:
+`CardSlot._build_ui()` severs that chain with three **plain `Control`s** (a Control is not a Container:
 it reports no minimum size for its children and does not resize them — they ride its rect via anchors):
 
 ```
@@ -87,18 +87,34 @@ CardSlot (PanelContainer, clip_contents)
     └ _frame_arc : AspectRatioContainer   (ratio = stance, STRETCH_FIT)
        └ _frame_host : Control        ← the arc's min-size clamp has nothing to clamp to, so
           └ _card_frame : PanelContainer   the frame is EXACTLY the ratio-fit centered rect
+             └ _card_body : Control   ← the FRAME's own min-size clamp likewise has nothing to
+                └ portrait layout + overlays    clamp to (see below)
 ```
 
-Rules: never re-parent `_frame_arc` directly to the slot or `_card_frame` directly to the arc, and never
-give `_content_host` / `_frame_host` a `custom_minimum_size` — any of those re-arms the bug.
+Rules: never re-parent `_frame_arc` directly to the slot, `_card_frame` directly to the arc, or the
+portrait layout / overlays directly to `_card_frame`; and never give `_content_host` / `_frame_host` /
+`_card_body` a `custom_minimum_size`. Any of those re-arms the bug.
+
+**Why `_card_body` is load-bearing (the ATTACK-stance regression).** Severing the chain above the frame
+is not enough, because `Control::_size_changed()` clamps *any* control's anchored rect up to its own
+combined minimum size — and a `PanelContainer`'s minimum size is its children's. So `_card_frame` was
+still widened past `_frame_host` by the very content it was supposed to bound, growing rightward
+(default `GROW_DIRECTION_END`) out of its square. It only showed in **ATTACK** stance, because a
+portrait frame gets ~0.71× the square's width where the landscape DEFENSE frame gets the full width and
+stayed wider than its content — the "fixed in defense, still broken in attack" report. Hosting the card
+visuals under `_card_body` drops the frame's minimum size to zero, so the frame is the ratio-fit rect in
+both stances.
 
 Content that would not fit is handled by **scaling**, not by growing the square: `CardSlot` watches
-`_card_frame.resized` and derives `_content_scale` from the frame's width against `REF_FRAME_WIDTH`
-(150 px), clamped to `[MIN_CONTENT_SCALE, 1.0]` — content is scaled **down** on small boards and never
-up, so at the authored size nothing changes. Every hard-coded font size, outline, icon side and pill
-margin goes through `CardSlot._scaled()`; add new ones the same way. `_card_frame.clip_contents` is the
-backstop for anything still oversized. The scale re-applies with hysteresis (`CONTENT_SCALE_EPSILON`)
-so dragging the window doesn't rebuild the stance cells every frame.
+`_frame_host.resized` and derives `_content_scale` from **`_frame_host`'s** width against
+`REF_FRAME_WIDTH` (150 px), clamped to `[MIN_CONTENT_SCALE, 1.0]` — content is scaled **down** on small
+boards and never up, so at the authored size nothing changes. Measure off `_frame_host`, never off
+`_card_frame`: `_frame_host` is the arc's ratio-fit rect by construction, whereas measuring the frame
+was self-defeating — a frame clamped wide by its own content reported "plenty of room", so the content
+never shrank and the scale settled at the wrong value. Every hard-coded font size, outline, icon side,
+separation and pill margin goes through `CardSlot._scaled()`; add new ones the same way.
+`_card_frame.clip_contents` is the backstop for anything still oversized. The scale re-applies with
+hysteresis (`CONTENT_SCALE_EPSILON`) so dragging the window doesn't rebuild the stance cells every frame.
 
 ## Card Instance Display (Board)
 
@@ -1103,6 +1119,28 @@ match back to `TournamentBracketView` (now reflecting that result and the round 
 Campaign match to the bounty board, and a Quickplay match to the menu. From the bracket the player
 launches the next round with **Next Match**; its **Done** button (shown once finished) leaves the
 tournament for the Campaign board.
+
+**The victory screen never resizes itself (DO NOT REGRESS).** A Campaign win reveals the *Spoils of
+War* slot machine plus a **Rewards** grid below it. That grid's footprint is claimed **up front**, by
+`PostGameController._reserve_rewards_space()`, before the first spin — so the screen opens at the size
+it will still be after the last card lands. It used to be an empty `HBoxContainer` that jumped from 0
+to 140 px the instant the first card was won, growing and re-centring the whole panel under the
+player's cursor mid-animation.
+
+Two mechanisms hold it still, and both matter:
+
+- The tiles live in an `HFlowContainer` (not an HBox), so a long win streak **wraps** onto a second
+  line instead of widening the panel. Columns are derived from `_SLOT_PANEL_MIN_SIZE.x` minus the
+  panel's content margins — the panel's *minimum* width, not its live width, so the reservation is
+  fixed before layout runs. A panel that ends up wider just wraps into fewer rows and leaves slack.
+- That flow container sits inside `_rewards_host`, a **plain `Control`** with the reserved
+  `custom_minimum_size.y`. Same trick as `CardSlot`'s hosts: a Control reports no minimum size for its
+  children, so a tile added mid-animation cannot push the panel taller.
+
+The reserved row count comes from `SlotMachineController.TIER_SPINS[tier]` — one card per spin, so the
+tier's spin count is the ceiling on cards won. At the largest tier (Tournament, 10 spins) that is two
+rows of six. If the tile size, tile gap, or a tier's spin count changes, the reservation follows
+automatically; only a much larger `TIER_SPINS` entry would need a fresh look at the panel height.
 
 ## Player Stats & Profile
 
