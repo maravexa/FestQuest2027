@@ -150,6 +150,14 @@ func set_visibility_predicate(predicate: Callable) -> void:
 	if _pool_ready:
 		_refresh_card_grid()
 
+## Public: re-run the current filters over the already-loaded pool. Cheap (no reload — it only
+## re-tests and re-sorts the pooled cards), for callers whose visibility predicate depends on state
+## that changed since the last refresh — the shop calls it after a buy or sell, since owning a copy
+## is itself an unlock (see DeckBuilderController._is_card_unlocked).
+func refresh_visibility() -> void:
+	if _pool_ready:
+		_refresh_card_grid()
+
 func _on_mods_reloaded() -> void:
 	_pool_initialized = false
 	_load_generation += 1  # Cancel any in-flight _load_batch coroutines

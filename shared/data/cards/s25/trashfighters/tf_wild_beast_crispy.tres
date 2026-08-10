@@ -11,9 +11,12 @@ focal_point = Vector2(0.5670628, 0.32393017)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Bloodrage"
-speed_modifier = 1
+ability_name = "Blood Bite"
+description = "LIFESTEAL: heal 1 HP whenever this deals damage. 50% chance to apply 1 sanguine stack."
+keyword = &"LIFESTEAL"
+damage_modifier = 2
 element = 7
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -40,7 +43,7 @@ faction = 2
 hp = 8
 attack = 3
 defense = 4
-keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"BLOODLUST"])
+keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"BLOODLUST", &"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

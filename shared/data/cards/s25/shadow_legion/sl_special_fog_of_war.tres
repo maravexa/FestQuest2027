@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "All friendly creatures gain 70% dodge chance for 1 turn. Mist rolls in."
+description = "All friendly creatures gain 25% dodge chance for 2 turns. Mist rolls in."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

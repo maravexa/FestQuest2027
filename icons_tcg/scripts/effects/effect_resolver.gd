@@ -62,7 +62,7 @@ static func resolve_effect(
 			return EffectSteal.resolve(base_power, source, target, board_state)
 		"buff":
 			var stat: String = effect.get("stat", "attack")
-			target.apply_buff(stat, base_power, effect.get("duration", 2), _source_name(source))
+			target.apply_buff(stat, base_power, effect.get("duration", 2), _source_name(source), EffectSource.relation(source, target))
 			return {
 				"success": true,
 				"actual_amount": base_power,
@@ -70,7 +70,7 @@ static func resolve_effect(
 			}
 		"debuff":
 			var stat: String = effect.get("stat", "attack")
-			target.apply_buff(stat, -base_power, effect.get("duration", 2), _source_name(source))
+			target.apply_buff(stat, -base_power, effect.get("duration", 2), _source_name(source), EffectSource.relation(source, target))
 			return {
 				"success": true,
 				"actual_amount": base_power,
@@ -83,9 +83,7 @@ static func resolve_effect(
 ## Display name of the card applying an effect, for the preview's Active Effects column.
 ## Returns "" when the source or its definition is missing, which renders as a generic label.
 static func _source_name(source: TCGCardInstance) -> String:
-	if source == null or source.definition == null:
-		return ""
-	return source.definition.card_name
+	return EffectSource.card_name(source)
 
 ## Reads element from the source card's ability based on slot name.
 static func _get_element_from_ability(source: TCGCardInstance, ability_slot: String) -> Constants.ElementType:

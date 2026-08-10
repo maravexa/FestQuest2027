@@ -11,10 +11,9 @@ damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Boney"
-description = "10% chance to dodge attacks"
-keyword = &"DODGE"
-dodge_chance = 0.1
+ability_name = "Bonehunter"
+description = "+1 SHD per kill"
+keyword = &"BONEHUNTER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -28,7 +27,7 @@ script = ExtResource("1_carddef")
 id = &"sl_giant_skeleton"
 card_name = "Giant Skeleton"
 rarity = 1
-subclass = "Skeleton"
+subclass = "Bonehunter"
 faction = 5
 living_type = 1
 hp = 5

@@ -133,6 +133,21 @@ static func defense_modifiers(
 			resisted_total += dmg - mr_reduced
 			dmg = mr_reduced
 
+	# DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie) — a duelist that PARRIES
+	# takes half damage from the melee blow it is parrying. Gated on both keywords: the reduction is
+	# the duel itself (blade meets blade), so a DUELIST that has lost its PARRY — or is being shot
+	# at rather than closed on — gets nothing. The reflect half of the exchange is unchanged and
+	# still resolves in TCGMatchManager step 13.
+	if is_melee and dmg > 0 and target.has_keyword(&"DUELIST") and target.has_keyword(&"PARRY"):
+		var duel_reduced: int = int(dmg * Constants.RESIST_MULT_DUELIST)
+		events.append({"keyword": "DUELIST", "text": "DUELIST: %s parries the blow (%d%% reduction, %d → %d)!" % [
+			target.definition.card_name,
+			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0),
+			dmg, duel_reduced,
+		]})
+		resisted_total += dmg - duel_reduced
+		dmg = duel_reduced
+
 	# ANTIDOTE — 50% damage reduction (floored) on every element the creature's ANTIDOTE covers.
 	# That set defaults to Fire / Poison / Frost but a card may narrow it (the Mages Guild
 	# alchemists resist Poison only) — TCGCardInstance.get_antidote_elements owns the scope.

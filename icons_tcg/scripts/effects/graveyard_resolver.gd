@@ -172,8 +172,8 @@ static func _recycle_from_graveyard(
 	best.current_hp = best.max_hp
 	best.element_stacks.clear()
 	best.clear_all_buffs()
-	best.is_stunned = false
-	best.is_frozen = false
+	best.clear_stun()
+	best.clear_freeze()
 	best.lost_turn_count = 0
 	best.slain_counted = false
 	best._living_type_overridden = false

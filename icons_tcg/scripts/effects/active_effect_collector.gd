@@ -36,8 +36,11 @@ const STAT_LABELS: Dictionary = {
 }
 
 ## Collects every active non-gear effect on `creature`.
-## Returns Array[Dictionary] of {category: String, label: String, detail: String, turns: int}
-## where `detail` is BBCode and `turns` is card-facing turns remaining (NO_DURATION = unlimited).
+## Returns Array[Dictionary] of {category, label, detail, turns, source, source_kind} where `detail`
+## is BBCode, `turns` is card-facing turns remaining (NO_DURATION = unlimited), and `source` /
+## `source_kind` name what granted the effect ("Bloodlust" / EffectSource.SELF) so the column can
+## print "(Bloodlust : Self)". A source of "" means the granting card was not recorded and the row
+## simply shows no attribution.
 ## `board_state` may be null (hand cards, deck builder) — aura entries are simply skipped, since
 ## auras are computed from the live board and cannot be derived without it.
 static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[Dictionary]:
@@ -55,32 +58,36 @@ static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_pl
 # Sources
 # ---------------------------------------------------------------------------
 
-## Aura bonuses and aura-granted keywords. AuraCalculator already returns pre-formatted
-## "KEYWORD: +1 DMG from <Ally>" strings, so we only split them into label/detail.
-## Auras are stateless — they last exactly as long as their source holds the board, so they
-## always report NO_DURATION.
+## Aura bonuses and aura-granted keywords, read from AuraCalculator's structured entries so each
+## row can name the ally broadcasting it (or the creature's own keyword, for self-referential auras
+## like FORMATION). Auras are stateless — they last exactly as long as their source holds the
+## board, so they always report NO_DURATION.
 static func _collect_auras(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool, out: Array[Dictionary]) -> void:
 	if board_state == null:
 		return
 
-	var descriptions: Array[String] = AuraCalculator.get_aura_descriptions(creature, board_state, is_player)
-	for description: String in descriptions:
-		var label: String = description
-		var detail: String = ""
-		var split: int = description.find(": ")
-		if split > 0:
-			label = description.substr(0, split)
-			detail = description.substr(split + 2)
-		out.append(_entry(CAT_AURA, label, detail, NO_DURATION))
+	var entries: Array[Dictionary] = AuraCalculator.get_aura_entries(creature, board_state, is_player)
+	var described: PackedStringArray = []
+	for entry: Dictionary in entries:
+		var detail: String = str(entry["detail"])
+		# The trailing clause is dropped for ally auras — it only repeats the name the attribution
+		# line already prints ("from Rachel"). Self-referential auras keep it, since there it
+		# carries the COUNT the bonus was derived from ("from 2 adjacent allies").
+		if str(entry["source_kind"]) == EffectSource.SELF and str(entry["context"]) != "":
+			detail += " " + str(entry["context"])
+		described.append(str(entry["label"]) + " " + detail)
+		out.append(_entry(CAT_AURA, str(entry["label"]), detail, NO_DURATION,
+			str(entry["source"]), str(entry["source_kind"])))
 
-	# Keywords granted by a friendly TENURE / MAGNUM_OPUS broadcast. The descriptions above
-	# already name a granted keyword when the Professor's ability carries one, so only list
-	# keywords here that no description mentioned.
-	var described: String = "\n".join(descriptions)
-	for keyword: StringName in AuraCalculator.get_aura_keywords(creature, board_state, is_player):
-		if described.contains(str(keyword)):
+	# Keywords granted by a friendly TENURE / MAGNUM_OPUS broadcast. The entries above already name
+	# a granted keyword when the Professor's ability carries one, so only list keywords here that no
+	# entry mentioned.
+	var described_text: String = "\n".join(described)
+	for granted: Dictionary in AuraCalculator.get_aura_keyword_entries(creature, board_state, is_player):
+		if described_text.contains(str(granted["keyword"])):
 			continue
-		out.append(_entry(CAT_AURA, str(keyword), "granted by a friendly aura", NO_DURATION))
+		out.append(_entry(CAT_AURA, str(granted["keyword"]), "granted by a friendly aura", NO_DURATION,
+			str(granted["source"]), EffectSource.ALLY))
 
 ## Temporary buffs: the stat-modifier array plus the dodge and damage-resist scalars.
 ## All three store doubled game-turns, so all three are converted with _to_card_turns().
@@ -97,7 +104,9 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			CAT_BUFF,
 			_label_or(str(buff.get("source", "")), "Temporary buff"),
 			detail,
-			_to_card_turns(int(buff.get("turns_remaining", 0)))
+			_to_card_turns(int(buff.get("turns_remaining", 0))),
+			str(buff.get("source", "")),
+			str(buff.get("source_kind", ""))
 		))
 
 	if creature.dodge_buff_active and creature.dodge_buff_chance > 0.0:
@@ -105,7 +114,9 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			CAT_BUFF,
 			_label_or(creature.dodge_buff_source, "Dodge buff"),
 			"+%d%% DODGE" % roundi(creature.dodge_buff_chance * 100.0),
-			_to_card_turns(creature.dodge_buff_turns)
+			_to_card_turns(creature.dodge_buff_turns),
+			creature.dodge_buff_source,
+			creature.dodge_buff_source_kind
 		))
 
 	if creature.damage_resist_buff_active and creature.damage_resist_buff_pct > 0.0:
@@ -113,32 +124,48 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			CAT_BUFF,
 			_label_or(creature.damage_resist_buff_source, "Damage resist"),
 			"%d%% resist to all damage" % roundi(creature.damage_resist_buff_pct * 100.0),
-			_to_card_turns(creature.damage_resist_buff_turns)
+			_to_card_turns(creature.damage_resist_buff_turns),
+			creature.damage_resist_buff_source,
+			creature.damage_resist_buff_source_kind
 		))
 
 ## Kill-trigger accumulators (BLOODLUST / BONEHUNTER). These never expire and survive both
-## aura recalculation and Mass Dispel, so they report NO_DURATION.
+## aura recalculation and Mass Dispel, so they report NO_DURATION. The source names the ability
+## that granted them (recorded by TCGCardInstance.add_kill_bonus), so a wolf that grew on kills
+## reads "(Bloodlust : Self)".
 static func _collect_permanent_bonuses(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
 	if creature.bonus_attack > 0:
-		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("dmg", "+%d DMG" % creature.bonus_attack), NO_DURATION))
+		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("dmg", "+%d DMG" % creature.bonus_attack),
+			NO_DURATION, creature.bonus_attack_source, creature.bonus_attack_source_kind))
 	if creature.bonus_shield > 0:
-		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("shd", "+%d SHD" % creature.bonus_shield), NO_DURATION))
+		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("shd", "+%d SHD" % creature.bonus_shield),
+			NO_DURATION, creature.bonus_shield_source, creature.bonus_shield_source_kind))
 
 ## Negative status. lost_turn_count is already counted in rounds (decremented once per end
 ## phase for the owning side), so it is NOT halved.
 static func _collect_status(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
 	if creature.is_stunned:
 		var turns: int = creature.lost_turn_count if creature.lost_turn_count > 0 else NO_DURATION
-		out.append(_entry(CAT_STATUS, "Stunned", "cannot attack", turns))
+		out.append(_entry(CAT_STATUS, "Stunned", "cannot attack", turns,
+			creature.stun_source, creature.stun_source_kind))
 	if creature.is_frozen:
-		out.append(_entry(CAT_STATUS, "Frozen", "speed reduced to 0", NO_DURATION))
+		out.append(_entry(CAT_STATUS, "Frozen", "speed reduced to 0", NO_DURATION,
+			creature.frozen_source, creature.frozen_source_kind))
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 
-static func _entry(category: String, label: String, detail: String, turns: int) -> Dictionary:
-	return {"category": category, "label": label, "detail": detail, "turns": turns}
+static func _entry(category: String, label: String, detail: String, turns: int,
+		source: String = "", source_kind: String = "") -> Dictionary:
+	return {
+		"category": category,
+		"label": label,
+		"detail": detail,
+		"turns": turns,
+		"source": source,
+		"source_kind": source_kind,
+	}
 
 ## Converts a stored (doubled) game-turn counter back into card-facing turns, rounding up so a
 ## buff with 1 game-turn left still reads as "1 turn" rather than vanishing to 0.

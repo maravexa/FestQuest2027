@@ -1180,26 +1180,36 @@ func _rarity_tier_id(rarity: int) -> String:
 		_:
 			return "common"
 
-## Whether a card may be bought from the shop yet. Cards are gated by their rarity's campaign
-## bounty tier — a rarity becomes buyable once that tier's bounties are unlocked (Common from the
-## start, then Odd / Rare / Exotic as the campaign progresses). Exotic Icons are the exception:
-## they unlock per-card only once owned (won from a tournament, the slot machine, or any other
-## source), never via the bounty track.
+## Whether a card may be bought or sold in the shop yet. TWO independent unlock routes:
+##
+##  1. OWNERSHIP — any card the player already holds a copy of is unlocked outright, whatever its
+##     rarity. A Rare Icon won off the slot machine (or a tournament, a datashard, any other source)
+##     used to stay invisible in the shop until the Rare bounty tier came in, so the player could
+##     not sell — or buy another copy of — a card sitting in their own collection.
+##  2. THE BOUNTY TRACK — clearing a rarity's campaign bounty tier unlocks EVERY card of that rarity
+##     (Common from the start, then Odd / Rare / Exotic as the campaign progresses).
+##
+## Exotic Icons are outside route 2 by design: the bounty track never unlocks them wholesale, so
+## ownership (route 1) is the only way they reach the shop.
 func _is_card_unlocked(card_def: CardDefinition) -> bool:
 	if card_def == null:
 		return false
+	if CardCollectionMgr.has_card(card_def.id):
+		return true
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
-		return CardCollectionMgr.has_card(card_def.id)
+		return false
 	return StatsMgr.is_tier_unlocked(_rarity_tier_id(card_def.rarity))
 
 ## Human-readable reason a card can't be bought yet, for the Buy/Sell readout. Empty when unlocked.
+## Only ever reached for cards the player does NOT own (owning one unlocks it above), so both
+## messages name winning a copy as the alternative to the bounty track.
 func _card_lock_reason(card_def: CardDefinition) -> String:
 	if card_def == null or _is_card_unlocked(card_def):
 		return ""
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
 		return "Locked — win the '%s' Exotic Icon to unlock it in the shop." % card_def.card_name
 	var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
-	return "Locked — unlock %s bounties to buy %s cards." % [rarity_name, rarity_name]
+	return "Locked — unlock %s bounties, or win a copy, to trade %s cards." % [rarity_name, rarity_name]
 
 ## Updates the Shop tab's embedded card preview, "Owned: N" readout, Buy/Sell costs, and button
 ## enablement for the currently selected card. Safe to call regardless of the active tab.
@@ -1280,6 +1290,7 @@ func _on_buy_pressed() -> void:
 		return
 	CardCollectionMgr.add_card(_selected_card_def.id, "shop")
 	_refresh_shop_info()
+	_refresh_shop_visibility()
 	_show_shop_status("Bought '%s' for %d doubloons." % [
 		_selected_card_def.card_name, price], true)
 	# Buying cards can complete a collection achievement (e.g. "Collect all Season 25 common
@@ -1296,8 +1307,16 @@ func _on_sell_pressed() -> void:
 	CardCollectionMgr.remove_card(_selected_card_def.id)
 	CurrencyMgr.add_doubloons(price)
 	_refresh_shop_info()
+	_refresh_shop_visibility()
 	_show_shop_status("Sold '%s' for %d doubloons." % [
 		_selected_card_def.card_name, price], true)
+
+## Re-runs the shop grid's unlock filter after the collection changed. Ownership is one of the two
+## unlock routes, so selling the last copy of a card whose rarity tier is still locked has to take it
+## back out of the grid (and a card bought back re-enters it).
+func _refresh_shop_visibility() -> void:
+	if _inventory_browser != null and _active_tab == Tab.SHOP:
+		_inventory_browser.refresh_visibility()
 
 ## Shows a transient Shop status message. ok=true renders green, ok=false renders amber.
 func _show_shop_status(message: String, ok: bool) -> void:

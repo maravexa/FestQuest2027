@@ -10,6 +10,7 @@ extends PanelContainer
 var _category_label: Label = null
 var _effect_label: Label = null
 var _detail_text: RichTextLabel = null  # BBCode so stat tokens keep their palette colors
+var _source_label: Label = null  # "(Bloodlust : Self)" — who granted this effect
 var _turn_badge: CenterContainer = null
 var _row_style: StyleBoxFlat = null
 
@@ -24,6 +25,10 @@ const CATEGORY_COLORS: Dictionary = {
 	"STATUS": Color("#DD7777"),
 }
 const CATEGORY_FALLBACK_COLOR: Color = Color("#888888")
+
+## Dimmed tint for the "(Source : Kind)" attribution line — present but never competing with the
+## effect itself for attention.
+const SOURCE_COLOR: Color = Color("#9AA4BE")
 
 func _ready() -> void:
 	_build_ui()
@@ -81,6 +86,18 @@ func _build_ui() -> void:
 	_detail_text.visible = false
 	content.add_child(_detail_text)
 
+	# Attribution line: which card or ability is granting this effect, and how it relates to this
+	# creature. Clipped rather than wrapped so a long card name never doubles the row's height.
+	_source_label = Label.new()
+	_source_label.add_theme_font_size_override("font_size", 10)
+	_source_label.add_theme_color_override("font_color", SOURCE_COLOR)
+	_source_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_source_label.clip_text = true
+	_source_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_source_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_source_label.visible = false
+	content.add_child(_source_label)
+
 	_turn_badge = TurnCounterBadge.build()
 	content.add_child(_turn_badge)
 
@@ -89,8 +106,9 @@ func _build_ui() -> void:
 # ---------------------------------------------------------------------------
 
 ## Populate this row from one ActiveEffectCollector entry:
-## {category: String, label: String, detail: String, turns: int}.
-## An effect with ActiveEffectCollector.NO_DURATION turns simply shows no badge.
+## {category: String, label: String, detail: String, turns: int, source: String, source_kind: String}.
+## An effect with ActiveEffectCollector.NO_DURATION turns simply shows no badge; an effect with no
+## recorded source shows no attribution line.
 func update_effect(effect: Dictionary) -> void:
 	var category: String = str(effect.get("category", ""))
 	_category_label.text = category
@@ -101,5 +119,11 @@ func update_effect(effect: Dictionary) -> void:
 	var detail: String = str(effect.get("detail", ""))
 	_detail_text.bbcode_text = detail
 	_detail_text.visible = detail != ""
+
+	var attribution: String = EffectSource.format(
+		str(effect.get("source", "")), str(effect.get("source_kind", ""))
+	)
+	_source_label.text = attribution
+	_source_label.visible = attribution != ""
 
 	TurnCounterBadge.set_value(_turn_badge, int(effect.get("turns", ActiveEffectCollector.NO_DURATION)))

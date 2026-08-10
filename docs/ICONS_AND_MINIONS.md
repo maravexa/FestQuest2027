@@ -272,6 +272,46 @@ total width recomputes from which are visible. The card column itself is sized t
   are stored doubled internally and converted back to card-facing turns for display. Capped at 8
   rows (`MAX_AURA_ROWS`) with a "+N more" line — the column cannot scroll. Needs a live
   `board_state` to derive auras, so it stays hidden in the deck builder and card browser.
+
+### Effect source attribution
+
+Every Active Effects row ends with a dimmed `(Source : Kind)` line naming what granted it — a wolf
+that grew on kills reads `(Bloodlust : Self)`, a shielded ally reads `(Shield Wall : Special)`.
+
+`EffectSource` (`icons_tcg/scripts/effects/effect_source.gd`) owns the vocabulary: the kind constants
+(`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `"(Name : Kind)"` formatter, the
+`keyword_label()` prettifier (`&"PACK_LEADER"` → "Pack Leader"), `relation()` (where an applier sits
+relative to the receiver) and `describe_keyword_source()` (which of a creature's own abilities, gear
+cards, or friendly auras actually carries a keyword). It is a one-way dependency: `EffectSource`
+knows `TCGCardInstance`, never the reverse, so the instance stores only plain display strings.
+
+A keyword the creature owns is named by the KEYWORD, not by the ability's authored name — the cards
+carrying BLOODLUST call that ability "Arcane Bolt" / "Soul Trap", which would say nothing about the
+kill bonus on screen. Gear-granted keywords name the gear card, and effects applied *by* another
+card (specials, stun procs) name that card.
+
+Every recorded modifier now carries a matching `*_source` / `*_source_kind` pair:
+
+| Effect | Where the pair lives | Recorded by |
+|--------|---------------------|-------------|
+| Stat buffs | each `buffs` entry's `source` / `source_kind` | `apply_buff(..., source_name, source_kind)` |
+| Dodge / damage-resist | `dodge_buff_source*`, `damage_resist_buff_source*` | `apply_dodge_buff` / `apply_damage_resist_buff` |
+| Kill bonuses | `bonus_attack_source*`, `bonus_shield_source*` | `add_kill_bonus()` from the BLOODLUST / BONEHUNTER triggers |
+| Stun | `stun_source*` | `apply_stun()` (specials, STUN + physical procs, LAUNCHER recoil), cleared by `clear_stun()` |
+| Freeze | `frozen_source*` | `apply_freeze()` (FROST stacks → `(Frost : Element)`, freeze procs), cleared by `clear_freeze()` |
+| Auras | `AuraCalculator.get_aura_entries()` | derived live from the board — ally broadcasts name the ally, self-referential auras (FORMATION, COMMAND, PACK LEADER…) name the keyword |
+
+`AuraCalculator.get_aura_entries()` is the structured form of the aura list
+(`{label, detail, context, source, source_kind}`); `get_aura_descriptions()` is now a thin wrapper
+that re-joins those fields into the legacy `"VALOR: +1 DMG from Rachel"` strings the card face's
+inline aura line uses, so the two can never drift. `get_aura_keyword_entries()` does the same for
+aura-*granted* keywords, pairing each with the Professor broadcasting it. In the Active Effects
+column an ally aura drops its `from <Ally>` clause (the attribution line already names them) while a
+self-referential aura keeps it, because there the clause carries the count the bonus came from.
+
+Sources are display-only and are never read by combat logic — an unrecorded source (`""`) simply
+renders no attribution line, so direct `is_stunned = true` style assignments (IconsTD, the sandbox
+creature editor) keep working.
 - **Right — gear column**: ELEMENTAL PIPS row + the five gear slots (`GearSlotDisplay`). Visible when
   any slot is filled *or* the creature carries element stacks. The POTION slot additionally shows a
   centered `TurnCounterBadge` counting down the rounds until the potion expires (see "Potions" below).
@@ -457,6 +497,23 @@ a green tracer from the player square plus the gear's stat buffs as stat-coloure
 enemy shows a poison `-N`. It reuses the same `FloatingCombatText` segments and clears through
 `_clear_hover_damage_preview`; the resting `gear_valid` highlight is left untouched (no override map).
 
+### Buff-special durations (balance pass)
+
+Team-buff specials are authored as `apply_buff` / `apply_dodge_buff` / `apply_damage_resist_buff` calls
+in `resolve_special()`, where the `turns` argument is in **card-facing turns** (the engine doubles it —
+see `TCGCardInstance.apply_buff`). Three were retuned:
+
+| Special | Was | Now |
+|---|---|---|
+| Shield Wall (IL) | +2 SHD, 1 turn | +2 SHD, **2 turns** |
+| Arcane Barrier (MG) | 50% all-damage resist, 1 turn | 50% resist, **2 turns** |
+| Fog of War (SL) | **70%** dodge, 1 turn | **25%** dodge, **2 turns** |
+
+Fog of War is now the outlier among the dodge specials — `s26_mf_special_drift_away` and
+`s26_bb_special_smoke_and_mirrors` still grant 70% for 1 turn. That is deliberate: the fog lingers
+instead of blanking a single swing. Each change needs three edits kept in step — the resolver arm, the
+card's `.tres` description text, and (for a changed magnitude) the `SPECIAL_PREVIEW` mirror below.
+
 ### Special Number Migration (status + plan)
 
 Special damage/heal amounts are **hardcoded as literals inside `resolve_special()`'s per-card `match`
@@ -520,6 +577,7 @@ silent mismatch would change real damage, untestable here.
 8d. RESIST (elemental): ×(1−resist_percent) when the attack element matches the resist ability's element (e.g. "Resist Storm"; a default-element "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged).
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
+8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
@@ -676,6 +734,131 @@ attack/defense ability re-activates it (the interception keys on `get_active_abi
   seven Crescent Academy specials are standard AoE damage / heal / team-buff effects (see
   `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
   `accelerated_curriculum`, `headmistress_decree`).
+
+## S25 Subclasses (Soldier / Slayer / Bonehunter / Duelist / Beast Tamer)
+
+S25's rank-and-file used to be filed under guild-shaped subclasses ("Legion", "Merc", "Skeleton") that
+said which guild a card belonged to — something `faction` already carries — rather than what it *does*.
+Five subclasses now group the S25 cards by their shared bonus instead, following the
+one-subclass-one-class-ability rule: every member carries the same class ability.
+
+| Subclass | Class ability | Members | Moved from |
+|---|---|---|---|
+| **Soldier** | "Formation" (`FORMATION`) — +1 DEF per adjacent friendly | Recruit, Royal Guard, Skeleton Warrior | Legion, Legion, Skeleton |
+| **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
+| **Bonehunter** | "Bonehunter" (`BONEHUNTER`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
+| **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
+| **Beast Tamer** | "Beast Whisperer" (`BEAST_WHISPERER`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
+
+Three cards changed ability as part of the move, since a subclass carries one class ability:
+
+- **Skeleton Warrior** — "Boney" (`DODGE` 10%) → "Formation" (`FORMATION`).
+- **Giant Skeleton** — "Boney" (`DODGE` 10%) → "Bonehunter" (`BONEHUNTER`), matching Squatch exactly.
+- **Blademaster Rio / Mercenary Charlie** — "Bounty Hunter" (`BOUNTY_HUNTER`, +1 DMG to Icons) →
+  "Duelist" (`DUELIST`). Both keep `PARRY`, which DUELIST requires.
+
+**Soldier and Beast Tamer cross guilds on purpose.** Skeleton Warrior is Shadow Legion and the other two
+Soldiers are Imperial Legion; Beast Tamer Jason is Imperial and Beast Tamer Sky is Shadow. A subclass
+names a fighting style, not an allegiance (S25 already shared "Merc" across both guilds). Jason and Sky
+were already the same card in two coats of paint — identical 6/2/2 chassis, identical "Beast Whip" /
+"Trained Stance" / "Beast Whisperer" abilities — so the subclass merely names what they already shared;
+neither card's abilities changed. The "Skeleton" subclass is now empty — the skeletons keep their
+identity in their card names. Leftover **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
+(Huntress, Sellsword) still carry mixed class abilities and are the next audit's problem.
+
+`DUELIST` is the only new keyword here: appended to `KEYWORD_REGISTRY` (order matters — the editor
+dropdowns are index-parallel over the derived arrays) and implemented in
+`DamagePipeline.defense_modifiers` as step 8d-quater, so the hover preview shows the same reduced number
+the commit path deals.
+
+### Beastmaster Jason → Beast Tamer Jason
+
+The rename is a full id change, not a display-name tweak: `il_beastmaster_jason` →
+**`il_beast_tamer_jason`**, card name "Beastmaster Jason" → **"Beast Tamer Jason"**, with the `.tres`,
+the `creature_tag`, and the card art (`assets/card_art/s25/il_beast_tamer_jason.png` + its `.import`)
+all renamed to match — card art resolves by id through `CardDatabase.get_card_texture`, so the art file
+has to move with the id. Every reference followed: Appa Goldfang's `companion_partner_ids` and its
+"+2 DMG with …" ability text, and six deck `.tres` files (`common`/`odd`/`rare`/`s25_starter_decks`
+imperial_legion + `exotic`/`tournament` imperial_managerie). No `.gd` referenced the id.
+
+The card manifest needs no maintenance: `addons/card_manifest` rescans the card directory at export
+time, and the editor path scans it live, so renamed and newly added cards are picked up in both.
+
+### Luna Bloodhound (S25 Shadow Legion)
+
+`sl_luna_bloodhound` — the Shadow Legion's answer to Appa Goldfang, and the companion half of the Beast
+Tamer mirror: Appa runs with Jason, Luna runs with Sky. RARE ICON, Beast subclass, 6/2/2 (the Shadow
+RARE Icon band, matching Sky) against Appa's sturdier 8/2/2.
+
+| | Appa Goldfang (IL) | Luna Bloodhound (SL) |
+|---|---|---|
+| Attack | "Gold Bite" +2, SHRED 100% | "Blood Bite" +2, SANGUINE 50%, `LIFESTEAL` |
+| Defense | "Thick Hide" +2 SHD | "Night Mist" +1 SHD, `DODGE` 30% |
+| Class | "Loyal Hound" (`COMPANION` → Jason) | "Companion" (`COMPANION` → Sky) |
+
+Where Appa tanks, Luna evades and drains: `LIFESTEAL` heals her 1 HP per damaging hit and the sanguine
+proc bleeds 1 max HP per upkeep tick. `companion_partner_ids` lists `sl_beast_tamer_sky`, so the +2 DMG
+lands whenever Sky holds the board — the same one-directional pairing Appa uses (the partner gets no
+bonus back). Dodge is authored as `keyword_value = 30`, the canonical 0-100 field, not the deprecated
+`dodge_chance` float.
+
+She ships with **no card art** (`assets/card_art/s25/sl_luna_bloodhound.png` does not exist yet), so she
+renders as a guild-coloured rectangle with a console warning until art is added, and she is in **no
+shipped deck** — the S25 decks are all exactly 40 cards, so seating her means cutting something. She is
+buyable in the shop like any other Rare.
+
+### Trashfighter tuning pass
+
+**The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
+`damage_modifier = 5` for the new `BODYWEIGHT` keyword, and both cards dropped to **5 HP** (from 6).
+The result: a fresh Slider slides for exactly **5**, and every upkeep its "Aura Farm" class ability
+(`AURA_FARM`, +1 max HP per turn, healing the new point too) adds **+1 to the swing** — the class
+ability is now the damage engine, not just a survivability perk. Chip damage cuts the swing straight
+back down, and the bigger hits feed bigger overkill into the `MOMENTUM` chain they already carry.
+
+`BODYWEIGHT` is a **replacement**, not a bonus — that is what separates it from `VITALITY`:
+
+| | `VITALITY` (Earth Witch Kat) | `BODYWEIGHT` (the Sliders) |
+|---|---|---|
+| ATTACK stance | printed attack **+** current HP | current HP **in place of** the printed attack |
+| DEFENSE stance | unaffected | unaffected |
+
+Both live in `TCGCardInstance.get_effective_attack`; BODYWEIGHT enters through `_bodyweight_base()`,
+which swaps `definition.attack` for `current_hp` while preserving every runtime delta already folded
+into `current_attack` (equipped gear, temporary buffs, RESEARCH grants) — so a Slider still gets full
+value out of a sword, only its own printed 3 is displaced. A card carrying both keywords counts HP
+once: `get_effective_attack` skips the VITALITY term when BODYWEIGHT is present.
+
+DEFENSE stance is deliberately untouched, which is what keeps the Sliders' **"Cannonball" swinging for
+3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as the weapon.
+
+`MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
+still on the card's top-level `keywords` array and on the "Cannonball" defense ability, and combat asks
+`attacker.has_keyword(&"MOMENTUM")`, which searches both.
+
+**Wild Beast Crispy and Armored Wolf both attack with "Blood Bite"** — the ability authored for Luna
+Bloodhound, copied verbatim: +2 SANGUINE, `LIFESTEAL`, 50% sanguine proc. It replaces Crispy's
+"Bloodrage" and the Wolf's "Frenzy", both of which were `speed_modifier = 1` attacks, so **both cards
+lose their second combat turn** in exchange for the damage, the drain and the bleed. Their `BLOODLUST`
+class ability (+1 DMG per kill, permanent) is untouched and now stacks on a bite that heals them for
+every hit that lands.
+
+### Two S25 card-data gaps (fixed)
+
+Both were authoring gaps in the `.tres` files, not UI bugs:
+
+- **The three Novice Mages had no `class_ability` at all** — their "Mage Robes" (50% magic `RESIST`)
+  lived on the *defense* ability, so `CardDetailCreaturePanel._style_class_ability_cell` hid the CLASS
+  row entirely (it hides a null ability rather than drawing an empty box, which is the right call).
+  They were the **only** creature cards in the whole S25+S26 catalogue missing one. "Mage Robes" moved
+  to the class ability — where an always-on robe belongs, and matching the Elementals' "Elemental
+  Attunement" precedent — leaving the defense ability as "Novice Ward" (+2 SHD). Combat is unchanged:
+  `DamagePipeline` finds RESIST through `find_ability_with_keyword`, which searches attack, defense and
+  class abilities alike. The resist is now authored as `keyword_value = 50` rather than the deprecated
+  `resist_percent` float.
+- **The Assassin's "Poison Blades" class ability had an empty `description`**, so its CLASS row rendered
+  with no text. Filled in from its sibling Shadow Assassin: "Attacks add 1 poison token". A sweep of
+  every card confirms no other class ability carries a keyword with a blank description.
 
 ## S26 Vampirates Named Roster
 
@@ -1035,6 +1218,26 @@ Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort
 The deck builder + shop (`DeckBuilderController`) lays out three columns, with the filter bar on the far left. Deck Builder tab: filter bar (20%) | inventory (40%) | current deck (40%). Shop tab: filter bar (20%) | catalogue (50%) | Buy/Sell panel (30%). The filter bar is reparented out of the inventory browser into the left-hand column and switched to a vertical stack (`set_filter_bar_vertical`); its rows are `FlowContainer`s that wrap their buttons to the column width (horizontal scrolling is disabled, vertical only) so nothing is clipped or spills off the right edge. The inventory, deck, and shop catalogue grids all size cards to fit 4 across their panel via `CardBrowserController.set_target_columns(4)`, recomputed on resize. `set_target_columns` is honoured even when called before the grid enters the tree (the deck grid sets it at construction) — the resize hook is wired in `_build_ui`.
 
 Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
+
+### Shop unlocks — two independent routes
+
+`DeckBuilderController._is_card_unlocked` gates both the Shop grid (as the browser's visibility
+predicate, so locked cards never appear) and the Buy button. A card is unlocked when **either** holds:
+
+1. **Ownership** — the player holds at least one copy (`CardCollectionMgr.has_card`), whatever its
+   rarity. This covers every acquisition route outside the bounty track: the post-victory slot machine,
+   tournament rewards, datashards, a starter deck.
+2. **The bounty track** — `StatsMgr.is_tier_unlocked` for the card's rarity tier unlocks *every* card of
+   that rarity (Common from the start, then Odd / Rare / Exotic as the campaign progresses).
+
+Exotic Icons sit outside route 2 by design — the bounty track never unlocks them wholesale, so owning
+one is the only way it reaches the shop.
+
+Route 1 previously applied to Exotic Icons ONLY, so a Rare card won off the slot machine stayed
+invisible in the shop — unsellable, and unbuyable as a second copy — until the Rare bounty tier came in.
+Because ownership is itself an unlock, buying or selling can change what belongs in the grid, so both
+handlers call `CardBrowserController.refresh_visibility()` (a cheap re-filter of the loaded pool, not a
+reload) after the collection changes.
 
 Selection cursor: each grid (`CardBrowserController`) tracks a highlighted "cursor" card — the active grid paints it with `HandCard.set_selected` (gold glowing border) and re-anchors it across filter/sort/lazy-load via `_reconcile_selection`, so the highlight (and the Shop preview that follows `card_selected`) is never blank. The grid auto-selects its first card on activation (`set_selection_active` / `select_first_card`, deferred until the pool streams in). The cursor is driven by the mouse (a click routes through `_select_visible_index`) or the arrow keys: `DeckBuilderController._input` handles them ahead of focus traversal — left/right walk a row, up/down step by `get_selection_columns()` — and is skipped while a `LineEdit`/`TextEdit`/`OptionButton` holds focus. The Shop tab's catalogue is always the active grid; the Deck Builder tab starts with the inventory active and **TAB** swaps the cursor to the deck grid and back (clicking a card in either grid also makes it active, mirroring TAB).
 

@@ -18,9 +18,9 @@ speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bounty Hunter"
-description = "+1 DMG to Icons"
-keyword = &"BOUNTY_HUNTER"
+ability_name = "Duelist"
+description = "Take 50% less damage when parrying"
+keyword = &"DUELIST"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -34,11 +34,11 @@ id = &"il_blademaster_rio"
 card_name = "Blademaster Rio"
 rarity = 2
 card_class = 0
-subclass = "Legion"
+subclass = "Duelist"
 hp = 6
 attack = 4
 defense = 2
-keywords = Array[StringName]([&"PARRY", &"BOUNTY_HUNTER"])
+keywords = Array[StringName]([&"PARRY", &"DUELIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")

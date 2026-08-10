@@ -57,7 +57,8 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				bonuses["damage"] += 2
 				break  # only one partner needed
 
-	# PACK_LEADER (Beastmaster) — self-buff: +2 damage per OTHER friendly companion creature.
+	# PACK_LEADER (the beast-tamer archetype; no shipped card carries it yet) — self-buff:
+	# +2 damage per OTHER friendly companion creature.
 	# A "companion creature" is any creature whose class ability carries COMPANION, so new
 	# companion cards are counted automatically without hardcoding specific card IDs.
 	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
@@ -106,6 +107,18 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 ## granted broadly and simply lies inert on non-Undead.
 static func get_aura_keywords(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[StringName]:
 	var granted: Array[StringName] = []
+	for entry: Dictionary in get_aura_keyword_entries(creature, board_state, is_player):
+		granted.append(entry["keyword"] as StringName)
+	return granted
+
+## The same granted keywords as get_aura_keywords(), each paired with the name of the ally
+## broadcasting it: Array[Dictionary] of {keyword: StringName, source: String}. Used by
+## ActiveEffectCollector so the preview can attribute a granted keyword to the Professor
+## responsible. get_aura_keywords() is this list with the names dropped, so the two can never
+## disagree about which keywords are granted.
+static func get_aura_keyword_entries(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var seen: Array[StringName] = []
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if ally == creature or not ally.is_alive():
 			continue
@@ -115,9 +128,10 @@ static func get_aura_keywords(creature: TCGCardInstance, board_state: TCGBoardSt
 		if tab == null:
 			continue
 		var kw: StringName = tab.keyword
-		if kw != &"" and kw != &"TENURE" and kw != &"MAGNUM_OPUS" and kw not in granted:
-			granted.append(kw)
-	return granted
+		if kw != &"" and kw != &"TENURE" and kw != &"MAGNUM_OPUS" and kw not in seen:
+			seen.append(kw)
+			entries.append({"keyword": kw, "source": ally.definition.card_name})
+	return entries
 
 ## Multiplier applied to Professor TENURE aura stats from friendly amplifiers (Crescent Academy):
 ## - each living RESEARCH Scholar adds +25%; a Scholar STUDYING (DEFENSE stance + STUDY defense
@@ -138,21 +152,40 @@ static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
 	return 1.0 + frac
 
 ## Returns human-readable descriptions of active aura effects on a creature.
-## Used by the card preview hover panel.
+## Used by the card preview hover panel's inline aura line ("VALOR: +1 DMG from Rachel").
+## Thin wrapper over get_aura_entries() so the strings and the structured entries can never drift.
 static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[String]:
 	var descriptions: Array[String] = []
+	for entry: Dictionary in get_aura_entries(creature, board_state, is_player):
+		var body: String = str(entry["detail"])
+		var context: String = str(entry["context"])
+		if context != "":
+			body += " " + context
+		descriptions.append("%s: %s" % [entry["label"], body])
+	return descriptions
+
+## Every aura currently affecting `creature`, as structured entries the UI can attribute:
+##   {label: String, detail: String, context: String, source: String, source_kind: String}
+## `label` is the keyword ("VALOR"), `detail` the bare stat effect ("+1 DMG"), `context` the trailing
+## clause the legacy description string carries ("from Rachel", "from 2 adjacent allies"), and
+## `source`/`source_kind` name WHO is granting it — a broadcasting ally (EffectSource.ALLY) or the
+## creature's own keyword (EffectSource.SELF). The stat totals themselves still come from
+## get_aura_bonuses(); this list is display-only and must mirror that function's conditions.
+static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
 	var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
 	var research_mult: float = _research_multiplier(allies)
 
 	for ally: TCGCardInstance in allies:
 		if ally == creature:
 			continue
+		var ally_name: String = ally.definition.card_name
 		if ally.has_intrinsic_keyword(&"VALOR"):
-			descriptions.append("VALOR: +1 DMG from %s" % ally.definition.card_name)
+			entries.append(_ally_entry("VALOR", "+1 DMG", ally_name))
 		if ally.has_intrinsic_keyword(&"INSPIRATION") or ally.has_intrinsic_keyword(&"INSPIRE"):
-			descriptions.append("INSPIRE: +1 SHD from %s" % ally.definition.card_name)
+			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
 		if ally.has_intrinsic_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
-			descriptions.append("RALLY: +1 DMG from %s" % ally.definition.card_name)
+			entries.append(_ally_entry("RALLY", "+1 DMG", ally_name))
 		if ally.is_alive() and ally.has_intrinsic_keyword(&"TENURE"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
@@ -167,7 +200,7 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 					var tags: String = ""
 					if doubled: tags += " (tenured x2)"
 					if research_mult > 1.0: tags += " (research x%.2f)" % research_mult
-					descriptions.append("TENURE: %s from %s%s" % [", ".join(parts), ally.definition.card_name, tags])
+					entries.append(_entry("TENURE", ", ".join(parts), "from %s%s" % [ally_name, tags], ally_name, EffectSource.ALLY))
 	# (COMPANION is checked on creature itself below, not on allies)
 
 	if creature.has_intrinsic_keyword(&"COMPANION"):
@@ -175,7 +208,11 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if ally == creature:
 				continue
 			if _is_companion_target(creature, ally):
-				descriptions.append("COMPANION: +2 DMG (partner %s is present)" % ally.definition.card_name)
+				# Sourced to the PARTNER rather than to the keyword: the bonus exists because that
+				# specific ally is on the board, so naming it is what tells the player why.
+				entries.append(_entry("COMPANION", "+2 DMG",
+					"(partner %s is present)" % ally.definition.card_name,
+					ally.definition.card_name, EffectSource.ALLY))
 				break
 
 	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
@@ -186,12 +223,13 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if ally.is_alive() and _is_companion_creature(ally):
 				companion_count += 1
 		if companion_count > 0:
-			descriptions.append("PACK LEADER: +%d DMG from %d companion creatures" % [companion_count * 2, companion_count])
+			entries.append(_self_entry("PACK LEADER", "+%d DMG" % (companion_count * 2),
+				"from %d companion creatures" % companion_count, &"PACK_LEADER"))
 
 	if creature.has_intrinsic_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
 		if adj > 0:
-			descriptions.append("FORMATION: +%d SHD from %d adjacent allies" % [adj, adj])
+			entries.append(_self_entry("FORMATION", "+%d SHD" % adj, "from %d adjacent allies" % adj, &"FORMATION"))
 
 	if creature.has_intrinsic_keyword(&"MAGIC_CIRCLE"):
 		var icon_count: int = 0
@@ -201,7 +239,8 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
 				icon_count += 1
 		if icon_count > 0:
-			descriptions.append("MAGIC_CIRCLE: +%d DMG from %d friendly ICONs" % [icon_count * 2, icon_count])
+			entries.append(_self_entry("MAGIC_CIRCLE", "+%d DMG" % (icon_count * 2),
+				"from %d friendly ICONs" % icon_count, &"MAGIC_CIRCLE"))
 
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
 		var ally_count: int = 0
@@ -209,7 +248,8 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if ally.is_alive() and ally != creature:
 				ally_count += 1
 		if ally_count > 0:
-			descriptions.append("ENERGY_SIPHON: +%d DMG from %d friendly creatures" % [ally_count, ally_count])
+			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % ally_count,
+				"from %d friendly creatures" % ally_count, &"ENERGY_SIPHON"))
 
 	if creature.has_intrinsic_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
 		var minion_count: int = 0
@@ -217,9 +257,27 @@ static func get_aura_descriptions(creature: TCGCardInstance, board_state: TCGBoa
 			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
 				minion_count += 1
 		if minion_count > 0:
-			descriptions.append("COMMAND: +%d DMG from %d friendly MINIONs" % [minion_count, minion_count])
+			entries.append(_self_entry("COMMAND", "+%d DMG" % minion_count,
+				"from %d friendly MINIONs" % minion_count, &"COMMAND"))
 
-	return descriptions
+	return entries
+
+# ---------------------------------------------------------------------------
+# Entry builders
+# ---------------------------------------------------------------------------
+
+static func _entry(label: String, detail: String, context: String, source: String, source_kind: String) -> Dictionary:
+	return {"label": label, "detail": detail, "context": context, "source": source, "source_kind": source_kind}
+
+## An aura broadcast BY an ally — the legacy description reads "... from <Ally>", so the context is
+## derived from the same name the attribution uses.
+static func _ally_entry(label: String, detail: String, ally_name: String) -> Dictionary:
+	return _entry(label, detail, "from %s" % ally_name, ally_name, EffectSource.ALLY)
+
+## A self-referential aura (the creature's own keyword counting the board). Attributed to the
+## keyword itself, prettified: &"PACK_LEADER" -> "Pack Leader".
+static func _self_entry(label: String, detail: String, context: String, keyword: StringName) -> Dictionary:
+	return _entry(label, detail, context, EffectSource.keyword_label(keyword), EffectSource.SELF)
 
 # ---------------------------------------------------------------------------
 # Placement helpers
@@ -271,8 +329,8 @@ static func _is_companion_target(companion_creature: TCGCardInstance, potential_
 	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids
 
 ## True if a creature is a "companion creature" — i.e. its class ability carries the
-## COMPANION keyword. Used by PACK_LEADER (Beastmaster) to dynamically count companions
-## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, …) without hardcoding IDs,
+## COMPANION keyword. Used by PACK_LEADER to dynamically count companions
+## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, Luna Bloodhound, …) without hardcoding IDs,
 ## so future companion cards are picked up automatically.
 static func _is_companion_creature(creature: TCGCardInstance) -> bool:
 	var class_ability: CardAbility = creature.definition.class_ability

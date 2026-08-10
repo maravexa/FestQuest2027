@@ -137,6 +137,8 @@ const RESIST_MULT_HIGH_HEAT: float = 0.5
 const RESIST_MULT_UNDEAD_PHYSICAL: float = 0.5
 ## ANTIDOTE — fraction of Fire/Poison/Frost damage that lands.
 const RESIST_MULT_ANTIDOTE: float = 0.5
+## DUELIST — fraction of a MELEE hit that lands on a parrying duelist (needs PARRY too).
+const RESIST_MULT_DUELIST: float = 0.5
 ## COLORSHIFT — fraction of damage that lands from the LAST element that struck this creature
 ## (50% resist). Strong vs mono-element boards; countered by alternating attack elements.
 const RESIST_MULT_COLORSHIFT: float = 0.5
@@ -310,6 +312,16 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# so it stays. The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by
 	# the HEAL element, not a keyword) were removed in the keyword audit cleanup.
 	{"id": &"INSPIRATION", "status": &"DEPRECATED", "group": &"DEPRECATED"},
+	# S25 — Imperial Legion's Duelist subclass (Blademaster Rio / Mercenary Charlie). A duelist
+	# takes 50% less damage from the melee attack it parries; engine-implemented in
+	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
+	# the editor dropdowns are index-parallel over the derived arrays (see the header note).
+	{"id": &"DUELIST", "group": &"IMPERIAL_LEGION"},
+	# S25 — the Trashfighter Sliders (Slippin Cyd / Sliding Christian). BODYWEIGHT replaces the
+	# carrier's PRINTED attack with its current HP while in ATTACK stance (gear and buff deltas still
+	# apply on top); DEFENSE stance is unaffected. Distinct from VITALITY, which adds current HP to
+	# the base instead of displacing it — TCGCardInstance skips VITALITY when both are present.
+	{"id": &"BODYWEIGHT", "group": &"TRASHFIGHTERS"},
 ]
 
 ## Authorable keywords (status AUTHORABLE) — offered in the card / sandbox editor dropdowns.
