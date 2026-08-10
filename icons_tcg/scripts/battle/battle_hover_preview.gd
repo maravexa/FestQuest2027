@@ -450,8 +450,10 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 		return
 	var gear_def: CardDefinition = _bc._selected_card.definition
 	var ga: CardAbility = gear_def.get_gear_ability()
-	var is_poison_potion: bool = TCGCardInstance.is_consumable_gear(gear_def) \
-		and ga != null and ga.element == Constants.ElementType.POISON
+	# The potion's recurring effect, if any — the same dict the engine applies each turn, so the
+	# preview promises exactly what apply_consumable_upkeep() will deliver.
+	var per_turn: Dictionary = PotionEffect.per_turn_effect(gear_def)
+	var is_poison_potion: bool = PotionEffect.is_offensive_poison(gear_def)
 	# Gear equips onto the player's own creatures; only an offensive poison potion may target an enemy
 	# (mirrors _highlight_equip_targets / the equip click handler).
 	if not creature.controller_is_player and not is_poison_potion:
@@ -464,10 +466,13 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 
 	var tracer_element: Constants.ElementType = Constants.ElementType.HEAL
 	var segments: Array[Dictionary] = []
+	# Per-turn potion effects show the TOTAL the potion will deliver over its whole duration, so the
+	# preview number matches what the player ends up with rather than a single tick.
+	var procs: int = Constants.POTION_DURATION_TURNS
 	if is_poison_potion:
-		# Offensive consumable: poison-coloured "-N" for the stacks it applies to the target.
+		# Offensive consumable: poison-coloured "-N" for the stacks it will apply to the target.
 		tracer_element = Constants.ElementType.POISON
-		var stacks: int = ga.damage_modifier if ga != null else 0
+		var stacks: int = int(per_turn.get("amount", 0)) * procs
 		if stacks > 0:
 			segments.append({"text": "-%d" % stacks, "color": CombatTextPalette.floating_text_color(Constants.ElementType.POISON)})
 	else:
@@ -480,11 +485,13 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 				and creature.get_active_attack_type() == Constants.AttackType.SPELL:
 			buff_list.append({"stat": "attack", "amount": ga.damage_modifier})
 		segments = _buff_preview_segments(buff_list)
-		# A MAX_HEAL consumable heals on equip (CHEF_MASTERY doubles it) — show a green "+N".
-		if ga != null and ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
-			var heal_amt: int = ga.damage_modifier
-			if creature.has_keyword(&"CHEF_MASTERY"):
-				heal_amt *= 2
+		# A healing potion (plain HEAL or MAX_HEAL) delivers its amount every turn — show the green
+		# "+N" total. CHEF_MASTERY doubles each max-heal tick, matching TCGCardInstance._resolve_max_heal.
+		var heal_kind: StringName = per_turn.get("kind", &"")
+		if heal_kind == PotionEffect.KIND_HEAL or heal_kind == PotionEffect.KIND_MAX_HEAL:
+			var heal_amt: int = int(per_turn["amount"]) * procs
+			if heal_kind == PotionEffect.KIND_MAX_HEAL and creature.has_keyword(&"CHEF_MASTERY"):
+				heal_amt *= Constants.CHEF_MASTERY_HEAL_MULT
 			segments.append({"text": "+%d" % heal_amt, "color": Color("#44FF44")})
 
 	var arrows: Array[Dictionary] = [

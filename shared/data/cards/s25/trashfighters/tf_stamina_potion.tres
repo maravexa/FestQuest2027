@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionStamina"
-speed_modifier = 1
+description = "+1 SPD for 2 turns."
 
 [resource]
 script = ExtResource("1_carddef")
@@ -18,6 +18,7 @@ faction = 2
 hp = 0
 attack = 0
 defense = 0
+speed = 1
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"tf_stamina_potion"
 flavor_text = "The OG Energy Drink"

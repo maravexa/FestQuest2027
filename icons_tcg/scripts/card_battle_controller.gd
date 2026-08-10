@@ -573,6 +573,7 @@ func _connect_signals() -> void:
 	match_manager.creature_spawned.connect(_on_creature_spawned)
 	match_manager.gear_equipped.connect(_on_gear_equipped)
 	match_manager.consumable_expired.connect(_on_consumable_expired)
+	match_manager.consumable_healed.connect(_on_consumable_healed)
 	match_manager.special_played.connect(_on_special_played)
 	match_manager.conjure_resolved.connect(_on_conjure_resolved)
 	match_manager.recycle_resolved.connect(_on_recycle_resolved)
@@ -962,6 +963,21 @@ func _on_consumable_expired(creature: TCGCardInstance, consumable: TCGCardInstan
 	_combat_log.add_event("%s's %s wears off" % [_cname(creature), _cname(consumable)], "keywords", "equip")
 	_refresh_all()
 
+## A potion's per-turn heal. `damaged` is set instead of `healed` when the Living-type matrix turned
+## the heal into damage on an undead holder. Uses the same green "+N" / black damage convention as
+## the poison tick in BattleResultsPresenter.
+func _on_consumable_healed(creature: TCGCardInstance, healed: int, damaged: int) -> void:
+	var pos: Vector2 = _game_board.get_card_global_center(creature)
+	if healed > 0:
+		_combat_log.add_event("%s heals %d HP from its potion" % [_cname(creature), healed], "elements", "heal")
+		if _floating_combat_text != null:
+			_floating_combat_text.spawn_text(pos, "+%d" % healed, Color("#44FF44"), 0.9)
+	elif damaged > 0:
+		_combat_log.add_event("%s is burned by healing and takes %d damage" % [_cname(creature), damaged], "elements", "heal")
+		if _floating_combat_text != null:
+			_floating_combat_text.spawn_text(pos, str(damaged), Color("#000000"), 0.9)
+	_refresh_all()
+
 func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 	_combat_log.add_event("Special played: %s" % _cname(card), "specials", "special")
 	if not card.owner_is_player:
@@ -1235,11 +1251,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 	# Health Poison (POISON-element potion) is the only gear that may be equipped onto an
 	# ENEMY creature. All other gear can only target the player's own creatures.
 	if _selected_card.definition.card_class == Constants.CardClass.GEAR and not is_player:
-		var enemy_gear_ability: CardAbility = _selected_card.definition.get_gear_ability()
-		var is_poison_potion: bool = (TCGCardInstance.is_consumable_gear(_selected_card.definition)
-			and enemy_gear_ability != null
-			and enemy_gear_ability.element == Constants.ElementType.POISON)
-		if is_poison_potion:
+		if PotionEffect.is_offensive_poison(_selected_card.definition):
 			var enemy_row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
 			if slot_index >= 0 and slot_index < enemy_row.size():
 				var enemy_target: TCGCardInstance = enemy_row[slot_index] as TCGCardInstance
@@ -1299,13 +1311,8 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 
 func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	# Offensive POISON-element potions can target any creature (friendly or enemy)
-	var poison_gear_ability: CardAbility = gear_card.definition.get_gear_ability()
-	var is_poison_potion: bool = (TCGCardInstance.is_consumable_gear(gear_card.definition)
-		and poison_gear_ability != null
-		and poison_gear_ability.element == Constants.ElementType.POISON)
-
 	var creatures: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-	if is_poison_potion:
+	if PotionEffect.is_offensive_poison(gear_card.definition):
 		creatures.append_array(match_manager.board_state.get_all_creatures(false))
 
 	var valid: Array[TCGCardInstance] = []

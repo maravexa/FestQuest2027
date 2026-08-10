@@ -780,6 +780,57 @@ func tick_consumable() -> TCGCardInstance:
 		return null
 	return expire_consumable()
 
+## Fires the equipped potion's PER-TURN ability effect (poison pips / heal / max-heal).
+## Called once at equip and once on every tick that does NOT expire the potion, so a potion procs
+## exactly Constants.POTION_DURATION_TURNS times. TCGMatchManager._proc_consumable_upkeep drives it
+## and turns the result into signals — this method emits nothing itself.
+##
+## Returns {} when there is no potion or it has no recurring effect. Otherwise:
+##   {kind: &"poison", amount: int, stacks: int}   stacks = the holder's new POISON total
+##   {kind: &"heal"|&"max_heal", amount: int, healed: int, damaged: int}
+## `healed`/`damaged` are what actually landed after the Living-type matrix, so a heal potion on an
+## undead holder reports damage instead.
+func apply_consumable_upkeep() -> Dictionary:
+	if equipped_consumable == null:
+		return {}
+	var effect: Dictionary = PotionEffect.per_turn_effect(equipped_consumable.definition)
+	if effect.is_empty():
+		return {}
+	var amount: int = int(effect["amount"])
+
+	match effect["kind"]:
+		PotionEffect.KIND_POISON:
+			# apply_element_stack self-guards ANTIDOTE coverage and undead poison immunity, so the
+			# stack total may be unchanged — report whatever it actually is.
+			apply_element_stack(Constants.ElementType.POISON, amount)
+			return {
+				"kind": PotionEffect.KIND_POISON,
+				"amount": amount,
+				"stacks": element_stacks.get(Constants.ElementType.POISON, 0),
+			}
+		PotionEffect.KIND_MAX_HEAL:
+			return {
+				"kind": PotionEffect.KIND_MAX_HEAL,
+				"amount": amount,
+				"healed": _resolve_max_heal(amount),
+				"damaged": 0,
+			}
+		PotionEffect.KIND_HEAL:
+			# Invariant #1: all healing goes through the shared matrix, so a heal potion damages an
+			# undead holder and does nothing to a Mech. get_effective_living_type() (not
+			# definition.living_type) so a Necromancy/Grave-Robbing override is honoured — note the
+			# upkeep resolver's healing keywords still read the raw definition type.
+			var effective: int = HealResolver.resolve_heal(amount, get_effective_living_type())
+			if effective > 0:
+				var before: int = current_hp
+				current_hp = mini(current_hp + effective, max_hp)
+				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": current_hp - before, "damaged": 0}
+			if effective < 0:
+				take_true_damage(-effective)
+				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": 0, "damaged": -effective}
+			return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": 0, "damaged": 0}
+	return {}
+
 # ---------------------------------------------------------------------------
 # Queries
 # ---------------------------------------------------------------------------
@@ -1110,9 +1161,13 @@ func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	current_shield = maxi(current_shield, 0)
 	max_hp = maxi(max_hp, 1)
 
-## Applies a gear card's stat bonuses to this creature. The gear's Stats section
-## (HP / Attack / Defense / Speed) is the source of truth for the boost; the gear
-## ability only carries non-stat effects (element override, keywords, POISON stacks).
+## Applies a gear card's STATIC stat bonuses to this creature. The gear's Stats section
+## (HP / Attack / Defense / Speed) plus the ability's health_modifier are the source of truth for
+## the boost, and _reverse_gear_stat_bonuses is their exact mirror.
+##
+## For POTIONS this is the whole equip-time story: their ability effects (POISON / HEAL / MAX_HEAL)
+## are PER-TURN and run through apply_consumable_upkeep() instead, so they are deliberately skipped
+## here. Permanent gear keeps its original one-shot ability effects untouched.
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	current_attack += def.attack
@@ -1124,29 +1179,39 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		max_hp += def.hp
 		current_hp += def.hp
 	var ga: CardAbility = def.get_gear_ability()
-	if ga != null:
-		# POISON-element consumables (e.g. Health Poison) apply a flat stack count to the
-		# holder rather than buffing stats. apply_element_stack() self-guards undead immunity;
-		# ROTBORN holders still accrue the stack and transmute it to healing on each tick. This
-		# is the single application point shared by the player and AI equip paths — never twice.
-		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
-			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
-		# MAX_HEAL consumables (e.g. Hearty Mead) "max heal" the holder on equip: always heal up
-		# to damage_modifier HP; if already at full HP, raise max HP by that amount instead.
-		# A max-heal counts as healing, so CHEF_MASTERY (Healing Mastery) doubles the amount.
-		elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
-			var max_heal_amount: int = ga.damage_modifier
-			if has_keyword(&"CHEF_MASTERY"):
-				max_heal_amount *= 2
-			if current_hp >= max_hp:
-				max_hp += max_heal_amount
-				current_hp = max_hp
-			else:
-				current_hp = mini(current_hp + max_heal_amount, max_hp)
-		# A gear ability carrying health_modifier raises max HP on top of the base stat.
-		if ga.health_modifier != 0:
-			max_hp += ga.health_modifier
-			current_hp += ga.health_modifier
+	if ga == null:
+		return
+	# A gear ability carrying health_modifier raises max HP on top of the base stat. Part of the
+	# static block for every gear type — _reverse_gear_stat_bonuses undoes it.
+	if ga.health_modifier != 0:
+		max_hp += ga.health_modifier
+		current_hp += ga.health_modifier
+	# Potions stop here: PotionEffect.per_turn_effect() owns the rest, applied once per turn.
+	if is_consumable_gear(def):
+		return
+	# Permanent gear only, unchanged: a POISON-element piece applies a flat stack count to its
+	# wearer, and a MAX_HEAL piece heals on equip. apply_element_stack() self-guards undead
+	# immunity; ROTBORN wearers still accrue the stack and transmute it to healing on each tick.
+	if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
+		apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+	elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
+		_resolve_max_heal(ga.damage_modifier)
+
+## Applies a "max heal" of `base_amount`: always heals up to that many HP, or — when already at full
+## HP — raises max HP by that much instead. A max-heal counts as healing, so CHEF_MASTERY (Healing
+## Mastery) doubles it. Shared by the permanent-gear equip path and the per-turn potion path.
+## Returns the HP actually gained (or the max-HP raise), for logging.
+func _resolve_max_heal(base_amount: int) -> int:
+	var amount: int = base_amount
+	if has_keyword(&"CHEF_MASTERY"):
+		amount *= Constants.CHEF_MASTERY_HEAL_MULT
+	if current_hp >= max_hp:
+		max_hp += amount
+		current_hp = max_hp
+		return amount
+	var before: int = current_hp
+	current_hp = mini(current_hp + amount, max_hp)
+	return current_hp - before
 
 # ---------------------------------------------------------------------------
 # LAN multiplayer serialization (the authoritative -> viewer card_view contract)

@@ -115,13 +115,25 @@ func set_turn_counter(turns: int) -> void:
 # Helpers
 # ---------------------------------------------------------------------------
 
+## The gear's static stat block plus, for a potion, its recurring per-turn effect. Uses != 0 so a
+## negative gear stat is visible, and includes speed and the ability's health_modifier — both of
+## which this row used to drop, hiding Stamina Potion's whole effect.
 func _format_gear_mods(gear_card: TCGCardInstance) -> String:
 	var parts: Array[String] = []
 	var def: CardDefinition = gear_card.definition
-	if def.attack > 0:
-		parts.append(StatDisplay.bbcode("dmg", "+%d DMG" % def.attack))
-	if def.defense > 0:
-		parts.append(StatDisplay.bbcode("shd", "+%d SHD" % def.defense))
-	if def.hp > 0:
-		parts.append(StatDisplay.bbcode("hp", "+%d HP" % def.hp))
+	if def.attack != 0:
+		parts.append(StatDisplay.bbcode("dmg", "%+d DMG" % def.attack))
+	if def.defense != 0:
+		parts.append(StatDisplay.bbcode("shd", "%+d SHD" % def.defense))
+	if def.speed != 0:
+		parts.append(StatDisplay.bbcode("spd", "%+d SPD" % def.speed))
+	var ga: CardAbility = def.get_gear_ability()
+	var hp_boost: int = def.hp + (ga.health_modifier if ga != null else 0)
+	if hp_boost != 0:
+		parts.append(StatDisplay.bbcode("hp", "%+d HP" % hp_boost))
+	# Potions carry their real payload on the ability, ticking once per turn — without this a
+	# Health Potion (all stats 0) would render as an empty row.
+	var per_turn: String = PotionEffect.describe_per_turn(def)
+	if per_turn != "":
+		parts.append("[color=#AACCFF]%s[/color]" % per_turn)
 	return ", ".join(parts)

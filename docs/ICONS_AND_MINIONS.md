@@ -51,14 +51,79 @@ gear slot, and — unlike the four permanent slots — **expires**.
 - **Expiry**: `tick_consumable()` → `expire_consumable()` reverses the potion's stat bonuses via
   `_reverse_gear_stat_bonuses` and clears the slot; the match manager graveyards the card and emits
   `consumable_expired`, which the combat log renders as "<creature>'s <potion> wears off".
-- **Not reversed on expiry**: POISON stacks and MAX_HEAL healing applied at equip. Those are effects
-  on the holder, not reversible stat bonuses.
+- **Not reversed on expiry**: poison pips and healing already delivered. Those are effects on the
+  holder, not reversible stat bonuses.
 - **Displacement**: equipping a potion over a still-live one from an earlier turn expires the first
   (stats reversed) and graveyards it. Guarded by `can_equip_gear()` so a refused equip never
   destroys the potion already in the slot.
-- **Instant-consume**: POISON-element potions (Health Poison) never occupy the slot — they apply
-  their stacks and self-graveyard inside `_consume_offensive_potion_if_needed` at equip time.
 - **UI**: the preview's POTION row shows a centered `TurnCounterBadge` with the rounds remaining.
+
+### Static stat block vs. per-turn ability effect
+
+A potion has two halves, and they behave differently:
+
+- The **CardDefinition Stats section** (`attack` / `defense` / `speed` / `hp`) is a **static** buff:
+  applied once by `_apply_gear_stat_bonuses()` and reversed by its exact mirror
+  `_reverse_gear_stat_bonuses()` on expiry.
+- The **gear ability** is the **recurring** half. `PotionEffect.per_turn_effect()` reads it and is the
+  single source of truth; `TCGCardInstance.apply_consumable_upkeep()` applies it and every preview
+  describes it from the same function.
+
+  | Marker on the gear ability | Per-turn effect |
+  |---|---|
+  | `element = POISON` + `damage_modifier = N` | N poison pips |
+  | `element = HEAL` + `damage_modifier = N` | heal N, through `HealResolver` |
+  | `keyword = MAX_HEAL` + `damage_modifier = N` | max-heal N (Chef Mastery doubles) |
+
+**These markers are reinterpreted ONLY for potions** (`TCGCardInstance.is_consumable_gear()`), and
+that scoping is load-bearing, not stylistic: permanent gear already uses the same values for other
+things — `mg_heal_staff` (Weapon, HEAL) drives the weapon element override in
+`get_element_for_stance()`, `tf_jagged_armor` / `rs_mycorrhizal_armor` carry POISON, and
+`mg_mishas_amulet` / `nc_branded_apron` use REGENERATE. Permanent gear keeps its original one-shot
+ability effects untouched.
+
+**Proc count**: the per-turn effect fires at equip **and on every tick that does not expire the
+potion** — exactly `POTION_DURATION_TURNS` times. The expiring tick deliberately does not proc. This
+keeps the count locked to the countdown badge and generalizes if the duration ever changes.
+
+**Ordering**: step 3b runs *after* stack decay (step 3), so a poison pip applied there survives to be
+ticked the following round instead of being decayed away in the same pass.
+
+Plain `HEAL` potions route through `HealResolver.resolve_heal()` with `get_effective_living_type()`,
+so a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1). The equip-time
+potion heal used to bypass the matrix entirely.
+
+Two deliberate exceptions, both pre-existing and left alone here so this pass doesn't silently change
+a second system:
+
+- **`MAX_HEAL` does not go through the matrix** — `_resolve_max_heal()` heals raw, so an Undead
+  holder still benefits from Hearty Mead. This matches the `MAX_HEAL` *keyword* in
+  `TCGUpkeepResolver`, which is also raw; its "raise max HP when already full" branch has no
+  meaningful negative analogue. Routing one and not the other would be worse than routing neither.
+- The healing keywords in `TCGUpkeepResolver` still pass the raw `definition.living_type`, so
+  Necromancy / Grave-Robbing living-type overrides are ignored *there*. Only the potion path uses
+  `get_effective_living_type()`.
+
+> ⚠️ **Authoring trap**: `CardDefinition`'s `hp` / `attack` / `defense` / `speed` all default to **1**,
+> and Godot omits default-valued fields from `.tres`. An *absent* stat line therefore means **+1**, not
+> 0. Stamina Potion and Murkwater Wine ran entirely on this for a long time. Always write all four
+> stat fields explicitly on a new potion.
+
+Current S25 potions:
+
+| Card | Static | Per turn (×2) |
+|---|---|---|
+| Health Potion | — | heal 2 HP (4 total) |
+| Magic Potion | — | — (its +3 is a continuous read in `get_effective_attack`, SPELL-gated) |
+| Stamina Potion | +1 SPD | — |
+| Murkwater Wine | +1 ATK, +1 DEF | — |
+| Hearty Mead | +1 DEF | max-heal 1 HP (2 total) |
+| Health Poison | — | 1 poison pip (2 total) |
+
+Health Poison is the only gear that may target an **enemy** creature; `PotionEffect.is_offensive_poison()`
+is the single predicate every targeting path uses. It now persists on the victim for its full duration
+like any other potion (it used to apply both pips and self-graveyard in the same frame), so it occupies
+the victim's potion slot with a visible countdown.
 
 ### Per-turn allowances are SEPARATE (DO NOT REGRESS)
 

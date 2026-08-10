@@ -1247,6 +1247,11 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		stat_parts.append(StatDisplay.bbcode("hp", "%s HP" % _format_modifier(hp_boost)))
 	if not stat_parts.is_empty():
 		lines += " ".join(stat_parts) + "\n"
+	# A potion's recurring payload lives on its ability, not the stat block above — surface it so a
+	# card whose stats are all zero (e.g. Health Potion) still shows what it does.
+	var per_turn: String = PotionEffect.describe_per_turn(card_def)
+	if per_turn != "":
+		lines += "[color=#AACCFF]%s[/color]\n" % per_turn
 	if element != Constants.ElementType.PHYSICAL:
 		var elem_line: String = Constants.ElementType.keys()[element]
 		if ability != null and ability.elemental_chance > 0:

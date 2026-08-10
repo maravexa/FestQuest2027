@@ -46,6 +46,9 @@ signal shield_reset(card: TCGCardInstance, shield_value: int)
 signal gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance)
 ## An equipped potion ran out its Constants.POTION_DURATION_TURNS and was discarded.
 signal consumable_expired(creature: TCGCardInstance, consumable: TCGCardInstance)
+## A potion's per-turn heal landed. `damaged` is non-zero instead of `healed` when the Living-type
+## matrix turned the heal into damage (an undead holder); both are 0 for a Mech, which is not emitted.
+signal consumable_healed(creature: TCGCardInstance, healed: int, damaged: int)
 signal special_played(card: TCGCardInstance, result: Dictionary)
 signal conjure_resolved(attacker: TCGCardInstance, result: Dictionary)
 signal recycle_resolved(attacker: TCGCardInstance, result: Dictionary)
@@ -509,25 +512,26 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 
 	return true
 
-## A POISON-element potion (Health Poison) is consumed the instant it's equipped: it does not
-## persist on the target. The poison stack was already applied a single time by
-## equip_gear() -> _apply_gear_stat_bonuses() (which honours undead immunity; ROTBORN holders
-## accrue the stack and heal from it), so here we only surface the resulting count to the UI,
-## clear the slot, and graveyard the spent potion.
-## Applying stacks again here would double them. No-op for all non-poison gear. Shared by the
-## player's request_equip_gear() and the AI's equip action in _run_ai_play_phase().
-func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_card: TCGCardInstance) -> void:
-	var def: CardDefinition = gear_card.definition
-	var gear_ability: CardAbility = def.get_gear_ability()
-	if (TCGCardInstance.is_consumable_gear(def)
-			and gear_ability != null
-			and gear_ability.element == Constants.ElementType.POISON):
-		var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
-		_emit_element_stack(target_creature, Constants.ElementType.POISON, poison_count)
-		# expire_consumable() also zeroes consumable_turns_remaining, keeping the slot and the
-		# countdown in lockstep. Health Poison has all-zero stats, so the reversal is a no-op.
-		target_creature.expire_consumable()
-		board_state.move_to_graveyard(gear_card)
+## Fires an equipped potion's per-turn effect on `creature` and surfaces it to the UI.
+## TCGCardInstance.apply_consumable_upkeep() does the mutation and emits nothing, so this is the
+## only place potion upkeep becomes a signal. Called from two places, which together produce
+## exactly Constants.POTION_DURATION_TURNS procs per potion: once from _do_equip (the equip turn)
+## and once per non-expiring tick in the END phase.
+## No-op for potions whose whole effect is their static Stats section.
+func _proc_consumable_upkeep(creature: TCGCardInstance) -> void:
+	var result: Dictionary = creature.apply_consumable_upkeep()
+	if result.is_empty():
+		return
+	if result["kind"] == PotionEffect.KIND_POISON:
+		# apply_element_stack is silent, so without this the pip UI and combat log never update.
+		_emit_element_stack(creature, Constants.ElementType.POISON, int(result["stacks"]))
+		return
+	var healed: int = int(result.get("healed", 0))
+	var damaged: int = int(result.get("damaged", 0))
+	if healed > 0:
+		_record_healing(creature, healed)
+	if healed > 0 or damaged > 0:
+		consumable_healed.emit(creature, healed, damaged)
 
 ## Shared spawn tail for the player request, AI play arm, and remote-apply
 ## paths: place the creature, remove it from `hand`, deduct spawn points,
@@ -574,7 +578,9 @@ func _do_equip(
 		board_state.move_to_graveyard(displaced_potion)
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
+	# The equip-turn proc of a potion's per-turn effect. Fired here rather than inside equip_gear
+	# because only the manager can emit the resulting signals.
+	_proc_consumable_upkeep(target_creature)
 	return true
 
 # NOTE: the former request_use_consumable() / TCGCardInstance.use_consumable() pair — a
@@ -2274,11 +2280,21 @@ func _execute_end_phase() -> void:
 	# all_creatures, which would drain them twice as fast). A potion equipped on the holder's
 	# turn N is still active on turn N+1 and is discarded just before turn N+2, so it lasts
 	# Constants.POTION_DURATION_TURNS of the holder's own turns.
+	# Runs AFTER stack decay (step 3) on purpose: a poison pip applied here survives to be ticked
+	# next round rather than being decayed away in the same pass.
 	for card: TCGCardInstance in upkeep_creatures:
+		# Check the slot BEFORE ticking — tick_consumable() returns null both for "no potion" and
+		# "survived", so this is what makes the two cases distinguishable below.
+		if card.equipped_consumable == null:
+			continue
 		var expired_potion: TCGCardInstance = card.tick_consumable()
 		if expired_potion != null:
 			board_state.move_to_graveyard(expired_potion)
 			consumable_expired.emit(card, expired_potion)
+		else:
+			# Survived the tick, so it procs again. The expiring tick deliberately does NOT proc,
+			# which is what keeps the total at exactly POTION_DURATION_TURNS (equip + N-1 ticks).
+			_proc_consumable_upkeep(card)
 
 	# 4. Tick buffs
 	for card: TCGCardInstance in all_creatures:

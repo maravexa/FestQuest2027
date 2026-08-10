@@ -146,15 +146,12 @@ static func _score_gear(
 	return results
 
 ## True if this gear is an offensive POISON-element potion (Health Poison): a debuff the AI
-## should attach to enemy creatures, not its own. Mirrors the detection used by the player
-## UI in card_battle_controller and the equip/consume path in tcg_match_manager.
+## should attach to enemy creatures, not its own. Delegates to PotionEffect so the AI, the player
+## UI, the hover preview and the equip path can never disagree about what counts as one.
 static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
-	if not TCGCardInstance.is_consumable_gear(gear_card.definition):
-		return false
-	var ga: CardAbility = gear_card.definition.get_gear_ability()
-	return ga != null and ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0
+	return PotionEffect.is_offensive_poison(gear_card.definition)
 
 ## Scores attaching an offensive poison potion to ENEMY creatures. The AI's enemies are the
 ## player's creatures (side `true`). ROTBORN (heals from poison), UNDEAD (poison-immune), and
