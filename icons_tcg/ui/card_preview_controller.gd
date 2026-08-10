@@ -4,10 +4,13 @@
 ## All children use MOUSE_FILTER_IGNORE so the preview never blocks board interaction.
 ##
 ## Layout:
-##   Left: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
-##   Right: Guild-styled gear panel with 5 slots — hidden when no gear is equipped
+##   Left:   Guild-styled Active Effects panel — auras, temporary buffs, kill bonuses and
+##           status, each with its remaining duration. Hidden when the creature has none.
+##   Centre: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
+##   Right:  Guild-styled gear panel with 5 slots — hidden when no gear is equipped
 ##
-## The outer container is transparent; all visual styling lives on the gear panel.
+## The two flanking columns are deliberately symmetric: same width, same guild styling, same
+## row widget shape. The outer container is transparent; all visual styling lives on the flanks.
 ## For contexts that only need the creature view (e.g. card editor), use
 ## CardDetailCreaturePanel directly instead of this wrapper.
 class_name CardPreviewController
@@ -18,6 +21,15 @@ const HOVER_DELAY: float = 0.3
 const MTG_ASPECT: float = 5.0 / 7.0
 ## Minimum width reserved for the gear column when it is visible.
 const GEAR_PANEL_WIDTH: float = 200.0
+## Minimum width reserved for the Active Effects column when it is visible. Matches the gear
+## column so the card sits centred between two equal flanks.
+const AURA_PANEL_WIDTH: float = 200.0
+## Gap between the three columns. Used both as the HBox separation constant and in the width
+## math in _update_preview_size — they must stay identical, hence the single constant.
+const SPLIT_SEPARATION: float = 8.0
+## Most effect rows the Active Effects column will render. The column cannot scroll (every node
+## is MOUSE_FILTER_IGNORE), so anything beyond this collapses into a "+N more" line.
+const MAX_AURA_ROWS: int = 8
 
 # ---------------------------------------------------------------------------
 # Pending hover state
@@ -37,6 +49,13 @@ var _pending_is_player: bool = true
 
 var _preview_panel: PanelContainer = null
 var _creature_panel: CardDetailCreaturePanel = null
+
+# Aura side: styled PanelContainer wrapping a variable-length list of effect rows. Rows are
+# pooled (built once, then shown/hidden) rather than freed and rebuilt on every hover.
+var _aura_panel_container: PanelContainer = null
+var _aura_side: VBoxContainer = null
+var _aura_rows: Array[AuraSlotDisplay] = []
+var _aura_overflow_label: Label = null
 
 # Gear side: styled PanelContainer wrapping the slot VBoxContainer.
 var _gear_panel_container: PanelContainer = null
@@ -112,6 +131,8 @@ func show_card_static(card: TCGCardInstance) -> void:
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, false, null, true)
 	_populate_gear_slots(card)
+	# No board state in the static/embedded view, so auras cannot be derived — column stays hidden.
+	_populate_aura_panel(card, null, true)
 	_style_preview_for_guild(card.definition.faction)
 	# Remove absolute sizing/positioning so the panel fills its parent container naturally.
 	_preview_panel.custom_minimum_size = Vector2.ZERO
@@ -142,11 +163,23 @@ func _build_preview_panel() -> void:
 	var split: HBoxContainer = HBoxContainer.new()
 	split.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	split.add_theme_constant_override("separation", 8)
+	split.add_theme_constant_override("separation", int(SPLIT_SEPARATION))
 	split.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_preview_panel.add_child(split)
 
-	# Left column: creature detail at fixed MTG aspect ratio (5:7 portrait).
+	# Left column: active effects — added to the HBox FIRST, which is what puts it on the left
+	# of the card. Hidden until the creature actually has something active.
+	_aura_panel_container = PanelContainer.new()
+	_aura_panel_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	_aura_panel_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_aura_panel_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aura_panel_container.visible = false
+	split.add_child(_aura_panel_container)
+
+	_aura_side = _build_aura_panel()
+	_aura_panel_container.add_child(_aura_side)
+
+	# Centre column: creature detail at fixed MTG aspect ratio (5:7 portrait).
 	# Width is set in _update_preview_size; does not expand to fill spare space.
 	_creature_panel = CardDetailCreaturePanel.new()
 	_creature_panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -155,6 +188,7 @@ func _build_preview_panel() -> void:
 	split.add_child(_creature_panel)
 
 	# Right column: gear slots inside a guild-styled panel — hidden until gear is equipped.
+	# Mirror of the aura column above.
 	_gear_panel_container = PanelContainer.new()
 	_gear_panel_container.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_gear_panel_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -164,6 +198,38 @@ func _build_preview_panel() -> void:
 
 	_gear_side = _build_gear_panel()
 	_gear_panel_container.add_child(_gear_side)
+
+func _build_aura_panel() -> VBoxContainer:
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	vbox.add_theme_constant_override("separation", 2)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var header: Label = Label.new()
+	header.text = "ACTIVE EFFECTS"
+	header.add_theme_font_size_override("font_size", 11)
+	header.add_theme_color_override("font_color", Color("#888888"))
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(header)
+
+	# Pool the rows up front so a hover never allocates. Unused rows are simply hidden.
+	for _i: int in range(MAX_AURA_ROWS):
+		var row: AuraSlotDisplay = AuraSlotDisplay.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.visible = false
+		_aura_rows.append(row)
+		vbox.add_child(row)
+
+	_aura_overflow_label = Label.new()
+	_aura_overflow_label.add_theme_font_size_override("font_size", 10)
+	_aura_overflow_label.add_theme_color_override("font_color", Color("#888888"))
+	_aura_overflow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_aura_overflow_label.visible = false
+	vbox.add_child(_aura_overflow_label)
+
+	return vbox
 
 func _build_gear_panel() -> VBoxContainer:
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -240,6 +306,7 @@ func _show_pending() -> void:
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, is_hand, board_state, is_player)
 	_populate_gear_slots(card)
+	_populate_aura_panel(card, board_state, is_player)
 	_style_preview_for_guild(card.definition.faction)
 	_update_preview_size()
 	_position_preview(pos)
@@ -258,13 +325,17 @@ func _update_preview_size() -> void:
 	# Card detail column: fixed MTG portrait ratio (5:7), never expands beyond this width.
 	var creature_width: float = target_height * MTG_ASPECT
 
-	# Total panel width includes gear column only when it is visible.
+	# Total panel width includes each flanking column only when that column is visible.
 	var total_width: float = creature_width
+	if _aura_panel_container != null and _aura_panel_container.visible:
+		total_width += SPLIT_SEPARATION + AURA_PANEL_WIDTH
 	if _gear_panel_container != null and _gear_panel_container.visible:
-		total_width += 8.0 + GEAR_PANEL_WIDTH  # 8 = HBox separation constant
+		total_width += SPLIT_SEPARATION + GEAR_PANEL_WIDTH
 	total_width = min(total_width, viewport.x - min_padding * 2)
 
 	_creature_panel.custom_minimum_size = Vector2(creature_width, 0)
+	if _aura_panel_container != null and _aura_panel_container.visible:
+		_aura_panel_container.custom_minimum_size = Vector2(AURA_PANEL_WIDTH, 0)
 	if _gear_panel_container != null and _gear_panel_container.visible:
 		_gear_panel_container.custom_minimum_size = Vector2(GEAR_PANEL_WIDTH, 0)
 
@@ -335,6 +406,9 @@ func _style_preview_for_guild(guild: Constants.GuildFaction) -> void:
 	style.content_margin_left = 10
 	style.content_margin_right = 10
 	_gear_panel_container.add_theme_stylebox_override("panel", style)
+	# Both flanks share one stylebox so they read as a matched pair around the card. StyleBoxes
+	# are resources and are safe to reference from two nodes — neither mutates it.
+	_aura_panel_container.add_theme_stylebox_override("panel", style)
 
 func _populate_elemental_pips(card: TCGCardInstance) -> void:
 	var parts: Array[String] = []
@@ -350,6 +424,27 @@ func _populate_elemental_pips(card: TCGCardInstance) -> void:
 	else:
 		_elemental_pips_text.bbcode_text = "  ".join(parts)
 
+## Fills the left column from ActiveEffectCollector and hides it when there is nothing to show.
+## board_state may be null (hand cards, deck builder) — auras need the live board, so without it
+## the collector returns only the effects it can derive from the instance alone.
+func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
+	var effects: Array[Dictionary] = ActiveEffectCollector.collect(card, board_state, is_player)
+	var shown: int = mini(effects.size(), MAX_AURA_ROWS)
+
+	for i: int in range(_aura_rows.size()):
+		var row: AuraSlotDisplay = _aura_rows[i]
+		if i < shown:
+			row.update_effect(effects[i])
+			row.visible = true
+		else:
+			row.visible = false
+
+	var hidden: int = effects.size() - shown
+	_aura_overflow_label.text = "+%d more" % hidden
+	_aura_overflow_label.visible = hidden > 0
+
+	_aura_panel_container.visible = not effects.is_empty()
+
 func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_populate_elemental_pips(card)
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
@@ -357,18 +452,20 @@ func _populate_gear_slots(card: TCGCardInstance) -> void:
 	_weapon_slot.update_slot(card.equipped_weapon, "Weapon", "")
 	_shield_slot.update_slot(card.equipped_shield_gear, "Shield", "")
 
-	# Potion slot — shows equipped consumable, single-use per turn
+	# Potion slot — shows the equipped consumable plus a centered countdown of the rounds it has
+	# left before it expires (Constants.POTION_DURATION_TURNS on equip, ticked at the holder's
+	# upkeep). Unlike the other slots the potion's stat mods stay visible alongside the badge.
 	_potion_slot.update_slot(card.equipped_consumable, "Potion", "")
-	if card.consumable_used_this_turn:
-		_potion_slot.set_status_text("Used this turn")
-	else:
-		_potion_slot.set_status_text("Ready")
+	_potion_slot.set_turn_counter(card.consumable_turns_remaining)
 
+	# The column also carries the ELEMENTAL PIPS row, so a creature that is burning or poisoned
+	# with no gear equipped still needs it — otherwise its stacks would be invisible here.
 	var any_equipped: bool = (
 		card.equipped_amulet != null
 		or card.equipped_armor != null
 		or card.equipped_weapon != null
 		or card.equipped_shield_gear != null
 		or card.equipped_consumable != null
+		or not card.element_stacks.is_empty()
 	)
 	_gear_panel_container.visible = any_equipped

@@ -76,6 +76,12 @@ var equipped_consumable: TCGCardInstance = null
 var gear_equipped_this_turn: bool = false    ## 1 permanent gear per creature per turn
 var consumable_used_this_turn: bool = false   ## 1 consumable per creature per turn
 
+## Rounds remaining before equipped_consumable expires, or 0 when no potion is equipped.
+## Card-facing turns (rounds), NOT the doubled game-turns that `buffs` uses: ticked once per
+## round by TCGMatchManager._execute_end_phase for the side whose turn is about to begin, on
+## the same upkeep pass as element-stack decay. Set to Constants.POTION_DURATION_TURNS on equip.
+var consumable_turns_remaining: int = 0
+
 # ---------------------------------------------------------------------------
 # Combat phase tracking
 # ---------------------------------------------------------------------------
@@ -91,6 +97,9 @@ var turns_on_board: int = 0  ## Incremented each draw phase for STEALTH_100 trac
 var dodge_buff_active: bool = false
 var dodge_buff_chance: float = 0.0
 var dodge_buff_turns: int = 0
+## Display name of the card that most recently applied a dodge buff, for the preview's Active
+## Effects column. "" when unknown. Never read by combat logic.
+var dodge_buff_source: String = ""
 
 # Damage-resistance buff (from special cards granting temporary resistance to ALL damage
 # types, e.g. Arcane Barrier). Reduces incoming attack and special/splash damage by a
@@ -98,12 +107,17 @@ var dodge_buff_turns: int = 0
 var damage_resist_buff_active: bool = false
 var damage_resist_buff_pct: float = 0.0
 var damage_resist_buff_turns: int = 0
+## Display name of the card that most recently applied a resistance buff. Display-only, like
+## dodge_buff_source.
+var damage_resist_buff_source: String = ""
 
 # ---------------------------------------------------------------------------
 # Buffs & status
 # ---------------------------------------------------------------------------
 
-## Array of {id: StringName, stat: String, amount: int, turns_remaining: int}
+## Array of {id: StringName, stat: String, amount: int, turns_remaining: int, source: String}
+## `turns_remaining` is in DOUBLED game-turns (see apply_buff); `source` is the display name of
+## the card that applied it, or "" — display-only, never read by combat logic.
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
 
@@ -594,12 +608,16 @@ func decay_element_stacks() -> void:
 ## so the stored duration is doubled: a card that reads "for 1 turn" persists through the
 ## caster's turn AND the opponent's following turn. Card text stays "1 turn"; the engine
 ## doubles it. See apply_dodge_buff for the same convention.
-func apply_buff(stat: String, amount: int, turns: int) -> void:
+## `source_name` is the display name of the card that applied the buff, purely so the preview's
+## Active Effects column can say WHICH card is responsible. Optional — "" renders as a generic
+## label and no caller breaks by omitting it.
+func apply_buff(stat: String, amount: int, turns: int, source_name: String = "") -> void:
 	var buff: Dictionary = {
 		"id": &"buff_%d" % (randi() % 999999),
 		"stat": stat,
 		"amount": amount,
 		"turns_remaining": turns * 2,
+		"source": source_name,
 	}
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
@@ -633,6 +651,7 @@ func tick_buffs() -> void:
 		if dodge_buff_turns <= 0:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
+			dodge_buff_source = ""
 
 	# Tick damage-resistance buff
 	if damage_resist_buff_active:
@@ -640,6 +659,7 @@ func tick_buffs() -> void:
 		if damage_resist_buff_turns <= 0:
 			damage_resist_buff_active = false
 			damage_resist_buff_pct = 0.0
+			damage_resist_buff_source = ""
 
 ## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
 ## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
@@ -673,19 +693,27 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 ## and other dodge buffs. Duration takes the longest of current vs new.
 ## `turns` is in card-facing turns; like apply_buff, the dodge counter ticks once per
 ## game-turn (both sides) so the stored duration is doubled to cover a full round.
-func apply_dodge_buff(chance: float, turns: int) -> void:
+## `source_name` names the card responsible, for the preview's Active Effects column. Because
+## chance accumulates and the duration takes the max, the field holds the MOST RECENT applier —
+## with two overlapping dodge sources the displayed total is right but only the latest is named.
+func apply_dodge_buff(chance: float, turns: int, source_name: String = "") -> void:
 	dodge_buff_active = true
 	dodge_buff_chance += chance
 	dodge_buff_turns = maxi(dodge_buff_turns, turns * 2)
+	if source_name != "":
+		dodge_buff_source = source_name
 
 ## Applies a temporary all-damage resistance buff (e.g. Arcane Barrier's 50% resistance to all
 ## damage types). Takes the strongest pct and longest duration if reapplied. Like apply_buff,
 ## the counter ticks once per game-turn (both sides) so the stored duration is doubled to cover
 ## a full round.
-func apply_damage_resist_buff(pct: float, turns: int) -> void:
+## `source_name` names the card responsible; like apply_dodge_buff it keeps the most recent.
+func apply_damage_resist_buff(pct: float, turns: int, source_name: String = "") -> void:
 	damage_resist_buff_active = true
 	damage_resist_buff_pct = maxf(damage_resist_buff_pct, pct)
 	damage_resist_buff_turns = maxi(damage_resist_buff_turns, turns * 2)
+	if source_name != "":
+		damage_resist_buff_source = source_name
 
 ## The active temporary damage-resistance fraction (0.0–1.0); 0.0 when no buff is active.
 func get_damage_resist_pct() -> float:
@@ -700,9 +728,11 @@ func clear_all_buffs() -> void:
 	dodge_buff_active = false
 	dodge_buff_chance = 0.0
 	dodge_buff_turns = 0
+	dodge_buff_source = ""
 	damage_resist_buff_active = false
 	damage_resist_buff_pct = 0.0
 	damage_resist_buff_turns = 0
+	damage_resist_buff_source = ""
 
 ## Removes a specific gear card from its slot and reverses the stat bonuses.
 ## Returns true if the gear was found and stripped.
@@ -723,6 +753,32 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 	if removed:
 		_reverse_gear_stat_bonuses(gear_card)
 	return removed
+
+## Removes the equipped potion and reverses its stat bonuses, returning the removed card
+## (or null when no potion is equipped). The CALLER is responsible for graveyarding it.
+## Potions are deliberately not reachable through strip_gear() — that path is for the four
+## permanent slots that PICKPOCKET and gear-steal enumerate.
+## POISON stacks and MAX_HEAL healing applied on equip are NOT undone; they are effects on
+## the holder rather than reversible stat bonuses (see _reverse_gear_stat_bonuses).
+func expire_consumable() -> TCGCardInstance:
+	consumable_turns_remaining = 0
+	if equipped_consumable == null:
+		return null
+	var expired: TCGCardInstance = equipped_consumable
+	equipped_consumable = null
+	_reverse_gear_stat_bonuses(expired)
+	return expired
+
+## Ticks the equipped potion down by one round. Returns the potion card if it expired on
+## this tick (its stat bonuses are already reversed), otherwise null.
+## Called once per round from the end phase for the side whose turn is about to begin.
+func tick_consumable() -> TCGCardInstance:
+	if equipped_consumable == null or consumable_turns_remaining <= 0:
+		return null
+	consumable_turns_remaining -= 1
+	if consumable_turns_remaining > 0:
+		return null
+	return expire_consumable()
 
 # ---------------------------------------------------------------------------
 # Queries
@@ -934,9 +990,15 @@ func get_spawn_cost() -> int:
 # Gear
 # ---------------------------------------------------------------------------
 
+## True while this creature still has its one-gear-per-turn allowance. Callers that need to
+## mutate state *before* equip_gear (e.g. displacing an already-equipped potion) must gate on
+## this so a refused equip never destroys what was already there.
+func can_equip_gear() -> bool:
+	return not gear_equipped_this_turn
+
 ## Equips a gear card to the appropriate slot. Returns true on success.
 func equip_gear(gear_card: TCGCardInstance) -> bool:
-	if gear_equipped_this_turn:
+	if not can_equip_gear():
 		return false
 	if gear_card.definition == null:
 		return false
@@ -958,6 +1020,7 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 		success = true
 	elif subtype_str == "potion":
 		equipped_consumable = gear_card
+		consumable_turns_remaining = Constants.POTION_DURATION_TURNS
 		success = true
 
 	if success:

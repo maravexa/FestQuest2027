@@ -7,6 +7,7 @@ extends PanelContainer
 var _slot_icon_label: Label = null
 var _gear_name_label: Label = null
 var _modifier_text: RichTextLabel = null  # BBCode for per-stat color (DMG red, SHD blue, HP green)
+var _turn_badge: CenterContainer = null   # Potion slot only — rounds until the potion expires
 var _equipped_style: StyleBoxFlat = null
 var _empty_style: StyleBoxFlat = null
 
@@ -72,6 +73,11 @@ func _build_ui() -> void:
 	_modifier_text.visible = false
 	content.add_child(_modifier_text)
 
+	# Centered duration badge. Only the potion slot ever drives it; every other slot leaves it
+	# hidden, so the row's layout is unchanged for permanent gear.
+	_turn_badge = TurnCounterBadge.build()
+	content.add_child(_turn_badge)
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -86,6 +92,7 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 		_gear_name_label.text = "Empty"
 		_gear_name_label.add_theme_color_override("font_color", Color("#444444"))
 		_modifier_text.visible = false
+		_turn_badge.visible = false
 		add_theme_stylebox_override("panel", _empty_style)
 	else:
 		_gear_name_label.text = gear_card.definition.card_name
@@ -98,13 +105,11 @@ func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: Str
 			_modifier_text.visible = false
 		add_theme_stylebox_override("panel", _equipped_style)
 
-## Show a status line below the gear name (used for potion slot: "Ready" / "Used this turn").
-func set_status_text(text: String) -> void:
-	if text == "":
-		_modifier_text.visible = false
-	else:
-		_modifier_text.bbcode_text = "[color=#888888]%s[/color]" % text
-		_modifier_text.visible = true
+## Show a centered "N TURNS LEFT" badge below the gear name. Potion slot only — permanent gear
+## has no duration and never calls this. `turns` of 0 or less hides the badge.
+## Call this AFTER update_slot(), which resets the badge when the slot is empty.
+func set_turn_counter(turns: int) -> void:
+	TurnCounterBadge.set_value(_turn_badge, turns)
 
 # ---------------------------------------------------------------------------
 # Helpers

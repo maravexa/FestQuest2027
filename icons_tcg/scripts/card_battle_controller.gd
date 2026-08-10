@@ -572,6 +572,7 @@ func _connect_signals() -> void:
 	match_manager.player_play_phase_started.connect(_on_play_phase_started)
 	match_manager.creature_spawned.connect(_on_creature_spawned)
 	match_manager.gear_equipped.connect(_on_gear_equipped)
+	match_manager.consumable_expired.connect(_on_consumable_expired)
 	match_manager.special_played.connect(_on_special_played)
 	match_manager.conjure_resolved.connect(_on_conjure_resolved)
 	match_manager.recycle_resolved.connect(_on_recycle_resolved)
@@ -955,6 +956,10 @@ func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void
 	_combat_log.add_event("%s equipped %s" % [_cname(creature), _cname(gear)], "combat", "equip")
 	if not gear.owner_is_player:
 		_game_board.flash_opponent_card(gear)
+	_refresh_all()
+
+func _on_consumable_expired(creature: TCGCardInstance, consumable: TCGCardInstance) -> void:
+	_combat_log.add_event("%s's %s wears off" % [_cname(creature), _cname(consumable)], "keywords", "equip")
 	_refresh_all()
 
 func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
