@@ -76,6 +76,12 @@ var equipped_consumable: TCGCardInstance = null
 var gear_equipped_this_turn: bool = false    ## 1 permanent gear per creature per turn
 var consumable_used_this_turn: bool = false   ## 1 consumable per creature per turn
 
+## Rounds remaining before equipped_consumable expires, or 0 when no potion is equipped.
+## Card-facing turns (rounds), NOT the doubled game-turns that `buffs` uses: ticked once per
+## round by TCGMatchManager._execute_end_phase for the side whose turn is about to begin, on
+## the same upkeep pass as element-stack decay. Set to Constants.POTION_DURATION_TURNS on equip.
+var consumable_turns_remaining: int = 0
+
 # ---------------------------------------------------------------------------
 # Combat phase tracking
 # ---------------------------------------------------------------------------
@@ -91,6 +97,9 @@ var turns_on_board: int = 0  ## Incremented each draw phase for STEALTH_100 trac
 var dodge_buff_active: bool = false
 var dodge_buff_chance: float = 0.0
 var dodge_buff_turns: int = 0
+## Display name of the card that most recently applied a dodge buff, for the preview's Active
+## Effects column. "" when unknown. Never read by combat logic.
+var dodge_buff_source: String = ""
 
 # Damage-resistance buff (from special cards granting temporary resistance to ALL damage
 # types, e.g. Arcane Barrier). Reduces incoming attack and special/splash damage by a
@@ -98,12 +107,17 @@ var dodge_buff_turns: int = 0
 var damage_resist_buff_active: bool = false
 var damage_resist_buff_pct: float = 0.0
 var damage_resist_buff_turns: int = 0
+## Display name of the card that most recently applied a resistance buff. Display-only, like
+## dodge_buff_source.
+var damage_resist_buff_source: String = ""
 
 # ---------------------------------------------------------------------------
 # Buffs & status
 # ---------------------------------------------------------------------------
 
-## Array of {id: StringName, stat: String, amount: int, turns_remaining: int}
+## Array of {id: StringName, stat: String, amount: int, turns_remaining: int, source: String}
+## `turns_remaining` is in DOUBLED game-turns (see apply_buff); `source` is the display name of
+## the card that applied it, or "" — display-only, never read by combat logic.
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
 
@@ -594,12 +608,16 @@ func decay_element_stacks() -> void:
 ## so the stored duration is doubled: a card that reads "for 1 turn" persists through the
 ## caster's turn AND the opponent's following turn. Card text stays "1 turn"; the engine
 ## doubles it. See apply_dodge_buff for the same convention.
-func apply_buff(stat: String, amount: int, turns: int) -> void:
+## `source_name` is the display name of the card that applied the buff, purely so the preview's
+## Active Effects column can say WHICH card is responsible. Optional — "" renders as a generic
+## label and no caller breaks by omitting it.
+func apply_buff(stat: String, amount: int, turns: int, source_name: String = "") -> void:
 	var buff: Dictionary = {
 		"id": &"buff_%d" % (randi() % 999999),
 		"stat": stat,
 		"amount": amount,
 		"turns_remaining": turns * 2,
+		"source": source_name,
 	}
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
@@ -633,6 +651,7 @@ func tick_buffs() -> void:
 		if dodge_buff_turns <= 0:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
+			dodge_buff_source = ""
 
 	# Tick damage-resistance buff
 	if damage_resist_buff_active:
@@ -640,6 +659,7 @@ func tick_buffs() -> void:
 		if damage_resist_buff_turns <= 0:
 			damage_resist_buff_active = false
 			damage_resist_buff_pct = 0.0
+			damage_resist_buff_source = ""
 
 ## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
 ## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
@@ -673,19 +693,27 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 ## and other dodge buffs. Duration takes the longest of current vs new.
 ## `turns` is in card-facing turns; like apply_buff, the dodge counter ticks once per
 ## game-turn (both sides) so the stored duration is doubled to cover a full round.
-func apply_dodge_buff(chance: float, turns: int) -> void:
+## `source_name` names the card responsible, for the preview's Active Effects column. Because
+## chance accumulates and the duration takes the max, the field holds the MOST RECENT applier —
+## with two overlapping dodge sources the displayed total is right but only the latest is named.
+func apply_dodge_buff(chance: float, turns: int, source_name: String = "") -> void:
 	dodge_buff_active = true
 	dodge_buff_chance += chance
 	dodge_buff_turns = maxi(dodge_buff_turns, turns * 2)
+	if source_name != "":
+		dodge_buff_source = source_name
 
 ## Applies a temporary all-damage resistance buff (e.g. Arcane Barrier's 50% resistance to all
 ## damage types). Takes the strongest pct and longest duration if reapplied. Like apply_buff,
 ## the counter ticks once per game-turn (both sides) so the stored duration is doubled to cover
 ## a full round.
-func apply_damage_resist_buff(pct: float, turns: int) -> void:
+## `source_name` names the card responsible; like apply_dodge_buff it keeps the most recent.
+func apply_damage_resist_buff(pct: float, turns: int, source_name: String = "") -> void:
 	damage_resist_buff_active = true
 	damage_resist_buff_pct = maxf(damage_resist_buff_pct, pct)
 	damage_resist_buff_turns = maxi(damage_resist_buff_turns, turns * 2)
+	if source_name != "":
+		damage_resist_buff_source = source_name
 
 ## The active temporary damage-resistance fraction (0.0–1.0); 0.0 when no buff is active.
 func get_damage_resist_pct() -> float:
@@ -700,9 +728,11 @@ func clear_all_buffs() -> void:
 	dodge_buff_active = false
 	dodge_buff_chance = 0.0
 	dodge_buff_turns = 0
+	dodge_buff_source = ""
 	damage_resist_buff_active = false
 	damage_resist_buff_pct = 0.0
 	damage_resist_buff_turns = 0
+	damage_resist_buff_source = ""
 
 ## Removes a specific gear card from its slot and reverses the stat bonuses.
 ## Returns true if the gear was found and stripped.
@@ -723,6 +753,86 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 	if removed:
 		_reverse_gear_stat_bonuses(gear_card)
 	return removed
+
+## Removes the equipped potion and reverses its stat bonuses, returning the removed card
+## (or null when no potion is equipped). The CALLER is responsible for graveyarding it.
+## Potions are deliberately not reachable through strip_gear() — that path is for the four
+## permanent slots that PICKPOCKET and gear-steal enumerate.
+## POISON stacks and MAX_HEAL healing applied on equip are NOT undone; they are effects on
+## the holder rather than reversible stat bonuses (see _reverse_gear_stat_bonuses).
+func expire_consumable() -> TCGCardInstance:
+	consumable_turns_remaining = 0
+	if equipped_consumable == null:
+		return null
+	var expired: TCGCardInstance = equipped_consumable
+	equipped_consumable = null
+	_reverse_gear_stat_bonuses(expired)
+	return expired
+
+## Ticks the equipped potion down by one round. Returns the potion card if it expired on
+## this tick (its stat bonuses are already reversed), otherwise null.
+## Called once per round from the end phase for the side whose turn is about to begin.
+func tick_consumable() -> TCGCardInstance:
+	if equipped_consumable == null or consumable_turns_remaining <= 0:
+		return null
+	consumable_turns_remaining -= 1
+	if consumable_turns_remaining > 0:
+		return null
+	return expire_consumable()
+
+## Fires the equipped potion's PER-TURN ability effect (poison pips / heal / max-heal).
+## Called once at equip and once on every tick that does NOT expire the potion, so a potion procs
+## exactly Constants.POTION_DURATION_TURNS times. TCGMatchManager._proc_consumable_upkeep drives it
+## and turns the result into signals — this method emits nothing itself.
+##
+## Returns {} when there is no potion or it has no recurring effect. Otherwise:
+##   {kind: &"poison", amount: int, stacks: int}   stacks = the holder's new POISON total
+##   {kind: &"heal"|&"max_heal", amount: int, healed: int, damaged: int}
+## `healed`/`damaged` are what actually landed after the Living-type matrix, so a heal potion on an
+## undead holder reports damage instead.
+func apply_consumable_upkeep() -> Dictionary:
+	if equipped_consumable == null:
+		return {}
+	var effect: Dictionary = PotionEffect.per_turn_effect(equipped_consumable.definition)
+	if effect.is_empty():
+		return {}
+	var amount: int = int(effect["amount"])
+
+	match effect["kind"]:
+		PotionEffect.KIND_POISON:
+			# apply_element_stack self-guards ANTIDOTE coverage and undead poison immunity, so the
+			# stack total may be unchanged — report whatever it actually is.
+			apply_element_stack(Constants.ElementType.POISON, amount)
+			return {
+				"kind": PotionEffect.KIND_POISON,
+				"amount": amount,
+				"stacks": element_stacks.get(Constants.ElementType.POISON, 0),
+			}
+		PotionEffect.KIND_MAX_HEAL:
+			# Same Living-type matrix as a plain heal — Hearty Mead burns an undead drinker.
+			var mh: Dictionary = resolve_max_heal(_chef_mastery_scaled(amount))
+			return {
+				"kind": PotionEffect.KIND_MAX_HEAL,
+				"amount": amount,
+				"healed": int(mh["healed"]),
+				"damaged": int(mh["damaged"]),
+				"max_hp_gained": int(mh["max_hp_gained"]),
+			}
+		PotionEffect.KIND_HEAL:
+			# Invariant #1: all healing goes through the shared matrix, so a heal potion damages an
+			# undead holder and does nothing to a Mech. get_effective_living_type() (not
+			# definition.living_type) so a Necromancy/Grave-Robbing override is honoured — note the
+			# upkeep resolver's healing keywords still read the raw definition type.
+			var effective: int = HealResolver.resolve_heal(amount, get_effective_living_type())
+			if effective > 0:
+				var before: int = current_hp
+				current_hp = mini(current_hp + effective, max_hp)
+				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": current_hp - before, "damaged": 0}
+			if effective < 0:
+				take_true_damage(-effective)
+				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": 0, "damaged": -effective}
+			return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": 0, "damaged": 0}
+	return {}
 
 # ---------------------------------------------------------------------------
 # Queries
@@ -934,14 +1044,34 @@ func get_spawn_cost() -> int:
 # Gear
 # ---------------------------------------------------------------------------
 
+## True when a gear card occupies the consumable (potion) slot rather than one of the four
+## permanent slots. Central so the stringly-typed subclass test lives in one place.
+static func is_consumable_gear(gear_def: CardDefinition) -> bool:
+	return gear_def != null and gear_def.subclass.to_lower() == "potion"
+
+## True while this creature can still equip `gear_card` this turn.
+## The two allowances are SEPARATE, matching what gear_equipped_this_turn and
+## consumable_used_this_turn describe: one permanent gear (weapon/shield/armor/amulet) AND one
+## consumable (potion) per creature per turn. Both reset in reset_turn_flags(). Potions used to
+## burn the permanent-gear budget, so drinking a potion blocked equipping armour that turn.
+## Callers that mutate state *before* equip_gear (e.g. displacing an already-equipped potion)
+## must gate on this so a refused equip never destroys what was already there.
+func can_equip_gear(gear_card: TCGCardInstance) -> bool:
+	if gear_card == null or gear_card.definition == null:
+		return false
+	if is_consumable_gear(gear_card.definition):
+		return not consumable_used_this_turn
+	return not gear_equipped_this_turn
+
 ## Equips a gear card to the appropriate slot. Returns true on success.
 func equip_gear(gear_card: TCGCardInstance) -> bool:
-	if gear_equipped_this_turn:
-		return false
-	if gear_card.definition == null:
+	if not can_equip_gear(gear_card):
 		return false
 
 	var subtype_str: String = gear_card.definition.subclass.to_lower()
+	# Resolved once through the shared helper so the slot dispatch and the allowance spent below
+	# can never disagree about what counts as a potion.
+	var is_potion: bool = is_consumable_gear(gear_card.definition)
 	var success: bool = false
 
 	if subtype_str == "weapon" and equipped_weapon == null:
@@ -956,21 +1086,19 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 	elif subtype_str == "amulet" and equipped_amulet == null:
 		equipped_amulet = gear_card
 		success = true
-	elif subtype_str == "potion":
+	elif is_potion:
 		equipped_consumable = gear_card
+		consumable_turns_remaining = Constants.POTION_DURATION_TURNS
 		success = true
 
 	if success:
-		gear_equipped_this_turn = true
+		# Spend the matching allowance only — a potion never blocks a weapon, and vice versa.
+		if is_potion:
+			consumable_used_this_turn = true
+		else:
+			gear_equipped_this_turn = true
 		_apply_gear_stat_bonuses(gear_card)
 	return success
-
-## Uses a consumable on this creature. Returns true on success.
-func use_consumable(_consumable_card: TCGCardInstance) -> bool:
-	if consumable_used_this_turn:
-		return false
-	consumable_used_this_turn = true
-	return true
 
 # ---------------------------------------------------------------------------
 # Internals
@@ -1036,9 +1164,13 @@ func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	current_shield = maxi(current_shield, 0)
 	max_hp = maxi(max_hp, 1)
 
-## Applies a gear card's stat bonuses to this creature. The gear's Stats section
-## (HP / Attack / Defense / Speed) is the source of truth for the boost; the gear
-## ability only carries non-stat effects (element override, keywords, POISON stacks).
+## Applies a gear card's STATIC stat bonuses to this creature. The gear's Stats section
+## (HP / Attack / Defense / Speed) plus the ability's health_modifier are the source of truth for
+## the boost, and _reverse_gear_stat_bonuses is their exact mirror.
+##
+## For POTIONS this is the whole equip-time story: their ability effects (POISON / HEAL / MAX_HEAL)
+## are PER-TURN and run through apply_consumable_upkeep() instead, so they are deliberately skipped
+## here. Permanent gear keeps its original one-shot ability effects untouched.
 func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	current_attack += def.attack
@@ -1050,29 +1182,57 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		max_hp += def.hp
 		current_hp += def.hp
 	var ga: CardAbility = def.get_gear_ability()
-	if ga != null:
-		# POISON-element consumables (e.g. Health Poison) apply a flat stack count to the
-		# holder rather than buffing stats. apply_element_stack() self-guards undead immunity;
-		# ROTBORN holders still accrue the stack and transmute it to healing on each tick. This
-		# is the single application point shared by the player and AI equip paths — never twice.
-		if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
-			apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
-		# MAX_HEAL consumables (e.g. Hearty Mead) "max heal" the holder on equip: always heal up
-		# to damage_modifier HP; if already at full HP, raise max HP by that amount instead.
-		# A max-heal counts as healing, so CHEF_MASTERY (Healing Mastery) doubles the amount.
-		elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
-			var max_heal_amount: int = ga.damage_modifier
-			if has_keyword(&"CHEF_MASTERY"):
-				max_heal_amount *= 2
-			if current_hp >= max_hp:
-				max_hp += max_heal_amount
-				current_hp = max_hp
-			else:
-				current_hp = mini(current_hp + max_heal_amount, max_hp)
-		# A gear ability carrying health_modifier raises max HP on top of the base stat.
-		if ga.health_modifier != 0:
-			max_hp += ga.health_modifier
-			current_hp += ga.health_modifier
+	if ga == null:
+		return
+	# A gear ability carrying health_modifier raises max HP on top of the base stat. Part of the
+	# static block for every gear type — _reverse_gear_stat_bonuses undoes it.
+	if ga.health_modifier != 0:
+		max_hp += ga.health_modifier
+		current_hp += ga.health_modifier
+	# Potions stop here: PotionEffect.per_turn_effect() owns the rest, applied once per turn.
+	if is_consumable_gear(def):
+		return
+	# Permanent gear only, unchanged: a POISON-element piece applies a flat stack count to its
+	# wearer, and a MAX_HEAL piece heals on equip. apply_element_stack() self-guards undead
+	# immunity; ROTBORN wearers still accrue the stack and transmute it to healing on each tick.
+	if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
+		apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
+	elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
+		resolve_max_heal(_chef_mastery_scaled(ga.damage_modifier))
+
+## CHEF_MASTERY (Healing Mastery) doubles healing this creature receives. Applied by the CALLER
+## before resolve_max_heal so each max-heal source keeps its own rule: the gear/potion variants
+## double, the MAX_HEAL upkeep keyword never has.
+func _chef_mastery_scaled(amount: int) -> int:
+	return amount * Constants.CHEF_MASTERY_HEAL_MULT if has_keyword(&"CHEF_MASTERY") else amount
+
+## Applies a "max heal" worth `potency` through the shared Living-type matrix (Invariant #1):
+##   Living — heals up to `potency`, or raises max HP by it when already at full HP.
+##   Undead — the heal burns for that much TRUE damage. The max-HP branch is a reward for a heal
+##            that LANDED and has no negative mirror, so it never applies to an undead holder.
+##   Mech   — nothing at all.
+##
+## Public because two callers share it, each supplying its own potency: the MAX_HEAL upkeep keyword
+## heals to full (potency = missing HP, floored at 1 so a creature already at full still has
+## something to grow its cap with), while gear and potions heal a fixed amount. One matrix, one
+## place — this used to be the last healing path in the TCG that bypassed HealResolver entirely.
+##
+## Returns {healed, damaged, max_hp_gained}. `healed` is HP actually restored, so cap growth is
+## reported separately and does not count toward healing stats.
+func resolve_max_heal(potency: int) -> Dictionary:
+	var effective: int = HealResolver.resolve_heal(potency, get_effective_living_type())
+	if effective == 0:
+		return {"healed": 0, "damaged": 0, "max_hp_gained": 0}
+	if effective < 0:
+		take_true_damage(-effective)
+		return {"healed": 0, "damaged": -effective, "max_hp_gained": 0}
+	if current_hp >= max_hp:
+		max_hp += effective
+		current_hp = max_hp
+		return {"healed": 0, "damaged": 0, "max_hp_gained": effective}
+	var before: int = current_hp
+	current_hp = mini(current_hp + effective, max_hp)
+	return {"healed": current_hp - before, "damaged": 0, "max_hp_gained": 0}
 
 # ---------------------------------------------------------------------------
 # LAN multiplayer serialization (the authoritative -> viewer card_view contract)
@@ -1087,8 +1247,11 @@ func to_net_view(inst_id: int) -> Dictionary:
 	var elements: Dictionary = {}
 	for element: Constants.ElementType in element_stacks:
 		elements[int(element)] = int(element_stacks[element])
+	# All FIVE slots including the consumable — from_net_view re-slots by subclass, so the potion
+	# rides the same list. Its countdown travels separately as `potion_turns` since a card id
+	# alone can't carry it.
 	var gear_ids: Array = []
-	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet, equipped_consumable]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card != null and gear_card.definition != null:
 			gear_ids.append(String(gear_card.definition.id))
@@ -1106,6 +1269,7 @@ func to_net_view(inst_id: int) -> Dictionary:
 		"can_surface": can_surface_to_attack(),
 		"elements": elements,
 		"gear": gear_ids,
+		"potion_turns": consumable_turns_remaining,
 	}
 
 ## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
@@ -1159,4 +1323,10 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 				inst.equipped_armor = gear_inst
 			"amulet":
 				inst.equipped_amulet = gear_inst
+			"potion":
+				inst.equipped_consumable = gear_inst
+	# Rounds left on the potion, so the viewer's preview shows the same countdown badge the host
+	# does. Display only: the viewer never runs the end phase, so this is never ticked locally —
+	# each snapshot restamps it. Defaults to 0 for pre-potion_turns snapshots.
+	inst.consumable_turns_remaining = int(view.get("potion_turns", 0))
 	return inst

@@ -11,7 +11,9 @@ focal_point = Vector2(0.41237068, 0.50963175)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionHeal"
-description = "+2 HP on one target"
+description = "Heals 2 HP per turn for 2 turns (4 HP total)."
+damage_modifier = 2
+element = 6
 
 [resource]
 script = ExtResource("1_carddef")
@@ -19,7 +21,7 @@ id = &"il_health_potion"
 card_name = "Health Potion"
 card_class = 2
 subclass = "Potion"
-hp = 2
+hp = 0
 attack = 0
 defense = 0
 speed = 0

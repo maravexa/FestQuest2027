@@ -28,13 +28,16 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 				stats.record_healing(card, 1)
 
 		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
+		# Routed through TCGCardInstance.resolve_max_heal so it obeys the shared Living-type matrix
+		# (Invariant #1) like every other heal — an undead carrier is burned by its own max-heal
+		# rather than topped up. Potency is the HP it would restore, floored at 1 so a creature
+		# already at full still has something to grow its cap with. No-op for every card shipping
+		# today: all MAX_HEAL carriers are LIVING, for whom the matrix multiplier is 1.0.
+		# CHEF_MASTERY is deliberately NOT applied here — the keyword has never doubled.
 		if card.has_active_stance_keyword(&"MAX_HEAL"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				stats.record_healing(card, card.max_hp - card.current_hp)
-				card.current_hp = card.max_hp
+			var max_heal: Dictionary = card.resolve_max_heal(maxi(card.max_hp - card.current_hp, 1))
+			if int(max_heal["healed"]) > 0:
+				stats.record_healing(card, int(max_heal["healed"]))
 			continue
 
 		# REGENERATE: heal N HP per turn, where N is the carrying ability's damage_modifier

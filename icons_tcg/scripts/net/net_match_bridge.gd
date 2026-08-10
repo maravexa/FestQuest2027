@@ -92,8 +92,14 @@ var build_snapshot_callable: Callable = Callable()
 #   card_view (a board creature) = {
 #     "inst": int, "card_id": String, "hp": int, "max_hp": int, "atk": int, "shield": int,
 #     "speed": int, "stance": int, "state": int(Constants.CreatureState),
-#     "elements": { element_int: stacks, ... }, "gear": [ card_id, ... ],
+#     "can_act": bool, "can_surface": bool,
+#     "elements": { element_int: stacks, ... },
+#     "gear": [ card_id, ... ],   # all FIVE slots; the viewer re-slots them by subclass
+#     "potion_turns": int,        # rounds left on the equipped potion, 0 when none
 #   }
+#   Built by TCGCardInstance.to_net_view() and consumed by from_net_view() — keep all three in
+#   sync. Unknown/missing keys default on the viewer, so adding a field is backward compatible
+#   and does not by itself require a SNAPSHOT_VERSION bump.
 #
 # ACTION SCHEMA (player -> authoritative host). Mirrors the match manager's request_* API:
 #

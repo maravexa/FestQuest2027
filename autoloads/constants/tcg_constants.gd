@@ -80,6 +80,16 @@ const SPAWN_COST_MINION_ODD: int   = 2
 const SPAWN_COST_MINION_COMMON: int = 1
 
 # ---------------------------------------------------------------------------
+# Consumables (potions)
+# ---------------------------------------------------------------------------
+## Rounds an equipped potion lasts before it expires and is discarded.
+## Counted in card-facing turns (rounds), NOT the doubled game-turns that
+## TCGCardInstance.apply_buff uses: potions tick once per round at their holder's upkeep,
+## alongside element-stack decay, so a potion equipped on turn N is still active on the
+## holder's turn N+1 and gone before turn N+2.
+const POTION_DURATION_TURNS: int = 2
+
+# ---------------------------------------------------------------------------
 # Summoning sickness duration (turns until AWAKE)
 # ---------------------------------------------------------------------------
 ## Icons and Minions share the SAME one-turn sickness: Sleeping → Awake, one draw phase.

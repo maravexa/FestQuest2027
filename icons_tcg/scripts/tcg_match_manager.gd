@@ -44,6 +44,11 @@ signal element_stack_applied(target: TCGCardInstance, element: Constants.Element
 
 signal shield_reset(card: TCGCardInstance, shield_value: int)
 signal gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance)
+## An equipped potion ran out its Constants.POTION_DURATION_TURNS and was discarded.
+signal consumable_expired(creature: TCGCardInstance, consumable: TCGCardInstance)
+## A potion's per-turn heal landed. `damaged` is non-zero instead of `healed` when the Living-type
+## matrix turned the heal into damage (an undead holder); both are 0 for a Mech, which is not emitted.
+signal consumable_healed(creature: TCGCardInstance, healed: int, damaged: int)
 signal special_played(card: TCGCardInstance, result: Dictionary)
 signal conjure_resolved(attacker: TCGCardInstance, result: Dictionary)
 signal recycle_resolved(attacker: TCGCardInstance, result: Dictionary)
@@ -507,23 +512,30 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 
 	return true
 
-## A POISON-element potion (Health Poison) is consumed the instant it's equipped: it does not
-## persist on the target. The poison stack was already applied a single time by
-## equip_gear() -> _apply_gear_stat_bonuses() (which honours undead immunity; ROTBORN holders
-## accrue the stack and heal from it), so here we only surface the resulting count to the UI,
-## clear the slot, and graveyard the spent potion.
-## Applying stacks again here would double them. No-op for all non-poison gear. Shared by the
-## player's request_equip_gear() and the AI's equip action in _run_ai_play_phase().
-func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_card: TCGCardInstance) -> void:
-	var def: CardDefinition = gear_card.definition
-	var gear_ability: CardAbility = def.get_gear_ability()
-	if (def.subclass.to_lower() == "potion"
-			and gear_ability != null
-			and gear_ability.element == Constants.ElementType.POISON):
-		var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
-		_emit_element_stack(target_creature, Constants.ElementType.POISON, poison_count)
-		target_creature.equipped_consumable = null
-		board_state.move_to_graveyard(gear_card)
+## Fires an equipped potion's per-turn effect on `creature` and surfaces it to the UI.
+## TCGCardInstance.apply_consumable_upkeep() does the mutation and emits nothing, so this is the
+## only place potion upkeep becomes a signal. Called from two places, which together produce
+## exactly Constants.POTION_DURATION_TURNS procs per potion: once from _do_equip (the equip turn)
+## and once per non-expiring tick in the END phase.
+## No-op for potions whose whole effect is their static Stats section.
+func _proc_consumable_upkeep(creature: TCGCardInstance) -> void:
+	var result: Dictionary = creature.apply_consumable_upkeep()
+	if result.is_empty():
+		return
+	if result["kind"] == PotionEffect.KIND_POISON:
+		# apply_element_stack is silent, so without this the pip UI and combat log never update.
+		_emit_element_stack(creature, Constants.ElementType.POISON, int(result["stacks"]))
+		return
+	var healed: int = int(result.get("healed", 0))
+	var damaged: int = int(result.get("damaged", 0))
+	# A max-heal on an already-full creature grows its cap instead of restoring HP. That is not
+	# "healing" for stats purposes, but current_hp still rises with max_hp, so the player sees it —
+	# fold it into the floated number.
+	var cap_growth: int = int(result.get("max_hp_gained", 0))
+	if healed > 0:
+		_record_healing(creature, healed)
+	if healed + cap_growth > 0 or damaged > 0:
+		consumable_healed.emit(creature, healed + cap_growth, damaged)
 
 ## Shared spawn tail for the player request, AI play arm, and remote-apply
 ## paths: place the creature, remove it from `hand`, deduct spawn points,
@@ -546,8 +558,9 @@ func _do_spawn(
 	return true
 
 ## Shared equip tail for the player request, AI play arm, and remote-apply
-## paths: capture a displaced potion before it is overwritten (potions can be
-## re-equipped once per turn, so the displaced one must be graveyarded),
+## paths: expire a displaced potion before it is overwritten (a creature that
+## still holds a live potion from an earlier turn can take a new one, and the
+## old one must be reversed and graveyarded rather than silently dropped),
 ## equip, remove from `hand`, emit gear_equipped, and consume offensive
 ## potions. Returns false when equip_gear refused (nothing mutated). The
 ## gear_equipped_by_subclass tally is player-only and stays in
@@ -559,42 +572,26 @@ func _do_equip(
 	target_creature: TCGCardInstance
 ) -> bool:
 	var displaced_potion: TCGCardInstance = null
-	if gear_card.definition.subclass.to_lower() == "potion":
-		displaced_potion = target_creature.equipped_consumable
+	# Displacing reverses the old potion's stat bonuses, so only do it once we know the equip
+	# will actually land — a refused equip must leave the existing potion untouched.
+	if TCGCardInstance.is_consumable_gear(gear_card.definition) and target_creature.can_equip_gear(gear_card):
+		displaced_potion = target_creature.expire_consumable()
 	if not target_creature.equip_gear(gear_card):
 		return false
 	if displaced_potion != null:
 		board_state.move_to_graveyard(displaced_potion)
 	hand.remove_at(hand_index)
 	gear_equipped.emit(target_creature, gear_card)
-	_consume_offensive_potion_if_needed(target_creature, gear_card)
+	# The equip-turn proc of a potion's per-turn effect. Fired here rather than inside equip_gear
+	# because only the manager can emit the resulting signals.
+	_proc_consumable_upkeep(target_creature)
 	return true
 
-## Player request: use a consumable from hand on a creature.
-func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -> bool:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
-		return false
-	if match_state != MatchState.IN_PROGRESS:
-		return false
-
-	var hand: Array[TCGCardInstance] = board_state.get_hand(true)
-	if hand_index < 0 or hand_index >= hand.size():
-		return false
-
-	var consumable_card: TCGCardInstance = hand[hand_index]
-	if consumable_card.definition.card_class != Constants.CardClass.GEAR:
-		return false
-
-	# UNTARGETABLE (e.g. Burrow): consumables are gear too — none may be used on it.
-	if target_creature.is_untargetable():
-		return false
-
-	if not target_creature.use_consumable(consumable_card):
-		return false
-
-	hand.remove_at(hand_index)
-	board_state.move_to_graveyard(consumable_card)
-	return true
+# NOTE: the former request_use_consumable() / TCGCardInstance.use_consumable() pair — a
+# use-and-graveyard-immediately path — was never wired to any caller and has been removed.
+# Potions route through request_equip_gear -> _do_equip -> equip_gear like all other gear;
+# equip_gear is now what spends consumable_used_this_turn, so a second writer of that flag
+# would double-book the per-turn allowance.
 
 ## Player request: play a special card.
 ## Pass target=null for untargeted (AoE/buff) specials; pass a TCGCardInstance for targeted ones.
@@ -2282,6 +2279,26 @@ func _execute_end_phase() -> void:
 	# with their procs (once per round) rather than draining twice as fast.
 	for card: TCGCardInstance in upkeep_creatures:
 		EffectElements.decay_all_stacks(card)
+
+	# 3b. Expire potions — once per round on the same upkeep side as element decay (NOT
+	# all_creatures, which would drain them twice as fast). A potion equipped on the holder's
+	# turn N is still active on turn N+1 and is discarded just before turn N+2, so it lasts
+	# Constants.POTION_DURATION_TURNS of the holder's own turns.
+	# Runs AFTER stack decay (step 3) on purpose: a poison pip applied here survives to be ticked
+	# next round rather than being decayed away in the same pass.
+	for card: TCGCardInstance in upkeep_creatures:
+		# Check the slot BEFORE ticking — tick_consumable() returns null both for "no potion" and
+		# "survived", so this is what makes the two cases distinguishable below.
+		if card.equipped_consumable == null:
+			continue
+		var expired_potion: TCGCardInstance = card.tick_consumable()
+		if expired_potion != null:
+			board_state.move_to_graveyard(expired_potion)
+			consumable_expired.emit(card, expired_potion)
+		else:
+			# Survived the tick, so it procs again. The expiring tick deliberately does NOT proc,
+			# which is what keeps the total at exactly POTION_DURATION_TURNS (equip + N-1 ticks).
+			_proc_consumable_upkeep(card)
 
 	# 4. Tick buffs
 	for card: TCGCardInstance in all_creatures:

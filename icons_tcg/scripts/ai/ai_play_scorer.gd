@@ -116,7 +116,9 @@ static func _score_gear(
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(false)
 
 	for creature: TCGCardInstance in creatures:
-		if creature.gear_equipped_this_turn:
+		# Per-category allowance (permanent gear vs potion) — mirrors equip_gear's own gate, so
+		# the AI never plans an equip the engine will refuse.
+		if not creature.can_equip_gear(gear_card):
 			continue
 		if creature.creature_state == Constants.CreatureState.PORTAL:
 			continue  # Don't gear portal creatures
@@ -144,15 +146,12 @@ static func _score_gear(
 	return results
 
 ## True if this gear is an offensive POISON-element potion (Health Poison): a debuff the AI
-## should attach to enemy creatures, not its own. Mirrors the detection used by the player
-## UI in card_battle_controller and the equip/consume path in tcg_match_manager.
+## should attach to enemy creatures, not its own. Delegates to PotionEffect so the AI, the player
+## UI, the hover preview and the equip path can never disagree about what counts as one.
 static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
-	if gear_card.definition.subclass.to_lower() != "potion":
-		return false
-	var ga: CardAbility = gear_card.definition.get_gear_ability()
-	return ga != null and ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0
+	return PotionEffect.is_offensive_poison(gear_card.definition)
 
 ## Scores attaching an offensive poison potion to ENEMY creatures. The AI's enemies are the
 ## player's creatures (side `true`). ROTBORN (heals from poison), UNDEAD (poison-immune), and
@@ -168,7 +167,7 @@ static func _score_offensive_potion(
 	var stacks: int = ga.damage_modifier if ga != null else 1
 
 	for enemy: TCGCardInstance in board_state.get_all_creatures(true):
-		if enemy.gear_equipped_this_turn:
+		if not enemy.can_equip_gear(gear_card):
 			continue
 		if enemy.creature_state == Constants.CreatureState.PORTAL:
 			continue

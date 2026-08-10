@@ -35,6 +35,134 @@ produced by anything configuring 2+ turns of sickness, and by the sandbox/debug 
 
 A round = two game-turns (one per player). Temp stat/dodge buffs tick once per game-turn (both sides, in END phase), so card-facing durations are DOUBLED inside `apply_buff`/`apply_dodge_buff`: a special that reads "for 1 turn" stores 2 game-turns and persists through the caster's turn and the opponent's following turn. Card text and result strings stay in card-facing turns ("1 turn"); the engine doubles the stored count. Stuns (`lost_turn_count`) are NOT doubled — they decrement once per round (only on the owner's turn END) and already mean "skip N of your turns".
 
+**Potions are also NOT doubled.** `consumable_turns_remaining` is counted in rounds and ticked on the same once-per-round upkeep pass as element-stack decay — see "Potions (consumable slot)" below.
+
+## Potions (consumable slot)
+
+A potion is a GEAR card whose `subclass` is `"Potion"`. It occupies `equipped_consumable`, the fifth
+gear slot, and — unlike the four permanent slots — **expires**.
+
+- **Duration**: `Constants.POTION_DURATION_TURNS` (2) rounds, stamped onto
+  `TCGCardInstance.consumable_turns_remaining` by `equip_gear()`.
+- **Tick**: step 3b of `_execute_end_phase`, over `upkeep_creatures` (the side whose turn is about to
+  begin) — the same once-per-round pass as element decay, NOT the every-game-turn `tick_buffs` pass.
+  A potion equipped on the holder's turn N is therefore still active on turn N+1 and is discarded
+  just before turn N+2: two of the holder's own turns.
+- **Expiry**: `tick_consumable()` → `expire_consumable()` reverses the potion's stat bonuses via
+  `_reverse_gear_stat_bonuses` and clears the slot; the match manager graveyards the card and emits
+  `consumable_expired`, which the combat log renders as "<creature>'s <potion> wears off".
+- **Not reversed on expiry**: poison pips and healing already delivered. Those are effects on the
+  holder, not reversible stat bonuses.
+- **Displacement**: equipping a potion over a still-live one from an earlier turn expires the first
+  (stats reversed) and graveyards it. Guarded by `can_equip_gear()` so a refused equip never
+  destroys the potion already in the slot.
+- **UI**: the preview's POTION row shows a centered `TurnCounterBadge` with the rounds remaining.
+
+### Static stat block vs. per-turn ability effect
+
+A potion has two halves, and they behave differently:
+
+- The **CardDefinition Stats section** (`attack` / `defense` / `speed` / `hp`) is a **static** buff:
+  applied once by `_apply_gear_stat_bonuses()` and reversed by its exact mirror
+  `_reverse_gear_stat_bonuses()` on expiry.
+- The **gear ability** is the **recurring** half. `PotionEffect.per_turn_effect()` reads it and is the
+  single source of truth; `TCGCardInstance.apply_consumable_upkeep()` applies it and every preview
+  describes it from the same function.
+
+  | Marker on the gear ability | Per-turn effect |
+  |---|---|
+  | `element = POISON` + `damage_modifier = N` | N poison pips |
+  | `element = HEAL` + `damage_modifier = N` | heal N, through `HealResolver` |
+  | `keyword = MAX_HEAL` + `damage_modifier = N` | max-heal N (Chef Mastery doubles) |
+
+**These markers are reinterpreted ONLY for potions** (`TCGCardInstance.is_consumable_gear()`), and
+that scoping is load-bearing, not stylistic: permanent gear already uses the same values for other
+things — `mg_heal_staff` (Weapon, HEAL) drives the weapon element override in
+`get_element_for_stance()`, `tf_jagged_armor` / `rs_mycorrhizal_armor` carry POISON, and
+`mg_mishas_amulet` / `nc_branded_apron` use REGENERATE. Permanent gear keeps its original one-shot
+ability effects untouched.
+
+**Proc count**: the per-turn effect fires at equip **and on every tick that does not expire the
+potion** — exactly `POTION_DURATION_TURNS` times. The expiring tick deliberately does not proc. This
+keeps the count locked to the countdown badge and generalizes if the duration ever changes.
+
+**Ordering**: step 3b runs *after* stack decay (step 3), so a poison pip applied there survives to be
+ticked the following round instead of being decayed away in the same pass.
+
+### All potion healing obeys the Living-type matrix
+
+Both healing paths route through `HealResolver.resolve_heal()` with `get_effective_living_type()`, so
+a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1). Potions used to be
+the last healing path in the TCG that bypassed the matrix entirely.
+
+`MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
+`TCGCardInstance.resolve_max_heal(potency)` is the single implementation:
+
+| Holder | Result |
+|---|---|
+| Living | heals up to `potency`, or raises max HP by it when already at full |
+| Undead | the heal burns — that much TRUE damage. The max-HP branch is a reward for a heal that *landed* and has no negative mirror, so it never applies |
+| Mech | nothing at all |
+
+Two callers share it, each supplying its own potency: the **MAX_HEAL upkeep keyword** heals to full
+(`potency = missing HP`, floored at 1 so a creature already at full still has something to grow its
+cap with), while **gear and potions** heal a fixed amount. `CHEF_MASTERY` doubling is applied by the
+caller, not inside — the gear/potion variants double, the upkeep keyword never has.
+
+This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING, whose matrix
+multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy / Grave Robbing,
+or when a future undead card carries it.
+
+**Still raw, and deliberately out of scope**: `TRANSMUTATION_WARD` and `AURA_FARM` in
+`TCGUpkeepResolver` mutate HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
+rather than burning them). `FORAGE` / `SCAVENGER` / `MENDING` do use `HealResolver`, but pass the raw
+`definition.living_type`, so a Necromancy override is ignored there — only the MAX_HEAL and potion
+paths use `get_effective_living_type()`.
+
+> ⚠️ **Authoring trap**: `CardDefinition`'s `hp` / `attack` / `defense` / `speed` all default to **1**,
+> and Godot omits default-valued fields from `.tres`. An *absent* stat line therefore means **+1**, not
+> 0. Stamina Potion and Murkwater Wine ran entirely on this for a long time. Always write all four
+> stat fields explicitly on a new potion.
+
+Current S25 potions:
+
+| Card | Static | Per turn (×2) |
+|---|---|---|
+| Health Potion | — | heal 2 HP (4 total) |
+| Magic Potion | — | — (its +3 is a continuous read in `get_effective_attack`, SPELL-gated) |
+| Stamina Potion | +1 SPD | — |
+| Murkwater Wine | +1 ATK, +1 DEF | — |
+| Hearty Mead | +1 DEF | max-heal 1 HP (2 total) |
+| Health Poison | — | 1 poison pip (2 total) |
+
+Health Poison is the only gear that may target an **enemy** creature; `PotionEffect.is_offensive_poison()`
+is the single predicate every targeting path uses. It now persists on the victim for its full duration
+like any other potion (it used to apply both pips and self-graveyard in the same frame), so it occupies
+the victim's potion slot with a visible countdown.
+
+### Per-turn allowances are SEPARATE (DO NOT REGRESS)
+
+A creature gets **one permanent gear AND one consumable per turn**, exactly as
+`gear_equipped_this_turn` and `consumable_used_this_turn` have always claimed. `equip_gear()` spends
+only the allowance matching the card's category, and `can_equip_gear(gear_card)` is the single gate
+that decides — every caller that pre-checks (`_do_equip`'s displacement branch, the player's
+`_highlight_equip_targets`, the gear hover preview, both AI gear scorers) must ask it rather than
+read a flag directly, or the UI will offer equips the engine refuses. `TCGCardInstance.is_consumable_gear()`
+is the one place the stringly-typed `subclass == "potion"` test lives.
+
+Potions previously spent `gear_equipped_this_turn`, so drinking a potion blocked equipping armour
+that turn (and vice versa). The `use_consumable()` / `request_use_consumable()` pair that would have
+implemented the split was dead code and has been removed — `equip_gear()` is now the only writer of
+`consumable_used_this_turn`.
+
+### LAN serialization
+
+`to_net_view()` sends all five slots in its `gear` list plus `potion_turns` (the countdown, which a
+card id alone can't carry); `from_net_view()` re-slots by subclass — including the `"potion"` arm —
+and restores `consumable_turns_remaining`, so a viewer sees the equipped potion and the same badge
+the host does. Display only: a viewer never runs the end phase, so the counter is never ticked
+locally — each snapshot restamps it. Missing keys default, so this needed no `SNAPSHOT_VERSION` bump.
+
 ## Board Layout
 
 - Front row: 9 slots per player (minions)
@@ -126,9 +254,29 @@ Rarity-colored type row on hand cards: bronze=Common, silver(#999999)=Odd, gold(
 
 ## Card Preview Panel
 
-Floating hover panel. Background: guild color darkened 80% at 88% opacity. Border: 3px vibrant guild color. Max: 40% viewport width, 55% height. mouse_filter = IGNORE.
+Floating hover panel (`CardPreviewController`), appearing 300ms after hover. `mouse_filter = IGNORE`
+on every node — the preview never blocks board interaction.
 
-Layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
+**Three columns.** The card sits between two symmetric flanking panels, each 200px wide with the same
+guild styling (background: guild color darkened 50% at 85% opacity; border: 3px guild accent) and an
+8px gutter (`SPLIT_SEPARATION`). Either flank is hidden when it has nothing to show, and the panel's
+total width recomputes from which are visible. The card column itself is sized to
+`min(viewport.y * 0.825, 750)` tall at a fixed 5:7 MTG portrait ratio.
+
+- **Left — ACTIVE EFFECTS** (`AuraSlotDisplay` rows fed by `ActiveEffectCollector.collect()`).
+  Everything modifying the creature that is *not* gear and *not* an element stack: AURA bonuses and
+  aura-granted keywords (from `AuraCalculator`), temporary BUFFs from SPECIAL cards (named by the
+  card that applied them — see `apply_buff`'s `source_name`), dodge and damage-resist buffs,
+  permanent kill-trigger BONUSes (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen). Each row
+  that has a turn limit shows a centered `TurnCounterBadge` with the rounds remaining; buff counters
+  are stored doubled internally and converted back to card-facing turns for display. Capped at 8
+  rows (`MAX_AURA_ROWS`) with a "+N more" line — the column cannot scroll. Needs a live
+  `board_state` to derive auras, so it stays hidden in the deck builder and card browser.
+- **Right — gear column**: ELEMENTAL PIPS row + the five gear slots (`GearSlotDisplay`). Visible when
+  any slot is filled *or* the creature carries element stacks. The POTION slot additionally shows a
+  centered `TurnCounterBadge` counting down the rounds until the potion expires (see "Potions" below).
+
+Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
 ## Attack Arrows
 

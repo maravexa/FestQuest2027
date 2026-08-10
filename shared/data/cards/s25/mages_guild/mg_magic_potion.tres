@@ -11,7 +11,7 @@ focal_point = Vector2(0.5863994, 0.5463852)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionMagic"
-description = "+3 Spell DMG for next turn"
+description = "+3 DMG for 2 turns while attacking with SPELL."
 damage_modifier = 3
 attack_type = 2
 
