@@ -807,6 +807,27 @@ renders as a guild-coloured rectangle with a console warning until art is added,
 shipped deck** — the S25 decks are all exactly 40 cards, so seating her means cutting something. She is
 buyable in the shop like any other Rare.
 
+### Trashfighter tuning pass
+
+**The Sliders (Slippin Cyd / Sliding Christian) scale off HP now.** "Power Slide" traded its flat
+`damage_modifier = 5` for the `VITALITY` keyword — +1 DMG per **current** HP, ATTACK stance only
+(`TCGCardInstance.get_effective_attack`), authored exactly like Earth Witch Kat's "Razor Shards". That
+turns their "Aura Farm" class ability (`AURA_FARM`, +1 max HP per turn) from a survivability perk into
+their damage engine: a 6-HP Slider opens at 3 + 6 = 9 effective attack instead of 3 + 5 = 8 and climbs
+every upkeep, while chip damage cuts the swing back down. Bigger hits also mean bigger overkill for the
+`MOMENTUM` chain they already carry.
+
+`MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
+still on the card's top-level `keywords` array and on the "Cannonball" defense ability, and combat asks
+`attacker.has_keyword(&"MOMENTUM")`, which searches both.
+
+**Wild Beast Crispy and Armored Wolf both attack with "Blood Bite"** — the ability authored for Luna
+Bloodhound, copied verbatim: +2 SANGUINE, `LIFESTEAL`, 50% sanguine proc. It replaces Crispy's
+"Bloodrage" and the Wolf's "Frenzy", both of which were `speed_modifier = 1` attacks, so **both cards
+lose their second combat turn** in exchange for the damage, the drain and the bleed. Their `BLOODLUST`
+class ability (+1 DMG per kill, permanent) is untouched and now stacks on a bite that heals them for
+every hit that lands.
+
 ### Two S25 card-data gaps (fixed)
 
 Both were authoring gaps in the `.tres` files, not UI bugs:

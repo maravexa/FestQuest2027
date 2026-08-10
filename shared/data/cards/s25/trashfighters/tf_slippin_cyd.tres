@@ -13,9 +13,8 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Power Slide"
-description = "MOMENTUM"
-keyword = &"MOMENTUM"
-damage_modifier = 5
+description = "+1 DMG per current HP. MOMENTUM."
+keyword = &"VITALITY"
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -41,7 +40,7 @@ faction = 2
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"MOMENTUM", &"AURA_FARM"])
+keywords = Array[StringName]([&"MOMENTUM", &"AURA_FARM", &"VITALITY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
