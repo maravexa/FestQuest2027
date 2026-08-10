@@ -272,6 +272,46 @@ total width recomputes from which are visible. The card column itself is sized t
   are stored doubled internally and converted back to card-facing turns for display. Capped at 8
   rows (`MAX_AURA_ROWS`) with a "+N more" line — the column cannot scroll. Needs a live
   `board_state` to derive auras, so it stays hidden in the deck builder and card browser.
+
+### Effect source attribution
+
+Every Active Effects row ends with a dimmed `(Source : Kind)` line naming what granted it — a wolf
+that grew on kills reads `(Bloodlust : Self)`, a shielded ally reads `(Shield Wall : Special)`.
+
+`EffectSource` (`icons_tcg/scripts/effects/effect_source.gd`) owns the vocabulary: the kind constants
+(`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `"(Name : Kind)"` formatter, the
+`keyword_label()` prettifier (`&"PACK_LEADER"` → "Pack Leader"), `relation()` (where an applier sits
+relative to the receiver) and `describe_keyword_source()` (which of a creature's own abilities, gear
+cards, or friendly auras actually carries a keyword). It is a one-way dependency: `EffectSource`
+knows `TCGCardInstance`, never the reverse, so the instance stores only plain display strings.
+
+A keyword the creature owns is named by the KEYWORD, not by the ability's authored name — the cards
+carrying BLOODLUST call that ability "Arcane Bolt" / "Soul Trap", which would say nothing about the
+kill bonus on screen. Gear-granted keywords name the gear card, and effects applied *by* another
+card (specials, stun procs) name that card.
+
+Every recorded modifier now carries a matching `*_source` / `*_source_kind` pair:
+
+| Effect | Where the pair lives | Recorded by |
+|--------|---------------------|-------------|
+| Stat buffs | each `buffs` entry's `source` / `source_kind` | `apply_buff(..., source_name, source_kind)` |
+| Dodge / damage-resist | `dodge_buff_source*`, `damage_resist_buff_source*` | `apply_dodge_buff` / `apply_damage_resist_buff` |
+| Kill bonuses | `bonus_attack_source*`, `bonus_shield_source*` | `add_kill_bonus()` from the BLOODLUST / BONEHUNTER triggers |
+| Stun | `stun_source*` | `apply_stun()` (specials, STUN + physical procs, LAUNCHER recoil), cleared by `clear_stun()` |
+| Freeze | `frozen_source*` | `apply_freeze()` (FROST stacks → `(Frost : Element)`, freeze procs), cleared by `clear_freeze()` |
+| Auras | `AuraCalculator.get_aura_entries()` | derived live from the board — ally broadcasts name the ally, self-referential auras (FORMATION, COMMAND, PACK LEADER…) name the keyword |
+
+`AuraCalculator.get_aura_entries()` is the structured form of the aura list
+(`{label, detail, context, source, source_kind}`); `get_aura_descriptions()` is now a thin wrapper
+that re-joins those fields into the legacy `"VALOR: +1 DMG from Rachel"` strings the card face's
+inline aura line uses, so the two can never drift. `get_aura_keyword_entries()` does the same for
+aura-*granted* keywords, pairing each with the Professor broadcasting it. In the Active Effects
+column an ally aura drops its `from <Ally>` clause (the attribution line already names them) while a
+self-referential aura keeps it, because there the clause carries the count the bonus came from.
+
+Sources are display-only and are never read by combat logic — an unrecorded source (`""`) simply
+renders no attribution line, so direct `is_stunned = true` style assignments (IconsTD, the sandbox
+creature editor) keep working.
 - **Right — gear column**: ELEMENTAL PIPS row + the five gear slots (`GearSlotDisplay`). Visible when
   any slot is filled *or* the creature carries element stacks. The POTION slot additionally shows a
   centered `TurnCounterBadge` counting down the rounds until the potion expires (see "Potions" below).

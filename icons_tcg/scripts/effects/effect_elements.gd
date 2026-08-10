@@ -85,7 +85,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	# match manager's END phase (re-applied next upkeep if frost still holds speed at 0).
 	var frost_stacks: int = creature.element_stacks.get(Constants.ElementType.FROST, 0)
 	if frost_stacks > 0 and creature.get_effective_speed() == 0:
-		creature.is_frozen = true
+		# Attributed to the element itself rather than to whoever landed the last frost pip — the
+		# lock comes from the accumulated stacks, which may have several different sources.
+		creature.apply_freeze("Frost", EffectSource.ELEMENT)
 		results["frost"] = {
 			"stacks": frost_stacks,
 			"frozen": true,

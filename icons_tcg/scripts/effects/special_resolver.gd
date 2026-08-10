@@ -193,12 +193,12 @@ static func resolve_special(
 
 		&"il_special_siege_volley":
 			# Fire version of Arrow Volley — 3 fire damage to all enemies, 33% chance to burn
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results, card_def.card_name)
 
 		&"il_special_fortify":
 			# All friendly +3 SHD (defense) for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 3, 1, card_def.card_name)
+				creature.apply_buff("defense", 3, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -206,29 +206,29 @@ static func resolve_special(
 			# All friendly MINIONS +2 ATK for 2 turns
 			for creature: TCGCardInstance in friendly:
 				if creature.definition.card_class == Constants.CardClass.MINION:
-					creature.apply_buff("attack", 2, 2, card_def.card_name)
+					creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 					results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"il_special_rally_the_banner":
 			# All friendly +2 DMG +2 SHD for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name)
-				creature.apply_buff("defense", 2, 1, card_def.card_name)
+				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"il_special_shield_wall":
 			# All friendly +2 SHD (defense) for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 1, card_def.card_name)
+				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
 			# 50% chance to apply its Frost effect (freeze) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 50, "freeze", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 50, "freeze", results, card_def.card_name)
 
 		&"mg_special_chain_lightning":
 			# 4 storm to primary, then the bolt chains 2 storm to up to 2 adjacent
@@ -254,23 +254,23 @@ static func resolve_special(
 
 		&"mg_special_firestorm":
 			# 50% chance to apply its Fire effect (burn) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 50, "burn", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 50, "burn", results, card_def.card_name)
 
 		&"mg_special_thunderstorm":
 			# 50% chance to apply its Storm effect (stun) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 50, "stun", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 50, "stun", results, card_def.card_name)
 
 		&"mg_special_arcane_barrier":
 			# All friendly gain 50% resistance to all damage types for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name)
+				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"mg_special_mana_surge":
 			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name)
+				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -296,16 +296,16 @@ static func resolve_special(
 		&"bc_special_encore":
 			# All friendly +1 combat turn for 1 turn (speed feeds into combat_turns_remaining)
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"bc_special_war_drums":
 			# All friendly +1 ATK +1 DEF +1 max HP for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 1, card_def.card_name)
-				creature.apply_buff("defense", 1, 1, card_def.card_name)
-				creature.apply_buff("hp", 1, 1, card_def.card_name)
+				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -313,32 +313,28 @@ static func resolve_special(
 			# Stun ALL enemy creatures for 1 turn
 			for enemy: TCGCardInstance in enemies:
 				if enemy.is_alive():
-					enemy.lost_turn_count += 1
-					enemy.is_stunned = true
+					enemy.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
 					results["targets_hit"].append({"creature": enemy})
 			results["special_effect"] = "stun"
 
 		&"bc_special_lullaby":
 			# Sleep 1 enemy for 3 turns
 			if target:
-				target.lost_turn_count += 3
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 3)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "lullaby"
 
 		&"bc_special_tangled_silks":
 			# Stun 1 enemy for 1 turn
 			if target:
-				target.lost_turn_count += 1
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
 		&"bc_special_ring_toss":
 			# Stun 1 enemy for 2 turns
 			if target:
-				target.lost_turn_count += 2
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
@@ -349,14 +345,14 @@ static func resolve_special(
 		&"sl_special_fog_of_war":
 			# All friendly 70% dodge for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.70, 1, card_def.card_name)
+				creature.apply_dodge_buff(0.70, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
 			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name)
+				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -420,8 +416,7 @@ static func resolve_special(
 		&"tf_special_rusted_chains":
 			# Stun 1 enemy for 2 turns
 			if target:
-				target.lost_turn_count += 2
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
@@ -432,14 +427,14 @@ static func resolve_special(
 		&"tf_special_feral_rage":
 			# All friendly +2 combat turns for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 2, 1, card_def.card_name)
+				creature.apply_buff("speed", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"tf_special_horn_of_fury":
 			# All friendly +1 combat turn for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -465,23 +460,22 @@ static func resolve_special(
 		&"gg_special_food_coma":
 			# Stun 1 enemy for 2 turns
 			if target:
-				target.lost_turn_count += 2
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
 		&"gg_special_liquid_courage":
 			# All friendly +2 ATK for 2 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"gg_special_iron_chef":
 			# All friendly +1 ATK +2 DEF for 2 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 2, card_def.card_name)
-				creature.apply_buff("defense", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -500,10 +494,10 @@ static func resolve_special(
 					continue
 				var healed: int = creature.max_hp - creature.current_hp
 				creature.current_hp = creature.max_hp
-				creature.apply_buff("hp", 1, 1, card_def.card_name)
-				creature.apply_buff("attack", 1, 1, card_def.card_name)
-				creature.apply_buff("defense", 1, 1, card_def.card_name)
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature, "healed": healed})
 				results["total_healed"] += healed
 			results["special_effect"] = "feast"
@@ -526,21 +520,21 @@ static func resolve_special(
 		&"s26_ca_special_matriculation":
 			# All friendly +1 DMG for 1 turn.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 1, card_def.card_name)
+				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_ca_special_clockwork_bulwark":
 			# All friendly +2 SHD (defense) for 1 turn.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 1, card_def.card_name)
+				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_ca_special_accelerated_curriculum":
 			# All friendly +1 SPD for 1 turn.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -556,9 +550,9 @@ static func resolve_special(
 		&"s26_ca_special_headmistress_decree":
 			# All friendly +2 DMG, +2 SHD and +1 SPD for 2 turns (Exotic capstone).
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
-				creature.apply_buff("defense", 2, 2, card_def.card_name)
-				creature.apply_buff("speed", 1, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 		# ── Motley Flotilla (S26) ──────────────────────────────────────────
@@ -570,8 +564,7 @@ static func resolve_special(
 		&"s26_mf_special_slow_clap":
 			# Sleep 1 enemy for 2 turns
 			if target:
-				target.lost_turn_count += 2
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
@@ -579,8 +572,7 @@ static func resolve_special(
 			# Stun ALL enemy creatures for 1 turn
 			for enemy: TCGCardInstance in enemies:
 				if enemy.is_alive():
-					enemy.lost_turn_count += 1
-					enemy.is_stunned = true
+					enemy.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
 					results["targets_hit"].append({"creature": enemy})
 			results["special_effect"] = "stun"
 
@@ -591,21 +583,21 @@ static func resolve_special(
 		&"s26_mf_special_drift_away":
 			# All friendly 70% dodge for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.70, 1, card_def.card_name)
+				creature.apply_dodge_buff(0.70, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_mf_special_cant_be_bothered":
 			# All friendly 50% damage resistance for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name)
+				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		# ── ScrapHaulers ───────────────────────────────────────────────────
 		&"s26_sh_special_bucket_brigade":
 			# The fire brigade douses the line: 2 FROST to all enemies, 50% chance to freeze each.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 2, 1, 50, "freeze", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 2, 1, 50, "freeze", results, card_def.card_name)
 
 		&"s26_sh_special_backdraft":
 			# Crack a sealed hold: 5 FIRE damage + 2 fire pips to one enemy.
@@ -615,21 +607,21 @@ static func resolve_special(
 		&"s26_sh_special_foam_blanket":
 			# Protective foam — all friendly gain 50% resistance to all damage types for 1 turn.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name)
+				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_mf_special_limelight_loaf":
 			# All friendly +2 ATK for 1 turn
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name)
+				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_mf_special_encore_maybe":
 			# All friendly +1 combat turn for 1 turn (speed feeds combat_turns_remaining)
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 		&"s26_sh_special_salvage_the_wreck":
@@ -660,7 +652,7 @@ static func resolve_special(
 		&"s26_bb_special_smoke_and_mirrors":
 			# Vanishing act — all friendly gain 70% dodge for 1 turn.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.70, 1, card_def.card_name)
+				creature.apply_dodge_buff(0.70, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -684,8 +676,8 @@ static func resolve_special(
 		&"s26_bb_special_no_quarter":
 			# No quarter — the whole crew turns vicious: +2 ATK and +1 SPD for 2 turns.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
-				creature.apply_buff("speed", 1, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -701,14 +693,14 @@ static func resolve_special(
 
 		&"s26_ra_special_bloodlust":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_ra_special_feeding_frenzy":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 2, card_def.card_name)
-				creature.apply_buff("speed", 1, 2, card_def.card_name)
+				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -740,14 +732,14 @@ static func resolve_special(
 
 		&"s26_gg_special_spiced_rations":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_gg_special_mise_en_place":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 2, card_def.card_name)
-				creature.apply_buff("defense", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -767,10 +759,10 @@ static func resolve_special(
 					continue
 				var healed: int = creature.max_hp - creature.current_hp
 				creature.current_hp = creature.max_hp
-				creature.apply_buff("hp", 1, 1, card_def.card_name)
-				creature.apply_buff("attack", 1, 1, card_def.card_name)
-				creature.apply_buff("defense", 1, 1, card_def.card_name)
-				creature.apply_buff("speed", 1, 1, card_def.card_name)
+				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature, "healed": healed})
 				results["total_healed"] += healed
 			results["special_effect"] = "feast"
@@ -784,14 +776,13 @@ static func resolve_special(
 
 		&"s26_ps_special_lullaby_of_the_deep":
 			if target:
-				target.lost_turn_count += 2
-				target.is_stunned = true
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
 		&"s26_ps_special_resonant_ward":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 2, card_def.card_name)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -801,18 +792,18 @@ static func resolve_special(
 
 		&"s26_ps_special_inked_empowerment":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"s26_ps_special_chorus_of_the_deep":
-			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 4, 1, 50, "stun", results)
+			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 4, 1, 50, "stun", results, card_def.card_name)
 
 		&"s26_ps_special_hannahs_aria":
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 2, card_def.card_name)
-				creature.apply_buff("defense", 2, 2, card_def.card_name)
-				creature.apply_buff("speed", 1, 2, card_def.card_name)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -1179,6 +1170,8 @@ static func _aoe_damage(
 
 ## AoE damage with a per-target proc chance for a secondary effect.
 ## proc_effect: "stun" | "freeze" | "burn"
+## `source_name` is the casting special's display name, recorded on any status this procs so the
+## preview's Active Effects column can attribute it.
 static func _aoe_damage_with_proc(
 	targets: Array[TCGCardInstance],
 	element: Constants.ElementType,
@@ -1186,7 +1179,8 @@ static func _aoe_damage_with_proc(
 	stacks: int,
 	proc_chance_pct: int,
 	proc_effect: String,
-	results: Dictionary
+	results: Dictionary,
+	source_name: String = ""
 ) -> void:
 	for target: TCGCardInstance in targets:
 		if not target.is_alive():
@@ -1198,10 +1192,9 @@ static func _aoe_damage_with_proc(
 			if randi() % 100 < proc_chance_pct:
 				match proc_effect:
 					"stun":
-						target.lost_turn_count += 1
-						target.is_stunned = true
+						target.apply_stun(source_name, EffectSource.SPECIAL, 1)
 					"freeze":
-						target.is_frozen = true
+						target.apply_freeze(source_name, EffectSource.SPECIAL)
 					"burn":
 						target.apply_element_stack(Constants.ElementType.FIRE, 1)
 		results["targets_hit"].append({"creature": target, "damage": dr["damage"], "result": dr["result"]})
@@ -1295,8 +1288,8 @@ static func _recall_creature(
 ) -> void:
 	target.element_stacks.clear()
 	target.clear_all_buffs()
-	target.is_stunned = false
-	target.is_frozen = false
+	target.clear_stun()
+	target.clear_freeze()
 	target.lost_turn_count = 0
 	target._living_type_overridden = false
 	# Reimpose summon sickness so it must be replayed properly
@@ -1365,8 +1358,8 @@ static func resurrect_from_graveyard(
 	best.current_hp = best.max_hp
 	best.element_stacks.clear()
 	best.clear_all_buffs()
-	best.is_stunned = false
-	best.is_frozen = false
+	best.clear_stun()
+	best.clear_freeze()
 	best.lost_turn_count = 0
 	best.slain_counted = false  # Back on the board — a future death is a fresh kill/loss to tally.
 	best.creature_state = Constants.CreatureState.SLEEPING

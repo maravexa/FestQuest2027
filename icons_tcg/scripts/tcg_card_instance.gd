@@ -100,6 +100,9 @@ var dodge_buff_turns: int = 0
 ## Display name of the card that most recently applied a dodge buff, for the preview's Active
 ## Effects column. "" when unknown. Never read by combat logic.
 var dodge_buff_source: String = ""
+## Where that dodge source sits relative to this creature — an EffectSource kind constant
+## (Self / Ally / Enemy / Special / Gear / Element). Display-only, like dodge_buff_source.
+var dodge_buff_source_kind: String = ""
 
 # Damage-resistance buff (from special cards granting temporary resistance to ALL damage
 # types, e.g. Arcane Barrier). Reduces incoming attack and special/splash damage by a
@@ -110,16 +113,28 @@ var damage_resist_buff_turns: int = 0
 ## Display name of the card that most recently applied a resistance buff. Display-only, like
 ## dodge_buff_source.
 var damage_resist_buff_source: String = ""
+## EffectSource kind for that resistance source. Display-only.
+var damage_resist_buff_source_kind: String = ""
 
 # ---------------------------------------------------------------------------
 # Buffs & status
 # ---------------------------------------------------------------------------
 
-## Array of {id: StringName, stat: String, amount: int, turns_remaining: int, source: String}
+## Array of {id: StringName, stat: String, amount: int, turns_remaining: int, source: String,
+## source_kind: String}
 ## `turns_remaining` is in DOUBLED game-turns (see apply_buff); `source` is the display name of
-## the card that applied it, or "" — display-only, never read by combat logic.
+## the card that applied it and `source_kind` an EffectSource kind constant, or "" — both are
+## display-only, never read by combat logic.
 var buffs: Array[Dictionary] = []
 var is_stunned: bool = false
+## Display name + EffectSource kind of whatever inflicted the current stun (a special card, an
+## on-hit STUN proc, a LAUNCHER's own recoil). Cleared with the stun. Display-only.
+var stun_source: String = ""
+var stun_source_kind: String = ""
+## Display name + EffectSource kind of whatever froze this creature (FROST stacks, a freeze proc).
+## Cleared with the freeze. Display-only.
+var frozen_source: String = ""
+var frozen_source_kind: String = ""
 
 ## Runtime living-type override (used by Necromancy / Grave Robbing to convert a
 ## creature to UNDEAD without touching the immutable CardDefinition).
@@ -135,6 +150,13 @@ var lost_turn_count: int = 0
 ## Persist through aura recalculation, stance changes, and shield resets.
 var bonus_attack: int = 0
 var bonus_shield: int = 0
+## Display name + EffectSource kind of the keyword that granted each kill bonus (normally the
+## creature's own Bloodlust / Bonehunter ability, or the gear granting it). Set by add_kill_bonus();
+## display-only, never read by combat logic.
+var bonus_attack_source: String = ""
+var bonus_attack_source_kind: String = ""
+var bonus_shield_source: String = ""
+var bonus_shield_source_kind: String = ""
 
 # ---------------------------------------------------------------------------
 # Aura / board awareness — recalculated each board refresh
@@ -608,16 +630,18 @@ func decay_element_stacks() -> void:
 ## so the stored duration is doubled: a card that reads "for 1 turn" persists through the
 ## caster's turn AND the opponent's following turn. Card text stays "1 turn"; the engine
 ## doubles it. See apply_dodge_buff for the same convention.
-## `source_name` is the display name of the card that applied the buff, purely so the preview's
-## Active Effects column can say WHICH card is responsible. Optional — "" renders as a generic
-## label and no caller breaks by omitting it.
-func apply_buff(stat: String, amount: int, turns: int, source_name: String = "") -> void:
+## `source_name` is the display name of the card that applied the buff and `source_kind` an
+## EffectSource kind constant, purely so the preview's Active Effects column can say WHICH card is
+## responsible and how it relates to this creature ("(Shield Wall : Special)"). Both optional — ""
+## renders as a generic label with no attribution line, and no caller breaks by omitting them.
+func apply_buff(stat: String, amount: int, turns: int, source_name: String = "", source_kind: String = "") -> void:
 	var buff: Dictionary = {
 		"id": &"buff_%d" % (randi() % 999999),
 		"stat": stat,
 		"amount": amount,
 		"turns_remaining": turns * 2,
 		"source": source_name,
+		"source_kind": source_kind,
 	}
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
@@ -652,6 +676,7 @@ func tick_buffs() -> void:
 			dodge_buff_active = false
 			dodge_buff_chance = 0.0
 			dodge_buff_source = ""
+			dodge_buff_source_kind = ""
 
 	# Tick damage-resistance buff
 	if damage_resist_buff_active:
@@ -660,6 +685,7 @@ func tick_buffs() -> void:
 			damage_resist_buff_active = false
 			damage_resist_buff_pct = 0.0
 			damage_resist_buff_source = ""
+			damage_resist_buff_source_kind = ""
 
 ## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
 ## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
@@ -693,27 +719,30 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 ## and other dodge buffs. Duration takes the longest of current vs new.
 ## `turns` is in card-facing turns; like apply_buff, the dodge counter ticks once per
 ## game-turn (both sides) so the stored duration is doubled to cover a full round.
-## `source_name` names the card responsible, for the preview's Active Effects column. Because
-## chance accumulates and the duration takes the max, the field holds the MOST RECENT applier —
-## with two overlapping dodge sources the displayed total is right but only the latest is named.
-func apply_dodge_buff(chance: float, turns: int, source_name: String = "") -> void:
+## `source_name`/`source_kind` name the card responsible, for the preview's Active Effects column.
+## Because chance accumulates and the duration takes the max, the fields hold the MOST RECENT
+## applier — with two overlapping dodge sources the displayed total is right but only the latest
+## is named.
+func apply_dodge_buff(chance: float, turns: int, source_name: String = "", source_kind: String = "") -> void:
 	dodge_buff_active = true
 	dodge_buff_chance += chance
 	dodge_buff_turns = maxi(dodge_buff_turns, turns * 2)
 	if source_name != "":
 		dodge_buff_source = source_name
+		dodge_buff_source_kind = source_kind
 
 ## Applies a temporary all-damage resistance buff (e.g. Arcane Barrier's 50% resistance to all
 ## damage types). Takes the strongest pct and longest duration if reapplied. Like apply_buff,
 ## the counter ticks once per game-turn (both sides) so the stored duration is doubled to cover
 ## a full round.
-## `source_name` names the card responsible; like apply_dodge_buff it keeps the most recent.
-func apply_damage_resist_buff(pct: float, turns: int, source_name: String = "") -> void:
+## `source_name`/`source_kind` name the card responsible; like apply_dodge_buff they keep the most recent.
+func apply_damage_resist_buff(pct: float, turns: int, source_name: String = "", source_kind: String = "") -> void:
 	damage_resist_buff_active = true
 	damage_resist_buff_pct = maxf(damage_resist_buff_pct, pct)
 	damage_resist_buff_turns = maxi(damage_resist_buff_turns, turns * 2)
 	if source_name != "":
 		damage_resist_buff_source = source_name
+		damage_resist_buff_source_kind = source_kind
 
 ## The active temporary damage-resistance fraction (0.0–1.0); 0.0 when no buff is active.
 func get_damage_resist_pct() -> float:
@@ -729,10 +758,71 @@ func clear_all_buffs() -> void:
 	dodge_buff_chance = 0.0
 	dodge_buff_turns = 0
 	dodge_buff_source = ""
+	dodge_buff_source_kind = ""
 	damage_resist_buff_active = false
 	damage_resist_buff_pct = 0.0
 	damage_resist_buff_turns = 0
 	damage_resist_buff_source = ""
+	damage_resist_buff_source_kind = ""
+
+# ---------------------------------------------------------------------------
+# Status (stun / freeze) — with source attribution
+# ---------------------------------------------------------------------------
+
+## Stuns this creature, optionally for `turns` lost turns, and records what did it so the preview's
+## Active Effects column can attribute the status ("(Ring Toss : Special)"). `turns` ADDS to
+## lost_turn_count exactly as the old inline assignments did; pass 0 for a proc-style stun that the
+## end phase clears on its own. Direct `is_stunned = true` assignment still works (IconsTD and the
+## sandbox editor use it) — it simply leaves the status unattributed.
+func apply_stun(source_name: String = "", source_kind: String = "", turns: int = 0) -> void:
+	is_stunned = true
+	stun_source = source_name
+	stun_source_kind = source_kind
+	if turns > 0:
+		lost_turn_count += turns
+
+## Clears the stun flag and its attribution. Does NOT touch lost_turn_count — the end phase owns
+## that counter and calls this only once it has run out.
+func clear_stun() -> void:
+	is_stunned = false
+	stun_source = ""
+	stun_source_kind = ""
+
+## Freezes this creature and records what froze it (FROST stacks, a freeze proc).
+func apply_freeze(source_name: String = "", source_kind: String = "") -> void:
+	is_frozen = true
+	frozen_source = source_name
+	frozen_source_kind = source_kind
+
+## Clears the freeze flag and its attribution.
+func clear_freeze() -> void:
+	is_frozen = false
+	frozen_source = ""
+	frozen_source_kind = ""
+
+# ---------------------------------------------------------------------------
+# Kill-trigger bonuses — with source attribution
+# ---------------------------------------------------------------------------
+
+## Adds a permanent kill-trigger bonus ("attack" for BLOODLUST, "shield" for BONEHUNTER) and records
+## what granted it, so the preview can show "(Bloodlust : Self)". Unknown stats are ignored.
+## `source_name`/`source_kind` are display-only strings — resolve them with
+## EffectSource.describe_keyword_source(), which is where the "which ability was that?" search lives
+## (kept out of this class so TCGCardInstance never has to reference EffectSource).
+func add_kill_bonus(stat: String, amount: int, source_name: String = "", source_kind: String = "") -> void:
+	match stat:
+		"attack":
+			bonus_attack += amount
+			bonus_attack_source = source_name
+			bonus_attack_source_kind = source_kind
+		"shield":
+			bonus_shield += amount
+			bonus_shield_source = source_name
+			bonus_shield_source_kind = source_kind
+
+# ---------------------------------------------------------------------------
+# Equipped-gear lifecycle (strip / potion expiry)
+# ---------------------------------------------------------------------------
 
 ## Removes a specific gear card from its slot and reverses the stat bonuses.
 ## Returns true if the gear was found and stripped.

@@ -1364,7 +1364,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					var sacrifice: TCGCardInstance = _ai_select_launch_target(candidates)
 					if sacrifice != null:
 						_execute_launch_attack(attacker, sacrifice, target)
-						attacker.lost_turn_count += 2
+						_apply_launch_recoil(attacker)
 						if _check_hp_death():
 							return
 						continue  # re-check can_attack() — will be false due to lost_turn_count
@@ -1706,7 +1706,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# Physical stun chance
 	if attack_element == Constants.ElementType.PHYSICAL:
 		if randi() % 100 < Constants.PHYSICAL_STUN_CHANCE_PCT:
-			target.is_stunned = true
+			target.apply_stun(EffectSource.card_name(attacker), EffectSource.relation(attacker, target))
 			_record_stun(target)
 			creature_stunned.emit(target)
 
@@ -1814,12 +1814,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 		# BLOODLUST: +1 permanent attack on kill (survives aura recalculation)
 		if attacker.is_alive() and attacker.has_keyword(&"BLOODLUST"):
-			attacker.bonus_attack += 1
+			var bloodlust_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"BLOODLUST")
+			attacker.add_kill_bonus("attack", 1, str(bloodlust_src["name"]), str(bloodlust_src["kind"]))
 			bloodlust_triggered.emit(attacker)
 
 		# BONEHUNTER: +1 permanent shield on kill (survives shield resets via get_effective_shield)
 		if attacker.is_alive() and attacker.has_keyword(&"BONEHUNTER"):
-			attacker.bonus_shield += 1
+			var bonehunter_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"BONEHUNTER")
+			attacker.add_kill_bonus("shield", 1, str(bonehunter_src["name"]), str(bonehunter_src["kind"]))
 			attacker.current_shield += 1  # Immediate effect for the rest of current combat
 			bonehunter_triggered.emit(attacker)
 
@@ -1827,7 +1829,9 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	if target.is_alive():
 		var stun_ability: CardAbility = _find_keyword_ability(attacker, &"STUN")
 		if stun_ability != null and randf() < float(stun_ability.get_stun_pct()) / 100.0:
-			target.is_stunned = true
+			# Attributed to the creature that landed it, like the physical stun above — the attacker's
+			# card name is what lets the player find the thing that stunned them on the board.
+			target.apply_stun(EffectSource.card_name(attacker), EffectSource.relation(attacker, target))
 			_record_stun(target)
 			creature_stunned.emit(target)
 
@@ -1979,6 +1983,15 @@ func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstanc
 	launcher.combat_turns_remaining -= 1
 	_cleanup_dead_creatures()
 
+## The LAUNCHER's own recoil after firing: two lost turns, attributed to its own ability so the
+## preview's Active Effects column shows "(Launcher : Self)" rather than an unexplained stun.
+## Shared by the player and AI launch paths so the two can never disagree on the cost.
+func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
+	var source: Dictionary = EffectSource.describe_keyword_source(launcher, &"LAUNCHER")
+	launcher.lost_turn_count += 2
+	launcher.stun_source = str(source["name"])
+	launcher.stun_source_kind = str(source["kind"])
+
 ## Player request: execute a launch attack. Validates that it is the player's combat turn,
 ## kills or preserves the sacrifice, resolves the boosted attack, then stuns the launcher
 ## for 2 turns (lost_turn_count) before resuming free-order combat.
@@ -1994,7 +2007,7 @@ func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
 	_current_combat_creature = null
 	launcher.switch_stance(stance)
 	_execute_launch_attack(launcher, sacrifice, target)
-	launcher.lost_turn_count += 2
+	_apply_launch_recoil(launcher)
 	if _check_hp_death():
 		return
 	_resume_free_order_combat(launcher)
@@ -2308,14 +2321,15 @@ func _execute_end_phase() -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		if card.lost_turn_count > 0:
 			card.lost_turn_count -= 1
-			# Keep is_stunned true if turns remain, clear it when counter hits 0
+			# Keep is_stunned true if turns remain, clear it when counter hits 0. The stun's source
+			# attribution is preserved while it lasts and cleared with it by clear_stun().
 			if card.lost_turn_count > 0:
 				card.is_stunned = true
 			else:
-				card.is_stunned = false
+				card.clear_stun()
 		else:
-			card.is_stunned = false
-		card.is_frozen = false
+			card.clear_stun()
+		card.clear_freeze()
 
 	# Cleanup dead
 	_cleanup_dead_creatures()
