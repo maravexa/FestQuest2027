@@ -809,11 +809,14 @@ func apply_consumable_upkeep() -> Dictionary:
 				"stacks": element_stacks.get(Constants.ElementType.POISON, 0),
 			}
 		PotionEffect.KIND_MAX_HEAL:
+			# Same Living-type matrix as a plain heal — Hearty Mead burns an undead drinker.
+			var mh: Dictionary = resolve_max_heal(_chef_mastery_scaled(amount))
 			return {
 				"kind": PotionEffect.KIND_MAX_HEAL,
 				"amount": amount,
-				"healed": _resolve_max_heal(amount),
-				"damaged": 0,
+				"healed": int(mh["healed"]),
+				"damaged": int(mh["damaged"]),
+				"max_hp_gained": int(mh["max_hp_gained"]),
 			}
 		PotionEffect.KIND_HEAL:
 			# Invariant #1: all healing goes through the shared matrix, so a heal potion damages an
@@ -1195,23 +1198,41 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	if ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0:
 		apply_element_stack(Constants.ElementType.POISON, ga.damage_modifier)
 	elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
-		_resolve_max_heal(ga.damage_modifier)
+		resolve_max_heal(_chef_mastery_scaled(ga.damage_modifier))
 
-## Applies a "max heal" of `base_amount`: always heals up to that many HP, or — when already at full
-## HP — raises max HP by that much instead. A max-heal counts as healing, so CHEF_MASTERY (Healing
-## Mastery) doubles it. Shared by the permanent-gear equip path and the per-turn potion path.
-## Returns the HP actually gained (or the max-HP raise), for logging.
-func _resolve_max_heal(base_amount: int) -> int:
-	var amount: int = base_amount
-	if has_keyword(&"CHEF_MASTERY"):
-		amount *= Constants.CHEF_MASTERY_HEAL_MULT
+## CHEF_MASTERY (Healing Mastery) doubles healing this creature receives. Applied by the CALLER
+## before resolve_max_heal so each max-heal source keeps its own rule: the gear/potion variants
+## double, the MAX_HEAL upkeep keyword never has.
+func _chef_mastery_scaled(amount: int) -> int:
+	return amount * Constants.CHEF_MASTERY_HEAL_MULT if has_keyword(&"CHEF_MASTERY") else amount
+
+## Applies a "max heal" worth `potency` through the shared Living-type matrix (Invariant #1):
+##   Living — heals up to `potency`, or raises max HP by it when already at full HP.
+##   Undead — the heal burns for that much TRUE damage. The max-HP branch is a reward for a heal
+##            that LANDED and has no negative mirror, so it never applies to an undead holder.
+##   Mech   — nothing at all.
+##
+## Public because two callers share it, each supplying its own potency: the MAX_HEAL upkeep keyword
+## heals to full (potency = missing HP, floored at 1 so a creature already at full still has
+## something to grow its cap with), while gear and potions heal a fixed amount. One matrix, one
+## place — this used to be the last healing path in the TCG that bypassed HealResolver entirely.
+##
+## Returns {healed, damaged, max_hp_gained}. `healed` is HP actually restored, so cap growth is
+## reported separately and does not count toward healing stats.
+func resolve_max_heal(potency: int) -> Dictionary:
+	var effective: int = HealResolver.resolve_heal(potency, get_effective_living_type())
+	if effective == 0:
+		return {"healed": 0, "damaged": 0, "max_hp_gained": 0}
+	if effective < 0:
+		take_true_damage(-effective)
+		return {"healed": 0, "damaged": -effective, "max_hp_gained": 0}
 	if current_hp >= max_hp:
-		max_hp += amount
+		max_hp += effective
 		current_hp = max_hp
-		return amount
+		return {"healed": 0, "damaged": 0, "max_hp_gained": effective}
 	var before: int = current_hp
-	current_hp = mini(current_hp + amount, max_hp)
-	return current_hp - before
+	current_hp = mini(current_hp + effective, max_hp)
+	return {"healed": current_hp - before, "damaged": 0, "max_hp_gained": 0}
 
 # ---------------------------------------------------------------------------
 # LAN multiplayer serialization (the authoritative -> viewer card_view contract)

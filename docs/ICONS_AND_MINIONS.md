@@ -89,20 +89,35 @@ keeps the count locked to the countdown badge and generalizes if the duration ev
 **Ordering**: step 3b runs *after* stack decay (step 3), so a poison pip applied there survives to be
 ticked the following round instead of being decayed away in the same pass.
 
-Plain `HEAL` potions route through `HealResolver.resolve_heal()` with `get_effective_living_type()`,
-so a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1). The equip-time
-potion heal used to bypass the matrix entirely.
+### All potion healing obeys the Living-type matrix
 
-Two deliberate exceptions, both pre-existing and left alone here so this pass doesn't silently change
-a second system:
+Both healing paths route through `HealResolver.resolve_heal()` with `get_effective_living_type()`, so
+a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1). Potions used to be
+the last healing path in the TCG that bypassed the matrix entirely.
 
-- **`MAX_HEAL` does not go through the matrix** — `_resolve_max_heal()` heals raw, so an Undead
-  holder still benefits from Hearty Mead. This matches the `MAX_HEAL` *keyword* in
-  `TCGUpkeepResolver`, which is also raw; its "raise max HP when already full" branch has no
-  meaningful negative analogue. Routing one and not the other would be worse than routing neither.
-- The healing keywords in `TCGUpkeepResolver` still pass the raw `definition.living_type`, so
-  Necromancy / Grave-Robbing living-type overrides are ignored *there*. Only the potion path uses
-  `get_effective_living_type()`.
+`MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
+`TCGCardInstance.resolve_max_heal(potency)` is the single implementation:
+
+| Holder | Result |
+|---|---|
+| Living | heals up to `potency`, or raises max HP by it when already at full |
+| Undead | the heal burns — that much TRUE damage. The max-HP branch is a reward for a heal that *landed* and has no negative mirror, so it never applies |
+| Mech | nothing at all |
+
+Two callers share it, each supplying its own potency: the **MAX_HEAL upkeep keyword** heals to full
+(`potency = missing HP`, floored at 1 so a creature already at full still has something to grow its
+cap with), while **gear and potions** heal a fixed amount. `CHEF_MASTERY` doubling is applied by the
+caller, not inside — the gear/potion variants double, the upkeep keyword never has.
+
+This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING, whose matrix
+multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy / Grave Robbing,
+or when a future undead card carries it.
+
+**Still raw, and deliberately out of scope**: `TRANSMUTATION_WARD` and `AURA_FARM` in
+`TCGUpkeepResolver` mutate HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
+rather than burning them). `FORAGE` / `SCAVENGER` / `MENDING` do use `HealResolver`, but pass the raw
+`definition.living_type`, so a Necromancy override is ignored there — only the MAX_HEAL and potion
+paths use `get_effective_living_type()`.
 
 > ⚠️ **Authoring trap**: `CardDefinition`'s `hp` / `attack` / `defense` / `speed` all default to **1**,
 > and Godot omits default-valued fields from `.tres`. An *absent* stat line therefore means **+1**, not

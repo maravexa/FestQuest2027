@@ -485,14 +485,19 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 				and creature.get_active_attack_type() == Constants.AttackType.SPELL:
 			buff_list.append({"stat": "attack", "amount": ga.damage_modifier})
 		segments = _buff_preview_segments(buff_list)
-		# A healing potion (plain HEAL or MAX_HEAL) delivers its amount every turn — show the green
-		# "+N" total. CHEF_MASTERY doubles each max-heal tick, matching TCGCardInstance._resolve_max_heal.
+		# A healing potion (plain HEAL or MAX_HEAL) delivers its amount every turn — show the total.
+		# Run it through the same Living-type matrix the engine uses so an undead target is promised
+		# the damage it will actually take, not a heal it will never get.
 		var heal_kind: StringName = per_turn.get("kind", &"")
 		if heal_kind == PotionEffect.KIND_HEAL or heal_kind == PotionEffect.KIND_MAX_HEAL:
 			var heal_amt: int = int(per_turn["amount"]) * procs
 			if heal_kind == PotionEffect.KIND_MAX_HEAL and creature.has_keyword(&"CHEF_MASTERY"):
 				heal_amt *= Constants.CHEF_MASTERY_HEAL_MULT
-			segments.append({"text": "+%d" % heal_amt, "color": Color("#44FF44")})
+			var effective_heal: int = HealResolver.resolve_heal(heal_amt, creature.get_effective_living_type())
+			if effective_heal > 0:
+				segments.append({"text": "+%d" % effective_heal, "color": Color("#44FF44")})
+			elif effective_heal < 0:
+				segments.append({"text": "-%d" % -effective_heal, "color": Color("#000000")})
 
 	var arrows: Array[Dictionary] = [
 		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]

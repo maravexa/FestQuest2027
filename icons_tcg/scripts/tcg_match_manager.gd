@@ -528,10 +528,14 @@ func _proc_consumable_upkeep(creature: TCGCardInstance) -> void:
 		return
 	var healed: int = int(result.get("healed", 0))
 	var damaged: int = int(result.get("damaged", 0))
+	# A max-heal on an already-full creature grows its cap instead of restoring HP. That is not
+	# "healing" for stats purposes, but current_hp still rises with max_hp, so the player sees it —
+	# fold it into the floated number.
+	var cap_growth: int = int(result.get("max_hp_gained", 0))
 	if healed > 0:
 		_record_healing(creature, healed)
-	if healed > 0 or damaged > 0:
-		consumable_healed.emit(creature, healed, damaged)
+	if healed + cap_growth > 0 or damaged > 0:
+		consumable_healed.emit(creature, healed + cap_growth, damaged)
 
 ## Shared spawn tail for the player request, AI play arm, and remote-apply
 ## paths: place the creature, remove it from `hand`, deduct spawn points,

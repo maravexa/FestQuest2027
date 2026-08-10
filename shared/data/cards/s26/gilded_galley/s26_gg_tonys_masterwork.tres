@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Masterwork Course"
-description = "Eat: heal to full (if already full, +1 max HP). Heals to full again each turn. Chef Mastery doubles the serving."
+description = "Max-heals 3 HP per turn for 2 turns (6 HP total) — heals, or raises max HP when already full. Chef Mastery doubles the serving."
 keyword = &"MAX_HEAL"
 damage_modifier = 3
 shield_modifier = 0
