@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dxra1h0bfck7k"
-path="res://.godot/imported/il_beastmaster_jason.png-2a501d8f0cf3ba500058410a8dcf072d.ctex"
+path="res://.godot/imported/il_beast_tamer_jason.png-2a501d8f0cf3ba500058410a8dcf072d.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/il_beastmaster_jason.png"
-dest_files=["res://.godot/imported/il_beastmaster_jason.png-2a501d8f0cf3ba500058410a8dcf072d.ctex"]
+source_file="res://assets/card_art/s25/il_beast_tamer_jason.png"
+dest_files=["res://.godot/imported/il_beast_tamer_jason.png-2a501d8f0cf3ba500058410a8dcf072d.ctex"]
 
 [params]
 

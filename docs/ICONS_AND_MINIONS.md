@@ -735,11 +735,11 @@ attack/defense ability re-activates it (the interception keys on `get_active_abi
   `SpecialResolver` — `final_exam`, `blood_tithe`, `transfusion`, `matriculation`, `clockwork_bulwark`,
   `accelerated_curriculum`, `headmistress_decree`).
 
-## S25 Subclasses (Soldier / Slayer / Bonehunter / Duelist)
+## S25 Subclasses (Soldier / Slayer / Bonehunter / Duelist / Beast Tamer)
 
 S25's rank-and-file used to be filed under guild-shaped subclasses ("Legion", "Merc", "Skeleton") that
 said which guild a card belonged to — something `faction` already carries — rather than what it *does*.
-Four subclasses now group the S25 cards by their shared bonus instead, following the
+Five subclasses now group the S25 cards by their shared bonus instead, following the
 one-subclass-one-class-ability rule: every member carries the same class ability.
 
 | Subclass | Class ability | Members | Moved from |
@@ -748,6 +748,7 @@ one-subclass-one-class-ability rule: every member carries the same class ability
 | **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
 | **Bonehunter** | "Bonehunter" (`BONEHUNTER`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
+| **Beast Tamer** | "Beast Whisperer" (`BEAST_WHISPERER`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
 
 Three cards changed ability as part of the move, since a subclass carries one class ability:
 
@@ -756,16 +757,72 @@ Three cards changed ability as part of the move, since a subclass carries one cl
 - **Blademaster Rio / Mercenary Charlie** — "Bounty Hunter" (`BOUNTY_HUNTER`, +1 DMG to Icons) →
   "Duelist" (`DUELIST`). Both keep `PARRY`, which DUELIST requires.
 
-**Soldier crosses guilds on purpose.** Skeleton Warrior is Shadow Legion and the other two are Imperial
-Legion; a subclass names a fighting style, not an allegiance (S25 already shared "Merc" across both
-guilds). The "Skeleton" subclass is now empty — the skeletons keep their identity in their card names.
-Leftover **Legion** (Beastmaster Jason, Royal Captain Tony, Royal General Daniel) and **Merc** (Huntress,
-Sellsword, Beast Tamer Sky) still carry mixed class abilities and are the next audit's problem.
+**Soldier and Beast Tamer cross guilds on purpose.** Skeleton Warrior is Shadow Legion and the other two
+Soldiers are Imperial Legion; Beast Tamer Jason is Imperial and Beast Tamer Sky is Shadow. A subclass
+names a fighting style, not an allegiance (S25 already shared "Merc" across both guilds). Jason and Sky
+were already the same card in two coats of paint — identical 6/2/2 chassis, identical "Beast Whip" /
+"Trained Stance" / "Beast Whisperer" abilities — so the subclass merely names what they already shared;
+neither card's abilities changed. The "Skeleton" subclass is now empty — the skeletons keep their
+identity in their card names. Leftover **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
+(Huntress, Sellsword) still carry mixed class abilities and are the next audit's problem.
 
 `DUELIST` is the only new keyword here: appended to `KEYWORD_REGISTRY` (order matters — the editor
 dropdowns are index-parallel over the derived arrays) and implemented in
 `DamagePipeline.defense_modifiers` as step 8d-quater, so the hover preview shows the same reduced number
 the commit path deals.
+
+### Beastmaster Jason → Beast Tamer Jason
+
+The rename is a full id change, not a display-name tweak: `il_beastmaster_jason` →
+**`il_beast_tamer_jason`**, card name "Beastmaster Jason" → **"Beast Tamer Jason"**, with the `.tres`,
+the `creature_tag`, and the card art (`assets/card_art/s25/il_beast_tamer_jason.png` + its `.import`)
+all renamed to match — card art resolves by id through `CardDatabase.get_card_texture`, so the art file
+has to move with the id. Every reference followed: Appa Goldfang's `companion_partner_ids` and its
+"+2 DMG with …" ability text, and six deck `.tres` files (`common`/`odd`/`rare`/`s25_starter_decks`
+imperial_legion + `exotic`/`tournament` imperial_managerie). No `.gd` referenced the id.
+
+The card manifest needs no maintenance: `addons/card_manifest` rescans the card directory at export
+time, and the editor path scans it live, so renamed and newly added cards are picked up in both.
+
+### Luna Bloodhound (S25 Shadow Legion)
+
+`sl_luna_bloodhound` — the Shadow Legion's answer to Appa Goldfang, and the companion half of the Beast
+Tamer mirror: Appa runs with Jason, Luna runs with Sky. RARE ICON, Beast subclass, 6/2/2 (the Shadow
+RARE Icon band, matching Sky) against Appa's sturdier 8/2/2.
+
+| | Appa Goldfang (IL) | Luna Bloodhound (SL) |
+|---|---|---|
+| Attack | "Gold Bite" +2, SHRED 100% | "Blood Bite" +2, SANGUINE 50%, `LIFESTEAL` |
+| Defense | "Thick Hide" +2 SHD | "Night Mist" +1 SHD, `DODGE` 30% |
+| Class | "Loyal Hound" (`COMPANION` → Jason) | "Companion" (`COMPANION` → Sky) |
+
+Where Appa tanks, Luna evades and drains: `LIFESTEAL` heals her 1 HP per damaging hit and the sanguine
+proc bleeds 1 max HP per upkeep tick. `companion_partner_ids` lists `sl_beast_tamer_sky`, so the +2 DMG
+lands whenever Sky holds the board — the same one-directional pairing Appa uses (the partner gets no
+bonus back). Dodge is authored as `keyword_value = 30`, the canonical 0-100 field, not the deprecated
+`dodge_chance` float.
+
+She ships with **no card art** (`assets/card_art/s25/sl_luna_bloodhound.png` does not exist yet), so she
+renders as a guild-coloured rectangle with a console warning until art is added, and she is in **no
+shipped deck** — the S25 decks are all exactly 40 cards, so seating her means cutting something. She is
+buyable in the shop like any other Rare.
+
+### Two S25 card-data gaps (fixed)
+
+Both were authoring gaps in the `.tres` files, not UI bugs:
+
+- **The three Novice Mages had no `class_ability` at all** — their "Mage Robes" (50% magic `RESIST`)
+  lived on the *defense* ability, so `CardDetailCreaturePanel._style_class_ability_cell` hid the CLASS
+  row entirely (it hides a null ability rather than drawing an empty box, which is the right call).
+  They were the **only** creature cards in the whole S25+S26 catalogue missing one. "Mage Robes" moved
+  to the class ability — where an always-on robe belongs, and matching the Elementals' "Elemental
+  Attunement" precedent — leaving the defense ability as "Novice Ward" (+2 SHD). Combat is unchanged:
+  `DamagePipeline` finds RESIST through `find_ability_with_keyword`, which searches attack, defense and
+  class abilities alike. The resist is now authored as `keyword_value = 50` rather than the deprecated
+  `resist_percent` float.
+- **The Assassin's "Poison Blades" class ability had an empty `description`**, so its CLASS row rendered
+  with no text. Filled in from its sibling Shadow Assassin: "Attacks add 1 poison token". A sweep of
+  every card confirms no other class ability carries a keyword with a blank description.
 
 ## S26 Vampirates Named Roster
 

@@ -57,7 +57,8 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				bonuses["damage"] += 2
 				break  # only one partner needed
 
-	# PACK_LEADER (Beastmaster) — self-buff: +2 damage per OTHER friendly companion creature.
+	# PACK_LEADER (the beast-tamer archetype; no shipped card carries it yet) — self-buff:
+	# +2 damage per OTHER friendly companion creature.
 	# A "companion creature" is any creature whose class ability carries COMPANION, so new
 	# companion cards are counted automatically without hardcoding specific card IDs.
 	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
@@ -328,8 +329,8 @@ static func _is_companion_target(companion_creature: TCGCardInstance, potential_
 	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids
 
 ## True if a creature is a "companion creature" — i.e. its class ability carries the
-## COMPANION keyword. Used by PACK_LEADER (Beastmaster) to dynamically count companions
-## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, …) without hardcoding IDs,
+## COMPANION keyword. Used by PACK_LEADER to dynamically count companions
+## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, Luna Bloodhound, …) without hardcoding IDs,
 ## so future companion cards are picked up automatically.
 static func _is_companion_creature(creature: TCGCardInstance) -> bool:
 	var class_ability: CardAbility = creature.definition.class_ability
