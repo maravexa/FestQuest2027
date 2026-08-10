@@ -58,7 +58,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"mg_special_mana_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
-	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
+	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}]},
 	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}]},
 	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}]},
@@ -219,9 +219,9 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_shield_wall":
-			# All friendly +2 SHD (defense) for 1 turn
+			# All friendly +2 SHD (defense) for 2 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -261,9 +261,9 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 50, "stun", results, card_def.card_name)
 
 		&"mg_special_arcane_barrier":
-			# All friendly gain 50% resistance to all damage types for 1 turn
+			# All friendly gain 50% resistance to all damage types for 2 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_damage_resist_buff(0.5, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -343,9 +343,11 @@ static func resolve_special(
 			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 2, results)
 
 		&"sl_special_fog_of_war":
-			# All friendly 70% dodge for 1 turn
+			# All friendly 25% dodge for 2 turns. Deliberately weaker per-turn than the other
+			# dodge specials (Drift Away / Smoke and Mirrors, both still 70% for 1 turn) — the fog
+			# hangs around instead of blanking a single swing.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_dodge_buff(0.70, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_dodge_buff(0.25, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 

@@ -17,9 +17,9 @@ damage_modifier = 3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bounty Hunter"
-description = "+1 DMG to Icons"
-keyword = &"BOUNTY_HUNTER"
+ability_name = "Duelist"
+description = "Take 50% less damage when parrying"
+keyword = &"DUELIST"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -33,11 +33,11 @@ id = &"il_mercenary_charlie"
 card_name = "Mercenary Charlie"
 rarity = 2
 card_class = 0
-subclass = "Merc"
+subclass = "Duelist"
 hp = 8
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"PARRY", &"BOUNTY_HUNTER"])
+keywords = Array[StringName]([&"PARRY", &"DUELIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 class_ability = SubResource("CardAbility_3")
