@@ -990,20 +990,34 @@ func get_spawn_cost() -> int:
 # Gear
 # ---------------------------------------------------------------------------
 
-## True while this creature still has its one-gear-per-turn allowance. Callers that need to
-## mutate state *before* equip_gear (e.g. displacing an already-equipped potion) must gate on
-## this so a refused equip never destroys what was already there.
-func can_equip_gear() -> bool:
+## True when a gear card occupies the consumable (potion) slot rather than one of the four
+## permanent slots. Central so the stringly-typed subclass test lives in one place.
+static func is_consumable_gear(gear_def: CardDefinition) -> bool:
+	return gear_def != null and gear_def.subclass.to_lower() == "potion"
+
+## True while this creature can still equip `gear_card` this turn.
+## The two allowances are SEPARATE, matching what gear_equipped_this_turn and
+## consumable_used_this_turn describe: one permanent gear (weapon/shield/armor/amulet) AND one
+## consumable (potion) per creature per turn. Both reset in reset_turn_flags(). Potions used to
+## burn the permanent-gear budget, so drinking a potion blocked equipping armour that turn.
+## Callers that mutate state *before* equip_gear (e.g. displacing an already-equipped potion)
+## must gate on this so a refused equip never destroys what was already there.
+func can_equip_gear(gear_card: TCGCardInstance) -> bool:
+	if gear_card == null or gear_card.definition == null:
+		return false
+	if is_consumable_gear(gear_card.definition):
+		return not consumable_used_this_turn
 	return not gear_equipped_this_turn
 
 ## Equips a gear card to the appropriate slot. Returns true on success.
 func equip_gear(gear_card: TCGCardInstance) -> bool:
-	if not can_equip_gear():
-		return false
-	if gear_card.definition == null:
+	if not can_equip_gear(gear_card):
 		return false
 
 	var subtype_str: String = gear_card.definition.subclass.to_lower()
+	# Resolved once through the shared helper so the slot dispatch and the allowance spent below
+	# can never disagree about what counts as a potion.
+	var is_potion: bool = is_consumable_gear(gear_card.definition)
 	var success: bool = false
 
 	if subtype_str == "weapon" and equipped_weapon == null:
@@ -1018,22 +1032,19 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 	elif subtype_str == "amulet" and equipped_amulet == null:
 		equipped_amulet = gear_card
 		success = true
-	elif subtype_str == "potion":
+	elif is_potion:
 		equipped_consumable = gear_card
 		consumable_turns_remaining = Constants.POTION_DURATION_TURNS
 		success = true
 
 	if success:
-		gear_equipped_this_turn = true
+		# Spend the matching allowance only — a potion never blocks a weapon, and vice versa.
+		if is_potion:
+			consumable_used_this_turn = true
+		else:
+			gear_equipped_this_turn = true
 		_apply_gear_stat_bonuses(gear_card)
 	return success
-
-## Uses a consumable on this creature. Returns true on success.
-func use_consumable(_consumable_card: TCGCardInstance) -> bool:
-	if consumable_used_this_turn:
-		return false
-	consumable_used_this_turn = true
-	return true
 
 # ---------------------------------------------------------------------------
 # Internals
@@ -1150,8 +1161,11 @@ func to_net_view(inst_id: int) -> Dictionary:
 	var elements: Dictionary = {}
 	for element: Constants.ElementType in element_stacks:
 		elements[int(element)] = int(element_stacks[element])
+	# All FIVE slots including the consumable — from_net_view re-slots by subclass, so the potion
+	# rides the same list. Its countdown travels separately as `potion_turns` since a card id
+	# alone can't carry it.
 	var gear_ids: Array = []
-	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet, equipped_consumable]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card != null and gear_card.definition != null:
 			gear_ids.append(String(gear_card.definition.id))
@@ -1169,6 +1183,7 @@ func to_net_view(inst_id: int) -> Dictionary:
 		"can_surface": can_surface_to_attack(),
 		"elements": elements,
 		"gear": gear_ids,
+		"potion_turns": consumable_turns_remaining,
 	}
 
 ## Rebuilds a DISPLAY-ONLY instance from a `card_view` dictionary on a viewer. The result is not
@@ -1222,4 +1237,10 @@ static func from_net_view(view: Dictionary, owner_is_player_side: bool) -> TCGCa
 				inst.equipped_armor = gear_inst
 			"amulet":
 				inst.equipped_amulet = gear_inst
+			"potion":
+				inst.equipped_consumable = gear_inst
+	# Rounds left on the potion, so the viewer's preview shows the same countdown badge the host
+	# does. Display only: the viewer never runs the end phase, so this is never ticked locally —
+	# each snapshot restamps it. Defaults to 0 for pre-potion_turns snapshots.
+	inst.consumable_turns_remaining = int(view.get("potion_turns", 0))
 	return inst

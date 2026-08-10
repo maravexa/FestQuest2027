@@ -116,7 +116,9 @@ static func _score_gear(
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(false)
 
 	for creature: TCGCardInstance in creatures:
-		if creature.gear_equipped_this_turn:
+		# Per-category allowance (permanent gear vs potion) — mirrors equip_gear's own gate, so
+		# the AI never plans an equip the engine will refuse.
+		if not creature.can_equip_gear(gear_card):
 			continue
 		if creature.creature_state == Constants.CreatureState.PORTAL:
 			continue  # Don't gear portal creatures
@@ -149,7 +151,7 @@ static func _score_gear(
 static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
 	if gear_card.definition.card_class != Constants.CardClass.GEAR:
 		return false
-	if gear_card.definition.subclass.to_lower() != "potion":
+	if not TCGCardInstance.is_consumable_gear(gear_card.definition):
 		return false
 	var ga: CardAbility = gear_card.definition.get_gear_ability()
 	return ga != null and ga.element == Constants.ElementType.POISON and ga.damage_modifier > 0
@@ -168,7 +170,7 @@ static func _score_offensive_potion(
 	var stacks: int = ga.damage_modifier if ga != null else 1
 
 	for enemy: TCGCardInstance in board_state.get_all_creatures(true):
-		if enemy.gear_equipped_this_turn:
+		if not enemy.can_equip_gear(gear_card):
 			continue
 		if enemy.creature_state == Constants.CreatureState.PORTAL:
 			continue

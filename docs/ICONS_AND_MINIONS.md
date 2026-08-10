@@ -53,15 +53,35 @@ gear slot, and — unlike the four permanent slots — **expires**.
   `consumable_expired`, which the combat log renders as "<creature>'s <potion> wears off".
 - **Not reversed on expiry**: POISON stacks and MAX_HEAL healing applied at equip. Those are effects
   on the holder, not reversible stat bonuses.
-- **Displacement**: equipping a second potion expires the first (stats reversed) and graveyards it.
-  Guarded by `can_equip_gear()` so a refused equip never destroys the potion already in the slot.
+- **Displacement**: equipping a potion over a still-live one from an earlier turn expires the first
+  (stats reversed) and graveyards it. Guarded by `can_equip_gear()` so a refused equip never
+  destroys the potion already in the slot.
 - **Instant-consume**: POISON-element potions (Health Poison) never occupy the slot — they apply
   their stacks and self-graveyard inside `_consume_offensive_potion_if_needed` at equip time.
 - **UI**: the preview's POTION row shows a centered `TurnCounterBadge` with the rounds remaining.
 
-Known gaps (unchanged): potions still consume the one-permanent-gear-per-turn allowance
-(`gear_equipped_this_turn`), and `to_net_view` / `from_net_view` do not serialize the consumable
-slot, so LAN viewers see neither an equipped potion nor its countdown.
+### Per-turn allowances are SEPARATE (DO NOT REGRESS)
+
+A creature gets **one permanent gear AND one consumable per turn**, exactly as
+`gear_equipped_this_turn` and `consumable_used_this_turn` have always claimed. `equip_gear()` spends
+only the allowance matching the card's category, and `can_equip_gear(gear_card)` is the single gate
+that decides — every caller that pre-checks (`_do_equip`'s displacement branch, the player's
+`_highlight_equip_targets`, the gear hover preview, both AI gear scorers) must ask it rather than
+read a flag directly, or the UI will offer equips the engine refuses. `TCGCardInstance.is_consumable_gear()`
+is the one place the stringly-typed `subclass == "potion"` test lives.
+
+Potions previously spent `gear_equipped_this_turn`, so drinking a potion blocked equipping armour
+that turn (and vice versa). The `use_consumable()` / `request_use_consumable()` pair that would have
+implemented the split was dead code and has been removed — `equip_gear()` is now the only writer of
+`consumable_used_this_turn`.
+
+### LAN serialization
+
+`to_net_view()` sends all five slots in its `gear` list plus `potion_turns` (the countdown, which a
+card id alone can't carry); `from_net_view()` re-slots by subclass — including the `"potion"` arm —
+and restores `consumable_turns_remaining`, so a viewer sees the equipped potion and the same badge
+the host does. Display only: a viewer never runs the end phase, so the counter is never ticked
+locally — each snapshot restamps it. Missing keys default, so this needed no `SNAPSHOT_VERSION` bump.
 
 ## Board Layout
 

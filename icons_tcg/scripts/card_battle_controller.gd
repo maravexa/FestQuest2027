@@ -1236,7 +1236,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 	# ENEMY creature. All other gear can only target the player's own creatures.
 	if _selected_card.definition.card_class == Constants.CardClass.GEAR and not is_player:
 		var enemy_gear_ability: CardAbility = _selected_card.definition.get_gear_ability()
-		var is_poison_potion: bool = (_selected_card.definition.subclass.to_lower() == "potion"
+		var is_poison_potion: bool = (TCGCardInstance.is_consumable_gear(_selected_card.definition)
 			and enemy_gear_ability != null
 			and enemy_gear_ability.element == Constants.ElementType.POISON)
 		if is_poison_potion:
@@ -1300,7 +1300,7 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	# Offensive POISON-element potions can target any creature (friendly or enemy)
 	var poison_gear_ability: CardAbility = gear_card.definition.get_gear_ability()
-	var is_poison_potion: bool = (gear_card.definition.subclass.to_lower() == "potion"
+	var is_poison_potion: bool = (TCGCardInstance.is_consumable_gear(gear_card.definition)
 		and poison_gear_ability != null
 		and poison_gear_ability.element == Constants.ElementType.POISON)
 
@@ -1310,7 +1310,9 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 
 	var valid: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in creatures:
-		if c.gear_equipped_this_turn:
+		# Per-category allowance: a creature that already drank a potion can still take armour,
+		# and vice versa. Must mirror equip_gear's own gate or the highlight lies.
+		if not c.can_equip_gear(gear_card):
 			continue
 		if c.is_untargetable():
 			continue  # UNTARGETABLE (e.g. Burrow) — can't equip gear onto it

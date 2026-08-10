@@ -519,7 +519,7 @@ func request_equip_gear(hand_index: int, target_creature: TCGCardInstance) -> bo
 func _consume_offensive_potion_if_needed(target_creature: TCGCardInstance, gear_card: TCGCardInstance) -> void:
 	var def: CardDefinition = gear_card.definition
 	var gear_ability: CardAbility = def.get_gear_ability()
-	if (def.subclass.to_lower() == "potion"
+	if (TCGCardInstance.is_consumable_gear(def)
 			and gear_ability != null
 			and gear_ability.element == Constants.ElementType.POISON):
 		var poison_count: int = target_creature.element_stacks.get(Constants.ElementType.POISON, 0)
@@ -550,8 +550,9 @@ func _do_spawn(
 	return true
 
 ## Shared equip tail for the player request, AI play arm, and remote-apply
-## paths: capture a displaced potion before it is overwritten (potions can be
-## re-equipped once per turn, so the displaced one must be graveyarded),
+## paths: expire a displaced potion before it is overwritten (a creature that
+## still holds a live potion from an earlier turn can take a new one, and the
+## old one must be reversed and graveyarded rather than silently dropped),
 ## equip, remove from `hand`, emit gear_equipped, and consume offensive
 ## potions. Returns false when equip_gear refused (nothing mutated). The
 ## gear_equipped_by_subclass tally is player-only and stays in
@@ -565,7 +566,7 @@ func _do_equip(
 	var displaced_potion: TCGCardInstance = null
 	# Displacing reverses the old potion's stat bonuses, so only do it once we know the equip
 	# will actually land — a refused equip must leave the existing potion untouched.
-	if gear_card.definition.subclass.to_lower() == "potion" and target_creature.can_equip_gear():
+	if TCGCardInstance.is_consumable_gear(gear_card.definition) and target_creature.can_equip_gear(gear_card):
 		displaced_potion = target_creature.expire_consumable()
 	if not target_creature.equip_gear(gear_card):
 		return false
@@ -576,31 +577,11 @@ func _do_equip(
 	_consume_offensive_potion_if_needed(target_creature, gear_card)
 	return true
 
-## Player request: use a consumable from hand on a creature.
-func request_use_consumable(hand_index: int, target_creature: TCGCardInstance) -> bool:
-	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY:
-		return false
-	if match_state != MatchState.IN_PROGRESS:
-		return false
-
-	var hand: Array[TCGCardInstance] = board_state.get_hand(true)
-	if hand_index < 0 or hand_index >= hand.size():
-		return false
-
-	var consumable_card: TCGCardInstance = hand[hand_index]
-	if consumable_card.definition.card_class != Constants.CardClass.GEAR:
-		return false
-
-	# UNTARGETABLE (e.g. Burrow): consumables are gear too — none may be used on it.
-	if target_creature.is_untargetable():
-		return false
-
-	if not target_creature.use_consumable(consumable_card):
-		return false
-
-	hand.remove_at(hand_index)
-	board_state.move_to_graveyard(consumable_card)
-	return true
+# NOTE: the former request_use_consumable() / TCGCardInstance.use_consumable() pair — a
+# use-and-graveyard-immediately path — was never wired to any caller and has been removed.
+# Potions route through request_equip_gear -> _do_equip -> equip_gear like all other gear;
+# equip_gear is now what spends consumable_used_this_turn, so a second writer of that flag
+# would double-book the per-turn allowance.
 
 ## Player request: play a special card.
 ## Pass target=null for untargeted (AoE/buff) specials; pass a TCGCardInstance for targeted ones.
