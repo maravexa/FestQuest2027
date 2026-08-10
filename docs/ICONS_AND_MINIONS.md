@@ -809,13 +809,28 @@ buyable in the shop like any other Rare.
 
 ### Trashfighter tuning pass
 
-**The Sliders (Slippin Cyd / Sliding Christian) scale off HP now.** "Power Slide" traded its flat
-`damage_modifier = 5` for the `VITALITY` keyword — +1 DMG per **current** HP, ATTACK stance only
-(`TCGCardInstance.get_effective_attack`), authored exactly like Earth Witch Kat's "Razor Shards". That
-turns their "Aura Farm" class ability (`AURA_FARM`, +1 max HP per turn) from a survivability perk into
-their damage engine: a 6-HP Slider opens at 3 + 6 = 9 effective attack instead of 3 + 5 = 8 and climbs
-every upkeep, while chip damage cuts the swing back down. Bigger hits also mean bigger overkill for the
-`MOMENTUM` chain they already carry.
+**The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
+`damage_modifier = 5` for the new `BODYWEIGHT` keyword, and both cards dropped to **5 HP** (from 6).
+The result: a fresh Slider slides for exactly **5**, and every upkeep its "Aura Farm" class ability
+(`AURA_FARM`, +1 max HP per turn, healing the new point too) adds **+1 to the swing** — the class
+ability is now the damage engine, not just a survivability perk. Chip damage cuts the swing straight
+back down, and the bigger hits feed bigger overkill into the `MOMENTUM` chain they already carry.
+
+`BODYWEIGHT` is a **replacement**, not a bonus — that is what separates it from `VITALITY`:
+
+| | `VITALITY` (Earth Witch Kat) | `BODYWEIGHT` (the Sliders) |
+|---|---|---|
+| ATTACK stance | printed attack **+** current HP | current HP **in place of** the printed attack |
+| DEFENSE stance | unaffected | unaffected |
+
+Both live in `TCGCardInstance.get_effective_attack`; BODYWEIGHT enters through `_bodyweight_base()`,
+which swaps `definition.attack` for `current_hp` while preserving every runtime delta already folded
+into `current_attack` (equipped gear, temporary buffs, RESEARCH grants) — so a Slider still gets full
+value out of a sword, only its own printed 3 is displaced. A card carrying both keywords counts HP
+once: `get_effective_attack` skips the VITALITY term when BODYWEIGHT is present.
+
+DEFENSE stance is deliberately untouched, which is what keeps the Sliders' **"Cannonball" swinging for
+3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as the weapon.
 
 `MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
 still on the card's top-level `keywords` array and on the "Cannonball" defense ability, and combat asks

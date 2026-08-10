@@ -317,6 +317,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
 	# the editor dropdowns are index-parallel over the derived arrays (see the header note).
 	{"id": &"DUELIST", "group": &"IMPERIAL_LEGION"},
+	# S25 — the Trashfighter Sliders (Slippin Cyd / Sliding Christian). BODYWEIGHT replaces the
+	# carrier's PRINTED attack with its current HP while in ATTACK stance (gear and buff deltas still
+	# apply on top); DEFENSE stance is unaffected. Distinct from VITALITY, which adds current HP to
+	# the base instead of displacing it — TCGCardInstance skips VITALITY when both are present.
+	{"id": &"BODYWEIGHT", "group": &"TRASHFIGHTERS"},
 ]
 
 ## Authorable keywords (status AUTHORABLE) — offered in the card / sandbox editor dropdowns.

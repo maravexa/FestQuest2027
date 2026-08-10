@@ -302,10 +302,12 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # ---------------------------------------------------------------------------
 
 ## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack + VITALITY (current_hp, ATTACK stance only). Floor at 0.
+## BODYWEIGHT (the Trashfighter Sliders) REPLACES the printed base attack with current HP in ATTACK
+## stance — see _bodyweight_base() — instead of adding to it the way VITALITY does.
 func get_effective_attack() -> int:
 	if net_display:
 		return net_attack
-	var total: int = current_attack  # already includes gear bonuses from _apply_gear_stat_bonuses
+	var total: int = _bodyweight_base()  # base already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance.
 	# RESEARCH (Tutelage) exception: on a Scholar's attack ability the damage_modifier is the
 	# tutelage GRANT (how much of a stat the empowered ally gains), not bonus self-damage, so it is
@@ -340,10 +342,25 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
-	# VITALITY: +1 damage per current HP (attack stance only)
-	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY"):
+	# VITALITY: +1 damage per current HP (attack stance only). Skipped under BODYWEIGHT, which has
+	# already spent current HP as the base — a card carrying both would otherwise count HP twice.
+	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY") and not has_keyword(&"BODYWEIGHT"):
 		total += current_hp
 	return maxi(total, 0)
+
+## The starting value of get_effective_attack(): normally `current_attack`, but for a BODYWEIGHT
+## attacker in ATTACK stance the creature's own mass IS the weapon, so current HP takes the place of
+## the PRINTED attack stat (definition.attack). Every runtime modifier already folded into
+## current_attack — equipped gear, temporary buffs, RESEARCH grants — is preserved as a delta on top,
+## so a Slider still gets full value from a sword; only its own printed attack is displaced.
+##
+## DEFENSE stance is untouched: a Slider in DEFENSE swings for its printed attack as always (the
+## Sliders' "Cannonball" relies on that). Contrast VITALITY, which ADDS current HP to the base.
+func _bodyweight_base() -> int:
+	if stance != Constants.Stance.ATTACK or not has_keyword(&"BODYWEIGHT"):
+		return current_attack
+	var printed: int = definition.attack if definition != null else 0
+	return current_hp + (current_attack - printed)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
 ## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
