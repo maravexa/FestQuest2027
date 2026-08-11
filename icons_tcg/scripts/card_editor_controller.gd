@@ -92,16 +92,16 @@ var _asset_mode: int = 0                # 0 = 2D (card art), 1 = 3D (models)
 ##   IDENTITY — card name + identity (guild/type/rarity/living/season/subclass/tag) + keywords.
 ##              ← name row beneath the art, and the type/guild footer bar
 ##   ABILITY_ATK / ABILITY_DEF — one stance editor each.              ← the ATK / DEF cells
-##   CLASS    — the class-ability editor + flavor text.                ← the CLASS cell
+##   PASSIVE  — the passive-ability editor + flavor text.              ← the PASSIVE cell
 ##   SUMMARY  — the stat overview / comparison (opened by the top-bar Summary button, not a card region).
 ## Base stats are ALSO edited inline on the card's top bar (compact stat-coloured textboxes + −/+).
-enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, CLASS, SUMMARY }
+enum EditMode { STATS, ASSETS, IDENTITY, ABILITY_ATK, ABILITY_DEF, PASSIVE, SUMMARY }
 var _edit_mode: int = EditMode.ASSETS
 var _mode_stats: ScrollContainer
 var _mode_identity: ScrollContainer
 var _mode_atk: ScrollContainer
 var _mode_def: ScrollContainer
-var _mode_class: ScrollContainer
+var _mode_passive: ScrollContainer
 
 ## The shared four-view navigation bar (SHOP / DECK BUILDER / DECK EDITOR / CARD EDITOR + BACK),
 ## pinned at the bottom so it matches the other card-tooling screens.
@@ -187,8 +187,8 @@ var _spd_spin: Dictionary
 var _atk_data: Dictionary  # stance ability input refs
 var _def_data: Dictionary
 
-# Class ability — full data dict matching _atk_data/_def_data structure
-var _class_data: Dictionary = {}
+# Passive ability — full data dict matching _atk_data/_def_data structure
+var _passive_data: Dictionary = {}
 
 # Keywords read-only display — updated by _rebuild_keywords_from_abilities()
 var _keywords_display: Label = null
@@ -265,13 +265,16 @@ func _build_layout() -> void:
 	_setup_main_content(root_vbox)
 	_setup_bottom_bar(root_vbox)
 
-	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
-	# button is a no-op here — this is the developer card editor; navigation goes through the nav bar.
+	# Identical top bar (profile left, Shop button right) overlaid on top of everything. SHOP and
+	# DECK route through nav_requested — the same path the bottom nav bar's SHOP / DECK BUILDER
+	# buttons used before they were removed as redundant, so this screen keeps its way back to them.
 	# Skipped when embedded: the EditorTabHost owns the top chrome (the tab bar), so a second top bar
 	# would only collide with it.
 	if not embedded:
 		var profile_bar := ProfileBar.new()
 		profile_bar.shop_navigation_enabled = false
+		profile_bar.shop_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.SHOP)
+		profile_bar.deck_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.DECK_BUILDER)
 		add_child(profile_bar)
 
 ## Right-panel TOP bar: split into the green "Load card" button (left, opens the card-grid picker) and
@@ -317,11 +320,16 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	actions.add_theme_constant_override("v_separation", 6)
 
 	# Save to Core writes the card back to the shipped .tres — green = commits to disk. Save Mod saves
-	# a per-profile custom card.
+	# a per-profile custom card. The button is built either way (its handler and the loaded-core-card
+	# bookkeeping reference it unconditionally) but stays hidden in builds that cannot commit to
+	# res:// — the portable Icons TCG standalone, where Save Mod is the only save path.
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
 	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
 	MenuStyle.apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	if not BuildProfile.allow_save_to_core():
+		_save_core_btn.visible = false
+		_save_core_btn.disabled = true
 	actions.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
@@ -912,7 +920,7 @@ func _setup_previews() -> void:
 ## Applies a base-stat edit committed inline on the card's top bar — the only fields edited on the card
 ## face. Each drives its form spinner (still the source of truth for the load / apply / save pipeline),
 ## then re-syncs the whole definition and refreshes so the inline edit and the right-panel form stay in
-## lockstep. Everything else (name, identity, abilities, class) is edited in the right "dynamic" panel.
+## lockstep. Everything else (name, identity, abilities, passive) is edited in the right "dynamic" panel.
 func _on_inline_edit_committed(path: StringName, value: Variant) -> void:
 	match str(path):
 		"hp":
@@ -938,8 +946,8 @@ func _on_preview_region_clicked(region: StringName) -> void:
 			_show_edit_mode(EditMode.ABILITY_ATK)
 		"def":
 			_show_edit_mode(EditMode.ABILITY_DEF)
-		"class":
-			_show_edit_mode(EditMode.CLASS)
+		"passive":
+			_show_edit_mode(EditMode.PASSIVE)
 		"name", "footer":
 			_show_edit_mode(EditMode.IDENTITY)
 		_:
@@ -1081,7 +1089,7 @@ func _update_detail_preview() -> void:
 ## Builds the six live-edit mode panels into the container and leaves them hidden — _ready() reveals
 ## the default via _show_edit_mode(), and clicking a card region swaps which shows. Each panel reuses
 ## the existing section builders, so the whole load / apply / save pipeline (and every widget
-## reference) is unchanged; only WHERE the sections live moved. STATS/IDENTITY/ATK/DEF/CLASS are
+## reference) is unchanged; only WHERE the sections live moved. STATS/IDENTITY/ATK/DEF/PASSIVE are
 ## vertical scrolls (their forms can be tall); ASSETS fills the bounded container so its grid / 3D
 ## viewport size correctly. Every section builder must run so _apply_all_fields() finds its widgets.
 func _build_edit_modes() -> void:
@@ -1111,11 +1119,11 @@ func _build_edit_modes() -> void:
 	def_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	def_form.add_child(def_section)
 
-	# CLASS — the class-ability editor + the card's flavor text. Reached by clicking the CLASS cell.
-	var class_form := _make_scroll_mode()
-	_mode_class = class_form.get_parent() as ScrollContainer
-	class_form.add_child(_build_class_ability_section())
-	class_form.add_child(_build_flavor_section())
+	# PASSIVE — the passive-ability editor + the card's flavor text. Reached by clicking the PASSIVE cell.
+	var passive_form := _make_scroll_mode()
+	_mode_passive = passive_form.get_parent() as ScrollContainer
+	passive_form.add_child(_build_passive_ability_section())
+	passive_form.add_child(_build_flavor_section())
 
 	# ASSETS — the static 2D/3D selector (crop framing + 3D object on top, the shared asset grid below).
 	_build_assets_panel(_edit_host)
@@ -1129,7 +1137,7 @@ func _build_edit_modes() -> void:
 	_summary_panel.compare_requested.connect(_on_summary_compare_requested)
 	_edit_host.add_child(_summary_panel)
 
-	for panel: Control in [_mode_stats, _mode_identity, _mode_atk, _mode_def, _mode_class, _mode_assets, _summary_panel]:
+	for panel: Control in [_mode_stats, _mode_identity, _mode_atk, _mode_def, _mode_passive, _mode_assets, _summary_panel]:
 		panel.visible = false
 
 ## A live-edit mode panel: a vertical ScrollContainer (h-scroll disabled so responsive fonts shrink the
@@ -1173,8 +1181,8 @@ func _show_edit_mode(mode: int) -> void:
 		_mode_atk.visible = mode == EditMode.ABILITY_ATK
 	if _mode_def != null:
 		_mode_def.visible = mode == EditMode.ABILITY_DEF
-	if _mode_class != null:
-		_mode_class.visible = mode == EditMode.CLASS
+	if _mode_passive != null:
+		_mode_passive.visible = mode == EditMode.PASSIVE
 	if _mode_assets != null:
 		_mode_assets.visible = mode == EditMode.ASSETS
 	if _summary_panel != null:
@@ -1338,7 +1346,7 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	right_col.add_child(_make_labeled_row("Season:", _season_dropdown))
 
-	# Subclass — display label tied to class ability (e.g. "Arch Mage", "Pit Fighter")
+	# Subclass — display label tied to passive ability (e.g. "Arch Mage", "Pit Fighter")
 	_subclass_input = LineEdit.new()
 	_subclass_input.placeholder_text = "e.g. Arch Mage"
 	_reg_font(_subclass_input, 26)
@@ -1592,7 +1600,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 ## Adds the unified-projectile VFX controls (shape dropdown + size spin) to an ability form block,
 ## registering them in `data` as `projectile` / `vfx_scale`. Shape ids match ProjectileShape.Kind, so
 ## the dropdown selection maps straight onto CardAbility.projectile_shape. `on_change` is the block's
-## apply+refresh closure (differs for ATK/DEF vs CLASS). The chosen element supplies the palette, so
+## apply+refresh closure (differs for ATK/DEF vs PASSIVE). The chosen element supplies the palette, so
 ## only the silhouette + size are authored here — cosmetic, never affecting damage or economy.
 func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
 	data.projectile = ThemedDropdown.new()
@@ -1660,67 +1668,67 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
-# Class Ability section
+# Passive Ability section
 # ---------------------------------------------------------------------------
 
-func _build_class_ability_section() -> VBoxContainer:
+func _build_passive_ability_section() -> VBoxContainer:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", 6)
-	# Renamed: "Class Ability" → "CLASS".
-	section.add_child(_make_section_header("Class"))
+	# Header is the short slot name the card face prints — "PASSIVE" (was "Passive Ability").
+	section.add_child(_make_section_header("Passive"))
 
-	# All same fields as attack/defense, stored in _class_data
-	_class_data = {}
+	# All same fields as attack/defense, stored in _passive_data
+	_passive_data = {}
 
 	# Ability name
-	_class_data.ability_name_input = LineEdit.new()
-	_class_data.ability_name_input.placeholder_text = "Class Ability"
-	_class_data.ability_name_input.text = "Class Ability"
-	_reg_font(_class_data.ability_name_input, 24)
-	_class_data.ability_name_input.text_changed.connect(func(_t: String): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Name:", _class_data.ability_name_input))
+	_passive_data.ability_name_input = LineEdit.new()
+	_passive_data.ability_name_input.placeholder_text = "Passive Ability"
+	_passive_data.ability_name_input.text = "Passive Ability"
+	_reg_font(_passive_data.ability_name_input, 24)
+	_passive_data.ability_name_input.text_changed.connect(func(_t: String): _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Name:", _passive_data.ability_name_input))
 
 	# Description
-	_class_data.description_input = TextEdit.new()
-	_class_data.description_input.placeholder_text = "Ability description..."
-	_class_data.description_input.text = "A passive ability unique to this creature."
-	_class_data.description_input.custom_minimum_size.y = 56
+	_passive_data.description_input = TextEdit.new()
+	_passive_data.description_input.placeholder_text = "Ability description..."
+	_passive_data.description_input.text = "A passive ability unique to this creature."
+	_passive_data.description_input.custom_minimum_size.y = 56
 	# Wrap at the field's edge so a long description stays inside the form column.
-	_class_data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_reg_font(_class_data.description_input, 22)
-	_class_data.description_input.text_changed.connect(func(): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_class_data.description_input)
+	_passive_data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_reg_font(_passive_data.description_input, 22)
+	_passive_data.description_input.text_changed.connect(func(): _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_passive_data.description_input)
 
 	# Element — value text reads in the element's color (see _refresh_dynamic_colors).
-	_class_data.element = ThemedDropdown.new()
+	_passive_data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
-		_class_data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_option(_class_data.element, 24)
-	_class_data.element.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Element:", _class_data.element))
+		_passive_data.element.add_item(Constants.ElementType.keys()[element], element)
+	_reg_option(_passive_data.element, 24)
+	_passive_data.element.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Element:", _passive_data.element))
 
 	# Elemental chance — sits directly below the element line.
-	_class_data.ele_chance = SpinBox.new()
-	_class_data.ele_chance.min_value = 0
-	_class_data.ele_chance.max_value = 100
-	_class_data.ele_chance.suffix = "%"
-	_class_data.ele_chance.custom_minimum_size.x = 78
-	_reg_font(_class_data.ele_chance, 24)
-	_class_data.ele_chance.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Ele %:", _class_data.ele_chance))
+	_passive_data.ele_chance = SpinBox.new()
+	_passive_data.ele_chance.min_value = 0
+	_passive_data.ele_chance.max_value = 100
+	_passive_data.ele_chance.suffix = "%"
+	_passive_data.ele_chance.custom_minimum_size.x = 78
+	_reg_font(_passive_data.ele_chance, 24)
+	_passive_data.ele_chance.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Ele %:", _passive_data.ele_chance))
 
 	# Attack type — each item carries the same badge the ability cell shows (sword / bow / pentagram),
 	# composited onto its light-grey backing so it reads as a thumbnail on the dark dropdown.
-	_class_data.atk_type = ThemedDropdown.new()
-	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
-	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
-	_class_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
-	_reg_option(_class_data.atk_type, 24)
-	_class_data.atk_type.item_selected.connect(func(_idx: int): _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Type:", _class_data.atk_type))
+	_passive_data.atk_type = ThemedDropdown.new()
+	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
+	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
+	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
+	_reg_option(_passive_data.atk_type, 24)
+	_passive_data.atk_type.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Type:", _passive_data.atk_type))
 
 	# Projectile VFX — same unified (palette × shape) controls as the ATK/DEF stances.
-	_add_projectile_controls(section, _class_data, func(): _apply_class_ability(); _refresh_all_previews())
+	_add_projectile_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
 
 	# Modifier row — a FlowContainer so the DMG / SHD / SPD spinners wrap instead of overflowing the
 	# narrow half-width stance panel and clipping off its right edge.
@@ -1728,38 +1736,38 @@ func _build_class_ability_section() -> VBoxContainer:
 	mod_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mod_row.add_theme_constant_override("h_separation", 12)
 	mod_row.add_theme_constant_override("v_separation", 6)
-	_class_data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 0)
-	_class_data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0)
-	_class_data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
-	mod_row.add_child(_class_data.dmg_mod.container)
-	mod_row.add_child(_class_data.shd_mod.container)
-	mod_row.add_child(_class_data.spd_mod.container)
+	_passive_data.dmg_mod = _make_small_spin("DMG", Constants.STAT_COLORS.dmg, -5, 10, 0)
+	_passive_data.shd_mod = _make_small_spin("SHD", Constants.STAT_COLORS.shd, -5, 10, 0)
+	_passive_data.spd_mod = _make_small_spin("SPD", Constants.STAT_COLORS.spd, -3, 3, 0)
+	mod_row.add_child(_passive_data.dmg_mod.container)
+	mod_row.add_child(_passive_data.shd_mod.container)
+	mod_row.add_child(_passive_data.spd_mod.container)
 	section.add_child(mod_row)
-	for spin_data: Dictionary in [_class_data.dmg_mod, _class_data.shd_mod, _class_data.spd_mod]:
-		spin_data.spin.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
+	for spin_data: Dictionary in [_passive_data.dmg_mod, _passive_data.shd_mod, _passive_data.spd_mod]:
+		spin_data.spin.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
 
 	# Keyword
-	_class_data.keyword = ThemedDropdown.new()
-	_class_data.keyword.add_item("(none)", 0)
+	_passive_data.keyword = ThemedDropdown.new()
+	_passive_data.keyword.add_item("(none)", 0)
 	for i: int in range(Constants.ALL_KEYWORDS.size()):
-		_class_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_option(_class_data.keyword, 24)
-	_class_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_class_data); _apply_class_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Keyword:", _class_data.keyword))
+		_passive_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
+	_reg_option(_passive_data.keyword, 24)
+	_passive_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_passive_data); _apply_passive_ability(); _refresh_all_previews())
+	section.add_child(_make_labeled_row("Keyword:", _passive_data.keyword))
 
 	# Keyword parameter — the percentage a parametric keyword takes (DODGE / STUN / RESIST*). Hidden
 	# until such a keyword is selected (see _update_keyword_param_row); written to ability.keyword_value.
-	_class_data.kw_value = SpinBox.new()
-	_class_data.kw_value.min_value = 0
-	_class_data.kw_value.max_value = 100
-	_class_data.kw_value.suffix = "%"
-	_class_data.kw_value.custom_minimum_size.x = 78
-	_reg_font(_class_data.kw_value, 24)
-	_class_data.kw_value.value_changed.connect(func(_v: float): _apply_class_ability(); _refresh_all_previews())
-	_class_data.kw_value_row = _make_labeled_row("Dodge %:", _class_data.kw_value)
-	_class_data.kw_value_label = _class_data.kw_value_row.get_child(0) as Label
-	_class_data.kw_value_row.visible = false
-	section.add_child(_class_data.kw_value_row)
+	_passive_data.kw_value = SpinBox.new()
+	_passive_data.kw_value.min_value = 0
+	_passive_data.kw_value.max_value = 100
+	_passive_data.kw_value.suffix = "%"
+	_passive_data.kw_value.custom_minimum_size.x = 78
+	_reg_font(_passive_data.kw_value, 24)
+	_passive_data.kw_value.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
+	_passive_data.kw_value_row = _make_labeled_row("Dodge %:", _passive_data.kw_value)
+	_passive_data.kw_value_label = _passive_data.kw_value_row.get_child(0) as Label
+	_passive_data.kw_value_row.visible = false
+	section.add_child(_passive_data.kw_value_row)
 
 	# Elemental resistances — each CheckBox labelled in its element's color.
 	var resist_label := Label.new()
@@ -1772,41 +1780,41 @@ func _build_class_ability_section() -> VBoxContainer:
 	var resist_flow := FlowContainer.new()
 	resist_flow.add_theme_constant_override("h_separation", 4)
 	resist_flow.add_theme_constant_override("v_separation", 2)
-	_class_data.resist_checks = []
+	_passive_data.resist_checks = []
 	for elem: int in Constants.ElementType.values():
 		var cb := CheckBox.new()
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
 		_apply_element_text_style(cb, elem)
 		_reg_font(cb, 22)
-		cb.toggled.connect(func(_on: bool): _apply_class_ability(); _refresh_all_previews())
+		cb.toggled.connect(func(_on: bool): _apply_passive_ability(); _refresh_all_previews())
 		resist_flow.add_child(cb)
-		_class_data.resist_checks.append(cb)
+		_passive_data.resist_checks.append(cb)
 	section.add_child(resist_flow)
 
 	return section
 
-func _apply_class_ability() -> void:
-	var ability: CardAbility = _preview_definition.class_ability
+func _apply_passive_ability() -> void:
+	var ability: CardAbility = _preview_definition.passive_ability
 	if ability == null:
 		ability = CardAbility.new()
-		_preview_definition.class_ability = ability
-	ability.ability_name = _class_data.ability_name_input.text.strip_edges()
-	ability.description = _class_data.description_input.text.strip_edges()
-	ability.element = _class_data.element.get_selected_id()
-	ability.attack_type = _class_data.atk_type.get_selected_id()
-	ability.damage_modifier = int(_class_data.dmg_mod.spin.value)
-	ability.shield_modifier = int(_class_data.shd_mod.spin.value)
-	ability.speed_modifier = int(_class_data.spd_mod.spin.value)
-	ability.elemental_chance = int(_class_data.ele_chance.value)
-	var kw_idx: int = _class_data.keyword.selected
+		_preview_definition.passive_ability = ability
+	ability.ability_name = _passive_data.ability_name_input.text.strip_edges()
+	ability.description = _passive_data.description_input.text.strip_edges()
+	ability.element = _passive_data.element.get_selected_id()
+	ability.attack_type = _passive_data.atk_type.get_selected_id()
+	ability.damage_modifier = int(_passive_data.dmg_mod.spin.value)
+	ability.shield_modifier = int(_passive_data.shd_mod.spin.value)
+	ability.speed_modifier = int(_passive_data.spd_mod.spin.value)
+	ability.elemental_chance = int(_passive_data.ele_chance.value)
+	var kw_idx: int = _passive_data.keyword.selected
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
-	ability.keyword_value = int(_class_data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and _class_data.has("kw_value")) else -1
+	ability.keyword_value = int(_passive_data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and _passive_data.has("kw_value")) else -1
 	ability.elemental_resistances.clear()
-	for i: int in range(_class_data.resist_checks.size()):
-		if _class_data.resist_checks[i].button_pressed:
+	for i: int in range(_passive_data.resist_checks.size()):
+		if _passive_data.resist_checks[i].button_pressed:
 			ability.elemental_resistances.append(Constants.ElementType.values()[i])
-	_apply_projectile_controls(ability, _class_data)
+	_apply_projectile_controls(ability, _passive_data)
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
@@ -1836,7 +1844,7 @@ func _build_flavor_section() -> VBoxContainer:
 
 func _rebuild_keywords_from_abilities() -> void:
 	_preview_definition.keywords.clear()
-	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.class_ability]:
+	for ability: CardAbility in [_preview_definition.attack_ability, _preview_definition.defense_ability, _preview_definition.passive_ability]:
 		if ability and ability.keyword != &"":
 			if ability.keyword not in _preview_definition.keywords:
 				_preview_definition.keywords.append(ability.keyword)
@@ -1868,7 +1876,7 @@ func _keyword_param_label(kw: StringName) -> String:
 		_: return "Resist %:"
 
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
-## a percentage, and (re)labels it. `data` is an _atk_data / _def_data / _class_data dict.
+## a percentage, and (re)labels it. `data` is an _atk_data / _def_data / _passive_data dict.
 func _update_keyword_param_row(data: Dictionary) -> void:
 	if not data.has("kw_value_row") or data["kw_value_row"] == null:
 		return
@@ -1980,7 +1988,7 @@ func _apply_element_text_style(node: Control, element: int) -> void:
 	node.add_theme_color_override("font_outline_color", Color.WHITE)
 
 ## Re-paints the color-coded dropdowns to their value's signature color: guild → primary faction
-## fill, rarity → rarity color, each stance/class element → its element color (with a white outline so
+## fill, rarity → rarity color, each stance/passive element → its element color (with a white outline so
 ## dark element colours stay legible). Called from _refresh_all_previews so it tracks both live edits
 ## and programmatic loads.
 func _refresh_dynamic_colors() -> void:
@@ -1992,7 +2000,7 @@ func _refresh_dynamic_colors() -> void:
 	if _rarity_dropdown != null:
 		_rarity_dropdown.add_theme_color_override("font_color",
 			ColorUtil.readable_on_dark(Constants.RARITY_COLORS.get(_rarity_dropdown.get_selected_id(), Color.WHITE)))
-	for d: Dictionary in [_atk_data, _def_data, _class_data]:
+	for d: Dictionary in [_atk_data, _def_data, _passive_data]:
 		if d.has("element") and d["element"] != null:
 			var ob: OptionButton = d["element"]
 			_apply_element_text_style(ob, ob.get_selected_id())
@@ -2042,7 +2050,7 @@ func _apply_all_fields() -> void:
 	_apply_stats()
 	_apply_ability(true, _atk_data)
 	_apply_ability(false, _def_data)
-	_apply_class_ability()
+	_apply_passive_ability()
 
 ## Pulls the identity dropdowns / text fields into the preview definition. The per-field signal
 ## handlers do this for live user edits, but those signals don't fire when a field is set
@@ -2207,8 +2215,8 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_load_ability_data(card_data.get("attack_ability", {}), _atk_data)
 	_load_ability_data(card_data.get("defense_ability", {}), _def_data)
 
-	# Class ability — always present
-	_load_ability_data(card_data.get("class_ability", {}), _class_data)
+	# Passive ability — always present
+	_load_ability_data(card_data.get("passive_ability", {}), _passive_data)
 
 	# GEAR / SPECIAL abilities (no form widgets) — carry them on the preview definition.
 	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
@@ -2384,7 +2392,7 @@ func _on_clear_pressed() -> void:
 	# Empty out all three ability blocks (null clears each UI block to blank).
 	_load_ability_from_resource(null, _atk_data)
 	_load_ability_from_resource(null, _def_data)
-	_load_ability_from_resource(null, _class_data)
+	_load_ability_from_resource(null, _passive_data)
 
 	_flavor_input.text = ""
 	_selected_art_id = &""
@@ -2452,21 +2460,21 @@ func _on_new_pressed() -> void:
 		cb.button_pressed = false
 	_load_projectile_controls(null, _def_data)
 
-	# Class ability — always required, pre-populate with placeholder data
-	_class_data.ability_name_input.text = "Class Ability"
-	_class_data.description_input.text = "A passive ability unique to this creature."
-	_class_data.element.selected = Constants.ElementType.PHYSICAL
-	_class_data.atk_type.selected = 0
-	_class_data.dmg_mod.spin.value = 0
-	_class_data.shd_mod.spin.value = 0
-	_class_data.spd_mod.spin.value = 0
-	_class_data.ele_chance.value = 0
-	_class_data.keyword.selected = 0
-	_class_data.kw_value.value = 0
-	_update_keyword_param_row(_class_data)
-	for cb: CheckBox in _class_data.resist_checks:
+	# Passive ability — always required, pre-populate with placeholder data
+	_passive_data.ability_name_input.text = "Passive Ability"
+	_passive_data.description_input.text = "A passive ability unique to this creature."
+	_passive_data.element.selected = Constants.ElementType.PHYSICAL
+	_passive_data.atk_type.selected = 0
+	_passive_data.dmg_mod.spin.value = 0
+	_passive_data.shd_mod.spin.value = 0
+	_passive_data.spd_mod.spin.value = 0
+	_passive_data.ele_chance.value = 0
+	_passive_data.keyword.selected = 0
+	_passive_data.kw_value.value = 0
+	_update_keyword_param_row(_passive_data)
+	for cb: CheckBox in _passive_data.resist_checks:
 		cb.button_pressed = false
-	_load_projectile_controls(null, _class_data)
+	_load_projectile_controls(null, _passive_data)
 
 	# Identity extras
 	for i: int in range(_season_dropdown.get_item_count()):
@@ -2652,7 +2660,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 
 	_load_ability_from_resource(card_def.attack_ability, _atk_data)
 	_load_ability_from_resource(card_def.defense_ability, _def_data)
-	_load_ability_from_resource(card_def.class_ability, _class_data)
+	_load_ability_from_resource(card_def.passive_ability, _passive_data)
 	# GEAR / SPECIAL abilities have no form widgets — carry them on the preview definition so the GEAR /
 	# SPECIAL cell renders the real ability and inline edits + saves round-trip them.
 	_preview_definition.gear_ability = card_def.gear_ability
@@ -2684,7 +2692,7 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_refresh_focus_editor()
 	_set_save_status("Editing core card '%s'." % card_def.card_name, true)
 
-## Populates a stance/class ability UI block from a CardAbility resource (or clears it when null).
+## Populates a stance/passive ability UI block from a CardAbility resource (or clears it when null).
 func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> void:
 	if ability == null:
 		ui_data.ability_name_input.text = ""
@@ -2777,7 +2785,7 @@ func _on_save_to_core_pressed() -> void:
 	# editor-omitted fields), or null them out when the editor left the section blank.
 	card.attack_ability = _merge_ability_from_ui(card.attack_ability, _atk_data)
 	card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
-	card.class_ability = _merge_ability_from_ui(card.class_ability, _class_data)
+	card.passive_ability = _merge_ability_from_ui(card.passive_ability, _passive_data)
 	# GEAR / SPECIAL driving abilities are edited inline on the card (no widgets), so write them straight
 	# from the preview definition (carries the loaded ability + any inline edits).
 	card.gear_ability = _preview_definition.gear_ability
@@ -2785,7 +2793,7 @@ func _on_save_to_core_pressed() -> void:
 
 	# Recompute keywords from whatever abilities survived the merge.
 	var kws: Array[StringName] = []
-	for a: CardAbility in [card.attack_ability, card.defense_ability, card.class_ability]:
+	for a: CardAbility in [card.attack_ability, card.defense_ability, card.passive_ability]:
 		if a != null and a.keyword != &"" and a.keyword not in kws:
 			kws.append(a.keyword)
 	card.keywords = kws

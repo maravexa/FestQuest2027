@@ -4,6 +4,26 @@
 class_name AIPlayScorer
 extends RefCounted
 
+# ---------------------------------------------------------------------------
+# Whole-side special valuation (see _board_value_bonus)
+# ---------------------------------------------------------------------------
+# Calibrated against the flat base of 5.0 that every special starts from, so a well-aimed special
+# roughly doubles its score and a wasted one falls below the "spawn a creature instead" line.
+
+## Applied when a non-targeted special would affect nothing at all — an AoE with no enemies on the
+## board, a buff with no allies, a heal on an undamaged side. Large enough to push the card below
+## every spawn action so the AI holds it for a turn where it does something.
+const NO_TARGET_PENALTY: float = -8.0
+## Per point of previewed AoE damage (post-resist, per the shared preview).
+const DAMAGE_PER_POINT: float = 0.5
+## Per point of previewed healing, already trimmed for over-heal.
+const HEAL_PER_POINT: float = 0.4
+## Per friendly body a stat buff would actually land on.
+const BUFF_PER_BODY: float = 1.2
+## Per point of enemy effective attack on the board, for damage-RESISTANCE buffs only — their value
+## is what they prevent, which is a function of incoming damage rather than of your own board size.
+const RESIST_PER_ENEMY_DAMAGE: float = 0.35
+
 ## Scores all play-phase actions and returns them sorted by priority.
 ## Each entry: {type: String, card: TCGCardInstance, card_index: int,
 ##              target: TCGCardInstance, row: Constants.BoardRow, slot: int, score: float}
@@ -236,6 +256,20 @@ static func _score_special(
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
 	var best_target: TCGCardInstance = null
 
+	# Board-awareness for NON-targeted specials (ALL_ALLIES / ALL_ENEMIES). Without this every
+	# whole-side special scored a flat 5.0 + personality adjust no matter what was on the board, so
+	# the AI would fire a board-wide buff into an empty field or an AoE into no enemies as readily as
+	# into a full one. That capped the measured value of every buff and AoE special in the game and
+	# is why three successive rewrites of Fortify produced no measurable movement — the card was
+	# never the problem, the caller was. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12, R6-3.
+	# Gated to ALL_ALLIES / ALL_ENEMIES specifically, NOT to `not is_targeted()`: the face-target
+	# types (SELF_PLAYER / ENEMY_PLAYER) are also "not targeted" but their affected set is an
+	# identity square with no creatures, so they would score as "affects nothing" and be suppressed.
+	# The three SELF_PLAYER cards in S25 are the graveyard specials, which already have their own
+	# playability gate above (graveyard_has_valid_source).
+	if target_type in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.ALL_ENEMIES]:
+		score += _board_value_bonus(card.definition, board_state, own_side)
+
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
 		if SpecialResolver.targets_both_sides(target_type):
@@ -295,6 +329,72 @@ static func _score_special(
 		"slot": 0,
 		"score": score,
 	}
+
+## How much a whole-side (ALL_ALLIES / ALL_ENEMIES) special is worth against the CURRENT board,
+## as a delta on the flat base score. Built on SpecialResolver.get_special_preview(), the same
+## non-destructive resolver the hover UI uses, so the AI values a special at exactly what the player
+## is shown it will do — they cannot drift apart.
+##
+## The shape of the answer:
+##   * nothing affected            → a hard penalty; holding the card is strictly better than
+##                                   burning it on an empty board
+##   * damage / heal specials      → scaled by the total previewed amount, which already accounts
+##                                   for per-creature resists, immunities and over-heal trimming
+##   * buff specials               → scaled by how many bodies actually receive the buff
+##   * defensive (resist) buffs    → additionally scaled by how much the ENEMY board can actually
+##                                   hit for, so a damage-resistance special is worth something
+##                                   against a loaded board and near-nothing against an empty one
+static func _board_value_bonus(
+	card_def: CardDefinition,
+	board_state: TCGBoardState,
+	own_side: bool
+) -> float:
+	var preview: Array[Dictionary] = SpecialResolver.get_special_preview(card_def, null, board_state, own_side)
+	var affected: int = 0
+	var total_amount: int = 0
+	var is_buff: bool = false
+	var is_heal: bool = false
+	for entry: Dictionary in preview:
+		if entry.get("face", false):
+			continue
+		affected += 1
+		if entry.get("is_buff", false):
+			is_buff = true
+		else:
+			total_amount += int(entry.get("amount", 0))
+			if entry.get("is_heal", false):
+				is_heal = true
+
+	if affected == 0:
+		return NO_TARGET_PENALTY
+
+	if is_buff:
+		var bonus: float = float(affected) * BUFF_PER_BODY
+		# A pure damage-resistance buff (Fortify / Arcane Barrier) is only worth what it prevents,
+		# so weight it by the incoming threat rather than by body count alone.
+		if _is_resist_buff(card_def):
+			var threat: float = 0.0
+			for foe: TCGCardInstance in board_state.get_all_creatures(not own_side):
+				if foe != null and foe.is_alive():
+					threat += float(foe.get_effective_attack())
+			bonus += threat * RESIST_PER_ENEMY_DAMAGE
+		return bonus
+
+	# Damage / heal: value the total previewed amount. Over-heal is already trimmed out by the
+	# preview, so a heal cast on a full-health board correctly scores near zero.
+	var per_point: float = HEAL_PER_POINT if is_heal else DAMAGE_PER_POINT
+	if total_amount <= 0:
+		return NO_TARGET_PENALTY
+	return float(total_amount) * per_point
+
+## True when this special's SPECIAL_PREVIEW buff list is a damage-resistance percentage rather than
+## a flat stat — the family whose value depends on incoming damage, not on board size.
+static func _is_resist_buff(card_def: CardDefinition) -> bool:
+	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
+	for b: Dictionary in profile.get("buffs", []) as Array:
+		if String(b.get("stat", "")) == "resist":
+			return true
+	return false
 
 ## Legacy: scores all actions in old format for backward compatibility.
 static func score_all_actions(

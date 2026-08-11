@@ -36,23 +36,17 @@ static func _ensure_scanned() -> void:
 ## Loads every .tres under `dir` into `target` keyed by its `id` (falling back to the file stem). `kind`
 ## is only used for the type-mismatch warning. A missing dir is normal before content is authored.
 static func _scan_dir(dir_path: String, target: Dictionary, kind: String) -> void:
-	var dir: DirAccess = DirAccess.open(dir_path)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var res: Resource = load(dir_path + file_name)
-			if res != null and res.get("id") != null:
-				var rid: StringName = StringName(res.get("id"))
-				if rid == &"":
-					rid = StringName(file_name.get_basename())
-				target[rid] = res
-			else:
-				push_warning("ShipRegistry: '%s' is not a %s; skipped." % [file_name, kind])
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the registry came back empty.
+	for path: String in ResourceLibrary.list_resource_paths(dir_path):
+		var res: Resource = load(path)
+		if res != null and res.get("id") != null:
+			var rid: StringName = StringName(res.get("id"))
+			if rid == &"":
+				rid = StringName(path.get_file().get_basename())
+			target[rid] = res
+		else:
+			push_warning("ShipRegistry: '%s' is not a %s; skipped." % [path.get_file(), kind])
 
 
 ## Forces a re-scan (after authoring / saving a resource at dev time).

@@ -23,6 +23,10 @@ const TILE_WIDTH: int = 280
 const TILE_ASPECT: float = 512.0 / 768.0
 const GRID_SEPARATION: int = 20
 
+## Vertical gap between one section (heading + its grid) and the next, and the heading's type size.
+const SECTION_SEPARATION: int = 18
+const SECTION_FONT_SIZE: int = 26
+
 ## Side padding inside the tab area, matching the Achievements tab's list margins.
 const LIST_MARGIN_H: int = 40
 
@@ -49,7 +53,9 @@ var _season_buttons: Dictionary = {}
 
 ## The swappable region below the season bar: either the thumbnail grid's scroll or the empty state.
 var _content: VBoxContainer = null
-var _grid: GridContainer = null
+## One grid per section (see _rebuild_content). All of them share a column count so the tiles line
+## up down the whole page instead of re-flowing per section.
+var _grids: Array[GridContainer] = []
 
 ## The tiles' thumbnail rects, parallel to _entries, held so _load_thumbnails can paint them
 ## without walking the tile's node path.
@@ -159,7 +165,7 @@ func _rebuild_content() -> void:
 	for child: Node in _content.get_children():
 		_content.remove_child(child)
 		child.queue_free()
-	_grid = null
+	_grids.clear()
 	_thumbs.clear()
 	_build_generation += 1
 	_entries.assign(_entries_by_season.get(_season, []) as Array)
@@ -185,17 +191,61 @@ func _rebuild_content() -> void:
 	margin.add_theme_constant_override("margin_bottom", 24)
 	scroll.add_child(margin)
 
-	_grid = GridContainer.new()
-	_grid.columns = 1  # replaced by _apply_columns once the page has a width
-	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_grid.add_theme_constant_override("h_separation", GRID_SEPARATION)
-	_grid.add_theme_constant_override("v_separation", GRID_SEPARATION)
-	margin.add_child(_grid)
+	# One titled section per sub-folder, in the order the entries arrive (they are path-sorted, so
+	# the sections come out alphabetical and stable). Season 25's art is filed by guild, so this
+	# reads as "Bards College / Gourmet Guild / …" down the page. Art sitting loose in the season
+	# folder has no group and gets a plain grid with no heading, ahead of the titled sections.
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", SECTION_SEPARATION)
+	margin.add_child(column)
 
+	_grids.clear()
+	var current_group: String = ""
+	var grid: GridContainer = null
 	for i: int in _entries.size():
-		_grid.add_child(_build_tile(i))
+		var group: String = String(_entries[i].get("group", ""))
+		if grid == null or group != current_group:
+			current_group = group
+			if group != "":
+				column.add_child(_build_section_header(group))
+			grid = _make_grid()
+			column.add_child(grid)
+			_grids.append(grid)
+		grid.add_child(_build_tile(i))
 	_load_thumbnails(_build_generation)
 	_apply_columns.call_deferred()
+
+## One tile grid. Its column count is set by _apply_columns once the page has a width — every
+## section shares the same count so the tiles line up down the page rather than per section.
+func _make_grid() -> GridContainer:
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 1  # replaced by _apply_columns once the page has a width
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", GRID_SEPARATION)
+	grid.add_theme_constant_override("v_separation", GRID_SEPARATION)
+	return grid
+
+## A section heading: the group's display name in gold over a thin rule, matching the gallery's
+## season-tab palette so the two levels of grouping read as one system.
+func _build_section_header(group: String) -> Control:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 4)
+
+	var label: Label = Label.new()
+	label.text = ConceptArtLibrary.group_display_name(group)
+	label.add_theme_font_size_override("font_size", SECTION_FONT_SIZE)
+	label.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
+	box.add_child(label)
+
+	var rule: Panel = Panel.new()
+	rule.custom_minimum_size = Vector2(0, 2)
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = TILE_BORDER
+	rule.add_theme_stylebox_override("panel", style)
+	box.add_child(rule)
+	return box
 
 
 ## Recolours the season tabs so the active one reads gold and the rest light grey, matching the
@@ -304,12 +354,13 @@ func _on_tile_gui_input(event: InputEvent, index: int) -> void:
 ## Fits as many TILE_WIDTH columns as the page's inner width allows (at least one), so the grid
 ## reflows with the window instead of clipping or leaving a dead margin.
 func _apply_columns() -> void:
-	if _grid == null or size.x <= 0.0:
+	if _grids.is_empty() or size.x <= 0.0:
 		return
 	var available: float = size.x - (LIST_MARGIN_H * 2)
 	var cols: int = maxi(1, int(floor((available + GRID_SEPARATION) / float(TILE_WIDTH + GRID_SEPARATION))))
-	if _grid.columns != cols:
-		_grid.columns = cols
+	for grid: GridContainer in _grids:
+		if is_instance_valid(grid) and grid.columns != cols:
+			grid.columns = cols
 
 
 func _on_visibility_changed() -> void:

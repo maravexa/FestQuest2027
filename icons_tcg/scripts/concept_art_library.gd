@@ -4,7 +4,8 @@
 ## economy. It therefore lives OUTSIDE the season card-art tree, in its own folder
 ## (`assets/concept_art/`), but it IS split by season — one subfolder per season, mirroring the
 ## card-art naming (`assets/card_art/s26/…` → `assets/concept_art/s26/…`). Sub-folders BELOW the
-## season folder are allowed purely for grouping; the scan recurses through them.
+## season folder are allowed purely for grouping; the scan recurses through them and the gallery
+## renders one titled section per sub-folder (Season 25's art is filed by guild).
 ##
 ## Convention (see CLAUDE.md → "Concept Art"): every image is a PNG, 768×512 like card art where it
 ## started life as a card sketch. Drop a .png into a season folder and it appears on that season's
@@ -39,7 +40,7 @@ const NON_PNG_IMAGE_EXTENSIONS: PackedStringArray = ["jpg", "jpeg", "webp", "bmp
 
 
 ## Every concept-art image grouped by season folder:
-##   { "s25": [ {path, title}, … ], "s26": [ … ] }
+##   { "s25": [ {path, title, group}, … ], "s26": [ … ] }
 ## Every registered season gets a key, empty array included — the gallery shows a season's tab
 ## whether or not it has art yet, so a missing or empty folder is a normal state, not an error.
 ## Entries within a season are sorted by path.
@@ -50,7 +51,11 @@ static func list_entries_by_season() -> Dictionary:
 		var paths: PackedStringArray = _scan_season(folder) if editor else _manifest_paths_for(folder)
 		var entries: Array[Dictionary] = []
 		for path: String in paths:
-			entries.append({"path": path, "title": title_for(path)})
+			entries.append({
+				"path": path,
+				"title": title_for(path),
+				"group": group_for(path, folder),
+			})
 		by_season[folder] = entries
 	if editor:
 		_warn_unfiled_images()
@@ -67,6 +72,27 @@ static func season_display_name(folder: String) -> String:
 ## ("ca_prof_kat1.png" → "Ca Prof Kat 1").
 static func title_for(path: String) -> String:
 	return path.get_file().get_basename().capitalize()
+
+
+## The GROUP a concept-art image belongs to: the name of the sub-folder directly under its season
+## folder, or "" for an image sitting loose in the season folder itself.
+##
+## Season 25's art is filed by guild (`s25/imperial_legion/…`), mirroring the card data's own
+## layout, and the gallery renders one titled section per group. Nothing registers a group — it is
+## whatever folders exist, so filing art under a new sub-folder is all it takes to add a section.
+static func group_for(path: String, season_folder: String) -> String:
+	var prefix: String = CONCEPT_ART_DIR + season_folder + "/"
+	if not path.begins_with(prefix):
+		return ""
+	var rest: String = path.substr(prefix.length())
+	var slash: int = rest.find("/")
+	return rest.substr(0, slash) if slash > 0 else ""
+
+
+## Human-readable section heading for a group folder ("imperial_legion" → "Imperial Legion").
+## Godot's capitalize() already turns snake_case into title case, so guild folders need no table.
+static func group_display_name(group: String) -> String:
+	return group.capitalize()
 
 
 # ---------------------------------------------------------------------------

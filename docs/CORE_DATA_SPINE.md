@@ -45,7 +45,7 @@ Five autoloads load **before** Constants (in order): JobSystem, SignalBus, Plugi
 
 ## CardDefinition Resource
 
-The .tres resource for each card. Fields: id, card_name, season, faction, card_class, rarity, subclass, living_type, hp, attack, defense, speed, flavor_text, keywords (Array[StringName]), attack_ability, defense_ability, class_ability (all CardAbility resources), creature_tag.
+The .tres resource for each card. Fields: id, card_name, season, faction, card_class, rarity, subclass, living_type, hp, attack, defense, speed, flavor_text, keywords (Array[StringName]), attack_ability, defense_ability, passive_ability (all CardAbility resources), creature_tag.
 
 ## CardAbility Resource
 

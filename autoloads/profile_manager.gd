@@ -510,18 +510,7 @@ func _load_active() -> void:
 	if parsed is Dictionary:
 		var data: Dictionary = parsed as Dictionary
 		_username = str(data.get("active", ""))
-		_profile_picture = StringName(str(data.get("picture", "")))
-		# Older profiles predate banners — fall back to the default bronze banner.
-		_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
-		# Restore any cheat-forced banners (absent on profiles that never used the cheat).
-		_forced_banners.clear()
-		for fid: Variant in data.get("forced_banners", []):
-			_forced_banners[str(fid)] = true
-		# Restore the custom board colors + override toggle (absent on profiles that predate the
-		# Colors tab — they fall back to the defaults with the override off).
-		_board_primary_color = _parse_color(str(data.get("board_primary", DEFAULT_BOARD_PRIMARY.to_html(false))), DEFAULT_BOARD_PRIMARY)
-		_board_alt_color = _parse_color(str(data.get("board_alt", DEFAULT_BOARD_ALT.to_html(false))), DEFAULT_BOARD_ALT)
-		_use_custom_board_colors = bool(data.get("use_custom_board_colors", false))
+		_apply_marker_fields(data)
 		# [PERSIST-DIAG] The decisive check: does the profile dir resolve as existing?
 		var pdir: String = get_profile_dir()
 		var dir_ok: bool = DirAccess.dir_exists_absolute(pdir)
@@ -545,18 +534,98 @@ func _save_active() -> void:
 		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — open(WRITE) returned null open_error=%d" % FileAccess.get_open_error())
 		push_warning("ProfileMgr: cannot write '%s'" % ACTIVE_FILE)
 		return
-	file.store_string(JSON.stringify({
-		"active": _username,
+	var payload: Dictionary = get_marker_snapshot()
+	payload["active"] = _username
+	file.store_string(JSON.stringify(payload, "\t"))
+	file.close()
+	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
+	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _username, str(FileAccess.file_exists(ACTIVE_FILE))])
+
+# ---------------------------------------------------------------------------
+# Marker fields (the per-profile cosmetics stored in the shared _active.json)
+# ---------------------------------------------------------------------------
+
+## The active profile's cosmetic marker fields, WITHOUT the "active" username key. One definition
+## shared by three callers: _save_active (which adds "active" and writes it), ProfileArchive's
+## export (these fields live outside the profile DIRECTORY, so a directory-only copy would lose the
+## picture, banner and board colours), and adopt_restored_profile on the way back in.
+func get_marker_snapshot() -> Dictionary:
+	return {
 		"picture": str(_profile_picture),
 		"banner": str(_banner),
 		"forced_banners": _forced_banners.keys(),
 		"board_primary": _board_primary_color.to_html(false),
 		"board_alt": _board_alt_color.to_html(false),
 		"use_custom_board_colors": _use_custom_board_colors,
-	}, "\t"))
-	file.close()
-	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
-	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _username, str(FileAccess.file_exists(ACTIVE_FILE))])
+	}
+
+
+## Applies a marker dictionary (get_marker_snapshot's shape) onto the live fields. Every key is
+## optional so an older or hand-edited marker degrades to the documented defaults rather than
+## failing: profiles predating banners get the default bronze, profiles predating the Colors tab
+## get the default board with the override off.
+func _apply_marker_fields(data: Dictionary) -> void:
+	_profile_picture = StringName(str(data.get("picture", "")))
+	_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
+	_forced_banners.clear()
+	for fid: Variant in data.get("forced_banners", []):
+		_forced_banners[str(fid)] = true
+	_board_primary_color = _parse_color(str(data.get("board_primary", DEFAULT_BOARD_PRIMARY.to_html(false))), DEFAULT_BOARD_PRIMARY)
+	_board_alt_color = _parse_color(str(data.get("board_alt", DEFAULT_BOARD_ALT.to_html(false))), DEFAULT_BOARD_ALT)
+	_use_custom_board_colors = bool(data.get("use_custom_board_colors", false))
+
+# ---------------------------------------------------------------------------
+# Restore (Settings -> Import Profile; see shared/util/profile_archive.gd)
+# ---------------------------------------------------------------------------
+
+## The profile directory a username WOULD resolve to, without making it active. Lets the import
+## flow tell the player whether restoring will overwrite an existing local profile.
+func profile_dir_for(username: String) -> String:
+	return PROFILES_ROOT + _sanitize(username) + "/"
+
+
+## Swaps a profile that ProfileArchive has unpacked into `staged_dir` into place under `username`,
+## makes it active, and re-syncs every manager. Returns false (leaving everything untouched) if the
+## swap could not be completed.
+##
+## The swap is deliberately paranoid, because the failure mode here is destroying a real player's
+## save: the existing directory is MOVED ASIDE rather than deleted, the staged copy is moved in, and
+## only once that succeeds is the old one removed. If the move in fails, the original is put back.
+func adopt_restored_profile(username: String, marker: Dictionary, staged_dir: String) -> bool:
+	var name: String = username.strip_edges()
+	if name == "" or not DirAccess.dir_exists_absolute(staged_dir):
+		return false
+
+	var target: String = profile_dir_for(name)
+	var backup: String = target.trim_suffix("/") + "_restore_backup/"
+	_remove_dir_recursive(backup)  # stale backup from an interrupted earlier restore
+
+	var had_existing: bool = DirAccess.dir_exists_absolute(target)
+	if had_existing and DirAccess.rename_absolute(target, backup) != OK:
+		return false
+
+	DirAccess.make_dir_recursive_absolute(PROFILES_ROOT)
+	if DirAccess.rename_absolute(staged_dir, target) != OK:
+		# Put the player's original profile back exactly as it was.
+		if had_existing:
+			DirAccess.rename_absolute(backup, target)
+		return false
+	if had_existing:
+		_remove_dir_recursive(backup)
+
+	# Point the marker at the restored profile and re-read everything from the files just written.
+	_username = name
+	_apply_marker_fields(marker)
+	_announced_banners.clear()
+	_banner_announce_seeded = false
+	_save_active()
+	var ok: bool = reload_all_profile_data()
+	# Custom cards live inside the profile directory, so they were swapped too — re-register them.
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
+		mod_loader.reload_profile_custom_cards()
+	profile_created.emit(_username)
+	return ok
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -18,25 +18,18 @@ static func path_for(cutscene_id: StringName) -> String:
 ## Every authored cutscene as { "id": StringName, "title": String, "path": String }, sorted by title.
 ## Cheap: reads each .tres (CutsceneDefinitions are small) but does not instance any scene.
 static func list_cutscenes() -> Array[Dictionary]:
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the library came back empty.
 	var out: Array[Dictionary] = []
-	var dir := DirAccess.open(CUTSCENES_DIR)
-	if dir == null:
-		return out
-	dir.list_dir_begin()
-	var filename := dir.get_next()
-	while filename != "":
-		if not dir.current_is_dir() and filename.ends_with(".tres"):
-			var path := "%s/%s" % [CUTSCENES_DIR, filename]
-			var def: CutsceneDefinition = load(path) as CutsceneDefinition
-			if def != null:
-				var id: StringName = def.cutscene_id if def.cutscene_id != &"" else StringName(filename.get_basename())
-				out.append({
-					"id": id,
-					"title": def.title if def.title != "" else String(id),
-					"path": path,
-				})
-		filename = dir.get_next()
-	dir.list_dir_end()
+	for path: String in ResourceLibrary.list_resource_paths(CUTSCENES_DIR):
+		var def: CutsceneDefinition = load(path) as CutsceneDefinition
+		if def != null:
+			var id: StringName = def.cutscene_id if def.cutscene_id != &"" else StringName(path.get_file().get_basename())
+			out.append({
+				"id": id,
+				"title": def.title if def.title != "" else String(id),
+				"path": path,
+			})
 	out.sort_custom(_cmp_by_title)
 	return out
 

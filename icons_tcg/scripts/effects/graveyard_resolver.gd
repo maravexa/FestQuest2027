@@ -62,7 +62,7 @@ static func can_place_conjured_minion(board_state: TCGBoardState, dest_is_player
 
 
 ## Resolves a "graveyard recycle" — a RECYCLE / REUSE creature (e.g. Enchanter Luke's Recharge or a
-## Recycler's class ability) spends a combat action to pull a card out of a chosen graveyard and
+## Recycler's passive ability) spends a combat action to pull a card out of a chosen graveyard and
 ## return it to the recycler's HAND. Unlike GRAVE_ROB (which raises creatures onto the board), this
 ## restores a card to hand to be replayed. is_player is the side performing the recycle;
 ## source_is_player selects which graveyard to draw from (true = player's, false = opponent's).

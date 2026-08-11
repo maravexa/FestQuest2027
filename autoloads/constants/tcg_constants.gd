@@ -80,6 +80,16 @@ const SPAWN_COST_MINION_ODD: int   = 2
 const SPAWN_COST_MINION_COMMON: int = 1
 
 # ---------------------------------------------------------------------------
+# Shop unlocks
+# ---------------------------------------------------------------------------
+## Doubloons (copper) to buy an Exotic Icon's SHOP UNLOCK — the right to buy that card at its normal
+## price, not a copy of it. Deliberately far above the ~777 the card itself then costs: winning one
+## in the slot machine is still the cheap route, and this is the guaranteed-but-expensive
+## alternative for a player the drops have not favoured. Recorded per card by
+## StatsMgr.mark_card_unlock_purchased.
+const EXOTIC_ICON_UNLOCK_COST: int = 2000
+
+# ---------------------------------------------------------------------------
 # Consumables (potions)
 # ---------------------------------------------------------------------------
 ## Rounds an equipped potion lasts before it expires and is discarded.
@@ -244,6 +254,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BURROW", "group": &"TRASHFIGHTERS"},
 	{"id": &"RESIST_ALL", "group": &"TRASHFIGHTERS"},
 	# Gourmet Guild
+	# VITAL_GLUTEN — the Bakers' HP→damage conversion: printed attack is REPLACED by current HP / 2
+	# rounded down, in ATTACK stance only (TCGCardInstance._bodyweight_base). Half the rate of the
+	# Trashfighters' BODYWEIGHT, on bodies with roughly double the HP, so a full-health 9 HP Baker
+	# opens at 4 base. Gear and buffs still add on top; VITALITY does not stack with it.
+	{"id": &"VITAL_GLUTEN", "group": &"GOURMET_GUILD"},
 	{"id": &"HIGH_HEAT", "group": &"GOURMET_GUILD"},
 	{"id": &"REGENERATE", "group": &"GOURMET_GUILD"},
 	{"id": &"CHEF_MASTERY", "group": &"GOURMET_GUILD"},
@@ -253,7 +268,16 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"MENDING", "group": &"BARDS_COLLEGE"},
 	# Shadow Legion
 	{"id": &"POISON_BLADES", "group": &"SHADOW_LEGION"},
+	# SOUL_REAPER — on killing a creature, the attacker restores half its own MAX HP (rounded up).
+	# Scoped to the attacker's own attack kill, exactly like BLOODLUST and BONEHUNTER beside it, and
+	# like LIFESTEAL it bypasses the undead heal restriction: this is the reaper taking the soul, not
+	# a heal being cast on it.
+	{"id": &"SOUL_REAPER", "group": &"SHADOW_LEGION"},
 	{"id": &"STEALTH_100", "group": &"SHADOW_LEGION"},
+	# BONEHUNTER — +1 permanent shield to the carrier every time ANY creature on the board dies,
+	# friendly or foe, whatever killed it. Resolved in TCGMatchManager._handle_creature_death, the
+	# single chokepoint every death routes through, so splash / momentum / specials / ticks all feed
+	# it. Deliberately NOT an attack-kill trigger like BLOODLUST beside it.
 	{"id": &"BONEHUNTER", "group": &"SHADOW_LEGION"},
 	{"id": &"LIFESTEAL", "group": &"SHADOW_LEGION"},
 	{"id": &"PICKPOCKET", "group": &"SHADOW_LEGION"},
@@ -285,14 +309,14 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"HASTE", "group": &"REDFANG_ARMADA"},
 	# S26 — Crescent Academy
 	{"id": &"RESEARCH", "group": &"CRESCENT_ACADEMY"},
-	# TENURE — a Professor's class ability. Broadcasts the Professor's ACTIVE-STANCE ability's stat
+	# TENURE — a Professor's passive ability. Broadcasts the Professor's ACTIVE-STANCE ability's stat
 	# modifiers + keyword to every friendly creature as an aura (AuraCalculator); the stat portion
 	# doubles once the Professor has held the board TENURE_DOUBLE_TURNS (10) turns. Engine-implemented.
 	{"id": &"TENURE", "group": &"CRESCENT_ACADEMY"},
 	# STUDY — a Scholar's defense ability. While the Scholar is in DEFENSE stance (studying), it
 	# DOUBLES that Scholar's RESEARCH contribution to friendly Professor TENURE auras (AuraCalculator).
 	{"id": &"STUDY", "group": &"CRESCENT_ACADEMY"},
-	# MAGNUM_OPUS — Headmistress Mara's class ability. Like RESEARCH it amplifies friendly Professor
+	# MAGNUM_OPUS — Headmistress Mara's passive ability. Like RESEARCH it amplifies friendly Professor
 	# TENURE auras, but by +10% PER TURN on the board (stacking with turns_on_board). It also marks
 	# Mara as a keyword broadcaster: her active-stance ability keyword is granted to allies
 	# (AuraCalculator.get_aura_keywords) — MOMENTUM in ATTACK, TWILIGHT_WARD in DEFENSE.
@@ -301,7 +325,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# with it takes NO damage from healing effects (it still cannot be healed). Read in the heal-vs-
 	# undead branch of TCGMatchManager (live + preview).
 	{"id": &"TWILIGHT_WARD", "group": &"CRESCENT_ACADEMY"},
-	# S26 — Painted Sirens: COLORSHIFT (class ability) grants 50% resistance to the last element
+	# S26 — Painted Sirens: COLORSHIFT (passive ability) grants 50% resistance to the last element
 	# that struck this creature; LURE (defense ability) copies the target's active-stance element
 	# onto BOTH of this creature's stance elements on a successful hit. Both are engine-implemented
 	# (TCGCardInstance + DamagePipeline + TCGMatchManager._resolve_attack).

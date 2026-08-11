@@ -326,13 +326,20 @@ func _creature_stats(creatures: Array[CardDefinition]) -> Dictionary:
 				"median": (float(hit_sizes[n / 2]) if n > 0 else 0.0),
 				"min": (hit_sizes[0] if n > 0 else 0),
 				"max": (hit_sizes[n - 1] if n > 0 else 0),
-				# Defense reductions are per-step int()-truncated, so a hit of size h facing one
-				# 50% resist loses (h - int(h*0.5))/h of its value — 50% for even h, more for odd h,
-				# and a 1-damage hit is annihilated outright. This is the share of the deck's
-				# creature damage carried by hits small enough to round to nothing behind two
-				# stacked 50% resists (i.e. eff_damage <= 3 -> int(int(3*.5)*.5) == 0).
-				"share_annihilated_by_two_resists": _safe_div(
-					hit_sizes.filter(func(h: int) -> bool: return int(int(h * 0.5) * 0.5) == 0).size(), n),
+				# Defense reductions are per-step ROUNDED UP (DamagePipeline._reduce), so a hit
+				# never rounds to nothing: h=1 behind two stacked 50% resists still lands for 1.
+				# What survives is a rounding BONUS for small hits — the share of a hit's value
+				# retained behind two 50% resists is ceil(ceil(h/2)/2)/h, which is 100% at h=1,
+				# 50% at h=2 and tends to 25% as h grows. Averaged over the deck's creatures this
+				# is the "how much does my damage actually keep against a resistant board" number;
+				# a low value means big hits (efficient per point, but each resist step costs more),
+				# a high value means the deck is wide and small and the round-up is carrying it.
+				#
+				# This replaced share_annihilated_by_two_resists, which measured the old
+				# int()-truncating chain and is now identically zero by construction.
+				"two_resist_retention": _safe_div(
+					hit_sizes.reduce(func(acc: float, h: int) -> float:
+						return acc + (float(int(ceil(ceil(float(h) * 0.5) * 0.5))) / float(h) if h > 0 else 0.0), 0.0), n),
 			}
 	return out
 
@@ -446,7 +453,7 @@ func _keywords(cards: Array[CardDefinition]) -> Dictionary:
 		var seen: Dictionary = {}
 		for kw: StringName in card.keywords:
 			seen[kw] = true
-		for ab: CardAbility in [card.attack_ability, card.defense_ability, card.class_ability,
+		for ab: CardAbility in [card.attack_ability, card.defense_ability, card.passive_ability,
 				card.gear_ability, card.special_ability]:
 			if ab != null and ab.keyword != &"":
 				seen[ab.keyword] = true
@@ -609,7 +616,7 @@ const ANTIDOTE_DEFAULT: Array[int] = [
 ## TCGCardInstance.find_ability_with_keyword's search over the card's own abilities. Equipped gear
 ## is deliberately out of scope here — it is not knowable before a match is played.
 func _find_ability(card: CardDefinition, keyword: StringName) -> CardAbility:
-	for ab: CardAbility in [card.attack_ability, card.defense_ability, card.class_ability,
+	for ab: CardAbility in [card.attack_ability, card.defense_ability, card.passive_ability,
 			card.gear_ability, card.special_ability]:
 		if ab != null and ab.keyword == keyword:
 			return ab
@@ -763,7 +770,7 @@ const CROSS_METRICS: Array[Dictionary] = [
 	{"key": "stats_all.hp_mean", "label": "Mean creature HP"},
 	{"key": "stats_all.eff_damage_mean", "label": "Mean attack-stance damage"},
 	{"key": "hit_size.median", "label": "Median hit size"},
-	{"key": "hit_size.share_annihilated_by_two_resists", "label": "Damage share lost to stacked resists"},
+	{"key": "hit_size.two_resist_retention", "label": "Damage retained behind two stacked 50% resists"},
 	{"key": "tempo.total_spawn_cost", "label": "Total spawn cost"},
 	{"key": "tempo.mean_spawn_cost", "label": "Mean spawn cost"},
 	{"key": "elements.total_stack_pressure", "label": "Expected element stacks per hit"},

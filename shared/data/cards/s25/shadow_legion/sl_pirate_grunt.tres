@@ -7,7 +7,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cutlass"
+description = "Deals SHRED damage"
 damage_modifier = 2
+element = 9
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -17,7 +19,9 @@ keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Crows Nest"
+ability_name = "Parry"
+description = "Counter Attack all melee attackers, +2 SHD"
+keyword = &"PARRY"
 shield_modifier = 2
 
 [resource]
@@ -27,10 +31,12 @@ card_name = "Pirate Grunt"
 subclass = "Pirate"
 faction = 5
 hp = 2
+attack = 2
 defense = 0
+keywords = Array[StringName]([&"PARRY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+passive_ability = SubResource("CardAbility_3")
 creature_tag = &"sl_pirate_grunt"
 original_csv_id = "164"
 model_scene = ExtResource("3_superhero_model")

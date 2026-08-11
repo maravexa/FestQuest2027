@@ -1,6 +1,6 @@
 ## DebugCreatureEditor — sandbox popup for live-editing a creature already on the board: base
 ## stats, stance / state / living type, status flags, element stacks, stance-ability modifiers
-## and keywords, and the class-ability keyword. Apply writes everything back to the target
+## and keywords, and the passive-ability keyword. Apply writes everything back to the target
 ## TCGCardInstance (creature_edited); Destroy emits creature_destroyed for the controller to
 ## resolve.
 class_name DebugCreatureEditor
@@ -50,8 +50,8 @@ var _def_keyword_dropdown: OptionButton = null
 var _atk_keyword_list: Label = null
 var _def_keyword_list: Label = null
 
-# Class ability
-var _class_keyword_dropdown: OptionButton = null
+# Passive ability
+var _passive_keyword_dropdown: OptionButton = null
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -88,7 +88,7 @@ func _build_layout() -> void:
 	_build_element_stacks_section(vbox)
 	_build_keywords_display_section(vbox)
 	_build_stance_abilities_section(vbox)
-	_build_class_ability_section(vbox)
+	_build_passive_ability_section(vbox)
 	_build_button_row(vbox)
 
 	_setup_keyword_dropdowns()
@@ -399,27 +399,27 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	_def_keyword_list.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
 	def_kw_section.add_child(_def_keyword_list)
 
-func _build_class_ability_section(vbox: VBoxContainer) -> void:
+func _build_passive_ability_section(vbox: VBoxContainer) -> void:
 	var hdr := Label.new()
-	hdr.text = "CLASS ABILITY"
+	hdr.text = "PASSIVE ABILITY"
 	hdr.add_theme_font_size_override("font_size", 12)
 	hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
 	vbox.add_child(hdr)
 
-	var class_row := HBoxContainer.new()
-	class_row.add_theme_constant_override("separation", 8)
-	vbox.add_child(class_row)
+	var passive_row := HBoxContainer.new()
+	passive_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(passive_row)
 
 	var kw_lbl := Label.new()
 	kw_lbl.text = "Keyword:"
 	kw_lbl.add_theme_font_size_override("font_size", 11)
 	kw_lbl.add_theme_color_override("font_color", Color.WHITE)
-	class_row.add_child(kw_lbl)
+	passive_row.add_child(kw_lbl)
 
-	_class_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
-	_class_keyword_dropdown.add_theme_font_size_override("font_size", 11)
-	_class_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	class_row.add_child(_class_keyword_dropdown)
+	_passive_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
+	_passive_keyword_dropdown.add_theme_font_size_override("font_size", 11)
+	_passive_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	passive_row.add_child(_passive_keyword_dropdown)
 
 func _build_button_row(vbox: VBoxContainer) -> void:
 	var btn_hbox := HBoxContainer.new()
@@ -456,7 +456,7 @@ func _create_modifier_spin() -> SpinBox:
 	return spin
 
 func _setup_keyword_dropdowns() -> void:
-	for dropdown: OptionButton in [_atk_keyword_dropdown, _def_keyword_dropdown, _class_keyword_dropdown]:
+	for dropdown: OptionButton in [_atk_keyword_dropdown, _def_keyword_dropdown, _passive_keyword_dropdown]:
 		dropdown.clear()
 		dropdown.add_item("(none)", 0)
 		for i: int in range(Constants.KEYWORDS.size()):
@@ -521,7 +521,7 @@ func _populate_fields() -> void:
 
 	_populate_keywords_display(_target_creature)
 	_populate_stance_abilities(_target_creature)
-	_populate_class_ability(_target_creature)
+	_populate_passive_ability(_target_creature)
 
 func _populate_keywords_display(creature: TCGCardInstance) -> void:
 	if creature.definition.keywords.size() > 0:
@@ -559,14 +559,14 @@ func _populate_stance_abilities(creature: TCGCardInstance) -> void:
 		_def_type_dropdown.selected = Constants.AttackType.MELEE
 		_def_keyword_list.text = "(no defense ability)"
 
-func _populate_class_ability(creature: TCGCardInstance) -> void:
-	if creature.definition.class_ability and creature.definition.class_ability.keyword != &"":
-		var kw: StringName = creature.definition.class_ability.keyword
+func _populate_passive_ability(creature: TCGCardInstance) -> void:
+	if creature.definition.passive_ability and creature.definition.passive_ability.keyword != &"":
+		var kw: StringName = creature.definition.passive_ability.keyword
 		for i: int in range(Constants.KEYWORDS.size()):
 			if Constants.KEYWORDS[i] == kw:
-				_class_keyword_dropdown.selected = i + 1
+				_passive_keyword_dropdown.selected = i + 1
 				return
-	_class_keyword_dropdown.selected = 0
+	_passive_keyword_dropdown.selected = 0
 
 func _update_keyword_list(label: Label, ability: CardAbility) -> void:
 	if ability.keyword == &"":
@@ -656,19 +656,19 @@ func _on_apply_pressed() -> void:
 		_target_creature.definition.defense_ability.speed_modifier = int(_def_t_spin.value)
 		_target_creature.definition.defense_ability.attack_type = _def_type_dropdown.selected as Constants.AttackType
 
-	# Class ability keyword
-	var class_idx: int = _class_keyword_dropdown.selected
-	if class_idx > 0:
-		if _target_creature.definition.class_ability == null:
-			_target_creature.definition.class_ability = CardAbility.new()
-		var new_kw: StringName = Constants.KEYWORDS[class_idx - 1]
-		_target_creature.definition.class_ability.keyword = new_kw
+	# Passive ability keyword
+	var passive_idx: int = _passive_keyword_dropdown.selected
+	if passive_idx > 0:
+		if _target_creature.definition.passive_ability == null:
+			_target_creature.definition.passive_ability = CardAbility.new()
+		var new_kw: StringName = Constants.KEYWORDS[passive_idx - 1]
+		_target_creature.definition.passive_ability.keyword = new_kw
 		if not _target_creature.definition.keywords.has(new_kw):
 			_target_creature.definition.keywords.append(new_kw)
 	else:
-		if _target_creature.definition.class_ability:
-			var old_kw: StringName = _target_creature.definition.class_ability.keyword
-			_target_creature.definition.class_ability.keyword = &""
+		if _target_creature.definition.passive_ability:
+			var old_kw: StringName = _target_creature.definition.passive_ability.keyword
+			_target_creature.definition.passive_ability.keyword = &""
 			_target_creature.definition.keywords.erase(old_kw)
 
 	creature_edited.emit()

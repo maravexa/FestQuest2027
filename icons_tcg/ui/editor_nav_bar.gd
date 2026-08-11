@@ -1,21 +1,35 @@
-## EditorNavBar — the shared bottom navigation bar for the four card-tooling screens: the Shop
-## and the Deck Builder (two tabs of the deck builder scene), the Deck Editor, and the Card
-## Editor. Every one of those screens mounts an identical copy of this bar so a developer can
-## hop directly between all four. The SHOP and DECK BUILDER buttons are always present; the DECK
-## EDITOR and CARD EDITOR buttons are developer tools, shown only while their DevTools mod toggle
-## is on (flipped from the Mods submenu) and hidden again the moment it is toggled off. A red
-## BACK button is pinned to the right.
+## EditorNavBar — the shared bottom bar for the card-tooling screens (the Shop and Deck Builder tabs
+## of the deck builder scene, the Deck Editor, and the Card Editor).
+##
+## It carries only the DEVELOPER views plus BACK. SHOP and DECK BUILDER used to sit here too, but
+## every one of these screens also mounts a ProfileBar whose SHOP and DECK buttons now navigate to
+## exactly the same two places (ProfileBar.shop_button_action / deck_button_action) — two bars
+## offering the same pair of destinations is one bar too many, so the bottom copies were dropped.
+## `View.SHOP` and `View.DECK_BUILDER` remain in the enum: they are still the vocabulary the hosts
+## use to talk about those destinations, they simply no longer have buttons here.
+##
+## DECK EDITOR and CARD EDITOR are shown only while their DevTools mod toggle is on (flipped from
+## the Mods submenu) and hidden again the moment it is toggled off. Both are painted ORANGE so a
+## developer tool never reads as ordinary navigation. A solid-red BACK button is pinned to the right,
+## carrying the same filled weight as the dev buttons so it reads as a real control on every screen
+## this bar is hosted on (Shop / Deck Builder tabs, Deck Editor, Card Editor).
 ##
 ## The bar is purely a navigation surface. Pressing a button other than the current view emits
-## `nav_requested(view)`; the host screen decides whether that means swapping a tab in place
-## (Shop <-> Deck Builder, which avoids reloading the card catalogue) or loading another scene.
-## BACK emits `back_requested`. The current view's button reads as active (full white) while the
-## others are dimmed, and pressing it is a no-op.
+## `nav_requested(view)`; the host screen decides whether that means swapping a tab in place or
+## loading another scene. BACK emits `back_requested`. The current view's button reads as active
+## (full white) while the others are dimmed, and pressing it is a no-op.
 class_name EditorNavBar
 extends HBoxContainer
 
-## The four navigable views. Order matches the bar's left-to-right button order.
+## The four navigable views. SHOP and DECK_BUILDER have no button on this bar (see the class docs)
+## but are still emitted through it by hosts and used to set the active view.
 enum View { SHOP, DECK_BUILDER, DECK_EDITOR, CARD_EDITOR }
+
+## Fill for the developer-tool buttons. Orange is the bar's "this is a dev tool" signal, distinct
+## from the plain grey nav buttons and from BACK's red.
+const DEV_BUTTON_COLOR: Color = Color("#C2661E")
+const DEV_BUTTON_HOVER: Color = Color("#E07C2A")
+const DEV_BUTTON_PRESSED: Color = Color("#944B16")
 
 signal nav_requested(view: int)
 signal back_requested
@@ -29,7 +43,7 @@ var _buttons: Dictionary = {}
 ## When false the DECK EDITOR / CARD EDITOR buttons are never shown, regardless of the DevTools
 ## toggles. The Deck Editor and Card Editor edit the shipped Icons & Minions content (TCG decks /
 ## cards), which is meaningless from a mini-game's roster builder — so a bar hosted there (roster
-## mode) hides them and leaves only SHOP / DECK BUILDER + BACK.
+## mode) hides them, leaving the bar as BACK alone.
 var _allow_editor_views: bool = true
 
 ## Sets the active view, dimming the others. Safe to call before the bar enters the tree (the
@@ -57,8 +71,7 @@ func _ready() -> void:
 	_refresh_active_state()
 
 func _build() -> void:
-	add_child(_make_nav_button("SHOP", View.SHOP))
-	add_child(_make_nav_button("DECK BUILDER", View.DECK_BUILDER))
+	# Developer views only — SHOP and DECK BUILDER live on the ProfileBar now (see class docs).
 	add_child(_make_nav_button("DECK EDITOR", View.DECK_EDITOR))
 	add_child(_make_nav_button("CARD EDITOR", View.CARD_EDITOR))
 
@@ -69,15 +82,16 @@ func _build() -> void:
 	add_child(spacer)
 
 	var back_btn: Button = _make_nav_button("BACK", -1)
-	# BACK reads as the leave action: grey fill, red border + red text.
-	MenuStyle.style_back_button(back_btn)
+	# BACK reads as the leave action: SOLID red fill + white text, matching the solid-filled weight of
+	# the orange dev-tool buttons beside it. The old grey-fill/red-outline treatment read as a disabled
+	# or secondary control next to them, which is why it was easy to miss on the Shop / Deck tabs.
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	add_child(back_btn)
 
 	# One shared, responsive font size across the whole bar. Hidden buttons (size 0) are skipped
 	# by the fitter and pick up the shared size once they become visible and get a real width.
 	MenuStyle.normalize_button_fonts([
-		_buttons[View.SHOP], _buttons[View.DECK_BUILDER],
 		_buttons[View.DECK_EDITOR], _buttons[View.CARD_EDITOR], back_btn], 28, 14)
 
 ## A bottom-bar nav button: equal-width (expands to share the bar), full-height, clipped text.
@@ -93,6 +107,10 @@ func _make_nav_button(text: String, view: int) -> Button:
 	button.custom_minimum_size = Vector2.ZERO
 	button.clip_text = true
 	if view >= 0:
+		# Every remaining nav button is a developer tool, so all of them get the orange treatment;
+		# BACK (view < 0) keeps the red the caller applies.
+		MenuStyle.apply_button_palette(button, DEV_BUTTON_COLOR, DEV_BUTTON_HOVER,
+			DEV_BUTTON_PRESSED, DEV_BUTTON_COLOR.darkened(0.5))
 		button.pressed.connect(_on_nav_pressed.bind(view))
 		_buttons[view] = button
 	return button

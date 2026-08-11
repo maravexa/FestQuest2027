@@ -216,21 +216,14 @@ func _deliver_as_datashard(challenge: IconChallenge) -> void:
 
 ## Scans the brackets directory for the losers bracket matching _winners_bracket.act.
 func _find_losers_bracket() -> TournamentBracket:
-	var dir: DirAccess = DirAccess.open("res://shared/data/brackets/")
-	if dir == null:
-		return null
-	dir.list_dir_begin()
-	var fname: String = dir.get_next()
-	while fname != "":
-		if fname.ends_with(".tres") and not dir.current_is_dir():
-			var res: Resource = load("res://shared/data/brackets/" + fname)
-			if res is TournamentBracket:
-				var tb: TournamentBracket = res as TournamentBracket
-				if tb.act == _winners_bracket.act and tb.bracket_type == Constants.BracketType.LOSERS:
-					dir.list_dir_end()
-					return tb
-		fname = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary handles the exported-build `.tres.remap` naming a bare filter would miss —
+	# without it the losers bracket is unreachable in a shipped build.
+	for path: String in ResourceLibrary.list_resource_paths("res://shared/data/brackets/"):
+		var res: Resource = load(path)
+		if res is TournamentBracket:
+			var tb: TournamentBracket = res as TournamentBracket
+			if tb.act == _winners_bracket.act and tb.bracket_type == Constants.BracketType.LOSERS:
+				return tb
 	return null
 
 # ---------------------------------------------------------------------------

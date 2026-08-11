@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Deal 5 true damage to target creature, ignoring shields and damaging its health directly."
+description = "Deal 6 true damage to target creature, ignoring shields and damaging its health directly."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -33,7 +33,7 @@ speed = 0
 keywords = Array[StringName]([])
 special_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 unlock_source = &""
 creature_tag = &"sl_special_assassinate"
 special_target_type = 0

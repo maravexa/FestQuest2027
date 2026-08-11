@@ -13,14 +13,16 @@ signal plugin_suspended(game_id: StringName)
 signal plugin_resumed(game_id: StringName)
 
 ## First-party plugins shipped with the game.
-## Each entry must provide "script" (path to the IMiniGame .gd) and "node_name".
+## Each entry must provide "script" (path to the IMiniGame .gd), "node_name", and "game_id" —
+## the id the plugin's own get_game_id() returns, declared here so a build can be filtered
+## (BuildProfile.is_game_available) WITHOUT loading the plugin script to ask.
 ## Add new entries here as layers are built.
 const _FIRST_PARTY_PLUGINS: Array[Dictionary] = [
-	{"script": "res://addons/icons_and_minions/icons_and_minions_entry.gd", "node_name": "IconsAndMinionsEntry"},
-	{"script": "res://addons/icons_td/icons_td_entry.gd", "node_name": "IconsTDEntry"},
-	{"script": "res://addons/empire_icon/empire_icon_entry.gd", "node_name": "EmpireIconEntry"},
-	{"script": "res://addons/icon_arena/icon_arena_entry.gd", "node_name": "IconArenaEntry"},
-	{"script": "res://addons/icon_brawl/icon_brawl_entry.gd", "node_name": "IconBrawlEntry"},
+	{"script": "res://addons/icons_and_minions/icons_and_minions_entry.gd", "node_name": "IconsAndMinionsEntry", "game_id": &"icons_and_minions"},
+	{"script": "res://addons/icons_td/icons_td_entry.gd", "node_name": "IconsTDEntry", "game_id": &"icons_td"},
+	{"script": "res://addons/empire_icon/empire_icon_entry.gd", "node_name": "EmpireIconEntry", "game_id": &"empire_icon"},
+	{"script": "res://addons/icon_arena/icon_arena_entry.gd", "node_name": "IconArenaEntry", "game_id": &"icon_arena"},
+	{"script": "res://addons/icon_brawl/icon_brawl_entry.gd", "node_name": "IconBrawlEntry", "game_id": &"icon_brawl"},
 ]
 
 ## Registered plugins keyed by game_id.
@@ -35,8 +37,14 @@ func _ready() -> void:
 	_register_first_party_plugins()
 
 
+## Instantiates and registers every first-party plugin this build ships. The portable Icons TCG
+## standalone ships only the card game, so BuildProfile filters the sibling mini-games out here —
+## the single place they enter the runtime. Nothing downstream needs a second check: an unregistered
+## game_id is already an unknown one to get_plugin() / start_game().
 func _register_first_party_plugins() -> void:
 	for info: Dictionary in _FIRST_PARTY_PLUGINS:
+		if not BuildProfile.is_game_available(info["game_id"]):
+			continue
 		var script = load(info["script"])
 		if script == null:
 			push_warning("PluginLoader: Failed to load first-party plugin: %s" % info["script"])

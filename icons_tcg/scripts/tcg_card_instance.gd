@@ -52,7 +52,7 @@ var element_stacks: Dictionary = {}
 # Painted Sirens colour mechanics (COLORSHIFT / LURE)
 # ---------------------------------------------------------------------------
 
-## COLORSHIFT (class ability): the last element that landed an attack on this creature, or -1 when
+## COLORSHIFT (passive ability): the last element that landed an attack on this creature, or -1 when
 ## none yet. DamagePipeline.defense_modifiers reads it to grant 50% resistance to a repeated
 ## element; TCGMatchManager records it on the commit path ONLY (never the side-effect-free preview),
 ## so the first hit of a new element lands full and only repeats are resisted. Plain int (a
@@ -224,8 +224,8 @@ static func create_from_definition(card_def: CardDefinition, is_player: bool) ->
 
 	# HASTE: bypass summoning sickness — creature enters play in AWAKE state
 	var has_haste: bool = (&"HASTE" in card_def.keywords)
-	if not has_haste and card_def.class_ability != null:
-		has_haste = card_def.class_ability.keyword == &"HASTE"
+	if not has_haste and card_def.passive_ability != null:
+		has_haste = card_def.passive_ability.keyword == &"HASTE"
 	if has_haste:
 		inst.creature_state = Constants.CreatureState.AWAKE
 		inst.turns_until_active = 0
@@ -342,25 +342,40 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
-	# VITALITY: +1 damage per current HP (attack stance only). Skipped under BODYWEIGHT, which has
-	# already spent current HP as the base — a card carrying both would otherwise count HP twice.
-	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY") and not has_keyword(&"BODYWEIGHT"):
+	# VITALITY: +1 damage per current HP (attack stance only). Skipped under BODYWEIGHT or
+	# VITAL_GLUTEN, both of which have already spent current HP as the base — a card carrying
+	# VITALITY alongside either would otherwise count its HP twice.
+	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY") \
+			and not has_keyword(&"BODYWEIGHT") and not has_keyword(&"VITAL_GLUTEN"):
 		total += current_hp
 	return maxi(total, 0)
 
-## The starting value of get_effective_attack(): normally `current_attack`, but for a BODYWEIGHT
-## attacker in ATTACK stance the creature's own mass IS the weapon, so current HP takes the place of
-## the PRINTED attack stat (definition.attack). Every runtime modifier already folded into
-## current_attack — equipped gear, temporary buffs, RESEARCH grants — is preserved as a delta on top,
-## so a Slider still gets full value from a sword; only its own printed attack is displaced.
+## The starting value of get_effective_attack(): normally `current_attack`, but two keywords REPLACE
+## the PRINTED attack stat (definition.attack) with a function of current HP in ATTACK stance:
 ##
-## DEFENSE stance is untouched: a Slider in DEFENSE swings for its printed attack as always (the
-## Sliders' "Cannonball" relies on that). Contrast VITALITY, which ADDS current HP to the base.
+##   BODYWEIGHT    (Trashfighter Sliders) — printed attack becomes current HP.
+##   VITAL_GLUTEN  (Gourmet Bakers)       — printed attack becomes current HP / 2, rounded DOWN.
+##
+## Both preserve every runtime modifier already folded into current_attack — equipped gear,
+## temporary buffs, RESEARCH grants — as a delta on top, so a Baker still gets full value from a
+## weapon; only its own printed attack is displaced. BODYWEIGHT wins if a card somehow carries both,
+## since it is the strictly larger term.
+##
+## DEFENSE stance is untouched: a Slider or a Baker in DEFENSE swings for its printed attack as
+## always (the Sliders' "Cannonball" relies on that). Contrast VITALITY, which ADDS current HP to the
+## base rather than replacing it, and therefore stacks with neither.
 func _bodyweight_base() -> int:
-	if stance != Constants.Stance.ATTACK or not has_keyword(&"BODYWEIGHT"):
+	if stance != Constants.Stance.ATTACK:
+		return current_attack
+	var hp_base: int = -1
+	if has_keyword(&"BODYWEIGHT"):
+		hp_base = current_hp
+	elif has_keyword(&"VITAL_GLUTEN"):
+		hp_base = current_hp / 2  # integer division — rounds down, as the keyword specifies
+	if hp_base < 0:
 		return current_attack
 	var printed: int = definition.attack if definition != null else 0
-	return current_hp + (current_attack - printed)
+	return hp_base + (current_attack - printed)
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
 ## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
@@ -386,6 +401,31 @@ func get_effective_shield() -> int:
 	# Permanent kill-trigger bonus (BONEHUNTER)
 	total += bonus_shield
 	return maxi(total, 0)
+
+## Effective attack / shield as they WOULD read in `target_stance`, leaving the card's actual stance
+## untouched. Drives the card detail panel's "(AS/DF)" stat pairs, which show what a creature hits
+## and blocks for in EACH stance so the player can weigh flipping it.
+##
+## Implemented by swapping `stance` across the read rather than re-deriving the stance-gated terms
+## (attack_ability.damage_modifier, VITALITY, defense_ability.shield_modifier) at the call site: a
+## second copy of that logic would silently drift from the real one the moment a keyword is added.
+## Safe because both getters are pure reads — they touch no state and cache nothing — and the swap
+## is restored before returning, within one synchronous call.
+func get_attack_in_stance(target_stance: int) -> int:
+	var saved: int = stance
+	stance = target_stance
+	var value: int = get_effective_attack()
+	stance = saved
+	return value
+
+
+func get_shield_in_stance(target_stance: int) -> int:
+	var saved: int = stance
+	stance = target_stance
+	var value: int = get_effective_shield()
+	stance = saved
+	return value
+
 
 ## Returns the CardAbility that drives the creature's current stance.
 ## ATTACK stance → attack_ability; DEFENSE stance → defense_ability.
@@ -704,21 +744,28 @@ func tick_buffs() -> void:
 			damage_resist_buff_source = ""
 			damage_resist_buff_source_kind = ""
 
-## Total chance (0.0–1.0) to dodge an incoming attack, combining the parameterized DODGE
-## ability's dodge_chance with any active temporary dodge buff. Capped at 100%.
+## Total chance (0.0–1.0) to dodge an incoming attack. DODGE is fully ADDITIVE and stacks from
+## every source at once: each printed DODGE ability on the card, each equipped gear granting DODGE
+## (a Ring of Shadows on a Shadow Assassin is 30% + 30%, not 30%), and every active temporary dodge
+## buff (apply_dodge_buff accumulates rather than replacing). Capped at 100% — stack enough of it
+## and a creature simply cannot be hit, which is the intended ceiling of the archetype.
+##
+## Note this deliberately does NOT go through find_ability_with_keyword, which returns the FIRST
+## matching ability and would silently drop every DODGE source after it.
 func get_dodge_chance() -> float:
 	var chance: float = 0.0
-	var dodge_ability: CardAbility = find_ability_with_keyword(&"DODGE")
-	if dodge_ability != null:
+	for dodge_ability: CardAbility in find_all_abilities_with_keyword(&"DODGE"):
 		chance += float(dodge_ability.get_dodge_pct()) / 100.0
 	if dodge_buff_active:
 		chance += dodge_buff_chance
 	return minf(1.0, chance)
 
 ## Returns the CardAbility carrying the given keyword, checking this creature's
-## attack/defense/class abilities first, then each equipped gear slot. Null if absent.
+## attack/defense/passive abilities first, then each equipped gear slot. Null if absent.
+## Only the FIRST match — for a keyword whose value stacks across sources use
+## find_all_abilities_with_keyword instead.
 func find_ability_with_keyword(keyword: StringName) -> CardAbility:
-	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.class_ability]:
+	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
 		var ab: CardAbility = ability as CardAbility
 		if ab != null and ab.keyword == keyword:
 			return ab
@@ -726,11 +773,32 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
 			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
+		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.passive_ability]:
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and ab.keyword == keyword:
 				return ab
 	return null
+
+## EVERY CardAbility carrying `keyword`, across this creature's own abilities and all four gear
+## slots, in the same search order as find_ability_with_keyword. For keywords whose parameter is
+## meant to add up from multiple sources — today DODGE. Resist-family keywords deliberately keep
+## using find_ability_with_keyword: they are multiplicative steps in DamagePipeline and summing
+## them would let two 50% resists reach 100% immunity.
+func find_all_abilities_with_keyword(keyword: StringName) -> Array[CardAbility]:
+	var found: Array[CardAbility] = []
+	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword == keyword:
+			found.append(ab)
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.passive_ability]:
+			var ab: CardAbility = ability as CardAbility
+			if ab != null and ab.keyword == keyword:
+				found.append(ab)
+	return found
 
 ## Applies a temporary dodge chance buff. Dodge stacks additively with the DODGE ability
 ## and other dodge buffs. Duration takes the longest of current vs new.
@@ -1105,7 +1173,7 @@ func has_intrinsic_keyword(keyword: StringName) -> bool:
 		return true
 	if definition.defense_ability and str(definition.defense_ability.keyword) == kw_str:
 		return true
-	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
+	if definition.passive_ability and str(definition.passive_ability.keyword) == kw_str:
 		return true
 	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
@@ -1120,14 +1188,14 @@ func has_intrinsic_keyword(keyword: StringName) -> bool:
 			return true
 		if gear_def.defense_ability and str(gear_def.defense_ability.keyword) == kw_str:
 			return true
-		if gear_def.class_ability and str(gear_def.class_ability.keyword) == kw_str:
+		if gear_def.passive_ability and str(gear_def.passive_ability.keyword) == kw_str:
 			return true
 	return false
 
 ## Stance-aware keyword check for per-turn triggered effects (DRAW phase keywords).
 ## Keywords on attack_ability fire only in ATTACK stance.
 ## Keywords on defense_ability fire only in DEFENSE stance.
-## Keywords on the top-level array or class_ability always fire (not stance-gated).
+## Keywords on the top-level array or passive_ability always fire (not stance-gated).
 ## A TENURE-granted keyword (from a friendly Professor's aura) also always fires here, like a
 ## top-level keyword, so broadcast per-turn keywords (REGENERATE / MENDING) reach the whole field.
 ## Use has_keyword() for combat checks that must see all abilities regardless of stance.
@@ -1136,7 +1204,7 @@ func has_active_stance_keyword(keyword: StringName) -> bool:
 	for kw: StringName in definition.keywords:
 		if str(kw) == kw_str:
 			return true
-	if definition.class_ability and str(definition.class_ability.keyword) == kw_str:
+	if definition.passive_ability and str(definition.passive_ability.keyword) == kw_str:
 		return true
 	if keyword in _cached_aura_keywords:
 		return true

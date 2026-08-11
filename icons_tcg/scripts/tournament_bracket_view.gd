@@ -1,9 +1,21 @@
 ## TournamentBracketView — a reusable, drawn DOUBLE-ELIMINATION bracket screen.
 ##
 ## Renders a TournamentRun as a classic bracket: profile-picture entrant slots at each match
-## node, connected by lines that route winners across the top (Winners) bracket and losers
-## through the bottom (Losers) bracket into a single Grand Final. The player's next match is
-## highlighted. The host plays that match and calls setup() again to refresh the board.
+## node, connected by lines that route winners across the Winners tree and losers through the
+## Losers tree into a single Grand Final. The player's next match is highlighted. The host plays
+## that match and calls setup() again to refresh the board.
+##
+## TABS. The two halves of the bracket are SEPARATE PAGES — WINNERS on the left tab, LOSERS on the
+## right — switched with the project-standard Q / E carousel actions (`cybergirl_tab_left` /
+## `cybergirl_tab_right`) or by clicking a tab name. This is not only organisation: the whole canvas
+## is uniformly scaled to fit the view, so drawing both regions at once forced the scale down until
+## the portraits rendered at ~55px on a 1080p screen. One region per page roughly halves the natural
+## height and doubles the fit scale, which is what buys the bigger pictures. The Grand Final appears
+## on BOTH pages — it is the terminus of each tree — and its connector is drawn only from the feeder
+## that lives on the page you are looking at.
+##
+## The active page is auto-selected from the player's current bracket on every setup(), so the board
+## always opens on the half the player is actually in.
 ##
 ## The whole bracket is laid out at a fixed natural size, then uniformly scaled to FILL the
 ## available screen (centred), so it grows with the window instead of sitting cramped in a
@@ -16,27 +28,66 @@
 ## Reuse contract (Campaign now, Multiplayer later): pure component — it never references its
 ## host. It exposes two signals and is driven entirely through setup(run):
 ##   - next_match_requested — the player pressed "Next Match" (host launches the next battle).
-##   - back_requested        — the player pressed Back/Done (host leaves the tournament).
+##   - back_requested        — the player pressed Back/Done (host leaves the tournament). While the
+##     run is still live this is gated behind an "are you sure" confirm, since leaving abandons it.
 class_name TournamentBracketView
 extends Control
 
 signal next_match_requested
 signal back_requested
 
-const NODE_W: float = 188.0
-const HEADER_H: float = 16.0
-const SLOT_H: float = 34.0
-const NODE_H: float = HEADER_H + SLOT_H * 2.0  # 84
-const COL_DX: float = NODE_W + 70.0
-const MARGIN_X: float = 24.0
-const WIN_TOP: float = 16.0
-const WIN_STEP: float = 104.0
-const REGION_GAP: float = 64.0
-const PROFILE_PX: float = 30.0
+## The two bracket pages. WINNERS is the left tab, LOSERS the right.
+const TAB_WINNERS: int = 0
+const TAB_LOSERS: int = 1
+const TAB_NAMES: Array[String] = ["WINNERS", "LOSERS"]
 
-## Slot/header label font sizes (the bracket scales above these to fill the screen).
-const HEADER_FONT: int = 11
-const NAME_FONT: int = 15
+## Node geometry, in NATURAL units — the whole canvas is uniformly scaled to fit the view, so what
+## these control is each element's share of the node, not its size on screen. That inversion is the
+## thing to keep in mind when tuning: growing PROFILE_PX also grows the canvas, which shrinks the
+## fit scale, so a bigger picture ON SCREEN needs PROFILE_PX to grow FASTER than NODE_H does. The
+## same in reverse for text — the fonts below are LARGER than the old ones precisely so the labels
+## render SMALLER once the (much taller) canvas is scaled down to fit.
+##
+## A match node is laid out HORIZONTALLY: the round label across the top, then the two entrants
+## side by side separated by a "vs", each entrant being a portrait with its deck name underneath.
+## PROFILE_PX is the portrait's HEIGHT; SLOT_W is its width (card art is landscape, so the slot is
+## a little wider than it is tall and the art is centre-cropped to fill it).
+const SLOT_W: float = 210.0
+const PROFILE_PX: float = 200.0
+const NAME_H: float = 46.0
+const SLOT_H: float = PROFILE_PX + NAME_H
+const VS_W: float = 34.0
+## Inner padding between the panel's edge and the slot row — matches the stylebox content margin,
+## and is what _slot_center_x offsets from when aiming a connector at a slot.
+const NODE_PAD: float = 4.0
+const HEADER_H: float = 30.0
+const NODE_W: float = SLOT_W * 2.0 + VS_W + NODE_PAD * 2.0
+const NODE_H: float = HEADER_H + SLOT_H + NODE_PAD * 2.0
+const COL_DX: float = NODE_W + 90.0
+const MARGIN_X: float = 16.0
+const WIN_TOP: float = 8.0
+## Vertical pitch of one bracket row. Must be >= NODE_H or rows overlap; the surplus is the gap.
+const WIN_STEP: float = NODE_H + 24.0
+## How far above a node's top edge a connector runs before turning down into its slot.
+const LINE_APPROACH: float = 20.0
+
+## Slot/header label font sizes, in the same natural units as the geometry above. These are only the
+## values a node is BUILT with; _apply_label_scale rewrites them once the fit scale is known.
+const HEADER_FONT: int = 26
+const NAME_FONT: int = 28
+
+## Target ON-SCREEN size of the node labels, in real pixels. The labels live inside the uniformly
+## scaled canvas, so their natural font size is derived as `target / scale` — which keeps them
+## legible at the same size whether the bracket holds 8 entrants or 32, instead of shrinking with
+## the tree until a 16-entrant LAN bracket renders its names at 7px.
+##
+## The portraits deliberately do NOT get this treatment: they are sized in natural units and so DO
+## shrink with a bigger bracket, which is what makes a small bracket read as mostly-faces.
+const NAME_PX_ON_SCREEN: float = 15.0
+const HEADER_PX_ON_SCREEN: float = 13.0
+## Bounds on the derived natural font size, so an extreme scale can't produce a degenerate value.
+const MIN_LABEL_FONT: int = 6
+const MAX_LABEL_FONT: int = 200
 
 ## Largest uniform scale the fill applies, so a small bracket on a huge monitor doesn't blow up
 ## into a handful of enormous cards.
@@ -56,23 +107,44 @@ const COLOR_PLAYER: Color = Color("#FFD24A")
 const COLOR_WINNER: Color = Color("#5BD46A") # settled winner — green
 const COLOR_LOSER: Color = Color("#E5484D")  # settled loser — red
 const COLOR_TBD: Color = Color(0.55, 0.55, 0.6)
+const COLOR_TAB_IDLE: Color = Color(0.6, 0.6, 0.68)
+
+## Page cross-slide, matching the Q/E paging on the Player Profile and Campaign screens.
+const TAB_SLIDE_OFFSET: float = 80.0
+const TAB_SLIDE_DURATION: float = 0.18
+
+## The footer's "Next Match" button — the run's single forward action, so it is the brightest thing
+## on the screen and sits centred beneath the bracket.
+const NEXT_GREEN: Color = Color("#2FBF4F")
+const NEXT_GREEN_HOVER: Color = Color("#46D967")
+const NEXT_GREEN_PRESSED: Color = Color("#1E8F39")
+const NEXT_BUTTON_W: float = 280.0
+const NEXT_BUTTON_H: float = 56.0
 
 var run: TournamentRun = null
 
 ## When true the Next / Back controls are hidden — used by multiplayer contestants and spectators,
-## who follow the leader's authoritative bracket and cannot advance it themselves.
+## who follow the leader's authoritative bracket and cannot advance it themselves. Q/E paging stays
+## live for them: looking around the bracket isn't driving it.
 var read_only: bool = false
 
 var _built: bool = false
 var _view_area: Control = null
-var _canvas: TournamentBracketCanvas = null
 var _status_label: Label = null
 var _next_btn: Button = null
 var _back_btn: Button = null
-## Computed top-left pixel position per match id.
-var _pos: Dictionary = {}
-## Natural (unscaled) pixel extent of the laid-out bracket, used by the fill-to-view scaling.
-var _natural_size: Vector2 = Vector2.ZERO
+var _tab_buttons: Array[Button] = []
+var _exit_confirm: StyledConfirmDialog = null
+
+## Per-page state, indexed by TAB_*. Each page owns its own canvas, its own natural size + match
+## positions, and its own label registries (the two pages fit at DIFFERENT scales, so their label
+## font sizes are derived independently).
+##   { page: Control, canvas: TournamentBracketCanvas, natural: Vector2,
+##     pos: Dictionary, names: Array[Label], headers: Array[Label] }
+var _tabs: Array[Dictionary] = []
+
+var _active_tab: int = TAB_WINNERS
+var _tab_sliding: bool = false
 
 ## Builds the static chrome once, then (re)populates the bracket for the current run. Safe to
 ## call repeatedly — each call rebuilds the node panels and connector lines from `run`.
@@ -103,27 +175,69 @@ func _build_chrome() -> void:
 	root.offset_bottom = -12
 	add_child(root)
 
+	# Title row: the heading on the left, the leave action pinned to the far right. Exit sits up here
+	# rather than beside Next Match so the two can never be mis-clicked for each other — the action
+	# that advances the run and the action that abandons it are at opposite corners.
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_theme_constant_override("separation", 16)
+	root.add_child(title_row)
+
 	var title: Label = Label.new()
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.text = "TOURNAMENT — Double Elimination"
-	title.add_theme_font_size_override("font_size", 24)
+	# The chrome sits OUTSIDE the scaled canvas, so these are literal on-screen pixels — unlike the
+	# node fonts, which are in the canvas's natural units.
+	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color.WHITE)
-	root.add_child(title)
+	title_row.add_child(title)
+
+	_back_btn = Button.new()
+	_back_btn.text = "Exit to Campaign"
+	_back_btn.custom_minimum_size = Vector2(200, 44)
+	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Red: leaving forfeits the run, the same semantic every other BACK/EXIT in the game carries.
+	# style_menu_button first — style_exit_button recolours the button's EXISTING stylebox, so it
+	# needs the shared StyleBoxFlat in place to duplicate rather than the engine default.
+	MenuStyle.style_menu_button(_back_btn, 20, 200, 44)
+	MenuStyle.style_exit_button(_back_btn)
+	_back_btn.pressed.connect(_on_back_pressed)
+	title_row.add_child(_back_btn)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 16)
+	_status_label.add_theme_font_size_override("font_size", 20)
 	root.add_child(_status_label)
 
+	root.add_child(_build_tab_header())
+
 	# The bracket fills this area (a plain Control, not a scroll box) and is centred + scaled to it.
+	# It clips, so a page parked off to the side during a slide never bleeds over the chrome.
 	_view_area = Control.new()
 	_view_area.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_view_area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_view_area.clip_contents = true
 	root.add_child(_view_area)
-	_view_area.resized.connect(_fit_canvas_to_view)
+	_view_area.resized.connect(_on_view_area_resized)
 
-	_canvas = TournamentBracketCanvas.new()
-	_view_area.add_child(_canvas)
+	# One page per bracket half, stacked in the same rect and cross-faded on a tab change.
+	for tab: int in [TAB_WINNERS, TAB_LOSERS]:
+		var page: Control = Control.new()
+		page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		page.visible = tab == _active_tab
+		_view_area.add_child(page)
+		var canvas: TournamentBracketCanvas = TournamentBracketCanvas.new()
+		page.add_child(canvas)
+		_tabs.append({
+			"page": page,
+			"canvas": canvas,
+			"natural": Vector2.ZERO,
+			"pos": {},
+			"names": [] as Array[Label],
+			"headers": [] as Array[Label],
+		})
 
+	# Footer: the one forward action, centred under the bracket and hard to miss.
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.alignment = BoxContainer.ALIGNMENT_CENTER
 	footer.add_theme_constant_override("separation", 16)
@@ -131,26 +245,128 @@ func _build_chrome() -> void:
 
 	_next_btn = Button.new()
 	_next_btn.text = "Next Match"
-	_next_btn.custom_minimum_size = Vector2(180, 44)
+	_next_btn.custom_minimum_size = Vector2(NEXT_BUTTON_W, NEXT_BUTTON_H)
+	_next_btn.add_theme_font_size_override("font_size", 24)
+	# Bright green: this is the run's GO button, and the only thing on the footer.
+	MenuStyle.apply_button_palette(_next_btn, NEXT_GREEN, NEXT_GREEN_HOVER, NEXT_GREEN_PRESSED,
+		NEXT_GREEN.darkened(0.55))
 	_next_btn.pressed.connect(func() -> void: next_match_requested.emit())
 	footer.add_child(_next_btn)
 
-	_back_btn = Button.new()
-	_back_btn.text = "Back to Campaign"
-	_back_btn.custom_minimum_size = Vector2(180, 44)
-	_back_btn.pressed.connect(func() -> void: back_requested.emit())
-	footer.add_child(_back_btn)
+## The Q / E tab strip: the two bracket names centred between the paging hints, WINNERS on the left
+## and LOSERS on the right. Clicking a name jumps straight to it.
+func _build_tab_header() -> Control:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 20)
+
+	row.add_child(_make_hint("◄ Q"))
+	for tab: int in [TAB_WINNERS, TAB_LOSERS]:
+		var btn: Button = Button.new()
+		btn.text = TAB_NAMES[tab]
+		btn.flat = true
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.add_theme_font_size_override("font_size", 26)
+		btn.add_theme_constant_override("outline_size", 3)
+		btn.add_theme_color_override("font_outline_color", Color.BLACK)
+		btn.pressed.connect(_on_tab_button_pressed.bind(tab))
+		_tab_buttons.append(btn)
+		row.add_child(btn)
+	row.add_child(_make_hint("E ►"))
+	return row
+
+## A fixed-width paging hint, so the two tab names stay centred whichever page is active.
+func _make_hint(text: String) -> Label:
+	var hint: Label = Label.new()
+	hint.text = text
+	hint.custom_minimum_size = Vector2(90, 0)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	hint.add_theme_font_size_override("font_size", 20)
+	hint.add_theme_color_override("font_color", COLOR_TAB_IDLE)
+	return hint
+
+# ---------------------------------------------------------------------------
+# Tab paging
+# ---------------------------------------------------------------------------
+
+## Q / E page the bracket. Escape is deliberately NOT handled here — the hosting controller owns it
+## (and the confirm dialog owns it while open), so this must not swallow it.
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or _tabs.is_empty():
+		return
+	if _exit_confirm != null and _exit_confirm.visible:
+		return
+	if event.is_action_pressed("cybergirl_tab_left"):
+		get_viewport().set_input_as_handled()
+		_change_tab(_wrap(_active_tab - 1), -1.0)
+	elif event.is_action_pressed("cybergirl_tab_right"):
+		get_viewport().set_input_as_handled()
+		_change_tab(_wrap(_active_tab + 1), 1.0)
+
+func _wrap(index: int) -> int:
+	return (index + TAB_NAMES.size()) % TAB_NAMES.size()
+
+func _on_tab_button_pressed(tab: int) -> void:
+	if tab == _active_tab:
+		return
+	_change_tab(tab, 1.0 if tab > _active_tab else -1.0)
+
+## Cross-slides from the current page to `target`. `dir` is the direction the incoming page travels
+## from (+1 = it enters from the right). Mirrors the paging on the Player Profile screen.
+func _change_tab(target: int, dir: float) -> void:
+	if _tab_sliding or target == _active_tab or _tabs.size() < 2:
+		return
+	var outgoing: Control = _tabs[_active_tab]["page"]
+	var incoming: Control = _tabs[target]["page"]
+	_active_tab = target
+	_tab_sliding = true
+	_refresh_tab_buttons()
+
+	incoming.size = _view_area.size
+	incoming.position = Vector2(dir * TAB_SLIDE_OFFSET, 0.0)
+	incoming.modulate.a = 0.0
+	incoming.visible = true
+
+	var tween: Tween = create_tween().set_parallel(true)
+	tween.tween_property(incoming, "position:x", 0.0, TAB_SLIDE_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(incoming, "modulate:a", 1.0, TAB_SLIDE_DURATION)
+	tween.tween_property(outgoing, "position:x", -dir * TAB_SLIDE_OFFSET, TAB_SLIDE_DURATION) \
+		.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(outgoing, "modulate:a", 0.0, TAB_SLIDE_DURATION)
+	tween.chain().tween_callback(func() -> void:
+		outgoing.visible = false
+		outgoing.position = Vector2.ZERO
+		outgoing.modulate.a = 1.0
+		_tab_sliding = false)
+
+## Snaps to a page with no animation — used when a rebuild auto-follows the player's bracket.
+func _set_tab_immediate(target: int) -> void:
+	if _tabs.size() < 2:
+		return
+	_active_tab = clampi(target, 0, _tabs.size() - 1)
+	for i: int in _tabs.size():
+		var page: Control = _tabs[i]["page"]
+		page.position = Vector2.ZERO
+		page.modulate.a = 1.0
+		page.visible = i == _active_tab
+	_tab_sliding = false
+	_refresh_tab_buttons()
+
+func _refresh_tab_buttons() -> void:
+	for i: int in _tab_buttons.size():
+		var color: Color = COLOR_PLAYER if i == _active_tab else COLOR_TAB_IDLE
+		_tab_buttons[i].add_theme_color_override("font_color", color)
+		_tab_buttons[i].add_theme_color_override("font_hover_color", color.lightened(0.2))
 
 # ---------------------------------------------------------------------------
 # Bracket layout + build
 # ---------------------------------------------------------------------------
 
 func _rebuild_bracket() -> void:
-	if _canvas == null or run == null:
+	if _tabs.is_empty() or run == null:
 		return
-	for child: Node in _canvas.get_children():
-		child.queue_free()
-	_compute_positions()
 
 	# Progressive reveal: a match's topological depth (rounds from the seeds) is compared against
 	# the depth of the player's next pending match. AI matches in earlier rounds show their result;
@@ -161,64 +377,181 @@ func _rebuild_bracket() -> void:
 	var next_id: StringName = next_match.get("id", &"")
 	var threshold: int = int(depths.get(next_id, REVEAL_ALL)) if not next_match.is_empty() else REVEAL_ALL
 
-	var max_x: float = 0.0
-	var max_y: float = 0.0
-	for m: Dictionary in run.get_matches():
-		var p: Vector2 = _pos.get(m["id"], Vector2.ZERO)
-		var mode: int = _match_reveal_mode(m, depths, threshold)
-		var node: Control = _make_match_node(m, m["id"] == next_id, mode)
-		node.position = p
-		node.size = Vector2(NODE_W, NODE_H)
-		_canvas.add_child(node)
-		max_x = maxf(max_x, p.x + NODE_W)
-		max_y = maxf(max_y, p.y + NODE_H)
+	for tab: int in _tabs.size():
+		_rebuild_tab(tab, depths, next_id, threshold)
 
-	_natural_size = Vector2(max_x + MARGIN_X, max_y + MARGIN_X)
-	_canvas.size = _natural_size
-	_canvas.lines = _build_lines()
-	_canvas.queue_redraw()
-	_fit_canvas_to_view()
+	# Open on the half the player is actually in. setup() is called on entry and after every match,
+	# so following the run here is what keeps the board pointed at the next thing that matters.
+	_set_tab_immediate(TAB_LOSERS if run.player_current_bracket() == "L" else TAB_WINNERS)
+	_on_view_area_resized()
 	_refresh_status()
 	_refresh_buttons()
 
-## Uniformly scales the bracket canvas to fit inside the view area and centres it, so the bracket
-## fills the available screen (growing the cards + text) instead of sitting at a fixed small size.
-func _fit_canvas_to_view() -> void:
-	if _canvas == null or _view_area == null:
+func _rebuild_tab(tab: int, depths: Dictionary, next_id: StringName, threshold: int) -> void:
+	var state: Dictionary = _tabs[tab]
+	var canvas: TournamentBracketCanvas = state["canvas"]
+	for child: Node in canvas.get_children():
+		child.queue_free()
+	# The label registries index nodes that are being freed right now — clear them with the canvas
+	# or _apply_label_scale would write into freed labels on the next fit.
+	var names: Array[Label] = state["names"]
+	var headers: Array[Label] = state["headers"]
+	names.clear()
+	headers.clear()
+
+	var pos: Dictionary = _compute_positions_for_tab(tab)
+	state["pos"] = pos
+
+	var max_x: float = 0.0
+	var max_y: float = 0.0
+	for m: Dictionary in _matches_for_tab(tab):
+		var p: Vector2 = pos.get(m["id"], Vector2.ZERO)
+		var mode: int = _match_reveal_mode(m, depths, threshold)
+		var node: Control = _make_match_node(m, m["id"] == next_id, mode, names, headers)
+		node.position = p
+		node.size = Vector2(NODE_W, NODE_H)
+		canvas.add_child(node)
+		max_x = maxf(max_x, p.x + NODE_W)
+		max_y = maxf(max_y, p.y + NODE_H)
+
+	state["natural"] = Vector2(max_x + MARGIN_X, max_y + MARGIN_X)
+	canvas.size = state["natural"]
+	canvas.lines = _build_lines_for_tab(tab, pos)
+	canvas.queue_redraw()
+
+## Every match drawn on a page: its own region, plus the Grand Final, which terminates BOTH trees
+## and so appears on both pages.
+func _matches_for_tab(tab: int) -> Array:
+	var want: String = _tab_bracket(tab)
+	var out: Array = []
+	for m: Dictionary in run.get_matches():
+		var b: String = String(m["bracket"])
+		if b == want or b == "GF":
+			out.append(m)
+	return out
+
+func _tab_bracket(tab: int) -> String:
+	return "L" if tab == TAB_LOSERS else "W"
+
+func _on_view_area_resized() -> void:
+	if _view_area == null:
 		return
-	if _natural_size.x <= 0.0 or _natural_size.y <= 0.0:
+	for i: int in _tabs.size():
+		var page: Control = _tabs[i]["page"]
+		page.size = _view_area.size
+		if not _tab_sliding:
+			page.position = Vector2.ZERO
+		_fit_tab(i)
+
+## Uniformly scales one page's canvas to fit inside the view area and centres it, so the bracket
+## fills the available screen (growing the cards + text) instead of sitting at a fixed small size.
+## Each page fits INDEPENDENTLY — the Winners and Losers trees have different natural sizes, so they
+## resolve to different scales and their labels are derived separately.
+func _fit_tab(tab: int) -> void:
+	var state: Dictionary = _tabs[tab]
+	var canvas: TournamentBracketCanvas = state["canvas"]
+	var natural: Vector2 = state["natural"]
+	if canvas == null or _view_area == null:
+		return
+	if natural.x <= 0.0 or natural.y <= 0.0:
 		return
 	var avail: Vector2 = _view_area.size
 	if avail.x <= 0.0 or avail.y <= 0.0:
 		return
-	var s: float = minf(avail.x / _natural_size.x, avail.y / _natural_size.y)
+	var s: float = minf(avail.x / natural.x, avail.y / natural.y)
 	s = clampf(s, 0.05, MAX_FIT_SCALE)
-	_canvas.scale = Vector2(s, s)
-	var scaled: Vector2 = _natural_size * s
-	_canvas.position = (avail - scaled) * 0.5
+	canvas.scale = Vector2(s, s)
+	canvas.position = (avail - natural * s) * 0.5
+	_apply_label_scale(state, s)
 
-## Forward pass over the run's topological match_order (each match only references earlier ids),
-## computing a top-left pixel position per match. Leaves (detected from their sources, so any
-## bracket size works) are stacked at fixed rows; every other match is centred on the vertical
-## midpoint of its same-region feeders, giving the classic narrowing bracket shape. Data-driven:
-## no hardcoded 8-bracket ids, so 16 / 32 render the same way.
-func _compute_positions() -> void:
-	_pos.clear()
-	# Push the Losers region below however many Winners-bracket leaf rows this bracket has.
-	var losers_top: float = WIN_TOP + WIN_STEP * float(maxi(_winners_leaf_count(), 1)) + REGION_GAP
-	for id: StringName in run.match_order:
-		var m: Dictionary = run.matches[id]
-		var x: float = MARGIN_X + float(m["col"]) * COL_DX
-		var y: float = 0.0
-		if _is_winners_leaf(m):
-			y = WIN_TOP + float(m["row"]) * WIN_STEP
-		elif _is_losers_leaf(m):
-			y = losers_top + float(m["row"]) * WIN_STEP
-		elif m["bracket"] == "GF":
-			y = _source_feeder_avg_y(m)
-		else:
-			y = _same_region_feeder_y(m)
-		_pos[id] = Vector2(x, y)
+## Restates every node label's font size in natural units so it lands at its target ON-SCREEN size
+## once the canvas scale is applied. Called on every fit, so the text holds its size across window
+## resizes and across bracket sizes alike.
+func _apply_label_scale(state: Dictionary, canvas_scale: float) -> void:
+	if canvas_scale <= 0.0:
+		return
+	var name_font: int = clampi(roundi(NAME_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, MAX_LABEL_FONT)
+	var header_font: int = clampi(roundi(HEADER_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, MAX_LABEL_FONT)
+	for label: Label in (state["names"] as Array[Label]):
+		if is_instance_valid(label):
+			label.add_theme_font_size_override("font_size", name_font)
+	for label: Label in (state["headers"] as Array[Label]):
+		if is_instance_valid(label):
+			label.add_theme_font_size_override("font_size", header_font)
+
+## Computes a top-left pixel position per match for ONE page, laying that page's region out as a
+## symmetric tree.
+##
+## Both axes are derived rather than stacked, which is what makes the bracket read as a bracket:
+##
+##   y — every column's nodes are spread EVENLY across the page's full height and centred on its
+##       axis, ordered by their `row` hint. A round with half as many matches therefore sits at
+##       exactly the midpoints of the round before it, giving the classic narrowing tree for free.
+##       This replaced positioning each node on the average of its feeders, which looked right for
+##       the Winners tree (whose feeders are always adjacent) but scrambled the Losers tree: L3
+##       draws from L2 and L4 from L1, so following the feeders SWAPPED the two nodes and printed
+##       row 1 above row 0.
+##
+##   x — the region's own column index, straight through. Splitting the two regions onto separate
+##       pages is what let this get simple: a page holds one region, so its columns are already
+##       contiguous from 0 and need no spreading to reach the Grand Final, which takes the column
+##       immediately after the region's last.
+##
+## Data-driven throughout: no hardcoded 8-bracket ids, so 16 / 32 render the same way.
+func _compute_positions_for_tab(tab: int) -> Dictionary:
+	var pos: Dictionary = {}
+	var bracket: String = _tab_bracket(tab)
+	var region_max: int = _region_max_col(bracket)
+	var leaves: int = _winners_leaf_count() if tab == TAB_WINNERS else _losers_leaf_count()
+	var height: float = WIN_STEP * float(maxi(leaves, 1))
+
+	# Column occupancy, so a column knows how many nodes it must share the page height between.
+	var slots: Dictionary = {}
+	for m: Dictionary in _matches_for_tab(tab):
+		if String(m["bracket"]) == "GF":
+			continue
+		var col: int = int(m["col"])
+		if not slots.has(col):
+			slots[col] = []
+		(slots[col] as Array).append(m["id"])
+	for col: int in slots:
+		(slots[col] as Array).sort_custom(func(a: StringName, b: StringName) -> bool:
+			return int(run.matches[a]["row"]) < int(run.matches[b]["row"]))
+
+	# The region first, so the Grand Final can then centre on whichever final feeds it on this page.
+	for m: Dictionary in _matches_for_tab(tab):
+		if String(m["bracket"]) == "GF":
+			continue
+		var column: Array = slots.get(int(m["col"]), [])
+		var count: int = maxi(column.size(), 1)
+		var index: int = maxi(column.find(m["id"]), 0)
+		var band: float = height / float(count)
+		var y: float = WIN_TOP + band * float(index) + (band - NODE_H) * 0.5
+		pos[m["id"]] = Vector2(MARGIN_X + float(m["col"]) * COL_DX, y)
+
+	for m: Dictionary in _matches_for_tab(tab):
+		if String(m["bracket"]) != "GF":
+			continue
+		pos[m["id"]] = Vector2(
+			MARGIN_X + float(region_max + 1) * COL_DX,
+			_feeder_avg_y(m, pos))
+
+	return pos
+
+## Highest column index used by one region.
+func _region_max_col(bracket: String) -> int:
+	var top: int = 0
+	for m: Dictionary in run.matches.values():
+		if String(m["bracket"]) == bracket:
+			top = maxi(top, int(m["col"]))
+	return top
+
+func _losers_leaf_count() -> int:
+	var n: int = 0
+	for m: Dictionary in run.matches.values():
+		if _is_losers_leaf(m):
+			n += 1
+	return n
 
 ## Topological depth (rounds from the seeds) per match: a leaf — both slots seeded — is depth 1;
 ## every other match is one past the deepest match it feeds from. Drives the progressive reveal.
@@ -279,37 +612,16 @@ func _winners_leaf_count() -> int:
 			n += 1
 	return n
 
-## Average y of every match this match's sources reference (any region) — used for the Grand
-## Final, which is fed by the Winners Final and the Losers Final.
-func _source_feeder_avg_y(m: Dictionary) -> float:
+## Average y of this match's feeders that are PRESENT ON THIS PAGE — used for the Grand Final, whose
+## two feeders (the Winners Final and the Losers Final) live on different pages, so on each page it
+## centres on the one that is actually drawn there.
+func _feeder_avg_y(m: Dictionary, pos: Dictionary) -> float:
 	var ys: Array = []
 	for src: Dictionary in [m["src_a"], m["src_b"]]:
 		var ref_id: StringName = src.get("match", &"")
-		if _pos.has(ref_id):
-			ys.append(_pos[ref_id].y)
+		if pos.has(ref_id):
+			ys.append((pos[ref_id] as Vector2).y)
 	return _avg(ys) if not ys.is_empty() else WIN_TOP
-
-## Average top-left y of the matches feeding `m` that sit in the same bracket region (so a
-## Winners node centres among Winners feeders and a Losers node among Losers feeders). Falls
-## back to all match feeders, then to the node's own row, if none qualify.
-func _same_region_feeder_y(m: Dictionary) -> float:
-	var ys: Array = []
-	var any: Array = []
-	for src: Dictionary in [m["src_a"], m["src_b"]]:
-		var t: String = String(src.get("type", ""))
-		if t != "winner" and t != "loser":
-			continue
-		var ref_id: StringName = src.get("match", &"")
-		if not _pos.has(ref_id):
-			continue
-		any.append(_pos[ref_id].y)
-		if run.matches[ref_id]["bracket"] == m["bracket"]:
-			ys.append(_pos[ref_id].y)
-	if not ys.is_empty():
-		return _avg(ys)
-	if not any.is_empty():
-		return _avg(any)
-	return WIN_TOP + float(m["row"]) * WIN_STEP
 
 func _avg(values: Array) -> float:
 	if values.is_empty():
@@ -319,31 +631,45 @@ func _avg(values: Array) -> float:
 		total += v
 	return total / float(values.size())
 
-## Builds the orthogonal connector polylines from each match's feeders into its two input slots.
-func _build_lines() -> Array:
+## The x of a slot's centre within a node — where a connector aims. Slot 0 is the left entrant,
+## slot 1 the right, with the "vs" divider between them.
+func _slot_center_x(slot: int) -> float:
+	return NODE_PAD + SLOT_W * 0.5 + float(slot) * (SLOT_W + VS_W)
+
+## Builds the orthogonal connector polylines from each match's feeders into its two entrant slots.
+## With the entrants side by side, a line enters over the TOP of the slot its winner will fill
+## rather than at the node's left edge — which is what keeps the two feeders visually distinct now
+## that they are no longer stacked at different heights.
+func _build_lines_for_tab(tab: int, pos: Dictionary) -> Array:
 	var out: Array = []
-	for id: StringName in run.match_order:
-		var m: Dictionary = run.matches[id]
-		var dest: Vector2 = _pos[id]
-		var color: Color = _bracket_color(m["bracket"])
-		_maybe_line(out, m["src_a"], dest, HEADER_H + SLOT_H * 0.5, color)
-		_maybe_line(out, m["src_b"], dest, HEADER_H + SLOT_H * 1.5, color)
+	for m: Dictionary in _matches_for_tab(tab):
+		var dest: Vector2 = pos.get(m["id"], Vector2.ZERO)
+		var color: Color = _bracket_color(String(m["bracket"]))
+		_maybe_line(out, m["src_a"], dest, _slot_center_x(0), pos, color)
+		_maybe_line(out, m["src_b"], dest, _slot_center_x(1), pos, color)
 	return out
 
-func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cy: float, color: Color) -> void:
+func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cx: float, pos: Dictionary,
+		color: Color) -> void:
 	var t: String = String(src.get("type", ""))
 	if t != "winner" and t != "loser":
 		return
 	var ref_id: StringName = src.get("match", &"")
-	if not _pos.has(ref_id):
+	# A feeder that isn't on this page (the Grand Final's other finalist) simply draws no line —
+	# this is the whole cross-page link check, and it falls out of the per-page position table.
+	if not pos.has(ref_id):
 		return
-	var from: Vector2 = _pos[ref_id] + Vector2(NODE_W, NODE_H * 0.5)
-	var to: Vector2 = dest + Vector2(0.0, slot_cy)
+	var from: Vector2 = (pos[ref_id] as Vector2) + Vector2(NODE_W, NODE_H * 0.5)
+	var to: Vector2 = dest + Vector2(slot_cx, 0.0)
+	var approach: float = to.y - LINE_APPROACH
 	var mid_x: float = (from.x + to.x) * 0.5
-	var points: PackedVector2Array = PackedVector2Array([
-		from, Vector2(mid_x, from.y), Vector2(mid_x, to.y), to,
-	])
-	out.append({"points": points, "color": color, "width": 2.0})
+	out.append({
+		"points": PackedVector2Array([
+			from, Vector2(mid_x, from.y), Vector2(mid_x, approach), Vector2(to.x, approach), to,
+		]),
+		"color": color,
+		"width": 2.0,
+	})
 
 func _bracket_color(bracket: String) -> Color:
 	match bracket:
@@ -358,14 +684,17 @@ func _bracket_color(bracket: String) -> Color:
 # Match node
 # ---------------------------------------------------------------------------
 
-func _make_match_node(m: Dictionary, is_next: bool, mode: int) -> Control:
+## One match: the round label across the top, then the two entrants SIDE BY SIDE under it,
+## separated by a "vs".
+func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Label],
+		headers: Array[Label]) -> Control:
 	var panel: PanelContainer = PanelContainer.new()
 	var sb: StyleBoxFlat = StyleBoxFlat.new()
 	sb.bg_color = Color("#1B2230")
 	sb.set_corner_radius_all(4)
 	sb.set_border_width_all(3 if is_next else 1)
-	sb.border_color = COLOR_PLAYER if is_next else _bracket_color(m["bracket"]).darkened(0.2)
-	sb.set_content_margin_all(4)
+	sb.border_color = COLOR_PLAYER if is_next else _bracket_color(String(m["bracket"])).darkened(0.2)
+	sb.set_content_margin_all(NODE_PAD)
 	panel.add_theme_stylebox_override("panel", sb)
 	panel.tooltip_text = String(m["round_label"])
 
@@ -375,41 +704,84 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int) -> Control:
 
 	var header: Label = Label.new()
 	header.text = String(m["round_label"])
+	header.custom_minimum_size = Vector2(0, HEADER_H)
+	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_theme_font_size_override("font_size", HEADER_FONT)
 	header.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
+	headers.append(header)
 	vbox.add_child(header)
 
-	vbox.add_child(_make_slot(m, int(m["a"]), mode))
-	vbox.add_child(_make_slot(m, int(m["b"]), mode))
+	var row: HBoxContainer = HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	vbox.add_child(row)
+
+	row.add_child(_make_slot(m, int(m["a"]), mode, names))
+
+	var vs: Label = Label.new()
+	vs.text = "vs"
+	vs.custom_minimum_size = Vector2(VS_W, 0)
+	vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	vs.add_theme_font_size_override("font_size", HEADER_FONT)
+	vs.add_theme_color_override("font_color", Color(0.5, 0.52, 0.6))
+	headers.append(vs)
+	row.add_child(vs)
+
+	row.add_child(_make_slot(m, int(m["b"]), mode, names))
 	return panel
 
-func _make_slot(m: Dictionary, entrant_idx: int, mode: int) -> Control:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.custom_minimum_size = Vector2(0, SLOT_H)
-	row.add_theme_constant_override("separation", 6)
+## One entrant: a large portrait with the deck name centred UNDERNEATH it. A settled winner gets a
+## green ✓ badged over the top-right of the portrait (there is no room for a marker column now that
+## the two entrants sit side by side, and on the picture is where it reads fastest anyway).
+func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label]) -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.custom_minimum_size = Vector2(SLOT_W, SLOT_H)
+	col.add_theme_constant_override("separation", 4)
+
+	# A plain Control host so the portrait can fill it while the ✓ badge floats on top of it.
+	var pic_wrap: Control = Control.new()
+	pic_wrap.custom_minimum_size = Vector2(SLOT_W, PROFILE_PX)
+	pic_wrap.clip_contents = true
+	col.add_child(pic_wrap)
 
 	var pic: TextureRect = TextureRect.new()
-	pic.custom_minimum_size = Vector2(PROFILE_PX, PROFILE_PX)
+	pic.set_anchors_preset(Control.PRESET_FULL_RECT)
 	pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	row.add_child(pic)
-
-	var name_label: Label = Label.new()
-	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.clip_text = true
-	name_label.add_theme_font_size_override("font_size", NAME_FONT)
-	row.add_child(name_label)
+	pic_wrap.add_child(pic)
 
 	var marker: Label = Label.new()
+	marker.anchor_left = 1.0
+	marker.anchor_right = 1.0
+	marker.offset_left = -52.0
+	marker.offset_right = -6.0
+	marker.offset_top = 6.0
+	marker.offset_bottom = 52.0
+	marker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	marker.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	marker.add_theme_font_size_override("font_size", NAME_FONT)
-	marker.custom_minimum_size = Vector2(16, 0)
-	row.add_child(marker)
+	marker.add_theme_constant_override("outline_size", 6)
+	marker.add_theme_color_override("font_outline_color", Color.BLACK)
+	names.append(marker)
+	pic_wrap.add_child(marker)
+
+	var name_label: Label = Label.new()
+	name_label.custom_minimum_size = Vector2(SLOT_W, NAME_H)
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_label.max_lines_visible = 2
+	name_label.clip_text = true
+	name_label.add_theme_font_size_override("font_size", NAME_FONT)
+	names.append(name_label)
+	col.add_child(name_label)
 
 	# A not-yet-revealed future round, or an unresolved slot, reads as TBD with no art.
 	if mode == REVEAL_HIDDEN or entrant_idx < 0 or entrant_idx >= run.entrants.size():
 		name_label.text = "TBD"
 		name_label.add_theme_color_override("font_color", COLOR_TBD)
-		return row
+		return col
 
 	var entrant: Dictionary = run.entrants[entrant_idx]
 	name_label.text = String(entrant.get("name", "Rival"))
@@ -436,7 +808,7 @@ func _make_slot(m: Dictionary, entrant_idx: int, mode: int) -> Control:
 	else:
 		name_label.add_theme_color_override("font_color", Color.WHITE)
 
-	return row
+	return col
 
 # ---------------------------------------------------------------------------
 # Status + buttons
@@ -481,4 +853,24 @@ func _refresh_buttons() -> void:
 	var finished: bool = run.is_player_finished()
 	_next_btn.disabled = finished or run.next_player_match().is_empty()
 	_next_btn.visible = not finished
-	_back_btn.text = "Done" if finished else "Back to Campaign"
+	_back_btn.text = "Done" if finished else "Exit to Campaign"
+
+## Leaving mid-run abandons the tournament, so it is gated behind a confirmation — the bracket is
+## several matches of progress and the button sits in a corner that is easy to hit by accident.
+## Once the run is finished the button is just "Done" and closes straight out: there is nothing
+## left to lose at that point, and a prompt would only be in the way.
+func _on_back_pressed() -> void:
+	if run != null and run.is_player_finished():
+		back_requested.emit()
+		return
+	if _exit_confirm == null:
+		_exit_confirm = StyledConfirmDialog.new()
+		_exit_confirm.setup(
+			"Leave Tournament",
+			"Are you sure you want to exit to the Campaign?\nYour tournament run will be abandoned and its progress lost.",
+			"Exit", "Keep Playing")
+		# Stay interactive even if a parent layer pauses the scene tree.
+		_exit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
+		_exit_confirm.confirmed.connect(func() -> void: back_requested.emit())
+		add_child(_exit_confirm)
+	_exit_confirm.popup()

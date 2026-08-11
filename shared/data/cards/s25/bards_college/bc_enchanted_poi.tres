@@ -12,9 +12,11 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "ShieldEnchantedPoi"
-description = "+1 SHD, +1 DMG"
+description = "+1 SHD, +1 DMG, 50% chance to stun"
+keyword = &"STUN"
 damage_modifier = 1
 shield_modifier = 1
+stun_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

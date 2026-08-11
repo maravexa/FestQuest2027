@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.4.0-Alpha"
+const BUILD_VERSION: String = "0.4.1-Alpha"
 
 # ---------------------------------------------------------------------------
 # Domain file imports
@@ -141,6 +141,7 @@ const DECKOUT_DAMAGE            = _TCG.DECKOUT_DAMAGE
 const SPAWN_COST_ICON           = _TCG.SPAWN_COST_ICON
 const SPAWN_COST_MINION_ODD     = _TCG.SPAWN_COST_MINION_ODD
 const SPAWN_COST_MINION_COMMON  = _TCG.SPAWN_COST_MINION_COMMON
+const EXOTIC_ICON_UNLOCK_COST   = _TCG.EXOTIC_ICON_UNLOCK_COST
 const POTION_DURATION_TURNS     = _TCG.POTION_DURATION_TURNS
 const SUMMON_SICKNESS           = _TCG.SUMMON_SICKNESS
 const DECK_RULES                = _TCG.DECK_RULES

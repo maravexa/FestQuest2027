@@ -319,19 +319,33 @@ total width recomputes from which are visible. The card column itself is sized t
   Everything modifying the creature that is *not* gear and *not* an element stack: AURA bonuses and
   aura-granted keywords (from `AuraCalculator`), temporary BUFFs from SPECIAL cards (named by the
   card that applied them — see `apply_buff`'s `source_name`), dodge and damage-resist buffs,
-  permanent kill-trigger BONUSes (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen). Each row
-  that has a turn limit shows a centered `TurnCounterBadge` with the rounds remaining; buff counters
-  are stored doubled internally and converted back to card-facing turns for display. Capped at 8
+  permanent kill-trigger BONUSes (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen).
+
+  Each row is a **bulleted list item**:
+
+  ```
+  [3]  Bloodlust (Self)          BONUS
+       +2 DMG
+  ```
+
+  The duration is the row's list **marker** — a square `TurnCounterBadge.build_bullet()` pinned to
+  the row's left, carrying the number alone (an effect with no time limit shows `∞` rather than
+  hiding, since "this one is permanent" is information). Buff counters are stored doubled internally
+  and converted back to card-facing turns for display. The **granting ability or card is the
+  headline**, with the relation in small parentheses beside it and the classification as a small
+  tinted tag at the right. Capped at 8
   rows (`MAX_AURA_ROWS`) with a "+N more" line — the column cannot scroll. Needs a live
   `board_state` to derive auras, so it stays hidden in the deck builder and card browser.
 
 ### Effect source attribution
 
-Every Active Effects row ends with a dimmed `(Source : Kind)` line naming what granted it — a wolf
-that grew on kills reads `(Bloodlust : Self)`, a shielded ally reads `(Shield Wall : Special)`.
+Every Active Effects row is **headed** by what granted it, with the relation beside it — a wolf that
+grew on kills reads **Bloodlust** `(Self)`, a shielded ally reads **Shield Wall** `(Special)`. The
+name leads because it is the part a player recognises; it used to be the small parenthetical while a
+generic classification ("Kill bonus") took the headline, which had it backwards.
 
 `EffectSource` (`icons_tcg/scripts/effects/effect_source.gd`) owns the vocabulary: the kind constants
-(`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `"(Name : Kind)"` formatter, the
+(`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `format_kind()` `"(Kind)"` formatter, the
 `keyword_label()` prettifier (`&"PACK_LEADER"` → "Pack Leader"), `relation()` (where an applier sits
 relative to the receiver) and `describe_keyword_source()` (which of a creature's own abilities, gear
 cards, or friendly auras actually carries a keyword). It is a one-way dependency: `EffectSource`
@@ -368,7 +382,7 @@ creature editor) keep working.
   any slot is filled *or* the creature carries element stacks. The POTION slot additionally shows a
   centered `TurnCounterBadge` counting down the rounds until the potion expires (see "Potions" below).
 
-Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → CLASS cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
+Card layout: Stats → sub-labels → Full Art → Card Name row (name centered; a name-line badge docked at the far right, on the same light-grey background as the ATK/DEF attack-type icons — heart glyph for Living, skull glyph for Undead; GEAR shows a subclass glyph instead (Weapon → sword, Amulet → necklace, Shield/Armor → shield, Potion → bottle) and a SPECIAL with the `Scroll` subclass shows a scroll glyph; hidden for Mech and any unmapped subclass; resolved by `Constants.get_card_detail_badge_icon`) → ATK cell (left) + DEF cell (right) with element-colored darkened backgrounds → PASSIVE cell (full width, muted guild bg, vibrant guild border) → Flavor text (italic, dimmed, in quotes) → footer row: guild name (left, guild accent) · Type label (centered, rarity-colored) · subclass (right, off-white). Three equal-width columns keep the type centered; each `clip_text`s so a long flank never shoves it off-axis.
 
 ## Attack Arrows
 
@@ -688,7 +702,7 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 - RALLY: front-row minions +1 damage
 - COMPANION: specific pairs +2 damage
 - FORMATION: +1 shield per adjacent creature (max +2)
-- **TENURE** (Crescent Academy Professors' class ability): a stance-aware, field-wide broadcast. A
+- **TENURE** (Crescent Academy Professors' passive ability): a stance-aware, field-wide broadcast. A
   tenured Professor projects its **active-stance ability's** stat modifiers (`damage`/`shield`/`speed`)
   AND that ability's keyword onto **every** friendly creature — attack modifiers while the Prof is in
   ATTACK stance, shield while in DEFENSE. The **stat** half doubles once the Prof has held the board
@@ -706,7 +720,7 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 
 The S26 **Crescent Academy** engine pairs **Professors** (Icons, the TENURE broadcasters — see Aura
 System) with **Scholars** (Minions, the amplifiers). Each Scholar's three slots:
-- **Class ability `Research` (`RESEARCH`)** — a passive that boosts friendly Professors' TENURE aura
+- **Passive ability `Research` (`RESEARCH`)** — a passive that boosts friendly Professors' TENURE aura
   stats by **+25%** each. Computed in `AuraCalculator._research_multiplier` and applied multiplicatively
   in the TENURE branch of `get_aura_bonuses` (stacks with the Professor's own 10-turn ×2).
 - **Defense ability `Study` (`STUDY`)** — while the Scholar holds **DEFENSE** stance (studying), it
@@ -741,7 +755,7 @@ REGENERATE) ride the keyword-grant channel. HEAL's "health" attribute is deliver
 because the aura has no max-HP channel.
 
 **Headmistress Mara** is the capstone. Her three slots:
-- **Class ability `Magnum Opus` (`MAGNUM_OPUS`)** — like RESEARCH it feeds `_research_multiplier`, but
+- **Passive ability `Magnum Opus` (`MAGNUM_OPUS`)** — like RESEARCH it feeds `_research_multiplier`, but
   by **+10% per turn** she has held the board (`turns_on_board`, stacking — turn 10 ≈ +100%). It also
   marks her as a keyword **broadcaster** (same `get_aura_keywords` path as TENURE): her active-stance
   ability keyword is granted to all friendly creatures.
@@ -793,9 +807,9 @@ attack/defense ability re-activates it (the interception keys on `get_active_abi
 S25's rank-and-file used to be filed under guild-shaped subclasses ("Legion", "Merc", "Skeleton") that
 said which guild a card belonged to — something `faction` already carries — rather than what it *does*.
 Five subclasses now group the S25 cards by their shared bonus instead, following the
-one-subclass-one-class-ability rule: every member carries the same class ability.
+one-subclass-one-passive-ability rule: every member carries the same passive ability.
 
-| Subclass | Class ability | Members | Moved from |
+| Subclass | Passive ability | Members | Moved from |
 |---|---|---|---|
 | **Soldier** | "Formation" (`FORMATION`) — +1 DEF per adjacent friendly | Recruit, Royal Guard, Skeleton Warrior | Legion, Legion, Skeleton |
 | **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
@@ -803,7 +817,7 @@ one-subclass-one-class-ability rule: every member carries the same class ability
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
 | **Beast Tamer** | "Beast Whisperer" (`BEAST_WHISPERER`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
 
-Three cards changed ability as part of the move, since a subclass carries one class ability:
+Three cards changed ability as part of the move, since a subclass carries one passive ability:
 
 - **Skeleton Warrior** — "Boney" (`DODGE` 10%) → "Formation" (`FORMATION`).
 - **Giant Skeleton** — "Boney" (`DODGE` 10%) → "Bonehunter" (`BONEHUNTER`), matching Squatch exactly.
@@ -817,7 +831,7 @@ were already the same card in two coats of paint — identical 6/2/2 chassis, id
 "Trained Stance" / "Beast Whisperer" abilities — so the subclass merely names what they already shared;
 neither card's abilities changed. The "Skeleton" subclass is now empty — the skeletons keep their
 identity in their card names. Leftover **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
-(Huntress, Sellsword) still carry mixed class abilities and are the next audit's problem.
+(Huntress, Sellsword) still carry mixed passive abilities and are the next audit's problem.
 
 `DUELIST` is the only new keyword here: appended to `KEYWORD_REGISTRY` (order matters — the editor
 dropdowns are index-parallel over the derived arrays) and implemented in
@@ -864,7 +878,7 @@ buyable in the shop like any other Rare.
 
 **The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
 `damage_modifier = 5` for the new `BODYWEIGHT` keyword, and both cards dropped to **5 HP** (from 6).
-The result: a fresh Slider slides for exactly **5**, and every upkeep its "Aura Farm" class ability
+The result: a fresh Slider slides for exactly **5**, and every upkeep its "Aura Farm" passive ability
 (`AURA_FARM`, +1 max HP per turn, healing the new point too) adds **+1 to the swing** — the class
 ability is now the damage engine, not just a survivability perk. Chip damage cuts the swing straight
 back down, and the bigger hits feed bigger overkill into the `MOMENTUM` chain they already carry.
@@ -893,25 +907,25 @@ still on the card's top-level `keywords` array and on the "Cannonball" defense a
 Bloodhound, copied verbatim: +2 SANGUINE, `LIFESTEAL`, 50% sanguine proc. It replaces Crispy's
 "Bloodrage" and the Wolf's "Frenzy", both of which were `speed_modifier = 1` attacks, so **both cards
 lose their second combat turn** in exchange for the damage, the drain and the bleed. Their `BLOODLUST`
-class ability (+1 DMG per kill, permanent) is untouched and now stacks on a bite that heals them for
+passive ability (+1 DMG per kill, permanent) is untouched and now stacks on a bite that heals them for
 every hit that lands.
 
 ### Two S25 card-data gaps (fixed)
 
 Both were authoring gaps in the `.tres` files, not UI bugs:
 
-- **The three Novice Mages had no `class_ability` at all** — their "Mage Robes" (50% magic `RESIST`)
-  lived on the *defense* ability, so `CardDetailCreaturePanel._style_class_ability_cell` hid the CLASS
+- **The three Novice Mages had no `passive_ability` at all** — their "Mage Robes" (50% magic `RESIST`)
+  lived on the *defense* ability, so `CardDetailCreaturePanel._style_passive_ability_cell` hid the PASSIVE
   row entirely (it hides a null ability rather than drawing an empty box, which is the right call).
   They were the **only** creature cards in the whole S25+S26 catalogue missing one. "Mage Robes" moved
-  to the class ability — where an always-on robe belongs, and matching the Elementals' "Elemental
+  to the passive ability — where an always-on robe belongs, and matching the Elementals' "Elemental
   Attunement" precedent — leaving the defense ability as "Novice Ward" (+2 SHD). Combat is unchanged:
   `DamagePipeline` finds RESIST through `find_ability_with_keyword`, which searches attack, defense and
-  class abilities alike. The resist is now authored as `keyword_value = 50` rather than the deprecated
+  passive abilities alike. The resist is now authored as `keyword_value = 50` rather than the deprecated
   `resist_percent` float.
-- **The Assassin's "Poison Blades" class ability had an empty `description`**, so its CLASS row rendered
+- **The Assassin's "Poison Blades" passive ability had an empty `description`**, so its PASSIVE row rendered
   with no text. Filled in from its sibling Shadow Assassin: "Attacks add 1 poison token". A sweep of
-  every card confirms no other class ability carries a keyword with a blank description.
+  every card confirms no other passive ability carries a keyword with a blank description.
 
 ## S25 Campaign deck archetypes
 
@@ -1060,7 +1074,7 @@ Two consequences of that substitution worth knowing:
 
 **Dual affiliation is modelled with COMPANION.** The bible cross-links two characters who hold a chair
 in one guild and a berth in another; each gets its own card in its own guild, and the pair is wired
-together with the data-driven `COMPANION` keyword (class ability + `companion_partner_ids`) so playing
+together with the data-driven `COMPANION` keyword (passive ability + `companion_partner_ids`) so playing
 both gives each +2 DMG:
 
 - `s26_ca_prof_katie` ↔ `s26_sh_scrap_capt_katie` (Poison chair ↔ salvage science vessel)
@@ -1076,7 +1090,7 @@ not his.
 Rachel* as the Redfang guild head, but she was already in the game twice: as the S26 Armada Exotic Icon
 and as the S25 `il_empress_rachel`. Rather than mint a third Rachel, the S26 card was renamed in place
 to match the bible: `s26_cra_warlord_rachel` → **`s26_ra_blood_empress_rachel`**, "Warlady Rachel" →
-"Blood Empress Rachel", `subclass` "Warlord" → "Blood Empress", her class ability "Warlord's Banner" →
+"Blood Empress Rachel", `subclass` "Warlord" → "Blood Empress", her passive ability "Warlord's Banner" →
 "Blood Empress's Banner", her three art files (base + `beach` + `halloween` variants) renamed to match
 the id, and the Armada's Exotic + Tournament bounty decks repointed (their `deck_name` "Warlord's
 Wrath" → "Blood Empress's Wrath"). Stats, keywords and abilities are untouched. **The S25
@@ -1089,17 +1103,17 @@ name — it is the Armada's battle standard, a distinct GEAR card, not Rachel's 
 ### Painted Sirens subclasses (Tidecaller / Painter / Colorshifter / Venomsinger / Stinger)
 
 The Cove's Icons are grouped by **what they do to the water**, and — per the "one subclass = one class
-ability" rule from the subclass audit — every Icon in a subclass carries the *same* class ability. Only
+ability" rule from the subclass audit — every Icon in a subclass carries the *same* passive ability. Only
 the ATTACK ability (its element and its name) distinguishes one character from another:
 
-| Subclass | Class ability | Keywords | Chassis (RARE) |
+| Subclass | Passive ability | Keywords | Chassis (RARE) |
 |---|---|---|---|
 | Tidecaller | "Haste" (HASTE) + shared "Salt Scale" DEF (RESIST 50% MAGIC) | HASTE, RESIST | 2/2/1/2 |
 | Painter | flavor-only (each Painter's own role in the studio) + "+1 Shield to self" DEF | — | 3/3/1/3 or 6/2/2/2 |
 | Stinger | "Sting" (ELEMENTAL_PARRY, POISON) + "Bell Fold" DEF (+1 Shield) | ELEMENTAL_PARRY | 5/2/2/2 |
 
 **Stinger** is the newest subclass — the Cove's bell-sirens, a contact strain that punishes whoever
-closes on them. Their class ability puts `ELEMENTAL_PARRY` (element POISON) on every Stinger, so a
+closes on them. Their passive ability puts `ELEMENTAL_PARRY` (element POISON) on every Stinger, so a
 melee attacker takes 1 POISON damage plus a poison pip on the way in (`TCGMatchManager` step 14). It
 sits on the **class** ability rather than the defense ability deliberately: `has_keyword()` and
 `find_ability_with_keyword()` are both stance-independent, so the sting is live in ATTACK stance too.
@@ -1125,18 +1139,18 @@ yet.
 
 **Ram moved Tidecaller → Painter.** `s26_ps_tidecaller_ram` was renamed to **`s26_ps_painter_ram`**
 ("Tidecaller Ram" → "Painter Ram") and re-kitted into the Painter chassis, because a subclass move is
-necessarily a class-ability move: he traded HASTE/RESIST and his STORM call for the Painter's MAGIC
+necessarily a passive-ability move: he traded HASTE/RESIST and his STORM call for the Painter's MAGIC
 brush and shield coat. Nothing outside the card file referenced the old id, so no deck needed
 repointing — but as with Rachel, an existing save's copy of the old id no longer resolves.
 
 ### Black Banner subclasses (Pirate / Surgeon)
 
-Black Banner's rank-and-file Icons were all one subclass, **Pirate**, sharing the class ability "Loot"
+Black Banner's rank-and-file Icons were all one subclass, **Pirate**, sharing the passive ability "Loot"
 (`RECYCLE` — spend a turn to pull a GEAR card from either graveyard back to hand). The crew that boards
 ships picks the wrecks over afterwards. (The guild's other subclasses — Cutpurse, Merc, Witch, Beast —
 are unaffected by everything below.)
 
-| Subclass | Class ability | Members |
+| Subclass | Passive ability | Members |
 |---|---|---|
 | Pirate | "Loot" (RECYCLE) | Chris, Kim, Mikey, Ram, Sophia, Contraband Runner, Deep Diver, Shadow Broker, Trader Teegan |
 | Surgeon | "Ship's Surgeon" (REGENERATE) | Dr Misha |
@@ -1145,8 +1159,8 @@ are unaffected by everything below.)
 the S25 `mg_heal_mage_misha`: the same "Grand Healing" SPELL attack at `element` HEAL and the same
 "Barrier" defense (+2 Shield, `RESIST` 50% vs magic). Two deliberate differences from the Mages Guild
 card: the RESIST amount is authored as `keyword_value = 50` (the canonical 0-100 field) rather than the
-deprecated `resist_percent` float, and her class ability is a new one-member subclass, **Surgeon** —
-"Ship's Surgeon" (`REGENERATE`) — instead of MAGIC_CIRCLE, so the one-subclass-one-class-ability rule
+deprecated `resist_percent` float, and her passive ability is a new one-member subclass, **Surgeon** —
+"Ship's Surgeon" (`REGENERATE`) — instead of MAGIC_CIRCLE, so the one-subclass-one-passive-ability rule
 holds without touching any existing Banner subclass. Being a HEAL-element attacker she never auto-swings
 at the face, heals Living allies for 2, and burns Undead for 150% (the `HealEffMatrix` path, not a
 per-card rule).
@@ -1154,7 +1168,7 @@ per-card rule).
 **The Rum Runners moved Black Banner → Gilded Galley.** The three smugglers left the Banner wholesale:
 `s26_bb_rum_runner_neal` / `_matt` / `_ram` → **`s26_gg_rum_runner_neal` / `_matt` / `_ram`**, with
 `faction` `BLACK_BANNER` → `GILDED_GALLEY` and the files relocated to
-`shared/data/cards/s26/gilded_galley/`. **Rum Runner** stays one subclass with one class ability —
+`shared/data/cards/s26/gilded_galley/`. **Rum Runner** stays one subclass with one passive ability —
 "Running the Blockade" (`HASTE`, attack the turn they spawn) — it just hangs off the Galley now: the
 crew that hauls contraband under fire is the same crew that runs drinks out of the galley. Card names,
 stats, keywords, ATTACK/DEFENSE abilities and models are untouched; only Matt's and Ram's flavor changed
@@ -1181,15 +1195,15 @@ subclass a head now that it berths in the Galley. Stats, keywords and all three 
 
 She keeps `subclass` "Barkeep" rather than moving to "Rum Runner", deliberately. A captaincy in this
 guild is a rank in the card *name*, not a subclass — exactly like `s26_gg_chef_capt_christian` /
-`_evan` / `_liz`, who are all still Chefs. Moving her would be a class-ability move under the
-one-subclass-one-class-ability rule, and it would cost her "Round on the House" (`REGENERATE`) for the
+`_evan` / `_liz`, who are all still Chefs. Moving her would be a passive-ability move under the
+one-subclass-one-passive-ability rule, and it would cost her "Round on the House" (`REGENERATE`) for the
 Rum Runners' "Running the Blockade" (`HASTE`) — a real nerf to a card the rename was only meant to
 retitle. Nothing outside her card file referenced the old id.
 
 ### Danny D. Orito (Motley Flotilla)
 
 `s26_mf_danny_dorito` → **`s26_mf_danny_d_orito`**, "Danny Dorito" → **"Danny D. Orito"**, plus a full
-re-kit of both stance abilities (his class ability "Never Bombs" and his 7/2/3/1 Bard chassis are
+re-kit of both stance abilities (his passive ability "Never Bombs" and his 7/2/3/1 Bard chassis are
 unchanged):
 
 - **ATTACK is now "Cheese Snack"** — a heal. `element` HEAL with `damage_modifier` 2, so it restores 2
@@ -1303,6 +1317,26 @@ display strings. As part of this, three previously-silent stat mutations now emi
 `bloodlust_triggered`, `bonehunter_triggered`, and `gear_looted` (LOOT gear theft) — so a creature's
 numbers never change without an observable event.
 
+## Match Audio
+
+A third presenter rides the same signal set as the combat log and `BattleResultsPresenter`:
+`BattleAudioPresenter` (`icons_tcg/scripts/battle/battle_audio_presenter.gd`), built in
+`CardBattleController._ready` and connected in `_connect_signals`. It turns engine signals into
+sound and nothing else — no state, no gameplay decisions; deleting it silences the match and changes
+nothing.
+
+Attack sounds are keyed by **element**, resolved with `attacker.get_active_element()` — the same call
+`TCGMatchManager._resolve_attack` uses — so the sound always matches the element actually rolled,
+gear and stance included. All ten `Constants.ElementType` values have their own sound.
+
+Deliberate silences: a **dodge** and an **immune** hit make no sound (the results presenter already
+pops a "DODGE" label, and an attack that connected with nothing must not sound like one that did).
+Battle music starts on `match_started` and is handed back to the menu loop by
+`CardBattleController._exit_tree()`, which also covers the exits that never produce a match result.
+
+Full signal-to-sound table, the shield-break derivation, and the reason `shield_reset` is *not* a
+shield break: **`docs/AUDIO.md`**.
+
 ## Card Art Variants (themes)
 
 Each card's art can have optional alternate **variant** images grouped by a **theme**. The implicit
@@ -1357,7 +1391,26 @@ is not just a folder nobody opens.
   `CardDatabase`'s convention-based lookup (`get_card_texture` → `assets/card_art/<season>/<id>.png`)
   can never resolve a concept image as a card's art. Within it, art is **split by season into
   subfolders mirroring the card-art naming**: `assets/concept_art/s25/`, `assets/concept_art/s26/`.
-  Sub-folders *below* a season folder are allowed purely for grouping; the scan recurses through them.
+  Sub-folders *below* a season folder group the art into **titled sections**; the scan recurses.
+- **Sections.** A image's group is the sub-folder it sits in directly under its season folder
+  (`ConceptArtLibrary.group_for`), and the gallery renders one titled section per group — heading in
+  gold over a rule, then that group's tile grid. Season 25's 99 images are filed **by guild**
+  (`s25/imperial_legion/`, `s25/mages_guild/`, …), mirroring `shared/data/cards/s25/`, so the tab
+  reads "Bards College / Gourmet Guild / Imperial Legion / …" down one scroll. Nothing registers a
+  group: it is whatever folders exist, and `group_display_name` leans on Godot's `capitalize()` to
+  turn `imperial_legion` into "Imperial Legion", so no table can drift from the folders. Art loose in
+  the season folder has no group and gets an unheaded grid ahead of the sections (Season 26's single
+  image renders exactly as it did).
+  - Every section shares one column count (`_apply_columns` walks `_grids`), so tiles line up down
+    the whole page instead of re-flowing per section. `_entries` stays one flat list in display
+    order, so the full-screen viewer's next/prev still walks the whole season across section bounds.
+- **Imported at 768 px wide, lossy.** The Season 25 originals are print-resolution card designs
+  (1500×2100, ~3 MB each — 291 MB for the set). The gallery shows 280 px thumbnails and a viewer
+  needing ~740 px at 1440p, so the originals carry detail nothing can display; downscaling to 768
+  costs ~82 MB of PNG instead. Those PNGs then import at `compress/mode=1, lossy_quality=0.9`
+  (see CLAUDE.md → Card Art Convention), which is what the build actually carries: **12 MB** for all
+  99 images, at ~39.5 dB PSNR against the source. Originals stay in `shared/migrate/assets/`, which
+  every export preset's `exclude_filter` drops so it never ships.
 - **Season is a folder, not a field.** Concept art has no card, so there is no `CardDefinition.season`
   to filter on and nothing for `Constants.Season` to key off — the directory *is* the season. Registered
   seasons are `ConceptArtLibrary.SEASON_FOLDERS` (`s25`, `s26`) with labels in `SEASON_DISPLAY_NAMES`.
@@ -1429,6 +1482,49 @@ is not just a folder nobody opens.
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.
 
+**GROUP toggle.** A lone toggle in the filter bar that is
+not a filter — it changes how many tiles each card gets, not which cards pass. On (default) the grid
+shows one tile per unique card. Off, a card the player owns N copies of takes N adjacent tiles, so
+heavily-stacked cards read at a glance. The extra tiles are built lazily through the same
+`_make_card_tile()` the pool uses (so a copy hovers, clicks and previews identically) and cached in
+`_duplicate_tiles` — instantiating the catalogue is the expensive part of this screen, so toggling
+twice reuses what it made. Two invariants to keep:
+
+- `_visible_entries` stays **one entry per unique card** even when ungrouped, so arrow-key
+  navigation and the selection cursor step card by card rather than through four copies of one.
+- The cache holds nodes owned by the grid: it is cleared alongside `_card_pool` in **both** reset
+  paths (`_on_mods_reloaded`, `set_card_source`), and re-sized with the pool via
+  `_apply_card_size_to_tiles()`. Miss either and you read freed nodes or render stale sizes.
+
+The count label reports TILES (what is on screen); the `grid_refreshed` signal keeps reporting
+unique cards, which is what its consumer (the inventory header) means by "how many cards match".
+
+**The two lone toggles share one row.** GROUP and UNLOCKED are neither of them a filter *group* —
+no title line, no "All" — so they sit side by side in a single `HBoxContainer` rather than taking a
+titled section each; two stacked rows of chrome for two booleans is a poor trade in a column this
+narrow. They wear the **filter-button** shape (`_add_filter_button`, same as Icon / Minion / Common /
+HP) rather than the section-title style, because that is what they behave like: something you press
+that lights up, where a title's press means "clear this group". Their lit/dim states come from
+`_set_filter_button_active`, extracted from `_highlight_active_filter` so a lone toggle outside a
+grid wears exactly the same two looks.
+
+**Navigation: the top bar owns it, the bottom bar is dev-only.** The deck builder's own `ProfileBar`
+sets BOTH `shop_button_action` and `deck_button_action`, so SHOP and DECK stay live on every tab and
+switch to the Shop / Deck Builder tab **in place** — never stacking a second copy of this screen (and
+re-loading the catalogue) over the top. A valid action also un-suppresses DECK on a bar whose
+`shop_navigation_enabled` is false, since the action is no longer a dead end there.
+
+That made the bottom `EditorNavBar`'s own SHOP and DECK BUILDER buttons redundant — two bars offering
+the same pair of destinations — so they were removed. `View.SHOP` / `View.DECK_BUILDER` remain in the
+enum as the vocabulary hosts use for those destinations; they simply have no buttons. What is left on
+that bar is **DECK EDITOR / CARD EDITOR, painted orange** (`DEV_BUTTON_COLOR`) so a developer tool
+never reads as ordinary navigation, plus the untouched red BACK. With DevTools off, the bar is BACK
+alone.
+
+The Card Editor is a separate scene, so it would have been stranded by that removal — its ProfileBar
+therefore routes SHOP / DECK through `nav_requested`, the same path the bottom buttons used, which
+the host ProfileBar turns back into `open_editor`.
+
 The deck builder + shop (`DeckBuilderController`) lays out three columns, with the filter bar on the far left. Deck Builder tab: filter bar (20%) | inventory (40%) | current deck (40%). Shop tab: filter bar (20%) | catalogue (50%) | Buy/Sell panel (30%). The filter bar is reparented out of the inventory browser into the left-hand column and switched to a vertical stack (`set_filter_bar_vertical`); its rows are `FlowContainer`s that wrap their buttons to the column width (horizontal scrolling is disabled, vertical only) so nothing is clipped or spills off the right edge. The inventory, deck, and shop catalogue grids all size cards to fit 4 across their panel via `CardBrowserController.set_target_columns(4)`, recomputed on resize. `set_target_columns` is honoured even when called before the grid enters the tree (the deck grid sets it at construction) — the resize hook is wired in `_build_ui`.
 
 Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
@@ -1445,25 +1541,91 @@ Dropdown selection is preserved **by name, not index** (`_on_active_deck_changed
 
 The **Deck Editor** tab (dev tool, `.tres` files) already worked this way — `_load_editor_deck_from_path` has always filled `_editor_deck_name_edit` — and is unchanged.
 
-### Shop unlocks — a season gate, then two independent routes
+### Shop unlocks — a season gate, then three independent routes
 
-`DeckBuilderController._is_card_unlocked` gates both the Shop grid (as the browser's visibility
-predicate, so locked cards never appear) and the Buy button.
+Two separate questions, deliberately not the same predicate:
+
+| Question | Predicate | Effect |
+|---|---|---|
+| Is the card **listed**? | `_is_card_visible_in_shop` | season gate only |
+| Can it be **bought**? | `_is_card_unlocked` | greys the tile and disables Buy when false |
 
 **0. The season.** A card whose season the profile has not unlocked is not in the shop at all —
-`StatsMgr.is_season_unlocked(card.season)` is checked *before* everything below, so even an owned copy
-of a locked season's card can't be traded. See "Season unlocks" below.
+checked *before* everything below, so even an owned copy of a locked season's card can't be traded.
+This is the ONE absolute gate: an unreached season is meant to be invisible, filter bar included.
+See "Season unlocks" below.
 
-Past that gate, a card is unlocked when **either** holds:
+Past that gate, a card is purchasable when **any** of these holds:
 
 1. **Ownership** — the player holds at least one copy (`CardCollectionMgr.has_card`), whatever its
    rarity. This covers every acquisition route outside the bounty track: the post-victory slot machine,
    tournament rewards, datashards, a starter deck.
 2. **The bounty track** — `StatsMgr.is_tier_unlocked` for the card's rarity tier unlocks *every* card of
    that rarity (Common from the start, then Odd / Rare / Exotic as the campaign progresses).
+3. **A bought unlock** — `StatsMgr.is_card_unlock_purchased`, paid at
+   `Constants.EXOTIC_ICON_UNLOCK_COST` (2000 doubloons) for one specific card.
 
-Exotic Icons sit outside route 2 by design — the bounty track never unlocks them wholesale, so owning
-one is the only way it reaches the shop.
+Exotic Icons sit outside route 2 by design — the bounty track never unlocks them wholesale.
+
+**Route 3 exists because route 1 was the only way in.** Before it, an Exotic Icon had to be *won*
+off the slot machine to become purchasable, so a player with the doubloons and no luck had no path
+at all. Paying the unlock buys the RIGHT to buy that card at its normal (~777) price — it grants no
+copy, which is why the price sits far above the card itself: winning one is still the cheap route.
+`_can_purchase_unlock` additionally requires the **Exotic bounty tier** to be cleared: the unlock is
+a shortcut past bad luck, not past the campaign.
+
+**In the UI.** Locked cards are now LISTED rather than hidden — greyed with a `LOCKED` banner
+(`HandCard.set_locked`), still clickable, still previewing normally, because a card you cannot see
+is a card whose unlock you cannot discover. The Buy button doubles as the unlock: on a locked Exotic
+Icon past the Exotic tier it reads **UNLOCK** with the 2000 cost and calls `_purchase_card_unlock`;
+once paid it reverts to **BUY** at the card's own price, so the two-step is visible in one place.
+Doubloons are spent in the shop and only *recorded* by StatsMgr, keeping the transaction in the one
+place that owns pricing; `mark_card_unlock_purchased` refuses a repeat, and the shop refunds if it
+does, so a double-press cannot charge twice.
+
+**The UNLOCKED filter** (`CardBrowserController`, beside GROUP) is what keeps that from cluttering
+the shop: **on by default**, hiding every card the locked-predicate reports as locked — so the shop
+still opens on exactly what the player can buy, as it did when locked cards were hidden outright.
+Turning it off reveals them. It filters on the predicate's *answer*, not on what kind of lock it is,
+so it covers any locked card regardless of rarity and will cover future per-card gates for free. The
+toggle hides itself on grids with no lock concept (deck builder inventory, deck grid, conjure pool)
+via `set_locked_predicate` — a control that can never change anything is worse than no control.
+
+### Bounty tiers are per-season
+
+Every season's Campaign board runs its **own copy** of the rarity-tier track — Common open from the
+start, then Odd / Rare / Exotic / Tournament each gated by wins in the tier before it
+(`StatsMgr.TIER_PREREQS`). Season 26 used to be all-or-nothing: clearing S25 flipped all five of its
+posters at once, so the S26 board arrived already cleared. Now opening S26 hands the player a fresh
+board that starts at Common and is worked up exactly like S25's.
+
+The two gates compose, and are not the same question:
+
+| Gate | Asks | Answered by |
+|---|---|---|
+| Season | does this board/card **exist** for me? | `is_season_unlocked` (S26 ← clear S25 through Tournament) |
+| Tier | is this rarity **open** on that board? | `is_tier_unlocked(tier, season)` |
+
+**Storage.** `_campaign_wins` / `_campaign_losses` are keyed by `_tier_key(tier_id, season)`, which
+returns the **bare** tier id for Season 25 and a namespaced one (`"s1:odd"`, using the Season enum's
+ordinal) for later seasons. Season 25 therefore keeps byte-identical keys, so **every existing save
+loads with its progress intact** — and every call site that omits the season still means S25, which
+is what the achievements, the banner unlocks and the `/unlock` cheat all want.
+
+Consequences worth knowing:
+
+- Wins are recorded against the season they were won in, so `tier_selected` carries the season from
+  the bounty poster all the way to `record_campaign_win` — an S26 Common win must not advance S25's
+  Odd tier.
+- **Shop cards gate on the card's own season**: an S26 Rare needs S26's Rare tier, not S25's
+  (`_is_card_unlocked` passes `card_def.season`). Clearing S25 opens the S26 *board*, plus its
+  Commons — not its whole catalogue.
+- The unlock announcer walks (season × tier) pairs, skipping seasons the player has not reached, so
+  each season announces its own rarities as they land.
+- Lifetime stats readouts use `get_campaign_wins_all_seasons()`; the bare per-season getter would
+  silently report S25 alone.
+- `/opensesame` clears every tier on **every** season's board (it unlocks the seasons first, so the
+  announcer sees them as reachable).
 
 ### Season unlocks (S25 → S26 → S27)
 
@@ -1564,12 +1726,12 @@ refresh):
 | **Name** row beneath the art, or the type/guild **footer** bar | IDENTITY | card name + identity (guild/type/rarity/living/season/subclass/tag) + the derived-keywords readout |
 | **ATK** cell | ABILITY_ATK | the attack stance editor |
 | **DEF** cell | ABILITY_DEF | the defense stance editor |
-| **Class** cell | CLASS | class ability + flavor text |
+| **Passive** cell | PASSIVE | passive ability + flavor text |
 
 All mode panels are built once (`_build_edit_modes`) into a plain `_edit_host` Control and toggled by
 visibility (`_show_edit_mode`) — every section builder still runs so the whole load / apply / save pipeline
 (and every form-widget reference) is unchanged; only *where* the sections live moved. STATS/IDENTITY/ATK/
-DEF/CLASS are vertical scrolls; ASSETS and the inline **SUMMARY** (below) fill the bounded container.
+DEF/PASSIVE are vertical scrolls; ASSETS and the inline **SUMMARY** (below) fill the bounded container.
 Responsive form fonts scale off `_edit_host` width.
 
 **Form dropdowns mirror the card's badges.** The IDENTITY **Living** dropdown and each ability section's
@@ -1582,7 +1744,7 @@ The Guild/Rarity dropdown faces stay tinted to their signature colour; the **ele
 the resistance **checkbox** labels are element-coloured AND wrapped in a white outline
 (`_apply_element_text_style`) so the dark element colours (POISON is pure black) stay legible.
 
-**Projectile VFX controls.** Each ability section (ATK / DEF / CLASS) also carries a **Projectile** dropdown
+**Projectile VFX controls.** Each ability section (ATK / DEF / PASSIVE) also carries a **Projectile** dropdown
 (Auto/Ball/Bolt/Cone/Beam/Burst/None → `CardAbility.projectile_shape`, ids matching `ProjectileShape.Kind`)
 and a **VFX Size** spin (`vfx_scale`, 0.25–4.0). These are built by the shared `_add_projectile_controls`
 helper and round-tripped through `_apply/_load_projectile_controls`, `_merge_ability_from_ui`, and
@@ -1626,7 +1788,7 @@ for that region's editor. (`CardSummaryPanel` keeps its standalone popup mode fo
   (`_load_card_from_browser`): a custom card (id prefixed `mod__custom_cards_`) loads from its `cards.json`
   entry via `_load_card_for_editing` so Delete / Reload / Save Mod keep targeting it; everything else runs
   `_load_core_card_for_editing`, which populates every field from the `CardDefinition` resource
-  (`_load_ability_from_resource` for the stance/class abilities, `CardDatabase.get_card_texture` for the
+  (`_load_ability_from_resource` for the stance/passive abilities, `CardDatabase.get_card_texture` for the
   art) and remembers the card's `resource_path` so a later Save to Core writes back to it. The grid is
   rebuilt (`CardBrowserController.rebuild_pool` via `_refresh_card_picker`) after each Save / Delete so new
   or removed cards appear on the next open. The HP/SPD spin minimums are 0 (not 1) so GEAR/SPECIAL core
@@ -1718,14 +1880,71 @@ tournament mode can adopt them unchanged:
 - **`tournament_bracket_view.gd` (`TournamentBracketView`, Control) + `tournament_bracket_canvas.gd`**
   — the drawn bracket. Match nodes are profile-picture entrant slots (art via
   `CardDatabase.get_card_texture` on each entrant's `profile_card_id` — the player's from
-  `DeckDefinition.get_profile_card_id`, a rival's from its rolled card); non-leaf nodes centre on
-  their feeders for the classic narrowing shape. The canvas draws orthogonal connector lines coloured
-  by bracket (Winners gold, Losers slate, GF white). The player's next match is highlighted. Pure
-  component: emits `next_match_requested` / `back_requested`, driven only through `setup(run)`.
-  - **Fills the screen.** The bracket is laid out at a fixed natural size, then uniformly scaled to
-    FIT (and centred in) the view area (`_fit_canvas_to_view`, re-run on every resize, capped at
-    `MAX_FIT_SCALE`) instead of sitting in a scroll box — so the cards and labels scale up with the
-    window.
+  `DeckDefinition.get_profile_card_id`, a rival's from its rolled card). The canvas draws orthogonal
+  connector lines coloured by bracket (Winners gold, Losers slate, GF white). The player's next match
+  is highlighted. Pure component: emits `next_match_requested` / `back_requested`, driven only
+  through `setup(run)`.
+  - **Two Q/E pages, not one screen.** The Winners tree is the **left** tab and the Losers tree the
+    **right**, switched with the project-standard `cybergirl_tab_left` / `cybergirl_tab_right` (Q/E)
+    actions or by clicking a tab name — the same cross-slide paging the Player Profile and Campaign
+    screens use (`_change_tab`, `TAB_SLIDE_OFFSET` / `TAB_SLIDE_DURATION`). This is a legibility fix,
+    not just organisation: because the canvas is scaled to fit, drawing both regions at once forced
+    the scale down until the portraits rendered at **~48px** on a 1080p screen. One region per page
+    roughly halves the natural height and **doubles the fit scale** — measured at 8 entrants, the
+    portraits go from ~48px to **~124px (Winners) / ~137px (Losers)**.
+    - The **Grand Final appears on BOTH pages** — it terminates each tree — and takes the column
+      immediately after its page's last. Its connector is drawn only from the feeder that lives on
+      the page you are looking at; the off-page feeder is skipped simply because it is absent from
+      that page's position table (`_maybe_line`'s `pos.has(ref_id)` guard).
+    - The active page is **auto-selected from `run.player_current_bracket()` on every `setup()`**, so
+      the board always opens on the half the player is actually in — including the moment they drop
+      to Losers. Q/E paging stays live for read-only viewers.
+    - Per-page state (`_tabs`) carries its own canvas, natural size, position table **and label
+      registries**, because the two pages fit at *different* scales and so derive different font
+      sizes. `_unhandled_input` deliberately does **not** touch Escape — the host controller owns it.
+  - **Fills the screen.** Each page is laid out at a fixed natural size, then uniformly scaled to
+    FIT (and centred in) the view area (`_fit_tab`, re-run for every page on every resize, capped at
+    `MAX_FIT_SCALE`) instead of sitting in a scroll box.
+  - **Everything in `_compute_positions_for_tab` is in NATURAL units, which inverts the usual
+    intuition.** Because the canvas is scaled to fit, growing a node also grows the canvas and so
+    shrinks the fit scale: making the portraits bigger ON SCREEN needs `PROFILE_PX` to grow *faster*
+    than `NODE_H` does, and the font constants are *larger* than the sizes they render at.
+  - **A match node is HORIZONTAL.** The round label runs across the top, then the two entrants sit
+    **side by side** separated by a `vs` divider — each entrant a large portrait (`PROFILE_PX` tall,
+    `SLOT_W` wide) with its **deck name centred underneath** (autowrapped, max 2 lines). This
+    replaced the old vertically-stacked pair whose name sat to the *right* of a 120px thumbnail.
+    A settled winner's ✓ is badged over the **top-right of the portrait** — side-by-side slots leave
+    no room for the old marker column, and on the picture is where it reads fastest.
+  - **Symmetric layout.** Each page holds one region, laid out as a tree:
+    - **y** — every column's nodes are spread evenly across the page's full height and centred on its
+      axis, ordered by their `row` hint, so a round with half as many matches lands exactly on the
+      midpoints of the round before it. This replaced positioning each node on the average of its
+      feeders, which looked right for the Winners tree (adjacent feeders) but scrambled the Losers
+      tree — L3 draws from L2 and L4 from L1, so following the feeders **swapped** the two and
+      printed row 1 above row 0.
+    - **x** — the region's own column index, straight through. The page split is what let this get
+      simple: one region per page means its columns are already contiguous from 0 and need no
+      spreading to reach the Grand Final.
+  - **Connectors enter over the TOP of a slot.** A line leaves its feeder's right edge and turns down
+    into the destination node's top edge above the slot the winner will fill (`_slot_center_x`,
+    `LINE_APPROACH`). With the entrants side by side they are no longer stacked at different heights,
+    so a left-edge entry would have drawn both feeders on top of each other.
+  - **Controls.** The single forward action, **Next Match**, is bright green (`NEXT_GREEN`) and
+    centred on its own footer row beneath the bracket; **Exit to Campaign** is red
+    (`MenuStyle.style_exit_button`) and pinned to the top-right of the title row. Opposite corners,
+    so the action that advances the run and the action that abandons it can never be mis-clicked for
+    each other. Both are hidden for read-only viewers (multiplayer contestants/spectators).
+    - **Exit is confirmed.** Mid-run it raises a `StyledConfirmDialog` ("Leave Tournament") rather
+      than leaving immediately — the bracket is several matches of progress sitting behind a
+      corner button. Once the run is finished the button is plain **Done** and closes straight out;
+      there is nothing left to lose and a prompt would only be in the way.
+  - **Label sizes are pinned to ON-SCREEN pixels**, not to natural units: `_apply_label_scale`
+    restates each node label as `target / scale` on every fit, per page. Without it the text shrank with the
+    tree — a 16-entrant LAN bracket rendered its names at 7px. Portraits deliberately do *not* get
+    this treatment, so they still shrink with a bigger bracket and a small bracket reads as
+    mostly-faces. Rival names are stripped of the shipped decks' `"TOURNAMENT - "` tag
+    (`TCGMainController._strip_tournament_prefix`), which names nothing that distinguishes entrants
+    in a bracket where all of them are tournament decks.
   - **Settled-result colours.** A match's winner reads **green** (✓), its loser **red**
     (`COLOR_LOSER`, dimmed art).
   - **Progressive reveal.** AI-vs-AI results are revealed by round, not all at once. Each match gets
@@ -1750,6 +1969,22 @@ match back to `TournamentBracketView` (now reflecting that result and the round 
 Campaign match to the bounty board, and a Quickplay match to the menu. From the bracket the player
 launches the next round with **Next Match**; its **Done** button (shown once finished) leaves the
 tournament for the Campaign board.
+
+**Slot rewards are scoped to the bounty's SEASON.** `SlotMachineController.configure()` takes the
+campaign season alongside the tier, threaded down from `TCGMainController._campaign_season` through
+`CardBattleController.campaign_season` and `PostGameController.show_results()`. It gates both halves
+of the payout:
+
+- the reel pool (the defeated deck's cards), via `_season_scoped()` — which falls back to the
+  unfiltered pool if the filter would empty it, so a hand-authored or modded deck holding nothing of
+  its own season still pays out rather than reading "No Spoils";
+- the Tournament tier's **guaranteed Exotic Icon**, via `_in_season()`.
+
+That second one was the leak: `_random_exotic_icon()` walked the entire `CardDatabase`, so winning the
+Season 25 Tournament could award a Season 26 — or S27, or MOD — Exotic Icon, handing the player a card
+from a season they may not have unlocked through a door that was never meant to open it. A season of
+`-1` means unscoped and keeps the old catalogue-wide behaviour for non-campaign callers (multiplayer,
+which shows no slot machine anyway).
 
 **The victory screen never resizes itself (DO NOT REGRESS).** A Campaign win reveals the *Spoils of
 War* slot machine plus a **Rewards** grid below it. That grid's footprint is claimed **up front**, by
@@ -1804,6 +2039,65 @@ Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award
 
 **Campaign loss penalty.** Losing a Campaign match (any tier) charges a doubloon penalty so players can't escape a loss for free — `_compute_loss_penalty()` rolls `randi_range` across `LOSS_PENALTY_FRACTION` (40%) of the `WIN_REWARD_MIN..WIN_REWARD_MAX` (15–50) win range, then scales by the active `_reward_multiplier` (the same per-tier multiplier a win uses) and finally by that tier's `LOSS_PENALTY_TIER_SCALE` softener — **Common and Rare are halved** (0.5), Odd / Exotic / Tournament are unscaled — because Common and Rare are where players grind and experiment. The dictionary is keyed by the `CampaignMainController.TIERS` ids and read against `_campaign_tier_id`; a missing entry means 1.0. A played-out **defeat** deducts it inside `_award_match_doubloons` (when `_compute_base_reward` returns 0) and returns the negative amount, which `PostGameController.show_results` renders as a red `-N Doubloons` line on the defeat screen. A **forfeit** (quitting mid-match) charges the identical penalty in `_on_battle_finished`; since a forfeit shows no post-game screen, the quit-confirmation dialog in `card_battle_controller._show_quit_confirmation` warns Campaign players of the cost up front. Every deduction is clamped via `mini(penalty, CurrencyMgr.get_doubloons_raw())` so doubloons never go negative. Quickplay/Sandbox losses are never penalized.
 
+### Identity square (player / opponent portrait)
+
+`IdentitySquare` (`icons_tcg/ui/identity_square.gd`) is the portrait block with an HP bar floating
+over the top of it and a name strip over the bottom. Both bands are OVERLAYS on the art rather than
+rows carved out around it, so their height is pure trade-off against how much portrait is visible —
+they sit at `HP_BAND_RATIO` / `NAME_BAND_RATIO` = 0.125 each (half their original 25%), with
+`HP_BAR_TRACK_ALPHA` / `HP_BAR_FILL_ALPHA` / `NAME_STRIP_ALPHA` raised to compensate: a thinner band
+has less colour to read, so it needs to be more opaque to stay legible over bright art.
+
+**The portrait is cropped to the HOLDER'S aspect, not to a square.** `_rebuild_profile_atlas()` passes
+`_pic_holder`'s own width/height to `ArtFocus.make_atlas()` and `_layout_profile_pic()` fills the
+holder with the result. It used to sample at a fixed 1.0 on the assumption that the square really is
+square — it is not, it is whatever rect the board layout hands it, so a square crop centred in a
+taller-than-wide holder left the panel's dark backing showing as black bars above and below the art.
+Because the crop is aspect-dependent, `_layout_profile_pic()` re-cuts the region when the holder's
+shape changes (a window resize reshapes the board slots); a stale square region stretched into a new
+rect is exactly the distortion this avoids.
+
+**The name is sized from its strip, never from its text.** Fitting a name to its box made the font a
+function of how long the name was — "Mara" rendered huge and "Bartholomew" tiny, so the same bar
+changed size whenever the opponent changed. `_apply_fixed_name_font()` derives it from the strip's
+height alone (`NAME_FONT_HEIGHT_RATIO`), which is fixed with respect to the text while still scaling
+with the square. The HP readout still fits its bar — it is a 2–4 character number, so fitting reads
+as scaling rather than jumping about.
+
+### Card stat display rules
+
+Three views print a card's numbers, and they deliberately print different ones:
+
+| View | HP | DMG | SHD | SPD |
+|---|---|---|---|---|
+| `CardDetailCreaturePanel` (preview / shop panel / editor) | current / max | **attack stance / defense stance** | **attack stance / defense stance** | effective, or ● |
+| Catalogue tiles (`HandCard` with `show_base_stats`) | printed | printed | printed | printed, or ● |
+| In-hand / on-board (`HandCard`, `CardSlot`) | live current | live effective | live current shield | live effective, or ● |
+
+**The detail panel is the only view that shows both stances at once.** A Recruit reads DMG 3 / 2 and
+SHD 1 / 2 — what it hits and blocks for in each stance, which is the comparison a player makes before
+flipping it. DMG and SHD used to disagree (DMG printed one number for the current stance, SHD printed
+current/effective), so the two slots read as different kinds of value while sitting side by side.
+The pairs come from `TCGCardInstance.get_attack_in_stance()` / `get_shield_in_stance()`, which swap
+`stance` across the read rather than re-deriving the stance-gated terms — a second copy of that logic
+would drift from the real one the moment a keyword is added. Live current shield is not lost: the
+board slot prints it under the creature.
+
+**Catalogue tiles print what the card is printed with.** A fresh `TCGCardInstance` carries a stance,
+so its effective values already fold in a stance ability's modifier — a Recruit listed SHD 2 in the
+shop while its card face says 1. `HandCard.show_base_stats` (set by `CardBrowserController`) reads
+straight off the `CardDefinition` instead. A tile has room for one number, so it prints the printed
+one; stance-modified values belong on the detail panel, which has room for both.
+
+**SPD on Gear and Specials is blank, not 1.** Ask `StatDisplay.speed_is_meaningful()` — never test the
+number, because it never reaches 0. `get_effective_speed()` floors its result at 1 so a creature
+always takes at least one combat turn (this is what stops a −2 SPD tattoo freezing its holder), and
+that floor leaks into display, making every Gear and Special report a speed it can never use.
+`CardDefinition.speed` also defaults to 1 rather than 0, hiding the same thing a layer down. Nothing
+is lost by blanking it: a Gear card's `speed` is a bonus it GRANTS, already shown as "+1 SPD" in the
+gear cell and in `GearSlotDisplay` when equipped. The top-row slot is the card's OWN speed, which for
+these classes is genuinely nothing.
+
 ### Player Profile screen
 
 `PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with five tabs: **Profile / Stats / Achievements / Gallery / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages and `ACHIEVEMENTS_TAB` gates the bottom-bar progress readout — so inserting a tab means renumbering both. Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
@@ -1811,4 +2105,50 @@ Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award
 - Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.
 
-The **Settings** tab carries the Audio / Video stubs, a Delete Profile action, and an **About** button. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth, currently `0.4.0-Alpha`) over a **Credits** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
+The **Settings** tab carries, top to bottom: the Audio / Video stubs, **About**, **Refresh Profile**, **Export Profile**, **Import Profile**, and **Delete Profile**. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth, currently `0.4.1-Alpha`) over a **Credits** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
+
+#### Export / Import Profile (portable saves)
+
+`ProfileArchive` (`shared/util/profile_archive.gd`) moves a profile between devices as a single
+`.iconsprofile` file — a ZIP, so the Card Editor's custom-card **art survives as bytes** rather than
+being base64-bloated (rename one to `.zip` to inspect it).
+
+What a profile actually is, and why a directory copy is not enough:
+
+| Part | Lives in | In the archive as |
+|---|---|---|
+| collection / currency / decks / stats / achievements / card variants | `user://profiles/<id>/*.json` | `profile/…` |
+| Card Editor custom cards + their art | `user://profiles/<id>/_custom_cards/` | `profile/_custom_cards/…` |
+| picture, banner, forced banners, board colours | **`user://profiles/_active.json`** (shared marker) | `marker.json` |
+
+That last row is the trap: those fields live in the *shared* active-profile marker, not in the
+profile directory, so copying the directory alone silently loses the player's picture, banner and
+board colours. `ProfileMgr.get_marker_snapshot()` is the one definition of that payload, shared by
+`_save_active()`, the export, and `adopt_restored_profile()` on the way back in.
+
+Deliberately **excluded**: keybinds, video settings, themes, and installed mods. Those are
+per-DEVICE, not per-profile — carrying them across would stomp the target machine's setup.
+
+**Import is destructive, so the swap is paranoid.** The split of responsibility is that
+`ProfileArchive` owns the file format and never touches live state, while `ProfileMgr` owns the
+state and performs the swap:
+
+1. Validate the manifest (app id, schema, username) *before* prompting — a wrong file is reported
+   as such rather than asked about.
+2. Unpack everything to `user://_profile_import_staging/`, refusing the archive if any entry fails,
+   if it is empty, or if it holds fewer files than its manifest claims. Entries with `..` or an
+   absolute path are dropped: the player is importing a file someone else handed them.
+3. Confirm with the player, naming the profile that will be overwritten.
+4. `ProfileMgr.adopt_restored_profile()` **moves the existing directory aside** (rather than
+   deleting it), moves the staged copy in, and only then removes the old one — putting the original
+   back if the move in fails. A failed import can never leave the player with no save.
+5. Re-point the marker, `reload_all_profile_data()`, and re-register custom cards through
+   `ModLoader.reload_profile_custom_cards()`.
+
+A restored profile lands under **its own** username and becomes active, so importing "Roamer" onto a
+device whose active profile is "Mara" creates `profiles/roamer/` and switches to it, leaving
+`profiles/mara/` untouched. Overwriting only happens when the names collide.
+
+> `ZIPPacker` writes a directory entry for every parent path it creates, so an archive containing
+> `profile/_custom_cards/art/x.png` also lists `profile/_custom_cards/art/`. The extractor skips
+> entries ending in `/` — opening one as a file fails and would abort the whole import.

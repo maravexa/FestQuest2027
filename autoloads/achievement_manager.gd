@@ -164,20 +164,51 @@ func reset_for_new_profile() -> void:
 # ---------------------------------------------------------------------------
 
 ## The achievement roster, in display order. Copy, safe to iterate.
+##
+## Scoped to the mini-games this build actually ships (BuildProfile.is_game_available): the
+## portable Icons TCG standalone has no Icons TD / Empire Icon / Arena / Brawl to earn their
+## achievements in, so listing them would be permanently-locked filler that also skews the
+## completion percentage. The stored unlock set is NOT filtered — a save carried between the
+## full game and the standalone keeps every unlock it earned.
 func get_roster() -> Array[Dictionary]:
-	return ROSTER.duplicate(true)
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in _scoped_roster():
+		out.append(entry.duplicate(true))
+	return out
+
+## The same scoping WITHOUT the deep copy — entries are the shared ROSTER dictionaries, so callers
+## must only read them. For internal iteration and counting, where get_roster()'s copy would be
+## pure waste (get_total_count() in particular is called from UI refreshes).
+func _scoped_roster() -> Array[Dictionary]:
+	if BuildProfile.is_full_build():
+		return ROSTER
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in ROSTER:
+		if BuildProfile.is_game_available(game_for(entry["id"])):
+			out.append(entry)
+	return out
 
 ## True when the achievement with the given id has been unlocked on this profile.
 func is_unlocked(id: StringName) -> bool:
 	return bool(_unlocked.get(str(id), false))
 
-## Count of achievements unlocked on this profile.
+## Count of achievements unlocked on this profile. Counted against get_roster() rather than the
+## raw unlock set so it stays the numerator of the same fraction get_total_count() denominates:
+## a save carried in from the full game can hold unlocks for mini-games the standalone doesn't
+## ship, and counting those would report more than 100% complete.
 func get_unlocked_count() -> int:
-	return _unlocked.size()
+	if BuildProfile.is_full_build():
+		return _unlocked.size()
+	var count: int = 0
+	for entry: Dictionary in _scoped_roster():
+		if is_unlocked(entry["id"]):
+			count += 1
+	return count
 
-## Total number of achievements in the roster.
+## Total number of achievements in the roster — scoped, like get_roster(), to the mini-games
+## this build ships.
 func get_total_count() -> int:
-	return ROSTER.size()
+	return _scoped_roster().size()
 
 ## True when an achievement with the given id exists in the roster.
 func has_achievement(id: StringName) -> bool:
@@ -208,9 +239,15 @@ func game_for(id: StringName) -> StringName:
 func get_game_label(game: StringName) -> String:
 	return str(GAME_LABELS.get(game, GAME_LABELS[GAME_ICONS_TCG]))
 
-## Display order of the mini-game filter tabs. Copy, safe to mutate.
+## Display order of the mini-game filter tabs, scoped to the games this build ships (so the
+## portable Icons TCG standalone reports a single entry and the Achievements tab drops its filter
+## bar entirely). Copy, safe to mutate.
 func get_game_order() -> Array[StringName]:
-	return GAME_ORDER.duplicate()
+	var out: Array[StringName] = []
+	for game: StringName in GAME_ORDER:
+		if BuildProfile.is_game_available(game):
+			out.append(game)
+	return out
 
 ## The roster entry with the given id, or an empty dictionary when no such achievement exists.
 func _roster_entry(id: StringName) -> Dictionary:
@@ -244,7 +281,8 @@ func force_unlock(id: StringName) -> bool:
 ## persisting once for the whole batch.
 func unlock_all() -> int:
 	var newly: Array[Dictionary] = []
-	for entry: Dictionary in ROSTER:
+	# Scoped like check_all(): "unlock everything" means everything this build lists.
+	for entry: Dictionary in _scoped_roster():
 		if bool(_unlocked.get(str(entry["id"]), false)):
 			continue
 		_unlocked[str(entry["id"])] = true
@@ -269,7 +307,9 @@ func check_all() -> void:
 	if not _profile().has_profile():
 		return
 	var newly: Array[Dictionary] = []
-	for entry: Dictionary in ROSTER:
+	# _scoped_roster(), not ROSTER: a build only checks conditions for the mini-games it ships, so
+	# the standalone never evaluates (or pops) an achievement for a game the player cannot reach.
+	for entry: Dictionary in _scoped_roster():
 		var id: StringName = entry["id"]
 		if bool(_unlocked.get(str(id), false)):
 			continue

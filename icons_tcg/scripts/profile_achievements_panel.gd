@@ -6,7 +6,9 @@
 ## A filter-tab bar across the top scopes the list to one mini-game (Icons & Minions, Icons TD, Empire
 ## Icon, Icon Arena, Icon Brawl) or to "All". The tabs and per-row badges come from AchievementMgr's
 ## game taxonomy (game_for / get_game_label / get_game_order), so adding a mini-game's achievements
-## needs no change here.
+## needs no change here. That taxonomy is scoped to the games the running build ships, so in the
+## portable Icons TCG standalone it reports a single game and this panel drops the filter bar and
+## the per-row badges with it — see BuildProfile.
 ##
 ## Read-only against AchievementMgr (resolved via the same /root/ lookup the host uses), re-checks
 ## unlocks on open, and rebuilds the list when the active filter changes.
@@ -39,7 +41,10 @@ func _ready() -> void:
 	add_child(root)
 
 	# Filter tabs across the top (All + one per mini-game), then the scrolling row list beneath.
-	root.add_child(_build_filter_bar())
+	# A build that ships a single mini-game (the portable Icons TCG standalone) has nothing to
+	# filter BETWEEN, so the bar is skipped entirely and the list runs full height.
+	if _is_multi_game():
+		root.add_child(_build_filter_bar())
 
 	# The roster runs past one screenful, so it scrolls vertically. Horizontal scrolling is disabled
 	# so the rows stretch to the tab width (matching the Stats tab).
@@ -116,15 +121,23 @@ func _set_filter(f: StringName) -> void:
 func _rebuild_list() -> void:
 	for child: Node in _list_column.get_children():
 		child.queue_free()
+	# With one mini-game in the build every row would carry the same badge, which is noise rather
+	# than information — the badge is dropped along with the filter bar.
+	var multi: bool = _is_multi_game()
 	for entry: Dictionary in _achievements().get_roster():
 		var game: StringName = _achievements().game_for(entry["id"])
 		if _filter != FILTER_ALL and game != _filter:
 			continue
 		var unlocked: bool = _achievements().is_unlocked(entry["id"])
 		var icon: Texture2D = _achievements().get_icon_texture(entry["id"])
-		var label: String = _achievements().get_game_label(game)
+		var label: String = _achievements().get_game_label(game) if multi else ""
 		_list_column.add_child(AchievementButton.build(entry["title"], entry["description"], unlocked, \
 			AchievementButton.ROW_HEIGHT, icon, label))
+
+## Whether this build ships more than one mini-game, and so has both a filter bar and per-row
+## mini-game badges to show. False in the portable Icons TCG standalone.
+func _is_multi_game() -> bool:
+	return _achievements().get_game_order().size() > 1
 
 ## Recolours the filter tabs so the active one reads gold and the rest light grey, matching the
 ## profile sub-tab bar's selected/idle treatment.

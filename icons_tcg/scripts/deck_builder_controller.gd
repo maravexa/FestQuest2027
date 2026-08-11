@@ -122,6 +122,9 @@ var _editor_status_label: Label = null
 var _shop_preview: CardDetailCreaturePanel = null
 var _shop_owned_label: Label = null
 var _buy_button: PanelContainer = null
+## The Buy button's title label, kept so the button can be relabelled UNLOCK when the selected card
+## is a locked Exotic Icon whose unlock is for sale. See _refresh_shop_info.
+var _buy_title_label: Label = null
 var _sell_button: PanelContainer = null
 var _buy_cost_label: Label = null
 var _sell_cost_label: Label = null
@@ -305,8 +308,13 @@ func _build_ui() -> void:
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
 	# button is a no-op here — this screen already IS the Shop, so clicking it must not reload.
+	# DECK, though, stays live on every tab: this screen owns a Deck Builder tab, so the button
+	# switches to it in place instead of stacking a second copy of this screen (and re-loading the
+	# card catalogue) over the top.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.shop_navigation_enabled = false
+	profile_bar.deck_button_action = _on_profile_bar_deck_pressed
+	profile_bar.shop_button_action = _on_profile_bar_shop_pressed
 	add_child(profile_bar)
 
 	# Floating right-click detail preview, overlaid above everything (it covers the full viewport
@@ -676,6 +684,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	var buy: Array = _make_shop_action_button("BUY", Color("#2E8B2E"), _on_buy_pressed)
 	_buy_button = buy[0]
 	_buy_cost_label = buy[1]
+	_buy_title_label = buy[2]
 	button_row.add_child(_buy_button)
 
 	var sell: Array = _make_shop_action_button("SELL", Color("#A02323"), _on_sell_pressed)
@@ -746,7 +755,7 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 	panel.mouse_entered.connect(_paint_shop_button.bind(panel, true))
 	panel.mouse_exited.connect(_paint_shop_button.bind(panel, false))
 	_paint_shop_button(panel, false)
-	return [panel, cost_label]
+	return [panel, cost_label, title_label]
 
 ## Paints a Buy/Sell button's fill from its base colour and current enabled/hover state, and
 ## dims it when disabled.
@@ -814,6 +823,26 @@ func _on_nav_requested(view: int) -> void:
 		_:
 			nav_requested.emit(view)
 
+## The top bar's DECK button while this screen is open (wired as ProfileBar.deck_button_action):
+## switch to the Deck Builder tab in place. The bottom nav bar is moved with it so the two bars
+## never disagree about which view is showing. A no-op when that tab is already active.
+func _on_profile_bar_deck_pressed() -> void:
+	if _active_tab == Tab.DECK_BUILDER:
+		return
+	_set_active_tab(Tab.DECK_BUILDER)
+	if _nav_bar != null:
+		_nav_bar.set_current_view(EditorNavBar.View.DECK_BUILDER)
+
+## The top bar's SHOP button while this screen is open, the mirror of _on_profile_bar_deck_pressed:
+## switch to the Shop tab in place. Together the two make the top bar the only navigation this
+## screen needs, which is why the bottom bar no longer carries SHOP / DECK BUILDER.
+func _on_profile_bar_shop_pressed() -> void:
+	if _active_tab == Tab.SHOP:
+		return
+	_set_active_tab(Tab.SHOP)
+	if _nav_bar != null:
+		_nav_bar.set_current_view(EditorNavBar.View.SHOP)
+
 ## Maps a Tab to the EditorNavBar view it highlights.
 func _tab_to_view(tab: int) -> int:
 	match tab:
@@ -862,15 +891,20 @@ func _set_active_tab(tab: Tab) -> void:
 	if _inventory_browser != null:
 		_inventory_browser.set_owned_only(is_builder)
 		_inventory_browser.set_target_columns(4)
-		# Shop: hide cards whose rarity isn't unlocked for purchase yet so locked cards never appear
-		# in the grid (the Buy/Sell gate still applies to what remains). Roster Deck Builder: hide
-		# non-Icons so only roster-eligible cards show. Cleared on the other tabs.
+		# Shop: list everything in a season the player has reached, and let the browser grey the
+		# cards they cannot buy yet (LOCKED) rather than hiding them outright — that is what makes an
+		# Exotic Icon's unlock discoverable. The browser's UNLOCKED toggle, on by default, still
+		# keeps them out of the way until asked for. Roster Deck Builder: hide non-Icons so only
+		# roster-eligible cards show. Both cleared on the other tabs.
 		var predicate: Callable = Callable()
+		var locked_predicate: Callable = Callable()
 		if is_shop:
-			predicate = Callable(self, "_is_card_unlocked")
+			predicate = Callable(self, "_is_card_visible_in_shop")
+			locked_predicate = Callable(self, "_is_card_locked_in_shop")
 		elif is_builder and roster_mode:
 			predicate = Callable(self, "_is_icon_card")
 		_inventory_browser.set_visibility_predicate(predicate)
+		_inventory_browser.set_locked_predicate(locked_predicate)
 		# The Deck Editor is a DevTools-gated authoring view over the shipped content, so it alone
 		# reveals seasons the profile hasn't unlocked; Shop and Deck Builder keep them invisible.
 		_inventory_browser.set_show_locked_seasons(is_editor)
@@ -1230,8 +1264,12 @@ func _rarity_tier_id(rarity: int) -> String:
 ##  2. THE BOUNTY TRACK — clearing a rarity's campaign bounty tier unlocks EVERY card of that rarity
 ##     (Common from the start, then Odd / Rare / Exotic as the campaign progresses).
 ##
+##  3. A BOUGHT UNLOCK — paying Constants.EXOTIC_ICON_UNLOCK_COST for one specific card
+##     (StatsMgr.is_card_unlock_purchased). This is the guaranteed route to an Exotic Icon for a
+##     player the slot machine has not favoured; it buys the RIGHT to buy the card, not a copy.
+##
 ## Exotic Icons are outside route 2 by design: the bounty track never unlocks them wholesale, so
-## ownership (route 1) is the only way they reach the shop.
+## only ownership (route 1) or a bought unlock (route 3) makes one purchasable.
 func _is_card_unlocked(card_def: CardDefinition) -> bool:
 	if card_def == null:
 		return false
@@ -1239,9 +1277,43 @@ func _is_card_unlocked(card_def: CardDefinition) -> bool:
 		return false
 	if CardCollectionMgr.has_card(card_def.id):
 		return true
+	if StatsMgr.is_card_unlock_purchased(card_def.id):
+		return true
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
 		return false
-	return StatsMgr.is_tier_unlocked(_rarity_tier_id(card_def.rarity))
+	# The tier is read on the CARD'S OWN season: every season runs its own bounty track, so an S26
+	# Rare needs S26's Rare tier cleared, not S25's. Clearing S25 opens the S26 board, not its cards.
+	return StatsMgr.is_tier_unlocked(_rarity_tier_id(card_def.rarity), card_def.season)
+
+## Whether a card may appear in the shop grid AT ALL, locked or not — the hard gate, separate from
+## whether it can be bought (_is_card_unlocked).
+##
+## Only the SEASON gate is absolute: an unreached season is meant to be invisible, filter bar
+## included, not merely unbuyable. Everything else the player has reached is listed, with the
+## unbuyable ones greyed and labelled LOCKED so the shop shows what the card IS and what it would
+## cost to open — which is the whole point of being able to buy an Exotic Icon's unlock. The
+## browser's own UNLOCKED filter (on by default) is what keeps that clutter out of the way until
+## the player asks for it.
+func _is_card_visible_in_shop(card_def: CardDefinition) -> bool:
+	if card_def == null:
+		return false
+	return StatsMgr.is_season_unlocked(card_def.season)
+
+## The browser's LOCKED test: a listed card the player cannot buy yet. The inverse of
+## _is_card_unlocked, wrapped as its own name because the browser asks the question the other way
+## round and a `not` in a Callable is not expressible.
+func _is_card_locked_in_shop(card_def: CardDefinition) -> bool:
+	return not _is_card_unlocked(card_def)
+
+## Whether this card's shop unlock can be BOUGHT right now — a locked Exotic Icon whose rarity tier
+## the player has already cleared. Before that tier the card is still listed and still locked, but
+## the bounty track has to come first: the unlock is a shortcut past bad luck, not past the campaign.
+func _can_purchase_unlock(card_def: CardDefinition) -> bool:
+	if card_def == null or _is_card_unlocked(card_def):
+		return false
+	if card_def.rarity != Constants.Rarity.EXOTIC or card_def.card_class != Constants.CardClass.ICON:
+		return false
+	return StatsMgr.is_tier_unlocked(_rarity_tier_id(Constants.Rarity.EXOTIC), card_def.season)
 
 ## Human-readable reason a card can't be bought yet, for the Buy/Sell readout. Empty when unlocked.
 ## A season-locked card is normally filtered out of the grid entirely and so unreachable here; the
@@ -1254,9 +1326,14 @@ func _card_lock_reason(card_def: CardDefinition) -> String:
 	if not StatsMgr.is_season_unlocked(card_def.season):
 		return "Locked — Season %s cards are not available yet." % _season_label(card_def.season)
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
-		return "Locked — win the '%s' Exotic Icon to unlock it in the shop." % card_def.card_name
+		if _can_purchase_unlock(card_def):
+			return "Locked — win it, or pay %d doubloons to unlock it for purchase." % \
+				Constants.EXOTIC_ICON_UNLOCK_COST
+		return "Locked — clear the Exotic bounty tier to be able to unlock '%s' for purchase." \
+			% card_def.card_name
 	var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
-	return "Locked — unlock %s bounties, or win a copy, to trade %s cards." % [rarity_name, rarity_name]
+	return "Locked — clear the Season %s %s bounties, or win a copy, to trade %s cards." % [
+		_season_label(card_def.season), rarity_name, rarity_name]
 
 ## The two-digit year a Season enum reads as in player-facing text ("26", "27"). Falls back to the
 ## raw enum value for Season.MOD and anything unrecognised — neither is ever season-locked, so that
@@ -1289,14 +1366,24 @@ func _refresh_shop_info() -> void:
 		return
 	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
 	_shop_owned_label.text = "Owned: %d" % owned
-	_buy_cost_label.text = str(_card_buy_price(_selected_card_def))
 	_sell_cost_label.text = str(_card_sell_price(_selected_card_def))
-	# Buy is gated by the card's rarity unlock (Exotic Icons by ownership); selling needs a copy.
+	# Buy is gated by the card's rarity unlock (Exotic Icons by ownership or a bought unlock);
+	# selling needs a copy.
 	var unlocked: bool = _is_card_unlocked(_selected_card_def)
-	_set_shop_button_enabled(_buy_button, unlocked)
+	# The left button does double duty. On a locked Exotic Icon whose Exotic tier the player has
+	# cleared it becomes UNLOCK at the flat unlock price — buying the RIGHT to buy the card. Once
+	# that is paid (or a copy is won) it reverts to BUY at the card's own price, so the two-step is
+	# visible in one place rather than hidden behind a disabled button.
+	var unlock_mode: bool = _can_purchase_unlock(_selected_card_def)
+	_buy_title_label.text = "UNLOCK" if unlock_mode else "BUY"
+	_buy_cost_label.text = str(Constants.EXOTIC_ICON_UNLOCK_COST if unlock_mode
+		else _card_buy_price(_selected_card_def))
+	_set_shop_button_enabled(_buy_button, unlocked or unlock_mode)
 	_set_shop_button_enabled(_sell_button, owned > 0)
 	# Surface why a locked card can't be bought yet, so the disabled Buy button isn't a mystery.
-	if unlocked:
+	# In unlock mode the button itself says what it does, so the reason line stays for the cards
+	# that genuinely cannot be opened yet.
+	if unlocked or unlock_mode:
 		_shop_status_label.text = ""
 	else:
 		_show_shop_status(_card_lock_reason(_selected_card_def), false)
@@ -1339,6 +1426,11 @@ func _on_theme_cycle(dir: int) -> void:
 func _on_buy_pressed() -> void:
 	if _selected_card_def == null:
 		return
+	# The button is UNLOCK, not BUY, on a locked Exotic Icon whose tier is cleared — pay for the
+	# right to buy the card rather than for a copy of it.
+	if _can_purchase_unlock(_selected_card_def):
+		_purchase_card_unlock()
+		return
 	# Enforce the rarity/ownership gate even if the button was somehow triggered while locked.
 	if not _is_card_unlocked(_selected_card_def):
 		_show_shop_status(_card_lock_reason(_selected_card_def), false)
@@ -1356,6 +1448,29 @@ func _on_buy_pressed() -> void:
 	# Buying cards can complete a collection achievement (e.g. "Collect all Season 25 common
 	# cards"); re-check so the unlock and its popup fire immediately.
 	get_node("/root/AchievementMgr").check_all()
+
+## Buys the selected card's SHOP UNLOCK: spends Constants.EXOTIC_ICON_UNLOCK_COST and records it,
+## which makes that one card purchasable at its normal price. Grants no copy — the player still buys
+## the card afterwards, and the button reverts to BUY to say so.
+##
+## The currency is spent HERE and only recorded in StatsMgr, keeping the one transaction in the one
+## place that owns shop pricing; StatsMgr.mark_card_unlock_purchased refuses a repeat, so a
+## double-click cannot charge twice.
+func _purchase_card_unlock() -> void:
+	var cost: int = Constants.EXOTIC_ICON_UNLOCK_COST
+	if not CurrencyMgr.spend_doubloons(cost):
+		_show_shop_status("Not enough doubloons — unlocking '%s' costs %d." % [
+			_selected_card_def.card_name, cost], false)
+		return
+	if not StatsMgr.mark_card_unlock_purchased(_selected_card_def.id):
+		# Already unlocked (a double-press racing the refresh) — refund rather than charge twice.
+		CurrencyMgr.add_doubloons(cost)
+		_refresh_shop_info()
+		return
+	_refresh_shop_info()
+	_refresh_shop_visibility()
+	_show_shop_status("Unlocked '%s' — it can now be bought for %d doubloons." % [
+		_selected_card_def.card_name, _card_buy_price(_selected_card_def)], true)
 
 func _on_sell_pressed() -> void:
 	if _selected_card_def == null:

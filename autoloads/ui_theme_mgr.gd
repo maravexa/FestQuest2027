@@ -30,6 +30,14 @@ const CONTEXTS: Array[StringName] = [
 	&"brawl_menu", &"brawl_play", &"brawl_profile",
 ]
 
+## The subset of CONTEXTS the portable Icons TCG standalone exposes in the Theme Editor. The title
+## screen, the CyberGIRL, and the sibling mini-games are not in that build, so their contexts would
+## be dead entries pointing at previews whose scenes were never exported. Themes for them still
+## load and serialize (see get_context_ids) — they are simply not offered for editing.
+const TCG_ONLY_CONTEXTS: Array[StringName] = [
+	&"tcg_menu", &"tcg_play", &"tcg_profile",
+]
+
 ## Display names for the editor dropdown.
 const CONTEXT_NAMES: Dictionary = {
 	&"main_title": "Main Title",
@@ -122,18 +130,12 @@ func _load_all_themes() -> void:
 
 func _load_context_dir(context_dir: String) -> void:
 	var dir_path := "%s/%s" % [THEMES_ROOT, context_dir]
-	var dir := DirAccess.open(dir_path)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var filename := dir.get_next()
-	while filename != "":
-		if filename.ends_with(".tres"):
-			var theme: UITheme = load("%s/%s" % [dir_path, filename]) as UITheme
-			if theme != null:
-				register_theme(theme)
-		filename = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: in an exported build these ship as
+	# `<name>.tres.remap`, which the filter would miss, leaving every context on its coded default.
+	for path: String in ResourceLibrary.list_resource_paths(dir_path):
+		var theme: UITheme = load(path) as UITheme
+		if theme != null:
+			register_theme(theme)
 
 
 ## Adds (or replaces) a theme in the registry, keyed by its context_id + theme_id.
@@ -172,9 +174,12 @@ func get_all_themes(context_id: StringName) -> Array[UITheme]:
 	return result
 
 
+## The contexts the Theme Editor offers for editing, in display order. This is the UI-facing
+## subset — CONTEXTS itself stays whole in every build so a save written by the full game still
+## round-trips through the standalone (and back) without dropping the themes it can't edit.
 func get_context_ids() -> Array[StringName]:
 	var out: Array[StringName] = []
-	out.assign(CONTEXTS)
+	out.assign(TCG_ONLY_CONTEXTS if BuildProfile.is_tcg_only() else CONTEXTS)
 	return out
 
 

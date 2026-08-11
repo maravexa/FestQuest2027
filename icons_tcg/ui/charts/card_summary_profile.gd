@@ -97,7 +97,7 @@ func _gather_defense_keywords(def: CardDefinition) -> void:
 	var resist_all: float = 0.0
 	var resist_elem: float = 0.0
 	var resist_melee: float = 0.0
-	for ability: CardAbility in [def.attack_ability, def.defense_ability, def.class_ability]:
+	for ability: CardAbility in [def.attack_ability, def.defense_ability, def.passive_ability]:
 		if ability == null or ability.keyword == &"":
 			continue
 		match ability.keyword:

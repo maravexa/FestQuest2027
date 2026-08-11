@@ -26,6 +26,6 @@ speed = 0
 keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 creature_tag = &"s26_sh_jury_rigged_shield"
 flavor_text = "It holds until it doesn't. Then you bolt on another one."

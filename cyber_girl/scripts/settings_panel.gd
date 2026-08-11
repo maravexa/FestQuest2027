@@ -3,11 +3,12 @@
 ## A clone of the Mods panel (cyber_girl/scripts/mods_panel.gd): a "SETTINGS" heading above
 ## a scrollable list of setting entries, recoloured with the active CyberGIRL color scheme.
 ## Where Mods exposes a Dev Tools toggle, Settings exposes a "Themes" row that opens the
-## Unified Theme Editor for the CyberGIRL context (the editor's dropdown reaches the rest).
+## Unified Theme Editor for the CyberGIRL context (the editor's dropdown reaches the rest),
+## and an "Audio" row that opens the global mixer (AudioSettingsPopup over AudioMgr).
 ##
 ## Hosted by CyberGirlMenu as a detail scene: it sets `back_callback` (→ the Controls panel)
-## and the panel calls it from its Back button / ESC. Future device settings (audio, display,
-## controls) slot in as additional rows here.
+## and the panel calls it from its Back button / ESC. Future device settings (display, controls)
+## slot in as additional rows here.
 class_name CyberGirlSettingsPanel
 extends PanelContainer
 
@@ -104,6 +105,11 @@ func _populate() -> void:
 	# Themes — opens the Unified Theme Editor at the CyberGIRL context.
 	_add_row("Themes", "Edit & save UI themes", "OPEN", func() -> void:
 		ThemeEditor.open_for(&"cybergirl", self))
+
+	# Audio — the global master / music / sound-effects mix (AudioMgr). Global, not per-layer:
+	# the CyberGIRL travels across every layer, so the device's volume should too.
+	_add_row("Audio", "Master, music & effect volume", "OPEN", func() -> void:
+		AudioSettingsPopup.open_over(self))
 
 
 ## Adds one action row (a full-width button with a title/subtitle on the left and a static

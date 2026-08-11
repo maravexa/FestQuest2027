@@ -19,7 +19,7 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Rotborn"
-description = "Immune to poison"
+description = "Immune to poison — heals from it instead"
 keyword = &"ROTBORN"
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -37,7 +37,7 @@ hp = 2
 keywords = Array[StringName]([&"ROTBORN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_rotborn_possum"
 art_focus = SubResource("Resource_0pyqn")
 flavor_text = "So toxic that even poison itself runs scared"

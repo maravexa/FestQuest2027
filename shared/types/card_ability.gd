@@ -1,7 +1,7 @@
 class_name CardAbility
 extends Resource
 
-## A structured ability on a card (attack, defense, or class ability).
+## A structured ability on a card (attack, defense, or passive ability).
 
 @export_group("Identity")
 @export var ability_name: String

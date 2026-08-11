@@ -7,21 +7,21 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cursed Sword"
-description = ""
+description = "Deals HEX damage"
 keyword = &""
 damage_modifier = 1
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 8
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Bone Shield"
-description = ""
-keyword = &""
+ability_name = "Parry"
+description = "Counter Attack all melee attackers, +2 SHD"
+keyword = &"PARRY"
 damage_modifier = 0
 shield_modifier = 2
 speed_modifier = 0
@@ -53,14 +53,14 @@ card_class = 1
 subclass = "Soldier"
 faction = 5
 living_type = 1
-hp = 1
-attack = 1
+hp = 2
+attack = 2
 defense = 0
 speed = 1
-keywords = Array[StringName]([&"FORMATION"])
+keywords = Array[StringName]([&"FORMATION", &"PARRY"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+passive_ability = SubResource("CardAbility_3")
 unlock_source = &""
 creature_tag = &"sl_skeleton_warrior"
 art_battle = null

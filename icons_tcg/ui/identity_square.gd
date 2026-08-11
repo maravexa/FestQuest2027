@@ -18,17 +18,26 @@ const HP_RED := Color("#CC2222")
 const HP_DEPLETED := Color("#441111")
 
 ## Alpha applied to the HP bar's empty track and its coloured fill. The bar is an OVERLAY on the
-## profile art rather than a band carved out above it, so both let the picture read through — the
-## track heavily (it is only a backdrop for the label), the fill lightly (it is the actual gauge and
-## has to stay legible against any art).
-const HP_BAR_TRACK_ALPHA: float = 0.45
-const HP_BAR_FILL_ALPHA: float = 0.8
+## profile art rather than a band carved out above it, so the picture still reads through — but both
+## sit high enough to stay legible against bright art, which matters more now that the bands are
+## half as tall (there is less of each colour to read).
+const HP_BAR_TRACK_ALPHA: float = 0.75
+const HP_BAR_FILL_ALPHA: float = 0.95
 
-## Fraction of the square's height taken by the HP bar (top) and the name strip (bottom). They keep
-## the 25% each the old stacked layout gave them; the difference is that they now float over the art
-## instead of shortening it.
-const HP_BAND_RATIO: float = 0.25
-const NAME_BAND_RATIO: float = 0.25
+## Alpha of the name strip's black backing, for the same reason as the HP bar's: a thinner strip
+## needs a more solid backing to keep the name readable over the art beneath it.
+const NAME_STRIP_ALPHA: float = 0.75
+
+## Fraction of the square's height taken by the HP bar (top) and the name strip (bottom). Half the
+## 25% the stacked layout gave them — they float OVER the art rather than shortening it, so making
+## them thinner is pure gain: more of the portrait is visible with no layout change.
+const HP_BAND_RATIO: float = 0.125
+const NAME_BAND_RATIO: float = 0.125
+
+## Name font size as a fraction of the name BAND's height (NAME_BAND_RATIO of the square). The name
+## is deliberately fitted neither to its text nor to the strip it sits in — see
+## _apply_fixed_name_font, where both of those would reintroduce a bug.
+const NAME_FONT_HEIGHT_RATIO: float = 0.8
 
 # Responsive-text bounds — the HP and name labels grow to fill their bar within this range.
 const MIN_FONT_SIZE: int = 6
@@ -40,7 +49,9 @@ var _hp_label: Label = null
 var _guild_panel: PanelContainer = null
 var _pic_holder: Control = null
 var _profile_pic: TextureRect = null
-var _name_strip: PanelContainer = null
+## The name band. A plain Panel, NOT a PanelContainer — see _build_ui for why that distinction is
+## load-bearing rather than incidental.
+var _name_strip: Panel = null
 var _guild_name_label: Label = null
 
 var _fill_style: StyleBoxFlat = null
@@ -74,10 +85,28 @@ func _update_font_sizes() -> void:
 	_update_text_sizes()
 
 func _update_text_sizes() -> void:
-	# Both the HP text and the name text grow (or shrink) to fill their own bar — they
-	# track the largest font size that still fits the bar in both width and height.
+	# The HP text still grows to fill its bar — it is a 2-4 character number, so fitting it reads as
+	# scaling with the square rather than jumping about.
 	_fit_label_to_box(_hp_label, _hp_bar_bg)
-	_fit_label_to_box(_guild_name_label, _name_strip)
+	# The NAME does not. Fitting a name to its box makes the font a function of how long the name
+	# is — "Mara" rendered huge and "Bartholomew" tiny — so the same bar changed size whenever the
+	# opponent changed. It is sized from the SQUARE's height instead: fixed with respect to both the
+	# text and the strip, while still scaling with the board.
+	_apply_fixed_name_font()
+
+## Sizes the name label from THE SQUARE's height — never from its own text, and never from the strip
+## it sits in.
+##
+## Deriving it from the strip is what the ratchet fed on: the label could influence the strip, so a
+## font computed from the strip was a function of itself. The square's height is set by the board
+## layout and nothing here can push it back, which makes this a one-way calculation and the growth
+## impossible rather than merely bounded.
+func _apply_fixed_name_font() -> void:
+	if _guild_name_label == null:
+		return
+	var band_h: float = size.y * NAME_BAND_RATIO
+	var font_size: int = clampi(int(band_h * NAME_FONT_HEIGHT_RATIO), MIN_FONT_SIZE, MAX_FONT_SIZE)
+	_guild_name_label.add_theme_font_size_override("font_size", font_size)
 
 ## Picks the largest font size (within [MIN_FONT_SIZE, MAX_FONT_SIZE]) at which [label]'s
 ## text fits inside [box] in both width and height, so the text expands to fill its bar.
@@ -150,15 +179,15 @@ func _build_ui() -> void:
 
 	# Plain Control between the panel and the picture: PanelContainer force-fits its child to its
 	# own rect, which would stretch the picture to the panel's aspect. The holder absorbs that fit
-	# so _layout_profile_pic() can place a centred SQUARE inside it.
+	# so _layout_profile_pic() controls the picture's rect itself.
 	_pic_holder = Control.new()
 	_pic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pic_holder.resized.connect(_layout_profile_pic)
 	_guild_panel.add_child(_pic_holder)
 
-	# Profile picture — the card's authored focus crop as a square (ArtFocus.make_atlas at aspect
-	# 1.0), centred in the holder. STRETCH_SCALE is distortion-free because the atlas region is
-	# already square and so is the rect it is drawn into. Hidden until a texture is supplied.
+	# Profile picture — the card's authored focus crop cut to the holder's aspect and filling it
+	# (see _rebuild_profile_atlas). STRETCH_SCALE is distortion-free because the atlas region and
+	# the rect it is drawn into share a shape. Hidden until a texture is supplied.
 	_profile_pic = TextureRect.new()
 	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
 	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -208,21 +237,33 @@ func _build_ui() -> void:
 
 	# Name Bar — anchored across the bottom NAME_BAND_RATIO of the square, over the art. Its
 	# translucent black backing is what keeps the name legible against bright card art.
-	_name_strip = PanelContainer.new()
+	#
+	# A plain Panel with the label ANCHORED inside it, exactly like the HP bar above — deliberately
+	# NOT a PanelContainer, which is what this used to be and what made the name grow without bound.
+	# A Container derives its minimum size from its children, and Godot clamps a Control's size UP to
+	# its minimum, so the label's line height pushed the strip taller than its anchored band. That
+	# fired `resized`, which recomputed the font from the now-taller strip, which pushed it taller
+	# again: a ratchet that added a step on every relayout — i.e. every turn. A Panel is not a
+	# Container, so the band's height is purely anchor-driven and the loop cannot form. (This is why
+	# the HP readout beside it never had the same problem.)
+	_name_strip = Panel.new()
 	_anchor_band(_name_strip, 1.0 - NAME_BAND_RATIO, 1.0)
 	_name_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Clips a name too long for the band at the fixed font size, rather than letting it spill out
+	# over the portrait.
+	_name_strip.clip_contents = true
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
-	strip_style.bg_color = Color(0, 0, 0, 0.5)
-	strip_style.set_content_margin_all(2)
+	strip_style.bg_color = Color(0, 0, 0, NAME_STRIP_ALPHA)
 	_name_strip.add_theme_stylebox_override("panel", strip_style)
 	overlay.add_child(_name_strip)
 
 	_guild_name_label = Label.new()
+	_guild_name_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_guild_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_guild_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_guild_name_label.clip_text = true
-	_guild_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_guild_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_guild_name_label.add_theme_font_size_override("font_size", 13)
 	_name_strip.add_child(_guild_name_label)
 
@@ -284,11 +325,15 @@ func set_profile_texture(tex: Texture2D, focus: ArtFocus = null) -> void:
 	_profile_focus = focus
 	_rebuild_profile_atlas()
 
-## Rebuilds the profile atlas through the shared resolver at aspect 1.0 — the card's authored focus
-## crop as a SQUARE, which is the same framing the Player Profile picture page and the card browser
-## show. It is deliberately not shaped to the holder's aspect: the picture is a square centred in the
-## square (see _layout_profile_pic), so a non-square sample would re-introduce the letterboxed strip
-## the stacked layout used to produce.
+## Rebuilds the profile atlas through the shared resolver, sampling the card's authored focus crop
+## at the HOLDER'S OWN ASPECT so the picture fills the holder edge to edge.
+##
+## It used to sample at a fixed 1.0 (square) on the assumption that the identity square really is
+## square. It is not — it is whatever rect the board layout hands it — so a square crop centred in a
+## taller-than-wide holder left the panel's dark backing showing as black bars above and below the
+## art. Cropping at the holder's aspect removes them at the source: the region and the rect it is
+## drawn into share a shape, so STRETCH_SCALE stays distortion-free and the focal point is still
+## honoured, just framed to a wider or taller window onto the same art.
 func _rebuild_profile_atlas() -> void:
 	if _profile_pic == null:
 		return
@@ -296,22 +341,34 @@ func _rebuild_profile_atlas() -> void:
 		_profile_pic.texture = null
 		_profile_pic.visible = false
 		return
-	_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, 1.0)
+	_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, _holder_aspect())
 	_profile_pic.visible = true
 	_layout_profile_pic()
 
-## Centres the square profile picture inside the holder at the largest size that fits. The identity
-## square is laid out as a board-slot-sized square, so in practice this fills it edge to edge; the
-## min() keeps the art square (never stretched) if the square is ever given a non-square rect.
+## The holder's width/height, or 1.0 (square) before the first layout pass has given it a size.
+func _holder_aspect() -> float:
+	if _pic_holder == null or _pic_holder.size.y <= 0.0 or _pic_holder.size.x <= 0.0:
+		return 1.0
+	return _pic_holder.size.x / _pic_holder.size.y
+
+## Fills the holder with the profile picture. The atlas region is cut to the holder's aspect by
+## _rebuild_profile_atlas, so filling the rect neither stretches the art nor leaves a gap.
+##
+## Re-cuts the region first when the holder's shape has changed (a window resize reshapes the board
+## slots): the crop is aspect-dependent, so a stale square region stretched into a new rect is
+## exactly the distortion this is here to avoid.
 func _layout_profile_pic() -> void:
 	if _profile_pic == null or _pic_holder == null:
 		return
 	var box: Vector2 = _pic_holder.size
-	var side: float = minf(box.x, box.y)
-	if side <= 0.0:
+	if box.x <= 0.0 or box.y <= 0.0:
 		return
-	_profile_pic.size = Vector2(side, side)
-	_profile_pic.position = (box - Vector2(side, side)) * 0.5
+	var atlas: AtlasTexture = _profile_pic.texture as AtlasTexture
+	if _profile_source != null and (atlas == null or not is_equal_approx(
+			atlas.region.size.x / maxf(atlas.region.size.y, 0.001), _holder_aspect())):
+		_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, _holder_aspect())
+	_profile_pic.position = Vector2.ZERO
+	_profile_pic.size = box
 
 ## Overrides the bottom-bar label text (used to show the player's name in place of the
 ## faction). The text stays responsive — it re-fits to fill the bar.

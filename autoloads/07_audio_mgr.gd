@@ -1,19 +1,638 @@
-## AudioMgr — sound effects and music playback manager.
-## Full implementation deferred; stub exposes the expected API so call sites
-## can be wired up now without runtime errors.
+## AudioMgr — the game's single sound-effect and music playback manager.
+##
+## It owns four things, and nothing else in the project duplicates any of them:
+##
+##   1. THE SOUND REGISTRY (SOUNDS / MUSIC) — every clip the game can play, addressed by a
+##      StringName id rather than a path. Call sites say `AudioMgr.play_sfx(&"ui_click")`, so
+##      swapping the placeholder audio behind an id is a one-line table edit and touches no
+##      caller. Streams load lazily on first play and are cached for the session.
+##   2. PLAYBACK — a fixed pool of SFX voices on the SFX bus and two crossfading music players
+##      on the Music bus. Both run on PROCESS_MODE_ALWAYS: the CyberGIRL pauses its parent
+##      layer's tree and every pause menu pauses the game, and audio must survive that (a
+##      settings screen where the volume slider is silent because the tree is paused is useless).
+##   3. THE MIX — master / music / sfx as three independent channels, each a 0..1 linear volume
+##      plus a mute flag, mapped onto the bus graph in shared/data/audio_bus_layout.tres and
+##      persisted to user://settings/audio.json. These are GLOBAL, deliberately: a player who
+##      turns the music down means it everywhere, not per mini-game. (Contrast MiniGameSettings,
+##      whose controls/video ARE per-game — see docs/MINIGAME_SETTINGS.md.)
+##   4. THE UI CLICK HOOK — every Button in the game clicks when pressed, wired once here by
+##      watching SceneTree.node_added, instead of several hundred call sites each remembering to.
+##
+## Element attack sounds resolve through ELEMENT_SFX, keyed by Constants.ElementType, so the ten
+## elements stay in lockstep with the enum: a new element that forgets its row falls back to the
+## generic hit rather than going silent, and pushes a warning once.
+##
+## Scope note: Icons TCG is the only layer that plays match audio today (see
+## icons_tcg/scripts/battle/battle_audio_presenter.gd). The manager itself is layer-agnostic —
+## the overworld and the other mini-games get button clicks from the global hook and can adopt
+## music/SFX by calling in. See docs/AUDIO.md.
 extends Node
 
-func play_sfx(_sfx_id: StringName) -> void:
-	pass
+## Emitted after any channel's volume or mute flag changes (including a reset), so an open audio
+## settings panel can repaint. `channel` is one of CHANNELS.
+signal mix_changed(channel: StringName)
 
-func play_music(_track_id: StringName, _fade_in: float = 0.5) -> void:
-	pass
+## Emitted when the music track changes, with the new track id (&"" when music stopped).
+signal music_changed(track_id: StringName)
 
-func stop_music(_fade_out: float = 0.5) -> void:
-	pass
+const SETTINGS_PATH: String = "user://settings/audio.json"
 
-func set_sfx_volume(_linear: float) -> void:
-	pass
+## The three mixer channels, in display order. Each maps to one bus in the layout resource;
+## `master` is the parent of the other two, so muting it silences everything.
+const CHANNELS: Array[StringName] = [&"master", &"music", &"sfx"]
 
-func set_music_volume(_linear: float) -> void:
-	pass
+## channel → bus name in shared/data/audio_bus_layout.tres.
+const CHANNEL_BUS: Dictionary = {
+	&"master": &"Master",
+	&"music": &"Music",
+	&"sfx": &"SFX",
+}
+
+## channel → label shown in the settings UI.
+const CHANNEL_LABEL: Dictionary = {
+	&"master": "Master Volume",
+	&"music": "Music Volume",
+	&"sfx": "Sound Effects",
+}
+
+## Shipped default linear volume per channel. Music sits below the effects so the loops stay
+## under the game rather than over it.
+const CHANNEL_DEFAULT: Dictionary = {
+	&"master": 0.8,
+	&"music": 0.5,
+	&"sfx": 0.8,
+}
+
+## Below this linear volume a channel is treated as silence and its bus is muted outright, rather
+## than driven to linear_to_db(0) == -inf, which some platforms render as a click.
+const SILENCE_EPSILON: float = 0.001
+
+## The "silent" end of a music crossfade, in dB. Deliberately a finite floor and not
+## linear_to_db(0.0): that is -inf, and interpolating a volume_db to or from -inf yields -inf/NaN
+## for the whole fade — the track would jump rather than fade. -60 dB is inaudible.
+const MUSIC_SILENT_DB: float = -60.0
+
+## Number of concurrent SFX voices. A single TCG attack can emit ~22 engine signals; the presenter
+## collapses those to a handful of sounds, and this leaves headroom for overlap without letting a
+## momentum chain turn into a wall of noise.
+const SFX_VOICES: int = 12
+
+## A sound id will not retrigger within this many seconds of its own last play. Cheap, effective
+## de-duplication for the burst of identical signals a single combat step produces (four splash
+## hits of the same element read as one hit, not four phasing copies of it).
+const SFX_REPEAT_GUARD: float = 0.05
+
+## The sound registry: id → { path, db }. `db` is a per-sound trim applied on top of the channel
+## volume, so a clip that sits too loud or too quiet against the rest is balanced HERE and the
+## file on disk stays the untouched normalised master (see assets/audio/LICENSES.md).
+const SOUNDS: Dictionary = {
+	# --- UI chrome -------------------------------------------------------------------
+	&"ui_click":   {"path": "res://assets/audio/sfx/ui/click.ogg",   "db": -6.0},
+	&"ui_back":    {"path": "res://assets/audio/sfx/ui/back.ogg",    "db": -6.0},
+	&"ui_toggle":  {"path": "res://assets/audio/sfx/ui/toggle.ogg",  "db": -6.0},
+	&"ui_confirm": {"path": "res://assets/audio/sfx/ui/confirm.ogg", "db": -6.0},
+	&"ui_error":   {"path": "res://assets/audio/sfx/ui/error.ogg",   "db": -6.0},
+
+	# --- Attack elements (one per Constants.ElementType) -----------------------------
+	&"attack_fire":     {"path": "res://assets/audio/sfx/element/fire.ogg",     "db": -3.0},
+	&"attack_storm":    {"path": "res://assets/audio/sfx/element/storm.ogg",    "db": -5.0},
+	&"attack_frost":    {"path": "res://assets/audio/sfx/element/frost.ogg",    "db": -3.0},
+	&"attack_poison":   {"path": "res://assets/audio/sfx/element/poison.ogg",   "db": -3.0},
+	&"attack_magic":    {"path": "res://assets/audio/sfx/element/magic.ogg",    "db": -3.0},
+	&"attack_physical": {"path": "res://assets/audio/sfx/element/physical.ogg", "db": -3.0},
+	&"attack_heal":     {"path": "res://assets/audio/sfx/element/heal.ogg",     "db": -4.0},
+	&"attack_sanguine": {"path": "res://assets/audio/sfx/element/sanguine.ogg", "db": -4.0},
+	&"attack_hex":      {"path": "res://assets/audio/sfx/element/hex.ogg",      "db": -3.0},
+	&"attack_shred":    {"path": "res://assets/audio/sfx/element/shred.ogg",    "db": -3.0},
+
+	# --- Match beats -----------------------------------------------------------------
+	&"card_play":      {"path": "res://assets/audio/sfx/match/card_play.ogg",      "db": -4.0},
+	&"creature_death": {"path": "res://assets/audio/sfx/match/creature_death.ogg", "db": -4.0},
+	&"shield_break":   {"path": "res://assets/audio/sfx/match/shield_break.ogg",   "db": -5.0},
+	&"turn_start":     {"path": "res://assets/audio/sfx/match/turn_start.ogg",     "db": -7.0},
+	&"victory":        {"path": "res://assets/audio/sfx/match/victory.ogg",        "db": -3.0},
+	&"defeat":         {"path": "res://assets/audio/sfx/match/defeat.ogg",         "db": -3.0},
+}
+
+## Constants.ElementType → sound id. Kept complete against the enum; play_element_sfx() falls back
+## to the physical hit for anything missing so a new element is audible before it is authored.
+const ELEMENT_SFX: Dictionary = {
+	Constants.ElementType.FIRE:     &"attack_fire",
+	Constants.ElementType.STORM:    &"attack_storm",
+	Constants.ElementType.FROST:    &"attack_frost",
+	Constants.ElementType.POISON:   &"attack_poison",
+	Constants.ElementType.MAGIC:    &"attack_magic",
+	Constants.ElementType.PHYSICAL: &"attack_physical",
+	Constants.ElementType.HEAL:     &"attack_heal",
+	Constants.ElementType.SANGUINE: &"attack_sanguine",
+	Constants.ElementType.HEX:      &"attack_hex",
+	Constants.ElementType.SHRED:    &"attack_shred",
+}
+
+## The music tracks, id → path. Both are seam-free loop masters; looping is switched on at load
+## time in _load_stream() rather than in the .import files, so a project reimport cannot silently
+## turn a loop into a one-shot.
+const MUSIC: Dictionary = {
+	&"menu":   "res://assets/audio/music/menu_theme.ogg",
+	&"battle": "res://assets/audio/music/battle_theme.ogg",
+}
+
+## Buttons whose lowercase text starts with one of these get the softer "back" click instead of the
+## default one, so leaving a screen doesn't sound identical to committing to something.
+const BACK_BUTTON_WORDS: Array[String] = ["back", "close", "cancel", "exit", "quit", "return"]
+
+## Set this meta on a Button to opt it out of the global click hook
+## (`button.set_meta(&"no_click_sound", true)`), for a control that plays its own sound or fires
+## `pressed` on every frame of a drag.
+const NO_CLICK_META: StringName = &"no_click_sound"
+
+## Internal marker set on a button once the click hook is attached, so re-parenting it (which
+## re-fires node_added) cannot connect the same handler twice.
+const HOOKED_META: StringName = &"_audio_click_hooked"
+
+## channel → linear volume in 0..1.
+var _volume: Dictionary = {}
+
+## channel → muted bool.
+var _muted: Dictionary = {}
+
+## sound id → loaded AudioStream (session cache; a miss is cached as null so a broken path warns once).
+var _stream_cache: Dictionary = {}
+
+## The SFX voice pool, round-robined by _next_voice().
+var _sfx_voices: Array[AudioStreamPlayer] = []
+
+## Index of the next voice to try in _sfx_voices.
+var _voice_cursor: int = 0
+
+## sound id → the Time.get_ticks_msec() at which it last started, for SFX_REPEAT_GUARD.
+var _last_played_ms: Dictionary = {}
+
+## ElementType values already warned about for having no ELEMENT_SFX row, so a fallback in a combat
+## loop warns once rather than once per hit.
+var _warned_elements: Dictionary = {}
+
+## The two music players. _music_active indexes whichever is currently the foreground track.
+var _music_players: Array[AudioStreamPlayer] = []
+var _music_active: int = 0
+
+## The id of the track currently playing (&"" when stopped). Read by is_music_playing / play_music's
+## same-track early-out, so re-entering a menu doesn't restart the loop from the top.
+var _current_track: StringName = &""
+
+## The live crossfade tween, killed before a new one starts so two fades can't fight over a player.
+var _fade_tween: Tween = null
+
+## True while a debounced settings write is pending. See _queue_save().
+var _save_queued: bool = false
+
+
+func _ready() -> void:
+	# Audio must keep running while a parent layer's tree is paused (CyberGIRL, pause menus).
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_seed_defaults()
+	_load_settings()
+	_build_players()
+	_apply_all_channels()
+	# One hook for every button in the game, present and future.
+	get_tree().node_added.connect(_on_node_added)
+	_hook_existing_buttons(get_tree().root)
+
+
+# ---------------------------------------------------------------------------
+# Startup
+# ---------------------------------------------------------------------------
+
+func _seed_defaults() -> void:
+	for channel: StringName in CHANNELS:
+		_volume[channel] = float(CHANNEL_DEFAULT[channel])
+		_muted[channel] = false
+
+
+## Creates the SFX voice pool and the two music players. All are PROCESS_MODE_ALWAYS children of
+## this autoload, so they outlive every scene change and ignore pause.
+func _build_players() -> void:
+	for i: int in range(SFX_VOICES):
+		var voice := AudioStreamPlayer.new()
+		voice.bus = &"SFX"
+		voice.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(voice)
+		_sfx_voices.append(voice)
+
+	for i: int in range(2):
+		var player := AudioStreamPlayer.new()
+		player.bus = &"Music"
+		player.process_mode = Node.PROCESS_MODE_ALWAYS
+		player.volume_db = MUSIC_SILENT_DB
+		add_child(player)
+		_music_players.append(player)
+
+
+# ---------------------------------------------------------------------------
+# Sound effects
+# ---------------------------------------------------------------------------
+
+## Plays a registered sound effect once. Unknown ids warn (once, via the stream cache) and are
+## otherwise ignored, so a typo at a call site never crashes a match.
+##
+## `pitch_variation` randomises the pitch by ±that fraction (0.08 → ±8%), which stops a sound that
+## fires repeatedly — a splash chain, a row of card plays — from sounding machine-gunned. Pass 0.0
+## for anything that must sound identical every time (UI chrome).
+func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
+	if sfx_id == &"":
+		return
+	var stream: AudioStream = _load_stream(sfx_id)
+	if stream == null:
+		return
+	# Collapse a burst of the same sound in the same instant into one play.
+	var now_ms: int = Time.get_ticks_msec()
+	var last_ms: int = int(_last_played_ms.get(sfx_id, -1000000))
+	if now_ms - last_ms < int(SFX_REPEAT_GUARD * 1000.0):
+		return
+	_last_played_ms[sfx_id] = now_ms
+
+	var voice: AudioStreamPlayer = _next_voice()
+	voice.stream = stream
+	voice.volume_db = float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0))
+	voice.pitch_scale = 1.0 if pitch_variation <= 0.0 else randf_range(
+		maxf(0.01, 1.0 - pitch_variation), 1.0 + pitch_variation)
+	voice.play()
+
+
+## Plays the attack sound for an element (Constants.ElementType). Falls back to the physical hit
+## for an element with no row in ELEMENT_SFX, warning once, so a newly added element is audible
+## rather than silent.
+func play_element_sfx(element: int, pitch_variation: float = 0.06) -> void:
+	var sfx_id: StringName = ELEMENT_SFX.get(element, &"")
+	if sfx_id == &"":
+		if not _warned_elements.has(element):
+			_warned_elements[element] = true
+			push_warning("AudioMgr: no attack sound registered for element %d — using physical" % element)
+		sfx_id = &"attack_physical"
+	play_sfx(sfx_id, pitch_variation)
+
+
+## The next SFX voice to use: the first idle one from the round-robin cursor, else the one the
+## cursor lands on (stealing the oldest-started voice rather than dropping the new sound).
+func _next_voice() -> AudioStreamPlayer:
+	for i: int in range(_sfx_voices.size()):
+		var idx: int = (_voice_cursor + i) % _sfx_voices.size()
+		if not _sfx_voices[idx].playing:
+			_voice_cursor = (idx + 1) % _sfx_voices.size()
+			return _sfx_voices[idx]
+	var stolen: AudioStreamPlayer = _sfx_voices[_voice_cursor]
+	_voice_cursor = (_voice_cursor + 1) % _sfx_voices.size()
+	return stolen
+
+
+# ---------------------------------------------------------------------------
+# Music
+# ---------------------------------------------------------------------------
+
+## Crossfades to a registered music track. Re-requesting the track already playing is a no-op, so a
+## screen can call this unconditionally in _ready() and menu music rides across screen changes
+## without restarting from the top.
+func play_music(track_id: StringName, fade_in: float = 0.5) -> void:
+	if track_id == _current_track:
+		return
+	if not MUSIC.has(track_id):
+		push_warning("AudioMgr: unknown music track '%s'" % track_id)
+		return
+	var stream: AudioStream = _load_music_stream(track_id)
+	if stream == null:
+		return
+
+	var outgoing: AudioStreamPlayer = _music_players[_music_active]
+	_music_active = 1 - _music_active
+	var incoming: AudioStreamPlayer = _music_players[_music_active]
+
+	incoming.stream = stream
+	incoming.volume_db = MUSIC_SILENT_DB
+	incoming.play()
+	_current_track = track_id
+
+	_start_fade(incoming, outgoing, fade_in)
+	music_changed.emit(track_id)
+
+
+## Fades the current track out and stops it. Safe to call when nothing is playing.
+func stop_music(fade_out: float = 0.5) -> void:
+	if _current_track == &"":
+		return
+	_current_track = &""
+	_start_fade(null, _music_players[_music_active], fade_out)
+	music_changed.emit(&"")
+
+
+## The id of the track currently playing, or &"" when music is stopped.
+func current_music() -> StringName:
+	return _current_track
+
+
+## Runs one crossfade: `incoming` (may be null) rises to unity while `outgoing` (may be null) falls
+## to silence and stops. Killing the previous tween first is what keeps two rapid track changes from
+## leaving a player stuck at a partial volume.
+func _start_fade(incoming: AudioStreamPlayer, outgoing: AudioStreamPlayer, duration: float) -> void:
+	if _fade_tween != null and _fade_tween.is_valid():
+		_fade_tween.kill()
+	duration = maxf(duration, 0.0)
+
+	# An instant change still has to land, and a zero-duration tween is a needless frame of delay.
+	if duration <= 0.0:
+		if outgoing != null:
+			outgoing.stop()
+			outgoing.volume_db = MUSIC_SILENT_DB
+		if incoming != null:
+			incoming.volume_db = 0.0
+		return
+
+	_fade_tween = create_tween()
+	_fade_tween.set_parallel(true)
+	if incoming != null:
+		_fade_tween.tween_property(incoming, "volume_db", 0.0, duration).from(MUSIC_SILENT_DB)
+	if outgoing != null and outgoing.playing:
+		_fade_tween.tween_property(outgoing, "volume_db", MUSIC_SILENT_DB, duration)
+		# Stopping the outgoing player is chained, so it lands after BOTH fades finish rather
+		# than racing the incoming one.
+		_fade_tween.chain().tween_callback(outgoing.stop)
+
+
+# ---------------------------------------------------------------------------
+# Stream loading
+# ---------------------------------------------------------------------------
+
+## Loads (and caches) a registered SFX stream. A missing file or unknown id caches null, so the
+## warning fires once rather than on every play attempt.
+func _load_stream(sfx_id: StringName) -> AudioStream:
+	if _stream_cache.has(sfx_id):
+		return _stream_cache[sfx_id]
+	if not SOUNDS.has(sfx_id):
+		push_warning("AudioMgr: unknown sound id '%s'" % sfx_id)
+		_stream_cache[sfx_id] = null
+		return null
+	var path: String = str((SOUNDS[sfx_id] as Dictionary)["path"])
+	var stream: AudioStream = _load_audio(path)
+	_stream_cache[sfx_id] = stream
+	return stream
+
+
+## Loads (and caches) a music stream, forcing looping on. Both shipped tracks are seam-free loop
+## masters; setting `loop` here rather than in the .import file means a reimport (which rewrites
+## import options from defaults) can never silently break the loop.
+func _load_music_stream(track_id: StringName) -> AudioStream:
+	var cache_key: StringName = StringName("music/" + str(track_id))
+	if _stream_cache.has(cache_key):
+		return _stream_cache[cache_key]
+	var stream: AudioStream = _load_audio(str(MUSIC[track_id]))
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	elif stream is AudioStreamWAV:
+		(stream as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_stream_cache[cache_key] = stream
+	return stream
+
+
+func _load_audio(path: String) -> AudioStream:
+	if not ResourceLoader.exists(path):
+		push_warning("AudioMgr: missing audio file '%s'" % path)
+		return null
+	var res: Resource = load(path)
+	if not (res is AudioStream):
+		push_warning("AudioMgr: '%s' is not an AudioStream" % path)
+		return null
+	return res as AudioStream
+
+
+# ---------------------------------------------------------------------------
+# Mix — read
+# ---------------------------------------------------------------------------
+
+## Current linear volume (0..1) for a channel. 0.0 for an unknown channel.
+func get_volume(channel: StringName) -> float:
+	return float(_volume.get(channel, 0.0))
+
+## Whether a channel is muted.
+func is_muted(channel: StringName) -> bool:
+	return bool(_muted.get(channel, false))
+
+## The channel's volume rendered for a settings row ("Muted" wins over the percentage, because a
+## muted channel at 80% is silent and the UI must not claim otherwise).
+func volume_display(channel: StringName) -> String:
+	if is_muted(channel):
+		return "Muted"
+	return "%d%%" % roundi(get_volume(channel) * 100.0)
+
+## Human label for a channel's settings row.
+func channel_label(channel: StringName) -> String:
+	return str(CHANNEL_LABEL.get(channel, str(channel)))
+
+
+# ---------------------------------------------------------------------------
+# Mix — write
+# ---------------------------------------------------------------------------
+
+## Sets a channel's linear volume (clamped to 0..1), applies it to the bus, persists and signals.
+## A no-op when the value doesn't actually change, so dragging a slider across one step doesn't
+## write the settings file on every mouse-move frame.
+func set_volume(channel: StringName, linear: float) -> void:
+	if not _volume.has(channel):
+		return
+	linear = clampf(linear, 0.0, 1.0)
+	if is_equal_approx(float(_volume[channel]), linear):
+		return
+	_volume[channel] = linear
+	_apply_channel(channel)
+	_queue_save()
+	mix_changed.emit(channel)
+
+
+## Mutes/unmutes a channel. Volume is preserved across a mute, so unmuting restores the level the
+## player had set rather than snapping to a default.
+func set_muted(channel: StringName, muted: bool) -> void:
+	if not _muted.has(channel):
+		return
+	if bool(_muted[channel]) == muted:
+		return
+	_muted[channel] = muted
+	_apply_channel(channel)
+	_queue_save()
+	mix_changed.emit(channel)
+
+
+## Flips a channel's mute flag.
+func toggle_muted(channel: StringName) -> void:
+	set_muted(channel, not is_muted(channel))
+
+
+## Restores every channel to its shipped volume, unmuted. Persists, then signals once per channel
+## so any open panel repaints all three rows.
+func reset_mix() -> void:
+	_seed_defaults()
+	_apply_all_channels()
+	_save_settings()
+	for channel: StringName in CHANNELS:
+		mix_changed.emit(channel)
+
+
+## Legacy shorthands kept from the stub's API so existing call sites keep compiling.
+func set_sfx_volume(linear: float) -> void:
+	set_volume(&"sfx", linear)
+
+func set_music_volume(linear: float) -> void:
+	set_volume(&"music", linear)
+
+
+# ---------------------------------------------------------------------------
+# Mix — bus application
+# ---------------------------------------------------------------------------
+
+func _apply_all_channels() -> void:
+	for channel: StringName in CHANNELS:
+		_apply_channel(channel)
+
+
+## Pushes one channel's state onto its bus. A channel at (or effectively at) zero is muted rather
+## than driven to -inf dB.
+func _apply_channel(channel: StringName) -> void:
+	var bus_idx: int = AudioServer.get_bus_index(str(CHANNEL_BUS[channel]))
+	if bus_idx < 0:
+		push_warning("AudioMgr: audio bus '%s' not found — is shared/data/audio_bus_layout.tres registered?"
+			% CHANNEL_BUS[channel])
+		return
+	var linear: float = get_volume(channel)
+	var silent: bool = is_muted(channel) or linear <= SILENCE_EPSILON
+	AudioServer.set_bus_mute(bus_idx, silent)
+	AudioServer.set_bus_volume_db(bus_idx, linear_to_db(maxf(linear, SILENCE_EPSILON)))
+
+
+# ---------------------------------------------------------------------------
+# Persistence
+# ---------------------------------------------------------------------------
+
+## Overlays the saved mix on top of the defaults. Unknown channels and malformed values are ignored
+## so a hand-edited or truncated file can't stop the game booting silently-broken.
+func _load_settings() -> void:
+	if not FileAccess.file_exists(SETTINGS_PATH):
+		return
+	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("AudioMgr: cannot read '%s'" % SETTINGS_PATH)
+		return
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if not (parsed is Dictionary):
+		return
+	var data: Dictionary = parsed as Dictionary
+
+	var volumes: Variant = data.get("volume")
+	if volumes is Dictionary:
+		for key: Variant in (volumes as Dictionary):
+			var channel: StringName = StringName(str(key))
+			if _volume.has(channel):
+				_volume[channel] = clampf(float((volumes as Dictionary)[key]), 0.0, 1.0)
+
+	var mutes: Variant = data.get("muted")
+	if mutes is Dictionary:
+		for key: Variant in (mutes as Dictionary):
+			var channel: StringName = StringName(str(key))
+			if _muted.has(channel):
+				_muted[channel] = bool((mutes as Dictionary)[key])
+
+
+## Debounce window for the settings write, in seconds. A volume slider emits value_changed on every
+## mouse-move frame; without this, one drag across the bar would rewrite the settings file ~60 times
+## a second. The live mix is applied immediately either way — only the disk write waits.
+const SAVE_DEBOUNCE: float = 0.4
+
+
+## Schedules a settings write SAVE_DEBOUNCE seconds out, collapsing a burst of changes into one.
+## The timer is created with process_always so it still fires while the tree is paused — the audio
+## settings are edited from pause menus, which is exactly when the tree is paused.
+func _queue_save() -> void:
+	if _save_queued:
+		return
+	_save_queued = true
+	var timer: SceneTreeTimer = get_tree().create_timer(SAVE_DEBOUNCE, true, false, true)
+	timer.timeout.connect(_flush_save)
+
+
+func _flush_save() -> void:
+	_save_queued = false
+	_save_settings()
+
+
+## Writes the whole mix in one small file, fully rewritten each time, so the on-disk copy is always
+## the complete current state.
+func _save_settings() -> void:
+	DirAccess.make_dir_recursive_absolute(SETTINGS_PATH.get_base_dir())
+	var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("AudioMgr: cannot write '%s'" % SETTINGS_PATH)
+		return
+	var volumes: Dictionary = {}
+	var mutes: Dictionary = {}
+	for channel: StringName in CHANNELS:
+		volumes[str(channel)] = get_volume(channel)
+		mutes[str(channel)] = is_muted(channel)
+	file.store_string(JSON.stringify({"volume": volumes, "muted": mutes}, "\t"))
+	file.close()
+
+
+# ---------------------------------------------------------------------------
+# Global button click hook
+# ---------------------------------------------------------------------------
+
+## Every Button in the game clicks, wired here rather than at each of the several hundred places
+## one is constructed. SceneTree.node_added fires for every node ever added, so the type check is
+## kept as the first thing this does.
+##
+## The sound is chosen from the button's kind: a checkbox/check-button gets the toggle tick, a
+## Back/Close/Cancel-style button gets the softer back click, everything else the default click.
+## Set the NO_CLICK_META meta on a button to opt out.
+func _on_node_added(node: Node) -> void:
+	if not (node is BaseButton):
+		return
+	_hook_button(node as BaseButton)
+
+
+## Wires up buttons that already exist when this autoload readies. Autoloads are added to the tree
+## before the main scene, so in practice this only ever walks a near-empty tree — but the manager
+## must not depend on that ordering to work.
+func _hook_existing_buttons(root: Node) -> void:
+	if root is BaseButton:
+		_hook_button(root as BaseButton)
+	for child: Node in root.get_children():
+		_hook_existing_buttons(child)
+
+
+func _hook_button(button: BaseButton) -> void:
+	if button.has_meta(NO_CLICK_META) and bool(button.get_meta(NO_CLICK_META)):
+		return
+	# _hook_existing_buttons and node_added can both reach the same button, and re-parenting a
+	# control re-fires node_added — so hooking has to be idempotent. The marker meta is what makes
+	# it so: the connected callable is `_on_button_pressed.bind(button)`, and is_connected() would
+	# have to be handed an identically-bound callable to answer correctly, which is easy to get
+	# subtly wrong. A flag on the button is unambiguous.
+	if button.has_meta(HOOKED_META):
+		return
+	button.set_meta(HOOKED_META, true)
+	button.pressed.connect(_on_button_pressed.bind(button))
+
+
+func _on_button_pressed(button: BaseButton) -> void:
+	if not is_instance_valid(button):
+		return
+	play_sfx(_click_sound_for(button))
+
+
+func _click_sound_for(button: BaseButton) -> StringName:
+	if button is CheckBox or button is CheckButton:
+		return &"ui_toggle"
+	var text: String = ""
+	if button is Button:
+		text = (button as Button).text.strip_edges().to_lower()
+	for word: String in BACK_BUTTON_WORDS:
+		if text.begins_with(word):
+			return &"ui_back"
+	return &"ui_click"

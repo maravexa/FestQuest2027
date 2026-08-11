@@ -247,9 +247,16 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 # Registry queries
 # ---------------------------------------------------------------------------
 
-## The mini-games this manager serves (deep copy — safe to keep and iterate).
+## The mini-games this manager serves (deep copy — safe to keep and iterate), scoped to the games
+## the running build ships so a menu listing them never offers a game that isn't there. The CONTROLS
+## / VIDEO tables stay whole: has_game() and every per-game getter still answer for any id, so a
+## settings file written by the full game round-trips through the standalone unchanged.
 func get_games() -> Array[Dictionary]:
-	return GAMES.duplicate(true)
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in GAMES:
+		if BuildProfile.is_full_build() or entry["id"] == &"tcg":
+			out.append(entry.duplicate(true))
+	return out
 
 ## True when `game` is a managed mini-game id.
 func has_game(game: StringName) -> bool:

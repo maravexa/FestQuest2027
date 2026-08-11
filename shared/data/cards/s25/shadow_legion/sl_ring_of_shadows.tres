@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "RingShadows"
-description = "30% chance to dodge"
+description = "+1 SHD, 30% chance to dodge"
 keyword = &"DODGE"
 dodge_chance = 0.3
 
@@ -22,12 +22,12 @@ faction = 5
 living_type = 0
 hp = 0
 attack = 0
-defense = 0
+defense = 1
 speed = 0
 keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 unlock_source = &""
 creature_tag = &"sl_ring_of_shadows"
 art_battle = null

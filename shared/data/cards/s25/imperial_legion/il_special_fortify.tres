@@ -10,7 +10,7 @@ focal_point = Vector2(0.5090533, 0.4632063)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures gain +3 SHD for 1 turn."
+description = "All friendly creatures gain 50% damage resistance for 2 turns."
 element = 4
 
 [resource]

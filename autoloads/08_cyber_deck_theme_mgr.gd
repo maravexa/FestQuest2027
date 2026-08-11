@@ -39,21 +39,15 @@ func _ready() -> void:
 # ── Registry ──
 
 func _load_built_in_schemes() -> void:
-	## Load all .tres color scheme resources from the schemes directory.
-	var dir := DirAccess.open("res://cyber_girl/theme/schemes")
-	if not dir:
-		push_warning("CyberDeckThemeMgr: Could not open schemes directory")
-		return
-	dir.list_dir_begin()
-	var filename := dir.get_next()
-	while filename != "":
-		if filename.ends_with(".tres"):
-			var path := "res://cyber_girl/theme/schemes/%s" % filename
-			var scheme: CyberDeckColorScheme = load(path)
-			if scheme:
-				_color_schemes[scheme.scheme_id] = scheme
-		filename = dir.get_next()
-	dir.list_dir_end()
+	## Load all .tres color scheme resources from the schemes directory. Routed through
+	## ResourceLibrary so it also finds them in an EXPORTED build, where each file ships as
+	## `<name>.tres.remap` and a bare `.ends_with(".tres")` filter matches nothing — which is what
+	## used to leave this manager with zero schemes and drop the whole CyberGIRL onto its
+	## hardcoded colour fallback.
+	for path: String in ResourceLibrary.list_resource_paths("res://cyber_girl/theme/schemes"):
+		var scheme: CyberDeckColorScheme = load(path)
+		if scheme:
+			_color_schemes[scheme.scheme_id] = scheme
 
 	if not _color_schemes.has(&"synthwave_cyan"):
 		push_error("CyberDeckThemeMgr: Default scheme 'synthwave_cyan' not found!")
@@ -68,20 +62,13 @@ func _load_built_in_fonts() -> void:
 	# Leave font references null — nodes fall back to their scene-defined fonts.
 	_font_sets[&"default_mono"] = default_fonts
 
-	# Also scan the fonts directory for any .tres font sets that may be added later.
-	var dir := DirAccess.open("res://cyber_girl/theme/fonts")
-	if not dir:
-		return
-	dir.list_dir_begin()
-	var filename := dir.get_next()
-	while filename != "":
-		if filename.ends_with(".tres"):
-			var path := "res://cyber_girl/theme/fonts/%s" % filename
-			var font_set: CyberDeckFontSet = load(path)
-			if font_set:
-				_font_sets[font_set.font_id] = font_set
-		filename = dir.get_next()
-	dir.list_dir_end()
+	# Also scan the fonts directory for any .tres font sets that may be added later. Same
+	# ResourceLibrary routing as the schemes above, so added font sets are found in exported
+	# builds too (a missing directory is a silent no-op — none are bundled yet).
+	for path: String in ResourceLibrary.list_resource_paths("res://cyber_girl/theme/fonts"):
+		var font_set: CyberDeckFontSet = load(path)
+		if font_set:
+			_font_sets[font_set.font_id] = font_set
 
 
 # ── Getters (what UI nodes call) ──

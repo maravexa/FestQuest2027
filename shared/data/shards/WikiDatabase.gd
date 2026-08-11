@@ -20,19 +20,12 @@ var _articles: Dictionary = {}   # article_id (String) -> WikiArticle
 ## Called once by SaveManager._ready(). Safe to call again to hot-reload.
 func load_all() -> void:
 	_articles.clear()
-	var dir: DirAccess = DirAccess.open(COMPILED_DIR)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var path: String = COMPILED_DIR + file_name
-			var article: WikiArticle = load(path) as WikiArticle
-			if article != null and article.article_id != "":
-				_articles[article.article_id] = article
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the wiki came back empty.
+	for path: String in ResourceLibrary.list_resource_paths(COMPILED_DIR):
+		var article: WikiArticle = load(path) as WikiArticle
+		if article != null and article.article_id != "":
+			_articles[article.article_id] = article
 
 
 # ---------------------------------------------------------------------------

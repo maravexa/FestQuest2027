@@ -117,10 +117,31 @@ var show_dev_console_button: bool = true
 
 ## When true the bar shows a purple DECK button (left of SHOP) that opens the deck builder straight
 ## on its Deck Builder tab. On by default so the DECK button sits beside SHOP on EVERY top bar —
-## Icons & Minions and both mini-games alike. It is still suppressed automatically on the bars that
-## live INSIDE a card-tooling screen (deck builder / card editor), where shop_navigation_enabled is
-## false and the button would be a no-op (see _build_bar's visibility rule).
+## Icons & Minions and both mini-games alike. On a bar INSIDE a card-tooling screen (where
+## shop_navigation_enabled is false) it is suppressed unless that screen supplies a
+## deck_button_action — see the visibility rule in _build_bar.
 var show_deck_button: bool = true
+
+## Optional in-scene handler for the DECK button, set by a host that can serve the request ITSELF
+## rather than by opening a second copy of the deck builder over the top of itself.
+##
+## The deck builder sets this so its own top bar keeps a working DECK button on every tab: pressing
+## it switches to the Deck Builder tab in place. Without it the button vanished the moment you
+## entered the Shop — SHOP stayed on screen (a no-op) while DECK disappeared, so the pair read as
+## inconsistent and there was no way back to the deck from the shop except the bottom nav bar.
+##
+## When valid it REPLACES open_editor() for this button and also un-suppresses it on a bar whose
+## shop_navigation_enabled is false, since the action is no longer a no-op there.
+var deck_button_action: Callable = Callable()
+
+## The same override for the SHOP button. A host that already contains the shop (the deck builder's
+## Shop tab) serves the request by switching to it in place; a host that does not (the card editor)
+## routes it the way its bottom nav bar used to, so SHOP still goes somewhere from every screen.
+##
+## SHOP is always VISIBLE — unlike DECK it was never suppressed — so without this it simply did
+## nothing on a bar whose shop_navigation_enabled is false, which is how it came to disagree with
+## the DECK button beside it.
+var shop_button_action: Callable = Callable()
 
 ## Which mini-game this bar (and the Dev Console it opens) is running under — drives the Dev Console's
 ## per-game cheat filtering (see DevCheats). Defaults to Icons & Minions; the mini-game hosts set it
@@ -376,7 +397,7 @@ func _build_bar() -> void:
 	_deck_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_deck_button.tooltip_text = "Open the Deck Builder"
 	_deck_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	_deck_button.visible = show_deck_button and shop_navigation_enabled
+	_deck_button.visible = show_deck_button and (shop_navigation_enabled or deck_button_action.is_valid())
 	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_PURPLE))
 	_deck_button.gui_input.connect(_on_deck_button_input)
 	_deck_button.mouse_entered.connect(_on_deck_hover.bind(true))
@@ -571,8 +592,14 @@ func _on_deck_hover(hovering: bool) -> void:
 
 ## Opens the deck builder on its Deck Builder tab on a left click of the DECK button.
 func _on_deck_button_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		open_editor(EditorNavBar.View.DECK_BUILDER)
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	# A host that can switch to its own deck view handles it in place; everyone else opens the
+	# deck builder as a fresh overlay.
+	if deck_button_action.is_valid():
+		deck_button_action.call()
+		return
+	open_editor(EditorNavBar.View.DECK_BUILDER)
 
 # ---------------------------------------------------------------------------
 # Dev Console (">_" button — visibility gated by the Mods submenu toggle)
@@ -627,8 +654,14 @@ func _close_dev_console() -> void:
 
 ## Opens the Shop on a left click of the Shop button.
 func _on_shop_button_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		open_editor(EditorNavBar.View.SHOP)
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	# A host that can serve the shop itself handles it in place; everyone else opens the deck
+	# builder on its Shop tab as a fresh overlay. Mirrors _on_deck_button_input exactly.
+	if shop_button_action.is_valid():
+		shop_button_action.call()
+		return
+	open_editor(EditorNavBar.View.SHOP)
 
 ## Opens one of the four card-tooling views as a full-screen overlay above the current menu,
 ## freeing whichever view is currently open first. Suppressed on the ProfileBar that lives inside

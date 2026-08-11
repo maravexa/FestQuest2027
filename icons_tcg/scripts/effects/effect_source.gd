@@ -4,7 +4,7 @@
 ## element ticks, on-hit procs) stores TWO display-only strings alongside it: a source NAME (the card
 ## or ability responsible) and a source KIND (this creature, an ally, an enemy, a special card, gear,
 ## an element). ActiveEffectCollector passes both to the preview's Active Effects column, which
-## renders them as "(Bloodlust : Self)" / "(Shield Wall : Special)".
+## shows the NAME as each row's headline and the KIND beside it as "(Self)" / "(Special)".
 ##
 ## Nothing here is ever read by combat logic — these strings exist purely so a player can see WHY a
 ## creature has +1 DMG without reading back through the combat log.
@@ -23,15 +23,11 @@ const GEAR: String = "Gear"
 ## Driven by accumulated element stacks (FROST freeze, POISON ticks).
 const ELEMENT: String = "Element"
 
-## Renders an attribution as "(Name : Kind)" — the format the Active Effects column shows.
-## Returns "" when there is no name to attribute (nothing is rendered in that case), and falls back
-## to just "(Name)" when the kind is unknown.
-static func format(source_name: String, source_kind: String) -> String:
-	if source_name == "":
-		return ""
-	if source_kind == "":
-		return "(%s)" % source_name
-	return "(%s : %s)" % [source_name, source_kind]
+## Renders just the KIND as "(Self)" / "(Ally)" / "(Gear)", for a row that already shows the source
+## NAME as its headline and only needs the relation beside it. Returns "" for an unknown kind, which
+## leaves the headline standing alone.
+static func format_kind(source_kind: String) -> String:
+	return "(%s)" % source_kind if source_kind != "" else ""
 
 ## Human-readable form of a keyword id: &"BLOODLUST" -> "Bloodlust", &"MAGIC_CIRCLE" -> "Magic Circle".
 static func keyword_label(keyword: StringName) -> String:
@@ -68,7 +64,7 @@ static func describe_keyword_source(creature: TCGCardInstance, keyword: StringNa
 		return {"name": label, "kind": SELF}
 	var definition: CardDefinition = creature.definition
 	if definition != null:
-		for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.class_ability]:
+		for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and str(ab.keyword) == str(keyword):
 				return {"name": label, "kind": SELF}

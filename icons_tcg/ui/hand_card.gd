@@ -16,8 +16,30 @@ signal hand_card_hovered(hand_index: int)
 signal hand_card_hover_exited()
 
 var hand_index: int = -1
+
+## When true this tile prints the card's PRINTED stats straight off its CardDefinition instead of
+## the instance's live effective ones. Set by the catalogue browsers (card browser, deck builder,
+## shop), where a tile is a listing rather than a card in play.
+##
+## The two differ because a fresh TCGCardInstance spawns in ATTACK stance, so its effective attack
+## already carries `attack_ability.damage_modifier` — a Recruit would list DMG 3 in the shop while
+## its card face and every printed reference say 2. Stance-modified values belong on the detail
+## panel, which shows both stances as an explicit "(AS/DF)" pair; a small tile has room for one
+## number, so it prints the one the card is actually printed with.
+##
+## Left false for cards in hand and on the board, where the live value IS the useful one.
+var show_base_stats: bool = false
+
 var _card: TCGCardInstance = null
 var _dimmed: bool = false
+
+## Shop lock state — see set_locked. The banner is built on first use and reused after that.
+var _locked: bool = false
+var _locked_banner: PanelContainer = null
+
+## Grey applied to a locked tile, and the washed-gold its LOCKED banner is drawn in.
+const LOCKED_TINT: Color = Color(0.42, 0.42, 0.48, 0.85)
+const LOCKED_LABEL_COLOR: Color = Color("#E8D9A0")
 var _selected: bool = false
 var _guild_color: Color = Color.GRAY
 var _guild_accent: Color = Color.GRAY
@@ -291,12 +313,25 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_stats_panel_style.border_color = guild_accent
 	_stats_panel_style.set_border_width_all(1)
 
-	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple)
-	_set_stat_label(_hp_label, card.current_hp, 0, Constants.STAT_COLORS.hp)
-	_set_stat_label(_d_label, card.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
-	_set_stat_label(_s_label, card.current_shield, 0, Constants.STAT_COLORS.shd)
-	# SPD shows its number (including 1); only a 0 SPD collapses to the stat circle.
-	_set_stat_label(_t_label, card.get_effective_speed(), 0, Constants.STAT_COLORS.spd)
+	# Stats bar: HP (green), D/attack (red), S/shield (blue), T/speed (purple).
+	#
+	# Which numbers depends on why this tile exists (see show_base_stats): a card in play prints its
+	# LIVE values, a card in a catalogue prints the PRINTED ones off its definition. SPD is mapped
+	# through StatDisplay either way — Gear and Specials have no speed at all, so the field's
+	# default of 1 collapses to the empty-stat circle instead of reading as a real value.
+	var d: CardDefinition = card.definition
+	if show_base_stats:
+		_set_stat_label(_hp_label, d.hp, 0, Constants.STAT_COLORS.hp)
+		_set_stat_label(_d_label, d.attack, 0, Constants.STAT_COLORS.dmg)
+		_set_stat_label(_s_label, d.defense, 0, Constants.STAT_COLORS.shd)
+		_set_stat_label(_t_label, StatDisplay.speed_display_value(d.card_class, d.speed),
+			0, Constants.STAT_COLORS.spd)
+	else:
+		_set_stat_label(_hp_label, card.current_hp, 0, Constants.STAT_COLORS.hp)
+		_set_stat_label(_d_label, card.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
+		_set_stat_label(_s_label, card.current_shield, 0, Constants.STAT_COLORS.shd)
+		_set_stat_label(_t_label, StatDisplay.speed_display_value(
+			d.card_class, card.get_effective_speed()), 0, Constants.STAT_COLORS.spd)
 
 	# Accent-colored border, fill-tinted card background
 	_base_style.border_color = guild_accent
@@ -542,7 +577,63 @@ func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color)
 
 func set_dimmed(dimmed: bool) -> void:
 	_dimmed = dimmed
-	modulate = Color(0.5, 0.5, 0.5, 0.7) if dimmed else Color.WHITE
+	_apply_tint()
+
+## Marks this tile as LOCKED — listed in the shop but not yet buyable. Greys the whole card and
+## stamps a "LOCKED" banner across it, so a locked card reads as unavailable at a glance while
+## still showing what it IS (the player can still click it to price its unlock).
+##
+## Kept separate from set_dimmed, which is the transient "can't play this right now" state used
+## in-match: a card can be both, and the two must not fight over `modulate` — see _apply_tint.
+func set_locked(locked: bool) -> void:
+	if _locked == locked:
+		return
+	_locked = locked
+	if _locked_banner == null:
+		_build_locked_banner()
+	_locked_banner.visible = locked
+	_apply_tint()
+
+## Resolves the card's overall tint from both greying states at once. Locked wins where they
+## overlap: it is the stronger statement, and a locked card is never playable anyway.
+func _apply_tint() -> void:
+	if _locked:
+		modulate = LOCKED_TINT
+	elif _dimmed:
+		modulate = Color(0.5, 0.5, 0.5, 0.7)
+	else:
+		modulate = Color.WHITE
+
+## Builds the LOCKED banner lazily — most tiles never need one. A centred label over a translucent
+## black band across the card's middle, mouse-transparent so it never eats the tile's own clicks.
+func _build_locked_banner() -> void:
+	_locked_banner = PanelContainer.new()
+	_locked_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_locked_banner.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	_locked_banner.anchor_right = 1.0
+	_locked_banner.anchor_top = 0.42
+	_locked_banner.anchor_bottom = 0.58
+	_locked_banner.offset_left = 0.0
+	_locked_banner.offset_right = 0.0
+	_locked_banner.offset_top = 0.0
+	_locked_banner.offset_bottom = 0.0
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0.72)
+	style.border_color = LOCKED_LABEL_COLOR
+	style.set_border_width_all(1)
+	_locked_banner.add_theme_stylebox_override("panel", style)
+
+	var label: Label = Label.new()
+	label.text = "LOCKED"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_color_override("font_color", LOCKED_LABEL_COLOR)
+	label.add_theme_constant_override("outline_size", 4)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_locked_banner.add_child(label)
+	add_child(_locked_banner)
 
 func set_selected(selected: bool) -> void:
 	_selected = selected

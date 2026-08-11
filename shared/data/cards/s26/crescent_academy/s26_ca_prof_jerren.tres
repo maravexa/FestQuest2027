@@ -41,6 +41,6 @@ defense = 2
 keywords = Array[StringName]([&"TENURE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+passive_ability = SubResource("CardAbility_3")
 creature_tag = &"s26_ca_prof_jerren"
 model_scene = ExtResource("3_superhero_model")

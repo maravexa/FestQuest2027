@@ -43,7 +43,14 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
 	# FIRE: burn damage = 1 per tick regardless of stack count (stacks = remaining turns)
-	# HIGH_HEAT: fire tick damage is halved (floored)
+	# HIGH_HEAT: fire tick damage is halved (floored).
+	#
+	# INTENTIONAL floor, and the one deliberate exception to the round-up rule the rest of the
+	# damage math now follows (DamagePipeline._reduce). BURN_TICK_DAMAGE is 1, so int(1 * 0.5) = 0:
+	# HIGH_HEAT does not halve burn, it deletes it. That is the keyword's identity — a creature that
+	# lives in the fire does not catch fire — and it is why Scrumptious Sizzle is the only S25 Exotic
+	# deck that beats Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 3). Do not "fix" this to
+	# ceil(): it would silently delete the strongest defensive interaction in the tier.
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
 		var burn_damage: int = Constants.BURN_TICK_DAMAGE

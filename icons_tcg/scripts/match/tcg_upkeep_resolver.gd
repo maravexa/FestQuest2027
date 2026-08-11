@@ -17,7 +17,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			continue
 
 		# TRANSMUTATION_WARD: +1 HP per turn. If already at full HP → raise max HP by 1 (and fill
-		# the new point). A class ability (always active, not stance-gated), so it stacks with the
+		# the new point). A passive ability (always active, not stance-gated), so it stacks with the
 		# witch's own MAX_HEAL defense ability below rather than short-circuiting the loop.
 		if card.has_active_stance_keyword(&"TRANSMUTATION_WARD"):
 			if card.current_hp >= card.max_hp:
@@ -96,13 +96,13 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.
-## Creature abilities are stance-aware (class_ability + top-level always; attack_ability only in
+## Creature abilities are stance-aware (passive_ability + top-level always; attack_ability only in
 ## ATTACK stance; defense_ability only in DEFENSE stance), mirroring has_active_stance_keyword().
 ## Equipped gear (e.g. Misha's Amulet) is always active regardless of stance.
 static func find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility:
 	var def: CardDefinition = card.definition
-	if def.class_ability != null and def.class_ability.keyword == &"REGENERATE":
-		return def.class_ability
+	if def.passive_ability != null and def.passive_ability.keyword == &"REGENERATE":
+		return def.passive_ability
 	if card.stance == Constants.Stance.ATTACK:
 		if def.attack_ability != null and def.attack_ability.keyword == &"REGENERATE":
 			return def.attack_ability
@@ -124,7 +124,7 @@ static func find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility
 static func find_gear_regenerate_ability(gear_def: CardDefinition) -> CardAbility:
 	if gear_def == null:
 		return null
-	for ability: Variant in [gear_def.get_gear_ability(), gear_def.defense_ability, gear_def.class_ability]:
+	for ability: Variant in [gear_def.get_gear_ability(), gear_def.defense_ability, gear_def.passive_ability]:
 		var ab: CardAbility = ability as CardAbility
 		if ab != null and ab.keyword == &"REGENERATE":
 			return ab

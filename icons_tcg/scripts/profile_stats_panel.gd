@@ -251,7 +251,10 @@ func _build_rarity_donut(is_wins: bool) -> Control:
 
 	var segments: Array = []
 	for tier: Dictionary in STAT_TIERS:
-		var count: int = _stats().get_campaign_wins(tier["id"]) if is_wins else _stats().get_campaign_losses(tier["id"])
+		# ...all seasons: this is a lifetime record, not an unlock track. Each season keeps its own
+		# tier counters now, so asking for the bare tier would silently report Season 25 alone.
+		var count: int = _stats().get_campaign_wins_all_seasons(tier["id"]) if is_wins \
+			else _stats().get_campaign_losses_all_seasons(tier["id"])
 		segments.append({"value": float(count), "color": tier["color"]})
 
 	donut.set_segments(segments, "", Color.WHITE)

@@ -64,6 +64,10 @@ const _WIN_BORDER: Color = Color("#FFD24A")
 
 # Cards from the defeated AI deck — the only source for reel images and rewards.
 var _pool: Array[CardDefinition] = []
+
+## The bounty season this payout is scoped to (a Constants.Season), or -1 for unscoped. Set by
+## configure(); see _season_scoped for what it gates.
+var _season: int = -1
 var _tier: int = Constants.Rarity.COMMON
 var _spins_remaining: int = 0
 var _spinning: bool = false
@@ -177,12 +181,17 @@ func _build_reel() -> Dictionary:
 
 ## Loads the defeated AI's deck cards and the campaign tier, resets the reels,
 ## and arms the Spin All button. Call once before the player interacts.
-func configure(opponent_cards: Array, tier: int) -> void:
+func configure(opponent_cards: Array, tier: int, season: int = -1) -> void:
+	# `season` scopes every reward to the bounty's own season: an S25 bounty pays out S25 cards, an
+	# S26 bounty S26 cards. -1 means "unscoped" (a non-campaign caller), which keeps the old
+	# catalogue-wide behaviour.
+	_season = season
 	_pool.clear()
 	for c: Variant in opponent_cards:
 		var card: CardDefinition = c as CardDefinition
 		if card != null:
 			_pool.append(card)
+	_pool = _season_scoped(_pool)
 	_tier = tier
 	_spins_remaining = int(TIER_SPINS.get(tier, 1))
 	# Winning a tournament guarantees one random Exotic Icon on the first spin.
@@ -368,14 +377,20 @@ func _random_pool_card() -> CardDefinition:
 		return null
 	return _pool[randi() % _pool.size()]
 
-## A random Exotic Icon from the full catalogue, preferring ones the player doesn't own yet so a
-## tournament reward keeps expanding the collection. Returns null if the game defines no Exotic
+## A random Exotic Icon from THIS SEASON's catalogue, preferring ones the player doesn't own yet so
+## a tournament reward keeps expanding the collection. Returns null if the season defines no Exotic
 ## Icons. Independent of the defeated deck — the guaranteed tournament reward isn't drawn from it.
+##
+## The season scope is the whole point: this used to walk the entire catalogue, so winning the
+## SEASON 25 Tournament could hand out a Season 26 Exotic Icon — a card from a season the player may
+## not have reached, arriving through a door that was never meant to open it.
 func _random_exotic_icon() -> CardDefinition:
 	var all_icons: Array[CardDefinition] = []
 	var unowned: Array[CardDefinition] = []
 	for card: CardDefinition in CardDatabase.get_all_cards():
 		if card.rarity == Constants.Rarity.EXOTIC and card.card_class == Constants.CardClass.ICON:
+			if not _in_season(card):
+				continue
 			all_icons.append(card)
 			if not CardCollectionMgr.has_card(card.id):
 				unowned.append(card)
@@ -383,6 +398,22 @@ func _random_exotic_icon() -> CardDefinition:
 	if icon_pool.is_empty():
 		return null
 	return icon_pool[randi() % icon_pool.size()]
+
+## True when `card` belongs to the payout's season — or always, when unscoped.
+func _in_season(card: CardDefinition) -> bool:
+	return _season < 0 or int(card.season) == _season
+
+## `cards` narrowed to the payout's season. Falls back to the unfiltered list when the filter would
+## empty it: a deck that somehow holds no card of its own season (a hand-authored mix, a mod pack)
+## should still pay out something rather than turning the machine into "No Spoils".
+func _season_scoped(cards: Array[CardDefinition]) -> Array[CardDefinition]:
+	if _season < 0:
+		return cards
+	var scoped: Array[CardDefinition] = []
+	for card: CardDefinition in cards:
+		if _in_season(card):
+			scoped.append(card)
+	return scoped if not scoped.is_empty() else cards
 
 func _distinct_pool_count() -> int:
 	var ids: Dictionary = {}

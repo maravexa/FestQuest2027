@@ -26,6 +26,6 @@ speed = 0
 keywords = Array[StringName]([&"RECYCLE"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 creature_tag = &"s26_sh_diving_rig"
 flavor_text = "Everything below is worth something. The rig makes sure you can haul it up."

@@ -27,6 +27,6 @@ speed = 0
 keywords = Array[StringName]([&"HIGH_HEAT"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 creature_tag = &"s26_sh_patchwork_armor"
 flavor_text = "Every plate was someone else's problem once. Now it shrugs off the flames."

@@ -48,6 +48,7 @@ func setup(mm: TCGMatchManager) -> void:
 	mm.deckout_damage.connect(_on_deckout_damage)
 	mm.bloodlust_triggered.connect(_on_bloodlust_triggered)
 	mm.bonehunter_triggered.connect(_on_bonehunter_triggered)
+	mm.soul_reaper_triggered.connect(_on_soul_reaper_triggered)
 	mm.gear_looted.connect(_on_gear_looted)
 
 ## Variant-safe snapshot of the whole stream (e.g. to write to disk or hand to a mod).
@@ -202,6 +203,9 @@ func _on_bloodlust_triggered(creature: TCGCardInstance) -> void:
 
 func _on_bonehunter_triggered(creature: TCGCardInstance) -> void:
 	_record(&"bonehunter", creature, null, &"BONEHUNTER", 1, -1, {})
+
+func _on_soul_reaper_triggered(creature: TCGCardInstance, healed: int) -> void:
+	_record(&"soul_reaper", creature, null, &"SOUL_REAPER", healed, -1, {})
 
 func _on_gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance) -> void:
 	_record(&"loot", attacker, victim, &"LOOT", 0, -1, {"gear": _name_of(gear), "gear_id": _id_of(gear)})

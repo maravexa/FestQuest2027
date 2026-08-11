@@ -206,12 +206,16 @@ static func _cmd_opensesame() -> Array:
 	var profile: Node = _node("ProfileMgr")
 	if stats == null or achievements == null or profile == null:
 		return [_err("a required manager is unavailable.")]
-	for tier: String in UNLOCKABLE_TIERS:
-		stats.unlock_campaign_tier(tier)
-	# Unlock the entire Season 26 bounty board (all five tiers) ahead of the Tournament-tier win
-	# requirement that normally opens it, and reveal the unreleased Season 27.
+	# Reveal Season 26's board ahead of the Tournament-tier win requirement that normally opens it,
+	# and reveal the unreleased Season 27 — before clearing tiers, so the shop announcer below sees
+	# both seasons as reachable.
 	stats.unlock_s26_campaign()
 	stats.unlock_s27()
+	# Then clear every tier on EVERY season's board. Each season runs its own track now, so looping
+	# the tiers alone would have opened the S26/S27 boards at Common and called that "everything".
+	for season: int in stats.CAMPAIGN_SEASONS:
+		for tier: String in UNLOCKABLE_TIERS:
+			stats.unlock_campaign_tier(tier, season)
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
 	var decks_added: int = _grant_default_decks()
@@ -227,11 +231,11 @@ static func _cmd_opensesame() -> Array:
 ## Copies every default deck (the Exotic group) into the player's saved decks. Each deck is duplicated
 ## before being handed to DeckMgr — never the shared on-disk resource. Returns the number added.
 static func _grant_default_decks() -> int:
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the cheat granted zero decks.
 	var added: int = 0
-	for fname: String in DirAccess.get_files_at(DEFAULT_DECKS_DIR):
-		if not fname.ends_with(".tres"):
-			continue
-		var deck: DeckDefinition = load(DEFAULT_DECKS_DIR + fname) as DeckDefinition
+	for path: String in ResourceLibrary.list_resource_paths(DEFAULT_DECKS_DIR):
+		var deck: DeckDefinition = load(path) as DeckDefinition
 		if deck == null:
 			continue
 		var copy: DeckDefinition = DeckDefinition.new()

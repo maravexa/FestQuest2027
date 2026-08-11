@@ -71,6 +71,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_context_ids = UIThemeMgr.get_context_ids()
+	# The default context is the full game's title screen, which the portable Icons TCG standalone
+	# does not offer. Fall back to the first context this build DOES list so the dropdown, the field
+	# list, and the preview all open on a real selection rather than an unlisted one.
+	if not _context_ids.is_empty() and not _context_ids.has(_context):
+		_context = _context_ids[0]
 	_build_ui()
 
 
@@ -291,12 +296,16 @@ func _build_bottom_bar(parent: VBoxContainer) -> void:
 	bar.add_theme_constant_override("separation", 12)
 	parent.add_child(bar)
 
-	var save_btn := Button.new()
-	save_btn.text = "Save to Core"
-	MenuStyle.style_menu_button(save_btn, 16, 150, 40)
-	MenuStyle.style_start_button(save_btn)
-	save_btn.pressed.connect(_on_save_pressed)
-	bar.add_child(save_btn)
+	# Save to Core commits the working theme into the project's .tres. Builds that cannot write to
+	# res:// (the portable Icons TCG standalone) omit it entirely — Reset / Revert and the live
+	# user:// theme selection still work, so the editor stays useful without the commit action.
+	if BuildProfile.allow_save_to_core():
+		var save_btn := Button.new()
+		save_btn.text = "Save to Core"
+		MenuStyle.style_menu_button(save_btn, 16, 150, 40)
+		MenuStyle.style_start_button(save_btn)
+		save_btn.pressed.connect(_on_save_pressed)
+		bar.add_child(save_btn)
 
 	var reset_btn := Button.new()
 	reset_btn.text = "Reset to Default"

@@ -10,8 +10,10 @@
 ##   • Controls — every rebindable hotkey for this game, grouped by category. Click a key button, then
 ##     press the new key; the manager handles conflicts (it unbinds a clashing key within this game).
 ##     Esc while capturing cancels the rebind rather than closing the popup.
-##   • Audio   — a deliberate stub. Sound is not implemented yet, so the tab shows a "coming soon"
-##     notice and its rows are inert; the manager exposes no audio state to wire up.
+##   • Audio   — the one tab that is NOT per-game: it embeds the shared AudioSettingsPanel, which
+##     edits AudioMgr's global master/music/sfx mix. Sound belongs to the whole game, so scoping it
+##     per mini-game would mean a player who muted the music still hearing it one screen over. The
+##     panel says so on its face, and Reset-to-Defaults on this tab resets the mix, not this game.
 ##   • Video   — this game's graphics options (shadows, fog, anti-aliasing, …). Click a value to cycle it.
 ##
 ## Built entirely in code on the shared MenuStyle chrome, and runs on PROCESS_MODE_ALWAYS so it keeps
@@ -23,10 +25,10 @@ extends Control
 ## reference and resume taking Esc itself.
 signal closed
 
-## The three tabs, in sidebar order. `enabled` marks the Audio stub so it builds disabled.
+## The three tabs, in sidebar order.
 const TABS: Array[Dictionary] = [
 	{"id": &"controls", "label": "Controls", "enabled": true},
-	{"id": &"audio",    "label": "Audio",    "enabled": false},
+	{"id": &"audio",    "label": "Audio",    "enabled": true},
 	{"id": &"video",    "label": "Video",    "enabled": true},
 ]
 
@@ -107,10 +109,10 @@ func _build_shell() -> void:
 		btn.text = str(tab["label"])
 		btn.toggle_mode = true  # so the active tab renders in its pressed state
 		MenuStyle.style_menu_button(btn, 18, 160, 46)
+		# `enabled` greys a tab that has nothing to configure yet. All three are live today; the
+		# hook stays because it is how the next stub tab gets added without a special case.
 		if not bool(tab["enabled"]):
 			MenuStyle.style_disabled_button(btn)
-		# All three tabs stay clickable so the Audio stub can show its notice; the disabled
-		# styling is purely a visual cue that the tab has nothing to configure yet.
 		var id: StringName = tab["id"]
 		btn.pressed.connect(_select_tab.bind(id))
 		sidebar.add_child(btn)
@@ -197,8 +199,9 @@ func _select_tab(tab: StringName) -> void:
 			_build_audio_tab()
 		&"video":
 			_build_video_tab()
-	# The Reset button only applies to the editable tabs.
-	_reset_button.disabled = (tab == &"audio")
+	# Every tab is resettable now; on Audio it resets the global mix rather than this game's
+	# settings, which _on_reset's status line spells out.
+	_reset_button.disabled = false
 
 
 # ---------------------------------------------------------------------------
@@ -254,27 +257,22 @@ func _build_control_row(entry: Dictionary) -> HBoxContainer:
 
 
 # ---------------------------------------------------------------------------
-# Audio tab (stub)
+# Audio tab
 # ---------------------------------------------------------------------------
 
+## The only tab whose contents are global rather than scoped to `_game` — see the class docs. The
+## shared panel is embedded rather than duplicated so this tab, the title screen, the CyberGIRL and
+## the TCG profile all edit the same mix through the same widget.
 func _build_audio_tab() -> void:
 	var spacer := Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	spacer.custom_minimum_size = Vector2(0, 12)
 	_content_host.add_child(spacer)
 
-	var notice := Label.new()
-	notice.text = "Audio settings coming soon.\nSound is not implemented in this build yet."
-	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice.add_theme_font_size_override("font_size", 18)
-	notice.add_theme_color_override("font_color", Color(0.7, 0.7, 0.78))
-	notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_content_host.add_child(notice)
+	_content_host.add_child(AudioSettingsPanel.new())
 
-	var spacer2 := Control.new()
-	spacer2.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_content_host.add_child(spacer2)
+	var tail := Control.new()
+	tail.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content_host.add_child(tail)
 
 
 # ---------------------------------------------------------------------------
@@ -379,6 +377,9 @@ func _on_reset() -> void:
 		&"controls":
 			MiniGameSettings.reset_controls(_game)
 			_status_label.text = "Controls reset to defaults."
+		&"audio":
+			AudioMgr.reset_mix()
+			_status_label.text = "Audio levels reset to defaults (all games)."
 		&"video":
 			MiniGameSettings.reset_video(_game)
 			_status_label.text = "Video settings reset to defaults."

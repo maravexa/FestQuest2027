@@ -56,6 +56,11 @@ var _mod_list: VBoxContainer = null
 ## Every button sharing the fixed responsive height — the mod-list buttons plus the pinned BACK.
 var _sized_buttons: Array[Button] = []
 
+## Every [button, indicator] pair carrying a right-edge badge (the DEV TOOLS ON/OFF toggle plus each
+## mod row's LOADED tag). Re-synced as a SET whenever any sized button resizes — see
+## _sync_all_indicators for why a per-button connection isn't enough.
+var _indicator_pairs: Array[Array] = []
+
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
@@ -151,11 +156,17 @@ func _build_ui() -> void:
 
 	MenuStyle.normalize_button_fonts(
 		_sized_buttons, 120, 16, 0.85)
-	# Match the ON/OFF badge to the button's own label size, widening the reserved right-edge strip
-	# to fit. Connected AFTER normalize so the button's font is set first and the badge reads the fresh
-	# size on every resize.
-	dev_btn.resized.connect(func() -> void: _sync_indicator_font(dev_btn, _dev_tools_indicator))
-	_sync_indicator_font.call_deferred(dev_btn, _dev_tools_indicator)
+	# Match every ON/OFF badge to its button's own label size, widening the reserved right-edge strip
+	# to fit. normalize_button_fonts re-fits the SHARED size from *any* button's resize and writes it
+	# to ALL of them, so a badge connected only to its own button's resize goes stale the moment the
+	# re-fit is triggered by a different button (BACK or a mod row) — which is the common case, since a
+	# toggle's rect is pinned by _apply_button_heights and a font-size override alone never resizes it.
+	# Syncing the whole set from every sized button's resize closes that gap. Connected AFTER normalize
+	# so its handler runs first and the badges read the fresh size.
+	_indicator_pairs.append([dev_btn, _dev_tools_indicator])
+	for b: Button in _sized_buttons:
+		b.resized.connect(_sync_all_indicators)
+	_sync_all_indicators.call_deferred()
 
 	# Reflect the current combined state, and keep the indicator in sync if any underlying toggle
 	# changes elsewhere (each of the three still emits its own signal).
@@ -179,8 +190,8 @@ func _build_mod_rows() -> Array[Button]:
 		indicator.text = "LOADED"
 		indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR)
 		_mod_list.add_child(btn)
-		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
-		_sync_indicator_font.call_deferred(btn, indicator)
+		# Sizing is driven as a set once every row exists — see _sync_all_indicators.
+		_indicator_pairs.append([btn, indicator])
 		out.append(btn)
 	return out
 
@@ -281,6 +292,16 @@ func _make_toggle_button(text: String) -> Array:
 ## bound by button HEIGHT (the tall buttons fill vertically long before their wide text fills
 ## horizontally), so widening it never changes the fitted size — the badge never feeds back into
 ## normalize_button_fonts, and the layout can't oscillate.
+## Re-syncs every badge to its button's current font size. Driven from every sized button's `resized`
+## because normalize_button_fonts fits ONE shared size across the whole set and rewrites all of them
+## whenever any single button resizes — so which button triggered the re-fit says nothing about which
+## badges went stale. Cheap enough to run for the set (a handful of rows, and each sync early-outs
+## when the size already matches).
+func _sync_all_indicators() -> void:
+	for pair: Array in _indicator_pairs:
+		_sync_indicator_font(pair[0] as Button, pair[1] as Label)
+
+
 func _sync_indicator_font(button: Button, indicator: Label) -> void:
 	if not is_instance_valid(button) or not is_instance_valid(indicator):
 		return

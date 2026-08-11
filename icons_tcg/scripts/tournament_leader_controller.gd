@@ -216,19 +216,12 @@ func _pad_entrants_to(entrants: Array, size: int) -> void:
 		bot_n += 1
 
 func _load_exotic_decks() -> Array:
+	# ResourceLibrary handles the exported-build `.tres.remap` naming a bare filter would miss.
 	var out: Array = []
-	var dir: DirAccess = DirAccess.open(EXOTIC_DECK_DIR)
-	if dir == null:
-		return out
-	dir.list_dir_begin()
-	var fname: String = dir.get_next()
-	while fname != "":
-		if not dir.current_is_dir() and fname.ends_with(".tres"):
-			var res: Resource = load(EXOTIC_DECK_DIR + fname)
-			if res is DeckDefinition:
-				out.append(res)
-		fname = dir.get_next()
-	dir.list_dir_end()
+	for path: String in ResourceLibrary.list_resource_paths(EXOTIC_DECK_DIR):
+		var res: Resource = load(path)
+		if res is DeckDefinition:
+			out.append(res)
 	return out
 
 func _deck_from_ids(deck_ids: Array) -> DeckDefinition:

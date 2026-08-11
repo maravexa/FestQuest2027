@@ -54,6 +54,12 @@ var _reward_multiplier: float = 1.0
 ## to credit the win toward the tier-unlock track. Empty outside Campaign mode.
 var _campaign_tier_id: String = ""
 
+## The season of the Campaign bounty currently being played. Each season runs its OWN copy of the
+## rarity-tier unlock track, so a win has to be recorded against the season it was won in — an S26
+## Common win must not advance S25's Odd tier. Set from the bounty poster; defaults to S25 for any
+## path that starts a campaign match without going through the board.
+var _campaign_season: int = Constants.Season.S25
+
 ## The Tournament gauntlet: the "Tournament" Campaign tier runs five Exotic matches back to
 ## back. Rewards (doubloons + the post-game slot machine) are all-or-nothing — withheld until
 ## the fifth match is won — and losing any match eliminates the player with no reward. _tournament_round
@@ -131,6 +137,11 @@ var _mp_tournament_instance: Control = null
 
 func _ready() -> void:
 	_setup_tcg_menu_styling()
+	# Menu music. Unconditional on purpose: this controller is the Icons TCG root, so it is the one
+	# screen every route into the game passes through — the standalone build boots straight here,
+	# and returning from a battle or the CyberGIRL lands here too. play_music() no-ops on the track
+	# already playing, so the loop rides across all of that instead of restarting each time.
+	AudioMgr.play_music(&"menu")
 	_profile_bar = ProfileBar.new()
 	add_child(_profile_bar)
 
@@ -245,7 +256,14 @@ func _on_multiplayer_pressed() -> void:
 func _on_mods_pressed() -> void:
 	_show_mods()
 
+## EXIT. In the full build this pops the Icons TCG layer, handing control back to whatever hosts
+## it — the CyberGIRL stack, or the title screen via GameLayerMgr's standalone-return fallback.
+## In the portable Icons TCG standalone there is no host above this screen: it IS the root scene,
+## so EXIT leaves the game.
 func _on_back_pressed() -> void:
+	if BuildProfile.is_tcg_only():
+		get_tree().quit()
+		return
 	GameLayerMgr.pop_layer()
 
 ## Esc/back hook invoked by the CyberGIRL so the Escape key steps back one screen exactly like
@@ -532,7 +550,7 @@ func _on_campaign_back() -> void:
 ## the Campaign screen rolled for that bounty, with the tier's doubloon-reward multiplier. No
 ## deck-selection screen — the opponent deck is inherited from the bounty, the player deck is
 ## their active deck.
-func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName) -> void:
+func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName, season: int) -> void:
 	var player_deck: DeckDefinition = _resolve_player_deck()
 	if player_deck == null:
 		push_warning("TCGMainController: no player deck available for Campaign")
@@ -543,6 +561,7 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 
 	_campaign_mode = true
 	_campaign_tier_id = tier_id
+	_campaign_season = season
 	_reward_multiplier = multiplier
 
 	# The Tournament tier opens a double-elimination bracket instead of launching straight into a
@@ -664,13 +683,24 @@ func _player_first_opponent_seed() -> int:
 ## the tiered deck files carry), falling back to a numbered "Rival".
 func _tournament_rival_name(deck: DeckDefinition, index: int) -> String:
 	if deck != null and not deck.deck_name.strip_edges().is_empty():
-		var clean: String = deck.deck_name.strip_edges()
-		var sep: int = clean.rfind(" -- ")
-		if sep >= 0:
-			clean = clean.substr(sep + 4).strip_edges()
+		var clean: String = _strip_tournament_prefix(deck.deck_name.strip_edges())
 		if not clean.is_empty():
 			return clean
 	return "Rival %d" % (index + 1)
+
+## Drops the shipped decks' "TOURNAMENT - " tag from a rival's display name, leaving just the deck
+## ("Bardic Flames"). Every entrant in a bracket is a tournament deck, so the tag names nothing that
+## distinguishes them — it only crowds the bracket's already-narrow name slots.
+##
+## Matched on the leading WORD rather than on a separator: the previous attempt split on " -- " while
+## the data uses a single dash, so the prefix survived on every card. Anchoring to "TOURNAMENT" also
+## means a deck legitimately containing " - " keeps its whole name.
+func _strip_tournament_prefix(deck_name: String) -> String:
+	if not deck_name.to_lower().begins_with("tournament"):
+		return deck_name
+	var rest: String = deck_name.substr("tournament".length())
+	# Trim whatever separator style the name used (" - ", " -- ", ": ", or just spaces).
+	return rest.lstrip(" -:\t")
 
 ## (Re)shows the bracket overview. Created lazily and reused across the run; setup() refreshes
 ## it to the run's current state every time (after each match, after auto-resolution).
@@ -934,6 +964,8 @@ func _start_battle(config: Dictionary) -> void:
 	# Campaign wins open the post-game slot machine, scaled by the active tier.
 	battle.is_campaign_mode = _campaign_mode
 	battle.campaign_tier = _tier_id_to_rarity(_campaign_tier_id)
+	# Scope the post-game slot machine's payout to this bounty's season.
+	battle.campaign_season = _campaign_season if _campaign_mode else -1
 	# Tournament context drives the post-game progress line, the "Proceed to Next Match"
 	# button, and the all-or-nothing reward gate (see _award_match_doubloons).
 	battle.tournament_active = _tournament_active
@@ -967,7 +999,8 @@ func _on_battle_finished(result: String, action: String) -> void:
 				_tournament_reported = true
 			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
 		elif _campaign_mode and _campaign_tier_id != "":
-			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction(),
+				_campaign_season)
 			# Quitting a Campaign match mid-game is still a loss, so it pays the same defeat penalty
 			# (40% of the win range, scaled by tier) — otherwise forfeiting would be a free way to
 			# dodge the cost of losing, which is exactly what this penalty discourages. The player
@@ -1085,9 +1118,11 @@ func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> 
 		var won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
 		if _campaign_mode and _campaign_tier_id != "":
 			if won:
-				_stats().record_campaign_win(_campaign_tier_id, _campaign_opponent_faction())
+				_stats().record_campaign_win(_campaign_tier_id, _campaign_opponent_faction(),
+					_campaign_season)
 			elif match_manager.match_state == TCGMatchManager.MatchState.DEFEAT:
-				_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction())
+				_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction(),
+					_campaign_season)
 		# Quickplay and Campaign matches alike feed the lifetime detail stats (damage by element,
 		# creatures slain) and the win streak. Sandbox never reaches here — its battle has no
 		# reward_provider wired.
@@ -1146,7 +1181,7 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 
 	# Champion — the bracket is cleared. Credit the Tournament-tier Campaign win, tally the
 	# tournament, and pay the full reward.
-	_stats().record_campaign_win("tournament", _campaign_opponent_faction())
+	_stats().record_campaign_win("tournament", _campaign_opponent_faction(), _campaign_season)
 	_stats().record_tournament_won()
 	var base: int = _compute_base_reward(match_manager)
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)

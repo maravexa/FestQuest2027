@@ -27,6 +27,6 @@ speed = 1
 keywords = Array[StringName]([&"REGENERATE"])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 creature_tag = &"s26_sh_efficiency_engine"
 flavor_text = "Maximize throughput. Minimize waste. Especially the crew."

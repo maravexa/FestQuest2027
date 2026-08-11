@@ -1,5 +1,5 @@
 ## CampaignMainController — the Campaign menu, reached from the Icons & Minions splash.
-## Shows a "CAMPAIGN" title with a "Bounty Board" subtitle, an identical ProfileBar top
+## Shows a "BOUNTY BOARD" title over a per-page season subtitle, an identical ProfileBar top
 ## bar, and the five game modes (Common, Odd, Rare, Exotic, Tournament) presented as bounty
 ## posters hung side by side inside a dark-grey-bordered board. Each poster fills the board
 ## vertically and takes an equal 20% of its width, laid out top-to-bottom as: the upper-cased
@@ -41,7 +41,10 @@ signal back_requested
 ## the bounty poster is showing — it travels with the deck so the in-match AI identity square
 ## shows the same face the player clicked on (rather than re-rolling its own). The host launches
 ## the battle.
-signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName)
+## `season` is the Constants.Season the poster belongs to. The host records the match's win or loss
+## against THAT season's bounty track — every season runs its own — so it has to travel with the
+## selection rather than being assumed.
+signal tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName, season: int)
 
 ## Campaign tiers, left-to-right, each with its themed poster color and the
 ## doubloon-reward multiplier applied to a win. Tournament is a five-match gauntlet of Exotic
@@ -64,15 +67,11 @@ const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 ## Red used for the Back button's text and border.
 const BACK_BUTTON_COLOR: Color = Color("#C0392B")
 
-## Muted gold shared by the subtitle line (its labels and the centre pipe).
+## Muted gold used by the subtitle line's season label.
 const SUBTITLE_COLOR: Color = Color(0.82, 0.78, 0.55)
 
-## The centre pipe between "Bounty Board" and the season label: a thick vertical rule.
-const SUBTITLE_PIPE_WIDTH: int = 4
-const SUBTITLE_PIPE_HEIGHT: float = 34.0
-
 ## Fixed width reserved at each end of the subtitle line for the Q/E paging hints. Keeping
-## both ends the same width — whether or not a hint is shown — keeps the centre pipe dead-
+## both ends the same width — whether or not a hint is shown — keeps the season label dead-
 ## centre on every page.
 const HINT_SLOT_WIDTH: float = 150.0
 
@@ -258,7 +257,7 @@ func _build_ui() -> void:
 	margin.add_child(column)
 
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "CAMPAIGN", 72)
+	MenuStyle.style_heading(title, "BOUNTY BOARD", 72)
 	column.add_child(title)
 
 	# Season pages live in a clipped viewport so a paged-in board slides in from the side
@@ -295,8 +294,8 @@ func _build_ui() -> void:
 	# Identical top bar (profile left, doubloons right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
 
-## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing a
-## "Bounty Board | Season NN" caption) above that season's bounty board. An unavailable season's
+## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing the
+## season label) above that season's bounty board. An unavailable season's
 ## board renders greyed-out "Coming Soon" posters; every board is tracked in _live_boards so it can
 ## be rebuilt as tiers unlock.
 ##
@@ -336,11 +335,13 @@ func _build_season_page(index: int, page_index: int) -> Control:
 
 	return page
 
-## Builds a season's subtitle line: a centred "Bounty Board | Season NN" caption framed by
-## "◄ Q" / "E ►" paging hints at the far ends. The caption is split into three pieces —
-## "Bounty Board" right-aligned, a centred vertical pipe, and the season left-aligned — so
-## the pipe sits dead-centre on every page. Equal-width hint slots keep that centring whether
-## or not a hint is shown (no left hint on the first page, no right hint on the last).
+## Builds a season's subtitle line: the season label centred, framed by "◄ Q" / "E ►" paging hints
+## at the far ends. Equal-width hint slots keep the label centred whether or not a hint is shown
+## (no left hint on the first page, no right hint on the last).
+##
+## The caption used to read "Bounty Board | Season NN". The screen's own title now says BOUNTY
+## BOARD, so repeating it once per page said nothing — the season is the only thing that varies
+## between pages, and it is what the paging hints are paging through.
 ##
 ## `page_index` counts VISIBLE pages, so with only one season unlocked neither hint appears at all.
 func _build_subtitle_line(season_label: String, page_index: int) -> Control:
@@ -350,23 +351,15 @@ func _build_subtitle_line(season_label: String, page_index: int) -> Control:
 	# Left end: pages back (Q), shown except on the first page.
 	line.add_child(_make_hint_slot("◄ Q", page_index > 0, HORIZONTAL_ALIGNMENT_LEFT))
 
-	# Centre group: the two labels expand equally on either side of the pipe, so the pipe
-	# stays centred regardless of the differing "Bounty Board" / season label widths.
-	var group: HBoxContainer = HBoxContainer.new()
-	group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	group.add_theme_constant_override("separation", 16)
-	group.add_child(_make_subtitle_label("Bounty Board", HORIZONTAL_ALIGNMENT_RIGHT))
-	group.add_child(_make_pipe())
-	group.add_child(_make_subtitle_label(season_label, HORIZONTAL_ALIGNMENT_LEFT))
-	line.add_child(group)
+	# Centre: the season, filling the space between the two hint slots so it sits dead-centre.
+	line.add_child(_make_subtitle_label(season_label, HORIZONTAL_ALIGNMENT_CENTER))
 
 	# Right end: pages on (E), shown except on the last page.
 	line.add_child(_make_hint_slot("E ►", page_index < _visible_seasons.size() - 1, HORIZONTAL_ALIGNMENT_RIGHT))
 
 	return line
 
-## One half of the subtitle caption: a gold label that expands to fill its side of the
-## centre pipe, aligned toward the pipe (right for "Bounty Board", left for the season).
+## The subtitle caption: a gold label that expands to fill the space between the paging hints.
 func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
 	var label: Label = Label.new()
 	label.text = text
@@ -378,19 +371,8 @@ func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
 	return label
 
 ## The centred divider between the two caption halves: a thick vertical gold rule.
-func _make_pipe() -> Control:
-	var pipe: Panel = Panel.new()
-	pipe.custom_minimum_size = Vector2(SUBTITLE_PIPE_WIDTH, SUBTITLE_PIPE_HEIGHT)
-	pipe.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	pipe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = SUBTITLE_COLOR
-	style.set_corner_radius_all(2)
-	pipe.add_theme_stylebox_override("panel", style)
-	return pipe
-
 ## A fixed-width end slot holding a dim Q/E paging hint, aligned to its outer edge. The slot
-## keeps its width even when the hint is hidden so the centre pipe stays centred.
+## keeps its width even when the hint is hidden so the season label stays centred.
 func _make_hint_slot(hint_text: String, show_hint: bool, align: HorizontalAlignment) -> Control:
 	var slot: Control = Control.new()
 	slot.custom_minimum_size = Vector2(HINT_SLOT_WIDTH, 0)
@@ -543,7 +525,8 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 		# season's Tournament deck group (the host calls roll_tournament_opponent right after).
 		poster.pressed.connect(func() -> void:
 			_active_match_season = season_index
-			tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id))
+			tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id,
+				_season_of(season_index)))
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -621,23 +604,23 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 
 	return poster
 
-## Whether a tier on the given season's board is playable. Only Season 25 follows the per-tier
-## win-based track (Common always open); every later season is all-or-nothing on its own season
-## unlock, so all five of its posters flip together the moment the season opens.
+## Whether a tier on the given season's board is playable. EVERY season now runs the same per-tier
+## win-based track (Common always open, each later tier gated by wins in the one before it) on its
+## OWN counters — a later season's board used to flip all five posters together the moment the
+## season opened, which meant an S26 board arrived fully cleared.
+##
+## The season gate still comes first: S26's board is reachable only once S25 is cleared through
+## Tournament, and then it starts at Common like any other board.
 func _is_tier_unlocked(season_index: int, tier_id: String) -> bool:
 	var season: int = _season_of(season_index)
-	if season != Constants.Season.S25:
-		return _stats().is_season_unlocked(season)
-	return _stats().is_tier_unlocked(tier_id)
+	if not _stats().is_season_unlocked(season):
+		return false
+	return _stats().is_tier_unlocked(tier_id, season)
 
-## The line shown beneath "LOCKED" on a locked poster. A later season shows the requirement that
-## opens the whole board — clearing Season 25 through to the Tournament tier, i.e. "Win 25 Exotic
-## matches (n/25)", the Tournament tier's own prerequisite. The S25 track shows the locked tier's own
-## win prerequisite with current progress.
+## The line shown beneath "LOCKED" on a locked poster: the locked tier's own win prerequisite with
+## progress ON THAT SEASON's track, e.g. "Win 5 Odd matches (2/5)".
 func _unlock_note(season_index: int, tier_id: String) -> String:
-	if _season_of(season_index) != Constants.Season.S25:
-		return _stats().get_unlock_requirement_text("tournament")
-	return _stats().get_unlock_requirement_text(tier_id)
+	return _stats().get_unlock_requirement_text(tier_id, _season_of(season_index))
 
 ## Builds the poster's status band: a translucent black bar spanning the full poster width and
 ## occupying its centre 20% vertically, carrying a two-line message — `line1` (e.g. "LOCKED",

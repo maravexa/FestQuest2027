@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletRotborn"
-description = "Immune to poison"
+description = "Immune to poison — heals from it instead"
 keyword = &"ROTBORN"
 
 [resource]
@@ -26,7 +26,7 @@ speed = 0
 keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 unlock_source = &""
 creature_tag = &"sl_rotborn_amulet"
 art_battle = null

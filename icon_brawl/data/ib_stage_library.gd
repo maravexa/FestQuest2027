@@ -85,20 +85,12 @@ static func reload() -> void:
 
 ## Scan STAGE_DIR for saved stage resources, merging each (by id) over the code default.
 static func _scan_disk_stages() -> void:
-	if not DirAccess.dir_exists_absolute(STAGE_DIR):
-		return
-	var dir := DirAccess.open(STAGE_DIR)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var fname: String = dir.get_next()
-	while fname != "":
-		if not dir.current_is_dir() and fname.ends_with(".tres"):
-			var res: Resource = ResourceLoader.load(STAGE_DIR + fname)
-			if res is IBStageDef:
-				_merge_stage(res)
-		fname = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and no authored stage ever loaded.
+	for path: String in ResourceLibrary.list_resource_paths(STAGE_DIR):
+		var res: Resource = ResourceLoader.load(path)
+		if res is IBStageDef:
+			_merge_stage(res)
 
 
 ## Add `def` to the cache, replacing any existing entry with the same id (so disk/mod overrides default).

@@ -173,21 +173,16 @@ static func _load_ship_defs() -> Array[EIShipDef]:
 ## The data dir is OPTIONAL: a missing/empty dir yields nothing, so "delete empire_icon/ and the rest
 ## still works" holds. Each returned def's id is added to `seen` so duplicates across calls are skipped.
 static func _scan_extra_defs(dir: String, type_hint: String, seen: Dictionary) -> Array:
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and only the code defaults survived.
+	# An empty result still means "data dir absent → no extras", exactly as before.
 	var out: Array = []
-	var da := DirAccess.open(dir)
-	if da == null:
-		return out  # data dir absent → no extras (code defaults only)
-	da.list_dir_begin()
-	var fname: String = da.get_next()
-	while fname != "":
-		if not da.current_is_dir() and fname.ends_with(".tres"):
-			var res: Resource = ResourceLoader.load(dir + fname, type_hint)
-			var rid: Variant = res.get("id") if res != null else null
-			if rid != null and not seen.has(rid):
-				seen[rid] = true
-				out.append(res)
-		fname = da.get_next()
-	da.list_dir_end()
+	for path: String in ResourceLibrary.list_resource_paths(dir):
+		var res: Resource = ResourceLoader.load(path, type_hint)
+		var rid: Variant = res.get("id") if res != null else null
+		if rid != null and not seen.has(rid):
+			seen[rid] = true
+			out.append(res)
 	return out
 
 ## Build the per-faction definition map: an authored .tres override per guild when present, else a
@@ -235,18 +230,16 @@ static func _load_one_faction_def(faction: int) -> EIFactionDef:
 ## genuine custom factions match here.
 static func _scan_custom_faction_ids() -> Array[int]:
 	var ids: Array[int] = []
-	var dir: DirAccess = DirAccess.open(DATA_FACTIONS)
-	if dir == null:
-		return ids
-	dir.list_dir_begin()
-	var fname: String = dir.get_next()
-	while fname != "":
-		if not dir.current_is_dir() and fname.begins_with("faction_") and fname.ends_with(".tres"):
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and every custom faction went missing.
+	# The name test runs on the file name, which ResourceLibrary has already trimmed back to
+	# "faction_<n>.tres", so the substr offsets below are unchanged.
+	for path: String in ResourceLibrary.list_resource_paths(DATA_FACTIONS):
+		var fname: String = path.get_file()
+		if fname.begins_with("faction_"):
 			var num: String = fname.substr(8, fname.length() - 13)  # strip "faction_" (8) + ".tres" (5)
 			if num.is_valid_int() and not ids.has(int(num)):
 				ids.append(int(num))
-		fname = dir.get_next()
-	dir.list_dir_end()
 	return ids
 
 ## A code-default EIFactionDef for a guild, seeded from the game-wide constants + the EI name maps. The

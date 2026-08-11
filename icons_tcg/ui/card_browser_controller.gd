@@ -66,6 +66,35 @@ var _own_preview_enabled: bool = true   # when false, parent provides its own st
 # grids is active with TAB, the shop keeps its single grid active.
 var _visible_entries: Array[Dictionary] = []   # currently visible pool entries, in display order
 var _selected_index: int = -1                  # index into _visible_entries, or -1 when none
+
+## GROUP toggle. On (the default) the grid shows one tile per unique card, as it always has. Off,
+## a card the player owns N copies of takes N adjacent tiles, so heavily-stacked cards read at a
+## glance instead of hiding behind a count.
+##
+## It is not a filter — it narrows nothing — so it lives as a lone toggle rather than a filter
+## group, and the duplicate tiles it creates are purely visual: selection, hover and click all
+## still work per UNIQUE card (_visible_entries stays one entry per card), so arrow-key navigation
+## does not have to step through four copies of the same thing.
+var _grouped: bool = true
+var _group_toggle: Button = null
+
+## UNLOCKED toggle, beside GROUP. On (the default) the grid hides every card the locked-predicate
+## reports as locked, so the shop opens on what the player can actually buy — the same view it had
+## before locked cards were listed at all. Off, they appear greyed and labelled LOCKED.
+##
+## Deliberately rarity-agnostic: it filters on the predicate's answer, not on what KIND of lock it
+## is, so it already covers any future per-card gate as well as today's Exotic Icons.
+var _unlocked_only: bool = true
+var _unlocked_toggle: Button = null
+
+## Caller-supplied "is this card locked?" test (the shop's purchase gate). Invalid by default, which
+## means nothing is locked — every grid outside the shop shows plain tiles as before.
+var _locked_predicate: Callable = Callable()
+
+## Lazily-built EXTRA tiles for the ungrouped view, keyed by card id — copies 2..N of a card, never
+## copy 1 (that is the pool's own tile). Cached rather than rebuilt because instantiating the
+## catalogue is the expensive part of this screen; toggling GROUP twice reuses what it made.
+var _duplicate_tiles: Dictionary = {}
 var _selected_card_id: StringName = &""        # selected card's id, to re-find it after re-sort/filter
 var _selection_active: bool = false            # when true the selection glows and accepts arrow keys
 var _pending_select_first: bool = false        # select the first card once the grid has any (deferred)
@@ -157,6 +186,20 @@ func set_visibility_predicate(predicate: Callable) -> void:
 	if _pool_ready:
 		_refresh_card_grid()
 
+## Sets the test that decides whether a card is LOCKED — listed, but greyed out and unbuyable.
+## Distinct from set_visibility_predicate, which decides whether a card is listed at all: the shop
+## lists everything in a season the player has reached and greys what they cannot buy yet.
+## Pass an invalid Callable (the default) so no card is ever locked.
+func set_locked_predicate(predicate: Callable) -> void:
+	_locked_predicate = predicate
+	_refresh_lone_toggle_visibility()
+	if _pool_ready:
+		_refresh_card_grid()
+
+## Whether `card_def` is locked under the current predicate. False when no predicate is set.
+func _is_locked(card_def: CardDefinition) -> bool:
+	return _locked_predicate.is_valid() and bool(_locked_predicate.call(card_def))
+
 ## Public: re-run the current filters over the already-loaded pool. Cheap (no reload — it only
 ## re-tests and re-sorts the pooled cards), for callers whose visibility predicate depends on state
 ## that changed since the last refresh — the shop calls it after a buy or sell, since owning a copy
@@ -169,6 +212,9 @@ func _on_mods_reloaded() -> void:
 	_pool_initialized = false
 	_load_generation += 1  # Cancel any in-flight _load_batch coroutines
 	_card_pool.clear()
+	# The duplicate cache indexes tiles about to be freed below — drop it with the pool, or the
+	# next ungrouped refresh reads freed nodes.
+	_duplicate_tiles.clear()
 	_pool_ready = false
 	_reset_selection_state()
 	# Clear existing card instances from the grid
@@ -199,6 +245,8 @@ func set_card_source(cards: Array) -> void:
 	_pool_initialized = false
 	_pool_ready = false
 	_card_pool.clear()
+	# Dropped with the pool for the same reason as in _on_mods_reloaded: these tiles are freed below.
+	_duplicate_tiles.clear()
 	_reset_selection_state()
 	if _card_grid != null:
 		for child in _card_grid.get_children():
@@ -227,8 +275,7 @@ func set_compact_mode(enabled: bool) -> void:
 	else:
 		_card_size = Vector2(240, 340)
 	if _pool_ready:
-		for entry: Dictionary in _card_pool:
-			entry.instance.custom_minimum_size = _card_size
+		_apply_card_size_to_tiles()
 		_refresh_card_grid()
 	# If still loading, new _card_size will be used for remaining batches;
 	# _hide_loading_indicator() applies it to all cards before first refresh.
@@ -260,8 +307,7 @@ func _recompute_card_size() -> void:
 	if new_size.is_equal_approx(_card_size):
 		return
 	_card_size = new_size
-	for entry: Dictionary in _card_pool:
-		entry.instance.custom_minimum_size = _card_size
+	_apply_card_size_to_tiles()
 
 ## Switch the filter bar between a wide horizontal layout (default) and a vertical stack, for
 ## hosting it in a narrow side column. Safe to call before the node enters the tree.
@@ -368,27 +414,8 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 
 	for i: int in range(start_index, end_index):
 		var card_def: CardDefinition = all_cards[i]
-		var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
-		var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
-		hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
-		hand_card.visible = false
-
-		hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
-		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
-		hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
-		hand_card.hand_card_double_clicked.connect(_on_card_double_clicked.bind(card_def))
-		hand_card.hand_card_right_clicked.connect(_on_card_right_clicked.bind(card_def))
-
-		_card_grid.add_child(hand_card)
-		# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
-		# to its tiny default, so setting it earlier gets clobbered and the card renders
-		# squished (content clipped) until the post-load fixup. Setting it here gives each
-		# card its final size the moment it appears.
-		hand_card.custom_minimum_size = _card_size
-		hand_card.setup(card_instance, -1)
-
 		_card_pool.append({
-			"instance": hand_card,
+			"instance": _make_card_tile(card_def),
 			"card_def": card_def,
 		})
 
@@ -407,8 +434,7 @@ func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
 		if not is_inside_tree():
 			return
 		# Apply current _card_size to all cards (set_compact_mode may have changed it mid-load)
-		for entry: Dictionary in _card_pool:
-			entry.instance.custom_minimum_size = _card_size
+		_apply_card_size_to_tiles()
 		_pool_ready = true
 		_hide_loading_indicator()
 		_refresh_card_grid()
@@ -560,6 +586,26 @@ func _setup_filter_bar() -> void:
 	]:
 		_add_sort_button(sort_opt[0], sort_opt[1], sort_opt[2])
 
+	# GROUP + UNLOCKED — the two lone toggles. Neither is a filter GROUP (no title line, no "All"),
+	# so they share ONE horizontal row instead of taking a titled section each: two stacked rows of
+	# chrome for two booleans is a poor trade in a column this narrow.
+	#
+	# They also wear the same shape as the grouped filter buttons (Icon / Minion / Common / HP …)
+	# rather than the section-title style they started with, because that is what they behave like —
+	# something you press that lights up — whereas a title's press means "clear this group".
+	var toggle_row: HBoxContainer = HBoxContainer.new()
+	toggle_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	toggle_row.add_theme_constant_override("separation", 4)
+	left_col.add_child(toggle_row)
+
+	_group_toggle = _add_filter_button(toggle_row, "Group", _toggle_grouped)
+	_group_toggle.tooltip_text = ("On: one tile per card.\n"
+		+ "Off: one tile per copy owned, so duplicates repeat in the grid.")
+
+	_unlocked_toggle = _add_filter_button(toggle_row, "Unlocked", _toggle_unlocked_only)
+	_unlocked_toggle.tooltip_text = ("On: hide cards you cannot buy yet.\n"
+		+ "Off: show them too, greyed out and marked LOCKED.")
+
 	# Right column: Guild header + per-season sections (title line + 3-wide guild grid).
 	var right_col: VBoxContainer = VBoxContainer.new()
 	right_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -594,6 +640,9 @@ func _setup_filter_bar() -> void:
 	_highlight_guild_row(_guild_row_s26, -1)
 	_highlight_guild_row(_guild_row_s27, -1)
 	_highlight_active_sort()
+	_set_filter_button_active(_group_toggle, _grouped)
+	_set_filter_button_active(_unlocked_toggle, _unlocked_only)
+	_refresh_lone_toggle_visibility()
 
 	# Drop the season sections the profile hasn't unlocked out of the bar (S26 until the Tournament
 	# bounty tier, S27 until the `opensesame` cheat) so no filter advertises hidden content.
@@ -642,7 +691,10 @@ func _make_label_button(text: String, font_size: int, font_color: Color, callbac
 	button.pressed.connect(callback)
 	return button
 
-func _add_filter_button(row: GridContainer, text: String, callback: Callable) -> void:
+## Adds one filter button to `row` and returns it. `row` is a Container rather than a GridContainer
+## so the lone GROUP / UNLOCKED toggles can share the exact look of the grouped filter buttons while
+## sitting in their own horizontal row.
+func _add_filter_button(row: Container, text: String, callback: Callable) -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.add_theme_font_size_override("font_size", 12)
@@ -669,6 +721,7 @@ func _add_filter_button(row: GridContainer, text: String, callback: Callable) ->
 
 	button.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(button)
+	return button
 
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
@@ -811,19 +864,25 @@ func _highlight_active_filter(grid: GridContainer, active_index: int) -> void:
 		var button: Button = grid.get_child(i) as Button
 		if button == null:
 			continue
-		var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
-		if base_style == null:
-			continue
-		if i == active_index:
-			var active_style: StyleBoxFlat = base_style.duplicate()
-			active_style.bg_color = active_style.border_color.lerp(Color.BLACK, 0.3)
-			active_style.set_border_width_all(2)
-			button.add_theme_stylebox_override("normal", active_style)
-		else:
-			var dim_style: StyleBoxFlat = base_style.duplicate()
-			dim_style.bg_color = dim_style.border_color.lerp(Color.BLACK, 0.7)
-			dim_style.set_border_width_all(1)
-			button.add_theme_stylebox_override("normal", dim_style)
+		_set_filter_button_active(button, i == active_index)
+
+## Paints ONE filter button lit or dimmed — the two looks _highlight_active_filter applies across a
+## group, factored out so the lone GROUP / UNLOCKED toggles (which live in a plain row, not a grid,
+## and each carry their own independent on/off) can wear exactly the same states.
+##
+## Both fills are derived from the button's own border colour, so this stays correct for the tinted
+## buttons (rarity, sort) as well as the plain ones, and re-applying it is idempotent — duplicate()
+## carries the border colour forward untouched.
+func _set_filter_button_active(button: Button, active: bool) -> void:
+	if button == null:
+		return
+	var base_style: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+	if base_style == null:
+		return
+	var style: StyleBoxFlat = base_style.duplicate()
+	style.bg_color = style.border_color.lerp(Color.BLACK, 0.3 if active else 0.7)
+	style.set_border_width_all(2 if active else 1)
+	button.add_theme_stylebox_override("normal", style)
 
 ## Guild buttons keep their faction primary fill as the background regardless of
 ## selection state — unlike _highlight_active_filter, which derives the fill from
@@ -958,6 +1017,92 @@ func _guild_index_in_season(guild: int, season: int) -> int:
 # Card grid — pool-based: toggle visibility + reorder, no instantiation
 # ---------------------------------------------------------------------------
 
+## Pushes the current _card_size onto every tile in the grid — the pool's AND the ungrouped view's
+## cached duplicates, which would otherwise keep whatever size they were built at and render at the
+## wrong scale after a resize or a compact-mode switch.
+func _apply_card_size_to_tiles() -> void:
+	for entry: Dictionary in _card_pool:
+		entry.instance.custom_minimum_size = _card_size
+	for id: Variant in _duplicate_tiles:
+		for tile: HandCard in _duplicate_tiles[id]:
+			tile.custom_minimum_size = _card_size
+
+
+## Builds one grid tile for `card_def`, added to the grid hidden. Shared by the initial pool load
+## and by the ungrouped view's duplicate tiles so a copy behaves exactly like the card it copies —
+## same hover preview, same click/double-click/right-click routing.
+func _make_card_tile(card_def: CardDefinition) -> HandCard:
+	var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+	var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
+	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
+	hand_card.visible = false
+	# A catalogue tile is a listing, not a card in play: print the card's PRINTED stats rather
+	# than the stance-modified effective ones a freshly spawned instance would report.
+	hand_card.show_base_stats = true
+
+	hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
+	hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
+	hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
+	hand_card.hand_card_double_clicked.connect(_on_card_double_clicked.bind(card_def))
+	hand_card.hand_card_right_clicked.connect(_on_card_right_clicked.bind(card_def))
+
+	_card_grid.add_child(hand_card)
+	# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
+	# to its tiny default, so setting it earlier gets clobbered and the card renders
+	# squished (content clipped) until the post-load fixup. Setting it here gives each
+	# card its final size the moment it appears.
+	hand_card.custom_minimum_size = _card_size
+	hand_card.setup(card_instance, -1)
+	return hand_card
+
+
+## Flips the GROUP toggle and re-lays the grid. See _grouped.
+func _toggle_grouped() -> void:
+	_grouped = not _grouped
+	_set_filter_button_active(_group_toggle, _grouped)
+	_refresh_card_grid()
+
+
+## Flips the UNLOCKED toggle and re-lays the grid. See _unlocked_only.
+func _toggle_unlocked_only() -> void:
+	_unlocked_only = not _unlocked_only
+	_set_filter_button_active(_unlocked_toggle, _unlocked_only)
+	_refresh_card_grid()
+
+
+## Hides the UNLOCKED toggle on grids that have no lock concept (the deck builder inventory, the
+## deck grid, a conjure pool): a control that can never change anything is worse than no control.
+func _refresh_lone_toggle_visibility() -> void:
+	if _unlocked_toggle != null:
+		_unlocked_toggle.visible = _locked_predicate.is_valid()
+
+
+## How many tiles a card occupies in the ungrouped view: one per copy owned, and always at least
+## one so a card the player does not own (the shop's catalogue) still shows up exactly once.
+func _tile_count_for(card_def: CardDefinition) -> int:
+	return maxi(1, CardCollectionMgr.get_owned_count(card_def.id))
+
+
+## The EXTRA tiles for `card_def` beyond its pool tile, creating any that don't exist yet.
+## Returns exactly `needed` of them (possibly none); previously-built surplus stays cached and
+## hidden for the next time the card's count or the filter brings it back.
+func _extra_tiles_for(card_def: CardDefinition, needed: int) -> Array:
+	var cached: Array = _duplicate_tiles.get(card_def.id, [])
+	while cached.size() < needed:
+		cached.append(_make_card_tile(card_def))
+	_duplicate_tiles[card_def.id] = cached
+	return cached.slice(0, needed)
+
+
+## Hides every cached duplicate tile that is not part of the current layout, so switching GROUP on
+## (or filtering a card out) leaves no orphan copies visible in the grid.
+func _hide_unused_duplicates(shown: Dictionary) -> void:
+	for id: Variant in _duplicate_tiles:
+		for tile: HandCard in _duplicate_tiles[id]:
+			if not shown.has(tile):
+				tile.visible = false
+
+
 func _refresh_card_grid() -> void:
 	if _card_grid == null:
 		return
@@ -977,14 +1122,38 @@ func _refresh_card_grid() -> void:
 		return _compare_cards(a.card_def, b.card_def)
 	)
 
-	# Move sorted visible cards to the front; hidden cards trail behind out of layout flow.
-	for i: int in range(visible_cards.size()):
-		_card_grid.move_child(visible_cards[i].instance, i)
+	# Build the final tile order. Grouped (the default) that is exactly the visible cards; ungrouped
+	# each card is followed by its extra copies, so a card owned x4 occupies four adjacent slots.
+	var tiles: Array[Control] = []
+	var shown: Dictionary = {}
+	for entry: Dictionary in visible_cards:
+		# Re-asserted every refresh rather than once at build time: a card stops being locked the
+		# moment it is bought, unlocked, or its bounty tier lands, and the shop refreshes on each.
+		var locked: bool = _is_locked(entry.card_def)
+		entry.instance.set_locked(locked)
+		tiles.append(entry.instance)
+		if _grouped:
+			continue
+		for extra: HandCard in _extra_tiles_for(entry.card_def, _tile_count_for(entry.card_def) - 1):
+			extra.set_locked(locked)
+			extra.visible = true
+			shown[extra] = true
+			tiles.append(extra)
+	_hide_unused_duplicates(shown)
 
+	# Move the ordered tiles to the front; hidden cards trail behind out of layout flow.
+	for i: int in range(tiles.size()):
+		_card_grid.move_child(tiles[i], i)
+
+	# _visible_entries stays ONE entry per unique card even when ungrouped: the duplicates are a
+	# visual stack, so arrow-key navigation and the selection cursor still step card by card
+	# rather than walking through four copies of the same one.
 	_visible_entries = visible_cards
 	# Re-anchor the selection cursor to the new visible/sorted set before announcing the refresh.
 	_reconcile_selection()
-	_count_label.text = "%d cards" % visible_cards.size()
+	# The label counts TILES (what is on screen); the signal reports unique cards, which is what
+	# its consumers (the deck builder's inventory header) mean by "how many cards match".
+	_count_label.text = "%d cards" % tiles.size()
 	grid_refreshed.emit(visible_cards.size())
 
 func _passes_filter(card_def: CardDefinition) -> bool:
@@ -993,8 +1162,11 @@ func _passes_filter(card_def: CardDefinition) -> bool:
 	# play, and a card already on the board is never hidden by a menu unlock.
 	if not _card_source_overridden and not _season_visible(card_def.season):
 		return false
-	# Caller-supplied gate (the shop hides cards not yet unlocked for purchase).
+	# Caller-supplied gate — whether the card is listed at all (the shop's season gate).
 	if _visibility_predicate.is_valid() and not _visibility_predicate.call(card_def):
+		return false
+	# UNLOCKED toggle: a listed-but-unbuyable card is hidden until the player asks to see it.
+	if _unlocked_only and _is_locked(card_def):
 		return false
 	# Ownership filter (deck builder shows only owned cards; shop shows all)
 	if _owned_only and CardCollectionMgr.get_owned_count(card_def.id) <= 0:

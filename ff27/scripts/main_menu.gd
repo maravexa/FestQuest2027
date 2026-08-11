@@ -48,6 +48,14 @@ func _ready() -> void:
 	# Gameplay captures the mouse; arriving here (first boot or quit-to-menu) must free it.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build_ui()
+	# The title screen is where menu music starts. play_music() no-ops on the track already
+	# playing, so quitting a mini-game back to here rejoins the loop instead of restarting it.
+	AudioMgr.play_music(&"menu")
+
+
+## Opens the global audio mixer over the title screen.
+func _on_settings_pressed() -> void:
+	AudioSettingsPopup.open_over(self)
 
 
 func _build_ui() -> void:
@@ -143,7 +151,14 @@ func _build_left_column(column: VBoxContainer) -> void:
 	column.add_child(_make_seed_row())
 
 	_add_stub_button(column, "Load Game")
-	_add_stub_button(column, "Settings")
+
+	# Settings currently holds exactly one thing that exists — the audio mix — so it opens the
+	# mixer directly rather than a one-row menu. When display/controls land here it becomes a
+	# settings screen with an Audio row, and this call moves onto that row.
+	var settings_btn: Button = _add_button(column, "Settings")
+	settings_btn.tooltip_text = "Audio levels (master, music, sound effects)"
+	settings_btn.pressed.connect(_on_settings_pressed)
+	_plain_buttons.append(settings_btn)
 
 	column.add_child(_make_spacer(16))
 

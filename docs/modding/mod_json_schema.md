@@ -75,7 +75,7 @@ Top-level **array** of card objects. Converted by `_convert_mod_card` (+ `_conve
 | `subclass` | String | `""` | Free-form subclass tag. |
 | `flavor_text` | String | `""` | Flavor. |
 | `keywords` | Array of String | `[]` | Each validated against `Constants.is_keyword_known`; unknown keywords are dropped with a warning. |
-| `attack_ability` / `defense_ability` / `class_ability` / `gear_ability` / `special_ability` | Object | (none) | Ability blocks — see below. Only parsed when the value is an object. |
+| `attack_ability` / `defense_ability` / `passive_ability` / `gear_ability` / `special_ability` | Object | (none) | Ability blocks — see below. Only parsed when the value is an object. `passive_ability` was formerly `class_ability`; the old key is still read when `passive_ability` is absent, so pre-rename mods keep loading. |
 | `art_focus` | Object | (none, centered) | `{ "focal_point": [x, y], "zoom": float }` — crop framing (0–1 coords, default `[0.5, 0.5]`, zoom `1.0`). |
 | `model_shape` | int | `0` | Placeholder-primitive selector for 3D layers (Empire Icon). |
 | `model_scene` | String | `""` | A `res://` GLB/PackedScene path loaded instead of the primitive (only if it exists). |

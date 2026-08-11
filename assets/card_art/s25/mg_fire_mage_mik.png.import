@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/mg_fire_mage_mik.png-15988e3e784631eb448a464e
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.9
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

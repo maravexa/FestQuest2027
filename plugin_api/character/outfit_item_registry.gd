@@ -25,22 +25,18 @@ static func _ensure_scanned() -> void:
 		return
 	_scanned = true
 	_by_id.clear()
-	var dir: DirAccess = DirAccess.open(ITEMS_DIR)
-	if dir == null:
-		return  # no baked outfits yet — normal; callers fall back to the legacy raw-parts path.
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var res: Resource = load(ITEMS_DIR + file_name)
-			if res is OutfitItem:
-				var item: OutfitItem = res as OutfitItem
-				var key: StringName = item.id if item.id != &"" else StringName(file_name.get_basename())
-				_by_id[key] = item
-			else:
-				push_warning("OutfitItemRegistry: '%s' is not an OutfitItem; skipped." % file_name)
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and every baked outfit went missing.
+	# An empty result stays normal — no baked outfits yet means callers fall back to the legacy
+	# raw-parts path, exactly as a missing directory did.
+	for path: String in ResourceLibrary.list_resource_paths(ITEMS_DIR):
+		var res: Resource = load(path)
+		if res is OutfitItem:
+			var item: OutfitItem = res as OutfitItem
+			var key: StringName = item.id if item.id != &"" else StringName(path.get_file().get_basename())
+			_by_id[key] = item
+		else:
+			push_warning("OutfitItemRegistry: '%s' is not an OutfitItem; skipped." % path.get_file())
 
 
 ## Forces a re-scan (after authoring a new baked outfit at dev time).

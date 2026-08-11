@@ -7,11 +7,12 @@
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
 ability_name = "Dispel"
-description = "Remove all temporary stat buffs and dodge effects from the target. Does not affect aura/keyword bonuses or equipped gear."
+description = "Remove all temporary stat buffs and dodge effects from the target, and apply 1 Hex token. Does not affect aura/keyword bonuses or equipped gear."
 keyword = &"DISPEL"
 damage_modifier = 3
 attack_type = 2
 element = 8
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_class"]
 script = ExtResource("2_ability")
@@ -43,7 +44,7 @@ defense = 2
 keywords = Array[StringName]([&"BLOODLUST", &"RECYCLE", &"DISPEL"])
 attack_ability = SubResource("CardAbility_attack")
 defense_ability = SubResource("CardAbility_defense")
-class_ability = SubResource("CardAbility_class")
+passive_ability = SubResource("CardAbility_class")
 creature_tag = &"mg_enchanter_luke"
 flavor_text = "The enchanter who never lets good gear go to waste"
 model_scene = ExtResource("3_superhero_model")

@@ -15,7 +15,7 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Rotborn"
-description = "Immune to Poison"
+description = "Immune to poison — heals from it instead"
 keyword = &"ROTBORN"
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -33,13 +33,13 @@ rarity = 3
 card_class = 0
 subclass = "Elemental"
 faction = 5
-hp = 8
-attack = 2
+hp = 9
+attack = 3
 defense = 2
 keywords = Array[StringName]([&"ROTBORN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
-class_ability = SubResource("CardAbility_3")
+passive_ability = SubResource("CardAbility_3")
 unlock_source = &"sl_mushroom_spirit_taylor"
 creature_tag = &"sl_mushroom_spirit_taylor"
 flavor_text = "No one knows where she came from, just that she leaves strange miracles in her wake"

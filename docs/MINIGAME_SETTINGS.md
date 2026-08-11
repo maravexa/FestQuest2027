@@ -1,15 +1,19 @@
 # Mini-Game Settings
 
-Per-mini-game **Controls / Audio / Video** settings, opened from the shared mini-game pause menu
-(`PauseOverlay`). Every setting is scoped to a single mini-game — editing one game's hotkeys or
-graphics never touches another's.
+Per-mini-game **Controls / Video** settings, opened from the shared mini-game pause menu
+(`PauseOverlay`). Every setting this manager owns is scoped to a single mini-game — editing one
+game's hotkeys or graphics never touches another's.
+
+The popup's third tab, **Audio**, is the exception: it is global, owned by `AudioMgr`, and merely
+*shown* here. See "Audio — the one tab that is not per-game" below and `docs/AUDIO.md`.
 
 ## Pieces
 
 | Piece | Path | Role |
 |-------|------|------|
 | `MiniGameSettings` (autoload) | `autoloads/mini_game_settings.gd` | The per-game registry + persistence for controls and video. Owns the InputMap seeding/rebinding and the video values. Single source of truth. |
-| `MiniGameSettingsPopup` | `shared/ui/mini_game_settings_popup.gd` | The tabbed popup — tabs on the left (Controls / Audio / Video), settings on the right. A pure view/editor over the manager. |
+| `MiniGameSettingsPopup` | `shared/ui/mini_game_settings_popup.gd` | The tabbed popup — tabs on the left (Controls / Audio / Video), settings on the right. A pure view/editor over the manager, except the Audio tab, which views `AudioMgr`. |
+| `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The Audio tab's contents: the global master / music / sfx mixer rows. Owned by the audio system, not this one — see `docs/AUDIO.md`. |
 | `PauseOverlay` | `shared/ui/pause_overlay.gd` | The shared pause menu. Its **Settings** button opens the popup, scoped to the pause context's game. |
 
 ## Game identity
@@ -62,7 +66,23 @@ Each game's renderer pulls the value it cares about through the typed read API a
 Read API: `video_value(game, key)`, `video_enabled(...)`, `video_index(...)`, `video_display(...)`.
 Write API: `set_video(game, key, value)`, `cycle_video(...)`, `reset_video(game)`.
 
-## Audio
+## Audio — the one tab that is *not* per-game
 
-A deliberate stub: sound is not implemented yet (`AudioMgr` is an API skeleton). The Audio tab shows
-a "coming soon" notice and has no rows; the manager exposes no audio state to wire up.
+`MiniGameSettings` owns no audio state, and deliberately never will. The Audio tab embeds the shared
+`AudioSettingsPanel` (`shared/ui/audio_settings_panel.gd`), which edits **`AudioMgr`'s global**
+master / music / sfx mix. See `docs/AUDIO.md`.
+
+This is the one intentional exception to the isolation invariant above, and it is an exception
+because the invariant does not apply: hotkeys and graphics are properties *of a game*, but volume is
+a property *of the player's speakers*. A player who mutes the music and then hears it again one
+screen over would read that as a bug, not as isolation. So there is exactly one mix, reachable from
+every settings entry point, and the panel says as much on its face.
+
+Consequences worth knowing:
+
+- **Reset to Defaults** on the Audio tab resets the global mix, not this game's settings. The status
+  line says so ("all games").
+- Audio settings live in `user://settings/audio.json`, **not** in `user://settings/minigame/<game>.json`.
+  A per-game settings file never contains an audio key.
+- Opening the popup from a different mini-game shows the same three levels, because they are the
+  same three levels.

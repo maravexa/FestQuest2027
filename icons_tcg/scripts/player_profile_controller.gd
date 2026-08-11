@@ -9,7 +9,8 @@
 ##   Achievements — a scrolling list of achievement entries (icon + title + how to unlock it).
 ##   Gallery      — the concept-art gallery (ConceptArtGallery): a thumbnail grid over
 ##                  assets/concept_art/ with a full-size viewer. Read-only.
-##   Settings     — Audio / Video (disabled stubs) and a Delete Profile action.
+##   Settings     — Audio (the global mixer), Video (a disabled stub), About, Refresh, portable profile
+##                  Export / Import (see shared/util/profile_archive.gd), and Delete Profile.
 ##
 ## Opened as a full-screen overlay by ProfileBar; Back (or deleting the profile) emits
 ## back_requested and the host ProfileBar frees the overlay, returning to the previous screen.
@@ -111,6 +112,12 @@ var _achievement_progress: Label = null
 
 ## Index of the Achievements tab within TABS (used to gate the progress label's visibility).
 const ACHIEVEMENTS_TAB: int = 2
+
+## The Settings tab's profile Export / Import file pickers. Built lazily on first use and kept
+## (rather than rebuilt per press) so the dialog isn't collected mid-pick and reopens where the
+## player last browsed to.
+var _export_dialog: FileDialog = null
+var _import_dialog: FileDialog = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -943,13 +950,13 @@ func _build_settings_page() -> Control:
 	right_spacer.size_flags_stretch_ratio = 1.0
 	row.add_child(right_spacer)
 
-	# Audio / Video: greyed-out stubs with a gold "Under Development" caption.
+	# Audio: opens the shared mixer (master / music / sound effects). The levels are global, not
+	# per-profile — deleting or importing a profile leaves them alone.
 	var audio_btn: Button = _make_setting_button("AUDIO")
-	MenuStyle.style_disabled_button(audio_btn)
-	audio_btn.disabled = true
-	_add_under_development(audio_btn)
+	audio_btn.pressed.connect(_open_audio_settings)
 	column.add_child(audio_btn)
 
+	# Video: still a greyed-out stub with a gold "Under Development" caption.
 	var video_btn: Button = _make_setting_button("VIDEO")
 	MenuStyle.style_disabled_button(video_btn)
 	video_btn.disabled = true
@@ -967,6 +974,18 @@ func _build_settings_page() -> Control:
 	var refresh_btn: Button = _make_setting_button("REFRESH PROFILE")
 	refresh_btn.pressed.connect(_on_refresh_profile.bind(refresh_btn))
 	column.add_child(refresh_btn)
+
+	# Export / Import Profile: write the whole profile to a portable file the player picks a path
+	# for, and restore one from the same file — the move-my-save-to-another-device pair. Both sit
+	# between Refresh and Delete: they are profile-data actions like Refresh, but Import overwrites,
+	# so they belong on the destructive side of it and above the irreversible Delete.
+	var export_btn: Button = _make_setting_button("EXPORT PROFILE")
+	export_btn.pressed.connect(_on_export_profile.bind(export_btn))
+	column.add_child(export_btn)
+
+	var import_btn: Button = _make_setting_button("IMPORT PROFILE")
+	import_btn.pressed.connect(_on_import_profile.bind(import_btn))
+	column.add_child(import_btn)
 
 	# Delete Profile: a red button with thick black text and a confirmation prompt.
 	var delete_btn: Button = _make_setting_button("DELETE PROFILE")
@@ -1011,6 +1030,10 @@ func _add_under_development(button: Button) -> void:
 	subtitle.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	button.add_child(subtitle)
 
+## Opens the global audio mixer as a modal over this screen. It frees itself on Close/Esc.
+func _open_audio_settings() -> void:
+	AudioSettingsPopup.open_over(self)
+
 ## Opens the About overlay (build details + credits) as a full-screen panel on top of this screen.
 ## Its Back button / Escape emit back_requested, which frees the overlay and returns to Settings.
 func _open_about() -> void:
@@ -1027,13 +1050,116 @@ func _on_refresh_profile(button: Button) -> void:
 	# Profile picture / banner re-sync via ProfileMgr's emitted signals (already connected in _ready);
 	# the data-bearing Profile picker + Stats pages are rebuilt below to reflect the reloaded values.
 	_rebuild_data_tabs()
-	button.text = "PROFILE RELOADED" if ok else "NO PROFILE TO RELOAD"
+	_flash_button(button, "PROFILE RELOADED" if ok else "NO PROFILE TO RELOAD", "REFRESH PROFILE", 1.2)
+
+## Briefly replaces a Settings button's label with a status line, then restores it. The button is
+## disabled for the beat so the action cannot be re-fired while its result is still on screen.
+## The player may back out mid-beat, so the button is re-checked before it is touched again.
+func _flash_button(button: Button, message: String, restore_text: String, seconds: float = 2.4) -> void:
+	if not is_instance_valid(button):
+		return
+	button.text = message
 	button.disabled = true
-	await get_tree().create_timer(1.2).timeout
-	# The player may have backed out during the beat; only touch the button if it still exists.
+	await get_tree().create_timer(seconds).timeout
 	if is_instance_valid(button):
-		button.text = "REFRESH PROFILE"
+		button.text = restore_text
 		button.disabled = false
+
+# ---------------------------------------------------------------------------
+# Export / Import Profile — portable save transfer (shared/util/profile_archive.gd)
+# ---------------------------------------------------------------------------
+
+## EXPORT PROFILE: asks for a destination on the real filesystem, then writes the whole active
+## profile there as one portable file.
+func _on_export_profile(button: Button) -> void:
+	if not _profile().has_profile():
+		_flash_button(button, "NO PROFILE TO EXPORT", "EXPORT PROFILE")
+		return
+	if _export_dialog == null:
+		_export_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Export Profile")
+	_export_dialog.current_file = ProfileArchive.default_filename(_profile().get_username())
+	_reconnect(_export_dialog.file_selected, _on_export_path_chosen.bind(button))
+	_export_dialog.popup_centered()
+
+
+func _on_export_path_chosen(path: String, button: Button) -> void:
+	var result: Dictionary = ProfileArchive.export_archive(path)
+	if not bool(result.get("ok", false)):
+		push_warning("Profile export failed: %s" % result.get("message", ""))
+	_flash_button(button, str(result.get("message", "")).to_upper(), "EXPORT PROFILE")
+
+
+## IMPORT PROFILE: picks an exported file, reads its manifest, and — only after the player confirms
+## what it is about to overwrite — restores it and switches to it.
+func _on_import_profile(button: Button) -> void:
+	if _import_dialog == null:
+		_import_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Import Profile")
+	_reconnect(_import_dialog.file_selected, _on_import_path_chosen.bind(button))
+	_import_dialog.popup_centered()
+
+
+func _on_import_path_chosen(path: String, button: Button) -> void:
+	# Validate BEFORE prompting, so a wrong file is reported as such rather than asked about.
+	var manifest: Dictionary = ProfileArchive.read_manifest(path)
+	if not bool(manifest.get("ok", false)):
+		_flash_button(button, str(manifest.get("message", "")).to_upper(), "IMPORT PROFILE")
+		return
+
+	var username: String = str(manifest["username"])
+	# Restoring lands the profile under ITS OWN username, so what gets overwritten is the local
+	# profile of that name — which may or may not be the one currently open. Say which it is.
+	var overwrites: bool = DirAccess.dir_exists_absolute(_profile().profile_dir_for(username))
+	var body: String = "Restore the profile '%s'?" % username
+	if str(manifest.get("exported_at", "")) != "":
+		body += "\nSaved %s (build %s)." % [manifest["exported_at"], manifest.get("build_version", "unknown")]
+	body += "\n\n"
+	if overwrites:
+		body += ("This REPLACES your local profile '%s' — its cards, decks, doubloons and progress "
+			+ "are overwritten and cannot be recovered.") % username
+	else:
+		body += "This adds '%s' to this device." % username
+	body += "\n\nThe game will switch to it."
+
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Import Profile", body, "Restore" if overwrites else "Import", "Cancel")
+	add_child(dialog)
+	dialog.confirmed.connect(_do_import.bind(path, button))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
+
+
+func _do_import(path: String, button: Button) -> void:
+	var result: Dictionary = ProfileArchive.import_archive(path)
+	if bool(result.get("ok", false)):
+		# The restored files are already loaded into every manager; rebuild the data-bearing tabs so
+		# the picture picker and Stats show the restored profile rather than the replaced one.
+		_rebuild_data_tabs()
+	else:
+		push_warning("Profile import failed: %s" % result.get("message", ""))
+	_flash_button(button, str(result.get("message", "")).to_upper(), "IMPORT PROFILE")
+
+
+## A filesystem file picker in the given mode, filtered to profile archives.
+func _make_file_dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
+	var dialog := FileDialog.new()
+	dialog.file_mode = mode
+	# ACCESS_FILESYSTEM, not ACCESS_USERDATA: the whole point is putting the backup somewhere the
+	# player can reach it from another device (a USB stick, a synced folder).
+	dialog.access = FileDialog.ACCESS_FILESYSTEM
+	dialog.filters = PackedStringArray([ProfileArchive.FILE_FILTER])
+	dialog.title = title
+	dialog.size = Vector2i(720, 520)
+	add_child(dialog)
+	return dialog
+
+
+## Rebinds a one-shot dialog signal, dropping any handler left from a previous press (each press
+## binds a fresh button reference, so stale connections would fire against a freed button).
+func _reconnect(sig: Signal, callable: Callable) -> void:
+	for c: Dictionary in sig.get_connections():
+		sig.disconnect(c["callable"])
+	sig.connect(callable)
 
 ## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so Refresh Profile reflects
 ## the freshly reloaded collection / doubloons at once. The Achievements tab refreshes via its own

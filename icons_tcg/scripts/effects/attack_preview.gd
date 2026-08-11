@@ -8,6 +8,12 @@ extends RefCounted
 var element: Constants.ElementType = Constants.ElementType.PHYSICAL
 ## True when this attack would heal the target instead of damaging it.
 var is_heal: bool = false
+## True when this attack would heal an ENEMY creature — a HEAL-element attacker (usually one holding
+## a heal staff, which overrides its element in ATTACK stance) swinging into a living or mech foe.
+## The swing deals no damage and hands the opponent HP. The AI is protected from this by
+## TCGMatchManager._choose_heal_element_target(); a human clicking the attack is not, so the hover
+## preview warns on it. See docs/S25_EXOTIC_BALANCE_AUDIT.md §2 (lever 1).
+var heals_enemy: bool = false
 ## True when fully negated (ROTBORN / FIRE_IMMUNE / MECH heal).
 var immune: bool = false
 ## Full post-resist damage (drives SPLASH math). For heals: the capped heal.

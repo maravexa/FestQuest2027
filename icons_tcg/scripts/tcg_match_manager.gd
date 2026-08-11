@@ -4,6 +4,11 @@
 class_name TCGMatchManager
 extends Node
 
+## Set true to emit per-match diagnostic warnings (deck sizes at start_match, …) to the Output
+## panel. Same convention as CardDatabase._DEBUG — these are not error conditions, so they stay
+## off in committed code rather than spamming a push_warning on every single match start.
+const _DEBUG: bool = false
+
 # ---------------------------------------------------------------------------
 # Signals
 # ---------------------------------------------------------------------------
@@ -65,6 +70,8 @@ signal deckout_damage(is_player: bool, damage: int)
 ## event recorder (and any mod debugger) can observe WHY a creature's numbers changed.
 signal bloodlust_triggered(creature: TCGCardInstance)
 signal bonehunter_triggered(creature: TCGCardInstance)
+## SOUL_REAPER restored `healed` HP to `creature` after it killed something.
+signal soul_reaper_triggered(creature: TCGCardInstance, healed: int)
 signal gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance)
 
 # ---------------------------------------------------------------------------
@@ -242,8 +249,9 @@ func start_match() -> void:
 		return
 
 	# Deal opening hands — no deckout penalty if deck is smaller than hand size.
-	push_warning("TCGMatchManager: player deck size = %d, opponent deck size = %d" % [
-		board_state.player_deck.size(), board_state.opponent_deck.size()])
+	if _DEBUG:
+		push_warning("TCGMatchManager: player deck size = %d, opponent deck size = %d" % [
+			board_state.player_deck.size(), board_state.opponent_deck.size()])
 	board_state.draw_cards(true, Constants.TCG_OPENING_HAND_SIZE, false)
 	board_state.draw_cards(false, Constants.TCG_OPENING_HAND_SIZE, false)
 
@@ -1515,7 +1523,12 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 		var heal_amount: int = DamagePipeline.heal_amount(attacker, raw)
 		var mech_immune: bool = target.definition.living_type == Constants.LivingType.MECH
 		var capped_heal: int = 0 if mech_immune else mini(heal_amount, maxi(0, target.max_hp - target.current_hp))
-		return _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
+		var heal_preview: AttackPreview = _make_preview(element, true, mech_immune, capped_heal, capped_heal, 0, false, 0)
+		# Swinging a heal into a FOE: no damage is dealt and the opponent gets the HP. Flagged so the
+		# hover preview can warn the player before they commit — the AI has _choose_heal_element_target
+		# steering it away from this, a human clicking the square does not.
+		heal_preview.heals_enemy = target.controller_is_player != attacker.controller_is_player
+		return heal_preview
 
 	# Step 8c: HEAL vs undead deals 150% true damage — unless TWILIGHT_WARD makes the Undead immune.
 	if element == Constants.ElementType.HEAL and target.is_undead():
@@ -1830,8 +1843,16 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			if parry_dmg["killed"]:
 				_handle_creature_death(attacker)
 
-			# Apply 1 element stack only if attacker survived the flat damage
-			if attacker.is_alive() and parry_element in Constants.STACKING_ELEMENTS:
+			# Apply 1 element stack only if the attacker survived the flat damage — and only on a
+			# proc roll. The pip is gated on the parry ability's `elemental_chance`, the same field
+			# every attack ability uses for its element proc, so a card can price its parry pip
+			# independently of the guaranteed 1 damage above. An UNSET/zero chance means 100%,
+			# preserving the behaviour of every card authored before the field was read here (the
+			# only cards that set it are the three Mages elementals, at 10%, and Recycler Angie /
+			# Armored Wolf at 50%).
+			var parry_proc_pct: int = parry_ability.elemental_chance if parry_ability.elemental_chance > 0 else 100
+			if attacker.is_alive() and parry_element in Constants.STACKING_ELEMENTS \
+					and randi() % 100 < parry_proc_pct:
 				attacker.apply_element_stack(parry_element, 1)
 				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
 				_emit_element_stack(attacker, parry_element, parry_count)
@@ -1877,12 +1898,21 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			attacker.add_kill_bonus("attack", 1, str(bloodlust_src["name"]), str(bloodlust_src["kind"]))
 			bloodlust_triggered.emit(attacker)
 
-		# BONEHUNTER: +1 permanent shield on kill (survives shield resets via get_effective_shield)
-		if attacker.is_alive() and attacker.has_keyword(&"BONEHUNTER"):
-			var bonehunter_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"BONEHUNTER")
-			attacker.add_kill_bonus("shield", 1, str(bonehunter_src["name"]), str(bonehunter_src["kind"]))
-			attacker.current_shield += 1  # Immediate effect for the rest of current combat
-			bonehunter_triggered.emit(attacker)
+		# BONEHUNTER is NOT here — it is no longer an attack-kill trigger. It fires on EVERY
+		# creature death on the board, friendly or foe, and so lives in _handle_creature_death().
+
+		# SOUL_REAPER: reaping a soul restores half the reaper's OWN max HP, rounded up (a 5 HP body
+		# heals 3). Half of *max* rather than of the victim's HP, so the ability is a predictable
+		# sustain engine on a small body rather than a bounty that scales with what it killed.
+		# Like LIFESTEAL this bypasses the undead heal restriction — it is the reaper taking the
+		# soul, not a heal being cast on it — and it is capped at the reaper's missing HP.
+		if attacker.is_alive() and attacker.has_keyword(&"SOUL_REAPER"):
+			var reap_amount: int = int(ceil(float(attacker.max_hp) * 0.5))
+			var reaped: int = mini(reap_amount, maxi(0, attacker.max_hp - attacker.current_hp))
+			if reaped > 0:
+				attacker.current_hp += reaped
+				_record_healing(attacker, reaped)
+			soul_reaper_triggered.emit(attacker, reaped)
 
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
@@ -1895,7 +1925,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			creature_stunned.emit(target)
 
 ## Resolves SPLASH damage to creatures adjacent to the primary target.
-## Deals floor(effective_damage/2) to each alive adjacent creature in the same row.
+## Deals floor(effective_damage/2) to each alive adjacent creature in the same row, THEN puts that
+## through the adjacent creature's own resistance chain (resolve_incoming_damage) — the splash is a
+## real hit of the attack's element, so HIGH_HEAT, undead-physical, RESIST, ANTIDOTE, COLORSHIFT and
+## the full immunities (poison vs undead, ROTBORN's transmute, FIRE_IMMUNE) all answer it exactly as
+## they answer the primary blow. Before the S25 Exotic balance pass this called take_damage() raw and
+## every one of those was bypassed (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
+## The splash carries the primary swing's melee-ness: it is the same blow spattering sideways, so a
+## melee RESIST / DUELIST parries it too.
 ## DODGE checks apply normally. 50% chance to apply 1 element stack to each adjacent target.
 func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardInstance, effective_damage: int, attack_element: Constants.ElementType) -> void:
 	# int(x * 0.5) == int(x / 2.0) for the non-negative damage values used here.
@@ -1920,8 +1957,46 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 			splash_resolved.emit(attacker, primary_target, adj, dodge_result)
 			continue
 
-		var splash_result: Dictionary = adj.take_damage(splash_damage)
+		# Resistance chain — the same helper the primary hit and every special go through.
+		var splash_melee: bool = _is_melee_attack(attacker)
+		var splash_resolved_dmg: Dictionary = adj.resolve_incoming_damage(attack_element, splash_damage, splash_melee)
+
+		# ROTBORN transmutes splashed poison into healing instead of taking it.
+		var splash_heal_back: int = int(splash_resolved_dmg.get("heal", 0))
+		if splash_heal_back > 0:
+			var restored: int = mini(splash_heal_back, maxi(0, adj.max_hp - adj.current_hp))
+			if restored > 0:
+				adj.current_hp += restored
+				_record_healing(adj, restored)
+			splash_resolved.emit(attacker, primary_target, adj, {
+				"dodged": false, "shield_absorbed": 0, "hp_lost": 0, "killed": false,
+				"overkill": 0, "total_damage": 0, "immune": true, "healed": restored,
+				"keyword_events": [{"keyword": "ROTBORN", "text": "ROTBORN: %s transmutes the splashed poison!" % adj.definition.card_name}],
+			})
+			continue
+
+		# Fully immune (undead vs poison, FIRE_IMMUNE vs fire): no damage, no stack, no proc.
+		if bool(splash_resolved_dmg.get("immune", false)):
+			_record_resisted(adj, splash_damage)
+			splash_resolved.emit(attacker, primary_target, adj, {
+				"dodged": false, "shield_absorbed": 0, "hp_lost": 0, "killed": false,
+				"overkill": 0, "total_damage": 0, "immune": true, "keyword_events": [],
+			})
+			continue
+
+		var splash_final: int = int(splash_resolved_dmg.get("damage", 0))
+		var splash_prevented: int = maxi(0, splash_damage - splash_final)
+		if splash_prevented > 0:
+			_record_resisted(adj, splash_prevented)
+
+		# COLORSHIFT records the element that struck, exactly as the primary path does, so a
+		# repeat of it is resisted next time.
+		if adj.has_keyword(&"COLORSHIFT"):
+			adj.colorshift_last_hit_element = int(attack_element)
+
+		var splash_result: Dictionary = adj.take_damage(splash_final)
 		splash_result["keyword_events"] = []
+		splash_result["resisted"] = splash_prevented
 
 		var dealt: int = splash_result.get("hp_lost", 0) + splash_result.get("shield_absorbed", 0)
 		stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
@@ -1986,7 +2061,7 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 # ---------------------------------------------------------------------------
 
 ## Finds the CardAbility carrying a specific keyword on a creature or its equipped gear.
-## Checks attack_ability, defense_ability, class_ability on the creature first,
+## Checks attack_ability, defense_ability, passive_ability on the creature first,
 ## then repeats for each gear slot. Returns null if the keyword is not found anywhere.
 ## Use this for parameterized keywords (RESIST, STUN) where resist_percent / stun_chance
 ## must be read from the ability. Also handles gear-equipped keywords (bc_light_whip, gg_garden_shovel).
@@ -2131,8 +2206,8 @@ func _get_reflect_value(creature: TCGCardInstance) -> int:
 		all_keywords.append(str(def.attack_ability.keyword))
 	if def.defense_ability and str(def.defense_ability.keyword) != "":
 		all_keywords.append(str(def.defense_ability.keyword))
-	if def.class_ability and str(def.class_ability.keyword) != "":
-		all_keywords.append(str(def.class_ability.keyword))
+	if def.passive_ability and str(def.passive_ability.keyword) != "":
+		all_keywords.append(str(def.passive_ability.keyword))
 
 	for kw_str: String in all_keywords:
 		if kw_str.begins_with("REFLECT_MELEE_"):
@@ -2413,7 +2488,31 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	_record_creature_slain(card)
 	card.clear_combat_status()
 	board_state.move_to_graveyard(card)
+	_resolve_bonehunter(card)
 	creature_killed.emit(card)
+
+## BONEHUNTER — +1 permanent shield to every living carrier on the board each time ANY creature
+## dies, friendly or foe. The bonehunter picks over every corpse on the field, not just the ones it
+## made: it does not need to land the kill, and its own allies dying feed it too.
+##
+## Sits in _handle_creature_death because that is the single chokepoint every death routes through —
+## attack kills, splash, momentum hops, specials, element ticks and the end-of-phase cleanup sweep
+## all arrive here, so no death can miss the trigger. (It used to be an attack-kill trigger beside
+## BLOODLUST, which only saw the attacker's own swing.)
+##
+## `dead_card` is excluded: a bonehunter does not harvest itself. Granting shield cannot kill
+## anything, so there is no re-entrancy risk from calling this inside the death handler.
+func _resolve_bonehunter(dead_card: TCGCardInstance) -> void:
+	for is_player: bool in [true, false]:
+		for creature: TCGCardInstance in board_state.get_all_creatures(is_player):
+			if creature == dead_card or not creature.is_alive():
+				continue
+			if not creature.has_keyword(&"BONEHUNTER"):
+				continue
+			var src: Dictionary = EffectSource.describe_keyword_source(creature, &"BONEHUNTER")
+			creature.add_kill_bonus("shield", 1, str(src["name"]), str(src["kind"]))
+			creature.current_shield += 1  # Immediate effect for the rest of the current combat
+			bonehunter_triggered.emit(creature)
 
 # Thin delegates into TCGMatchStats — kept so the ~40 internal call sites
 # stay short; the tallying semantics live on the stats object.

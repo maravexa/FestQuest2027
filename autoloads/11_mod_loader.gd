@@ -107,7 +107,11 @@ func load_all_mods() -> void:
 	_mod_textures.clear()
 
 	# Bundled example/starter packs shipped in the repo (read-only), then user-installed mods.
-	_scan_mods_dir(RES_MODS_DIR, true)
+	# The portable Icons TCG standalone ships no default modpack — res://mods/ is stripped from its
+	# export and skipped here, so its Mods menu lists the Dev Tools toggle alone. User-installed
+	# packs under user://mods/ keep working in both builds.
+	if BuildProfile.allow_builtin_modpacks():
+		_scan_mods_dir(RES_MODS_DIR, true)
 	_scan_mods_dir(MODS_DIR, false)
 
 	# Load the active profile's Card Editor custom cards (if any).
@@ -1015,8 +1019,12 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 		card.attack_ability = _convert_ability(json_data["attack_ability"])
 	if json_data.has("defense_ability") and json_data["defense_ability"] is Dictionary:
 		card.defense_ability = _convert_ability(json_data["defense_ability"])
-	if json_data.has("class_ability") and json_data["class_ability"] is Dictionary:
-		card.class_ability = _convert_ability(json_data["class_ability"])
+	# "class_ability" is the pre-rename key — still read so mods (and custom cards already saved to
+	# user://) authored before the PASSIVE rename keep loading. New writers emit "passive_ability".
+	if json_data.has("passive_ability") and json_data["passive_ability"] is Dictionary:
+		card.passive_ability = _convert_ability(json_data["passive_ability"])
+	elif json_data.has("class_ability") and json_data["class_ability"] is Dictionary:
+		card.passive_ability = _convert_ability(json_data["class_ability"])
 	if json_data.has("gear_ability") and json_data["gear_ability"] is Dictionary:
 		card.gear_ability = _convert_ability(json_data["gear_ability"])
 	if json_data.has("special_ability") and json_data["special_ability"] is Dictionary:

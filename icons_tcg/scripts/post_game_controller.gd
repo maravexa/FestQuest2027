@@ -236,7 +236,8 @@ func show_results(
 	is_campaign: bool = false,
 	campaign_tier: int = Constants.Rarity.COMMON,
 	opponent_cards: Array = [],
-	tournament_info: Dictionary = {}
+	tournament_info: Dictionary = {},
+	campaign_season: int = -1
 ) -> void:
 	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
 	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
@@ -294,7 +295,7 @@ func show_results(
 		str(maxi(board_state.player_hp, 0)),
 		str(maxi(board_state.opponent_hp, 0)))
 
-	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won)
+	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won, campaign_season)
 
 	# Every mode collapses to a single "Continue" button; the host routes it back to the bracket
 	# (Tournament), the bounty board (Campaign), or the main menu (Quickplay).
@@ -373,7 +374,8 @@ func _setup_slot_machine(
 	is_campaign: bool,
 	campaign_tier: int,
 	opponent_cards: Array,
-	doubloons_won: int
+	doubloons_won: int,
+	campaign_season: int
 ) -> void:
 	_won_cards.clear()
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
@@ -391,7 +393,7 @@ func _setup_slot_machine(
 	_reserve_rewards_space(int(SlotMachineController.TIER_SPINS.get(campaign_tier, 1)))
 	_refresh_rewards_hand()
 	_panel.custom_minimum_size = _SLOT_PANEL_MIN_SIZE
-	_slot_machine.configure(opponent_cards, campaign_tier)
+	_slot_machine.configure(opponent_cards, campaign_tier, campaign_season)
 
 ## Pins the rewards grid to the footprint of the most cards this tier can award — one card per
 ## spin, so the tier's spin count IS the ceiling. Columns are derived from the slot panel's minimum

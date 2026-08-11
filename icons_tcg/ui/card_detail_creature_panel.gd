@@ -1,12 +1,12 @@
 ## CardDetailCreaturePanel — creature-only detail view.
-## Shows stats, art, name, ATK/DEF/CLASS ability cells, aura info, flavor text, and type/rarity.
+## Shows stats, art, name, ATK/DEF/PASSIVE ability cells, aura info, flavor text, and type/rarity.
 ##
 ## Use this component directly in contexts that only need creature info (e.g. the card editor).
 ## Use CardPreviewController for the full two-column layout (creature + gear side by side).
 ##
 ## Layout (60/40 vertical split):
 ##   TOP 60%  — base stats filling above, card art anchored to bottom
-##   BOTTOM 40% — title (10%), ATK/DEF abilities (40%), class ability (40%),
+##   BOTTOM 40% — title (10%), ATK/DEF abilities (40%), passive ability (40%),
 ##               footer (10%): guild (left) · card type (center) · subclass (right)
 ##
 ## All text auto-scales proportionally to card height via _scale_fonts().
@@ -19,7 +19,7 @@ extends PanelContainer
 
 ## Emitted when a card region is clicked while interactive mode is on (off by default). The region
 ## name is one of: "art" (card image), "stats" (the top stats bar), "name" (the card-name line),
-## "atk"/"def" (the ability cells), "class" (the class-ability cell). The card editor uses this to
+## "atk"/"def" (the ability cells), "passive" (the passive-ability cell). The card editor uses this to
 ## drive its context-sensitive edit panel from clicks on the live preview.
 signal region_clicked(region: StringName)
 
@@ -28,7 +28,7 @@ signal region_clicked(region: StringName)
 ## field:
 ##   "card_name" · "hp" · "attack" · "defense" · "speed" · "flavor_text" · "subclass" (text/int)
 ##   "faction" · "card_class" · "season" · "living_type" (enum id)
-##   "<slot>.name" · "<slot>.description" · "<slot>.attack_type" where <slot> is atk/def/class/gear/special
+##   "<slot>.name" · "<slot>.description" · "<slot>.attack_type" where <slot> is atk/def/passive/gear/special
 ## `value` is a String for text, or an int for stats / enum ids / attack types.
 signal edit_committed(path: StringName, value: Variant)
 
@@ -59,8 +59,8 @@ var _atk_attack_icon: TextureRect = null
 var _def_ability_cell: PanelContainer = null
 var _def_ability_text: RichTextLabel = null
 var _def_attack_icon: TextureRect = null
-var _class_ability_cell: PanelContainer = null
-var _class_ability_text: RichTextLabel = null
+var _passive_ability_cell: PanelContainer = null
+var _passive_ability_text: RichTextLabel = null
 var _flavor_text_label: Label = null
 var _type_label: Label = null
 var _guild_label: Label = null
@@ -140,7 +140,7 @@ func _build_region_highlight() -> void:
 func update_card(card: TCGCardInstance, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
 	_populate_card_detail(card, is_hand_card)
 	_populate_aura_info(card, board_state, is_player)
-	# Cell visibility / sizes can shift with the new card (e.g. GEAR hides DEF/CLASS), so re-fit the
+	# Cell visibility / sizes can shift with the new card (e.g. GEAR hides DEF/PASSIVE), so re-fit the
 	# region highlight once the new layout settles.
 	if _region_highlight != null:
 		call_deferred("_reposition_region_highlight")
@@ -189,7 +189,7 @@ func apply_guild_style(guild: Constants.GuildFaction) -> void:
 
 ## Enable (or disable) click routing on the card regions. Off by default, so every other use of this
 ## panel — the floating hover preview, the deck-builder shop preview — stays fully mouse-transparent.
-## With it on, the art image, stats bar, name line, ATK/DEF cells, and class cell catch left-clicks and
+## With it on, the art image, stats bar, name line, ATK/DEF cells, and passive cell catch left-clicks and
 ## emit region_clicked(<region>); the card editor maps those to its context-sensitive edit panel.
 func set_interactive(on: bool) -> void:
 	_interactive_regions = on
@@ -217,7 +217,7 @@ func _interactive_region_map() -> Dictionary:
 		&"name": _name_panel,
 		&"atk": _atk_ability_cell,
 		&"def": _def_ability_cell,
-		&"class": _class_ability_cell,
+		&"passive": _passive_ability_cell,
 		&"footer": _footer_panel,
 	}
 
@@ -589,7 +589,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_art_rect.visible = false
 	art_container.add_child(_art_rect)
 
-	# ---- BOTTOM HALF (40%) — title 10%, atk/def 40%, class 40%, type/rarity 10% ----
+	# ---- BOTTOM HALF (40%) — title 10%, atk/def 40%, passive 40%, type/rarity 10% ----
 	var bottom_half: VBoxContainer = VBoxContainer.new()
 	bottom_half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom_half.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -736,31 +736,31 @@ func _build_detail_vbox() -> VBoxContainer:
 	_def_ability_cell.add_child(_def_ability_text)
 	_def_attack_icon = _make_attack_icon_overlay(_def_ability_cell)
 
-	# Class ability section — 40% of bottom half, full width.
+	# Passive ability section — 40% of bottom half, full width.
 	# Also houses aura info and flavor text (contextual, hidden by default).
-	_class_ability_cell = PanelContainer.new()
-	_class_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_class_ability_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_class_ability_cell.size_flags_stretch_ratio = 0.4
-	_class_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom_half.add_child(_class_ability_cell)
+	_passive_ability_cell = PanelContainer.new()
+	_passive_ability_cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_passive_ability_cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_passive_ability_cell.size_flags_stretch_ratio = 0.4
+	_passive_ability_cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom_half.add_child(_passive_ability_cell)
 
-	var class_inner_vbox: VBoxContainer = VBoxContainer.new()
-	class_inner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	class_inner_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	class_inner_vbox.add_theme_constant_override("separation", 2)
-	class_inner_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_class_ability_cell.add_child(class_inner_vbox)
+	var passive_inner_vbox: VBoxContainer = VBoxContainer.new()
+	passive_inner_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	passive_inner_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	passive_inner_vbox.add_theme_constant_override("separation", 2)
+	passive_inner_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_passive_ability_cell.add_child(passive_inner_vbox)
 
-	_class_ability_text = _make_ability_label()
-	class_inner_vbox.add_child(_class_ability_text)
+	_passive_ability_text = _make_ability_label()
+	passive_inner_vbox.add_child(_passive_ability_text)
 
 	# Aura section — hidden when no active auras; shown in light green
 	_aura_section = VBoxContainer.new()
 	_aura_section.add_theme_constant_override("separation", 1)
 	_aura_section.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_aura_section.visible = false
-	class_inner_vbox.add_child(_aura_section)
+	passive_inner_vbox.add_child(_aura_section)
 
 	_aura_text = Label.new()
 	_aura_text.add_theme_font_size_override("font_size", 10)
@@ -778,7 +778,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	_flavor_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_flavor_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flavor_text_label.visible = false
-	class_inner_vbox.add_child(_flavor_text_label)
+	passive_inner_vbox.add_child(_flavor_text_label)
 
 	# Type/rarity footer — 10% of bottom half.
 	# Guild dark bg. Three equal-width columns: guild name (left), card type centered
@@ -890,7 +890,7 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 
 	# Ability text (RichTextLabel uses normal_font_size)
 	var ability_size: int = int(card_height * 0.022)
-	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _class_ability_text]:
+	for rtl: RichTextLabel in [_atk_ability_text, _def_ability_text, _passive_ability_text]:
 		if rtl:
 			rtl.add_theme_font_size_override("normal_font_size", ability_size)
 
@@ -933,11 +933,30 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 	# Ensure guild accent is set before styling ability cells (in case apply_guild_style wasn't called first)
 	_current_guild_accent = Constants.GUILD_ALT_COLORS.get(card.definition.faction, _current_guild_accent)
 
-	# Stats — live effective values (large colored numbers)
+	# Stats — the detail panel is the ONE view that shows both stances at once.
+	#
+	# DMG and SHD each read "<attack stance> / <defense stance>", so a Recruit shows DMG 3 / 2 and
+	# SHD 1 / 2: what it hits and blocks for in each stance, which is exactly the comparison a
+	# player makes before flipping it. They used to disagree — DMG printed a single number for the
+	# CURRENT stance while SHD printed current/effective — so the two slots read as different kinds
+	# of value despite sitting side by side.
+	#
+	# HP keeps current/max: that is a depletion gauge, not a stance pair. Live current shield is not
+	# lost by this — the board slot prints it under the creature (see CardSlot._update_stat_labels).
 	_hp_stat.text = "%d / %d" % [card.current_hp, card.get_effective_max_hp()]
-	_dmg_stat.text = str(card.get_effective_attack())
-	_shd_stat.text = "%d / %d" % [card.current_shield, card.get_effective_shield()]
-	_spd_stat.text = str(card.get_effective_speed())
+	_dmg_stat.text = "%d / %d" % [
+		card.get_attack_in_stance(Constants.Stance.ATTACK),
+		card.get_attack_in_stance(Constants.Stance.DEFENSE),
+	]
+	_shd_stat.text = "%d / %d" % [
+		card.get_shield_in_stance(Constants.Stance.ATTACK),
+		card.get_shield_in_stance(Constants.Stance.DEFENSE),
+	]
+	# Gear and Specials have no speed (the field defaults to 1 they can never use), so they get the
+	# same empty-stat dot the smaller card views paint rather than a misleading "1".
+	_spd_stat.text = str(card.get_effective_speed()) \
+		if StatDisplay.speed_is_meaningful(card.definition.card_class) \
+		else StatDisplay.EMPTY_STAT_GLYPH
 
 	# Card name
 	_card_name_label.text = card.definition.card_name
@@ -959,22 +978,22 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 
 	# Abilities — layout depends on card class.
 	#   GEAR / SPECIAL cards carry a single ability and render one full-width cell
-	#   (labelled GEAR / SPECIAL) instead of the creature ATK/DEF/CLASS triplet.
-	#   Creatures (ICON / MINION) show ATK/DEF side by side with CLASS full width below.
+	#   (labelled GEAR / SPECIAL) instead of the creature ATK/DEF/PASSIVE triplet.
+	#   Creatures (ICON / MINION) show ATK/DEF side by side with PASSIVE full width below.
 	match card.definition.card_class:
 		Constants.CardClass.GEAR:
 			_style_gear_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition, "gear")
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
-			_class_ability_cell.visible = false
+			_passive_ability_cell.visible = false
 		Constants.CardClass.SPECIAL:
 			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL", "special")
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
-			_class_ability_cell.visible = false
+			_passive_ability_cell.visible = false
 		_:
 			# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
 			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK", "atk")
 			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF", "def")
-			_style_class_ability_cell(_class_ability_cell, _class_ability_text, card.definition.class_ability, card.definition.faction, "class")
+			_style_passive_ability_cell(_passive_ability_cell, _passive_ability_text, card.definition.passive_ability, card.definition.faction, "passive")
 
 	_update_flavor_text(card)
 	_update_type_rarity(card)
@@ -1269,9 +1288,9 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 		lines += ability.description
 	text_label.bbcode_text = lines.strip_edges()
 
-## Show or hide the CLASS ability cell.
-## Hidden when ability is null — class ability is optional per the card schema.
-func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, guild: Constants.GuildFaction, slot: String = "") -> void:
+## Show or hide the PASSIVE ability cell.
+## Hidden when ability is null — passive ability is optional per the card schema.
+func _style_passive_ability_cell(cell: PanelContainer, text_label: RichTextLabel, ability: CardAbility, guild: Constants.GuildFaction, slot: String = "") -> void:
 	if ability == null:
 		cell.visible = false
 		return
@@ -1302,11 +1321,11 @@ func _style_class_ability_cell(cell: PanelContainer, text_label: RichTextLabel, 
 	var lines: String
 	if editable_slot:
 		var cname: String = ability.ability_name if ability.ability_name != "" else "(name)"
-		lines = "[b]CLASS[/b]: %s" % cname
+		lines = "[b]PASSIVE[/b]: %s" % cname
 		var cdesc: String = ability.description if ability.description != "" else "(add description…)"
 		lines += "\n%s" % cdesc
 	else:
-		lines = "[b]CLASS[/b]: %s" % ability.ability_name
+		lines = "[b]PASSIVE[/b]: %s" % ability.ability_name
 		if ability.description != "":
 			lines += "\n%s" % ability.description
 	text_label.bbcode_text = lines

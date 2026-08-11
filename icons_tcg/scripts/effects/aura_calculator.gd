@@ -59,7 +59,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 
 	# PACK_LEADER (the beast-tamer archetype; no shipped card carries it yet) — self-buff:
 	# +2 damage per OTHER friendly companion creature.
-	# A "companion creature" is any creature whose class ability carries COMPANION, so new
+	# A "companion creature" is any creature whose passive ability carries COMPANION, so new
 	# companion cards are counted automatically without hardcoding specific card IDs.
 	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
 		for ally: TCGCardInstance in allies:
@@ -98,7 +98,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 
 	return bonuses
 
-## Keywords granted to `creature` by friendly aura broadcasters — creatures whose class ability marks
+## Keywords granted to `creature` by friendly aura broadcasters — creatures whose passive ability marks
 ## them as one: TENURE Professors and Headmistress Mara (MAGNUM_OPUS). Each broadcasts its ACTIVE-STANCE
 ## ability keyword to every friendly creature (Mara: MOMENTUM in ATTACK, TWILIGHT_WARD in DEFENSE).
 ## De-duplicated; cached on the receiver and reported by has_keyword() (never has_intrinsic_keyword),
@@ -328,10 +328,10 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 static func _is_companion_target(companion_creature: TCGCardInstance, potential_partner: TCGCardInstance) -> bool:
 	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids
 
-## True if a creature is a "companion creature" — i.e. its class ability carries the
+## True if a creature is a "companion creature" — i.e. its passive ability carries the
 ## COMPANION keyword. Used by PACK_LEADER to dynamically count companions
 ## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, Luna Bloodhound, …) without hardcoding IDs,
 ## so future companion cards are picked up automatically.
 static func _is_companion_creature(creature: TCGCardInstance) -> bool:
-	var class_ability: CardAbility = creature.definition.class_ability
-	return class_ability != null and class_ability.keyword == &"COMPANION"
+	var passive_ability: CardAbility = creature.definition.passive_ability
+	return passive_ability != null and passive_ability.keyword == &"COMPANION"

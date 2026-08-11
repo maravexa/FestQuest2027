@@ -462,31 +462,11 @@ func _load_encrypted_shard(shard_id: String) -> EncryptedShard:
 	return null
 
 
+## Both scans go through ResourceLibrary rather than a bare .tres filter: exported builds list these
+## as `<name>.tres.remap`, so the filter matched nothing and every lore shard/set went missing.
 func _scan_lore_shards_dir() -> PackedStringArray:
-	var paths: PackedStringArray = []
-	var dir: DirAccess = DirAccess.open("res://shared/data/lore/shards/")
-	if dir == null:
-		return paths
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if file_name.ends_with(".tres"):
-			paths.append("res://shared/data/lore/shards/" + file_name)
-		file_name = dir.get_next()
-	dir.list_dir_end()
-	return paths
+	return PackedStringArray(ResourceLibrary.list_resource_paths("res://shared/data/lore/shards/"))
 
 
 func _scan_sets_dir() -> PackedStringArray:
-	var paths: PackedStringArray = []
-	var dir: DirAccess = DirAccess.open("res://shared/data/lore/sets/")
-	if dir == null:
-		return paths
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if file_name.ends_with(".tres"):
-			paths.append("res://shared/data/lore/sets/" + file_name)
-		file_name = dir.get_next()
-	dir.list_dir_end()
-	return paths
+	return PackedStringArray(ResourceLibrary.list_resource_paths("res://shared/data/lore/sets/"))

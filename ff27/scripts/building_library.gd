@@ -17,25 +17,18 @@ static func path_for(building_id: StringName) -> String:
 
 ## Every authored structure as { "id": StringName, "title": String, "path": String }, sorted by title.
 static func list_buildings() -> Array[Dictionary]:
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the library came back empty.
 	var out: Array[Dictionary] = []
-	var dir := DirAccess.open(BUILDINGS_DIR)
-	if dir == null:
-		return out
-	dir.list_dir_begin()
-	var filename := dir.get_next()
-	while filename != "":
-		if not dir.current_is_dir() and filename.ends_with(".tres"):
-			var path := "%s/%s" % [BUILDINGS_DIR, filename]
-			var def: BuildingDefinition = load(path) as BuildingDefinition
-			if def != null:
-				var id: StringName = def.building_id if def.building_id != &"" else StringName(filename.get_basename())
-				out.append({
-					"id": id,
-					"title": def.display_name if def.display_name != "" else String(id),
-					"path": path,
-				})
-		filename = dir.get_next()
-	dir.list_dir_end()
+	for path: String in ResourceLibrary.list_resource_paths(BUILDINGS_DIR):
+		var def: BuildingDefinition = load(path) as BuildingDefinition
+		if def != null:
+			var id: StringName = def.building_id if def.building_id != &"" else StringName(path.get_file().get_basename())
+			out.append({
+				"id": id,
+				"title": def.display_name if def.display_name != "" else String(id),
+				"path": path,
+			})
 	out.sort_custom(_cmp_by_title)
 	return out
 

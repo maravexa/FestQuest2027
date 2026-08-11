@@ -3,7 +3,7 @@
 ## defense_ability.element), not a top-level card field.
 ## Effect dictionaries have keys: type, base_power, target_type, ability_slot.
 ## target_type: "single", "all_enemies", "all_allies", "self"
-## ability_slot: "attack", "defense", "class" (determines which ability's element to use)
+## ability_slot: "attack", "defense", "passive" (determines which ability's element to use)
 class_name EffectResolver
 extends RefCounted
 
@@ -93,8 +93,8 @@ static func _get_element_from_ability(source: TCGCardInstance, ability_slot: Str
 			ability = source.definition.attack_ability
 		"defense":
 			ability = source.definition.defense_ability
-		"class":
-			ability = source.definition.class_ability
+		"passive", "class":  # "class" is the pre-rename slot name, still accepted
+			ability = source.definition.passive_ability
 	if ability != null:
 		return ability.element
 	return Constants.ElementType.PHYSICAL

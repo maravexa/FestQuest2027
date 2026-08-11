@@ -10,6 +10,16 @@ extends RefCounted
 
 var _bc: CardBattleController
 
+## Caption painted above an enemy square when the selected attacker's swing would HEAL it instead of
+## damaging it (a heal-element weapon into a living/mech foe). Amber, half-size, drawn one slot-ish
+## above the green "+N" so the two read as one warning rather than two numbers.
+const HEAL_ENEMY_WARNING: String = "HEALS ENEMY"
+const HEAL_ENEMY_WARNING_COLOR: Color = Color("#FFB300")
+## Vertical offset (px, global) of the warning caption above the target square's centre.
+const HEAL_ENEMY_WARNING_OFFSET: float = 46.0
+## Font-size multiplier for the caption — it is a label, not a damage number.
+const HEAL_ENEMY_WARNING_SIZE: float = 0.45
+
 ## Creatures whose slot highlight the hover-damage preview overrode (red for damage, green for
 ## healing) on top of the resting attack-selection highlights. Restored to their base highlight
 ## when the hover clears so moving between targets doesn't leave stale paint behind.
@@ -176,7 +186,11 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			"damage": preview.dealt, "element": Constants.ElementType.HEAL,
 		})
 		hits.append({"creature": target, "pos": target_pos, "amount": preview.dealt, "is_heal": true})
-		_apply_hover_preview(arrows, hits)
+		# Heal-into-a-foe warning. A HEAL-element attacker (typically one holding a heal staff, which
+		# overrides its attack element) deals ZERO damage to a living enemy and hands it the HP
+		# instead. Nothing else on screen says so — the tracer is the same friendly green as a heal on
+		# an ally — so an amber caption goes above the square. See docs/S25_EXOTIC_BALANCE_AUDIT.md §2 (lever 1).
+		_apply_hover_preview(arrows, hits, HEAL_ENEMY_WARNING if preview.heals_enemy else "", target_pos)
 		return
 
 	# MOMENTUM redistributes a killing blow's overkill onto the next creature(s) instead
@@ -201,20 +215,27 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	})
 	hits.append({"creature": target, "pos": target_pos, "amount": primary_damage, "is_heal": false, "element": element})
 
-	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target.
-	# SPLASH derives from the full post-resist damage, not the capped landed amount.
+	# SPLASH preview — floor(full damage/2) onto each creature adjacent to the target, then that
+	# creature's OWN resistance chain, mirroring _resolve_splash_damage: splash is a real hit of the
+	# attack's element, so a fire-resistant or undead neighbour previews the reduced number it will
+	# actually take (0 when it is outright immune).
 	var full_dmg: int = preview.damage
 	if attacker.has_keyword(&"SPLASH") and full_dmg > 0:
 		var splash_damage: int = int(full_dmg * Constants.SPLASH_FRACTION)
 		if splash_damage > 0:
+			var splash_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
 			for adj: TCGCardInstance in _bc.match_manager.board_state.get_adjacent_creatures(target):
 				var adj_pos: Vector2 = _bc._game_board.get_card_global_center(adj)
-				if adj_pos != Vector2.ZERO:
-					arrows.append({
-						"from_global": target_pos, "to_global": adj_pos,
-						"damage": splash_damage, "element": element,
-					})
-					hits.append({"creature": adj, "pos": adj_pos, "amount": splash_damage, "is_heal": false, "element": element})
+				if adj_pos == Vector2.ZERO:
+					continue
+				var adj_resolved: Dictionary = adj.resolve_incoming_damage(element, splash_damage, splash_melee)
+				var adj_immune: bool = bool(adj_resolved.get("immune", false)) or int(adj_resolved.get("heal", 0)) > 0
+				var adj_damage: int = 0 if adj_immune else int(adj_resolved.get("damage", 0))
+				arrows.append({
+					"from_global": target_pos, "to_global": adj_pos,
+					"damage": adj_damage, "element": element,
+				})
+				hits.append({"creature": adj, "pos": adj_pos, "amount": adj_damage, "is_heal": false, "element": element})
 
 	# MOMENTUM preview — draw the chain hops resolved above.
 	var hop_from: Vector2 = target_pos
@@ -239,7 +260,9 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 ## green (healing) square highlight and a large element-/heal-coloured floating number on every
 ## affected creature. The square highlights override the resting attack-selection highlights and
 ## are recorded so clear_hover_damage_preview can restore them when the hover moves or ends.
-func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) -> void:
+## `warning` (optional) is a caption drawn above `warning_pos` in amber, on top of the per-creature
+## numbers — today only the "HEALS ENEMY" heal-staff warning uses it.
+func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary], warning: String = "", warning_pos: Vector2 = Vector2.ZERO) -> void:
 	_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	var number_entries: Array[Dictionary] = []
 	for hit: Dictionary in hits:
@@ -262,6 +285,13 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary]) ->
 				var hit_element: Constants.ElementType = hit["element"]
 				number_entries.append({"global_pos": hit["pos"], "text": "-%d" % amount,
 					"color": CombatTextPalette.floating_text_color(hit_element)})
+	if warning != "":
+		number_entries.append({
+			"global_pos": warning_pos - Vector2(0.0, HEAL_ENEMY_WARNING_OFFSET),
+			"text": warning,
+			"color": HEAL_ENEMY_WARNING_COLOR,
+			"size_multiplier": HEAL_ENEMY_WARNING_SIZE,
+		})
 	if _bc._floating_combat_text != null:
 		_bc._floating_combat_text.set_preview_text(number_entries)
 

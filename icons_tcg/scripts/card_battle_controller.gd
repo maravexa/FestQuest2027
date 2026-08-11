@@ -114,6 +114,10 @@ var reward_provider: Callable = Callable()
 ## scaled by campaign_tier (a Constants.Rarity value).
 var is_campaign_mode: bool = false
 var campaign_tier: int = Constants.Rarity.COMMON
+
+## The bounty's SEASON, forwarded to the post-game slot machine so its payout is scoped to it
+## (an S25 bounty pays S25 cards). -1 outside Campaign mode, which leaves the payout unscoped.
+var campaign_season: int = -1
 ## Tournament gauntlet context, set per-match by the launcher (TCGMainController). When
 ## tournament_active is true this match is one leg of a five-match gauntlet: rewards (doubloons
 ## + the post-game slot machine) are withheld until the final match is won, and a non-final win
@@ -164,6 +168,10 @@ var _sandbox: BattleSandboxController = null
 ## combat-log lines, flash arrows and floating damage / heal numbers. See BattleResultsPresenter.
 var _results: BattleResultsPresenter = null
 
+## The audio half of the presentation layer, connected alongside _results in _connect_signals.
+## Sound only — see icons_tcg/scripts/battle/battle_audio_presenter.gd.
+var _audio: BattleAudioPresenter = null
+
 ## LAN guest / spectator interaction layer (snapshot-driven viewer mode). See BattleViewerController.
 var _viewer: BattleViewerController = null
 
@@ -193,9 +201,20 @@ func _ready() -> void:
 	_graveyard_menus = GraveyardMenusController.new(self)
 	_hover = BattleHoverPreview.new(self)
 	_results = BattleResultsPresenter.new(self)
+	_audio = BattleAudioPresenter.new(self)
 	_viewer = BattleViewerController.new(self)
 	_build_layout()
 	_graveyard_menus.setup_conjure_menu()
+
+## Hands music back to the menu loop when the battle screen goes away, whichever way it went —
+## surrender, victory, the post-game screen, or the CyberGIRL popping the whole layer. Doing it here
+## rather than on match_ended is what covers the exits that never produce a match result.
+##
+## BattleAudioPresenter starts the battle track (on match_started) but deliberately does not stop
+## it: it is a RefCounted with no tree notifications of its own, so the one node that reliably
+## learns the screen is gone is this controller.
+func _exit_tree() -> void:
+	AudioMgr.play_music(&"menu")
 
 func _build_layout() -> void:
 	anchor_right = 1.0
@@ -607,6 +626,20 @@ func _connect_signals() -> void:
 	match_manager.creature_state_changed.connect(_results.on_creature_state_changed)
 	match_manager.creature_stance_changed.connect(_results.on_creature_stance_changed)
 
+	# Audio. A separate presenter over the same signals — see BattleAudioPresenter for why the
+	# sound rules live in one file rather than being scattered through the handlers above.
+	match_manager.match_started.connect(_audio.on_match_started)
+	match_manager.match_ended.connect(_audio.on_match_ended)
+	match_manager.turn_started.connect(_audio.on_turn_started)
+	match_manager.creature_spawned.connect(_audio.on_creature_spawned)
+	match_manager.gear_equipped.connect(_audio.on_gear_equipped)
+	match_manager.special_played.connect(_audio.on_special_played)
+	match_manager.attack_resolved.connect(_audio.on_attack_resolved)
+	match_manager.parry_resolved.connect(_audio.on_parry_resolved)
+	match_manager.splash_resolved.connect(_audio.on_splash_resolved)
+	match_manager.direct_damage_dealt.connect(_audio.on_direct_damage_dealt)
+	match_manager.creature_killed.connect(_audio.on_creature_killed)
+
 # ---------------------------------------------------------------------------
 # Refresh helpers
 # ---------------------------------------------------------------------------
@@ -920,7 +953,8 @@ func _on_match_ended(result: String) -> void:
 		is_campaign_mode,
 		campaign_tier,
 		reward_cards,
-		tournament_info
+		tournament_info,
+		campaign_season
 	)
 
 ## Reconstructs the defeated AI's full deck (every card it held in any zone) as a
@@ -2130,7 +2164,7 @@ func _attacker_has_recycle(attacker: TCGCardInstance) -> bool:
 ## Live and gear-aware: it resolves through TCGCardInstance.get_element_for_stance, so equipping a
 ## fire staff (or any weapon with a non-PHYSICAL element) STOPS a healer reading as a healer, and
 ## equipping a heal staff MAKES a plain fighter read as one — both from the moment the gear lands,
-## with no cached state to go stale. It deliberately does NOT look at the class ability: a class
+## with no cached state to go stale. It deliberately does NOT look at the passive ability: a passive
 ## ability is never what a creature attacks with, so a HEAL-element one could never be directed at
 ## an ally and only ever produced a dead-end blue highlight.
 func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
@@ -2160,7 +2194,7 @@ func _creature_has_research_ability(creature: TCGCardInstance) -> bool:
 	if creature == null:
 		return false
 	var def: CardDefinition = creature.definition
-	for ability: Variant in [def.attack_ability, def.defense_ability, def.class_ability]:
+	for ability: Variant in [def.attack_ability, def.defense_ability, def.passive_ability]:
 		var ab: CardAbility = ability as CardAbility
 		if ab != null and ab.keyword == &"RESEARCH":
 			return true

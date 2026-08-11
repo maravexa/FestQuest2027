@@ -8,11 +8,29 @@
 ## silent) and inline in _resolve_attack (commit path, collecting keyword
 ## events and the resisted total).
 ##
-## All reductions keep step-wise int truncation; the tuning values live in
-## the Constants combat-tuning section. Preview contexts pass a scratch
-## `events` array and discard it.
+## Rounding: BOTH sides of the pipeline round UP. Offensive multipliers always
+## did; the defensive chain used to truncate with int(), which meant a stack of
+## two 50% resists annihilated any hit of 3 or less and made small-and-wide decks
+## pay a systematic tax (see docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 2). Every
+## reduction below now goes through _reduce(), so a hit that starts at 1 or more
+## always lands for at least 1 — a resist shaves damage, it never deletes it.
+## True immunities are unaffected: they are early-returns in the caller, and a
+## resist authored at 100% still multiplies to a clean 0.
+##
+## The tuning values live in the Constants combat-tuning section. Preview
+## contexts pass a scratch `events` array and discard it.
 class_name DamagePipeline
 extends RefCounted
+
+
+## One step of the defensive chain: `damage` scaled by `mult`, rounded UP.
+## The single place the defensive rounding rule lives — see the class comment.
+## mult == 0.0 (a 100% resist) still yields 0; every other multiplier keeps a
+## positive hit positive.
+static func _reduce(damage: int, mult: float) -> int:
+	if damage <= 0 or mult <= 0.0:
+		return 0
+	return int(ceil(float(damage) * mult))
 
 
 ## HEAL-element heal amount after CHEF_MASTERY (Healing Mastery), which doubles all healing this
@@ -79,14 +97,14 @@ static func defense_modifiers(
 	# HIGH_HEAT — target resists fire (50% damage, floored)
 	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
 		var before_high_heat: int = dmg
-		dmg = int(dmg * Constants.RESIST_MULT_HIGH_HEAT)
+		dmg = _reduce(dmg, Constants.RESIST_MULT_HIGH_HEAT)
 		resisted_total += before_high_heat - dmg
 		events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
 	# Undead physical resistance — 50% damage from PHYSICAL (no floated event)
 	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
 		var before_undead_phys: int = dmg
-		dmg = int(dmg * Constants.RESIST_MULT_UNDEAD_PHYSICAL)
+		dmg = _reduce(dmg, Constants.RESIST_MULT_UNDEAD_PHYSICAL)
 		resisted_total += before_undead_phys - dmg
 
 	# RESIST — elemental: reduce incoming damage if the attack element matches the creature's
@@ -94,7 +112,7 @@ static func defense_modifiers(
 	# or ranged). Works for RESIST from creature abilities and from equipped gear.
 	var resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST")
 	if resist_ability != null and resist_ability.element == attack_element and dmg > 0:
-		var reduced: int = int(dmg * (1.0 - resist_ability.get_resist_fraction()))
+		var reduced: int = _reduce(dmg, 1.0 - resist_ability.get_resist_fraction())
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
@@ -108,7 +126,7 @@ static func defense_modifiers(
 	# resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY element.
 	var resist_all_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_ALL")
 	if resist_all_ability != null and dmg > 0:
-		var ra_reduced: int = int(dmg * (1.0 - resist_all_ability.get_resist_fraction()))
+		var ra_reduced: int = _reduce(dmg, 1.0 - resist_all_ability.get_resist_fraction())
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %d%% of all damage (%d → %d)!" % [
 			target.definition.card_name,
 			resist_all_ability.get_resist_pct(),
@@ -124,7 +142,7 @@ static func defense_modifiers(
 	if is_melee and dmg > 0:
 		var melee_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_MELEE")
 		if melee_resist_ability != null:
-			var mr_reduced: int = int(dmg * (1.0 - melee_resist_ability.get_resist_fraction()))
+			var mr_reduced: int = _reduce(dmg, 1.0 - melee_resist_ability.get_resist_fraction())
 			events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%d%% reduction, %d → %d)!" % [
 				target.definition.card_name,
 				melee_resist_ability.get_resist_pct(),
@@ -139,7 +157,7 @@ static func defense_modifiers(
 	# at rather than closed on — gets nothing. The reflect half of the exchange is unchanged and
 	# still resolves in TCGMatchManager step 13.
 	if is_melee and dmg > 0 and target.has_keyword(&"DUELIST") and target.has_keyword(&"PARRY"):
-		var duel_reduced: int = int(dmg * Constants.RESIST_MULT_DUELIST)
+		var duel_reduced: int = _reduce(dmg, Constants.RESIST_MULT_DUELIST)
 		events.append({"keyword": "DUELIST", "text": "DUELIST: %s parries the blow (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0),
@@ -153,7 +171,7 @@ static func defense_modifiers(
 	# alchemists resist Poison only) — TCGCardInstance.get_antidote_elements owns the scope.
 	# Stack immunity for the same elements is enforced separately in apply_element_stack().
 	if target.resists_element_via_antidote(attack_element) and dmg > 0:
-		var antidote_reduced: int = int(dmg * Constants.RESIST_MULT_ANTIDOTE)
+		var antidote_reduced: int = _reduce(dmg, Constants.RESIST_MULT_ANTIDOTE)
 		events.append({"keyword": "ANTIDOTE", "text": "ANTIDOTE: %s resists %s damage (50%% reduction, %d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
@@ -167,7 +185,7 @@ static func defense_modifiers(
 	# this runs, so the first hit of a new element lands full and only repeats are resisted). Read-
 	# only here, so the side-effect-free preview path shows the same reduction it will take.
 	if target.has_keyword(&"COLORSHIFT") and target.colorshift_last_hit_element == int(attack_element) and dmg > 0:
-		var cs_reduced: int = int(dmg * Constants.RESIST_MULT_COLORSHIFT)
+		var cs_reduced: int = _reduce(dmg, Constants.RESIST_MULT_COLORSHIFT)
 		events.append({"keyword": "COLORSHIFT", "text": "COLORSHIFT: %s resists repeated %s damage (%d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
@@ -178,7 +196,7 @@ static func defense_modifiers(
 
 	# Temporary all-damage resistance buff (e.g. Arcane Barrier) — reduces any element.
 	if target.damage_resist_buff_active and target.damage_resist_buff_pct > 0.0 and dmg > 0:
-		var resist_reduced: int = int(dmg * (1.0 - target.damage_resist_buff_pct))
+		var resist_reduced: int = _reduce(dmg, 1.0 - target.damage_resist_buff_pct)
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %.0f%% of all damage (%d → %d)!" % [
 			target.definition.card_name,
 			target.damage_resist_buff_pct * 100.0,

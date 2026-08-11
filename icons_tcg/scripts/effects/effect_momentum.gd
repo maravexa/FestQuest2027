@@ -6,7 +6,12 @@
 ## 2. Back row (Icon rank) — only when NO minions remain in play
 ##
 ## Chain rules:
-## - Each hop: normal damage pipeline (shields absorb first)
+## - Each hop: normal damage pipeline — the carried damage goes through the hop target's own
+##   resistance chain (TCGCardInstance.resolve_incoming_damage: HIGH_HEAT, undead-physical, RESIST,
+##   RESIST_ALL, ANTIDOTE, COLORSHIFT, the full immunities) before shields absorb it, and the
+##   overkill that travels onward is what SURVIVED that chain. Before the S25 Exotic balance pass
+##   every hop called take_damage() raw and ignored all of it
+##   (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
 ## - Does NOT apply: element stacks, LIFESTEAL, TRANSMUTATION_WARD, physical stun
 ## - If target dodges: chain ends entirely
@@ -33,6 +38,10 @@ static func resolve_chain(
 	var chain_results: Array[Dictionary] = []
 	var remaining_damage: int = overkill
 	var target_is_player: bool = not attacker.controller_is_player
+	# The chain carries the attacker's swing onward, so each hop is resolved as that same
+	# element and melee-ness against the hop target's resistances.
+	var chain_element: Constants.ElementType = attacker.get_active_element()
+	var chain_is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
 
 	# Use the pre-captured position if provided; fall back to a live lookup otherwise.
 	# The live lookup fails once the card has been moved to the graveyard, which causes
@@ -70,16 +79,9 @@ static func resolve_chain(
 			var parried: int = _check_parry(chain_target, remaining_damage)
 			remaining_damage -= parried
 
-			var result: Dictionary = chain_target.take_damage(remaining_damage)
-			chain_results.append({
-				"target": chain_target,
-				"damage": result["hp_lost"] + result["shield_absorbed"],
-				"hp_lost": result["hp_lost"],
-				"shield_absorbed": result["shield_absorbed"],
-				"killed": result["killed"],
-				"type": "creature",
-			})
-			remaining_damage = result["overkill"]
+			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee)
+			chain_results.append(hop["result"])
+			remaining_damage = int(hop["overkill"])
 
 	# 2. Back row (Icon rank).
 	# Momentum may only reach the icon rank when NO minions remain in play. When the
@@ -118,16 +120,9 @@ static func resolve_chain(
 			var parried: int = _check_parry(chain_target, remaining_damage)
 			remaining_damage -= parried
 
-			var result: Dictionary = chain_target.take_damage(remaining_damage)
-			chain_results.append({
-				"target": chain_target,
-				"damage": result["hp_lost"] + result["shield_absorbed"],
-				"hp_lost": result["hp_lost"],
-				"shield_absorbed": result["shield_absorbed"],
-				"killed": result["killed"],
-				"type": "creature",
-			})
-			remaining_damage = result["overkill"]
+			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee)
+			chain_results.append(hop["result"])
+			remaining_damage = int(hop["overkill"])
 
 	# Momentum is exhausted — remaining overkill is lost (never passes to player HP).
 
@@ -137,7 +132,9 @@ static func resolve_chain(
 ## Mirrors resolve_chain's slot-walking and overkill math but mutates NOTHING and
 ## ignores RNG (DODGE is not predicted; the chain is shown as if every hop lands).
 ## REFLECT_MELEE_2 still ends the chain (the reflecting creature takes no chain damage);
-## PARRY still shaves 2 off the carried-over damage.
+## PARRY still shaves 2 off the carried-over damage. Each hop's per-target resistance chain IS
+## predicted (resolve_incoming_damage is side-effect free), so the tracer shows the same reduced
+## number the hop will actually land — matching _apply_hop on the commit path.
 ## Returns Array of {target: TCGCardInstance, damage: int} for each predicted hop.
 static func preview_chain(
 	attacker: TCGCardInstance,
@@ -149,6 +146,8 @@ static func preview_chain(
 	var results: Array[Dictionary] = []
 	var remaining: int = overkill
 	var target_is_player: bool = not attacker.controller_is_player
+	var chain_element: Constants.ElementType = attacker.get_active_element()
+	var chain_is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
 
 	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
 	if killed_pos.is_empty():
@@ -172,9 +171,13 @@ static func preview_chain(
 				remaining -= 2
 			if remaining <= 0:
 				break
+			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee)
+			if landed <= 0:
+				results.append({"target": chain_target, "damage": 0})
+				break  # resisted / immune hop absorbs the blow — the chain stops here
 			var pool: int = chain_target.current_shield + chain_target.current_hp
-			results.append({"target": chain_target, "damage": mini(remaining, pool)})
-			remaining = maxi(0, remaining - pool)
+			results.append({"target": chain_target, "damage": mini(landed, pool)})
+			remaining = maxi(0, landed - pool)
 
 	# 2. Back row (Icon rank) — only when no minions remain in play.
 	if remaining > 0:
@@ -199,11 +202,86 @@ static func preview_chain(
 				remaining -= 2
 			if remaining <= 0:
 				break
+			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee)
+			if landed <= 0:
+				results.append({"target": chain_target, "damage": 0})
+				break  # resisted / immune hop absorbs the blow — the chain stops here
 			var pool: int = chain_target.current_shield + chain_target.current_hp
-			results.append({"target": chain_target, "damage": mini(remaining, pool)})
-			remaining = maxi(0, remaining - pool)
+			results.append({"target": chain_target, "damage": mini(landed, pool)})
+			remaining = maxi(0, landed - pool)
 
 	return results
+
+## Side-effect-free "what would this hop land for" used by preview_chain — the read-only twin of
+## _apply_hop's resistance step. Returns 0 for a fully immune / fully resisted hop.
+static func _preview_hop_damage(
+	chain_target: TCGCardInstance,
+	carried_damage: int,
+	element: Constants.ElementType,
+	is_melee: bool
+) -> int:
+	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee)
+	if bool(resolved.get("immune", false)) or int(resolved.get("heal", 0)) > 0:
+		return 0
+	return int(resolved.get("damage", 0))
+
+## Lands one chain hop on `chain_target`: the carried damage goes through that creature's own
+## resistance chain first, then through shields/HP. Returns
+## {"result": Dictionary (the chain_results entry), "overkill": int (what travels onward)}.
+##
+## The overkill that continues down the chain is the post-resist leftover — a hop into a heavily
+## resistant body both takes less and passes less along, which is the whole point of routing
+## momentum through the pipeline rather than calling take_damage() raw.
+##
+## Immunity cases mirror the primary attack path: a fully immune hop (undead vs poison, FIRE_IMMUNE
+## vs fire) eats the entire carried damage and ENDS the chain (overkill 0) — the blow was stopped,
+## not deflected. ROTBORN converts a poison hop into healing and likewise stops it.
+static func _apply_hop(
+	chain_target: TCGCardInstance,
+	carried_damage: int,
+	element: Constants.ElementType,
+	is_melee: bool
+) -> Dictionary:
+	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee)
+
+	# ROTBORN transmutes the chained poison into HP instead of taking it.
+	var transmuted: int = int(resolved.get("heal", 0))
+	if transmuted > 0:
+		var restored: int = mini(transmuted, maxi(0, chain_target.max_hp - chain_target.current_hp))
+		if restored > 0:
+			chain_target.current_hp += restored
+		return {"result": {
+			"target": chain_target, "damage": 0, "hp_lost": 0, "shield_absorbed": 0,
+			"killed": false, "type": "immune", "healed": restored,
+		}, "overkill": 0}
+
+	if bool(resolved.get("immune", false)):
+		return {"result": {
+			"target": chain_target, "damage": 0, "hp_lost": 0, "shield_absorbed": 0,
+			"killed": false, "type": "immune",
+		}, "overkill": 0}
+
+	var final_damage: int = int(resolved.get("damage", 0))
+	if final_damage <= 0:
+		return {"result": {
+			"target": chain_target, "damage": 0, "hp_lost": 0, "shield_absorbed": 0,
+			"killed": false, "type": "creature",
+		}, "overkill": 0}
+
+	# COLORSHIFT records the element that struck, exactly as the primary attack path does.
+	if chain_target.has_keyword(&"COLORSHIFT"):
+		chain_target.colorshift_last_hit_element = int(element)
+
+	var result: Dictionary = chain_target.take_damage(final_damage)
+	return {"result": {
+		"target": chain_target,
+		"damage": result["hp_lost"] + result["shield_absorbed"],
+		"hp_lost": result["hp_lost"],
+		"shield_absorbed": result["shield_absorbed"],
+		"killed": result["killed"],
+		"resisted": maxi(0, carried_damage - final_damage),
+		"type": "creature",
+	}, "overkill": int(result["overkill"])}
 
 ## Returns true if any slot in the given row holds a living creature.
 static func _row_has_alive(row: Array) -> bool:

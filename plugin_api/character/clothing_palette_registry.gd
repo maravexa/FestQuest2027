@@ -20,22 +20,16 @@ static func _ensure_scanned() -> void:
 		return
 	_scanned = true
 	_by_id.clear()
-	var dir: DirAccess = DirAccess.open(PALETTE_DIR)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var file_name: String = dir.get_next()
-	while file_name != "":
-		if not dir.current_is_dir() and file_name.ends_with(".tres"):
-			var res: Resource = load(PALETTE_DIR + file_name)
-			if res is ClothingPalette:
-				var p: ClothingPalette = res as ClothingPalette
-				var key: StringName = p.id if p.id != &"" else StringName(file_name.get_basename())
-				_by_id[key] = p
-			else:
-				push_warning("ClothingPaletteRegistry: '%s' is not a ClothingPalette; skipped." % file_name)
-		file_name = dir.get_next()
-	dir.list_dir_end()
+	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
+	# `<name>.tres.remap`, so the filter matched nothing and the registry came back empty.
+	for path: String in ResourceLibrary.list_resource_paths(PALETTE_DIR):
+		var res: Resource = load(path)
+		if res is ClothingPalette:
+			var p: ClothingPalette = res as ClothingPalette
+			var key: StringName = p.id if p.id != &"" else StringName(path.get_file().get_basename())
+			_by_id[key] = p
+		else:
+			push_warning("ClothingPaletteRegistry: '%s' is not a ClothingPalette; skipped." % path.get_file())
 
 
 ## Forces a re-scan (after the Clothing Editor saves a palette .tres at dev time).

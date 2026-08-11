@@ -9,7 +9,7 @@ extends Resource
 @export var season: Constants.Season = Constants.Season.S25
 @export var rarity: Constants.Rarity = Constants.Rarity.COMMON
 @export var card_class: Constants.CardClass = Constants.CardClass.MINION
-@export var subclass: String  ## e.g. "Arch Mage", "Pit Fighter" — display field, class abilities tie to this
+@export var subclass: String  ## e.g. "Arch Mage", "Pit Fighter" — display field, passive abilities tie to this
 @export var faction: Constants.GuildFaction = Constants.GuildFaction.IMPERIAL_LEGION
 @export var living_type: Constants.LivingType = Constants.LivingType.LIVING
 
@@ -28,7 +28,7 @@ extends Resource
 @export_group("Abilities")
 @export var attack_ability: CardAbility
 @export var defense_ability: CardAbility
-@export var class_ability: CardAbility  ## Tied to subclass. Each subclass has one class ability.
+@export var passive_ability: CardAbility  ## Tied to subclass. Each subclass has one passive ability.
 @export var gear_ability: CardAbility    ## Drives GEAR cards. Holds element/keyword/effect; stat boosts come from the Stats section.
 @export var special_ability: CardAbility ## Drives SPECIAL cards. Holds the spell's element, targeting modifiers, and effect text.
 

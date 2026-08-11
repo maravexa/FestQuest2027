@@ -46,7 +46,7 @@ static func is_burrowed(creature: TCGCardInstance) -> bool:
 
 ## True when switching to ATTACK stance would actually lift this creature's BURROW.
 ##
-## BURROW carried top-level, on the class ability, or on the attack ability stays active in
+## BURROW carried top-level, on the passive ability, or on the attack ability stays active in
 ## ATTACK stance, so such a creature can never surface — asking it to would spin the combat
 ## loop without it ever landing a hit. Only a BURROW on the defense_ability (Scraphopper's
 ## "Burrow", the shipped case) is stance-gated and can be shed.
@@ -56,7 +56,7 @@ static func can_release_burrow(creature: TCGCardInstance) -> bool:
 		return false
 	if &"BURROW" in def.keywords:
 		return false
-	if def.class_ability != null and def.class_ability.keyword == &"BURROW":
+	if def.passive_ability != null and def.passive_ability.keyword == &"BURROW":
 		return false
 	if def.attack_ability != null and def.attack_ability.keyword == &"BURROW":
 		return false

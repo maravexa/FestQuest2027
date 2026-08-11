@@ -35,8 +35,8 @@ static func definition_to_json(def: CardDefinition, card_id: String) -> Dictiona
 		json["attack_ability"] = ability_to_json(def.attack_ability)
 	if def.defense_ability:
 		json["defense_ability"] = ability_to_json(def.defense_ability)
-	if def.class_ability:
-		json["class_ability"] = ability_to_json(def.class_ability)
+	if def.passive_ability:
+		json["passive_ability"] = ability_to_json(def.passive_ability)
 	# GEAR / SPECIAL cards' driving ability (edited inline on the card). ModLoader re-reads these keys.
 	if def.gear_ability:
 		json["gear_ability"] = ability_to_json(def.gear_ability)
@@ -62,7 +62,7 @@ static func definition_to_json(def: CardDefinition, card_id: String) -> Dictiona
 		json["model_scene"] = def.model_scene.resource_path
 
 	# Collect keywords from all abilities
-	for ability: CardAbility in [def.attack_ability, def.defense_ability, def.class_ability]:
+	for ability: CardAbility in [def.attack_ability, def.defense_ability, def.passive_ability]:
 		if ability and ability.keyword != &"":
 			var kw_str := str(ability.keyword)
 			if kw_str not in json["keywords"]:

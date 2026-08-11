@@ -110,7 +110,16 @@ static func style_back_button(button: Button) -> void:
 ## Styles a "Save to Core" commit button: a solid green fill (matching the Card Editor's Save to
 ## Core), white text in every state. Used by the dev-tool editors so the "commit to disk" action
 ## reads consistently green across the Card / Map / Faction editors.
+##
+## Builds that disallow committing to res:// (BuildProfile.allow_save_to_core — the portable Icons
+## TCG standalone) get the button HIDDEN and disabled instead of styled. Routing the removal through
+## the shared styler means every editor that uses it loses the action without its own guard; editors
+## that build the button by hand (the Card Editor, the Theme Editor) check the predicate themselves.
 static func style_save_to_core_button(button: Button) -> void:
+	if not BuildProfile.allow_save_to_core():
+		button.visible = false
+		button.disabled = true
+		return
 	var make_style: Callable = func(bg: Color) -> StyleBoxFlat:
 		var s := StyleBoxFlat.new()
 		s.bg_color = bg

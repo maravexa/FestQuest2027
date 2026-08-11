@@ -11,7 +11,9 @@ focal_point = Vector2(0.58253205, 0.5676635)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Armor"
-description = "Resist all elements (50% DMG reduction, Immune to stacks)"
+description = "Resist all elements (50% DMG reduction)"
+keyword = &"RESIST_ALL"
+resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

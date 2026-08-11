@@ -22,7 +22,10 @@ extends RefCounted
 ## Buff specials carry `buffs`: an Array of { stat:String, amount:int, is_percent:bool (optional) }
 ## mirroring the apply_buff() calls in the matching arm — the UI colours each token by stat (attack
 ## red, defense blue, hp green, speed purple, anything else white) and shows them as side-by-side
-## "+N" tokens. `minions_only:true` (Conscription) restricts the buff preview to MINION targets.
+## "+N" tokens. `minions_only:true` (Conscription) restricts the buff preview to MINION targets;
+## `shadow_or_undead_only:true` (Eclipse) restricts it to Shadow Legion or Undead bodies. Each flag
+## mirrors the `continue` guard in its resolver arm, so the preview never promises a buff the commit
+## path will skip.
 const SPECIAL_PREVIEW: Dictionary = {
 	# ── AoE damage ──
 	&"il_special_arrow_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
@@ -42,7 +45,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
 	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
-	&"sl_special_assassinate": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
 	# ── Chain (SPLASH_ENEMY): 4 to primary, floor(4/2)=2 to each adjacent ──
 	&"mg_special_chain_lightning": {"damage": 4, "element": Constants.ElementType.STORM},
 	# ── Fixed AoE heals (ALL_ALLIES) ──
@@ -50,7 +53,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"gg_special_soothing_broth": {"heal": 2},
 	&"gg_special_royal_feast": {"heal": 4},
 	# ── Buffs (ALL_ALLIES) — `buffs` mirrors the apply_buff() calls in resolve_special() ──
-	&"il_special_fortify": {"buffs": [{"stat": "defense", "amount": 3}]},
+	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
 	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true},
 	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}]},
 	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 2}]},
@@ -59,7 +62,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
 	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}]},
-	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true},
 	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}]},
 	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
@@ -196,9 +199,15 @@ static func resolve_special(
 			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results, card_def.card_name)
 
 		&"il_special_fortify":
-			# All friendly +3 SHD (defense) for 1 turn
+			# All friendly 50% damage resistance for 2 turns.
+			#
+			# Was +3 SHD for 1 turn, then +3 SHD for 2 turns, and neither version moved either
+			# Imperial deck that runs it by more than the field drift: a shield buffer is spent by
+			# the first hit that lands, so in a 21–24 turn format it is one absorbed swing. A
+			# multiplier is spent by nothing and scales with the size of what is coming, which is
+			# what a "fortify" should read as. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12, R5-5.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 3, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_damage_resist_buff(0.5, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -211,10 +220,12 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_rally_the_banner":
-			# All friendly +2 DMG +2 SHD for 1 turn
+			# All friendly +2 DMG +2 SHD for 2 turns (raised from 1 turn in round 5 of the S25
+			# Exotic balance pass, matching Fortify and Conscription — Imperial's buff specials all
+			# hold for a full round now).
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
-				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -301,11 +312,11 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"bc_special_war_drums":
-			# All friendly +1 ATK +1 DEF +1 max HP for 1 turn
+			# All friendly +1 ATK +1 DEF +1 max HP for 2 turns (raised from 1 in round 6)
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
-				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
-				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 1, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("hp", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -346,24 +357,37 @@ static func resolve_special(
 			# All friendly 25% dodge for 2 turns. Deliberately weaker per-turn than the other
 			# dodge specials (Drift Away / Smoke and Mirrors, both still 70% for 1 turn) — the fog
 			# hangs around instead of blanking a single swing.
+			#
+			# Round 2 of the S25 Exotic balance pass raised this to 35% alongside the guild's
+			# printed DODGE (30% → 40%) and it bought nothing: Shadow Legion's dodges more than
+			# doubled while the damage it took was unchanged. Round 3 reverted both — evasion is a
+			# spent lever for this guild (docs/S25_EXOTIC_BALANCE_AUDIT.md §2).
 			for creature: TCGCardInstance in friendly:
 				creature.apply_dodge_buff(0.25, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
-			# All friendly +2 DMG for 1 turn
+			# Friendly SHADOW LEGION *or* UNDEAD creatures gain +2 DMG and +2 DEF for 1 turn.
+			# Unlike the guild's other buffs this is faction/type-gated rather than "all friendly":
+			# the eclipse empowers the night's own, so a Shadow Legion body qualifies whatever its
+			# living type, and any Undead qualifies whatever guild it came from. A living
+			# out-of-guild mercenary gets nothing.
 			for creature: TCGCardInstance in friendly:
+				if creature.definition.faction != Constants.GuildFaction.SHADOW_LEGION \
+						and not creature.is_undead():
+					continue
 				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
 		&"sl_special_assassinate":
-			# Deal 5 true damage to target creature (ignores shields, hits HP directly)
+			# Deal 6 true damage to target creature (ignores shields, hits HP directly)
 			if target and target.is_alive():
-				var dmg_result: Dictionary = target.take_true_damage(5)
-				results["targets_hit"].append({"creature": target, "damage": 5, "result": dmg_result})
-				results["total_damage"] = 5
+				var dmg_result: Dictionary = target.take_true_damage(6)
+				results["targets_hit"].append({"creature": target, "damage": 6, "result": dmg_result})
+				results["total_damage"] = 6
 			results["special_effect"] = "assassinate"
 
 		&"sl_special_steal":
@@ -987,6 +1011,7 @@ static func get_special_preview(
 	var element: Constants.ElementType = profile.get("element", Constants.ElementType.PHYSICAL)
 	var buffs: Array = profile.get("buffs", [])
 	var minions_only: bool = profile.get("minions_only", false)
+	var shadow_or_undead_only: bool = profile.get("shadow_or_undead_only", false)
 
 	for entry: Dictionary in affected:
 		if entry.get("face", false):
@@ -998,6 +1023,11 @@ static func get_special_preview(
 			# Buff specials show what each affected creature gains (one or more stat-coloured "+N"
 			# tokens). Conscription only buffs MINIONS, so it skips Icons — matching its resolver arm.
 			if minions_only and creature.definition.card_class != Constants.CardClass.MINION:
+				continue
+			# Eclipse only empowers the night's own — Shadow Legion bodies or Undead of any guild.
+			if shadow_or_undead_only \
+					and creature.definition.faction != Constants.GuildFaction.SHADOW_LEGION \
+					and not creature.is_undead():
 				continue
 			out.append({"creature": creature, "is_buff": true, "buffs": buffs})
 			continue
@@ -1196,6 +1226,14 @@ static func _aoe_damage_with_proc(
 					"stun":
 						target.apply_stun(source_name, EffectSource.SPECIAL, 1)
 					"freeze":
+						# A real extra FROST stack, then the display flag — mirroring "burn" below.
+						# apply_freeze() alone only sets `is_frozen`, which effect_elements.gd
+						# documents as "just the player-facing signal, cleared each turn"; the
+						# actual speed denial comes from the FROST STACK (get_effective_speed
+						# subtracts one per stack). Without this the proc was cosmetic, which made
+						# Blizzard strictly weaker than its two siblings — Firestorm's burn is a
+						# real damage tick and Thunderstorm's stun is a real skipped turn.
+						target.apply_element_stack(Constants.ElementType.FROST, 1)
 						target.apply_freeze(source_name, EffectSource.SPECIAL)
 					"burn":
 						target.apply_element_stack(Constants.ElementType.FIRE, 1)

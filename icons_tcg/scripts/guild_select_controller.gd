@@ -643,11 +643,13 @@ func _get_starter_deck(guild: Constants.GuildFaction) -> DeckDefinition:
 		if ResourceLoader.exists(path):
 			return load(path) as DeckDefinition
 
-	# Fallback: scan both starter directories for any file matching the guild name.
+	# Fallback: scan both starter directories for any file matching the guild name. Routed through
+	# ResourceLibrary so the scan also matches the `.tres.remap` names an exported build lists; the
+	# guild-name test runs on the file name so a guild never matches a directory above it.
 	for dir_path: String in ["res://shared/data/decks/s25_starter_decks/", "res://shared/data/decks/s26_starter_decks/"]:
-		for filename: String in DirAccess.get_files_at(dir_path):
-			if filename.ends_with(".tres") and guild_name in filename:
-				return load(dir_path + filename) as DeckDefinition
+		for path: String in ResourceLibrary.list_resource_paths(dir_path):
+			if guild_name in path.get_file():
+				return load(path) as DeckDefinition
 
 	push_warning("No starter deck found for guild: %s" % guild_name)
 	return null

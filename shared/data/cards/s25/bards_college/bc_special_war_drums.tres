@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "All friendly creatures gain +1 attack, +1 health, +1 defense for 1 turn"
+description = "All friendly creatures gain +1 attack, +1 health, +1 defense for 2 turns"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -33,7 +33,7 @@ speed = 0
 keywords = Array[StringName]([])
 special_ability = SubResource("CardAbility_1")
 defense_ability = null
-class_ability = null
+passive_ability = null
 unlock_source = &""
 creature_tag = &"bc_special_war_drums"
 special_target_type = 3
