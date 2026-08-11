@@ -2557,6 +2557,9 @@ func _ensure_card_picker() -> void:
 	_card_picker.card_picked.connect(_on_picker_card_selected)
 	_card_picker.dismissed.connect(_close_card_picker)
 	add_child(_card_picker)
+	# The editor authors the shipped content, so its picker ignores the campaign season unlocks that
+	# hide S26/S27 from the player-facing grids — every card must be loadable here.
+	_card_picker.set_show_locked_seasons(true)
 
 func _close_card_picker() -> void:
 	if _card_picker == null or not _card_picker.is_open():

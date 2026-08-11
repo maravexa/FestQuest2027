@@ -1,8 +1,0 @@
-[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
-
-[resource]
-script = ExtResource("1_deckdef")
-deck_name = "Dark Shadows"
-card_ids = Array[StringName]([&"sl_assassin_elite_jenna", &"sl_assassin_elite_zia", &"sl_bandit_chris", &"sl_bandit_morel", &"sl_bandit_neal", &"sl_gray_fox_cadi", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_shadow_assassin", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_giant_skeleton", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_skeleton_warrior", &"sl_assassin", &"sl_assassin", &"sl_assassin", &"sl_assassin", &"sl_assassin", &"sl_pirate_corsair", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_pirate_grunt", &"sl_shadow_cloak", &"sl_shadow_cloak", &"sl_poison_knives", &"sl_poison_knives", &"sl_health_poison", &"sl_bone_shield", &"sl_special_assassinate", &"sl_special_blood_ritual", &"sl_special_necromancy", &"sl_special_eclipse", &"sl_special_fog_of_war", &"sl_special_grave_robbing", &"sl_special_poison_cloud", &"sl_special_steal"])

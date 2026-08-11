@@ -82,6 +82,24 @@ things — `mg_heal_staff` (Weapon, HEAL) drives the weapon element override in
 `mg_mishas_amulet` / `nc_branded_apron` use REGENERATE. Permanent gear keeps its original one-shot
 ability effects untouched.
 
+**Permanent gear's own per-turn payload — REGENERATE.** Three pieces of permanent gear heal their
+wearer every turn (`mg_mishas_amulet` 3, `s26_sh_efficiency_engine` 2, `nc_branded_apron` 1) and that
+amount rides the ability **keyword**, never the element — which is what keeps it clear of the
+potion-scoped markers above. `TCGUpkeepResolver` owns it end to end:
+
+| Function | Used by |
+|---|---|
+| `regenerate_amount(ability)` | the amount rule — `damage_modifier` floored at 1 |
+| `find_gear_regenerate_ability(gear_def)` | which of a gear's three ability slots counts |
+| `gear_regen_per_turn(gear_def)` | every preview's `+N HP/turn` figure |
+
+This matters because a gear preview's `+N HP` is read from `CardDefinition.hp` + the ability's
+`health_modifier`, and a regenerating amulet sets **neither** — so before `gear_regen_per_turn()`
+existed, Misha's Amulet (all stats zero) rendered a completely blank gear row while healing 3/turn in
+combat. `GearSlotDisplay`, `CardDetailCreaturePanel._style_gear_cell` and the equip hover preview
+(`BattleHoverPreview`, as a per-turn `+N/turn` token — permanent gear never expires, so there is no
+finite total to promise) all read it.
+
 **Proc count**: the per-turn effect fires at equip **and on every tick that does not expire the
 potion** — exactly `POTION_DURATION_TURNS` times. The expiring tick deliberately does not proc. This
 keeps the count locked to the countdown badge and generalizes if the duration ever changes.
@@ -243,6 +261,40 @@ never shrank and the scale settled at the wrong value. Every hard-coded font siz
 separation and pill margin goes through `CardSlot._scaled()`; add new ones the same way.
 `_card_frame.clip_contents` is the backstop for anything still oversized. The scale re-applies with
 hysteresis (`CONTENT_SCALE_EPSILON`) so dragging the window doesn't rebuild the stance cells every frame.
+
+**Clearing a rebuilt container: `remove_child()` THEN `queue_free()`.** `CardSlot._style_cell`,
+`CardSlot._update_pips` and `HandCard._style_cell` all empty a container and immediately repopulate it.
+`queue_free()` alone is not enough — a queued node stays *parented* until the end of the frame, so it
+keeps its slot in the container's layout while the replacement is already in. That is invisible when a
+slot repaints once per frame and very visible when it doesn't. **One attack repaints every slot many
+times in a single frame**: all 22 `BattleResultsPresenter` handlers (`on_attack_resolved`,
+`on_element_applied`, `on_creature_stunned`, `on_creature_killed`, `on_shield_reset`, …) end in
+`_refresh_all()` → `refresh_full_board()`, and engine signals are synchronous. `_last_display_sig`
+can't collapse those passes either, because `refresh_full_board()` re-derives aura shields before
+repainting, so `hp`/`shield`/`stacks` really have moved between them. Each pass parented another
+expand-fill row in the same `HBoxContainer`; the cell width was split N ways and overflowed at the
+rows' minimum sizes, pushing the live row — always the last child — outside the cell, where
+`_card_frame.clip_contents` erased it. The symptom was the attack-type icon and modifier pills blinking
+out mid-combat and returning a frame later. Always unparent first in these rebuild loops.
+`CardSlot.update_display` also called `_update_stance_cells` a second time straight after
+`_update_bottom_row` (which already calls it), doubling every rebuild; that duplicate is gone.
+
+**The repaint storm behind it: `_refresh_all()` is coalesced to one per frame.** Because all 22
+presenter handlers funnel into it, `CardBattleController._refresh_all()` sets a flag and defers the
+real work (`_run_queued_refresh_all`) instead of repainting inline, so one attack repaints the board
+once rather than ~22 times. Godot flushes the deferred queue before drawing, so the repaint still
+lands in the same frame — nothing stale is ever presented. Coalescing is safe against the
+repaint-then-highlight ordering hazard: highlights are written to the **slot's** stylebox and only
+ever land on **occupied** slots (`highlight_valid_targets` resolves each from a live creature), while
+the only thing that resets that stylebox is `clear_display()`, which runs on **empty** slots.
+Callers that need a synchronous repaint mid-sequence (the click handlers) still call
+`GameBoardController.refresh_full_board()` directly.
+
+The expensive half of a refresh is now named: `GameBoardController.reconcile_aura_shields()`. It
+re-derives aura bonuses / board awareness and writes `current_shield`, i.e. it **mutates game state
+from what is otherwise a repaint path** — which is also why two repaints in one frame can yield
+different `CardSlot` display signatures. It is idempotent, so extra calls are wasteful rather than
+wrong, and splitting it out gives a future pure-repaint caller something to skip.
 
 ## Card Instance Display (Board)
 
@@ -580,6 +632,7 @@ silent mismatch would change real damage, untestable here.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application
+10b. DISPEL (Enchanter Luke's "Dispel" attack ability): strips the target's temporary stat buffs, dodge buff and damage-resist buff — the same `clear_all_buffs()` the Mass Dispel special runs over every enemy, aimed at one target. Aura/keyword bonuses and equipped gear are untouched. Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through.
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. (TRANSMUTATION_WARD is no longer a combat-pipeline step — it is now a per-turn DRAW-phase heal: +1 HP per turn, raising max HP when already at full health. See the DRAW phase / `TCGUpkeepResolver.run_healing_keywords`.)
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
@@ -860,6 +913,84 @@ Both were authoring gaps in the `.tres` files, not UI bugs:
   with no text. Filled in from its sibling Shadow Assassin: "Attacks add 1 poison token". A sweep of
   every card confirms no other class ability carries a keyword with a blank description.
 
+## S25 Campaign deck archetypes
+
+The Season 25 bounty board no longer fields one deck per guild per tier. Each guild has
+**three playstyle archetypes**, and every archetype ships **one deck per Campaign tier**
+(`common/`, `odd/`, `rare/`, `exotic/`, plus the `tournament/` mirror of `exotic/`) — so
+each tier folder under `shared/data/decks/` holds 18 decks (6 guilds × 3 archetypes)
+instead of 6. `CampaignMainController._pick_opponent_deck` already rolls a random deck from
+the tier's folder, so the extra files are picked up with no code change.
+
+### Why three per guild
+
+The bounty poster's art rotates through `DeckDefinition.get_profile_card_ids()`, filtered
+by the *campaign tier* rather than the deck name: Common/Odd posters cycle that rarity's
+**minions**, Rare/Exotic/Tournament posters cycle that rarity's **Icons**. Because each
+deck's playlist is drawn from its own contents, giving a guild three archetype decks turns
+one fixed line-up into three thematically distinct ones — Grillers on the Scrumptious
+Sizzle poster, Chefs on Iron Chef, Foragers on Forager's Table. Every deck is built so its
+playlist is **exactly three** archetype-appropriate faces at every tier.
+
+### The 18 archetypes
+
+| Guild | Archetype | Playstyle | Signature Exotic Icons |
+|-------|-----------|-----------|------------------------|
+| Bards College | **Bardic Flames** | Fire-dancer aggro — burn stacks off batons, knives and pyrotechnics | Firedancer Angie, Firedancer Michelena, DJ Trebor |
+| Bards College | **Showstoppers** | Crowd control — TAUNT, stun-lock, Lullaby | Skydancer Rachel, DJ Ghot, Firedancer Michelena |
+| Bards College | **Magical Music** | Minstrel/DJ support — VALOR + INSPIRE auras behind RESIST_MELEE | DJ Ghot, DJ Trebor, Skydancer Rachel |
+| Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — HIGH_HEAT bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jarren |
+| Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
+| Gourmet Guild | **Forager's Table** | FORAGE sustain — CHEF_MASTERY doubling every heal | Forager Jarren, Baker Julie, Cheese Artisan Natalie |
+| Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
+| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a BODY_DOUBLE Empress and her COMMAND aura | Empress Rachel, Gem & Zozo, Lucy Furr |
+| Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |
+| Mages Guild | **Elemental Storm** | Fire/frost/storm splash burst — Elementals, staves, mass weather | Arch Mage Mara, Stormy Darkcloud, Spellweaver Jess |
+| Mages Guild | **Alchemical Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
+| Mages Guild | **Arcane Academy** | Wards, heals and conjuring — MAGIC_CIRCLE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
+| Shadow Legion | **Black Sails** | Pirates and thieves — PICKPOCKET, RECYCLE, outright gear theft | Pirate Frankie, Pirate Hudson, Gray Fox Cadi |
+| Shadow Legion | **Dark Shadows** | Assassins — DIRECT backstabs, POISON_BLADES stacks, 30% dodge | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
+| Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, BONEHUNTER stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
+| Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
+| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison ELEMENTAL_PARRY armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
+| Trashfighters | **Wild Growth** | HP as ammunition — BODYWEIGHT sliders, witch VITALITY, MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
+
+Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
+five Exotic and five Rare Icons, so nine archetype slots cannot be disjoint; what is
+disjoint is the *signature* — the first entry of each list, which is what the deck is built
+around and what the poster shows most often.
+
+### Slot template (per deck, 40 cards, single guild)
+
+| Tier | Icons | Minions | Gear | Specials |
+|------|-------|---------|------|----------|
+| Common | 3 (RARE) | 21 | 8 | 8 |
+| Odd | 3 (RARE) | 22 | 7 | 8 |
+| Rare | 4 (3 RARE + 1 EXOTIC) | 21 | 7 | 8 |
+| Exotic / Tournament | 5 (3 EXOTIC + 2 RARE) | 20 | 7 | 8 |
+
+Minions are always the guild's full six-card roster (3 COMMON + 3 ODD), weighted toward the
+archetype's signature body — Commons at 5/5/4 → 5/4/2 as the tier climbs, Odds at 3/2/2 →
+3/3/3 — so the deck stays legal under `Constants.MAX_COPIES` while the balance of power
+shifts from Commons to Odds to Icons. Gear runs the guild's potion plus three archetype
+Odd pieces, with the guild's Rare/Exotic amulet entering at the Rare/Exotic tiers. Specials
+are three archetype Odd scrolls at up to 3 copies, joined by Rare scrolls from the Odd tier
+up and the guild's Exotic scroll (where one exists) at the Exotic tier.
+
+**All 196 S25 cards now appear in at least one Campaign deck.** Twelve were previously
+orphaned — Harlequin Jo, Skydancer Janelle, Mercenary Charlie, Enchanter Luke, Beast Tamer
+Sky, Luna Bloodhound, Beast Herder Arty, and the Seth/Empress/Rotborn amulets, Ring of
+Shadows and Enchanted Earth Corset. When adding a new S25 card, slot it into whichever
+archetype lists it belongs to so full coverage is preserved.
+
+### First-run starter decks moved
+
+`common/` used to be a byte-identical twin of `s25_starter_decks/`, and `ProfileBar` resolved
+a new profile's granted deck by convention as `common/<guild>.tres`. With `common/` now holding
+`<guild>_<archetype>.tres` files, `ProfileBar.STARTER_DECK_DIR` reads `s25_starter_decks/`
+instead — the same folder `GuildSelectController` already used, and the same deck contents a
+new profile was granted before.
+
 ## S26 Vampirates Named Roster
 
 S26 ships **two layers** of creature card. The original set is *archetypal* — the chair, not the person
@@ -1119,6 +1250,10 @@ combat-log console *and* the title-screen Dev Console (the `>_` overlay), and fi
 game). The standalone `DevConsoleController` requires the same leading slash and routes through the same
 `DevCheats.run(line, game_context)`.
 
+`/opensesame` is also the **only** route to Season 27 (`StatsMgr.unlock_s27`) — see "Season unlocks".
+It additionally flips the S26 cheat flag, short-circuiting the Tournament-tier requirement that
+normally opens Season 26.
+
 ## Combat Log (shared top bar + syslog format)
 
 `CombatLogController` (`shared/ui/combat_log_controller.gd`) is the **shared in-match top bar + combat
@@ -1211,6 +1346,85 @@ economy.
   selectable theme. Cycling sets the card's active theme via `CardVariantMgr` (persisted) and
   refreshes the preview; the label reads the active theme's display name.
 
+## Concept Art Gallery
+
+Concept art is reference/idea art that never became a card — **no `CardDefinition`, no stats, no
+keywords, and no economy**. It is kept only so the art survives, and it is browsable in-game so it
+is not just a folder nobody opens.
+
+- **On-disk convention.** Concept art lives in **`assets/concept_art/`**, a sibling of
+  `assets/card_art/` rather than a folder inside it — deliberately outside the card-art tree so
+  `CardDatabase`'s convention-based lookup (`get_card_texture` → `assets/card_art/<season>/<id>.png`)
+  can never resolve a concept image as a card's art. Within it, art is **split by season into
+  subfolders mirroring the card-art naming**: `assets/concept_art/s25/`, `assets/concept_art/s26/`.
+  Sub-folders *below* a season folder are allowed purely for grouping; the scan recurses through them.
+- **Season is a folder, not a field.** Concept art has no card, so there is no `CardDefinition.season`
+  to filter on and nothing for `Constants.Season` to key off — the directory *is* the season. Registered
+  seasons are `ConceptArtLibrary.SEASON_FOLDERS` (`s25`, `s26`) with labels in `SEASON_DISPLAY_NAMES`.
+  **S27 is deliberately absent** until there is S27 concept art; an empty tab is noise. Adding it is
+  additive: append the folder + display name and create the directory.
+- **PNG only.** Every image is a PNG, matching the card-art convention (`768×512` for anything that
+  started life as a card sketch, though the gallery letterboxes any shape). A non-PNG image is skipped
+  with a `push_warning()` naming the file, so a stray `.jpeg` is noticed and converted rather than
+  silently missing.
+- **Adding art is drop-in.** Put the `.png` in the right season folder — it appears on that season's
+  tab on the next run. Nothing to register: no `.tres`, no id, no code change. A PNG left loose at the
+  **root** of `assets/concept_art/` belongs to no season and so cannot be shown; `_warn_unfiled_images`
+  reports it by name (editor only) rather than letting it vanish.
+- **`ConceptArtLibrary`** (`icons_tcg/scripts/concept_art_library.gd`) owns enumeration.
+  `list_entries_by_season()` returns `{ "s25": [{path, title}, …], "s26": […] }` — every registered
+  season gets a key, **empty array included**, so a season with no art yet is a normal state that
+  still renders its tab, not an error. Titles are the file stem title-cased (`ca_prof_kat1.png` →
+  "Ca Prof Kat 1"). It mirrors **`CardDatabase`'s editor/export split** for the same reason cards need
+  one: in the editor each season folder is scanned live (so a freshly-dropped image shows up
+  immediately), but a packed build's directory lists `*.png.import` remaps rather than the source
+  `.png`, so an export reads the manifest at `assets/concept_art/concept_art_manifest.json` instead.
+  The manifest is a **flat** list of every concept-art PNG, so the season split is a path-prefix
+  filter (`_manifest_paths_for`) on the export side. It is injected by **`addons/card_manifest`** at
+  export time alongside the card manifest — unlike the card manifest a missing one is not fatal, it
+  just leaves the gallery empty. The export scan recurses from the root, so new season folders need
+  no plugin change.
+- **`ConceptArtGallery`** (`icons_tcg/ui/concept_art_gallery.gd`) is the **Gallery tab of the Player
+  Profile screen** — the fifth tab, between Achievements and Settings (see "Player Profile screen").
+  It is a self-building `Control` in the `ProfileAchievementsPanel` mould: no heading, background, or
+  Back button of its own, since the host screen supplies all three. A **season tab row** across the
+  top (same treatment as the Achievements tab's mini-game filter bar) scopes a swappable `_content`
+  region below it: either the thumbnail grid or, for a season with no art, an empty-state panel naming
+  that season's folder. The grid fits as many 280px columns as the tab width allows and reflows on the
+  page's `resized`. Thumbnails stream in one at a time through `ThreadedLoads` so a folder of dozens of
+  full-size PNGs never stalls a frame; a `_build_generation` counter — bumped on every rebuild, season
+  switches included — drops loads that land after the grid they belonged to is gone.
+- **Do not set `clip_text` on a horizontal tab/filter bar button.** `Button.get_minimum_size()` zeroes
+  the text's width contribution when `clip_text` is on, so a button styled with
+  `MenuStyle.style_menu_button(btn, …, 0, h)` (0 min-width, and `SIZE_SHRINK_CENTER` from the styler)
+  collapses to bare stylebox margins in an `HBoxContainer` and renders as a **blank grey box**. This
+  bit both the Gallery's season bar and the Achievements tab's mini-game filter bar. Both bars sit in
+  a horizontal `ScrollContainer` precisely so the row can overflow, so the fix is to leave `clip_text`
+  off and let each tab size to its label. The Profile sub-tab bar (Picture / Banners / Colors) sets
+  `clip_text` and survives only because its 150px min-width exceeds its labels — not a pattern to copy.
+  Clipping a Label *inside* a fixed-width parent (the gallery's tile captions) is fine and unrelated.
+- **Season selection.** The gallery opens on the first season that actually **has** art
+  (`_default_season`), so it never greets the player with an empty tab while another season is full;
+  with nothing anywhere it falls back to the first registered season. The active tab reads gold, idle
+  tabs light grey, and a season with **no art is dimmed further** so "nothing here" is legible before
+  it is clicked. Switching seasons closes the viewer — its ←/→ paging indexes the season's entry list,
+  which is exactly what the switch replaces.
+- **Viewer.** Clicking a tile opens a full-size viewer (built lazily, reused after that): dimmed
+  backdrop, the image at full size, and PREV / CLOSE / NEXT. It fills the page, so it is cropped to
+  the host's clipped tab area rather than the whole window — the profile header, tab bar, and Back
+  button stay visible behind it, which keeps the player oriented inside the profile screen. Paging
+  stays **within the active season** and wraps at both ends, and also answers ←/→; the caption reads
+  "Season 26 — Ca Prof Kat 1 (1 / 1)". The viewer's buttons are `FOCUS_NONE` so arrow keys reach
+  `_unhandled_input` as paging instead of being swallowed by focus traversal. Closing drops the
+  texture so a long browsing session doesn't hold every image resident. Paging away with Q/E closes
+  the viewer via `_on_visibility_changed`, so it is never left open behind another tab.
+- **Esc** is deliberately not consumed locally. `PlayerProfileController` offers it to the active
+  page first (`_active_page_handles_back` → `handle_back()`), so the first press closes the viewer
+  and only a press at the bare grid backs out of the profile screen — one back-navigation path, not
+  two competing `ui_cancel` handlers.
+- **Read-only.** The gallery never mutates anything — no collection, currency, profile, or stats
+  writes. It is a viewer over a folder.
+
 ## Deck Builder
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.
@@ -1219,10 +1433,28 @@ The deck builder + shop (`DeckBuilderController`) lays out three columns, with t
 
 Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
 
-### Shop unlocks — two independent routes
+### Deck load/save flow (edit-in-place)
+
+The Deck Builder tab is built around the common case: **tweak the deck you actually play, then press Save.** Three behaviours make that a two-click job rather than a dropdown trip plus a retype.
+
+- **Opens on the active deck.** `_setup_deck_section` seeds the working list from `DeckMgr.get_active_deck()` instead of an empty grid, so the builder is already editing your active deck the moment it opens. A profile with no active deck (fresh save) still falls through to the empty grid and the "Load saved deck…" prompt.
+- **Loading carries the name.** `_apply_loaded_deck` is the single load path — used by both the opening seed and the saved-decks dropdown — and it sets the cards, writes the deck's name into the name field, and points the dropdown at that entry. The name field is no longer left blank on load.
+- **Save overwrites what you loaded.** `DeckMgr.save_deck` replaces by name, so with the name carried across, a bare Save press commits the edit in place; the dropdown is re-pointed at the just-written deck (`_select_deck_in_dropdown`) so a further edit + Save keeps overwriting the same one. Typing a *different* name in the field is the deliberate "save as a copy" path — that is the field's only remaining job.
+
+Dropdown selection is preserved **by name, not index** (`_on_active_deck_changed` → `_select_deck_in_dropdown`): `_refresh_saved_decks_dropdown` re-lists every deck, so a remembered index would slide onto a different deck if the roster changed meanwhile — and that selection is what Set as Active reads. `OptionButton.select()` does not emit `item_selected`, so re-pointing the dropdown never re-enters the load handler.
+
+The **Deck Editor** tab (dev tool, `.tres` files) already worked this way — `_load_editor_deck_from_path` has always filled `_editor_deck_name_edit` — and is unchanged.
+
+### Shop unlocks — a season gate, then two independent routes
 
 `DeckBuilderController._is_card_unlocked` gates both the Shop grid (as the browser's visibility
-predicate, so locked cards never appear) and the Buy button. A card is unlocked when **either** holds:
+predicate, so locked cards never appear) and the Buy button.
+
+**0. The season.** A card whose season the profile has not unlocked is not in the shop at all —
+`StatsMgr.is_season_unlocked(card.season)` is checked *before* everything below, so even an owned copy
+of a locked season's card can't be traded. See "Season unlocks" below.
+
+Past that gate, a card is unlocked when **either** holds:
 
 1. **Ownership** — the player holds at least one copy (`CardCollectionMgr.has_card`), whatever its
    rarity. This covers every acquisition route outside the bounty track: the post-victory slot machine,
@@ -1232,6 +1464,54 @@ predicate, so locked cards never appear) and the Buy button. A card is unlocked 
 
 Exotic Icons sit outside route 2 by design — the bounty track never unlocks them wholesale, so owning
 one is the only way it reaches the shop.
+
+### Season unlocks (S25 → S26 → S27)
+
+`StatsMgr` owns the season gate for the whole game. A fresh profile has **Season 25 only**; every other
+season is invisible — not greyed out, not "coming soon", absent — until its condition is met:
+
+| Season | Unlock condition | API |
+|---|---|---|
+| S25 | always | `is_season_unlocked(S25)` → true |
+| S26 | clear the S25 bounty board through the **Tournament** tier (win 25 Exotic matches), **or** `/opensesame` | `is_s26_campaign_unlocked()` |
+| S27 | `/opensesame` only — it is unreleased content with no in-play path | `is_s27_unlocked()` |
+| MOD | always — content packs carry their own load gating | — |
+
+Three entry points, all on `StatsMgr`:
+- `is_season_unlocked(season)` — the single question every menu asks.
+- `get_unlocked_seasons()` — the season filter a launch context should carry (`CyberGirlMenu` builds
+  `GameContext.season_filter` from it).
+- `filter_unlocked_seasons(seasons)` — narrows a *requested* filter to what the profile has. A launch
+  context's seasons are a **ceiling, never a grant**: `GameLayerMgr.get_active_season_filter()`,
+  `TCGMainController._build_season_filter()` and `GuildSelectController._visible_seasons()` all pass
+  through it, so no caller can surface a locked season. Never returns empty (falls back to `[S25]`).
+
+Both flags (`s26_campaign_unlocked`, `s27_unlocked`) persist in `stats.json` and serialize into save
+slots. `reset_for_new_profile()` clears them, so a new game really does start at S25 alone.
+
+What the gate reaches:
+- **Shop** — `_is_card_unlocked` (above); locked-season cards never enter the grid.
+- **Guild filters** — `CardBrowserController` hides the whole "S26:" / "S27:" section (title toggle plus
+  its guild buttons) for a locked season, and drops those cards from the grid in `_passes_filter`. The
+  rows are still *built*, just hidden, so the highlight helpers keep working and an unlock only needs
+  `_refresh_season_filter_visibility()`. `set_show_locked_seasons(true)` opts out — used by the
+  DevTools-gated Deck Editor tab and Card Editor picker, and by the in-match sandbox debug menus. A
+  browser driven by `set_card_source` (deck grids, graveyard, Conjure) bypasses the gate entirely: it
+  shows the cards actually in play, and a card on the board is never hidden by a menu unlock.
+- **Bounty board** (`CampaignMainController`) — `SEASONS` entries carry a `season` enum; only S25 follows
+  the per-tier `TIER_PREREQS` win track, every later season is all-or-nothing on its season unlock. S26's
+  five posters therefore read `LOCKED / Win 25 Exotic matches (n/25)` until the S25 board is cleared —
+  that line is the Tournament tier's own prerequisite, via `get_unlock_requirement_text("tournament")`.
+  `_compute_visible_seasons()` decides which seasons get a *page* at all: a season that is neither
+  playable (`available`) nor unlocked is dropped, so the unreleased S27 page — and its Q/E paging
+  arrow — do not exist until `/opensesame` reveals them. `_active_page` indexes the visible pages, not
+  `SEASONS`.
+- **Quickplay guild select** — only unlocked seasons get a row; the default and random picks draw from
+  the same narrowed list.
+- **Tournament brackets** — `BracketSelector.is_bracket_unlocked` reads `GameLayerMgr.get_active_seasons()`,
+  now narrowed, so S26/S27 acts stay unlisted.
+- **Shop-unlock popup** — S26 opening announces through the existing `shop_cards_unlocked` signal under
+  `StatsMgr.S26_SHOP_KEY`, counting the S26 cards across every rarity tier already cleared.
 
 Route 1 previously applied to Exotic Icons ONLY, so a Rare card won off the slot machine stayed
 invisible in the shop — unsellable, and unbuyable as a second copy — until the Rare bounty tier came in.
@@ -1526,7 +1806,7 @@ Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award
 
 ### Player Profile screen
 
-`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around triptych (Profile / Stats / Settings) opened from the ProfileBar. The **Stats** tab is a vertical `ScrollContainer`:
+`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with five tabs: **Profile / Stats / Achievements / Gallery / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages and `ACHIEVEMENTS_TAB` gates the bottom-bar progress readout — so inserting a tab means renumbering both. Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
 
 - Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.

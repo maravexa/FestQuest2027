@@ -15,6 +15,11 @@
 ## get_element_for_stance(), tf_jagged_armor and rs_mycorrhizal_armor carry POISON, and
 ## mg_mishas_amulet / nc_branded_apron use REGENERATE. Reinterpreting element globally would break
 ## them, so every function here checks is_consumable_gear() first.
+##
+## PERMANENT gear's per-turn payload therefore does NOT live here. The one that exists today is
+## REGENERATE, keyed on the ability KEYWORD (never the element) — see
+## TCGUpkeepResolver.gear_regen_per_turn(), which the same preview panels call alongside
+## describe_per_turn() so both halves of "what does this gear do each turn" get displayed.
 class_name PotionEffect
 
 ## Per-turn effect kinds returned by per_turn_effect().

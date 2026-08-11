@@ -455,7 +455,12 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	style.content_margin_right = 2
 	cell.add_theme_stylebox_override("panel", style)
 
+	# Unparent before freeing: a queued node keeps its place in this HBoxContainer's layout until the
+	# end of the frame, so re-rendering a card twice in one frame would leave two expand-fill rows
+	# splitting the cell and overflowing it. Mirrors CardSlot._style_cell, where board repaints made
+	# that visible as icons and pills flickering out during an attack.
 	for child: Node in mod_container.get_children():
+		mod_container.remove_child(child)
 		child.queue_free()
 
 	# Attack-type icon followed by one bordered pill per modified stat. Each pill

@@ -9,7 +9,11 @@ signal back_requested
 
 ## Seasons to display. Set this property BEFORE add_child() so _build_ui() sees the correct value.
 ## Can also be set via setup(), but that is a no-op after _ready() has already run.
-var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+##
+## Defaults to Season 25 alone — the only season a fresh profile has. Whatever a host sets here is
+## still narrowed to the seasons the profile has actually unlocked (see _visible_seasons), so a
+## broader filter can never surface a locked season's guilds.
+var season_filter: Array = [Constants.Season.S25]
 
 ## Sentinel value meaning "pick a random guild at match start".
 const RANDOM_GUILD: int = -1
@@ -62,6 +66,13 @@ func _ready() -> void:
 ## a no-op once the node is in the tree.
 func setup(p_season_filter: Array) -> void:
 	season_filter = p_season_filter
+
+## season_filter narrowed to the seasons the profile has unlocked — the list every guild row, the
+## default selection, the random pick and the emitted match config all read. A host's filter is a
+## CEILING, never a grant: a season the player hasn't reached stays out of Quickplay whatever the
+## caller asks for. Never empty (StatsMgr falls back to S25).
+func _visible_seasons() -> Array:
+	return StatsMgr.filter_unlocked_seasons(season_filter)
 
 # ---------------------------------------------------------------------------
 # UI Construction
@@ -221,10 +232,11 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 		[Constants.Season.S27, "Season 27"],
 	]
 
+	var visible_seasons: Array = _visible_seasons()
 	for sd in season_defs:
 		var season: int = sd[0]
 		var season_label_text: String = sd[1]
-		if season not in season_filter:
+		if season not in visible_seasons:
 			continue
 
 		var guilds_in_season: Array = []
@@ -447,8 +459,9 @@ func _make_bar_panel(bg_color: Color) -> PanelContainer:
 # ---------------------------------------------------------------------------
 
 func _first_available_guild() -> int:
+	var visible_seasons: Array = _visible_seasons()
 	for guild in Constants.GuildFaction.values():
-		if Constants.GUILD_SEASON_MAP.get(guild, -1) in season_filter:
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) in visible_seasons:
 			return guild
 	return RANDOM_GUILD
 
@@ -578,17 +591,18 @@ func _on_start_pressed() -> void:
 		"ai_personality": ai_personality,
 		"player_guild": player_guild,
 		"opponent_guild": opponent_guild,
-		"season_filter": season_filter,
+		"season_filter": _visible_seasons(),
 	}
 	start_match_requested.emit(config)
 
 
-## Picks a random guild from those present in season_filter that have a starter deck.
+## Picks a random guild from those present in the visible seasons that have a starter deck.
 ## Excludes the guild passed as `exclude` (pass null to skip exclusion).
 func _pick_random_guild(exclude: Variant) -> Constants.GuildFaction:
 	var available: Array = []
+	var visible_seasons: Array = _visible_seasons()
 	for guild in Constants.GuildFaction.values():
-		if Constants.GUILD_SEASON_MAP.get(guild, -1) not in season_filter:
+		if Constants.GUILD_SEASON_MAP.get(guild, -1) not in visible_seasons:
 			continue
 		if guild == exclude:
 			continue

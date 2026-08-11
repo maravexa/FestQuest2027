@@ -46,9 +46,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		var regen_ability: CardAbility = find_active_regenerate_ability(card)
 		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
 		if has_regen and card.can_heal():
-			var regen_amount: int = 1
-			if regen_ability != null:
-				regen_amount = maxi(1, regen_ability.damage_modifier)
+			var regen_amount: int = regenerate_amount(regen_ability)
 			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
 			if regen_heal > 0:
 				card.current_hp += regen_heal
@@ -115,8 +113,43 @@ static func find_active_regenerate_ability(card: TCGCardInstance) -> CardAbility
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
 			continue
-		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.class_ability]:
-			var ab: CardAbility = ability as CardAbility
-			if ab != null and ab.keyword == &"REGENERATE":
-				return ab
+		var gear_ability: CardAbility = find_gear_regenerate_ability(gear_card.definition)
+		if gear_ability != null:
+			return gear_ability
 	return null
+
+## The REGENERATE ability carried by one piece of GEAR, or null. Gear is never stance-gated, so all
+## three ability slots a gear card may fill are eligible. Shared by the upkeep scan above and by the
+## preview panels, so "which ability counts" is answered in exactly one place.
+static func find_gear_regenerate_ability(gear_def: CardDefinition) -> CardAbility:
+	if gear_def == null:
+		return null
+	for ability: Variant in [gear_def.get_gear_ability(), gear_def.defense_ability, gear_def.class_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword == &"REGENERATE":
+			return ab
+	return null
+
+## HP one REGENERATE ability restores per turn: its damage_modifier, floored at 1 so an ability that
+## leaves the modifier unset (nc_branded_apron) still regenerates. A null ability — a creature that
+## carries the bare `REGENERATE` keyword with no ability behind it — also regenerates 1.
+## The tick above and every preview call this, so the amount cannot drift between them.
+static func regenerate_amount(ability: CardAbility) -> int:
+	if ability == null:
+		return 1
+	return maxi(1, ability.damage_modifier)
+
+## HP a piece of gear regenerates on its wearer each turn, or 0 when it carries no REGENERATE.
+##
+## This is what the PREVIEW panels ask. A gear's regeneration lives on a keyword ability, NOT in its
+## `hp` stat or its ability's `health_modifier` — and those two static fields are the only sources
+## every preview's +HP figure reads, so without this a regenerating amulet renders with no HP
+## indicator at all (Misha's Amulet, whose stats are all zero, showed a completely blank gear row).
+##
+## Wearer-agnostic by design, like every other figure on a gear row: it reports what the GEAR does.
+## An undead wearer is skipped at the tick (TCGCardInstance.can_heal), not hidden from the preview.
+static func gear_regen_per_turn(gear_def: CardDefinition) -> int:
+	var ability: CardAbility = find_gear_regenerate_ability(gear_def)
+	if ability == null:
+		return 0
+	return regenerate_amount(ability)

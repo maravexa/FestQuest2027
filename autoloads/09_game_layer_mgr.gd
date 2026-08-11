@@ -296,8 +296,15 @@ func is_layer_active(scene_path: String) -> bool:
 # Season filter
 # ---------------------------------------------------------------------------
 
+## The seasons the active layer allows, narrowed to those the profile has actually unlocked. The
+## layer context is a CEILING, not a grant: FF27 nominally spans S25+S26+S27, but a player who has
+## not cleared the Season 25 campaign still sees only S25 — no S26/S27 brackets, guilds or cards.
+## StatsMgr owns the unlock state; it always leaves at least S25 in the list.
 func get_active_season_filter() -> Array:
-	return current_season_filter.duplicate()
+	var stats: Node = get_node_or_null("/root/StatsMgr")
+	if stats == null:
+		return current_season_filter.duplicate()
+	return stats.filter_unlocked_seasons(current_season_filter)
 
 func set_season_filter(seasons: Array) -> void:
 	current_season_filter = seasons

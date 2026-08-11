@@ -593,11 +593,17 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 
 	parent.add_child(_deck_section)
 
-	# Roster mode seeds the working list from the game's saved roster; TCG mode lists saved decks.
+	# Roster mode seeds the working list from the game's saved roster; TCG mode lists saved decks and
+	# opens on the player's ACTIVE deck rather than an empty grid — editing the deck you actually play
+	# is the common case, so it should cost no dropdown trip. With no active deck (a fresh profile)
+	# this falls through to the empty grid + "Load saved deck…" prompt exactly as before.
 	if roster_mode:
 		_deck_card_ids = _load_roster()
 	else:
 		_refresh_saved_decks_dropdown()
+		var active_deck: DeckDefinition = DeckMgr.get_active_deck()
+		if active_deck != null:
+			_apply_loaded_deck(active_deck)
 	_refresh_deck_grid()
 
 ## Shop tab's right panel, top to bottom: an embedded card-detail preview filling the remaining
@@ -865,6 +871,9 @@ func _set_active_tab(tab: Tab) -> void:
 		elif is_builder and roster_mode:
 			predicate = Callable(self, "_is_icon_card")
 		_inventory_browser.set_visibility_predicate(predicate)
+		# The Deck Editor is a DevTools-gated authoring view over the shipped content, so it alone
+		# reveals seasons the profile hasn't unlocked; Shop and Deck Builder keep them invisible.
+		_inventory_browser.set_show_locked_seasons(is_editor)
 		if is_editor:
 			_inventory_browser.set_season_filter(-1)
 	# Retitle the left panel for its current role, with a matching click / double-click hint.
@@ -1098,7 +1107,11 @@ func _on_save_pressed() -> void:
 	deck.deck_name = deck_name
 	deck.card_ids = _deck_card_ids.duplicate()
 	DeckMgr.save_deck(deck)
+	# DeckMgr.save_deck replaces by name, so re-saving the loaded deck overwrites it in place; typing
+	# a different name in the field is the "save as a copy" path. Either way the dropdown ends up
+	# pointing at what was just written, so a further edit + Save keeps overwriting the same deck.
 	_refresh_saved_decks_dropdown()
+	_select_deck_in_dropdown(StringName(deck_name))
 	_show_status("Saved deck '%s' (%d cards)." % [deck_name, deck.card_ids.size()], true)
 
 ## Selecting a saved deck in the dropdown loads it into the editor (index 0 is the placeholder).
@@ -1110,11 +1123,28 @@ func _on_saved_deck_chosen(index: int) -> void:
 	if deck == null:
 		_show_status("Could not load '%s'." % deck_name, false)
 		return
-	_deck_card_ids = deck.card_ids.duplicate()
-	# The loaded deck's name is already shown (and selected) in the saved-decks dropdown, so the
-	# deck-name field is left as-is rather than echoing it on a redundant second line.
+	_apply_loaded_deck(deck)
 	_refresh_deck_grid()
 	_show_status("Loaded deck '%s'." % deck.deck_name, true)
+
+## Loads a saved deck into the Deck Builder's working state: its cards, its NAME into the name field,
+## and its entry selected in the saved-decks dropdown. Carrying the name across is what lets an edit
+## be committed with a bare Save press — the field is already the deck you loaded, and DeckMgr
+## replaces by name. Callers refresh the deck grid themselves (the opening build already does).
+func _apply_loaded_deck(deck: DeckDefinition) -> void:
+	_deck_card_ids = deck.card_ids.duplicate()
+	if _deck_name_edit != null:
+		_deck_name_edit.text = deck.deck_name
+	_select_deck_in_dropdown(StringName(deck.deck_name))
+
+## Points the saved-decks dropdown at `deck_name`, falling back to index 0 (the "Load saved deck…"
+## placeholder) when it has no entry. OptionButton.select() does not emit item_selected, so this
+## never re-enters _on_saved_deck_chosen.
+func _select_deck_in_dropdown(deck_name: StringName) -> void:
+	if _saved_decks_dropdown == null:
+		return
+	var index: int = _saved_deck_names.find(deck_name)
+	_saved_decks_dropdown.select((index + 1) if index >= 0 else 0)
 
 func _refresh_saved_decks_dropdown() -> void:
 	if _saved_decks_dropdown == null:
@@ -1139,15 +1169,19 @@ func _on_set_active_pressed() -> void:
 	DeckMgr.set_active_deck(deck_name)
 	_show_status("'%s' is now your active deck." % deck_name, true)
 
-## Keeps the dropdown's active-deck marker in sync when the active deck changes
-## (here or elsewhere), preserving the current selection.
+## Keeps the dropdown's ★ Active marker in sync when the active deck changes (here or elsewhere),
+## preserving the current selection. Preserved BY NAME, not by index: the rebuild re-lists every
+## saved deck, so a deck added or removed meanwhile would shift a remembered index onto a different
+## deck — and the selection is what Set as Active and the loaded-deck name both read from.
 func _on_active_deck_changed(_deck_name: StringName) -> void:
 	if _saved_decks_dropdown == null:
 		return
-	var sel: int = _saved_decks_dropdown.selected
+	var selected_index: int = _saved_decks_dropdown.selected
+	var selected_name: StringName = &""
+	if selected_index > 0 and selected_index <= _saved_deck_names.size():
+		selected_name = _saved_deck_names[selected_index - 1]
 	_refresh_saved_decks_dropdown()
-	if sel >= 0 and sel < _saved_decks_dropdown.item_count:
-		_saved_decks_dropdown.select(sel)
+	_select_deck_in_dropdown(selected_name)
 
 ## Shows a transient status message. ok=true renders green, ok=false renders amber.
 func _show_status(message: String, ok: bool) -> void:
@@ -1180,8 +1214,15 @@ func _rarity_tier_id(rarity: int) -> String:
 		_:
 			return "common"
 
-## Whether a card may be bought or sold in the shop yet. TWO independent unlock routes:
+## Whether a card may be bought or sold in the shop yet. A card's SEASON gates it first, then two
+## independent unlock routes decide the rest:
 ##
+##  0. THE SEASON — a card whose season the profile has not unlocked yet is not in the shop at all,
+##     whatever its rarity and whoever owns a copy. A fresh profile sees only Season 25; Season 26
+##     arrives with the Tournament bounty tier (25 Exotic wins); Season 27 is unreleased and only
+##     the `opensesame` cheat reveals it. This gate runs BEFORE the ownership route below so a card
+##     that leaked into the collection from a locked season (a mod, a cheat, an old save) can still
+##     never be traded — the season is meant to be invisible, not half-visible.
 ##  1. OWNERSHIP — any card the player already holds a copy of is unlocked outright, whatever its
 ##     rarity. A Rare Icon won off the slot machine (or a tournament, a datashard, any other source)
 ##     used to stay invisible in the shop until the Rare bounty tier came in, so the player could
@@ -1194,6 +1235,8 @@ func _rarity_tier_id(rarity: int) -> String:
 func _is_card_unlocked(card_def: CardDefinition) -> bool:
 	if card_def == null:
 		return false
+	if not StatsMgr.is_season_unlocked(card_def.season):
+		return false
 	if CardCollectionMgr.has_card(card_def.id):
 		return true
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
@@ -1201,15 +1244,32 @@ func _is_card_unlocked(card_def: CardDefinition) -> bool:
 	return StatsMgr.is_tier_unlocked(_rarity_tier_id(card_def.rarity))
 
 ## Human-readable reason a card can't be bought yet, for the Buy/Sell readout. Empty when unlocked.
-## Only ever reached for cards the player does NOT own (owning one unlocks it above), so both
-## messages name winning a copy as the alternative to the bounty track.
+## A season-locked card is normally filtered out of the grid entirely and so unreachable here; the
+## season branch exists for the paths that can still select one (a stale selection, an owned copy).
+## The remaining messages are only ever reached for cards the player does NOT own (owning one
+## unlocks it above), so both name winning a copy as the alternative to the bounty track.
 func _card_lock_reason(card_def: CardDefinition) -> String:
 	if card_def == null or _is_card_unlocked(card_def):
 		return ""
+	if not StatsMgr.is_season_unlocked(card_def.season):
+		return "Locked — Season %s cards are not available yet." % _season_label(card_def.season)
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
 		return "Locked — win the '%s' Exotic Icon to unlock it in the shop." % card_def.card_name
 	var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
 	return "Locked — unlock %s bounties, or win a copy, to trade %s cards." % [rarity_name, rarity_name]
+
+## The two-digit year a Season enum reads as in player-facing text ("26", "27"). Falls back to the
+## raw enum value for Season.MOD and anything unrecognised — neither is ever season-locked, so that
+## branch is unreachable from _card_lock_reason.
+func _season_label(season: int) -> String:
+	match season:
+		Constants.Season.S25:
+			return "25"
+		Constants.Season.S26:
+			return "26"
+		Constants.Season.S27:
+			return "27"
+	return str(season)
 
 ## Updates the Shop tab's embedded card preview, "Owned: N" readout, Buy/Sell costs, and button
 ## enablement for the currently selected card. Safe to call regardless of the active tab.

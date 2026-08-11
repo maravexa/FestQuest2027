@@ -87,9 +87,13 @@ func _build_filter_bar() -> Control:
 		var btn: Button = Button.new()
 		btn.text = "All" if f == FILTER_ALL else _achievements().get_game_label(f)
 		btn.focus_mode = Control.FOCUS_NONE
-		# Shared menu-button shape (grey fill + grey border), sized to match the profile sub-tabs.
+		# Shared menu-button shape (grey fill + grey border), 44px tall with NO minimum width: each
+		# tab sizes to its own label, which is what the enclosing horizontal ScrollContainer is for.
+		# clip_text must stay OFF here — Button.get_minimum_size() drops the text's width when it is
+		# on, so with a 0 min-width and SHRINK_CENTER these collapse to bare stylebox margins and
+		# render as blank grey boxes. (The Profile sub-tabs get away with clip_text only because
+		# their 150px min-width happens to exceed their labels.)
 		MenuStyle.style_menu_button(btn, 18, 0, 44)
-		btn.clip_text = true
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 		var key: StringName = f

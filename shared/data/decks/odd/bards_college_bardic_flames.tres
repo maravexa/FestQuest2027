@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "ODD - Bardic Flames"
+card_ids = Array[StringName]([&"bc_skydancer_ruby", &"bc_harlequin_jo", &"bc_skydancer_janelle", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_firebreather", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_jester", &"bc_common_bard", &"bc_common_bard", &"bc_common_bard", &"bc_firedancer", &"bc_firedancer", &"bc_firedancer", &"bc_skydancer", &"bc_skydancer", &"bc_skydancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_flowdancer", &"bc_murkwater_wine", &"bc_murkwater_wine", &"bc_flame_baton", &"bc_flame_baton", &"bc_flame_baton", &"bc_flaming_knives", &"bc_flaming_knives", &"bc_special_war_drums", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_fire_dance", &"bc_special_showstopper", &"bc_special_showstopper", &"bc_special_showstopper", &"bc_special_ring_toss"])

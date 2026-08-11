@@ -25,6 +25,12 @@ const STATS_FILE: String = "stats.json"
 ## "tournament" is not a card rarity, so it is omitted. Used by check_shop_card_unlocks.
 const SHOP_CARD_TIERS: Array[String] = ["common", "odd", "rare", "exotic"]
 
+## Announce key for the Season 26 batch in _announced_shop_tiers. Not a bounty tier — it rides the
+## same once-per-run announcer so opening S26 (Tournament tier or cheat) pops the same "N New Cards
+## Unlocked in Shop" toast the rarity tiers do. Deliberately not a valid tier_id, so it can never
+## collide with one.
+const S26_SHOP_KEY: String = "season_s26"
+
 ## Shop-card tiers already announced via shop_cards_unlocked this run, stored as a set
 ## { tier_id: true }. In-memory only: each launch the first check_shop_card_unlocks seeds it from the
 ## already-unlocked rarities silently, so a returning profile's shop never replays a flurry of popups.
@@ -53,12 +59,17 @@ var _campaign_wins: Dictionary = {}
 ## Campaign match ends in defeat or is forfeited (quit mid-match). Does not gate tier unlocks.
 var _campaign_losses: Dictionary = {}
 
-## Season 26 Campaign unlock flag. Unlike the Season 25 bounty board — whose tiers unlock by
-## winning matches along the TIER_PREREQS track — every Season 26 bounty tier (Common through
-## Tournament) stays locked until this flag is set. It currently has no in-play unlock path: the
-## only way to flip it is the Dev Console's `opensesame` cheat (see unlock_s26_campaign). Persisted
-## to disk and serialized into save slots like the rest of the campaign progress.
+## Season 26 cheat-unlock flag. S26 normally opens by clearing the Season 25 track all the way to
+## the Tournament tier (25 Exotic wins) — see is_s26_campaign_unlocked, which ORs this flag with
+## that requirement. This flag is the Dev Console's shortcut past it (`opensesame`). Persisted to
+## disk and serialized into save slots like the rest of the campaign progress.
 var _s26_campaign_unlocked: bool = false
+
+## Season 27 unlock flag. S27 has NO in-play unlock path at all — it is unreleased content, hidden
+## from the shop, the guild filters, the bounty board and every roster/bracket season list until
+## the Dev Console's `opensesame` cheat flips this (see unlock_s27). Persisted alongside the S26
+## flag so a cheated profile keeps its access across restarts.
+var _s27_unlocked: bool = false
 
 ## Campaign wins/losses keyed by the opponent's GuildFaction (enum int) — the data behind the
 ## faction heatmaps on the Stats screen. Counted only when the opponent faction is known.
@@ -153,6 +164,7 @@ func reset_for_new_profile() -> void:
 	_campaign_wins.clear()
 	_campaign_losses.clear()
 	_s26_campaign_unlocked = false
+	_s27_unlocked = false
 	_wins_by_faction.clear()
 	_losses_by_faction.clear()
 	_damage_dealt_by_element.clear()
@@ -483,21 +495,79 @@ func is_tier_unlocked(tier_id: String) -> bool:
 	var req: Dictionary = TIER_PREREQS[tier_id]
 	return get_campaign_wins(req["tier"]) >= int(req["wins"])
 
-## True when the Season 26 bounty board has been unlocked. Every S26 tier (including Common) is
-## gated behind this single flag rather than the win-based S25 track. Returns false on a fresh
-## profile — the board is locked until the `opensesame` cheat flips it via unlock_s26_campaign.
+## True when Season 26 has been unlocked. Every S26 tier (including Common) is gated all-or-nothing
+## rather than following the per-tier S25 track: clearing the Season 25 board all the way to the
+## Tournament tier (25 Exotic wins) opens the whole S26 board at once, and with it S26 cards in the
+## shop and the S26 guild filters. The `opensesame` cheat short-circuits that via
+## _s26_campaign_unlocked. Returns false on a fresh profile.
 func is_s26_campaign_unlocked() -> bool:
-	return _s26_campaign_unlocked
+	return _s26_campaign_unlocked or is_tier_unlocked("tournament")
 
-## Dev/cheat: unlocks the entire Season 26 bounty board (all five tiers at once). Invoked by the
-## Dev Console's `opensesame` command — the only unlock path for S26 today. Idempotent: persists
-## and emits stats_changed only when the flag actually flips, so a repeat call is a no-op.
+## Dev/cheat: unlocks the entire Season 26 bounty board (all five tiers at once) without playing the
+## Season 25 track to the Tournament tier. Invoked by the Dev Console's `opensesame` command.
+## Idempotent: persists and emits stats_changed only when the flag actually flips, so a repeat call
+## is a no-op.
 func unlock_s26_campaign() -> void:
 	if _s26_campaign_unlocked:
 		return
 	_s26_campaign_unlocked = true
 	_save_to_disk()
 	stats_changed.emit()
+
+## True when Season 27 content is visible. S27 is unreleased: it has no in-play unlock path, so this
+## is false on every profile until the Dev Console's `opensesame` cheat calls unlock_s27().
+func is_s27_unlocked() -> bool:
+	return _s27_unlocked
+
+## Dev/cheat: reveals Season 27 across the shop, the guild filters, the bounty board and every
+## season list. Invoked by the Dev Console's `opensesame` command — the only unlock path. Idempotent.
+func unlock_s27() -> void:
+	if _s27_unlocked:
+		return
+	_s27_unlocked = true
+	_save_to_disk()
+	stats_changed.emit()
+
+## THE season gate every menu asks. A season's cards, guild filters, bounty board page and bracket
+## acts stay hidden until this returns true for it:
+##   S25 — always available (a fresh profile starts here and sees nothing else).
+##   S26 — clearing the S25 board to the Tournament tier, or the `opensesame` cheat.
+##   S27 — the `opensesame` cheat only.
+##   MOD — always available; content packs carry their own load gating, not a season unlock.
+## Any other value (an unknown/garbage season) is treated as locked.
+func is_season_unlocked(season: int) -> bool:
+	match season:
+		Constants.Season.S25, Constants.Season.MOD:
+			return true
+		Constants.Season.S26:
+			return is_s26_campaign_unlocked()
+		Constants.Season.S27:
+			return is_s27_unlocked()
+	return false
+
+## Every unlocked season as a Constants.Season array, in season order — the season filter a menu or
+## a mini-game launch context should use. Never empty: S25 is always in it. Season.MOD is omitted;
+## callers that want modded cards append it themselves (see TCGMainController._build_season_filter).
+func get_unlocked_seasons() -> Array:
+	var out: Array = [Constants.Season.S25]
+	if is_s26_campaign_unlocked():
+		out.append(Constants.Season.S26)
+	if is_s27_unlocked():
+		out.append(Constants.Season.S27)
+	return out
+
+## Narrows a requested season filter to the seasons the profile has actually unlocked. The READ
+## boundary for season gating: a caller passes whatever its context allows and gets back only what
+## the player may see. Season.MOD survives untouched. An empty result falls back to [S25] so a
+## caller never ends up with a filter that matches no card at all.
+func filter_unlocked_seasons(seasons: Array) -> Array:
+	var out: Array = []
+	for season: int in seasons:
+		if is_season_unlocked(season):
+			out.append(season)
+	if out.is_empty():
+		out.append(Constants.Season.S25)
+	return out
 
 ## Dev/cheat: force-unlocks a Campaign tier (and every tier beneath it) by satisfying the
 ## win prerequisites along the unlock chain. Walks Common → Odd → Rare → Exotic → Tournament up
@@ -529,6 +599,10 @@ func unlock_campaign_tier(tier_id: String) -> void:
 ## adopts the already-unlocked rarities silently, so a returning profile's shop never replays as a
 ## flurry of popups; only rarities that cross their threshold afterwards are announced. No-op without
 ## a profile.
+##
+## Season 26 opening (the Tournament tier, or the cheat) rides the same announcer under
+## S26_SHOP_KEY: it is not a rarity, but it drops a whole season's cards into the shop at once and
+## deserves the same popup.
 func check_shop_card_unlocks() -> void:
 	if not _profile().has_profile():
 		return
@@ -540,6 +614,9 @@ func check_shop_card_unlocks() -> void:
 			continue
 		_announced_shop_tiers[tier_id] = true
 		newly.append(tier_id)
+	if is_s26_campaign_unlocked() and not _announced_shop_tiers.has(S26_SHOP_KEY):
+		_announced_shop_tiers[S26_SHOP_KEY] = true
+		newly.append(S26_SHOP_KEY)
 	if newly.is_empty():
 		return
 	# The first check just adopts the current state; later checks announce newly-opened rarities.
@@ -560,25 +637,51 @@ func _seed_shop_unlocks() -> void:
 	for tier_id: String in SHOP_CARD_TIERS:
 		if is_tier_unlocked(tier_id):
 			_announced_shop_tiers[tier_id] = true
+	if is_s26_campaign_unlocked():
+		_announced_shop_tiers[S26_SHOP_KEY] = true
 	_shop_unlock_seeded = true
 
 ## Number of Icons TCG shop cards a tier's unlock newly makes purchasable — the Season 25 cards of
 ## the rarity that tier gates. Exotic Icons are excluded: they unlock per-card by ownership (won, not
 ## bought), never via the bounty track, so the exotic tier only opens the non-Icon exotics for
 ## purchase. Mirrors DeckBuilderController._is_card_unlocked's gate. Returns 0 for tiers that gate no
-## purchasable rarity.
+## purchasable rarity. S26_SHOP_KEY instead counts the Season 26 cards the season's own unlock opens:
+## every rarity already cleared on the S25 track, since the shop gate is (season AND rarity).
 func _shop_unlock_card_count(tier_id: String) -> int:
+	if tier_id == S26_SHOP_KEY:
+		return _season_shop_card_count(Constants.Season.S26)
 	var rarity: int = _shop_tier_rarity(tier_id)
 	if rarity < 0:
 		return 0
+	return _rarity_shop_card_count(Constants.Season.S25, rarity)
+
+## Purchasable cards of one rarity in one season — the shared body behind both count paths above.
+## Exotic Icons never count: they reach the shop only by being owned.
+func _rarity_shop_card_count(season: int, rarity: int) -> int:
 	# Untyped Array: the call goes through an untyped /root node, so the typed return can't be
 	# assigned straight into an Array[CardDefinition] without a conversion error.
-	var cards: Array = get_node("/root/CardDatabase").query([Constants.Season.S25], [rarity])
+	var cards: Array = get_node("/root/CardDatabase").query([season], [rarity])
 	var count: int = 0
 	for card: CardDefinition in cards:
 		if rarity == Constants.Rarity.EXOTIC and card.card_class == Constants.CardClass.ICON:
 			continue
 		count += 1
+	return count
+
+## Every purchasable card a season's unlock opens: its cards across all rarities whose bounty tier is
+## already cleared. A rarity still locked on the S25 track is not counted here — it will be announced
+## by its own tier when that tier comes in.
+func _season_shop_card_count(season: int) -> int:
+	var count: int = 0
+	for tier_id: String in SHOP_CARD_TIERS:
+		if not is_tier_unlocked(tier_id):
+			continue
+		var rarity: int = _shop_tier_rarity(tier_id)
+		if rarity < 0:
+			# "common" maps to no gated rarity, but its cards ARE purchasable — count them here,
+			# where the season (not the rarity) is what just opened.
+			rarity = Constants.Rarity.COMMON
+		count += _rarity_shop_card_count(season, rarity)
 	return count
 
 ## The card Rarity a Campaign bounty tier's unlock makes purchasable in the Icons TCG shop, or -1 for
@@ -613,6 +716,7 @@ func serialize() -> Dictionary:
 		"campaign_wins": _campaign_wins.duplicate(),
 		"campaign_losses": _campaign_losses.duplicate(),
 		"s26_campaign_unlocked": _s26_campaign_unlocked,
+		"s27_unlocked": _s27_unlocked,
 		"wins_by_faction": _wins_by_faction.duplicate(),
 		"losses_by_faction": _losses_by_faction.duplicate(),
 		"damage_dealt_by_element": _damage_dealt_by_element.duplicate(),
@@ -654,6 +758,7 @@ func _load_from_data(data: Dictionary) -> void:
 	_campaign_wins = _read_string_keyed_ints(data.get("campaign_wins", {}))
 	_campaign_losses = _read_string_keyed_ints(data.get("campaign_losses", {}))
 	_s26_campaign_unlocked = bool(data.get("s26_campaign_unlocked", false))
+	_s27_unlocked = bool(data.get("s27_unlocked", false))
 	_wins_by_faction = _read_int_keyed_ints(data.get("wins_by_faction", {}))
 	_losses_by_faction = _read_int_keyed_ints(data.get("losses_by_faction", {}))
 	_damage_dealt_by_element = _read_int_keyed_ints(data.get("damage_dealt_by_element", {}))

@@ -83,6 +83,14 @@ func _build() -> void:
 	_browser.set_compact_mode(true)
 
 
+## Reveals seasons the profile has not unlocked yet (see CardBrowserController.set_show_locked_seasons).
+## Off by default, matching every player-facing grid; an authoring host behind a DevTools toggle — the
+## Card Editor — turns it on so it can load any shipped card regardless of campaign progress.
+func set_show_locked_seasons(show_locked: bool) -> void:
+	if _browser != null:
+		_browser.set_show_locked_seasons(show_locked)
+
+
 ## Overrides the title (default "Load Card") — e.g. "Compare With…".
 func set_title(text: String) -> void:
 	if _title_label != null:

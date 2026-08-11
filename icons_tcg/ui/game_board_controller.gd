@@ -384,31 +384,38 @@ func _profile_focus_for(card_id: StringName) -> ArtFocus:
 	var card: CardDefinition = CardDatabase.get_card(card_id)
 	return card.art_focus if card != null else null
 
+## Re-derives every creature's aura bonuses and board awareness, and carries any change in effective
+## shield into current_shield, so the stats bar reflects aura changes (INSPIRATION, FORMATION)
+## immediately rather than waiting for the DRAW-phase shield reset.
+##
+## This MUTATES GAME STATE and is called from refresh_full_board() — which is otherwise a repaint.
+## That is deliberate but worth knowing about: it is why two repaints in the same frame can produce
+## different CardSlot display signatures, and it is the expensive half of a board refresh. It is
+## idempotent (everything is re-derived from board_state), so extra calls are wasteful but never
+## wrong. CardBattleController._refresh_all() coalesces the signal-driven refreshes to one per frame
+## so an attack's ~22 engine signals no longer run this ~22 times.
+##
+## Split out under its own name so a caller that wants a PURE repaint has something to skip, and so
+## the mutation is findable rather than buried in a function named "refresh".
+func reconcile_aura_shields() -> void:
+	if board_state == null:
+		return
+	for is_player: bool in [true, false]:
+		for creature: TCGCardInstance in board_state.get_all_creatures(is_player):
+			var old_effective: int = creature.get_effective_shield()
+			creature.update_aura_bonuses(board_state, is_player)
+			creature.update_board_awareness(board_state, is_player)
+			var new_effective: int = creature.get_effective_shield()
+			if new_effective > old_effective:
+				creature.current_shield += (new_effective - old_effective)
+			elif new_effective < old_effective:
+				creature.current_shield = mini(creature.current_shield, new_effective)
+
 func refresh_full_board() -> void:
 	if board_state == null:
 		return
 
-	# Recalculate aura bonuses and board awareness for all creatures.
-	# current_shield is kept in sync with the effective shield delta so the stats bar
-	# reflects aura changes (INSPIRATION, FORMATION) immediately — not just on DRAW phase reset.
-	for creature: TCGCardInstance in board_state.get_all_creatures(true):
-		var old_effective: int = creature.get_effective_shield()
-		creature.update_aura_bonuses(board_state, true)
-		creature.update_board_awareness(board_state, true)
-		var new_effective: int = creature.get_effective_shield()
-		if new_effective > old_effective:
-			creature.current_shield += (new_effective - old_effective)
-		elif new_effective < old_effective:
-			creature.current_shield = mini(creature.current_shield, new_effective)
-	for creature: TCGCardInstance in board_state.get_all_creatures(false):
-		var old_effective: int = creature.get_effective_shield()
-		creature.update_aura_bonuses(board_state, false)
-		creature.update_board_awareness(board_state, false)
-		var new_effective: int = creature.get_effective_shield()
-		if new_effective > old_effective:
-			creature.current_shield += (new_effective - old_effective)
-		elif new_effective < old_effective:
-			creature.current_shield = mini(creature.current_shield, new_effective)
+	reconcile_aura_shields()
 
 	# Front rows
 	_refresh_slot_array(_player_front_slots, board_state.player_front_row)

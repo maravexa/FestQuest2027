@@ -17,6 +17,19 @@ const HP_YELLOW := Color("#CCCC22")
 const HP_RED := Color("#CC2222")
 const HP_DEPLETED := Color("#441111")
 
+## Alpha applied to the HP bar's empty track and its coloured fill. The bar is an OVERLAY on the
+## profile art rather than a band carved out above it, so both let the picture read through — the
+## track heavily (it is only a backdrop for the label), the fill lightly (it is the actual gauge and
+## has to stay legible against any art).
+const HP_BAR_TRACK_ALPHA: float = 0.45
+const HP_BAR_FILL_ALPHA: float = 0.8
+
+## Fraction of the square's height taken by the HP bar (top) and the name strip (bottom). They keep
+## the 25% each the old stacked layout gave them; the difference is that they now float over the art
+## instead of shortening it.
+const HP_BAND_RATIO: float = 0.25
+const NAME_BAND_RATIO: float = 0.25
+
 # Responsive-text bounds — the HP and name labels grow to fill their bar within this range.
 const MIN_FONT_SIZE: int = 6
 const MAX_FONT_SIZE: int = 48
@@ -25,6 +38,7 @@ var _hp_bar_bg: Panel = null
 var _hp_bar_fill: Panel = null
 var _hp_label: Label = null
 var _guild_panel: PanelContainer = null
+var _pic_holder: Control = null
 var _profile_pic: TextureRect = null
 var _name_strip: PanelContainer = null
 var _guild_name_label: Label = null
@@ -90,6 +104,22 @@ func _fit_label_to_box(label: Label, box: Control) -> void:
 			break
 	label.add_theme_font_size_override("font_size", best)
 
+## Anchors `bar` as a full-width horizontal band over the overlay layer, from `top` to `bottom` as
+## fractions of the square's height, so it tracks the square at any size.
+##
+## Every offset is zeroed EXPLICITLY: assigning Control.anchor_* keeps the control's existing offset
+## by default, and on a freshly constructed (zero-sized, not-yet-parented) control that leaves the
+## band collapsed to nothing rather than spanning its anchors.
+func _anchor_band(bar: Control, top: float, bottom: float) -> void:
+	bar.anchor_left = 0.0
+	bar.anchor_top = top
+	bar.anchor_right = 1.0
+	bar.anchor_bottom = bottom
+	bar.offset_left = 0.0
+	bar.offset_top = 0.0
+	bar.offset_right = 0.0
+	bar.offset_bottom = 0.0
+
 func _build_ui() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -102,28 +132,63 @@ func _build_ui() -> void:
 	_base_style.set_content_margin_all(2)
 	add_theme_stylebox_override("panel", _base_style)
 
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_theme_constant_override("separation", 0)
-	add_child(vbox)
+	# The square is TWO stacked full-rect layers, not three stacked rows. PanelContainer fits every
+	# child to its whole content rect, so both layers get the full square and draw in child order:
+	#   1. _guild_panel — the profile art (guild colour showing through as the fallback)
+	#   2. overlay      — the HP bar and name strip, floating on top of it
+	# The art therefore gets the WHOLE square instead of the middle 50% band the old
+	# HP / picture / name VBoxContainer left it, which is what made the picture read as squashed
+	# between the two bars.
+	_guild_panel = PanelContainer.new()
+	_guild_panel.clip_contents = true
+	_guild_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
+	guild_style.bg_color = Color.DARK_GRAY
+	guild_style.set_corner_radius_all(2)
+	_guild_panel.add_theme_stylebox_override("panel", guild_style)
+	add_child(_guild_panel)
 
-	# HP Bar Area — 25% of identity square height
+	# Plain Control between the panel and the picture: PanelContainer force-fits its child to its
+	# own rect, which would stretch the picture to the panel's aspect. The holder absorbs that fit
+	# so _layout_profile_pic() can place a centred SQUARE inside it.
+	_pic_holder = Control.new()
+	_pic_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pic_holder.resized.connect(_layout_profile_pic)
+	_guild_panel.add_child(_pic_holder)
+
+	# Profile picture — the card's authored focus crop as a square (ArtFocus.make_atlas at aspect
+	# 1.0), centred in the holder. STRETCH_SCALE is distortion-free because the atlas region is
+	# already square and so is the rect it is drawn into. Hidden until a texture is supplied.
+	_profile_pic = TextureRect.new()
+	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
+	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_profile_pic.visible = false
+	_pic_holder.add_child(_profile_pic)
+
+	# Overlay layer. Mouse-transparent throughout so the whole square stays hoverable/clickable for
+	# the direct-face attack preview — a STOP-filtered bar would swallow the root's hover signals
+	# over the band it covers.
+	var overlay: Control = Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
+
+	# HP Bar — anchored across the top HP_BAND_RATIO of the square, over the art.
 	_hp_bar_bg = Panel.new()
-	_hp_bar_bg.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_hp_bar_bg.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_hp_bar_bg.size_flags_stretch_ratio = 1.0  # 25% (1/4)
+	_anchor_band(_hp_bar_bg, 0.0, HP_BAND_RATIO)
+	_hp_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
-	bg_style.bg_color = HP_DEPLETED
+	bg_style.bg_color = Color(HP_DEPLETED, HP_BAR_TRACK_ALPHA)
 	bg_style.set_corner_radius_all(2)
 	_hp_bar_bg.add_theme_stylebox_override("panel", bg_style)
-	vbox.add_child(_hp_bar_bg)
+	overlay.add_child(_hp_bar_bg)
 
 	# HP bar fill (anchored left, width = hp%)
 	_hp_bar_fill = Panel.new()
 	_hp_bar_fill.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hp_bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_fill_style = StyleBoxFlat.new()
-	_fill_style.bg_color = HP_GREEN
+	_fill_style.bg_color = Color(HP_GREEN, HP_BAR_FILL_ALPHA)
 	_fill_style.set_corner_radius_all(2)
 	_hp_bar_fill.add_theme_stylebox_override("panel", _fill_style)
 	_hp_bar_bg.add_child(_hp_bar_fill)
@@ -141,45 +206,16 @@ func _build_ui() -> void:
 	_hp_label.label_settings = hp_settings
 	_hp_bar_bg.add_child(_hp_label)
 
-	# Profile Picture Area — 50% of identity square height, between the HP and name bars.
-	# Holds the landscape card art (cover-cropped to fill); the guild color shows through
-	# as the graceful fallback when no profile picture is set.
-	_guild_panel = PanelContainer.new()
-	_guild_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_guild_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_guild_panel.size_flags_stretch_ratio = 2.0  # 50% (2/4)
-	_guild_panel.clip_contents = true
-	var guild_style: StyleBoxFlat = StyleBoxFlat.new()
-	guild_style.bg_color = Color.DARK_GRAY
-	guild_style.set_corner_radius_all(2)
-	_guild_panel.add_theme_stylebox_override("panel", guild_style)
-	vbox.add_child(_guild_panel)
-
-	# Profile picture — fills the space between the HP bar and the name bar. The 756x512
-	# landscape art is cover-cropped so it fills the area at any square size without
-	# distortion. Hidden until a texture is supplied.
-	_profile_pic = TextureRect.new()
-	_profile_pic.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_profile_pic.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# The atlas region is pre-shaped to the profile area's aspect, so STRETCH_SCALE fills it without
-	# distortion. Rebuild the atlas whenever the area resizes so the aspect stays correct.
-	_profile_pic.stretch_mode = TextureRect.STRETCH_SCALE
-	_profile_pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_profile_pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_profile_pic.visible = false
-	_profile_pic.resized.connect(_rebuild_profile_atlas)
-	_guild_panel.add_child(_profile_pic)
-
-	# Name Bar Area — 25% of identity square height
+	# Name Bar — anchored across the bottom NAME_BAND_RATIO of the square, over the art. Its
+	# translucent black backing is what keeps the name legible against bright card art.
 	_name_strip = PanelContainer.new()
-	_name_strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_name_strip.size_flags_stretch_ratio = 1.0  # 25% (1/4)
+	_anchor_band(_name_strip, 1.0 - NAME_BAND_RATIO, 1.0)
+	_name_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var strip_style: StyleBoxFlat = StyleBoxFlat.new()
 	strip_style.bg_color = Color(0, 0, 0, 0.5)
 	strip_style.set_content_margin_all(2)
 	_name_strip.add_theme_stylebox_override("panel", strip_style)
-	vbox.add_child(_name_strip)
+	overlay.add_child(_name_strip)
 
 	_guild_name_label = Label.new()
 	_guild_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -248,8 +284,11 @@ func set_profile_texture(tex: Texture2D, focus: ArtFocus = null) -> void:
 	_profile_focus = focus
 	_rebuild_profile_atlas()
 
-## Rebuilds the profile atlas through the shared resolver, shaping the sampled region to the profile
-## area's current aspect (square or otherwise) so STRETCH_SCALE fills it without distortion.
+## Rebuilds the profile atlas through the shared resolver at aspect 1.0 — the card's authored focus
+## crop as a SQUARE, which is the same framing the Player Profile picture page and the card browser
+## show. It is deliberately not shaped to the holder's aspect: the picture is a square centred in the
+## square (see _layout_profile_pic), so a non-square sample would re-introduce the letterboxed strip
+## the stacked layout used to produce.
 func _rebuild_profile_atlas() -> void:
 	if _profile_pic == null:
 		return
@@ -257,10 +296,22 @@ func _rebuild_profile_atlas() -> void:
 		_profile_pic.texture = null
 		_profile_pic.visible = false
 		return
-	var s: Vector2 = _profile_pic.size
-	var aspect: float = (s.x / s.y) if (s.x > 0.0 and s.y > 0.0) else 1.0
-	_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, aspect)
+	_profile_pic.texture = ArtFocus.make_atlas(_profile_source, _profile_focus, 1.0)
 	_profile_pic.visible = true
+	_layout_profile_pic()
+
+## Centres the square profile picture inside the holder at the largest size that fits. The identity
+## square is laid out as a board-slot-sized square, so in practice this fills it edge to edge; the
+## min() keeps the art square (never stretched) if the square is ever given a non-square rect.
+func _layout_profile_pic() -> void:
+	if _profile_pic == null or _pic_holder == null:
+		return
+	var box: Vector2 = _pic_holder.size
+	var side: float = minf(box.x, box.y)
+	if side <= 0.0:
+		return
+	_profile_pic.size = Vector2(side, side)
+	_profile_pic.position = (box - Vector2(side, side)) * 0.5
 
 ## Overrides the bottom-bar label text (used to show the player's name in place of the
 ## faction). The text stays responsive — it re-fits to fill the bar.
@@ -288,14 +339,15 @@ func update_hp(current_hp: int, max_hp: int) -> void:
 		pct = clampf(float(current_hp) / float(max_hp), 0.0, 1.0)
 	_hp_bar_fill.anchor_right = pct
 
-	# Color thresholds
+	# Color thresholds. Kept at HP_BAR_FILL_ALPHA so the bar stays an overlay on the art rather than
+	# an opaque band across the top of the picture.
 	var pct100: float = pct * 100.0
 	if pct100 >= 60.0:
-		_fill_style.bg_color = HP_GREEN
+		_fill_style.bg_color = Color(HP_GREEN, HP_BAR_FILL_ALPHA)
 	elif pct100 >= 30.0:
-		_fill_style.bg_color = HP_YELLOW
+		_fill_style.bg_color = Color(HP_YELLOW, HP_BAR_FILL_ALPHA)
 	else:
-		_fill_style.bg_color = HP_RED
+		_fill_style.bg_color = Color(HP_RED, HP_BAR_FILL_ALPHA)
 
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

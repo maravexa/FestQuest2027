@@ -1245,6 +1245,11 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	var hp_boost: int = card_def.hp + (ability.health_modifier if ability != null else 0)
 	if hp_boost != 0:
 		stat_parts.append(StatDisplay.bbcode("hp", "%s HP" % _format_modifier(hp_boost)))
+	# REGENERATE gear heals its wearer every turn from the ability's keyword, which none of the
+	# static figures above read — so a regenerating amulet showed no HP indicator at all.
+	var regen: int = TCGUpkeepResolver.gear_regen_per_turn(card_def)
+	if regen != 0:
+		stat_parts.append(StatDisplay.bbcode("hp", "%s HP/turn" % _format_modifier(regen)))
 	if not stat_parts.is_empty():
 		lines += " ".join(stat_parts) + "\n"
 	# A potion's recurring payload lives on its ability, not the stat block above — surface it so a

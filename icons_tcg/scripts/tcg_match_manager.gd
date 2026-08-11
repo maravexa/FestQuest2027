@@ -93,6 +93,12 @@ var board_state: TCGBoardState = null
 ## AI controller for the opponent.
 var ai_controller: AIController = AIController.new()
 
+## Optional second AI that plays the PLAYER seat, turning the match into AI vs AI. Null in every
+## shipped path — the player seat is driven by the UI through the request_* API — and set only by
+## the headless balance simulator (tools/tcg_sim/). While it is null the play/combat phases take
+## exactly the branches they always have.
+var player_ai: AIController = null
+
 ## Season filter for this match — informational only. Season filtering happens
 ## at the READ boundary (the caller composes both decks from
 ## CardCollectionMgr.get_available_cards(seasons) before setup_match); the
@@ -439,7 +445,11 @@ func _execute_play_phase() -> void:
 	current_phase = Constants.TurnPhase.PLAY
 	phase_changed.emit(current_phase)
 
-	if is_player_turn and not remote_player_one:
+	if is_player_turn and player_ai != null:
+		# AI-vs-AI (headless simulator): the player seat has a controller, so run the same AI play
+		# phase the opponent seat runs, told to act for side `true`.
+		_run_ai_play_phase(true)
+	elif is_player_turn and not remote_player_one:
 		# Local player 1 (single-player or 1v1 host) drives this side via the UI request_* calls.
 		player_play_phase_started.emit(active_spawn_points)
 	elif is_player_turn or remote_opponent:
@@ -696,9 +706,13 @@ func request_end_play_phase() -> void:
 ## AI executes its play phase using decide_play_phase for personality-driven decisions. The decision
 ## itself is computed off the main thread (see _decide_ai_play); the resulting plan is then applied
 ## here on the main thread (board mutations must stay single-threaded).
-func _run_ai_play_phase() -> void:
-	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
-	var actions: Array = await _decide_ai_play(hand)
+##
+## `side` names the seat being played. It defaults to `false` — the opponent seat, the only seat a
+## shipped match ever runs the AI on — so every existing call is unchanged. `true` is used by the
+## headless AI-vs-AI simulator when player_ai is set.
+func _run_ai_play_phase(side: bool = false) -> void:
+	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
+	var actions: Array = await _decide_ai_play(hand, side)
 
 	for action: Dictionary in actions:
 		var action_type: String = action.get("type", "")
@@ -718,14 +732,14 @@ func _run_ai_play_phase() -> void:
 				# Resolve the slot live against the current board: spread minions out to
 				# dodge splash damage, but cluster FORMATION-style cards beside allies.
 				var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
-				var slot: int = board_state.get_spawn_slot(false, target_row, prefer_adjacent)
+				var slot: int = board_state.get_spawn_slot(side, target_row, prefer_adjacent)
 				if slot < 0:
 					continue
-				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(side)
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				if not _do_spawn(card, ai_hand, idx, target_row, slot, false):
+				if not _do_spawn(card, ai_hand, idx, target_row, slot, side):
 					# Historical quirk preserved exactly: the AI arm has always emitted
 					# creature_spawned even when placement failed. Fix in its own commit.
 					creature_spawned.emit(card, target_row, slot)
@@ -736,7 +750,7 @@ func _run_ai_play_phase() -> void:
 				# UNTARGETABLE: mirror request_equip_gear — no gear onto an untargetable creature.
 				if target_creature.is_untargetable():
 					continue
-				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(side)
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
@@ -745,7 +759,7 @@ func _run_ai_play_phase() -> void:
 			"special":
 				if active_specials_played >= 1:
 					continue
-				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(false)
+				var ai_hand: Array[TCGCardInstance] = board_state.get_hand(side)
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
@@ -754,7 +768,7 @@ func _run_ai_play_phase() -> void:
 				# at an untargetable creature (AoE / face specials carry a null target).
 				if special_target != null and special_target.is_untargetable():
 					continue
-				_resolve_special_play(card, special_target, false, false, ai_hand, idx)
+				_resolve_special_play(card, special_target, side, false, ai_hand, idx)
 
 	_execute_combat_phase()
 
@@ -765,14 +779,15 @@ func _run_ai_play_phase() -> void:
 ## so the board the worker reads is never mutated concurrently. The AIController scorers are pure
 ## (they read board/card data and return an action plan — no scene-tree access), which is what makes
 ## the off-thread call safe.
-func _decide_ai_play(hand: Array[TCGCardInstance]) -> Array:
+func _decide_ai_play(hand: Array[TCGCardInstance], side: bool = false) -> Array:
+	var controller: AIController = _controller_for_side(side)
 	if not JobSystem.is_minigame_active():
-		return ai_controller.decide_play_phase(hand, active_spawn_points, active_specials_played, board_state)
+		return controller.decide_play_phase(hand, active_spawn_points, active_specials_played, board_state)
 	# Snapshot the per-turn resources by value; hand/board are read-only for the duration of the await.
 	var sp: int = active_spawn_points
 	var specials: int = active_specials_played
 	var bs: TCGBoardState = board_state
-	var ai: AIController = ai_controller
+	var ai: AIController = controller
 	var compute: Callable = func() -> Array[Dictionary]: return ai.decide_play_phase(hand, sp, specials, bs)
 	var on_done: Callable = func(result: Variant) -> void: _ai_play_planned.emit(result)
 	JobSystem.submit_minigame(compute, on_done)
@@ -793,7 +808,10 @@ func _execute_combat_phase() -> void:
 	# 2. Get attackers in slot order: front row L→R, then back row L→R
 	var attackers: Array[TCGCardInstance] = _get_ordered_attackers(is_player_turn)
 
-	if is_player_turn and not remote_player_one:
+	if is_player_turn and player_ai != null:
+		# AI-vs-AI (headless simulator) — same combat loop, acting for side `true`.
+		_run_ai_combat(attackers, true)
+	elif is_player_turn and not remote_player_one:
 		# Local player 1 drives combat interactively via request_* calls.
 		_run_player_combat(attackers)
 	elif is_player_turn or remote_opponent:
@@ -803,6 +821,15 @@ func _execute_combat_phase() -> void:
 		awaiting_remote_combat = true
 	else:
 		_run_ai_combat(attackers)
+
+## The AI controller that plays `side`. The opponent seat is always `ai_controller`; the player seat
+## only has one in an AI-vs-AI match, and falls back to `ai_controller` rather than returning null so
+## no caller has to null-check (a shipped match never asks for side `true` in the first place).
+func _controller_for_side(side: bool) -> AIController:
+	if side and player_ai != null:
+		return player_ai
+	return ai_controller
+
 
 ## Returns attackers in slot order: front row left→right, then back row left→right.
 func _get_ordered_attackers(is_player: bool) -> Array[TCGCardInstance]:
@@ -1217,7 +1244,11 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 ## why an AI Scraphopper (spawned in DEFENSE stance like every creature) stayed underground for
 ## whole matches. It now surfaces when AIBurrowPlanner says the risk is worth it, and dives back
 ## under with its spare combat sub-turns.
-func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
+## Runs the AI's combat phase for `side`. Defaults to `false` — the opponent seat, the only seat a
+## shipped match runs the AI on — so every existing call is unchanged. The headless AI-vs-AI
+## simulator passes `true` to drive the player seat with the same loop.
+func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> void:
+	var controller: AIController = _controller_for_side(side)
 	for attacker: TCGCardInstance in attackers:
 		# Per-activation burrow bookkeeping: `surfaced` stops the creature from surfacing twice in
 		# one phase. Without it a creature that dives back under would answer true to
@@ -1226,7 +1257,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 		while attacker.can_act_in_combat():
 			# Only a stance-gated BURROW is holding this creature back (can_surface_to_attack()).
 			if not attacker.can_attack():
-				if surfaced or not ai_controller.should_surface_from_burrow(attacker):
+				if surfaced or not controller.should_surface_from_burrow(attacker):
 					break  # Stays underground this phase — untargetable, but contributes nothing.
 				attacker.switch_stance(Constants.Stance.ATTACK)
 				creature_stance_changed.emit(attacker, attacker.stance)
@@ -1247,7 +1278,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 					and attacker.has_acted_this_combat() \
 					and attacker.combat_turns_remaining > 0 \
 					and AIBurrowPlanner.can_release_burrow(attacker) \
-					and ai_controller.should_reburrow(attacker):
+					and controller.should_reburrow(attacker):
 				attacker.switch_stance(Constants.Stance.DEFENSE)
 				creature_stance_changed.emit(attacker, attacker.stance)
 				break
@@ -1255,13 +1286,17 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 			# GRAVE_ROB: "attack the graveyard" — spend this combat action to raise a random minion
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
 			# Self-limits as the graveyards empty.
-			if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, false):
+			if attacker.has_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, side):
 				attacker.commit_combat_turns()
 				if ai_action_delay > 0.0 and is_inside_tree():
 					await get_tree().create_timer(ai_action_delay).timeout
-				# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-				var ai_source_is_player: bool = GraveyardResolver.graveyard_has_conjurable_minion(board_state, true)
-				_resolve_conjure_minion(attacker, false, ai_source_is_player)
+				# Prefer the opponent's graveyard, fall back to its own. Written as an explicit
+				# side pick rather than reusing the presence bool as an index — those only
+				# coincide when `side` is false.
+				var conjure_pref: bool = not side
+				var ai_source_is_player: bool = conjure_pref \
+					if GraveyardResolver.graveyard_has_conjurable_minion(board_state, conjure_pref) else side
+				_resolve_conjure_minion(attacker, side, ai_source_is_player)
 				attacker.combat_turns_remaining -= 1
 				_cleanup_dead_creatures()
 				if _check_hp_death():
@@ -1287,7 +1322,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 						return
 					continue
 
-			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
+			var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, side)
 			if targets.is_empty():
 				attacker.commit_combat_turns()
 
@@ -1310,11 +1345,14 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				# graveyard, fall back to its own. Self-limits as graveyards empty / its hand fills.
 				if attacker.has_keyword(&"RECYCLE") or attacker.has_keyword(&"REUSE"):
 					var ai_inc_special: bool = attacker.has_keyword(&"REUSE")
-					if GraveyardResolver.can_receive_recycled_card(board_state, false) \
+					if GraveyardResolver.can_receive_recycled_card(board_state, side) \
 							and GraveyardResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
-						# AI is the opponent (is_player = false); the player's graveyard is source_is_player = true.
-						var recycle_src_is_player: bool = GraveyardResolver.graveyard_has_recyclable_card(board_state, true, ai_inc_special)
-						_resolve_recycle_gear(attacker, false, recycle_src_is_player, ai_inc_special)
+						# Prefer the opponent's graveyard, fall back to its own — same explicit
+						# side pick as the GRAVE_ROB branch above.
+						var recycle_pref: bool = not side
+						var recycle_src_is_player: bool = recycle_pref \
+							if GraveyardResolver.graveyard_has_recyclable_card(board_state, recycle_pref, ai_inc_special) else side
+						_resolve_recycle_gear(attacker, side, recycle_src_is_player, ai_inc_special)
 						attacker.combat_turns_remaining -= 1
 						_cleanup_dead_creatures()
 						if _check_hp_death():
@@ -1323,7 +1361,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 							await get_tree().create_timer(0.3).timeout
 						continue
 
-				_resolve_direct_player_damage(attacker, true)
+				_resolve_direct_player_damage(attacker, not side)
 				attacker.combat_turns_remaining -= 1
 				if _check_hp_death():
 					return
@@ -1335,7 +1373,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 				await get_tree().create_timer(ai_action_delay).timeout
 
 			# AI decides stance + target via personality-driven logic
-			var decision: Dictionary = ai_controller.decide_combat_action(attacker, targets)
+			var decision: Dictionary = controller.decide_combat_action(attacker, targets)
 			var chosen_stance: Constants.Stance = decision.get("stance", Constants.Stance.ATTACK)
 			var target: TCGCardInstance = decision.get("target", targets[0])
 			if target == null:
@@ -1357,9 +1395,9 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 
 			# LAUNCHER: AI checks whether to fire a launch attack instead of a normal attack
 			if attacker.has_keyword(&"LAUNCHER"):
-				var friendly_board: Array[TCGCardInstance] = board_state.get_all_creatures(false)
+				var friendly_board: Array[TCGCardInstance] = board_state.get_all_creatures(side)
 				var candidates: Dictionary = _get_launch_candidates(attacker, friendly_board)
-				var enemy_board: Array[TCGCardInstance] = board_state.get_all_creatures(true)
+				var enemy_board: Array[TCGCardInstance] = board_state.get_all_creatures(not side)
 				if _ai_should_launch(attacker, candidates, enemy_board):
 					var sacrifice: TCGCardInstance = _ai_select_launch_target(candidates)
 					if sacrifice != null:
@@ -1383,7 +1421,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance]) -> void:
 func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 	var best: TCGCardInstance = null
 	var most_missing: int = 0
-	for ally: TCGCardInstance in board_state.get_all_creatures(false):
+	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
 		if ally == attacker or not ally.is_alive():
 			continue
 		if ally.is_untargetable():
@@ -1725,6 +1763,27 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
 		if poison_count > poison_before:
 			_emit_element_stack(target, Constants.ElementType.POISON, poison_count)
+
+	# DISPEL: the single-target Mass Dispel (Enchanter Luke's "Dispel" attack ability). Strips the
+	# target's temporary stat buffs and dodge buff — the same clear_all_buffs() the Mass Dispel special
+	# runs over every enemy — while aura/keyword bonuses and equipped gear survive untouched.
+	#
+	# Read off the ACTIVE-stance ability (_active_ability, resolved at Step 10), not has_keyword():
+	# DISPEL rides an ATTACK ability, so it must fire only when the creature is actually attacking with
+	# it, never from DEFENSE stance. That mirrors the CLEANSE check earlier in this function. Sits here,
+	# past the dodge early-return and alongside the other on-hit riders, so a dodged swing dispels
+	# nothing while a fully shielded hit still does — landing the attack is what counts, not getting
+	# damage through.
+	if _active_ability != null and _active_ability.keyword == &"DISPEL":
+		# All three things clear_all_buffs() removes — stat buffs live in `buffs`, the dodge and
+		# damage-resist buffs are their own flags — so a target carrying only a dodge buff still
+		# reports something to strip and still gets a log line.
+		var had_buffs: bool = not target.buffs.is_empty() \
+			or target.dodge_buff_active or target.damage_resist_buff_active
+		if had_buffs:
+			target.clear_all_buffs()
+			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s strips %s's temporary buffs!" % [
+				attacker.definition.card_name, target.definition.card_name]})
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
@@ -2346,8 +2405,13 @@ func _execute_end_phase() -> void:
 # Death and cleanup
 # ---------------------------------------------------------------------------
 
+## The single chokepoint for a creature dying. Statuses are wiped ON THE WAY IN to the graveyard, so
+## a corpse never carries the stun, freeze, element stacks, buffs or broken shields it died holding —
+## which is what a resurrection would otherwise hand straight back to the raised creature. See
+## TCGCardInstance.clear_combat_status.
 func _handle_creature_death(card: TCGCardInstance) -> void:
 	_record_creature_slain(card)
+	card.clear_combat_status()
 	board_state.move_to_graveyard(card)
 	creature_killed.emit(card)
 

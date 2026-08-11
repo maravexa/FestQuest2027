@@ -29,6 +29,13 @@ var _sort_field: String = "guild"   # name, guild, rarity, hp, dmg, shd, spd
 var _sort_ascending: bool = true
 var _card_size: Vector2 = Vector2(240, 340)
 var _owned_only: bool = false       # when true, show only cards the player owns (deck builder)
+# When true the grid ignores the per-profile season unlock (StatsMgr.is_season_unlocked) and shows
+# locked-season cards — and their guild filter buttons — anyway. OFF for every player-facing grid: an
+# unreached season is meant to be invisible, filter bar included, not merely unbuyable. The
+# DevTools-gated Deck Editor and Card Editor turn it on, since they author the shipped content across
+# every season. An explicit card source (set_card_source) bypasses the gate on its own — the caller
+# already chose exactly which cards to show.
+var _show_locked_seasons: bool = false
 # Optional caller-supplied gate (the shop hides cards not yet unlocked for purchase). When valid, a
 # card is shown only if this predicate returns true for its CardDefinition. Invalid by default.
 var _visibility_predicate: Callable = Callable()
@@ -277,6 +284,39 @@ func get_filter_bar_container() -> Control:
 ## refreshes the highlight/grid. Safe to call before or after the pool is ready.
 func set_season_filter(season: int) -> void:
 	_set_season_filter(season)
+
+## Reveals (true) or hides (false) seasons the profile has not unlocked yet — their cards AND their
+## guild filter buttons. Player-facing grids leave this off so an unreached season is invisible; the
+## DevTools-gated Deck Editor / Card Editor turn it on to author content across every season. Safe to
+## call before the filter bar exists (the visibility pass is re-run when it is built).
+func set_show_locked_seasons(show_locked: bool) -> void:
+	if _show_locked_seasons == show_locked:
+		return
+	_show_locked_seasons = show_locked
+	_refresh_season_filter_visibility()
+	_refresh_card_grid()
+
+## Whether cards and filter buttons for `season` belong in this grid at all — the profile's season
+## unlock (StatsMgr), unless this browser was told to show locked seasons.
+func _season_visible(season: int) -> bool:
+	if _show_locked_seasons:
+		return true
+	return StatsMgr.is_season_unlocked(season)
+
+## Shows/hides each per-season guild filter section to match the current season unlocks. The rows are
+## always BUILT — hiding the section (the grid's parent VBox, which also carries the "S26:" toggle) is
+## what keeps a locked season out of the bar, so the highlight helpers keep walking real grids and a
+## mid-session unlock needs nothing but another call to this. S25 is never hidden.
+func _refresh_season_filter_visibility() -> void:
+	_set_guild_section_visible(_guild_row_s26, Constants.Season.S26)
+	_set_guild_section_visible(_guild_row_s27, Constants.Season.S27)
+
+func _set_guild_section_visible(row: GridContainer, season: int) -> void:
+	if row == null:
+		return
+	var section: Control = row.get_parent() as Control
+	if section != null:
+		section.visible = _season_visible(season)
 
 # ---------------------------------------------------------------------------
 # Pool initialization — deferred across frames to keep UI responsive
@@ -554,6 +594,10 @@ func _setup_filter_bar() -> void:
 	_highlight_guild_row(_guild_row_s26, -1)
 	_highlight_guild_row(_guild_row_s27, -1)
 	_highlight_active_sort()
+
+	# Drop the season sections the profile hasn't unlocked out of the bar (S26 until the Tournament
+	# bounty tier, S27 until the `opensesame` cheat) so no filter advertises hidden content.
+	_refresh_season_filter_visibility()
 
 # ---------------------------------------------------------------------------
 # Filter button helpers
@@ -944,6 +988,11 @@ func _refresh_card_grid() -> void:
 	grid_refreshed.emit(visible_cards.size())
 
 func _passes_filter(card_def: CardDefinition) -> bool:
+	# Season progression gate — the profile's unlocked seasons (see set_show_locked_seasons). Skipped
+	# for an explicit card source: a deck grid / graveyard / conjure pool shows the cards actually in
+	# play, and a card already on the board is never hidden by a menu unlock.
+	if not _card_source_overridden and not _season_visible(card_def.season):
+		return false
 	# Caller-supplied gate (the shop hides cards not yet unlocked for purchase).
 	if _visibility_predicate.is_valid() and not _visibility_predicate.call(card_def):
 		return false

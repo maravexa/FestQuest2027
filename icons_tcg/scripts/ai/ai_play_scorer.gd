@@ -7,13 +7,19 @@ extends RefCounted
 ## Scores all play-phase actions and returns them sorted by priority.
 ## Each entry: {type: String, card: TCGCardInstance, card_index: int,
 ##              target: TCGCardInstance, row: Constants.BoardRow, slot: int, score: float}
+##
+## `side` is the seat being scored for: `false` (the default) is the opponent seat, the only seat
+## a single-player match runs the AI on. `true` scores for the player seat, which is what an
+## AI-vs-AI match needs (tools/tcg_sim/). Everything downstream reads the side off the card being
+## scored, so nothing here has to be told twice.
 static func score_play_actions(
 	board_state: TCGBoardState,
 	hand: Array[TCGCardInstance],
 	spawn_points: int,
 	specials_played: int,
 	mode: Constants.AIPersonalityMode,
-	tier: int
+	tier: int,
+	_side: bool = false
 ) -> Array[Dictionary]:
 	var actions: Array[Dictionary] = []
 
@@ -66,7 +72,7 @@ static func _score_spawn(
 
 	# Spaced placement to dodge splash damage; FORMATION-style cards cluster instead.
 	var prefer_adjacent: bool = AuraCalculator.wants_adjacent_placement(card)
-	var slot: int = board_state.get_spawn_slot(false, target_row, prefer_adjacent)
+	var slot: int = board_state.get_spawn_slot(card.controller_is_player, target_row, prefer_adjacent)
 	if slot < 0:
 		return {}
 
@@ -113,7 +119,7 @@ static func _score_gear(
 		return _score_offensive_potion(gear_card, hand_index, board_state, mode)
 
 	var results: Array[Dictionary] = []
-	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(false)
+	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(gear_card.controller_is_player)
 
 	for creature: TCGCardInstance in creatures:
 		# Per-category allowance (permanent gear vs potion) — mirrors equip_gear's own gate, so
@@ -153,8 +159,8 @@ static func _is_offensive_poison_potion(gear_card: TCGCardInstance) -> bool:
 		return false
 	return PotionEffect.is_offensive_poison(gear_card.definition)
 
-## Scores attaching an offensive poison potion to ENEMY creatures. The AI's enemies are the
-## player's creatures (side `true`). ROTBORN (heals from poison), UNDEAD (poison-immune), and
+## Scores attaching an offensive poison potion to ENEMY creatures — the creatures on the seat
+## opposite the potion's own controller. ROTBORN (heals from poison), UNDEAD (poison-immune), and
 ## ANTIDOTE (blocks poison stacks) targets are skipped — the potion would be wasted on them.
 static func _score_offensive_potion(
 	gear_card: TCGCardInstance,
@@ -166,7 +172,7 @@ static func _score_offensive_potion(
 	var ga: CardAbility = gear_card.definition.get_gear_ability()
 	var stacks: int = ga.damage_modifier if ga != null else 1
 
-	for enemy: TCGCardInstance in board_state.get_all_creatures(true):
+	for enemy: TCGCardInstance in board_state.get_all_creatures(not gear_card.controller_is_player):
 		if not enemy.can_equip_gear(gear_card):
 			continue
 		if enemy.creature_state == Constants.CreatureState.PORTAL:
@@ -208,6 +214,9 @@ static func _score_special(
 	mode: Constants.AIPersonalityMode
 ) -> Dictionary:
 	var score: float = 5.0
+	# The seat casting this special, and the seat it is being cast against.
+	var own_side: bool = card.controller_is_player
+	var enemy_side: bool = not own_side
 
 	# Personality adjustment — Control and Countersteal value specials highly;
 	# the swarm bonus lets Countersteal hold steal specials until the opponent
@@ -215,12 +224,12 @@ static func _score_special(
 	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(mode)
 	score += profile.special_flat_adjust
 	if profile.special_swarm_threshold > 0:
-		var enemy_count: int = board_state.get_creature_count(true)
+		var enemy_count: int = board_state.get_creature_count(enemy_side)
 		if enemy_count >= profile.special_swarm_threshold:
 			score += profile.special_swarm_bonus
 
 	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard
-	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, false):
+	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, own_side):
 		score -= 10.0
 
 	# Determine best target for targeted specials
@@ -230,13 +239,12 @@ static func _score_special(
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
 		if SpecialResolver.targets_both_sides(target_type):
-			# Either side is valid — the AI's enemies are the player's creatures (side true)
-			candidates = board_state.get_all_creatures(true)
-			candidates.append_array(board_state.get_all_creatures(false))
+			# Either side is valid — enemies first so they win the default pick below.
+			candidates = board_state.get_all_creatures(enemy_side)
+			candidates.append_array(board_state.get_all_creatures(own_side))
 		else:
-			# AI is not player, so enemy side = player side (true)
-			var is_enemy: bool = SpecialResolver.targets_enemy_side(target_type)
-			candidates = board_state.get_all_creatures(is_enemy)
+			candidates = board_state.get_all_creatures(
+				enemy_side if SpecialResolver.targets_enemy_side(target_type) else own_side)
 		# UNTARGETABLE (e.g. Burrow): a single-target special can't be aimed at it, so drop
 		# untargetable creatures from the candidate pool before scoring/picking.
 		var targetable: Array[TCGCardInstance] = []
@@ -248,10 +256,10 @@ static func _score_special(
 			score -= 10.0  # No valid targets, don't play
 		else:
 			best_target = candidates[0]  # Default to first target
-			# Both-sides specials (e.g. Recall): bounce the player's highest-threat creature
+			# Both-sides specials (e.g. Recall): bounce the enemy's highest-threat creature
 			if SpecialResolver.targets_both_sides(target_type):
 				var best_threat: float = -1.0
-				for candidate: TCGCardInstance in board_state.get_all_creatures(true):
+				for candidate: TCGCardInstance in board_state.get_all_creatures(enemy_side):
 					if candidate.is_untargetable():
 						continue
 					var threat: float = AIEvaluator.calculate_threat_score(candidate)
@@ -263,7 +271,7 @@ static func _score_special(
 				var best_splash_value: int = 0
 				for candidate: TCGCardInstance in candidates:
 					var preview: Array[Dictionary] = SpecialResolver.get_splash_preview(
-						candidate, card.definition, board_state, false
+						candidate, card.definition, board_state, own_side
 					)
 					var splash_value: int = 0
 					for entry: Dictionary in preview:
@@ -274,7 +282,7 @@ static func _score_special(
 				# Bonus score for splash hitting multiple targets
 				if best_splash_value > 0:
 					var preview: Array[Dictionary] = SpecialResolver.get_splash_preview(
-						best_target, card.definition, board_state, false
+						best_target, card.definition, board_state, own_side
 					)
 					score += preview.size() * 1.5  # Bonus per target hit
 

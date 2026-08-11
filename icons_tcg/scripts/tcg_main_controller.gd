@@ -34,8 +34,10 @@ const MULTIPLAYER_BATTLE_VIEW_PATH: String = "res://icons_tcg/scenes/multiplayer
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
 
-## Season filter extracted from context.
-var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+## Season filter extracted from context. Defaults to Season 25 alone — what a fresh profile has —
+## and is narrowed to the profile's unlocked seasons by _build_season_filter() whatever a host asks
+## for, so a launch context can widen this only as far as the player has actually earned.
+var season_filter: Array = [Constants.Season.S25]
 
 ## Stored config for Play Again.
 var _last_match_config: Dictionary = {}
@@ -214,9 +216,11 @@ func setup(ctx: Dictionary) -> void:
 	if ctx.has("season_filter"):
 		season_filter = ctx["season_filter"]
 
-## Builds the season filter, appending MOD if any mods are loaded.
+## Builds the season filter: the launch context's seasons narrowed to those the profile has
+## unlocked, then MOD appended if any mods are loaded. Content packs carry their own load gating,
+## so MOD is never subject to the season unlock track.
 func _build_season_filter() -> Array:
-	var seasons: Array = season_filter.duplicate()
+	var seasons: Array = _stats().filter_unlocked_seasons(season_filter)
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader and mod_loader.get_loaded_mods().size() > 0:
 		if not seasons.has(Constants.Season.MOD):

@@ -86,7 +86,7 @@ static func should_surface(
 
 	var score: float = AIPersonalityProfile.for_mode(mode).surface_bias
 
-	var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
+	var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, attacker.controller_is_player)
 	var damage: int = surfaced_attack(attacker)
 	var swings: int = maxi(1, surfaced_speed(attacker))
 
@@ -106,7 +106,7 @@ static func should_surface(
 	# the player's turn. A single-swing burrower has no spare sub-turn: coming up means eating the
 	# whole enemy board's attention, which is what the risk term prices in.
 	if swings <= 1:
-		var incoming: int = biggest_enemy_hit(board_state)
+		var incoming: int = biggest_enemy_hit(board_state, attacker.controller_is_player)
 		if incoming > 0:
 			if incoming >= surfaced_toughness(attacker):
 				score += LETHAL_RISK_PENALTY
@@ -142,7 +142,7 @@ static func should_reburrow(
 		return false
 	# Undefended player: keep swinging at the face. Whatever the player spawns in reply lands
 	# asleep, so there is little to hide from next turn anyway.
-	var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, false)
+	var targets: Array[TCGCardInstance] = board_state.get_valid_targets(attacker, attacker.controller_is_player)
 	if targets.is_empty():
 		return false
 	# The creature is already in ATTACK stance here, so effective attack needs no adjustment.
@@ -165,22 +165,25 @@ static func is_expendable(
 	board_state: TCGBoardState,
 	mode: Constants.AIPersonalityMode
 ) -> bool:
-	var blocked_value: float = best_blocked_hand_value(board_state, mode)
+	var blocked_value: float = best_blocked_hand_value(board_state, mode, creature.controller_is_player)
 	if blocked_value <= 0.0:
 		return false  # Nothing stranded in hand — no reason to throw anything away.
 	var own_value: float = AIEvaluator.evaluate_card_value(creature, board_state, mode)
 	return own_value < blocked_value * EXPENDABLE_MARGIN
 
-## Value of the best creature stranded in the AI's hand because its row is full (0.0 when
+## Value of the best creature stranded in `side`'s hand because its row is full (0.0 when
 ## nothing is blocked). Minions need a front-row slot, Icons a back-row slot, matching the
 ## row choice in AIPlayScorer._score_spawn. Spawn points are deliberately ignored: points
 ## refresh every turn, board space does not, so space is the constraint worth trading for.
+## `side` is the seat the AI is playing (false = the opponent seat, the only seat a
+## single-player match ever runs the AI on).
 static func best_blocked_hand_value(
 	board_state: TCGBoardState,
-	mode: Constants.AIPersonalityMode
+	mode: Constants.AIPersonalityMode,
+	side: bool = false
 ) -> float:
 	var best: float = 0.0
-	for card: TCGCardInstance in board_state.get_hand(false):
+	for card: TCGCardInstance in board_state.get_hand(side):
 		var row: Constants.BoardRow = Constants.BoardRow.FRONT
 		match card.definition.card_class:
 			Constants.CardClass.ICON:
@@ -189,7 +192,7 @@ static func best_blocked_hand_value(
 				row = Constants.BoardRow.FRONT
 			_:
 				continue  # Gear and specials don't need a board slot.
-		if board_state.get_spawn_slot(false, row, false) >= 0:
+		if board_state.get_spawn_slot(side, row, false) >= 0:
 			continue  # There is still room for this one — it isn't blocked.
 		best = maxf(best, AIEvaluator.evaluate_card_value(card, board_state, mode))
 	return best
@@ -238,12 +241,13 @@ static func surfaced_toughness(creature: TCGCardInstance) -> int:
 			total -= ability.shield_modifier
 	return maxi(total, 1)
 
-## Biggest single hit the player's board could land on the AI next turn — the yardstick for
+## Biggest single hit the opposing board could land on `side` next turn — the yardstick for
 ## how dangerous it is to leave the burrow. Uses each enemy's ATTACK-stance potential, since
-## the player is free to flip stance before swinging.
-static func biggest_enemy_hit(board_state: TCGBoardState) -> int:
+## the opponent is free to flip stance before swinging. `side` is the seat the AI is playing
+## (false = the opponent seat), so the enemies are the other seat's creatures.
+static func biggest_enemy_hit(board_state: TCGBoardState, side: bool = false) -> int:
 	var worst: int = 0
-	for enemy: TCGCardInstance in board_state.get_all_creatures(true):
+	for enemy: TCGCardInstance in board_state.get_all_creatures(not side):
 		if not enemy.is_alive():
 			continue
 		worst = maxi(worst, surfaced_attack(enemy))

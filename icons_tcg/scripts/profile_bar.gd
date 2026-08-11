@@ -17,10 +17,16 @@ extends Control
 func _profile() -> Node:
 	return get_node("/root/ProfileMgr")
 
-## First-run faction choices map each S25 guild to its COMMON default deck. The guild
-## list is derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is
-## resolved by convention, so there is no hand-maintained name/path table to drift.
-const COMMON_DECK_DIR: String = "res://shared/data/decks/common/"
+## First-run faction choices map each S25 guild to its starter deck. The guild list is
+## derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is resolved by
+## convention, so there is no hand-maintained name/path table to drift.
+##
+## This reads `s25_starter_decks/` — the same folder GuildSelectController uses — rather
+## than `common/`. `common/` used to hold a byte-identical twin of it (one faction-named
+## deck each), but it is now the Campaign's Common-tier bounty pool: three archetype decks
+## per guild, named `<guild>_<archetype>.tres`, with no faction-named file to resolve by
+## convention. The starter folder is the deck a new profile should be granted anyway.
+const STARTER_DECK_DIR: String = "res://shared/data/decks/s25_starter_decks/"
 
 ## The deck builder scene the Shop button opens. It hosts three of the four EditorNavBar views as
 ## in-scene tabs — Shop, Deck Builder, and Deck Editor — so switching between them never reloads
@@ -835,7 +841,7 @@ func _show_first_run() -> void:
 	MenuStyle.style_menu_button(confirm, 30, 360, 64)
 	confirm.disabled = true
 
-	# One colored button per S25 guild; picking one seeds that guild's COMMON deck.
+	# One colored button per S25 guild; picking one seeds that guild's starter deck.
 	var starter_guilds: Array[int] = _s25_guilds()
 	var selected: Array[int] = [-1]
 	var deck_buttons: Array[Button] = []
@@ -863,7 +869,7 @@ func _show_first_run() -> void:
 		if selected[0] < 0:
 			status.text = "Pick a faction."
 			return
-		_profile().create_profile(uname, _common_deck_path(starter_guilds[selected[0]]))
+		_profile().create_profile(uname, _starter_deck_path(starter_guilds[selected[0]]))
 		_close_first_run()
 	)
 
@@ -879,11 +885,11 @@ func _s25_guilds() -> Array[int]:
 			guilds.append(guild)
 	return guilds
 
-## Resolves a guild enum to its COMMON deck path by naming convention
-## (e.g. IMPERIAL_LEGION → common/imperial_legion.tres).
-func _common_deck_path(guild: int) -> String:
+## Resolves a guild enum to its starter deck path by naming convention
+## (e.g. IMPERIAL_LEGION → s25_starter_decks/imperial_legion.tres).
+func _starter_deck_path(guild: int) -> String:
 	var key: String = Constants.GuildFaction.keys()[guild].to_lower()
-	return "%s%s.tres" % [COMMON_DECK_DIR, key]
+	return "%s%s.tres" % [STARTER_DECK_DIR, key]
 
 ## Builds a toggle button for one guild — faction name only, painted in the guild's
 ## own palette. The selected (pressed) state shows the bright faction fill color.

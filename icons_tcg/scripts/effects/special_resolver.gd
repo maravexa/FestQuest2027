@@ -1280,14 +1280,59 @@ static func _targetable_only(creatures: Array[TCGCardInstance]) -> Array[TCGCard
 	return out
 
 
-## Recall: return a creature to its owner's hand and wipe all transient combat state.
-## Gear remains equipped on the creature instance in hand (no stat reversal needed;
-## gear bonuses are already baked into the creature's stats from equip time).
+## Recall: unequip everything the creature carried, return it to its owner's hand, and wipe all
+## transient combat state.
+##
+## The four permanent gear slots are STRIPPED rather than travelling with the creature. Each piece
+## goes back to its own owner's hand as a separate card, so the creature and its kit have to be
+## replayed and re-equipped individually — a recalled creature must not arrive in hand pre-loaded
+## with a full gear set that costs nothing to redeploy. Stripping also reverses the gear's baked-in
+## stat bonuses, so the card in hand carries its printed stats rather than a geared-up copy.
+##
+## An equipped potion is a partly-spent consumable, not a returnable card, so it expires to the
+## graveyard exactly as a timed-out potion does. Returning it to hand would let Recall refund a
+## potion the holder had already drawn ticks from.
+##
+## Because one Recall can now hand back up to five cards (the creature plus four gear), gear that
+## does not fit under Constants.MAX_HAND_SIZE is graveyarded instead of overflowing the hand — with
+## the creature's own slot reserved first, since the creature returning is the special's primary
+## effect and must never be squeezed out by its own kit.
+##
+## `results` carries the recalled creature plus the names of the gear that returned to hand and the
+## gear that was discarded, so the combat log can report the unequip (see
+## CardBattleController._log_recall_result).
 static func _recall_creature(
 	target: TCGCardInstance,
 	board_state: TCGBoardState,
 	results: Dictionary
 ) -> void:
+	results["recall_target"] = target
+	# Strip BEFORE the state wipe below: strip_gear() reverses each piece's stat bonuses, so the
+	# creature must still be holding them when it runs.
+	var returned_gear: Array[String] = []
+	var discarded_gear: Array[String] = []
+	for slot: Variant in [target.equipped_weapon, target.equipped_shield_gear,
+			target.equipped_armor, target.equipped_amulet]:
+		var gear_card: TCGCardInstance = slot as TCGCardInstance
+		if gear_card == null or not target.strip_gear(gear_card):
+			continue
+		# The gear returns to whoever OWNS it, which is not always the recalled creature's side —
+		# a piece taken by PICKPOCKET/Steal had its ownership flipped to the thief at steal time.
+		# Only that side's hand has to keep a slot free for the creature.
+		var gear_hand: Array[TCGCardInstance] = board_state.get_hand(gear_card.owner_is_player)
+		var reserved: int = 1 if gear_card.owner_is_player == target.owner_is_player else 0
+		if gear_hand.size() < Constants.MAX_HAND_SIZE - reserved:
+			gear_hand.append(gear_card)
+			returned_gear.append(gear_card.definition.card_name)
+		else:
+			board_state.move_to_graveyard(gear_card)
+			discarded_gear.append(gear_card.definition.card_name)
+	results["recalled_gear_names"] = returned_gear
+	results["discarded_gear_names"] = discarded_gear
+	var spent_potion: TCGCardInstance = target.expire_consumable()
+	if spent_potion != null:
+		board_state.move_to_graveyard(spent_potion)
+
 	target.element_stacks.clear()
 	target.clear_all_buffs()
 	target.clear_stun()
@@ -1356,13 +1401,15 @@ static func resurrect_from_graveyard(
 
 	graveyard.erase(best)
 
-	# Reset to a fresh Sleeping state
+	# Reset to a fresh Sleeping state. clear_combat_status() covers element stacks, buffs, stun,
+	# freeze and lost turns, and stands the creature up in DEFENSE stance with full shields — a
+	# raised creature must arrive as a fresh body, not resume the pose and broken shield it died in.
+	# It runs here as well as at death because a card can reach the graveyard without dying (the
+	# battle sandbox moves creatures there directly), so this is the guarantee that actually holds.
+	# Clear BEFORE refilling HP: dropping an hp buff lowers max_hp, so filling first would top up to
+	# a buffed maximum that is about to be taken away.
+	best.clear_combat_status()
 	best.current_hp = best.max_hp
-	best.element_stacks.clear()
-	best.clear_all_buffs()
-	best.clear_stun()
-	best.clear_freeze()
-	best.lost_turn_count = 0
 	best.slain_counted = false  # Back on the board — a future death is a fresh kill/loss to tally.
 	best.creature_state = Constants.CreatureState.SLEEPING
 	best.turns_until_active = 1

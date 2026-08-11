@@ -114,6 +114,9 @@ func _ensure_browser() -> void:
 	# Keep the button row last; the content row (filters + grid) slots in just above it.
 	SideFilterLayout.install(_vbox, _card_browser, _close_btn.get_parent())
 	_card_browser.set_compact_mode(true)
+	# A debug editor rewrites board state outside the economy entirely, so it ignores the campaign
+	# season unlocks that hide S26/S27 from the player-facing grids.
+	_card_browser.set_show_locked_seasons(true)
 
 func open_for_player(current_name: String, current_hp: int, max_hp: int) -> void:
 	_ensure_browser()

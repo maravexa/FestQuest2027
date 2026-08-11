@@ -6,11 +6,12 @@
 
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
-ability_name = "Arcane Bolt"
-keyword = &"BLOODLUST"
-damage_modifier = 4
+ability_name = "Dispel"
+description = "Remove all temporary stat buffs and dodge effects from the target. Does not affect aura/keyword bonuses or equipped gear."
+keyword = &"DISPEL"
+damage_modifier = 3
 attack_type = 2
-element = 4
+element = 8
 
 [sub_resource type="Resource" id="CardAbility_class"]
 script = ExtResource("2_ability")
@@ -36,10 +37,10 @@ rarity = 2
 card_class = 0
 subclass = "Mage"
 faction = 1
-hp = 8
-attack = 3
+hp = 7
+attack = 2
 defense = 2
-keywords = Array[StringName]([&"BLOODLUST", &"RECYCLE"])
+keywords = Array[StringName]([&"BLOODLUST", &"RECYCLE", &"DISPEL"])
 attack_ability = SubResource("CardAbility_attack")
 defense_ability = SubResource("CardAbility_defense")
 class_ability = SubResource("CardAbility_class")

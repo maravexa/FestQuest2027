@@ -56,6 +56,9 @@ func _ensure_browser() -> void:
 	_card_browser.card_selected.connect(_on_browser_card_selected)
 	SideFilterLayout.install(_vbox, _card_browser, _close_btn)
 	_card_browser.set_compact_mode(true)
+	# A debug menu spawns cards outside the economy entirely, so it ignores the campaign season
+	# unlocks that hide S26/S27 from the player-facing grids.
+	_card_browser.set_show_locked_seasons(true)
 
 func open() -> void:
 	_ensure_browser()

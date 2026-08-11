@@ -10,6 +10,11 @@ var personality: AIPersonality = null
 ## Reference to the current match's board state.
 var board_state: TCGBoardState = null
 
+## Which seat this controller plays. `false` is the opponent seat — the only seat a single-player
+## match runs an AI on, so it stays the default. `true` is the player seat, used when the match is
+## driven by two AIs instead of a UI (the headless balance simulator, tools/tcg_sim/).
+var side: bool = false
+
 ## Currently active personality mode (may differ from personality.mode after flip).
 var current_mode: Constants.AIPersonalityMode = Constants.AIPersonalityMode.DEFENSIVE
 
@@ -23,10 +28,12 @@ var opponent_estimator: AIOpponentEstimator = AIOpponentEstimator.new()
 # Setup
 # ---------------------------------------------------------------------------
 
-## Initializes the AI with a personality and board state reference.
-func setup(ai_personality: AIPersonality, match_board_state: TCGBoardState) -> void:
+## Initializes the AI with a personality and board state reference. `p_side` names the seat this
+## controller plays; it defaults to the opponent seat so every existing caller is unchanged.
+func setup(ai_personality: AIPersonality, match_board_state: TCGBoardState, p_side: bool = false) -> void:
 	personality = ai_personality
 	board_state = match_board_state
+	side = p_side
 	current_mode = personality.mode
 	turns_since_flip = 0
 	opponent_estimator = AIOpponentEstimator.new()
@@ -70,7 +77,7 @@ func decide_play_phase(
 	_check_personality_flip()
 	return AIPlayScorer.score_play_actions(
 		board_state, hand, spawn_points, specials_played,
-		current_mode, personality.difficulty_tier
+		current_mode, personality.difficulty_tier, side
 	)
 
 # ---------------------------------------------------------------------------
@@ -126,8 +133,8 @@ func _choose_stance(attacker: TCGCardInstance) -> Constants.Stance:
 	match profile.stance_rule:
 		AIPersonalityProfile.StanceRule.DEFENSE_UNLESS_DOMINANT:
 			# Defense unless the configured board advantage is reached (e.g. 2:1)
-			var own_count: int = board_state.get_creature_count(false)
-			var opp_count: int = board_state.get_creature_count(true)
+			var own_count: int = board_state.get_creature_count(attacker.controller_is_player)
+			var opp_count: int = board_state.get_creature_count(not attacker.controller_is_player)
 			if float(own_count) >= float(opp_count) * profile.stance_dominance_factor:
 				return Constants.Stance.ATTACK
 			return Constants.Stance.DEFENSE
@@ -203,7 +210,7 @@ func _find_most_efficient_target(attacker: TCGCardInstance, targets: Array[TCGCa
 
 ## Legacy: single decide_play action (used if match manager calls this).
 func decide_play() -> Dictionary:
-	var hand: Array[TCGCardInstance] = board_state.get_hand(false)
+	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	var actions: Array[Dictionary] = decide_play_phase(hand, 3, 0, board_state)
 	if actions.is_empty():
 		return {"action": "end_turn", "card": null, "target": null, "score": -1.0}

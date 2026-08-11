@@ -611,8 +611,41 @@ func _connect_signals() -> void:
 # Refresh helpers
 # ---------------------------------------------------------------------------
 
+## True between a _refresh_all() request and the coalesced repaint that serves it. See _refresh_all.
+var _refresh_all_queued: bool = false
+
+## Requests a full board + hand-count repaint, COALESCED to one per frame.
+##
+## Resolving a single attack emits up to 22 engine signals (attack_resolved, element_stack_applied,
+## creature_stunned, creature_killed, shield_reset, …) and every BattleResultsPresenter handler ends
+## here. Godot signals are synchronous, so this used to run 22 full 18-slot repaints in one frame —
+## and refresh_full_board() is not a pure repaint: it re-derives every creature's aura bonuses and
+## rewrites current_shield first, so the work was ~22x redundant rather than cheap.
+##
+## Coalescing is safe against the one ordering hazard worth checking: callers that repaint and then
+## re-apply highlights. Highlights are written to the SLOT's own stylebox and only ever land on
+## occupied slots (highlight_valid_targets resolves each one from a live creature), while the only
+## thing that resets that stylebox is clear_display(), which runs on EMPTY slots. So a repaint landing
+## after a highlight pass cannot wipe it.
+##
+## Callers needing a guaranteed-synchronous repaint (the click handlers, which repaint mid-sequence)
+## still call _game_board.refresh_full_board() directly, exactly as before.
 func _refresh_all() -> void:
-	if match_manager == null or match_manager.board_state == null:
+	if match_manager == null or match_manager.board_state == null or _game_board == null:
+		return
+	if _refresh_all_queued:
+		return
+	_refresh_all_queued = true
+	# Deferred, not skipped: Godot flushes the deferred queue before drawing, so the repaint still
+	# lands in THIS frame. Nothing stale is ever presented — it just happens once, after the whole
+	# signal cascade has settled, instead of once per signal.
+	_run_queued_refresh_all.call_deferred()
+
+## The coalesced body of _refresh_all(). Re-checks the same guards: a match can be torn down between
+## the request and the flush.
+func _run_queued_refresh_all() -> void:
+	_refresh_all_queued = false
+	if match_manager == null or match_manager.board_state == null or _game_board == null:
 		return
 	_game_board.refresh_full_board()
 	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
@@ -984,7 +1017,30 @@ func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 		_game_board.flash_opponent_card(card)
 	if result.get("special_effect", "") == "steal":
 		_log_steal_result(card, result)
+	elif result.get("special_effect", "") == "recall":
+		_log_recall_result(result)
 	_refresh_all()
+
+## Logs the outcome of a Recall special — which creature went back to hand and which gear was
+## unequipped and sent back with it. Recall strips all four permanent gear slots (see
+## SpecialResolver._recall_creature), so without this line the gear would silently vanish off the
+## board with no explanation of where it went.
+func _log_recall_result(result: Dictionary) -> void:
+	var target: TCGCardInstance = result.get("recall_target")
+	if target == null:
+		return
+	_combat_log.add_event("RECALL: %s returns to its owner's hand" % _cname(target),
+		"specials", "recall")
+	var returned: Array = result.get("recalled_gear_names", [])
+	if not returned.is_empty():
+		_combat_log.add_event("RECALL: %s is unequipped — %s returns to hand" % [
+			_cname(target), ", ".join(returned)], "specials", "recall")
+	# Gear that had nowhere to land (hand already at Constants.MAX_HAND_SIZE) is graveyarded
+	# rather than lost, so say so instead of letting it disappear off the board unexplained.
+	var discarded: Array = result.get("discarded_gear_names", [])
+	if not discarded.is_empty():
+		_combat_log.add_event("RECALL: no room in hand — %s is discarded" % ", ".join(discarded),
+			"specials", "recall")
 
 ## Logs the outcome of a Steal special — which gear was taken from which creature — and
 ## floats a "STEAL" indicator over the victim for each piece taken. Mirrors the DODGE/RESIST

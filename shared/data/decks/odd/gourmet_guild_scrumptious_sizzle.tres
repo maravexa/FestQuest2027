@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "ODD - Scrumptious Sizzle"
+card_ids = Array[StringName]([&"gg_grilldaddy_keen", &"gg_chef_ram", &"gg_chef_julia", &"gg_griller", &"gg_griller", &"gg_griller", &"gg_griller", &"gg_griller", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_pit_boss", &"gg_pit_boss", &"gg_pit_boss", &"gg_sous_chef", &"gg_sous_chef", &"gg_sous_chef", &"gg_barista", &"gg_barista", &"gg_barista", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_grill_fork", &"gg_grill_fork", &"gg_grill_fork", &"gg_cleaver", &"gg_cleaver", &"gg_special_kitchen_fire", &"gg_special_spice_bomb", &"gg_special_spice_bomb", &"gg_special_spice_bomb", &"gg_special_liquid_courage", &"gg_special_liquid_courage", &"gg_special_liquid_courage", &"gg_special_food_coma"])

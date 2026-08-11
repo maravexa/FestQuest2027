@@ -3,32 +3,61 @@
 Hand-authored `DeckDefinition` resources, grouped into folders by rarity pool / role.
 Consumers load these by directory path (see the reader map below).
 
-## Twin folders (byte-identical duplicate content)
+## The S25 Campaign bounty pools (`common/`, `odd/`, `rare/`, `exotic/`, `tournament/`)
 
-Three folder pairs currently hold **byte-identical** copies of the same decks. The two
-copies exist because different consumers reference the same content set under a
-context-appropriate name — one name for the deck-builder/collection view, another for
-the tournament/starter role — but the split was implemented by **physically copying the
-files** rather than sharing a single source.
+Each of these folders is one Campaign tier's opponent pool, and each holds **18 decks —
+three archetype decks per S25 guild** (6 guilds × 3 archetypes). `CampaignMainController`
+rolls a random deck from the tier's folder for each bounty and rotates the poster art
+through that deck's tier-appropriate creatures, so every archetype gets its own line-up of
+faces. Filenames are `<guild>_<archetype>.tres`; `deck_name` carries the tier prefix that
+`DeckDefinition._name_tier()` parses (e.g. `"RARE - Iron Chef"`).
 
-| Pool A (rarity/collection name)      | Pool B (role name)                | Files | md5 status                    |
-|--------------------------------------|-----------------------------------|-------|-------------------------------|
-| `exotic/`                            | `tournament/`                     | 12    | identical (verified)          |
-| `s26/exotic/`                        | `s26/tournament/`                 | 7     | identical (verified)          |
-| `common/`                            | `s25_starter_decks/`              | 6     | identical (verified)          |
+Every deck is 40 cards, single-guild, and legal under `Constants.DECK_RULES[STANDARD]`.
+The per-tier slot template (Icons / Minions / Gear / Specials) is:
+
+| Tier         | Icons                    | Minions | Gear | Specials | Poster playlist |
+|--------------|--------------------------|---------|------|----------|-----------------|
+| `common`     | 3 RARE                   | 21      | 8    | 8        | the 3 COMMON minions |
+| `odd`        | 3 RARE                   | 22      | 7    | 8        | the 3 ODD minions |
+| `rare`       | 3 RARE + 1 EXOTIC        | 21      | 7    | 8        | the 3 RARE Icons |
+| `exotic`     | 3 EXOTIC + 2 RARE        | 20      | 7    | 8        | the 3 EXOTIC Icons |
+| `tournament` | (mirror of `exotic/`)    | —       | —    | —        | the 3 EXOTIC Icons |
+
+The archetype roster and its rationale live in
+`docs/ICONS_AND_MINIONS.md` → "S25 Campaign deck archetypes". Every one of the 196 S25
+cards appears in at least one of these decks.
+
+## Twin folders (duplicated deck contents)
+
+Two folder pairs hold duplicate copies of the same decks. The two copies exist because
+different consumers reference the same content set under a context-appropriate name — one
+name for the deck-builder/collection view, another for the tournament role — but the split
+was implemented by **physically copying the files** rather than sharing a single source.
+
+| Pool A (rarity/collection name)      | Pool B (role name)                | Files | Status                              |
+|--------------------------------------|-----------------------------------|-------|-------------------------------------|
+| `exotic/`                            | `tournament/`                     | 18    | identical `card_ids`; `deck_name` differs only in its tier prefix (`EXOTIC - ` vs `TOURNAMENT - `) |
+| `s26/exotic/`                        | `s26/tournament/`                 | 7     | byte-identical (verified)           |
 
 (25 duplicate files total.)
+
+`common/` and `s25_starter_decks/` used to be a third such pair. They are no longer twins:
+`common/` became the Campaign's Common-tier bounty pool (18 archetype decks) while
+`s25_starter_decks/` keeps its six faction-named starter decks, which is what both the
+first-run profile grant and Quickplay hand out.
 
 ### Why both copies are read
 
 - `icons_tcg/scripts/deck_builder_controller.gd` — the Deck Editor browses **both** members
-  of each pair as separate labelled groups (`EXOTIC` + `TOURNAMENT`, `COMMON` + `S25 Starter
-  Decks`, `S26 EXOTIC` + `S26 TOURNAMENT`), so both folders surface in the picker.
+  of each pair as separate labelled groups (`EXOTIC` + `TOURNAMENT`, `S26 EXOTIC` +
+  `S26 TOURNAMENT`), so both folders surface in the picker.
+- `icons_tcg/scripts/campaign_main_controller.gd` — reads all five S25 tier folders (and
+  their `s26/` counterparts) as the bounty-board opponent pools.
 - `icons_tcg/scripts/tournament_leader_controller.gd` — reads only `exotic/`
   (`EXOTIC_DECK_DIR`) as the LAN tournament Exotic-bot deck pool.
 - `shared/util/dev_cheats.gd` — reads only `exotic/` (`DEFAULT_DECKS_DIR`).
-- `icons_tcg/scripts/profile_bar.gd` — reads only `common/` (`COMMON_DECK_DIR`) for the
-  first-run per-guild default decks.
+- `icons_tcg/scripts/profile_bar.gd` — reads `s25_starter_decks/` (`STARTER_DECK_DIR`) for
+  the first-run per-guild default decks.
 - `icons_tcg/scripts/guild_select_controller.gd` — reads `s25_starter_decks/` (and
   `s26_starter_decks/`) for per-guild starter decks.
 
@@ -37,7 +66,7 @@ files** rather than sharing a single source.
 Because each twin pair is a physical copy, **editing one folder's deck does not update its
 twin.** A balance tweak or card swap applied to `exotic/foo.tres` will silently leave
 `tournament/foo.tres` on the old contents (and vice-versa), so the deck-builder view and the
-tournament/starter view can drift out of sync without any error.
+tournament view can drift out of sync without any error.
 
 When touching one of these decks, apply the identical change to its twin, or re-copy the
 whole folder afterward, until the duplication is removed.

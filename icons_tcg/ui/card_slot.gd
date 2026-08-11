@@ -170,6 +170,17 @@ func _scaled(px: int) -> int:
 ## widened to ~145 px reported "plenty of room", the content stayed full size, and the scale settled
 ## at the wrong value instead of shrinking to fit. `_frame_host` carries no minimum size, so its
 ## width is the true ratio-fit width and the loop can't form.
+##
+## WIDTH ONLY is deliberate, and adding a height term would be a regression. `_frame_arc` fits the
+## frame to the slot square at the stance's ratio, so the two stances see different widths for the
+## same square and the landscape/DEFENSE frame is the shorter one — which looks like it should also
+## be measured vertically. It doesn't need to be: `_portrait_layout`'s vertical minimum is roughly
+## `64 * _content_scale + 2` px (stat-bar line height + the 24 px attack-type icon and its margins;
+## the art panel carries no minimum), and against a landscape frame height of `0.714 * slot` that
+## leaves headroom at every size down to MIN_SLOT_PX — ~30.7 px needed vs ~34.3 px available at the
+## 48 px floor, and a wider margin everywhere above it. Taking min(width, height) instead would have
+## rendered DEFENSE content at ~71% of ATTACK content and made cards visibly shrink on every stance
+## flip, to prevent a clip that cannot occur.
 func _sync_content_scale() -> void:
 	if _frame_host == null or _frame_host.size.x <= 0.0:
 		return
@@ -575,10 +586,11 @@ func update_display(card_instance: TCGCardInstance) -> void:
 	_update_art_panel(_portrait_art_panel, _portrait_art_rect, _portrait_guild_fallback, texture, guild_fill)
 	_portrait_fallback_name_label.text = _card.definition.card_name
 
-	# Update bottom row (stance cells for creatures, type label for gear/special)
+	# Bottom row: the stance cells for a creature, the type label for gear/special. _update_bottom_row
+	# already calls _update_stance_cells on the creature branch — this used to call it a second time
+	# straight after, which doubled the cell rebuild on every repaint and, for gear/special, repopulated
+	# the two cells it had just hidden.
 	_update_bottom_row(_card)
-	# Update stance cells
-	_update_stance_cells(_card)
 
 	# Overlays
 	_update_overlays(_card)
@@ -809,7 +821,22 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	style.content_margin_right = _scaled(2)
 	cell.add_theme_stylebox_override("panel", style)
 
+	# remove_child BEFORE queue_free, not queue_free alone: a queued node stays PARENTED — and so stays
+	# in this container's layout — until the end of the frame, while its replacement is added below
+	# immediately.
+	#
+	# One attack repaints this slot MANY times inside a single frame: every combat signal
+	# (attack_resolved, element_stack_applied, creature_stunned, creature_killed, shield_reset, …) lands
+	# on a BattleResultsPresenter handler that ends in _refresh_all() -> refresh_full_board(), and those
+	# signals are synchronous. The _last_display_sig memo can't collapse the passes either, because
+	# refresh_full_board() re-derives aura shields before repainting, so hp/shield/stacks really have
+	# moved between them. Each pass used to leave another expand-fill row parented here; the cell's
+	# width was then split N ways and overflowed at those rows' minimum sizes, shoving the live row —
+	# always the last child — clean outside the cell, where _card_frame.clip_contents erases it. That
+	# is the flicker: the attack-type icon and the modifier pills vanish mid-combat and "come back" a
+	# frame later, once the frees land and the container re-sorts.
 	for child: Node in mod_container.get_children():
+		mod_container.remove_child(child)
 		child.queue_free()
 
 	# Attack-type icon followed by one bordered pill per modified stat. Each pill
@@ -913,7 +940,11 @@ func _update_art_panel(
 		fallback.color = guild_color * Color(1, 1, 1, 0.3)
 
 func _update_pips(card_instance: TCGCardInstance) -> void:
+	# Unparent before freeing — same reason as _style_cell: queued-but-still-parented pips would keep
+	# taking width in this centre-aligned row for the rest of the frame, pushing the live pips
+	# off-centre (or out of the row) on any frame that repaints the slot more than once.
 	for child: Node in _pip_row.get_children():
+		_pip_row.remove_child(child)
 		child.queue_free()
 
 	if card_instance == null:

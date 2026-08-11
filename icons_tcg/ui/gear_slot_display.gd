@@ -115,9 +115,9 @@ func set_turn_counter(turns: int) -> void:
 # Helpers
 # ---------------------------------------------------------------------------
 
-## The gear's static stat block plus, for a potion, its recurring per-turn effect. Uses != 0 so a
-## negative gear stat is visible, and includes speed and the ability's health_modifier — both of
-## which this row used to drop, hiding Stamina Potion's whole effect.
+## The gear's static stat block, its REGENERATE tick, and — for a potion — its recurring per-turn
+## effect. Uses != 0 so a negative gear stat is visible, and includes speed and the ability's
+## health_modifier — both of which this row used to drop, hiding Stamina Potion's whole effect.
 func _format_gear_mods(gear_card: TCGCardInstance) -> String:
 	var parts: Array[String] = []
 	var def: CardDefinition = gear_card.definition
@@ -131,6 +131,13 @@ func _format_gear_mods(gear_card: TCGCardInstance) -> String:
 	var hp_boost: int = def.hp + (ga.health_modifier if ga != null else 0)
 	if hp_boost != 0:
 		parts.append(StatDisplay.bbcode("hp", "%+d HP" % hp_boost))
+	# REGENERATE gear heals its wearer every turn, and that amount lives on the ability's keyword —
+	# NOT in the stat block or health_modifier that the +HP figure above reads. Without this a
+	# regenerating amulet whose stats are all zero (Misha's Amulet) rendered as a blank row, and one
+	# that also carries a flat stat (Branded Apron) advertised only the flat half.
+	var regen: int = TCGUpkeepResolver.gear_regen_per_turn(def)
+	if regen != 0:
+		parts.append(StatDisplay.bbcode("hp", "%+d HP/turn" % regen))
 	# Potions carry their real payload on the ability, ticking once per turn — without this a
 	# Health Potion (all stats 0) would render as an empty row.
 	var per_turn: String = PotionEffect.describe_per_turn(def)

@@ -11,7 +11,7 @@ zoom = 1.15
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Return one creature from play to its owner's hand along with all equipped gear. Can target friendly or enemy creatures."
+description = "Return one creature from play to its owner's hand. Its gear is unequipped and returns to hand as separate cards; an equipped potion is discarded. Can target friendly or enemy creatures."
 attack_type = 1
 element = 4
 

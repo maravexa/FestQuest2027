@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "ODD - Blades for Hire"
+card_ids = Array[StringName]([&"il_blademaster_rio", &"il_mercenary_charlie", &"il_royal_captain_tony", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_recruit", &"il_recruit", &"il_recruit", &"il_sellsword", &"il_sellsword", &"il_sellsword", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_health_potion", &"il_health_potion", &"il_imperial_sword", &"il_imperial_sword", &"il_imperial_sword", &"il_imperial_bow", &"il_imperial_bow", &"il_special_bombard", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_fire_bomb", &"il_special_fire_bomb", &"il_special_fire_bomb", &"il_special_conscription"])

@@ -226,6 +226,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"SPLASH", "group": &"MAGES_GUILD"},
 	{"id": &"ANTIDOTE", "group": &"MAGES_GUILD"},
 	{"id": &"CLEANSE", "group": &"MAGES_GUILD"},
+	# Single-target Mass Dispel, carried on an attack ability (Enchanter Luke's "Dispel"): the hit
+	# lands normally, then strips the target's temporary stat buffs and dodge buff. Aura/keyword
+	# bonuses and equipped gear are untouched, exactly as the Mass Dispel special leaves them.
+	{"id": &"DISPEL", "group": &"MAGES_GUILD"},
 	# Trashfighters
 	{"id": &"TRANSMUTATION_WARD", "group": &"TRASHFIGHTERS"},
 	{"id": &"AURA_FARM", "group": &"TRASHFIGHTERS"},

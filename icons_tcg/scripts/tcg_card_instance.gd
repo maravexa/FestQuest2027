@@ -817,6 +817,32 @@ func clear_freeze() -> void:
 	frozen_source = ""
 	frozen_source_kind = ""
 
+## Wipes every transient combat status this creature picked up in play and returns it to the state a
+## freshly spawned copy would be in: no element stacks, no temporary buffs, no stun or freeze, no
+## lost turns, DEFENSE stance, and shields refilled to their effective maximum.
+##
+## Called at BOTH ends of the death → resurrection round trip:
+##   - when a creature enters the graveyard, so a corpse carries none of the state that killed it
+##   - when one is raised back onto the board, which also covers cards that reached the graveyard
+##     without dying (the battle sandbox moves creatures there directly)
+##
+## Stance is reset BEFORE reset_shields() on purpose: get_effective_shield() adds the defense
+## ability's shield_modifier only in DEFENSE stance, so refilling first would bank an ATTACK-stance
+## shield on a creature that is about to stand in defense.
+##
+## What it deliberately does NOT touch: permanent progress and identity — max HP, gear and the
+## base_shield/current_attack bonuses baked in at equip time, BLOODLUST/BONEHUNTER kill bonuses,
+## ownership, and the living-type override (the raising special decides whether the creature comes
+## back UNDEAD).
+func clear_combat_status() -> void:
+	element_stacks.clear()
+	clear_all_buffs()
+	clear_stun()
+	clear_freeze()
+	lost_turn_count = 0
+	stance = Constants.Stance.DEFENSE
+	reset_shields()
+
 # ---------------------------------------------------------------------------
 # Kill-trigger bonuses — with source attribution
 # ---------------------------------------------------------------------------

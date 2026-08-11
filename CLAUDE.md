@@ -17,6 +17,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/CHARACTER_SKILLS.md` | Overworld Character Level menu (P hotkey): `CharacterProgression` (level/XP/skill-points autoload, per-save), the overworld sub-context split (`SkillTreeLibrary`: FF25 Younger Scrolls = 6 guild trees, FF26 Vampirates = 7 deadly sins, FF27 Cyberfest stub), the canonical stub layout (FF27) vs the FF25 guild (`GuildPerks`) + FF26 sin (`VampiratePerks`) bespoke per-tree layouts + real perks, the `SkillEffectDef`/`SkillEffects` effect system (per-channel modifiers pushed/pulled into movement/melee/magic/vitals+armor/regen/crafting/shops/loot/harvest/stealth/poison), `SkillTreeCanvas` (faction-tinted tab, square nodes + dependency lines, unlock-upward), and `CharacterLevelMenu` (Q/E carousel tabs + hover popups) |
 | `docs/CHARACTER_SYSTEM.md` | Character standard (`plugin_api/character/`): the frozen `skeleton_v1` (`SkeletonProfileHumanoid`) + `body_v1` (MakeHuman-derived, paint-grade UV) contracts, the additive-only `MorphRegistry`/`SlotRegistry` (+ snapshot guard), the versioned schemas (`CharacterDefinition`/`MorphSet`/`OutfitItem`/`TattooDesign`), `CharacterBoneMap` + `validate_bonemap()`, `CharacterAssembler`, the morph migration of `HumanoidBodyShape` via `BodyShapeCompat` (bones = height/limb only now), and the `RenderProfile` native/retro render path. The Phase 2–4 interfaces (`i_*.gd`: clothing autofit, face portrait, tattoo painter) are now implemented (delegating to `PortraitRenderer`/`TattooBaker`). |
 | `docs/AI_LOGIC.md` | AI personalities, deck analysis, flavor detection, synergy-aware decisions, spawn/target/stance/gear scoring |
+| `docs/S25_EXOTIC_BALANCE_AUDIT.md` | Balance tuning the S25 Exotic decks: full static + empirical audit (129,600 simulated matches), per-deck and per-guild win rates, matchup matrix, ranked balance levers, and systemic engine findings. The tooling it is built on is `tools/tcg_sim/` (headless AI-vs-AI simulator + stat extractor) — re-run it after any balance change |
 | `docs/ELEMENTAL_MATRIX.md` | Element types, stacking mechanics, proc resolution, damage modifiers, resistances, HealEffMatrix |
 | `docs/MULTIPLAYER_LAN.md` | Icons TCG LAN multiplayer: server browser, UDP discovery, ENet host/join/spectate, lobby, deck handshake, in-match sync seam |
 | `docs/CRAFTING_AND_COOKING.md` | Crafting & Cooking stations: HERB category, RecipeDatabase, CookingManager, CraftingManager recipe path, herb-infused meals, PlayerVitals eating, StationMenu, dev-menu Systems tab |
@@ -66,6 +67,8 @@ Every card, encounter, and bracket is tagged with a Season enum: `S25`, `S26`, o
 | Icons TCG (from CyberGIRL) | Filtered by parent layer context | Doubloons (copper/silver/gold) |
 
 Season filtering happens at the READ boundary. `CardCollectionMgr` stores all cards; consumers call `get_available_cards(seasons)`.
+
+**A layer's seasons are a ceiling, not a grant.** `StatsMgr` owns the per-profile season unlock and every season list passes through `StatsMgr.filter_unlocked_seasons()`. A new game has **S25 only**; **S26** opens by clearing the S25 bounty board through the Tournament tier (win 25 Exotic matches) — which simultaneously opens S26 cards in the shop, the S26 guild filters and the S26 bounty board; **S27** is unreleased and hidden everywhere (shop, filters, bounty board, brackets, mini-game rosters) until the `/opensesame` dev-console cheat reveals it. See `docs/ICONS_AND_MINIONS.md` → "Season unlocks".
 
 ## Living Type System
 
@@ -213,8 +216,11 @@ Rules:
 
 ## Build & Verification
 
-- There is **no Godot binary available** in this environment — you cannot run the project, open the editor, or invoke `godot --headless` to parse/validate scripts. Do not attempt to launch Godot or rely on its output.
-- Because changes can't be compiled or run here, **carefully review the final state of every edited file before committing and pushing**: re-read the changed regions, check GDScript syntax and tab-only indentation, confirm types/signals/method signatures line up, and trace the logic by hand. Treat this manual review as the substitute for a compile/run step.
+- **Check for a Godot binary before assuming there isn't one** (`which godot`). On the primary dev machine `/usr/bin/godot` is Godot **4.7.1 stable** and headless works: `godot --headless --editor --quit` imports the project and reports every script parse/compile error, and `godot --headless --script <tool>.gd` runs a `SceneTree` tool script with all autoloads live. Use it — a real compile beats a hand-trace.
+- Two gotchas when writing a `--script` tool (both documented with workarounds in `tools/tcg_sim/README.md`):
+  - Autoload names are **not** global identifiers while the tool script is being compiled (the tool *is* the main loop, so it compiles before the autoload list is applied). Preload the constants scripts directly, fetch autoloads from the tree, and `load()` engine classes at run time.
+  - Autoload `_ready()` runs **after** `SceneTree._initialize()`. Do the work from `_process()` on a later frame.
+- If no Godot binary is available (CI, a different machine), fall back to reviewing by hand: **carefully review the final state of every edited file before committing and pushing** — re-read the changed regions, check GDScript syntax and tab-only indentation, confirm types/signals/method signatures line up, and trace the logic. Treat that manual review as the substitute for a compile/run step.
 
 ## Card Art Convention
 - Card images are PNGs at 756×512, stored in `assets/card_art/{season}/{card_id_without_season_prefix}.png` (e.g. `assets/card_art/s25/il_empress_rachel.png`, `assets/card_art/s26/ps_the_muse_hannah.png`). The season prefix (`s25_`, `s26_`, `s27_`) is stripped from the filename — only the folder indicates the season.
@@ -228,6 +234,14 @@ Rules:
 - Themed images live in a same-named subfolder of the season art dir, mirroring the base filename: `assets/card_art/s26/halloween/ps_the_muse_hannah.png`, `assets/card_art/s26/beach/ps_the_muse_hannah.png`. A card "has" a theme only when a matching image exists; a missing themed image falls back to the base art.
 - **Variants change ART ONLY** — never stats, abilities, or economy. Registered themes + display names live in `CardDatabase.ART_THEME_DISPLAY_NAMES`; resolve art via `CardDatabase.get_card_texture(card_id, theme)` and discover availability via `get_available_art_themes(card_id)`.
 - `CardVariantMgr` (autoload) owns the player-state layer: which themes are **unlocked** (per-profile, save-slot serialized) and the **active theme per card**. The deck-builder Shop tab's preview shows a ◀ Theme ▶ scroller to flip the selected card between its unlocked themes. See `docs/ICONS_AND_MINIONS.md` → "Card Art Variants".
+
+### Concept Art
+- **Concept art** is reference/idea art that is NOT a card: no `CardDefinition`, no stats, no economy. It is kept purely so the art survives.
+- It lives in its own directory at the Icons TCG level — **`assets/concept_art/`** — a sibling of `assets/card_art/`, and is **split by season into subfolders mirroring the card-art tree**: `assets/concept_art/s25/`, `assets/concept_art/s26/`. Sub-folders *below* a season folder are allowed for grouping; the scan recurses. Registered seasons live in `ConceptArtLibrary.SEASON_FOLDERS` — S25 and S26 today; adding S27 is appending the folder + a display name and creating the directory.
+- Season here is a **folder, not a `CardDefinition.season` field** — concept art has no card to carry one.
+- **All images are PNG**, matching the card-art convention (`768×512` for anything that started life as a card sketch). A non-PNG image is skipped with a `push_warning()` rather than shown — convert it.
+- **Adding art is drop-in**: put the `.png` in the right season folder and it appears on that season's tab. There is nothing to register, no `.tres`, and no code change. A PNG left loose at the root of `assets/concept_art/` belongs to no season and is reported with a `push_warning()` instead of shown — file it.
+- It is browsable in-game from the Icons TCG **Player Profile → Gallery** tab (`ConceptArtGallery`, the fifth tab between Achievements and Settings) — a row of season tabs over a thumbnail grid, with a full-size viewer. `ConceptArtLibrary` owns enumeration and mirrors `CardDatabase`'s editor-scan / export-manifest split; the manifest is injected by `addons/card_manifest` at export time. See `docs/ICONS_AND_MINIONS.md` → "Concept Art Gallery".
 
 ## Directory Conventions
 

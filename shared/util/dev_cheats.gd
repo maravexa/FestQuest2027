@@ -118,7 +118,7 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 		lines.append(_info("  /cardcollector         add 5 copies of every card (unlock all cards)"))
 		lines.append(_info("  /unlock <tier>         unlock a Campaign tier: odd | rare | exotic | tournament"))
 		lines.append(_info("  /achieve <all | name>  unlock all achievements, or one by id (e.g. first_blood)"))
-		lines.append(_info("  /opensesame            unlock everything (tiers, cards, doubloons, decks, achievements, banners)"))
+		lines.append(_info("  /opensesame            unlock everything (tiers, S26 + S27, cards, doubloons, decks, achievements, banners)"))
 	for entry: Variant in extra_help:
 		lines.append(_info(str(entry)))
 	return lines
@@ -192,8 +192,14 @@ static func _cmd_achieve(args: PackedStringArray) -> Array:
 		return [_err("the '%s' achievement is already unlocked." % target)]
 	return [_err("'%s' is not a known achievement id (e.g. first_blood). Type /help for usage." % target)]
 
-## /opensesame — unlock everything: every S25 Campaign bounty tier AND the whole S26 bounty board, 5
-## copies of every card, 1,000,000 doubloons, the default decks, every achievement, every banner.
+## /opensesame — unlock everything: every S25 Campaign bounty tier, the whole S26 bounty board, the
+## unreleased Season 27, 5 copies of every card, 1,000,000 doubloons, the default decks, every
+## achievement, every banner.
+##
+## This is the ONLY route to Season 27. S27 has no in-play unlock path — until this runs its cards
+## are absent from the shop, its guilds are absent from every filter bar, and its bounty board page
+## does not exist. S26 opens here too, short-circuiting the requirement that normally opens it
+## (clear the S25 board through the Tournament tier — 25 Exotic wins).
 static func _cmd_opensesame() -> Array:
 	var stats: Node = _node("StatsMgr")
 	var achievements: Node = _node("AchievementMgr")
@@ -202,8 +208,10 @@ static func _cmd_opensesame() -> Array:
 		return [_err("a required manager is unavailable.")]
 	for tier: String in UNLOCKABLE_TIERS:
 		stats.unlock_campaign_tier(tier)
-	# Unlock the entire Season 26 bounty board (all five tiers) — S26 has no win-based unlock track.
+	# Unlock the entire Season 26 bounty board (all five tiers) ahead of the Tournament-tier win
+	# requirement that normally opens it, and reveal the unreleased Season 27.
 	stats.unlock_s26_campaign()
+	stats.unlock_s27()
 	var granted: int = CardCollectionMgr.grant_all_cards(CARD_COLLECTOR_COPIES, SOURCE)
 	CurrencyMgr.add_doubloons(OPENSESAME_DOUBLOONS)
 	var decks_added: int = _grant_default_decks()
@@ -212,7 +220,7 @@ static func _cmd_opensesame() -> Array:
 	# Announce the shop cards the just-unlocked rarities opened for purchase.
 	stats.check_shop_card_unlocks()
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	return [_ok("unlocked everything: all S25 + S26 Campaign tiers, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
+	return [_ok("unlocked everything: all S25 + S26 Campaign tiers, Season 27, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
 		CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
 		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]])]
 

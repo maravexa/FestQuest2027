@@ -1,8 +1,0 @@
-[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
-
-[resource]
-script = ExtResource("1_deckdef")
-deck_name = "Gourmet Guild"
-card_ids = Array[StringName]([&"gg_chef_elle", &"gg_chef_julia", &"gg_chef_liz", &"gg_chef_ram", &"gg_grilldaddy_keen", &"gg_barista", &"gg_barista", &"gg_barista", &"gg_sous_chef", &"gg_sous_chef", &"gg_sous_chef", &"gg_pit_boss", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_forager", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_line_cook", &"gg_griller", &"gg_griller", &"gg_griller", &"gg_vitality_amulet", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_hearty_mead", &"gg_grill_fork", &"gg_cleaver", &"gg_chef_hat", &"gg_cast_iron_lid", &"gg_special_food_coma", &"gg_special_iron_chef", &"gg_special_kitchen_fire", &"gg_special_liquid_courage", &"gg_special_spice_bomb", &"gg_special_spice_bomb", &"gg_special_soothing_broth"])

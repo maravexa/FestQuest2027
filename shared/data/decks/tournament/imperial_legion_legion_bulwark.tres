@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "TOURNAMENT - Legion Bulwark"
+card_ids = Array[StringName]([&"il_royal_general_daniel", &"il_imperial_trebuchet", &"il_empress_rachel", &"il_royal_captain_tony", &"il_mercenary_charlie", &"il_recruit", &"il_recruit", &"il_recruit", &"il_recruit", &"il_recruit", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_vampire_hunter", &"il_vampire_hunter", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_sellsword", &"il_sellsword", &"il_sellsword", &"il_vampire_slayer", &"il_vampire_slayer", &"il_vampire_slayer", &"il_amulet_of_the_empress", &"il_imperial_shield", &"il_imperial_shield", &"il_imperial_shield", &"il_imperial_armor", &"il_imperial_armor", &"il_health_potion", &"il_special_fortify", &"il_special_rally_the_banner", &"il_special_siege_volley", &"il_special_shield_wall", &"il_special_shield_wall", &"il_special_shield_wall", &"il_special_arrow_volley", &"il_special_arrow_volley"])

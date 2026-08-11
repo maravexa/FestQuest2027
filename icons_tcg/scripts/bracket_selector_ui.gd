@@ -10,7 +10,10 @@ extends Control
 
 ## Context from GameLayerMgr.
 var context: Dictionary = {}
-var season_filter: Array = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+## Defaults to Season 25 alone — what a fresh profile has. Which brackets actually list is decided by
+## BracketSelector against GameLayerMgr's active seasons, themselves narrowed by the profile's season
+## unlocks, so a wider context here can never surface a locked season's brackets.
+var season_filter: Array = [Constants.Season.S25]
 
 ## Currently selected bracket.
 var _selected_bracket: TournamentBracket = null

@@ -439,8 +439,9 @@ func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
 ## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,
 ## anything else white) for every stat the gear boosts — several tokens at once for multi-stat gear.
 ## A MAX_HEAL consumable (e.g. Hearty Mead) shows a green "+N" heal; an offensive poison potion shows
-## a poison "-N" on the enemy it's thrown at. No-op (and clears) when the hovered square isn't a legal
-## equip target. Host / single-player only (the hover dispatch already excludes viewers).
+## a poison "-N" on the enemy it's thrown at; REGENERATE gear shows a green per-turn "+N/turn" (it
+## never expires, so there is no total to promise). No-op (and clears) when the hovered square isn't a
+## legal equip target. Host / single-player only (the hover dispatch already excludes viewers).
 func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 	clear_hover_damage_preview()
 	if _bc._attack_arrows_overlay == null or _bc._selected_card == null or creature == null:
@@ -498,6 +499,13 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 				segments.append({"text": "+%d" % effective_heal, "color": Color("#44FF44")})
 			elif effective_heal < 0:
 				segments.append({"text": "-%d" % -effective_heal, "color": Color("#000000")})
+		# REGENERATE gear (Misha's Amulet, Efficiency Engine, Branded Apron) heals every turn for as
+		# long as it stays equipped, so unlike a potion there is no finite total to promise — the
+		# token is per-turn. Gated on can_heal() exactly as the upkeep tick is, so hovering it over an
+		# undead creature promises nothing rather than a heal it will never receive.
+		var regen: int = TCGUpkeepResolver.gear_regen_per_turn(gear_def)
+		if regen > 0 and creature.can_heal():
+			segments.append({"text": "+%d/turn" % regen, "color": Color("#44FF44")})
 
 	var arrows: Array[Dictionary] = [
 		{"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element}]

@@ -1,12 +1,14 @@
 ## PlayerProfileController — the Player Profile screen, opened from the ProfileBar's profile
-## row (username + picture). It is a wrap-around triptych (like the Campaign menu, but it
+## row (username + picture). It is a wrap-around carousel (like the Campaign menu, but it
 ## scrolls endlessly with Q/E) carrying the same ProfileBar top bar and a Campaign-style Back
-## button shared across all three tabs:
+## button shared across all five tabs:
 ##
 ##   Profile      — the current profile picture at full resolution on the left, a grid of the
 ##                  player's unlocked cards to pick a new picture from on the right.
 ##   Stats        — the player's saved progress (doubloons, unlocked cards, Campaign wins).
 ##   Achievements — a scrolling list of achievement entries (icon + title + how to unlock it).
+##   Gallery      — the concept-art gallery (ConceptArtGallery): a thumbnail grid over
+##                  assets/concept_art/ with a full-size viewer. Read-only.
 ##   Settings     — Audio / Video (disabled stubs) and a Delete Profile action.
 ##
 ## Opened as a full-screen overlay by ProfileBar; Back (or deleting the profile) emits
@@ -30,8 +32,9 @@ func _stats() -> Node:
 func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
 
-## The four tabs, left-to-right, paged with Q/E (wrapping at both ends).
-const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Settings"]
+## The five tabs, left-to-right, paged with Q/E (wrapping at both ends). Index order is load-bearing:
+## _build_page maps these positions to pages and ACHIEVEMENTS_TAB gates the progress readout.
+const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Gallery", "Settings"]
 
 ## Horizontal travel of the slide when paging between tabs.
 const TAB_SLIDE_OFFSET: float = 80.0
@@ -133,8 +136,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		_change_tab(_wrap(_active_tab + 1), 1.0)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
-		back_requested.emit()
+		# Give the active tab first refusal: the Gallery tab's full-size viewer swallows this Esc so
+		# it closes before the profile screen does. Every other tab declines and Esc backs out.
+		if not _active_page_handles_back():
+			back_requested.emit()
 		get_viewport().set_input_as_handled()
+
+## Offers Esc to the active tab page, for pages that open something of their own (today only the
+## Gallery tab's image viewer). True means the page consumed it and this screen stays put.
+func _active_page_handles_back() -> bool:
+	if _active_tab < 0 or _active_tab >= _tab_pages.size():
+		return false
+	var page: Control = _tab_pages[_active_tab]
+	return is_instance_valid(page) and page.has_method("handle_back") and page.handle_back()
 
 ## Wraps a tab index into [0, TABS.size()) so paging cycles endlessly.
 func _wrap(index: int) -> int:
@@ -206,7 +220,7 @@ func _build_ui() -> void:
 	_select_profile_subtab(_profile_subtab)
 	_refresh_tab_buttons()
 
-## Builds the tab header: a centred row of the three tab labels framed by "◄ Q" / "E ►"
+## Builds the tab header: a centred row of the tab labels framed by "◄ Q" / "E ►"
 ## paging hints. The hints are always shown because paging wraps around.
 func _build_header() -> Control:
 	var line: HBoxContainer = HBoxContainer.new()
@@ -295,6 +309,8 @@ func _build_page(index: int) -> Control:
 		2:
 			return ProfileAchievementsPanel.new()
 		3:
+			return ConceptArtGallery.new()
+		4:
 			return _build_settings_page()
 		_:
 			return _build_profile_page()
@@ -1021,8 +1037,9 @@ func _on_refresh_profile(button: Button) -> void:
 
 ## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so Refresh Profile reflects
 ## the freshly reloaded collection / doubloons at once. The Achievements tab refreshes via its own
-## progress readout and the Settings tab holds no saved data, so neither is rebuilt — which also
-## keeps the Refresh button (on the Settings page) alive across the rebuild.
+## progress readout, the Gallery tab reads a folder rather than profile data, and the Settings tab
+## holds no saved data, so none of the three is rebuilt — which also keeps the Refresh button (on
+## the Settings page) alive across the rebuild.
 func _rebuild_data_tabs() -> void:
 	for index: int in [0, 1]:
 		if index >= _tab_pages.size():

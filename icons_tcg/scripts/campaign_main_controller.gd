@@ -13,10 +13,13 @@
 ## track owned by StatsMgr: Common is always playable, while Odd/Rare/Exotic and Tournament stay
 ## locked (keeping their themed border, but dimmed, with their win prerequisite shown along the
 ## bottom) until earned — Tournament unlocking after 25 Exotic wins. The Season 26 board is live too,
-## but every one of its tiers (Common included) stays locked behind a single cheat-unlock flag —
-## there is no in-play unlock path; the Dev Console's `opensesame` opens all five S26 posters at once
-## (StatsMgr.is_s26_campaign_unlocked). Season 27 still shows "Coming Soon". Each live season rolls
-## its own bounty opponents from its own deck folders (S25 → decks/<tier>/, S26 → decks/s26/<tier>/).
+## but all-or-nothing: every one of its tiers (Common included) stays locked until the season itself
+## opens, which is exactly that Tournament unlock — so its posters read "LOCKED / Win 25 Exotic
+## matches" until the Season 25 board is cleared. That same unlock opens S26 cards in the shop and the
+## S26 guild filters (StatsMgr.is_season_unlocked). Season 27 is unreleased and has NO page at all
+## until the Dev Console's `opensesame` reveals it (see _visible_seasons) — a fresh profile sees a
+## single-page board and no hint that later seasons exist. Each live season rolls its own bounty
+## opponents from its own deck folders (S25 → decks/<tier>/, S26 → decks/s26/<tier>/).
 ## Hosted as a child of TCGMainController, which shows/hides its menu and listens for back_requested —
 ## it never frees itself or touches the parent layer directly.
 class_name CampaignMainController
@@ -73,20 +76,25 @@ const SUBTITLE_PIPE_HEIGHT: float = 34.0
 ## centre on every page.
 const HINT_SLOT_WIDTH: float = 150.0
 
-## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL
-## triptych. S25 and S26 are live; S27 still displays its posters greyed-out as "Coming Soon".
-## Per entry:
-##   `available`  — whether the season's posters can be played at all (false → "Coming Soon").
+## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL triptych.
+## S25 and S26 are live; S27 is unreleased and its page only exists once the `opensesame` cheat
+## reveals it (see _visible_seasons). Per entry:
+##   `season`     — the Constants.Season this page is, which is what StatsMgr.is_season_unlocked()
+##                  is asked about.
+##   `available`  — whether the season's posters can be PLAYED at all (false → "Coming Soon"), and
+##                  so also whether the page is worth showing while the season is still locked. A
+##                  live-but-locked season (S26) keeps its page, with every poster reading LOCKED
+##                  and its unlock requirement; an unavailable one is hidden outright until unlocked.
 ##   `deck_root`  — the directory each tier's opponent decks live under (joined with the tier id;
 ##                  e.g. "res://shared/data/decks/s26/" + "rare" + "/"). Empty for unreleased seasons.
-##   `cheat_locked` — when true, EVERY tier (Common included) is locked until the season's cheat
-##                  unlock flips, rather than following the S25 win-based TIER_PREREQS track. S26 is
-##                  cheat-locked: its only unlock path is the Dev Console's `opensesame` command
-##                  (StatsMgr.is_s26_campaign_unlocked / unlock_s26_campaign).
+##
+## Only S25 follows the per-tier TIER_PREREQS win track. Every later season is all-or-nothing on its
+## own season unlock: S26 opens when the S25 board is cleared through the Tournament tier (25 Exotic
+## wins) or via `opensesame`; S27 only via `opensesame`. See _is_tier_unlocked / _unlock_note.
 const SEASONS: Array[Dictionary] = [
-	{"label": "Season 25", "available": true, "deck_root": "res://shared/data/decks/", "cheat_locked": false},
-	{"label": "Season 26", "available": true, "deck_root": "res://shared/data/decks/s26/", "cheat_locked": true},
-	{"label": "Season 27", "available": false, "deck_root": "", "cheat_locked": false},
+	{"label": "Season 25", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
+	{"label": "Season 26", "season": Constants.Season.S26, "available": true, "deck_root": "res://shared/data/decks/s26/"},
+	{"label": "Season 27", "season": Constants.Season.S27, "available": false, "deck_root": ""},
 ]
 
 ## Horizontal travel of the slide-in when paging between seasons.
@@ -149,9 +157,10 @@ func _tier_deck_dir(season_index: int, tier_id: String) -> String:
 		return ""
 	return root + tier_id + "/"
 
-## The live poster rows, keyed by season index → its tiers HBoxContainer. Every page (S25, S26, and
-## the "Coming Soon" S27) registers its row here so a stats change — a met S25 prerequisite or the
-## S26 cheat unlock — rebuilds them all in place without leaving the menu.
+## The live poster rows, keyed by SEASONS index → its tiers HBoxContainer. Every page that got built
+## registers its row here so a stats change — a met S25 prerequisite, or the Tournament unlock that
+## opens the whole S26 board — rebuilds them all in place without leaving the menu. A season with no
+## page (a locked, unreleased one) has no entry.
 var _live_boards: Dictionary = {}
 
 ## The bounty roll: per (season, tier) the AI deck the next match against that bounty will use, plus
@@ -176,18 +185,28 @@ func _key(season_index: int, tier_id: String) -> String:
 ## The clip viewport that holds the season pages and crops the slide-in.
 var _season_area: Control = null
 
-## One page (subtitle line + bounty board) per entry in SEASONS, stacked in _season_area;
-## only the active page is visible at a time.
+## The SEASONS entries that get a page, as indices into SEASONS, in board order. A season that is
+## neither playable (`available`) nor unlocked has NO page at all — Q/E pages straight past it and
+## nothing on this screen hints that it exists. That is what keeps the unreleased Season 27 invisible
+## until `opensesame` unlocks it, while Season 26 keeps its page and shows its unlock requirement on
+## every locked poster. Computed once in _ready(); a mid-session unlock surfaces on the next visit.
+var _visible_seasons: Array[int] = []
+
+## One page (subtitle line + bounty board) per entry in _visible_seasons, stacked in _season_area;
+## only the active page is visible at a time. Parallel to _visible_seasons, NOT to SEASONS.
 var _season_pages: Array[Control] = []
 
-## Index into SEASONS of the page currently shown.
-var _active_season: int = 0
+## Index into _visible_seasons / _season_pages of the page currently shown. Map it through
+## _visible_seasons to get the SEASONS index everything else is keyed by.
+var _active_page: int = 0
 
 ## True while a season slide tween is running, to swallow further Q/E until it settles.
 var _season_sliding: bool = false
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
+	# Decide which seasons get a page before anything builds one — _build_ui pages over this list.
+	_compute_visible_seasons()
 	# Roll each bounty's opponent deck before building the posters so they can show the
 	# matching deck-preview art.
 	_roll_bounties()
@@ -204,11 +223,25 @@ func _ready() -> void:
 ## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("cybergirl_tab_left"):
-		_change_season(_active_season - 1)
+		_change_season(_active_page - 1)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("cybergirl_tab_right"):
-		_change_season(_active_season + 1)
+		_change_season(_active_page + 1)
 		get_viewport().set_input_as_handled()
+
+## Fills _visible_seasons: every season that is playable now (`available`) plus any the profile has
+## unlocked. An unreleased season the player has not unlocked is dropped entirely rather than shown
+## as "Coming Soon" — a season nobody can reach shouldn't advertise itself. S25 always qualifies, so
+## the list is never empty.
+func _compute_visible_seasons() -> void:
+	_visible_seasons.clear()
+	for i: int in SEASONS.size():
+		if bool(SEASONS[i].get("available", false)) or _stats().is_season_unlocked(_season_of(i)):
+			_visible_seasons.append(i)
+
+## The Constants.Season a SEASONS page represents.
+func _season_of(season_index: int) -> int:
+	return int(SEASONS[season_index].get("season", Constants.Season.S25))
 
 func _build_ui() -> void:
 	# Outer margins frame the whole screen; the top margin clears the ProfileBar overlay.
@@ -237,10 +270,10 @@ func _build_ui() -> void:
 	_season_area.clip_contents = true
 	column.add_child(_season_area)
 
-	# One page per season — its subtitle line (with Q/E hints) and its bounty board.
-	for i: int in SEASONS.size():
-		var page: Control = _build_season_page(i)
-		page.visible = (i == _active_season)
+	# One page per VISIBLE season — its subtitle line (with Q/E hints) and its bounty board.
+	for page_index: int in _visible_seasons.size():
+		var page: Control = _build_season_page(_visible_seasons[page_index], page_index)
+		page.visible = (page_index == _active_page)
 		_season_area.add_child(page)
 		_season_pages.append(page)
 
@@ -266,7 +299,11 @@ func _build_ui() -> void:
 ## "Bounty Board | Season NN" caption) above that season's bounty board. An unavailable season's
 ## board renders greyed-out "Coming Soon" posters; every board is tracked in _live_boards so it can
 ## be rebuilt as tiers unlock.
-func _build_season_page(index: int) -> Control:
+##
+## `index` is the SEASONS index (what _live_boards and every bounty lookup is keyed by); `page_index`
+## is its position among the VISIBLE pages, which is what the Q/E hints key off — a hidden season
+## must not leave a paging arrow pointing at nothing.
+func _build_season_page(index: int, page_index: int) -> Control:
 	var info: Dictionary = SEASONS[index]
 
 	var page: VBoxContainer = VBoxContainer.new()
@@ -274,7 +311,7 @@ func _build_season_page(index: int) -> Control:
 	# line and bounty board for that season live together under it.
 	page.name = "Season%s" % str(info["label"]).replace("Season ", "")
 	page.add_theme_constant_override("separation", 20)
-	page.add_child(_build_subtitle_line(info["label"], index))
+	page.add_child(_build_subtitle_line(info["label"], page_index))
 
 	var board: PanelContainer = PanelContainer.new()
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -303,13 +340,15 @@ func _build_season_page(index: int) -> Control:
 ## "◄ Q" / "E ►" paging hints at the far ends. The caption is split into three pieces —
 ## "Bounty Board" right-aligned, a centred vertical pipe, and the season left-aligned — so
 ## the pipe sits dead-centre on every page. Equal-width hint slots keep that centring whether
-## or not a hint is shown (no left hint on the first season, no right hint on the last).
-func _build_subtitle_line(season_label: String, index: int) -> Control:
+## or not a hint is shown (no left hint on the first page, no right hint on the last).
+##
+## `page_index` counts VISIBLE pages, so with only one season unlocked neither hint appears at all.
+func _build_subtitle_line(season_label: String, page_index: int) -> Control:
 	var line: HBoxContainer = HBoxContainer.new()
 	line.add_theme_constant_override("separation", 0)
 
-	# Left end: pages back (Q), shown except on the first season.
-	line.add_child(_make_hint_slot("◄ Q", index > 0, HORIZONTAL_ALIGNMENT_LEFT))
+	# Left end: pages back (Q), shown except on the first page.
+	line.add_child(_make_hint_slot("◄ Q", page_index > 0, HORIZONTAL_ALIGNMENT_LEFT))
 
 	# Centre group: the two labels expand equally on either side of the pipe, so the pipe
 	# stays centred regardless of the differing "Bounty Board" / season label widths.
@@ -321,8 +360,8 @@ func _build_subtitle_line(season_label: String, index: int) -> Control:
 	group.add_child(_make_subtitle_label(season_label, HORIZONTAL_ALIGNMENT_LEFT))
 	line.add_child(group)
 
-	# Right end: pages on (E), shown except on the last season.
-	line.add_child(_make_hint_slot("E ►", index < SEASONS.size() - 1, HORIZONTAL_ALIGNMENT_RIGHT))
+	# Right end: pages on (E), shown except on the last page.
+	line.add_child(_make_hint_slot("E ►", page_index < _visible_seasons.size() - 1, HORIZONTAL_ALIGNMENT_RIGHT))
 
 	return line
 
@@ -378,22 +417,22 @@ func _layout_season_pages() -> void:
 		return
 	for page: Control in _season_pages:
 		page.size = _season_area.size
-	if _active_season >= 0 and _active_season < _season_pages.size():
-		_season_pages[_active_season].position = Vector2.ZERO
+	if _active_page >= 0 and _active_page < _season_pages.size():
+		_season_pages[_active_page].position = Vector2.ZERO
 
-## Pages to the season at `target`, clamped to the valid range (no wrap — like the
-## triptych, the ends are dead stops). The incoming page slides in from the side of travel
-## while the outgoing one slides out the opposite way.
+## Pages to the VISIBLE page at `target` (an index into _visible_seasons / _season_pages), clamped to
+## the valid range (no wrap — like the triptych, the ends are dead stops). The incoming page slides in
+## from the side of travel while the outgoing one slides out the opposite way.
 func _change_season(target: int) -> void:
 	if _season_sliding:
 		return
-	if target < 0 or target >= SEASONS.size() or target == _active_season:
+	if target < 0 or target >= _season_pages.size() or target == _active_page:
 		return
 
-	var dir: float = 1.0 if target > _active_season else -1.0
-	var outgoing: Control = _season_pages[_active_season]
+	var dir: float = 1.0 if target > _active_page else -1.0
+	var outgoing: Control = _season_pages[_active_page]
 	var incoming: Control = _season_pages[target]
-	_active_season = target
+	_active_page = target
 	_season_sliding = true
 
 	incoming.size = _season_area.size
@@ -478,8 +517,8 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	# Determine the poster's state up front so styling and content stay in sync. Posters in a
 	# not-yet-released season are uniformly greyed-out and never playable. Otherwise the lock state
 	# comes from the season: S25 follows the win-based track (Common always open, the rest gated by
-	# their prerequisite); S26 is all-or-nothing on its cheat unlock, with every tier locked until
-	# `opensesame` flips it.
+	# their prerequisite); a later season is all-or-nothing on its season unlock, so every S26 tier
+	# stays locked — reading "Win 25 Exotic matches" — until the S25 board is cleared to Tournament.
 	var unlocked: bool = season_available and _is_tier_unlocked(season_index, tier_id)
 
 	var bottom_note: String = ""
@@ -582,19 +621,22 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 
 	return poster
 
-## Whether a tier on the given season's board is playable. A cheat-locked season (S26) gates every
-## tier behind its single cheat-unlock flag; otherwise the season follows the S25 win-based track
-## (Common always open).
+## Whether a tier on the given season's board is playable. Only Season 25 follows the per-tier
+## win-based track (Common always open); every later season is all-or-nothing on its own season
+## unlock, so all five of its posters flip together the moment the season opens.
 func _is_tier_unlocked(season_index: int, tier_id: String) -> bool:
-	if bool(SEASONS[season_index].get("cheat_locked", false)):
-		return _stats().is_s26_campaign_unlocked()
+	var season: int = _season_of(season_index)
+	if season != Constants.Season.S25:
+		return _stats().is_season_unlocked(season)
 	return _stats().is_tier_unlocked(tier_id)
 
-## The line shown beneath "LOCKED" on a locked poster. A cheat-locked season points the player at the
-## Dev Console; the S25 track shows the win prerequisite with current progress.
+## The line shown beneath "LOCKED" on a locked poster. A later season shows the requirement that
+## opens the whole board — clearing Season 25 through to the Tournament tier, i.e. "Win 25 Exotic
+## matches (n/25)", the Tournament tier's own prerequisite. The S25 track shows the locked tier's own
+## win prerequisite with current progress.
 func _unlock_note(season_index: int, tier_id: String) -> String:
-	if bool(SEASONS[season_index].get("cheat_locked", false)):
-		return "Unlock via Dev Console (opensesame)"
+	if _season_of(season_index) != Constants.Season.S25:
+		return _stats().get_unlock_requirement_text("tournament")
 	return _stats().get_unlock_requirement_text(tier_id)
 
 ## Builds the poster's status band: a translucent black bar spanning the full poster width and

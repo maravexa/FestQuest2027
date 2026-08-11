@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "COMMON - Fury of the Empress"
+card_ids = Array[StringName]([&"il_beast_tamer_jason", &"il_appa_goldfang", &"il_fairy_princess_crissi", &"il_recruit", &"il_recruit", &"il_recruit", &"il_recruit", &"il_recruit", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_vampire_hunter", &"il_huntress", &"il_huntress", &"il_huntress", &"il_huntress", &"il_royal_guard", &"il_royal_guard", &"il_royal_guard", &"il_vampire_slayer", &"il_vampire_slayer", &"il_sellsword", &"il_sellsword", &"il_health_potion", &"il_health_potion", &"il_health_potion", &"il_imperial_armor", &"il_imperial_armor", &"il_imperial_bow", &"il_imperial_bow", &"il_imperial_shield", &"il_special_conscription", &"il_special_conscription", &"il_special_conscription", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_arrow_volley", &"il_special_shield_wall", &"il_special_shield_wall"])

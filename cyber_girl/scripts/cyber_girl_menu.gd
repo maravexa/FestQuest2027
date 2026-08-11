@@ -237,7 +237,12 @@ func _launch_layer(layer_id: String) -> void:
 		var sn_id := StringName(layer_id)
 		if PluginLoader.is_registered(sn_id):
 			var ctx := GameContext.new()
-			ctx.season_filter = [Constants.Season.S25, Constants.Season.S26, Constants.Season.S27]
+			# Only the seasons the profile has unlocked: a fresh save launches every mini-game with
+			# Season 25 alone, S26 arrives with the Tournament campaign unlock, S27 with the
+			# `opensesame` cheat. Typed copy — GameContext.season_filter is an Array[int].
+			var seasons: Array[int] = []
+			seasons.assign(StatsMgr.get_unlocked_seasons())
+			ctx.season_filter = seasons
 			ctx.launch_mode = "menu"
 			PluginLoader.start_game(sn_id, ctx)
 			return
