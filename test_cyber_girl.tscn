@@ -1,6 +1,6 @@
-[gd_scene format=3 uid="uid://dvhfdonoj50kc"]
+[gd_scene format=3 uid="uid://ch5fuhfadejq4"]
 
-[ext_resource type="Script" uid="uid://m0mxp1m7e5xw" path="res://test_cyber_girl.gd" id="1_test"]
+[ext_resource type="Script" path="res://test_cyber_girl.gd" id="1_test"]
 
 [node name="TestCyberGirl" type="Control" unique_id=158680783]
 layout_mode = 3

@@ -123,11 +123,10 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# previewable number — like sl_special_steal / sl_special_necromancy, they are intentionally absent.
 	# NOTE: salvage_the_wreck (resurrect) and pick_the_bones (steal gear) carry no previewable
 	# number — like sl_special_necromancy / sl_special_steal, they are intentionally absent.
-	# NOTE: gg_special_feast_of_champions (heal-to-full) is intentionally omitted — its .tres
-	# special_target_type still defaults to ALL_ENEMIES while its resolver heals the friendly side, so
-	# its targeting preview points at the wrong side. Showing no number is safer than a misleading one;
-	# the Phase B migration (docs) fixes its target type, after which a {"heal_to_full": true} entry can
-	# be added (the get_special_preview branch already handles it).
+	# Feast of Champions was omitted here while its .tres special_target_type still defaulted to
+	# ALL_ENEMIES (the resolver heals the FRIENDLY side), because a preview number attached to the
+	# wrong side is worse than none. The card now declares ALL_ALLIES, so the mirror entry is live.
+	&"gg_special_feast_of_champions": {"heal_to_full": true},
 }
 
 ## One-shot guard so the debug-build coverage check below runs once per session, not per special cast.

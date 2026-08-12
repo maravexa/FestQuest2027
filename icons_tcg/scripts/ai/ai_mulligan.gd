@@ -18,9 +18,16 @@ static func evaluate_hand(
 
 	scored.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 
-	# Keep top cards. At lower tiers, keep fewer (more random).
-	var keep_count: int = mini(hand.size(), 3 + tier)  # tier 1 = keep 4, tier 4 = keep 7
-	keep_count = mini(keep_count, hand.size())
+	# Keep the top cards; everything below the line is shuffled back and redrawn. The count is the
+	# tier ladder's second real lever, and it runs DOWNWARD: a redraw trades a card this scorer has
+	# ranked below everything else in hand for an unseen card of average deck quality, so shaping the
+	# opening hand harder is the stronger play. Tier 1 therefore plays what it was dealt and tier 4
+	# re-rolls three of five through its personality's mull_* weights.
+	#
+	# The count must be expressed against the OPENING HAND, not the max hand size: the previous
+	# 3 + tier exceeded Constants.TCG_OPENING_HAND_SIZE (5) from tier 2 upward, so tiers 2-4 kept the
+	# whole hand and all 20 mull_* weights in AIPersonalityProfile were dead in the shipping game.
+	var keep_count: int = mini(hand.size(), maxi(1, 6 - tier))  # 5 / 4 / 3 / 2 across tiers 1-4
 
 	var kept: Array[int] = []
 	for i: int in range(keep_count):

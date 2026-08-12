@@ -58,6 +58,21 @@ const MIN_CONTENT_SCALE: float = 0.45
 # doesn't rebuild every slot's stance cells on every frame.
 const CONTENT_SCALE_EPSILON: float = 0.02
 
+## One-letter stat tag stamped on every modifier pill. WHY: the pill's tint used to be the ONLY
+## thing saying which stat it modifies, and SHD blue vs SPD purple are perceptually the same colour
+## under deuteranopia — a player who cannot separate them cannot read "+2 Shield" from "+2 Speed".
+## The letter makes colour redundant reinforcement instead of the sole channel. "P" stands in for
+## SPD because "S" is already SHD's. Keyed to Constants.STAT_COLORS.
+##
+## Duplicated in HandCard, which renders the same pill for a card in hand — keep the two in step
+## until the shared card-face renderer lands.
+const STAT_PILL_GLYPHS: Dictionary = {
+	"hp": "H",
+	"dmg": "D",
+	"shd": "S",
+	"spd": "P",
+}
+
 # ---------------------------------------------------------------------------
 # UI references — card frame (aspect-ratio card rectangle inside square slot)
 # ---------------------------------------------------------------------------
@@ -846,7 +861,7 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	# unmodified stats are omitted entirely.
 	var inner := HBoxContainer.new()
 	inner.alignment = BoxContainer.ALIGNMENT_CENTER
-	inner.add_theme_constant_override("separation", _scaled(3))
+	inner.add_theme_constant_override("separation", _scaled(2))
 	inner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -855,13 +870,13 @@ func _style_cell(cell: PanelContainer, mod_container: HBoxContainer, element_col
 	if ability != null:
 		_add_attack_type_icon(inner, ability, is_attack_cell)
 		if ability.damage_modifier != 0:
-			_add_modifier_pill(inner, ability.damage_modifier, Constants.STAT_COLORS.dmg)
+			_add_modifier_pill(inner, ability.damage_modifier, "dmg")
 		if ability.shield_modifier != 0:
-			_add_modifier_pill(inner, ability.shield_modifier, Constants.STAT_COLORS.shd)
+			_add_modifier_pill(inner, ability.shield_modifier, "shd")
 		if ability.speed_modifier != 0:
-			_add_modifier_pill(inner, ability.speed_modifier, Constants.STAT_COLORS.spd)
+			_add_modifier_pill(inner, ability.speed_modifier, "spd")
 		if ability.health_modifier != 0:
-			_add_modifier_pill(inner, ability.health_modifier, Constants.STAT_COLORS.hp)
+			_add_modifier_pill(inner, ability.health_modifier, "hp")
 
 func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_attack_cell: bool) -> void:
 	var tex: Texture2D = Constants.get_attack_type_icon(ability.attack_type)
@@ -885,33 +900,40 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_at
 
 	var icon := TextureRect.new()
 	icon.texture = tex
-	icon.custom_minimum_size = Vector2(_scaled(24), _scaled(24))
+	icon.custom_minimum_size = Vector2(_scaled(20), _scaled(20))
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(icon)
 
-func _add_modifier_pill(container: HBoxContainer, value: int, pill_color: Color) -> void:
+## Adds one "<glyph><signed value>" pill (e.g. "D+2") tinted to `stat_key`'s colour. The glyph is
+## what makes the pill readable without colour vision — see STAT_PILL_GLYPHS.
+func _add_modifier_pill(container: HBoxContainer, value: int, stat_key: String) -> void:
 	var pill := PanelContainer.new()
 	var pill_style := StyleBoxFlat.new()
-	pill_style.bg_color = pill_color
+	pill_style.bg_color = Constants.STAT_COLORS.get(stat_key, Color.GRAY)
 	pill_style.set_corner_radius_all(3)
 	pill_style.set_border_width_all(1)
 	pill_style.border_color = Color.BLACK
 	pill_style.content_margin_top = _scaled(1)
 	pill_style.content_margin_bottom = _scaled(1)
-	pill_style.content_margin_left = _scaled(4)
-	pill_style.content_margin_right = _scaled(4)
+	# 3 px rather than the original 4: the glyph costs the pill a character of width, and trimming
+	# the side padding pays most of it back so a four-pill stance cell still fits its cell.
+	pill_style.content_margin_left = _scaled(3)
+	pill_style.content_margin_right = _scaled(3)
 	pill.add_theme_stylebox_override("panel", pill_style)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(pill)
 
 	var num_label := Label.new()
-	num_label.text = ("+%d" % value) if value > 0 else str(value)
+	num_label.text = "%s%s%d" % [STAT_PILL_GLYPHS.get(stat_key, "?"), "+" if value > 0 else "", value]
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	num_label.add_theme_font_size_override("font_size", _scaled(24))
+	# 20, down from 24: the glyph adds a character, and the pill is secondary information sitting
+	# next to a 26 px stat number — shrinking it is what keeps a four-pill stance cell inside the
+	# card frame instead of relying on _card_frame.clip_contents to trim the last pill away.
+	num_label.add_theme_font_size_override("font_size", _scaled(20))
 	num_label.add_theme_color_override("font_color", Color.WHITE)
 	num_label.add_theme_constant_override("outline_size", _scaled(3))
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)

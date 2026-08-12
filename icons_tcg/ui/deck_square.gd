@@ -39,7 +39,10 @@ func _build_ui() -> void:
 	_deck_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_deck_label.size_flags_stretch_ratio = 1.0  # 20% (1/5)
-	_deck_label.add_theme_font_size_override("font_size", 9)
+	# 12, not 9: `keep_height` pins the logical canvas at 1080 tall, so any shorter window scales
+	# every glyph by height/1080 — 9 became 6.4 physical px on the 1366x768 panels this ships to.
+	# 12 is the floor that survives that downscale (8.5 px) and the string is a fixed 4 characters.
+	_deck_label.add_theme_font_size_override("font_size", 12)
 	_deck_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	vbox.add_child(_deck_label)
 

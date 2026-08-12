@@ -64,10 +64,12 @@ var _campaign_wins: Dictionary = {}
 ## Campaign match ends in defeat or is forfeited (quit mid-match). Does not gate tier unlocks.
 var _campaign_losses: Dictionary = {}
 
-## Season 26 cheat-unlock flag. S26 normally opens by clearing the Season 25 track all the way to
-## the Tournament tier (25 Exotic wins) — see is_s26_campaign_unlocked, which ORs this flag with
-## that requirement. This flag is the Dev Console's shortcut past it (`opensesame`). Persisted to
+## Season 26 cheat-unlock flag, set by the Dev Console's `vampirates26` / `opensesame`. Persisted to
 ## disk and serialized into save slots like the rest of the campaign progress.
+##
+## Its weight depends on Constants.S26_RELEASED (see is_s26_campaign_unlocked): once S26 ships this
+## is merely a shortcut past the 25-Exotic-win requirement, but while S26 is unreleased it is the
+## ONLY path to the season.
 var _s26_campaign_unlocked: bool = false
 
 ## Season 27 unlock flag. S27 has NO in-play unlock path at all — it is unreleased content, hidden
@@ -542,18 +544,29 @@ func is_tier_unlocked(tier_id: String, season: int = Constants.Season.S25) -> bo
 	return get_campaign_wins(str(req["tier"]), season) >= int(req["wins"])
 
 ## True when Season 26 has been unlocked — i.e. whether its bounty board and guild filters EXIST at
-## all. Clearing the Season 25 board through to the Tournament tier (25 Exotic wins) opens it; the
-## `opensesame` cheat short-circuits that via _s26_campaign_unlocked. Returns false on a fresh
-## profile.
+## all. Returns false on a fresh profile.
+##
+## Two paths, and which of them exist depends on Constants.S26_RELEASED:
+##   S26_RELEASED == true  — the normal shipped behaviour. Clearing the Season 25 board through to
+##                           the Tournament tier (25 Exotic wins) opens it, OR the cheat flag.
+##   S26_RELEASED == false — the 0.4.2-Alpha behaviour. S26 is UNRELEASED: the earn-it path is
+##                           switched off entirely and the cheat flag (`/vampirates26`, or
+##                           `/opensesame`) is the only way in. A player who clears the S25 board
+##                           to Tournament sees no S26, exactly as if the season did not exist.
 ##
 ## This is the season gate, NOT the tier gate. Opening S26 hands the player a fresh board that starts
 ## at Common and is worked up exactly like Season 25's, on its own counters (see _tier_key) — it does
 ## not hand them a cleared board, and it does not open the S26 cards in the shop beyond the Commons.
 func is_s26_campaign_unlocked() -> bool:
-	return _s26_campaign_unlocked or is_tier_unlocked("tournament")
+	if _s26_campaign_unlocked:
+		return true
+	if not Constants.S26_RELEASED:
+		return false
+	return is_tier_unlocked("tournament")
 
 ## Dev/cheat: unlocks the entire Season 26 bounty board (all five tiers at once) without playing the
-## Season 25 track to the Tournament tier. Invoked by the Dev Console's `opensesame` command.
+## Season 25 track to the Tournament tier. Invoked by the Dev Console's `vampirates26` and
+## `opensesame` commands. While Constants.S26_RELEASED is false this is the ONLY way to reach S26.
 ## Idempotent: persists and emits stats_changed only when the flag actually flips, so a repeat call
 ## is a no-op.
 func unlock_s26_campaign() -> void:
@@ -580,7 +593,8 @@ func unlock_s27() -> void:
 ## THE season gate every menu asks. A season's cards, guild filters, bounty board page and bracket
 ## acts stay hidden until this returns true for it:
 ##   S25 — always available (a fresh profile starts here and sees nothing else).
-##   S26 — clearing the S25 board to the Tournament tier, or the `opensesame` cheat.
+##   S26 — while Constants.S26_RELEASED is false (0.4.2-Alpha): the `vampirates26` / `opensesame`
+##         cheats only. Once it flips true: clearing the S25 board to the Tournament tier, or a cheat.
 ##   S27 — the `opensesame` cheat only.
 ##   MOD — always available; content packs carry their own load gating, not a season unlock.
 ## Any other value (an unknown/garbage season) is treated as locked.

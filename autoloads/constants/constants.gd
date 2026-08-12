@@ -17,7 +17,24 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.4.1-Alpha"
+const BUILD_VERSION: String = "0.4.2-Alpha"
+
+## Season 26 release switch — the one line that decides whether S26 is a shipped season.
+##
+## While this is FALSE, Season 26 has no in-play unlock path at all: clearing the Season 25 board
+## to the Tournament tier no longer opens it, and its cards, guild filters, bounty board page and
+## bracket acts stay hidden exactly like the unreleased Season 27. The only way in is a dev cheat
+## (`/vampirates26`, or `/opensesame` which unlocks everything) — enough to keep authoring and
+## balance-testing S26 inside a shipped build without exposing it to players.
+##
+## The reason it is off for 0.4.2-Alpha: S26 card art is 22% complete (55 of 251 cards), so
+## unlocking it would hand the player 196 guild-coloured fallback rectangles as the reward for
+## finishing Season 25.
+##
+## Flip to TRUE once the art is finished and the season is balance-tested. That single change
+## restores the normal earn-it-by-playing path (StatsMgr.is_s26_campaign_unlocked) with no other
+## edit anywhere — the cheat keeps working alongside it.
+const S26_RELEASED: bool = false
 
 # ---------------------------------------------------------------------------
 # Domain file imports

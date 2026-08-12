@@ -76,23 +76,26 @@ const SUBTITLE_COLOR: Color = Color(0.82, 0.78, 0.55)
 const HINT_SLOT_WIDTH: float = 150.0
 
 ## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL triptych.
-## S25 and S26 are live; S27 is unreleased and its page only exists once the `opensesame` cheat
-## reveals it (see _visible_seasons). Per entry:
+## S25 is live. S26 is live only once Constants.S26_RELEASED flips true — until then it behaves
+## exactly like the unreleased S27, with no page at all unless a cheat has revealed it. Per entry:
 ##   `season`     — the Constants.Season this page is, which is what StatsMgr.is_season_unlocked()
 ##                  is asked about.
 ##   `available`  — whether the season's posters can be PLAYED at all (false → "Coming Soon"), and
 ##                  so also whether the page is worth showing while the season is still locked. A
-##                  live-but-locked season (S26) keeps its page, with every poster reading LOCKED
-##                  and its unlock requirement; an unavailable one is hidden outright until unlocked.
+##                  live-but-locked season keeps its page, with every poster reading LOCKED and its
+##                  unlock requirement; an unavailable one is hidden outright until unlocked.
 ##   `deck_root`  — the directory each tier's opponent decks live under (joined with the tier id;
 ##                  e.g. "res://shared/data/decks/s26/" + "rare" + "/"). Empty for unreleased seasons.
 ##
 ## Only S25 follows the per-tier TIER_PREREQS win track. Every later season is all-or-nothing on its
-## own season unlock: S26 opens when the S25 board is cleared through the Tournament tier (25 Exotic
-## wins) or via `opensesame`; S27 only via `opensesame`. See _is_tier_unlocked / _unlock_note.
+## own season unlock — see _is_tier_unlocked / _unlock_note and StatsMgr.is_season_unlocked.
+##
+## S26's `available` is deliberately tied to the release flag rather than hardcoded true: leaving it
+## true would keep the Season 26 page (and its "clear the S25 board" unlock note) on the bounty board
+## of a build where that unlock path does not exist, advertising a season the player cannot reach.
 const SEASONS: Array[Dictionary] = [
 	{"label": "Season 25", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
-	{"label": "Season 26", "season": Constants.Season.S26, "available": true, "deck_root": "res://shared/data/decks/s26/"},
+	{"label": "Season 26", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
 	{"label": "Season 27", "season": Constants.Season.S27, "available": false, "deck_root": ""},
 ]
 

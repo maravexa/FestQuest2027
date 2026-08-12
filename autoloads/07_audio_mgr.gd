@@ -94,12 +94,17 @@ const SOUNDS: Dictionary = {
 	&"ui_error":   {"path": "res://assets/audio/sfx/ui/error.ogg",   "db": -6.0},
 
 	# --- Attack elements (one per Constants.ElementType) -----------------------------
-	&"attack_fire":     {"path": "res://assets/audio/sfx/element/fire.ogg",     "db": -3.0},
-	&"attack_storm":    {"path": "res://assets/audio/sfx/element/storm.ogg",    "db": -5.0},
-	&"attack_frost":    {"path": "res://assets/audio/sfx/element/frost.ogg",    "db": -3.0},
+	# The four trims marked below were re-derived when their clips were replaced, so the new clip
+	# lands at the same A-weighted level the old one did and the family's balance is unchanged:
+	#   new_db = (old_level + old_db) - new_level, measured over each clip's loudest 150 ms.
+	# Every voice stays at or below -1 dB, because Vorbis decoding can overshoot the file's -1.5 dBFS
+	# peak by a decibel or two and a voice above 0 dBFS would clip.
+	&"attack_fire":     {"path": "res://assets/audio/sfx/element/fire.ogg",     "db": -3.0},  # re-derived
+	&"attack_storm":    {"path": "res://assets/audio/sfx/element/storm.ogg",    "db": -1.0},  # re-derived
+	&"attack_frost":    {"path": "res://assets/audio/sfx/element/frost.ogg",    "db": -4.0},  # re-derived
 	&"attack_poison":   {"path": "res://assets/audio/sfx/element/poison.ogg",   "db": -3.0},
 	&"attack_magic":    {"path": "res://assets/audio/sfx/element/magic.ogg",    "db": -3.0},
-	&"attack_physical": {"path": "res://assets/audio/sfx/element/physical.ogg", "db": -3.0},
+	&"attack_physical": {"path": "res://assets/audio/sfx/element/physical.ogg", "db": -1.0},  # re-derived
 	&"attack_heal":     {"path": "res://assets/audio/sfx/element/heal.ogg",     "db": -4.0},
 	&"attack_sanguine": {"path": "res://assets/audio/sfx/element/sanguine.ogg", "db": -4.0},
 	&"attack_hex":      {"path": "res://assets/audio/sfx/element/hex.ogg",      "db": -3.0},
@@ -401,6 +406,65 @@ func _load_audio(path: String) -> AudioStream:
 		push_warning("AudioMgr: '%s' is not an AudioStream" % path)
 		return null
 	return res as AudioStream
+
+
+# ---------------------------------------------------------------------------
+# Registry — read
+#
+# The registry is the game's catalogue of audio, so anything that wants to LIST what exists (the
+# Jukebox, tools/verify_audio.gd) reads it through here rather than scanning assets/audio/. A file
+# on disk that no id points at is unreachable by the game and does not belong in a browser that
+# claims to show what the game can play.
+# ---------------------------------------------------------------------------
+
+## Every registered sound-effect id, in registry order (UI chrome, then elements, then match beats).
+func sound_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for id: Variant in SOUNDS:
+		ids.append(id as StringName)
+	return ids
+
+
+## Every registered music track id, in registry order.
+func music_ids() -> Array[StringName]:
+	var ids: Array[StringName] = []
+	for id: Variant in MUSIC:
+		ids.append(id as StringName)
+	return ids
+
+
+## The res:// path behind a sound id, or "" if the id is not registered.
+func sound_path(sfx_id: StringName) -> String:
+	if not SOUNDS.has(sfx_id):
+		return ""
+	return str((SOUNDS[sfx_id] as Dictionary)["path"])
+
+
+## The res:// path behind a music id, or "" if the id is not registered.
+func music_path(track_id: StringName) -> String:
+	return str(MUSIC.get(track_id, ""))
+
+
+## The per-sound trim (dB) applied on top of the channel volume, so a caller playing a sound through
+## its own AudioStreamPlayer (the Jukebox does) reproduces the same balance play_sfx() would.
+func sound_db(sfx_id: StringName) -> float:
+	if not SOUNDS.has(sfx_id):
+		return 0.0
+	return float((SOUNDS[sfx_id] as Dictionary).get("db", 0.0))
+
+
+## The loaded stream behind a sound id (null if unregistered or missing), from the shared session
+## cache — so a browser that previews every sound doesn't load a second copy of each one.
+func get_sound_stream(sfx_id: StringName) -> AudioStream:
+	return _load_stream(sfx_id)
+
+
+## The loaded stream behind a music id, with looping already forced on (see _load_music_stream).
+## Null for an unregistered id.
+func get_music_stream(track_id: StringName) -> AudioStream:
+	if not MUSIC.has(track_id):
+		return null
+	return _load_music_stream(track_id)
 
 
 # ---------------------------------------------------------------------------

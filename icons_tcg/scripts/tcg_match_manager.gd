@@ -215,7 +215,9 @@ func setup_match(
 	for card: TCGCardInstance in opponent_cards:
 		board_state.opponent_deck.append(card)
 
-	ai_controller.setup(opponent_ai, board_state)
+	# The seat gets the match seed so its own RNG is a derived, reproducible stream rather than a
+	# draw from the engine global (which the play-phase scorer reads from a worker thread).
+	ai_controller.setup(opponent_ai, board_state, false, p_seed)
 
 	# Structured combat-event stream (UI-free; for mod debugging / headless replay). Additive —
 	# it only observes the signals already emitted below, never altering the match.
@@ -275,6 +277,13 @@ func _run_mulligan() -> void:
 	var ai_hand: Array[TCGCardInstance] = board_state.opponent_hand.duplicate()
 	var ai_kept: Array[int] = ai_controller.decide_mulligan(ai_hand)
 	_apply_mulligan(false, ai_hand, ai_kept)
+	# AI-vs-AI (tools/tcg_sim): the player seat has its own controller and must mulligan too. The
+	# mulligan is a real hand filter now, so running it on one seat only would bake a seat bias into
+	# every sweep — the exact asymmetry the simulator's mirror-balance check exists to catch.
+	if player_ai != null:
+		var p_hand: Array[TCGCardInstance] = board_state.player_hand.duplicate()
+		var p_kept: Array[int] = player_ai.decide_mulligan(p_hand)
+		_apply_mulligan(true, p_hand, p_kept)
 
 ## Applies mulligan: returns non-kept cards to deck and redraws.
 func _apply_mulligan(is_player: bool, hand: Array[TCGCardInstance], kept_indices: Array[int]) -> void:
@@ -305,6 +314,10 @@ func _begin_turn() -> void:
 
 	current_turn += 1
 	stats.total_turns = current_turn
+	# Per-turn safety net. TENURE and MAGNUM_OPUS scale with turns_on_board, so their aura output
+	# changes at a turn boundary with no board mutation to hang a refresh off.
+	if board_state != null:
+		board_state.mark_auras_dirty()
 	if current_turn > Constants.TCG_MAX_TURNS:
 		_end_match("defeat")
 		return
@@ -572,6 +585,9 @@ func _do_spawn(
 	hand.remove_at(hand_index)
 	active_spawn_points -= card.get_spawn_cost()
 	stats.record_spawn(side)
+	# A new body changes every adjacency-, count- and companion-driven aura on its side, and the
+	# newcomer itself arrives with no aura bonuses cached.
+	board_state.mark_auras_dirty()
 	creature_spawned.emit(card, target_row, slot)
 	return true
 
@@ -599,6 +615,9 @@ func _do_equip(
 	if displaced_potion != null:
 		board_state.move_to_graveyard(displaced_potion)
 	hand.remove_at(hand_index)
+	# Gear changes the wearer's stats, and a stat change can cross an aura's threshold (and gear
+	# can carry a keyword an aura keys off).
+	board_state.mark_auras_dirty()
 	gear_equipped.emit(target_creature, gear_card)
 	# The equip-turn proc of a potion's per-turn effect. Fired here rather than inside equip_gear
 	# because only the manager can emit the resulting signals.
@@ -657,6 +676,10 @@ func _resolve_special_play(
 	hand_index: int
 ) -> Dictionary:
 	var results: Dictionary = SpecialResolver.resolve_special(special_card, target, board_state, side)
+	# A special is the single most disruptive action in the game — one card can resurrect, kill,
+	# buff, strip gear and dispel across both boards.
+	board_state.mark_auras_dirty()
+	board_state.refresh_all_auras()
 	_count_resurrections(results)
 	# A Steal special is a steal performed by the casting side.
 	stats.record_steals_for_side(side, int(results.get("stolen_gear_names", []).size()))
@@ -892,6 +915,7 @@ func request_attack(attacker: TCGCardInstance, chosen_stance: Constants.Stance, 
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
+	board_state.mark_auras_dirty()
 	# On the first attack, recalculate combat turns from effective speed now that
 	# stance is committed. prepare_for_combat() ran before stance was finalized.
 	attacker.commit_combat_turns()
@@ -932,6 +956,7 @@ func request_conjure_minion(attacker: TCGCardInstance, chosen_stance: Constants.
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
+	board_state.mark_auras_dirty()
 	attacker.commit_combat_turns()
 
 	_resolve_conjure_minion(attacker, true, source_is_player, chosen)
@@ -984,6 +1009,7 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 	_current_combat_creature = null
 
 	attacker.switch_stance(chosen_stance)
+	board_state.mark_auras_dirty()
 	attacker.commit_combat_turns()
 
 	_resolve_recycle_gear(attacker, true, source_is_player, include_special, chosen)
@@ -1124,6 +1150,7 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	if target == null or not valid_targets.has(target):
 		return false
 	attacker.switch_stance(chosen_stance)
+	board_state.mark_auras_dirty()
 	attacker.commit_combat_turns()
 	_resolve_attack(attacker, target)
 	attacker.combat_turns_remaining -= 1
@@ -1142,6 +1169,7 @@ func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(is_player_turn).has(attacker):
 		return false
 	attacker.switch_stance(chosen_stance)
+	board_state.mark_auras_dirty()
 	return true
 
 ## Remote opponent makes a direct attack against player 1 (the host). Only legal when the
@@ -1268,6 +1296,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				if surfaced or not controller.should_surface_from_burrow(attacker):
 					break  # Stays underground this phase — untargetable, but contributes nothing.
 				attacker.switch_stance(Constants.Stance.ATTACK)
+				board_state.mark_auras_dirty()
 				creature_stance_changed.emit(attacker, attacker.stance)
 				surfaced = true
 				if not attacker.can_attack():
@@ -1288,6 +1317,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 					and AIBurrowPlanner.can_release_burrow(attacker) \
 					and controller.should_reburrow(attacker):
 				attacker.switch_stance(Constants.Stance.DEFENSE)
+				board_state.mark_auras_dirty()
 				creature_stance_changed.emit(attacker, attacker.stance)
 				break
 
@@ -1320,6 +1350,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				var research_target: TCGCardInstance = _best_research_target(attacker)
 				if research_target != null:
 					attacker.switch_stance(Constants.Stance.ATTACK)
+					board_state.mark_auras_dirty()
 					attacker.commit_combat_turns()
 					if ai_action_delay > 0.0 and is_inside_tree():
 						await get_tree().create_timer(ai_action_delay).timeout
@@ -1388,6 +1419,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				target = targets[0]
 
 			attacker.switch_stance(chosen_stance)
+			board_state.mark_auras_dirty()
 
 			attacker.commit_combat_turns()
 
@@ -1517,6 +1549,15 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	var scratch_events: Array[Dictionary] = []
 	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
 
+	# Step 8a-CLEANSE: mirrors the identically-numbered interception in _resolve_attack, which runs
+	# BEFORE the HEAL branches. A CLEANSE ability carries the HEAL element to borrow heal targeting
+	# (it may aim at a friendly OR an enemy), but it strips element-stack tokens instead of healing.
+	# Without this branch the preview fell through to step 8b and promised Spellweaver Jess's target
+	# a heal she never delivers. A cleanse has no damage or heal number, so the preview shows none.
+	var preview_ability: CardAbility = attacker.get_active_ability()
+	if preview_ability != null and preview_ability.keyword == &"CLEANSE":
+		return _make_preview(element, false, false, 0, 0, 0, false, 0)
+
 	# Step 8b: HEAL vs non-undead heals the target (MECH is immune to heal). The shown
 	# amount is capped at the target's missing HP to match _resolve_heal_attack.
 	if element == Constants.ElementType.HEAL and not target.is_undead():
@@ -1586,6 +1627,12 @@ static func _make_preview(
 ##   REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
+	# Every damage number below is computed from effective stats, so the aura caches must be current
+	# before the first read. This is also the single point that covers the stance flips made
+	# immediately before an attack (11 switch_stance call sites feed this function), since a
+	# stance change can add or remove a stance-gated aura on the whole side.
+	board_state.refresh_all_auras()
+
 	var attack_element: Constants.ElementType = attacker.get_active_element()
 
 	# Step 1b: RESEARCH (Tutelage) — a Scholar may "attack" a FRIENDLY creature to permanently
@@ -1671,7 +1718,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# token stacks. Intercept before the HEAL branches so no heal/damage is applied.
 	var active_ability: CardAbility = attacker.get_active_ability()
 	if active_ability != null and active_ability.keyword == &"CLEANSE":
-		_resolve_cleanse(attacker, target, maxi(1, active_ability.damage_modifier), keyword_events)
+		_resolve_cleanse(attacker, target, active_ability.get_cleanse_count(), keyword_events)
 		attacker.combat_turns_remaining -= 1
 		return
 
@@ -2140,6 +2187,7 @@ func request_launch_attack(launcher: TCGCardInstance, stance: Constants.Stance,
 	_waiting_for_player_combat = false
 	_current_combat_creature = null
 	launcher.switch_stance(stance)
+	board_state.mark_auras_dirty()
 	_execute_launch_attack(launcher, sacrifice, target)
 	_apply_launch_recoil(launcher)
 	if _check_hp_death():
@@ -2368,6 +2416,7 @@ func _post_combat_graceful_transitions(is_current: bool) -> void:
 		if graceful:
 			if creature.stance != Constants.Stance.DEFENSE:
 				creature.switch_stance(Constants.Stance.DEFENSE)
+				board_state.mark_auras_dirty()
 				creature_state_changed.emit(creature, creature.creature_state)
 
 # ---------------------------------------------------------------------------
@@ -2489,6 +2538,10 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	card.clear_combat_status()
 	board_state.move_to_graveyard(card)
 	_resolve_bonehunter(card)
+	# Losing a body removes whatever aura it broadcast and breaks the adjacency of its neighbours,
+	# so survivors on BOTH sides may gain or lose bonuses. Marked after BONEHUNTER so its permanent
+	# shield grant is not clamped by a stale effective-shield reading.
+	board_state.mark_auras_dirty()
 	creature_killed.emit(card)
 
 ## BONEHUNTER — +1 permanent shield to every living carrier on the board each time ANY creature

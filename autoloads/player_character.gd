@@ -14,6 +14,24 @@
 extends Node
 
 ## Emitted when the selected character changes (to a genuinely different id).
+## Lazily-loaded CosmeticsCatalog script, resolved on first cosmetics query (see _cosmetics_catalog).
+static var _cosmetics_catalog_script: GDScript = null
+
+
+## The CosmeticsCatalog script, loaded on demand.
+##
+## Reached through a runtime load() instead of by name ON PURPOSE. This is an AUTOLOAD, so naming
+## CosmeticsCatalog here makes GDScript resolve that class while compiling this autoload at boot —
+## and its _static_init() eagerly ResourceLoader.loads every .tres under shared/data/cosmetics/,
+## 37 hair and eyebrow resources. That was happening at boot of the standalone Icons TCG, a card
+## game with no character rig to put hair on. Deferring to first use keeps overworld behaviour
+## identical and costs the card game nothing, because it never queries cosmetics.
+func _cosmetics_catalog() -> GDScript:
+	if _cosmetics_catalog_script == null:
+		_cosmetics_catalog_script = load("res://ff27/scripts/cosmetics_catalog.gd") as GDScript
+	return _cosmetics_catalog_script
+
+
 signal selection_changed(id: StringName)
 
 ## Emitted when a character's cosmetics (hair / brows / colours) change. `id` is the character whose
@@ -81,13 +99,14 @@ func set_selected_id(id: StringName) -> void:
 ## override (the player tweaked this character) → the character's authored look when it's a custom
 ## CharacterDef (core / mod) → the base-rig defaults. Always returns all keys (see CosmeticsCatalog).
 func get_cosmetics(id: StringName) -> Dictionary:
+	var cat: GDScript = _cosmetics_catalog()
 	var key: String = String(id)
 	if _cosmetics.has(key):
-		return CosmeticsCatalog.normalize(_cosmetics[key])
+		return cat.normalize(_cosmetics[key])
 	var def: CharacterDef = CharacterRegistry.get_def(id)
 	if def != null and not def.cosmetics.is_empty():
-		return CosmeticsCatalog.normalize(def.cosmetics)
-	return CosmeticsCatalog.default_for(id)
+		return cat.normalize(def.cosmetics)
+	return cat.default_for(id)
 
 
 ## The cosmetics for the currently selected character.
@@ -99,7 +118,7 @@ func get_selected_cosmetics() -> Dictionary:
 func set_cosmetics(id: StringName, cosmetics: Dictionary) -> void:
 	if not CharacterRoster.is_playable(id):
 		return
-	_cosmetics[String(id)] = CosmeticsCatalog.normalize(cosmetics)
+	_cosmetics[String(id)] = _cosmetics_catalog().normalize(cosmetics)
 	_save()
 	cosmetics_changed.emit(id)
 

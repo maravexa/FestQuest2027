@@ -83,8 +83,14 @@ func _build_ui() -> void:
 	_theme_btn.pressed.connect(_on_theme)
 
 	# Dev tool: the shared 3D Object Editor, so it is reachable from every mini-game's pause screen.
+	#
+	# Hidden in the standalone Icons TCG build. Its export presets exclude ff27/assets, empire_icon/
+	# assets, shared/3d/bodies and shared/data/outfits — which is every GLB the project owns — so the
+	# pack contains ZERO .glb/.gltf files and the editor opens onto an empty library. A button that
+	# can only ever show nothing is worse than no button.
 	_objects_btn = _make_button(vbox, "3D Objects")
 	_objects_btn.pressed.connect(_on_objects)
+	_objects_btn.visible = BuildProfile.is_full_build()
 
 	_quit_btn = _make_button(vbox, "Quit")
 	MenuStyle.style_exit_button(_quit_btn)

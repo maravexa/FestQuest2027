@@ -20,6 +20,10 @@ extends Control
 ## sketches are drawn at (768×512). Images of other shapes still fit — the thumbnail keeps its own
 ## aspect and letterboxes inside this box. The grid fits as many TILE_WIDTH columns as it can.
 const TILE_WIDTH: int = 280
+
+## Pixel width thumbnails are downscaled to before being held resident — the tile's inner width
+## (TILE_WIDTH minus its 16 px padding), i.e. exactly what the grid can display. See _make_thumbnail.
+const THUMB_WIDTH: int = TILE_WIDTH - 16
 const TILE_ASPECT: float = 512.0 / 768.0
 const GRID_SEPARATION: int = 20
 
@@ -332,6 +336,12 @@ func _build_tile(index: int) -> Control:
 ## Streams the thumbnails in one at a time on the ResourceLoader's background thread, so a folder of
 ## dozens of full-size PNGs never stalls a visible frame. `generation` guards against a rebuild — a
 ## season switch included — landing mid-load. Coroutine — fire-and-forget.
+##
+## Each image is DOWNSCALED to tile size and the full-resolution original released immediately (see
+## _make_thumbnail). Concept art is 768x1075 and decodes to 3.3 MiB of RGBA8 apiece, so holding the
+## originals to paint 280 px tiles cost 297 MiB resident for one season — more than the rest of the
+## game put together. The viewer loads its own full-size copy on demand (_load_viewer_texture) and
+## drops it on close, so nothing is lost by keeping the grid at display resolution.
 func _load_thumbnails(generation: int) -> void:
 	for i: int in _entries.size():
 		var texture: Texture2D = await ThreadedLoads.load_async(
@@ -341,7 +351,24 @@ func _load_thumbnails(generation: int) -> void:
 			return
 		if i >= _thumbs.size() or not is_instance_valid(_thumbs[i]):
 			return
-		_thumbs[i].texture = texture
+		_thumbs[i].texture = _make_thumbnail(texture)
+
+
+## Returns a tile-sized copy of [source], or [source] itself when it is already small enough.
+## The returned texture owns its own Image, so the caller's reference to the full-size original is
+## the last one and the original is freed as soon as it goes out of scope.
+func _make_thumbnail(source: Texture2D) -> Texture2D:
+	if source == null:
+		return null
+	if source.get_width() <= THUMB_WIDTH:
+		return source
+	var img: Image = source.get_image()
+	if img == null:
+		return source
+	var scaled: Image = img.duplicate() as Image
+	var height: int = maxi(1, roundi(THUMB_WIDTH * float(source.get_height()) / float(source.get_width())))
+	scaled.resize(THUMB_WIDTH, height, Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(scaled)
 
 
 func _on_tile_gui_input(event: InputEvent, index: int) -> void:

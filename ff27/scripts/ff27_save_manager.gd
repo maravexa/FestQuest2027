@@ -4,6 +4,25 @@
 ## Runs as an autoload alongside the existing cross-layer SaveManager.
 extends Node
 
+## Lazily-loaded WorldBuilder script, resolved on first save/load rather than named statically
+## (see _world_builder).
+static var _world_builder_script: GDScript = null
+
+
+## The WorldBuilder script, loaded on demand, for the two world-seed statics this manager persists.
+##
+## Reached through a runtime load() instead of by name ON PURPOSE. This is an AUTOLOAD, so naming
+## WorldBuilder here makes GDScript resolve that class while compiling this autoload at boot — and
+## WorldBuilder carries 16 file-level preload() calls that pull the whole overworld prop / NPC /
+## terminal scene set, two shaders and three materials. All of it was loading at boot of the
+## standalone Icons TCG, which has no overworld to save. Deferring to first use keeps the overworld
+## behaviour identical and costs the card game nothing, because it never saves an FF27 world.
+func _world_builder() -> GDScript:
+	if _world_builder_script == null:
+		_world_builder_script = load("res://ff27/scripts/world_builder.gd") as GDScript
+	return _world_builder_script
+
+
 signal save_completed(slot: String)
 signal load_completed(slot: String)
 signal save_failed(slot: String, error: String)
@@ -97,8 +116,9 @@ func save_game(slot: String) -> bool:
 	# Vegetation (Phase 4d): the deterministic world/succession seeds so a regen reproduces the buffer,
 	# plus the sparse diff of player-modified BUFFERED plants so a felled one stays gone. Both are default
 	# seeds + an empty diff under the shipped (empty) buffer flag.
-	save_data["world_seed"] = WorldBuilder.pending_world_seed
-	save_data["veg_seed"] = WorldBuilder.pending_veg_seed
+	var wb_save: GDScript = _world_builder()
+	save_data["world_seed"] = wb_save.pending_world_seed
+	save_data["veg_seed"] = wb_save.pending_veg_seed
 	save_data["vegetation_diff"] = VegetationDiffStore.serialize()
 	save_data["map"] = _save_map()
 	save_data["cooking"] = CookingManager.serialize()
@@ -188,8 +208,9 @@ func load_game(slot: String) -> bool:
 	# Restore the world seeds BEFORE the deferred map (re)build reads them, and the buffered-plant diff
 	# BEFORE the map swap (mirroring the ChunkStateStore ordering above) so a regenerated buffer skips the
 	# modified instances. No old saves exist, so a missing field simply falls back to the default.
-	WorldBuilder.pending_world_seed = int(save_data.get("world_seed", WorldBuilder.DEFAULT_WORLD_SEED))
-	WorldBuilder.pending_veg_seed = int(save_data.get("veg_seed", WorldBuilder.DEFAULT_VEG_SEED))
+	var wb_load: GDScript = _world_builder()
+	wb_load.pending_world_seed = int(save_data.get("world_seed", wb_load.DEFAULT_WORLD_SEED))
+	wb_load.pending_veg_seed = int(save_data.get("veg_seed", wb_load.DEFAULT_VEG_SEED))
 	VegetationDiffStore.deserialize(save_data.get("vegetation_diff", {}))
 
 	if "cooking" in save_data:

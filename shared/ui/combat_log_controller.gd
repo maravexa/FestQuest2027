@@ -61,6 +61,9 @@ var _bbcode_re: RegEx = null
 var _toggle_btn: Button = null
 var _preview_label: Label = null
 var _filter_btn: OptionButton = null
+## The compact speaker button left of the Exit X — opens the shared audio mixer without leaving the
+## match. Shared with the ProfileBar's; see shared/ui/sound_button.gd.
+var _sound_btn: SoundButton = null
 var _exit_btn: Button = null
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
@@ -132,6 +135,14 @@ func _build_ui() -> void:
 		_filter_btn.add_item(f)
 	_filter_btn.item_selected.connect(_on_filter_changed)
 	top_bar.add_child(_filter_btn)
+
+	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match
+	# without going out to a menu. Same component (and same popup) as the ProfileBar's, in its
+	# compact form. Its popup parents to the tree root, not to this bar — the bar is a thin strip and
+	# a full-rect modal inside it would be squeezed to 34 px tall.
+	_sound_btn = SoundButton.make_compact(22)
+	_sound_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	top_bar.add_child(_sound_btn)
 
 	_exit_btn = Button.new()
 	_exit_btn.text = "X"

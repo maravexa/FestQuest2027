@@ -24,19 +24,37 @@ var turns_since_flip: int = 0
 ## Running estimate of opponent's deck composition.
 var opponent_estimator: AIOpponentEstimator = AIOpponentEstimator.new()
 
+## This seat's own randomness. The scorers must NEVER touch the engine's global RNG: the play-phase
+## plan is computed on a JobSystem worker thread (see TCGMatchManager._decide_ai_play) and the global
+## generator is neither thread-safe nor the AI's to advance — TCGMatchManager.setup_match seeds it so
+## the host's LAN match is reproducible from the shared config seed.
+var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
 
 ## Initializes the AI with a personality and board state reference. `p_side` names the seat this
 ## controller plays; it defaults to the opponent seat so every existing caller is unchanged.
-func setup(ai_personality: AIPersonality, match_board_state: TCGBoardState, p_side: bool = false) -> void:
+## `p_match_seed` is the match seed TCGMatchManager was set up with (0 = unseeded single-player).
+func setup(
+	ai_personality: AIPersonality,
+	match_board_state: TCGBoardState,
+	p_side: bool = false,
+	p_match_seed: int = 0
+) -> void:
 	personality = ai_personality
 	board_state = match_board_state
 	side = p_side
 	current_mode = personality.mode
 	turns_since_flip = 0
 	opponent_estimator = AIOpponentEstimator.new()
+	rng = RandomNumberGenerator.new()
+	# A seeded match derives one stream per seat, so the two seats never share draws and an
+	# AI-vs-AI replay is reproducible. Unseeded, the seat still draws its seed from the global
+	# stream rather than randomizing: that keeps a caller which seeded the global RNG itself
+	# (tools/tcg_sim wires its player seat up after setup_match) reproducible for free.
+	rng.seed = (p_match_seed * 2 + int(p_side)) if p_match_seed != 0 else randi()
 
 # ---------------------------------------------------------------------------
 # Mulligan
@@ -77,7 +95,7 @@ func decide_play_phase(
 	_check_personality_flip()
 	return AIPlayScorer.score_play_actions(
 		board_state, hand, spawn_points, specials_played,
-		current_mode, personality.difficulty_tier, side
+		current_mode, personality.difficulty_tier, side, rng
 	)
 
 # ---------------------------------------------------------------------------
@@ -90,7 +108,7 @@ func decide_play_phase(
 ## all. See AIBurrowPlanner for the risk math.
 func should_surface_from_burrow(attacker: TCGCardInstance) -> bool:
 	return AIBurrowPlanner.should_surface(
-		attacker, board_state, current_mode, personality.difficulty_tier
+		attacker, board_state, current_mode, personality.difficulty_tier, rng
 	)
 
 ## True when a surfaced creature should spend its remaining combat sub-turns diving back
@@ -172,10 +190,14 @@ func _choose_target(
 			# Target highest threat
 			return _find_highest_threat_target(targets)
 
+## The wounded target this attacker is most likely to finish. Shields absorb damage BEFORE HP, so
+## the comparison is on effective HP: a 2-HP body behind an 8-point shield is a 10-point kill, not a
+## 2-point one, and picking it over an unshielded 4-HP body is how "kill confirmation" ends up
+## confirming nothing. Mirrors the effective-HP test already used by _find_most_efficient_target.
 func _find_lowest_hp_target(targets: Array[TCGCardInstance]) -> TCGCardInstance:
 	var best: TCGCardInstance = targets[0]
 	for t: TCGCardInstance in targets:
-		if t.current_hp < best.current_hp:
+		if t.current_hp + t.current_shield < best.current_hp + best.current_shield:
 			best = t
 	return best
 

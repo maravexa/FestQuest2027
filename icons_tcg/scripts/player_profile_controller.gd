@@ -9,6 +9,8 @@
 ##   Achievements — a scrolling list of achievement entries (icon + title + how to unlock it).
 ##   Gallery      — the concept-art gallery (ConceptArtGallery): a thumbnail grid over
 ##                  assets/concept_art/ with a full-size viewer. Read-only.
+##   Jukebox      — the audio browser (JukeboxPanel): every registered music track and sound effect,
+##                  auditionable, over a live visualiser. Read-only.
 ##   Settings     — Audio (the global mixer), Video (a disabled stub), About, Refresh, portable profile
 ##                  Export / Import (see shared/util/profile_archive.gd), and Delete Profile.
 ##
@@ -33,9 +35,9 @@ func _stats() -> Node:
 func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
 
-## The five tabs, left-to-right, paged with Q/E (wrapping at both ends). Index order is load-bearing:
+## The six tabs, left-to-right, paged with Q/E (wrapping at both ends). Index order is load-bearing:
 ## _build_page maps these positions to pages and ACHIEVEMENTS_TAB gates the progress readout.
-const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Gallery", "Settings"]
+const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Gallery", "Jukebox", "Settings"]
 
 ## Horizontal travel of the slide when paging between tabs.
 const TAB_SLIDE_OFFSET: float = 80.0
@@ -318,6 +320,8 @@ func _build_page(index: int) -> Control:
 		3:
 			return ConceptArtGallery.new()
 		4:
+			return JukeboxPanel.new()
+		5:
 			return _build_settings_page()
 		_:
 			return _build_profile_page()

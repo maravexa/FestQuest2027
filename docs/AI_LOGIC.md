@@ -16,7 +16,9 @@ canonical profiles are defined in its `for_mode()` registry. Tune a
 personality there — the decision code in `ai_controller.gd`,
 `ai_evaluator.gd`, `ai_mulligan.gd`, and `ai_play_scorer.gd` only reads the
 profile. The shared threat formula is `AIEvaluator.calculate_threat_score()`
-(attack×2 + HP). Split-personality flip conditions are evaluated by
+(attack×2 + effective HP, where effective HP is `current_hp + current_shield` —
+a shield absorbs before HP, so ignoring it made every shielded body read as
+softer than it is). Split-personality flip conditions are evaluated by
 `BoardCondition.evaluate()`; `AIPersonalityFSM` delegates to it.
 
 ## Deck Analysis (AIDeckAnalyzer)
@@ -63,6 +65,38 @@ All AI decisions use scoring functions that combine personality weights + deck p
 - _choose_stance(): synergy-aware (acrobats always attack, formation creatures defend); surfaced burrowers and expendable sacrifice bodies are forced to ATTACK (see "Burrow Surfacing & Sacrifice Trades")
 - _score_gear(): protect key synergy pieces
 
+### The play threshold — how the AI declines to play a card
+
+`TCGMatchManager._run_ai_play_phase` executes the plan it is handed verbatim, and specials cost no
+spawn points (only the one-per-turn cap), so a plan entry IS a play. `AIPlayScorer.score_play_actions`
+therefore drops every action scoring below `MIN_ACTION_SCORE` (0.0) before it returns: that is the
+only place a card can be held back for a better turn. Without it the "don't play this" penalties —
+`NO_TARGET_PENALTY` (−8), the −10 for a special with no valid target, the −10 for a resurrection with
+an empty source graveyard — only reordered the plan and the card was cast anyway.
+
+Every action that does something scores positive, so the cut removes only the penalised ones. Note
+that this also switches on the negative `spawn_flat_adjust` weights (DEFENSIVE −2, COUNTERSTEAL −3):
+those personalities now genuinely hold a marginal body back rather than merely ranking it last.
+
+### Difficulty tiers
+
+`AIPersonality.difficulty_tier` (1–4) controls **execution quality, not strategy** — every tier
+uses the same personality profile, the same scorers and the same threshold. Three levers span it:
+
+| Lever | Tier 1 | Tier 2 | Tier 3 | Tier 4 |
+|---|---|---|---|---|
+| `AIPlayScorer.DEGRADE_CHANCE` — chance per play phase of leading with one of the next 3 actions instead of the best | 0.35 | 0.20 | 0.08 | 0.00 |
+| `AIMulligan` cards kept from the 5-card opening hand | 5 (none) | 4 | 3 | 2 |
+| Single-target special targeting (`AIPlayScorer.SMART_SPECIAL_TARGET_TIER`) | leftmost body | leftmost body | evaluated | evaluated |
+
+The mulligan runs **downward** on purpose: a redraw trades a card the scorer ranked below everything
+else in hand for an unseen card of average deck quality, so shaping the opening hand harder is the
+stronger play. Shipped content uses tier 2 (campaign / casual) and tier 3 (tournament leaders).
+
+Two smaller tier reads exist: `AIBurrowPlanner.should_surface` subtracts 2/1 at tiers 1/2 (reachable
+only by the two BURROW cards in the corpus), and `AIOpponentEstimator`'s query methods gate on
+tier ≥ 3 but have no consumer.
+
 ### Off-thread play-phase planning
 
 `AIController.decide_play_phase` and the `AIPlayScorer` it fans out to are **pure** — they read
@@ -74,6 +108,13 @@ the board is never mutated concurrently; the plan is then applied on the main th
 stays single-threaded). It falls back to a synchronous call when no minigame layer is active (e.g.
 unit tests driving `TCGMatchManager` directly). Mulligan and per-attacker combat decisions remain
 synchronous. See `docs/FESTQUEST_2027.md` → "Parallelism (JobSystem)".
+
+**The AI owns its randomness.** `AIController.rng` is a per-seat `RandomNumberGenerator`, seeded in
+`setup()` from the match seed and the seat (`seed * 2 + int(side)`), and it is what the tier degrade
+roll and the burrow coin flip draw from. Nothing in the AI may call the engine's global `randf()` /
+`randi()`: the scorer runs on a worker thread, and the global generator is both non-thread-safe and
+seeded by `TCGMatchManager.setup_match` for LAN reproducibility — a worker drawing from it at a
+timing-dependent point breaks exactly the guarantee that seeding exists to provide.
 
 ### Gear vs. offensive potions
 
@@ -102,7 +143,7 @@ player's board grew unopposed. The loop now gates on `can_act_in_combat()` and a
 | Biggest enemy hit would kill it above ground (single-swing burrowers only) | −4 |
 | Biggest enemy hit, non-lethal (single-swing burrowers only) | ×−0.5 |
 | `AIPersonalityProfile.surface_bias` | ALL_IN +4, ATTRITION +1, CONTROL 0, COUNTERSTEAL −1, DEFENSIVE −1.5 |
-| Difficulty tier 1–2 | −2 / −1 |
+| Difficulty tier 1–2 | −2 / −1 (see "Difficulty tiers") |
 
 Score ≥ 4 surfaces, ≤ −2 stays under, and **anything between is a 35% coin flip** — the deliberate
 "risk it every now and then" band that stops a burrower from being fully predictable.

@@ -213,6 +213,8 @@ func _check_playback(audio: Node) -> void:
 	# Awaited, so its results are counted before the verdict is printed. Calling it bare would let
 	# the summary run first and report PASSED for checks that had not happened yet.
 	await _check_settings_ui(audio)
+	await _check_sound_button(audio)
+	await _check_jukebox(audio)
 
 	print("=== %s ===" % ("PASSED" if _failures == 0 else "%d FAILURE(S)" % _failures))
 	quit(1 if _failures > 0 else 0)
@@ -275,6 +277,100 @@ func _check_settings_ui(audio: Node) -> void:
 	audio.set_volume(&"sfx", restore)
 	popup.queue_free()
 	await process_frame
+
+
+## The speaker button shared by the ProfileBar and the in-match top bar. Built for real (again: no
+## .tscn to validate it) and driven through a mute, because the glyph's crossed-out state is the only
+## thing on those bars that reports whether the game is silenced — a stuck icon is a silent lie.
+func _check_sound_button(audio: Node) -> void:
+	print("- sound button")
+	var button_script: GDScript = load("res://shared/ui/sound_button.gd")
+	var icon_script: GDScript = load("res://shared/ui/sound_icon.gd")
+	if button_script == null or icon_script == null:
+		_ok("sound button scripts load", false)
+		return
+
+	var restore_muted: bool = audio.is_muted(&"master")
+	audio.set_muted(&"master", false)
+
+	var button: Node = button_script.new()
+	root.add_child(button)
+	await process_frame
+	_ok("SoundButton builds", is_instance_valid(button))
+
+	var icon: Node = _find_by_script(button, icon_script)
+	_ok("button carries a SoundIcon", icon != null)
+	if icon != null:
+		_ok("icon reads unmuted at rest", not bool(icon.muted))
+		audio.set_muted(&"master", true)
+		await process_frame
+		_ok("icon crosses out when master is muted", bool(icon.muted))
+		audio.set_muted(&"master", false)
+		await process_frame
+		_ok("icon uncrosses when master is unmuted", not bool(icon.muted))
+
+	# The compact form is what the in-match top bar uses; it must build with the same wiring.
+	var compact: Node = button_script.make_compact(22)
+	root.add_child(compact)
+	await process_frame
+	_ok("compact SoundButton builds", _find_by_script(compact, icon_script) != null)
+
+	audio.set_muted(&"master", restore_muted)
+	button.queue_free()
+	compact.queue_free()
+	await process_frame
+
+
+## The Jukebox tab. Two things here cannot be caught by a compile: that the browser enumerates the
+## WHOLE registry (a clip the game can play but the browser cannot list is a content bug), and that
+## the analysis effects it installs on the Master bus are taken back off again — leaving them there
+## would tax every screen in the game for a tab nobody is looking at.
+func _check_jukebox(audio: Node) -> void:
+	print("- jukebox")
+	var panel_script: GDScript = load("res://icons_tcg/ui/jukebox_panel.gd")
+	if panel_script == null:
+		_ok("JukeboxPanel script loads", false)
+		return
+
+	var master: int = AudioServer.get_bus_index("Master")
+	var effects_before: int = AudioServer.get_bus_effect_count(master)
+
+	var panel: Node = panel_script.new()
+	root.add_child(panel)
+	await process_frame
+	_ok("JukeboxPanel builds", is_instance_valid(panel))
+
+	var expected: int = (audio.SOUNDS as Dictionary).size() + (audio.MUSIC as Dictionary).size()
+	var listed: int = (panel._entries as Array).size()
+	_ok("browser lists every registered clip", listed == expected, "%d of %d" % [listed, expected])
+
+	_ok("analysis effects installed on Master",
+		AudioServer.get_bus_effect_count(master) == effects_before + 2,
+		"%d → %d" % [effects_before, AudioServer.get_bus_effect_count(master)])
+
+	# Every shipped visualiser must instantiate — a registry entry pointing at a script that isn't a
+	# JukeboxVisualizer falls back silently in play, so the failure has to surface here.
+	var built: int = 0
+	for i: int in (panel_script.visualizers() as Array).size():
+		panel._set_visualizer(i)
+		if panel._visualizer != null and panel._visualizer_index == i:
+			built += 1
+	var total: int = (panel_script.visualizers() as Array).size()
+	_ok("every registered visualiser instantiates", built == total, "%d of %d" % [built, total])
+
+	# Auditioning a music track hands the ambient loop off, and stopping puts it back.
+	audio.play_music(&"menu", 0.0)
+	panel.play_entry(&"battle")
+	_ok("auditioning music stops the ambient loop", str(audio.current_music()) == "")
+	panel.stop_playback()
+	_ok("stopping restores the ambient loop", str(audio.current_music()) == "menu")
+	audio.stop_music(0.0)
+
+	panel.queue_free()
+	await process_frame
+	_ok("analysis effects removed with the tab",
+		AudioServer.get_bus_effect_count(master) == effects_before,
+		"%d effects left" % AudioServer.get_bus_effect_count(master))
 
 
 ## Depth-first search for the node running `script`, so the check doesn't depend on the popup's

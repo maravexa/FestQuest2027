@@ -70,7 +70,19 @@ Every card, encounter, and bracket is tagged with a Season enum: `S25`, `S26`, o
 
 Season filtering happens at the READ boundary. `CardCollectionMgr` stores all cards; consumers call `get_available_cards(seasons)`.
 
-**A layer's seasons are a ceiling, not a grant.** `StatsMgr` owns the per-profile season unlock and every season list passes through `StatsMgr.filter_unlocked_seasons()`. A new game has **S25 only**; **S26** opens by clearing the S25 bounty board through the Tournament tier (win 25 Exotic matches) — which simultaneously opens S26 cards in the shop, the S26 guild filters and the S26 bounty board; **S27** is unreleased and hidden everywhere (shop, filters, bounty board, brackets, mini-game rosters) until the `/opensesame` dev-console cheat reveals it. See `docs/ICONS_AND_MINIONS.md` → "Season unlocks".
+**A layer's seasons are a ceiling, not a grant.** `StatsMgr` owns the per-profile season unlock and every season list passes through `StatsMgr.filter_unlocked_seasons()`. A new game has **S25 only**.
+
+**Season release flags.** Whether a season has an in-play unlock path at all is decided by one constant each, so a season can be authored and balance-tested inside a shipped build without being exposed to players:
+
+| Season | Flag | Unlock path today |
+|---|---|---|
+| S25 | — | always available |
+| **S26** | `Constants.S26_RELEASED` (**currently `false`**) | While false: **no in-play path** — the `/vampirates26` cheat (or `/opensesame`) is the only way in, and clearing the S25 board to Tournament does *not* open it. Flip to `true` and the normal path returns: clear the S25 bounty board through the Tournament tier (win 25 Exotic matches), which simultaneously opens S26 cards in the shop, the S26 guild filters and the S26 bounty board. |
+| S27 | — | unreleased; `/opensesame` only |
+
+S26 is gated off for **0.4.2-Alpha** because its card art is 22% complete (55 of 251) — unlocking it would hand the player 196 guild-coloured fallback rectangles as the reward for finishing Season 25. Flipping `S26_RELEASED` is the **only** edit required to ship the season; `StatsMgr.is_s26_campaign_unlocked()` and the campaign board's `SEASONS` table both read it.
+
+An unreleased season is hidden **everywhere** — shop, guild filters, bounty board page, brackets, mini-game rosters. See `docs/ICONS_AND_MINIONS.md` → "Season unlocks".
 
 ## Living Type System
 
@@ -250,7 +262,7 @@ Rules:
 - Season here is a **folder, not a `CardDefinition.season` field** — concept art has no card to carry one.
 - **All images are PNG**, matching the card-art convention (`768×512` for anything that started life as a card sketch). A non-PNG image is skipped with a `push_warning()` rather than shown — convert it.
 - **Adding art is drop-in**: put the `.png` in the right season folder and it appears on that season's tab. There is nothing to register, no `.tres`, and no code change. A PNG left loose at the root of `assets/concept_art/` belongs to no season and is reported with a `push_warning()` instead of shown — file it.
-- It is browsable in-game from the Icons TCG **Player Profile → Gallery** tab (`ConceptArtGallery`, the fifth tab between Achievements and Settings) — a row of season tabs over a thumbnail grid, with a full-size viewer. `ConceptArtLibrary` owns enumeration and mirrors `CardDatabase`'s editor-scan / export-manifest split; the manifest is injected by `addons/card_manifest` at export time. See `docs/ICONS_AND_MINIONS.md` → "Concept Art Gallery".
+- It is browsable in-game from the Icons TCG **Player Profile → Gallery** tab (`ConceptArtGallery`, the fourth tab between Achievements and Jukebox) — a row of season tabs over a thumbnail grid, with a full-size viewer. `ConceptArtLibrary` owns enumeration and mirrors `CardDatabase`'s editor-scan / export-manifest split; the manifest is injected by `addons/card_manifest` at export time. See `docs/ICONS_AND_MINIONS.md` → "Concept Art Gallery".
 
 ## Directory Conventions
 

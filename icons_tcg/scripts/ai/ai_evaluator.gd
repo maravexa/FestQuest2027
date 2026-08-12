@@ -6,12 +6,17 @@ extends RefCounted
 ## Threat score shared by target selection, board evaluation, and special
 ## targeting: attack weighted double relative to remaining HP. Single source
 ## of truth — this formula was previously copy-pasted in three places.
+##
+## The HP term is EFFECTIVE hp (hp + shield): a shield is an absorbing buffer in front of HP, so a
+## shielded body takes proportionally more damage to remove and is proportionally more of a problem.
+## Reading raw HP here made every shield invisible to the three profiles that target by threat.
 static func calculate_threat_score(
 	creature: TCGCardInstance,
 	attack_weight: float = 2.0,
 	hp_weight: float = 1.0
 ) -> float:
-	return float(creature.get_effective_attack()) * attack_weight + float(creature.current_hp) * hp_weight
+	return float(creature.get_effective_attack()) * attack_weight \
+		+ float(creature.current_hp + creature.current_shield) * hp_weight
 
 
 ## Evaluates the overall board advantage for a given side.

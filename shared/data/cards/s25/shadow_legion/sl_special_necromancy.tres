@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Return one creature from your graveyard to the board in Awakening state. Creature becomes UNDEAD (cannot heal, 50% physical resistance, takes 50% more damage from healing effects used offensively). Can be targeted and attacked, cannot attack until next turn."
+description = "Return one creature from your OPPONENT'S graveyard to your board in Awakening state. Creature becomes UNDEAD (cannot heal, 50% physical resistance, takes 50% more damage from healing effects used offensively). Can be targeted and attacked, cannot attack until next turn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

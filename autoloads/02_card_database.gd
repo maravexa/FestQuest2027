@@ -25,72 +25,110 @@ const ART_THEME_DISPLAY_NAMES: Dictionary = {
 # Injected into the PCK at export time by addons/card_manifest. Keep in sync with
 # manifest_export_plugin.gd (CARD_DIR + MANIFEST_PATH).
 const MANIFEST_PATH := "res://shared/data/cards/card_manifest.json"
-const _DEBUG := false  # Set true to print startup diagnostics to the Output panel
+
+## How many card ids an aggregated missing-art warning names before it stops listing them.
+const MISSING_ART_SAMPLE: int = 5
+
+## Seconds to gather missing-art reports before emitting the batched warning. Long enough to
+## swallow a full catalogue walk, short enough that a miss during play is still reported promptly.
+const MISSING_ART_FLUSH_DELAY: float = 1.0
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
-var _texture_cache: Dictionary = {}  # StringName → Texture2D
+
+## Resident card textures, keyed by card id (base art) or "theme|card_id" (a variant), in
+## LEAST-RECENTLY-USED FIRST order. Godot Dictionaries preserve insertion order, so recency is
+## maintained by erasing and re-inserting on every hit, and eviction takes the first key.
+##
+## Bounded by BuildProfile.card_texture_cache_cap(). Card art decodes to uncompressed RGB8, so an
+## unbounded cache over the whole catalogue costs ~291 MiB resident — the single largest memory
+## item in the game, and most of a low-spec machine's budget spent before a match starts.
+## Misses are tracked separately (see _missing_texture_keys) so they never consume the cap.
+var _texture_cache: Dictionary = {}  # StringName → Texture2D (never null)
+
+## Cache keys already known to have no art, as a set { key: true }. Kept out of _texture_cache so
+## art-less cards cost a bool rather than an eviction slot, while still short-circuiting the disk
+## scan and the warning on every repeat lookup.
+var _missing_texture_keys: Dictionary = {}
+
+## Card ids found to have no art since the last flush. Art-less cards are legitimate — they fall
+## back to a guild-coloured rectangle — so a per-card warning was 235 lines of console noise on a
+## build whose S26/S27 art is deliberately incomplete. They are batched into one line instead
+## (see _note_missing_art), which keeps the signal without drowning real warnings.
+var _missing_art: Array[StringName] = []
+var _missing_art_flush_queued: bool = false
 
 func _ready() -> void:
 	_load_all_cards()
-	_diagnose_card_loading()  # TEMP DIAGNOSTIC — remove after root cause is found
-	_preload_textures_async()
-	if _DEBUG:
-		push_warning("=== CardDatabase Diagnostic ===")
-		push_warning("Total cards loaded: %d" % _cards.size())
-		if _cards.size() > 0:
-			push_warning("First 5 card IDs in database:")
-			var count := 0
-			for key in _cards.keys():
-				push_warning("  Key type: %d  Value: '%s'" % [typeof(key), key])
-				count += 1
-				if count >= 5:
-					break
-		else:
-			push_warning("WARNING: No cards loaded!")
-		push_warning("=== End Diagnostic ===")
+	# An empty database means the manifest/scan path is broken, which is unrecoverable and
+	# silent otherwise — every screen would just render nothing. Worth one loud warning.
+	if _cards.is_empty():
+		push_warning("CardDatabase: no cards loaded — check %s and the res:// scan path." % MANIFEST_PATH)
+	# Card textures load on demand. The catalogue is NOT pre-warmed at boot: warming all 258
+	# art-bearing cards cost 1.99 s of main-thread blocking loads and 291 MiB resident, to prepaint
+	# art that the first screen (the title menu) does not show — and with a bounded cache the tail
+	# of that walk only evicted its own head. Screens that show many cards at once should call
+	# get_card_texture_async() so their loads land off the main thread.
 
-# ===== TEMP DIAGNOSTIC — remove after root cause is found =====
-# Routed through DebugLog.carddb (gated stdout, not push_warning) intentionally:
-# this must land on stdout so the exported binary launched from a terminal shows
-# it. Silence via DebugLog.CARDDB_DIAG_ENABLED. Clearly marked for removal.
-func _diagnose_card_loading() -> void:
-	DebugLog.carddb("========== CARDDB DIAGNOSTIC ==========")
-	DebugLog.carddb("[DIAG] context: %s (editor=%s template=%s)" % [
-		"EDITOR" if OS.has_feature("editor") else "EXPORT",
-		OS.has_feature("editor"), OS.has_feature("template")])
-	DebugLog.carddb("[DIAG] CARD_DIR      = %s" % CARD_DIR)
-	DebugLog.carddb("[DIAG] MANIFEST_PATH = %s" % MANIFEST_PATH)
-	# --- Stage A: manifest presence + parse ---
-	var man_exists := FileAccess.file_exists(MANIFEST_PATH)
-	DebugLog.carddb("[DIAG] A. manifest file_exists = %s" % man_exists)
-	var man_paths: Array = []
-	if man_exists:
-		var f := FileAccess.open(MANIFEST_PATH, FileAccess.READ)
-		var raw := f.get_as_text()
-		DebugLog.carddb("[DIAG] A. manifest bytes = %d" % raw.length())
-		var data: Variant = JSON.parse_string(raw)
-		if typeof(data) == TYPE_DICTIONARY and data.has("paths"):
-			man_paths = data["paths"]
-			DebugLog.carddb("[DIAG] A. manifest count-field = %s | paths-array = %d" % [data.get("count", "?"), man_paths.size()])
-		else:
-			DebugLog.carddb("[DIAG] A. manifest PARSE FAILED or missing 'paths' key")
-	# --- Stage B: what directory enumeration actually sees ---
-	var dir := DirAccess.open(CARD_DIR)
-	if dir:
-		var names := dir.get_files()
-		DebugLog.carddb("[DIAG] B. DirAccess.get_files() = %d, first 5 = %s" % [names.size(), str(names.slice(0, 5))])
-	else:
-		DebugLog.carddb("[DIAG] B. DirAccess.open(CARD_DIR) = NULL")
-	# --- Stage C: probe a concrete path (manifest's first, else known card) ---
-	var probe: String = man_paths[0] if man_paths.size() > 0 else "res://shared/data/cards/s25/shadow_legion/sl_gray_fox_cadi.tres"
-	DebugLog.carddb("[DIAG] C. probe = %s" % probe)
-	DebugLog.carddb("[DIAG] C.   ResourceLoader.exists = %s" % ResourceLoader.exists(probe))
-	var res := ResourceLoader.load(probe)
-	DebugLog.carddb("[DIAG] C.   load() = %s (class=%s)" % ["NULL" if res == null else "OK", "-" if res == null else res.get_class()])
-	# --- Stage D: final registered count ---
-	DebugLog.carddb("[DIAG] D. registered cards in DB = %d" % _cards.size())
-	DebugLog.carddb("=======================================")
-# ===== END TEMP DIAGNOSTIC =====
+# ---------------------------------------------------------------------------
+# Texture cache (bounded LRU)
+# ---------------------------------------------------------------------------
+
+## True when [key] has already been resolved — either to a texture or to a known miss. Callers use
+## this to decide whether a lookup can be answered without touching the disk.
+func _cache_knows(key: StringName) -> bool:
+	return key in _texture_cache or key in _missing_texture_keys
+
+## The cached texture for [key], or null for both "not cached" and "cached miss" — the two are
+## distinguished by _cache_knows. A hit refreshes recency, so the cap evicts genuinely cold art.
+func _cache_fetch(key: StringName) -> Texture2D:
+	if key not in _texture_cache:
+		return null
+	var tex: Texture2D = _texture_cache[key]
+	# Re-insert to move this key to the most-recent end of the dictionary's insertion order.
+	_texture_cache.erase(key)
+	_texture_cache[key] = tex
+	return tex
+
+## Stores a resolved lookup. A null [tex] records a miss (costing no cache slot); a real texture
+## becomes the most-recently-used entry and may evict the coldest one.
+func _cache_store(key: StringName, tex: Texture2D) -> void:
+	if tex == null:
+		_missing_texture_keys[key] = true
+		return
+	_texture_cache.erase(key)
+	_texture_cache[key] = tex
+	var cap: int = BuildProfile.card_texture_cache_cap()
+	if cap <= 0:
+		return
+	while _texture_cache.size() > cap:
+		# keys()[0] is the least-recently-used entry: nothing has re-inserted it since it was added.
+		_texture_cache.erase(_texture_cache.keys()[0])
+
+## Records that [card_id] has no art and schedules a single batched warning. Each id reaches here
+## at most once — the caller has already cached the miss — so the batch is the complete set of
+## art-less cards touched since the last flush, not a running tally of repeat lookups.
+##
+## The flush waits on a short timer rather than call_deferred: misses arrive a few per frame (the
+## texture warmer walks the catalogue in batches), and deferring to end-of-frame would emit one
+## warning per frame — 30-odd lines instead of the one this is for.
+func _note_missing_art(card_id: StringName) -> void:
+	_missing_art.append(card_id)
+	if _missing_art_flush_queued:
+		return
+	_missing_art_flush_queued = true
+	get_tree().create_timer(MISSING_ART_FLUSH_DELAY).timeout.connect(_flush_missing_art)
+
+## Emits one warning for every art-less card gathered this frame, naming the first few.
+func _flush_missing_art() -> void:
+	_missing_art_flush_queued = false
+	if _missing_art.is_empty():
+		return
+	var total: int = _missing_art.size()
+	var sample: Array[StringName] = _missing_art.slice(0, MISSING_ART_SAMPLE)
+	var suffix: String = "" if total <= MISSING_ART_SAMPLE else ", +%d more" % (total - MISSING_ART_SAMPLE)
+	push_warning("CardDatabase: no art for %d card(s); they render as guild-coloured placeholders (%s%s)" % [
+		total, ", ".join(sample), suffix])
+	_missing_art.clear()
 
 # ---------------------------------------------------------------------------
 # Internal loading
@@ -249,39 +287,39 @@ func get_card_texture(card_id: StringName, theme: StringName = DEFAULT_ART_THEME
 		return _get_default_texture(card_id)
 
 	var cache_key: StringName = StringName("%s|%s" % [theme, card_id])
-	if cache_key in _texture_cache:
-		return _texture_cache[cache_key]
+	if _cache_knows(cache_key):
+		return _cache_fetch(cache_key)
 	var themed: Texture2D = _load_theme_texture(card_id, theme)
 	if themed == null:
 		# Themed art missing → fall back to the base art so the card never renders blank.
 		themed = _get_default_texture(card_id)
-	_texture_cache[cache_key] = themed
+	_cache_store(cache_key, themed)
 	return themed
 
 ## Base-art lookup (the DEFAULT theme). Preserves the original cache key (card_id) and ModLoader path.
 func _get_default_texture(card_id: StringName) -> Texture2D:
-	if card_id in _texture_cache:
-		return _texture_cache[card_id]
+	if _cache_knows(card_id):
+		return _cache_fetch(card_id)
 
 	# Check ModLoader for mod textures
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader and mod_loader.has_method("get_mod_texture"):
 		var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
 		if mod_texture:
-			_texture_cache[card_id] = mod_texture
+			_cache_store(card_id, mod_texture)
 			return mod_texture
 
 	var art_path: String = _default_texture_path(card_id)
 	if art_path != "":
 		var texture: Texture2D = load(art_path) as Texture2D
 		if texture:
-			_texture_cache[card_id] = texture
+			_cache_store(card_id, texture)
 			return texture
 
-	# Cache the miss so art-less cards (graceful guild-color fallback) don't re-scan disk
-	# and re-warn on every board refresh. The top-of-function guard returns this null next time.
-	_texture_cache[card_id] = null
-	push_warning("CardDatabase: card art not found for: %s" % card_id)
+	# Record the miss so art-less cards (graceful guild-color fallback) don't re-scan disk
+	# and re-warn on every board refresh. The top-of-function guard returns null next time.
+	_cache_store(card_id, null)
+	_note_missing_art(card_id)
 	return null
 
 ## The on-disk res:// path of a card's base art, or "" when no image exists. Searches the
@@ -373,8 +411,8 @@ func get_card_texture_async(card_id: StringName, apply: Callable, theme: StringN
 	var cache_key: StringName = card_id
 	if theme != &"" and theme != DEFAULT_ART_THEME:
 		cache_key = StringName("%s|%s" % [theme, card_id])
-	if cache_key in _texture_cache:
-		apply.call(_texture_cache[cache_key])
+	if _cache_knows(cache_key):
+		apply.call(_cache_fetch(cache_key))
 		return
 	# Mod textures are already in memory — resolve them synchronously, like the sync getter.
 	if theme == &"" or theme == DEFAULT_ART_THEME:
@@ -382,7 +420,7 @@ func get_card_texture_async(card_id: StringName, apply: Callable, theme: StringN
 		if mod_loader and mod_loader.has_method("get_mod_texture"):
 			var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
 			if mod_texture:
-				_texture_cache[card_id] = mod_texture
+				_cache_store(card_id, mod_texture)
 				apply.call(mod_texture)
 				return
 	_load_texture_async(card_id, theme, cache_key, apply)
@@ -403,8 +441,8 @@ func _load_texture_async(card_id: StringName, theme: StringName, cache_key: Stri
 	if theme == &"" or theme == DEFAULT_ART_THEME:
 		path = _default_texture_path(card_id)
 		if path == "":
-			_texture_cache[cache_key] = null
-			push_warning("CardDatabase: card art not found for: %s" % card_id)
+			_cache_store(cache_key, null)
+			_note_missing_art(card_id)
 			apply.call(null)
 			return
 	else:
@@ -413,35 +451,13 @@ func _load_texture_async(card_id: StringName, theme: StringName, cache_key: Stri
 			# Themed art missing → fall back to the base art so the card never renders blank.
 			path = _default_texture_path(card_id)
 		if path == "":
-			_texture_cache[cache_key] = null
+			_cache_store(cache_key, null)
 			apply.call(null)
 			return
 	var texture: Texture2D = await ThreadedLoads.load_async(get_tree(), path, "Texture2D") as Texture2D
 	# A concurrent request (sync or async) may have filled the cache first — first write wins,
 	# so every caller applies the same instance.
-	if cache_key not in _texture_cache:
-		_texture_cache[cache_key] = texture
+	if not _cache_knows(cache_key):
+		_cache_store(cache_key, texture)
 	if apply.is_valid():
-		apply.call(_texture_cache[cache_key])
-
-## Preloads all card textures into cache. Blocking variant — used by tests/tools.
-## At runtime the autoload calls _preload_textures_async() instead so startup
-## does not stall on ~300 texture loads.
-func preload_all_textures() -> void:
-	for card: CardDefinition in get_all_cards():
-		get_card_texture(card.id)
-	push_warning("CardDatabase: Preloaded %d card textures" % _texture_cache.size())
-
-## Warms the texture cache a few cards per frame so the first frame can paint
-## immediately. Any caller that hits get_card_texture() before the warmer
-## reaches that card simply primes the cache early — no duplicated work.
-func _preload_textures_async() -> void:
-	await get_tree().process_frame
-	const BATCH_SIZE: int = 8
-	var i: int = 0
-	for card: CardDefinition in get_all_cards():
-		get_card_texture(card.id)
-		i += 1
-		if i % BATCH_SIZE == 0:
-			await get_tree().process_frame
-	push_warning("CardDatabase: Preloaded %d card textures" % _texture_cache.size())
+		apply.call(_cache_fetch(cache_key))

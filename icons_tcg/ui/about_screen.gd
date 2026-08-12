@@ -50,10 +50,16 @@ const CREDITS: Array[Dictionary] = [
 		{"role": "UI / UX Art", "people": ["Mara Vexa"]},
 		{"role": "Concept Art", "people": ["Mara Vexa"]},
 	]},
+	# Audio is NOT original work. Every clip under assets/audio/ is third-party CC0 (see
+	# THIRD_PARTY_NOTICES.md and assets/audio/LICENSES.md); the author's contribution is
+	# implementation — the bus layout, the sound registry and the per-element hookups. Crediting
+	# "Music" / "Sound Design" to the author here would claim authorship of other people's work.
 	{"department": "Audio", "roles": [
-		{"role": "Audio Director", "people": ["Mara Vexa"]},
-		{"role": "Music", "people": ["Mara Vexa"]},
-		{"role": "Sound Design", "people": ["Mara Vexa"]},
+		{"role": "Audio Implementation", "people": ["Mara Vexa"]},
+		{"role": "Music (CC0)", "people": ["obscure music", "RandomMind"]},
+		{"role": "Sound Design (CC0)", "people": [
+			"Kenney", "rubberduck", "Bart Kelsey", "LEGIT Audio", "IgnasD", "faxcorp",
+			"Kistol", "qubodup"]},
 	]},
 	{"department": "Production", "roles": [
 		{"role": "Producer", "people": ["Mara Vexa"]},
@@ -106,7 +112,7 @@ func _build_ui() -> void:
 	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	column.add_child(heading)
 
-	# The two sections scroll together — credits run past one screenful. Horizontal scrolling is
+	# The three sections scroll together — credits run past one screenful. Horizontal scrolling is
 	# disabled so the inner column is stretched to the screen width (no side spill).
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -121,6 +127,7 @@ func _build_ui() -> void:
 
 	content.add_child(_build_build_details_panel())
 	content.add_child(_build_credits_panel())
+	content.add_child(_build_licenses_panel())
 
 	# Bottom bar: a Campaign-style Back button pinned far right.
 	var bottom_bar: HBoxContainer = HBoxContainer.new()
@@ -169,6 +176,68 @@ func _add_detail_row(grid: GridContainer, label_text: String, value_text: String
 # ---------------------------------------------------------------------------
 # Credits — classic centred roll grouped by department
 # ---------------------------------------------------------------------------
+
+## Third-party notices, rendered from a const rather than read from a file.
+##
+## THIS MUST STAY A CONST. Both Icons TCG export presets use export_filter="all_resources", and a
+## .md is not a Godot resource — assets/audio/LICENSES.md and THIRD_PARTY_NOTICES.md are therefore
+## absent from the shipped pack. A build that renders attribution by loading those files would show
+## nothing to the only people who need to see it. Keep this in sync with THIRD_PARTY_NOTICES.md.
+const LICENSE_NOTICES: Array[Dictionary] = [
+	{"title": "Icons & Minions", "body":
+		"Copyright (c) 2026 Mara Vexa. Released under the WTFPL v2 —\n" +
+		"Do What The Fuck You Want To Public License. You just do what the fuck you want to.\n" +
+		"This does not relicense the third-party material below, which keeps its own terms."},
+	{"title": "Godot Engine", "body":
+		"Copyright (c) 2014-present Godot Engine contributors.\n" +
+		"Copyright (c) 2007-2014 Juan Linietsky, Ariel Manzur.\n" +
+		"Licensed under the MIT License. Full engine and third-party licence text is available in\n" +
+		"the Godot Engine documentation at godotengine.org/license."},
+	# Audio is CC0-ONLY by project policy (see assets/audio/LICENSES.md), so nothing here is a
+	# licence condition — it is courtesy. That policy exists precisely so this panel can never
+	# become load-bearing: it is the only attribution copy that ships, because
+	# export_filter="all_resources" drops .md and the repository licence files never reach a player.
+	{"title": "Audio — all placeholder, all CC0 1.0 (public domain dedication)", "body":
+		"Music:  \"Rock theme\" by obscure music  ·  \"Medieval: The Bard's Tale\" by RandomMind\n" +
+		"UI & interface sounds:  Kenney (kenney.nl) — credit requested, gratefully given\n" +
+		"Additional effects:  rubberduck, Bart Kelsey, LEGIT Audio, IgnasD, faxcorp, Kistol, qubodup\n" +
+		"Sourced from OpenGameArt.org and kenney.nl. Per-file provenance is recorded in\n" +
+		"assets/audio/LICENSES.md in the project repository."},
+	{"title": "Character assets", "body":
+		"CC0 community assets from the MakeHuman community (makehumancommunity.org), credited\n" +
+		"per-asset in shared/data/CREDITS_makehuman.json. Not used by this standalone build."},
+]
+
+
+## Renders LICENSE_NOTICES as a titled block per entry, so the shipped binary carries its own
+## attribution rather than pointing at repository files the player does not have.
+func _build_licenses_panel() -> Control:
+	var built: Dictionary = _build_titled_panel("Licenses & Attribution")
+	var content: VBoxContainer = built["content"]
+	for notice: Dictionary in LICENSE_NOTICES:
+		var box: VBoxContainer = VBoxContainer.new()
+		box.add_theme_constant_override("separation", 4)
+		content.add_child(box)
+
+		var title: Label = Label.new()
+		title.text = str(notice["title"])
+		title.add_theme_font_size_override("font_size", 18)
+		title.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(title)
+
+		var body: Label = Label.new()
+		body.text = str(notice["body"])
+		body.add_theme_font_size_override("font_size", 14)
+		body.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(body)
+
+		var spacer: Control = Control.new()
+		spacer.custom_minimum_size = Vector2(0, 10)
+		content.add_child(spacer)
+	return built["panel"]
+
 
 func _build_credits_panel() -> Control:
 	var built: Dictionary = _build_titled_panel("Credits")

@@ -24,6 +24,30 @@ var active_config: WaterConfig = null
 var _rogue: Dictionary = {}
 var _tick_accum: float = 0.0
 
+## Lazily-loaded MapContext script, resolved on the first rogue-swell roll rather than named
+## statically (see _map_context).
+static var _map_context_script: GDScript = null
+
+
+## The live MapContext, or null when no overworld map is loaded.
+##
+## MapContext is reached through a runtime load() instead of by name ON PURPOSE. OceanState is an
+## AUTOLOAD, so naming MapContext here — as a type annotation OR as a `MapContext.instance` member
+## access — makes GDScript resolve that class while compiling this autoload at boot. MapContext in
+## turn annotates WorldBuilder, whose 16 file-level preload() calls pull the whole overworld prop /
+## NPC / terminal scene set, two shaders and three materials. That chain was executing at boot of
+## the standalone Icons TCG — a card game with no overworld, no water and no terrain — where this
+## autoload never does any work at all (active_config stays null, so _process returns immediately).
+##
+## Deferring the lookup to first use keeps the overworld behaviour identical and costs the card game
+## nothing, because the card game never reaches this line.
+func _map_context() -> Object:
+	if _map_context_script == null:
+		_map_context_script = load("res://ff27/scripts/map_context.gd") as GDScript
+	if _map_context_script == null:
+		return null
+	return _map_context_script.instance
+
 
 ## Installs `config` as the active water body (called by a map on enter). Resets the clock + any rogue.
 func set_active(config: WaterConfig) -> void:
@@ -90,10 +114,13 @@ func _schedule_rogue(delta: float) -> void:
 	_tick_accum = 0.0
 	if randf() >= active_config.rogue_chance:
 		return
-	if MapContext.instance == null:
+	var ctx: Object = _map_context()
+	if ctx == null:
 		return
-	var player: CharacterBody3D = MapContext.instance.player
-	var terrain: TerrainGenerator = MapContext.instance.terrain
+	# Untyped on purpose: naming CharacterBody3D is free, but TerrainGenerator would re-introduce
+	# the boot-time class resolution _map_context() exists to avoid. get_height_at is duck-typed.
+	var player: CharacterBody3D = ctx.player
+	var terrain: Object = ctx.terrain
 	if player == null or terrain == null:
 		return
 	var px: float = player.global_position.x

@@ -68,11 +68,16 @@ static func can_release_burrow(creature: TCGCardInstance) -> bool:
 
 ## Decides whether a burrowed creature should surface into ATTACK stance and fight this
 ## combat phase. Called once per activation, before the creature's first swing.
+##
+## `rng` is the calling seat's own generator (AIController.rng). It is optional only so a caller
+## that has no controller can still ask; every in-engine call passes one, because the AI must not
+## draw from the engine's global RNG (which TCGMatchManager seeds for LAN reproducibility).
 static func should_surface(
 	attacker: TCGCardInstance,
 	board_state: TCGBoardState,
 	mode: Constants.AIPersonalityMode,
-	tier: int
+	tier: int,
+	rng: RandomNumberGenerator = null
 ) -> bool:
 	if not can_release_burrow(attacker):
 		return false
@@ -121,7 +126,7 @@ static func should_surface(
 		return true
 	if score <= SURFACE_HOLD_THRESHOLD:
 		return false
-	return randf() < SURFACE_MAYBE_CHANCE
+	return (rng.randf() if rng != null else randf()) < SURFACE_MAYBE_CHANCE
 
 ## Decides whether a surfaced creature spends its REMAINING combat sub-turns diving back
 ## under instead of swinging again. Called after each swing, only while sub-turns are left.

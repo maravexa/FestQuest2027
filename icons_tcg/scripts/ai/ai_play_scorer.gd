@@ -10,9 +10,11 @@ extends RefCounted
 # Calibrated against the flat base of 5.0 that every special starts from, so a well-aimed special
 # roughly doubles its score and a wasted one falls below the "spawn a creature instead" line.
 
-## Applied when a non-targeted special would affect nothing at all — an AoE with no enemies on the
-## board, a buff with no allies, a heal on an undamaged side. Large enough to push the card below
-## every spawn action so the AI holds it for a turn where it does something.
+## Returned when a non-targeted special would affect nothing at all — an AoE with no enemies on the
+## board, a buff with no allies, a heal on an undamaged side. It doubles as the "unplayable"
+## sentinel: _score_special drops such a special from the plan entirely rather than merely ranking
+## it last, because a penalty is only a preference and the personalities with a large enough
+## special bonus (CONTROL +3, COUNTERSTEAL +4) simply outbid it and burned the card on an empty board.
 const NO_TARGET_PENALTY: float = -8.0
 ## Per point of previewed AoE damage (post-resist, per the shared preview).
 const DAMAGE_PER_POINT: float = 0.5
@@ -23,6 +25,43 @@ const BUFF_PER_BODY: float = 1.2
 ## Per point of enemy effective attack on the board, for damage-RESISTANCE buffs only — their value
 ## is what they prevent, which is a function of incoming damage rather than of your own board size.
 const RESIST_PER_ENEMY_DAMAGE: float = 0.35
+## Per body a whole-side special touches when its outcome carries NO previewable number — the
+## stun / dispel / recall / resurrect family, which is deliberately absent from
+## SpecialResolver.SPECIAL_PREVIEW because there is no damage or heal figure to show the player.
+## Without this they scored NO_TARGET_PENALTY against a full board and the AI refused to cast them.
+const UNPREVIEWABLE_PER_BODY: float = 1.5
+
+# ---------------------------------------------------------------------------
+# Single-target special valuation (see _pick_single_target)
+# ---------------------------------------------------------------------------
+
+## Added when the previewed damage would finish the chosen target outright (through its shield).
+const SINGLE_TARGET_KILL_BONUS: float = 4.0
+## Weight on the candidate's threat score when comparing otherwise-equal targets. Deliberately small
+## against DAMAGE_PER_POINT so a lethal or high-damage hit still outranks "the scariest body".
+const THREAT_TIEBREAK_WEIGHT: float = 0.15
+
+# ---------------------------------------------------------------------------
+# Execution quality by difficulty tier
+# ---------------------------------------------------------------------------
+
+## An action scored below this is dropped from the plan rather than played. The apply loop in
+## TCGMatchManager executes every action it is handed and specials cost no spawn points, so without
+## this cut every "don't play this" penalty the scorers compute — NO_TARGET_PENALTY, the -10 for an
+## empty source graveyard, the -10 for a single-target special with nothing to aim at — only ever
+## reordered the plan and the card was played anyway. 0.0 is the natural line: every action that
+## does something lands positive, and only the penalised ones fall through it.
+const MIN_ACTION_SCORE: float = 0.0
+
+## Chance, per play phase and by difficulty tier (index = tier - 1), that the AI swaps its
+## best-scoring action for one of the next three. This is the ladder's primary lever: it degrades
+## EXECUTION, not strategy, which is what the tier is documented to control. Tier 4 never degrades.
+const DEGRADE_CHANCE: PackedFloat32Array = [0.35, 0.20, 0.08, 0.0]
+
+## From this tier upward the AI evaluates single-target specials properly (see _pick_single_target).
+## Below it the pick stays naive — the leftmost valid body — which is a readable, exploitable tell
+## and exactly the kind of execution gap a low tier is meant to have.
+const SMART_SPECIAL_TARGET_TIER: int = 3
 
 ## Scores all play-phase actions and returns them sorted by priority.
 ## Each entry: {type: String, card: TCGCardInstance, card_index: int,
@@ -32,6 +71,13 @@ const RESIST_PER_ENEMY_DAMAGE: float = 0.35
 ## a single-player match runs the AI on. `true` scores for the player seat, which is what an
 ## AI-vs-AI match needs (tools/tcg_sim/). Everything downstream reads the side off the card being
 ## scored, so nothing here has to be told twice.
+##
+## `rng` is the calling seat's own generator (AIController.rng). This function runs on a JobSystem
+## worker thread, so it must never touch the engine's global RNG — see AIController.rng. It is
+## optional only for callers with no controller; every in-engine call passes one.
+##
+## Actions scoring below MIN_ACTION_SCORE are dropped, not merely deprioritised: the returned plan
+## is executed verbatim by TCGMatchManager, so this is the only place a card can be held back.
 static func score_play_actions(
 	board_state: TCGBoardState,
 	hand: Array[TCGCardInstance],
@@ -39,7 +85,8 @@ static func score_play_actions(
 	specials_played: int,
 	mode: Constants.AIPersonalityMode,
 	tier: int,
-	_side: bool = false
+	_side: bool = false,
+	rng: RandomNumberGenerator = null
 ) -> Array[Dictionary]:
 	var actions: Array[Dictionary] = []
 
@@ -55,18 +102,30 @@ static func score_play_actions(
 				actions.append_array(gear_actions)
 			Constants.CardClass.SPECIAL:
 				if specials_played < 1:
-					var action: Dictionary = _score_special(card, i, board_state, mode)
+					var action: Dictionary = _score_special(card, i, board_state, mode, tier)
 					if not action.is_empty():
 						actions.append(action)
+
+	# Drop everything the scorers judged not worth playing. Holding a card for a turn where it does
+	# something is a real option, and this is where the AI exercises it.
+	var playable: Array[Dictionary] = []
+	for action: Dictionary in actions:
+		if float(action["score"]) >= MIN_ACTION_SCORE:
+			playable.append(action)
+	actions = playable
 
 	# Sort by score descending
 	actions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["score"] > b["score"])
 
-	# Lower tiers: introduce randomness
-	if tier <= 2 and actions.size() >= 2:
-		var degrade_chance: float = 0.3 if tier == 1 else 0.2
-		if randf() < degrade_chance:
-			var swap_idx: int = mini(randi() % 3 + 1, actions.size() - 1)
+	# Execution quality by tier: sometimes lead with a worse action than the one on top. The swap
+	# stays inside the playable set, so a degraded tier misplays its priorities without ever being
+	# pushed into a card it scored as useless.
+	var degrade_chance: float = DEGRADE_CHANCE[clampi(tier, 1, DEGRADE_CHANCE.size()) - 1]
+	if degrade_chance > 0.0 and actions.size() >= 2:
+		var roll: float = rng.randf() if rng != null else randf()
+		if roll < degrade_chance:
+			var draw: int = rng.randi() if rng != null else randi()
+			var swap_idx: int = mini(draw % 3 + 1, actions.size() - 1)
 			var temp: Dictionary = actions[0]
 			actions[0] = actions[swap_idx]
 			actions[swap_idx] = temp
@@ -226,12 +285,14 @@ static func _score_offensive_potion(
 
 	return results
 
-## Scores playing a special card.
+## Scores playing a special card. `tier` gates the quality of the single-target pick only
+## (see SMART_SPECIAL_TARGET_TIER); the valuation itself is the same at every tier.
 static func _score_special(
 	card: TCGCardInstance,
 	hand_index: int,
 	board_state: TCGBoardState,
-	mode: Constants.AIPersonalityMode
+	mode: Constants.AIPersonalityMode,
+	tier: int = 4
 ) -> Dictionary:
 	var score: float = 5.0
 	# The seat casting this special, and the seat it is being cast against.
@@ -248,9 +309,12 @@ static func _score_special(
 		if enemy_count >= profile.special_swarm_threshold:
 			score += profile.special_swarm_bonus
 
-	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard
+	# Graveyard-source specials are unplayable if no valid creature exists in the source graveyard:
+	# the resolver would raise nothing and the card would be burned for a guaranteed no-op. This is
+	# a hard skip rather than a penalty because a penalty is only a preference — a personality with
+	# a big enough special bonus (COUNTERSTEAL's flat +4 plus its +3 swarm bonus) simply outbid it.
 	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, own_side):
-		score -= 10.0
+		return {}
 
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
@@ -268,7 +332,10 @@ static func _score_special(
 	# The three SELF_PLAYER cards in S25 are the graveyard specials, which already have their own
 	# playability gate above (graveyard_has_valid_source).
 	if target_type in [Constants.SpecialTarget.ALL_ALLIES, Constants.SpecialTarget.ALL_ENEMIES]:
-		score += _board_value_bonus(card.definition, board_state, own_side)
+		var board_bonus: float = _board_value_bonus(card.definition, board_state, own_side)
+		if board_bonus <= NO_TARGET_PENALTY:
+			return {}  # Affects nothing on this board — unplayable, not merely unattractive.
+		score += board_bonus
 
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
@@ -287,9 +354,11 @@ static func _score_special(
 				targetable.append(c)
 		candidates = targetable
 		if candidates.is_empty():
-			score -= 10.0  # No valid targets, don't play
+			# Nothing legal to aim at — the resolver's `if target:` arms would do nothing at all,
+			# so this is unplayable rather than merely unattractive (see the graveyard skip above).
+			return {}
 		else:
-			best_target = candidates[0]  # Default to first target
+			best_target = candidates[0]  # Fallback: the leftmost valid body
 			# Both-sides specials (e.g. Recall): bounce the enemy's highest-threat creature
 			if SpecialResolver.targets_both_sides(target_type):
 				var best_threat: float = -1.0
@@ -300,6 +369,16 @@ static func _score_special(
 					if threat > best_threat:
 						best_threat = threat
 						best_target = candidate
+			# Single-target specials: evaluate the board instead of firing at whoever stands in
+			# slot 0. Gated by tier — a low-tier AI keeps the naive, readable pick.
+			elif target_type in [Constants.SpecialTarget.SINGLE_ENEMY, Constants.SpecialTarget.SINGLE_ALLY] \
+					and tier >= SMART_SPECIAL_TARGET_TIER:
+				var pick: Dictionary = _pick_single_target(
+					card.definition, candidates, board_state, own_side,
+					target_type == Constants.SpecialTarget.SINGLE_ENEMY
+				)
+				best_target = pick["target"]
+				score += float(pick["bonus"])
 			# For splash, pick the target that maximizes total splash damage
 			if target_type in [Constants.SpecialTarget.SPLASH_ENEMY, Constants.SpecialTarget.SPLASH_ALLY]:
 				var best_splash_value: int = 0
@@ -330,6 +409,67 @@ static func _score_special(
 		"score": score,
 	}
 
+## Picks the body a SINGLE_ENEMY / SINGLE_ALLY special should be aimed at, and returns how much
+## that pick is worth on top of the flat base score:
+##   {"target": TCGCardInstance, "bonus": float}
+##
+## Built on the same non-destructive SpecialResolver.get_special_preview() the hover UI and the
+## whole-side valuation use, so the AI aims at exactly what the player is shown a card will do.
+## Damage and healing are valued per point on the shared scale; a hit that finishes the target
+## through its shield takes SINGLE_TARGET_KILL_BONUS on top. Specials whose outcome carries no
+## previewable number (single-target stuns, dispels, steals) fall back to threat, which is the
+## right read for that family anyway — stun the scariest body.
+##
+## Enemy picks are additionally discounted by AIEvaluator.evaluate_element_target_priority: a
+## creature already carrying lethal burn/poison stacks will die to ticks, so spending the turn's one
+## special on it buys nothing.
+static func _pick_single_target(
+	card_def: CardDefinition,
+	candidates: Array[TCGCardInstance],
+	board_state: TCGBoardState,
+	own_side: bool,
+	hostile: bool
+) -> Dictionary:
+	var best: TCGCardInstance = candidates[0]
+	var best_rank: float = -INF
+	var best_bonus: float = 0.0
+
+	for candidate: TCGCardInstance in candidates:
+		var preview: Array[Dictionary] = SpecialResolver.get_special_preview(
+			card_def, candidate, board_state, own_side
+		)
+		var bonus: float = 0.0
+		for entry: Dictionary in preview:
+			if entry.get("face", false) or entry.get("creature") != candidate:
+				continue
+			if entry.get("is_buff", false):
+				bonus += BUFF_PER_BODY
+				continue
+			var amount: int = int(entry.get("amount", 0))
+			if entry.get("is_heal", false):
+				bonus += float(amount) * HEAL_PER_POINT
+			else:
+				bonus += float(amount) * DAMAGE_PER_POINT
+				if amount >= candidate.current_hp + candidate.current_shield:
+					bonus += SINGLE_TARGET_KILL_BONUS
+
+		# Ranking is the payoff plus a small board-reading tie-break, so two targets a card treats
+		# identically are separated by what removing (or saving) them is worth.
+		var rank: float = bonus
+		if hostile:
+			rank += AIEvaluator.calculate_threat_score(candidate) * THREAT_TIEBREAK_WEIGHT
+			rank += AIEvaluator.evaluate_element_target_priority(candidate)
+		else:
+			# Allies: the most damaged body gains the most from a heal or a shield.
+			rank += float(candidate.max_hp - candidate.current_hp) * THREAT_TIEBREAK_WEIGHT
+
+		if rank > best_rank:
+			best_rank = rank
+			best = candidate
+			best_bonus = bonus
+
+	return {"target": best, "bonus": best_bonus}
+
 ## How much a whole-side (ALL_ALLIES / ALL_ENEMIES) special is worth against the CURRENT board,
 ## as a delta on the flat base score. Built on SpecialResolver.get_special_preview(), the same
 ## non-destructive resolver the hover UI uses, so the AI values a special at exactly what the player
@@ -344,11 +484,22 @@ static func _score_special(
 ##   * defensive (resist) buffs    → additionally scaled by how much the ENEMY board can actually
 ##                                   hit for, so a damage-resistance special is worth something
 ##                                   against a loaded board and near-nothing against an empty one
+##
+## SPECIAL_PREVIEW is a UI mirror of the resolver's numbers, and whole families are deliberately
+## absent from it because they have no number to show: board-wide stuns (Showstopper, Mass Yawn),
+## dispels (Mass Dispel) and the steal/resurrect specials. Valuing those off the same table read
+## them as "affects nothing" and handed them NO_TARGET_PENALTY against a full enemy board, so the AI
+## systematically refused to cast them. They are therefore valued structurally — by the bodies the
+## resolver's own targeting set says they touch — and only cards the table actually describes take
+## the numeric path below.
 static func _board_value_bonus(
 	card_def: CardDefinition,
 	board_state: TCGBoardState,
 	own_side: bool
 ) -> float:
+	if not SpecialResolver.SPECIAL_PREVIEW.has(card_def.id):
+		return _unpreviewable_board_value(card_def, board_state, own_side)
+
 	var preview: Array[Dictionary] = SpecialResolver.get_special_preview(card_def, null, board_state, own_side)
 	var affected: int = 0
 	var total_amount: int = 0
@@ -386,6 +537,26 @@ static func _board_value_bonus(
 	if total_amount <= 0:
 		return NO_TARGET_PENALTY
 	return float(total_amount) * per_point
+
+## Value of a whole-side special the preview table carries no numbers for: worth what it lands on.
+## get_targeting_preview() is the resolver's own affected-set query — the same one the hover tracers
+## are drawn from — and it already excludes dead and untargetable bodies, so counting it is a
+## faithful "how many creatures does this actually touch" without inventing a damage figure.
+static func _unpreviewable_board_value(
+	card_def: CardDefinition,
+	board_state: TCGBoardState,
+	own_side: bool
+) -> float:
+	var affected: Array[Dictionary] = SpecialResolver.get_targeting_preview(
+		card_def, null, board_state, own_side
+	)
+	var bodies: int = 0
+	for entry: Dictionary in affected:
+		if not entry.get("face", false):
+			bodies += 1
+	if bodies == 0:
+		return NO_TARGET_PENALTY
+	return float(bodies) * UNPREVIEWABLE_PER_BODY
 
 ## True when this special's SPECIAL_PREVIEW buff list is a damage-resistance percentage rather than
 ## a flat stat — the family whose value depends on incoming damage, not on board size.

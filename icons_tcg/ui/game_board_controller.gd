@@ -397,19 +397,19 @@ func _profile_focus_for(card_id: StringName) -> ArtFocus:
 ##
 ## Split out under its own name so a caller that wants a PURE repaint has something to skip, and so
 ## the mutation is findable rather than buried in a function named "refresh".
+## Delegates to TCGBoardState.refresh_all_auras(), which now OWNS this.
+##
+## The implementation used to live here, which meant a headless match — the AI-vs-AI simulator and
+## every balance sweep run through it — never recomputed auras at all, because nothing instantiated
+## this controller. TCGMatchManager now refreshes at each board mutation, so by the time a repaint
+## reaches this function the caches are already current and this call is a cheap no-op reconcile.
+##
+## Kept rather than deleted because a repaint must still be correct if the UI is driven from a
+## snapshot (the LAN spectator path) where no local manager ran the mutations.
 func reconcile_aura_shields() -> void:
 	if board_state == null:
 		return
-	for is_player: bool in [true, false]:
-		for creature: TCGCardInstance in board_state.get_all_creatures(is_player):
-			var old_effective: int = creature.get_effective_shield()
-			creature.update_aura_bonuses(board_state, is_player)
-			creature.update_board_awareness(board_state, is_player)
-			var new_effective: int = creature.get_effective_shield()
-			if new_effective > old_effective:
-				creature.current_shield += (new_effective - old_effective)
-			elif new_effective < old_effective:
-				creature.current_shield = mini(creature.current_shield, new_effective)
+	board_state.refresh_all_auras()
 
 func refresh_full_board() -> void:
 	if board_state == null:

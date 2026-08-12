@@ -96,6 +96,10 @@ var _doubloon_count_label: Label = null
 ## allows it (show_dev_console_button) — hidden by default.
 var _dev_console_button: PanelContainer = null
 var _dev_console_label: Label = null
+## The white SOUND button (between the ">_" console button and DECK). Opens the shared audio mixer
+## popup; its glyph crosses out while the master channel is silenced. Always visible — unlike the
+## console button it is a player control, not a dev tool.
+var _sound_button: SoundButton = null
 ## The optional teal DECK button (left of the Shop button), shown only when show_deck_button is on.
 var _deck_button: PanelContainer = null
 var _deck_label: Label = null
@@ -389,6 +393,23 @@ func _build_bar() -> void:
 	_dev_console_label = _make_shop_text(">_", SHOP_FONT_SIZE, DEV_CONSOLE_GREEN, Color.BLACK, 12)
 	_dev_console_button.add_child(_dev_console_label)
 
+	# SOUND button (white), between the ">_" console button and DECK. It opens the same global mixer
+	# every other audio entry point opens (AudioSettingsPopup over AudioMgr) and shows at a glance
+	# whether the game is silenced. Unlike ">_" it is ALWAYS visible — audio is a player setting, not
+	# a dev tool. Its size is matched to the console button's in _match_sound_button_size().
+	_sound_button = SoundButton.new()
+	_sound_button.glyph_size = SHOP_FONT_SIZE
+	# The mixer popup goes to the tree root (SoundButton's default) rather than to this bar, unlike
+	# the bar's other overlays. Those are full-screen because the bar is; the popup is a modal that
+	# must cover the window whatever the bar happens to be sized to, and the root is the one parent
+	# that guarantees it.
+	# Narrow side margins deliberately: the button's NATURAL width has to stay under the console
+	# button's, or the minimum size set in _match_sound_button_size() would be the smaller of the two
+	# and lose. The matched size supplies the width; these only keep the glyph off the border.
+	_sound_button.margin_h = 8
+	bar.add_child(_sound_button)
+	_match_sound_button_size.call_deferred()
+
 	# DECK button (exotic-rarity purple), left of SHOP — present on every bar. It opens the shared
 	# deck builder on its Deck Builder tab (a roster, in the mini-games' roster mode). Hidden only
 	# where it would be a no-op: the bars inside a card-tooling screen set shop_navigation_enabled
@@ -521,6 +542,21 @@ func _make_shop_text(text: String, font_size: int, font_color: Color, outline_co
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
+
+## Sizes the SOUND button to the ">_" Dev Console button, as asked for: the two are the bar's
+## square-ish glyph buttons and reading as a matched pair is the point. Height is matched as well as
+## width, or the pair would sit at two different heights whenever the console button's font metrics
+## differ from a 48 px glyph plus margins.
+##
+## The size is TAKEN from the console button rather than hard-coded, so the pair stays matched if its
+## glyph or font size changes. It is measured deferred because a Label reports no width until its
+## font has resolved. Measuring works while the console button is hidden — visibility affects the
+## parent container's layout, not a control's own minimum size.
+func _match_sound_button_size() -> void:
+	if _sound_button == null or _dev_console_button == null:
+		return
+	_sound_button.custom_minimum_size = _dev_console_button.get_combined_minimum_size()
+
 
 ## Grey-filled, gold-bordered stylebox for the Shop button (border colour varies by state).
 func _shop_button_style(border: Color) -> StyleBoxFlat:

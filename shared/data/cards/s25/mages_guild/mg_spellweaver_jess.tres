@@ -28,10 +28,11 @@ stun_chance = 0.5
 script = ExtResource("2_ability")
 attack_type = 2
 ability_name = "Cleanse"
-description = "Remove 2 tokens from target"
+description = "Remove 1 token from target"
 keyword = &"CLEANSE"
 shield_modifier = 2
 element = 6
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")

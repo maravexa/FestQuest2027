@@ -190,8 +190,12 @@ func _on_bracket_half_completed() -> void:
 ## Awards the exotic card for the given challenge.
 ## S27 brackets → exotic datashard (deferred open from CyberGIRL).
 ## S25/S26 brackets → direct add to CardCollectionMgr.
+## The datashard route is only taken when the layer stack exists: the ONLY code that can
+## take a shard back out of DatashardInventory is the ff27 datashard opener, which is
+## reached through the CyberGIRL. Without it (the `tcg_only` standalone) a shard is a
+## black hole, so the reward falls back to the direct grant every other act uses.
 func _award_exotic(challenge: IconChallenge) -> void:
-	if active_bracket.act == Constants.Season.S27:
+	if active_bracket.act == Constants.Season.S27 and BuildProfile.has_layer_stack():
 		_deliver_as_datashard(challenge)
 	else:
 		CardCollectionMgr.add_card(

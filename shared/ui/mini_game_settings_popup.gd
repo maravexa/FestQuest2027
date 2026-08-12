@@ -14,7 +14,11 @@
 ##     edits AudioMgr's global master/music/sfx mix. Sound belongs to the whole game, so scoping it
 ##     per mini-game would mean a player who muted the music still hearing it one screen over. The
 ##     panel says so on its face, and Reset-to-Defaults on this tab resets the mix, not this game.
-##   • Video   — this game's graphics options (shadows, fog, anti-aliasing, …). Click a value to cycle it.
+##   • Video   — two sections. DISPLAY is global (window resolution / fullscreen, read and written
+##     straight through VideoSettings, which is the autoload that actually applies them to the
+##     DisplayServer); below it sit this game's own graphics options, if it has any. Click a value
+##     to cycle it. Reset-to-Defaults on this tab resets the per-game half only — the display mode
+##     is a device preference shared with every other screen, so it is not this game's to discard.
 ##
 ## Built entirely in code on the shared MenuStyle chrome, and runs on PROCESS_MODE_ALWAYS so it keeps
 ## taking input while the mini-game tree is paused beneath it.
@@ -32,6 +36,15 @@ const TABS: Array[Dictionary] = [
 	{"id": &"video",    "label": "Video",    "enabled": true},
 ]
 
+## The global VideoSettings keys the Video tab's DISPLAY section offers, in display order.
+##
+## Deliberately just the window ones. The rest of VideoSettings.ORDER (render distance, clouds,
+## water quality, …) drives the 3D overworld and means nothing to a mini-game — but resolution and
+## fullscreen mean something everywhere, and without them the portable Icons TCG standalone (which
+## never shows the overworld pause menu that hosts OverworldVideoPanel) shipped with no way at all
+## to change display mode, despite VideoSettings already applying both at boot.
+const DISPLAY_KEYS: Array[StringName] = [&"resolution_index", &"fullscreen"]
+
 var _game: StringName = &""
 var _active_tab: StringName = &"controls"
 
@@ -40,6 +53,7 @@ var _content_host: Control
 var _tab_buttons: Dictionary = {}        # tab id(StringName) → Button
 var _control_buttons: Dictionary = {}    # action(StringName) → value Button
 var _video_buttons: Dictionary = {}      # key(StringName) → value Button
+var _display_buttons: Dictionary = {}    # VideoSettings key(StringName) → value Button
 var _reset_button: Button
 var _status_label: Label
 
@@ -58,6 +72,9 @@ func _init() -> void:
 func _ready() -> void:
 	MiniGameSettings.controls_changed.connect(_on_controls_changed)
 	MiniGameSettings.video_changed.connect(_on_video_changed)
+	# The DISPLAY rows write through VideoSettings, which can also be changed from elsewhere
+	# (the overworld's own Video panel), so follow its signal rather than only our own clicks.
+	VideoSettings.changed.connect(_on_display_changed)
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +209,7 @@ func _select_tab(tab: StringName) -> void:
 		child.queue_free()
 	_control_buttons.clear()
 	_video_buttons.clear()
+	_display_buttons.clear()
 	match tab:
 		&"controls":
 			_build_controls_tab()
@@ -280,7 +298,7 @@ func _build_audio_tab() -> void:
 # ---------------------------------------------------------------------------
 
 func _build_video_tab() -> void:
-	var hint := _make_hint("Click a value to cycle it. These apply to %s only." % MiniGameSettings.game_name(_game))
+	var hint := _make_hint("Click a value to cycle it. Display settings apply to the whole game.")
 	_content_host.add_child(hint)
 
 	var scroll := ScrollContainer.new()
@@ -294,8 +312,44 @@ func _build_video_tab() -> void:
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
 
-	for spec: Dictionary in MiniGameSettings.video_specs_for(_game):
+	list.add_child(_make_category_header("Display"))
+	for key: StringName in DISPLAY_KEYS:
+		list.add_child(_build_display_row(key))
+
+	list.add_child(_make_category_header(MiniGameSettings.game_name(_game)))
+	var specs: Array = MiniGameSettings.video_specs_for(_game)
+	if specs.is_empty():
+		# Say so rather than leaving the section blank. A game earns per-game rows once its renderer
+		# actually reads one; until then an honest empty beats switches wired to nothing.
+		list.add_child(_make_hint("No graphics options for this game yet."))
+		return
+	for spec: Dictionary in specs:
 		list.add_child(_build_video_row(spec["key"]))
+
+
+## A DISPLAY row: global window setting, read/written straight through VideoSettings (which applies
+## it to the DisplayServer and persists it) rather than through this game's MiniGameSettings slice.
+func _build_display_row(key: StringName) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+
+	var name_label := Label.new()
+	name_label.text = VideoSettings.label_for(key)
+	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_color_override("font_color", Color.WHITE)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(name_label)
+
+	var value_button := Button.new()
+	value_button.text = VideoSettings.display_value(key)
+	value_button.clip_text = true
+	MenuStyle.style_menu_button(value_button, 15, 170, 38)
+	value_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	value_button.pressed.connect(func() -> void: VideoSettings.cycle(key))
+	row.add_child(value_button)
+
+	_display_buttons[key] = value_button
+	return row
 
 
 func _build_video_row(key: StringName) -> HBoxContainer:
@@ -368,6 +422,18 @@ func _on_video_changed(game: StringName, key: StringName) -> void:
 		(_video_buttons[key] as Button).text = MiniGameSettings.video_display(_game, key)
 
 
+## Repaints the DISPLAY rows when a window setting moves — including from another screen.
+func _on_display_changed(key: StringName) -> void:
+	if _active_tab != &"video":
+		return
+	if key == &"":
+		for k: StringName in _display_buttons:
+			(_display_buttons[k] as Button).text = VideoSettings.display_value(k)
+		return
+	if _display_buttons.has(key):
+		(_display_buttons[key] as Button).text = VideoSettings.display_value(key)
+
+
 # ---------------------------------------------------------------------------
 # Reset
 # ---------------------------------------------------------------------------
@@ -381,8 +447,13 @@ func _on_reset() -> void:
 			AudioMgr.reset_mix()
 			_status_label.text = "Audio levels reset to defaults (all games)."
 		&"video":
+			# Scoped to this game's own knobs: the DISPLAY rows are a device-wide preference, so a
+			# per-game reset has no business dropping the player's window mode.
 			MiniGameSettings.reset_video(_game)
-			_status_label.text = "Video settings reset to defaults."
+			if MiniGameSettings.video_specs_for(_game).is_empty():
+				_status_label.text = "This game has no per-game video settings to reset."
+			else:
+				_status_label.text = "%s video settings reset to defaults." % MiniGameSettings.game_name(_game)
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,10 @@ have no music or gameplay SFX yet; adopting them is a call into `AudioMgr`, not 
 | Bus layout | `shared/data/audio_bus_layout.tres` | `Master` → `Music` + `SFX`. Registered as `audio/buses/default_bus_layout` in `project.godot`. |
 | `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The three mixer rows (label + slider + readout + Mute). A pure view over `AudioMgr`. |
 | `AudioSettingsPopup` | `shared/ui/audio_settings_popup.gd` | A framed modal wrapping the panel, for screens with no tab strip to embed it in. |
+| `SoundButton` | `shared/ui/sound_button.gd` | The speaker button that opens that popup, on the ProfileBar and the in-match top bar. |
+| `SoundIcon` | `shared/ui/sound_icon.gd` | The drawn speaker glyph, with and without its cross. |
+| `JukeboxPanel` | `icons_tcg/ui/jukebox_panel.gd` | The Jukebox tab: browse and audition the registry, over a live visualiser. |
+| `JukeboxVisualizer` | `icons_tcg/ui/jukebox/jukebox_visualizer.gd` | Base class for visualisations, and the seam mods plug into. |
 | `BattleAudioPresenter` | `icons_tcg/scripts/battle/battle_audio_presenter.gd` | Turns `TCGMatchManager` signals into sound. The audio sibling of `BattleResultsPresenter`. |
 | Assets | `assets/audio/` | `music/`, `sfx/ui/`, `sfx/element/`, `sfx/match/`, plus `LICENSES.md`. |
 | Verifier | `tools/verify_audio.gd` | Headless smoke test — buses, registry, element coverage, loops, mix round-trip, playback, settings UI. |
@@ -165,6 +169,8 @@ entry point rather than being re-implemented per screen:
 | Title screen → **Settings** | `AudioSettingsPopup` |
 | CyberGIRL → Controls → Settings → **Audio** row | `AudioSettingsPopup` |
 | Icons TCG → Player Profile → Settings → **AUDIO** | `AudioSettingsPopup` |
+| Icons TCG → ProfileBar → the white **speaker** button | `SoundButton` → `AudioSettingsPopup` |
+| In a match → top bar, left of the Exit **X** | `SoundButton` (compact) → `AudioSettingsPopup` |
 
 Because they are all views over the same manager and all repaint from `mix_changed`, two copies open
 at once cannot disagree.
@@ -181,6 +187,83 @@ Implementation notes that exist for a reason:
   settings screen in the table above sits over a paused tree, and a volume slider that is silent
   because the tree is paused would be useless.
 
+## The sound button
+
+`SoundButton` is the speaker on the bars, and it does exactly two things: it opens
+`AudioSettingsPopup`, and it shows whether the game is currently silent. It holds no audio state.
+
+It appears in two places, from one component:
+
+- **ProfileBar**, between the `">_"` Dev Console button and DECK, painted white and sized to the
+  console button's exact width (measured from it at build time rather than hard-coded, so the pair
+  stays matched if either glyph changes). Unlike `">_"`, it is *always* visible — the console button
+  is a dev tool behind a toggle; volume is a player control.
+- **The in-match top bar** (`CombatLogController`), immediately left of the Exit **X**, in its
+  compact form. That bar is shared by all three mini-games, so IconsTD and Empire Icon get it too.
+
+The glyph (`SoundIcon`) is drawn, not an image: it has to read at 22 px in a match top bar and at
+48 px on the ProfileBar, in whatever colour the host bar is painted, and a vector redraw does that
+without an asset per size.
+
+**The cross tracks the MASTER channel** — muted, or dragged to zero. Master is the channel that
+means "the game is silent". Muting only the music while the effects still play is not silence, and
+crossing the icon out for it would be a lie.
+
+The popup parents to the **scene-tree root**, not to the button and not to the bar: it anchors
+full-rect, and a bar button is inside a small container that would squeeze it. Note this differs
+from the ProfileBar's *other* overlays (player profile, dev console, deck builder), which the bar
+parents to itself — those are full-screen because the bar is, whereas the mixer is a modal that must
+cover the window whatever the bar happens to be sized to. A host with a better parent can override
+`popup_host`.
+
+## The Jukebox
+
+`JukeboxPanel` is the Jukebox tab of the Player Profile screen, between Gallery and Settings — the
+audio counterpart of the concept-art gallery. An 80 / 20 split: the visualiser stage on the left, the
+file browser on the right, filtered between MUSIC and EFFECTS.
+
+**It browses the registry, not `assets/audio/`.** The registry is the set of clips the game can
+actually address (everything is played by id, never by path), so a stray file on disk that no id
+points at is unreachable in play and does not belong in a browser claiming to show the game's audio.
+A newly registered sound appears in the Jukebox with no change to the panel. The reading API for
+this — `sound_ids()`, `music_ids()`, `sound_path()`, `sound_db()`, `get_sound_stream()`,
+`get_music_stream()` — lives on `AudioMgr` beside the registry it reads.
+
+**Playback is the Jukebox's own player**, not `AudioMgr.play_sfx()`, for two reasons: the manager's
+50 ms repeat guard exists to collapse combat bursts and would silently swallow a player pressing the
+same clip twice, and the manager has no "stop this" for a one-shot. It plays on the same bus and
+applies the same per-sound `db` trim the manager would, so an audition is honest about how the clip
+sits in the mix. Auditioning a *music* track stops the ambient menu loop and restores it on the way
+out — two tracks at once is never what anyone wanted.
+
+### Visualisers, and how to add one
+
+The panel owns the analysis; visualisers only draw. While the tab is visible it installs an
+`AudioEffectSpectrumAnalyzer` and an `AudioEffectCapture` on the **Master** bus (removed again when
+the tab is hidden or freed — leaving them on would tax every screen in the game for a tab nobody is
+looking at), and pushes two feeds to the active visualiser every frame:
+
+- `bands` — normalised 0..1 energy per frequency band, logarithmically spaced 30 Hz → 16 kHz
+- `samples` — a rolling window of mono PCM
+
+Two ship: **Waveform** (the default — an oscilloscope trace, the least there is to get wrong) and
+**Spectrum Bars**. The ◀ ▶ selector under the stage cycles them.
+
+A custom one is a script extending `JukeboxVisualizer` that overrides `_draw()`, registered with:
+
+```gdscript
+JukeboxPanel.register_visualizer(&"my_vis", "My Visualiser", "res://mods/…/my_vis.gd")
+```
+
+The script is loaded lazily on selection, so a bad path or a script that is not a
+`JukeboxVisualizer` costs a warning and leaves the current visualiser up rather than blanking the
+tab. A visualiser never touches the AudioServer and never owns playback — a broken one can only draw
+badly.
+
+One thing the panel has to do explicitly: **a silenced master still pushes signal through the effect
+chain** (the mute is applied to the bus's output, not to its buffer), so the analysis is gated on the
+master mute by hand. A visualiser dancing to audio the player cannot hear reads as a bug.
+
 ## Music looping
 
 Both tracks are seam-free loop masters, and looping is switched on **at load time** in
@@ -194,12 +277,19 @@ cannot. `tools/verify_audio.gd` asserts the flag actually took.
 godot --headless --script tools/verify_audio.gd
 ```
 
-48 checks, one line each, non-zero exit on any failure — safe to drop into CI. It covers what a
+68 checks, one line each, non-zero exit on any failure — safe to drop into CI. It covers what a
 compile pass cannot: that the bus layout installed, that every registered sound resolves to a
 loadable stream, that `ELEMENT_SFX` covers the enum, that music comes back looping, that the mix
 round-trips through its JSON file, that playback actually starts and the crossfade lands at unity
 (a fade to or from `-inf` yields NaN and leaves the track stuck silent — the code reads fine and the
 game is quiet), and that the settings UI builds and round-trips in both directions.
+
+The UI checks matter more than they look, because all of these panels are built entirely in code —
+there is no `.tscn` for the editor to validate, so nothing else catches a bad node setup until a
+player opens the screen. Beyond the mixer they cover the `SoundButton` glyph actually flipping with
+the master mute, that the Jukebox lists the **whole** registry (a clip the game can play but the
+browser cannot list is a content bug), that every registered visualiser instantiates, and that the
+Jukebox takes its Master-bus analysis effects back off when the tab goes away.
 
 Run it after touching `AudioMgr`, the registry, the bus layout, or anything in `assets/audio/`.
 
@@ -217,5 +307,5 @@ one row in `MUSIC`.
 ## Licensing
 
 Everything under `assets/audio/` is **CC0 1.0** (Kenney; OpenGameArt contributors RandomMind, XCVG,
-rubberduck, Bart Kelsey, Kistol, qubodup, Sound Spark LLC). Full per-file provenance, including the
+rubberduck, Bart Kelsey, LEGIT Audio, IgnasD, faxcorp, Kistol, qubodup). Full per-file provenance, including the
 original filenames and the encoding settings used, is in `assets/audio/LICENSES.md`.

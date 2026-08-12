@@ -78,6 +78,30 @@ static func allow_builtin_modpacks() -> bool:
 	return is_full_build()
 
 
+# ---------------------------------------------------------------------------
+# Memory budget
+# ---------------------------------------------------------------------------
+
+## Default cap on CardDatabase's resident card-texture cache, in textures.
+##
+## Card art decodes to uncompressed RGB8 — 768x512x3 = 1.13 MiB per card — so an uncapped cache
+## over the 258 art-bearing cards costs 291 MiB, which is most of a 2 GB machine's budget spent
+## before a match starts. 96 covers every screen's working set with headroom (a full board of 26 +
+## both hands at 7 + the preview + a filtered deck-builder guild page) at ~108 MiB.
+##
+## Deck sizes bound the true requirement: STANDARD is 40 cards a side and XL 80, so even the worst
+## case (two 80-card decks, all distinct) is 160 — and copy limits make that unreachable in practice.
+const CARD_TEXTURE_CACHE_CAP: int = 96
+
+## Resident card-texture cap for this build. Single place to retune the memory budget — lower it
+## for a low-spec profile, or return 0 to disable eviction entirely (the pre-0.4.2 behaviour).
+static func card_texture_cache_cap() -> int:
+	return CARD_TEXTURE_CACHE_CAP
+
+# ---------------------------------------------------------------------------
+# Capability predicates, continued
+# ---------------------------------------------------------------------------
+
 ## Whether a mini-game is part of this build, keyed by the ids used across the profile UI
 ## (AchievementMgr's GAME_* ids) and by PluginLoader (IMiniGame.get_game_id()). Both id
 ## spellings for the card game — `icons_tcg` in the profile taxonomy, `icons_and_minions` as

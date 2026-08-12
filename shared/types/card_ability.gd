@@ -66,6 +66,18 @@ func get_stun_pct() -> int:
 func get_resist_pct() -> int:
 	return keyword_value if keyword_value >= 0 else roundi(resist_percent * 100.0)
 
+## Number of element-stack tokens a CLEANSE ability strips, defaulting to 1.
+##
+## A COUNT, not a percentage — the other accessors here happen to describe percentages because
+## their keywords do; keyword_value is just "the keyword's single numeric argument".
+##
+## Before this existed the engine read CLEANSE's count from `damage_modifier`, which no CLEANSE
+## card sets (Spellweaver Jess carries her 2 in `shield_modifier`, a stat field), so every Cleanse
+## silently stripped 1 token while its card text promised more. Authoring the count here keeps it
+## out of the stat fields, where a value would also change the creature's attack or shield.
+func get_cleanse_count() -> int:
+	return maxi(1, keyword_value) if keyword_value >= 0 else 1
+
 ## Resist reduction as a 0.0-1.0 fraction, for damage-multiplier math: dmg * (1.0 - get_resist_fraction()).
 func get_resist_fraction() -> float:
 	return float(get_resist_pct()) / 100.0

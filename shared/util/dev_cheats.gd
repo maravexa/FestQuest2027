@@ -35,7 +35,7 @@ const GAME_NAMES: Dictionary = {
 ## Commands available in every mini-game.
 const UNIVERSAL_COMMANDS: PackedStringArray = ["help", "ilovemoney", "bighead"]
 ## Commands available only in Icons & Minions (TCG-only progression/state).
-const ICONS_MINIONS_COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "opensesame"]
+const ICONS_MINIONS_COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "opensesame", "vampirates26"]
 
 ## Copies of each card granted by `/cardcollector` (and by `/opensesame`).
 const CARD_COLLECTOR_COPIES: int = 5
@@ -101,6 +101,8 @@ static func run(raw: String, game: int, extra_help: Array = []) -> Array:
 			return _cmd_achieve(args)
 		"opensesame":
 			return _cmd_opensesame()
+		"vampirates26":
+			return _cmd_vampirates26()
 	return [_err("unknown command '/%s'." % command)]
 
 # ---------------------------------------------------------------------------
@@ -119,6 +121,8 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 		lines.append(_info("  /unlock <tier>         unlock a Campaign tier: odd | rare | exotic | tournament"))
 		lines.append(_info("  /achieve <all | name>  unlock all achievements, or one by id (e.g. first_blood)"))
 		lines.append(_info("  /opensesame            unlock everything (tiers, S26 + S27, cards, doubloons, decks, achievements, banners)"))
+		if not Constants.S26_RELEASED:
+			lines.append(_info("  /vampirates26          reveal the unreleased Season 26 (Vampirates) and nothing else"))
 	for entry: Variant in extra_help:
 		lines.append(_info(str(entry)))
 	return lines
@@ -227,6 +231,28 @@ static func _cmd_opensesame() -> Array:
 	return [_ok("unlocked everything: all S25 + S26 Campaign tiers, Season 27, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
 		CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
 		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]])]
+
+## /vampirates26 — reveal Season 26 (Vampirates) and nothing else.
+##
+## S26 is unreleased while Constants.S26_RELEASED is false: its card art is 22% complete, so the
+## season is hidden from the shop, the guild filters, the bounty board and every roster/bracket
+## season list, and clearing the S25 board to the Tournament tier does NOT open it. This command is
+## the authoring/balance-testing way in, and the narrow counterpart to `/opensesame` — it unlocks
+## the season and grants nothing: no cards, no doubloons, no tiers beyond the board's own Common
+## start, so S26 can be played and balanced from a realistic progression state.
+##
+## Once Constants.S26_RELEASED flips true this command becomes redundant (the season opens by
+## playing) but stays harmless: it degrades to the same shortcut `/opensesame` already applies.
+static func _cmd_vampirates26() -> Array:
+	var stats: Node = _node("StatsMgr")
+	if stats == null:
+		return [_err("StatsMgr is unavailable.")]
+	if stats.is_s26_campaign_unlocked():
+		return [_err("Season 26 is already unlocked on this profile.")]
+	stats.unlock_s26_campaign()
+	# Announce any S26 shop cards the reveal just made purchasable, matching /opensesame's behaviour.
+	stats.check_shop_card_unlocks()
+	return [_ok("Season 26 (Vampirates) revealed. Its bounty board starts at Common and is worked up on its own track. Note: S26 card art is incomplete — cards without art render as guild-coloured placeholders.")]
 
 ## Copies every default deck (the Exotic group) into the player's saved decks. Each deck is duplicated
 ## before being handed to DeckMgr — never the shared on-disk resource. Returns the number added.

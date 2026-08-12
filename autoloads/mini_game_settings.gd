@@ -54,10 +54,13 @@ const GAMES: Array[Dictionary] = [
 ## to its game (empire reuses the pre-existing "ei_ability_*" actions). `default` is the keycode the
 ## action ships with; `category` groups the rows in the Controls tab.
 const CONTROLS: Dictionary = {
+	# Labels and action ids describe what CardBattleController._input actually does with each key
+	# today (hand panel toggle, combat-log expand, end phase) — they used to read "End Turn" /
+	# "Inspect Card" / "Confirm Selection", which named three behaviours the TCG has never had.
 	&"tcg": [
-		{"action": &"tcg_end_turn",     "label": "End Turn",          "category": "Battle", "default": KEY_SPACE},
-		{"action": &"tcg_inspect_card", "label": "Inspect Card",      "category": "Battle", "default": KEY_TAB},
-		{"action": &"tcg_confirm",      "label": "Confirm Selection", "category": "Battle", "default": KEY_ENTER},
+		{"action": &"tcg_toggle_hand",        "label": "Show / Hide Hand",   "category": "Battle", "default": KEY_SPACE},
+		{"action": &"tcg_toggle_combat_log",  "label": "Expand Combat Log",  "category": "Battle", "default": KEY_TAB},
+		{"action": &"tcg_end_phase",          "label": "End Phase",          "category": "Battle", "default": KEY_ENTER},
 	],
 	&"td": [
 		{"action": &"td_start_wave",   "label": "Start / Skip Wave",  "category": "Battle", "default": KEY_SPACE},
@@ -99,13 +102,16 @@ const CONTROLS: Dictionary = {
 ## Per-game video settings, in display order. Each spec is { key, label, type, default } plus
 ## `options` for an enum. `type` is "enum" (value = int index into `options`) or "toggle"
 ## (value = bool). The set is tailored to each game: the 3D games (empire/arena/brawl) carry the
-## shadow/fog/AA knobs, the 2D card game (tcg) carries its presentation knobs, and TD sits between.
+## shadow/fog/AA knobs and TD a lighter version of them.
+##
+## A game only earns an entry here once something READS it. The Video tab additionally shows the
+## global display settings (resolution / fullscreen, straight off VideoSettings), so a game with no
+## per-game knobs still has a usable Video tab — see MiniGameSettingsPopup._build_video_tab.
 const VIDEO: Dictionary = {
-	&"tcg": [
-		{"key": &"card_animations",  "label": "Card Animations",  "type": "toggle", "default": true},
-		{"key": &"board_fx",         "label": "Board Effects",    "type": "toggle", "default": true},
-		{"key": &"particle_density", "label": "Particle Density", "type": "enum",   "options": ["Low", "Medium", "High"], "default": 1},
-	],
+	# Empty on purpose. It used to carry Card Animations / Board Effects / Particle Density; a
+	# repo-wide grep found ZERO readers of any of the three (icons_tcg draws no particles at all),
+	# so all three were switches wired to nothing. Re-add one when the code that honours it lands.
+	&"tcg": [],
 	&"td": [
 		{"key": &"shadow_quality",  "label": "Shadow Quality",     "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
 		{"key": &"fog",             "label": "Fog",                "type": "toggle", "default": false},

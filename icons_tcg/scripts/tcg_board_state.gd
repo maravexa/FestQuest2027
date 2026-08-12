@@ -340,6 +340,59 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 # ---------------------------------------------------------------------------
 
 ## Returns all non-null creatures on a side, both rows.
+## True when something has changed that could alter an aura since the last refresh_all_auras().
+## Starts true so the first refresh always runs. See mark_auras_dirty().
+var _auras_dirty: bool = true
+
+
+## Flags the aura caches as stale. Cheap — the actual recompute is deferred to the next
+## refresh_all_auras(), which is called at the points that READ effective stats.
+##
+## Callers mark rather than recompute because the recompute is O(creatures²) — every creature
+## re-walks the board — and the naive "refresh before every attack" version cost 123 ms/match
+## against a 20 ms baseline, a 6x regression. Marking is a single bool write; the recompute then
+## happens at most once per genuine change instead of once per attack.
+func mark_auras_dirty() -> void:
+	_auras_dirty = true
+
+
+## Recomputes every creature's cached aura bonuses and board awareness on BOTH sides, and
+## reconciles current shields against the resulting change in effective shield.
+##
+## No-ops when nothing has been marked dirty since the last call, so read paths can call it
+## freely. Pass force=true to recompute regardless (used by the UI snapshot path, where the
+## mutations happened in another process and nothing marked this board dirty locally).
+##
+## This is GAME STATE, not presentation. It used to live only in
+## GameBoardController.reconcile_aura_shields(), i.e. in UI code — so a headless match never ran
+## it and every aura was inert: PACK_LEADER, MAGIC_CIRCLE, COMMAND, FORMATION, INSPIRE, VALOR,
+## COMPANION, TENURE, STUDY and MAGNUM_OPUS all silently did nothing in simulation, and the
+## 129,600-match balance sweep behind docs/S25_EXOTIC_BALANCE_AUDIT.md measured a different game
+## from the one players play. It also meant a repaint mutated state.
+##
+## Call it from TCGMatchManager after ANY change to board composition, gear, or stance. It is
+## idempotent and cheap (a bounded walk of at most 12 creatures), so over-calling is safe and
+## under-calling is the only real failure mode.
+##
+## Shield reconciliation semantics are preserved exactly from the UI original: a creature whose
+## effective shield GREW gains the difference on its current shield (the aura grants real armour);
+## one whose effective shield SHRANK has its current shield clamped down to the new maximum.
+func refresh_all_auras(force: bool = false) -> void:
+	if not _auras_dirty and not force:
+		return
+	_auras_dirty = false
+	for is_player: bool in [true, false]:
+		for creature: TCGCardInstance in get_all_creatures(is_player):
+			var old_effective: int = creature.get_effective_shield()
+			creature.update_aura_bonuses(self, is_player)
+			creature.update_board_awareness(self, is_player)
+			var new_effective: int = creature.get_effective_shield()
+			if new_effective > old_effective:
+				creature.current_shield += (new_effective - old_effective)
+			elif new_effective < old_effective:
+				creature.current_shield = mini(creature.current_shield, new_effective)
+
+
 func get_all_creatures(is_player: bool) -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
 	for card in get_front_row(is_player):
