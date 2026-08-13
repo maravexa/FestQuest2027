@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_x75qi"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_wqqlx"]
 script = ExtResource("1_x75qi")
@@ -17,17 +17,18 @@ damage_modifier = 3
 element = 0
 elemental_chance = 100
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Beacon"
+description = "100% chance to stun"
+shield_modifier = 2
+stun_chance = 1.0
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Forage"
 description = "+2 HP per turn"
 keyword = &"FORAGE"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Beacon"
-description = "100% chance to stun"
-stun_chance = 1.0
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,7 +38,7 @@ rarity = 2
 card_class = 0
 subclass = "Ranger"
 faction = 2
-hp = 7
+hp = 6
 attack = 2
 defense = 2
 keywords = Array[StringName]([&"FORAGE"])
@@ -46,6 +47,6 @@ defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_ranger_matt"
 art_focus = SubResource("Resource_wqqlx")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "A new hand touches the beacon"
 original_csv_id = "67"
-model_scene = ExtResource("3_superhero_model")

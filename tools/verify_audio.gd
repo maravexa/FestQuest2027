@@ -366,11 +366,235 @@ func _check_jukebox(audio: Node) -> void:
 	_ok("stopping restores the ambient loop", str(audio.current_music()) == "menu")
 	audio.stop_music(0.0)
 
-	panel.queue_free()
+	await _check_visualiser_feeds(panel)
+	_check_jukebox_palettes(panel)
+	_check_menu_music_toggle(audio, panel)
+	await _check_jukebox_prefs(panel_script)
+
+	# free() rather than queue_free(): the verdict and quit() land on this same frame, so a
+	# QUEUED deletion would still be pending at exit and the panel's audio player would be reported
+	# as a leak. Freeing outright also runs _exit_tree() (and so _hand_back) before the count below.
+	panel.free()
 	await process_frame
 	_ok("analysis effects removed with the tab",
 		AudioServer.get_bus_effect_count(master) == effects_before,
 		"%d effects left" % AudioServer.get_bus_effect_count(master))
+
+
+## Every visualiser driven through the feeds it will really see — including the awkward ones, which
+## is the whole point of this check. A visualiser is arithmetic over two arrays whose length it does
+## not control, so the failure mode is a divide-by-zero or an out-of-range index on a frame nobody
+## wrote it for: the frame before the capture has produced anything (empty feeds), a spectrum of a
+## different width than the author assumed, a silenced master (all-zero bands), and a stage that has
+## not been laid out yet (zero size). None of those are reachable from a compile, and all four
+## happen in normal play.
+##
+## _draw() really does run here — headless still services the canvas — so this exercises the drawing
+## code, not just push_analysis. A runtime error inside either prints immediately above the line for
+## the visualiser that raised it.
+func _check_visualiser_feeds(panel: Node) -> void:
+	var list: Array = (panel.get_script() as GDScript).visualizers()
+	var full_bands := PackedFloat32Array()
+	var full_samples := PackedFloat32Array()
+	var full_stereo := PackedVector2Array()
+	for i: int in 48:
+		full_bands.append(float(i) / 48.0)
+	for i: int in 2048:
+		full_samples.append(sin(float(i) * 0.05) * 0.6)
+		full_stereo.append(Vector2(sin(float(i) * 0.05), cos(float(i) * 0.04)) * 0.6)
+
+	var survived: int = 0
+	for index: int in list.size():
+		panel._set_visualizer(index)
+		var vis: Control = panel._visualizer
+		if vis == null:
+			continue
+
+		# 1: nothing at all, on a stage with no size yet.
+		vis.size = Vector2.ZERO
+		vis.stereo = PackedVector2Array()
+		vis.flux = 0.0
+		vis.beat = false
+		vis.push_analysis(PackedFloat32Array(), PackedFloat32Array(), 0.0)
+		await process_frame
+
+		# 2: a one-band spectrum and a one-sample window — every "count - 1" divisor's worst case.
+		vis.size = Vector2(640.0, 360.0)
+		var one_band := PackedFloat32Array([0.5])
+		var one_sample := PackedFloat32Array([0.5])
+		vis.push_analysis(one_band, one_sample, 0.5)
+		await process_frame
+
+		# 3: a silenced master — the panel's own silence path, zeroed bands and no samples.
+		var silent := PackedFloat32Array()
+		silent.resize(48)
+		vis.push_analysis(silent, PackedFloat32Array(), 0.0)
+		await process_frame
+
+		# 4: a full frame with a beat, so the beat-driven ones spawn and integrate at least once.
+		vis.stereo = full_stereo
+		vis.flux = 0.9
+		vis.beat = true
+		vis.push_analysis(full_bands, full_samples, 0.9)
+		await process_frame
+
+		if is_instance_valid(vis):
+			survived += 1
+	_ok("every visualiser survives empty, narrow, silent and full feeds",
+		survived == list.size(), "%d of %d" % [survived, list.size()])
+
+
+## Jukebox preferences survive the save round trip AND are actually applied to a fresh panel. The
+## second half is the part that matters: the ids are matched against lists that are not stable (a
+## mod can add a visualiser, the palette list follows the profile's season unlocks), so "it restored"
+## has to mean "it came up on the thing the player chose", not "it restored something".
+func _check_jukebox_prefs(panel_script: GDScript) -> void:
+	var store: Node = root.get_node_or_null("IconsSaveManager")
+	if store == null:
+		_ok("IconsSaveManager autoload present", false)
+		return
+	var restore: Dictionary = store.get_jukebox_prefs()
+
+	store.set_jukebox_prefs({
+		"visualizer": "kaleido", "palette": "guild_3", "cycle": true, "hold": 40.0, "fade": 0.5,
+	})
+	var payload: Dictionary = store.serialize()
+	store.set_jukebox_prefs({})
+	store.deserialize(payload)
+	var loaded: Dictionary = store.get_jukebox_prefs()
+	_ok("jukebox prefs survive the save round trip",
+		str(loaded.get("visualizer", "")) == "kaleido"
+		and str(loaded.get("palette", "")) == "guild_3"
+		and bool(loaded.get("cycle", false))
+		and is_equal_approx(float(loaded.get("hold", 0.0)), 40.0)
+		and is_equal_approx(float(loaded.get("fade", 0.0)), 0.5))
+
+	var restored: Node = panel_script.new()
+	root.add_child(restored)
+	await process_frame
+	var visualizers: Array = panel_script.visualizers()
+	var came_up_on: String = str(visualizers[restored._visualizer_index]["id"])
+	var palette_id: String = str(restored._palettes[restored._palette_index]["id"])
+	_ok("a fresh panel opens on the saved visualiser and palette",
+		came_up_on == "kaleido" and palette_id == "guild_3", "%s / %s" % [came_up_on, palette_id])
+	_ok("…and on the saved cycle settings",
+		restored._cycle_enabled and is_equal_approx(restored._hold_seconds, 40.0)
+		and is_equal_approx(restored._fade_seconds, 0.5))
+
+	# A saved id that no longer resolves must leave the default up rather than land on whatever now
+	# occupies that index — the case a mod being removed, or a season being re-locked, produces.
+	store.set_jukebox_prefs({"visualizer": "no_such_vis", "palette": "no_such_palette"})
+	var fallback: Node = panel_script.new()
+	root.add_child(fallback)
+	await process_frame
+	_ok("an unknown saved id falls back to the default",
+		fallback._visualizer_index == 0 and fallback._palette_index == 0)
+
+	restored.free()
+	fallback.free()
+	await process_frame
+	store.set_jukebox_prefs(restore)
+
+
+## The Jukebox's colour palettes. Two things a compile cannot catch: that the list is season-gated
+## (a palette for a guild the player has not unlocked would leak a season the rest of the game hides)
+## and that every palette is actually VISIBLE — the authored guild colours run from pure black to
+## bone white, and a palette that dims to invisible on a near-black stage is a palette that reads as
+## a broken visualiser.
+func _check_jukebox_palettes(panel: Node) -> void:
+	var constants: Node = root.get_node_or_null("Constants")
+	if constants == null:
+		_ok("Constants autoload present", false)
+		return
+	var palettes: Array = panel._palettes
+	var unlocked: Array = panel._unlocked_seasons()
+	var guild_seasons: Dictionary = constants.GUILD_SEASON_MAP
+
+	# Stated as the invariant rather than as a count, so adding a season-independent palette (Rainbow
+	# was the second) does not turn this into a failing arithmetic check: every guild palette present
+	# must belong to an unlocked season, and every guild of an unlocked season must be present.
+	var present: Array[String] = []
+	for entry: Dictionary in palettes:
+		present.append(str(entry["id"]))
+	var leaked: int = 0
+	var missing: int = 0
+	for guild: int in guild_seasons:
+		var id: String = "guild_%d" % guild
+		var is_unlocked: bool = guild_seasons[guild] in unlocked
+		if present.has(id) and not is_unlocked:
+			leaked += 1
+		elif is_unlocked and not present.has(id):
+			missing += 1
+	_ok("palette list is season-gated", leaked == 0 and missing == 0,
+		"%d palettes, %d leaked, %d missing" % [palettes.size(), leaked, missing])
+
+	var readable: int = 0
+	for entry: Dictionary in palettes:
+		var primary: Color = entry["primary"]
+		var secondary: Color = entry["secondary"]
+		if primary.v >= 0.8 and primary.a >= 1.0 and secondary.a > 0.2 and secondary.v > 0.2:
+			readable += 1
+	_ok("every palette draws visibly", readable == palettes.size(),
+		"%d of %d" % [readable, palettes.size()])
+
+	# Rainbow is the one palette whose colours are rewritten every frame. Two ways it can be broken
+	# without anything erroring: the hue stops moving (a dead animation reads as an odd fixed
+	# colour), or the two ends converge (which would make it a single hue, not a rainbow).
+	var rainbow: int = panel._rainbow_index()
+	if rainbow < 0:
+		_ok("rainbow palette present", false)
+	else:
+		var before: Color = panel._palettes[rainbow]["primary"]
+		panel._advance_rainbow(panel.RAINBOW_PERIOD * 0.25)
+		var after: Color = panel._palettes[rainbow]["primary"]
+		_ok("rainbow hue advances", not before.is_equal_approx(after),
+			"h %.2f → %.2f" % [before.h, after.h])
+		var pair_spread: float = absf(fposmod(
+			panel._palettes[rainbow]["primary"].h - panel._palettes[rainbow]["secondary"].h, 1.0))
+		_ok("rainbow keeps its two ends apart on the wheel", pair_spread > 0.05,
+			"%.2f turns" % pair_spread)
+
+	# Cycling has to move the selection AND land the crossfade; a transition that never completes
+	# leaves the stage stuck on an interpolated colour belonging to no palette.
+	panel._select_palette(0, false)
+	panel.set_fade_seconds(0.5)
+	panel.set_hold_seconds(panel.HOLD_MIN)
+	panel.set_cycle_enabled(true)
+	panel._advance_palette(panel.HOLD_MIN + 0.1)
+	var stepped: bool = panel._palette_index == 1
+	panel._advance_palette(1.0)
+	_ok("cycle advances and settles", stepped and panel._palette_index == 1 and panel._fade_elapsed < 0.0)
+	_ok("the settled palette is the one selected",
+		panel._primary.is_equal_approx(panel._palettes[1]["primary"]))
+	panel.set_cycle_enabled(false)
+	panel._select_palette(0, false)
+
+
+## The MENU MUSIC toggle. The interesting case is not that it stops the loop but that an audition
+## ending afterwards does not put it back — a deliberate silence has to outrank the audition's
+## automatic restore, or the loop returns underneath the clip the player wanted to hear alone.
+func _check_menu_music_toggle(audio: Node, panel: Node) -> void:
+	audio.play_music(&"menu", 0.0)
+	panel.set_menu_music_enabled(false)
+	_ok("MENU MUSIC off stops the ambient loop", str(audio.current_music()) == "")
+
+	panel.play_entry(&"attack_fire")
+	panel.stop_playback()
+	_ok("an audition does not resurrect the silenced loop", str(audio.current_music()) == "")
+
+	panel.set_menu_music_enabled(true)
+	_ok("MENU MUSIC on restores the ambient loop", str(audio.current_music()) == "menu")
+
+	# Leaving the tab always hands the loop back, however the player left the toggle.
+	panel.set_menu_music_enabled(false)
+	panel._hand_back()
+	_ok("leaving the tab restores the loop", str(audio.current_music()) == "menu")
+	# Two restores ran here, each starting a crossfade; the second killed the first's chained
+	# stop-the-old-player callback, so the player it retired has to be stopped by hand — otherwise it
+	# is still running (at -60 dB) under every check that follows.
+	audio.stop_music(0.0)
+	for player: AudioStreamPlayer in audio._music_players:
+		player.stop()
 
 
 ## Depth-first search for the node running `script`, so the check doesn't depend on the popup's

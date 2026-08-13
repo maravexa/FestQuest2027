@@ -6,7 +6,10 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "ShieldScrap"
+description = "Melee attackers poisoned x1"
+keyword = &"ELEMENTAL_WARD"
 shield_modifier = 1
+element = 3
 
 [resource]
 script = ExtResource("1_carddef")

@@ -19,9 +19,11 @@ keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Flintlock Pistol"
+ability_name = "Cursed Flintlock"
 shield_modifier = 1
 attack_type = 1
+element = 9
+elemental_chance = 50
 
 [resource]
 script = ExtResource("1_carddef")

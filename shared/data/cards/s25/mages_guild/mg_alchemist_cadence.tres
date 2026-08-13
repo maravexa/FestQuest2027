@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_qhlli"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_0s2l5"]
 script = ExtResource("1_qhlli")
@@ -11,13 +11,23 @@ focal_point = Vector2(0.49745136, 0.4786815)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-attack_type = 2
-ability_name = "Murkwater Mist"
+ability_name = "Hexbolt"
 description = "30% chance to dodge"
 keyword = &"DODGE"
-damage_modifier = 2
+damage_modifier = 3
+attack_type = 2
 element = 4
+keyword_value = 30
 dodge_chance = 0.3
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Briarnap"
+description = "Melee attackers poisoned x1"
+keyword = &"ELEMENTAL_WARD"
+shield_modifier = 3
+attack_type = 2
+element = 3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -25,15 +35,6 @@ ability_name = "Antidote"
 description = "Resist Poison (50%)"
 keyword = &"ANTIDOTE"
 elemental_resistances = Array[int]([3])
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-attack_type = 2
-ability_name = "Briarnap"
-description = "Deal 1 poison DMG to attacker"
-keyword = &"ELEMENTAL_PARRY"
-shield_modifier = 2
-element = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -43,16 +44,16 @@ rarity = 3
 card_class = 0
 subclass = "Alchemist"
 faction = 1
-hp = 9
+hp = 7
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"DODGE", &"ELEMENTAL_PARRY", &"ANTIDOTE"])
+keywords = Array[StringName]([&"DODGE", &"ELEMENTAL_WARD", &"ANTIDOTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_alchemist_cadence"
 creature_tag = &"mg_alchemist_cadence"
 art_focus = SubResource("Resource_0s2l5")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "The most powerful alchemist in all the land"
 original_csv_id = "35"
-model_scene = ExtResource("3_superhero_model")

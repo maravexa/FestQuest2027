@@ -106,7 +106,7 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 ### Dodge / stun / resist (parameterized via `find_ability_with_keyword`)
 - `DODGE` — `tcg_card_instance.gd:558`
 - `STUN` — `tcg_match_manager.gd:1763`
-- `RESIST` — `damage_pipeline.gd:95`
+- `RESIST` — `damage_pipeline.gd` (coverage rule: `resist_covers()` — element match, plus MAGIC⊇SPELL and PHYSICAL⊇MELEE/RANGED)
 - `RESIST_ALL` — `damage_pipeline.gd:109`
 - `RESIST_MELEE` — `damage_pipeline.gd:125`
 
@@ -142,7 +142,7 @@ Verified read sites (file:line) so future audits can re-confirm quickly.
 - `REGENERATE` — `:` (healing)
 - `FORAGE` — healing
 - `MAX_HEAL` — healing
-- `TRANSMUTATION_WARD` — healing (+1 HP/turn)
+- `TRANSMUTATION_WARD` — damage→HP conversion (1 point per source, via `resolve_max_heal`)
 - `MENDING` — `:83`
 - `AURA_FARM` — `:70`
 - `SCAVENGER` — `:58`

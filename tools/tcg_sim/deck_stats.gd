@@ -27,7 +27,7 @@ const DEFAULT_OUT: String = "res://tools/tcg_sim/out/deck_stats.json"
 const DEFENSIVE_KEYWORDS: Array[StringName] = [
 	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"DODGE",
 	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"TRANSMUTATION_WARD", &"HIGH_HEAT",
-	&"REFLECT_MELEE", &"ELEMENTAL_PARRY", &"BODY_DOUBLE", &"TAUNT", &"BURROW",
+	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"BURROW",
 	&"UNTARGETABLE", &"STEALTH_100", &"COLORSHIFT",
 ]
 
@@ -45,7 +45,10 @@ const HP_SCALER_KEYWORDS: Array[StringName] = [
 	&"VITALITY", &"BODYWEIGHT", &"HERDSTRIKE",
 ]
 
-## Per-turn HP/max-HP growth keywords, resolved by TCGUpkeepResolver.
+## HP/max-HP growth keywords. All but one are per-turn and resolved by TCGUpkeepResolver;
+## TRANSMUTATION_WARD is counted here too because it grows the same resource, but it is paid out
+## per incoming DAMAGE SOURCE (TCGCardInstance.take_damage) rather than per turn — a deck's ward
+## count says how much sustain it has *while being attacked*, not how much it ticks for.
 const SUSTAIN_KEYWORDS: Array[StringName] = [
 	&"TRANSMUTATION_WARD", &"MAX_HEAL", &"REGENERATE", &"FORAGE", &"SCAVENGER",
 	&"AURA_FARM", &"MENDING",

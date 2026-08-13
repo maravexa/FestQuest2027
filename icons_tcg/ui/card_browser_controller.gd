@@ -2,9 +2,13 @@
 ## Emits card_selected when a card is clicked. Parent scene decides what to do with it.
 ## Supports compact mode for popup contexts vs full-screen deck builder.
 ##
-## Performance: cards are instantiated once into an object pool at startup.
-## Filter/sort changes toggle visibility and reorder existing nodes — no instantiation.
-## Initial load is deferred across frames (BATCH_SIZE per frame) to avoid UI freeze.
+## Performance: the grid is VIRTUALISED — tiles exist only for the cards on screen, and are re-bound
+## to different cards as it scrolls. Nothing here is O(catalogue) in widgets, so the same code serves
+## a 40-card deck and a 50,000-card catalogue at the same cost. See the block comment above
+## _source_cards for the data model, and _update_window for the recycler.
+##
+## Filtering and sorting touch plain CardDefinition arrays and no widgets at all; the tiles catch up
+## afterwards, bounded by the viewport and by BIND_BUDGET_MS.
 class_name CardBrowserController
 extends VBoxContainer
 
@@ -51,30 +55,66 @@ var _target_columns: int = 0
 var _card_source_override: Array = []
 var _card_source_overridden: bool = false
 
-# Object pool — cards created once, shown/hidden per filter
-var _card_pool: Array[Dictionary] = []  # Each entry: {instance: HandCard, card_def: CardDefinition}
-var _pool_initialized: bool = false     # true once _initialize_pool() has been called
-var _pool_ready: bool = false           # true once all cards are loaded and ready to filter
-var _total_to_load: int = 0
-var _loaded_count: int = 0
-var _load_generation: int = 0           # incremented on reset to cancel in-flight _load_batch coroutines
+# ---------------------------------------------------------------------------
+# The virtualised grid
+#
+# Tiles exist only for the cards on screen. A HandCard is ~30 Control nodes and holds ~1.1 MiB of
+# art, so a tile per catalogue card put 15,000 canvas items and ~291 MiB of textures in one
+# ScrollContainer at 492 cards — and every one of them cost transform and render work on every
+# frame whether or not it was visible. Measured headless, that made scroll cost scale with the
+# CATALOGUE (12.4 ms/frame at 492 cards, 47.8 ms at 2,000) rather than with what is on screen.
+#
+# So the card list and the widgets showing it are kept apart:
+#   _source_cards   every card this browser may show (catalogue, or an explicit override)
+#   _visible_cards  those that pass the filters, sorted — one entry per UNIQUE card
+#   _slots          one entry per TILE POSITION (ungrouped repeats a card once per copy owned)
+#   _tiles          the handful of real HandCards, re-bound to different cards as the grid scrolls
+#
+# Only _tiles costs nodes, and its size follows the VIEWPORT, not the catalogue. Filtering and
+# sorting touch plain arrays and no widgets at all.
+# ---------------------------------------------------------------------------
+
+## Every card this browser can show, in source order (guild load order for the catalogue, as given
+## for an explicit override).
+var _source_cards: Array = []
+## The cards passing the current filters, in sort order. One entry per unique card; the selection
+## cursor indexes THIS, so arrow keys step card by card even when copies are shown separately.
+var _visible_cards: Array = []
+## One entry per tile position, in display order. Identical to _visible_cards while grouped;
+## ungrouped, a card the player owns N copies of appears N times in a row.
+var _slots: Array = []
+
+## The live tiles, and the slot index each is currently showing (-1 when parked). Parallel arrays.
+var _tiles: Array[HandCard] = []
+var _tile_slot: Array[int] = []
+## slot index -> the tile bound to it, for the tiles currently on screen.
+var _bound: Dictionary = {}
+
+## Uniform-grid layout, recomputed whenever the grid width or the card size changes.
+var _columns: int = 1
+var _row_stride: float = 0.0
+## True when the visible window needs (re)binding — set by a scroll, a resize, or a refresh, and
+## consumed by _process so a fast scrollbar drag cannot spend an unbounded frame rebinding.
+var _window_dirty: bool = false
+
+var _pool_ready: bool = false           # true once _source_cards is populated (the grid is usable)
 var _own_preview_enabled: bool = true   # when false, parent provides its own static preview
 
 # Selection cursor — a single highlighted "cursor" card so the grid is never blank and can be
 # driven by arrow keys as well as the mouse. The glow (HandCard.set_selected) is only painted
 # while this browser is the active selection grid; the deck builder toggles which of its two
 # grids is active with TAB, the shop keeps its single grid active.
-var _visible_entries: Array[Dictionary] = []   # currently visible pool entries, in display order
-var _selected_index: int = -1                  # index into _visible_entries, or -1 when none
+var _selected_index: int = -1                  # index into _visible_cards, or -1 when none
 
 ## GROUP toggle. On (the default) the grid shows one tile per unique card, as it always has. Off,
 ## a card the player owns N copies of takes N adjacent tiles, so heavily-stacked cards read at a
 ## glance instead of hiding behind a count.
 ##
 ## It is not a filter — it narrows nothing — so it lives as a lone toggle rather than a filter
-## group, and the duplicate tiles it creates are purely visual: selection, hover and click all
-## still work per UNIQUE card (_visible_entries stays one entry per card), so arrow-key navigation
-## does not have to step through four copies of the same thing.
+## group, and the extra positions it creates are purely visual: selection, hover and click all
+## still work per UNIQUE card (_visible_cards stays one entry per card), so arrow-key navigation
+## does not have to step through four copies of the same thing. Under the virtualised grid this
+## costs nothing but a longer _slots array — there are no extra widgets to build.
 var _grouped: bool = true
 var _group_toggle: Button = null
 
@@ -91,16 +131,33 @@ var _unlocked_toggle: Button = null
 ## means nothing is locked — every grid outside the shop shows plain tiles as before.
 var _locked_predicate: Callable = Callable()
 
-## Lazily-built EXTRA tiles for the ungrouped view, keyed by card id — copies 2..N of a card, never
-## copy 1 (that is the pool's own tile). Cached rather than rebuilt because instantiating the
-## catalogue is the expensive part of this screen; toggling GROUP twice reuses what it made.
-var _duplicate_tiles: Dictionary = {}
 var _selected_card_id: StringName = &""        # selected card's id, to re-find it after re-sort/filter
 var _selection_active: bool = false            # when true the selection glows and accepts arrow keys
 var _pending_select_first: bool = false        # select the first card once the grid has any (deferred)
 var _last_emitted_selection_id: StringName = &""  # de-dupes card_selected emits during progressive load
 
-const BATCH_SIZE: int = 15
+## Rows kept bound above and below the viewport, so a scroll reveals cards that already exist
+## instead of blank space waiting on a bind. Two rows each way is a screenful of slack at the
+## deck builder's 4-across sizing, for eight tiles' worth of memory.
+const VIEWPORT_BUFFER_ROWS: int = 2
+
+## Wall-clock budget (ms) one frame may spend binding tiles to cards.
+##
+## Scrolling by a row rebinds only the row that entered the window (four tiles at the deck
+## builder's sizing), which never approaches this. It exists for the jump case — dragging the
+## scrollbar across the whole catalogue asks for a completely fresh window at once — so that even
+## then the frame stays inside its budget and the remainder lands on the next one.
+const BIND_BUDGET_MS: float = 5.0
+
+## Horizontal / vertical gap between tiles. Was a FlowContainer theme constant; the uniform grid
+## computes positions itself, so it owns the spacing too.
+const TILE_H_SEPARATION: float = 8.0
+const TILE_V_SEPARATION: float = 8.0
+
+## Grid width (px) below which a layout is treated as "not resolved yet" — matches the floor
+## _recompute_card_size refuses to size cards from.
+const MIN_LAYOUT_WIDTH: float = 50.0
+
 
 ## Accent color for the non-stat sort buttons (Name/Guild/Rarity/Subclass). The stat sort
 ## buttons (HP/DMG/SHD/SPD) instead use their canonical Constants.STAT_COLORS tints.
@@ -115,8 +172,10 @@ var _filter_bar: BoxContainer = null
 # Pending vertical-layout request, honoured even when set before _setup_filter_bar runs.
 var _filter_bar_vertical: bool = false
 var _card_grid_scroll: ScrollContainer = null
-var _card_grid: FlowContainer = null
-var _loading_label: Label = null
+## The scroll surface. A plain Control, NOT a Container: it reports the full content height through
+## custom_minimum_size (so the scrollbar spans the whole catalogue) while holding only the handful
+## of tiles currently on screen, each positioned by _position_tile rather than by a layout pass.
+var _card_grid: Control = null
 
 # Filter bar wrapper — kept so callers can hide the whole filter UI (set_filter_bar_visible)
 # when filtering a tiny, fixed subset (e.g. a graveyard) would be pointless.
@@ -152,16 +211,19 @@ func _ready() -> void:
 	add_theme_constant_override("separation", 4)
 	tree_exiting.connect(_on_tree_exiting)
 	_build_ui()
-	_initialize_pool()
+	# The card list is ready in this one call — there is no progressive load any more, because the
+	# grid no longer needs a widget per card before it can show anything.
+	_reload_source_cards()
+	_refresh_card_grid()
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader:
 		mod_loader.mods_loaded.connect(_on_mods_reloaded)
 
-## Invalidates any in-flight _load_batch coroutine so it won't resume on a
-## freed _card_grid when the parent (e.g. deck builder) is closed mid-load.
+## Drops the tiles when the parent (e.g. the deck builder) is closed, so a bind queued for this
+## frame cannot resume against a freed grid.
 func _on_tree_exiting() -> void:
-	_load_generation += 1
 	_pool_ready = false
+	_window_dirty = false
 
 ## Call before adding this browser to the scene to suppress its own floating
 ## hover preview — used when the parent embeds a static detail view instead.
@@ -169,13 +231,12 @@ func set_owns_hover_preview(enabled: bool) -> void:
 	_own_preview_enabled = enabled
 
 ## When true, the grid shows only cards the player owns (deck builder); when false, the
-## full catalogue is shown (shop). Refreshes the grid if the pool is ready.
+## full catalogue is shown (shop).
 func set_owned_only(enabled: bool) -> void:
 	if _owned_only == enabled:
 		return
 	_owned_only = enabled
-	if _pool_ready:
-		_refresh_card_grid()
+	_refresh_card_grid()
 
 ## An optional caller-supplied gate: when valid, a card is shown only if the predicate returns true
 ## for its CardDefinition. The shop sets this to its rarity-unlock test so cards that aren't yet
@@ -183,8 +244,7 @@ func set_owned_only(enabled: bool) -> void:
 ## an invalid Callable (the default) to clear the gate and show every card again.
 func set_visibility_predicate(predicate: Callable) -> void:
 	_visibility_predicate = predicate
-	if _pool_ready:
-		_refresh_card_grid()
+	_refresh_card_grid()
 
 ## Sets the test that decides whether a card is LOCKED — listed, but greyed out and unbuyable.
 ## Distinct from set_visibility_predicate, which decides whether a card is listed at all: the shop
@@ -193,66 +253,54 @@ func set_visibility_predicate(predicate: Callable) -> void:
 func set_locked_predicate(predicate: Callable) -> void:
 	_locked_predicate = predicate
 	_refresh_lone_toggle_visibility()
-	if _pool_ready:
-		_refresh_card_grid()
+	_refresh_card_grid()
 
 ## Whether `card_def` is locked under the current predicate. False when no predicate is set.
 func _is_locked(card_def: CardDefinition) -> bool:
 	return _locked_predicate.is_valid() and bool(_locked_predicate.call(card_def))
 
-## Public: re-run the current filters over the already-loaded pool. Cheap (no reload — it only
-## re-tests and re-sorts the pooled cards), for callers whose visibility predicate depends on state
-## that changed since the last refresh — the shop calls it after a buy or sell, since owning a copy
-## is itself an unlock (see DeckBuilderController._is_card_unlocked).
+## Public: re-run the current filters over the card list, for callers whose visibility predicate
+## depends on state that changed since the last refresh — the shop calls it after a buy or sell,
+## since owning a copy is itself an unlock (see DeckBuilderController._is_card_unlocked).
 func refresh_visibility() -> void:
-	if _pool_ready:
-		_refresh_card_grid()
+	_refresh_card_grid()
 
 func _on_mods_reloaded() -> void:
-	_pool_initialized = false
-	_load_generation += 1  # Cancel any in-flight _load_batch coroutines
-	_card_pool.clear()
-	# The duplicate cache indexes tiles about to be freed below — drop it with the pool, or the
-	# next ungrouped refresh reads freed nodes.
-	_duplicate_tiles.clear()
-	_pool_ready = false
-	_reset_selection_state()
-	# Clear existing card instances from the grid
-	for child in _card_grid.get_children():
-		child.queue_free()
-	_initialize_pool()
+	rebuild_pool()
 
-## Public: rebuild the card pool from the current catalogue. Callers that mutate CardDatabase outside
+## Public: re-read the card list from the current catalogue. Callers that mutate CardDatabase outside
 ## the mod-reload signal (e.g. the Card Editor writing a new core card) use this to refresh the grid.
-## Honours any card-source override. No-op before the pool has first initialised (_ready does that).
+## Honours any card-source override.
+##
+## Re-reading the catalogue is now the whole job: no widget is tied to a particular card, so nothing
+## has to be torn down and rebuilt. The live tiles simply re-bind to whatever the new list puts in
+## front of them.
 func rebuild_pool() -> void:
-	if not _pool_initialized or _card_grid == null:
-		return
-	_on_mods_reloaded()
+	_reload_source_cards()
+	_refresh_card_grid()
 
 ## Restrict the grid to an explicit list of CardDefinitions instead of the full catalogue.
 ## An empty list shows an empty grid (a deck with no cards), NOT the full catalogue — once
-## set, the override stays in effect. Safe to call before the node enters the tree (the
-## override is applied when the pool first builds) or afterwards (the pool is rebuilt from the
-## new list). Avoids instantiating all 400+ cards for small, dynamic subsets.
+## set, the override stays in effect. Safe to call before or after the node enters the tree.
+##
+## This is the deck builder's per-keystroke path: it re-sources its deck grid on every card added or
+## removed. That is now an array assignment and a re-bind of the tiles on screen, whatever the deck
+## size — it used to tear down and rebuild a HandCard per card in the deck on every double-click.
 func set_card_source(cards: Array) -> void:
 	_card_source_override = cards.duplicate()
 	_card_source_overridden = true
-	if not _pool_initialized:
-		return  # _initialize_pool() (from _ready) will pick up the override
-	# Pool already built — tear it down and rebuild from the new source.
-	_load_generation += 1
-	_pool_initialized = false
-	_pool_ready = false
-	_card_pool.clear()
-	# Dropped with the pool for the same reason as in _on_mods_reloaded: these tiles are freed below.
-	_duplicate_tiles.clear()
-	_reset_selection_state()
-	if _card_grid != null:
-		for child in _card_grid.get_children():
-			_card_grid.remove_child(child)
-			child.queue_free()
-	_initialize_pool()
+	_reload_source_cards()
+	_refresh_card_grid()
+
+## Re-reads _source_cards from whichever source is in effect. The catalogue is ordered by the
+## hand-authored guild order (see _sorted_by_guild_load_order); an explicit override keeps the order
+## the caller gave it.
+func _reload_source_cards() -> void:
+	if _card_source_overridden:
+		_source_cards = _card_source_override
+	else:
+		_source_cards = _sorted_by_guild_load_order(CardDatabase.get_all_cards())
+	_pool_ready = true
 
 ## Show or hide the entire filter bar. Hidden for tiny fixed subsets where filtering is moot.
 ## Safe to call before the node enters the tree — the value is applied once _build_ui runs.
@@ -274,11 +322,7 @@ func set_compact_mode(enabled: bool) -> void:
 		_card_size = Vector2(200, 280)
 	else:
 		_card_size = Vector2(240, 340)
-	if _pool_ready:
-		_apply_card_size_to_tiles()
-		_refresh_card_grid()
-	# If still loading, new _card_size will be used for remaining batches;
-	# _hide_loading_indicator() applies it to all cards before first refresh.
+	_relayout_grid()
 
 ## Size cards so exactly `columns` fit across the grid's current width, recomputed whenever the
 ## grid resizes. Pass 0 to revert to the fixed _card_size (set_compact_mode). Used by the deck
@@ -295,11 +339,10 @@ func _recompute_card_size() -> void:
 	if _target_columns <= 0 or _card_grid_scroll == null or _card_grid == null:
 		return
 	var avail: float = _card_grid_scroll.size.x
-	if avail < 50.0:
+	if avail < MIN_LAYOUT_WIDTH:
 		return  # not laid out yet — the resized signal will call us again
-	var h_sep: float = float(_card_grid.get_theme_constant("h_separation"))
 	var scrollbar: float = 16.0  # leave room for the vertical scrollbar
-	var usable: float = avail - scrollbar - h_sep * float(_target_columns - 1)
+	var usable: float = avail - scrollbar - TILE_H_SEPARATION * float(_target_columns - 1)
 	var card_w: float = floorf(usable / float(_target_columns))
 	card_w = maxf(card_w, 60.0)
 	# Keep the standard 240:340 card proportions.
@@ -307,7 +350,7 @@ func _recompute_card_size() -> void:
 	if new_size.is_equal_approx(_card_size):
 		return
 	_card_size = new_size
-	_apply_card_size_to_tiles()
+	_relayout_grid()
 
 ## Switch the filter bar between a wide horizontal layout (default) and a vertical stack, for
 ## hosting it in a narrow side column. Safe to call before the node enters the tree.
@@ -365,35 +408,13 @@ func _set_guild_section_visible(row: GridContainer, season: int) -> void:
 		section.visible = _season_visible(season)
 
 # ---------------------------------------------------------------------------
-# Pool initialization — deferred across frames to keep UI responsive
+# The virtualiser — layout, tile recycling, and the visible window
 # ---------------------------------------------------------------------------
 
-func _initialize_pool() -> void:
-	if _pool_initialized:
-		return
-	_pool_initialized = true  # Prevent double-init
-	_load_generation += 1
-	var generation: int = _load_generation
-
-	# Full catalogue streams in by guild load order (S25→S26→S27, hand-ordered
-	# within each season) so cards reveal in a predictable, themed sequence. An
-	# explicit override (e.g. the Conjure menu's curated subset) keeps its order.
-	var all_cards: Array
-	if _card_source_overridden:
-		all_cards = _card_source_override
-	else:
-		all_cards = _sorted_by_guild_load_order(CardDatabase.get_all_cards())
-	_total_to_load = all_cards.size()
-	_loaded_count = 0
-
-	_show_loading_indicator()
-	_load_batch(all_cards, 0, generation)
-
-## Orders cards for progressive lazy-loading: by the hand-authored guild order in
-## Constants.GUILD_LOAD_ORDER (which is itself grouped by season), so the grid fills
-## S25 factions first, then S26, then S27. Cards whose faction isn't listed (mods)
-## stream in last. This only sets the reveal order — the visible grid is still sorted
-## by the active sort field in _refresh_card_grid().
+## Orders cards for display: by the hand-authored guild order in Constants.GUILD_LOAD_ORDER (which
+## is itself grouped by season), so the catalogue reads S25 factions first, then S26, then S27.
+## Cards whose faction isn't listed (mods) sort last. This is only the SOURCE order — the grid is
+## then sorted by the active sort field in _refresh_card_grid().
 func _sorted_by_guild_load_order(cards: Array) -> Array:
 	var rank: Dictionary = {}
 	for i: int in range(Constants.GUILD_LOAD_ORDER.size()):
@@ -409,59 +430,184 @@ func _sorted_by_guild_load_order(cards: Array) -> Array:
 	)
 	return sorted
 
-func _load_batch(all_cards: Array, start_index: int, generation: int) -> void:
-	var end_index: int = mini(start_index + BATCH_SIZE, all_cards.size())
 
-	for i: int in range(start_index, end_index):
-		var card_def: CardDefinition = all_cards[i]
-		_card_pool.append({
-			"instance": _make_card_tile(card_def),
-			"card_def": card_def,
-		})
-
-	_loaded_count = end_index
-	_update_loading_progress()
-	# Reveal what we've loaded so far so the user can start browsing immediately
-	# instead of waiting for all 388 cards to instantiate.
-	_refresh_card_grid()
-
-	if end_index < all_cards.size():
-		await get_tree().process_frame
-		if generation != _load_generation or not is_inside_tree():
-			return  # Pool was reset or node was torn down mid-load; discard this batch
-		_load_batch(all_cards, end_index, generation)
+## Recomputes the uniform grid (column count, row pitch) and the scroll surface's height from the
+## current card size and slot count, then marks the visible window for rebinding.
+func _relayout_grid() -> void:
+	if _card_grid == null or _card_grid_scroll == null:
+		return
+	var avail: float = _card_grid_scroll.size.x
+	if _target_columns > 0:
+		_columns = _target_columns
+	elif avail >= MIN_LAYOUT_WIDTH and _card_size.x > 1.0:
+		_columns = maxi(1, int(floorf((avail + TILE_H_SEPARATION) / (_card_size.x + TILE_H_SEPARATION))))
 	else:
-		if not is_inside_tree():
-			return
-		# Apply current _card_size to all cards (set_compact_mode may have changed it mid-load)
-		_apply_card_size_to_tiles()
-		_pool_ready = true
-		_hide_loading_indicator()
-		_refresh_card_grid()
+		_columns = maxi(1, _columns)
+	_row_stride = _card_size.y + TILE_V_SEPARATION
 
-func _show_loading_indicator() -> void:
-	if _loading_label == null:
-		_loading_label = Label.new()
-		_loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_loading_label.add_theme_font_size_override("font_size", 12)
-		_loading_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.65))
-		_loading_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_loading_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		# Insert just above the grid scroll so the grid stays visible underneath.
-		add_child(_loading_label)
-		var grid_index: int = _card_grid_scroll.get_index() if _card_grid_scroll else -1
-		if grid_index >= 0:
-			move_child(_loading_label, grid_index)
-	_loading_label.visible = true
-	# Grid stays visible — cards reveal progressively as batches arrive.
+	var rows: int = int(ceilf(float(_slots.size()) / float(_columns)))
+	# The surface reports the height of the WHOLE list even though it holds a screenful of tiles —
+	# that is what gives the scrollbar an honest range to travel over.
+	var content_h: float = maxf(0.0, float(rows) * _row_stride - TILE_V_SEPARATION)
+	_card_grid.custom_minimum_size = Vector2(0, content_h)
+	_window_dirty = true
+	set_process(true)
 
-func _update_loading_progress() -> void:
-	if _loading_label:
-		_loading_label.text = "Loading cards... %d / %d" % [_loaded_count, _total_to_load]
 
-func _hide_loading_indicator() -> void:
-	if _loading_label:
-		_loading_label.visible = false
+## Where slot `index` sits on the scroll surface.
+func _slot_position(index: int) -> Vector2:
+	var col: int = index % _columns
+	var row: int = index / _columns
+	return Vector2(float(col) * (_card_size.x + TILE_H_SEPARATION), float(row) * _row_stride)
+
+
+## The half-open slot range the viewport covers. `pad` adds VIEWPORT_BUFFER_ROWS either side — the
+## rows kept ready just off screen; without it this is exactly what the player can see.
+func _window_slot_range(pad: bool = true) -> Vector2i:
+	if _slots.is_empty() or _row_stride <= 0.0:
+		return Vector2i(0, 0)
+	var buffer: int = VIEWPORT_BUFFER_ROWS if pad else 0
+	var view_top: float = float(_card_grid_scroll.scroll_vertical)
+	var view_h: float = maxf(_card_grid_scroll.size.y, _row_stride)
+	var first_row: int = maxi(0, int(floorf(view_top / _row_stride)) - buffer)
+	var last_row: int = int(floorf((view_top + view_h) / _row_stride)) + buffer
+	var first: int = first_row * _columns
+	var last: int = mini(_slots.size(), (last_row + 1) * _columns)
+	return Vector2i(mini(first, _slots.size()), last)
+
+
+## Brings the tiles in line with the current scroll position: parks whatever scrolled out of the
+## window and binds whatever scrolled in, inside BIND_BUDGET_MS. Anything the budget could not reach
+## stays pending and lands on the next frame, so even a scrollbar thrown across the whole catalogue
+## cannot blow a frame.
+func _update_window() -> void:
+	if _card_grid == null or _card_grid_scroll == null:
+		return
+	var window: Vector2i = _window_slot_range()
+
+	# Park tiles that have left the window. Parking is what releases their card art: a tile keeps a
+	# hard reference to its texture, and without this the grid would accumulate the art of every card
+	# ever scrolled past — which is exactly how the pre-virtual grid defeated the texture cache cap.
+	for slot: Variant in _bound.keys():
+		var idx: int = int(slot)
+		if idx < window.x or idx >= window.y:
+			_park_tile(_bound[slot])
+			_bound.erase(slot)
+
+	# What the player can actually see is bound FIRST, and only then the off-screen buffer rows. The
+	# order matters exactly when the budget runs out — a scrollbar thrown down the list — and binding
+	# the buffer first would spend that frame's whole budget above the viewport, leaving the rows
+	# under the cursor blank for another frame.
+	var deadline_us: int = Time.get_ticks_usec() + int(BIND_BUDGET_MS * 1000.0)
+	var visible: Vector2i = _window_slot_range(false)
+	var pending: bool = _bind_range(visible.x, visible.y, deadline_us)
+	if not pending:
+		pending = _bind_range(window.x, window.y, deadline_us)
+	_window_dirty = pending
+	set_process(pending)
+
+
+## Binds every unbound slot in [from, to), re-asserting the position of ones already bound. Returns
+## true when it ran out of budget with work left.
+func _bind_range(from: int, to: int, deadline_us: int) -> bool:
+	for idx: int in range(from, to):
+		if _bound.has(idx):
+			# Already showing the right card — just keep its position honest after a resize.
+			_position_tile(_bound[idx], idx)
+			continue
+		if Time.get_ticks_usec() >= deadline_us:
+			return true
+		var tile: HandCard = _take_tile()
+		_bind_tile(tile, idx)
+		_bound[idx] = tile
+	return false
+
+
+## A parked tile, or a newly built one when every tile is in use. The array only ever grows to the
+## window size, so this settles after the first screenful.
+func _take_tile() -> HandCard:
+	for i: int in range(_tiles.size()):
+		if _tile_slot[i] < 0:
+			return _tiles[i]
+	var tile: HandCard = _make_card_tile()
+	_tiles.append(tile)
+	_tile_slot.append(-1)
+	return tile
+
+
+## Hides a tile and marks it free, releasing the card art it was holding.
+func _park_tile(tile: HandCard) -> void:
+	var i: int = _tiles.find(tile)
+	if i >= 0:
+		_tile_slot[i] = -1
+	tile.visible = false
+	tile.release_art()
+
+
+## Points a tile at the card in `index` and moves it into place.
+func _bind_tile(tile: HandCard, index: int) -> void:
+	var card_def: CardDefinition = _slots[index]
+	var i: int = _tiles.find(tile)
+	if i >= 0:
+		_tile_slot[i] = index
+	tile.setup(TCGCardInstance.create_from_definition(card_def, true), -1)
+	tile.set_locked(_is_locked(card_def))
+	tile.set_selected(_selection_active and card_def.id == _selected_card_id)
+	_position_tile(tile, index)
+	tile.visible = true
+
+
+## Places a bound tile at its slot's coordinates. The scroll surface is a plain Control, so a tile
+## is positioned outright rather than by a container layout pass.
+func _position_tile(tile: HandCard, index: int) -> void:
+	tile.custom_minimum_size = _card_size
+	tile.size = _card_size
+	tile.position = _slot_position(index)
+
+
+## Repaints the selection glow across the live tiles. Bounded by the window, not the catalogue.
+func _apply_selection_visual() -> void:
+	for slot: Variant in _bound:
+		var card_def: CardDefinition = _slots[int(slot)]
+		_bound[slot].set_selected(
+			_selection_active and _selected_card_id != &"" and card_def.id == _selected_card_id)
+
+
+## Scrolls the row holding `index` into view.
+func _scroll_slot_into_view(index: int) -> void:
+	if _card_grid_scroll == null or _row_stride <= 0.0 or index < 0:
+		return
+	var row: int = index / _columns
+	var top: float = float(row) * _row_stride
+	var view_h: float = _card_grid_scroll.size.y
+	var cur: float = float(_card_grid_scroll.scroll_vertical)
+	if top < cur:
+		_card_grid_scroll.scroll_vertical = int(top)
+	elif top + _card_size.y > cur + view_h:
+		_card_grid_scroll.scroll_vertical = int(top + _card_size.y - view_h)
+
+
+## The first slot showing `card_id`, or -1. Slots repeat a card when ungrouped, so this finds the
+## first of its run — the one the selection cursor should scroll to.
+func _slot_of_card(card_id: StringName) -> int:
+	for i: int in range(_slots.size()):
+		if (_slots[i] as CardDefinition).id == card_id:
+			return i
+	return -1
+
+
+func _on_scroll_changed(_value: float) -> void:
+	_window_dirty = true
+	_update_window()
+
+
+## Only ever runs while a bind is outstanding — _update_window turns processing back off the moment
+## the window is complete, so an idle grid costs nothing per frame.
+func _process(_delta: float) -> void:
+	if _window_dirty:
+		_update_window()
+	else:
+		set_process(false)
 
 # ---------------------------------------------------------------------------
 # UI construction
@@ -483,12 +629,17 @@ func _build_ui() -> void:
 	_card_grid_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	add_child(_card_grid_scroll)
 
-	_card_grid = FlowContainer.new()
+	# A plain Control, deliberately NOT a Container: it must report the height of the WHOLE card list
+	# (so the scrollbar spans it) while holding only the tiles currently on screen, and a container
+	# would instead derive its size from those few children and fight the virtualiser for their
+	# positions. _relayout_grid owns the height; _position_tile owns the positions.
+	_card_grid = Control.new()
 	_card_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_card_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_card_grid.add_theme_constant_override("h_separation", 8)
-	_card_grid.add_theme_constant_override("v_separation", 8)
+	_card_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_grid_scroll.add_child(_card_grid)
+	# Re-bind the window whenever the view moves or changes shape.
+	_card_grid_scroll.get_v_scroll_bar().value_changed.connect(_on_scroll_changed)
+	_card_grid_scroll.resized.connect(_relayout_grid)
 
 	if _own_preview_enabled:
 		_card_preview = CardPreviewController.new()
@@ -1014,25 +1165,16 @@ func _guild_index_in_season(guild: int, season: int) -> int:
 	return -1
 
 # ---------------------------------------------------------------------------
-# Card grid — pool-based: toggle visibility + reorder, no instantiation
+# Card grid — filter, sort, and hand the result to the virtualiser
 # ---------------------------------------------------------------------------
 
-## Pushes the current _card_size onto every tile in the grid — the pool's AND the ungrouped view's
-## cached duplicates, which would otherwise keep whatever size they were built at and render at the
-## wrong scale after a resize or a compact-mode switch.
-func _apply_card_size_to_tiles() -> void:
-	for entry: Dictionary in _card_pool:
-		entry.instance.custom_minimum_size = _card_size
-	for id: Variant in _duplicate_tiles:
-		for tile: HandCard in _duplicate_tiles[id]:
-			tile.custom_minimum_size = _card_size
-
-
-## Builds one grid tile for `card_def`, added to the grid hidden. Shared by the initial pool load
-## and by the ungrouped view's duplicate tiles so a copy behaves exactly like the card it copies —
-## same hover preview, same click/double-click/right-click routing.
-func _make_card_tile(card_def: CardDefinition) -> HandCard:
-	var card_instance: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
+## Builds one recyclable grid tile, added to the scroll surface hidden and bound to nothing yet.
+##
+## The click/hover signals carry no card: a tile shows a different card every time it is recycled,
+## so binding a CardDefinition into the connection (as the per-card tiles used to) would route the
+## click of whatever card the tile shows NOW to whatever card it showed when it was built. The tile
+## reports which card it is currently displaying instead — see HandCard.get_card_def.
+func _make_card_tile() -> HandCard:
 	var hand_card: HandCard = preload("res://icons_tcg/ui/hand_card.tscn").instantiate()
 	hand_card.mouse_filter = Control.MOUSE_FILTER_STOP
 	hand_card.visible = false
@@ -1040,23 +1182,23 @@ func _make_card_tile(card_def: CardDefinition) -> HandCard:
 	# than the stance-modified effective ones a freshly spawned instance would report.
 	hand_card.show_base_stats = true
 
-	hand_card.hand_card_hovered.connect(_on_card_hovered.bind(card_instance, hand_card))
+	hand_card.hand_card_hovered.connect(_on_tile_hovered.bind(hand_card))
 	hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
-	hand_card.hand_card_clicked.connect(_on_card_clicked.bind(card_def))
-	hand_card.hand_card_double_clicked.connect(_on_card_double_clicked.bind(card_def))
-	hand_card.hand_card_right_clicked.connect(_on_card_right_clicked.bind(card_def))
+	hand_card.hand_card_clicked.connect(_on_tile_clicked.bind(hand_card))
+	hand_card.hand_card_double_clicked.connect(_on_tile_double_clicked.bind(hand_card))
+	hand_card.hand_card_right_clicked.connect(_on_tile_right_clicked.bind(hand_card))
 
 	_card_grid.add_child(hand_card)
-	# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size
-	# to its tiny default, so setting it earlier gets clobbered and the card renders
-	# squished (content clipped) until the post-load fixup. Setting it here gives each
-	# card its final size the moment it appears.
+	# Size AFTER add_child: HandCard._ready()/_build_ui() resets custom_minimum_size to its tiny
+	# default, so setting it earlier gets clobbered and the card renders squished.
 	hand_card.custom_minimum_size = _card_size
-	hand_card.setup(card_instance, -1)
 	return hand_card
 
 
 ## Flips the GROUP toggle and re-lays the grid. See _grouped.
+##
+## Ungrouping is now free: it lengthens _slots and nothing else. It used to instantiate a whole
+## extra HandCard per owned copy, which on a deep collection was a multi-second frozen frame.
 func _toggle_grouped() -> void:
 	_grouped = not _grouped
 	_set_filter_button_active(_group_toggle, _grouped)
@@ -1077,86 +1219,61 @@ func _refresh_lone_toggle_visibility() -> void:
 		_unlocked_toggle.visible = _locked_predicate.is_valid()
 
 
-## How many tiles a card occupies in the ungrouped view: one per copy owned, and always at least
+## How many slots a card occupies in the ungrouped view: one per copy owned, and always at least
 ## one so a card the player does not own (the shop's catalogue) still shows up exactly once.
 func _tile_count_for(card_def: CardDefinition) -> int:
 	return maxi(1, CardCollectionMgr.get_owned_count(card_def.id))
 
 
-## The EXTRA tiles for `card_def` beyond its pool tile, creating any that don't exist yet.
-## Returns exactly `needed` of them (possibly none); previously-built surplus stays cached and
-## hidden for the next time the card's count or the filter brings it back.
-func _extra_tiles_for(card_def: CardDefinition, needed: int) -> Array:
-	var cached: Array = _duplicate_tiles.get(card_def.id, [])
-	while cached.size() < needed:
-		cached.append(_make_card_tile(card_def))
-	_duplicate_tiles[card_def.id] = cached
-	return cached.slice(0, needed)
-
-
-## Hides every cached duplicate tile that is not part of the current layout, so switching GROUP on
-## (or filtering a card out) leaves no orphan copies visible in the grid.
-func _hide_unused_duplicates(shown: Dictionary) -> void:
-	for id: Variant in _duplicate_tiles:
-		for tile: HandCard in _duplicate_tiles[id]:
-			if not shown.has(tile):
-				tile.visible = false
-
-
+## Re-derives what the grid shows: filter, sort, expand to slots, then re-lay and re-bind.
+##
+## Touches no widget per card — the whole pass is array work, so its cost follows the catalogue only
+## in the cheapest possible way. The tiles catch up in _update_window, bounded by the viewport.
 func _refresh_card_grid() -> void:
 	if _card_grid == null:
 		return
-	# Tolerates a partial pool: while loading we re-filter what's loaded so far
-	# after every batch; the final batch flips _pool_ready and triggers one last
-	# refresh from _load_batch's tail.
 
-	var visible_cards: Array[Dictionary] = []
+	_visible_cards = []
+	for card_def: CardDefinition in _source_cards:
+		# The shop's lock predicate reaches into StatsMgr and CardCollectionMgr, so it is asked once
+		# per card per refresh and the answer is reused by the bind.
+		if _passes_filter(card_def, _is_locked(card_def)):
+			_visible_cards.append(card_def)
 
-	for entry: Dictionary in _card_pool:
-		var passes: bool = _passes_filter(entry.card_def)
-		entry.instance.visible = passes
-		if passes:
-			visible_cards.append(entry)
+	_sort_visible_cards()
 
-	visible_cards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		return _compare_cards(a.card_def, b.card_def)
-	)
+	# Grouped (the default) shows one slot per card; ungrouped, a card the player owns N copies of
+	# takes N adjacent slots. _visible_cards stays one entry per card either way, so the selection
+	# cursor and arrow keys still step card by card rather than through four copies of the same one.
+	if _grouped:
+		_slots = _visible_cards
+	else:
+		_slots = []
+		for card_def: CardDefinition in _visible_cards:
+			for _copy: int in range(_tile_count_for(card_def)):
+				_slots.append(card_def)
 
-	# Build the final tile order. Grouped (the default) that is exactly the visible cards; ungrouped
-	# each card is followed by its extra copies, so a card owned x4 occupies four adjacent slots.
-	var tiles: Array[Control] = []
-	var shown: Dictionary = {}
-	for entry: Dictionary in visible_cards:
-		# Re-asserted every refresh rather than once at build time: a card stops being locked the
-		# moment it is bought, unlocked, or its bounty tier lands, and the shop refreshes on each.
-		var locked: bool = _is_locked(entry.card_def)
-		entry.instance.set_locked(locked)
-		tiles.append(entry.instance)
-		if _grouped:
-			continue
-		for extra: HandCard in _extra_tiles_for(entry.card_def, _tile_count_for(entry.card_def) - 1):
-			extra.set_locked(locked)
-			extra.visible = true
-			shown[extra] = true
-			tiles.append(extra)
-	_hide_unused_duplicates(shown)
+	# Every bound tile may now be showing the wrong card — drop them all and let the window rebind
+	# against the new list. Parking is cheap; it is binding that costs, and only the visible window
+	# is ever bound.
+	for slot: Variant in _bound:
+		_park_tile(_bound[slot])
+	_bound.clear()
 
-	# Move the ordered tiles to the front; hidden cards trail behind out of layout flow.
-	for i: int in range(tiles.size()):
-		_card_grid.move_child(tiles[i], i)
-
-	# _visible_entries stays ONE entry per unique card even when ungrouped: the duplicates are a
-	# visual stack, so arrow-key navigation and the selection cursor still step card by card
-	# rather than walking through four copies of the same one.
-	_visible_entries = visible_cards
+	_relayout_grid()
 	# Re-anchor the selection cursor to the new visible/sorted set before announcing the refresh.
 	_reconcile_selection()
-	# The label counts TILES (what is on screen); the signal reports unique cards, which is what
-	# its consumers (the deck builder's inventory header) mean by "how many cards match".
-	_count_label.text = "%d cards" % tiles.size()
-	grid_refreshed.emit(visible_cards.size())
+	_update_window()
 
-func _passes_filter(card_def: CardDefinition) -> bool:
+	# The label counts SLOTS (what is on screen); the signal reports unique cards, which is what
+	# its consumers (the deck builder's inventory header) mean by "how many cards match".
+	if _count_label != null:
+		_count_label.text = "%d cards" % _slots.size()
+	grid_refreshed.emit(_visible_cards.size())
+
+## `locked` is the card's already-resolved lock state, passed in rather than re-derived — see the
+## entry loop in _refresh_card_grid.
+func _passes_filter(card_def: CardDefinition, locked: bool) -> bool:
 	# Season progression gate — the profile's unlocked seasons (see set_show_locked_seasons). Skipped
 	# for an explicit card source: a deck grid / graveyard / conjure pool shows the cards actually in
 	# play, and a card already on the board is never hidden by a menu unlock.
@@ -1166,7 +1283,7 @@ func _passes_filter(card_def: CardDefinition) -> bool:
 	if _visibility_predicate.is_valid() and not _visibility_predicate.call(card_def):
 		return false
 	# UNLOCKED toggle: a listed-but-unbuyable card is hidden until the player asks to see it.
-	if _unlocked_only and _is_locked(card_def):
+	if _unlocked_only and locked:
 		return false
 	# Ownership filter (deck builder shows only owned cards; shop shows all)
 	if _owned_only and CardCollectionMgr.get_owned_count(card_def.id) <= 0:
@@ -1193,55 +1310,64 @@ func _passes_filter(card_def: CardDefinition) -> bool:
 		return false
 	return true
 
-func _compare_cards(a: CardDefinition, b: CardDefinition) -> bool:
-	var result: bool
+## The ordering key for `card_def` under the active sort field, as an Array — Godot compares Arrays
+## lexicographically, so the key doubles as the whole ordering rule.
+##
+## Every key ends in the card id, so no two cards ever compare equal. That matters: the descending
+## branch is the ascending answer negated, and negating "equal" reports BOTH a < b and b < a, which
+## is not a valid strict ordering and leaves the sort free to do anything with the tie.
+##
+## Stat sorts negate the value because "ascending" on HP/DMG/SHD/SPD has always meant biggest first.
+func _sort_key(card_def: CardDefinition) -> Array:
+	var name_key: String = card_def.card_name.to_lower()
+	var id_key: String = String(card_def.id)
 	match _sort_field:
-		"name":
-			var an := a.card_name.to_lower()
-			var bn := b.card_name.to_lower()
-			result = an < bn if an != bn else a.id < b.id
 		"guild":
-			if a.faction != b.faction:
-				result = a.faction < b.faction
-			else:
-				var an := a.card_name.to_lower()
-				var bn := b.card_name.to_lower()
-				result = an < bn if an != bn else a.id < b.id
+			return [card_def.faction, name_key, id_key]
 		"rarity":
-			if a.rarity != b.rarity:
-				result = a.rarity < b.rarity
-			else:
-				var an := a.card_name.to_lower()
-				var bn := b.card_name.to_lower()
-				result = an < bn if an != bn else a.id < b.id
+			return [card_def.rarity, name_key, id_key]
 		"subclass":
-			var asc := a.subclass.to_lower()
-			var bsc := b.subclass.to_lower()
-			if asc != bsc:
-				result = asc < bsc
-			else:
-				var an := a.card_name.to_lower()
-				var bn := b.card_name.to_lower()
-				result = an < bn if an != bn else a.id < b.id
+			return [card_def.subclass.to_lower(), name_key, id_key]
 		"hp":
-			result = a.hp > b.hp if a.hp != b.hp else a.card_name.to_lower() < b.card_name.to_lower()
+			return [-card_def.hp, name_key, id_key]
 		"dmg":
-			result = a.attack > b.attack if a.attack != b.attack else a.card_name.to_lower() < b.card_name.to_lower()
+			return [-card_def.attack, name_key, id_key]
 		"shd":
-			result = a.defense > b.defense if a.defense != b.defense else a.card_name.to_lower() < b.card_name.to_lower()
+			return [-card_def.defense, name_key, id_key]
 		"spd":
-			result = a.speed > b.speed if a.speed != b.speed else a.card_name.to_lower() < b.card_name.to_lower()
-		_:
-			var an := a.card_name.to_lower()
-			var bn := b.card_name.to_lower()
-			result = an < bn if an != bn else a.id < b.id
-	return result if _sort_ascending else !result
+			return [-card_def.speed, name_key, id_key]
+	return [name_key, id_key]
 
-func _on_card_hovered(_index: int, card_instance: TCGCardInstance, hand_card: HandCard) -> void:
-	card_hovered.emit(card_instance, hand_card)
+
+## Sorts _visible_cards in place by the active field, decorate–sort–undecorate.
+##
+## The comparator used to call to_lower() on both cards inside every comparison — two String
+## allocations per comparison, O(N log N) times. Computing each card's key once makes that string
+## work linear in the card count, which is what keeps re-sorting cheap as the catalogue grows into
+## the thousands (a filter change re-sorts the whole visible set).
+func _sort_visible_cards() -> void:
+	var keyed: Array = []
+	keyed.resize(_visible_cards.size())
+	for i: int in range(_visible_cards.size()):
+		var card_def: CardDefinition = _visible_cards[i]
+		keyed[i] = [_sort_key(card_def), card_def]
+	if _sort_ascending:
+		keyed.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	else:
+		keyed.sort_custom(func(a: Array, b: Array) -> bool: return b[0] < a[0])
+	for i: int in range(keyed.size()):
+		_visible_cards[i] = keyed[i][1]
+
+## Tile signal handlers. A recycled tile shows a different card over its life, so each of these asks
+## the tile which card it is displaying RIGHT NOW rather than trusting a card bound at build time.
+func _on_tile_hovered(_index: int, tile: HandCard) -> void:
+	var inst: TCGCardInstance = tile.get_card_instance()
+	if inst == null:
+		return
+	card_hovered.emit(inst, tile)
 	if _card_preview == null:
 		return
-	_card_preview.queue_preview(card_instance, hand_card.global_position, true)
+	_card_preview.queue_preview(inst, tile.global_position, true)
 
 func _on_card_hover_exited() -> void:
 	card_hover_exited.emit()
@@ -1249,21 +1375,28 @@ func _on_card_hover_exited() -> void:
 		return
 	_card_preview.hide_preview()
 
-func _on_card_clicked(_index: int, card_def: CardDefinition) -> void:
+func _on_tile_clicked(_index: int, tile: HandCard) -> void:
 	# Route mouse clicks through the same selection cursor the arrow keys drive, so clicking and
 	# arrow-navigating share one highlighted card. Falls back to a plain emit if the clicked card
 	# somehow isn't in the current visible set.
+	var card_def: CardDefinition = tile.get_card_def()
+	if card_def == null:
+		return
 	var idx: int = _visible_index_of(card_def.id)
 	if idx >= 0:
 		_select_visible_index(idx)
 	else:
 		card_selected.emit(card_def)
 
-func _on_card_double_clicked(_index: int, card_def: CardDefinition) -> void:
-	card_double_clicked.emit(card_def)
+func _on_tile_double_clicked(_index: int, tile: HandCard) -> void:
+	var card_def: CardDefinition = tile.get_card_def()
+	if card_def != null:
+		card_double_clicked.emit(card_def)
 
-func _on_card_right_clicked(_index: int, card_def: CardDefinition) -> void:
-	card_right_clicked.emit(card_def)
+func _on_tile_right_clicked(_index: int, tile: HandCard) -> void:
+	var card_def: CardDefinition = tile.get_card_def()
+	if card_def != null:
+		card_right_clicked.emit(card_def)
 
 # ---------------------------------------------------------------------------
 # Selection cursor — a highlighted card driven by the mouse or arrow keys
@@ -1284,10 +1417,10 @@ func set_selection_active(active: bool) -> void:
 func is_selection_active() -> bool:
 	return _selection_active
 
-## Selects the first visible card. Defers until cards are loaded/filtered if the grid is empty
-## right now (e.g. called on open before the pool has streamed in) — resolved in _reconcile_selection.
+## Selects the first visible card. Defers if the grid is empty right now (e.g. called before the
+## source list has been set) — resolved in _reconcile_selection.
 func select_first_card() -> void:
-	if _visible_entries.is_empty():
+	if _visible_cards.is_empty():
 		_pending_select_first = true
 		return
 	_pending_select_first = false
@@ -1296,64 +1429,49 @@ func select_first_card() -> void:
 ## Moves the selection cursor by (dx, dy) grid steps: dx walks left/right within a row, dy walks
 ## up/down by whole rows. Clamped to the grid; no-op when the grid is empty.
 func move_selection_by(dx: int, dy: int) -> void:
-	if _visible_entries.is_empty():
+	if _visible_cards.is_empty():
 		return
 	var base: int = _selected_index if _selected_index >= 0 else 0
 	var delta: int = dx + dy * get_selection_columns()
-	_select_visible_index(clampi(base + delta, 0, _visible_entries.size() - 1))
+	_select_visible_index(clampi(base + delta, 0, _visible_cards.size() - 1))
 
-## Number of columns the grid lays cards out in, used for up/down arrow stepping. Uses the explicit
-## target-columns count when set (deck builder/shop both use 4), else estimates from the laid-out
-## width and current card size.
+## Number of columns the grid lays cards out in, used for up/down arrow stepping. This is the
+## uniform grid's own column count, so the arrows always match what is on screen.
 func get_selection_columns() -> int:
-	if _target_columns > 0:
-		return _target_columns
-	if _card_grid != null and _card_size.x > 1.0:
-		var per_row: int = int(floorf(_card_grid.size.x / (_card_size.x + 8.0)))
-		return maxi(per_row, 1)
-	return 1
+	return maxi(1, _columns)
 
 ## The currently selected card definition, or null when nothing is selected.
 func get_selected_card_def() -> CardDefinition:
-	if _selected_index >= 0 and _selected_index < _visible_entries.size():
-		return _visible_entries[_selected_index].card_def
+	if _selected_index >= 0 and _selected_index < _visible_cards.size():
+		return _visible_cards[_selected_index]
 	return null
 
 ## Index of card_id within the current visible set, or -1 if it isn't visible.
 func _visible_index_of(card_id: StringName) -> int:
-	for i: int in range(_visible_entries.size()):
-		if _visible_entries[i].card_def.id == card_id:
+	for i: int in range(_visible_cards.size()):
+		if (_visible_cards[i] as CardDefinition).id == card_id:
 			return i
 	return -1
 
 ## Selects the visible card at `index`: updates the glow, scrolls it into view, and emits
 ## card_selected. This is the explicit (user-driven) path, so it always emits.
 func _select_visible_index(index: int) -> void:
-	if index < 0 or index >= _visible_entries.size():
+	if index < 0 or index >= _visible_cards.size():
 		return
 	_selected_index = index
-	var card_def: CardDefinition = _visible_entries[index].card_def
+	var card_def: CardDefinition = _visible_cards[index]
 	_selected_card_id = card_def.id
 	_apply_selection_visual()
-	if _card_grid_scroll != null:
-		_card_grid_scroll.ensure_control_visible(_visible_entries[index].instance)
+	_scroll_slot_into_view(_slot_of_card(card_def.id))
 	_last_emitted_selection_id = card_def.id
 	card_selected.emit(card_def)
 
-## Repaints the selection glow: only the active grid's selected card shows the highlighted border;
-## every other pooled card is cleared.
-func _apply_selection_visual() -> void:
-	for entry: Dictionary in _card_pool:
-		entry.instance.set_selected(false)
-	if _selection_active and _selected_index >= 0 and _selected_index < _visible_entries.size():
-		_visible_entries[_selected_index].instance.set_selected(true)
-
-## Re-anchors the selection after the visible set changes (filter/sort/progressive load): keeps the
+## Re-anchors the selection after the visible set changes (filter/sort/source change): keeps the
 ## same card selected if it's still visible, otherwise falls back to the first card when this grid
 ## should always show a highlight (it's active, or a deferred select-first is pending). An inactive
 ## grid keeps its index in sync silently — no glow, no emit — so it restores cleanly when re-activated.
 func _reconcile_selection() -> void:
-	if _visible_entries.is_empty():
+	if _visible_cards.is_empty():
 		_selected_index = -1
 		_apply_selection_visual()
 		return
@@ -1367,27 +1485,20 @@ func _reconcile_selection() -> void:
 			_selected_index = -1
 			_apply_selection_visual()
 			return
-	# Emit only for grids that own a visible highlight, and only when the card actually changes —
-	# so progressive-load refreshes that re-pick the same first card don't spam listeners.
+	# Emit only for grids that own a visible highlight, and only when the card actually changes.
 	var should_emit: bool = _selection_active or _pending_select_first
 	_pending_select_first = false
 	_selected_index = new_index
-	_selected_card_id = _visible_entries[new_index].card_def.id
+	_selected_card_id = (_visible_cards[new_index] as CardDefinition).id
 	_apply_selection_visual()
 	if should_emit:
-		_emit_selection(_visible_entries[new_index].card_def)
+		_emit_selection(_visible_cards[new_index])
 
 ## Emits card_selected for the passive (reconcile) path, de-duped against the last emit so a stable
-## auto-selected first card doesn't re-fire every load frame.
+## auto-selected first card doesn't re-fire on every refresh.
 func _emit_selection(card_def: CardDefinition) -> void:
 	if card_def.id == _last_emitted_selection_id:
 		return
 	_last_emitted_selection_id = card_def.id
 	card_selected.emit(card_def)
 
-## Clears the per-instance selection bookkeeping when the pool is torn down/rebuilt (mods reload,
-## new deck source). Keeps _selected_card_id / _pending_select_first / _selection_active so the
-## cursor re-anchors to the same card — or re-picks a first card — once the new pool refreshes.
-func _reset_selection_state() -> void:
-	_visible_entries = []
-	_selected_index = -1

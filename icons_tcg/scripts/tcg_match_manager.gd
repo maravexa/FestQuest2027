@@ -424,6 +424,12 @@ func _execute_draw_phase() -> void:
 		if new_state != prev_state:
 			creature_state_changed.emit(card, new_state)
 
+	# 1b. SPELLWEAVE — roll this round's doubling. MUST run before shields reset: a successful
+	# weave doubles the defense ability's shield_modifier, and reset_shields() is what commits
+	# that to current_shield.
+	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
+		card.roll_spellweave()
+
 	# 2. Reset shields
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.reset_shields()
@@ -1579,7 +1585,7 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
 	# Pass the attacker's melee-ness so a melee-type RESIST (Tall Stage) previews exactly as it lands.
 	var is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
-	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee)
+	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee, attacker.get_active_attack_type())
 
 	# ROTBORN transmutes incoming poison into healing instead of taking damage. Report it as a
 	# heal (capped to missing HP, matching _resolve_attack's step 7) so the hover preview paints
@@ -1592,6 +1598,11 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 		return _make_preview(element, false, true, 0, 0, raw, false, 0)
 
 	var final_dmg: int = resolved.get("damage", 0)
+	# TRANSMUTATION_WARD eats one point of the blow on the way in. It is applied inside
+	# take_damage() rather than in the resistance chain (it has to catch damage sources that never
+	# touch that chain), so the preview has to ask for it explicitly or it would promise one more
+	# point of damage than the swing actually lands.
+	final_dmg = maxi(0, final_dmg - target.transmutation_ward_conversion(final_dmg))
 	var resisted: int = maxi(0, raw - final_dmg)
 	var pool: int = target.current_shield + target.current_hp
 	var dealt: int = mini(final_dmg, pool)
@@ -1624,7 +1635,7 @@ static func _make_preview(
 ## Resolves a single attack from attacker to target following the keyword pipeline.
 ## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
-##   REFLECT_MELEE → ELEMENTAL_PARRY → kill/LOOT/momentum
+##   REFLECT_MELEE → ELEMENTAL_WARD → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	# Every damage number below is computed from effective stats, so the aura caches must be current
@@ -1718,7 +1729,12 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# token stacks. Intercept before the HEAL branches so no heal/damage is applied.
 	var active_ability: CardAbility = attacker.get_active_ability()
 	if active_ability != null and active_ability.keyword == &"CLEANSE":
-		_resolve_cleanse(attacker, target, active_ability.get_cleanse_count(), keyword_events)
+		# SPELLWEAVE doubles the tokens stripped, the CLEANSE half of "double effects".
+		var cleanse_count: int = active_ability.get_cleanse_count()
+		if attacker.spellweave_active:
+			cleanse_count *= 2
+			keyword_events.append({"keyword": "SPELLWEAVE", "text": "SPELLWEAVE: %s's Cleanse strips double!" % attacker.definition.card_name})
+		_resolve_cleanse(attacker, target, cleanse_count, keyword_events)
 		attacker.combat_turns_remaining -= 1
 		return
 
@@ -1751,7 +1767,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# shared with previews/specials via DamagePipeline. The immunity early
 	# returns above pre-empt it entirely.
 	var defense: Dictionary = DamagePipeline.defense_modifiers(
-		target, attack_element, effective_damage, _is_melee_attack(attacker), keyword_events
+		target, attack_element, effective_damage, _is_melee_attack(attacker), keyword_events,
+		attacker.get_active_attack_type()
 	)
 	resisted_total += int(defense["resisted"])
 	effective_damage = int(defense["damage"])
@@ -1785,7 +1802,10 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	var dealt: int = damage_result.get("hp_lost", 0) + damage_result.get("shield_absorbed", 0)
 	stats.record_damage_dealt(attacker.controller_is_player, attack_element, dealt)
 
-	# Step 10: Element stacks (elemental proc) — use the active-stance ability for proc chance
+	# Step 10: Element stacks (elemental proc). The chance and the pip count come from
+	# get_active_proc(), which reads BOTH the active-stance ability and whatever supplied the attack
+	# element — a weapon that overrides the element supplies its own proc too, instead of the engine
+	# rolling the wielder's unrelated (usually zero) chance against the weapon's element.
 	var _active_ability: CardAbility = attacker.get_active_ability()
 	if _active_ability != null:
 		# UNDEAD block poison stack application (ROTBORN accrues & heals instead); FIRE_IMMUNE
@@ -1794,9 +1814,16 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var skip_element: bool = (target.is_immune_to_poison() and attack_element == Constants.ElementType.POISON) \
 			or (target.has_keyword(&"FIRE_IMMUNE") and attack_element == Constants.ElementType.FIRE)
 		if not skip_element:
-			var proc_chance: int = _active_ability.elemental_chance
+			var proc: Dictionary = attacker.get_active_proc()
+			var proc_chance: int = int(proc["chance"])
+			# SPELLWEAVE doubles the pips a landed proc applies (the damage half already doubled
+			# via get_effective_attack()). The proc CHANCE is untouched — the keyword doubles what
+			# lands, it does not make it land more often.
+			var stacks_applied: int = maxi(1, int(proc["stacks"]))
+			if attacker.spellweave_active:
+				stacks_applied *= 2
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
-				attacker, target, attack_element, proc_chance, maxi(1, _active_ability.stack_count)
+				attacker, target, attack_element, proc_chance, stacks_applied
 			)
 			if elem_result["applied"]:
 				_emit_element_stack(target, elem_result["element"], elem_result["new_count"])
@@ -1817,7 +1844,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# POISON_BLADES: apply 1 poison stack to target on hit. apply_element_stack() self-guards
 	# undead immunity (no stack accrues); ROTBORN still stacks and heals from it on tick. Only
 	# surface the pip to the UI when a stack was actually applied.
-	if _find_keyword_ability(attacker, &"POISON_BLADES") != null:
+	#
+	# The chance is the ability's standardized keyword_value, defaulting to 100 when unset — which
+	# is every Shadow Legion / Redfang carrier, so their blades stay guaranteed. The Trashfighters'
+	# rusted weapons set it to 50: scrap that MIGHT be dirty enough, rather than a coated blade.
+	# Rolled here rather than through `elemental_chance`, because these weapons deal PHYSICAL damage
+	# and only the pip is poison — an elemental proc would have to make the whole hit poison, which
+	# would leave the weapon dealing literally nothing to an undead target.
+	var poison_blades: CardAbility = _find_keyword_ability(attacker, &"POISON_BLADES")
+	if poison_blades != null and randi() % 100 < poison_blades.get_keyword_pct(100):
 		var poison_before: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
 		target.apply_element_stack(Constants.ElementType.POISON, 1)
 		var poison_count: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
@@ -1872,38 +1907,30 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			if reflect_result["killed"]:
 				_handle_creature_death(attacker)
 
-	# Step 14: ELEMENTAL_PARRY — reflects 1 elemental damage + applies 1 element stack.
-	# Triggers even if target died (simultaneous reaction to being hit).
+	# Step 14: ELEMENTAL_WARD — applies 1 element stack to a melee attacker. NO damage is reflected.
+	# Triggers even if the target died (simultaneous reaction to being hit).
 	# attacker.is_alive() checked here — step 13 (PARRY/REFLECT) may have killed the attacker.
-	# A creature with both PARRY and ELEMENTAL_PARRY triggers step 13 first (full reflect damage),
-	# then step 14 adds the elemental damage + stack on top if the attacker survived.
-	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_PARRY"):
-		var parry_ability: CardAbility = _find_keyword_ability(target, &"ELEMENTAL_PARRY")
-		if parry_ability:
-			var parry_element: Constants.ElementType = parry_ability.element
-			var elem_name: String = Constants.ElementType.keys()[parry_element]
-
-			# 1 elemental damage to attacker (shields first, then HP)
-			var parry_dmg: Dictionary = attacker.take_damage(1)
-			keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s deals 1 %s damage to %s!" % [target.definition.card_name, elem_name, attacker.definition.card_name]})
-			parry_resolved.emit(target, attacker, 1, parry_element)
-			if parry_dmg["killed"]:
-				_handle_creature_death(attacker)
-
-			# Apply 1 element stack only if the attacker survived the flat damage — and only on a
-			# proc roll. The pip is gated on the parry ability's `elemental_chance`, the same field
-			# every attack ability uses for its element proc, so a card can price its parry pip
-			# independently of the guaranteed 1 damage above. An UNSET/zero chance means 100%,
-			# preserving the behaviour of every card authored before the field was read here (the
-			# only cards that set it are the three Mages elementals, at 10%, and Recycler Angie /
-			# Armored Wolf at 50%).
-			var parry_proc_pct: int = parry_ability.elemental_chance if parry_ability.elemental_chance > 0 else 100
-			if attacker.is_alive() and parry_element in Constants.STACKING_ELEMENTS \
-					and randi() % 100 < parry_proc_pct:
-				attacker.apply_element_stack(parry_element, 1)
-				var parry_count: int = attacker.element_stacks.get(parry_element, 0)
-				_emit_element_stack(attacker, parry_element, parry_count)
-				keyword_events.append({"keyword": "ELEMENTAL_PARRY", "text": "ELEMENTAL_PARRY: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, parry_count]})
+	# A creature with both PARRY and ELEMENTAL_WARD triggers step 13 first (full reflect damage),
+	# then step 14 adds the stack on top if the attacker survived.
+	#
+	# Was ELEMENTAL_PARRY: 1 guaranteed elemental damage PLUS a proc-gated stack. That reflect was
+	# a one-way tax — the decks carrying the keyword are the tier's ranged/spell decks, which never
+	# pay it back, and Elemental Storm (12 carriers, 0% melee damage) sat at #1 for nine rounds on
+	# the strength of it. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12.5.1. The ward keeps the identity
+	# — touch this creature and its element clings to you — but the payload is now purely the
+	# status effect, applied at 100% rather than rolled, so the keyword reads as a guaranteed
+	# debuff instead of chip damage. `elemental_chance` is no longer consulted here.
+	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"ELEMENTAL_WARD"):
+		var ward_ability: CardAbility = _find_keyword_ability(target, &"ELEMENTAL_WARD")
+		if ward_ability:
+			var ward_element: Constants.ElementType = ward_ability.element
+			var elem_name: String = Constants.ElementType.keys()[ward_element]
+			if ward_element in Constants.STACKING_ELEMENTS:
+				attacker.apply_element_stack(ward_element, 1)
+				var ward_count: int = attacker.element_stacks.get(ward_element, 0)
+				_emit_element_stack(attacker, ward_element, ward_count)
+				parry_resolved.emit(target, attacker, 0, ward_element)
+				keyword_events.append({"keyword": "ELEMENTAL_WARD", "text": "ELEMENTAL_WARD: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, ward_count]})
 
 	# Step 14b: PICKPOCKET — defense-stance reaction. When a creature in DEFENSE stance
 	# is attacked, it has a 50% chance to steal one random equipped gear from the attacker
@@ -2006,7 +2033,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 
 		# Resistance chain — the same helper the primary hit and every special go through.
 		var splash_melee: bool = _is_melee_attack(attacker)
-		var splash_resolved_dmg: Dictionary = adj.resolve_incoming_damage(attack_element, splash_damage, splash_melee)
+		var splash_resolved_dmg: Dictionary = adj.resolve_incoming_damage(attack_element, splash_damage, splash_melee, attacker.get_active_attack_type())
 
 		# ROTBORN transmutes splashed poison into healing instead of taking it.
 		var splash_heal_back: int = int(splash_resolved_dmg.get("heal", 0))

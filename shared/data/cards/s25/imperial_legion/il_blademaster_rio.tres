@@ -24,7 +24,7 @@ keyword = &"DUELIST"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Riposte"
+ability_name = "Parry"
 description = "Counter Attack all melee attackers"
 keyword = &"PARRY"
 

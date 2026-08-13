@@ -12,9 +12,9 @@ zoom = 1.25
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Beast Whip"
+ability_name = "Imperial Whip"
 description = "50% chance to stun"
-damage_modifier = 2
+damage_modifier = 3
 stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -25,8 +25,12 @@ keyword = &"BEAST_WHISPERER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Trained Stance"
-shield_modifier = 2
+ability_name = "Heavy Armor"
+description = "+3 SHD, 50% physical resistance"
+keyword = &"RESIST"
+shield_modifier = 3
+element = 5
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -38,7 +42,7 @@ subclass = "Beast Tamer"
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"BEAST_WHISPERER"])
+keywords = Array[StringName]([&"BEAST_WHISPERER", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

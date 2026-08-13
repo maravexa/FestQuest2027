@@ -9,22 +9,22 @@ script = ExtResource("2_ability")
 ability_name = "Blood Bite"
 description = "LIFESTEAL: heal 1 HP whenever this deals damage. 50% chance to apply 1 sanguine stack."
 keyword = &"LIFESTEAL"
-damage_modifier = 2
+damage_modifier = 3
 element = 7
 elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "+2 DMG with Beast Tamer Sky"
+description = "+3 DMG with Beast Tamer Sky"
 keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Night Mist"
-description = "30% chance to dodge"
+description = "+2 SHD, 30% chance to dodge"
 keyword = &"DODGE"
-shield_modifier = 1
+shield_modifier = 2
 keyword_value = 30
 
 [resource]

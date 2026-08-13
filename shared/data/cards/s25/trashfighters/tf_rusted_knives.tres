@@ -6,7 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "KnivesRusted"
-description = "Attacks are now ranged"
+description = "Attacks are now ranged. 50% chance to stack poison on a hit"
+keyword = &"POISON_BLADES"
+keyword_value = 50
 damage_modifier = 1
 attack_type = 1
 

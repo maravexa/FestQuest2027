@@ -32,8 +32,16 @@ meantime: progress on the Season 25 board is kept.
   credit is impolite, under CC-BY it is infringement.
 - `THIRD_PARTY_NOTICES.md`, `CHANGELOG.md` and `KNOWN_ISSUES.md`.
 - **Jukebox**, a new Player Profile tab between Gallery and Settings: browse every music track and
-  sound effect in the game, play any of them, and watch a live visualiser. Two visualisations ship
-  (Waveform, Spectrum Bars) and custom ones can be registered by mods.
+  sound effect in the game, play any of them, and watch a live visualiser. **Ten visualisations
+  ship** — Waveform, Spectrum Bars, Radial Spectrum, Circular Wave, Kaleidoscope, Vectorscope,
+  Pulse Rings, Particle Splash, Starfield Tunnel and Spectrogram — and custom ones can be
+  registered by mods.
+- **Jukebox colour palettes.** A second selector repaints whichever visualiser is up: the screen's
+  own gold, a Rainbow that walks the hue wheel, or the colours of any guild from a season you have
+  unlocked. Cycle rotates through them on a timer you set, with a fade you set. Your visualiser,
+  palette and cycle settings are remembered per profile.
+- **A MENU MUSIC toggle in the Jukebox**, so the game's ambient loop can be silenced while you
+  listen to a sound effect. It is released when you leave the tab.
 - **A speaker button on the top bar** — on the Icons & Minions bar between `>_` and DECK, and in a
   match beside the Exit button. It opens the same volume/mute panel as every other audio setting,
   and shows crossed-out while the game is muted, so the mixer is one click away from anywhere.

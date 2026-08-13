@@ -4,7 +4,7 @@
 
 4-phase turns: DRAW → PLAY → COMBAT → END
 
-- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (TRANSMUTATION_WARD, REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
+- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
 - PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
 - COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
 - END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
@@ -131,8 +131,8 @@ This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING,
 multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy / Grave Robbing,
 or when a future undead card carries it.
 
-**Still raw, and deliberately out of scope**: `TRANSMUTATION_WARD` and `AURA_FARM` in
-`TCGUpkeepResolver` mutate HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
+**Still raw, and deliberately out of scope**: `AURA_FARM` in
+`TCGUpkeepResolver` mutates HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
 rather than burning them). `FORAGE` / `SCAVENGER` / `MENDING` do use `HealResolver`, but pass the raw
 `definition.living_type`, so a Necromancy override is ignored there — only the MAX_HEAL and potion
 paths use `get_effective_living_type()`.
@@ -640,17 +640,20 @@ silent mismatch would change real damage, untestable here.
 8. UNDEAD physical resistance: ×0.5 if target undead and element PHYSICAL
 8b. HEAL vs living = healing (CHEF_MASTERY doubles)
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
-8d. RESIST (elemental): ×(1−resist_percent) when the attack element matches the resist ability's element (e.g. "Resist Storm"; a default-element "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged).
+8d. RESIST: ×(1−resist_percent) when the hit falls inside the creature's resist. The base rule is an ELEMENT match (e.g. "Resist Storm"). On top of it, two elements also cover an ATTACK TYPE, because that is how players read them — **MAGIC also covers every SPELL-type attack, and PHYSICAL also covers every MELEE or RANGED attack**, whatever element the blow itself carries. So a Mage's "Barrier" blunts a fire *spell*, and a "50% Physical Resistance" blunts an arrow that happens to be on fire. The other eight elements stay strictly elemental (there is no attack type that means "frost"). The coverage rule is `DamagePipeline.resist_covers()`, and damage with no attack behind it — specials, splash previews, the IconsTD reuse — passes `-1` and matches on element alone.
+
+    This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE stays a separate, narrower keyword rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
-10. Element stack application
+10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
 10b. DISPEL (Enchanter Luke's "Dispel" attack ability): strips the target's temporary stat buffs, dodge buff and damage-resist buff — the same `clear_all_buffs()` the Mass Dispel special runs over every enemy, aimed at one target. Aura/keyword bonuses and equipped gear are untouched. Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through.
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
-12. (TRANSMUTATION_WARD is no longer a combat-pipeline step — it is now a per-turn DRAW-phase heal: +1 HP per turn, raising max HP when already at full health. See the DRAW phase / `TCGUpkeepResolver.run_healing_keywords`.)
+12. TRANSMUTATION_WARD: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
 14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
+13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
 14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
 15. Kill check → LOOT → graveyard → MOMENTUM chain
 16. Decrement combat_turns_remaining
@@ -661,7 +664,8 @@ silent mismatch would change real damage, untestable here.
 drives the attack/defense-cell glyph (`Constants.ATTACK_TYPE_ICON` → sword / bow / pentagram, loaded
 via `Constants.get_attack_type_icon`). A creature's live attack type is `get_active_attack_type()`
 (the active stance ability's type). Beyond the glyph and the melee-only pipeline hooks (PARRY /
-ELEMENTAL_PARRY / RESIST_MELEE), the type also gates **spell-damage potions**:
+ELEMENTAL_PARRY / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
+SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-damage potions**:
 
 - **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
   `damage_modifier` (+3). Unlike an ordinary potion stat boost (baked into `current_attack` at equip
@@ -860,7 +864,7 @@ RARE Icon band, matching Sky) against Appa's sturdier 8/2/2.
 | | Appa Goldfang (IL) | Luna Bloodhound (SL) |
 |---|---|---|
 | Attack | "Gold Bite" +2, SHRED 100% | "Blood Bite" +2, SANGUINE 50%, `LIFESTEAL` |
-| Defense | "Thick Hide" +2 SHD | "Night Mist" +1 SHD, `DODGE` 30% |
+| Defense | "Leather Armor" +3 SHD, `RESIST` 50% physical (Jason's "Heavy Armor", worn by the hound) | "Night Mist" +1 SHD, `DODGE` 30% |
 | Class | "Loyal Hound" (`COMPANION` → Jason) | "Companion" (`COMPANION` → Sky) |
 
 Where Appa tanks, Luna evades and drains: `LIFESTEAL` heals her 1 HP per damaging hit and the sanguine
@@ -1051,7 +1055,7 @@ The one remaining bible/game divergence is **Gilded Galleon** ↔ `GILDED_GALLEY
 **The archetype Icons they replaced were deleted.** The original S26 Icon roster was AI-generated
 placeholder art with no images ever authored, so all of it was removed: **53 Icon cards**, leaving only
 the three that had art (Headmistress Mara, Blood Empress Rachel, The Muse Hannah) plus two kept by
-name — **Big Daddy Ghøt** and **Chef Admiral Tony**. S26 went from 269 to 216 cards and from 86 Icons
+name — **Big Daddy GHØT** and **Chef Admiral Tony**. S26 went from 269 to 216 cards and from 86 Icons
 to 33. Every S26 Icon that remains is either art-backed or a named-roster character.
 
 Deleting them would have punched holes in 43 bounty/starter decks, which are all exactly **40 cards**,
@@ -2078,10 +2082,17 @@ Three views print a card's numbers, and they deliberately print different ones:
 SHD 1 / 2 — what it hits and blocks for in each stance, which is the comparison a player makes before
 flipping it. DMG and SHD used to disagree (DMG printed one number for the current stance, SHD printed
 current/effective), so the two slots read as different kinds of value while sitting side by side.
-The pairs come from `TCGCardInstance.get_attack_in_stance()` / `get_shield_in_stance()`, which swap
-`stance` across the read rather than re-deriving the stance-gated terms — a second copy of that logic
-would drift from the real one the moment a keyword is added. Live current shield is not lost: the
-board slot prints it under the creature.
+
+**SPD is a stance pair for the same reason**, and was the last slot that was not: an ability can
+carry a `speed_modifier` (Mama Trash Cat's "Frenzy" is +1 in ATTACK, so she reads **2 / 1**) and a
+single number gave no way to see it without flipping the card. Most creatures read 1 / 1, which is
+the honest answer. Gear and Specials still get the empty-stat dot — the field defaults to a 1 they
+can never use.
+
+The pairs come from `TCGCardInstance.get_attack_in_stance()` / `get_shield_in_stance()` /
+`get_speed_in_stance()`, which swap `stance` across the read rather than re-deriving the stance-gated
+terms — a second copy of that logic would drift from the real one the moment a keyword is added.
+Live current shield is not lost: the board slot prints it under the creature.
 
 **Catalogue tiles print what the card is printed with.** A fresh `TCGCardInstance` carries a stance,
 so its effective values already fold in a stance ability's modifier — a Recruit listed SHD 2 in the

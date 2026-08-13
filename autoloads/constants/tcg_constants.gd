@@ -162,6 +162,8 @@ const PICKPOCKET_STEAL_CHANCE: float = 0.5
 const LOOT_STEAL_CHANCE: float = 0.5
 ## Stun chance for PHYSICAL element hits (percentage 0–100).
 const PHYSICAL_STUN_CHANCE_PCT: int = 10
+## SPELLWEAVE — per-turn chance that the carrier's active-stance ability numbers double (0–100).
+const SPELLWEAVE_DOUBLE_CHANCE_PCT: int = 50
 ## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
 ## STORM — damage-over-time tick: 1 damage per upkeep while stacked, split 50/50 each tick between
@@ -236,6 +238,12 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"SPLASH", "group": &"MAGES_GUILD"},
 	{"id": &"ANTIDOTE", "group": &"MAGES_GUILD"},
 	{"id": &"CLEANSE", "group": &"MAGES_GUILD"},
+	# SPELLWEAVE (Spellweaver Jess) — once per turn, at the start of her controller's DRAW phase,
+	# the carrier rolls SPELLWEAVE_DOUBLE_CHANCE_PCT. On a hit, her ACTIVE-STANCE ability's numbers
+	# all double for that round: attack damage_modifier, defense shield_modifier, the element stacks
+	# her proc applies, and a CLEANSE ability's token count. Rolled once per turn rather than per
+	# cast so every stat getter stays a pure read of stored state — see TCGCardInstance.spellweave_active.
+	{"id": &"SPELLWEAVE", "group": &"MAGES_GUILD"},
 	# Single-target Mass Dispel, carried on an attack ability (Enchanter Luke's "Dispel"): the hit
 	# lands normally, then strips the target's temporary stat buffs and dodge buff. Aura/keyword
 	# bonuses and equipped gear are untouched, exactly as the Mass Dispel special leaves them.
@@ -249,7 +257,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"FORAGE", "group": &"TRASHFIGHTERS"},
 	{"id": &"ROTBORN", "group": &"TRASHFIGHTERS"},
 	{"id": &"MAX_HEAL", "group": &"TRASHFIGHTERS"},
-	{"id": &"ELEMENTAL_PARRY", "group": &"TRASHFIGHTERS"},
+	{"id": &"ELEMENTAL_WARD", "group": &"TRASHFIGHTERS"},
 	{"id": &"VITALITY", "group": &"TRASHFIGHTERS"},
 	{"id": &"BURROW", "group": &"TRASHFIGHTERS"},
 	{"id": &"RESIST_ALL", "group": &"TRASHFIGHTERS"},

@@ -20,7 +20,7 @@ element = 0
 script = ExtResource("2_ability")
 ability_name = "Firebreather"
 description = "Melee Attacks +1 FIRE stack"
-keyword = &"ELEMENTAL_PARRY"
+keyword = &"ELEMENTAL_WARD"
 damage_modifier = 1
 element = 0
 
@@ -37,7 +37,7 @@ subclass = "Firebreather"
 faction = 3
 hp = 2
 attack = 2
-keywords = Array[StringName]([&"ELEMENTAL_PARRY"])
+keywords = Array[StringName]([&"ELEMENTAL_WARD"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

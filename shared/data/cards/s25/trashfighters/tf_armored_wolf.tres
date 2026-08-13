@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_81p8c"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_vsqu7"]
 script = ExtResource("1_81p8c")
@@ -15,8 +15,17 @@ script = ExtResource("2_ability")
 ability_name = "Blood Bite"
 description = "LIFESTEAL: heal 1 HP whenever this deals damage. 50% chance to apply 1 sanguine stack."
 keyword = &"LIFESTEAL"
-damage_modifier = 2
+damage_modifier = 4
 element = 7
+elemental_chance = 50
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Jagged Armor"
+description = "Melee attackers poisoned x1"
+keyword = &"ELEMENTAL_WARD"
+shield_modifier = 1
+element = 3
 elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -25,15 +34,6 @@ ability_name = "Bloodlust"
 description = "+1 DMG per kill"
 keyword = &"BLOODLUST"
 
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Jagged Armor"
-description = "Melee attackers poisoned x1"
-keyword = &"ELEMENTAL_PARRY"
-shield_modifier = 1
-element = 3
-elemental_chance = 50
-
 [resource]
 script = ExtResource("1_carddef")
 id = &"tf_armored_wolf"
@@ -41,14 +41,14 @@ card_name = "Armored Wolf"
 rarity = 1
 subclass = "Beast"
 faction = 2
-hp = 4
+hp = 5
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"BLOODLUST", &"LIFESTEAL"])
+keywords = Array[StringName]([&"LIFESTEAL", &"ELEMENTAL_WARD", &"BLOODLUST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_armored_wolf"
 art_focus = SubResource("Resource_vsqu7")
-original_csv_id = "70"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "70"

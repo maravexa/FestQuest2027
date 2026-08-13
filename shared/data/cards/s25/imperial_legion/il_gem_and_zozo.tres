@@ -19,7 +19,7 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "+2 DMG with Empress Rachel"
+description = "+3 DMG with Empress Rachel"
 keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_2"]

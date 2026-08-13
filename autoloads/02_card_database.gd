@@ -50,6 +50,10 @@ var _texture_cache: Dictionary = {}  # StringName → Texture2D (never null)
 ## scan and the warning on every repeat lookup.
 var _missing_texture_keys: Dictionary = {}
 
+## Resolved art paths, keyed exactly like _texture_cache (card id, or "theme|card_id"). See
+## _default_texture_path for why this is separate from — and unbounded relative to — that cache.
+var _art_path_cache: Dictionary = {}
+
 ## Card ids found to have no art since the last flush. Art-less cards are legitimate — they fall
 ## back to a guild-coloured rectangle — so a per-card warning was 235 lines of console noise on a
 ## build whose S26/S27 art is deliberately incomplete. They are batched into one line instead
@@ -325,16 +329,28 @@ func _get_default_texture(card_id: StringName) -> Texture2D:
 ## The on-disk res:// path of a card's base art, or "" when no image exists. Searches the
 ## season subfolders in order, then the flat base folder — the convention the sync and async
 ## texture getters both resolve through.
+##
+## Memoised, because the search is up to four ResourceLoader.exists() probes and it is NOT covered
+## by the texture cache: a card whose art the LRU has evicted resolves its path again on the next
+## lookup, and a virtualised card grid re-asks for every card that scrolls back into view. Card art
+## does not appear or disappear at run time, so the answer is stable for the session; the memo holds
+## one short string per card looked up, against a texture cache measured in MiB.
 func _default_texture_path(card_id: StringName) -> String:
+	if card_id in _art_path_cache:
+		return _art_path_cache[card_id]
+	var resolved: String = ""
 	for season_folder: String in ["s25", "s26", "s27"]:
 		var filename: String = str(card_id).trim_prefix(season_folder + "_")
 		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + filename + ".png"
 		if ResourceLoader.exists(path):
-			return path
-	var flat_path: String = CARD_ART_BASE_PATH + str(card_id) + ".png"
-	if ResourceLoader.exists(flat_path):
-		return flat_path
-	return ""
+			resolved = path
+			break
+	if resolved == "":
+		var flat_path: String = CARD_ART_BASE_PATH + str(card_id) + ".png"
+		if ResourceLoader.exists(flat_path):
+			resolved = flat_path
+	_art_path_cache[card_id] = resolved
+	return resolved
 
 ## Loads the themed variant image for a card, or null when none exists on disk (no fallback, no
 ## warning — callers decide how to fall back). Not cached here; get_card_texture owns the cache.
@@ -346,13 +362,20 @@ func _load_theme_texture(card_id: StringName, theme: StringName) -> Texture2D:
 
 ## The on-disk res:// path of a card's themed art, or "" when no such image exists. Mirrors the base
 ## season-folder search but inserts the theme subfolder (e.g. s26/halloween/<filename>.png).
+## Memoised on the same "theme|id" key shape the texture cache uses — see _default_texture_path.
 func _theme_texture_path(card_id: StringName, theme: StringName) -> String:
+	var key: StringName = StringName("%s|%s" % [theme, card_id])
+	if key in _art_path_cache:
+		return _art_path_cache[key]
+	var resolved: String = ""
 	for season_folder: String in ["s25", "s26", "s27"]:
 		var filename: String = str(card_id).trim_prefix(season_folder + "_")
 		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(theme) + "/" + filename + ".png"
 		if ResourceLoader.exists(path):
-			return path
-	return ""
+			resolved = path
+			break
+	_art_path_cache[key] = resolved
+	return resolved
 
 # ---------------------------------------------------------------------------
 # Card-art variant theme queries

@@ -7,15 +7,17 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Flash Freeze"
+description = "Base DMG equals half current HP (rounded down)"
+keyword = &"VITAL_GLUTEN"
 damage_modifier = 2
 element = 2
 elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Vital Gluten"
-description = "Base DMG equals half current HP (rounded down)"
-keyword = &"VITAL_GLUTEN"
+ability_name = "Chef Mastery"
+description = "Healing effects are doubled"
+keyword = &"CHEF_MASTERY"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -32,7 +34,7 @@ card_class = 0
 subclass = "Baker"
 faction = 4
 hp = 9
-keywords = Array[StringName]([&"VITAL_GLUTEN"])
+keywords = Array[StringName]([&"VITAL_GLUTEN", &"CHEF_MASTERY"])
 attack = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

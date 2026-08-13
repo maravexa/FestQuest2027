@@ -22,15 +22,15 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "+2 DMG with Arch Mage Mara"
+description = "+3 DMG with Arch Mage Mara"
 keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 attack_type = 2
 ability_name = "Spark Fur"
-description = "Parry melee attackers"
-keyword = &"ELEMENTAL_PARRY"
+description = "Melee attackers shocked x1"
+keyword = &"ELEMENTAL_WARD"
 shield_modifier = 4
 element = 1
 
@@ -44,7 +44,7 @@ subclass = "Beast"
 faction = 1
 hp = 5
 attack = 3
-keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"COMPANION"])
+keywords = Array[StringName]([&"ELEMENTAL_WARD", &"COMPANION"])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

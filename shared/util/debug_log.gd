@@ -49,6 +49,24 @@ static func carddb(msg: String) -> void:
 		print(msg)
 
 
+## Gate for the match engine's fizzle notes ([MATCH] family in SpecialResolver /
+## GraveyardResolver): a resurrect with no free board slot, a recycle into a full hand, and the
+## other "this play resolved to nothing" outcomes.
+##
+## OFF, and these are the reason this family exists. They are not errors — they are legal plays
+## whose result is already returned to the caller as `special_effect: "no_space" / "no_target"` and
+## shown to the player — but they were push_warning()s, which in a deep call stack prints a full
+## GDScript backtrace. A single 7,200-match balance run emitted 268 of them and ~30,000 lines of
+## backtrace, which buried the run's actual output and dominated its wall-clock time.
+const MATCH_DIAG_ENABLED: bool = false
+
+
+## Match-engine fizzle notes. Message should carry its own [MATCH] tag.
+static func match_event(msg: String) -> void:
+	if MATCH_DIAG_ENABLED and _diagnostics_allowed():
+		print(msg)
+
+
 ## Gate for the Performance panel's scene-cost dumps ([PERF] family in
 ## OverworldPerformancePanel), so a measure run can be copy-pasted from the
 ## terminal into a PR description. Left on: it only emits when a developer presses

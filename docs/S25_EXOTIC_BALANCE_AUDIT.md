@@ -1,7 +1,11 @@
-# S25 Exotic-tier balance audit — round 7
+# S25 Exotic-tier balance audit — rounds 7–13
 
-**Every number in rounds 1–6 was measured with auras switched off. This round is the first
+**Every number in rounds 1–6 was measured with auras switched off. Round 7 is the first
 that measures the game players actually play.**
+
+> **Reading order.** §1–§11 are the round-7 report as written. §12 is the static lever analysis
+> that re-audited it. §13–§20 are rounds 8–13: the changes applied, the sweeps that
+> measured them, and what to do next. **Current standings are §20.1, not §5.** The release target is a 46–54% band per deck.
 
 `update_aura_bonuses()` was called from exactly one place — `GameBoardController`, i.e. **UI
 code**. The headless simulator never instantiates that controller, so every aura in the game was
@@ -367,6 +371,10 @@ Six rounds of compensating buffs were applied to a guild whose core mechanic was
 the Empress (13 aura cards) and Legion Bulwark (11) are now 55.8% and 54.8%. The likely fix is
 *removing* past compensation rather than adding a nerf.
 
+> **Superseded by §12.4.** The compensation that exists is far too small to account for +8.8 —
+> five cards across three decks, none of which is in the Exotic lists twice. Removing all of it
+> is not a fix. §12.4 has the ledger and the levers that are actually load-bearing.
+
 ### R8-2 — Trashfighters is now the floor *(44.7%, −3.5)*
 
 Trashfighters Fury sits at **39.9%**, the lowest single figure in the audit's history, and has one
@@ -383,3 +391,1064 @@ as written.
 Tiers 3 and 4 are no longer bit-identical, but the simulator **cannot** rank them: both seats
 share `--tier`. Add `--tier-a`/`--tier-b` to `sim_matches.gd` before claiming the ladder is
 ordered. This is a measuring-instrument gap, not a game defect.
+
+---
+
+## 12. Round 8 lever analysis — which of rounds 1–6 has to be undone
+
+Round 7 established that rounds 1–6 were fitted to an engine missing a mechanic. It did not
+establish *which* of those tunings are now wrong. This section does, by re-deriving the aura data
+from the card files, mapping every tuning pass of rounds 1–6 onto the decks it touched, and
+checking that mapping against the R7 result. It is **static analysis only** — no new sweep. The
+sweep in §12.6 is still the gate on acting.
+
+### 12.1 The round-7 regression re-verified (and two corrections)
+
+Aura keyword instances re-counted directly from `shared/data/cards/s25/**` against the Exotic deck
+lists, copy-weighted. The counts reproduce §7's "Auras" column exactly. **§3's "Aura cards" column
+is wrong by one for both large Imperial decks** — Legion Bulwark is 12, not 11; Fury of the Empress
+is 14, not 13. Use §7's numbers.
+
+Regressing aura count against Δ R6→R7 over all 18 decks:
+
+| Predictor | Pearson r | r² |
+|---|---:|---:|
+| Total aura instances | **+0.919** | 0.844 |
+| Broadcast auras only (VALOR / INSPIRE / RALLY) | +0.876 | 0.768 |
+| Self auras only (FORMATION / COMMAND / COMPANION / MAGIC_CIRCLE / ENERGY_SIPHON) | +0.844 | 0.712 |
+| **2×broadcast + 1×self** | **+0.945** | **0.893** |
+
+The audit's r = 0.901 is confirmed and is if anything an understatement. The refinement matters:
+
+**A broadcast aura is worth roughly twice a self aura, per card.** The discriminating deck is
+**Magical Music** — 3 aura instances, *all* broadcast (Minstrel Austin VALOR+INSPIRE, Minstrel
+Libby VALOR), zero self-auras, and it gained **+4.3**, more than Blades for Hire gained on 7.
+Nothing else in the dataset separates the two aura families.
+
+| Deck | R6 | R7 | Δ | broadcast | self |
+|---|---:|---:|---:|---:|---:|
+| Legion Bulwark | 42.7 | 54.8 | **+12.1** | 3 | 9 |
+| Fury of the Empress | 47.9 | 55.8 | **+7.9** | 3 | 11 |
+| Magical Music | 43.4 | 47.7 | **+4.3** | 3 | 0 |
+| Blades for Hire | 54.0 | 57.5 | +3.5 | 1 | 6 |
+| Death & Taxes | 56.4 | 58.1 | +1.7 | 0 | 5 |
+| Elemental Storm | 60.3 | 60.9 | +0.6 | 0 | 4 |
+| Black Sails | 50.9 | 50.7 | −0.2 | 0 | 2 |
+| Arcane Academy | 45.7 | 44.7 | −1.0 | 0 | 3 |
+| Dark Shadows | 46.8 | 45.3 | −1.5 | 0 | 2 |
+| Forager's Table | 42.4 | 40.8 | −1.6 | 0 | 0 |
+| Scrumptious Sizzle | 59.5 | 57.8 | −1.7 | 0 | 0 |
+| Trashfighters Fury | 42.3 | 39.9 | −2.4 | 0 | 1 |
+| Bardic Flames | 52.7 | 50.3 | −2.4 | 0 | 0 |
+| Feral Pack | 50.9 | 48.2 | −2.7 | 0 | 1 |
+| Iron Chef | 55.2 | 51.4 | −3.8 | 0 | 0 |
+| Alchemical Chaos | 45.5 | 41.6 | −3.9 | 0 | 1 |
+| Wild Growth | 52.1 | 47.8 | −4.3 | 0 | 0 |
+| Showstoppers | 51.2 | 46.8 | −4.4 | 0 | 0 |
+
+### 12.2 What the aura package is actually worth
+
+Sizing it on Legion Bulwark's cheapest body makes the +12.1 unsurprising. **Recruit** is printed
+2 HP / 2 ATK / 0 DEF, ×5 in the deck, with FORMATION on the passive slot:
+
+| Recruit, DEFENSE stance, between two allies, Empress Rachel alive | |
+|---|---:|
+| printed defense | 0 |
+| "Iron Discipline" defense ability | +1 |
+| FORMATION (2 adjacent allies) | +2 |
+| INSPIRE (Rachel) | +1 |
+| **shield, refreshed every DRAW phase** | **4** |
+| **effective HP on a 2 HP body** | **6 (3× printed)** |
+
+| Recruit, ATTACK stance, both VALOR Icons alive | |
+|---|---:|
+| printed attack | 2 |
+| "Charge" attack ability | +1 |
+| VALOR ×2 (Royal General Daniel + Royal Captain Tony) | +2 |
+| **damage** | **5** — against a tier median hit of 3–4 |
+
+And **Empress Rachel** is the uncapped case. COMMAND grants +1 damage per friendly MINION with no
+ceiling, on a body BODY_DOUBLE makes untargetable while any ally lives, on a board of
+`FRONT_ROW_SIZE 9 + BACK_ROW_SIZE 4 = 13` slots. Eight minions out is attack 2 + 8 + 2 (VALOR) =
+**12**, unkillable. This is the single most scalable line in the tier and it has never been
+measured before round 7.
+
+Note also that the aura magnitudes are **hardcoded in `AuraCalculator`, not read from the card**.
+Rachel's INSPIRE ability carries `shield_modifier = 4` in her `.tres`; the aura broadcasts +1. The
+printed number is only her own DEFENSE-stance self-buff. Any tuning of VALOR/INSPIRE/FORMATION is a
+code edit in `icons_tcg/scripts/effects/aura_calculator.gd`, not a data edit — and it moves every
+deck in every season at once.
+
+### 12.3 The contamination ledger
+
+Four bulk tuning passes ran across rounds 1–6. Copies affected are counted against the Exotic deck
+lists as they stand today.
+
+| Pass | Direction | Decks hit (copies) | Aura density of those decks | Verdict |
+|---|---|---|---|---|
+| Shadow rebuild (r3/r4) | large buff | Death & Taxes (29), Dark Shadows (28), Black Sails (27) | D&T 5, others 2 | **Partly contaminated** — see 12.5.2 |
+| Gourmet attack pass (r6) | buff | Iron Chef (12), Forager's Table (11), Scrumptious Sizzle (9) | all 0 | **Contaminated** — sized against a field 9 points softer than the real one |
+| Mages nerf pass (r5/r6) | nerf | Elemental Storm (14), Arcane Academy (11), Alchemical Chaos (11) | 4 / 3 / 1 | **Failed at its target, hit two bystanders** — see 12.5.5 |
+| Trashfighters HP nerf (r2) | nerf | all three TF decks (8 each) | ≤1 | **Contaminated** — see 12.5.4 |
+
+The general shape: **every pass was calibrated against a field in which Imperial Legion was ~9
+points weaker than it truly is, and in which Death & Taxes' five FORMATION bodies were vanilla.**
+Buffs handed out to "catch up" to that field are now too large; nerfs handed out for beating it are
+now too large in the other direction.
+
+### 12.4 Imperial Legion — R8-1 is prescribing a fix that does not exist
+
+The compensating buffs actually applied to Imperial Legion, in full:
+
+| Change | Where it lands in the Exotic tier |
+|---|---|
+| Fortify: +3 SHD / 1 turn → **50% damage resist / 2 turns** | 1 copy in Legion Bulwark, 1 in Fury. Not in Blades. |
+| Rally the Banner: 1 turn → 2 turns | 1 copy in each of the three decks |
+| Conscription: 1 turn → 2 turns | 3 copies in Fury only |
+| Appa Goldfang +1 ATK, Beast Tamer Jason +1 ATK | **neither card is in any Exotic Imperial deck** — they belonged to `imperial_managerie`, which Legion Bulwark replaced |
+
+That is **five relevant copies spread over three 40-card decks**. Reverting all of it will not move
+Imperial Legion 6.8 points, and Blades for Hire (57.5%) would lose exactly one special's duration.
+R8-1's "removing past compensation rather than adding a nerf" is not available as stated.
+
+The load-bearing levers are the aura numbers themselves, in `AuraCalculator`, ordered by how much
+they differentiate Imperial from the rest of the tier:
+
+1. **COMMAND is uncapped.** `bonuses["damage"] += 1` per living friendly MINION, no ceiling, on a
+   13-slot board. Cap it (+4 is the whole rest of the tier's median-hit range) or make it count
+   only front-row minions, as RALLY already does. Affects Empress Rachel — Fury and Bulwark, not
+   Blades. This is the most surgical lever available and it targets the two decks that moved most.
+2. **VALOR and INSPIRE stack additively per broadcaster with no diminishing return.** Two VALOR
+   Icons is a flat +2 damage on every body a deck ever plays. Making the second and subsequent
+   broadcasters of the same keyword worth less — or capping the stat at +1 per keyword regardless
+   of source count — hits Fury, Bulwark and Magical Music, which are exactly the three decks the
+   broadcast/self split in 12.1 identifies.
+3. **FORMATION is +1 shield per adjacent ally, capped at +2, on bodies whose printed defense is
+   0.** On a 2 HP Recruit that is a tripling. +1 max, or scaling it off printed defense rather
+   than granting flat, is the blunt version.
+
+Do these **before** touching the specials. Fortify's rework and the two duration extensions are
+real compensation and should come back off, but they are a rounding error next to the above and
+reverting them alone will read as "we did nothing."
+
+### 12.5 The outstanding decks, one at a time
+
+Eleven of eighteen decks sit outside 46–55%. Each entry names the mechanism, whether the aura fix
+caused it, and the specific lever.
+
+#### 12.5.1 Elemental Storm — 60.9%, 1st for seven rounds *(not aura-related)*
+
+The only top deck the aura fix did not touch (+0.6). Its mechanism is an asymmetry no round has
+ever addressed: **Elemental Storm deals 0% of its damage in melee and carries 12 ELEMENTAL_PARRY
+instances.** `_resolve_attack` step 14 fires only on melee attacks, so every melee deck in the tier
+— Iron Chef 100%, Trashfighters Fury 100%, Feral Pack 96%, Death & Taxes 95%, Scrumptious Sizzle
+95%, Dark Shadows 95%, Black Sails 91%, Wild Growth 91% — pays 1 damage **plus an element stack**
+per swing, and Elemental Storm never pays it back. It takes the least damage in the tier (355,927)
+and posts the best K/L (1.16).
+
+Stat nerfs are proven not to work here: the Mages pass already removed 14 copies' worth from this
+deck across rounds 5–6 and it moved −0.8 total, then recovered to 60.9%. **Do not add a fourth stat
+nerf.** The levers that address the actual mechanism:
+
+- **(a)** Gate ELEMENTAL_PARRY's *stack* application on the parrier being in DEFENSE stance. The 1
+  reflected damage is trivial; the stack is what compounds into burn/frost/storm ticks. Currently
+  free in both stances.
+- **(b)** Drop the stack entirely, keep the reflect.
+- **(c)** Deck-list: 9 of the 12 instances are Flame/Frost/Storm Elemental ×3 each. Trimming the
+  Elemental count also trims the deck's defensive floor.
+
+(a) is the recommended first cut — it costs the deck nothing while it is attacking, which is the
+half of the game that should be a real choice.
+
+#### 12.5.2 Death & Taxes — 58.1%, 2nd *(double-dipped)*
+
+29 of its 40 cards were touched by the Shadow rebuild that took the guild from 27.4% to 51.5%. That
+rebuild is not the problem — the guild average is fine and Black Sails (50.7%) and Dark Shadows
+(45.3%) prove the buff was correctly sized for two of the three decks. **The problem is one card.**
+
+`sl_skeleton_warrior` went vanilla 1/1 → **2/2 + PARRY + HEX element**, and it was already carrying
+FORMATION. It was buffed on the measured assumption that its FORMATION did nothing. Copy counts:
+
+| Deck | Skeleton Warriors | R7 |
+|---|---:|---:|
+| Death & Taxes | **5** | 58.1% |
+| Black Sails | 2 | 50.7% |
+| Dark Shadows | 2 | 45.3% |
+
+The ordering of the three Shadow decks is the ordering of their Skeleton Warrior counts. This is the
+cleanest single-card contamination in the audit.
+
+**Lever:** revert Skeleton Warrior's PARRY grant. Keep the 2/2 and the HEX element — those were
+sized against a real absence. PARRY on a FORMATION body means a 2 HP minion behind 2–3 aura shield
+that also counter-attacks every melee swing, which is Legion Bulwark's Recruit with a reflect
+stapled on. Secondary lever: Eclipse (+2 DMG → +2 DMG/+2 DEF, Shadow/Undead only) at 3 copies in
+Death & Taxes and Black Sails — note Dark Shadows runs zero, see 12.5.9.
+
+#### 12.5.3 Scrumptious Sizzle — 57.8%, 3rd *(over-buffed against a soft field)*
+
+Zero auras, lost 1.7 to a field that got harder, and still 3rd. It beats Elemental Storm **64-36**
+and is the only deck in the tier that does — Elemental Storm's single worst matchup, in every round
+since the first. It is a load-bearing check on the #1 deck and must not be nerfed carelessly:
+weakening Sizzle is indirectly a buff to Elemental Storm.
+
+The contaminated lever is the Gourmet attack pass: 9 affected copies, of which **Line Cook ×4 at
++2 attack** is the largest per-copy buff handed out in any round of this audit.
+
+**Lever:** Line Cook +2 → +1. **Caution — this is a guild-wide lever, not a deck lever:** Iron Chef
+runs 5 and Forager's Table runs 4, so it costs Iron Chef (51.4%) more than it costs Sizzle and it
+drives Forager's Table (40.8%) further into the floor. Pull it only bundled with 12.5.6.
+
+#### 12.5.4 Trashfighters Fury — 39.9%, 18th, lowest figure in the audit's history
+
+One aura instance. Gained nothing from the fix and lost 2.4 as everything around it gained. It
+carries 8 copies of the round-2 HP nerf, and **that nerf was justified by Trashfighters' 60.9% in
+round 1 — a number measured with Imperial Legion's entire mechanic switched off.** Trashfighters'
+top-guild status in round 1 was partly an artefact.
+
+Its two worst cells are 19-81 into Blades for Hire and 20-80 into Death & Taxes: the deck the aura
+fix promoted, and the deck the Shadow rebuild built. It is losing to the two contaminations at once.
+
+**Levers, in order:**
+
+1. Revert the round-2 −1 HP on the five ICONs this deck runs: Chef Ironhide 7→8, Ranger Matt 7→8,
+   Recycler Julia 7→8, Recycler Angie 5→6, Recycler Crow 5→6.
+2. Armored Wolf (×3) lost **Frenzy (+1 speed)** for Blood Bite in the same window. Speed is the
+   stat a low-printed-damage deck converts into turns; the swap traded its scaling for a flat
+   lifesteal. Reconsider it — Feral Pack and Wild Growth run 3 copies each too.
+
+Both are pure reverts of a nerf fitted to a broken measurement, so they carry the least risk of any
+lever in this section.
+
+#### 12.5.5 Alchemical Chaos 41.6% and Arcane Academy 44.7% — the standing diagnosis is wrong
+
+Round 1 blamed Arcane Academy's heal staves and Magic-resists. Rounds 5–6 applied a Mages stat
+nerf. Neither worked, and the reason is that **the three Mages decks share nine Elemental copies
+and six Novice copies — any change to the shared chassis moves all three by the same amount and
+cannot separate them.** The pass hit Elemental Storm hardest (14 copies vs 11) and Elemental Storm
+is still 1st. It succeeded only on the two decks it was not aimed at.
+
+Reverting the shared half (Elementals back to 3 ATK / 100% proc, Misha's Amulet back to regen 3 /
+dmg 3) re-buffs Elemental Storm by the same 9–10 copies, so it does not close the gap either. **The
+separation is not in the stats. It is in the non-creature budget:**
+
+| Deck | AoE damage specials | Damage staves | Pure-defence gear/specials | Kills | K/L |
+|---|---:|---:|---:|---:|---:|
+| Elemental Storm | **6** (Firestorm ×3, Thunderstorm ×2, Chain Lightning) | 6 | 0 | 91,058 | **1.16** |
+| Arcane Academy | 3 (Blizzard ×2, Chain Lightning) | 4 (incl. Heal Staff) | 3 (Ring of Warding ×2, Arcane Barrier) | 76,431 | 0.85 |
+| Alchemical Chaos | **2** (Chain Lightning, Thunderstorm) | 1 | **6** (Ring of Warding ×2, Rainbow Corset ×2, Arcane Barrier ×2) | 72,133 | **0.83** |
+
+Alchemical Chaos carries the **most** defensive keywords in the tier (37) and still takes more
+damage than Elemental Storm (469,386 vs 355,927), because defence it cannot convert just extends
+the game. This is the same "pure sustain with no win condition" pathology round 1 identified in
+Forager's Table, in a different guild.
+
+**Lever for both: deck-list composition, not card stats.** Swap defensive gear and buff specials
+for AoE damage — Alchemical Chaos giving up two of Ring of Warding / Rainbow Corset / Arcane
+Barrier for Firestorm copies is the direct test. Six rounds of stat tuning have already
+demonstrated that nothing on the shared chassis reaches these two decks.
+
+#### 12.5.6 Forager's Table — 40.8%, 17th *(a slot conflict, not a number)*
+
+Zero auras, and it is 26-74 into Legion Bulwark and 27-73 into Blades for Hire — its two worst
+matchups are precisely the two decks the aura fix promoted. On top of that it paid round 6's
+"recorded consequence": both Bakers lost **CHEF_MASTERY** (heal doubling) because `VITAL_GLUTEN`
+took the one passive-ability slot. It recovered one doubler when Chef Liz gained CHEF_MASTERY in the
+same pass, so the net is −1 heal-doubler on the tier's most sustain-dependent deck (9 sustain
+keywords, 3 offensive).
+
+**Lever:** this is a slot conflict, and the slot is the fix. `VITAL_GLUTEN` replaces printed attack
+in ATTACK stance — it is an attack-ability effect wearing a passive's clothes. Moving it to the
+attack-ability slot lets both Bakers keep CHEF_MASTERY and costs nothing else. Do this before
+considering any stat change, and bundle it with 12.5.3 if the Line Cook revert goes ahead.
+
+#### 12.5.7 Blades for Hire 57.5% / Fury of the Empress 55.8% / Legion Bulwark 54.8%
+
+All three Imperial decks in the top six. Levers are in §12.4 — they are aura-code levers, not card
+levers, and Blades for Hire (1 broadcast / 6 self) will move much less than the other two under the
+COMMAND and VALOR/INSPIRE cuts, which is the correct differential: Blades was already 5th in round
+6 without working auras.
+
+#### 12.5.8 Iron Chef 51.4%, Wild Growth 47.8%, Showstoppers 46.8% — do not tune these yet
+
+The three largest *losers* of round 7 (−3.8, −4.3, −4.4), all with zero auras. They did not get
+worse; the field got better around them. If §12.4's Imperial cuts and 12.5.2's Skeleton Warrior
+revert land, all three move back up without being touched. Round 6 made this exact mistake in
+reverse with Legion Bulwark. **Leave them alone for one sweep.**
+
+#### 12.5.9 Dark Shadows — 45.3%, 14th *(a matchup lever, not a power lever)*
+
+Shadow's weakest, 26-74 into Death & Taxes — the worst intra-guild cell in the matrix. Two things
+are specific to it:
+
+- It is **the only Shadow deck with no Eclipse** (Death & Taxes and Black Sails run 3 each), so it
+  missed the one Shadow-rebuild change that scales with board width.
+- It sinks **29% of its damage into Poison** (Poison Cloud ×3, Poison Knives ×3) against a guild
+  whose defining bodies are Undead, and `EffectElements.apply_element_stack` makes **UNDEAD immune
+  to poison stacks outright**. Death & Taxes is 32% Undead (8 poison-immune bodies of 25) — the
+  most in the tier. Roughly a third of Dark Shadows' offence is deleted in the matchup it loses
+  worst, by rule, every game.
+
+**Lever:** replace Poison Cloud ×3 with a non-poison AoE, or give it the Eclipse package. This is a
+composition fix and needs no stat change and no aura change; it is independent of everything else
+in this section and can be tested on its own.
+
+### 12.6 Prerequisite before any of this is applied
+
+Unchanged from §11's opening, and now more specific. The confound is
+`AIPlayScorer.MIN_ACTION_SCORE = 0.0` (`icons_tcg/scripts/ai/ai_play_scorer.gd:54`, applied at line
+113): actions scoring below it are dropped rather than deprioritised, which simultaneously switched
+on the previously-inert negative `spawn_flat_adjust` weights for DEFENSIVE (−2) and COUNTERSTEAL
+(−3). Setting it to a large negative value reproduces round-6 AI behaviour exactly.
+
+Run the same seed and shard layout as §9 with `MIN_ACTION_SCORE = -999.0`. That sweep separates
+"auras switched on" from "the AI stopped playing bad cards", and it is the only way to know how much
+of the +12.1 / +7.9 / +4.3 is actually the mechanic. Everything in §12.5 is ranked on the assumption
+that auras dominate; §12.1's r = 0.945 is strong evidence for that but it is a correlation across
+18 points, not an experiment.
+
+### 12.7 Two engine questions to settle first
+
+Both sit directly on the keywords driving this round's movement, and both would bias the sweep.
+
+1. **VALOR, INSPIRE and RALLY broadcast without an `is_alive()` check.**
+   `AuraCalculator.get_aura_bonuses()` gates TENURE, PACK_LEADER, MAGIC_CIRCLE, ENERGY_SIPHON and
+   COMMAND on `ally.is_alive()`; the three broadcast auras are checked with no such guard
+   (`aura_calculator.gd:23–35`). Dead creatures are removed by `_cleanup_dead_creatures()`, which is
+   called from eleven sites, so the window is short — but it is non-zero inside a combat
+   resolution, and `refresh_all_auras()` grants **real `current_shield`** when effective shield
+   grows. A dead INSPIRE carrier can hand out shield that outlives it. Either add the guard for
+   consistency, or document why these three are deliberately exempt.
+2. **Aura shield is re-granted on every board mutation, not just at DRAW.**
+   `TCGBoardState.refresh_all_auras()` adds the delta to `current_shield` on growth and clamps on
+   shrink. Shields already fully reset each DRAW phase via `reset_shields()`, so the intra-turn
+   re-grant is additional. Spawning a body adjacent to a FORMATION creature whose shield has
+   already been spent refills part of it mid-turn. With 8 FORMATION bodies and constant spawn/death
+   churn, Legion Bulwark and Fury of the Empress are the two decks that trigger this most. Confirm
+   whether that is intended before reading the sweep.
+
+   *Question 1 is fixed (§13.1). Question 2 is still open.*
+
+---
+
+## 13. Round 8 — changes applied
+
+Three changes, chosen to be **non-overlapping across guilds** so a single sweep can attribute each
+one. Everything else in §12.5 was deliberately left alone: applying the whole list at once would
+reproduce round 7's own mistake of moving two things and being unable to separate them.
+
+### 13.1 Engine — dead broadcasters no longer broadcast *(bug fix)*
+
+`AuraCalculator.get_aura_bonuses()` guarded TENURE, PACK_LEADER, MAGIC_CIRCLE, ENERGY_SIPHON and
+COMMAND on `ally.is_alive()`. VALOR, INSPIRE and RALLY had no such guard. Dead creatures are cleared
+by `TCGMatchManager._cleanup_dead_creatures()`, which runs at phase boundaries — so a creature
+killed mid-combat still occupies its board slot when `_handle_creature_death()` marks auras dirty
+and `refresh_all_auras()` recomputes. For that window the corpse kept broadcasting, and because
+`refresh_all_auras()` commits a grown effective shield straight to `current_shield`, **a dead
+INSPIRE carrier handed out real armour that outlived it.**
+
+A single `if not ally.is_alive(): continue` at the top of the ally loop covers all three. The same
+guard was mirrored into `get_aura_entries()` (the display path) so the hover panel and the combat
+maths cannot disagree, and the now-redundant inline `is_alive()` on the TENURE arm was dropped.
+
+Expected direction: a small nerf to Fury of the Empress, Legion Bulwark and Magical Music — the
+three decks carrying broadcast auras. Magical Music is the cleanest read, since it carries *only*
+broadcast auras and nothing else in this round touches it.
+
+### 13.2 Data — Skeleton Warrior loses PARRY *(§12.5.2)*
+
+`sl_skeleton_warrior`'s defense ability reverts to its pre-rebuild **"Bone Shield"** (+2 SHD, no
+keyword) and PARRY comes off its keyword list. The 2/2 statline and the HEX attack element stay —
+those were sized against a real absence. PARRY was granted during the Shadow rebuild on the measured
+assumption that the card's FORMATION did nothing.
+
+The revert is self-targeting by copy count:
+
+| Deck | PARRY bodies before | after | R7 |
+|---|---:|---:|---:|
+| Death & Taxes | 7 | **2** | 58.1% |
+| Black Sails | 7 | 5 | 50.7% |
+| Dark Shadows | 6 | 4 | 45.3% |
+
+It takes five PARRY bodies off the 2nd-place deck and two off each of the others, which is the
+ordering the guild needs.
+
+### 13.3 Data — Appa Goldfang + Beast Tamer Jason seeded into Legion Bulwark
+
+§12.4 found that the +1 ATK buff both cards received as Imperial compensation landed in **no Exotic
+deck at all** — they belonged to `imperial_managerie`, which Legion Bulwark replaced. Both are RARE
+Icons, and every Imperial Exotic deck runs exactly two RARE Icon slots, so seeding the pair means
+replacing a deck's whole RARE Icon package. Legion Bulwark takes it as the successor to the deck
+they were built for.
+
+| | Out | In |
+|---|---|---|
+| RARE Icon | Royal Captain Tony — 8hp/3atk, VALOR + PARRY | Appa Goldfang — 8hp/3atk, COMPANION→Jason |
+| RARE Icon | Mercenary Charlie — 8hp/3atk, Duelist | Beast Tamer Jason — 6hp/3atk, BEAST_WHISPERER |
+
+**Printed** statline in and out is identical (16 HP / 6 ATK), and the aura package moves
+**broadcast 3 → 2** (losing a VALOR carrier) and **self 9 → 10** (Appa's COMPANION activates, since
+its `companion_partner_ids` names Jason and both are now in the list), for 12 instances either way.
+
+> **Correction, written after the sweep.** Describing this as "statline-neutral, a net cut of one
+> broadcast-unit" was wrong, and it materially understated the change. Printed HP/ATK match, but
+> the *attack-ability damage modifiers* do not: Tony +4 and Charlie +3 out, Appa +2 and Jason +2
+> in — a drop of **3 effective ATTACK-stance damage**. The swap also removed **both PARRY carriers
+> and the deck's only DUELIST** along with the VALOR. This is a bundle of four changes, not a
+> targeted aura trim, and §14.2 is why that matters.
+
+Deck legality re-verified via `deck_stats.gd`: 40 cards, 5 Icons / 20 Minions / 7 Gear / 8 Specials,
+3 EXOTIC + 2 RARE Icons.
+
+It also activates COMPANION on a pairing that had never been playable in the Exotic tier. Note that
+**PACK_LEADER still has no shipped carrier** — Beast Tamer Jason carries BEAST_WHISPERER, not
+PACK_LEADER, so `AuraCalculator`'s comment to that effect remains accurate.
+
+### 13.4 Explicitly not changed this round
+
+COMMAND's uncapped scaling, VALOR/INSPIRE additive stacking, FORMATION's magnitude,
+ELEMENTAL_PARRY's melee asymmetry, the Line Cook attack revert, the Trashfighters HP reverts, the
+`VITAL_GLUTEN` slot move, and the Alchemical Chaos / Arcane Academy / Dark Shadows composition
+changes. All remain as specified in §12.5 and are candidates for round 9, ranked by what this
+sweep shows.
+
+The §12.6 control sweep (`MIN_ACTION_SCORE = -999.0`, no card changes) has **not** been run either.
+It is still the only way to separate round 7's aura effect from its AI-threshold confound.
+
+---
+
+## 14. Round 8 results
+
+Same sweep as §9 — seed 20250, 18 decks, 324 ordered pairs, 400 games each = **129,600 matches**,
+12 shards, difficulty tier 2, Godot 4.7.1. Timeout rate **0.0000**; player-seat win rate
+**0.5023 [0.500, 0.505]** — no seat bias.
+
+**The mean win rate across all 18 decks moved by −0.01 points.** Field drift is nil, so raw deltas
+*are* field-relative deltas and every movement below attributes directly.
+
+### 14.1 The tier is meaningfully flatter
+
+| | R6 (broken engine) | R7 | **R8** |
+|---|---:|---:|---:|
+| Guild band | 4.7 | 12.1 | **6.2** |
+| Deck spread | 18.1 | 21.0 | **19.4** |
+
+The guild band halved. Unlike round 6's 4.7 — which was an artefact of the mechanic that most
+differentiates the guilds being switched off — this one is measured on an engine where auras work.
+
+| Guild | R7 | R8 | Δ |
+|---|---:|---:|---:|
+| Imperial Legion | 56.8% | **53.1%** | −3.7 |
+| Gourmet Guild | 50.0% | **51.6%** | +1.6 |
+| Shadow Legion | 51.5% | **49.8%** | −1.7 |
+| Bards College | 48.1% | **49.3%** | +1.2 |
+| Mages Guild | 48.9% | **49.3%** | +0.4 |
+| Trashfighters | 44.7% | **46.9%** | +2.2 |
+
+### 14.2 Per-change attribution
+
+| Deck | R7 | R8 | Δ | Changed by |
+|---|---:|---:|---:|---|
+| Legion Bulwark | 54.8 | **42.4** | **−12.4** | aura fix + Appa/Jason swap |
+| Death & Taxes | 58.1 | **54.3** | **−3.8** | Skeleton Warrior PARRY (5 copies) |
+| Black Sails | 50.7 | **50.1** | −0.6 | Skeleton Warrior PARRY (2 copies) |
+| Dark Shadows | 45.3 | **45.1** | −0.2 | Skeleton Warrior PARRY (2 copies) |
+| Fury of the Empress | 55.8 | **56.7** | +0.9 | aura fix only |
+| Magical Music | 47.7 | **48.4** | +0.7 | aura fix only |
+| *(12 untouched decks)* | | | +0.2 … +2.7 | — |
+
+**13.2 (Skeleton Warrior) landed exactly as designed.** −3.8 / −0.6 / −0.2 against copy counts of
+5 / 2 / 2 is close to linear in copies. Death & Taxes drops 2nd → 5th and Shadow Legion returns to
+49.8%, without disturbing the guild rebuild that took it from 27.4%.
+
+**13.1 (the aura corpse bug) is a correctness fix, not a balance lever.** The two decks touched by
+it and nothing else both went *up* slightly (Fury +0.9, Magical Music +0.7) — the broadcast window
+between a death and the next `_cleanup_dead_creatures()` was real but small. Worth having; it is
+not a tuning knob. This is the useful negative result of the round.
+
+**13.3 (Appa/Jason) massively overcorrected.** Netting out the ≈+0.8 the aura fix contributes,
+the swap alone is worth roughly **−13 points**, and Legion Bulwark falls 6th → 16th. Per the
+correction in §13.3, this was never the clean single-variable test it was written up as: the swap
+removed a VALOR carrier, **both** PARRY carriers, the only DUELIST, and 3 points of effective
+ATTACK-stance damage, all at once. The sweep cannot say how that −13 divides among them.
+
+What it *does* establish is a bound: the Imperial aura package is not load-bearing on statlines.
+Legion Bulwark's printed HP/ATK were held constant and it still lost 12.4 points, so its round-7
+strength lived in keywords, not bodies — which is the direction §12.4 argued, arrived at by a
+route too blunt to quantify.
+
+### 14.3 §12.5.8 predicted correctly
+
+The three decks flagged as "do not tune these yet — they did not get worse, the field got better
+around them" all recovered without being touched: **Iron Chef +1.3, Wild Growth +1.3, Showstoppers
++1.4.** So did the two floor decks: **Trashfighters Fury +2.7** (the round's largest gainer, still
+untouched since round 2) and **Forager's Table +1.5**. Trashfighters is off the floor at 46.9%
+with not one Trashfighters card modified.
+
+### 14.4 Three problems this round created or exposed
+
+1. **Legion Bulwark is over-nerfed at 42.4% (16th).** It loses **25-75 to Elemental Storm**, the
+   worst cell in the matrix. This is round 6's Legion Bulwark reading again — but this time it is a
+   real card change, not a measurement artefact, so it needs a real answer. See §15.
+2. **Blades for Hire is now the Imperial problem deck at 59.0% (3rd), and was never touched.** It
+   carries the guild's lightest aura package (1 broadcast / 6 self) and still beats Trashfighters
+   Fury 81-19 and Forager's Table 73-27. Imperial remains the top guild at 53.1%.
+3. **Alchemical Chaos is now last at 41.8%** and Elemental Storm is **still first at 61.2%, an
+   eighth consecutive round**, lead now 1.9. Both are §12.5.5 / §12.5.1 — the two levers this round
+   deliberately did not pull, and the two that no round has ever pulled.
+
+---
+
+## 15. Round 9 — ranked levers
+
+1. **Undo the Legion Bulwark overcorrection by moving the Beast pair to Blades for Hire.** Restore
+   Royal Captain Tony and Mercenary Charlie to Legion Bulwark, and seed Appa Goldfang + Beast Tamer
+   Jason into **Blades for Hire** in place of Blademaster Rio + Mercenary Charlie instead. This
+   keeps the pair in the tier, puts the disruption on the 59.0% deck rather than the 42.4% one, and
+   is the better thematic fit (Blades already runs Lucy Furr). Expected to be much gentler than
+   −13: Blades' single VALOR carrier is Royal General Daniel, who stays, so broadcast auras hold at
+   1 and only the DUELIST package moves.
+2. **Elemental Storm's ELEMENTAL_PARRY melee asymmetry** (§12.5.1, lever (a): gate the stack on
+   DEFENSE stance). Eight rounds at #1, untouched by every lever tried so far, and three stat-nerf
+   passes have already failed on it.
+3. **Alchemical Chaos / Arcane Academy composition** (§12.5.5) — swap defensive gear and buff
+   specials for AoE damage. Now the tier floor.
+4. **The §12.6 control sweep** (`MIN_ACTION_SCORE = -999.0`) still has not been run.
+5. Remaining §12.5 levers, unchanged: COMMAND's cap, VALOR/INSPIRE stacking, FORMATION magnitude,
+   Line Cook, the Trashfighters HP reverts, the `VITAL_GLUTEN` slot move, Dark Shadows' poison.
+
+**Do not tune Legion Bulwark's cards to fix (1).** The deck's numbers were correct two changes ago;
+the fix is to reverse the change that broke it, not to compensate on top of it. That is the exact
+mistake §12.3 catalogues four times over.
+
+---
+
+## 16. Round 9 — changes and results
+
+Seed 20250, 12 shards, 129,600 matches. Timeout rate **0.0000**, player-seat **0.5009
+[0.498, 0.504]**. Mean across 18 decks moved **+0.01**, so raw deltas are again field-relative.
+
+### 16.1 Changes applied
+
+| # | Change | Decks touched |
+|---|---|---|
+| 1 | Legion Bulwark: Appa + Jason **out**, Royal Captain Tony + Mercenary Charlie **back in** | Legion Bulwark |
+| 2 | Blades for Hire: Blademaster Rio + Mercenary Charlie **out**, Appa + Jason **in** | Blades for Hire |
+| 3 | Spellweaver Jess: Hexbolt +2→+3, Cleanse +2→+3 SHD, **Bind (STUN) → Spellweave (SPELLWEAVE)** | Alchemical Chaos, Elemental Storm |
+| 4 | Alchemist Cadence: attack renamed Hexbolt, +2→+3 DMG, +2→+3 SHD, HP 9→8 | Alchemical Chaos, Arcane Academy |
+| 5 | Alchemist Alicia: HP 6→7 | Alchemical Chaos, Arcane Academy |
+| 6 | Enchanter Luke: Recharge +2→+3 SHD | Alchemical Chaos |
+
+New keyword **SPELLWEAVE** (`SPELLWEAVE_DOUBLE_CHANCE_PCT = 50`): once per turn, rolled in the DRAW
+phase before shields reset, the carrier's **active-stance ability numbers all double for that
+round** — attack `damage_modifier`, defense `shield_modifier`, the element pips a landed proc
+applies, and a CLEANSE ability's token count. Proc *chance* is untouched: the keyword doubles what
+lands, not how often it lands.
+
+Rolled per-turn rather than per-cast on purpose. `get_effective_attack()` and
+`get_effective_shield()` are documented as pure reads that "touch no state and cache nothing", and
+both the AI scorer and the card preview call them freely; a roll inside either would make the
+displayed number disagree with the number the swing actually used. Non-carriers are explicitly
+cleared each turn so a stripped keyword cannot leave a stale doubling latched on.
+
+**Recorded consequence:** Spellweave displaced Bind in the one passive slot, so **Jess lost STUN**.
+This is the same one-passive-per-card slot conflict that cost the Bakers CHEF_MASTERY in §12.5.6.
+
+### 16.2 Results
+
+| Deck | R8 | R9 | Δ | Changed by |
+|---|---:|---:|---:|---|
+| Legion Bulwark | 42.4 | **55.3** | **+12.9** | Tony + Charlie restored |
+| Alchemical Chaos | 41.8 | **43.5** | +1.7 | Jess + Cadence + Alicia + Luke |
+| Arcane Academy | 45.0 | **46.1** | +1.1 | Cadence + Alicia |
+| Elemental Storm | 61.2 | **61.5** | +0.3 | Jess |
+| *(13 untouched decks)* | | | −0.7 … +0.0 | — |
+| Blades for Hire | 59.0 | **46.6** | **−12.4** | Rio + Charlie → Appa + Jason |
+
+### 16.3 The prediction in §15 was wrong, and the way it was wrong is the finding
+
+§15 argued the Beast-pair swap would be "much gentler than −13" on Blades for Hire, on the
+reasoning that Legion Bulwark's −12.4 came substantially from losing a VALOR carrier, and Blades'
+VALOR carrier (Royal General Daniel) was staying put.
+
+Blades for Hire lost **−12.4** — the same figure, to one decimal place.
+
+That is a near-perfect replication, and it falsifies the VALOR explanation outright:
+
+| Deck | Icons removed | Broadcast auras lost | Δ |
+|---|---|---:|---:|
+| Legion Bulwark (R8) | Royal Captain Tony *(VALOR, PARRY)* + Mercenary Charlie *(PARRY, DUELIST)* | 1 | −12.4 |
+| Blades for Hire (R9) | Blademaster Rio *(PARRY, DUELIST)* + Mercenary Charlie *(PARRY, DUELIST)* | **0** | −12.4 |
+
+If VALOR carried the R8 loss, Legion Bulwark's drop would have exceeded Blades'. It did not. **The
+constant across both is losing two PARRY/DUELIST Icon bodies and receiving Appa Goldfang + Beast
+Tamer Jason in their place.**
+
+The correct conclusion is therefore not about auras at all:
+
+> **Appa Goldfang and Beast Tamer Jason are under-costed for the Exotic tier by roughly 6 win-rate
+> points each, and the deficit travels with them.** Seeding them costs ~12.5 points wherever they
+> go. There is no "right home" for them at their current numbers.
+
+Against Rio and Charlie they give up both PARRY carriers and a DUELIST, and their attack modifiers
+are +2/+2 against +3 and Rio's flurry. Appa's COMPANION only pays out while Jason is simultaneously
+alive, which is a demanding condition for a +2.
+
+This also supersedes §14.2's cautious reading. That section said the sweep "cannot say how that −13
+divides among" VALOR, PARRY, DUELIST and the damage modifiers. Round 9 is the second data point
+that separates them, and VALOR's share is ~0.
+
+### 16.4 The Mages tuning moved the right decks, and moved them far too little
+
+Alchemical Chaos **+1.7** (41.8 → 43.5, still 16th of 18). Arcane Academy **+1.1**. Elemental Storm
+**+0.3** — the Spellweaver Jess leak into the tier's top deck was real but negligible, so the
+shared-chassis concern raised before the sweep did not bite here.
+
+Six card changes across four Icons, including a brand-new keyword, bought the target deck **1.7
+points**. That is a direct confirmation of §12.5.5: *stat tuning on Mages Icons does not reach these
+decks.* Alchemical Chaos still runs 2 AoE damage specials against Elemental Storm's 6, and still
+spends six non-creature slots on Ring of Warding ×2, Rainbow Corset ×2 and Arcane Barrier ×2. Its
+problem is that it cannot convert defence into kills, and no amount of +1 SHD addresses that.
+
+### 16.5 Where the tier stands
+
+| | R7 | R8 | **R9** |
+|---|---:|---:|---:|
+| Guild band | 12.1 | 6.2 | **6.8** |
+| Deck spread | 21.0 | 19.4 | **19.8** |
+
+Both metrics moved slightly the wrong way, because round 9 relocated a −12.4 problem rather than
+solving it. Legion Bulwark is healthy again at 55.3%; Blades for Hire has taken its place at 46.6%
+(13th).
+
+**Elemental Storm is #1 for a ninth consecutive round at 61.5%**, and its lead over #2 has grown to
+2.4. It is now the longest-standing unaddressed problem in the audit, and §12.5.1's
+ELEMENTAL_PARRY lever has still never been pulled.
+
+### 16.6 Round 10 levers
+
+1. **Revert the Blades for Hire swap** — Rio + Charlie back in, Appa + Jason out. Per §16.3 there
+   is no deck that can absorb the pair at their current numbers, so the only choices are to leave
+   them out of the Exotic tier or to **buff the cards themselves** first (PARRY or comparable
+   defensive tech, and attack modifiers at +3, would put them within reach of the RARE Icons they
+   replace). Seeding them somewhere else a third time will cost ~12 points a third time.
+2. **Elemental Storm's ELEMENTAL_PARRY** (§12.5.1 lever (a): gate the stack on DEFENSE stance).
+   Nine rounds at #1. Every stat lever tried has failed; this mechanism has never been touched.
+3. **Alchemical Chaos composition** (§12.5.5, now reinforced by §16.4) — swap defensive gear and
+   buff specials for AoE damage. Stat tuning has now been empirically shown not to reach it.
+4. Unchanged and still unrun: the §12.6 control sweep, COMMAND's cap, FORMATION magnitude, Line
+   Cook, the Trashfighters HP reverts, the `VITAL_GLUTEN` slot move, Dark Shadows' poison.
+
+---
+
+## 17. Round 10 — the composition lever overshot by a factor of two
+
+Seed 20250, 129,600 matches, timeout **0.0000**, player-seat **0.5015 [0.499, 0.504]**. Mean
+across 18 decks moved **+0.00**, so raw deltas are field-relative.
+
+### 17.1 Changes applied
+
+| # | Change | Decks touched |
+|---|---|---|
+| 1 | Blades for Hire: Appa + Jason **out**, Blademaster Rio + Mercenary Charlie **back in** | Blades for Hire |
+| 2 | Appa Goldfang: Gold Bite +2→+3, Thick Hide +2→+3 SHD | **none** (in no Exotic deck) |
+| 3 | Beast Tamer Jason: Beast Whip → **Imperial Whip** +3; Trained Stance → **Heavy Armor** +3 SHD, 50% physical RESIST | **none** (in no Exotic deck) |
+| 4 | Beast Tamer Sky: Beast Whip → **Cursed Whip** +3 SHRED @100%; Trained Stance → **Nightmist** +2 SHD, 30% dodge | Death & Taxes |
+| 5 | Luna Bloodhound: Blood Bite +2→+3, Night Mist +1→+2 SHD | Death & Taxes |
+| 6 | **COMPANION +2 → +3 DMG** (engine + 7 card descriptions) | Fury of the Empress, Blades for Hire, Legion Bulwark, Alchemical Chaos, Arcane Academy, Elemental Storm, Feral Pack, Trashfighters Fury |
+| 7 | **Alchemical Chaos gear/specials rebalance** | Alchemical Chaos |
+
+Changes 2 and 3 land in **no Exotic deck** — Appa and Jason were reverted out of Blades for Hire in
+the same round they were buffed, so the sweep says nothing about whether the buffs closed the
+~6-points-per-card deficit §16.3 measured. That question is still open and needs them seeded again
+to answer.
+
+### 17.2 Results
+
+| Deck | R9 | R10 | Δ | Changed by |
+|---|---:|---:|---:|---|
+| **Alchemical Chaos** | 43.5 | **67.1** | **+23.6** | gear/specials rebalance |
+| Blades for Hire | 46.6 | **56.0** | +9.4 | Rio + Charlie restored |
+| Death & Taxes | 54.1 | 53.2 | −0.9 | Sky + Luna Bloodhound |
+| Fury of the Empress | 56.5 | 55.0 | −1.5 | COMPANION +3 |
+| Elemental Storm | 61.5 | 59.5 | −2.0 | COMPANION +3 (Stormy Darkcloud) |
+| *(untouched field)* | | | −1.5 … −3.0 | — |
+
+### 17.3 Alchemical Chaos is now broken
+
+67.1%, **#1 by 7.6 points**, and its **worst matchup in the entire tier is 54%**. It beats all
+seventeen other decks, including Elemental Storm 59-41 — the deck that had been #1 for nine
+consecutive rounds. This is the largest single-round movement ever recorded in this document,
+larger than round 7's aura fix.
+
+| | R8 | R9 | **R10** |
+|---|---:|---:|---:|
+| Guild band | 6.2 | 6.8 | **13.6** |
+| Deck spread | 19.4 | 19.8 | **27.5** |
+
+Both metrics are now worse than round 7's, which was the round that discovered the engine had been
+measuring the wrong game.
+
+**The diagnosis in §12.5.5 was right; the dose was wrong.** The deck's problem genuinely was that it
+could not convert defence into kills. But the fix left every one of its **37 defensive keywords —
+the most in the tier — untouched** and bolted Elemental-Storm-grade offence on top: damage gear
+2→4, AoE damage specials 2→5. The result is strictly better than Elemental Storm, which pays for
+its damage with the tier's thinnest bodies. Alchemical Chaos now pays for nothing.
+
+**One confound to name:** COMPANION +3 also lands in this deck (Luna Starpaw partners Spellweaver
+Jess, and both are in the list). Since COMPANION +3 moved Fury of the Empress, Feral Pack and
+Trashfighters Fury by roughly nothing (see 17.4), the gear/specials change is clearly dominant —
+but the +23.6 is not a pure single-variable measurement.
+
+### 17.4 COMPANION +2 → +3 did nothing measurable
+
+Every deck carrying COMPANION moved within ±1 point of the field. Fury of the Empress −1.5 against
+a −2.1 field mean is +0.6 relative for **two** COMPANION Icons; Feral Pack and Trashfighters Fury
+(Chef Ironhide) came in at −2.3 and −2.2, i.e. dead on the field.
+
+That is consistent with the keyword's structural problem rather than its number: COMPANION needs
+**both named bodies alive simultaneously**, and in a 20–25 turn format that window is rare enough
+that the marginal point of damage almost never gets paid. Raising +2 to +3 does not change how
+often the condition fires. If COMPANION is meant to matter, the lever is the *condition* — e.g.
+paying out while the partner is in the deck or graveyard, or a partial bonus for any friendly
+Beast — not the magnitude.
+
+Beast Tamer Sky + Luna Bloodhound (Death & Taxes, −0.9 against a −2.1 field) is the round's one
+clean small positive: about **+1.2 relative**, from a SHRED converter and a dodge body.
+
+### 17.5 Round 11 — required
+
+1. **Walk Alchemical Chaos back to roughly a third of the round-10 change.** Halving it would still
+   land near 55%. A build that keeps one extra damage stave and one extra AoE special over the
+   43.5% version, rather than two and three:
+
+   | Slot | R9 (43.5%) | R10 (67.1%) | **Proposed** |
+   |---|---|---|---|
+   | Damage gear | Storm Staff, Mara's Amulet | Storm ×2, Frost, Mara's | Storm, **Frost**, Mara's |
+   | Defensive gear | Ring ×2, Corset ×2 | Ring, Corset | Ring **×2**, Corset |
+   | AoE specials | Thunderstorm, Chain Lightning | Thunder ×2, Blizzard ×2, Chain | Thunderstorm, **Blizzard**, Chain |
+   | Buff/defence specials | Mana Surge ×2, Barrier ×2 | Barrier | **Mana Surge, Barrier ×2** |
+
+   Do not fix this by nerfing Mages creature stats — the Novices and Elementals are shared with
+   Elemental Storm and Arcane Academy, and §16.4 already showed that chassis cannot separate the
+   three decks.
+2. **Elemental Storm is no longer #1 — but only because something worse replaced it.** At 59.5% it
+   is unchanged in absolute terms. §12.5.1's ELEMENTAL_PARRY lever remains unpulled after ten
+   rounds.
+3. **Re-seed Appa + Jason to test their buffs.** Their round-10 buffs are currently unmeasured.
+   Blades for Hire at 56.0% is again the natural host.
+4. Unchanged: the §12.6 control sweep, COMMAND's cap, FORMATION magnitude, Line Cook, the
+   Trashfighters HP reverts, the `VITAL_GLUTEN` slot move, Dark Shadows' poison.
+
+> **Levers closed by design decision, not by measurement.** COMPANION, COMMAND and FORMATION are
+> confirmed working as intended and are **not** open levers. §12.4's COMMAND cap, its
+> VALOR/INSPIRE stacking cut and its FORMATION magnitude cut are withdrawn; §17.4's COMPANION
+> condition rework is withdrawn.
+
+---
+
+## 18. Round 11 — the best state the tier has been in
+
+Seed 20250, 129,600 matches, timeout **0.0000**, player-seat **0.5000 [0.497, 0.503]**. Mean across
+18 decks moved **−0.01**; raw deltas are field-relative.
+
+### 18.1 ELEMENTAL_PARRY → ELEMENTAL_WARD
+
+The keyword no longer reflects damage. It applies **1 element stack to a melee attacker at a flat
+100%**; `elemental_chance` is no longer consulted on this path. Renamed across the keyword registry,
+`TCGMatchManager`, `deck_stats.gd` and all 19 carrier cards, with the seven ability descriptions
+that promised reflected damage rewritten.
+
+This is a two-sided change, not a pure nerf: the three Mages Elementals had 10% parry-proc chances
+and now apply their pip **every single time**. What the keyword lost in chip damage it partly
+regained in reliability of the status effect.
+
+### 18.2 Results
+
+| Deck | R10 | R11 | Δ | Changed by |
+|---|---:|---:|---:|---|
+| Wild Growth | 47.5 | **51.4** | +3.9 | TF HP revert, WARD ×3 |
+| Feral Pack | 47.4 | **50.9** | +3.5 | TF HP revert, WARD ×8 |
+| Trashfighters Fury | 39.7 | **42.5** | +2.8 | TF HP revert, WARD ×5 |
+| *(untouched field)* | | | +0.6 … +1.9 | — |
+| Arcane Academy | 44.0 | **44.4** | +0.4 | WARD ×10 |
+| Elemental Storm | 59.5 | **59.3** | −0.2 | WARD ×12 |
+| Blades for Hire | 56.0 | **47.1** | −8.9 | Appa + Jason re-seeded (buffed) |
+| Alchemical Chaos | 67.1 | **51.1** | −16.0 | walk-back + WARD ×10 |
+
+| | R7 | R8 | R9 | R10 | **R11** |
+|---|---:|---:|---:|---:|---:|
+| Guild band | 12.1 | 6.2 | 6.8 | 13.6 | **5.2** |
+| Deck spread | 21.0 | 19.4 | 19.8 | 27.5 | **18.1** |
+
+**Both are the best figures ever recorded on a working engine.** Round 6's 4.7 / 18.1 were measured
+with auras switched off and are not comparable. Every guild now sits inside 47.6–52.8.
+
+### 18.3 ELEMENTAL_WARD did what it was designed to, at about a third the expected size
+
+Regressing WARD copy count against Δ R10→R11 across the 13 decks not touched by any other change
+gives **r = −0.760**: more carriers, smaller gain. The keyword is a real, proportional nerf.
+
+But the magnitude is modest. Elemental Storm (12 carriers) came in at −0.2 against a field mean of
+about +1.5, so roughly **−1.7 relative** — not the decisive lever §12.5.1 predicted after nine
+rounds of pointing at it. The reflect was worth less than the static analysis implied, and removing
+it is partly offset by the pip now landing at 100%.
+
+**Elemental Storm is still #1 at 59.3%, a tenth consecutive round** — but its lead over Scrumptious
+Sizzle has collapsed to **0.9 points**, the closest the top of this tier has ever been. It is no
+longer clearly the best deck; it is the top of a cluster.
+
+### 18.4 The Alchemical Chaos walk-back landed
+
+67.1% → **51.1%**, against a target of ~50%. The proposed build (one extra damage stave and one
+extra AoE special over the 43.5% version, rather than two and three) was the right dose. Caveat:
+WARD ×10 hit the same deck in the same round, so the walk-back's own contribution is somewhat less
+than −16.0.
+
+### 18.5 The Trashfighters reverts are the round's clearest win
+
+Guild **44.2% → 48.0% (+3.8)**, the largest guild gain, from nine HP reverts and nothing else.
+Wild Growth +3.9 and Feral Pack +3.5 both cleared 50% for the first time in the audit's history.
+Feral Pack carries WARD ×8, so its HP revert is worth *more* than +3.5 gross.
+
+Trashfighters Fury remains the guild's floor at 42.5%. §12.5.4's second lever — Armored Wolf's
+Frenzy (+1 speed) → Blood Bite swap, 3 copies in each Trashfighters deck — is still unpulled.
+
+### 18.6 Appa + Jason: the buffs recovered ~3.5 of ~12.4 points
+
+The identical swap into Blades for Hire cost **−12.4** at the old numbers (§16.3) and **−8.9** at
+the buffed ones. So the round-10 buffs — Gold Bite/Imperial Whip to +3, Thick Hide/Heavy Armor to
++3 SHD, 50% physical RESIST on Jason — are worth about **+3.5 points across the pair**, and the
+pair is still roughly **9 points weaker than Blademaster Rio + Mercenary Charlie**.
+
+Blades for Hire at 47.1% (12th) is now below average. Either another buff pass of similar size
+(×2–3) is needed, or the pair belongs somewhere other than a deck whose RARE Icons are two of the
+strongest in the guild.
+
+### 18.7 Round 12 levers
+
+1. **Forager's Table, 41.2%, 18th** — the tier's floor and the longest-standing untouched problem.
+   §12.5.6's `VITAL_GLUTEN` slot move (off the passive slot so both Bakers keep CHEF_MASTERY) has
+   never been tried.
+2. **Blades for Hire at 47.1%** — decide between another Appa/Jason buff pass and moving them.
+3. **Trashfighters Fury, 42.5%, 17th** — §12.5.4 lever 2 (Armored Wolf's speed).
+4. **Dark Shadows, 44.6%** — §12.5.9's poison-into-Undead problem, still untouched and still
+   independent of everything else.
+5. **Scrumptious Sizzle vs Bardic Flames at 78-22** is now the single most polarized pair in the
+   tier and has been in the top three since round 1.
+6. Still unrun: the §12.6 control sweep.
+
+---
+
+## 19. Round 12 — the target is a band, not a point
+
+**Balance target set for first release: every deck between 46% and 54%.** Perfectly even 50s are
+explicitly not the goal. Every round from here is scored against that band, not against spread.
+
+Seed 20250, 129,600 matches, timeout **0.0000**, player-seat **0.4999 [0.497, 0.503]**. Mean moved
+**−0.01**; raw deltas are field-relative.
+
+### 19.1 Standing against the band
+
+**11 of 18 decks in band, up from 9.** Legion Bulwark and Death & Taxes came inside; nothing left.
+
+| | Decks |
+|---|---|
+| **Above 54** | Elemental Storm 59.0, Scrumptious Sizzle 58.1, Fury of the Empress 55.9 |
+| **In band (11)** | Legion Bulwark 53.8 · Death & Taxes 53.6 · Wild Growth 52.6 · Feral Pack 52.0 · Iron Chef 51.7 · Alchemical Chaos 50.9 · Bardic Flames 49.6 · Black Sails 48.7 · Blades for Hire 46.9 · Showstoppers 46.8 · Magical Music 46.6 |
+| **Below 46** | Arcane Academy 44.2, Dark Shadows 44.1, Trashfighters Fury 44.1, Forager's Table 41.3 |
+
+Guild band **5.1** and deck spread **17.7** — both again the best recorded on a working engine.
+
+### 19.2 Armored Wolf +2 landed, and left headroom
+
+Blood Bite `damage_modifier` 2 → 4 (ATTACK stance only). Trashfighters Fury **+1.6**, Wild Growth
+**+1.2**, Feral Pack **+1.1**; guild 48.0 → **49.5**.
+
+The pre-sweep worry that this would push Wild Growth out the top of the band did not materialise —
++2 damage on 3 copies was worth ~**+1.3 per deck**, not the ~+2.5 estimated. Wild Growth sits at
+52.6 with **1.4 points of headroom** and Feral Pack at 52.0 with 2.0, so one more increment of the
+same size is affordable and would put Trashfighters Fury at roughly 45.7 — still a hair under band,
+but close enough that a second small Fury-specific lever would finish it.
+
+As predicted, the keyword cannot fix Fury's *relative* position: it is ×3 in all three decks and
+lifts them together.
+
+### 19.3 The `VITAL_GLUTEN` slot move is a null result — and CHEF_MASTERY is the reason
+
+Both Bakers now carry `VITAL_GLUTEN` on the attack ability and **CHEF_MASTERY restored to the
+passive slot**, with both in the keywords array. Forager's Table moved **+0.1** (41.2 → 41.3).
+
+Restoring two heal-doublers to the most sustain-dependent deck in the tier bought **nothing**, and
+tracing the keyword explains why. CHEF_MASTERY doubles healing on exactly one path — a HEAL-element
+*attack* (`DamagePipeline.heal_amount`, and the reversed heal-vs-undead). It is **deliberately
+excluded** everywhere else, each with a standing comment:
+
+- `EffectHeal` (the generic effect path): *"does not apply CHEF_MASTERY — it is intentionally
+  distinct from the attack path's"*
+- `TCGUpkeepResolver` (per-turn healing keywords): *"CHEF_MASTERY is deliberately NOT applied here
+  — the keyword has never doubled"*
+- `SpecialResolver` heals are not routed through `heal_amount` at all
+
+Forager's Table heals almost entirely from **specials** — Soothing Broth ×3, Royal Feast, Feast of
+Champions — none of which CHEF_MASTERY touches. And the Bakers' own heal element sits on their
+*defense* abilities (Comfort Food, Sugar Glaze), so the doubler only pays out when a Baker is in
+DEFENSE stance swinging a heal.
+
+**§12.5.6's diagnosis was wrong.** The Bakers losing CHEF_MASTERY in round 6 was never what sank
+Forager's Table, because CHEF_MASTERY does almost nothing in that deck. The slot move is still
+correct on its own terms — `VITAL_GLUTEN` is an attack effect and now lives on the attack ability,
+and the deck is strictly no worse — but it is not the lever.
+
+### 19.4 Forager's Table has Alchemical Chaos's disease
+
+Its non-creature budget:
+
+| | Cards |
+|---|---|
+| Heal / sustain specials | Soothing Broth ×3, Royal Feast, Feast of Champions |
+| Control specials | Food Coma ×2 |
+| **Damage specials** | **Kitchen Fire ×1** |
+| Damage gear | Garden Shovel ×3 (+1 atk) |
+| Other gear | Chef Hat ×2, Seth's Amulet, Vitality Amulet |
+
+**One damage special in forty cards.** This is precisely the pathology §12.5.5 identified in
+Alchemical Chaos — defence and sustain with nothing to convert it — and the composition fix there
+moved that deck from 43.5% to a stable 50.9%. The same lever is available here and has never been
+tried. It is now the highest-confidence remaining change in the audit.
+
+### 19.5 Scrumptious Sizzle vs Bardic Flames — assessed, not changed
+
+The 78-22 is intended: Sizzle is designed to hard-counter fire. Two findings:
+
+**HIGH_HEAT is not a Sizzle-only lever.** It is carried Gourmet-wide — Scrumptious Sizzle 10 bodies,
+Iron Chef 8, Forager's Table 5 — so weakening it would hit the tier's *floor* deck hardest. The burn
+deletion is also deliberate and load-bearing (`int(1 × 0.5) = 0`, with a standing code comment
+warning against "fixing" it to `ceil()`). Ruled out.
+
+**A Bardic-Flames-exclusive lever does exist.** Nine of its fire sources appear in no other deck:
+
+| Card | Copies | In Showstoppers / Magical Music? |
+|---|---:|---|
+| Flame Baton (gear) | 3 | no |
+| Fire Dance (special) | 3 | no |
+| Flaming Knives (gear) | 2 | no |
+| Firedancer Angie (Icon) | 1 | no |
+
+Re-elementing Flame Baton ×3 — a gear card whose whole function is granting the element — would give
+Bardic Flames a damage axis HIGH_HEAT cannot blank, closing the matchup without touching Sizzle,
+Iron Chef, Forager's Table, or the other two Bards decks. The cost is some of the deck's fire
+identity. Note the pair is a *matchup* problem only: Bardic Flames is at 49.6%, comfortably in band.
+
+### 19.6 Round 13 levers, ranked by confidence
+
+1. **Forager's Table composition** (§19.4) — one damage special in forty cards. Highest confidence.
+2. **The three above-band decks.** Elemental Storm 59.0 (eleventh round at #1, though its lead over
+   Sizzle is now 0.9), Scrumptious Sizzle 58.1, Fury of the Empress 55.9. All three need ~2–5 down.
+3. **Another Armored Wolf increment** (§19.2) — affordable, gets Trashfighters Fury to ~45.7.
+4. **Arcane Academy 44.2 and Dark Shadows 44.1** — each needs ~+2. Dark Shadows' poison-into-Undead
+   problem (§12.5.9) is still untouched and still independent of everything else.
+5. Still unrun: the §12.6 control sweep.
+6. **Closed by decision:** COMPANION, COMMAND, FORMATION, Armored Wolf's *speed*, Blades for Hire.
+
+---
+
+## 20. Round 13 — two fixes landed, one deck fell out
+
+Seed 20250, 129,600 matches, timeout **0.0000**, player-seat **0.5011 [0.498, 0.504]**.
+
+Changes: Armored Wolf HP 4→5 (hand-tuned, on top of round 12's Blood Bite +2→+4); Bardic Flames
+Flame Baton ×3 → ×2 + Enchanted Poi ×1; Forager's Table specials rebuilt (damage specials **1 → 4**
+— Kitchen Fire + Spice Bomb ×3, dropping Food Coma ×2 and one Soothing Broth).
+
+### 20.1 Standing
+
+**Deck spread 17.7 → 14.8, the tightest ever recorded.** Guild band widened slightly, 5.1 → 5.9.
+Still **11 of 18 in band**, but the membership changed: Forager's Table and Trashfighters Fury came
+in, Wild Growth and Legion Bulwark went out.
+
+| | Decks |
+|---|---|
+| **Above 54** | Elemental Storm 58.5, Scrumptious Sizzle 58.1, Fury of the Empress 56.0, Legion Bulwark 54.2 |
+| **In band (11)** | Death & Taxes 53.7 · Iron Chef 51.6 · Bardic Flames 51.0 · Alchemical Chaos 51.0 · Feral Pack 50.0 · Black Sails 48.2 · **Forager's Table 48.0** · Blades for Hire 46.9 · **Trashfighters Fury 46.8** · Showstoppers 46.6 · Magical Music 46.6 |
+| **Below 46** | Wild Growth 45.2, Arcane Academy 43.9, Dark Shadows 43.7 |
+
+### 20.2 Forager's Table: the composition lever, confirmed twice
+
+**41.3% → 48.0% (+6.7)**, the round's biggest move, from changing four special slots and nothing
+else. Its mean matchup shift is **+6.3**, i.e. it improved against essentially the whole field —
+including +12.0 vs Elemental Storm and +9.8 vs Dark Shadows.
+
+This is the second deck the same lever has rescued, after Alchemical Chaos. **"One damage special in
+forty cards" is now a confirmed, repeatable diagnosis**, and it beats every stat-tuning pass tried
+on either deck across twelve rounds. §19.3's null result on `VITAL_GLUTEN`/CHEF_MASTERY is the
+control that proves it: a keyword restoration moved the same deck +0.1, a composition change moved
+it +6.7.
+
+Note the new damage is all FIRE (Spice Bomb, Kitchen Fire are the only Gourmet damage specials), so
+it is blunted by HIGH_HEAT inside its own guild — Forager's gained only +3.9 vs Iron Chef and +1.3
+vs Scrumptious Sizzle against +6.3 on average. It still cleared band comfortably.
+
+### 20.3 Bardic Flames: the Sizzle gap closed by 2 points
+
+Flame Baton ×3 → ×2 + Enchanted Poi. Bardic Flames **49.6 → 51.0 (+1.4)**, and the matchup went
+**78-22 → 76-24**. Directionally right and cheap, but small: two more of its nine exclusive fire
+sources (Fire Dance ×3, Flaming Knives ×2) would be needed to move it meaningfully. Scrumptious
+Sizzle did not move at all (58.1 → 58.1), confirming the lever is Bardic-Flames-only as designed.
+
+### 20.4 Wild Growth fell 7.4 points off the same buff that helped its guild-mates
+
+All three Trashfighters decks run Armored Wolf ×3 and all three received the identical buff. Yet:
+
+| Deck | Δ |
+|---|---:|
+| Trashfighters Fury | **+2.7** |
+| Feral Pack | −2.0 |
+| Wild Growth | **−7.4** |
+
+Wild Growth's mean matchup shift is **−7.0** — it got worse against nearly everything — while its
+**mirror moved only −0.2**. The card did not get worse; the deck did. The losses concentrate on
+shield and armour decks:
+
+| Wild Growth vs | R12 | R13 | Δ |
+|---|---:|---:|---:|
+| Legion Bulwark | 45.2 | 32.4 | **−12.9** |
+| Forager's Table | 64.0 | 52.8 | −11.3 |
+| Blades for Hire | 47.0 | 36.9 | **−10.1** |
+| Fury of the Empress | 38.9 | 30.1 | −8.7 |
+
+(The Forager's Table cell is explained by 20.2 — that deck got stronger. The three Imperial cells
+are not.)
+
+**Hypothesis, not a measurement:** Wild Growth has the lowest printed damage in the tier (65) and
+wins by outlasting on 7 HP-scalers and 14 sustain keywords. Armored Wolf at 3 + 4 = **7 ATTACK-stance
+damage** is now by a wide margin its biggest hitter, which plausibly pulls `AIController._choose_stance`
+into ATTACK where it previously held DEFENSE — surrendering Jagged Armor's ELEMENTAL_WARD poison
+ward. Swinging into FORMATION shield walls instead of warding them is a bad trade for a deck whose
+win condition is attrition. The flat mirror and the Imperial-clustered losses both fit; confirming
+it needs stance telemetry the simulator does not currently emit.
+
+**Do not fix this by reverting Armored Wolf** — that would undo Trashfighters Fury's +2.7 and put it
+back below band. Wild Growth has five cards no other Trashfighters deck runs, which is where a
+targeted fix belongs:
+
+| Card | Copies |
+|---|---:|
+| Enchanted Earth Corset | 3 |
+| Overgrowth (special) | 3 |
+| Oak Witch Hannah | 1 |
+| Sliding Christian | 1 |
+| Slippin Cyd | 1 |
+
+### 20.5 Round 14 — what stands between here and release
+
+Not ready. Seven decks out of band, three of them newly or persistently so.
+
+1. **Wild Growth 45.2** — regression caused this round. Fix via its five exclusive cards (§20.4),
+   not by touching Armored Wolf.
+2. **The four above-band decks.** Elemental Storm 58.5 and Scrumptious Sizzle 58.1 both need ~−5
+   and have never been directly nerfed; Fury of the Empress 56.0 needs ~−2; Legion Bulwark 54.2 is
+   0.2 out and can be left alone.
+3. **Arcane Academy 43.9 and Dark Shadows 43.7** — each needs ~+2.5. Arcane Academy is the third
+   deck with the §20.2 profile and should get the same composition treatment; Dark Shadows'
+   poison-into-Undead problem (§12.5.9) remains untouched after eight rounds of being flagged.
+4. Still unrun: the §12.6 control sweep.

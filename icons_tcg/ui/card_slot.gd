@@ -58,21 +58,6 @@ const MIN_CONTENT_SCALE: float = 0.45
 # doesn't rebuild every slot's stance cells on every frame.
 const CONTENT_SCALE_EPSILON: float = 0.02
 
-## One-letter stat tag stamped on every modifier pill. WHY: the pill's tint used to be the ONLY
-## thing saying which stat it modifies, and SHD blue vs SPD purple are perceptually the same colour
-## under deuteranopia — a player who cannot separate them cannot read "+2 Shield" from "+2 Speed".
-## The letter makes colour redundant reinforcement instead of the sole channel. "P" stands in for
-## SPD because "S" is already SHD's. Keyed to Constants.STAT_COLORS.
-##
-## Duplicated in HandCard, which renders the same pill for a card in hand — keep the two in step
-## until the shared card-face renderer lands.
-const STAT_PILL_GLYPHS: Dictionary = {
-	"hp": "H",
-	"dmg": "D",
-	"shd": "S",
-	"spd": "P",
-}
-
 # ---------------------------------------------------------------------------
 # UI references — card frame (aspect-ratio card rectangle inside square slot)
 # ---------------------------------------------------------------------------
@@ -907,8 +892,14 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_at
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(icon)
 
-## Adds one "<glyph><signed value>" pill (e.g. "D+2") tinted to `stat_key`'s colour. The glyph is
-## what makes the pill readable without colour vision — see STAT_PILL_GLYPHS.
+## Adds one signed-value pill (e.g. "+2") tinted to `stat_key`'s colour.
+##
+## The pill carries the VALUE; which stat it belongs to is carried by its colour and by its fixed
+## position in the run (DMG, SHD, SPD, HP). It briefly also carried a one-letter stat tag, so colour
+## was not the sole channel for readers who cannot separate SHD blue from SPD purple — but on a tile
+## this small the letter crowded the number it exists to qualify. That information lives on the card
+## DETAIL panel instead, which spells each modifier out in full ("+2 DMG", "+1 SHD") beside the same
+## colour, and which is what the hover and shop previews show.
 func _add_modifier_pill(container: HBoxContainer, value: int, stat_key: String) -> void:
 	var pill := PanelContainer.new()
 	var pill_style := StyleBoxFlat.new()
@@ -918,22 +909,17 @@ func _add_modifier_pill(container: HBoxContainer, value: int, stat_key: String) 
 	pill_style.border_color = Color.BLACK
 	pill_style.content_margin_top = _scaled(1)
 	pill_style.content_margin_bottom = _scaled(1)
-	# 3 px rather than the original 4: the glyph costs the pill a character of width, and trimming
-	# the side padding pays most of it back so a four-pill stance cell still fits its cell.
-	pill_style.content_margin_left = _scaled(3)
-	pill_style.content_margin_right = _scaled(3)
+	pill_style.content_margin_left = _scaled(4)
+	pill_style.content_margin_right = _scaled(4)
 	pill.add_theme_stylebox_override("panel", pill_style)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(pill)
 
 	var num_label := Label.new()
-	num_label.text = "%s%s%d" % [STAT_PILL_GLYPHS.get(stat_key, "?"), "+" if value > 0 else "", value]
+	num_label.text = "%s%d" % ["+" if value > 0 else "", value]
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# 20, down from 24: the glyph adds a character, and the pill is secondary information sitting
-	# next to a 26 px stat number — shrinking it is what keeps a four-pill stance cell inside the
-	# card frame instead of relying on _card_frame.clip_contents to trim the last pill away.
-	num_label.add_theme_font_size_override("font_size", _scaled(20))
+	num_label.add_theme_font_size_override("font_size", _scaled(24))
 	num_label.add_theme_color_override("font_color", Color.WHITE)
 	num_label.add_theme_constant_override("outline_size", _scaled(3))
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)

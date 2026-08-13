@@ -61,17 +61,13 @@ const MIN_CONTENT_SCALE: float = 0.45
 # doesn't re-render every tile's stance cells on every frame.
 const CONTENT_SCALE_EPSILON: float = 0.02
 
-## One-letter stat tag stamped on every modifier pill. WHY: the pill's tint used to be the ONLY
-## thing saying which stat it modifies, and SHD blue vs SPD purple are perceptually the same colour
-## under deuteranopia — a player who cannot separate them cannot read "+2 Shield" from "+2 Speed".
-## The letter makes colour redundant reinforcement instead of the sole channel. "P" stands in for
-## SPD because "S" is already SHD's. Keyed to Constants.STAT_COLORS.
-const STAT_PILL_GLYPHS: Dictionary = {
-	"hp": "H",
-	"dmg": "D",
-	"shd": "S",
-	"spd": "P",
-}
+## Index of each stat in _stat_num / _stat_dot, in the order they read across the tile's stats bar.
+const STAT_HP: int = 0
+const STAT_DMG: int = 1
+const STAT_SHD: int = 2
+const STAT_SPD: int = 3
+## The Constants.STAT_COLORS keys for those four, in the same order.
+const STAT_ORDER: Array[String] = ["hp", "dmg", "shd", "spd"]
 
 var _selected: bool = false
 var _guild_color: Color = Color.GRAY
@@ -90,10 +86,20 @@ var _art_panel: PanelContainer = null
 var _art_rect: TextureRect = null
 var _guild_fallback: ColorRect = null
 var _fallback_name_label: Label = null
-var _hp_label: Label = null
-var _d_label: Label = null
-var _s_label: Label = null
-var _t_label: Label = null
+## The four stat cells (HP / DMG / SHD / SPD). Each holds TWO pre-styled Labels stacked on top of
+## each other — the number, and the empty-stat dot — of which exactly one is visible.
+##
+## Two labels rather than one restyled label, because restyling is what costs. Changing a Label's
+## font size, outline or colour writes a theme override, and a theme override re-shapes the label's
+## text synchronously: measured at ~1.6 ms per write while scrolling the catalogue grid. A card
+## whose SHD is 0 followed by one whose SHD is 3 flipped four overrides on that stat alone, and
+## across the four stats that was 95% of the cost of binding a tile. Both labels are styled once
+## here and restyled only when the content scale moves, so showing a number where a dot was is now
+## a text assignment and a visibility flip — no theme writes at all.
+##
+## Indexed by STAT_HP / STAT_DMG / STAT_SHD / STAT_SPD.
+var _stat_num: Array[Label] = []
+var _stat_dot: Array[Label] = []
 var _type_row_panel: PanelContainer = null
 var _type_label: Label = null
 var _spawn_cost_label: Label = null
@@ -114,9 +120,9 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
-	# The tile's own width is the content scale's authority — and it is a HONEST width only because
-	# _content_host severs the minimum-size chain (see _build_ui), so `size.x` follows the width the
-	# host asked for instead of being clamped back up to the content's own minimum.
+	# The width the HOST asked for is the content scale's authority — and it is a HONEST width only
+	# because _content_host severs the minimum-size chain (see _build_ui), so the tile's own size
+	# follows what the host asked for instead of being clamped back up to the content's own minimum.
 	resized.connect(_sync_content_scale)
 	ResponsiveUI.make_children_mouse_passthrough(self)
 	_update_font_sizes()
@@ -126,18 +132,34 @@ func _ready() -> void:
 func _scaled(px: int) -> int:
 	return maxi(1, int(round(float(px) * _content_scale)))
 
-## Recomputes the content scale from the tile's live width and re-applies it when it moved
+## Recomputes the content scale from the tile's width and re-renders the face when it moved
 ## meaningfully. Width only: a tile is always laid out at the standard 240:340 card proportions
 ## (card_browser_controller._recompute_card_size) or the hand's 5:7, so height tracks width and a
 ## second term would only ever re-derive the same number.
 func _sync_content_scale() -> void:
-	if size.x <= 0.0:
-		return
-	var target: float = clampf(size.x / REF_TILE_WIDTH, MIN_CONTENT_SCALE, 1.0)
+	if _resolve_content_scale():
+		_apply_content_scale()
+
+## Updates _content_scale from the tile's current width and reports whether it actually moved,
+## WITHOUT re-rendering. Split out of _sync_content_scale so setup() can settle the scale before it
+## draws the face: setup renders everything immediately afterwards, and letting the sync render
+## first made every catalogue tile build its stance cells twice — node teardown and all — which was
+## the single largest cost of filling the SHOP / DECK grid.
+func _resolve_content_scale() -> bool:
+	# The width to scale against is the LARGER of the live width and the requested minimum — never
+	# `size.x` alone. A tile that has not been laid out since its host set custom_minimum_size still
+	# reports the placeholder size _build_ui gave it (100 px), and a container never lays a child out
+	# narrower than its minimum, so the minimum is the better estimate whenever it is the bigger of
+	# the two. Reading the stale `size.x` here is what made every catalogue tile render its face
+	# twice: once at 100/REF_TILE_WIDTH, then again when the real width arrived.
+	var width: float = maxf(size.x, custom_minimum_size.x)
+	if width <= 0.0:
+		return false
+	var target: float = clampf(width / REF_TILE_WIDTH, MIN_CONTENT_SCALE, 1.0)
 	if absf(target - _content_scale) < CONTENT_SCALE_EPSILON:
-		return
+		return false
 	_content_scale = target
-	_apply_content_scale()
+	return true
 
 ## Re-applies every scale-dependent size. The stats bar, the type row and the stance cells write
 ## their own font sizes and margins as they render, so all three are re-rendered rather than patched.
@@ -150,44 +172,48 @@ func _apply_content_scale() -> void:
 	_update_bottom_row(_card)
 
 func _update_font_sizes() -> void:
-	if _hp_label == null:
+	if _stat_num.is_empty():
 		return
-	for lbl: Label in [_hp_label, _d_label, _s_label, _t_label]:
-		lbl.add_theme_font_size_override("font_size", _scaled(26))
-		lbl.add_theme_constant_override("outline_size", _scaled(5))
-		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
+	# The two label sets carry the sizes the old single label used to switch between on every render.
+	for lbl: Label in _stat_num:
+		_set_font_size(lbl, _scaled(26))
+		_set_constant(lbl, &"outline_size", _scaled(5))
+		_set_color(lbl, &"font_outline_color", Color(0, 0, 0, 0.9))
+	for lbl: Label in _stat_dot:
+		_set_font_size(lbl, _scaled(13))
+		_set_constant(lbl, &"outline_size", _scaled(3))
 	# Gaps count toward the content's width just like the glyphs do, so they scale with it.
 	if _stance_row != null:
-		_stance_row.add_theme_constant_override("separation", _scaled(2))
+		_set_constant(_stance_row, &"separation", _scaled(2))
 # modifier pills use per-pill Label font overrides set in _add_modifier_pill
 	if _gear_type_label != null:
-		_gear_type_label.add_theme_font_size_override("font_size", _scaled(24))
-		_gear_type_label.add_theme_constant_override("outline_size", _scaled(4))
-		_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
-		_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		_set_font_size(_gear_type_label, _scaled(24))
+		_set_constant(_gear_type_label, &"outline_size", _scaled(4))
+		_set_color(_gear_type_label, &"font_color", Color("#888888"))
+		_set_color(_gear_type_label, &"font_outline_color", Color(0, 0, 0, 0.9))
 	if _type_label != null:
-		_type_label.add_theme_font_size_override("font_size", _scaled(26))
-		_type_label.add_theme_constant_override("outline_size", _scaled(4))
-		_type_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		_set_font_size(_type_label, _scaled(26))
+		_set_constant(_type_label, &"outline_size", _scaled(4))
+		_set_color(_type_label, &"font_outline_color", Color.BLACK)
 	if _spawn_cost_label != null:
-		_spawn_cost_label.add_theme_font_size_override("font_size", _scaled(22))
-		_spawn_cost_label.add_theme_constant_override("outline_size", _scaled(3))
-		_spawn_cost_label.add_theme_color_override("font_color", Color.WHITE)
-		_spawn_cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		_set_font_size(_spawn_cost_label, _scaled(22))
+		_set_constant(_spawn_cost_label, &"outline_size", _scaled(3))
+		_set_color(_spawn_cost_label, &"font_color", Color.WHITE)
+		_set_color(_spawn_cost_label, &"font_outline_color", Color.BLACK)
 	if _name_label != null:
-		_name_label.add_theme_font_size_override("font_size", _scaled(22))
-		_name_label.add_theme_constant_override("outline_size", _scaled(4))
+		_set_font_size(_name_label, _scaled(22))
+		_set_constant(_name_label, &"outline_size", _scaled(4))
 	if _name_panel_style != null:
 		_name_panel_style.content_margin_left = _scaled(3)
 		_name_panel_style.content_margin_right = _scaled(3)
 		_name_panel_style.content_margin_top = _scaled(1)
 		_name_panel_style.content_margin_bottom = _scaled(1)
 	if _fallback_name_label != null:
-		_fallback_name_label.add_theme_font_size_override("font_size", _scaled(11))
-		_fallback_name_label.add_theme_constant_override("outline_size", _scaled(3))
+		_set_font_size(_fallback_name_label, _scaled(11))
+		_set_constant(_fallback_name_label, &"outline_size", _scaled(3))
 	if _locked_label != null:
-		_locked_label.add_theme_font_size_override("font_size", _scaled(18))
-		_locked_label.add_theme_constant_override("outline_size", _scaled(4))
+		_set_font_size(_locked_label, _scaled(18))
+		_set_constant(_locked_label, &"outline_size", _scaled(4))
 
 func _build_ui() -> void:
 	custom_minimum_size = Vector2(100, 130)
@@ -248,14 +274,8 @@ func _build_ui() -> void:
 	stats_row.add_theme_constant_override("separation", 0)
 	_stats_panel.add_child(stats_row)
 
-	_hp_label = _make_stat_label()
-	_d_label = _make_stat_label()
-	_s_label = _make_stat_label()
-	_t_label = _make_stat_label()
-	stats_row.add_child(_hp_label)
-	stats_row.add_child(_d_label)
-	stats_row.add_child(_s_label)
-	stats_row.add_child(_t_label)
+	for i: int in range(STAT_ORDER.size()):
+		stats_row.add_child(_make_stat_cell(Constants.STAT_COLORS.get(STAT_ORDER[i], Color.WHITE)))
 
 	# Art panel (middle, fills remaining space)
 	_art_panel = PanelContainer.new()
@@ -380,29 +400,84 @@ func _build_ui() -> void:
 	type_row_content.add_child(_spawn_cost_label)
 
 
-func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
+# ---------------------------------------------------------------------------
+# Idempotent theme-override setters
+#
+# Writing a theme override on a Label is NOT free when the value is unchanged: it invalidates the
+# label's layout, which re-shapes the text through the TextServer synchronously. On the virtualised
+# catalogue grid every tile bind re-applied the four stat labels' font size, colour and outline —
+# sixteen re-shapes for a card whose numbers were usually the same size as the last card's. Measured
+# over a scroll of the whole catalogue that was 97% of the entire cost of binding a tile.
+#
+# So every per-bind override goes through these: check first, write only on a real change.
+# ---------------------------------------------------------------------------
+
+static func _set_font_size(label: Label, px: int) -> void:
+	if label.has_theme_font_size_override("font_size") and label.get_theme_font_size("font_size") == px:
+		return
+	label.add_theme_font_size_override("font_size", px)
+
+static func _set_constant(node: Control, key: StringName, value: int) -> void:
+	if node.has_theme_constant_override(key) and node.get_theme_constant(key) == value:
+		return
+	node.add_theme_constant_override(key, value)
+
+static func _set_color(node: Control, key: StringName, value: Color) -> void:
+	if node.has_theme_color_override(key) and node.get_theme_color(key) == value:
+		return
+	node.add_theme_color_override(key, value)
+
+
+## Shows `value` in stat cell `index`, or the empty-stat dot when it is the field's default.
+##
+## Writes no theme overrides and toggles no visibility — both looks are pre-styled and both labels
+## stay visible, so this is two text assignments, one of which is usually a no-op (Label early-outs
+## on equal text). See _stat_num for why that matters and _make_stat_cell for why nothing hides.
+func _set_stat(index: int, value: int, default_value: int) -> void:
+	if index < 0 or index >= _stat_num.size():
+		return
 	if value == default_value:
-		label.text = "●"
-		label.add_theme_font_size_override("font_size", _scaled(13))
-		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", _scaled(3))
-		label.add_theme_color_override("font_outline_color", Color.WHITE)
+		_stat_num[index].text = ""
+		_stat_dot[index].text = "●"
 	else:
-		label.text = str(value)
-		label.add_theme_font_size_override("font_size", _scaled(26))
-		label.add_theme_color_override("font_color", stat_color)
-		label.add_theme_constant_override("outline_size", _scaled(5))
-		label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_stat_dot[index].text = ""
+		_stat_num[index].text = str(value)
+
+## One stat cell: a MarginContainer holding the number label and the empty-stat dot label stacked on
+## top of each other, registered into _stat_num / _stat_dot. See those for why there are two.
+##
+## A CONTAINER, not a bare Control, and both labels stay VISIBLE with the unused one emptied rather
+## than hidden. Both details exist to keep the stats bar's height honest: the bar is sized by its
+## content's minimum height, so a cell that reports none (a bare Control) let the bar shrink until
+## the numbers overflowed it into the card art, and a cell whose min came and went with a hidden
+## child would make the bar's height jitter from card to card. A container over two always-visible
+## labels reports the taller label's height, always — which is exactly what the single label it
+## replaced used to report.
+func _make_stat_cell(stat_color: Color) -> Control:
+	var cell: MarginContainer = MarginContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var num: Label = _make_stat_label()
+	num.add_theme_color_override("font_color", stat_color)
+	cell.add_child(num)
+	_stat_num.append(num)
+
+	var dot: Label = _make_stat_label()
+	dot.add_theme_color_override("font_color", stat_color)
+	dot.add_theme_color_override("font_outline_color", Color.WHITE)
+	cell.add_child(dot)
+	_stat_dot.append(dot)
+	return cell
 
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	lbl.autowrap_mode = TextServer.AUTOWRAP_OFF
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return lbl
 
 func setup(card: TCGCardInstance, index: int) -> void:
@@ -411,9 +486,12 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	if card == null:
 		return
 
-	# Re-sync before rendering anything: `resized` may not have fired yet for the tile size the host
-	# just set. Cheap and idempotent — it early-outs unless the scale actually moved.
-	_sync_content_scale()
+	# Settle the content scale before anything renders — `resized` may not have fired yet for the
+	# tile size the host just set. Deliberately NOT _sync_content_scale(): that re-renders the face,
+	# and this function renders it in full below anyway, so every tile would build its stance cells
+	# twice. _update_font_sizes carries the scale to the labels that only it writes.
+	if _resolve_content_scale():
+		_update_font_sizes()
 
 	var guild_fill: Color = Constants.GUILD_FILL_COLORS.get(card.definition.faction, Color.GRAY)
 	var guild_accent: Color = Constants.GUILD_ALT_COLORS.get(card.definition.faction, guild_fill)
@@ -430,9 +508,13 @@ func setup(card: TCGCardInstance, index: int) -> void:
 
 	_update_stat_labels(card)
 
-	# Accent-colored border, fill-tinted card background
+	# Accent-colored border, fill-tinted card background. This repaints over any selection glow, so
+	# the flag has to follow — set_selected early-outs on an unchanged flag, and a re-bound tile that
+	# still claimed to be selected could never be re-highlighted.
 	_base_style.border_color = guild_accent
 	_base_style.bg_color = Color("#2A2A3E").lerp(guild_fill, 0.1)
+	_base_style.set_border_width_all(2)
+	_selected = false
 
 	# Art panel: minimal tint overlay + guild accent border (cached per faction)
 	var faction_key: int = card.definition.faction
@@ -456,6 +538,9 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	# delivery when this pooled card is re-bound to a different card mid-load.
 	var art_card_id: StringName = card.definition.id
 	_art_rect.visible = false
+	# Drop the previous card's art rather than merely hiding it. A recycled tile that kept the
+	# reference would hold that texture resident for as long as the grid is open — see release_art.
+	_art_rect.texture = null
 	_guild_fallback.visible = true
 	_fallback_name_label.text = card.definition.card_name
 	CardDatabase.get_active_card_texture_async(art_card_id, func(texture: Texture2D) -> void:
@@ -486,17 +571,15 @@ func setup(card: TCGCardInstance, index: int) -> void:
 func _update_stat_labels(card: TCGCardInstance) -> void:
 	var d: CardDefinition = card.definition
 	if show_base_stats:
-		_set_stat_label(_hp_label, d.hp, 0, Constants.STAT_COLORS.hp)
-		_set_stat_label(_d_label, d.attack, 0, Constants.STAT_COLORS.dmg)
-		_set_stat_label(_s_label, d.defense, 0, Constants.STAT_COLORS.shd)
-		_set_stat_label(_t_label, StatDisplay.speed_display_value(d.card_class, d.speed),
-			0, Constants.STAT_COLORS.spd)
+		_set_stat(STAT_HP, d.hp, 0)
+		_set_stat(STAT_DMG, d.attack, 0)
+		_set_stat(STAT_SHD, d.defense, 0)
+		_set_stat(STAT_SPD, StatDisplay.speed_display_value(d.card_class, d.speed), 0)
 	else:
-		_set_stat_label(_hp_label, card.current_hp, 0, Constants.STAT_COLORS.hp)
-		_set_stat_label(_d_label, card.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
-		_set_stat_label(_s_label, card.current_shield, 0, Constants.STAT_COLORS.shd)
-		_set_stat_label(_t_label, StatDisplay.speed_display_value(
-			d.card_class, card.get_effective_speed()), 0, Constants.STAT_COLORS.spd)
+		_set_stat(STAT_HP, card.current_hp, 0)
+		_set_stat(STAT_DMG, card.get_effective_attack(), 0)
+		_set_stat(STAT_SHD, card.current_shield, 0)
+		_set_stat(STAT_SPD, StatDisplay.speed_display_value(d.card_class, card.get_effective_speed()), 0)
 
 func _update_type_row(card: TCGCardInstance) -> void:
 	var type_str: String = Constants.CardClass.keys()[card.definition.card_class]
@@ -520,8 +603,8 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	_type_row_panel.add_theme_stylebox_override("panel", rarity_style)
 
 	_type_label.text = type_str
-	_type_label.add_theme_color_override("font_color", rarity_color)
-	_type_label.add_theme_font_size_override("font_size", _scaled(26))
+	_set_color(_type_label, &"font_color", rarity_color)
+	_set_font_size(_type_label, _scaled(26))
 
 	var cost := card.get_spawn_cost()
 	if card.definition.card_class in [Constants.CardClass.ICON, Constants.CardClass.MINION]:
@@ -667,8 +750,14 @@ func _add_attack_type_icon(container: HBoxContainer, ability: CardAbility, is_at
 	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bg.add_child(icon)
 
-## Adds one "<glyph><signed value>" pill (e.g. "D+2") tinted to `stat_key`'s colour. The glyph is
-## what makes the pill readable without colour vision — see STAT_PILL_GLYPHS.
+## Adds one signed-value pill (e.g. "+2") tinted to `stat_key`'s colour.
+##
+## The pill carries the VALUE; which stat it belongs to is carried by its colour and by its fixed
+## position in the run (DMG, SHD, SPD, HP). It briefly also carried a one-letter stat tag, so colour
+## was not the sole channel for readers who cannot separate SHD blue from SPD purple — but on a tile
+## this small the letter crowded the number it exists to qualify. That information lives on the card
+## DETAIL panel instead, which spells each modifier out in full ("+2 DMG", "+1 SHD") beside the same
+## colour, and which is what the hover and shop previews show.
 func _add_modifier_pill(container: HBoxContainer, value: int, stat_key: String) -> void:
 	var pill := PanelContainer.new()
 	var pill_style := StyleBoxFlat.new()
@@ -678,22 +767,17 @@ func _add_modifier_pill(container: HBoxContainer, value: int, stat_key: String) 
 	pill_style.border_color = Color.BLACK
 	pill_style.content_margin_top = _scaled(1)
 	pill_style.content_margin_bottom = _scaled(1)
-	# 3 px rather than the original 4: the glyph costs the pill a character of width, and trimming
-	# the side padding pays most of it back so a four-pill stance cell still fits its cell.
-	pill_style.content_margin_left = _scaled(3)
-	pill_style.content_margin_right = _scaled(3)
+	pill_style.content_margin_left = _scaled(4)
+	pill_style.content_margin_right = _scaled(4)
 	pill.add_theme_stylebox_override("panel", pill_style)
 	pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	container.add_child(pill)
 
 	var num_label := Label.new()
-	num_label.text = "%s%s%d" % [STAT_PILL_GLYPHS.get(stat_key, "?"), "+" if value > 0 else "", value]
+	num_label.text = "%s%d" % ["+" if value > 0 else "", value]
 	num_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	num_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# 20, down from 24: the glyph adds a character, and the pill is secondary information sitting
-	# next to a 26 px stat number — shrinking it is what keeps a four-pill stance cell inside the
-	# card at the narrow tile widths the scale above bottoms out at.
-	num_label.add_theme_font_size_override("font_size", _scaled(20))
+	num_label.add_theme_font_size_override("font_size", _scaled(24))
 	num_label.add_theme_color_override("font_color", Color.WHITE)
 	num_label.add_theme_constant_override("outline_size", _scaled(3))
 	num_label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -763,7 +847,34 @@ func _build_locked_banner() -> void:
 	# banner to the whole card rect and its anchors (the 42%–58% middle band) would be ignored.
 	_content_host.add_child(_locked_banner)
 
+## The CardDefinition this tile is currently showing, or null when it is parked. A recycled
+## catalogue tile shows a different card over its life, so its signal handlers must ask rather than
+## capture — see CardBrowserController._make_card_tile.
+func get_card_def() -> CardDefinition:
+	return _card.definition if _card != null else null
+
+## The live instance behind the tile, for the hover preview. Null while parked.
+func get_card_instance() -> TCGCardInstance:
+	return _card
+
+## Drops the tile's card art and unbinds it, for a virtualised grid parking the tile off screen.
+##
+## Releasing the TEXTURE is the point: a tile holds a hard reference to its art, and card art decodes
+## to ~1.1 MiB apiece, so tiles that kept the art of every card ever scrolled past were what made
+## CardDatabase's texture cache cap unenforceable on a grid bigger than the cap.
+func release_art() -> void:
+	_card = null
+	if _art_rect != null:
+		_art_rect.texture = null
+		_art_rect.visible = false
+	if _guild_fallback != null:
+		_guild_fallback.visible = true
+
 func set_selected(selected: bool) -> void:
+	# Writing the stylebox marks it changed and redraws the tile, so a no-op call is not free —
+	# and the grid re-asserts the selection on every refresh.
+	if _selected == selected:
+		return
 	_selected = selected
 	if selected:
 		_base_style.border_color = Color.GOLD

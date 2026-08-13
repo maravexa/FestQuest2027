@@ -66,6 +66,12 @@ func get_stun_pct() -> int:
 func get_resist_pct() -> int:
 	return keyword_value if keyword_value >= 0 else roundi(resist_percent * 100.0)
 
+## The keyword parameter as a percentage for a keyword with NO legacy float field of its own —
+## `fallback` is what an unset keyword_value means for that keyword. Used by POISON_BLADES, whose
+## carriers were all authored before the parameter existed and must keep reading as 100%.
+func get_keyword_pct(fallback: int) -> int:
+	return keyword_value if keyword_value >= 0 else fallback
+
 ## Number of element-stack tokens a CLEANSE ability strips, defaulting to 1.
 ##
 ## A COUNT, not a percentage — the other accessors here happen to describe percentages because

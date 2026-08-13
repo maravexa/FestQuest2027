@@ -13,7 +13,11 @@
 ##   every hop called take_damage() raw and ignored all of it
 ##   (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
-## - Does NOT apply: element stacks, LIFESTEAL, TRANSMUTATION_WARD, physical stun
+## - Does NOT apply: element stacks, LIFESTEAL, physical stun
+## - TRANSMUTATION_WARD is applied by every hop, because it is a DEFENDER-side conversion
+##   inside take_damage() rather than something the attacker re-applies: each hop is its own
+##   damage source, and a ward that only paid out on the first one would be lying about
+##   "every damage source".
 ## - If target dodges: chain ends entirely
 ## - Momentum only travels to ADJACENT squares: a blank square stops the chain.
 ## - Momentum NEVER passes from minion rank (front) to icon rank (back) while any
@@ -42,6 +46,7 @@ static func resolve_chain(
 	# element and melee-ness against the hop target's resistances.
 	var chain_element: Constants.ElementType = attacker.get_active_element()
 	var chain_is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
+	var chain_attack_type: int = attacker.get_active_attack_type()
 
 	# Use the pre-captured position if provided; fall back to a live lookup otherwise.
 	# The live lookup fails once the card has been moved to the graveyard, which causes
@@ -79,7 +84,7 @@ static func resolve_chain(
 			var parried: int = _check_parry(chain_target, remaining_damage)
 			remaining_damage -= parried
 
-			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee)
+			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee, chain_attack_type)
 			chain_results.append(hop["result"])
 			remaining_damage = int(hop["overkill"])
 
@@ -120,7 +125,7 @@ static func resolve_chain(
 			var parried: int = _check_parry(chain_target, remaining_damage)
 			remaining_damage -= parried
 
-			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee)
+			var hop: Dictionary = _apply_hop(chain_target, remaining_damage, chain_element, chain_is_melee, chain_attack_type)
 			chain_results.append(hop["result"])
 			remaining_damage = int(hop["overkill"])
 
@@ -148,6 +153,7 @@ static func preview_chain(
 	var target_is_player: bool = not attacker.controller_is_player
 	var chain_element: Constants.ElementType = attacker.get_active_element()
 	var chain_is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
+	var chain_attack_type: int = attacker.get_active_attack_type()
 
 	var killed_pos: Dictionary = pre_death_pos if not pre_death_pos.is_empty() else board_state.find_card_position(killed_target)
 	if killed_pos.is_empty():
@@ -171,7 +177,7 @@ static func preview_chain(
 				remaining -= 2
 			if remaining <= 0:
 				break
-			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee)
+			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee, chain_attack_type)
 			if landed <= 0:
 				results.append({"target": chain_target, "damage": 0})
 				break  # resisted / immune hop absorbs the blow — the chain stops here
@@ -202,7 +208,7 @@ static func preview_chain(
 				remaining -= 2
 			if remaining <= 0:
 				break
-			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee)
+			var landed: int = _preview_hop_damage(chain_target, remaining, chain_element, chain_is_melee, chain_attack_type)
 			if landed <= 0:
 				results.append({"target": chain_target, "damage": 0})
 				break  # resisted / immune hop absorbs the blow — the chain stops here
@@ -218,9 +224,10 @@ static func _preview_hop_damage(
 	chain_target: TCGCardInstance,
 	carried_damage: int,
 	element: Constants.ElementType,
-	is_melee: bool
+	is_melee: bool,
+	attack_type: int = -1
 ) -> int:
-	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee)
+	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee, attack_type)
 	if bool(resolved.get("immune", false)) or int(resolved.get("heal", 0)) > 0:
 		return 0
 	return int(resolved.get("damage", 0))
@@ -240,9 +247,10 @@ static func _apply_hop(
 	chain_target: TCGCardInstance,
 	carried_damage: int,
 	element: Constants.ElementType,
-	is_melee: bool
+	is_melee: bool,
+	attack_type: int = -1
 ) -> Dictionary:
-	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee)
+	var resolved: Dictionary = chain_target.resolve_incoming_damage(element, carried_damage, is_melee, attack_type)
 
 	# ROTBORN transmutes the chained poison into HP instead of taking it.
 	var transmuted: int = int(resolved.get("heal", 0))

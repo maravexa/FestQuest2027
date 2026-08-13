@@ -18,6 +18,16 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 	for ally: TCGCardInstance in allies:
 		if ally == creature:
 			continue
+		# A corpse broadcasts nothing. Dead creatures are cleared by
+		# TCGMatchManager._cleanup_dead_creatures(), but that runs at phase boundaries, so a
+		# creature killed mid-combat is still sitting in its board slot when the death handler
+		# marks auras dirty and refresh_all_auras() recomputes. Without this guard VALOR, INSPIRE
+		# and RALLY kept broadcasting from the corpse for the rest of the resolution — and because
+		# refresh_all_auras() commits a grown effective shield to current_shield, a dead INSPIRE
+		# carrier handed out real armour that outlived it. The self-referential and TENURE auras
+		# below were always guarded; these three were the only unguarded ones.
+		if not ally.is_alive():
+			continue
 
 		# VALOR — all friendly creatures get +1 damage
 		if ally.has_intrinsic_keyword(&"VALOR"):
@@ -39,7 +49,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 		# shield in DEFENSE). The stat portion doubles once the Professor has held the board
 		# TENURE_DOUBLE_TURNS+ turns (turns_on_board), then scales by research_mult (friendly Scholars).
 		# The keyword half is granted via get_aura_keywords.
-		if ally.is_alive() and ally.has_intrinsic_keyword(&"TENURE"):
+		if ally.has_intrinsic_keyword(&"TENURE"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
 				var scale: float = (2.0 if ally.turns_on_board >= TENURE_DOUBLE_TURNS else 1.0) * research_mult
@@ -47,14 +57,19 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				bonuses["shield"] += roundi(tab.shield_modifier * scale)
 				bonuses["speed"] += roundi(tab.speed_modifier * scale)
 
-	# COMPANION — the creature with COMPANION gets +2 damage when its partner is on the board.
+	# COMPANION — the creature with COMPANION gets +3 damage when its partner is on the board.
 	# Check if THIS creature has COMPANION, then look for its partner among allies.
+	#
+	# Raised from +2 in round 10: the bonus needs BOTH named bodies alive simultaneously, and in a
+	# 20-25 turn format that pairing lands rarely enough that +2 was not worth building toward.
+	# PACK_LEADER below still grants +2 per companion creature — it stacks across every companion
+	# on the board rather than requiring one specific partner, so it is not the same trade.
 	if creature.has_intrinsic_keyword(&"COMPANION"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
 			if _is_companion_target(creature, ally):
-				bonuses["damage"] += 2
+				bonuses["damage"] += 3
 				break  # only one partner needed
 
 	# PACK_LEADER (the beast-tamer archetype; no shipped card carries it yet) — self-buff:
@@ -73,13 +88,18 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
 		bonuses["shield"] += adjacent_count
 
-	# MAGIC_CIRCLE — self-buff: +2 damage per OTHER friendly ICON on the board (excludes self)
+	# MAGIC_CIRCLE — self-buff: +2 damage per OTHER friendly MAGE ICON, +1 per MAGE MINION.
+	# The circle is a circle of MAGES, not of allies: counting every ICON made it the strongest
+	# damage aura in the game on any board rather than a reward for building the Mages Guild deck
+	# it belongs to. Weighting Icons over Minions keeps the named mages the ones worth protecting
+	# while still letting the Novice mages — which is what a Mages Guild board is mostly made of —
+	# contribute to the circle they are standing in.
 	if creature.has_intrinsic_keyword(&"MAGIC_CIRCLE"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
-			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
-				bonuses["damage"] += 2
+			if ally.is_alive():
+				bonuses["damage"] += _magic_circle_value(ally)
 
 	# ENERGY_SIPHON — self-buff: +1 damage per friendly creature on the board (excluding self)
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
@@ -177,8 +197,8 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 	var research_mult: float = _research_multiplier(allies)
 
 	for ally: TCGCardInstance in allies:
-		if ally == creature:
-			continue
+		if ally == creature or not ally.is_alive():
+			continue  # mirrors the corpse guard in get_aura_bonuses()
 		var ally_name: String = ally.definition.card_name
 		if ally.has_intrinsic_keyword(&"VALOR"):
 			entries.append(_ally_entry("VALOR", "+1 DMG", ally_name))
@@ -186,7 +206,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
 		if ally.has_intrinsic_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
 			entries.append(_ally_entry("RALLY", "+1 DMG", ally_name))
-		if ally.is_alive() and ally.has_intrinsic_keyword(&"TENURE"):
+		if ally.has_intrinsic_keyword(&"TENURE"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
 				var doubled: bool = ally.turns_on_board >= TENURE_DOUBLE_TURNS
@@ -210,7 +230,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			if _is_companion_target(creature, ally):
 				# Sourced to the PARTNER rather than to the keyword: the bonus exists because that
 				# specific ally is on the board, so naming it is what tells the player why.
-				entries.append(_entry("COMPANION", "+2 DMG",
+				entries.append(_entry("COMPANION", "+3 DMG",
 					"(partner %s is present)" % ally.definition.card_name,
 					ally.definition.card_name, EffectSource.ALLY))
 				break
@@ -232,15 +252,20 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_self_entry("FORMATION", "+%d SHD" % adj, "from %d adjacent allies" % adj, &"FORMATION"))
 
 	if creature.has_intrinsic_keyword(&"MAGIC_CIRCLE"):
-		var icon_count: int = 0
+		var circle_damage: int = 0
+		var mage_count: int = 0
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
-			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.ICON:
-				icon_count += 1
-		if icon_count > 0:
-			entries.append(_self_entry("MAGIC_CIRCLE", "+%d DMG" % (icon_count * 2),
-				"from %d friendly ICONs" % icon_count, &"MAGIC_CIRCLE"))
+			if not ally.is_alive():
+				continue
+			var value: int = _magic_circle_value(ally)
+			if value > 0:
+				circle_damage += value
+				mage_count += 1
+		if circle_damage > 0:
+			entries.append(_self_entry("MAGIC_CIRCLE", "+%d DMG" % circle_damage,
+				"from %d friendly mages" % mage_count, &"MAGIC_CIRCLE"))
 
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
 		var ally_count: int = 0
@@ -335,3 +360,15 @@ static func _is_companion_target(companion_creature: TCGCardInstance, potential_
 static func _is_companion_creature(creature: TCGCardInstance) -> bool:
 	var passive_ability: CardAbility = creature.definition.passive_ability
 	return passive_ability != null and passive_ability.keyword == &"COMPANION"
+
+## What one ally contributes to a MAGIC_CIRCLE: 2 for a MAGE ICON, 1 for a MAGE MINION, 0 for
+## anything else.
+##
+## "Mage" is matched as a subclass SUFFIX (lower-cased, as everywhere else that tests a subclass),
+## so both "Mage" and "Arch Mage" count and any future "Battle Mage" joins the circle without a
+## code change. A card-id list would have to be maintained forever; the subclass is already the
+## archetype tag the rest of the engine keys off.
+static func _magic_circle_value(ally: TCGCardInstance) -> int:
+	if not ally.definition.subclass.to_lower().ends_with("mage"):
+		return 0
+	return 2 if ally.definition.card_class == Constants.CardClass.ICON else 1

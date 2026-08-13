@@ -23,7 +23,7 @@ stack_count = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "+2 DMG with Spellweaver Jess or Grilldaddy Seth"
+description = "+3 DMG with Spellweaver Jess or Grilldaddy Seth"
 keyword = &"COMPANION"
 
 [sub_resource type="Resource" id="CardAbility_1"]

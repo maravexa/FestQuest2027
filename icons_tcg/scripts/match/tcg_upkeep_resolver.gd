@@ -1,5 +1,5 @@
 ## TCGUpkeepResolver — start-of-turn per-creature upkeep healing for the TCG
-## match engine: TRANSMUTATION_WARD, MAX_HEAL, REGENERATE, FORAGE, SCAVENGER,
+## match engine: MAX_HEAL, REGENERATE, FORAGE, SCAVENGER,
 ## AURA_FARM, and the MENDING team-heal aura. Pure board mutation plus stats
 ## recording — it emits no signals, so the match manager calls it directly
 ## from the DRAW phase.
@@ -16,16 +16,11 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		if card.creature_state == Constants.CreatureState.PORTAL:
 			continue
 
-		# TRANSMUTATION_WARD: +1 HP per turn. If already at full HP → raise max HP by 1 (and fill
-		# the new point). A passive ability (always active, not stance-gated), so it stacks with the
-		# witch's own MAX_HEAL defense ability below rather than short-circuiting the loop.
-		if card.has_active_stance_keyword(&"TRANSMUTATION_WARD"):
-			if card.current_hp >= card.max_hp:
-				card.max_hp += 1
-				card.current_hp = card.max_hp
-			else:
-				card.current_hp += 1
-				stats.record_healing(card, 1)
+		# TRANSMUTATION_WARD is NOT here any more. It was a flat +1 HP per turn, which made the
+		# witches tick upward whether or not anything was happening to them; it is now a conversion
+		# applied to incoming damage (TCGCardInstance._apply_transmutation_ward) — 1 point of every
+		# damage source becomes 1 HP, growing max HP when the creature is already full. The ward
+		# only pays out when the witch is actually being hit, which is what "ward" should mean.
 
 		# MAX_HEAL: if at full HP → increase max_hp. If below → heal to max.
 		# Routed through TCGCardInstance.resolve_max_heal so it obeys the shared Living-type matrix

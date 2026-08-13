@@ -33,7 +33,7 @@ description = "All allies heal +1 HP at the start of each turn"
 keyword = &"MENDING"
 shield_modifier = 2
 attack_type = 2
-element = 4
+element = 6
 
 [resource]
 script = ExtResource("1_carddef")

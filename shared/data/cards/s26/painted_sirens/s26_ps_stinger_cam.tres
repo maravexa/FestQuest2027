@@ -22,8 +22,8 @@ element = 3
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Sting"
-description = "ELEMENTAL_PARRY: melee attackers take 1 POISON damage and 1 poison pip."
-keyword = &"ELEMENTAL_PARRY"
+description = "ELEMENTAL_WARD: melee attackers poisoned x1."
+keyword = &"ELEMENTAL_WARD"
 element = 3
 
 [resource]
@@ -40,7 +40,7 @@ hp = 5
 attack = 2
 defense = 2
 speed = 2
-keywords = Array[StringName]([&"ELEMENTAL_PARRY"])
+keywords = Array[StringName]([&"ELEMENTAL_WARD"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

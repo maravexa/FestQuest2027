@@ -1419,7 +1419,7 @@ static func resurrect_from_graveyard(
 
 	if candidates.is_empty():
 		results["special_effect"] = "no_target"
-		push_warning("SpecialResolver: resurrect — graveyard has no valid creatures")
+		DebugLog.match_event("[MATCH] resurrect — graveyard has no valid creatures")
 		return
 
 	var best: TCGCardInstance
@@ -1474,7 +1474,7 @@ static func resurrect_from_graveyard(
 	else:
 		graveyard.append(best)
 		results["special_effect"] = "no_space"
-		push_warning("SpecialResolver: resurrect — no empty board slot for '%s'" % best.definition.card_name)
+		DebugLog.match_event("[MATCH] resurrect — no empty board slot for '%s'" % best.definition.card_name)
 
 
 ## Steal gear from target in random order: 1st piece always, 2nd 50%, 3rd 10%.

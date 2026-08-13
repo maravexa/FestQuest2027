@@ -10,6 +10,7 @@ ability_name = "Cutlass"
 description = "Deals SHRED damage"
 damage_modifier = 2
 element = 9
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

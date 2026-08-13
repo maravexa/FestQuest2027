@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_xi6m3"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_07cht"]
 script = ExtResource("1_xi6m3")
@@ -15,12 +15,6 @@ script = ExtResource("2_ability")
 ability_name = "Snake Arms"
 speed_modifier = 1
 
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
-keyword = &"GRACEFUL_TRANSITIONS"
-
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
@@ -28,6 +22,13 @@ description = "target is taunted on successful attacks"
 keyword = &"TAUNT"
 shield_modifier = 2
 attack_type = 2
+element = 4
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Graceful Transitions"
+description = "Auto switch to DEF stance at end of turn"
+keyword = &"GRACEFUL_TRANSITIONS"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -39,11 +40,12 @@ subclass = "Acrobat"
 faction = 3
 hp = 6
 attack = 3
+defense = 2
 keywords = Array[StringName]([&"TAUNT", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_flowdancer_alexis"
 art_focus = SubResource("Resource_07cht")
-original_csv_id = "127"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "127"

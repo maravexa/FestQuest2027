@@ -11,18 +11,17 @@ focal_point = Vector2(0.49100584, 0.4612719)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Hex"
-damage_modifier = 2
+ability_name = "Hexbolt"
+damage_modifier = 3
 attack_type = 2
 element = 8
 elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Bind"
-description = "Attacks have 50% chance to stun target"
-keyword = &"STUN"
-stun_chance = 0.5
+ability_name = "Spellweave"
+description = "50% chance each turn to double her spell effects — double damage and double effects"
+keyword = &"SPELLWEAVE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -30,7 +29,7 @@ attack_type = 2
 ability_name = "Cleanse"
 description = "Remove 1 token from target"
 keyword = &"CLEANSE"
-shield_modifier = 2
+shield_modifier = 3
 element = 6
 keyword_value = 1
 
@@ -44,7 +43,7 @@ subclass = "Spellweaver"
 faction = 1
 hp = 6
 attack = 2
-keywords = Array[StringName]([&"CLEANSE", &"STUN"])
+keywords = Array[StringName]([&"CLEANSE", &"SPELLWEAVE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

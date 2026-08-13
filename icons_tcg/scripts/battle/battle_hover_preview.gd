@@ -228,7 +228,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 				var adj_pos: Vector2 = _bc._game_board.get_card_global_center(adj)
 				if adj_pos == Vector2.ZERO:
 					continue
-				var adj_resolved: Dictionary = adj.resolve_incoming_damage(element, splash_damage, splash_melee)
+				var adj_resolved: Dictionary = adj.resolve_incoming_damage(element, splash_damage, splash_melee, attacker.get_active_attack_type())
 				var adj_immune: bool = bool(adj_resolved.get("immune", false)) or int(adj_resolved.get("heal", 0)) > 0
 				var adj_damage: int = 0 if adj_immune else int(adj_resolved.get("damage", 0))
 				arrows.append({

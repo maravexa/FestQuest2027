@@ -27,6 +27,7 @@ description = "target is taunted on successful attacks"
 keyword = &"TAUNT"
 shield_modifier = 2
 attack_type = 2
+element = 4
 
 [resource]
 script = ExtResource("1_carddef")

@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_md2fh"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_11kb7"]
 script = ExtResource("1_md2fh")
@@ -12,8 +12,17 @@ zoom = 1.1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Magic Mist"
+ability_name = "Cursed Sub"
+description = "HEX damage + 1 hex pip."
 damage_modifier = 3
+attack_type = 2
+element = 8
+elemental_chance = 100
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Magic Mist"
+shield_modifier = 3
 attack_type = 2
 element = 4
 
@@ -22,24 +31,18 @@ script = ExtResource("2_ability")
 ability_name = "DJ Booth"
 description = "Melee DMG halved"
 keyword = &"RESIST_MELEE"
+keyword_value = 50
 resist_percent = 0.5
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Cursed Sub"
-shield_modifier = 3
-attack_type = 2
-element = 4
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"bc_dj_ghot"
-card_name = "DJ Ghøt"
+card_name = "DJ GHØT"
 rarity = 3
 card_class = 0
 subclass = "DJ"
 faction = 3
-hp = 8
+hp = 7
 attack = 2
 defense = 2
 keywords = Array[StringName]([&"RESIST_MELEE"])
@@ -49,6 +52,6 @@ passive_ability = SubResource("CardAbility_3")
 unlock_source = &"bc_dj_ghot"
 creature_tag = &"bc_dj_ghot"
 art_focus = SubResource("Resource_11kb7")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "Rumor has it no one's ever seen his face"
 original_csv_id = "123"
-model_scene = ExtResource("3_superhero_model")

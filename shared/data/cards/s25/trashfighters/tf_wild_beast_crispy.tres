@@ -18,19 +18,19 @@ damage_modifier = 2
 element = 7
 elemental_chance = 50
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Jagged Armor"
+description = "Melee attackers poisoned x1"
+keyword = &"ELEMENTAL_WARD"
+shield_modifier = 2
+element = 3
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bloodlust"
 description = "+1 DMG per kill"
 keyword = &"BLOODLUST"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Jagged Armor"
-description = "Melee attackers poisoned x1"
-keyword = &"ELEMENTAL_PARRY"
-shield_modifier = 2
-element = 3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,10 +40,10 @@ rarity = 2
 card_class = 0
 subclass = "Beast"
 faction = 2
-hp = 7
+hp = 6
 attack = 3
 defense = 4
-keywords = Array[StringName]([&"ELEMENTAL_PARRY", &"BLOODLUST", &"LIFESTEAL"])
+keywords = Array[StringName]([&"LIFESTEAL", &"ELEMENTAL_WARD", &"BLOODLUST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -172,6 +172,17 @@ var _cached_aura_keywords: Array[StringName] = []
 ## True if at least one other friendly creature exists. Used by BODY_DOUBLE.
 var _has_friendly_allies: bool = false
 
+## SPELLWEAVE — true while this creature's active-stance ability numbers are doubled for the
+## current round. Rolled ONCE per turn by roll_spellweave(), called from the DRAW phase before
+## shields reset, so every reader of it (both stat getters, the element-stack proc, CLEANSE) sees
+## one consistent answer for the whole round and none of them has to roll.
+##
+## Rolling per-turn rather than per-cast is deliberate: get_effective_attack() and
+## get_effective_shield() are documented as pure reads that "touch no state and cache nothing"
+## (see get_attack_in_stance), and the AI and the card preview both call them freely. A roll inside
+## either would make the displayed number disagree with the number the swing actually used.
+var spellweave_active: bool = false
+
 # ---------------------------------------------------------------------------
 # LAN multiplayer (display-only reconstruction)
 # ---------------------------------------------------------------------------
@@ -258,6 +269,16 @@ func reset_turn_flags() -> void:
 	gear_equipped_this_turn = false
 	consumable_used_this_turn = false
 
+## SPELLWEAVE — rolls this round's doubling for a carrier. Called from the DRAW phase BEFORE
+## reset_shields(), so a successful weave is already reflected in the shield the creature resets to.
+## A non-carrier is always cleared to false, so losing the keyword mid-match (e.g. a DISPEL that
+## strips it, or a stolen gear that granted it) cannot leave a stale doubling latched on.
+func roll_spellweave() -> void:
+	if not has_keyword(&"SPELLWEAVE"):
+		spellweave_active = false
+		return
+	spellweave_active = randi() % 100 < Constants.SPELLWEAVE_DOUBLE_CHANCE_PCT
+
 ## Resets current_shield to the effective shield value at the start of each turn.
 ## Accounts for base defense + gear bonuses + current stance modifier - shred stacks.
 func reset_shields() -> void:
@@ -317,6 +338,11 @@ func get_effective_attack() -> int:
 		if definition != null and definition.attack_ability != null \
 				and definition.attack_ability.keyword != &"RESEARCH":
 			total += definition.attack_ability.damage_modifier
+			# SPELLWEAVE: the ability modifier lands twice this round. Only the ability's own
+			# number doubles — gear, auras and the printed base are untouched, so the keyword
+			# scales what the spell does rather than everything the caster is holding.
+			if spellweave_active:
+				total += definition.attack_ability.damage_modifier
 	# Spell-damage potion (e.g. Magic Potion): grants its gear ability's damage_modifier as bonus
 	# attack while the holder attacks with the SPELL type in EITHER stance. Unlike a flat potion
 	# stat boost (baked into current_attack at equip time), this bonus is conditional on the active
@@ -390,6 +416,9 @@ func get_effective_shield() -> int:
 	if stance == Constants.Stance.DEFENSE:
 		if definition != null and definition.defense_ability != null:
 			total += definition.defense_ability.shield_modifier
+			# SPELLWEAVE — mirrors the attack-stance doubling in get_effective_attack().
+			if spellweave_active:
+				total += definition.defense_ability.shield_modifier
 	# Shred stacks reduce shield
 	var shred_stacks: int = element_stacks.get(Constants.ElementType.SHRED, 0)
 	total -= shred_stacks
@@ -427,6 +456,18 @@ func get_shield_in_stance(target_stance: int) -> int:
 	return value
 
 
+## Speed the creature would have in `target_stance`, including that stance ability's speed_modifier
+## (and everything else get_effective_speed folds in — auras, FURY, frost). The detail panel prints
+## both, so a card whose ability changes its speed — Mama Trash Cat's Frenzy is +1 in ATTACK — reads
+## as "2 / 1" beside the DMG and SHD pairs instead of as one number that silently means "right now".
+func get_speed_in_stance(target_stance: int) -> int:
+	var saved: int = stance
+	stance = target_stance
+	var value: int = get_effective_speed()
+	stance = saved
+	return value
+
+
 ## Returns the CardAbility that drives the creature's current stance.
 ## ATTACK stance → attack_ability; DEFENSE stance → defense_ability.
 ## Falls back to attack_ability if the active stance's ability is null.
@@ -450,6 +491,47 @@ func get_ability_for_stance(p_stance: Constants.Stance) -> CardAbility:
 	if p_stance == Constants.Stance.DEFENSE and definition.defense_ability != null:
 		return definition.defense_ability
 	return definition.attack_ability
+
+## The ability that SUPPLIES the creature's current attack element — the equipped weapon's gear
+## ability when it is overriding (the same condition get_element_for_stance applies), otherwise the
+## active-stance ability. Null only when the creature has no ability at all.
+##
+## This exists because the element and the PROC that rides on it were read from two different
+## places: the element came from the weapon, while `elemental_chance` / `stack_count` were read off
+## the creature's own ability. A weapon that authored a chance therefore did nothing with it — the
+## engine asked the wielder instead — which is why Resonance Grenade's "100%" storm proc had never
+## fired on a holder whose own ability rolls 0.
+##
+## A LURE-stolen element has no ability behind it at all, so it falls through to the stance ability,
+## as does every creature with no weapon.
+func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
+	if lure_element_override < 0 and p_stance == Constants.Stance.ATTACK and equipped_weapon != null:
+		var weapon_def: CardDefinition = equipped_weapon.definition
+		if weapon_def != null:
+			var weapon_ability: CardAbility = weapon_def.get_gear_ability()
+			if weapon_ability != null and weapon_ability.element != Constants.ElementType.PHYSICAL:
+				return weapon_ability
+	return get_ability_for_stance(p_stance)
+
+
+## Proc chance (0-100) and stack count for the element this creature is currently attacking with.
+## The HIGHER of the wielder's own ability and the ability that supplied the element, because both
+## rules have to keep working: a Mages Guild staff supplies FIRE and leaves the chance to the mage
+## holding it (every shipped staff authors no chance at all), while a weapon that DOES author one —
+## Resonance Grenade — must be able to proc in the hands of a fighter who has none. Taking the max
+## means equipping gear can never make a creature's own proc worse than it was bare-handed.
+func get_active_proc() -> Dictionary:
+	var stance_ability: CardAbility = get_active_ability()
+	var element_ability: CardAbility = get_element_source_ability(stance)
+	var chance: int = 0
+	var stacks: int = 1
+	for ability: CardAbility in [stance_ability, element_ability]:
+		if ability == null:
+			continue
+		chance = maxi(chance, ability.elemental_chance)
+		stacks = maxi(stacks, ability.stack_count)
+	return {"chance": chance, "stacks": stacks}
+
 
 ## Returns the element the creature would attack with in `p_stance`, weapon override included:
 ## an equipped weapon with a non-PHYSICAL element replaces the creature's natural element in
@@ -558,6 +640,9 @@ func take_damage(amount: int) -> Dictionary:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	if amount <= 0:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
+	amount = _apply_transmutation_ward(amount)
+	if amount <= 0:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	# current_shield is the actual remaining buffer — absorb from it directly
 	var shield_absorbed: int = mini(current_shield, amount)
 	current_shield -= shield_absorbed
@@ -578,6 +663,9 @@ func take_damage(amount: int) -> Dictionary:
 func take_true_damage(amount: int) -> Dictionary:
 	if amount <= 0:
 		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
+	amount = _apply_transmutation_ward(amount)
+	if amount <= 0:
+		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
 	var hp_before: int = current_hp
 	current_hp -= amount
 	return {
@@ -585,6 +673,41 @@ func take_true_damage(amount: int) -> Dictionary:
 		"killed": current_hp <= 0,
 		"shield_absorbed": 0,
 	}
+
+## TRANSMUTATION_WARD — the witch turns part of every blow into her own growth: ONE point of every
+## incoming damage source becomes 1 HP instead of 1 damage. Returns the damage left to apply.
+##
+## It lives in the two damage funnels (take_damage / take_true_damage) rather than in the resistance
+## pipeline because "every damage source" means exactly that — attacks, splash, specials, poison and
+## element ticks all arrive here, and only some of them pass through DamagePipeline. The cost is
+## that the hover preview, which computes expected damage without applying it, reads the ward
+## through transmutation_ward_conversion() instead of getting it for free.
+##
+## The gained point goes through resolve_max_heal(), which is what makes this a GROWTH mechanic and
+## not just mitigation: at full HP the point raises max HP instead of being wasted, so a warded
+## creature whose shield is holding gets permanently bigger. That call also routes through the
+## shared Living-type matrix (Invariant #1), which is why the conversion is skipped outright for a
+## creature healing cannot help — an UNDEAD ward-carrier would otherwise take damage from its own
+## ward, and resolve_max_heal()'s negative branch calls take_true_damage(), which would re-enter
+## this function.
+func _apply_transmutation_ward(amount: int) -> int:
+	var converted: int = transmutation_ward_conversion(amount)
+	if converted <= 0:
+		return amount
+	resolve_max_heal(converted)
+	return amount - converted
+
+
+## How much of `amount` this creature's TRANSMUTATION_WARD converts into HP — 1 point, or 0 when it
+## has no ward, takes no damage, or is of a Living type that heals for nothing (Mech) or is harmed
+## by healing (Undead). Pure: the hover preview calls it to show the reduced number.
+func transmutation_ward_conversion(amount: int) -> int:
+	if amount <= 0 or not has_keyword(&"TRANSMUTATION_WARD"):
+		return 0
+	if HealResolver.resolve_heal(1, get_effective_living_type()) <= 0:
+		return 0
+	return 1
+
 
 ## Applies this creature's elemental resistances/immunities to an incoming raw
 ## damage value and returns {"damage": int, "immune": bool, optionally "heal": int}.
@@ -599,7 +722,10 @@ func take_true_damage(amount: int) -> Dictionary:
 ## is_melee tells the helper whether the incoming hit is a melee creature attack — only then does a
 ## melee-type RESIST (Tall Stage, see below) reduce it. Specials / splash / ranged attacks pass the
 ## default false, so a melee resist never touches them.
-func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int, is_melee: bool = false) -> Dictionary:
+## attack_type is the attacker's Constants.AttackType, or -1 when the damage has no attack behind it
+## (a special, the tower-defense reuse). DamagePipeline.resist_covers() uses it to let a MAGIC
+## resist cover spells and a PHYSICAL resist cover melee/ranged; -1 matches on element alone.
+func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: int, is_melee: bool = false, attack_type: int = -1) -> Dictionary:
 	if raw_damage <= 0:
 		return {"damage": maxi(0, raw_damage), "immune": false}
 	# Poison: ROTBORN transmutes it into healing (the "heal" field tells damage callers how
@@ -615,7 +741,7 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 	# Resistance chain — shared with the commit path via DamagePipeline. This
 	# silent context discards the keyword event strings.
 	var scratch_events: Array[Dictionary] = []
-	var resolved: Dictionary = DamagePipeline.defense_modifiers(self, attack_element, raw_damage, is_melee, scratch_events)
+	var resolved: Dictionary = DamagePipeline.defense_modifiers(self, attack_element, raw_damage, is_melee, scratch_events, attack_type)
 	return {"damage": int(resolved["damage"]), "immune": false}
 
 # ---------------------------------------------------------------------------

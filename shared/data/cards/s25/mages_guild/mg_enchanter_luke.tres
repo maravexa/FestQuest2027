@@ -27,7 +27,7 @@ attack_type = 2
 ability_name = "Recharge"
 description = "Recycle a gear card from either graveyard (yours or the opponent's) back to your hand"
 keyword = &"RECYCLE"
-shield_modifier = 2
+shield_modifier = 3
 element = 4
 
 [resource]

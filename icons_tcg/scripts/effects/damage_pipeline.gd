@@ -23,6 +23,38 @@ class_name DamagePipeline
 extends RefCounted
 
 
+## Does a RESIST authored for `resist_element` cover this hit?
+##
+## Matching the element is the base rule and always applies. On top of it, two of the ten elements
+## also cover an ATTACK TYPE, because that is how a player reads them: "Magic Resistance" is
+## expected to blunt a spell whatever flavour it is thrown in, and "Physical Resistance" is expected
+## to blunt a sword or an arrow whether or not the blade happens to be on fire.
+##
+##   • MAGIC    also covers every SPELL-type attack
+##   • PHYSICAL also covers every MELEE or RANGED attack
+##
+## The other eight elements stay strictly elemental — a Frost resist is about frost, and there is no
+## attack type that means "frost". Damage with no attack type behind it (specials, the splash
+## preview, the tower-defense reuse) passes -1 and matches on element alone.
+##
+## This widens PHYSICAL and MAGIC resists considerably: between them the two attack types cover
+## every creature attack in the game, so these two resists went from "sometimes relevant" to
+## "always relevant against half the board". That is the intent — see the note in
+## docs/ICONS_AND_MINIONS.md — but it is the reason RESIST_MELEE below is still a separate, narrower
+## keyword rather than being folded in.
+static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
+	if resist_element == attack_element:
+		return true
+	if attack_type < 0:
+		return false
+	match resist_element:
+		Constants.ElementType.MAGIC:
+			return attack_type == Constants.AttackType.SPELL
+		Constants.ElementType.PHYSICAL:
+			return attack_type == Constants.AttackType.MELEE or attack_type == Constants.AttackType.RANGED
+	return false
+
+
 ## One step of the defensive chain: `damage` scaled by `mult`, rounded UP.
 ## The single place the defensive rounding rule lives — see the class comment.
 ## mult == 0.0 (a 100% resist) still yields 0; every other multiplier keeps a
@@ -89,7 +121,8 @@ static func defense_modifiers(
 	attack_element: Constants.ElementType,
 	damage: int,
 	is_melee: bool,
-	events: Array[Dictionary]
+	events: Array[Dictionary],
+	attack_type: int = -1
 ) -> Dictionary:
 	var dmg: int = damage
 	var resisted_total: int = 0
@@ -107,11 +140,11 @@ static func defense_modifiers(
 		dmg = _reduce(dmg, Constants.RESIST_MULT_UNDEAD_PHYSICAL)
 		resisted_total += before_undead_phys - dmg
 
-	# RESIST — elemental: reduce incoming damage if the attack element matches the creature's
-	# resist element (e.g. "Resist Storm", or "50% Physical Resistance" on a physical hit, melee
-	# or ranged). Works for RESIST from creature abilities and from equipped gear.
+	# RESIST — reduce incoming damage when the hit falls inside the creature's resist (see
+	# resist_covers: the authored element, plus the attack TYPE that element reads as for MAGIC and
+	# PHYSICAL). Works for RESIST from creature abilities and from equipped gear.
 	var resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST")
-	if resist_ability != null and resist_ability.element == attack_element and dmg > 0:
+	if resist_ability != null and dmg > 0 and resist_covers(resist_ability.element, attack_element, attack_type):
 		var reduced: int = _reduce(dmg, 1.0 - resist_ability.get_resist_fraction())
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,

@@ -627,9 +627,15 @@ func _on_deck_hover(hovering: bool) -> void:
 	_deck_button.add_theme_stylebox_override("panel", _branded_button_style(_deck_style, border))
 
 ## Opens the deck builder on its Deck Builder tab on a left click of the DECK button.
+##
+## The click sound is played by hand here. AudioMgr's global hook wires `pressed` on every
+## BaseButton in the game, and this "button" is a branded PanelContainer + gui_input (so it can
+## carry the outlined SHOP/DECK title and a themed border), which that hook never sees. Same in
+## _on_shop_button_input — the two must stay in step or the pair sounds lopsided.
 func _on_deck_button_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
+	AudioMgr.play_sfx(&"ui_click")
 	# A host that can switch to its own deck view handles it in place; everyone else opens the
 	# deck builder as a fresh overlay.
 	if deck_button_action.is_valid():
@@ -688,10 +694,12 @@ func _close_dev_console() -> void:
 # current overlay and loads a new one.
 # ---------------------------------------------------------------------------
 
-## Opens the Shop on a left click of the Shop button.
+## Opens the Shop on a left click of the Shop button. Clicks audibly for the reason spelled out
+## on _on_deck_button_input: a PanelContainer is invisible to AudioMgr's global Button hook.
 func _on_shop_button_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
+	AudioMgr.play_sfx(&"ui_click")
 	# A host that can serve the shop itself handles it in place; everyone else opens the deck
 	# builder on its Shop tab as a fresh overlay. Mirrors _on_deck_button_input exactly.
 	if shop_button_action.is_valid():

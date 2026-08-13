@@ -952,10 +952,15 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 		card.get_shield_in_stance(Constants.Stance.ATTACK),
 		card.get_shield_in_stance(Constants.Stance.DEFENSE),
 	]
+	# SPD is a stance pair too, for the same reason DMG and SHD are: an ability can carry a
+	# speed_modifier (Mama Trash Cat's Frenzy is +1 in ATTACK), and a single number gave no way to
+	# see it without flipping the card. Most creatures read "1 / 1", which is the honest answer.
 	# Gear and Specials have no speed (the field defaults to 1 they can never use), so they get the
 	# same empty-stat dot the smaller card views paint rather than a misleading "1".
-	_spd_stat.text = str(card.get_effective_speed()) \
-		if StatDisplay.speed_is_meaningful(card.definition.card_class) \
+	_spd_stat.text = "%d / %d" % [
+		card.get_speed_in_stance(Constants.Stance.ATTACK),
+		card.get_speed_in_stance(Constants.Stance.DEFENSE),
+	] if StatDisplay.speed_is_meaningful(card.definition.card_class) \
 		else StatDisplay.EMPTY_STAT_GLYPH
 
 	# Card name

@@ -42,6 +42,17 @@ var _match_history: Array[Dictionary] = []
 ## keys come back as String and numbers come back as float regardless of what was stored.
 var _sandbox_state: Dictionary = {}
 
+## The Jukebox tab's display preferences, so it reopens the way the player left it.
+## Entry schema (frozen — see SCHEMA_VERSION): {
+##   "visualizer": String,    # a JukeboxPanel visualiser id; "" or unknown falls back to the first
+##   "palette": String,       # a JukeboxPanel palette id; unknown (a re-locked season) falls back
+##   "cycle": bool,           # palette rotation on/off
+##   "hold": float,           # seconds a palette stays up
+##   "fade": float,           # seconds a palette handover takes
+## }
+## Empty until the player opens the tab, which is why every read is defaulted rather than assumed.
+var _jukebox_prefs: Dictionary = {}
+
 # ---------------------------------------------------------------------------
 # Match history
 # ---------------------------------------------------------------------------
@@ -79,6 +90,22 @@ func get_sandbox_state() -> Dictionary:
 	return _sandbox_state.duplicate(true)
 
 # ---------------------------------------------------------------------------
+# Jukebox preferences
+# ---------------------------------------------------------------------------
+
+## Stores the Jukebox tab's display preferences. Coerced into the frozen schema on the way in as
+## well as on the way out, so a caller cannot put a shape into the save file that the loader will
+## not accept back.
+func set_jukebox_prefs(prefs: Dictionary) -> void:
+	_jukebox_prefs = _sanitize_jukebox_prefs(prefs)
+
+## The stored preferences, or an empty dictionary if the player has never opened the tab. Empty is
+## deliberately distinguishable from "all defaults": the panel uses it to mean "leave everything as
+## it was built", which is not the same as writing defaults over a future field.
+func get_jukebox_prefs() -> Dictionary:
+	return _jukebox_prefs.duplicate(true)
+
+# ---------------------------------------------------------------------------
 # Serialization (consumed by IconsAndMinionsEntry → SaveOrchestrator)
 # ---------------------------------------------------------------------------
 
@@ -86,10 +113,15 @@ func serialize() -> Dictionary:
 	var history: Array = []
 	for entry: Dictionary in _match_history:
 		history.append(_sanitize_match_entry(entry))
+	# "jukebox_prefs" is ADDITIVE, which is why SCHEMA_VERSION does not move: a payload written
+	# before it existed simply lacks the key and reads back as "no preferences saved", and a build
+	# that predates it ignores the key rather than rejecting the whole payload as from the future.
+	# Bumping the version for an added field would make old builds drop match history too.
 	return {
 		"version": SCHEMA_VERSION,
 		"match_history": history,
 		"sandbox_state": _sandbox_state.duplicate(true),
+		"jukebox_prefs": _jukebox_prefs.duplicate(true),
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -118,11 +150,28 @@ func deserialize(data: Dictionary) -> void:
 	if sandbox is Dictionary:
 		_sandbox_state = _normalize_string_keys(sandbox as Dictionary)
 
+	var jukebox: Variant = data.get("jukebox_prefs", {})
+	if jukebox is Dictionary and not (jukebox as Dictionary).is_empty():
+		_jukebox_prefs = _sanitize_jukebox_prefs(jukebox as Dictionary)
+
 	load_completed.emit()
 
 # ---------------------------------------------------------------------------
 # Internal
 # ---------------------------------------------------------------------------
+
+## Forces the Jukebox preferences into their frozen schema. The durations are clamped to a sane
+## span here rather than trusted: they come back from JSON as floats and drive a timer, so a
+## hand-edited save with a zero hold would spin the palette cycle at frame rate.
+func _sanitize_jukebox_prefs(prefs: Dictionary) -> Dictionary:
+	return {
+		"visualizer": str(prefs.get("visualizer", "")),
+		"palette": str(prefs.get("palette", "")),
+		"cycle": bool(prefs.get("cycle", false)),
+		"hold": clampf(float(prefs.get("hold", 15.0)), 1.0, 600.0),
+		"fade": clampf(float(prefs.get("fade", 2.0)), 0.0, 60.0),
+	}
+
 
 ## Forces one history row into the frozen entry schema, filling defaults for missing fields.
 func _sanitize_match_entry(entry: Dictionary) -> Dictionary:

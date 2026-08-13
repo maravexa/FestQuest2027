@@ -35,7 +35,7 @@ element = 5
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_mf_big_daddy_ghot"
-card_name = "Big Daddy Ghøt"
+card_name = "Big Daddy GHØT"
 season = 1
 rarity = 3
 card_class = 0

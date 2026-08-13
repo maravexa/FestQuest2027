@@ -1,8 +1,8 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cbp5fjmrykp3w"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
@@ -13,19 +13,18 @@ element = 9
 elemental_chance = 100
 stack_count = 2
 
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Recycle"
-description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
-keyword = &"RECYCLE"
-
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Re-use"
 description = "Recycle a gear or special card from either graveyard back to your hand. +1 SHD"
 keyword = &"REUSE"
-shield_modifier = 1
-element = 5
+shield_modifier = 2
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Recycle"
+description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+keyword = &"RECYCLE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -38,11 +37,12 @@ faction = 2
 hp = 7
 attack = 2
 defense = 2
+keywords = Array[StringName]([&"REUSE", &"RECYCLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"tf_recycler_julia"
 creature_tag = &"tf_recycler_julia"
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "Head of the recycler's guild"
 original_csv_id = "61"
-model_scene = ExtResource("3_superhero_model")

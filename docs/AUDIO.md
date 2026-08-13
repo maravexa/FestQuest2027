@@ -236,20 +236,60 @@ applies the same per-sound `db` trim the manager would, so an audition is honest
 sits in the mix. Auditioning a *music* track stops the ambient menu loop and restores it on the way
 out — two tracks at once is never what anyone wanted.
 
+**MENU MUSIC** (under STOP) silences that ambient loop outright. Auditioning a music clip already
+displaces it, but auditioning a sound *effect* does not — the loop plays under the clip, which is
+right for judging a clip in context and wrong for judging it at all. The toggle outranks the
+audition's automatic restore (a clip ending must not undo a deliberate silence) and is released when
+the tab is left, so a player can never walk away from the jukebox leaving the game mute.
+
 ### Visualisers, and how to add one
 
 The panel owns the analysis; visualisers only draw. While the tab is visible it installs an
 `AudioEffectSpectrumAnalyzer` and an `AudioEffectCapture` on the **Master** bus (removed again when
 the tab is hidden or freed — leaving them on would tax every screen in the game for a tab nobody is
-looking at), and pushes two feeds to the active visualiser every frame:
+looking at), and pushes these feeds to the active visualiser every frame:
 
-- `bands` — normalised 0..1 energy per frequency band, logarithmically spaced 30 Hz → 16 kHz
-- `samples` — a rolling window of mono PCM
+| Feed | What it is |
+|---|---|
+| `bands` | Normalised 0..1 energy per frequency band, logarithmically spaced 30 Hz → 16 kHz |
+| `samples` | A rolling window of mono PCM, ~46 ms |
+| `stereo` | The same window as L/R pairs, for anything that needs the stereo image |
+| `peak` | The loudest band this frame — level |
+| `flux` | Onset strength, 0..1 — how much energy *rose* since the last frame |
+| `beat` | True on the frame an onset crossed the adaptive threshold |
 
-Two ship: **Waveform** (the default — an oscilloscope trace, the least there is to get wrong) and
-**Spectrum Bars**. The ◀ ▶ selector under the stage cycles them.
+`flux` / `beat` come from **spectral flux onset detection** in the panel: the mean rise in band
+energy frame to frame, compared against a running mean of the last ~0.7 s. The threshold is relative
+rather than a fixed level because a fixed one is deaf on a quiet track and fires every frame on a
+loud one, and `flux` is normalised against the same mean so a visualiser gets a usable 0..1 on any
+material instead of a number it has to calibrate itself. There is a short lockout after each beat.
 
-A custom one is a script extending `JukeboxVisualizer` that overrides `_draw()`, registered with:
+Two conveniences on the base class: `palette_at(t)` (a point on the dim → bright gradient) and
+`band_energy(from, to)` (mean energy over a slice of the spectrum, given as fractions, so a
+visualiser can ask for "the bass" without assuming how many bands there are).
+
+**Motion** uses `get_process_delta_time()` — `push_analysis` is called from the panel's `_process`,
+so that is the correct frame delta. Integrate motion there, not in `_draw`: `push_analysis` is
+guaranteed once per frame and `_draw` is not, so animating in `_draw` makes the speed depend on how
+often the control happens to be redrawn.
+
+Ten ship:
+
+| Visualiser | Feed | What it draws |
+|---|---|---|
+| **Waveform** (default) | `samples` | The oscilloscope trace — the least there is to get wrong |
+| **Spectrum Bars** | `bands` | Bars with falling peak caps |
+| **Radial Spectrum** | `bands` | The bars bent into a slowly turning ring, mirrored about the vertical |
+| **Circular Wave** | `samples` | The trace wrapped into a closed breathing ring |
+| **Kaleidoscope** | `bands` | A six-fold mirrored polar figure, drawn on the GPU (see below) |
+| **Vectorscope** | `stereo` | The studio phase scope, with a self-against-its-past fallback on mono |
+| **Pulse Rings** | `beat` | A ring born on every onset — also the clearest read of the detector |
+| **Particle Splash** | `beat` | Fireworks: each onset sets off a shell at a fresh point on the stage |
+| **Starfield Tunnel** | `bands`, `beat` | A star tunnel whose speed the bass sets and a kick punches; each star is a disc with a motion-blur streak |
+| **Spectrogram** | `bands` | Scrolling frequency-vs-time history — the only one with memory |
+
+The ◀ ▶ selector under the stage cycles them. A custom one is a script extending `JukeboxVisualizer`
+that overrides `_draw()`, registered with:
 
 ```gdscript
 JukeboxPanel.register_visualizer(&"my_vis", "My Visualiser", "res://mods/…/my_vis.gd")
@@ -260,9 +300,85 @@ The script is loaded lazily on selection, so a bad path or a script that is not 
 tab. A visualiser never touches the AudioServer and never owns playback — a broken one can only draw
 badly.
 
+**Kaleidoscope is the shader seam.** Folding the angle into one wedge and mirroring it is a
+per-pixel operation — done in `_draw()` it means stamping a polygon N times and living with polygon
+edges, and an earlier CPU version of exactly this was dropped for looking like a fan of leaves.
+Instead of drawing, it owns a full-rect `ColorRect` child running
+`kaleidoscope.gdshader` and feeds it uniforms; the spectrum crosses to the GPU as a 1-pixel-tall
+texture (x = band, red = energy), because a texture is one upload where a uniform float array would
+be a call per element. Use that pattern for anything a fragment shader is good at — per-pixel polar
+maths, smooth full-stage gradients — and `_draw()` for anything with discrete shapes or per-object
+state. Two constraints it is written to: the shader is branch-free and loop-free because it is the
+only visualiser whose cost scales with the size of the stage rather than with what it draws, and it
+takes its clock from a uniform the visualiser advances rather than from `TIME`, because the Jukebox
+runs over a paused tree and `TIME` keeps going while the game is paused.
+
 One thing the panel has to do explicitly: **a silenced master still pushes signal through the effect
 chain** (the mute is applied to the bus's output, not to its buffer), so the analysis is gated on the
 master mute by hand. A visualiser dancing to audio the player cannot hear reads as a bug.
+
+### Palettes
+
+A visualiser draws from exactly two colours — `accent` and `accent_dim` — which is what makes the
+second ◀ ▶ selector possible: **palettes are orthogonal to visualisations**. Every visualiser, shipped
+or modded, is repainted by one without either knowing the other exists (Waveform uses the primary for
+the trace and the dim for the zero line and the mirrored ghost; Spectrum Bars ramps dim → primary
+across the spectrum and caps the bars in the primary).
+
+The list is **Default Gold**, then **Rainbow**, then one palette per guild of every season the
+profile has **unlocked** — the same `StatsMgr` gate every other menu asks, so the selector can never advertise a
+season the player has not reached (`Constants.GUILD_SEASON_MAP` supplies the split). A guild's
+palette is its `GUILD_FILL_COLORS` entry as the primary and its `GUILD_ALT_COLORS` entry as the
+secondary, but neither is used raw: the authored set spans pure black (Redfang's accent) to bone
+white (Black Banner's), which is right on a card face and unreadable on a near-black stage, so the
+primary gets a brightness floor and the secondary a fixed brightness. An accent with no saturation
+left carries no identity once dimmed, so that guild's fill is used for both ends instead.
+
+**Rainbow** is the one palette whose colours are not a fixed pair: its hue walks the wheel over 14 s,
+and its two ends are held 0.42 of a turn apart so the ramp between them is an arc of spectrum rather
+than one colour at two brightnesses. That needs the ramp itself to be hue-aware — mixing two hues in
+RGB passes through grey (red → green goes via olive) — so `palette_at()` interpolates around the
+wheel whenever `palette_wheel` is set, which the panel does only while Rainbow is the *settled*
+palette (mid-crossfade the two colours belong to different palettes and are not an arc of anything).
+The Kaleidoscope shader gets the same treatment through a `hue_wheel` uniform, with the "which way
+round the wheel" decision resolved on the CPU rather than a million times a frame in the fragment.
+
+Three controls sit beside the selector — HOLD and FADE stacked, so each caption sits with its own
+arrows instead of four identical buttons running across the footer:
+
+| Control | Default | What it does |
+|---|---|---|
+| CYCLE | off | Rotates through the whole palette list |
+| HOLD | 15 s | How long a palette stays up before the next one takes over (5–120 s) |
+| FADE | 2.0 s | How long that handover takes (0–10 s; `Instant` at zero) |
+
+The handover crossfades the *colours*, not the visualiser, so it costs nothing per frame beyond two
+`Color.lerp`s and works for a modded visualiser that has never heard of palettes. The hold only
+starts counting once a transition has landed.
+
+### What is remembered
+
+The visualiser, the palette, the cycle toggle and both durations are saved **per profile**, in
+`IconsSaveManager` under `jukebox_prefs` — so the tab reopens the way it was left. Three details
+worth knowing before touching it:
+
+- Both selections are stored **by id, not by index**, because neither list is stable: a mod can
+  register a visualiser, and the palette list grows and shrinks with the profile's season unlocks.
+  An id that no longer resolves leaves the default up rather than landing on whatever now occupies
+  that slot.
+- The key is **additive**, so `SCHEMA_VERSION` does not move. A payload written before it existed
+  reads back as "no preferences saved", and an older build ignores the key instead of rejecting the
+  whole payload as being from the future (which would take match history down with it).
+- Only a palette picked **by hand** is remembered. The cycle calls the same selection path, and
+  saving on every rotation would reopen the tab on wherever the rotation happened to be rather than
+  on the palette the player chose.
+
+Writing a preference does not touch the disk: the manager's payload is collected by the plugin save
+pipeline (`IconsAndMinionsEntry.extract_save` → `SaveOrchestrator`) whenever the game saves, so
+keeping it current costs one dictionary write per button press.
+
+The MENU MUSIC toggle is deliberately **not** saved — it is scoped to the tab and released on the
+way out.
 
 ## Music looping
 
@@ -277,7 +393,7 @@ cannot. `tools/verify_audio.gd` asserts the flag actually took.
 godot --headless --script tools/verify_audio.gd
 ```
 
-68 checks, one line each, non-zero exit on any failure — safe to drop into CI. It covers what a
+83 checks, one line each, non-zero exit on any failure — safe to drop into CI. It covers what a
 compile pass cannot: that the bus layout installed, that every registered sound resolves to a
 loadable stream, that `ELEMENT_SFX` covers the enum, that music comes back looping, that the mix
 round-trips through its JSON file, that playback actually starts and the crossfade lands at unity
@@ -290,6 +406,38 @@ player opens the screen. Beyond the mixer they cover the `SoundButton` glyph act
 the master mute, that the Jukebox lists the **whole** registry (a clip the game can play but the
 browser cannot list is a content bug), that every registered visualiser instantiates, and that the
 Jukebox takes its Master-bus analysis effects back off when the tab goes away.
+
+The palette checks are in the same spirit: that the list is season-gated (a palette for a locked
+season would leak content the rest of the game hides), that every palette is actually *visible* once
+the authored colours have been through the brightness rules, that a cycle both advances and settles
+on the palette it selected, that Rainbow's hue actually moves and keeps its two ends apart on the
+wheel, and that a MENU MUSIC silence survives an audition ending but not leaving
+the tab. The saved preferences are checked both ways: that they survive the serialize/deserialize
+round trip, that a fresh panel comes up on the visualiser and palette that were saved, and that an id
+which no longer resolves falls back to the default.
+
+**Every visualiser is driven through the awkward feeds** — no analysis at all (the frame before the
+capture produces anything), a one-band spectrum and a one-sample window (every `count - 1` divisor's
+worst case), a silenced master, and a stage with no size yet. A visualiser is arithmetic over two
+arrays whose length it does not control, so a divide-by-zero on a frame nobody wrote it for is the
+characteristic bug, and all four of those states happen in normal play. `_draw()` really does run
+under `--headless` (the canvas is still serviced), so this exercises the drawing code and not just
+`push_analysis`.
+
+### Seeing them
+
+```
+godot --script tools/shot_jukebox.gd     # needs a display
+```
+
+The other half — what a visualiser *looks* like — which no assertion covers. It plays a real track
+through the panel, captures every visualiser to a PNG, and prints what each costs per frame. Real
+music rather than a synthetic feed on purpose: a smooth test curve makes every spectrum visualiser
+look good, and the contrast and smoothing constants have to be tuned against lumpy material.
+
+Measured at 1600×860 on an integrated GPU (Radeon 780M, Compatibility renderer), every visualiser
+including the shader sits between **0.77 and 1.01 ms/frame** for the whole panel. Re-run it
+before/after any change to `kaleidoscope.gdshader`, the one whose cost scales with stage size.
 
 Run it after touching `AudioMgr`, the registry, the bus layout, or anything in `assets/audio/`.
 

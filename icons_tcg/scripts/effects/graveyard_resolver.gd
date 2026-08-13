@@ -143,13 +143,13 @@ static func _recycle_from_graveyard(
 
 	if candidates.is_empty():
 		results["special_effect"] = "no_target"
-		push_warning("GraveyardResolver: recycle — graveyard has no recyclable cards")
+		DebugLog.match_event("[MATCH] recycle — graveyard has no recyclable cards")
 		return
 
 	# Hand-space guard: a full hand can't receive the card, so don't consume it from the graveyard.
 	if board_state.get_hand(dest_is_player).size() >= Constants.MAX_HAND_SIZE:
 		results["special_effect"] = "no_space"
-		push_warning("GraveyardResolver: recycle — destination hand is full")
+		DebugLog.match_event("[MATCH] recycle — destination hand is full")
 		return
 
 	var best: TCGCardInstance

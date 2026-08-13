@@ -13,7 +13,7 @@ damage_modifier = 2
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Ironclad"
-description = "+1 HP per turn (increases max HP if full health). +2 SHD."
+description = "Turns 1 point of every incoming damage source into +1 HP (raises max HP at full health). +2 SHD."
 keyword = &"TRANSMUTATION_WARD"
 shield_modifier = 2
 
