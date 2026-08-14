@@ -52,9 +52,6 @@ const PAGE_SLIDE_DURATION: float = 0.18
 ## centred title stays centred whether or not a hint is shown.
 const HINT_SLOT_WIDTH: float = 150.0
 
-## Red used for the Back button's text and border (matches the Campaign back button).
-const BACK_BUTTON_COLOR: Color = Color("#C0392B")
-
 ## Project-setting key for Godot's log-file path, and the engine default it falls back to. The
 ## Log Viewer tails whatever file the engine is actually writing.
 const LOG_PATH_SETTING: String = "debug/file_logging/log_path"
@@ -100,8 +97,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_change_page(_active_page + 1)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
-		back_requested.emit()
+		# Consumed before the emit: closing this overlay can free it, after which get_viewport()
+		# is null. (No confirmation prompt here — this is a self-closing dev overlay, not a menu.)
 		get_viewport().set_input_as_handled()
+		back_requested.emit()
 
 func _build_ui() -> void:
 	# Outer margins frame the screen; the top margin clears the ProfileBar overlay.
@@ -147,7 +146,7 @@ func _build_ui() -> void:
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	_apply_back_button_red(back_btn)
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	bottom_bar.add_child(back_btn)
 
@@ -353,17 +352,6 @@ func _make_screen_style(border: Color, bg: Color) -> StyleBoxFlat:
 	style.content_margin_top = 12
 	style.content_margin_bottom = 12
 	return style
-
-## Styles the Back button with red text and a red border, keeping the shared menu-button
-## shape/hover behaviour underneath (mirrors the Campaign back button).
-func _apply_back_button_red(button: Button) -> void:
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
-		style.border_color = BACK_BUTTON_COLOR.lightened(0.25) if state == "hover" else BACK_BUTTON_COLOR
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", BACK_BUTTON_COLOR.lightened(0.2))
-	button.add_theme_color_override("font_hover_color", BACK_BUTTON_COLOR.lightened(0.4))
-	button.add_theme_color_override("font_pressed_color", BACK_BUTTON_COLOR)
 
 # ---------------------------------------------------------------------------
 # Triptych paging (Q/E), mirroring the Campaign screen

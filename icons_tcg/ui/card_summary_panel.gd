@@ -25,6 +25,20 @@ const TITLE_GOLD: Color = Color("#FFC23B")
 
 const STAT_AXES: Array[String] = ["DMG", "SHD", "SPD", "HP"]
 
+## Survival-windrose series colours (melee vs ranged incoming hits).
+const MELEE_COLOR: Color = Color("#E8763A")
+const RANGED_COLOR: Color = Color("#4FC3F7")
+
+## Combat-role chips: keyword-tech bucket key -> display label + chip colour (the deck pillar
+## hues from TCGDeckMetrics, so a card's role chip matches the deck pillar it feeds).
+const BUCKET_DISPLAY: Dictionary = {
+	"offensive": {"label": "Burst", "color": Color("#E8763A")},
+	"defensive": {"label": "Guard", "color": Color("#4FC3F7")},
+	"auras": {"label": "Aura", "color": Color("#E87BA4")},
+	"sustain": {"label": "Sustain", "color": Color("#2FAF8F")},
+	"hp_scalers": {"label": "HP Scaler", "color": Color("#22CC22")},
+}
+
 ## When true the panel renders INLINE inside a host container (the Card Editor's dynamic settings
 ## panel) instead of as a full-screen popup: it drops the dim backdrop, the centring, the Close button,
 ## and the Escape-to-close handling, and fills its parent. The host owns its visibility (which edit mode
@@ -149,6 +163,7 @@ func _build_header() -> Control:
 		var close_btn := Button.new()
 		close_btn.text = "Close"
 		MenuStyle.style_menu_button(close_btn, 15, 0, 36)
+		MenuStyle.style_exit_button(close_btn)
 		close_btn.pressed.connect(_close)
 		row.add_child(close_btn)
 	return row
@@ -181,6 +196,25 @@ func _build_single(p: CardSummaryProfile) -> void:
 	tiles.add_child(_make_stat_tile("Survivability (HP)", str(p.hp_value),
 		"SHD %d–%d" % [p.shd_range.x, p.shd_range.y], Constants.STAT_COLORS.hp))
 	_content.add_child(tiles)
+
+	# Balance-audit metrics: the card's slice of the numbers the deck pillar strip / Deck Stats
+	# tab aggregate (same TCGDeckMetrics formulas, so card and deck views always agree).
+	var tiles2 := HBoxContainer.new()
+	tiles2.add_theme_constant_override("separation", 12)
+	tiles2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tiles2.add_child(_make_stat_tile("Spawn Cost", str(p.spawn_cost),
+		"of the 3 spawn points per turn", Color("#FFC23B")))
+	tiles2.add_child(_make_stat_tile("Resist Retention", "%d%%" % int(round(p.two_resist_retention * 100.0)),
+		"damage kept vs two 50% resists", Color("#4FC3F7")))
+	var pressure_sub: String = "no element stacks on hit"
+	if p.stack_pressure > 0.0 and p.stack_element >= 0:
+		pressure_sub = "%s stacks per landed hit" % Constants.ElementType.keys()[p.stack_element].capitalize()
+	tiles2.add_child(_make_stat_tile("Element Pressure",
+		("%.2f" % p.stack_pressure) if p.stack_pressure > 0.0 else "—", pressure_sub, Color("#AA44FF")))
+	_content.add_child(tiles2)
+
+	# Combat-role chips: which keyword-tech buckets (deck pillars) this card feeds.
+	_content.add_child(_build_roles_row(p))
 
 	# Charts row: stance windrose + potentials bar.
 	var charts := HBoxContainer.new()
@@ -224,6 +258,101 @@ func _build_single(p: CardSummaryProfile) -> void:
 	}], {"x_labels": _ramp_labels(p), "show_points": true})
 	charts2.add_child(_chart_section("Damage Ramp (per attack)", _sized(ramp), null))
 	_content.add_child(charts2)
+
+	# Survivability windrose: how much of an incoming hit lands, per element, melee vs ranged.
+	var survival_series: Array = [
+		{"label": "vs Melee", "color": MELEE_COLOR, "values": _survival_values(p.survival_vs_melee)},
+		{"label": "vs Ranged", "color": RANGED_COLOR, "values": _survival_values(p.survival_vs_ranged)},
+	]
+	_content.add_child(_chart_section(
+		"Incoming Damage Survival by Element (% of hit that lands — smaller shape = tougher)",
+		_make_windrose(_element_axes(), survival_series, _survival_axis_max(survival_series)),
+		_legend(survival_series)))
+
+## The combat-role chip row: one coloured chip per keyword-tech bucket the card contributes to
+## (hover a chip for the exact keywords), or a quiet note when the card carries no tech.
+func _build_roles_row(p: CardSummaryProfile) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var caption := Label.new()
+	caption.text = "Combat roles:"
+	caption.add_theme_font_size_override("font_size", 14)
+	caption.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
+	row.add_child(caption)
+
+	if p.keyword_buckets.is_empty():
+		var none := Label.new()
+		none.text = "statline only — no keyword tech"
+		none.add_theme_font_size_override("font_size", 13)
+		none.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
+		row.add_child(none)
+		return row
+
+	for bucket: String in BUCKET_DISPLAY:
+		if not p.keyword_buckets.has(bucket):
+			continue
+		var info: Dictionary = BUCKET_DISPLAY[bucket]
+		var keywords: Array = p.keyword_buckets[bucket]
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_STOP
+		chip.tooltip_text = "%s tech: %s" % [String(info["label"]), ", ".join(keywords)]
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(0.08, 0.08, 0.12, 0.9)
+		style.border_color = info["color"]
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(10)
+		style.content_margin_left = 10.0
+		style.content_margin_right = 10.0
+		style.content_margin_top = 3.0
+		style.content_margin_bottom = 3.0
+		chip.add_theme_stylebox_override("panel", style)
+		var inner := HBoxContainer.new()
+		inner.add_theme_constant_override("separation", 6)
+		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dot := ColorRect.new()
+		dot.color = info["color"]
+		dot.custom_minimum_size = Vector2(10, 10)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(dot)
+		var label := Label.new()
+		label.text = "%s ×%d" % [String(info["label"]), keywords.size()]
+		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		inner.add_child(label)
+		chip.add_child(inner)
+		row.add_child(chip)
+	return row
+
+## Element axis labels for the survival windrose, in element-enum order.
+func _element_axes() -> Array[String]:
+	var out: Array[String] = []
+	for elem: int in TCGDeckMetrics.ALL_ELEMENTS:
+		out.append(Constants.ElementType.keys()[elem].capitalize())
+	return out
+
+## Survival fractions as percentages, negatives (healed instead of hurt) floored to 0.
+func _survival_values(fractions: Array[float]) -> Array:
+	var out: Array = []
+	for f: float in fractions:
+		out.append(maxf(f, 0.0) * 100.0)
+	return out
+
+## Every survival spoke shares the 100% ceiling so shapes compare honestly; a spoke only grows
+## past it when a hit is amplified there (HEAL into an Undead body reaches 150%).
+func _survival_axis_max(series: Array) -> Array:
+	var out: Array = []
+	for ai: int in range(TCGDeckMetrics.ALL_ELEMENTS.size()):
+		var m: float = 100.0
+		for s: Dictionary in series:
+			var vals: Array = s.get("values", [])
+			if ai < vals.size():
+				m = maxf(m, float(vals[ai]))
+		out.append(m)
+	return out
 
 ## Donut segments for a stance's stat budget (each stat's share of the total), in stat colours.
 func _stat_budget_segments(p: CardSummaryProfile) -> Array:
@@ -283,6 +412,16 @@ func _build_comparison(a: CardSummaryProfile, b: CardSummaryProfile) -> void:
 	_content.add_child(_chart_section("Stat Profile (attack stance)",
 		_make_windrose(STAT_AXES, rose_series, _axis_max(rose_series)), _legend(rose_series)))
 
+	# Survivability overlay: whose shape shrinks where (smaller = tougher against that element).
+	var survival_series: Array = [
+		{"label": a.card_name, "color": CARD_A_COLOR, "values": _survival_values(a.survival_vs_melee)},
+		{"label": b.card_name, "color": CARD_B_COLOR, "values": _survival_values(b.survival_vs_melee)},
+	]
+	_content.add_child(_chart_section(
+		"Incoming Damage Survival by Element (melee, % of hit that lands)",
+		_make_windrose(_element_axes(), survival_series, _survival_axis_max(survival_series)),
+		_legend(survival_series)))
+
 ## One card's column in the comparison header: name (in its series colour) + badges + key numbers.
 func _compare_column(p: CardSummaryProfile, accent: Color) -> Control:
 	var col := VBoxContainer.new()
@@ -295,8 +434,8 @@ func _compare_column(p: CardSummaryProfile, accent: Color) -> Control:
 	col.add_child(name_lbl)
 	col.add_child(_build_identity_row(p, accent))
 	var nums := Label.new()
-	nums.text = "DMG potential %s   ·   DEF rating %s   ·   HP %d" \
-		% [_fmt(p.damage_potential), _fmt(p.defense_rating), p.hp_value]
+	nums.text = "DMG potential %s   ·   DEF rating %s   ·   HP %d   ·   Cost %d" \
+		% [_fmt(p.damage_potential), _fmt(p.defense_rating), p.hp_value, p.spawn_cost]
 	nums.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
 	nums.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(nums)

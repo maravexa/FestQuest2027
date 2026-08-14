@@ -767,14 +767,18 @@ func _is_popup_open() -> bool:
 		return true
 	return false
 
-## Handles SPACE / TAB / ENTER / ESC hotkeys.
+## Handles the battle hotkeys (the rebindable tcg_* actions seeded by MiniGameSettings — default
+## SPACE / TAB / ENTER plus their fixed gamepad buttons) and ESC.
 ## Using _input() (not _unhandled_input()) so TAB is consumed before Godot's focus
 ## system cycles focus between UI elements.
 ## The shared pause overlay (Resume / Theme / Quit), shown on Escape during an active match.
 var _pause_overlay: PauseOverlay = null
 
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
+	# Keys and gamepad buttons only — pressed, no key echo (joypad events have no echo flag).
+	if not ((event is InputEventKey or event is InputEventJoypadButton) and event.is_pressed()):
+		return
+	if event is InputEventKey and event.is_echo():
 		return
 
 	# Don't fire hotkeys when a text input or spinbox has keyboard focus
@@ -782,9 +786,10 @@ func _input(event: InputEvent) -> void:
 	if focused is LineEdit or focused is TextEdit or focused is SpinBox:
 		return
 
-	# ESCAPE is handled first, even while an overlay menu is open, so it can close
-	# that menu (the other hotkeys stay blocked behind an open popup).
-	if event.keycode == KEY_ESCAPE:
+	# ESCAPE (or the pad's cancel button) is handled first, even while an overlay menu is open,
+	# so it can close that menu (the other hotkeys stay blocked behind an open popup).
+	if (event is InputEventKey and event.keycode == KEY_ESCAPE) \
+			or (event is InputEventJoypadButton and event.is_action_pressed(&"ui_cancel")):
 		if _handle_escape():
 			get_viewport().set_input_as_handled()
 		return
@@ -793,17 +798,19 @@ func _input(event: InputEvent) -> void:
 	if (_pause_overlay != null and is_instance_valid(_pause_overlay)) or _is_popup_open():
 		return
 
-	match event.keycode:
-		KEY_SPACE:
-			if not is_spectator:  # spectators have no hand to toggle
-				_toggle_hand()
-			get_viewport().set_input_as_handled()
-		KEY_TAB:
-			_combat_log.toggle_expanded()
-			get_viewport().set_input_as_handled()
-		KEY_ENTER, KEY_KP_ENTER:
-			_on_end_phase_pressed()
-			get_viewport().set_input_as_handled()
+	# Matching the rebindable actions (not raw keycodes) is what makes the Settings popup's
+	# Controls tab live: rebinding tcg_* there rewrites the InputMap events these checks read.
+	if event.is_action_pressed(&"tcg_toggle_hand"):
+		if not is_spectator:  # spectators have no hand to toggle
+			_toggle_hand()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"tcg_toggle_combat_log"):
+		_combat_log.toggle_expanded()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"tcg_end_phase") \
+			or (event is InputEventKey and event.keycode == KEY_KP_ENTER):
+		_on_end_phase_pressed()
+		get_viewport().set_input_as_handled()
 
 ## ESCAPE behaviour, in priority order. Returns true when it consumed the key.
 ##   1. A native confirmation dialog (quit) is up → let it handle its own Escape.

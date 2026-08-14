@@ -148,6 +148,10 @@ func _build_ui() -> void:
 	_exit_btn.text = "X"
 	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_exit_btn.custom_minimum_size = Vector2(36, 0)
+	MenuStyle.style_menu_button(_exit_btn, 16, 36, 0)
+	MenuStyle.style_exit_button(_exit_btn)
+	# style_menu_button re-centers the button; keep it pinned at the bar's right end.
+	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_exit_btn.pressed.connect(func() -> void: exit_requested.emit())
 	top_bar.add_child(_exit_btn)
 

@@ -117,6 +117,9 @@ var _title_words: Array[Label] = []
 ## The shared profile/doubloon top bar overlay.
 var _profile_bar: ProfileBar = null
 
+## Esc-to-exit confirmation for the top menu, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
+
 ## Active child scenes.
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
@@ -165,8 +168,27 @@ func _ready() -> void:
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
 
+	# Seed keyboard/controller focus on the first menu button so arrows / the D-pad navigate
+	# immediately (Godot's default ui_* actions already carry joypad bindings).
+	_campaign_btn.grab_focus.call_deferred()
+
+	_back_prompt = BackPrompt.attach(self, "Exit Icons & Minions?",
+		"Press Esc again to leave the game.",
+		func() -> void: _on_back_pressed())
+
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
+
+
+## ESC / pad-B at the top menu = the EXIT button, behind a double-tap confirmation. Only while the
+## menu itself is showing — every submenu and overlay is deeper in the tree, so it consumes cancel
+## before this (the subtree root) is offered the press.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel") or not _menu_container.visible:
+		return
+	# Consumed before request(): confirming exits the layer, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
 
 func _setup_tcg_menu_styling() -> void:
 	# Black background
@@ -228,14 +250,18 @@ func setup(ctx: Dictionary) -> void:
 		season_filter = ctx["season_filter"]
 
 ## Builds the season filter: the launch context's seasons narrowed to those the profile has
-## unlocked, then MOD appended if any mods are loaded. Content packs carry their own load gating,
-## so MOD is never subject to the season unlock track.
+## unlocked, then MOD appended if any mods are loaded AND enabled (a pack toggled off on the Mods
+## screen doesn't count). Content packs carry their own load gating, so MOD is never subject to
+## the season unlock track.
 func _build_season_filter() -> Array:
 	var seasons: Array = _stats().filter_unlocked_seasons(season_filter)
 	var mod_loader := get_node_or_null("/root/ModLoader")
-	if mod_loader and mod_loader.get_loaded_mods().size() > 0:
-		if not seasons.has(Constants.Season.MOD):
-			seasons.append(Constants.Season.MOD)
+	if mod_loader:
+		for mod: Dictionary in mod_loader.get_loaded_mods():
+			if bool(mod.get("enabled", true)):
+				if not seasons.has(Constants.Season.MOD):
+					seasons.append(Constants.Season.MOD)
+				break
 	return seasons
 
 # ---------------------------------------------------------------------------
@@ -316,12 +342,18 @@ func _hide_current_menu() -> void:
 		_mods_instance.visible = false
 	else:
 		_menu_container.visible = false
+	# Leaving the menu closes an open exit prompt so it isn't still up on the way back.
+	# (_unhandled_input already gates on _menu_container.visible, so it cannot fire meanwhile.)
+	if _back_prompt != null and is_instance_valid(_back_prompt):
+		_back_prompt.visible = false
 
 func _restore_after_submenu() -> void:
 	if _mods_instance != null:
 		_mods_instance.visible = true
 	else:
 		_menu_container.visible = true
+		# Returning to the menu re-seeds keyboard/controller focus (the submenu owned it).
+		_campaign_btn.grab_focus.call_deferred()
 
 # ---------------------------------------------------------------------------
 # Mods submenu flow (the Deck/Card Editor and Dev Tools toggles are self-contained,

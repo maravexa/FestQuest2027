@@ -628,6 +628,7 @@ func _show_result_overlay(text: String) -> void:
 	var back_btn: Button = Button.new()
 	back_btn.text = "BACK TO MENU"
 	MenuStyle.style_menu_button(back_btn, 22, 300, 60)
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: exit_requested.emit())
 	col.add_child(back_btn)
 

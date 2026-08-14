@@ -44,6 +44,9 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ── Single-target damage ──
 	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
 	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
+	# Ring Toss also stuns for 2 turns; the mirror carries the number only, like every other entry
+	# whose secondary effect does not change the damage shown.
+	&"bc_special_ring_toss": {"damage": 2, "element": Constants.ElementType.PHYSICAL},
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
 	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
 	# ── Chain (SPLASH_ENEMY): 4 to primary, floor(4/2)=2 to each adjacent ──
@@ -342,10 +345,12 @@ static func resolve_special(
 			results["special_effect"] = "stun"
 
 		&"bc_special_ring_toss":
-			# Stun 1 enemy for 2 turns
+			# 2 PHYSICAL damage to 1 enemy, and stun it for 2 turns. _single_damage records the hit
+			# and sets special_effect; the stun is layered on top and the effect label restated, so
+			# the log reads as the control card it still primarily is.
 			if target:
+				_single_damage(target, Constants.ElementType.PHYSICAL, 2, 0, results)
 				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
-				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
 		# ── Shadow Legion ──────────────────────────────────────────────────

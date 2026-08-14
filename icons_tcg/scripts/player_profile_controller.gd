@@ -43,9 +43,6 @@ const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Gallery", "Juk
 const TAB_SLIDE_OFFSET: float = 80.0
 const TAB_SLIDE_DURATION: float = 0.18
 
-## Red shared by the Back and Delete buttons (matches the Campaign menu's Back button).
-const BACK_BUTTON_COLOR: Color = Color("#C0392B")
-
 ## Gold used for the active tab label and the "Under Development" stub captions.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
@@ -78,17 +75,37 @@ var _banner_row: FlowContainer = null
 
 ## Colors sub-page widgets. The checkbox toggles the custom-color override; the two ColorPickerButtons
 ## (each with a built-in hex field in its popup) pick the player's Primary (fill) and Alt (accent)
-## board colors; the hex labels mirror the current pick; the preview box redraws a mock of the player's
-## board side; the status label says whether the override is live. _syncing_colors guards the controls
-## from echoing ProfileMgr.board_colors_changed back into ProfileMgr while we sync them.
+## board colors; the hex labels mirror the current pick; the preview is a REAL GameBoardController
+## rendered in a SubViewport (see _build_match_preview); the status label says whether the override
+## is live. _syncing_colors guards the controls from echoing ProfileMgr.board_colors_changed back
+## into ProfileMgr while we sync them.
 var _color_enable_check: CheckBox = null
 var _primary_picker: ColorPickerButton = null
 var _alt_picker: ColorPickerButton = null
 var _primary_hex_label: Label = null
 var _alt_hex_label: Label = null
-var _color_preview_box: VBoxContainer = null
 var _color_status_label: Label = null
 var _syncing_colors: bool = false
+
+## The mini-match preview: the real match board component fed a synthetic display-only board
+## state (the board_test.gd recipe — no TCGMatchManager engine runs). It renders inside a
+## SubViewport at PREVIEW_RES and is shown downscaled through a TextureRect, because the board's
+## slot-size floor (CardSlot.MIN_SLOT_PX × the 9-column back row) makes it uncollapsible below
+## ~470 px — the theme editor's proven preview pattern.
+var _preview_board: GameBoardController = null
+var _preview_state: TCGBoardState = null
+var _preview_viewport: SubViewport = null
+
+## Design resolution the preview board renders at before being scaled to fit its pane.
+const PREVIEW_RES: Vector2i = Vector2i(1280, 720)
+
+## Guilds the preview board's two sides play: the player side wears these colors only while the
+## custom override is OFF (deck-derived), which is exactly what the status label explains.
+const PREVIEW_PLAYER_GUILD := Constants.GuildFaction.IMPERIAL_LEGION
+const PREVIEW_OPP_GUILD := Constants.GuildFaction.SHADOW_LEGION
+
+## Esc-to-back confirmation, driven manually from _unhandled_input (see its attach call).
+var _back_prompt: BackPrompt = null
 
 ## The Profile tab's bottom sub-tabs (Picture / Banners / Colors). The Profile page is split
 ## into these stacked sub-pages; only the active one shows.
@@ -133,6 +150,11 @@ func _ready() -> void:
 	_profile().banner_changed.connect(_on_banner_changed)
 	# Keep the Colors controls + preview in sync if the colors change elsewhere (e.g. a profile reload).
 	_profile().board_colors_changed.connect(_on_board_colors_changed)
+	# Esc / pad-B backs out behind a double-tap confirmation. Driven manually (not self-handled) so
+	# _unhandled_input above can still offer the press to the active tab first.
+	_back_prompt = BackPrompt.attach(self, "Leave your profile?",
+		"Press Esc again to return to the menu.",
+		func() -> void: back_requested.emit(), false)
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -145,11 +167,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		_change_tab(_wrap(_active_tab + 1), 1.0)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
-		# Give the active tab first refusal: the Gallery tab's full-size viewer swallows this Esc so
-		# it closes before the profile screen does. Every other tab declines and Esc backs out.
-		if not _active_page_handles_back():
-			back_requested.emit()
+		# Consume first: confirming the prompt below can free this screen, after which
+		# get_viewport() is null.
 		get_viewport().set_input_as_handled()
+		# Give the active tab first refusal: the Gallery tab's full-size viewer swallows this Esc so
+		# it closes before the profile screen does. Every other tab declines and Esc backs out —
+		# through the same double-tap prompt every other menu uses.
+		if not _active_page_handles_back():
+			_back_prompt.request()
 
 ## Offers Esc to the active tab page, for pages that open something of their own (today only the
 ## Gallery tab's image viewer). True means the page consumed it and this screen stays put.
@@ -498,20 +523,13 @@ func _build_deck_color_subpage() -> Control:
 	split.add_child(right)
 
 	var preview_caption: Label = Label.new()
-	preview_caption.text = "Your side — preview"
+	preview_caption.text = "Live match preview"
 	preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	preview_caption.add_theme_font_size_override("font_size", 20)
 	preview_caption.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	right.add_child(preview_caption)
 
-	_color_preview_box = VBoxContainer.new()
-	_color_preview_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_color_preview_box.add_theme_constant_override("separation", 10)
-	right.add_child(_color_preview_box)
-
-	var preview_spacer: Control = Control.new()
-	preview_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(preview_spacer)
+	right.add_child(_build_match_preview())
 
 	_refresh_color_controls()
 	return margin
@@ -589,99 +607,134 @@ func _refresh_color_controls() -> void:
 func _on_board_colors_changed(_primary: Color, _alt: Color, _enabled: bool) -> void:
 	_refresh_color_controls()
 
-## Rebuilds the board-side preview from the chosen Primary (fill) + Alt (accent) colors, painting the
-## swatches exactly as game_board_controller paints the player side — slots (dark fill, Primary-tinted
-## border), the deck/graveyard frames (Alt border) and the identity square (Primary fill behind an
-## Alt outline, with a solid-Primary face and an Alt name) — so the preview matches the in-match look.
-func _rebuild_color_preview(primary: Color, alt: Color) -> void:
-	if _color_preview_box == null:
+## Builds the mini-match preview pane: the REAL GameBoardController fed a synthetic display-only
+## TCGBoardState, rendered inside a SubViewport at PREVIEW_RES and shown downscaled through a
+## TextureRect that keeps its aspect. Because it is the actual match component, every color it
+## paints — slots, support squares, identity square — is exactly what a live match shows, with no
+## hand-maintained style copies to drift.
+func _build_match_preview() -> Control:
+	_preview_viewport = SubViewport.new()
+	_preview_viewport.size = PREVIEW_RES
+	_preview_viewport.transparent_bg = false
+	# Re-renders only while the preview texture is actually on screen (this sub-tab visible).
+	_preview_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
+	_preview_viewport.gui_disable_input = true
+
+	# The board's in-match backdrop, so the downscaled shot reads as a real match.
+	var board_bg: PanelContainer = PanelContainer.new()
+	board_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg_style: StyleBoxFlat = StyleBoxFlat.new()
+	bg_style.bg_color = GameBoardController.BOARD_BG
+	bg_style.set_content_margin_all(12)
+	board_bg.add_theme_stylebox_override("panel", bg_style)
+	_preview_viewport.add_child(board_bg)
+
+	_preview_board = GameBoardController.new()
+	board_bg.add_child(_preview_board)
+	_preview_state = _make_preview_board_state()
+
+	var display: TextureRect = TextureRect.new()
+	display.texture = _preview_viewport.get_texture()
+	display.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	display.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	display.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	display.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	display.custom_minimum_size = Vector2(0, 280)
+	# The SubViewport just needs to live in the tree; parenting it under its display keeps the
+	# whole preview one subtree.
+	display.add_child(_preview_viewport)
+	return display
+
+## Builds the small display-only board state the preview shows (the board_test.gd recipe — no
+## engine). A few real minions per side plus a portal Icon each, some deck/hand/graveyard counts
+## so the support squares have numbers, and a bit of HP damage so the identity squares read live.
+func _make_preview_board_state() -> TCGBoardState:
+	var state: TCGBoardState = TCGBoardState.new()
+
+	var player_cards: Array[CardDefinition] = _preview_cards_for_guild(PREVIEW_PLAYER_GUILD)
+	var opp_cards: Array[CardDefinition] = _preview_cards_for_guild(PREVIEW_OPP_GUILD)
+
+	var slot: int = 0
+	for def: CardDefinition in player_cards:
+		var c: TCGCardInstance = TCGCardInstance.create_from_definition(def, true)
+		c.creature_state = Constants.CreatureState.AWAKE
+		c.turns_until_active = 0
+		state.place_creature(c, Constants.BoardRow.FRONT, slot, true)
+		slot += 2
+	slot = 1
+	for def: CardDefinition in opp_cards:
+		var c: TCGCardInstance = TCGCardInstance.create_from_definition(def, false)
+		c.creature_state = Constants.CreatureState.AWAKE
+		c.turns_until_active = 0
+		state.place_creature(c, Constants.BoardRow.FRONT, slot, false)
+		slot += 2
+
+	var player_icon: CardDefinition = _preview_icon_for_guild(PREVIEW_PLAYER_GUILD)
+	if player_icon != null:
+		var c: TCGCardInstance = TCGCardInstance.create_from_definition(player_icon, true)
+		c.creature_state = Constants.CreatureState.PORTAL
+		c.turns_until_active = 2
+		state.place_creature(c, Constants.BoardRow.BACK, 0, true)
+	var opp_icon: CardDefinition = _preview_icon_for_guild(PREVIEW_OPP_GUILD)
+	if opp_icon != null:
+		var c: TCGCardInstance = TCGCardInstance.create_from_definition(opp_icon, false)
+		c.creature_state = Constants.CreatureState.PORTAL
+		c.turns_until_active = 2
+		state.place_creature(c, Constants.BoardRow.BACK, 1, false)
+
+	# Deck / hand / graveyard counts so the support squares carry live numbers.
+	for def: CardDefinition in player_cards:
+		for _i: int in 4:
+			state.player_deck.append(TCGCardInstance.create_from_definition(def, true))
+		state.player_hand.append(TCGCardInstance.create_from_definition(def, true))
+	for def: CardDefinition in opp_cards:
+		for _i: int in 4:
+			state.opponent_deck.append(TCGCardInstance.create_from_definition(def, false))
+		state.opponent_hand.append(TCGCardInstance.create_from_definition(def, false))
+	if not player_cards.is_empty():
+		var dead: TCGCardInstance = TCGCardInstance.create_from_definition(player_cards[0], true)
+		dead.current_hp = 0
+		state.player_graveyard.append(dead)
+
+	# Some HP damage so the identity squares show mid-match bars rather than pristine ones.
+	state.player_hp = int(Constants.PLAYER_MAX_HP * 0.75)
+	state.opponent_hp = int(Constants.PLAYER_MAX_HP * 0.5)
+	return state
+
+## Up to three S25 minions of `guild`, for the preview's front-row slots.
+func _preview_cards_for_guild(guild: Constants.GuildFaction) -> Array[CardDefinition]:
+	var out: Array[CardDefinition] = []
+	for def: CardDefinition in CardDatabase.get_all_cards():
+		if def.faction == guild and def.card_class == Constants.CardClass.MINION \
+				and def.season == Constants.Season.S25:
+			out.append(def)
+			if out.size() >= 3:
+				break
+	return out
+
+## The first S25 Icon of `guild`, for the preview's back-row portal slot (null if none).
+func _preview_icon_for_guild(guild: Constants.GuildFaction) -> CardDefinition:
+	for def: CardDefinition in CardDatabase.get_all_cards():
+		if def.faction == guild and def.card_class == Constants.CardClass.ICON \
+				and def.season == Constants.Season.S25:
+			return def
+	return null
+
+## Re-runs the preview board's setup so it re-reads the just-saved custom colors from ProfileMgr —
+## the same read path a real match takes at battle start — and repaints every slot, support square
+## and identity square. The color arguments are unused: the board reads persisted state directly,
+## which is what makes the preview honest.
+func _rebuild_color_preview(_primary: Color, _alt: Color) -> void:
+	if _preview_board == null or not is_instance_valid(_preview_board):
 		return
-	for child: Node in _color_preview_box.get_children():
-		_color_preview_box.remove_child(child)
-		child.queue_free()
-
-	var frame: PanelContainer = PanelContainer.new()
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var frame_style: StyleBoxFlat = StyleBoxFlat.new()
-	frame_style.bg_color = Color("#1A1A2E")  # matches GameBoardController.BOARD_BG
-	frame_style.set_corner_radius_all(8)
-	frame_style.set_content_margin_all(16)
-	frame.add_theme_stylebox_override("panel", frame_style)
-	_color_preview_box.add_child(frame)
-
-	var row: HBoxContainer = HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	frame.add_child(row)
-
-	var sq: Vector2 = Vector2(64, 64)
-	# Deck frame (Alt border, transparent fill).
-	row.add_child(_preview_panel(_preview_border_style(alt, 0.6, 2), sq))
-	# Three back-row slot swatches (dark fill, Primary-tinted border).
-	for _i: int in 3:
-		row.add_child(_preview_panel(_preview_slot_style(primary), sq))
-	# Identity square (Primary fill behind an Alt outline).
-	row.add_child(_preview_identity(primary, alt, Vector2(84, 64)))
-	# Graveyard frame (Alt border, transparent fill).
-	row.add_child(_preview_panel(_preview_border_style(alt, 0.6, 2), sq))
-
-## A fixed-size PanelContainer carrying `style` — one preview swatch.
-func _preview_panel(style: StyleBoxFlat, min_size: Vector2) -> PanelContainer:
-	var p: PanelContainer = PanelContainer.new()
-	p.custom_minimum_size = min_size
-	p.add_theme_stylebox_override("panel", style)
-	return p
-
-## Slot swatch style: the board's resting slot look — a faint dark fill under a Primary-tinted border.
-func _preview_slot_style(primary: Color) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.133, 0.133, 0.133, 0.35)
-	style.border_color = Color(primary.r, primary.g, primary.b, 0.3)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(2)
-	return style
-
-## Transparent-fill swatch framed by `color` at `alpha` — the deck/graveyard support-square look.
-func _preview_border_style(color: Color, alpha: float, width: int) -> StyleBoxFlat:
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0, 0, 0, 0)
-	style.border_color = Color(color.r, color.g, color.b, alpha)
-	style.set_border_width_all(width)
-	style.set_corner_radius_all(2)
-	return style
-
-## Identity-square swatch: Primary fill at 30% behind an Alt outline, a solid-Primary face panel and
-## an Alt-tinted "YOU" name strip — mirroring IdentitySquare.setup()/apply_color_override.
-func _preview_identity(primary: Color, alt: Color, min_size: Vector2) -> Control:
-	var outer: PanelContainer = PanelContainer.new()
-	outer.custom_minimum_size = min_size
-	var outer_style: StyleBoxFlat = StyleBoxFlat.new()
-	outer_style.bg_color = Color(primary.r, primary.g, primary.b, 0.3)
-	outer_style.border_color = Color(alt.r, alt.g, alt.b, 0.6)
-	outer_style.set_border_width_all(3)
-	outer_style.set_corner_radius_all(3)
-	outer_style.set_content_margin_all(4)
-	outer.add_theme_stylebox_override("panel", outer_style)
-
-	var col: VBoxContainer = VBoxContainer.new()
-	col.add_theme_constant_override("separation", 3)
-	outer.add_child(col)
-
-	var face: PanelContainer = PanelContainer.new()
-	face.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var face_style: StyleBoxFlat = StyleBoxFlat.new()
-	face_style.bg_color = primary
-	face_style.set_corner_radius_all(2)
-	face.add_theme_stylebox_override("panel", face_style)
-	col.add_child(face)
-
-	var name_lbl: Label = Label.new()
-	name_lbl.text = "YOU"
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_font_size_override("font_size", 14)
-	name_lbl.add_theme_color_override("font_color", alt)
-	col.add_child(name_lbl)
-	return outer
+	if not _preview_board.is_node_ready():
+		# The build-time refresh runs before the subpage is added to the tree, i.e. before the
+		# board's _ready has built its rows — apply once it enters the tree instead.
+		_preview_board.ready.connect(
+			func() -> void: _preview_board.setup(_preview_state, PREVIEW_PLAYER_GUILD, PREVIEW_OPP_GUILD),
+			CONNECT_ONE_SHOT)
+		return
+	_preview_board.setup(_preview_state, PREVIEW_PLAYER_GUILD, PREVIEW_OPP_GUILD)
 
 ## Picture sub-page: the current profile picture as its focus-point square crop (left) beside a grid of
 ## the player's unlocked cards — also shown as square crops — to pick a new picture from (right).
@@ -1206,17 +1259,6 @@ func _make_back_button() -> Button:
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	_apply_back_button_red(back_btn)
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	return back_btn
-
-## Styles the Back button with red text and a red border, keeping the shared menu-button
-## shape/hover behaviour underneath (copied from the Campaign menu).
-func _apply_back_button_red(button: Button) -> void:
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
-		style.border_color = BACK_BUTTON_COLOR.lightened(0.25) if state == "hover" else BACK_BUTTON_COLOR
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", BACK_BUTTON_COLOR.lightened(0.2))
-	button.add_theme_color_override("font_hover_color", BACK_BUTTON_COLOR.lightened(0.4))
-	button.add_theme_color_override("font_pressed_color", BACK_BUTTON_COLOR)

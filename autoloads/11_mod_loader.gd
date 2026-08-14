@@ -5,6 +5,12 @@ extends Node
 const MODS_DIR := "user://mods/"
 const DISABLED_DIR := "user://mods/_disabled/"
 
+## Persisted per-install mod toggles (the Mods screens' ON/OFF switches). Stores the ids of mods
+## the player has switched OFF; everything else loads as usual. Living in user://settings/ (like
+## keybinds/video/audio) rather than in the mod's folder is what lets bundled res:// packs be
+## toggled too — nothing on disk has to move.
+const MOD_PREFS_PATH := "user://settings/mods.json"
+
 ## Read-only mods bundled in the project (the shipped example/starter packs). Scanned alongside
 ## user://mods/ so the modding pipeline can be tested end-to-end without a manual install. These can
 ## never be disabled (res:// is read-only); they always load and are flagged builtin in get_loaded_mods.
@@ -18,8 +24,14 @@ const CUSTOM_MOD_ID := "_custom_cards"
 var _loaded_mods: Array[Dictionary] = []
 var _mod_textures: Dictionary = {}  # StringName → ImageTexture
 
+## mod_id (String) → true for every mod the player has toggled OFF (mirrors MOD_PREFS_PATH).
+var _disabled_ids: Dictionary = {}
+
 signal mods_loaded
 signal mod_error(mod_id: String, error: String)
+## Emitted by set_mod_enabled after a mod is toggled on/off live — the DevTools pattern:
+## consumers re-read through the registries (or is_mod_enabled) in their handler.
+signal mod_enabled_changed(mod_id: StringName, enabled: bool)
 
 # ---------------------------------------------------------------------------
 # Enum conversion maps — reuses migration format
@@ -91,6 +103,7 @@ const EI_RESOURCE_MAP := {
 
 func _ready() -> void:
 	_ensure_dirs_exist()
+	_load_mod_prefs()
 	load_all_mods()
 
 
@@ -181,6 +194,12 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 
 	var mod_id: String = manifest.get("mod_id", folder_name)
 
+	# A mod the player has toggled OFF loads as a stub: the manifest is read so the Mods screens
+	# can still list (and re-enable) it, but no content is registered and its hook never runs.
+	if _disabled_ids.has(mod_id):
+		_loaded_mods.append(_make_disabled_entry(manifest, mod_id, mod_path, builtin))
+		return
+
 	# Load cards
 	var card_count := 0
 	var cards_path := mod_path + "cards.json"
@@ -240,6 +259,7 @@ func _load_mod(mod_path: String, folder_name: String, builtin: bool = false) -> 
 		"version": manifest.get("version", "0.0.1"),
 		"games": games,
 		"builtin": builtin,
+		"enabled": true,
 		"card_count": card_count,
 		"character_count": character_count,
 		"outfit_count": outfit_count,
@@ -1143,17 +1163,46 @@ func get_mod_textures() -> Dictionary:
 # Enable / disable mods
 # ---------------------------------------------------------------------------
 
-func disable_mod(mod_id: String) -> void:
+## Whether a listed mod is currently enabled (its content registered). Unknown ids read false.
+func is_mod_enabled(mod_id: String) -> bool:
+	var mod: Variant = _get_mod_by_id(mod_id)
+	return mod != null and bool(mod.get("enabled", true))
+
+
+## Live-toggles a mod on or off — the DevTools pattern: no-op guard, mutate, persist, signal.
+## Disabling unregisters the mod's content from every registry but keeps its list entry (so the
+## Mods screens still show the row, now OFF). Enabling re-loads the mod's content from disk.
+## Works for bundled res:// packs too — the flag lives in user://settings/mods.json, not in the
+## mod's folder, so nothing on disk moves.
+func set_mod_enabled(mod_id: String, enabled: bool) -> void:
 	var mod: Variant = _get_mod_by_id(mod_id)
 	if mod == null:
 		return
-	# Bundled (res://) packs are read-only and always present — they can't be moved to _disabled/.
-	if bool(mod.get("builtin", false)):
-		push_warning("ModLoader: '%s' is a bundled pack and cannot be disabled" % mod_id)
+	if bool(mod.get("enabled", true)) == enabled:
 		return
-	var source: String = mod.path
-	var dest := DISABLED_DIR + mod_id + "/"
-	DirAccess.rename_absolute(source, dest)
+	if enabled:
+		_disabled_ids.erase(mod_id)
+		# Drop the stub entry, then _load_mod re-registers the content and appends a fresh
+		# enabled entry, which is moved back to the stub's position so the list order is stable.
+		var idx: int = _loaded_mods.find(mod)
+		_loaded_mods.remove_at(idx)
+		_load_mod(String(mod.get("path", "")), mod_id, bool(mod.get("builtin", false)))
+		var fresh: Variant = _get_mod_by_id(mod_id)
+		if fresh != null:
+			_loaded_mods.erase(fresh)
+			_loaded_mods.insert(idx, fresh)
+	else:
+		_disabled_ids[mod_id] = true
+		_unregister_mod_content(mod_id)
+		mod["enabled"] = false
+	_save_mod_prefs()
+	mod_enabled_changed.emit(StringName(mod_id), enabled)
+
+
+## Unregisters one mod's content from every registry (cards, characters, outfits, layer
+## libraries, weapon registries, art, hooks) WITHOUT touching its _loaded_mods entry. Shared by
+## unregister_mod (which also drops the entry) and set_mod_enabled (which keeps it, flagged off).
+func _unregister_mod_content(mod_id: String) -> void:
 	CardDatabase.unregister_mod_cards(mod_id)
 	CharacterRegistry.unregister_mod(mod_id)
 	OutfitRegistry.unregister_mod(mod_id)
@@ -1169,38 +1218,13 @@ func disable_mod(mod_id: String) -> void:
 	WeaponBlueprintRegistry.unregister_mod(mod_id)
 	WeaponComponentRegistry.unregister_mod(mod_id)
 	_remove_mod_textures(mod_id)
-	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
 	ModRegistry.unregister_mod(StringName(mod_id))
-	AssetCatalog.invalidate()
-
-
-func enable_mod(mod_id: String) -> void:
-	var source := DISABLED_DIR + mod_id + "/"
-	var dest := MODS_DIR + mod_id + "/"
-	DirAccess.rename_absolute(source, dest)
-	_load_mod(dest, mod_id)
 	AssetCatalog.invalidate()
 
 
 func unregister_mod(mod_id: String) -> void:
-	CardDatabase.unregister_mod_cards(mod_id)
-	CharacterRegistry.unregister_mod(mod_id)
-	OutfitRegistry.unregister_mod(mod_id)
-	OutfitItemRegistry.unregister_mod(mod_id)
-	CosmeticsCatalog.unregister_mod_cosmetics(mod_id)
-	ClothingPaletteRegistry.unregister_mod(mod_id)
-	TDLevelLibrary.unregister_mod(mod_id)
-	EILibrary.unregister_mod(mod_id)
-	IAMapLibrary.unregister_mod(mod_id)
-	IBStageLibrary.unregister_mod(mod_id)
-	AmmoRegistry.unregister_mod(mod_id)
-	ShipRegistry.unregister_mod(mod_id)
-	WeaponBlueprintRegistry.unregister_mod(mod_id)
-	WeaponComponentRegistry.unregister_mod(mod_id)
-	_remove_mod_textures(mod_id)
+	_unregister_mod_content(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
-	ModRegistry.unregister_mod(StringName(mod_id))
-	AssetCatalog.invalidate()
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1211,6 +1235,60 @@ func _get_mod_by_id(mod_id: String) -> Variant:
 		if mod.mod_id == mod_id:
 			return mod
 	return null
+
+
+## Builds the list entry for a mod that is present on disk but toggled OFF: identity fields from
+## the manifest so the Mods screens can list (and re-enable) it, zero content counts.
+func _make_disabled_entry(manifest: Dictionary, mod_id: String, mod_path: String, builtin: bool) -> Dictionary:
+	var games: Array[String] = []
+	for g: Variant in manifest.get("games", []):
+		games.append(String(g))
+	return {
+		"mod_id": mod_id,
+		"name": manifest.get("name", mod_id),
+		"author": manifest.get("author", "Unknown"),
+		"version": manifest.get("version", "0.0.1"),
+		"games": games,
+		"builtin": builtin,
+		"enabled": false,
+		"card_count": 0,
+		"character_count": 0,
+		"outfit_count": 0,
+		"cosmetic_count": 0,
+		"palette_count": 0,
+		"td_level_count": 0,
+		"ei_building_count": 0,
+		"ei_ship_count": 0,
+		"ei_faction_count": 0,
+		"arena_map_count": 0,
+		"brawl_stage_count": 0,
+		"ammo_count": 0,
+		"ship_bp_count": 0,
+		"weapon_bp_count": 0,
+		"weapon_comp_count": 0,
+		"path": mod_path,
+	}
+
+
+## Loads the persisted OFF-toggles (see MOD_PREFS_PATH). Missing/invalid file = everything on.
+func _load_mod_prefs() -> void:
+	_disabled_ids.clear()
+	if not FileAccess.file_exists(MOD_PREFS_PATH):
+		return
+	var data: Variant = _read_json_file(MOD_PREFS_PATH)
+	if data is Dictionary:
+		for id: Variant in (data as Dictionary).get("disabled", []):
+			_disabled_ids[String(id)] = true
+
+
+func _save_mod_prefs() -> void:
+	DirAccess.make_dir_recursive_absolute("user://settings")
+	var file := FileAccess.open(MOD_PREFS_PATH, FileAccess.WRITE)
+	if file == null:
+		push_warning("ModLoader: could not write %s" % MOD_PREFS_PATH)
+		return
+	file.store_string(JSON.stringify({"disabled": _disabled_ids.keys()}, "\t"))
+	file.close()
 
 
 func _remove_mod_textures(mod_id: String) -> void:

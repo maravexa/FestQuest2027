@@ -14,6 +14,7 @@ zoom = 1.25
 script = ExtResource("2_ability")
 ability_name = "Imperial Whip"
 description = "50% chance to stun"
+keyword = &"STUN"
 damage_modifier = 3
 stun_chance = 0.5
 
@@ -42,7 +43,7 @@ subclass = "Beast Tamer"
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"BEAST_WHISPERER", &"RESIST"])
+keywords = Array[StringName]([&"BEAST_WHISPERER", &"RESIST", &"STUN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

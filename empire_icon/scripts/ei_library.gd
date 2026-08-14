@@ -100,7 +100,7 @@ static func register_mod_faction(def: EIFactionDef, mod_id: String) -> void:
 	_mod_factions[def.faction] = def
 	_mod_faction_owner[def.faction] = mod_id
 
-## Drops every def contributed by `mod_id` (ModLoader.disable_mod / unregister_mod).
+## Drops every def contributed by `mod_id` (ModLoader.set_mod_enabled / unregister_mod).
 static func unregister_mod(mod_id: String) -> void:
 	var kept_b: Array[EIBuildingDef] = []
 	for b: EIBuildingDef in _mod_buildings:

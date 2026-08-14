@@ -57,9 +57,16 @@ var _mod_list: VBoxContainer = null
 var _sized_buttons: Array[Button] = []
 
 ## Every [button, indicator] pair carrying a right-edge badge (the DEV TOOLS ON/OFF toggle plus each
-## mod row's LOADED tag). Re-synced as a SET whenever any sized button resizes — see
+## mod row's ON/OFF tag). Re-synced as a SET whenever any sized button resizes — see
 ## _sync_all_indicators for why a per-button connection isn't enough.
 var _indicator_pairs: Array[Array] = []
+
+## Every [mod_id (String), indicator (Label)] pair for the content-pack rows, so _refresh_states
+## can re-read each mod's live enabled state from ModLoader.
+var _mod_indicators: Array[Array] = []
+
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -127,8 +134,9 @@ func _build_ui() -> void:
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
 	_mod_list.add_child(dev_btn)
 
-	# Content packs targeting Icons & Minions, listed under DEV TOOLS as read-only "LOADED" rows
-	# (the bundled example pack + any user-installed mods for this game).
+	# Content packs targeting Icons & Minions, listed under DEV TOOLS as live ON/OFF toggles
+	# (the bundled example pack + any user-installed mods for this game). Same toggle behaviour
+	# as DEV TOOLS: press → ModLoader.set_mod_enabled → signal → badge re-reads the state.
 	var mod_buttons: Array[Button] = _build_mod_rows()
 
 	var back_btn: Button = _make_button("BACK")
@@ -168,38 +176,63 @@ func _build_ui() -> void:
 		b.resized.connect(_sync_all_indicators)
 	_sync_all_indicators.call_deferred()
 
-	# Reflect the current combined state, and keep the indicator in sync if any underlying toggle
-	# changes elsewhere (each of the three still emits its own signal).
+	# Reflect the current combined state, and keep the indicators in sync if any underlying toggle
+	# changes elsewhere (each of the three dev tools still emits its own signal; mods emit
+	# ModLoader.mod_enabled_changed).
 	DevTools.button_visible_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.deck_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
+	ModLoader.mod_enabled_changed.connect(func(_id: StringName, _on: bool) -> void: _refresh_states())
 	_refresh_states()
+
+	# Seed keyboard/controller focus on the first toggle so arrows / the D-pad navigate the list
+	# (and Enter / pad-A flips a toggle) with no mouse.
+	dev_btn.grab_focus.call_deferred()
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
 
-## Builds one read-only "LOADED" row per Icons & Minions content pack, added to the mod list under the
-## DEV TOOLS toggle. Returns the row buttons so they share the responsive sizing + font normalization.
+	_back_prompt = BackPrompt.attach(self, "Leave Mods?",
+		"Press Esc again to return to the main menu.",
+		func() -> void: back_requested.emit())
+
+
+## Esc / pad-B leaves the Mods menu, behind a double-tap confirmation. Driven from this root node so
+## any overlay opened above (the ProfileBar's profile / shop) gets the press first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
+
+## Builds one live ON/OFF toggle row per Icons & Minions content pack, added to the mod list under
+## the DEV TOOLS toggle. Pressing a row flips the whole pack on/off through ModLoader (content is
+## unregistered/re-registered immediately — no restart). Returns the row buttons so they share the
+## responsive sizing + font normalization.
 func _build_mod_rows() -> Array[Button]:
 	var out: Array[Button] = []
 	for mod: Dictionary in ModLoader.get_mods_for_game(&"icons_and_minions"):
+		var mod_id: String = str(mod.get("mod_id", ""))
 		var row: Array = _make_toggle_button(str(mod.get("name", mod.get("mod_id", "Mod"))))
 		var btn: Button = row[0]
 		var indicator: Label = row[1]
-		btn.disabled = true
-		indicator.text = "LOADED"
-		indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR)
+		btn.pressed.connect(func() -> void:
+			ModLoader.set_mod_enabled(mod_id, not ModLoader.is_mod_enabled(mod_id)))
 		_mod_list.add_child(btn)
 		# Sizing is driven as a set once every row exists — see _sync_all_indicators.
 		_indicator_pairs.append([btn, indicator])
+		_mod_indicators.append([mod_id, indicator])
 		out.append(btn)
 	return out
 
 
-## Updates the DEV TOOLS toggle's ON/OFF indicator to the current combined DevTools state
-## (on only when all three developer tools are enabled).
+## Updates every toggle's ON/OFF indicator: the DEV TOOLS combined state (on only when all three
+## developer tools are enabled) plus each content pack's live ModLoader state.
 func _refresh_states() -> void:
 	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
+	for pair: Array in _mod_indicators:
+		_apply_indicator(pair[1] as Label, ModLoader.is_mod_enabled(str(pair[0])))
 
 ## Sizes every menu button to one FIXED height — a ratio of the screen height, landing near the main
 ## menu's per-button size — so the buttons stay the same size whether the list holds one mod or dozens

@@ -40,8 +40,8 @@ extends RefCounted
 ## This widens PHYSICAL and MAGIC resists considerably: between them the two attack types cover
 ## every creature attack in the game, so these two resists went from "sometimes relevant" to
 ## "always relevant against half the board". That is the intent — see the note in
-## docs/ICONS_AND_MINIONS.md — but it is the reason RESIST_MELEE below is still a separate, narrower
-## keyword rather than being folded in.
+## docs/ICONS_AND_MINIONS.md — and it is why RESIST_MELEE below had to grow to cover ranged as well:
+## at equal percentages a melee-only resist was strictly dominated by a physical one.
 static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
 	if resist_element == attack_element:
 		return true
@@ -111,7 +111,7 @@ static func offense_modifiers(
 
 ## Target-side resistance chain, applied in pipeline order with step-wise
 ## int truncation: HIGH_HEAT → undead physical → RESIST (element-matched) →
-## RESIST_ALL → RESIST_MELEE (is_melee only) → ANTIDOTE → temporary resist
+## RESIST_ALL → RESIST_MELEE (melee + ranged) → ANTIDOTE → temporary resist
 ## buff. Full immunities (poison vs ROTBORN/undead, FIRE_IMMUNE) must be
 ## handled by the caller BEFORE this — they pre-empt the pipeline entirely.
 ## Appends the commit path's keyword event strings to `events` and returns
@@ -168,15 +168,22 @@ static func defense_modifiers(
 		resisted_total += dmg - ra_reduced
 		dmg = ra_reduced
 
-	# RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved") — halve melee attacks of ANY
-	# element, and only melee: ranged/spell hits and specials pass through (is_melee = false).
-	# Distinct from a physical-ELEMENT RESIST, which stays element-based above and therefore
-	# still applies to ranged physical hits.
-	if is_melee and dmg > 0:
+	# RESIST_MELEE (Tall Stage / DJ Booth / Sound Dampener) — halve WEAPON attacks of any element:
+	# melee and ranged. Spells and specials pass through.
+	#
+	# Ranged was added when PHYSICAL RESIST grew to cover attack types (see resist_covers). At equal
+	# percentages — and every carrier of either is authored at 50% — a melee-only resist became
+	# strictly dominated by a physical one: same reduction against a melee blow, nothing against the
+	# arrow or the physical spell the other stops. Since every RESIST_MELEE carrier is Bards College
+	# and every PHYSICAL RESIST carrier is another guild, that made one guild's signature keyword a
+	# worse copy of another's. Covering both weapon types restores the trade: RESIST_MELEE takes any
+	# element off a weapon, a PHYSICAL RESIST takes the physical element off anything including
+	# spells.
+	if (is_melee or attack_type == Constants.AttackType.RANGED) and dmg > 0:
 		var melee_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_MELEE")
 		if melee_resist_ability != null:
 			var mr_reduced: int = _reduce(dmg, 1.0 - melee_resist_ability.get_resist_fraction())
-			events.append({"keyword": "RESIST", "text": "RESIST: %s resists melee damage (%d%% reduction, %d → %d)!" % [
+			events.append({"keyword": "RESIST", "text": "RESIST: %s resists the weapon blow (%d%% reduction, %d → %d)!" % [
 				target.definition.card_name,
 				melee_resist_ability.get_resist_pct(),
 				dmg, mr_reduced,

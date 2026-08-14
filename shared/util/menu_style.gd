@@ -91,20 +91,12 @@ static func style_start_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", green.darkened(0.1))
 
 
-## Styles a secondary "back" button: grey background, red border, red text. Builds on the
-## shared menu-button shape (call style_menu_button first), then recolours every state.
+## Styles a "back" button. Back/close/leave IS the "exit this menu" action, so it uses the
+## exact same red-background white-text treatment as style_exit_button — one shared pattern
+## for every button that leaves the current screen. Builds on the shared menu-button shape
+## (call style_menu_button first).
 static func style_back_button(button: Button) -> void:
-	var red: Color = Color("#C0392B")
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
-		style.bg_color = Color(0.32, 0.32, 0.34) if state == "hover" else (
-			Color(0.18, 0.18, 0.2) if state == "pressed" else Color(0.26, 0.26, 0.28))
-		# Hover keeps the lighter-border treatment, derived from the red border.
-		style.border_color = red.lightened(0.25) if state == "hover" else red
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", red.lightened(0.2))
-	button.add_theme_color_override("font_hover_color", red.lightened(0.4))
-	button.add_theme_color_override("font_pressed_color", red)
+	style_exit_button(button)
 
 
 ## Styles a "Save to Core" commit button: a solid green fill (matching the Card Editor's Save to

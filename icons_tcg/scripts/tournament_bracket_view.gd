@@ -14,6 +14,11 @@
 ## on BOTH pages — it is the terminus of each tree — and its connector is drawn only from the feeder
 ## that lives on the page you are looking at.
 ##
+## The LOSERS page is drawn MIRRORED: its rounds run right-to-left so its Grand Final lands on the
+## LEFT edge of the screen, against the Winners page's on the right. Paged back and forth, the two
+## halves close toward each other the way a printed double-elimination bracket does, instead of both
+## marching the same way and reading as two unrelated trees.
+##
 ## The active page is auto-selected from the player's current bracket on every setup(), so the board
 ## always opens on the half the player is actually in.
 ##
@@ -55,21 +60,40 @@ const TAB_NAMES: Array[String] = ["WINNERS", "LOSERS"]
 const SLOT_W: float = 210.0
 const PROFILE_PX: float = 200.0
 const NAME_H: float = 46.0
-const SLOT_H: float = PROFILE_PX + NAME_H
-const VS_W: float = 34.0
+## Gap between the portrait and the deck name inside a slot. Counted into SLOT_H so the constant
+## matches what the slot's box actually lays out.
+const SLOT_GAP: float = 4.0
+## Thickness of the win/loss frame around a slot. The frame is the slot box's own border and is
+## ALWAYS reserved (transparent until the match settles), so a result never shifts the layout.
+const RESULT_FRAME_WIDTH: int = 8
+## The slot's inner column — the outer footprint minus the frame it always reserves.
+const SLOT_INNER_W: float = SLOT_W - float(RESULT_FRAME_WIDTH) * 2.0
+const SLOT_H: float = PROFILE_PX + SLOT_GAP + NAME_H + float(RESULT_FRAME_WIDTH) * 2.0
+const VS_W: float = 44.0
 ## Inner padding between the panel's edge and the slot row — matches the stylebox content margin,
 ## and is what _slot_center_x offsets from when aiming a connector at a slot.
 const NODE_PAD: float = 4.0
-const HEADER_H: float = 30.0
+## Height of the round-label band. Sized to hold the (now doubled) round text — the label's font is
+## clamped to fit inside it, so this constant is what actually caps how big the round text can get.
+const HEADER_H: float = 60.0
 const NODE_W: float = SLOT_W * 2.0 + VS_W + NODE_PAD * 2.0
 const NODE_H: float = HEADER_H + SLOT_H + NODE_PAD * 2.0
 const COL_DX: float = NODE_W + 90.0
 const MARGIN_X: float = 16.0
 const WIN_TOP: float = 8.0
 ## Vertical pitch of one bracket row. Must be >= NODE_H or rows overlap; the surplus is the gap.
-const WIN_STEP: float = NODE_H + 24.0
+## The surplus also absorbs a node that outgrows NODE_H because a long deck name wrapped to two
+## lines, so keep it comfortably above zero.
+const WIN_STEP: float = NODE_H + 32.0
 ## How far above a node's top edge a connector runs before turning down into its slot.
 const LINE_APPROACH: float = 20.0
+## Connector thickness, in natural units.
+const LINE_WIDTH: float = 4.0
+## Where in the gutter between two columns a connector's vertical leg runs, as a fraction of the way
+## from the destination node's facing edge toward the feeder's. Two values so the two feeders of one
+## node never share a vertical.
+const CHANNEL_FRAC_A: float = 0.66
+const CHANNEL_FRAC_B: float = 0.34
 
 ## Slot/header label font sizes, in the same natural units as the geometry above. These are only the
 ## values a node is BUILT with; _apply_label_scale rewrites them once the fit scale is known.
@@ -84,8 +108,11 @@ const NAME_FONT: int = 28
 ## The portraits deliberately do NOT get this treatment: they are sized in natural units and so DO
 ## shrink with a bigger bracket, which is what makes a small bracket read as mostly-faces.
 const NAME_PX_ON_SCREEN: float = 15.0
-const HEADER_PX_ON_SCREEN: float = 13.0
+const HEADER_PX_ON_SCREEN: float = 26.0
 ## Bounds on the derived natural font size, so an extreme scale can't produce a degenerate value.
+## The derived size is ALSO capped against the band it sits in (see _apply_label_scale): a font
+## taller than its band grows the label's minimum size, which would push the node past NODE_W /
+## NODE_H — the constants every position and connector is computed from.
 const MIN_LABEL_FONT: int = 6
 const MAX_LABEL_FONT: int = 200
 
@@ -163,7 +190,7 @@ func _build_chrome() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	var bg: ColorRect = ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color("#10141C")
+	bg.color = Color.BLACK
 	add_child(bg)
 
 	var root: VBoxContainer = VBoxContainer.new()
@@ -470,8 +497,13 @@ func _fit_tab(tab: int) -> void:
 func _apply_label_scale(state: Dictionary, canvas_scale: float) -> void:
 	if canvas_scale <= 0.0:
 		return
-	var name_font: int = clampi(roundi(NAME_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, MAX_LABEL_FONT)
-	var header_font: int = clampi(roundi(HEADER_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, MAX_LABEL_FONT)
+	# Each derived size is capped against the band its label lives in. A Label's minimum size is at
+	# least one line of its font, so an oversized font would silently grow the match panel past
+	# NODE_W / NODE_H and desync every position and connector from the layout constants.
+	var name_cap: int = mini(MAX_LABEL_FONT, int(NAME_H * 0.6))
+	var header_cap: int = mini(MAX_LABEL_FONT, int(HEADER_H * 0.75))
+	var name_font: int = clampi(roundi(NAME_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, name_cap)
+	var header_font: int = clampi(roundi(HEADER_PX_ON_SCREEN / canvas_scale), MIN_LABEL_FONT, header_cap)
 	for label: Label in (state["names"] as Array[Label]):
 		if is_instance_valid(label):
 			label.add_theme_font_size_override("font_size", name_font)
@@ -497,11 +529,20 @@ func _apply_label_scale(state: Dictionary, canvas_scale: float) -> void:
 ##       contiguous from 0 and need no spreading to reach the Grand Final, which takes the column
 ##       immediately after the region's last.
 ##
+##       The LOSERS page is MIRRORED: its columns run right-to-left, so its tree narrows toward the
+##       left and the Grand Final terminates on the LEFT edge of the screen. Read side by side with
+##       the Winners page (which flows left-to-right into a Grand Final on the right), the two halves
+##       fold toward each other the way a printed double-elimination bracket does. The mirror is one
+##       column-index flip — every position, connector and fit falls out of it unchanged.
+##
 ## Data-driven throughout: no hardcoded 8-bracket ids, so 16 / 32 render the same way.
 func _compute_positions_for_tab(tab: int) -> Dictionary:
 	var pos: Dictionary = {}
 	var bracket: String = _tab_bracket(tab)
 	var region_max: int = _region_max_col(bracket)
+	# The Grand Final takes the column immediately after the region's last, so this is the page's
+	# rightmost column index — and, on a mirrored page, the axis the flip reflects around.
+	var last_col: int = region_max + 1
 	var leaves: int = _winners_leaf_count() if tab == TAB_WINNERS else _losers_leaf_count()
 	var height: float = WIN_STEP * float(maxi(leaves, 1))
 
@@ -527,16 +568,25 @@ func _compute_positions_for_tab(tab: int) -> Dictionary:
 		var index: int = maxi(column.find(m["id"]), 0)
 		var band: float = height / float(count)
 		var y: float = WIN_TOP + band * float(index) + (band - NODE_H) * 0.5
-		pos[m["id"]] = Vector2(MARGIN_X + float(m["col"]) * COL_DX, y)
+		pos[m["id"]] = Vector2(_column_x(int(m["col"]), tab, last_col), y)
 
 	for m: Dictionary in _matches_for_tab(tab):
 		if String(m["bracket"]) != "GF":
 			continue
-		pos[m["id"]] = Vector2(
-			MARGIN_X + float(region_max + 1) * COL_DX,
-			_feeder_avg_y(m, pos))
+		pos[m["id"]] = Vector2(_column_x(last_col, tab, last_col), _feeder_avg_y(m, pos))
 
 	return pos
+
+## The left edge of a column on this page. On a mirrored page (LOSERS) the index is reflected around
+## `last_col`, which flows the tree right-to-left and lands the Grand Final in column 0's slot — the
+## left edge of the screen.
+func _column_x(col: int, tab: int, last_col: int) -> float:
+	var index: int = (last_col - col) if _is_mirrored(tab) else col
+	return MARGIN_X + float(index) * COL_DX
+
+## True on the pages whose columns run right-to-left. Only the LOSERS page mirrors.
+func _is_mirrored(tab: int) -> bool:
+	return tab == TAB_LOSERS
 
 ## Highest column index used by one region.
 func _region_max_col(bracket: String) -> int:
@@ -642,15 +692,25 @@ func _slot_center_x(slot: int) -> float:
 ## that they are no longer stacked at different heights.
 func _build_lines_for_tab(tab: int, pos: Dictionary) -> Array:
 	var out: Array = []
+	var mirrored: bool = _is_mirrored(tab)
 	for m: Dictionary in _matches_for_tab(tab):
 		var dest: Vector2 = pos.get(m["id"], Vector2.ZERO)
 		var color: Color = _bracket_color(String(m["bracket"]))
-		_maybe_line(out, m["src_a"], dest, _slot_center_x(0), pos, color)
-		_maybe_line(out, m["src_b"], dest, _slot_center_x(1), pos, color)
+		_maybe_line(out, m["src_a"], dest, _slot_center_x(0), pos, color, mirrored, CHANNEL_FRAC_A)
+		_maybe_line(out, m["src_b"], dest, _slot_center_x(1), pos, color, mirrored, CHANNEL_FRAC_B)
 	return out
 
+## One connector, as a strict four-segment orthogonal route: out of the feeder's facing edge, along
+## to the CHANNEL, up/down to the approach line above the destination, across to the slot, and down
+## into it. Every segment is axis-aligned, so nothing renders as a diagonal or a stair.
+##
+## The channel is a point in the empty GUTTER between the two columns, and is the whole fix for the
+## old routing: it used to put the vertical leg at the midpoint between the two ENDPOINTS, which for
+## the right-hand slot lands deep INSIDE the destination node — so the line dived under the panel and
+## re-emerged, reading as a break in the route rather than a connector. Feeding the two slots from
+## two different fractions of the gutter also stops a node's pair of connectors sharing one vertical.
 func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cx: float, pos: Dictionary,
-		color: Color) -> void:
+		color: Color, mirrored: bool, channel_frac: float) -> void:
 	var t: String = String(src.get("type", ""))
 	if t != "winner" and t != "loser":
 		return
@@ -659,16 +719,24 @@ func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cx: float, pos
 	# this is the whole cross-page link check, and it falls out of the per-page position table.
 	if not pos.has(ref_id):
 		return
-	var from: Vector2 = (pos[ref_id] as Vector2) + Vector2(NODE_W, NODE_H * 0.5)
+	var feeder: Vector2 = pos[ref_id]
+	# The feeder is in the previous column: to the LEFT on a normal page, to the RIGHT on a mirrored
+	# one. The line leaves whichever edge faces the destination, and the destination is entered from
+	# the same side, so a mirrored page reads as the plain horizontal reflection it is.
+	var from: Vector2 = feeder + Vector2(0.0 if mirrored else NODE_W, NODE_H * 0.5)
+	var dest_edge: float = (dest.x + NODE_W) if mirrored else dest.x
 	var to: Vector2 = dest + Vector2(slot_cx, 0.0)
-	var approach: float = to.y - LINE_APPROACH
-	var mid_x: float = (from.x + to.x) * 0.5
+	# The approach line sits above the destination NODE (not above the slot) so both of a node's
+	# connectors share one horizontal, which is what makes the pair read as a single junction.
+	var approach: float = dest.y - LINE_APPROACH
+	var channel_x: float = lerpf(dest_edge, from.x, channel_frac)
 	out.append({
 		"points": PackedVector2Array([
-			from, Vector2(mid_x, from.y), Vector2(mid_x, approach), Vector2(to.x, approach), to,
+			from, Vector2(channel_x, from.y), Vector2(channel_x, approach),
+			Vector2(to.x, approach), to,
 		]),
 		"color": color,
-		"width": 2.0,
+		"width": LINE_WIDTH,
 	})
 
 func _bracket_color(bracket: String) -> Color:
@@ -725,7 +793,10 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Labe
 	vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	vs.add_theme_font_size_override("font_size", HEADER_FONT)
 	vs.add_theme_color_override("font_color", Color(0.5, 0.52, 0.6))
-	headers.append(vs)
+	# Scaled with the NAMES, not the headers: the round label is now twice its old size, and a "vs"
+	# that grew with it would both out-shout the entrants and outgrow the VS_W divider column it has
+	# to fit inside (a Label wider than its band widens the whole node).
+	names.append(vs)
 	row.add_child(vs)
 
 	row.add_child(_make_slot(m, int(m["b"]), mode, names))
@@ -733,15 +804,27 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Labe
 
 ## One entrant: a large portrait with the deck name centred UNDERNEATH it. A settled winner gets a
 ## green ✓ badged over the top-right of the portrait (there is no room for a marker column now that
-## the two entrants sit side by side, and on the picture is where it reads fastest anyway).
+## the two entrants sit side by side, and on the picture is where it reads fastest anyway) AND a
+## green frame around the whole slot; the loser gets a red one. The frames are what let a whole
+## column of settled matches be read at a glance, without hunting for the ✓ on each portrait.
+##
+## The frame is the slot BOX's own border, and its width is reserved as content margin in every
+## state (transparent while the match is unsettled). So a result recolours the frame without moving
+## anything: the slot's outer footprint stays SLOT_W × SLOT_H, and the node's width stays exactly
+## SLOT_W * 2 + VS_W + padding — the value every connector aims at.
 func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label]) -> Control:
+	var root: PanelContainer = PanelContainer.new()
+	root.custom_minimum_size = Vector2(SLOT_W, SLOT_H)
+	root.add_theme_stylebox_override("panel", _result_frame_style(Color(0, 0, 0, 0)))
+
 	var col: VBoxContainer = VBoxContainer.new()
-	col.custom_minimum_size = Vector2(SLOT_W, SLOT_H)
-	col.add_theme_constant_override("separation", 4)
+	col.custom_minimum_size = Vector2(SLOT_INNER_W, 0)
+	col.add_theme_constant_override("separation", int(SLOT_GAP))
+	root.add_child(col)
 
 	# A plain Control host so the portrait can fill it while the ✓ badge floats on top of it.
 	var pic_wrap: Control = Control.new()
-	pic_wrap.custom_minimum_size = Vector2(SLOT_W, PROFILE_PX)
+	pic_wrap.custom_minimum_size = Vector2(SLOT_INNER_W, PROFILE_PX)
 	pic_wrap.clip_contents = true
 	col.add_child(pic_wrap)
 
@@ -767,7 +850,7 @@ func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label])
 	pic_wrap.add_child(marker)
 
 	var name_label: Label = Label.new()
-	name_label.custom_minimum_size = Vector2(SLOT_W, NAME_H)
+	name_label.custom_minimum_size = Vector2(SLOT_INNER_W, NAME_H)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -781,7 +864,7 @@ func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label])
 	if mode == REVEAL_HIDDEN or entrant_idx < 0 or entrant_idx >= run.entrants.size():
 		name_label.text = "TBD"
 		name_label.add_theme_color_override("font_color", COLOR_TBD)
-		return col
+		return root
 
 	var entrant: Dictionary = run.entrants[entrant_idx]
 	name_label.text = String(entrant.get("name", "Rival"))
@@ -793,22 +876,36 @@ func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label])
 			pic.texture = tex
 
 	# Winner/loser colouring only once this round has fully resolved for the viewer (REVEAL_FULL):
-	# settled winner in green (✓), loser in red (dimmed art). A still-in-progress round shows the
-	# pairing neutrally — player accent for the player, white otherwise.
+	# settled winner framed green (✓), loser framed red (dimmed art). A still-in-progress round shows
+	# the pairing neutrally — player accent for the player, white otherwise, and no frame either way.
 	var show_result: bool = mode == REVEAL_FULL and bool(m["played"])
 	if show_result and int(m["winner"]) == entrant_idx:
 		name_label.add_theme_color_override("font_color", COLOR_WINNER)
 		marker.text = "✓"
 		marker.add_theme_color_override("font_color", COLOR_WINNER)
+		root.add_theme_stylebox_override("panel", _result_frame_style(COLOR_WINNER))
 	elif show_result and int(m["loser"]) == entrant_idx:
 		name_label.add_theme_color_override("font_color", COLOR_LOSER)
 		pic.modulate = Color(1, 1, 1, 0.5)
+		root.add_theme_stylebox_override("panel", _result_frame_style(COLOR_LOSER))
 	elif entrant.get("is_player", false):
 		name_label.add_theme_color_override("font_color", COLOR_PLAYER)
 	else:
 		name_label.add_theme_color_override("font_color", Color.WHITE)
 
-	return col
+	return root
+
+## A slot box: border only, no fill, so the portrait reads unobstructed. The border width is also
+## the content margin, so the transparent (unsettled) state reserves exactly the space the green /
+## red frame will occupy and a result never nudges the layout.
+func _result_frame_style(color: Color) -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0, 0, 0, 0)
+	style.border_color = color
+	style.set_border_width_all(RESULT_FRAME_WIDTH)
+	style.set_corner_radius_all(4)
+	style.set_content_margin_all(float(RESULT_FRAME_WIDTH))
+	return style
 
 # ---------------------------------------------------------------------------
 # Status + buttons

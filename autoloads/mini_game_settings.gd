@@ -57,10 +57,14 @@ const CONTROLS: Dictionary = {
 	# Labels and action ids describe what CardBattleController._input actually does with each key
 	# today (hand panel toggle, combat-log expand, end phase) — they used to read "End Turn" /
 	# "Inspect Card" / "Confirm Selection", which named three behaviours the TCG has never had.
+	# `joy` is an optional FIXED gamepad button for the action (a JoyButton constant): it is
+	# re-added to the InputMap alongside whatever key the player binds, so the action stays
+	# reachable from a controller no matter how the keyboard side is rebound. (The Controls tab
+	# rebinds only the key; widening the rebind store to arbitrary InputEvents is deferred.)
 	&"tcg": [
-		{"action": &"tcg_toggle_hand",        "label": "Show / Hide Hand",   "category": "Battle", "default": KEY_SPACE},
-		{"action": &"tcg_toggle_combat_log",  "label": "Expand Combat Log",  "category": "Battle", "default": KEY_TAB},
-		{"action": &"tcg_end_phase",          "label": "End Phase",          "category": "Battle", "default": KEY_ENTER},
+		{"action": &"tcg_toggle_hand",        "label": "Show / Hide Hand",   "category": "Battle", "default": KEY_SPACE, "joy": JOY_BUTTON_X},
+		{"action": &"tcg_toggle_combat_log",  "label": "Expand Combat Log",  "category": "Battle", "default": KEY_TAB,   "joy": JOY_BUTTON_Y},
+		{"action": &"tcg_end_phase",          "label": "End Phase",          "category": "Battle", "default": KEY_ENTER, "joy": JOY_BUTTON_START},
 	],
 	&"td": [
 		{"action": &"td_start_wave",   "label": "Start / Skip Wave",  "category": "Battle", "default": KEY_SPACE},
@@ -236,8 +240,9 @@ func _apply_all_bindings() -> void:
 			_apply_binding(game, action)
 
 
-## Rewrites a single action's InputMap event to its current keycode, clearing prior events. An
-## UNBOUND action is left with no events so it never fires.
+## Rewrites a single action's InputMap events: its current keycode plus the spec's fixed gamepad
+## button (when the control declares one), clearing prior events. An UNBOUND action with no `joy`
+## is left with no events so it never fires.
 func _apply_binding(game: StringName, action: StringName) -> void:
 	if not InputMap.has_action(action):
 		InputMap.add_action(action)
@@ -247,6 +252,13 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 		var event := InputEventKey.new()
 		event.keycode = keycode as Key
 		InputMap.action_add_event(action, event)
+	# The fixed controller button rides along with any keyboard binding (see the CONTROLS doc).
+	for spec: Dictionary in _controls_for(game):
+		if spec.get("action") == action and spec.has("joy"):
+			var joy := InputEventJoypadButton.new()
+			joy.button_index = int(spec["joy"]) as JoyButton
+			InputMap.action_add_event(action, joy)
+			break
 
 
 # ---------------------------------------------------------------------------

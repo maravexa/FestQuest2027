@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Sound Dampener"
-description = "+2 DEF. RESIST_MELEE: melee damage taken is halved."
+description = "+2 DEF. RESIST_MELEE: melee and ranged damage taken is halved."
 keyword = &"RESIST_MELEE"
 attack_type = 0
 element = 5

@@ -22,7 +22,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Tall Stage"
-description = "Melee DMG halved"
+description = "Melee & ranged DMG halved"
 keyword = &"RESIST_MELEE"
 resist_percent = 0.5
 

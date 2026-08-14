@@ -25,6 +25,10 @@ var _dev_tools_indicator: Label = null
 var _mod_list: VBoxContainer = null
 var _sized_buttons: Array[Button] = []
 
+## Every [mod_id (String), indicator (Label)] pair for the content-pack rows, so _refresh_states
+## can re-read each mod's live enabled state from ModLoader.
+var _mod_indicators: Array[Array] = []
+
 # Optional roster config forwarded to this screen's top bar so its SHOP / DECK buttons open the
 # shared deck builder against the host mini-game's Icon roster. Set by the host before add_child().
 var _roster_get: Callable = Callable()
@@ -111,7 +115,7 @@ func _build_ui() -> void:
 	dev_btn.pressed.connect(func() -> void: DevTools.toggle_dev_tools_enabled())
 	_mod_list.add_child(dev_btn)
 
-	# Content packs targeting this mini-game, listed under DEV TOOLS as read-only "LOADED" rows
+	# Content packs targeting this mini-game, listed under DEV TOOLS as live ON/OFF toggles
 	# (the bundled example pack + any user-installed mods for this game).
 	var mod_buttons: Array[Button] = _build_mod_rows()
 
@@ -133,6 +137,7 @@ func _build_ui() -> void:
 	DevTools.button_visible_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.deck_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
+	ModLoader.mod_enabled_changed.connect(func(_id: StringName, _on: bool) -> void: _refresh_states())
 	_refresh_states()
 
 	var bar := ProfileBar.new()
@@ -142,26 +147,31 @@ func _build_ui() -> void:
 	add_child(bar)
 
 
-## Builds one read-only "LOADED" row per content pack targeting this screen's mini-game, added to the
-## mod list under the DEV TOOLS toggle. Returns the row buttons so they share the responsive sizing.
+## Builds one live ON/OFF toggle row per content pack targeting this screen's mini-game, added to
+## the mod list under the DEV TOOLS toggle. Pressing a row flips the whole pack on/off through
+## ModLoader (content is unregistered/re-registered immediately — no restart). Returns the row
+## buttons so they share the responsive sizing.
 func _build_mod_rows() -> Array[Button]:
 	var out: Array[Button] = []
 	for mod: Dictionary in ModLoader.get_mods_for_game(game_id):
+		var mod_id: String = str(mod.get("mod_id", ""))
 		var row: Array = _make_toggle_button(str(mod.get("name", mod.get("mod_id", "Mod"))))
 		var btn: Button = row[0]
 		var indicator: Label = row[1]
-		btn.disabled = true
-		indicator.text = "LOADED"
-		indicator.add_theme_color_override("font_color", TOGGLE_ON_COLOR)
+		btn.pressed.connect(func() -> void:
+			ModLoader.set_mod_enabled(mod_id, not ModLoader.is_mod_enabled(mod_id)))
 		_mod_list.add_child(btn)
 		btn.resized.connect(func() -> void: _sync_indicator_font(btn, indicator))
 		_sync_indicator_font.call_deferred(btn, indicator)
+		_mod_indicators.append([mod_id, indicator])
 		out.append(btn)
 	return out
 
 
 func _refresh_states() -> void:
 	_apply_indicator(_dev_tools_indicator, DevTools.is_dev_tools_enabled())
+	for pair: Array in _mod_indicators:
+		_apply_indicator(pair[1] as Label, ModLoader.is_mod_enabled(str(pair[0])))
 
 
 func _apply_button_heights() -> void:

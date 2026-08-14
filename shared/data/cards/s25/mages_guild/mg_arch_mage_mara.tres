@@ -22,7 +22,7 @@ stack_count = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Energy Siphon"
-description = "+1 Damage for each friendly card in play"
+description = "+1 DMG per creature on the field with a spell or magic ability"
 keyword = &"ENERGY_SIPHON"
 
 [sub_resource type="Resource" id="CardAbility_2"]

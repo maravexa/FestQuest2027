@@ -357,7 +357,7 @@ func default_text_styles(context_id: StringName) -> Dictionary:
 			# Box stays transparent → only the outlined glyphs show, matching style_heading_word.
 			out[StringName("title_word_%d" % i)] = s
 	if String(context_id).ends_with("_profile"):
-		# The SHOP button: gold text + border, brighter gold on hover, grey fill (ProfileBar consts).
+		# The SHOP button: gold text + border, brighter gold on hover, black fill (ProfileBar consts).
 		out[&"shop_button"] = _branded_default(Color("#FFD24A"), Color("#FFD24A"), Color("#FFE89A"))
 		# The DECK button: exotic-rarity purple text + border, brighter amethyst on hover.
 		out[&"deck_button"] = _branded_default(Color("#631EA3"), Color("#631EA3"), Color("#8E44AD"))
@@ -380,7 +380,7 @@ func _dropdown_default() -> UITextStyle:
 	return s
 
 
-## Builds a branded-button default UITextStyle (grey fill, coloured border that lifts on hover, an
+## Builds a branded-button default UITextStyle (black fill, coloured border that lifts on hover, an
 ## outlined title). Mirrors ProfileBar._shop_button_style + _make_shop_text so the first apply is
 ## pixel-identical to the hardcoded buttons.
 func _branded_default(text_color: Color, border: Color, border_hover: Color) -> UITextStyle:
@@ -389,7 +389,7 @@ func _branded_default(text_color: Color, border: Color, border_hover: Color) -> 
 	s.outline_color = Color(0, 0, 0, 1)
 	s.outline_width = 12
 	s.font_size = 48
-	s.fill_color = Color(0.22, 0.22, 0.24)
+	s.fill_color = Color.BLACK
 	s.border_color = border
 	s.border_hover_color = border_hover
 	s.border_width = 3

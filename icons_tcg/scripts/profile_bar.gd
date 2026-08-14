@@ -427,7 +427,7 @@ func _build_bar() -> void:
 	_deck_label = _make_shop_text("DECK", SHOP_FONT_SIZE, DECK_PURPLE, Color.BLACK, 12)
 	_deck_button.add_child(_deck_label)
 
-	# --- Right: the Shop button (grey fill, gold border) — just the "SHOP" title now.
+	# --- Right: the Shop button (black fill, gold border) — just the "SHOP" title now.
 	# Opens the deck builder on its Shop tab. ---
 	_shop_button = PanelContainer.new()
 	_shop_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -490,13 +490,11 @@ func _build_doubloon_counter() -> void:
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center_layer.add_child(center)
 
-	# The counter panel reuses the Shop button's gold-border styling, but fills black instead
-	# of the Shop button's grey so the doubloon count reads against a solid background.
+	# The counter panel reuses the Shop button's black-fill / gold-border styling, so the doubloon
+	# count reads against the same solid background as every other chip on the bar.
 	var panel: PanelContainer = PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var panel_style: StyleBoxFlat = _shop_button_style(HIGHLIGHT_GOLD)
-	panel_style.bg_color = Color.BLACK
-	panel.add_theme_stylebox_override("panel", panel_style)
+	panel.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
 	center.add_child(panel)
 
 	var row: HBoxContainer = HBoxContainer.new()
@@ -558,10 +556,12 @@ func _match_sound_button_size() -> void:
 	_sound_button.custom_minimum_size = _dev_console_button.get_combined_minimum_size()
 
 
-## Grey-filled, gold-bordered stylebox for the Shop button (border colour varies by state).
+## Black-filled, coloured-border stylebox for the SHOP / DECK buttons (border colour varies by
+## state). Black rather than grey so the pair matches the SOUND and ">_" buttons beside them — every
+## branded button on the bar now reads as the same black chip with its own accent border.
 func _shop_button_style(border: Color) -> StyleBoxFlat:
 	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = Color(0.22, 0.22, 0.24)
+	style.bg_color = Color.BLACK
 	style.border_color = border
 	style.set_border_width_all(3)
 	style.set_corner_radius_all(10)

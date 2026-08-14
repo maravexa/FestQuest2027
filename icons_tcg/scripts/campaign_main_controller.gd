@@ -64,8 +64,12 @@ const TIERS: Array[Dictionary] = [
 ## Dark grey used for the bounty board's border.
 const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 
-## Red used for the Back button's text and border.
-const BACK_BUTTON_COLOR: Color = Color("#C0392B")
+## White frames the selected bounty poster — the same "this one is picked" idiom the deck-select
+## screen uses for its chosen guild, and the one colour no tier owns.
+const SELECTION_COLOR: Color = Color.WHITE
+
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
 
 ## Muted gold used by the subtitle line's season label.
 const SUBTITLE_COLOR: Color = Color(0.82, 0.78, 0.55)
@@ -230,6 +234,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("cybergirl_tab_right"):
 		_change_season(_active_page + 1)
 		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"ui_cancel"):
+		# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+		get_viewport().set_input_as_handled()
+		_back_prompt.request()
 
 ## Fills _visible_seasons: every season that is playable now (`available`) plus any the profile has
 ## unlocked. An unreleased season the player has not unlocked is dropped entirely rather than shown
@@ -279,7 +287,7 @@ func _build_ui() -> void:
 		_season_area.add_child(page)
 		_season_pages.append(page)
 
-	# Back button: bottom-right of the screen, outside the bounty board. Red text + border.
+	# Back button: bottom-right of the screen, outside the bounty board. Shared red exit style.
 	var bottom_bar: HBoxContainer = HBoxContainer.new()
 	column.add_child(bottom_bar)
 
@@ -290,12 +298,20 @@ func _build_ui() -> void:
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	_apply_back_button_red(back_btn)
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	bottom_bar.add_child(back_btn)
 
 	# Identical top bar (profile left, doubloons right) overlaid on top of the menu.
 	add_child(ProfileBar.new())
+
+	_back_prompt = BackPrompt.attach(self, "Leave the Bounty Board?",
+		"Press Esc again to return to the main menu.",
+		func() -> void: back_requested.emit())
+
+	# Select the first bounty on the opening page, so the board starts with a visible selection
+	# and the arrows / D-pad walk it immediately. Deferred: the posters must be in the tree first.
+	_focus_first_poster.bind(_active_page).call_deferred()
 
 ## Builds one full-viewport season page: a subtitle line (Q-left / E-right hints framing the
 ## season label) above that season's bounty board. An unavailable season's
@@ -419,6 +435,9 @@ func _change_season(target: int) -> void:
 	var incoming: Control = _season_pages[target]
 	_active_page = target
 	_season_sliding = true
+	# Carry the selection onto the incoming page — leaving it on the page that just slid away
+	# would show the white selection frame on a poster the player can no longer see.
+	_focus_first_poster(target)
 
 	incoming.size = _season_area.size
 	incoming.position = Vector2(dir * SEASON_SLIDE_OFFSET, 0.0)
@@ -439,17 +458,22 @@ func _change_season(target: int) -> void:
 		_season_sliding = false
 	)
 
-## Styles the Back button with red text and a red border, keeping the shared menu-button
-## shape/hover behaviour underneath.
-func _apply_back_button_red(button: Button) -> void:
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
-		# Hover keeps the lighter-border treatment, derived from the red instead of grey.
-		style.border_color = BACK_BUTTON_COLOR.lightened(0.25) if state == "hover" else BACK_BUTTON_COLOR
-		button.add_theme_stylebox_override(state, style)
-	button.add_theme_color_override("font_color", BACK_BUTTON_COLOR.lightened(0.2))
-	button.add_theme_color_override("font_hover_color", BACK_BUTTON_COLOR.lightened(0.4))
-	button.add_theme_color_override("font_pressed_color", BACK_BUTTON_COLOR)
+## Selects (focuses) the first unlocked poster on the page at `page_index`, so the white selection
+## frame always sits on a bounty the player can see and pick. Locked posters are disabled and
+## unfocusable, so they are skipped; a page with none simply keeps the current selection.
+## Reads the live poster row out of _live_boards rather than caching poster nodes, so it stays
+## correct after _populate_tiers() rebuilds them on a stats change.
+func _focus_first_poster(page_index: int) -> void:
+	if page_index < 0 or page_index >= _visible_seasons.size():
+		return
+	var box: Variant = _live_boards.get(_visible_seasons[page_index], null)
+	if box == null:
+		return
+	for child: Node in (box as HBoxContainer).get_children():
+		var poster: Button = child as Button
+		if poster != null and not poster.disabled:
+			poster.grab_focus()
+			return
 
 ## Dark-grey-bordered stylebox for the bounty board panel.
 func _make_board_style() -> StyleBoxFlat:
@@ -846,7 +870,14 @@ func _style_poster(button: Button, color: Color, unlocked: bool) -> void:
 		var pressed: StyleBoxFlat = _poster_style(color.darkened(0.8), color)
 		button.add_theme_stylebox_override("pressed", pressed)
 
-		var focus: StyleBoxFlat = _poster_style(color.darkened(0.7), color.lightened(0.2))
+		# FOCUS is "this is the bounty you have selected", and it has to read instantly against four
+		# siblings wearing the same tier colours. The old version lifted the border by one shade,
+		# which was nearly invisible; this gives the selected poster a white frame at double width
+		# over a markedly brighter fill, expanded outward so it visibly lifts off the board.
+		# expand_margin grows only the DRAWN box, so neighbours never shift as the selection moves.
+		var focus: StyleBoxFlat = _poster_style(color.darkened(0.35), SELECTION_COLOR)
+		focus.set_border_width_all(6)
+		focus.set_expand_margin_all(5)
 		button.add_theme_stylebox_override("focus", focus)
 	else:
 		# Dimmed fill, but the themed (unlocked) colour is kept on the border.

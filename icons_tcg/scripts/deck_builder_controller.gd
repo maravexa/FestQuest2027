@@ -31,15 +31,20 @@ class_name DeckBuilderController
 extends PanelContainer
 
 signal back_requested
+
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
 ## Requests navigation to the Card Editor (the only EditorNavBar view that lives in another scene).
 ## The Shop, Deck Builder, and Deck Editor tabs are all handled in place; only that cross-scene
 ## target bubbles up to the host.
 signal nav_requested(view: int)
 
-## The three in-scene tabs, all sharing the left-hand card catalogue grid. Deck Builder edits the
+## The four in-scene tabs, all sharing the left-hand card catalogue grid. Deck Builder edits the
 ## player's custom deck (owned cards); Shop buys/sells cards (full catalogue); Deck Editor is a
-## developer tool that edits the shipped DeckDefinition .tres files against the full catalogue.
-enum Tab { DECK_BUILDER, SHOP, DECK_EDITOR }
+## developer tool that edits the shipped DeckDefinition .tres files against the full catalogue;
+## Deck Stats is the full-width analytics view (DeckStatsPanel) opened from either editing tab's
+## "Deck Stats" button, with the working deck as its live default subject.
+enum Tab { DECK_BUILDER, SHOP, DECK_EDITOR, DECK_STATS }
 
 ## Which tab the builder opens on (a Tab value). Set by the launcher (e.g. the ProfileBar's Shop
 ## button, or a Deck Editor nav request) before add_child() so _ready() honours it.
@@ -154,6 +159,16 @@ var _editor_clear_button: Button = null
 # + BACK). SHOP and DECK BUILDER switch tabs here; the editors bubble up via nav_requested.
 var _nav_bar: EditorNavBar = null
 
+# Live "deck identity" pillar strips pinned to the bottom of each editing tab's deck panel (the
+# Deck Builder's Current Deck panel and the Deck Editor's), each fed by that tab's own working
+# deck — and the Deck Stats tab's full-width analytics panel.
+var _pillar_strip: DeckPillarStrip = null
+var _editor_pillar_strip: DeckPillarStrip = null
+var _stats_panel: DeckStatsPanel = null
+## The tab the Deck Stats view was opened from — Back returns there, and its working deck is the
+## stats panel's live "Current Deck" source.
+var _stats_return_tab: int = Tab.DECK_BUILDER
+
 # Right-click detail preview (Deck Builder tab only): a floating hover-style card panel toggled
 # on/off by right-clicking a card. _preview_card_id tracks which card it is currently showing.
 var _detail_preview: CardPreviewController = null
@@ -182,6 +197,21 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
 	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
+	# Esc / pad-B backs out behind the same double-tap confirmation every menu uses. Without one
+	# here the press would fall through to whichever screen hosts this overlay and back THAT out.
+	_back_prompt = BackPrompt.attach(self, "Leave the deck builder?",
+		"Any unsaved deck changes are kept. Press Esc again to go back.",
+		func() -> void: _on_back_pressed())
+
+
+## Esc / pad-B backs out of the builder. Separate from _input (which owns the grid cursor keys):
+## cancel belongs in _unhandled_input so a focused text field or dropdown consumes it first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Consumed before request(): confirming frees this overlay, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
 
 ## Switches the already-open builder to another tab — used by the host bar when its SHOP / DECK
 ## button is pressed while this overlay is already up (so the buttons re-target instead of stacking
@@ -209,45 +239,99 @@ func _is_icon_card(card_def: CardDefinition) -> bool:
 	return card_def != null and card_def.card_class == Constants.CardClass.ICON
 
 # ---------------------------------------------------------------------------
-# Keyboard navigation — arrow keys move the selection cursor, TAB swaps grids
+# Keyboard / controller navigation — arrows or D-pad move the selection cursor,
+# TAB swaps grids, ENTER / pad-A activates the selection
 # ---------------------------------------------------------------------------
 
-## Drives the selection cursor with the keyboard: arrow keys move the highlight within the active
-## grid, TAB swaps which grid is active on the Deck Builder tab. Handled in _input (ahead of the
-## default focus traversal) so a focused tab button can't swallow the arrows — but skipped while a
-## text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
+## Drives the selection cursor with the keyboard OR a controller: arrows / the D-pad move the
+## highlight within the active grid, TAB swaps which grid is active on the editing tabs, and
+## ENTER / the pad's accept button activates the selection — buying on the Shop tab, adding or
+## removing a copy on the editing tabs (the input twin of double-click). Handled in _input (ahead
+## of the default focus traversal) so a focused tab button can't swallow the arrows — but skipped
+## while a text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
 func _input(event: InputEvent) -> void:
-	if not (event is InputEventKey):
+	var is_key: bool = event is InputEventKey
+	# Pad navigation reads the D-pad (button) events only: analog-stick motion events repeat far
+	# too fast for a grid cursor.
+	if not (is_key or event is InputEventJoypadButton):
 		return
-	var key: InputEventKey = event as InputEventKey
-	if not key.pressed:
+	if not event.is_pressed():
 		return
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton:
 		return
+	var key: InputEventKey = event as InputEventKey  # null for joypad events
+
 	# TAB: swap the active grid on the editing tabs (Deck Builder / Deck Editor each have a
-	# catalogue grid and a deck grid). The Shop has a single grid, so TAB does nothing there.
-	if key.keycode == KEY_TAB and not key.echo:
-		if _active_tab != Tab.SHOP:
+	# catalogue grid and a deck grid). The Shop has a single grid and Deck Stats has none, so
+	# TAB does nothing there.
+	if is_key and key.keycode == KEY_TAB and not key.echo:
+		if _active_tab != Tab.SHOP and _active_tab != Tab.DECK_STATS:
 			_set_active_grid(not _active_grid_is_deck)
 			get_viewport().set_input_as_handled()
 		return
-	# Arrow keys: walk the active grid's selection cursor (echo allowed so holding repeats).
+
+	# Accept (ENTER / pad A): activate the current selection.
+	var accept: bool = false
+	if is_key:
+		accept = (key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER) and not key.echo
+	else:
+		accept = event.is_action_pressed(&"ui_accept")
+	if accept:
+		if _activate_selection():
+			get_viewport().set_input_as_handled()
+		return
+
+	# Directional: walk the active grid's selection cursor (key echo allowed so holding repeats).
 	var browser: CardBrowserController = _active_selection_browser()
 	if browser == null:
 		return
-	match key.keycode:
-		KEY_LEFT:
-			browser.move_selection_by(-1, 0)
-		KEY_RIGHT:
-			browser.move_selection_by(1, 0)
-		KEY_UP:
-			browser.move_selection_by(0, -1)
-		KEY_DOWN:
-			browser.move_selection_by(0, 1)
-		_:
-			return
+	var dx: int = 0
+	var dy: int = 0
+	if is_key:
+		match key.keycode:
+			KEY_LEFT: dx = -1
+			KEY_RIGHT: dx = 1
+			KEY_UP: dy = -1
+			KEY_DOWN: dy = 1
+			_: return
+	else:
+		if event.is_action_pressed(&"ui_left"): dx = -1
+		elif event.is_action_pressed(&"ui_right"): dx = 1
+		elif event.is_action_pressed(&"ui_up"): dy = -1
+		elif event.is_action_pressed(&"ui_down"): dy = 1
+		else: return
+	browser.move_selection_by(dx, dy)
 	get_viewport().set_input_as_handled()
+
+## Activates the keyboard/controller selection: BUY on the Shop tab (when affordable/unlockable),
+## and the double-click twin on the editing tabs — the catalogue grid adds a copy to the active
+## deck, a deck grid removes one. Returns true when it acted, so the caller marks the event handled.
+func _activate_selection() -> bool:
+	if _active_tab == Tab.SHOP:
+		if _buy_button != null and _buy_button.get_meta("enabled", false):
+			_on_buy_pressed()
+			return true
+		return false
+	var browser: CardBrowserController = _active_selection_browser()
+	if browser == null:
+		return false
+	var def: CardDefinition = browser.get_selected_card_def()
+	if def == null:
+		return false
+	if _active_grid_is_deck:
+		match _active_tab:
+			Tab.DECK_BUILDER:
+				_on_deck_card_double_clicked(def)
+			Tab.DECK_EDITOR:
+				_on_editor_deck_card_double_clicked(def)
+			_:
+				return false
+		return true
+	if _active_tab == Tab.DECK_BUILDER or _active_tab == Tab.DECK_EDITOR:
+		_on_inventory_card_double_clicked(def)
+		return true
+	return false
 
 ## The grid the keyboard currently drives: the catalogue on the Shop tab, or the inventory / deck
 ## grid on the Deck Builder tab depending on the TAB toggle.
@@ -298,6 +382,11 @@ func _build_ui() -> void:
 
 	_setup_top_panel(root_vbox)
 	_setup_main_content(root_vbox)
+	# The Deck Stats tab's full-width analytics panel, a sibling of the three-column layout —
+	# shown alone (columns hidden) while that tab is active. Not built in roster mode (a mini-game
+	# roster is not a 40-card deck; the audit metrics would mislead there).
+	if not roster_mode:
+		_setup_stats_section(root_vbox)
 	# Lift the filters out of the inventory browser (its _ready() built the filter bar) into the
 	# right-hand 20% filter column, switching them to a vertical stack to suit the narrow column.
 	_relocate_filter_bar()
@@ -401,6 +490,13 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	MenuStyle.style_menu_button(_set_active_button, 15, 0, 40)
 	_set_active_button.pressed.connect(_on_set_active_pressed)
 	_deck_controls_row.add_child(_set_active_button)
+
+	var stats_button: Button = Button.new()
+	stats_button.text = "Deck Stats"
+	stats_button.tooltip_text = "Charts and balance metrics for this deck — and compare it against any other deck."
+	MenuStyle.style_menu_button(stats_button, 15, 0, 40)
+	stats_button.pressed.connect(_on_deck_stats_pressed)
+	_deck_controls_row.add_child(stats_button)
 
 	_clear_button = Button.new()
 	_clear_button.text = "Clear All"
@@ -598,6 +694,13 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.custom_minimum_size.y = 26
 	_deck_section.add_child(_status_label)
+
+	# The live pillar readout is pinned to the bottom of the deck panel, right under the cards it
+	# describes. Not built in roster mode — a mini-game roster is not a 40-card deck, so the
+	# balance-audit pillars would be measuring the wrong thing.
+	if not roster_mode:
+		_pillar_strip = DeckPillarStrip.new()
+		_deck_section.add_child(_pillar_strip)
 
 	parent.add_child(_deck_section)
 
@@ -799,6 +902,38 @@ func _relocate_filter_bar() -> void:
 	if scroll != null:
 		scroll.add_child(bar)
 
+## The Deck Stats tab's content: a full-width DeckStatsPanel, hidden until that tab is active.
+## Its "Current Deck" source reads whichever editing tab the view was opened from, so the panel
+## stays a live view of the deck being built.
+func _setup_stats_section(parent: VBoxContainer) -> void:
+	_stats_panel = DeckStatsPanel.new()
+	_stats_panel.deck_dirs = DECK_DIRS
+	_stats_panel.working_deck_provider = _stats_working_deck_ids
+	_stats_panel.visible = false
+	_stats_panel.back_requested.connect(func() -> void: _set_active_tab(_stats_return_tab))
+	parent.add_child(_stats_panel)
+
+## The stats panel's live "Current Deck" ids: the working deck of the tab Deck Stats was opened
+## from (the Deck Builder's player deck, or the Deck Editor's shipped deck being edited).
+func _stats_working_deck_ids() -> Array:
+	return _editor_deck_card_ids if _stats_return_tab == Tab.DECK_EDITOR else _deck_card_ids
+
+## Opens the Deck Stats tab from either editing tab's "Deck Stats" button.
+func _on_deck_stats_pressed() -> void:
+	if _stats_panel == null:
+		return
+	if _active_tab == Tab.DECK_BUILDER or _active_tab == Tab.DECK_EDITOR:
+		_stats_return_tab = _active_tab
+	_stats_panel.working_deck_label = "Current Deck (Deck Editor)" \
+		if _stats_return_tab == Tab.DECK_EDITOR else "Current Deck (Builder)"
+	_set_active_tab(Tab.DECK_STATS)
+
+## Keeps the Deck Stats panel live while it is showing: any change to the working deck it charts
+## re-runs the analysis (its "Current Deck" source re-reads the ids through the provider).
+func _refresh_stats_panel_if_live() -> void:
+	if _stats_panel != null and _stats_panel.visible:
+		_stats_panel.refresh()
+
 ## Bottom bar: the shared EditorNavBar. SHOP and DECK BUILDER swap the tab in place here; DECK
 ## EDITOR / CARD EDITOR (shown only when their mod toggle is on) bubble up via nav_requested, and
 ## BACK closes the whole card-tooling flow.
@@ -843,13 +978,17 @@ func _on_profile_bar_shop_pressed() -> void:
 	if _nav_bar != null:
 		_nav_bar.set_current_view(EditorNavBar.View.SHOP)
 
-## Maps a Tab to the EditorNavBar view it highlights.
+## Maps a Tab to the EditorNavBar view it highlights. Deck Stats is a sub-view of the editing tab
+## it was opened from, so it keeps that tab's highlight.
 func _tab_to_view(tab: int) -> int:
 	match tab:
 		Tab.SHOP:
 			return EditorNavBar.View.SHOP
 		Tab.DECK_EDITOR:
 			return EditorNavBar.View.DECK_EDITOR
+		Tab.DECK_STATS:
+			return EditorNavBar.View.DECK_EDITOR if _stats_return_tab == Tab.DECK_EDITOR \
+				else EditorNavBar.View.DECK_BUILDER
 		_:
 			return EditorNavBar.View.DECK_BUILDER
 
@@ -862,8 +1001,18 @@ func _set_active_tab(tab: Tab) -> void:
 	var is_builder: bool = tab == Tab.DECK_BUILDER
 	var is_shop: bool = tab == Tab.SHOP
 	var is_editor: bool = tab == Tab.DECK_EDITOR
+	var is_stats: bool = tab == Tab.DECK_STATS
 	# The right-click detail preview is a deck-editing affordance — dismiss it on every switch.
 	_hide_detail_preview()
+	# Deck Stats replaces the whole three-column layout with the full-width analytics panel.
+	if _main_content != null:
+		_main_content.visible = not is_stats
+	if _stats_panel != null:
+		_stats_panel.visible = is_stats
+		if is_stats:
+			# Re-list sources (saved decks / shipped files may have changed) and recompute.
+			_stats_panel.refresh_sources()
+	# The pillar strips live inside the two deck panels, so they follow those panels' visibility.
 	# Swap the right-hand panel: the Deck Builder's deck grid, the Buy/Sell panel, or the Deck
 	# Editor's deck grid.
 	if _deck_section != null:
@@ -1111,6 +1260,11 @@ func _refresh_deck_grid() -> void:
 		_deck_count_label.add_theme_color_override(
 			"font_color", Color("#66CC66") if at_size else Color(0.7, 0.7, 0.8))
 	_clear_button.disabled = _deck_card_ids.is_empty()
+	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
+	if _pillar_strip != null:
+		_pillar_strip.update_from_ids(_deck_card_ids)
+	if _stats_return_tab == Tab.DECK_BUILDER:
+		_refresh_stats_panel_if_live()
 
 # ---------------------------------------------------------------------------
 # Save / load
@@ -1562,6 +1716,13 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	_editor_clear_button.pressed.connect(_on_editor_clear_pressed)
 	_editor_controls_row.add_child(_editor_clear_button)
 
+	var stats_button: Button = Button.new()
+	stats_button.text = "Deck Stats"
+	stats_button.tooltip_text = "Charts and balance metrics for this deck — and compare it against any other deck."
+	MenuStyle.style_menu_button(stats_button, 15, 0, 40)
+	stats_button.pressed.connect(_on_deck_stats_pressed)
+	_editor_controls_row.add_child(stats_button)
+
 	parent.add_child(_editor_controls_row)
 
 	# Populate the picker with every shipped deck; nothing loads until the developer picks one.
@@ -1627,6 +1788,11 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	_editor_status_label.custom_minimum_size.y = 26
 	_editor_section.add_child(_editor_status_label)
 
+	# This tab's own pillar readout, pinned to the bottom of its deck panel — independent of the
+	# Deck Builder tab's, because the two tabs hold independent working decks.
+	_editor_pillar_strip = DeckPillarStrip.new()
+	_editor_section.add_child(_editor_pillar_strip)
+
 	parent.add_child(_editor_section)
 
 	_refresh_editor_deck_grid()
@@ -1689,6 +1855,11 @@ func _refresh_editor_deck_grid() -> void:
 		_editor_save_button.disabled = not has_deck
 	if _editor_reload_button != null:
 		_editor_reload_button.disabled = not has_deck
+	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
+	if _editor_pillar_strip != null:
+		_editor_pillar_strip.update_from_ids(_editor_deck_card_ids)
+	if _stats_return_tab == Tab.DECK_EDITOR:
+		_refresh_stats_panel_if_live()
 
 ## Rebuilds the deck picker from the shipped deck directories, grouped by source with a separator
 ## per group. Pass a path to re-select that deck after the rebuild (e.g. after a rename-and-save);

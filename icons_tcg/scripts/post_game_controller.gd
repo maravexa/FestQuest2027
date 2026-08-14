@@ -168,6 +168,8 @@ func _configure_buttons(_is_campaign: bool, _tournament_info: Dictionary = {}) -
 		var menu_btn: Button = Button.new()
 		menu_btn.text = "Back to Menu"
 		menu_btn.custom_minimum_size = Vector2(160, 36)
+		MenuStyle.style_menu_button(menu_btn, 16, 160, 36)
+		MenuStyle.style_exit_button(menu_btn)
 		menu_btn.pressed.connect(func() -> void: back_requested.emit())
 		_btn_row.add_child(menu_btn)
 		return

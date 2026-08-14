@@ -105,6 +105,8 @@ func _build_layout() -> void:
 	_back_btn = Button.new()
 	_back_btn.text = "← Back (keep attack)"
 	_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	MenuStyle.style_menu_button(_back_btn, 16, 0, 36)
+	MenuStyle.style_exit_button(_back_btn)
 	_back_btn.pressed.connect(func() -> void: back_pressed.emit())
 	_vbox.add_child(_back_btn)
 

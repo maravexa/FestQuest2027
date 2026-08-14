@@ -41,6 +41,20 @@ var dodge_pct: int = 0
 var resist_frac: float = 0.0
 var has_burrow: bool = false
 
+## Balance-audit metrics (TCGDeckMetrics — the same formulas the deck pillar strip / Deck Stats
+## tab aggregate, so a card's numbers here sum to its deck's numbers there).
+var spawn_cost: int = 0                ## spawn points to deploy (Icon 3, Common minion 1, else 2)
+var two_resist_retention: float = 0.0  ## share of its attack-stance hit kept vs two stacked 50% resists
+var stack_pressure: float = 0.0        ## expected element stacks applied per landed hit
+var stack_element: int = -1            ## the element those stacks are, or -1 when none
+## Keyword-tech bucket memberships: bucket key ("offensive"/"defensive"/"auras"/"sustain"/
+## "hp_scalers") -> Array[String] of the card's matching keywords. Empty when no tech.
+var keyword_buckets: Dictionary = {}
+## Fraction of an incoming hit that survives this card's mitigation, per element (index = element
+## enum, ×1 scale; >1 = amplified, e.g. HEAL into an Undead body). Melee and ranged separately.
+var survival_vs_melee: Array[float] = []
+var survival_vs_ranged: Array[float] = []
+
 ## The elements the creature fights with — attack-stance then defense-stance — each
 ## { "element": int, "color": Color, "label": String }. Two same-coloured chips read as a mono element.
 var stance_elements: Array = []
@@ -70,7 +84,22 @@ static func from_definition(def: CardDefinition) -> CardSummaryProfile:
 	p._gather_defense_keywords(def)
 	p._compute_defense()
 	p._gather_elements(def)
+	p._gather_audit_metrics(def)
 	return p
+
+## The per-card slice of the balance-audit metrics, delegated to TCGDeckMetrics so this card's
+## numbers agree with every deck-level aggregate built from it.
+func _gather_audit_metrics(def: CardDefinition) -> void:
+	spawn_cost = TCGDeckMetrics.spawn_cost(def)
+	two_resist_retention = TCGDeckMetrics.two_resist_retention(int(attack_stance.get("atk", 0)))
+	stack_pressure = TCGDeckMetrics.expected_stacks_per_hit(def)
+	stack_element = int(attack_stance.get("element", -1)) if stack_pressure > 0.0 else -1
+	keyword_buckets = TCGDeckMetrics.keyword_buckets_for_card(def)
+	survival_vs_melee = []
+	survival_vs_ranged = []
+	for element: int in TCGDeckMetrics.ALL_ELEMENTS:
+		survival_vs_melee.append(TCGDeckMetrics.survival_fraction(def, element, true))
+		survival_vs_ranged.append(TCGDeckMetrics.survival_fraction(def, element, false))
 
 ## Effective stats in one stance. The atk/shd/spd numbers come straight from the shared CardStatProfile
 ## kernel (canonical stance formula); HP folds in the stance ability's health_modifier (max-HP raiser);

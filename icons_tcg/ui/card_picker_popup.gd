@@ -70,6 +70,7 @@ func _build() -> void:
 	close_btn.text = "Close"
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	MenuStyle.style_menu_button(close_btn, 15, 0, 36)
+	MenuStyle.style_exit_button(close_btn)
 	close_btn.pressed.connect(func() -> void: dismissed.emit())
 	vbox.add_child(close_btn)
 

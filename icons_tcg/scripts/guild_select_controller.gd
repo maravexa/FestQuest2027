@@ -1,8 +1,13 @@
 ## DeckSelectController — pre-match deck selection screen for Quickplay and Sandbox.
 ## Shows colored faction boxes organized by season row for both player and AI halves.
 ## Season visibility is driven by season_filter — set it BEFORE add_child() for correct results.
+##
+## Shares the Campaign/Mods design language: PanelContainer root with the black background,
+## the 48/150/48/48 outer margin frame (top clears the ProfileBar), a large centred
+## MenuStyle.style_heading title, campaign-board-bordered content panels, a green START
+## centred + red BACK bottom-right, and its own ProfileBar overlay.
 class_name GuildSelectController
-extends Control
+extends PanelContainer
 
 signal start_match_requested(config: Dictionary)
 signal back_requested
@@ -48,11 +53,21 @@ var _start_btn: Button = null
 var _back_btn: Button = null
 var _warning_label: Label = null
 
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
+
 func _ready() -> void:
+	MenuStyle.apply_black_background(self)
 	_build_ui()
 	var first := _first_available_guild()
 	_set_player_selection(first)
 	_set_ai_selection(RANDOM_GUILD)
+
+	# Seed keyboard/controller focus on the default-selected guild button so arrows / the D-pad
+	# walk the selection grid (container layout supplies the focus neighbours) and Enter / pad-A
+	# presses. START / BACK are reachable by arrowing down.
+	if _player_buttons.has(first):
+		(_player_buttons[first] as Button).grab_focus.call_deferred()
 
 	# Normalize every guild/random button (both sides) to one responsive font size so the labels
 	# scale up with the now-expanding buttons and stay uniform across the two panels.
@@ -60,6 +75,15 @@ func _ready() -> void:
 	deck_buttons.append_array(_player_buttons.values())
 	deck_buttons.append_array(_ai_buttons.values())
 	MenuStyle.normalize_button_fonts(deck_buttons, 36, 10)
+
+## Esc / pad-B leaves deck select, behind a double-tap confirmation. Driven from this root node so
+## any overlay opened above (the ProfileBar's profile / shop) gets the press first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
 
 ## Called by TCGMainController. season_filter must be set before add_child() for the UI
 ## to reflect the filter correctly; this method is kept for API compatibility but is
@@ -79,34 +103,30 @@ func _visible_seasons() -> Array:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
-	anchor_right = 1.0
-	anchor_bottom = 1.0
+	# Outer margins frame the screen; the top margin clears the ProfileBar overlay.
+	# (Same 48/150/48/48 frame as the Campaign and Mods menus.)
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_constant_override("margin_left", 48)
+	frame.add_theme_constant_override("margin_right", 48)
+	frame.add_theme_constant_override("margin_top", 150)
+	frame.add_theme_constant_override("margin_bottom", 48)
+	add_child(frame)
 
-	var bg := PanelContainer.new()
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	MenuStyle.apply_black_background(bg)
-	add_child(bg)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 20)
+	frame.add_child(column)
 
-	var root_vbox := VBoxContainer.new()
-	root_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_vbox.add_theme_constant_override("separation", 0)
-	add_child(root_vbox)
-
-	# ── Title bar ──────────────────────────────────────────────────────────
-	var title_bar := _make_bar_panel(Color(0.04, 0.04, 0.04))
-	title_bar.custom_minimum_size.y = 46
-	root_vbox.add_child(title_bar)
-
+	# Large centred heading, matching the Campaign board's title treatment.
 	var title_lbl := Label.new()
-	MenuStyle.style_heading(title_lbl, "SELECT DECKS", 22)
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_bar.add_child(title_lbl)
+	MenuStyle.style_heading(title_lbl, "SELECT DECKS", 72)
+	column.add_child(title_lbl)
 
 	# ── Two-panel split: player (top) / AI (bottom) ────────────────────────
 	var split_vbox := VBoxContainer.new()
-	split_vbox.add_theme_constant_override("separation", 2)
+	split_vbox.add_theme_constant_override("separation", 12)
 	split_vbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	root_vbox.add_child(split_vbox)
+	column.add_child(split_vbox)
 
 	var player_panel := _build_selector_panel("YOUR DECK", true)
 	player_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -116,36 +136,20 @@ func _build_ui() -> void:
 	ai_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split_vbox.add_child(ai_panel)
 
-	# ── Bottom bar: warning + Start (green, centered) / Back (red, bottom-right) ──
-	var bottom_panel := _make_bar_panel(Color(0.04, 0.04, 0.04))
-	bottom_panel.custom_minimum_size.y = 96
-	root_vbox.add_child(bottom_panel)
-
-	var bottom_margin := MarginContainer.new()
-	bottom_margin.add_theme_constant_override("margin_left", 16)
-	bottom_margin.add_theme_constant_override("margin_right", 16)
-	bottom_margin.add_theme_constant_override("margin_top", 8)
-	bottom_margin.add_theme_constant_override("margin_bottom", 8)
-	bottom_panel.add_child(bottom_margin)
-
-	var bottom_vbox := VBoxContainer.new()
-	bottom_vbox.add_theme_constant_override("separation", 6)
-	bottom_margin.add_child(bottom_vbox)
-
+	# ── Bottom row: warning + Start (green, centered) / Back (red, bottom-right) ──
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_warning_label.add_theme_font_size_override("font_size", 11)
+	_warning_label.add_theme_font_size_override("font_size", 14)
 	_warning_label.add_theme_color_override("font_color", Color("#CCCC22"))
 	_warning_label.visible = false
-	bottom_vbox.add_child(_warning_label)
+	column.add_child(_warning_label)
 
 	# Action row: a left spacer and a right region of equal stretch keep START centered,
-	# while BACK is packed to the far (bottom-)right of that right region.
+	# while BACK is packed to the far right of that right region (the Campaign back position).
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 12)
 	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	bottom_vbox.add_child(btn_row)
+	column.add_child(btn_row)
 
 	var left_spacer := Control.new()
 	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -154,7 +158,6 @@ func _build_ui() -> void:
 	_start_btn = Button.new()
 	_start_btn.text = "START MATCH"
 	_start_btn.clip_text = true
-	_start_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	MenuStyle.style_menu_button(_start_btn, 28, 240, 52)
 	MenuStyle.style_start_button(_start_btn)
 	_start_btn.pressed.connect(_on_start_pressed)
@@ -162,15 +165,13 @@ func _build_ui() -> void:
 
 	var right_box := HBoxContainer.new()
 	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	right_box.alignment = BoxContainer.ALIGNMENT_END
 	btn_row.add_child(right_box)
 
 	_back_btn = Button.new()
 	_back_btn.text = "BACK"
 	_back_btn.clip_text = true
-	_back_btn.size_flags_vertical = Control.SIZE_SHRINK_END
-	MenuStyle.style_menu_button(_back_btn, 22, 160, 48)
+	MenuStyle.style_menu_button(_back_btn, 22, 220, 50)
 	MenuStyle.style_back_button(_back_btn)
 	_back_btn.pressed.connect(func() -> void: back_requested.emit())
 	right_box.add_child(_back_btn)
@@ -179,14 +180,27 @@ func _build_ui() -> void:
 	# bar across resolutions instead of clipping at a fixed size.
 	MenuStyle.normalize_button_fonts([_start_btn, _back_btn], 30, 12)
 
+	# Identical top bar (profile left, doubloons right) overlaid on top of the menu, exactly
+	# like the Campaign and Mods screens carry their own.
+	add_child(ProfileBar.new())
+
+	_back_prompt = BackPrompt.attach(self, "Leave deck select?",
+		"Press Esc again to return to the main menu.",
+		func() -> void: back_requested.emit())
+
 
 ## Builds one half of the screen (player deck or AI deck selector).
 func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	var bg_color := Color(0.055, 0.055, 0.075) if is_player else Color(0.075, 0.055, 0.055)
 	var outer := PanelContainer.new()
 	outer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Campaign-board framing (same dark border, width and radius as the bounty board panel),
+	# over the side-tinted fill (bluish = you, reddish = opponent).
 	var outer_style := StyleBoxFlat.new()
 	outer_style.bg_color = bg_color
+	outer_style.border_color = Color(0.35, 0.35, 0.4)
+	outer_style.set_border_width_all(3)
+	outer_style.set_corner_radius_all(10)
 	outer.add_theme_stylebox_override("panel", outer_style)
 
 	# The scroll guards against overflow when many seasons are shown at once (Sandbox); the
@@ -219,10 +233,12 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	var heading_lbl := Label.new()
 	heading_lbl.text = heading
 	heading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading_lbl.add_theme_font_size_override("font_size", 13)
+	heading_lbl.add_theme_font_size_override("font_size", 18)
+	heading_lbl.add_theme_constant_override("outline_size", 3)
+	heading_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	var heading_color := Color(0.55, 0.75, 1.0) if is_player else Color(1.0, 0.65, 0.55)
 	heading_lbl.add_theme_color_override("font_color", heading_color)
-	heading_lbl.custom_minimum_size.y = 26
+	heading_lbl.custom_minimum_size.y = 28
 	vbox.add_child(heading_lbl)
 
 	# Season rows (only seasons present in season_filter)
@@ -446,13 +462,6 @@ func _apply_wrapper_border(wrapper: PanelContainer, selected: bool) -> void:
 	s.border_color = Color.WHITE if selected else Color.TRANSPARENT
 	wrapper.add_theme_stylebox_override("panel", s)
 
-
-func _make_bar_panel(bg_color: Color) -> PanelContainer:
-	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = bg_color
-	panel.add_theme_stylebox_override("panel", style)
-	return panel
 
 # ---------------------------------------------------------------------------
 # Selection state

@@ -101,10 +101,17 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 			if ally.is_alive():
 				bonuses["damage"] += _magic_circle_value(ally)
 
-	# ENERGY_SIPHON — self-buff: +1 damage per friendly creature on the board (excluding self)
+	# ENERGY_SIPHON — self-buff: +1 damage per creature ON THE FIELD, either side, that fights with
+	# magic (a SPELL-typed ability or one whose element resolves to MAGIC). Excludes self.
+	#
+	# Both sides is the point of the name: the siphon drains the ambient magic of the battlefield,
+	# so an enemy caster feeds it exactly as a friendly one does — and it makes the keyword scale
+	# with the matchup rather than only with your own board. It was previously +1 per FRIENDLY
+	# creature of any kind, which rewarded going wide with anything at all rather than rewarding a
+	# magical field.
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
-		for ally: TCGCardInstance in allies:
-			if ally.is_alive() and ally != creature:
+		for other: TCGCardInstance in _field(board_state, is_player):
+			if other != creature and other.is_alive() and _is_arcane(other):
 				bonuses["damage"] += 1
 
 	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION).
@@ -268,13 +275,13 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 				"from %d friendly mages" % mage_count, &"MAGIC_CIRCLE"))
 
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
-		var ally_count: int = 0
-		for ally: TCGCardInstance in allies:
-			if ally.is_alive() and ally != creature:
-				ally_count += 1
-		if ally_count > 0:
-			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % ally_count,
-				"from %d friendly creatures" % ally_count, &"ENERGY_SIPHON"))
+		var caster_count: int = 0
+		for other: TCGCardInstance in _field(board_state, is_player):
+			if other != creature and other.is_alive() and _is_arcane(other):
+				caster_count += 1
+		if caster_count > 0:
+			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % caster_count,
+				"from %d casters on the field" % caster_count, &"ENERGY_SIPHON"))
 
 	if creature.has_intrinsic_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
 		var minion_count: int = 0
@@ -360,6 +367,33 @@ static func _is_companion_target(companion_creature: TCGCardInstance, potential_
 static func _is_companion_creature(creature: TCGCardInstance) -> bool:
 	var passive_ability: CardAbility = creature.definition.passive_ability
 	return passive_ability != null and passive_ability.keyword == &"COMPANION"
+
+## Every living creature on the board, BOTH sides. ENERGY_SIPHON is the only aura that reaches
+## across the table, so this is deliberately not folded into the `allies` list every other rule uses.
+static func _field(board_state: TCGBoardState, is_player: bool) -> Array[TCGCardInstance]:
+	var everyone: Array[TCGCardInstance] = []
+	everyone.append_array(board_state.get_all_creatures(is_player))
+	everyone.append_array(board_state.get_all_creatures(not is_player))
+	return everyone
+
+
+## True if a creature fights with magic in EITHER stance: a SPELL-typed ability, or one whose
+## element resolves to MAGIC.
+##
+## Both stances are checked rather than only the live one because the question ENERGY_SIPHON asks is
+## what a creature IS, not which way it happens to be facing this frame — a caster that flipped to
+## defense has not stopped being a caster, and a siphon that flickered every time an opponent
+## changed stance would be unreadable. The element goes through get_element_for_stance so a weapon
+## or a LURE-stolen affinity counts exactly as the card's own would.
+static func _is_arcane(creature: TCGCardInstance) -> bool:
+	for stance: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE]:
+		var ability: CardAbility = creature.get_ability_for_stance(stance)
+		if ability != null and ability.attack_type == Constants.AttackType.SPELL:
+			return true
+		if creature.get_element_for_stance(stance) == Constants.ElementType.MAGIC:
+			return true
+	return false
+
 
 ## What one ally contributes to a MAGIC_CIRCLE: 2 for a MAGE ICON, 1 for a MAGE MINION, 0 for
 ## anything else.

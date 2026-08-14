@@ -44,6 +44,8 @@ func _ready() -> void:
 	DevTools.button_visible_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.deck_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
+	# A content mod flipping (here or on another Mods screen) refreshes its ON/OFF badge too.
+	ModLoader.mod_enabled_changed.connect(func(_id: StringName, _on: bool) -> void: _refresh_states())
 	_apply_theme()
 	_refresh_states()
 
@@ -120,11 +122,16 @@ func _populate() -> void:
 	# External content mods ModLoader scanned from user://mods/ (skip the per-profile custom-cards
 	# pseudo-mod, which isn't a player-facing "mod"). None ship by default, so this is empty until
 	# the player installs one — the list then shows only the built-in DEV TOOLS row below.
+	# Each row is a live toggle: pressing it flips the whole pack on/off through ModLoader,
+	# exactly like the Dev Tools row below.
 	var external: Array = _scan_external_mods()
 	for mod: Dictionary in external:
+		var mod_id: String = str(mod.get("mod_id", ""))
 		var label: String = str(mod.get("name", mod.get("mod_id", "Mod")))
 		var sub: String = "by %s  •  v%s" % [str(mod.get("author", "Unknown")), str(mod.get("version", "?"))]
-		_add_row(label, sub, Callable(), Callable())
+		_add_row(label, sub,
+			func() -> bool: return ModLoader.is_mod_enabled(mod_id),
+			func() -> void: ModLoader.set_mod_enabled(mod_id, not ModLoader.is_mod_enabled(mod_id)))
 
 	# Built-in developer-tools mod — always present, default OFF, toggleable on. Mirrors the
 	# mini-games' DEV TOOLS toggle, flipping all three shared dev tools together via DevTools.

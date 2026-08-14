@@ -218,6 +218,10 @@ func _ready() -> void:
 	var mod_loader := get_node_or_null("/root/ModLoader")
 	if mod_loader:
 		mod_loader.mods_loaded.connect(_on_mods_reloaded)
+		# A pack toggled on/off on a Mods screen changes the card set live — re-read the catalogue
+		# so its cards appear/disappear without reopening the browser.
+		mod_loader.mod_enabled_changed.connect(
+			func(_id: StringName, _on: bool) -> void: _on_mods_reloaded())
 
 ## Drops the tiles when the parent (e.g. the deck builder) is closed, so a bind queued for this
 ## frame cannot resume against a freed grid.

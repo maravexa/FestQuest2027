@@ -35,6 +35,9 @@ var _spectate_btn: Button = null
 var _refresh_btn: Button = null
 var _back_btn: Button = null
 
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
+
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	MenuStyle.apply_black_background(self)
@@ -137,6 +140,22 @@ func _build_ui() -> void:
 	MenuStyle.style_back_button(_back_btn)
 	_back_btn.pressed.connect(_on_back_pressed)
 	actions.add_child(_back_btn)
+	# Seed keyboard/controller focus so the screen is navigable without a mouse.
+	_back_btn.grab_focus.call_deferred()
+
+	_back_prompt = BackPrompt.attach(self, "Leave the server browser?",
+		"Press Esc again to return to the main menu.",
+		func() -> void: _on_back_pressed())
+
+
+## Esc / pad-B leaves the browser, behind a double-tap confirmation. Driven from this root node so
+## any overlay opened above gets the press first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
 
 func _make_button(text: String) -> Button:
 	var btn: Button = Button.new()

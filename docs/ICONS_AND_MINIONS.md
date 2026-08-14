@@ -1533,6 +1533,56 @@ The deck builder + shop (`DeckBuilderController`) lays out three columns, with t
 
 Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
 
+### Deck pillars, the live stat strip, and the Deck Stats tab
+
+The balance-audit metrics (docs/S25_EXOTIC_BALANCE_AUDIT.md §7) are computed live in-game by
+**`TCGDeckMetrics`** (`icons_tcg/scripts/stats/tcg_deck_metrics.gd`) — the ONE implementation of
+those formulas. The headless audit tool (`tools/tcg_sim/deck_stats.gd`) delegates to it, so the
+audit report and the UI can never disagree; the keyword-tech bucket lists live there too. Its
+`PILLARS` table distills the audit's cross-deck families into nine deck-identity axes — **ATK /
+SHD / SPD / HP / TEMPO / BURST / GUARD / AURA / SUST** — each with a fixed mark colour, a dotted
+path into the analysis row, and a tooltip. Pillar colours are never the only identity channel
+(every surface also prints the label — the canonical stat hues are not fully CVD-separable).
+
+- **`DeckPillarStrip`** (`icons_tcg/ui/deck_pillar_strip.gd`) — pinned to the **bottom of the deck
+  panel**, right under the cards it describes: one labelled cell + slim meter per pillar, scaled
+  against the shipped Exotic cohort's per-pillar ceiling (`TCGDeckMetrics.reference_ceilings`,
+  cached). Laid out in the two rows of `TCGDeckMetrics.PILLAR_ROWS` — stat pools + AURA on top
+  (what the deck IS), tempo/tech beneath (how it PLAYS) — because nine cells in one row would
+  crush every label in the narrow deck column. Each editing tab builds its **own** strip (the two
+  tabs hold independent working decks), refreshed from `_refresh_deck_grid` /
+  `_refresh_editor_deck_grid` so every add/remove/load/clear moves the meters in real time. Not
+  built in roster mode: a mini-game roster is not a 40-card deck.
+- **Deck Stats tab** (`Tab.DECK_STATS`, content `DeckStatsPanel` in
+  `icons_tcg/ui/deck_stats_panel.gd`) — opened by the **Deck Stats** button on either editing
+  tab's controls row; ◀ Back returns to the tab it came from, whose working deck is the panel's
+  live "Current Deck" default. A second picker overlays ANY other deck (saved decks + every
+  shipped `.tres` group) across all sections: the nine-pillar identity windrose + value table,
+  the same pillars as **bars** (as a % of the cohort ceiling — the only honest way to put HP
+  totals in the hundreds and a TEMPO of ~1.7 on one axis), **horizontal-bar** KPIs, class/rarity/
+  living share bars, attack-damage-by-element **donuts** (one per deck — a ring cannot carry two
+  series, so comparing gives small multiples), the spawn-cost curve, keyword-tech counts, and the
+  survival-by-element windrose. It replaces the three-column layout while active and defers
+  shipped-deck enumeration to first open.
+- **Series colours are the decks' own guild colours** (`TCGDeckMetrics.deck_series_colors`), so a
+  comparison reads as "Mages Guild vs Imperial Legion" rather than an arbitrary pair. Guild fills
+  are brightened for the dark panel by raising HSV **value** and flooring saturation — *not* by
+  `ColorUtil.readable_on_dark`, whose lerp-toward-white desaturates and used to collapse Mages
+  blue and Bards purple into near-identical pastels. When two decks still land within
+  `MIN_SERIES_SEPARATION` (OKLab ΔE, `ColorUtil.perceptual_distance`) the second falls down a
+  chain: its faction's **ALT** (hue-rotated + deepened, tuned so all 20 factions clear the floor
+  against their own colour — this is what keeps a guild-vs-itself comparison on-brand), then the
+  furthest of a fixed contrast set. 88% of cross-faction pairings keep both real guild colours.
+- **`SegmentBar`** (`icons_tcg/ui/charts/segment_bar.gd`) — the chart family's horizontal
+  100%-share bar: 2px surface gaps between segments, hover readout ("Label · value (share%)"),
+  inline % labels only where they fit, and a faint contrast outline on near-black fills (the
+  POISON element) so they never read as holes.
+- **`HBarChart`** (`icons_tcg/ui/charts/h_bar_chart.gd`) — the family's horizontal bar chart: a
+  label gutter, a faint full-scale track in each bar's own hue, and the value at the bar's tip.
+  The right form when a few *named* things are compared on one measure (two decks' median hit);
+  pass `max_value` a reference ceiling so a lone bar reads as a fraction of something instead of
+  always running full width.
+
 ### Deck load/save flow (edit-in-place)
 
 The Deck Builder tab is built around the common case: **tweak the deck you actually play, then press Save.** Three behaviours make that a two-click job rather than a dropdown trip plus a retype.
@@ -1779,6 +1829,18 @@ panels; it carries the same charts and the **Compare…** action (which opens th
 `compare` mode and feeds back a second `CardSummaryProfile` for the side-by-side view). The summary maps
 to no card region, so opening it clears the golden region highlight; clicking any card region leaves it
 for that region's editor. (`CardSummaryPanel` keeps its standalone popup mode for any non-embedded host.)
+
+Beyond the stance windrose / potentials bar / stat-budget donut / damage-ramp line, the single-card
+view carries the card's slice of the **balance-audit metrics** (`CardSummaryProfile` delegates to
+`TCGDeckMetrics`, so a card's numbers sum to its deck's numbers in the Deck Stats tab): a second KPI
+row (Spawn Cost, Resist Retention vs two stacked 50% resists, Element Pressure = expected stacks per
+hit), a **Combat roles** chip row naming the keyword-tech buckets the card feeds (Burst / Guard /
+Aura / Sustain / HP Scaler, hover for the exact keywords, chips in the matching deck-pillar hues),
+and an **Incoming Damage Survival by Element** windrose (vs-melee and vs-ranged series over the ten
+elements — smaller shape = tougher; HEAL vs an Undead body spikes past 100%). The comparison view
+overlays the same survival windrose for both cards and adds spawn cost to each card's readout line.
+Because the Summary button rebuilds its profile on every press (after `_apply_all_fields()`), the
+charts always reflect the current unsaved edits — edit, press Summary, see the shape move.
 
 - **Load card popup** is a **filtered card grid** — the same `CardBrowserController` the shop and deck
   builder use, complete with the Source/Type/Rarity/Guild/Sort filter buttons — hosted in a large centred

@@ -139,7 +139,7 @@ static func register_mod_level(def: TDMapDef, mod_id: String) -> void:
 	_mod_levels.append(def)
 	_mod_owner[def.id] = mod_id
 
-## Drops every level contributed by `mod_id` (ModLoader.disable_mod / unregister_mod).
+## Drops every level contributed by `mod_id` (ModLoader.set_mod_enabled / unregister_mod).
 static func unregister_mod(mod_id: String) -> void:
 	var kept: Array[TDMapDef] = []
 	for lvl: TDMapDef in _mod_levels:

@@ -31,6 +31,9 @@ var _start_btn: Button = null
 var _tournament_btn: Button = null
 var _back_btn: Button = null
 
+## Esc-to-back confirmation, driven from _unhandled_input.
+var _back_prompt: BackPrompt = null
+
 var _is_ready: bool = false
 
 func _ready() -> void:
@@ -135,6 +138,23 @@ func _build_ui() -> void:
 	MenuStyle.style_back_button(_back_btn)
 	_back_btn.pressed.connect(_on_back_pressed)
 	actions.add_child(_back_btn)
+	# Seed keyboard/controller focus so the lobby is navigable without a mouse.
+	_back_btn.grab_focus.call_deferred()
+
+	# This back disconnects the LAN session, so an accidental press is especially costly.
+	_back_prompt = BackPrompt.attach(self, "Leave the lobby?",
+		"You'll disconnect from this session. Press Esc again to leave.",
+		func() -> void: _on_back_pressed())
+
+
+## Esc / pad-B leaves the lobby, behind a double-tap confirmation. Driven from this root node so
+## any overlay opened above gets the press first.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	get_viewport().set_input_as_handled()
+	_back_prompt.request()
 
 # ---------------------------------------------------------------------------
 # Role-driven layout

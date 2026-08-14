@@ -21,7 +21,6 @@ signal back_requested
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
 ## Red shared by the profile/campaign Back buttons.
-const BACK_BUTTON_COLOR: Color = Color("#C0392B")
 
 ## Display name of the card game this build belongs to.
 const GAME_TITLE: String = "Icons & Minions"
@@ -83,8 +82,10 @@ func _ready() -> void:
 ## too so the tab paging beneath the overlay stays put while About is open.
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
-		back_requested.emit()
+		# Consumed before the emit: closing this overlay can free it, after which get_viewport()
+		# is null. (No confirmation prompt here — this is a self-closing overlay, not a menu.)
 		get_viewport().set_input_as_handled()
+		back_requested.emit()
 	elif event.is_action_pressed("cybergirl_tab_left") or event.is_action_pressed("cybergirl_tab_right"):
 		get_viewport().set_input_as_handled()
 
@@ -327,12 +328,6 @@ func _make_back_button() -> Button:
 	var back_btn: Button = Button.new()
 	back_btn.text = "Back"
 	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	for state: String in ["normal", "hover", "pressed", "focus"]:
-		var style: StyleBoxFlat = (back_btn.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
-		style.border_color = BACK_BUTTON_COLOR.lightened(0.25) if state == "hover" else BACK_BUTTON_COLOR
-		back_btn.add_theme_stylebox_override(state, style)
-	back_btn.add_theme_color_override("font_color", BACK_BUTTON_COLOR.lightened(0.2))
-	back_btn.add_theme_color_override("font_hover_color", BACK_BUTTON_COLOR.lightened(0.4))
-	back_btn.add_theme_color_override("font_pressed_color", BACK_BUTTON_COLOR)
+	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: back_requested.emit())
 	return back_btn

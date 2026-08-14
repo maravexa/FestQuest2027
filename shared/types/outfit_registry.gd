@@ -135,7 +135,7 @@ static func register_mod_outfit(def: OutfitDefinition) -> void:
 	_mod[def.mod_id] = list
 
 
-## Drops every outfit contributed by `mod_id` (ModLoader.disable_mod / unregister_mod).
+## Drops every outfit contributed by `mod_id` (ModLoader.set_mod_enabled / unregister_mod).
 static func unregister_mod(mod_id: String) -> void:
 	_mod.erase(mod_id)
 
