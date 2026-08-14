@@ -101,18 +101,27 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 			if ally.is_alive():
 				bonuses["damage"] += _magic_circle_value(ally)
 
-	# ENERGY_SIPHON — self-buff: +1 damage per creature ON THE FIELD, either side, that fights with
-	# magic (a SPELL-typed ability or one whose element resolves to MAGIC). Excludes self.
+	# ENERGY_SIPHON — self-buff: +1 damage per casting ICON and +0.5 per casting MINION ON THE FIELD,
+	# either side, rounded DOWN over the whole board. A "caster" is a creature that fights with magic
+	# (a SPELL-typed ability or one whose element resolves to MAGIC). Excludes self.
 	#
 	# Both sides is the point of the name: the siphon drains the ambient magic of the battlefield,
 	# so an enemy caster feeds it exactly as a friendly one does — and it makes the keyword scale
 	# with the matchup rather than only with your own board. It was previously +1 per FRIENDLY
 	# creature of any kind, which rewarded going wide with anything at all rather than rewarding a
 	# magical field.
+	#
+	# The Icon/Minion split (round 14) is the balance pass on the flat +1: a wide magical board is
+	# mostly Novice-tier Minions, and paying full rate for each of them made Mara the single largest
+	# damage swing in the game on any caster-heavy table. Half-rate Minions keep the named casters
+	# the ones that matter while a swarm still feeds the siphon — mirroring the same Icon-over-Minion
+	# weighting MAGIC_CIRCLE uses.
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
+		var siphon_halves: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
-			if other != creature and other.is_alive() and _is_arcane(other):
-				bonuses["damage"] += 1
+			if other != creature and other.is_alive():
+				siphon_halves += _siphon_half_points(other)
+		bonuses["damage"] += siphon_halves / 2  # integer division = round down
 
 	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION).
 	# COMMAND lives on the attack_ability, so its damage bonus only applies while the
@@ -275,12 +284,20 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 				"from %d friendly mages" % mage_count, &"MAGIC_CIRCLE"))
 
 	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
+		var siphon_halves: int = 0
 		var caster_count: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
-			if other != creature and other.is_alive() and _is_arcane(other):
+			if other == creature or not other.is_alive():
+				continue
+			var halves: int = _siphon_half_points(other)
+			if halves > 0:
+				siphon_halves += halves
 				caster_count += 1
-		if caster_count > 0:
-			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % caster_count,
+		# Reported only when it actually rounds up to damage: a lone casting Minion is +0.5, which
+		# floors to nothing, and an entry claiming "+0 DMG" would read as a bug rather than as the
+		# rounding it is.
+		if siphon_halves / 2 > 0:
+			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % (siphon_halves / 2),
 				"from %d casters on the field" % caster_count, &"ENERGY_SIPHON"))
 
 	if creature.has_intrinsic_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
@@ -393,6 +410,18 @@ static func _is_arcane(creature: TCGCardInstance) -> bool:
 		if creature.get_element_for_stance(stance) == Constants.ElementType.MAGIC:
 			return true
 	return false
+
+
+## What one creature contributes to an ENERGY_SIPHON, in HALF-points: 2 (= +1 DMG) for a casting
+## ICON, 1 (= +0.5 DMG) for a casting MINION, 0 for anything that does not fight with magic.
+##
+## Half-points rather than floats so the rounding is defined once and unambiguously: the caller sums
+## these over the whole field and integer-divides by 2, which floors the TOTAL. Flooring per-creature
+## instead would round every Minion to zero and delete the half-rate rule entirely.
+static func _siphon_half_points(other: TCGCardInstance) -> int:
+	if not _is_arcane(other):
+		return 0
+	return 2 if other.definition.card_class == Constants.CardClass.ICON else 1
 
 
 ## What one ally contributes to a MAGIC_CIRCLE: 2 for a MAGE ICON, 1 for a MAGE MINION, 0 for

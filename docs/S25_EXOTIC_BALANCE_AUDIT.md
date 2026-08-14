@@ -1,11 +1,11 @@
-# S25 Exotic-tier balance audit — rounds 7–13
+# S25 Exotic-tier balance audit — rounds 7–14
 
 **Every number in rounds 1–6 was measured with auras switched off. Round 7 is the first
 that measures the game players actually play.**
 
 > **Reading order.** §1–§11 are the round-7 report as written. §12 is the static lever analysis
-> that re-audited it. §13–§20 are rounds 8–13: the changes applied, the sweeps that
-> measured them, and what to do next. **Current standings are §20.1, not §5.** The release target is a 46–54% band per deck.
+> that re-audited it. §13–§21 are rounds 8–14: the changes applied, the sweeps that
+> measured them, and what to do next. **Current standings are §21.2, not §5.** The release target is a 46–54% band per deck.
 
 `update_aura_bonuses()` was called from exactly one place — `GameBoardController`, i.e. **UI
 code**. The headless simulator never instantiates that controller, so every aura in the game was
@@ -1452,3 +1452,102 @@ Not ready. Seven decks out of band, three of them newly or persistently so.
    deck with the §20.2 profile and should get the same composition treatment; Dark Shadows'
    poison-into-Undead problem (§12.5.9) remains untouched after eight rounds of being flagged.
 4. Still unrun: the §12.6 control sweep.
+
+---
+
+## 21. Round 14 — ENERGY_SIPHON pays half rate for Minions
+
+Seed 20250, 129,600 matches, timeout **0.0000**, player-seat **0.5009 [0.498, 0.504]**.
+
+**One change, and it is engine-side:** `ENERGY_SIPHON` (Arch Mage Mara's passive, and the only card
+in the game that carries it) counted every casting creature on the field at **+1 DMG**. It now pays
+**+1 per casting ICON and +0.5 per casting MINION, floored over the whole board.**
+
+```gdscript
+# AuraCalculator._siphon_half_points() -> 2 (Icon) / 1 (Minion) / 0 (not a caster)
+bonuses["damage"] += siphon_halves / 2   # integer division = round down
+```
+
+The rounding is deliberately applied to the **total**, not per creature — flooring each Minion
+individually rounds every one of them to zero and deletes the half-rate rule. Half-points keep the
+rule in integers so there is exactly one place the rounding happens. Mara's ability text now reads
+*"+1 DMG per Icon, +0.5 per Minion, on the field with a spell or magic ability"*, and the hover
+panel's aura line suppresses itself when the total floors to 0 rather than printing "+0 DMG".
+
+### 21.1 The baseline is not §20.1
+
+Two commits after round 13 (`9c1ab762`, `42eeb31f`) changed card data without a write-up, so the
+field this round was measured against is **not** the §20.1 standing. The pre-change sweep was
+re-run at the same seed and archived to `tools/tcg_sim/out/baseline_pre_siphon/`; every "before"
+number below comes from it. For scale: Elemental Storm was 58.5 in §20.1 and 55.3 in this baseline,
+Arcane Academy 43.9 → 51.4, Dark Shadows 43.7 → 54.1. **Those moves belong to the undocumented
+commits, not to this round.**
+
+### 21.2 Standing
+
+| | Decks |
+|---|---|
+| **Above 54** | Elemental Storm 54.8, Dark Shadows 54.1 |
+| **In band (15)** | Fury of the Empress 53.9 · Feral Pack 53.5 · Scrumptious Sizzle 53.5 · Legion Bulwark 51.2 · Bardic Flames 51.1 · Arcane Academy 50.9 · Death & Taxes 50.9 · Showstoppers 49.8 · Iron Chef 49.5 · Wild Growth 49.2 · Alchemical Chaos 47.6 · Trashfighters Fury 47.1 · Black Sails 46.3 · Blades for Hire 46.1 · Forager's Table 46.0 |
+| **Below 46** | Magical Music 44.5 |
+
+Deck spread **10.8 → 10.2**, guild band **3.4 → 2.9** — both the tightest recorded. In-band count
+went 14 → 15, but that flip is **not** a result: Forager's Table was at 45.99 and is now at 46.04.
+It crossed the line by four hundredths of a point on games it played against the two Mages decks.
+Only the Elemental Storm and Arcane Academy rows moved by more than noise.
+
+| Deck | Guild | before | after | Δ | 95% CI |
+|---|---|---:|---:|---:|---|
+| Elemental Storm | Mages Guild | 55.3 | **54.8** | **−0.5** | 53.9–55.6 |
+| Arcane Academy | Mages Guild | 51.4 | **50.9** | **−0.5** | 50.0–51.7 |
+| Mages Guild (rollup) | — | 51.6 | **51.2** | −0.4 | 50.7–51.8 |
+| every other deck | — | — | — | +0.0 … +0.1 | — |
+
+### 21.3 The change is provably confined to the two decks that run Mara
+
+Because the sweep is seeded and the engine is deterministic, an inert change reproduces its baseline
+bit for bit. It does:
+
+- **258 of 324 ordered matchups came back with identical win counts.** The 66 that moved all involve
+  Elemental Storm or Arcane Academy — the only two exotic decks containing `mg_arch_mage_mara`, and
+  no other card or gear grants the keyword.
+- **Alchemical Chaos is the control.** It is the third Mages Guild deck and runs no Mara: all fifteen
+  of its non-Mages matchups are unchanged to the game, and only its Elemental Storm (+0.4) and
+  Arcane Academy (+0.4) cells moved.
+
+This also disposes of a pre-existing self-test result. `--selftest --games=400` flagged two mirrors
+outside their interval (Fury of the Empress 0.560, Feral Pack 0.550). Neither deck runs Mara and
+neither mirror's matches touch the changed path; in the full sweep at seed 20250 both sit at 0.485
+and 0.510. It is the 18-way multiple-comparison problem the README warns about, not a seat bias.
+
+### 21.4 What it was worth, and why the nerf is only half a point
+
+Both Mara decks are **pure caster decks: 5 casting Icons and 20 casting Minions each**, all 25
+creatures qualifying. The deck-wide ceiling therefore falls from +25 to +15 DMG (−40%), and on a
+realistic field — one friendly Icon and four Minions alongside Mara — the siphon pays **+3 instead
+of +5**. On the enemy side of the table it drops just as much, since the aura reads both fields.
+
+A 40% cut to the aura bought **−0.5 win rate**. Two things explain the gap:
+
+- **Mara is one body in forty.** The siphon only pays while she is alive and in ATTACK stance, and
+  the decks' damage comes overwhelmingly from Novice mages and elementals swinging on their own
+  statlines. Deck-wide magic damage fell only ~1.3% (Elemental Storm 20,871 → 20,594) and damage per
+  turn is flat at 2.47.
+- **Elemental Storm's lead was never the siphon.** §12.5.1 diagnosed it years of rounds ago: the
+  deck deals 0% of its damage in melee, takes the least damage in the tier, and wins on its ward
+  package. This round is consistent with that — the deck is still first at 54.8, still 0.8 out of
+  band, and still has never been directly nerfed on the axis that actually carries it.
+
+The change is correct on its own terms — the flat +1 rewarded going wide with Novice-tier bodies at
+the same rate as fielding named casters, which is what MAGIC_CIRCLE was already re-weighted to stop
+doing (§ the Icon-over-Minion split there) — but it is a **precision lever, not a power lever.**
+
+### 21.5 Round 15 levers
+
+1. **Elemental Storm 54.8** — 0.8 out of band, first for twelve rounds, and the ward package
+   (§12.5.1) remains the untouched cause. This round confirms the siphon is not the lever.
+2. **Dark Shadows 54.1** — 0.1 out; leave alone unless it moves.
+3. **Magical Music 44.5** — the only deck below band, needs ~+1.5. It has the §20.2 profile.
+4. **Arcane Academy 50.9** — now mid-band and no longer a problem deck; the §20.5 recommendation to
+   give it composition treatment is withdrawn.
+5. Still unrun: the §12.6 control sweep.
