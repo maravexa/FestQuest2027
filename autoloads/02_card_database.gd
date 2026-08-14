@@ -163,6 +163,15 @@ func _scan_directory(path: String) -> void:
 			continue
 		var full_path: String = path.path_join(entry)
 		if dir.current_is_dir():
+			# shared/data/cards/<season>/<guild>/ — a season this build does not ship is skipped, so
+			# an editor run with `--seasons=s25` sees the same catalogue an S25-only export would.
+			# In a packed build the manifest has already done this filtering (addons/card_manifest).
+			# Only a recognised season slug is ever filtered — an unexpected folder at this level is
+			# still scanned rather than silently dropped. Mirrors the export plugin's rule.
+			if path == CARD_DIR and BuildProfile.SEASON_SLUGS.has(entry) \
+					and not BuildProfile.ships_season_slug(entry):
+				entry = dir.get_next()
+				continue
 			_scan_directory(full_path)
 		elif entry.ends_with(".tres"):
 			var res: Resource = ResourceLoader.load(full_path)
@@ -278,6 +287,22 @@ func get_cards_by_creature(tag: StringName) -> Array[CardDefinition]:
 			result.append(card)
 	return result
 
+## True when this card has base art on disk, WITHOUT loading (or caching) the image.
+##
+## For a grid that only paints the cards on screen, "which cards have art" is a list-building
+## question and "what does this card look like" is a per-tile one — asking the second to answer the
+## first is what made the profile picture picker load all 258 art-bearing cards to decide which
+## cells to build. This answers it from `_default_texture_path`'s memo instead: at most four
+## `ResourceLoader.exists()` probes the first time a card is asked about (~20 ms across the whole
+## catalogue, cold) and a dictionary hit thereafter, against ~1 s of blocking image loads.
+##
+## A mod-supplied texture counts, matching what get_card_texture would actually resolve.
+func has_card_art(card_id: StringName) -> bool:
+	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader and mod_loader.has_method("get_mod_texture") and mod_loader.get_mod_texture(card_id) != null:
+		return true
+	return _default_texture_path(card_id) != ""
+
 ## Returns a Texture2D for the given card id, using convention-based path lookup.
 ## Searches s25/, s26/, s27/ subfolders in order, then the base folder.
 ## Returns null if no image is found; callers should display a guild-colored fallback.
@@ -339,7 +364,7 @@ func _default_texture_path(card_id: StringName) -> String:
 	if card_id in _art_path_cache:
 		return _art_path_cache[card_id]
 	var resolved: String = ""
-	for season_folder: String in ["s25", "s26", "s27"]:
+	for season_folder: String in BuildProfile.shipped_seasons():
 		var filename: String = str(card_id).trim_prefix(season_folder + "_")
 		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + filename + ".png"
 		if ResourceLoader.exists(path):
@@ -368,7 +393,7 @@ func _theme_texture_path(card_id: StringName, theme: StringName) -> String:
 	if key in _art_path_cache:
 		return _art_path_cache[key]
 	var resolved: String = ""
-	for season_folder: String in ["s25", "s26", "s27"]:
+	for season_folder: String in BuildProfile.shipped_seasons():
 		var filename: String = str(card_id).trim_prefix(season_folder + "_")
 		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(theme) + "/" + filename + ".png"
 		if ResourceLoader.exists(path):

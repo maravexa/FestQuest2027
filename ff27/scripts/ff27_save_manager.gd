@@ -39,6 +39,20 @@ const AUTO_SAVE_SLOT: String = "autosave"
 const AUTO_SAVE_INTERVAL: float = 60.0
 const AUTO_SAVE_MIN_INTERVAL: float = 10.0
 
+## Overworld scripts this manager touches, referenced by PATH rather than by class name.
+##
+## FF27SaveManager is an AUTOLOAD, so it is parsed at boot in every build — including the Icons TCG
+## standalone, whose engine template is compiled with disable_3d=yes (see BuildProfile.has_3d).
+## Naming MapContext / WorldBuilder / WorldDroppedItem here would resolve them, and the whole
+## overworld prop, NPC and terrain chain behind them, while compiling this autoload — in a binary
+## with no Node3D at all. Same reasoning, and the same shape, as OceanState._map_context().
+const MAP_CONTEXT_PATH: String = "res://ff27/scripts/map_context.gd"
+const WORLD_BUILDER_PATH: String = "res://ff27/scripts/world_builder.gd"
+const WORLD_DROPPED_ITEM_PATH: String = "res://ff27/scripts/world_dropped_item.gd"
+
+## Memoised MapContext script; null until an overworld save/load first asks for it.
+static var _map_context_script: GDScript = null
+
 var _play_time: float = 0.0
 var _auto_save_timer: float = 0.0
 var _auto_save_cooldown: float = 0.0
@@ -284,8 +298,9 @@ func _save_map() -> Dictionary:
 	var mm_nodes: Array[Node] = get_tree().get_nodes_in_group("map_manager")
 	if mm_nodes.size() > 0:
 		data["hud_mode"] = mm_nodes[0].current_hud_mode
-	if MapContext.instance and MapContext.instance.active_map:
-		data["map_id"] = String(MapContext.instance.active_map.map_id)
+	var ctx: Object = _map_context()
+	if ctx and ctx.active_map:
+		data["map_id"] = String(ctx.active_map.map_id)
 	return data
 
 
@@ -299,8 +314,8 @@ func _ensure_map(map_id: StringName) -> void:
 	var routers: Array[Node] = get_tree().get_nodes_in_group("map_router")
 	if routers.is_empty():
 		return
-	var router: MapRouter = routers[0] as MapRouter
-	var ctx: MapContext = MapContext.instance
+	var router: Node = routers[0]
+	var ctx: Object = _map_context()
 	var already_on_it: bool = ctx != null and ctx.active_map != null and ctx.active_map.map_id == map_id
 	if not already_on_it:
 		router.load_map(map_id)
@@ -377,7 +392,7 @@ func _load_inventory(data: Dictionary) -> void:
 
 
 func _save_player() -> Dictionary:
-	var player: CharacterBody3D = _find_player()
+	var player: Node = _find_player()
 	if player == null:
 		return {}
 
@@ -393,7 +408,7 @@ func _save_player() -> Dictionary:
 
 
 func _load_player(data: Dictionary) -> void:
-	var player: CharacterBody3D = _find_player()
+	var player: Node = _find_player()
 	if player == null:
 		return
 
@@ -580,13 +595,16 @@ func _load_world_objects(data: Dictionary) -> void:
 
 ## The world node player-dropped items parent under (the player's parent / level root), or null.
 func _dropped_item_parent() -> Node:
-	var player: CharacterBody3D = _find_player()
+	var player: Node = _find_player()
 	return player.get_parent() if player != null else null
 
 
 ## Respawns one saved dropped item ({item_id, pos}) under `parent`.
 func _spawn_dropped_item(parent: Node, entry: Dictionary) -> void:
-	var item: WorldDroppedItem = WorldDroppedItem.new()
+	var item_script: GDScript = load(WORLD_DROPPED_ITEM_PATH) as GDScript
+	if item_script == null:
+		return
+	var item: Node = item_script.new()
 	item.setup(str(entry.get("item_id", "")))
 	parent.add_child(item)
 	var p: Variant = entry.get("pos", null)
@@ -610,8 +628,10 @@ func new_game() -> void:
 
 	# Reset the world seeds to their defaults and forget every buffered-plant modification so a new game
 	# regenerates the world identically to a fresh boot (seed-into-save must never drift the new-game world).
-	WorldBuilder.pending_world_seed = WorldBuilder.DEFAULT_WORLD_SEED
-	WorldBuilder.pending_veg_seed = WorldBuilder.DEFAULT_VEG_SEED
+	var world_builder: GDScript = load(WORLD_BUILDER_PATH) as GDScript
+	if world_builder != null:
+		world_builder.pending_world_seed = world_builder.DEFAULT_WORLD_SEED
+		world_builder.pending_veg_seed = world_builder.DEFAULT_VEG_SEED
 	VegetationDiffStore.clear()
 
 	# Reset cooking/crafting knowledge to defaults and restore the player to full health.
@@ -638,7 +658,7 @@ func new_game() -> void:
 	_load_day_night({"time_of_day": 0.3, "paused": false})
 	_load_world_objects({})
 
-	var player: CharacterBody3D = _find_player()
+	var player: Node = _find_player()
 	if player:
 		var spawn_pos: Vector3 = ZoneData.get_cell_center(spawn_cell)
 		player.global_position = Vector3(spawn_pos.x, spawn_pos.y + 5.0, spawn_pos.z)
@@ -649,10 +669,23 @@ func new_game() -> void:
 
 ## ---- NODE FINDERS ----
 
-func _find_player() -> CharacterBody3D:
+## The live MapContext, or null when no overworld map is loaded. Resolved by path at run time — see
+## MAP_CONTEXT_PATH for why this is not simply `MapContext.instance`.
+func _map_context() -> Object:
+	if _map_context_script == null:
+		_map_context_script = load(MAP_CONTEXT_PATH) as GDScript
+	if _map_context_script == null:
+		return null
+	return _map_context_script.instance
+
+## The overworld player, found by group. Returns Node rather than CharacterBody3D: this manager is an
+## autoload, so it is parsed at boot in every build — including the Icons TCG standalone, whose engine
+## template is compiled with disable_3d=yes and has no such class (see BuildProfile.has_3d). Every use
+## site here is duck-typed (global_position, get_camera_state) and unaffected by the looser type.
+func _find_player() -> Node:
 	var players: Array[Node] = get_tree().get_nodes_in_group("player")
 	if players.size() > 0:
-		return players[0] as CharacterBody3D
+		return players[0]
 	return null
 
 

@@ -18,6 +18,9 @@ extends Control
 signal resumed
 signal quit_requested
 
+## The 3D Object Editor, referenced by path rather than by class name. See _on_objects().
+const OBJECT_EDITOR_PATH: String = "res://shared/ui/object_editor/object_editor.gd"
+
 var _context: StringName = &""
 ## The mini-game id derived from the context prefix (e.g. "tcg_play" → "tcg"), used to scope the
 ## Settings popup to this game. &"" when the context isn't a managed mini-game (Settings is hidden).
@@ -90,7 +93,7 @@ func _build_ui() -> void:
 	# can only ever show nothing is worse than no button.
 	_objects_btn = _make_button(vbox, "3D Objects")
 	_objects_btn.pressed.connect(_on_objects)
-	_objects_btn.visible = BuildProfile.is_full_build()
+	_objects_btn.visible = BuildProfile.has_3d()
 
 	_quit_btn = _make_button(vbox, "Quit")
 	MenuStyle.style_exit_button(_quit_btn)
@@ -141,8 +144,18 @@ func _on_theme() -> void:
 
 ## Opens the shared 3D Object Editor over the paused mini-game (dev tool). It floats on the host's
 ## viewport like the Theme editor and runs while the tree is paused; this overlay stays underneath.
+##
+## ObjectEditor is loaded by PATH, not named: it browses GLB rigs through Node3D, and PauseOverlay is
+## on the Icons TCG boot path, whose standalone runs on a disable_3d engine template (see
+## BuildProfile.has_3d). The button that reaches here is hidden in that build — the editor would have
+## no models to browse anyway, since the rigs are excluded from the standalone export.
 func _on_objects() -> void:
-	ObjectEditor.open_for(self)
+	if not BuildProfile.has_3d():
+		return
+	var editor: GDScript = load(OBJECT_EDITOR_PATH) as GDScript
+	if editor == null:
+		return
+	editor.open_for(self)
 
 
 func _on_quit() -> void:

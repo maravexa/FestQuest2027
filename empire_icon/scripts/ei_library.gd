@@ -1135,11 +1135,11 @@ const TERRAIN_BASE: String = "res://ff27/assets/terrain/"
 ## Tree model filenames per biome (a small set per map type; one is picked at random per tree).
 static func _biome_tree_scenes(map_type: int) -> Array:
 	match map_type:
-		EITerrain.MapType.HIGHLANDS:
+		EIMapType.MapType.HIGHLANDS:
 			return ["Pine.glb", "Pine Trees.glb", "Pine-79gmlLnweB.glb", "Twisted Tree.glb"]
-		EITerrain.MapType.ARCHIPELAGO:
+		EIMapType.MapType.ARCHIPELAGO:
 			return ["Palm Trees.glb", "Tree-t9KbsfYdXz.glb", "Tree.glb"]
-		EITerrain.MapType.MEADOWS:
+		EIMapType.MapType.MEADOWS:
 			return ["Birch Trees.glb", "Maple Trees.glb", "Tree-qZtx0AHhcy.glb"]
 		_:  # ISLAND (verdant)
 			return ["Tree.glb", "Tree-QVOop92WmG.glb", "Tree-aVOxaHRPWe.glb"]
@@ -1147,11 +1147,11 @@ static func _biome_tree_scenes(map_type: int) -> Array:
 ## Biome foliage palette for the fallback built trees (trunk stays brown; foliage varies by biome).
 static func _biome_foliage(map_type: int) -> Array:
 	match map_type:
-		EITerrain.MapType.HIGHLANDS:
+		EIMapType.MapType.HIGHLANDS:
 			return [Color("#3F6B3A"), Color("#4C7A42"), Color("#5E6B30")]
-		EITerrain.MapType.ARCHIPELAGO:
+		EIMapType.MapType.ARCHIPELAGO:
 			return [Color("#4FA35A"), Color("#3E8F6E"), Color("#5FB070")]
-		EITerrain.MapType.MEADOWS:
+		EIMapType.MapType.MEADOWS:
 			return [Color("#5AA336"), Color("#6FB04A"), Color("#86A93C")]
 		_:  # ISLAND (verdant)
 			return [Color("#3E8F45"), Color("#4FA35A"), Color("#2F7E3D")]
@@ -1159,9 +1159,9 @@ static func _biome_foliage(map_type: int) -> Array:
 ## Bush (food) prop filenames per map type — the biome's edible flora.
 static func _biome_bushes(map_type: int) -> Array:
 	match map_type:
-		EITerrain.MapType.HIGHLANDS:
+		EIMapType.MapType.HIGHLANDS:
 			return ["bush_plain_amber.tscn", "bush_plain_shade.tscn"]
-		EITerrain.MapType.ARCHIPELAGO, EITerrain.MapType.MEADOWS:
+		EIMapType.MapType.ARCHIPELAGO, EIMapType.MapType.MEADOWS:
 			return ["bush_plain.tscn", "bush_plain_verdant.tscn"]
 		_:  # ISLAND
 			return ["bush_plain.tscn", "bush_plain_verdant.tscn"]
@@ -1219,7 +1219,7 @@ static func _pick_color(options: Array, rng: RandomNumberGenerator) -> Color:
 # ---------------------------------------------------------------------------
 
 ## Code-defined skirmish maps, one per terrain type. half_size is the playable half-extent
-## (world units from center); map_type is an EITerrain.MapType.
+## (world units from center); map_type is an EIMapType.MapType.
 static func maps() -> Array[Dictionary]:
 	return [
 		# Maps are HALF the previous linear size (half_size halved) and trees are scattered in groves at
@@ -1229,7 +1229,7 @@ static func maps() -> Array[Dictionary]:
 		{
 			"id": &"ei_island_verdant",
 			"display_name": "Verdant Isle (Island)",
-			"map_type": EITerrain.MapType.ISLAND,
+			"map_type": EIMapType.MapType.ISLAND,
 			"seed": 13705,
 			"half_size": 160.0,
 			"tree_count": 1500,
@@ -1240,7 +1240,7 @@ static func maps() -> Array[Dictionary]:
 		{
 			"id": &"ei_meadows_open",
 			"display_name": "Open Meadows (Meadows)",
-			"map_type": EITerrain.MapType.MEADOWS,
+			"map_type": EIMapType.MapType.MEADOWS,
 			"seed": 28891,
 			"half_size": 180.0,
 			"tree_count": 1750,
@@ -1251,7 +1251,7 @@ static func maps() -> Array[Dictionary]:
 		{
 			"id": &"ei_archipelago_shattered",
 			"display_name": "Shattered Reach (Archipelago)",
-			"map_type": EITerrain.MapType.ARCHIPELAGO,
+			"map_type": EIMapType.MapType.ARCHIPELAGO,
 			"seed": 41023,
 			"half_size": 200.0,
 			"tree_count": 1600,
@@ -1262,7 +1262,7 @@ static func maps() -> Array[Dictionary]:
 		{
 			"id": &"ei_highlands_stormcrag",
 			"display_name": "Stormcrag (Highlands)",
-			"map_type": EITerrain.MapType.HIGHLANDS,
+			"map_type": EIMapType.MapType.HIGHLANDS,
 			"seed": 56118,
 			"half_size": 190.0,
 			"tree_count": 1750,
@@ -1279,7 +1279,7 @@ static func maps() -> Array[Dictionary]:
 		{
 			"id": &"ei_fastest_map_8",
 			"display_name": "Fastest Map 8 (Hub & Spoke)",
-			"map_type": EITerrain.MapType.FASTEST8,
+			"map_type": EIMapType.MapType.FASTEST8,
 			"seed": 80808,
 			"half_size": 220.0,
 			"tree_count": 360,

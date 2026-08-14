@@ -13,6 +13,27 @@ extends Resource
 ## 1.0 = largest square that fits the source; >1.0 zooms in.
 @export var zoom: float = 1.0
 
+## The identity framing: dead-centre, no zoom. A null ArtFocus means exactly this, so anything
+## equal to it is worth storing as "no framing" rather than as data.
+const IDENTITY_FOCAL_POINT: Vector2 = Vector2(0.5, 0.5)
+
+## True when `focus` frames the same crop a null ArtFocus does (centred, unzoomed). Callers persist
+## framing only when this is false, so an untouched crop never becomes save data.
+static func is_identity(focus: ArtFocus) -> bool:
+	return focus == null or (focus.focal_point == IDENTITY_FOCAL_POINT and is_equal_approx(focus.zoom, 1.0))
+
+
+## A detached copy of `focus` — never null, defaulting to the identity crop. Framing UIs stage their
+## edits in one of these so dragging a slider can't mutate the card definition (or another
+## consumer's) framing behind their back.
+static func copy_of(focus: ArtFocus) -> ArtFocus:
+	var out: ArtFocus = ArtFocus.new()
+	if focus != null:
+		out.focal_point = focus.focal_point
+		out.zoom = focus.zoom
+	return out
+
+
 ## Square (or target_aspect) AtlasTexture sampling `source`, framed by `focus`.
 ## `focus` may be null -> centered identity crop. target_aspect = w/h (1.0 = square).
 static func make_atlas(source: Texture2D, focus: ArtFocus, target_aspect: float = 1.0) -> AtlasTexture:

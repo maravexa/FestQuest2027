@@ -93,11 +93,11 @@ func _ready() -> void:
 ## empty tab while another season is full. Falls back to the first registered season when nothing
 ## has art at all (then every tab is empty and the first is as good as any).
 func _default_season() -> String:
-	for folder: String in ConceptArtLibrary.SEASON_FOLDERS:
+	for folder: String in ConceptArtLibrary.shipped_season_folders():
 		var entries: Array = _entries_by_season.get(folder, [])
 		if not entries.is_empty():
 			return folder
-	return ConceptArtLibrary.SEASON_FOLDERS[0] if not ConceptArtLibrary.SEASON_FOLDERS.is_empty() else ""
+	return ConceptArtLibrary.shipped_season_folders()[0] if not ConceptArtLibrary.shipped_season_folders().is_empty() else ""
 
 
 func _build_ui() -> void:
@@ -134,7 +134,7 @@ func _build_season_bar() -> Control:
 	scroll.add_child(bar)
 
 	_season_buttons.clear()
-	for folder: String in ConceptArtLibrary.SEASON_FOLDERS:
+	for folder: String in ConceptArtLibrary.shipped_season_folders():
 		var btn: Button = Button.new()
 		btn.text = ConceptArtLibrary.season_display_name(folder)
 		btn.focus_mode = Control.FOCUS_NONE

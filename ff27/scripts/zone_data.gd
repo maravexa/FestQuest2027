@@ -346,10 +346,28 @@ static func default_vegetation_at(x: float, z: float) -> float:
 # scene with no MapDefinition behaves exactly as it did before this seam existed. The
 # global vocabulary (enums, name/colour tables) and grid scale stay constant across maps.
 
+## The live MapContext, or null when no overworld map is loaded.
+##
+## Resolved by PATH at run time rather than named. ZoneData is what its own header claims — pure
+## static data — but it is reached from FF27SaveManager, an autoload parsed at boot in every build.
+## Naming MapContext here pulled it, and the whole WorldBuilder prop/NPC/terrain chain behind it,
+## into that boot compile — fatal in the Icons TCG standalone, whose engine template is built with
+## disable_3d=yes (see BuildProfile.has_3d). Same seam as OceanState._map_context().
+static var _map_context_script: GDScript = null
+
+static func _map_context() -> Object:
+	if _map_context_script == null:
+		_map_context_script = load("res://ff27/scripts/map_context.gd") as GDScript
+	if _map_context_script == null:
+		return null
+	return _map_context_script.instance
+
+
 ## The active map's definition, or null when none is registered (or it carries no layout).
 static func _active_definition() -> MapDefinition:
-	if MapContext.instance:
-		var def: MapDefinition = MapContext.instance.active_map_def
+	var ctx: Object = _map_context()
+	if ctx:
+		var def: MapDefinition = ctx.active_map_def
 		if def and def.has_layout():
 			return def
 	return null
@@ -422,8 +440,9 @@ static func get_cell_from_position(pos: Vector3) -> int:
 ## out of bounds. Cell IDENTITY (gates, connections, progression, visits) deliberately
 ## ignores the mask and stays grid-based — repainting borders can't break progression.
 static func territory_at(pos: Vector3) -> int:
-	if MapContext.instance and MapContext.instance.terrain:
-		var painted: int = MapContext.instance.terrain.sample_territory(pos.x, pos.z)
+	var ctx: Object = _map_context()
+	if ctx and ctx.terrain:
+		var painted: int = ctx.terrain.sample_territory(pos.x, pos.z)
 		if painted >= 0:
 			return painted
 	var cell_id: int = get_cell_from_position(pos)

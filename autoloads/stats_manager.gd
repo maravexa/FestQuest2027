@@ -591,7 +591,16 @@ func unlock_s27() -> void:
 	stats_changed.emit()
 
 ## THE season gate every menu asks. A season's cards, guild filters, bounty board page and bracket
-## acts stay hidden until this returns true for it:
+## acts stay hidden until this returns true for it.
+##
+## Three independent conditions have to agree, outermost first:
+##   1. Does this BINARY ship the season at all (BuildProfile.ships_season)? The Icons TCG micro
+##      build exports S25 alone, so S26/S27 are not merely locked there — their cards, art and decks
+##      are not in the pack. This is checked FIRST and no cheat can talk past it.
+##   2. Is the season RELEASED (Constants.S26_RELEASED)? Content-readiness, independent of 1.
+##   3. Has the PROFILE earned it? Per-save progress.
+##
+## Given all three:
 ##   S25 — always available (a fresh profile starts here and sees nothing else).
 ##   S26 — while Constants.S26_RELEASED is false (0.4.2-Alpha): the `vampirates26` / `opensesame`
 ##         cheats only. Once it flips true: clearing the S25 board to the Tournament tier, or a cheat.
@@ -599,6 +608,10 @@ func unlock_s27() -> void:
 ##   MOD — always available; content packs carry their own load gating, not a season unlock.
 ## Any other value (an unknown/garbage season) is treated as locked.
 func is_season_unlocked(season: int) -> bool:
+	# S25 and MOD pass this trivially — S25 is in every build by definition (filter_unlocked_seasons
+	# falls back to it), and MOD is outside the season slugs entirely.
+	if not BuildProfile.ships_season(season):
+		return false
 	match season:
 		Constants.Season.S25, Constants.Season.MOD:
 			return true
@@ -611,11 +624,14 @@ func is_season_unlocked(season: int) -> bool:
 ## Every unlocked season as a Constants.Season array, in season order — the season filter a menu or
 ## a mini-game launch context should use. Never empty: S25 is always in it. Season.MOD is omitted;
 ## callers that want modded cards append it themselves (see TCGMainController._build_season_filter).
+## Routed through is_season_unlocked rather than asking the campaign flags directly, so the build
+## axis (BuildProfile.ships_season) applies here too — otherwise a cheat-unlocked S26 would still
+## reach this list in a binary that never exported Season 26.
 func get_unlocked_seasons() -> Array:
 	var out: Array = [Constants.Season.S25]
-	if is_s26_campaign_unlocked():
+	if is_season_unlocked(Constants.Season.S26):
 		out.append(Constants.Season.S26)
-	if is_s27_unlocked():
+	if is_season_unlocked(Constants.Season.S27):
 		out.append(Constants.Season.S27)
 	return out
 

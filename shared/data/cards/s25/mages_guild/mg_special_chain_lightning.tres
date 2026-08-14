@@ -11,7 +11,7 @@ focal_point = Vector2(0.27056956, 0.5212381)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "4 splash DMG to one target"
-attack_type = 1
+attack_type = 2
 element = 1
 elemental_chance = 33
 

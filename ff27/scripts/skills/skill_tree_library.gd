@@ -84,9 +84,28 @@ const CONTEXT_NAMES: Dictionary = {
 ## (FF26); every other map the overworld ships today — festival, plaza, infinite, procgen, dungeons — is
 ## The Younger Scrolls (FF25). FF27 has no live map yet, so it's never inferred here.
 static func context_for_map(map_id: StringName) -> int:
-	if ProceduralMapRegistry.is_island_id(map_id) or ProceduralMapRegistry.is_island_dungeon_id(map_id):
+	var registry: GDScript = _map_registry()
+	if registry != null and (registry.is_island_id(map_id) or registry.is_island_dungeon_id(map_id)):
 		return Context.FF26
 	return Context.FF25
+
+
+## ProceduralMapRegistry, or null in a build with no overworld.
+##
+## Loaded by PATH rather than named for the same reason as _map_context() below: this library is
+## reached from the SkillEffects autoload, and the registry's generator half annotates
+## TerrainGenerator, so naming it dragged the terrain builder into the boot compile — fatal on the
+## Icons TCG standalone's disable_3d engine template (see BuildProfile.has_3d). Only the two id
+## classifiers are wanted here and they are pure string-prefix checks; a null registry simply means
+## no island map can exist in this build, so the FF25 default below is already the right answer.
+static var _map_registry_script: GDScript = null
+
+static func _map_registry() -> GDScript:
+	if not BuildProfile.has_3d():
+		return null
+	if _map_registry_script == null:
+		_map_registry_script = load("res://ff27/scripts/procgen/procedural_map_registry.gd") as GDScript
+	return _map_registry_script
 
 
 ## The player's current sub-context, read from the live map (MapRouter, then MapContext as a fallback).
@@ -97,9 +116,27 @@ static func current_context() -> int:
 		var router: Node = tree.get_first_node_in_group("map_router")
 		if router != null and "current_map_id" in router and StringName(router.current_map_id) != &"":
 			return context_for_map(router.current_map_id)
-	if MapContext.instance != null and MapContext.instance.active_map != null:
-		return context_for_map(MapContext.instance.active_map.map_id)
+	var ctx: Object = _map_context()
+	if ctx != null and ctx.active_map != null:
+		return context_for_map(ctx.active_map.map_id)
 	return Context.FF25
+
+
+## The live MapContext, or null when no overworld map is loaded.
+##
+## Resolved by PATH at run time rather than named: SkillEffects is an autoload and reaches this
+## library, so naming MapContext here pulled the whole overworld terrain/prop chain into the boot
+## compile — fatal in the Icons TCG standalone, whose engine template is built with disable_3d=yes
+## (see BuildProfile.has_3d). Same seam as OceanState._map_context(). The card game never gets past
+## the MapRouter group lookup above, which finds nothing and falls through to FF25.
+static var _map_context_script: GDScript = null
+
+static func _map_context() -> Object:
+	if _map_context_script == null:
+		_map_context_script = load("res://ff27/scripts/map_context.gd") as GDScript
+	if _map_context_script == null:
+		return null
+	return _map_context_script.instance
 
 
 static func context_display_name(ctx: int) -> String:

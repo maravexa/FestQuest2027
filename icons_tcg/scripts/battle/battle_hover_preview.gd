@@ -122,6 +122,7 @@ func _update_face_hover_damage_preview() -> void:
 		return
 	var damage: int = attacker.get_effective_attack()
 	var element: Constants.ElementType = attacker.get_active_element()
+	var attack_type: int = int(attacker.get_active_attack_type())
 	var turns: int = maxi(attacker.combat_turns_remaining, 1)
 	var arrows: Array[Dictionary] = []
 	# One tracer per remaining combat turn (multi-speed creatures show multiple lines), matching
@@ -129,7 +130,7 @@ func _update_face_hover_damage_preview() -> void:
 	for _i: int in range(turns):
 		arrows.append({
 			"from_global": attacker_pos, "to_global": face_pos,
-			"damage": damage, "element": element,
+			"damage": damage, "element": element, "attack_type": attack_type,
 		})
 	_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	_bc._game_board.highlight_identity(false, "valid_target")
@@ -172,6 +173,9 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 
 	var preview: AttackPreview = _bc.match_manager.preview_attack(attacker, target)
 	var element: Constants.ElementType = preview.element
+	# Damage type drives the tracer silhouette (melee bar / dart run / spell wave), matching the
+	# committed hit. Heal tracers below deliberately leave it off and keep the classic arrow.
+	var attack_type: int = int(attacker.get_active_attack_type())
 	var arrows: Array[Dictionary] = []
 	# Per-creature hit list, parallel to the tracers: drives the red/green square highlights and
 	# the large floating preview numbers. Each: { creature, pos, amount, is_heal }.
@@ -211,7 +215,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	var primary_damage: int = preview.dealt if not momentum_chain.is_empty() else preview.damage
 	arrows.append({
 		"from_global": attacker_pos, "to_global": target_pos,
-		"damage": primary_damage, "element": element,
+		"damage": primary_damage, "element": element, "attack_type": attack_type,
 	})
 	hits.append({"creature": target, "pos": target_pos, "amount": primary_damage, "is_heal": false, "element": element})
 
@@ -233,7 +237,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 				var adj_damage: int = 0 if adj_immune else int(adj_resolved.get("damage", 0))
 				arrows.append({
 					"from_global": target_pos, "to_global": adj_pos,
-					"damage": adj_damage, "element": element,
+					"damage": adj_damage, "element": element, "attack_type": attack_type,
 				})
 				hits.append({"creature": adj, "pos": adj_pos, "amount": adj_damage, "is_heal": false, "element": element})
 
@@ -249,7 +253,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 		var hop_damage: int = hop.get("damage", 0)
 		arrows.append({
 			"from_global": hop_from, "to_global": hop_to,
-			"damage": hop_damage, "element": element,
+			"damage": hop_damage, "element": element, "attack_type": attack_type,
 		})
 		hits.append({"creature": hop_target, "pos": hop_to, "amount": hop_damage, "is_heal": false, "element": element})
 		hop_from = hop_to
@@ -394,6 +398,9 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 	if origin == Vector2.ZERO:
 		return
 	var default_element: Constants.ElementType = _special_preview_element(card)
+	# Damage type driving each tracer's silhouette. Heal / buff tracers stay on the classic arrow
+	# (-1), so only the damaging entries pick up the special's melee-bar / dart-run / spell-wave look.
+	var default_attack_type: int = _special_preview_attack_type(card)
 
 	# Per-creature damage/heal outcome (host / single-player only — a live match manager is needed to
 	# resolve the square-highlight restoration). Lets each affected creature get a green (heal) or
@@ -410,6 +417,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 	for entry: Dictionary in entries:
 		var to_pos: Vector2
 		var tracer_element: Constants.ElementType = default_element
+		var tracer_type: int = -1 if default_element == Constants.ElementType.HEAL else default_attack_type
 		if entry.get("face", false):
 			to_pos = _bc._game_board.get_identity_global_center(bool(entry["is_player"]))
 			if to_pos == Vector2.ZERO:
@@ -427,6 +435,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 					# for multi-stat buffs like Iron Chef / War Drums). Untracked stats show no token.
 					_bc._game_board.highlight_valid_targets([creature], "heal_living")
 					_hover_highlight_overrides.append(creature)
+					tracer_type = -1
 					var buff_segments: Array[Dictionary] = _buff_preview_segments(hit["buffs"])
 					if not buff_segments.is_empty():
 						number_entries.append({"global_pos": to_pos, "segments": buff_segments})
@@ -434,6 +443,7 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 					var is_heal: bool = hit["is_heal"]
 					var hit_element: Constants.ElementType = hit.get("element", default_element)
 					tracer_element = Constants.ElementType.HEAL if is_heal else hit_element
+					tracer_type = -1 if is_heal else default_attack_type
 					# Square highlight: green for healing (incl. ROTBORN transmute), red for damage. Tracked
 					# in _hover_highlight_overrides and restored to the selection-time paint on hover clear.
 					_bc._game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
@@ -444,7 +454,8 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})
 						else:
 							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": CombatTextPalette.floating_text_color(hit_element)})
-		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0, "element": tracer_element})
+		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0,
+			"element": tracer_element, "attack_type": tracer_type})
 	if not arrows.is_empty():
 		_bc._attack_arrows_overlay.set_preview_arrows(arrows)
 	if _bc._floating_combat_text != null and not number_entries.is_empty():
@@ -464,6 +475,14 @@ func _special_preview_element(card: TCGCardInstance) -> Constants.ElementType:
 	if special_ability != null:
 		return special_ability.element
 	return Constants.ElementType.PHYSICAL
+
+## Damage type for a special preview's tracer silhouette, read off the card's own `special_ability`
+## for the same reason the element is (`attack_ability` is null on a SPECIAL, so get_active_attack_type()
+## would report MELEE and draw every spell as a bar). A special with no ability at all reads as SPELL.
+## Mirrors BattleResultsPresenter._tracer_attack_type so the preview matches the committed tracer.
+func _special_preview_attack_type(card: TCGCardInstance) -> int:
+	var special_ability: CardAbility = card.definition.get_special_ability()
+	return int(special_ability.attack_type) if special_ability != null else int(Constants.AttackType.SPELL)
 
 ## Previews what equipping the selected gear onto the hovered creature would grant: a tracer from the
 ## player's identity square plus stat-coloured "+N" tokens (HP green, DMG red, SHD blue, SPD purple,

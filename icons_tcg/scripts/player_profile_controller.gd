@@ -46,9 +46,22 @@ const TAB_SLIDE_DURATION: float = 0.18
 ## Gold used for the active tab label and the "Under Development" stub captions.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
-## Grid columns and cell size for the profile-picture picker (twice the old picker's 80px).
+## Grid columns, cell size and cell gap for the profile-picture picker (twice the old picker's 80px).
 const PICKER_COLUMNS: int = 5
 const PICKER_CELL: int = 160
+const PICKER_GAP: int = 10
+
+## Zoom range the picture's framing control offers, matching the Card Editor's crop slider so the
+## two speak the same numbers. 1.0 is the largest square that fits the source (the standard crop's
+## baseline); 3.0 is a tight portrait crop.
+const FRAMING_ZOOM_MIN: float = 1.0
+const FRAMING_ZOOM_MAX: float = 3.0
+const FRAMING_ZOOM_STEP: float = 0.05
+
+## Height reserved for the framing block's source-art preview. The art fits inside this box at its
+## own aspect (AspectRatioContainer, STRETCH_FIT), so the block stays a fixed slice of the left
+## column and the square preview above it keeps the rest.
+const FRAMING_SOURCE_HEIGHT: int = 170
 
 ## Index of the tab currently shown.
 var _active_tab: int = 0
@@ -65,8 +78,38 @@ var _tab_buttons: Array[Button] = []
 ## True while a tab slide tween is running, to swallow further Q/E until it settles.
 var _tab_sliding: bool = false
 
-## The full-resolution preview of the current profile picture on the Profile tab.
+## The full-resolution preview of the current profile picture on the Profile tab. Shows the same
+## square crop the avatar renders — the picture's standard framing, or the player's override.
 var _profile_pic_preview: TextureRect = null
+
+## The Picture sub-page's two virtualised pickers: the player's unlocked cards, then the achievement
+## photos. Both scroll inside _picker_scroll and build only the cells on screen — the picker used to
+## build a cell (and load the art) for all 258 art-bearing cards on every open, which cost ~1 s of
+## blocking loads and evicted the whole card-texture cache. See VirtualIconGrid.
+var _picker_scroll: ScrollContainer = null
+var _card_picker_grid: VirtualIconGrid = null
+var _achievement_picker_grid: VirtualIconGrid = null
+
+## Crop-framing controls under the picture preview: the ORIGINAL (uncropped) source art with a
+## draggable focal overlay, a zoom slider, and a reset back to the picture's standard framing. The
+## preview opens on the standard crop; these override it, per profile (ProfileMgr owns the state).
+##
+## The source art is loaded in full here precisely BECAUSE the rest of the UI shows a crop of it:
+## re-framing means choosing a different window onto the whole image, so the whole image has to be
+## on screen to choose from. It is one texture, fetched asynchronously, for the one selected picture.
+var _framing_panel: PanelContainer = null
+var _framing_source_frame: AspectRatioContainer = null
+var _framing_source_rect: TextureRect = null
+var _framing_overlay: FocusFramingOverlay = null
+var _framing_zoom_slider: HSlider = null
+var _framing_zoom_value: Label = null
+var _framing_reset_button: Button = null
+## The picture id the framing controls are currently seeded for, so a framing change (which re-emits
+## profile_picture_changed for the SAME picture) refreshes the preview without yanking the slider
+## out from under the drag that caused it.
+var _framing_pic_id: StringName = &""
+## Guards the controls from echoing a programmatic re-seed back into ProfileMgr as a player edit.
+var _syncing_framing: bool = false
 
 ## The grid of selectable banner buttons on the Profile tab (a FlowContainer so the fixed-ratio
 ## banner buttons wrap onto further rows). Rebuilt on banner_changed so the selected banner's
@@ -154,7 +197,7 @@ func _ready() -> void:
 	# _unhandled_input above can still offer the press to the active tab first.
 	_back_prompt = BackPrompt.attach(self, "Leave your profile?",
 		"Press Esc again to return to the menu.",
-		func() -> void: back_requested.emit(), false)
+		func() -> void: back_requested.emit())
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -736,30 +779,35 @@ func _rebuild_color_preview(_primary: Color, _alt: Color) -> void:
 		return
 	_preview_board.setup(_preview_state, PREVIEW_PLAYER_GUILD, PREVIEW_OPP_GUILD)
 
-## Picture sub-page: the current profile picture as its focus-point square crop (left) beside a grid of
-## the player's unlocked cards — also shown as square crops — to pick a new picture from (right).
+## Picture sub-page: the current profile picture and its crop-framing controls (left) beside the
+## pickers to choose a new one from (right) — the player's unlocked cards, then the achievement
+## photos they have earned, every cell shown as the same square crop the avatar renders.
+##
+## Both pickers are VIRTUALISED (VirtualIconGrid): the grids hold ~30 recycled tiles between them
+## rather than one per entry, and each tile's art is fetched through CardDatabase's threaded loader
+## when it scrolls in and released when it scrolls out. Building a cell per entry meant a
+## synchronous image load per owned card — measured at ~1.05 s on a fully unlocked profile, paid
+## again on every open because the walk was three times the size of the texture cache and evicted
+## its own head (and everything else the game had warm) as it went.
 func _build_picture_subpage() -> Control:
 	var hbox: HBoxContainer = HBoxContainer.new()
 	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hbox.add_theme_constant_override("separation", 24)
 
-	# Left: the current profile picture at full resolution, framed.
+	# Left: the picture as it will actually appear, over the controls that re-frame it.
+	var left: VBoxContainer = VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.size_flags_stretch_ratio = 1.0
+	left.add_theme_constant_override("separation", 12)
+	hbox.add_child(left)
+
 	var frame: PanelContainer = PanelContainer.new()
 	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.size_flags_stretch_ratio = 1.0
-	var frame_style: StyleBoxFlat = StyleBoxFlat.new()
-	frame_style.bg_color = Color(0.08, 0.08, 0.12)
-	frame_style.border_color = Color(0.4, 0.4, 0.5, 0.9)
-	frame_style.set_border_width_all(3)
-	frame_style.set_corner_radius_all(8)
-	frame_style.content_margin_left = 12
-	frame_style.content_margin_right = 12
-	frame_style.content_margin_top = 12
-	frame_style.content_margin_bottom = 12
-	frame.add_theme_stylebox_override("panel", frame_style)
-	hbox.add_child(frame)
+	frame.add_theme_stylebox_override("panel", _picture_frame_style())
+	left.add_child(frame)
 
 	_profile_pic_preview = TextureRect.new()
 	_profile_pic_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -767,9 +815,10 @@ func _build_picture_subpage() -> Control:
 	_profile_pic_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_pic_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	frame.add_child(_profile_pic_preview)
-	_refresh_pic_preview()
 
-	# Right: the picker grid (only unlocked cards), cells twice the old picker's size.
+	left.add_child(_build_framing_controls())
+
+	# Right: the pickers.
 	var right: VBoxContainer = VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -783,66 +832,93 @@ func _build_picture_subpage() -> Control:
 	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	right.add_child(hint)
 
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.add_child(scroll)
+	_picker_scroll = ScrollContainer.new()
+	_picker_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_picker_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	right.add_child(_picker_scroll)
 
-	# Both picker sections (cards, then achievement photos) stack inside the scroll.
+	# Both picker sections (cards, then achievement photos) stack inside the one scroll, so a single
+	# scrollbar runs the whole picker and each grid works out its own visible window from where the
+	# viewport currently sits over it.
 	var picker_col: VBoxContainer = VBoxContainer.new()
 	picker_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	picker_col.add_theme_constant_override("separation", 12)
-	scroll.add_child(picker_col)
+	_picker_scroll.add_child(picker_col)
 
-	var grid: GridContainer = GridContainer.new()
-	grid.columns = PICKER_COLUMNS
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picker_col.add_child(grid)
+	_build_card_picker_section(picker_col)
+	_build_achievement_picker_section(picker_col)
 
-	var shown: int = 0
+	_refresh_pic_preview()
+	_seed_framing_controls()
+	return hbox
+
+## The bordered chrome shared by the picture preview and the framing block.
+func _picture_frame_style() -> StyleBoxFlat:
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.08, 0.08, 0.12)
+	style.border_color = Color(0.4, 0.4, 0.5, 0.9)
+	style.set_border_width_all(3)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	return style
+
+## The card picker: one cell per owned card that HAS art, framed by that card's authored focus.
+##
+## Which cards have art is settled by CardDatabase.has_card_art() — a path probe, not a load — so
+## building the list touches no images at all. The cells that end up on screen ask for their art
+## individually as they bind.
+func _build_card_picker_section(picker_col: VBoxContainer) -> void:
+	var items: Array[Dictionary] = []
 	for card: CardDefinition in CardDatabase.get_all_cards():
 		if not CardCollectionMgr.has_card(card.id):
 			continue
-		var tex: Texture2D = CardDatabase.get_card_texture(card.id)
-		if tex == null:
+		if not CardDatabase.has_card_art(card.id):
 			continue
-		var btn: Button = Button.new()
-		btn.custom_minimum_size = Vector2(PICKER_CELL, PICKER_CELL)
-		btn.tooltip_text = card.card_name
-		# Show the authored focus-point square crop (identity = centered square when art_focus is null),
-		# matching how the picture renders elsewhere, rather than the full landscape card art.
-		btn.icon = ArtFocus.make_atlas(tex, card.art_focus)
-		btn.expand_icon = true
-		var cid: StringName = card.id
-		btn.pressed.connect(func() -> void: _profile().set_profile_picture(cid))
-		grid.add_child(btn)
-		shown += 1
+		items.append({
+			"pic_id": card.id,
+			"focus": card.art_focus,
+			"tooltip": card.card_name,
+		})
 
-	if shown == 0:
+	if items.is_empty():
 		var empty: Label = Label.new()
 		empty.text = "You haven't unlocked any cards with art yet."
 		empty.add_theme_font_size_override("font_size", 20)
 		empty.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-		grid.add_child(empty)
+		picker_col.add_child(empty)
+		return
 
-	_build_achievement_picker_section(picker_col)
-
-	return hbox
+	_card_picker_grid = _make_picker_grid(_provide_card_art)
+	picker_col.add_child(_card_picker_grid)
+	_card_picker_grid.attach_to_scroll(_picker_scroll)
+	_card_picker_grid.set_items(items)
 
 ## Appends the achievement-photo picker to the picker column: a subheading over a grid of every
 ## achievement that has a bespoke photo. Earned photos are selectable as the profile picture;
-## locked ones read dimmed (and unlock as the achievement is earned). No-op when no achievement
-## carries a photo.
+## locked ones read dimmed behind a padlock (and unlock as the achievement is earned). No-op when no
+## achievement carries a photo.
 func _build_achievement_picker_section(picker_col: VBoxContainer) -> void:
 	# Re-evaluate so anything earned this session is offered immediately.
 	_achievements().check_all()
-	var entries: Array[Dictionary] = []
+	var items: Array[Dictionary] = []
 	for entry: Dictionary in _achievements().get_roster():
-		if _achievements().get_icon_texture(entry["id"]) != null:
-			entries.append(entry)
-	if entries.is_empty():
+		var id: StringName = entry["id"]
+		# has_icon() probes for the file; the photo itself is loaded per visible tile.
+		if not _achievements().has_icon(id):
+			continue
+		var unlocked: bool = _achievements().is_unlocked(id)
+		items.append({
+			"achievement_id": id,
+			"pic_id": _profile().achievement_picture_id(id) if unlocked else &"",
+			"tooltip": str(entry["title"]) if unlocked else "Locked — %s" % str(entry["description"]),
+			"disabled": not unlocked,
+			"dim": not unlocked,
+			"lock": not unlocked,
+		})
+	if items.is_empty():
 		return
 
 	var heading: Label = Label.new()
@@ -851,45 +927,206 @@ func _build_achievement_picker_section(picker_col: VBoxContainer) -> void:
 	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	picker_col.add_child(heading)
 
-	var grid: GridContainer = GridContainer.new()
+	_achievement_picker_grid = _make_picker_grid(_provide_achievement_art)
+	picker_col.add_child(_achievement_picker_grid)
+	_achievement_picker_grid.attach_to_scroll(_picker_scroll)
+	_achievement_picker_grid.set_items(items)
+
+## A picker grid wired to this screen's cell geometry and selection handler. Both sections share the
+## geometry so the two grids read as one continuous picker.
+func _make_picker_grid(provider: Callable) -> VirtualIconGrid:
+	var grid: VirtualIconGrid = VirtualIconGrid.new()
+	grid.cell_size = PICKER_CELL
 	grid.columns = PICKER_COLUMNS
-	grid.add_theme_constant_override("h_separation", 10)
-	grid.add_theme_constant_override("v_separation", 10)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	picker_col.add_child(grid)
+	grid.gap = PICKER_GAP
+	grid.art_provider = provider
+	grid.item_pressed.connect(_on_picker_item_pressed)
+	return grid
 
-	for entry: Dictionary in entries:
-		grid.add_child(_build_achievement_picker_cell(entry))
+## Card-cell art: the card's own square crop, loaded off the main thread. Cells show the authored
+## focus-point crop (identity = centred square when art_focus is null) rather than the full
+## landscape art, so a cell previews exactly what picking it produces.
+func _provide_card_art(item: Dictionary, apply: Callable) -> void:
+	var focus: ArtFocus = item.get("focus") as ArtFocus
+	CardDatabase.get_card_texture_async(item["pic_id"], func(texture: Texture2D) -> void:
+		apply.call(null if texture == null else ArtFocus.make_atlas(texture, focus)))
 
-## One achievement-photo picker cell. Unlocked: full-colour, clickable, selects the photo as the
-## profile picture. Locked: dimmed with a lock badge and disabled, showing how to earn it.
-func _build_achievement_picker_cell(entry: Dictionary) -> Button:
-	var id: StringName = entry["id"]
-	var unlocked: bool = _achievements().is_unlocked(id)
-	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(PICKER_CELL, PICKER_CELL)
-	btn.icon = _achievements().get_icon_texture(id)
-	btn.expand_icon = true
-	btn.focus_mode = Control.FOCUS_NONE
-	if unlocked:
-		btn.tooltip_text = entry["title"]
-		var pic_id: StringName = _profile().achievement_picture_id(id)
-		btn.pressed.connect(func() -> void: _profile().set_profile_picture(pic_id))
-	else:
-		# Locked: greyed out, not selectable, with a lock glyph over the dimmed photo.
-		btn.disabled = true
-		btn.tooltip_text = "Locked — %s" % str(entry["description"])
-		btn.modulate = Color(0.4, 0.4, 0.45)
-		var lock: Label = Label.new()
-		lock.text = "🔒"
-		lock.set_anchors_preset(Control.PRESET_CENTER)
-		lock.add_theme_font_size_override("font_size", 48)
-		lock.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		btn.add_child(lock)
-	return btn
+## Achievement-cell art. Badges are small lossless PNGs held in the engine's own resource cache, so
+## they resolve inline; they still pass through make_atlas with the identity crop, which is how the
+## avatar frames them, so a non-square badge previews as the square the profile will actually wear.
+func _provide_achievement_art(item: Dictionary, apply: Callable) -> void:
+	var texture: Texture2D = _achievements().get_icon_texture(item["achievement_id"])
+	apply.call(null if texture == null else ArtFocus.make_atlas(texture, null))
 
-## Points the preview at the current profile picture's focus-point square crop (blank when none is set),
-## so the large preview matches the cropped square the picker grid and the rest of the game render.
+## A picked cell becomes the profile picture. Locked achievement cells are disabled and never get
+## here, so a bound-but-unearned photo can't be selected by a stray click during recycling.
+func _on_picker_item_pressed(item: Dictionary) -> void:
+	var pic_id: StringName = item.get("pic_id", &"")
+	if pic_id != &"":
+		_profile().set_profile_picture(pic_id)
+
+# ---------------------------------------------------------------------------
+# Profile tab — crop framing for the chosen picture
+# ---------------------------------------------------------------------------
+
+## Builds the framing block under the picture preview: the whole source image with a draggable focal
+## overlay, a zoom slider, and a reset.
+##
+## The picture opens on its STANDARD framing — a card's authored art_focus, the centred square for
+## an achievement photo — which is what every other screen draws it with. These controls let the
+## player override that for their own profile; the override is stored per profile by ProfileMgr and
+## followed everywhere the avatar appears (the top bar, the match identity squares).
+##
+## Reuses the Card Editor's FocusFramingOverlay and its 1.0–3.0 zoom range, so "focal zoom" means
+## the same thing and reads the same way in both places.
+func _build_framing_controls() -> Control:
+	_framing_panel = PanelContainer.new()
+	_framing_panel.add_theme_stylebox_override("panel", _picture_frame_style())
+	_framing_panel.visible = false
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override("separation", 8)
+	_framing_panel.add_child(column)
+
+	var heading: Label = Label.new()
+	heading.text = "Crop Framing"
+	heading.add_theme_font_size_override("font_size", 22)
+	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	column.add_child(heading)
+
+	var hint: Label = Label.new()
+	hint.text = "Drag the picture to move the focal point, then zoom in."
+	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	column.add_child(hint)
+
+	# The full source art, fitted to a fixed-height box at its own aspect. The overlay draws the crop
+	# box the avatar samples over the top of it, so what is dimmed is what gets cut off.
+	_framing_source_frame = AspectRatioContainer.new()
+	_framing_source_frame.ratio = 1.0  # replaced with the source's aspect once the art lands
+	_framing_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_framing_source_frame.custom_minimum_size = Vector2(0, FRAMING_SOURCE_HEIGHT)
+	_framing_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_child(_framing_source_frame)
+
+	_framing_source_rect = TextureRect.new()
+	_framing_source_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	_framing_source_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_framing_source_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_framing_source_rect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_framing_source_frame.add_child(_framing_source_rect)
+
+	_framing_overlay = FocusFramingOverlay.new()
+	_framing_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_framing_overlay.focus_changed.connect(_on_framing_point_changed)
+	_framing_source_rect.add_child(_framing_overlay)
+
+	var zoom_row: HBoxContainer = HBoxContainer.new()
+	zoom_row.add_theme_constant_override("separation", 10)
+	column.add_child(zoom_row)
+
+	var zoom_label: Label = Label.new()
+	zoom_label.text = "Zoom"
+	zoom_label.add_theme_font_size_override("font_size", 18)
+	zoom_label.add_theme_color_override("font_color", Color.WHITE)
+	zoom_row.add_child(zoom_label)
+
+	_framing_zoom_slider = HSlider.new()
+	_framing_zoom_slider.min_value = FRAMING_ZOOM_MIN
+	_framing_zoom_slider.max_value = FRAMING_ZOOM_MAX
+	_framing_zoom_slider.step = FRAMING_ZOOM_STEP
+	_framing_zoom_slider.value = FRAMING_ZOOM_MIN
+	_framing_zoom_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_framing_zoom_slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_framing_zoom_slider.value_changed.connect(_on_framing_zoom_changed)
+	zoom_row.add_child(_framing_zoom_slider)
+
+	_framing_zoom_value = Label.new()
+	_framing_zoom_value.text = "1.00"
+	_framing_zoom_value.custom_minimum_size = Vector2(52, 0)
+	_framing_zoom_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_framing_zoom_value.add_theme_font_size_override("font_size", 18)
+	_framing_zoom_value.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	zoom_row.add_child(_framing_zoom_value)
+
+	# Reset is disabled while the picture still wears its standard framing, so the button doubles as
+	# the readout for "have I changed anything".
+	_framing_reset_button = Button.new()
+	_framing_reset_button.text = "Reset to standard framing"
+	MenuStyle.style_menu_button(_framing_reset_button, 18, 260, 44)
+	_framing_reset_button.pressed.connect(_on_framing_reset)
+	column.add_child(_framing_reset_button)
+
+	return _framing_panel
+
+## Points the framing controls at the current picture and seeds them from its EFFECTIVE framing (the
+## player's override if they have one, else the standard crop). The source art is fetched
+## asynchronously — it is the one full-resolution image this screen needs, and it is needed because
+## re-framing is choosing a window onto the whole picture.
+func _seed_framing_controls() -> void:
+	if _framing_panel == null:
+		return
+	var pic_id: StringName = _profile().get_profile_picture()
+	_framing_pic_id = pic_id
+	if pic_id == &"":
+		_framing_panel.visible = false
+		return
+	_profile().get_picture_source_texture_async(pic_id, func(source: Texture2D) -> void:
+		# The screen may have been closed, or another picture picked, while this loaded.
+		if not is_instance_valid(_framing_panel) or _framing_pic_id != pic_id:
+			return
+		_framing_panel.visible = source != null
+		if source == null:
+			return
+		var sw: float = float(source.get_width())
+		var sh: float = float(source.get_height())
+		_framing_source_frame.ratio = (sw / sh) if sh > 0.0 else 1.0
+		_framing_source_rect.texture = source
+		_sync_framing_widgets(Vector2(sw, sh)))
+
+## Pushes the current framing into the slider and the overlay without letting either report the
+## change back as a player edit.
+func _sync_framing_widgets(source_size: Vector2) -> void:
+	var focus: ArtFocus = ArtFocus.copy_of(_profile().get_picture_focus(_framing_pic_id))
+	_syncing_framing = true
+	_framing_zoom_slider.set_value_no_signal(clampf(focus.zoom, FRAMING_ZOOM_MIN, FRAMING_ZOOM_MAX))
+	_framing_zoom_value.text = "%.2f" % focus.zoom
+	_framing_overlay.set_framing(source_size, focus.focal_point, focus.zoom)
+	_syncing_framing = false
+	_framing_reset_button.disabled = not _profile().has_picture_focus_override()
+
+## The framing the controls are currently editing, as a detached copy safe to mutate.
+func _staged_framing() -> ArtFocus:
+	return ArtFocus.copy_of(_profile().get_picture_focus(_framing_pic_id))
+
+func _on_framing_zoom_changed(value: float) -> void:
+	if _syncing_framing:
+		return
+	var focus: ArtFocus = _staged_framing()
+	focus.zoom = value
+	_framing_zoom_value.text = "%.2f" % value
+	_framing_overlay.set_framing(_framing_overlay.source_size, focus.focal_point, value)
+	_profile().set_picture_focus_override(focus)
+	_framing_reset_button.disabled = not _profile().has_picture_focus_override()
+
+func _on_framing_point_changed(focal_point: Vector2) -> void:
+	if _syncing_framing:
+		return
+	var focus: ArtFocus = _staged_framing()
+	focus.focal_point = focal_point
+	_profile().set_picture_focus_override(focus)
+	_framing_reset_button.disabled = not _profile().has_picture_focus_override()
+
+## Drops the override and puts the controls back on the picture's standard framing. The overlay and
+## slider are re-seeded here rather than from the picture-changed signal, which deliberately does not
+## re-seed for the picture already being framed (see _on_picture_changed).
+func _on_framing_reset() -> void:
+	_profile().clear_picture_focus_override()
+	_sync_framing_widgets(_framing_overlay.source_size)
+
+## Points the preview at the current profile picture's square crop (blank when none is set), so the
+## large preview matches the crop the picker cells and the rest of the game render. Loaded through
+## ProfileMgr's threaded getter so opening the tab never blocks on the image.
 func _refresh_pic_preview() -> void:
 	if _profile_pic_preview == null:
 		return
@@ -898,14 +1135,22 @@ func _refresh_pic_preview() -> void:
 		_profile_pic_preview.texture = null
 		return
 	# Resolve through ProfileMgr so both card pictures and achievement-photo pictures render.
-	var source: Texture2D = _profile().get_picture_source_texture(pic_id)
-	if source == null:
-		_profile_pic_preview.texture = null
-		return
-	_profile_pic_preview.texture = ArtFocus.make_atlas(source, _profile().get_picture_focus(pic_id))
+	_profile().get_picture_source_texture_async(pic_id, func(source: Texture2D) -> void:
+		if not is_instance_valid(_profile_pic_preview):
+			return
+		# A newer pick may have landed first; don't paint a stale picture over it.
+		if _profile().get_profile_picture() != pic_id:
+			return
+		_profile_pic_preview.texture = null if source == null \
+			else ArtFocus.make_atlas(source, _profile().get_picture_focus(pic_id)))
 
-func _on_picture_changed(_card_id: StringName) -> void:
+## The picture — or its framing — changed. The preview always repaints; the framing controls are
+## only re-seeded when a DIFFERENT picture was picked, because a framing change re-emits this signal
+## for the same picture and re-seeding mid-drag would fight the control the player is holding.
+func _on_picture_changed(card_id: StringName) -> void:
 	_refresh_pic_preview()
+	if card_id != _framing_pic_id:
+		_seed_framing_controls()
 
 # ---------------------------------------------------------------------------
 # Profile tab — banner selector (above the picture preview + picker)

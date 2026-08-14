@@ -11,6 +11,7 @@ focal_point = Vector2(0.4201053, 0.50382864)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "All friendly creatures heal 3 HP"
+attack_type = 2
 element = 6
 
 [resource]

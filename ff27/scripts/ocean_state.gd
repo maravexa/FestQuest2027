@@ -117,9 +117,12 @@ func _schedule_rogue(delta: float) -> void:
 	var ctx: Object = _map_context()
 	if ctx == null:
 		return
-	# Untyped on purpose: naming CharacterBody3D is free, but TerrainGenerator would re-introduce
-	# the boot-time class resolution _map_context() exists to avoid. get_height_at is duck-typed.
-	var player: CharacterBody3D = ctx.player
+	# Both untyped on purpose. TerrainGenerator would re-introduce the boot-time class resolution
+	# _map_context() exists to avoid, and CharacterBody3D is not free either: OceanState is an
+	# autoload, so it is parsed at boot even in the Icons TCG standalone, whose engine template is
+	# built with disable_3d=yes and has no such class (see BuildProfile.has_3d). global_position and
+	# get_height_at are both duck-typed.
+	var player: Object = ctx.player
 	var terrain: Object = ctx.terrain
 	if player == null or terrain == null:
 		return

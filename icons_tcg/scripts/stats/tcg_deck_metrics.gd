@@ -102,7 +102,7 @@ const PILLARS: Array[Dictionary] = [
 	{"key": "aura", "label": "AURA", "name": "Auras", "path": "keyword_tech_totals.auras",
 		"color": Color("#E87BA4"), "fmt": "int",
 		"tip": "Cards carrying board-wide stat auras\n(VALOR, INSPIRE, RALLY, FORMATION, ...)."},
-	{"key": "sustain", "label": "SUST", "name": "Sustain", "path": "keyword_tech_totals.sustain",
+	{"key": "sustain", "label": "SUSTAIN", "name": "Sustain", "path": "keyword_tech_totals.sustain",
 		"color": Color("#2FAF8F"), "fmt": "int",
 		"tip": "Cards carrying HP-growth / healing keywords\n(REGENERATE, MENDING, AURA_FARM, ...)."},
 ]
@@ -114,6 +114,20 @@ const PILLAR_ROWS: Array = [
 	["atk", "shd", "spd", "hp", "aura"],
 	["burst", "guard", "tempo", "sustain"],
 ]
+
+## Two-letter element codes, carried on every element_mix() entry for any readout that must name an
+## element inside a few pixels. (The pillar strip's ELEMENTS histogram no longer stamps them — it is
+## a slim unlabelled bar now, and names its elements in the tooltip.) Two letters because single
+## initials collide three ways —
+## Fire/Frost, Storm/Shred/Sanguine, Heal/Hex — and a colour-only mark is never allowed to be the
+## sole identity channel.
+const ELEMENT_CODES: Dictionary = {
+	CoreEnums.ElementType.FIRE: "FI", CoreEnums.ElementType.STORM: "ST",
+	CoreEnums.ElementType.FROST: "FR", CoreEnums.ElementType.POISON: "PO",
+	CoreEnums.ElementType.MAGIC: "MA", CoreEnums.ElementType.PHYSICAL: "PH",
+	CoreEnums.ElementType.HEAL: "HL", CoreEnums.ElementType.SANGUINE: "SA",
+	CoreEnums.ElementType.HEX: "HX", CoreEnums.ElementType.SHRED: "SH",
+}
 
 ## The shipped Exotic cohort used to scale pillar meters ("how does this deck sit against the
 ## tuned S25 Exotic decks"). Cached after the first computation; keyed per card_db instance is
@@ -215,6 +229,39 @@ static func pillar_values(row: Dictionary) -> Array[float]:
 	var out: Array[float] = []
 	for pillar: Dictionary in PILLARS:
 		out.append(dig(row, String(pillar["path"])))
+	return out
+
+## The deck's ATTACK-element mix as drawable segments — what the deck's creature package actually
+## swings with — one entry per element present, sorted by share descending (a percentage histogram
+## reads widest-first) and tie-broken by enum order so the layout is stable between equal shares.
+##
+## Each entry: {element, label, code, color, count, share}. Share is of the deck's creature COUNT,
+## not its damage — this answers "how much of the deck is Fire", which is what a composition
+## histogram means; damage-weighted element shares live under offense_profile.damage_share_by_element
+## and drive the Deck Stats donut instead. Empty for a deck with no creatures.
+static func element_mix(row: Dictionary) -> Array[Dictionary]:
+	var hist: Dictionary = (row.get("elements", {}) as Dictionary).get("attack_histogram", {})
+	var total: float = _sum_values(hist)
+	var out: Array[Dictionary] = []
+	if total <= 0.0:
+		return out
+	for key: String in hist:
+		var count: int = int(hist[key])
+		if count <= 0:
+			continue
+		var elem: int = int(key)
+		out.append({
+			"element": elem,
+			"label": String(CoreEnums.ElementType.keys()[elem]).capitalize(),
+			"code": String(ELEMENT_CODES.get(elem, "??")),
+			"color": CoreEnums.ELEMENT_COLORS.get(elem, Color.GRAY) as Color,
+			"count": count,
+			"share": float(count) / total,
+		})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a["count"]) != int(b["count"]):
+			return int(a["count"]) > int(b["count"])
+		return int(a["element"]) < int(b["element"]))
 	return out
 
 ## The analyzed shipped Exotic cohort — the tuned reference decks every "how does mine compare"

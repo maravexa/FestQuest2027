@@ -43,6 +43,9 @@ const CARD_COLLECTOR_COPIES: int = 5
 const OPENSESAME_DOUBLOONS: int = 1000000
 ## Source tag recorded against cards/currency granted from a console.
 const SOURCE: String = "dev_console"
+
+## The Big Head cheat's target, referenced by path rather than by class name. See _cmd_bighead().
+const HUMANOID_BODY_SHAPE_PATH: String = "res://shared/3d/humanoid_body_shape.gd"
 ## Campaign tiers `/unlock` accepts. "common" is always unlocked, so it is not a target here.
 const UNLOCKABLE_TIERS: PackedStringArray = ["odd", "rare", "exotic", "tournament"]
 ## Directory of default decks `/opensesame` copies into the player's saved decks (the Exotic group
@@ -143,9 +146,16 @@ static func _cmd_ilovemoney(args: PackedStringArray) -> Array:
 ## Drives HumanoidBodyShape.set_big_head_cheat(), which re-drives every live MakeHuman-base character so
 ## the overworld + all 3D mini-games get giant heads at once. Available in every game (universal).
 static func _cmd_bighead(args: PackedStringArray) -> Array:
+	# HumanoidBodyShape is loaded by PATH, not named: it drives Skeleton3D, and DevCheats is reachable
+	# from the Icons TCG boot path, whose standalone runs on a disable_3d engine template where
+	# resolving that class at parse time is a boot failure (see BuildProfile.has_3d). The cheat has
+	# nothing to act on there — the card game renders no rigged character.
+	var shape: GDScript = load(HUMANOID_BODY_SHAPE_PATH) as GDScript if BuildProfile.has_3d() else null
+	if shape == null:
+		return [_err("/bighead needs the 3D character system, which this build does not ship.")]
 	var on: bool
 	if args.is_empty():
-		on = not HumanoidBodyShape.big_head_cheat
+		on = not shape.big_head_cheat
 	else:
 		var a: String = args[0].to_lower()
 		if a in ["on", "1", "true", "yes"]:
@@ -154,7 +164,7 @@ static func _cmd_bighead(args: PackedStringArray) -> Array:
 			on = false
 		else:
 			return [_err("usage: /bighead [on|off]")]
-	HumanoidBodyShape.set_big_head_cheat(on)
+	shape.set_big_head_cheat(on)
 	return [_ok("Big Head mode %s." % ("ON — MakeHuman-base characters now have giant heads" if on else "OFF"))]
 
 
@@ -212,9 +222,16 @@ static func _cmd_opensesame() -> Array:
 		return [_err("a required manager is unavailable.")]
 	# Reveal Season 26's board ahead of the Tournament-tier win requirement that normally opens it,
 	# and reveal the unreleased Season 27 — before clearing tiers, so the shop announcer below sees
-	# both seasons as reachable.
-	stats.unlock_s26_campaign()
-	stats.unlock_s27()
+	# both seasons as reachable. Each is skipped when this BINARY did not export the season: the
+	# profile flag would be set on content that is not in the pack, and the summary line below would
+	# claim an unlock the player can never see (StatsMgr.is_season_unlocked vetoes it).
+	var seasons_revealed: PackedStringArray = PackedStringArray()
+	if BuildProfile.ships_season(Constants.Season.S26):
+		stats.unlock_s26_campaign()
+		seasons_revealed.append("S26")
+	if BuildProfile.ships_season(Constants.Season.S27):
+		stats.unlock_s27()
+		seasons_revealed.append("Season 27")
 	# Then clear every tier on EVERY season's board. Each season runs its own track now, so looping
 	# the tiers alone would have opened the S26/S27 boards at Common and called that "everything".
 	for season: int in stats.CAMPAIGN_SEASONS:
@@ -228,8 +245,12 @@ static func _cmd_opensesame() -> Array:
 	# Announce the shop cards the just-unlocked rarities opened for purchase.
 	stats.check_shop_card_unlocks()
 	var d: Dictionary = CurrencyMgr.get_doubloons_display()
-	return [_ok("unlocked everything: all S25 + S26 Campaign tiers, Season 27, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
-		CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
+	# The season clause names only what this build could actually reveal, so the summary never
+	# advertises a season that was never exported.
+	var season_note: String = ("all Campaign tiers (%s)" % ", ".join(seasons_revealed)) \
+		if not seasons_revealed.is_empty() else "all S25 Campaign tiers"
+	return [_ok("unlocked everything: %s, %d copies each of %d cards, %d default decks, %d achievements, %d banners, +%d doubloons. Balance: %d (%dg %ds %dc)." % [
+		season_note, CARD_COLLECTOR_COPIES, granted, decks_added, achievements_unlocked, banners_unlocked, OPENSESAME_DOUBLOONS,
 		CurrencyMgr.get_doubloons_raw(), d["gold"], d["silver"], d["copper"]])]
 
 ## /vampirates26 — reveal Season 26 (Vampirates) and nothing else.
@@ -247,6 +268,11 @@ static func _cmd_vampirates26() -> Array:
 	var stats: Node = _node("StatsMgr")
 	if stats == null:
 		return [_err("StatsMgr is unavailable.")]
+	# Refused rather than silently no-oping: in a build exported without Season 26 the cards, art and
+	# decks are not in the pack at all, so setting the profile flag would unlock a season that has
+	# nothing behind it (StatsMgr.is_season_unlocked keeps it hidden regardless).
+	if not BuildProfile.ships_season(Constants.Season.S26):
+		return [_err("This build does not ship Season 26 — there is no S26 content in it to reveal.")]
 	if stats.is_s26_campaign_unlocked():
 		return [_err("Season 26 is already unlocked on this profile.")]
 	stats.unlock_s26_campaign()

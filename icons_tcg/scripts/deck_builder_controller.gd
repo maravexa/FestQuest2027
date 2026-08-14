@@ -80,20 +80,34 @@ const SHOP_SELL_RATIO: float = 0.3
 ## Deck Editor tab: the shipped DeckDefinition .tres directories it browses and writes back to,
 ## each paired with the label heading its group in the deck picker. Order drives grouping (season
 ## starter sets, then the rarity pools, then the Exotic/Tournament reward decks).
+## Each entry carries the season that owns it, so a build that did not export a season drops its
+## groups rather than showing empty headings — see shipped_deck_dirs(), which is what callers use.
 const DECK_DIRS: Array = [
-	{"path": "res://shared/data/decks/s25_starter_decks/", "label": "S25 Starter Decks"},
-	{"path": "res://shared/data/decks/s26_starter_decks/", "label": "S26 Starter Decks"},
-	{"path": "res://shared/data/decks/common/", "label": "COMMON"},
-	{"path": "res://shared/data/decks/odd/", "label": "ODD"},
-	{"path": "res://shared/data/decks/rare/", "label": "RARE"},
-	{"path": "res://shared/data/decks/exotic/", "label": "EXOTIC"},
-	{"path": "res://shared/data/decks/tournament/", "label": "TOURNAMENT"},
-	{"path": "res://shared/data/decks/s26/common/", "label": "S26 COMMON"},
-	{"path": "res://shared/data/decks/s26/odd/", "label": "S26 ODD"},
-	{"path": "res://shared/data/decks/s26/rare/", "label": "S26 RARE"},
-	{"path": "res://shared/data/decks/s26/exotic/", "label": "S26 EXOTIC"},
-	{"path": "res://shared/data/decks/s26/tournament/", "label": "S26 TOURNAMENT"},
+	{"path": "res://shared/data/decks/s25_starter_decks/", "label": "S25 Starter Decks", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/s26_starter_decks/", "label": "S26 Starter Decks", "season": Constants.Season.S26},
+	{"path": "res://shared/data/decks/common/", "label": "COMMON", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/odd/", "label": "ODD", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/rare/", "label": "RARE", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/exotic/", "label": "EXOTIC", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/tournament/", "label": "TOURNAMENT", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/s26/common/", "label": "S26 COMMON", "season": Constants.Season.S26},
+	{"path": "res://shared/data/decks/s26/odd/", "label": "S26 ODD", "season": Constants.Season.S26},
+	{"path": "res://shared/data/decks/s26/rare/", "label": "S26 RARE", "season": Constants.Season.S26},
+	{"path": "res://shared/data/decks/s26/exotic/", "label": "S26 EXOTIC", "season": Constants.Season.S26},
+	{"path": "res://shared/data/decks/s26/tournament/", "label": "S26 TOURNAMENT", "season": Constants.Season.S26},
 ]
+
+
+## DECK_DIRS narrowed to the seasons this BINARY ships. The BUILD axis only, deliberately not the
+## profile's unlock state: the Deck Editor is an authoring tool and has always shown every shipped
+## deck group regardless of progress. What it must not do is list a group whose .tres files are not
+## in the pack at all — the S25 micro build exports no S26 decks.
+static func shipped_deck_dirs() -> Array:
+	var out: Array = []
+	for dir_info: Dictionary in DECK_DIRS:
+		if BuildProfile.ships_season(int(dir_info["season"])):
+			out.append(dir_info)
+	return out
 
 ## Top margin that clears the ProfileBar overlay (matches the Mods / Campaign screens).
 const TOP_BAR_CLEARANCE: float = 150.0
@@ -907,7 +921,7 @@ func _relocate_filter_bar() -> void:
 ## stays a live view of the deck being built.
 func _setup_stats_section(parent: VBoxContainer) -> void:
 	_stats_panel = DeckStatsPanel.new()
-	_stats_panel.deck_dirs = DECK_DIRS
+	_stats_panel.deck_dirs = shipped_deck_dirs()
 	_stats_panel.working_deck_provider = _stats_working_deck_ids
 	_stats_panel.visible = false
 	_stats_panel.back_requested.connect(func() -> void: _set_active_tab(_stats_return_tab))
@@ -1872,7 +1886,7 @@ func _refresh_editor_deck_picker(select_path: String = "") -> void:
 	_editor_picker_entries.append({"path": ""})
 
 	var select_index: int = -1
-	for dir_info: Dictionary in DECK_DIRS:
+	for dir_info: Dictionary in shipped_deck_dirs():
 		var dir_path: String = dir_info["path"]
 		var files: PackedStringArray = _list_tres(dir_path)
 		if files.is_empty():

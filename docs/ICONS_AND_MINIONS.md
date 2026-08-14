@@ -388,7 +388,40 @@ Card layout: Stats → sub-labels → Full Art → Card Name row (name centered;
 
 Animated traveling arrows. Three phases: Travel (0.25s, projectile head with glow), Hold (1.5s, full arrow), Fade (0.25s, tail dissolves). Thickness by damage (2px-6.5px). Color by element. Parry arrows offset 20px perpendicular with 0.3s delay.
 
-**Unified projectile look (palette × shape).** Each flash tracer carries the attacker's authored `CardAbility.projectile_shape` (`ProjectileShape.Kind`: Auto/Ball/Bolt/Cone/Beam/Burst/None — Auto renders as the classic Bolt arrow) plus its `vfx_scale`, passed to `AttackArrowsOverlay.add_flash_arrow(..., shape, vfx_scale)`. The overlay draws the shape silhouette **and** a deterministic `ElementPalette`-driven 2D particle spray (a short comet trail behind the moving head, then an outward impact burst at the target), so every element reads by its own particle flavour rather than a bare coloured line. Particles are flash-tracer only — persistent/preview arrows stay clean. This is the same `shared/vfx/` palette the 3D layers use; the 2D overlay is its `Control._draw` echo. Cosmetic only — never affects damage timing or resolution. IconsTD reuses the identical path (`td_tower.get_projectile_shape()`/`get_vfx_scale()` → `td_engine._emit_hit` → `td_field` → the shared overlay).
+**Silhouette by damage type (colour by element).** A tracer's look is (element colour) × (damage type):
+the element always supplies the colour and the damage always supplies the thickness, while the
+attacker's `CardAbility.attack_type` picks the shape, so a hit reads as melee/ranged/spell at a glance
+without a legend.
+
+| Damage type | Tracer |
+|---|---|
+| **MELEE** | A **solid bar** — the classic line with its arrow tip removed. Flat caps, no head glow. |
+| **RANGED** | A dotted line whose dots are **little arrows** (`>>>>>`) marching toward the target — each dart is the same bordered-triangle pair the old arrowhead used. |
+| **SPELL** | A **sine wave that slithers** toward the target like a snake: fixed 46 px wavelength (a longer tracer gets more crests, not stretched ones), phase running with the clock so the crests travel source→target, amplitude tapered to zero at both ends so it still starts on the caster and lands on the target. |
+
+The type rides on the arrow as `attack_type` (a `Constants.AttackType`, or `-1` for "unspecified"),
+passed to `add_flash_arrow(..., attack_type)` and carried in the `set_preview_arrows()` /
+`set_persistent_arrows()` dictionaries so hover previews and the end-of-combat tracers draw the same
+silhouette the committed hit will. `-1` keeps the classic single arrow and is what every **heal,
+cleanse, buff and gear-equip** tracer passes — those are deliveries, not damage — along with every
+non-TCG caller (IconsTD is unchanged). End-of-combat arrows carry a live `source`, so the overlay
+re-reads the damage type every frame alongside the damage and element: a stance flip changes the
+silhouette too. `BattleResultsPresenter._tracer_attack_type` / `BattleHoverPreview._special_preview_attack_type`
+read a SPECIAL's type off `special_ability` for the same reason the element is read there (a SPECIAL
+has no `attack_ability`, so `get_active_attack_type()` would report MELEE and draw every spell as a bar).
+Marching darts and the slithering wave share one overlay-level clock, so live tracers animate in sync;
+static hover previews (which don't redraw per frame) simply hold a still frame. Cosmetic only.
+
+**A special's `attack_type` is presentation only** — the tracer silhouette and the attack-type icon on
+the card. `SpecialResolver` never passes it into the damage pipeline (special damage resolves with
+`attack_type = -1` and matches on element alone; see "RESIST" in the damage pipeline below), so
+retyping a special cannot move a resist matchup. As authored today: every **Mages Guild** special is
+SPELL; **Bards College** is SPELL except Ring Toss / Tangled Silks; **Shadow Legion** is SPELL except
+Assassinate / Grave Robbing / Steal; **Trashfighters** has six spells (Horn of Fury, Feral Rage,
+Nature's Mending, Overgrowth, Regrowth, Venomcloud); **Gourmet Guild** has Kitchen Fire (SPELL) and
+Spice Bomb (RANGED). Everything else keeps the MELEE default.
+
+**Unified projectile look (palette × shape).** Each flash tracer carries the attacker's authored `CardAbility.projectile_shape` (`ProjectileShape.Kind`: Auto/Ball/Bolt/Cone/Beam/Burst/None) plus its `vfx_scale`, passed to `AttackArrowsOverlay.add_flash_arrow(..., shape, vfx_scale)`. Auto/Bolt is the plain line, which the damage type above then restyles (bar / darts / wave); an explicitly authored Ball/Cone/Beam/Burst/None wins outright and keeps its own silhouette. The overlay draws that silhouette **and** a deterministic `ElementPalette`-driven 2D particle spray (a short comet trail behind the moving head, then an outward impact burst at the target), so every element reads by its own particle flavour rather than a bare coloured line. Particles are flash-tracer only — persistent/preview arrows stay clean. This is the same `shared/vfx/` palette the 3D layers use; the 2D overlay is its `Control._draw` echo. Cosmetic only — never affects damage timing or resolution. IconsTD reuses the identical path (`td_tower.get_projectile_shape()`/`get_vfx_scale()` → `td_engine._emit_hit` → `td_field` → the shared overlay).
 
 Persistent arrows for end-of-combat preview (no animation, no fade).
 
@@ -1482,9 +1515,64 @@ is not just a folder nobody opens.
 - **Read-only.** The gallery never mutates anything — no collection, currency, profile, or stats
   writes. It is a viewer over a folder.
 
+## Quickplay Deck Select
+
+`GuildSelectController` (`icons_tcg/scripts/guild_select_controller.gd`, scene
+`icons_tcg/scenes/guild_select.tscn`) is the pre-match screen for **Quickplay and Sandbox**: two
+stacked panels (YOUR DECK over OPPONENT DECK), each holding a row of deck buttons per visible
+season, a full-width Random row, and a saved-deck dropdown. Season rows are narrowed through
+`StatsMgr.filter_unlocked_seasons` — a host's `season_filter` is a ceiling, never a grant.
+
+**The deck buttons are a slimmed campaign bounty poster.** Each is a guild-coloured button carrying
+a framed **picture of the deck** over the **deck's name**, and nothing else — the poster's title
+band, reward lines and status bar are dropped, because this screen shows twenty-odd decks across two
+stacked panels and every row of chrome would cost the picture the height that makes a deck
+recognisable. Specifics:
+
+- **The picture** is the art of the deck's profile card (`DeckDefinition.get_profile_card_id`) —
+  the same face the campaign board previews for a deck, so a deck is recognised identically in both
+  places. `STRETCH_KEEP_ASPECT_COVERED` centre-crops the 756×512 art to whatever band the button
+  leaves it, so it reads as a portrait on a tall button and a banner on a wide one with no region
+  math. A card with no art (S26 is 22% covered) falls back to a flat guild-coloured square, and a
+  guild with no starter deck at all (every S27 guild today) falls back to the guild's display name
+  over that square.
+- **The name** is the deck's own, with resource-name scaffolding stripped for display only
+  (`DECK_NAME_PREFIXES` / `DECK_NAME_SUFFIX`): S25's decks are named for their guild alone
+  ("Bards College") while S26's follow "S26 <guild> Starter", and since every name strip on the
+  screen normalizes to ONE shared font size, the longest name sets the size for all of them —
+  unstripped, "S26 Crescent Academy Starter" pins the whole screen to 13px instead of 20px.
+- **Random** keeps its rainbow-gradient `StyleBoxTexture` and puts **two giant question marks**
+  where the picture goes (there is no one deck to show a face for). Their font is re-fitted on
+  resize against *both* axes — `MenuStyle.autoscale_label` fits width only, which on this short,
+  wide band picks a size taller than the band and clips.
+- **Selection** stays where it was: a guild button lifts to a brighter fill inside a white frame,
+  Random uses its wrapper `PanelContainer`'s border. Both ride the button's `modulate`, so dimming
+  a deselected button dims its whole poster — the picture and name need no per-selection recolour.
+- **Starter decks are cached** per guild (`_starter_deck_for`), null results included. Building both
+  panels now asks every visible guild for its deck to draw a name and picture, so the raw
+  `_get_starter_deck` probe (and its "no starter deck" warning) would otherwise run several times
+  per guild per screen.
+
 ## Deck Builder
 
 Card browser (reusable component) with filter bar (Source/Type/Rarity/Guild/Sort). Object pool — card instances created once, visibility toggled on filter. Batch loading 15/frame.
+
+**The SOURCE row is derived from the live mod set, not built once** (`_rebuild_source_buttons`).
+After `Core` / `Mods` it gets one button per content pack, and a pack qualifies only if it is both
+**enabled** and **actually ships cards** (`enabled` + `card_count > 0` on its `ModLoader` entry).
+Both tests matter:
+
+- A pack toggled off on a Mods screen keeps its `_loaded_mods` entry so the Mods screen can re-enable
+  it, but has all of its content unregistered. A button built from the raw list therefore advertised
+  a source that filtered the grid down to **nothing** — the example packs cluttering the picker after
+  being disabled.
+- `card_count` drops the packs that ship content for *other* layers only; an IconsTD or Empire Icon
+  pack has no business appearing in the Icons TCG picker.
+
+The row is rebuilt (not just re-filtered) from `_on_mods_reloaded`, which fires on both `mods_loaded`
+and `mod_enabled_changed`, so toggling a pack updates the buttons live alongside the catalogue. If
+the active filter pointed at a pack that just went away it falls back to `"all"`, rather than
+stranding the grid on a source with no lit button to explain it.
 
 **GROUP toggle.** A lone toggle in the filter bar that is
 not a filter — it changes how many tiles each card gets, not which cards pass. On (default) the grid
@@ -1540,7 +1628,7 @@ The balance-audit metrics (docs/S25_EXOTIC_BALANCE_AUDIT.md §7) are computed li
 those formulas. The headless audit tool (`tools/tcg_sim/deck_stats.gd`) delegates to it, so the
 audit report and the UI can never disagree; the keyword-tech bucket lists live there too. Its
 `PILLARS` table distills the audit's cross-deck families into nine deck-identity axes — **ATK /
-SHD / SPD / HP / TEMPO / BURST / GUARD / AURA / SUST** — each with a fixed mark colour, a dotted
+SHD / SPD / HP / TEMPO / BURST / GUARD / AURA / SUSTAIN** — each with a fixed mark colour, a dotted
 path into the analysis row, and a tooltip. Pillar colours are never the only identity channel
 (every surface also prints the label — the canonical stat hues are not fully CVD-separable).
 
@@ -1553,6 +1641,24 @@ path into the analysis row, and a tooltip. Pillar colours are never the only ide
   tabs hold independent working decks), refreshed from `_refresh_deck_grid` /
   `_refresh_editor_deck_grid` so every add/remove/load/clear moves the meters in real time. Not
   built in roster mode: a mini-game roster is not a 40-card deck.
+- **The ELEMENTS cell** is the strip's tenth cell, filling the fifth column of row two (under AURA) that
+  used to be an invisible padding spacer. It is *not* a pillar — deliberately: it has no scalar
+  value and no cohort ceiling, so adding it to `PILLARS` would break `pillar_values()`,
+  `reference_ceilings()` and every windrose spoke that indexes that table. `ELEMENTS_KEY` is a
+  layout-only key the strip appends to a **copy** of the last `PILLAR_ROWS` row (the const is
+  shared, and the deck builder builds two strips). Instead of a meter it draws a 100%-wide stacked
+  histogram of `TCGDeckMetrics.element_mix()` — the deck's creatures grouped by **attack element**,
+  as shares of the creature package, sorted widest-first — in `Constants.ELEMENT_COLORS`. Its
+  header value is how many distinct elements the deck attacks with. The bar is drawn to the **same
+  slim height and frameless style as a pillar meter** (`ELEMENT_BAR_HEIGHT`, 5 px) and carries **no
+  text of its own** — only the fill differs, segmented in the element palette instead of a single
+  pillar hue — so the row reads as one row of bars. A hairline separator on every internal boundary
+  still keeps adjacent segments apart when neither reads against the other (POISON is literally
+  black, SHRED near it), and since colour is the only mark on the bar, the **tooltip** is the
+  non-colour channel: it names every element in full with its percentage and body count.
+  `TCGDeckMetrics.ELEMENT_CODES` still rides on each `element_mix()` entry for any future compact
+  readout, but the strip no longer stamps it. Element shares weighted by **damage** rather
+  than bodies live at `offense_profile.damage_share_by_element` and drive the Deck Stats donut.
 - **Deck Stats tab** (`Tab.DECK_STATS`, content `DeckStatsPanel` in
   `icons_tcg/ui/deck_stats_panel.gd`) — opened by the **Deck Stats** button on either editing
   tab's controls row; ◀ Back returns to the tab it came from, whose working deck is the panel's
@@ -1956,8 +2062,8 @@ tournament mode can adopt them unchanged:
     screens use (`_change_tab`, `TAB_SLIDE_OFFSET` / `TAB_SLIDE_DURATION`). This is a legibility fix,
     not just organisation: because the canvas is scaled to fit, drawing both regions at once forced
     the scale down until the portraits rendered at **~48px** on a 1080p screen. One region per page
-    roughly halves the natural height and **doubles the fit scale** — measured at 8 entrants, the
-    portraits go from ~48px to **~124px (Winners) / ~137px (Losers)**.
+    roughly halves the natural height and **doubles the fit scale** — measured at 8 entrants on a
+    1080p screen, the portraits go from ~48px to **~99px (Winners) / ~128px (Losers)**.
     - The **Grand Final appears on BOTH pages** — it terminates each tree — and takes the column
       immediately after its page's last. Its connector is drawn only from the feeder that lives on
       the page you are looking at; the off-page feeder is skipped simply because it is absent from
@@ -1968,9 +2074,22 @@ tournament mode can adopt them unchanged:
     - Per-page state (`_tabs`) carries its own canvas, natural size, position table **and label
       registries**, because the two pages fit at *different* scales and so derive different font
       sizes. `_unhandled_input` deliberately does **not** touch Escape — the host controller owns it.
-  - **Fills the screen.** Each page is laid out at a fixed natural size, then uniformly scaled to
-    FIT (and centred in) the view area (`_fit_tab`, re-run for every page on every resize, capped at
+  - **Fills the screen.** Each page is laid out at a natural size, then uniformly scaled to FIT (and
+    centred in) the view area (`_fit_tab`, re-run for every page on every resize, capped at
     `MAX_FIT_SCALE`) instead of sitting in a scroll box.
+    - **The natural WIDTH is solved from the view's aspect**, not fixed (`_column_pitch_for_tab`).
+      The rows fix the natural height; if the natural width is proportionally narrower than the view,
+      the fit goes height-limited and the surplus width becomes dead margin on both sides. The
+      **Winners page** was the bad case — about half the columns of the Losers page over the same
+      rows — so the width that matches the view's aspect is solved for and the difference is spent
+      on the **gutters between columns**, clamped to `MIN_COL_GAP` … `MAX_COL_GAP`. Measured at 8
+      entrants / 1080p, the Winners page's horizontal fill goes **67% → 90%**; a page that is already
+      wide (Losers, or a 16-entrant Winners tree hitting the cap) is left as it was.
+    - Because the pitch depends on the view, positioning is split out of the rebuild:
+      `_rebuild_tab` builds the panels, **`_layout_tab`** places them + rebuilds the connectors, and
+      `_fit_tab` calls it before scaling. `_layout_tab` runs positions twice — once at the minimum
+      pitch purely to *measure* the natural height (which the pitch cannot affect), then again at
+      the pitch solved from it.
   - **Everything in `_compute_positions_for_tab` is in NATURAL units, which inverts the usual
     intuition.** Because the canvas is scaled to fit, growing a node also grows the canvas and so
     shrinks the fit scale: making the portraits bigger ON SCREEN needs `PROFILE_PX` to grow *faster*
@@ -1981,6 +2100,12 @@ tournament mode can adopt them unchanged:
     replaced the old vertically-stacked pair whose name sat to the *right* of a 120px thumbnail.
     A settled winner's ✓ is badged over the **top-right of the portrait** — side-by-side slots leave
     no room for the old marker column, and on the picture is where it reads fastest.
+    - **Padding is the anti-clutter dial.** `NODE_PAD` (the panel's own frame, also its stylebox
+      content margin), `VS_W` (the divider band between the two portraits), `HEADER_GAP` (label to
+      entrant row) and `WIN_STEP`'s surplus over `NODE_H` (the gap between rows) are what keep the
+      squares from reading as a solid wall. Note the inversion above: **horizontal** padding is
+      effectively free now that the pitch fills the width, whereas every vertical pixel added shrinks
+      the fit scale, so reach for `VS_W` / `NODE_PAD` before `WIN_STEP`.
   - **Symmetric layout.** Each page holds one region, laid out as a tree:
     - **y** — every column's nodes are spread evenly across the page's full height and centred on its
       axis, ordered by their `row` hint, so a round with half as many matches lands exactly on the
@@ -1991,10 +2116,21 @@ tournament mode can adopt them unchanged:
     - **x** — the region's own column index, straight through. The page split is what let this get
       simple: one region per page means its columns are already contiguous from 0 and need no
       spreading to reach the Grand Final.
-  - **Connectors enter over the TOP of a slot.** A line leaves its feeder's right edge and turns down
-    into the destination node's top edge above the slot the winner will fill (`_slot_center_x`,
-    `LINE_APPROACH`). With the entrants side by side they are no longer stacked at different heights,
-    so a left-edge entry would have drawn both feeders on top of each other.
+  - **Connectors are the classic bracket elbow, edge to edge.** Three axis-aligned segments and no
+    more (`_maybe_line`): straight out of the middle of the feeder's **facing edge**, one vertical
+    leg in the gutter between the columns (`CHANNEL_FRAC`), then straight into the middle of the
+    destination's facing edge — the shortest orthogonal route between the two nodes. On the mirrored
+    Losers page "facing edge" flips to left-out / right-in, so it reads as the plain reflection it is.
+    - **Both feeders aim at the same point and share the same gutter fraction**, so their vertical
+      legs land on one x and their final horizontals coincide: the pair draws the `]` junction bar a
+      printed bracket uses. Which of the two side-by-side slots a winner lands in is deliberately
+      *not* carried by the lines.
+    - This replaced a five-segment route that ran over the **top** of the destination and aimed at
+      the individual slot (`_slot_center_x`, `LINE_APPROACH`), using two separate gutter channels to
+      keep a node's pair apart — which read as flowchart routing rather than a bracket.
+    - A feeder that is level with its destination (the Grand Final always is, since it centres on the
+      one final drawn on its page) emits a plain 2-point horizontal instead, so no zero-length
+      vertical reaches the antialiased `draw_polyline`.
   - **Controls.** The single forward action, **Next Match**, is bright green (`NEXT_GREEN`) and
     centred on its own footer row beneath the bracket; **Exit to Campaign** is red
     (`MenuStyle.style_exit_button`) and pinned to the top-right of the title row. Opposite corners,
@@ -2179,6 +2315,66 @@ these classes is genuinely nothing.
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.
 
 The **Settings** tab carries, top to bottom: the Audio / Video stubs, **About**, **Refresh Profile**, **Export Profile**, **Import Profile**, and **Delete Profile**. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth) over a **Credits** panel and a **Licenses & Attribution** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
+
+#### Profile → Picture sub-tab (picker + crop framing)
+
+The Picture sub-page is the current picture and its framing controls (left) beside the pickers
+(right): the player's unlocked cards, then the achievement photos they have earned. Every cell —
+and the preview, and the avatar everywhere else in the game — shows the same **square crop**,
+resolved through `ArtFocus.make_atlas()`.
+
+**Both pickers are virtualised.** `VirtualIconGrid` (`icons_tcg/ui/virtual_icon_grid.gd`) is the
+small sibling of `CardBrowserController`'s recycler, applying the same split: the item LIST is a
+plain array, and the WIDGETS are a pool of ~30 recycled tiles sized to the viewport, not to the
+catalogue. Each tile fetches its art through `CardDatabase.get_card_texture_async()` when it scrolls
+in and **clears its icon when it scrolls out** — the icon is a hard reference to the source texture,
+so parking is what lets the LRU (`BuildProfile.CARD_TEXTURE_CACHE_CAP`) evict art the player has
+scrolled past. A grid that goes off screen (another sub-tab, another tab) releases everything.
+
+> This is the mistake worth not repeating: the picker used to build a cell per owned card and load
+> its art synchronously to do it. On a fully unlocked profile that was **258 blocking loads, ~1.05 s
+> of the screen's ~1.5 s open**, paid again on *every* open — the walk was ~3× the texture cache, so
+> it evicted its own head as it went, and took the rest of the game's warm art with it. Building the
+> list now asks `CardDatabase.has_card_art()` / `AchievementMgr.has_icon()`, which probe for the
+> file instead of loading it. The screen opens in ~340 ms cold, ~265 ms warm, and the cache is left
+> holding single digits instead of a full 96 of evictions.
+
+The window is re-derived **every frame** while the grid is on screen rather than from the
+scrollbar's `value_changed`. That signal fires *before* the ScrollContainer moves its content, so
+the window would come from stale geometry — invisible while dragging, but a single jump (throwing
+the bar, one wheel flick) would strand the grid on the band it used to be over. Waiting for the
+layout to "settle" fails the other way: the pre-first-layout window is legitimately empty, and
+anything that stops polling once the answer stops changing settles on that and leaves the picker
+blank. The poll is a few floats and a `Vector2i` compare; only a real change touches a tile.
+
+**Crop framing.** Under the preview sits a `FocusFramingOverlay` over the **full source image**,
+plus the Card Editor's 1.0–3.0 zoom slider and a reset — the same widget set, so "focal zoom" reads
+identically in both places. The picture opens on its **standard framing** (a card's authored
+`art_focus`; the centred square for an achievement photo), which is what every other screen draws;
+these controls override it for this profile. The whole source is loaded precisely *because* the rest
+of the UI shows a crop of it — re-framing is choosing a window onto the image, so the image has to
+be on screen to choose from. It is one texture, fetched asynchronously, for the one selected picture.
+
+`ProfileMgr` owns the override:
+
+| | |
+|---|---|
+| `get_picture_focus(pic_id)` | the **effective** framing — override if the player has one, else standard. The single read point for the ProfileBar avatar, the match identity squares, and the Empire Icon HUD, so a re-crop follows the picture everywhere |
+| `get_standard_picture_focus(pic_id)` | the authored framing, ignoring the override (what Reset returns to) |
+| `set_picture_focus_override(focus)` | live; a framing equal to the standard one **clears** the override rather than storing a redundant copy |
+| `has_picture_focus_override()` | drives the Reset button's enabled state |
+
+It is scoped to the **current** picture, not stored per picture id: a focal point that centred one
+card's face lands somewhere arbitrary on the next, so `set_profile_picture()` drops it. It rides in
+the shared `_active.json` marker as an optional `picture_focus` object — written only once the
+player has actually re-framed something, so an untouched profile's marker is byte-identical to a
+pre-feature one. Because framing edits arrive per mouse-move, the marker write is **debounced**
+(`MARKER_SAVE_DEBOUNCE`, coalesced; any other setter's immediate save absorbs it, and `_exit_tree`
+flushes a pending one), while `profile_picture_changed` fires immediately so the preview and top bar
+track the drag live. That signal covers "the picture changed" *and* "its framing changed" — every
+listener re-resolves the same source-plus-focus pair either way — which is why
+`PlayerProfileController` re-seeds its controls only when the picture **id** differs, so a framing
+change cannot yank the slider out from under the drag that caused it.
 
 #### Export / Import Profile (portable saves)
 

@@ -30,6 +30,7 @@ Detailed reference docs live in `docs/`. Read the relevant doc BEFORE working on
 | `docs/MINIGAME_SETTINGS.md` | Per-mini-game Controls/Video settings (the popup's Audio tab is global — see `docs/AUDIO.md`): the `MiniGameSettings` autoload (per-game key rebinds + video options, namespaced InputMap actions, per-game `user://` persistence), the `MiniGameSettingsPopup` tabbed dialog (tabs left, settings right) opened from `PauseOverlay`'s Settings button, the per-game isolation invariant, and the audio stub |
 | `docs/WATER.md` | Overworld water system: the field/displaced split (`WaterSurface.base_level_at` vs `level_at`), `WaterConfig` (LAKE/OCEAN), the camera-following `OceanRenderer` plane + `ocean.gdshader` (terrain-occluded shoreline, CPU-baked depth tint, depth-scaled Gerstner waves mirrored by `WaterWaves`), `OceanState` (wave clock + deep-water rogue swells), player/boat buoyancy + boat pitch/roll, and the inland per-chunk alpha-feathered shoreline (`shore_fade_depth`) |
 | `docs/STANDALONE_TCG_BUILD.md` | Shipping the portable **Icons TCG** standalone out of this one project: the `tcg_only` custom feature tag, the `project.godot` feature-tag overrides that swap the boot scene, `BuildProfile` (the single place every runtime difference is decided), what the standalone drops and where, why autoloads can't be trimmed, the export presets' `exclude_filter`, and the `addons/tcg_only_strip/` export plugin that clears `CardDefinition.model_scene` so the Empire Icon rigs can be excluded. **Read before touching either export preset, `BuildProfile`, or that plugin — the filter and the plugin must move together.** |
+| `docs/TCG_MICRO_BUILD_AUDIT.md` | Sizing and season-gating the **Icons TCG micro build**: the measured `.pck` ledger (what the 110.9 MiB standalone is actually made of, and why 92% of it is art), how big the mini-game core really is (~2.3 MiB of code + data), the missing build-time **season gate** (`BuildProfile.shipped_seasons()`, the season-blind manifest export plugins, and the nine consumer sites), the concept-art and export-template levers, and the phased plan for S25-only → S25+S26 releases. Read alongside `docs/STANDALONE_TCG_BUILD.md`, which documents the mechanism this audits |
 | `docs/CUTSCENES.md` | Shared cutscene system (2D implemented, 3D stubbed): the reusable `DialogueBox` component (`DialogueLine`, BBCode + 2D/3D portraits via `DialoguePortrait3D`), the reusable `SceneTransition` layer (none/fade/wipe/dissolve/pixelate, shader + wall-clock, pause-proof), `CutsceneDefinition`/`CutsceneBeat`, `CutscenePlayer` (background slideshow + dialogue + Next/timer advance), the `CutsceneEditor` dev tool (title-screen button) and `CutsceneLibrary` |
 
 ## Architecture — The Nesting
@@ -72,17 +73,25 @@ Season filtering happens at the READ boundary. `CardCollectionMgr` stores all ca
 
 **A layer's seasons are a ceiling, not a grant.** `StatsMgr` owns the per-profile season unlock and every season list passes through `StatsMgr.filter_unlocked_seasons()`. A new game has **S25 only**.
 
-**Season release flags.** Whether a season has an in-play unlock path at all is decided by one constant each, so a season can be authored and balance-tested inside a shipped build without being exposed to players:
+**Three axes decide whether a season is visible**, checked outermost-first inside `StatsMgr.is_season_unlocked()` — the single READ boundary every menu asks:
 
-| Season | Flag | Unlock path today |
+| Axis | Owner | Question |
 |---|---|---|
-| S25 | — | always available |
-| **S26** | `Constants.S26_RELEASED` (**currently `false`**) | While false: **no in-play path** — the `/vampirates26` cheat (or `/opensesame`) is the only way in, and clearing the S25 board to Tournament does *not* open it. Flip to `true` and the normal path returns: clear the S25 bounty board through the Tournament tier (win 25 Exotic matches), which simultaneously opens S26 cards in the shop, the S26 guild filters and the S26 bounty board. |
-| S27 | — | unreleased; `/opensesame` only |
+| **Build** | `BuildProfile.ships_season()` — `season_sXX` export feature tags | Is the content in this binary at all? |
+| **Release** | `Constants.S26_RELEASED` | Is the season finished enough to advertise? |
+| **Profile** | `StatsMgr` campaign flags | Has this save earned it? |
 
-S26 is gated off for **0.4.2-Alpha** because its card art is 22% complete (55 of 251) — unlocking it would hand the player 196 guild-coloured fallback rectangles as the reward for finishing Season 25. Flipping `S26_RELEASED` is the **only** edit required to ship the season; `StatsMgr.is_s26_campaign_unlocked()` and the campaign board's `SEASONS` table both read it.
+Because the build axis is outermost, **no cheat can open a season the binary never exported**. See `docs/STANDALONE_TCG_BUILD.md` → "Which seasons a build ships".
 
-An unreleased season is hidden **everywhere** — shop, guild filters, bounty board page, brackets, mini-game rosters. See `docs/ICONS_AND_MINIONS.md` → "Season unlocks".
+| Season | Shipped in | Unlock path today |
+|---|---|---|
+| S25 | every preset | always available |
+| **S26** | full FestQuest only (`Constants.S26_RELEASED` is **`false`**) | While false: **no in-play path** — the `/vampirates26` cheat (or `/opensesame`) is the only way in, and clearing the S25 board to Tournament does *not* open it. Flip to `true` and the normal path returns: clear the S25 bounty board through the Tournament tier (win 25 Exotic matches), which simultaneously opens S26 cards in the shop, the S26 guild filters and the S26 bounty board. |
+| S27 | **no shipping preset** — stripped from all five | Editor and `--script` tools only. Custom feature tags do not exist outside an exported build, so S27 authoring and balance-testing are unaffected. |
+
+S26 is gated off for **0.4.2-Alpha** because its card art is 22% complete (55 of 251) — unlocking it would hand the player 196 guild-coloured fallback rectangles as the reward for finishing Season 25. Flipping `S26_RELEASED` is the **only** edit required to ship the season *in the full build*; `StatsMgr.is_s26_campaign_unlocked()` and the campaign board's `SEASONS` table both read it. The Icons TCG micro build additionally needs `season_s26` on its presets, since it does not export S26 content at all.
+
+A season that is hidden — by any of the three axes — is hidden **everywhere**: shop, guild filters, bounty board page, brackets, mini-game rosters. See `docs/ICONS_AND_MINIONS.md` → "Season unlocks".
 
 ## Living Type System
 

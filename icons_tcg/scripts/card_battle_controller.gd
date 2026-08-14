@@ -510,7 +510,7 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## (0..1) fractions and re-emit so the multiplayer host controller can relay them to viewers, who
 ## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
 ## host enabled relaying.
-func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType) -> void:
+func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, attack_type: int) -> void:
 	if not emit_net_tracers or _game_board == null:
 		return
 	var rect: Rect2 = _game_board.get_global_rect()
@@ -523,6 +523,9 @@ func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int
 		"ty": (to_global.y - rect.position.y) / rect.size.y,
 		"dmg": damage,
 		"el": int(element),
+		# Damage type, so the spectator's tracer keeps the same melee-bar / dart-run / spell-wave
+		# silhouette. Older peers omit it and the viewer falls back to the classic arrow.
+		"at": attack_type,
 	})
 
 # --- Turn-clock readout (host + viewers) -------------------------------------

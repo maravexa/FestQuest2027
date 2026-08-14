@@ -1,15 +1,20 @@
 ## DeckPillarStrip — the live "deck identity" readout pinned to the bottom of the deck panel: one
 ## compact cell per balance pillar (TCGDeckMetrics.PILLARS — ATK / SHD / SPD / HP / AURA on the top
-## row, BURST / GUARD / TEMPO / SUST beneath), each showing the working deck's value and a small
-## meter scaled against the shipped Exotic cohort's ceiling for that pillar. It updates on every
-## add / remove / load / clear, so the player watches the deck's identity shift while building.
+## row, BURST / GUARD / TEMPO / SUSTAIN beneath), each showing the working deck's value and a small
+## meter scaled against the shipped Exotic cohort's ceiling for that pillar, plus an ELEM cell that
+## breaks the deck's element mix out as a stacked histogram. It updates on every add / remove /
+## load / clear, so the player watches the deck's identity shift while building.
 ##
 ## The two-row split (TCGDeckMetrics.PILLAR_ROWS) is what lets this sit inside the narrow deck
 ## column: nine cells in one row would crush every label. Row one is the raw stat pools plus AURA
-## (what the deck IS); row two is the tempo/tech pillars (how it PLAYS).
+## (what the deck IS); row two is the tempo/tech pillars (how it PLAYS) plus ELEM (what it swings
+## with) in the column that used to be an invisible padding spacer.
 ##
 ## Every cell prints its pillar label — the pillar colour is a supplementary identity mark, never
-## the only channel (the stat hues are not fully CVD-separable; see TCGDeckMetrics).
+## the only channel (the stat hues are not fully CVD-separable; see TCGDeckMetrics). The ELEMENTS
+## histogram is drawn to the same slim bar shape as a pillar meter and carries no text of its own,
+## so colour is the only mark ON the bar; the tooltip is what names every element in full, with its
+## share and body count, and it is the channel a colour-blind player reads.
 ## Hovering a cell explains the pillar and names the cohort ceiling the meter is scaled to.
 class_name DeckPillarStrip
 extends PanelContainer
@@ -19,9 +24,24 @@ extends PanelContainer
 ## meter that pins at full and stops reporting.
 const HEADROOM: float = 1.1
 
+## Layout key for the element-mix histogram. Deliberately NOT a TCGDeckMetrics pillar: it has no
+## single scalar value and no cohort ceiling, so it would break pillar_values() / reference_ceilings()
+## and every windrose spoke that indexes PILLARS. It is a layout-only key this strip understands,
+## appended to the last PILLAR_ROWS row where the padding spacer used to sit.
+const ELEMENTS_KEY: String = "elements"
+
+## The ELEMENTS histogram is the same slim band as a pillar meter — it carries no text, so it needs
+## no more height than its neighbours, and the row of bars reads as one row.
+const ELEMENT_BAR_HEIGHT: float = 5.0
+
 ## pillar key -> { value_label, meter, cell }, so an update can address cells by pillar regardless
 ## of which row they were laid out on.
 var _cells: Dictionary = {}
+
+## The ELEM cell's parts, kept separately because it carries a histogram rather than a meter.
+var _element_hist: ElementHistogram = null
+var _element_value: Label = null
+var _element_cell: Control = null
 
 func _ready() -> void:
 	var style := StyleBoxFlat.new()
@@ -45,16 +65,21 @@ func _ready() -> void:
 	# its width among the children it actually has, which would otherwise stretch the shorter row's
 	# four cells to 25% each against the top row's five at 20% — the columns would not align.
 	# Short rows are padded with invisible spacers that take a slot without drawing anything.
+	var layout: Array = _layout_rows()
 	var columns: int = 0
-	for row_keys: Array in TCGDeckMetrics.PILLAR_ROWS:
+	for row_keys: Array in layout:
 		columns = maxi(columns, row_keys.size())
 
-	for row_keys: Array in TCGDeckMetrics.PILLAR_ROWS:
+	for row_keys: Array in layout:
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 8)
 		var placed: int = 0
 		for key: String in row_keys:
+			if key == ELEMENTS_KEY:
+				row.add_child(_make_elements_cell())
+				placed += 1
+				continue
 			var pillar: Dictionary = _pillar_by_key(key)
 			if not pillar.is_empty():
 				row.add_child(_make_cell(pillar))
@@ -67,6 +92,18 @@ func _ready() -> void:
 			spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(spacer)
 		column.add_child(row)
+
+## The strip's cell grid: TCGDeckMetrics.PILLAR_ROWS with ELEMENTS_KEY appended to the last row.
+## Copied rather than mutated in place — PILLAR_ROWS is a shared const, and appending to the live
+## array would grow it again on every strip built (the deck builder builds two).
+func _layout_rows() -> Array:
+	var rows: Array = []
+	for row_keys: Array in TCGDeckMetrics.PILLAR_ROWS:
+		rows.append(row_keys.duplicate())
+	if rows.is_empty():
+		return [[ELEMENTS_KEY]]
+	(rows[rows.size() - 1] as Array).append(ELEMENTS_KEY)
+	return rows
 
 func _pillar_by_key(key: String) -> Dictionary:
 	for pillar: Dictionary in TCGDeckMetrics.PILLARS:
@@ -92,6 +129,9 @@ func _make_cell(pillar: Dictionary) -> Control:
 	name_label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Clipped for the same reason as the ELEMENTS cell's label: a long label (SUSTAIN, TEMPO) must
+	# never widen its cell past its neighbours' and break the two rows' column alignment.
+	name_label.clip_text = true
 	header.add_child(name_label)
 
 	var value_label := Label.new()
@@ -113,6 +153,64 @@ func _make_cell(pillar: Dictionary) -> Control:
 	_cells[String(pillar["key"])] = {"value_label": value_label, "meter": meter, "cell": cell}
 	return cell
 
+## The ELEMENTS cell: "ELEMENTS  n" (n = how many distinct elements the deck attacks with) over a
+## stacked histogram of those elements' shares. Built to the same header and bar shape as a pillar
+## cell so the two line up; only the bar's fill differs — segmented in the element palette rather
+## than a single pillar hue, because a share breakdown has no single value a meter could carry.
+func _make_elements_cell() -> Control:
+	var cell := VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.add_theme_constant_override("separation", 2)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var name_label := Label.new()
+	name_label.text = "ELEMENTS"
+	name_label.add_theme_font_size_override("font_size", 10)
+	name_label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# The longest label in the strip by some margin. Clipped so its text can never widen this cell
+	# past its neighbours' — the columns must stay aligned even in a narrow deck panel.
+	name_label.clip_text = true
+	header.add_child(name_label)
+
+	_element_value = Label.new()
+	_element_value.text = "0"
+	_element_value.add_theme_font_size_override("font_size", 13)
+	_element_value.add_theme_color_override("font_color", Color.WHITE)
+	_element_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_element_value)
+
+	cell.add_child(header)
+
+	_element_hist = ElementHistogram.new()
+	_element_hist.custom_minimum_size = Vector2(0, ELEMENT_BAR_HEIGHT)
+	_element_hist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_element_hist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(_element_hist)
+
+	_element_cell = cell
+	_set_element_tooltip([])
+	return cell
+
+## Writes the ELEMENTS cell's hover text: every element named in full with its share and body count.
+## The bar itself is unlabelled, so this is the only place the colours are spelled out.
+func _set_element_tooltip(mix: Array) -> void:
+	if _element_cell == null:
+		return
+	var lines: Array[String] = ["ELEMENTS",
+		"Share of the deck's creatures attacking with each element."]
+	if mix.is_empty():
+		lines.append("No creatures in the deck yet.")
+	for entry: Dictionary in mix:
+		lines.append("%s %d%%  (%d)" % [String(entry["label"]),
+			int(round(float(entry["share"]) * 100.0)), int(entry["count"])])
+	_element_cell.tooltip_text = "\n".join(lines)
+
 ## Recomputes every pillar from the working deck's (duplicate-bearing) card-id list. Cheap enough
 ## to run on every deck edit — one pass over ≤ 40 cards.
 func update_from_ids(card_ids: Array) -> void:
@@ -131,6 +229,15 @@ func update_from_ids(card_ids: Array) -> void:
 		(cell["cell"] as Control).tooltip_text = "%s — %s\n%s\nStrongest shipped Exotic deck: %s" % [
 			String(pillar["label"]), String(pillar["name"]), String(pillar["tip"]),
 			TCGDeckMetrics.format_pillar_value(pillar, cohort)]
+
+	# The element mix is a composition, not a magnitude — it is shown as shares of the deck's own
+	# creature package and so is never scaled against the Exotic cohort.
+	var mix: Array[Dictionary] = TCGDeckMetrics.element_mix(analysis)
+	if _element_hist != null:
+		_element_hist.set_segments(mix)
+	if _element_value != null:
+		_element_value.text = str(mix.size())
+	_set_element_tooltip(mix)
 
 ## A slim meter: the unfilled track is a faint step of the SAME colour as the fill, so the pillar's
 ## hue reads across the whole bar (the meter convention — never a grey track under a coloured fill).
@@ -153,3 +260,48 @@ class PillarMeter:
 		draw_rect(Rect2(Vector2.ZERO, size), track, true)
 		if _fraction > 0.0:
 			draw_rect(Rect2(0.0, 0.0, size.x * _fraction, size.y), color, true)
+
+
+## A 100%-wide stacked histogram of the deck's element mix: one segment per element, widths
+## proportional to share, painted in Constants.ELEMENT_COLORS. Drawn as a plain slim bar like
+## PillarMeter — no frame, no text — so the ELEMENTS cell sits in the row as just another bar.
+##
+## The one addition a pillar meter has no need for is a hairline separator on every internal
+## boundary, so two adjacent segments are always told apart even when neither reads against the
+## other — POISON is literally black, and SHRED sits near it.
+class ElementHistogram:
+	extends Control
+
+	const SEPARATOR_COLOR: Color = Color(1.0, 1.0, 1.0, 0.28)
+
+	## TCGDeckMetrics.element_mix() entries, already sorted widest-first.
+	var _segments: Array[Dictionary] = []
+
+	func _ready() -> void:
+		resized.connect(queue_redraw)
+
+	func set_segments(segments: Array) -> void:
+		_segments.assign(segments)
+		queue_redraw()
+
+	func _draw() -> void:
+		var full: Rect2 = Rect2(Vector2.ZERO, size)
+		if _segments.is_empty():
+			# Empty deck: an unfilled track, drawn like a pillar meter's so the row still reads as
+			# a row of bars rather than a hole.
+			draw_rect(full, Color(0.55, 0.55, 0.62, 0.18), true)
+			return
+
+		var x: float = 0.0
+		for i: int in range(_segments.size()):
+			var entry: Dictionary = _segments[i]
+			# The last segment absorbs the accumulated rounding so the bar always ends exactly at
+			# the full width — a 1px gap at the right edge would read as a missing element.
+			var end_x: float = size.x if i == _segments.size() - 1 else x + size.x * float(entry["share"])
+			var width: float = maxf(0.0, end_x - x)
+			if width <= 0.0:
+				continue
+			draw_rect(Rect2(x, 0.0, width, size.y), entry["color"] as Color, true)
+			if i > 0:
+				draw_line(Vector2(x, 0.0), Vector2(x, size.y), SEPARATOR_COLOR, 1.0)
+			x = end_x

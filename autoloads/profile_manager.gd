@@ -21,6 +21,9 @@ extends Node
 
 signal profile_created(username: String)
 signal profile_deleted
+## Emitted when the picture ITSELF changes, and also whenever its framing does (see
+## set_picture_focus_override): every listener re-resolves the same source-plus-focus pair either
+## way, so one signal covers both and no consumer can repaint for a new picture but miss a re-crop.
 signal profile_picture_changed(card_id: StringName)
 signal banner_changed(banner_id: StringName)
 ## Emitted once per banner the moment it newly satisfies its unlock condition (see
@@ -75,6 +78,22 @@ const STARTER_DOUBLOONS: int = 0
 
 var _username: String = ""
 var _profile_picture: StringName = &""
+
+## The player's own crop framing for their CURRENT profile picture, or null to use the picture's
+## standard framing (a card's authored `art_focus`; the centred identity crop for an achievement
+## photo). Set from the Profile → Picture sub-tab's zoom/focal controls.
+##
+## Scoped to the active picture rather than kept per picture id: this is "how my profile picture is
+## framed", one image's worth of state, so it lives in the marker as one small object and is cleared
+## whenever a different picture is chosen (that image has its own standard framing to start from).
+var _picture_focus_override: ArtFocus = null
+
+## Framing edits arrive continuously — a dragged zoom slider or focal point fires per mouse-move —
+## so the marker write is coalesced onto a short timer instead of hitting the disk each frame. Any
+## other setter's immediate _save_active() absorbs a pending write, and _exit_tree flushes one that
+## is still outstanding, so the debounce can only ever delay a write, never drop it.
+const MARKER_SAVE_DEBOUNCE: float = 0.5
+var _marker_save_queued: bool = false
 ## The selected profile banner id (one of BANNERS' ids). Defaults to the always-unlocked bronze
 ## "common" banner so a fresh profile already wears one.
 var _banner: StringName = DEFAULT_BANNER
@@ -153,13 +172,70 @@ func get_picture_source_texture(pic_id: StringName) -> Texture2D:
 		return _sibling("AchievementMgr").get_icon_texture(achievement_id)
 	return get_node("/root/CardDatabase").get_card_texture(pic_id)
 
-## The authored square-crop framing for a profile-picture id: a card's art_focus, or null for an
-## achievement photo (already a square, so the centered identity crop shows the whole image).
+## Async counterpart of get_picture_source_texture, for UI that opens onto a picture it has not
+## shown before. A card's art routes through CardDatabase's threaded loader (and shares its cache);
+## an achievement photo is small and resolves inline, so `apply` runs immediately for those.
+## `apply` receives the Texture2D or null, exactly like the sync getter's return.
+func get_picture_source_texture_async(pic_id: StringName, apply: Callable) -> void:
+	if pic_id == &"":
+		apply.call(null)
+		return
+	if is_achievement_picture(pic_id):
+		apply.call(get_picture_source_texture(pic_id))
+		return
+	get_node("/root/CardDatabase").get_card_texture_async(pic_id, apply)
+
+## The square-crop framing a profile-picture id renders with: the player's own override when they
+## have re-framed the picture they are currently wearing, otherwise its standard framing. This is
+## the single read point for every consumer that paints the avatar (the ProfileBar, the match
+## identity squares, the Empire Icon HUD), so a re-crop follows the picture everywhere it appears.
 func get_picture_focus(pic_id: StringName) -> ArtFocus:
+	if _picture_focus_override != null and pic_id == _profile_picture:
+		return _picture_focus_override
+	return get_standard_picture_focus(pic_id)
+
+## The picture's framing as AUTHORED, ignoring any player override: a card's art_focus, or null for
+## an achievement photo (already a square, so the centered identity crop shows the whole image).
+## The framing controls seed from this and reset back to it.
+func get_standard_picture_focus(pic_id: StringName) -> ArtFocus:
 	if pic_id == &"" or is_achievement_picture(pic_id):
 		return null
 	var card: CardDefinition = get_node("/root/CardDatabase").get_card(pic_id)
 	return card.art_focus if card != null else null
+
+## True when the player has re-framed their current profile picture (so the UI can offer a Reset
+## and show that the standard framing is not what is on screen).
+func has_picture_focus_override() -> bool:
+	return _picture_focus_override != null
+
+## Re-frames the current profile picture with the player's own focal point + zoom. A framing equal
+## to the picture's standard one clears the override instead of storing a redundant copy, so Reset
+## and "dragged it back to where it started" leave the same state behind.
+##
+## Persists on a debounce (see MARKER_SAVE_DEBOUNCE) because this is called continuously while a
+## control is dragged; the picture-changed signal fires immediately so the preview and the top bar
+## track the drag live.
+func set_picture_focus_override(focus: ArtFocus) -> void:
+	if not has_profile() or _profile_picture == &"":
+		return
+	var standard: ArtFocus = get_standard_picture_focus(_profile_picture)
+	if focus == null or _framing_matches(focus, standard):
+		_picture_focus_override = null
+	else:
+		_picture_focus_override = ArtFocus.copy_of(focus)
+	_queue_marker_save()
+	profile_picture_changed.emit(_profile_picture)
+
+## Drops the player's re-framing, restoring the picture's standard crop.
+func clear_picture_focus_override() -> void:
+	set_picture_focus_override(null)
+
+## True when two framings crop identically. A null stands for the identity crop on both sides, so
+## an achievement photo (no standard framing) compares against centred-and-unzoomed.
+func _framing_matches(a: ArtFocus, b: ArtFocus) -> bool:
+	if a == null or b == null:
+		return ArtFocus.is_identity(a) and ArtFocus.is_identity(b)
+	return a.focal_point == b.focal_point and is_equal_approx(a.zoom, b.zoom)
 
 ## The selected profile banner id (one of BANNERS' ids).
 func get_banner() -> StringName:
@@ -338,6 +414,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	if _username == "":
 		_username = "Player"
 	_profile_picture = &""
+	_picture_focus_override = null
 	_banner = DEFAULT_BANNER
 	_announced_banners.clear()
 	_banner_announce_seeded = false
@@ -391,6 +468,7 @@ func delete_active_profile() -> void:
 	_remove_dir_recursive(get_profile_dir())
 	_username = ""
 	_profile_picture = &""
+	_picture_focus_override = null
 	_banner = DEFAULT_BANNER
 	_announced_banners.clear()
 	_banner_announce_seeded = false
@@ -434,10 +512,15 @@ func reload_all_profile_data() -> bool:
 	return true
 
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
+##
+## Any framing the player applied is dropped: the override belongs to the image it was drawn on, and
+## a focal point that centred one card's face lands somewhere arbitrary on the next one. The new
+## picture starts from its own standard framing, which is what the controls seed from.
 func set_profile_picture(card_id: StringName) -> void:
 	if not has_profile():
 		return
 	_profile_picture = card_id
+	_picture_focus_override = null
 	_save_active()
 	profile_picture_changed.emit(card_id)
 
@@ -522,6 +605,7 @@ func _load_active() -> void:
 			DebugLog.persist("[PERSIST-DIAG] ProfileMgr._load_active — STALE-MARKER GUARD FIRED: clearing username (profile_dir reported missing)")
 			_username = ""
 			_profile_picture = &""
+			_picture_focus_override = null
 			_banner = DEFAULT_BANNER
 			_forced_banners.clear()
 			_board_primary_color = DEFAULT_BOARD_PRIMARY
@@ -529,6 +613,8 @@ func _load_active() -> void:
 			_use_custom_board_colors = false
 
 func _save_active() -> void:
+	# Any debounced write is satisfied by this one — it serialises the same marker.
+	_marker_save_queued = false
 	var file: FileAccess = FileAccess.open(ACTIVE_FILE, FileAccess.WRITE)
 	if file == null:
 		DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — open(WRITE) returned null open_error=%d" % FileAccess.get_open_error())
@@ -541,6 +627,24 @@ func _save_active() -> void:
 	# [PERSIST-DIAG] Confirm the marker that gates next launch was persisted.
 	DebugLog.persist("[PERSIST-DIAG] ProfileMgr._save_active — wrote '%s' username='%s' file_exists=%s" % [ProjectSettings.globalize_path(ACTIVE_FILE), _username, str(FileAccess.file_exists(ACTIVE_FILE))])
 
+## Schedules a marker write a moment from now, coalescing the burst a dragged framing control emits
+## into one. Re-entrant by design: while a write is already pending this is a no-op, so a drag of any
+## length costs exactly one save.
+func _queue_marker_save() -> void:
+	if _marker_save_queued:
+		return
+	_marker_save_queued = true
+	get_tree().create_timer(MARKER_SAVE_DEBOUNCE).timeout.connect(_flush_marker_save)
+
+func _flush_marker_save() -> void:
+	if _marker_save_queued:
+		_save_active()
+
+## Flushes a pending framing write on the way out, so a tweak made in the last half-second before
+## quitting still lands.
+func _exit_tree() -> void:
+	_flush_marker_save()
+
 # ---------------------------------------------------------------------------
 # Marker fields (the per-profile cosmetics stored in the shared _active.json)
 # ---------------------------------------------------------------------------
@@ -550,7 +654,7 @@ func _save_active() -> void:
 ## export (these fields live outside the profile DIRECTORY, so a directory-only copy would lose the
 ## picture, banner and board colours), and adopt_restored_profile on the way back in.
 func get_marker_snapshot() -> Dictionary:
-	return {
+	var snapshot: Dictionary = {
 		"picture": str(_profile_picture),
 		"banner": str(_banner),
 		"forced_banners": _forced_banners.keys(),
@@ -558,6 +662,15 @@ func get_marker_snapshot() -> Dictionary:
 		"board_alt": _board_alt_color.to_html(false),
 		"use_custom_board_colors": _use_custom_board_colors,
 	}
+	# Written only when the player has actually re-framed their picture, so a marker from a profile
+	# that never touched the framing controls is byte-identical to a pre-feature one.
+	if _picture_focus_override != null:
+		snapshot["picture_focus"] = {
+			"x": _picture_focus_override.focal_point.x,
+			"y": _picture_focus_override.focal_point.y,
+			"zoom": _picture_focus_override.zoom,
+		}
+	return snapshot
 
 
 ## Applies a marker dictionary (get_marker_snapshot's shape) onto the live fields. Every key is
@@ -573,6 +686,20 @@ func _apply_marker_fields(data: Dictionary) -> void:
 	_board_primary_color = _parse_color(str(data.get("board_primary", DEFAULT_BOARD_PRIMARY.to_html(false))), DEFAULT_BOARD_PRIMARY)
 	_board_alt_color = _parse_color(str(data.get("board_alt", DEFAULT_BOARD_ALT.to_html(false))), DEFAULT_BOARD_ALT)
 	_use_custom_board_colors = bool(data.get("use_custom_board_colors", false))
+	_picture_focus_override = _parse_picture_focus(data.get("picture_focus", null))
+
+## Reads the marker's optional picture framing back into an ArtFocus. Anything missing or
+## malformed degrades to "no override" (the picture's standard crop) rather than to a broken frame.
+func _parse_picture_focus(raw: Variant) -> ArtFocus:
+	if typeof(raw) != TYPE_DICTIONARY:
+		return null
+	var data: Dictionary = raw
+	var focus: ArtFocus = ArtFocus.new()
+	focus.focal_point = Vector2(
+		clampf(float(data.get("x", 0.5)), 0.0, 1.0),
+		clampf(float(data.get("y", 0.5)), 0.0, 1.0))
+	focus.zoom = maxf(float(data.get("zoom", 1.0)), 0.01)
+	return focus
 
 # ---------------------------------------------------------------------------
 # Restore (Settings -> Import Profile; see shared/util/profile_archive.gd)

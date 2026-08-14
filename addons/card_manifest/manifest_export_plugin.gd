@@ -16,14 +16,41 @@ const MANIFEST_PATH := "res://shared/data/cards/card_manifest.json"
 const CONCEPT_ART_DIR := "res://assets/concept_art/"
 const CONCEPT_MANIFEST_PATH := "res://assets/concept_art/concept_art_manifest.json"
 
+# The season folder slugs this export ships, resolved from its custom feature tags in
+# _export_begin. Both scans skip any season folder absent from this list.
+var _seasons := PackedStringArray()
+
 func _get_name() -> String:
 	return "CardManifestExporter"
+
+# The seasons a set of export features declares, mirroring BuildProfile.shipped_seasons() — INCLUDING
+# its "no season tag at all means every season" default, which is what keeps the full FestQuest
+# presets shipping the whole catalogue without declaring anything.
+#
+# The rule is re-derived from `features` rather than read from BuildProfile because an export plugin
+# runs inside the EDITOR: BuildProfile's own predicates would answer for the editor process, not for
+# the preset being exported. The constants are still shared, so the slugs and the tag spelling cannot
+# drift between the two.
+func _shipped_seasons(features: PackedStringArray) -> PackedStringArray:
+	var out := PackedStringArray()
+	for slug: String in BuildProfile.SEASON_SLUGS:
+		if features.has(BuildProfile.SEASON_FEATURE_PREFIX + slug):
+			out.append(slug)
+	return out if not out.is_empty() else BuildProfile.SEASON_SLUGS.duplicate()
+
+# True when `dir_name`, sitting directly under a season-partitioned root, is a season this export
+# does not ship. Folders that are not season slugs at all (a guild folder, a theme folder) always
+# pass — only the season level is filtered.
+func _is_excluded_season(dir_name: String) -> bool:
+	return BuildProfile.SEASON_SLUGS.has(dir_name) and not _seasons.has(dir_name)
 
 func _export_begin(features: PackedStringArray, is_debug: bool, path: String, flags: int) -> void:
 	# Fire heartbeat: printed BEFORE add_file() so we can tell "_export_begin ran"
 	# apart from "add_file landed". Absence here (with the load heartbeat present)
 	# means the export virtual itself isn't being called.
 	print("[CardManifest] _export_begin fired — features=%s debug=%s" % [str(features), is_debug])
+	_seasons = _shipped_seasons(features)
+	print("[CardManifest] Shipping seasons: %s" % ", ".join(_seasons))
 	var paths := PackedStringArray()
 	_scan_card_paths(CARD_DIR, paths)
 	paths.sort()  # deterministic order → stable, greppable manifest
@@ -69,6 +96,10 @@ func _scan_concept_art_paths(dir_path: String, out: PackedStringArray) -> void:
 			continue
 		var full_path := dir_path.path_join(entry)
 		if dir.current_is_dir():
+			# assets/concept_art/<season>/… — skip a season this export does not ship.
+			if dir_path == CONCEPT_ART_DIR and _is_excluded_season(entry):
+				entry = dir.get_next()
+				continue
 			_scan_concept_art_paths(full_path, out)
 		elif entry.get_extension().to_lower() == "png":
 			out.append(full_path)
@@ -91,6 +122,12 @@ func _scan_card_paths(dir_path: String, out: PackedStringArray) -> void:
 			continue
 		var full_path := dir_path.path_join(name)
 		if dir.current_is_dir():
+			# shared/data/cards/<season>/<guild>/ — skip a season this export does not ship. Without
+			# this the manifest would name cards the exclude_filter had already dropped, and
+			# CardDatabase would emit one "manifest path failed to load" warning per missing card.
+			if dir_path == CARD_DIR and _is_excluded_season(name):
+				name = dir.get_next()
+				continue
 			_scan_card_paths(full_path, out)
 		elif name.ends_with(".tres"):
 			out.append(full_path)

@@ -34,6 +34,7 @@ that is what keeps the whole product split greppable from one file.
 | Predicate | Used by |
 |---|---|
 | `is_tcg_only()` / `is_full_build()` | the general question |
+| `has_3d()` | is Node3D in this binary at all — see "The custom engine template" |
 | `has_layer_stack()` | is there a CyberGIRL / overworld above this screen |
 | `allow_save_to_core()` | the dev-tool editors' commit-to-`res://` button |
 | `allow_builtin_modpacks()` | whether `res://mods/` loads |
@@ -42,7 +43,13 @@ that is what keeps the whole product split greppable from one file.
 ### Testing the standalone without exporting
 
 Run with `--tcg-only` (`godot --tcg-only`, or Project Settings → Run). That flips every predicate.
-The boot-scene override still needs a real export, since it is keyed on the feature tag itself.
+
+The *setting* override is still export-only — an editor run has no `tcg_only` feature tag, so
+`run/main_scene` stays the FestQuest title screen. `MainMenu._ready()` closes that gap: when
+`BuildProfile.is_tcg_only()` it immediately hands off to `tcg_main.tscn` instead of building its UI,
+so a `--tcg-only` run lands on the same Icons & Minions menu the exported build boots into. That
+redirect is a **development affordance only** — an exported standalone never reaches `MainMenu`,
+because the feature-tag override has already made `tcg_main.tscn` the boot scene.
 
 ## What the standalone drops, and where
 
@@ -70,6 +77,157 @@ instantiate with "can't load from path". Verified against 4.7.1.
 So the standalone keeps the full autoload list. This is fine: they are a few hundred KB of scripts
 that idle at zero cost when their layer never loads, and none of them `preload()` a heavy resource.
 Weight is shed through the export presets' `exclude_filter` instead.
+
+## Which seasons a build ships
+
+`tcg_only` decides which *layers* are in the product. A second, independent axis decides which
+*seasons* are: `season_s25`, `season_s26`, `season_s27` custom feature tags, additive, one per
+season the preset carries.
+
+```ini
+custom_features="tcg_only,season_s25"             # Icons TCG micro build — S25 only
+custom_features="tcg_only,season_s25,season_s26"  # its next release
+custom_features="season_s25,season_s26"           # full FestQuest — S25 + S26, S27 stripped
+```
+
+**No season tag at all means every season.** Nothing declares that today — all five presets name
+their seasons — but it is what keeps editor runs, `--script` tools and an untagged `--export-pack`
+behaving as if the gate did not exist.
+
+That default is also why **S27 is still fully available in the editor**. Custom features exist only
+in an exported binary, so authoring and balance-testing Season 27 is unaffected by it being stripped
+from every shipping preset; `--seasons=s25,s26` is how you simulate a shipping build when you want
+to. Re-adding S27 later is one tag plus one shorter `exclude_filter` per preset.
+
+`BuildProfile.shipped_seasons()` / `ships_season(season)` is the runtime side; it resolves once per
+process. Test a narrower set from the editor with **`--seasons=s25`** (or `--seasons=s25,s26`) — the
+season equivalent of `--tcg-only`, and the only way to check the gate without a real export, since
+the feature tags themselves only exist in an exported binary.
+
+### Three axes, and the order they apply in
+
+A season is visible only when all three agree, outermost first:
+
+| Axis | Owner | Question |
+|---|---|---|
+| **Build** | `BuildProfile.ships_season` | Are the cards, art and decks in this binary at all? |
+| **Release** | `Constants.S26_RELEASED` | Is the season finished enough to advertise? |
+| **Profile** | `StatsMgr` campaign flags | Has this save earned it? |
+
+They are deliberately separate. The build axis is packaging, the release flag is content-readiness,
+the profile is progress — and because the build axis is checked first inside
+`StatsMgr.is_season_unlocked()`, **no cheat can open a season whose content was never exported**.
+`/vampirates26` says so explicitly rather than setting a flag that does nothing.
+
+`is_season_unlocked()` remains THE read boundary, so gating it there is what makes the guild rows,
+the card browser's per-season filter sections, quickplay and the shop all correct for free. Only the
+places that bypass it with hardcoded paths needed their own filter:
+
+| Site | What it gates |
+|---|---|
+| `addons/card_manifest` | which season folders enter the card / concept-art manifests |
+| `CardDatabase._scan_directory` | the editor's live card scan (so `--seasons=` matches an export) |
+| `CardDatabase._default_texture_path` / `_theme_texture_path` | which season art folders are probed |
+| `ConceptArtLibrary.shipped_season_folders()` | which gallery tabs exist |
+| `DeckBuilderController.shipped_deck_dirs()` | which deck groups the Deck Editor lists |
+| `CampaignMainController._compute_visible_seasons` | which bounty-board pages exist |
+
+**The feature tag and the `exclude_filter` must move together**, the same way the strip plugin and
+its filter do. The tag alone leaves the content in the pack and merely hides it; the filter alone
+strips the files while the manifest still names them, and `CardDatabase` logs one failed load per
+missing card. Adding a season to a build means editing both lines of the preset.
+
+### Verifying a season gate
+
+`godot --headless --script tools/season_probe.gd --seasons=s25` prints what `BuildProfile`,
+`CardDatabase`, `StatsMgr`, `ConceptArtLibrary` and the deck-dir table each resolved to. Expected
+for S25-only: 196 cards (+3 mod cards in a dev tree), `get_unlocked_seasons` = `[0]`, one gallery
+folder, 6 of 12 deck dirs. The export log is the other half — watch for:
+
+```
+[CardManifest] Shipping seasons: s25
+[CardManifest] Injected 196 card paths into res://shared/data/cards/card_manifest.json
+```
+
+Expected counts by preset: **196** for the S25 micro build, **447** for full FestQuest (S25+S26),
+489 only for an untagged export. A count of 489 on a tagged preset means the tag did not reach the
+plugin.
+
+> **A cold export cache prints parse errors that are not real.** Changing `custom_features` changes
+> the export configuration hash, so Godot regenerates `.godot/exported/<hash>/` from scratch and can
+> log `Failed to load script … "Parse error"` for a handful of scripts while it does. Re-export
+> without changing anything: on the warm cache the count is zero and the pack from the first run was
+> already correct. Verify by content, not by that log line — check the manifest count and, if in
+> doubt, that the scripts are present in the pack.
+
+## The custom engine template
+
+The standalone does **not** ship on a stock Godot template. It ships on one compiled with
+`disable_3d=yes`, because the engine, not the content, was the biggest thing in the box:
+
+| | Stock | `disable_3d` | Saved |
+|---|---:|---:|---:|
+| `linux_release.x86_64` | 70.1 MiB | **41.1 MiB** | 29.0 MiB |
+| `windows_release_x86_64.exe` | 104.2 MiB | **43.9 MiB** | 60.3 MiB |
+
+Measured end to end, the shipped Linux binary went **110.9 MiB → 82.0 MiB** with no change to the
+pack. The Windows one lands at 84.7 MiB.
+
+Build them with `tools/build_no3d_templates.sh` (~10 minutes on 12 cores). Output goes to
+`build/templates/`, which is git-ignored and is exactly where both standalone presets'
+`custom_template/release` points — relative to the project, so the path is machine-independent.
+**The templates are a build prerequisite, like the strip plugin: without them the standalone
+presets fail to export.** The full FestQuest presets are untouched and keep using stock templates,
+which they must — that build is a 3D game.
+
+### The rule this imposes on the code
+
+In a `disable_3d` binary the class `Node3D` and everything under it does not exist, and **GDScript
+resolves class names at PARSE time**. One `var x: CharacterBody3D` inside an autoload therefore
+takes the whole boot down — not the feature, the boot.
+
+So any script an autoload or the Icons TCG boot path can reach must not *name* a 3D class. Where
+such a seam is genuinely needed, it goes through a run-time `load()` of a path string, guarded by
+`BuildProfile.has_3d()` where the call is optional:
+
+```gdscript
+const MAP_CONTEXT_PATH: String = "res://ff27/scripts/map_context.gd"
+static var _map_context_script: GDScript = null
+
+static func _map_context() -> Object:
+    if _map_context_script == null:
+        _map_context_script = load(MAP_CONTEXT_PATH) as GDScript
+    return _map_context_script.instance if _map_context_script else null
+```
+
+`preload()` is **not** a substitute — it is resolved at parse time too. Neither is a bare type
+annotation: `var v: ModelTurntableViewer` is as fatal as instantiating one. Loosening the
+annotation to `Node`/`Object` is the other half of the pattern, and is what most of the fixes are.
+
+The seams that exist today (each documented at its call site):
+
+| Seam | Reached from |
+|---|---|
+| `VideoSettings` → `ShadowCasterApplier` | autoload; the `GeometryInstance3D` shadow walk |
+| `OceanState` → `MapContext` | autoload |
+| `FF27SaveManager` → `MapContext` / `WorldBuilder` / `WorldDroppedItem` | autoload |
+| `ZoneData` → `MapContext` | autoload, via `FF27SaveManager` |
+| `SkillTreeLibrary` → `MapContext` / `ProceduralMapRegistry` | autoload, via `SkillEffects` |
+| `PlayerCharacter` → `UnitModelFactory` / `PlayerAvatar` | autoload |
+| `AssetCatalog` → `GlbLibrary` | autoload, via `ModLoader` |
+| `EILibrary` → `EIMapType` (extracted enum) | autoload, via `ModLoader` |
+| `PauseOverlay` → `ObjectEditor` | TCG boot path |
+| `DevCheats` → `HumanoidBodyShape` | TCG boot path |
+| `AssetPickerGrid` → `ModelThumbnailer` / `UnitModelFactory` | TCG boot path, via the Card Editor |
+| `CardEditorController` → `ModelTurntableViewer` / `UnitModelFactory` | TCG boot path |
+
+**`python3 tools/reach3d.py .` is the cheap way to check a change before paying for an export.** It
+walks the same graph GDScript resolves at parse time — roots are the `[autoload]` list plus
+`tcg_main_controller.gd` plus the plugin entry, edges are `preload()` and any `class_name`
+reference with comments and string literals stripped — and prints every reachable script that names
+a 3D class, with the chain that pulled it in. It exits non-zero when anything is tainted, so it
+drops straight into a pre-commit hook or CI. It reported **0 tainted of 263 reachable** when this
+landed; a new seam will show up there long before it shows up as a black screen.
 
 ## Size: 1.1 GB → 108 MB
 
@@ -114,12 +272,17 @@ it, so a stale filename is the failure mode to watch for.
 ## Building
 
 ```bash
+tools/build_no3d_templates.sh   # once per engine version — see "The custom engine template"
 mkdir -p build/iconstcg   # Godot fails with "The given export path doesn't exist" otherwise
 godot --headless --export-release "Icons TCG — Linux"    # → build/iconstcg/IconsTCG_<version>.x86_64
 godot --headless --export-release "Icons TCG — Windows"  # → build/iconstcg/IconsTCG_<version>.exe
 ```
 
 Godot does **not** create the export directory for you; it errors out instead.
+
+The custom templates in `build/templates/` are a prerequisite — `build/` is git-ignored, so a fresh
+clone has to build them before its first standalone export. Stock Godot templates for the matching
+engine version must also be installed, because the **full** FestQuest presets use them.
 
 `build/` is git-ignored. The `Icons TCG Standalone Strip` plugin must be enabled (it is, in
 `project.godot`'s `[editor_plugins]`). The line to watch for in the export log is:

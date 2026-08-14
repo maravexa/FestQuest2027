@@ -11,7 +11,7 @@ focal_point = Vector2(0.66245633, 0.46707517)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "1 poison damage to all enemies and applies 3 poison stacks per target."
-attack_type = 1
+attack_type = 2
 element = 3
 elemental_chance = 100
 stack_count = 3

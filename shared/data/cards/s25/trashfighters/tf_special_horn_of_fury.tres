@@ -12,6 +12,7 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "All friendly creatures gain +1 SPD for 1 turn"
+attack_type = 2
 
 [resource]
 script = ExtResource("1_carddef")

@@ -11,7 +11,10 @@
 class_name EITerrain
 extends RefCounted
 
-enum MapType { ISLAND, MEADOWS, ARCHIPELAGO, HIGHLANDS, FASTEST8 }
+## The battlefield shapes. Defined in ei_map_type.gd so data-side code (EILibrary, and through it
+## ModLoader) can name a map type without pulling this 3D mesh builder in at parse time —
+## see EIMapType's docs and BuildProfile.has_3d.
+const MapType = EIMapType.MapType
 
 ## FASTEST8 (the "Fastest Map 8" hub-and-spoke arena) geometry, as fractions of half_size so the
 ## shape scales with the map. Eight spokes (4 cardinal + 4 diagonal) radiate from a central hub,

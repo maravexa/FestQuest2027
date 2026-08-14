@@ -270,6 +270,9 @@ func refresh_visibility() -> void:
 	_refresh_card_grid()
 
 func _on_mods_reloaded() -> void:
+	# The Source row is derived from the mod set, so it has to be rebuilt alongside the catalogue —
+	# otherwise a pack toggled off leaves its button behind, filtering to an empty grid.
+	_rebuild_source_buttons()
 	rebuild_pool()
 
 ## Public: re-read the card list from the current catalogue. Callers that mutate CardDatabase outside
@@ -695,19 +698,7 @@ func _setup_filter_bar() -> void:
 	var source_section: Array = _add_filter_grid_section(left_col, "Source", func(): _set_source_filter("all"))
 	_source_title = source_section[0]
 	_source_row = source_section[1]
-	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
-	_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded"))
-	# One button per loaded content pack, so cards can be browsed grouped under their mod pack
-	# (e.g. the bundled "Example Pack"). Mirrors the source filter into a per-pack drill-down.
-	_source_options = ["core", "modded"]
-	for mod: Dictionary in ModLoader.get_loaded_mods():
-		var mid: String = str(mod.get("mod_id", ""))
-		if mid == "" or mid == ModLoader.CUSTOM_MOD_ID:
-			continue
-		var pack_name: String = str(mod.get("name", mid))
-		var value: String = "mod:" + mid
-		_add_filter_button(_source_row, pack_name, func(): _set_source_filter(value))
-		_source_options.append(value)
+	_rebuild_source_buttons()
 
 	# TYPE — the "Type" title doubles as the "All" toggle; its four buttons fill one grid line.
 	var type_section: Array = _add_filter_grid_section(left_col, "Type", func(): _set_type_filter(-1))
@@ -806,6 +797,46 @@ func _setup_filter_bar() -> void:
 # ---------------------------------------------------------------------------
 # Filter button helpers
 # ---------------------------------------------------------------------------
+
+## (Re)builds the Source group's buttons: Core / Mods, then one button per content pack that is
+## both ENABLED and actually contributing cards to the catalogue.
+##
+## Both of those tests matter. A pack toggled off on the Mods screen keeps its `_loaded_mods` entry
+## (so the Mods screen can re-enable it) but has all of its content unregistered, so a button built
+## from the raw list would filter the grid down to nothing with no way to tell why. The card_count
+## test drops the packs that ship content for OTHER layers only — an Empire Icon or IconsTD pack has
+## no business advertising itself in the Icons TCG card picker.
+##
+## Rebuilt rather than built-once because the mod set changes live: the browser re-reads its
+## catalogue on `mod_enabled_changed`, and this row has to follow it or it goes stale.
+func _rebuild_source_buttons() -> void:
+	if _source_row == null:
+		return
+	for child: Node in _source_row.get_children():
+		_source_row.remove_child(child)
+		child.queue_free()
+	_source_options = ["core", "modded"]
+	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
+	_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded"))
+	for mod: Dictionary in ModLoader.get_loaded_mods():
+		var mid: String = str(mod.get("mod_id", ""))
+		if mid == "" or mid == ModLoader.CUSTOM_MOD_ID:
+			continue
+		if not bool(mod.get("enabled", true)) or int(mod.get("card_count", 0)) <= 0:
+			continue
+		var pack_name: String = str(mod.get("name", mid))
+		var value: String = "mod:" + mid
+		_add_filter_button(_source_row, pack_name, func(): _set_source_filter(value))
+		_source_options.append(value)
+
+	# A filter still pointing at a pack that just went away would empty the grid with no lit button
+	# to explain it — fall back to "all". Otherwise re-light the current selection, since the buttons
+	# the highlight indexes were just replaced.
+	if _filter_source.begins_with("mod:") and not _source_options.has(_filter_source):
+		_set_source_filter("all")
+	else:
+		_highlight_active_filter(_source_row, _source_options.find(_filter_source))
+		_set_filter_title_active(_source_title, _filter_source == "all")
 
 ## Builds one filter group into `parent`, mirroring the guild sections: a title (which doubles
 ## as the group's "All"/reset toggle) on its own line, then a GridContainer of equal-width filter

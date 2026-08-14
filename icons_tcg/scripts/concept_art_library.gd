@@ -39,6 +39,21 @@ const SEASON_DISPLAY_NAMES: Dictionary = {
 const NON_PNG_IMAGE_EXTENSIONS: PackedStringArray = ["jpg", "jpeg", "webp", "bmp", "tga", "svg"]
 
 
+## SEASON_FOLDERS narrowed to the seasons this BINARY ships (BuildProfile.shipped_seasons).
+##
+## SEASON_FOLDERS is the registry — every season that has a gallery tab in principle. This is the
+## list to actually iterate: the Icons TCG micro build exports Season 25 alone, so its
+## assets/concept_art/s26/ is not in the pack and its tab would be permanently empty. Unlike the
+## card seasons this is purely cosmetic — concept art has no CardDefinition and no unlock — so the
+## filter is the build axis only, with no profile or release-flag component.
+static func shipped_season_folders() -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	for folder: String in SEASON_FOLDERS:
+		if BuildProfile.ships_season_slug(folder):
+			out.append(folder)
+	return out
+
+
 ## Every concept-art image grouped by season folder:
 ##   { "s25": [ {path, title, group}, … ], "s26": [ … ] }
 ## Every registered season gets a key, empty array included — the gallery shows a season's tab
@@ -47,7 +62,7 @@ const NON_PNG_IMAGE_EXTENSIONS: PackedStringArray = ["jpg", "jpeg", "webp", "bmp
 static func list_entries_by_season() -> Dictionary:
 	var by_season: Dictionary = {}
 	var editor: bool = OS.has_feature("editor")
-	for folder: String in SEASON_FOLDERS:
+	for folder: String in shipped_season_folders():
 		var paths: PackedStringArray = _scan_season(folder) if editor else _manifest_paths_for(folder)
 		var entries: Array[Dictionary] = []
 		for path: String in paths:

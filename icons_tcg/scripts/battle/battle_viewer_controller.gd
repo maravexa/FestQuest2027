@@ -38,7 +38,11 @@ func replay_tracers(events: Array) -> void:
 			rect.position.y + float(ev.get("ty", 0.0)) * rect.size.y
 		)
 		var element: Constants.ElementType = int(ev.get("el", 0)) as Constants.ElementType
-		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, int(ev.get("dmg", 0)), element)
+		# "at" is the damage type driving the tracer silhouette; a peer that doesn't send it (older
+		# build) falls back to -1 = the classic arrow.
+		var attack_type: int = int(ev.get("at", -1))
+		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, int(ev.get("dmg", 0)), element,
+			Vector2.ZERO, 1.0, ProjectileShape.Kind.BOLT, 1.0, attack_type)
 
 ## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
 func rebuild_hand(hand_views: Array, spawn_points: int) -> void:

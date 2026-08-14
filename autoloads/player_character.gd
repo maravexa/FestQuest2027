@@ -41,6 +41,11 @@ signal cosmetics_changed(id: StringName)
 const SETTINGS_DIR: String = "user://settings/"
 const SETTINGS_FILE: String = "user://settings/character.json"
 
+## The two halves of the card→avatar model bridge, referenced by path rather than by class name.
+## See _register_avatar_model_builder() for why.
+const UNIT_MODEL_FACTORY_PATH: String = "res://shared/util/unit_model_factory.gd"
+const PLAYER_AVATAR_PATH: String = "res://ff27/scripts/player_avatar.gd"
+
 ## The current selection. Seeded to the roster default in _ready, then overlaid from disk.
 var _selected_id: StringName = &""
 
@@ -54,11 +59,28 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_selected_id = CharacterRoster.default_playable_id()
 	_load()
-	# Wire the ff27 avatar pipeline into the shared model factory so a card can map its 3D object to a
-	# saved character (base rig + cosmetics + loadout). UnitModelFactory stays ff27-free — it only holds
-	# the Callable; PlayerAvatar (ff27) supplies the build. Done here because this autoload already owns
-	# the character system and loads before any layer that renders cards as world objects.
-	UnitModelFactory.register_character_builder(PlayerAvatar.build_card_model)
+	_register_avatar_model_builder()
+
+
+## Wires the ff27 avatar pipeline into the shared model factory so a card can map its 3D object to a
+## saved character (base rig + cosmetics + loadout). UnitModelFactory stays ff27-free — it only holds
+## the Callable; PlayerAvatar (ff27) supplies the build. Done from _ready because this autoload
+## already owns the character system and loads before any layer that renders cards as world objects.
+##
+## Both scripts are loaded by PATH rather than named, and only in a build that has 3D at all. They
+## name Node3D, and this autoload is parsed at boot in every build — including the Icons TCG
+## standalone, whose engine template is compiled with disable_3d=yes (see BuildProfile.has_3d).
+## Nothing is lost there: the standalone renders no card as a world object, and the export strips
+## CardDefinition.model_scene outright (see addons/tcg_only_strip).
+func _register_avatar_model_builder() -> void:
+	if not BuildProfile.has_3d():
+		return
+	var factory: GDScript = load(UNIT_MODEL_FACTORY_PATH) as GDScript
+	var avatar: GDScript = load(PLAYER_AVATAR_PATH) as GDScript
+	if factory == null or avatar == null:
+		push_warning("PlayerCharacter: avatar model builder unavailable; cards will render as primitives.")
+		return
+	factory.register_character_builder(Callable(avatar, "build_card_model"))
 
 
 ## The selected character's id. Always coerced to a PLAYABLE roster id — the Character Creator only

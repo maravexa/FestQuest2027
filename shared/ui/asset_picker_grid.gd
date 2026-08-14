@@ -38,7 +38,13 @@ var _search_edit: LineEdit = null
 
 # Lazily-built renderer for 3D-model cells (a GLB can't load() to a Texture2D, so it is rendered into an
 # off-screen viewport and cached). Built only when the grid actually shows model entries.
-var _model_thumbs: ModelThumbnailer = null
+# Typed as Node, not ModelThumbnailer: naming that class resolves it — and Node3D with it — at parse
+# time, which a disable_3d build cannot do. See _unit_model_factory().
+var _model_thumbs: Node = null
+
+## The two 3D helpers this grid reaches, by path rather than by class name.
+const MODEL_THUMBNAILER_PATH: String = "res://shared/ui/model_thumbnailer.gd"
+const UNIT_MODEL_FACTORY_PATH: String = "res://shared/util/unit_model_factory.gd"
 
 
 ## Configure by SEMANTICS instead of raw roots: which asset type(s) to show (AssetCatalog.AssetType
@@ -113,13 +119,16 @@ func _apply_special_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 ## assembled character (base rig + cosmetics + loadout) is rendered off-screen, keyed by character id;
 ## without a builder (e.g. ff27 stripped) the cell stays icon-less (its name is still the tooltip).
 func _apply_character_thumbnail(entry: AssetEntry, btn: Button) -> bool:
-	if entry.character_id != &"" and UnitModelFactory.has_character_builder():
+	var factory: GDScript = _unit_model_factory()
+	if entry.character_id != &"" and factory != null and factory.has_character_builder():
 		_ensure_model_thumbs()
 		var cid: StringName = entry.character_id
 		var btn_ref: WeakRef = weakref(btn)
 		# Closures assigned to vars (not passed inline) to avoid the single-line-lambda-then-comma parse
 		# ambiguity — the same build/apply shape image_picker_grid uses for its LazyLoader enqueue.
-		var build := func() -> Node3D: return UnitModelFactory.build_character_by_id(cid)
+		# The build closure is deliberately un-annotated: its real return type is Node3D, which does not
+		# exist in a disable_3d build (see BuildProfile.has_3d) and would be resolved at parse time.
+		var build := func(): return factory.build_character_by_id(cid)
 		var apply := func(tex: Texture2D) -> void:
 			var b: Button = btn_ref.get_ref() as Button
 			if b != null and tex != null:
@@ -133,8 +142,21 @@ func _apply_character_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 ## The render cache is static, so cached thumbnails survive a rebuild either way.
 func _ensure_model_thumbs() -> void:
 	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
-		_model_thumbs = ModelThumbnailer.new()
+		var thumbnailer: GDScript = load(MODEL_THUMBNAILER_PATH) as GDScript
+		if thumbnailer == null:
+			return
+		_model_thumbs = thumbnailer.new()
 		add_child(_model_thumbs)
+
+
+## UnitModelFactory, or null in a build with no 3D. Loaded by PATH rather than named: it returns
+## Node3D, and this grid is reached from the Icons TCG Card Editor, whose standalone runs on a
+## disable_3d engine template (see BuildProfile.has_3d). Only the CHARACTER cells need it — the card
+## art the grid mostly shows is 2D and unaffected.
+func _unit_model_factory() -> GDScript:
+	if not BuildProfile.has_3d():
+		return null
+	return load(UNIT_MODEL_FACTORY_PATH) as GDScript
 
 
 ## Build the filter bar above the grid.

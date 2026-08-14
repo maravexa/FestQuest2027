@@ -162,6 +162,10 @@ host the controller normalizes each arrow's endpoints to board-relative (0..1) f
 flipped; the spectator shares the host's orientation). Viewers replay each event as a flash arrow on
 their own board in `apply_snapshot` → `_viewer_replay_tracers`. Momentum / splash arrows fire on a
 short delay, so recording a tracer also schedules a fresh snapshot broadcast so it isn't missed.
+Each event carries endpoints + `dmg` + `el` (element) + `at` — the damage type driving the tracer
+silhouette (melee bar / dart run / spell wave; see `docs/ICONS_AND_MINIONS.md` → "Attack Arrows"), so a
+spectator sees the same line the host does. A peer that omits `at` falls back to `-1` = the classic
+arrow. The authored projectile *shape* is deliberately NOT relayed — it is a local cosmetic.
 
 **Turn clock (MP only).** The host arms `TCGMatchManager.turn_time_limit = 60s`; the manager counts
 down during PLAY/COMBAT in `_process` and calls `force_end_turn()` on expiry, reusing the guarded

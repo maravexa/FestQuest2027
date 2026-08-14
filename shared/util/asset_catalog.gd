@@ -267,11 +267,22 @@ static func _image_paths() -> Array[String]:
 	return _manifest_paths("images")
 
 
+## Where GlbLibrary lives. Loaded by path rather than named as a class — see _model_paths().
+const GLB_LIBRARY_PATH: String = "res://shared/util/glb_library.gd"
+
 ## Model source paths: GlbLibrary's live walk in the editor; the export manifest in a packed build.
+##
+## GlbLibrary is reached through a run-time load() instead of its class name because AssetCatalog is
+## on ModLoader's parse graph, and GlbLibrary names Node3D. The Icons TCG standalone's engine
+## template is built with disable_3d=yes, where resolving that at parse time is a boot failure
+## (see BuildProfile.has_3d). The load only ever happens in the editor, which is never that build.
 static func _model_paths() -> Array[String]:
 	if OS.has_feature("editor"):
 		var out: Array[String] = []
-		for row: Dictionary in GlbLibrary.scan_models():
+		var glb: GDScript = load(GLB_LIBRARY_PATH) as GDScript
+		if glb == null:
+			return out
+		for row: Dictionary in glb.scan_models():
 			out.append(String(row["path"]))
 		return out
 	return _manifest_paths("models")

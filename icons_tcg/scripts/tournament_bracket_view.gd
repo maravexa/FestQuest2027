@@ -22,9 +22,12 @@
 ## The active page is auto-selected from the player's current bracket on every setup(), so the board
 ## always opens on the half the player is actually in.
 ##
-## The whole bracket is laid out at a fixed natural size, then uniformly scaled to FILL the
-## available screen (centred), so it grows with the window instead of sitting cramped in a
-## scroll box — the profile pictures and labels scale up with it.
+## The whole bracket is laid out at a natural size, then uniformly scaled to FILL the available
+## screen (centred), so it grows with the window instead of sitting cramped in a scroll box — the
+## profile pictures and labels scale up with it. The rows fix the natural HEIGHT, but the natural
+## WIDTH is solved per page from the view's aspect (see _column_pitch_for_tab): a shallow page like
+## WINNERS spreads its columns apart to claim the full width rather than fitting to its height and
+## leaving both sides empty.
 ##
 ## Results are revealed PROGRESSIVELY: a non-player (AI-vs-AI) match only shows its winner/loser
 ## once the player has reached a later round, so the bracket isn't spoiled to the final standings
@@ -62,38 +65,46 @@ const PROFILE_PX: float = 200.0
 const NAME_H: float = 46.0
 ## Gap between the portrait and the deck name inside a slot. Counted into SLOT_H so the constant
 ## matches what the slot's box actually lays out.
-const SLOT_GAP: float = 4.0
+const SLOT_GAP: float = 8.0
 ## Thickness of the win/loss frame around a slot. The frame is the slot box's own border and is
 ## ALWAYS reserved (transparent until the match settles), so a result never shifts the layout.
 const RESULT_FRAME_WIDTH: int = 8
 ## The slot's inner column — the outer footprint minus the frame it always reserves.
 const SLOT_INNER_W: float = SLOT_W - float(RESULT_FRAME_WIDTH) * 2.0
 const SLOT_H: float = PROFILE_PX + SLOT_GAP + NAME_H + float(RESULT_FRAME_WIDTH) * 2.0
-const VS_W: float = 44.0
-## Inner padding between the panel's edge and the slot row — matches the stylebox content margin,
-## and is what _slot_center_x offsets from when aiming a connector at a slot.
-const NODE_PAD: float = 4.0
+## The divider column between the two entrants — the "vs" label's band, and so also the horizontal
+## breathing room between the pair of portraits.
+const VS_W: float = 56.0
+## Inner padding between the panel's edge and its contents — matches the stylebox content margin.
+## This is the node's own frame of empty space, and the main dial for how uncluttered a match reads.
+const NODE_PAD: float = 18.0
 ## Height of the round-label band. Sized to hold the (now doubled) round text — the label's font is
 ## clamped to fit inside it, so this constant is what actually caps how big the round text can get.
 const HEADER_H: float = 60.0
+## Gap between the round label and the entrant row beneath it. Counted into NODE_H so the constant
+## matches what the panel's VBox actually lays out.
+const HEADER_GAP: float = 10.0
 const NODE_W: float = SLOT_W * 2.0 + VS_W + NODE_PAD * 2.0
-const NODE_H: float = HEADER_H + SLOT_H + NODE_PAD * 2.0
-const COL_DX: float = NODE_W + 90.0
+const NODE_H: float = HEADER_H + HEADER_GAP + SLOT_H + NODE_PAD * 2.0
+## Bounds on the empty GUTTER between one column's right edge and the next column's left edge. The
+## actual gutter is solved per page against the view's aspect (see _column_pitch_for_tab) so the
+## bracket claims the screen's width instead of fitting to its height and leaving the sides empty.
+## The minimum is the old fixed spacing; the maximum stops a shallow tree from stretching into long
+## empty horizontal runs.
+const MIN_COL_GAP: float = 90.0
+const MAX_COL_GAP: float = 460.0
 const MARGIN_X: float = 16.0
 const WIN_TOP: float = 8.0
 ## Vertical pitch of one bracket row. Must be >= NODE_H or rows overlap; the surplus is the gap.
 ## The surplus also absorbs a node that outgrows NODE_H because a long deck name wrapped to two
 ## lines, so keep it comfortably above zero.
-const WIN_STEP: float = NODE_H + 32.0
-## How far above a node's top edge a connector runs before turning down into its slot.
-const LINE_APPROACH: float = 20.0
+const WIN_STEP: float = NODE_H + 56.0
 ## Connector thickness, in natural units.
 const LINE_WIDTH: float = 4.0
 ## Where in the gutter between two columns a connector's vertical leg runs, as a fraction of the way
-## from the destination node's facing edge toward the feeder's. Two values so the two feeders of one
-## node never share a vertical.
-const CHANNEL_FRAC_A: float = 0.66
-const CHANNEL_FRAC_B: float = 0.34
+## from the destination node's facing edge toward the feeder's. Both feeders of a node share it: that
+## shared vertical IS the bracket's junction bar.
+const CHANNEL_FRAC: float = 0.5
 
 ## Slot/header label font sizes, in the same natural units as the geometry above. These are only the
 ## values a node is BUILT with; _apply_label_scale rewrites them once the fit scale is known.
@@ -166,7 +177,7 @@ var _exit_confirm: StyledConfirmDialog = null
 ## Per-page state, indexed by TAB_*. Each page owns its own canvas, its own natural size + match
 ## positions, and its own label registries (the two pages fit at DIFFERENT scales, so their label
 ## font sizes are derived independently).
-##   { page: Control, canvas: TournamentBracketCanvas, natural: Vector2,
+##   { page: Control, canvas: TournamentBracketCanvas, natural: Vector2, nodes: Dictionary,
 ##     pos: Dictionary, names: Array[Label], headers: Array[Label] }
 var _tabs: Array[Dictionary] = []
 
@@ -259,6 +270,7 @@ func _build_chrome() -> void:
 			"page": page,
 			"canvas": canvas,
 			"natural": Vector2.ZERO,
+			"nodes": {},
 			"pos": {},
 			"names": [] as Array[Label],
 			"headers": [] as Array[Label],
@@ -426,25 +438,86 @@ func _rebuild_tab(tab: int, depths: Dictionary, next_id: StringName, threshold: 
 	names.clear()
 	headers.clear()
 
-	var pos: Dictionary = _compute_positions_for_tab(tab)
-	state["pos"] = pos
-
-	var max_x: float = 0.0
-	var max_y: float = 0.0
+	# Build the panels only — where they GO is _layout_tab's job, because the column pitch depends on
+	# the size of the view and so has to be re-solved on every resize, not just on a rebuild.
+	var nodes: Dictionary = {}
 	for m: Dictionary in _matches_for_tab(tab):
-		var p: Vector2 = pos.get(m["id"], Vector2.ZERO)
 		var mode: int = _match_reveal_mode(m, depths, threshold)
 		var node: Control = _make_match_node(m, m["id"] == next_id, mode, names, headers)
-		node.position = p
 		node.size = Vector2(NODE_W, NODE_H)
 		canvas.add_child(node)
-		max_x = maxf(max_x, p.x + NODE_W)
-		max_y = maxf(max_y, p.y + NODE_H)
+		nodes[m["id"]] = node
+	state["nodes"] = nodes
+	_layout_tab(tab)
 
-	state["natural"] = Vector2(max_x + MARGIN_X, max_y + MARGIN_X)
+## Positions one page's already-built panels, sizes its canvas and rebuilds its connectors. Split
+## out of _rebuild_tab so a window resize can re-solve the column pitch (which depends on the view's
+## aspect) without tearing down and rebuilding every panel.
+##
+## Two passes over the positions: the first uses the minimum pitch purely to MEASURE the page's
+## natural height — which the pitch does not affect — and the second applies the pitch solved from
+## it. Measuring rather than deriving the height from the row constants keeps this correct if the
+## vertical layout ever changes.
+func _layout_tab(tab: int) -> void:
+	var state: Dictionary = _tabs[tab]
+	var canvas: TournamentBracketCanvas = state["canvas"]
+	var nodes: Dictionary = state["nodes"]
+	if canvas == null or run == null:
+		return
+
+	var min_pitch: float = NODE_W + MIN_COL_GAP
+	var pos: Dictionary = _compute_positions_for_tab(tab, min_pitch)
+	var pitch: float = _column_pitch_for_tab(tab, _measure_extent(pos).y)
+	if not is_equal_approx(pitch, min_pitch):
+		pos = _compute_positions_for_tab(tab, pitch)
+	state["pos"] = pos
+
+	for id: StringName in pos:
+		var node: Control = nodes.get(id)
+		if node != null and is_instance_valid(node):
+			node.position = pos[id]
+
+	state["natural"] = _measure_extent(pos)
 	canvas.size = state["natural"]
 	canvas.lines = _build_lines_for_tab(tab, pos)
 	canvas.queue_redraw()
+
+## The natural size a page needs to hold every node in `pos`, margin included.
+func _measure_extent(pos: Dictionary) -> Vector2:
+	var max_x: float = 0.0
+	var max_y: float = 0.0
+	for id: StringName in pos:
+		var p: Vector2 = pos[id]
+		max_x = maxf(max_x, p.x + NODE_W)
+		max_y = maxf(max_y, p.y + NODE_H)
+	return Vector2(max_x + MARGIN_X, max_y + MARGIN_X)
+
+## The distance between one column's left edge and the next's, solved so this page FILLS the width
+## of the view instead of sitting in a narrow strip down the middle of it.
+##
+## The canvas is scaled UNIFORMLY, so the only thing deciding whether a page fills the screen is its
+## natural ASPECT: the rows fix the natural height, and when the natural width is proportionally
+## narrower than the view, the fit is height-limited and every surplus pixel of width shows up as
+## dead margin on both sides. The WINNERS page is the bad case — it spans about half the columns of
+## the LOSERS page over the same number of rows, so it was the one left visibly cramped. So rather
+## than a fixed pitch, the natural width that MATCHES the view's aspect is solved for and the
+## difference is spent on the gutters between columns.
+##
+## Clamped at both ends: never tighter than MIN_COL_GAP (columns would collide) and never wider than
+## MAX_COL_GAP (the connectors would degenerate into long empty horizontal runs). Hitting the cap
+## just means some margin is left over, which is the behaviour this replaced.
+func _column_pitch_for_tab(tab: int, natural_h: float) -> float:
+	var min_pitch: float = NODE_W + MIN_COL_GAP
+	if _view_area == null or natural_h <= 0.0:
+		return min_pitch
+	var avail: Vector2 = _view_area.size
+	# The region's columns plus the Grand Final's. One column has no gutter to widen.
+	var columns: int = _region_max_col(_tab_bracket(tab)) + 2
+	if avail.x <= 0.0 or avail.y <= 0.0 or columns < 2:
+		return min_pitch
+	var target_w: float = natural_h * (avail.x / avail.y)
+	var pitch: float = (target_w - MARGIN_X * 2.0 - NODE_W) / float(columns - 1)
+	return clampf(pitch, min_pitch, NODE_W + MAX_COL_GAP)
 
 ## Every match drawn on a page: its own region, plus the Grand Final, which terminates BOTH trees
 ## and so appears on both pages.
@@ -477,9 +550,12 @@ func _on_view_area_resized() -> void:
 func _fit_tab(tab: int) -> void:
 	var state: Dictionary = _tabs[tab]
 	var canvas: TournamentBracketCanvas = state["canvas"]
-	var natural: Vector2 = state["natural"]
 	if canvas == null or _view_area == null:
 		return
+	# Re-lay out first: the column pitch is solved against the view's aspect, so a resize changes the
+	# natural size this then fits.
+	_layout_tab(tab)
+	var natural: Vector2 = state["natural"]
 	if natural.x <= 0.0 or natural.y <= 0.0:
 		return
 	var avail: Vector2 = _view_area.size
@@ -536,7 +612,7 @@ func _apply_label_scale(state: Dictionary, canvas_scale: float) -> void:
 ##       column-index flip — every position, connector and fit falls out of it unchanged.
 ##
 ## Data-driven throughout: no hardcoded 8-bracket ids, so 16 / 32 render the same way.
-func _compute_positions_for_tab(tab: int) -> Dictionary:
+func _compute_positions_for_tab(tab: int, col_dx: float) -> Dictionary:
 	var pos: Dictionary = {}
 	var bracket: String = _tab_bracket(tab)
 	var region_max: int = _region_max_col(bracket)
@@ -568,21 +644,21 @@ func _compute_positions_for_tab(tab: int) -> Dictionary:
 		var index: int = maxi(column.find(m["id"]), 0)
 		var band: float = height / float(count)
 		var y: float = WIN_TOP + band * float(index) + (band - NODE_H) * 0.5
-		pos[m["id"]] = Vector2(_column_x(int(m["col"]), tab, last_col), y)
+		pos[m["id"]] = Vector2(_column_x(int(m["col"]), tab, last_col, col_dx), y)
 
 	for m: Dictionary in _matches_for_tab(tab):
 		if String(m["bracket"]) != "GF":
 			continue
-		pos[m["id"]] = Vector2(_column_x(last_col, tab, last_col), _feeder_avg_y(m, pos))
+		pos[m["id"]] = Vector2(_column_x(last_col, tab, last_col, col_dx), _feeder_avg_y(m, pos))
 
 	return pos
 
 ## The left edge of a column on this page. On a mirrored page (LOSERS) the index is reflected around
 ## `last_col`, which flows the tree right-to-left and lands the Grand Final in column 0's slot — the
 ## left edge of the screen.
-func _column_x(col: int, tab: int, last_col: int) -> float:
+func _column_x(col: int, tab: int, last_col: int, col_dx: float) -> float:
 	var index: int = (last_col - col) if _is_mirrored(tab) else col
-	return MARGIN_X + float(index) * COL_DX
+	return MARGIN_X + float(index) * col_dx
 
 ## True on the pages whose columns run right-to-left. Only the LOSERS page mirrors.
 func _is_mirrored(tab: int) -> bool:
@@ -681,36 +757,33 @@ func _avg(values: Array) -> float:
 		total += v
 	return total / float(values.size())
 
-## The x of a slot's centre within a node — where a connector aims. Slot 0 is the left entrant,
-## slot 1 the right, with the "vs" divider between them.
-func _slot_center_x(slot: int) -> float:
-	return NODE_PAD + SLOT_W * 0.5 + float(slot) * (SLOT_W + VS_W)
-
-## Builds the orthogonal connector polylines from each match's feeders into its two entrant slots.
-## With the entrants side by side, a line enters over the TOP of the slot its winner will fill
-## rather than at the node's left edge — which is what keeps the two feeders visually distinct now
-## that they are no longer stacked at different heights.
+## Builds the connector polylines feeding each match from its two sources.
 func _build_lines_for_tab(tab: int, pos: Dictionary) -> Array:
 	var out: Array = []
 	var mirrored: bool = _is_mirrored(tab)
 	for m: Dictionary in _matches_for_tab(tab):
 		var dest: Vector2 = pos.get(m["id"], Vector2.ZERO)
 		var color: Color = _bracket_color(String(m["bracket"]))
-		_maybe_line(out, m["src_a"], dest, _slot_center_x(0), pos, color, mirrored, CHANNEL_FRAC_A)
-		_maybe_line(out, m["src_b"], dest, _slot_center_x(1), pos, color, mirrored, CHANNEL_FRAC_B)
+		_maybe_line(out, m["src_a"], dest, pos, color, mirrored)
+		_maybe_line(out, m["src_b"], dest, pos, color, mirrored)
 	return out
 
-## One connector, as a strict four-segment orthogonal route: out of the feeder's facing edge, along
-## to the CHANNEL, up/down to the approach line above the destination, across to the slot, and down
-## into it. Every segment is axis-aligned, so nothing renders as a diagonal or a stair.
+## One connector, as the classic bracket elbow: straight out of the middle of the feeder's facing
+## edge, one vertical leg in the gutter between the columns, then straight into the middle of the
+## destination's facing edge. Three axis-aligned segments and no more — the shortest orthogonal
+## route between the two nodes.
 ##
-## The channel is a point in the empty GUTTER between the two columns, and is the whole fix for the
-## old routing: it used to put the vertical leg at the midpoint between the two ENDPOINTS, which for
-## the right-hand slot lands deep INSIDE the destination node — so the line dived under the panel and
-## re-emerged, reading as a break in the route rather than a connector. Feeding the two slots from
-## two different fractions of the gutter also stops a node's pair of connectors sharing one vertical.
-func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cx: float, pos: Dictionary,
-		color: Color, mirrored: bool, channel_frac: float) -> void:
+## Both of a node's feeders aim at the SAME point (the destination's edge midpoint) and share the
+## SAME gutter fraction, so their two vertical legs land on one x and their final horizontals lie on
+## top of each other. That coincidence is the point: the pair draws the "]" junction bar a printed
+## bracket uses, two lines merging into one as they advance a round.
+##
+## This replaced a route that went over the TOP of the destination and aimed at the individual
+## entrant SLOT its winner would fill. That distinction cost a five-segment detour per line and two
+## separate gutter channels to keep the pair apart, which read as flowchart routing rather than a
+## bracket. Which slot a winner lands in is not information the bracket needs to carry.
+func _maybe_line(out: Array, src: Dictionary, dest: Vector2, pos: Dictionary,
+		color: Color, mirrored: bool) -> void:
 	var t: String = String(src.get("type", ""))
 	if t != "winner" and t != "loser":
 		return
@@ -721,19 +794,20 @@ func _maybe_line(out: Array, src: Dictionary, dest: Vector2, slot_cx: float, pos
 		return
 	var feeder: Vector2 = pos[ref_id]
 	# The feeder is in the previous column: to the LEFT on a normal page, to the RIGHT on a mirrored
-	# one. The line leaves whichever edge faces the destination, and the destination is entered from
-	# the same side, so a mirrored page reads as the plain horizontal reflection it is.
+	# one. The line leaves whichever edge faces the destination and enters the destination on the
+	# same side, so a mirrored page reads as the plain horizontal reflection it is.
 	var from: Vector2 = feeder + Vector2(0.0 if mirrored else NODE_W, NODE_H * 0.5)
-	var dest_edge: float = (dest.x + NODE_W) if mirrored else dest.x
-	var to: Vector2 = dest + Vector2(slot_cx, 0.0)
-	# The approach line sits above the destination NODE (not above the slot) so both of a node's
-	# connectors share one horizontal, which is what makes the pair read as a single junction.
-	var approach: float = dest.y - LINE_APPROACH
-	var channel_x: float = lerpf(dest_edge, from.x, channel_frac)
+	var to: Vector2 = dest + Vector2(NODE_W if mirrored else 0.0, NODE_H * 0.5)
+	# Level with its feeder (the Grand Final always is — it centres on the one final drawn on this
+	# page) means there is no elbow to draw: emit the plain horizontal rather than a route with a
+	# zero-length vertical leg, which antialiased draw_polyline renders as a blob at the joint.
+	if is_equal_approx(from.y, to.y):
+		out.append({"points": PackedVector2Array([from, to]), "color": color, "width": LINE_WIDTH})
+		return
+	var channel_x: float = lerpf(to.x, from.x, CHANNEL_FRAC)
 	out.append({
 		"points": PackedVector2Array([
-			from, Vector2(channel_x, from.y), Vector2(channel_x, approach),
-			Vector2(to.x, approach), to,
+			from, Vector2(channel_x, from.y), Vector2(channel_x, to.y), to,
 		]),
 		"color": color,
 		"width": LINE_WIDTH,
@@ -767,7 +841,7 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Labe
 	panel.tooltip_text = String(m["round_label"])
 
 	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 0)
+	vbox.add_theme_constant_override("separation", int(HEADER_GAP))
 	panel.add_child(vbox)
 
 	var header: Label = Label.new()
@@ -811,7 +885,7 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Labe
 ## The frame is the slot BOX's own border, and its width is reserved as content margin in every
 ## state (transparent while the match is unsettled). So a result recolours the frame without moving
 ## anything: the slot's outer footprint stays SLOT_W × SLOT_H, and the node's width stays exactly
-## SLOT_W * 2 + VS_W + padding — the value every connector aims at.
+## SLOT_W * 2 + VS_W + padding — the value every position and connector is computed from.
 func _make_slot(m: Dictionary, entrant_idx: int, mode: int, names: Array[Label]) -> Control:
 	var root: PanelContainer = PanelContainer.new()
 	root.custom_minimum_size = Vector2(SLOT_W, SLOT_H)

@@ -47,6 +47,14 @@ var _plain_buttons: Array[Button] = []
 func _ready() -> void:
 	# Gameplay captures the mouse; arriving here (first boot or quit-to-menu) must free it.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	# The Icons TCG standalone starts on the Icons & Minions main menu, never on this screen — this
+	# title screen advertises overworlds, sibling mini-games and dev tools that build does not have.
+	# An EXPORTED standalone never reaches here at all (project.godot's `run/main_scene.tcg_only`
+	# boots tcg_main.tscn directly); this redirect is what makes an EDITOR run with `--tcg-only`
+	# behave the same, since feature-tag overrides only exist in a real export.
+	if BuildProfile.is_tcg_only():
+		get_tree().change_scene_to_file(TCG_MAIN_SCENE)
+		return
 	_build_ui()
 	# The title screen is where menu music starts. play_music() no-ops on the track already
 	# playing, so quitting a mini-game back to here rejoins the loop instead of restarting it.

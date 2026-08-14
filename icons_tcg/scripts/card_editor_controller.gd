@@ -112,7 +112,15 @@ var _nav_bar: EditorNavBar
 ## Empire Icon units use), chosen by clicking a thumbnail in the shared asset grid. The viewport,
 ## camera, orbit input and turntable now live in the reusable ModelTurntableViewer; this controller
 ## just feeds it a model (_refresh_card3d_preview) and toggles it active with the 3D asset box.
-var _turntable_viewer: ModelTurntableViewer = null
+##
+## Typed as Node, not ModelTurntableViewer, and null in a build with no 3D: naming the class resolves
+## it — and Node3D with it — at parse time, which the Icons TCG standalone's disable_3d engine
+## template cannot do. See _build_card3d_viewer() and BuildProfile.has_3d().
+var _turntable_viewer: Node = null
+
+## The 3D helpers the Card3D tab reaches, by path rather than by class name.
+const TURNTABLE_VIEWER_PATH: String = "res://shared/ui/model_turntable_viewer.gd"
+const UNIT_MODEL_FACTORY_PATH: String = "res://shared/util/unit_model_factory.gd"
 
 # -- Art selector state --
 var _selected_art_id: StringName = &""
@@ -1204,10 +1212,24 @@ func _show_edit_mode(mode: int) -> void:
 ## what Empire Icon spawns) into the 3D box. The object is chosen from the shared asset grid, so there
 ## is no Select Object menu. Mirrors the EI Faction Editor viewer.
 func _build_card3d_viewer(parent: Control) -> void:
+	# ModelTurntableViewer is loaded by PATH, not named: it is a Node3D scene, and the Icons TCG
+	# standalone runs on a disable_3d engine template where resolving that class at parse time takes
+	# the whole Card Editor down (see BuildProfile.has_3d). Nothing is lost in that build — the
+	# standalone excludes every rig and the export clears CardDefinition.model_scene outright
+	# (see addons/tcg_only_strip), so the turntable would have nothing to render.
+	var viewer_script: GDScript = load(TURNTABLE_VIEWER_PATH) as GDScript if BuildProfile.has_3d() else null
+	if viewer_script == null:
+		var unavailable := Label.new()
+		unavailable.text = "3D object preview is not part of this build."
+		unavailable.add_theme_color_override("font_color", Color(0.55, 0.58, 0.66))
+		_reg_font(unavailable, 18)
+		parent.add_child(unavailable)
+		return
+
 	# The live 3D preview (the object is chosen from the asset grid, so there is no Select Object menu).
 	# A plain left-click on the pane selects the 3D asset box (the pane sits over the box's own catcher,
 	# so the box's click-to-select never sees it — the viewer forwards the click instead).
-	_turntable_viewer = ModelTurntableViewer.new()
+	_turntable_viewer = viewer_script.new()
 	_turntable_viewer.clicked.connect(func() -> void:
 		if _asset_mode != 1:
 			_set_asset_mode(1))
@@ -1225,7 +1247,10 @@ func _build_card3d_viewer(parent: Control) -> void:
 func _refresh_card3d_preview() -> void:
 	if _turntable_viewer == null:
 		return
-	_turntable_viewer.set_model(UnitModelFactory.build_fresh(_preview_definition))
+	var factory: GDScript = load(UNIT_MODEL_FACTORY_PATH) as GDScript
+	if factory == null:
+		return
+	_turntable_viewer.set_model(factory.build_fresh(_preview_definition))
 
 # ---------------------------------------------------------------------------
 # Card Identity section

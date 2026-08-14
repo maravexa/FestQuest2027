@@ -3,6 +3,16 @@
 ## Supports two modes:
 ##   Flash arrows     — animate as traveling projectiles (travel → hold → fade), then expire.
 ##   Persistent arrows — appear during end-of-combat preview, static, stay until cleared.
+##
+## A tracer's LOOK is (element colour) × (damage type). The element always supplies the colour and the
+## damage always supplies the thickness; the DAMAGE TYPE (Constants.AttackType, carried per arrow)
+## picks the silhouette so a hit reads as melee/ranged/spell at a glance:
+##   MELEE  — a solid bar (no arrow tip).
+##   RANGED — a run of little ">>>>>" darts marching toward the target.
+##   SPELL  — a sine wave that slithers toward the target like a snake.
+## Arrows with no damage type (`attack_type = -1`: the heal/buff delivery tracers and every non-TCG
+## caller) keep the classic single arrow. Explicitly authored projectile shapes (BALL/CONE/BEAM/BURST/
+## NONE) still win over the damage-type style — only the line default (AUTO/BOLT) is restyled.
 class_name AttackArrowsOverlay
 extends Control
 
@@ -19,14 +29,15 @@ extends Control
 ##   hold_time: float,        # Phase 2: full arrow visible, damage number shown
 ##   is_persistent: bool,     # preview arrows — no animation, never expire
 ##   is_preview: bool,        # hover damage preview — static + translucent (a persistent subset)
+##   attack_type: int,        # Constants.AttackType picking the silhouette; -1 = classic arrow
 ## }
 var _arrows: Array[Dictionary] = []
 
 ## Emitted whenever a flash arrow is added, carrying the same global-space endpoints + damage +
-## element. The LAN host listens to this single choke point to relay every combat tracer (normal
-## hits, heals, cleanses, momentum hops, splash, direct attacks) to viewers — no per-call-site
+## element + damage type. The LAN host listens to this single choke point to relay every combat tracer
+## (normal hits, heals, cleanses, momentum hops, splash, direct attacks) to viewers — no per-call-site
 ## wiring. Single-player ignores it.
-signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType)
+signal flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, attack_type: int)
 
 const TRAVEL_TIME: float = 0.25    # arrow head travels from source to target
 const HOLD_TIME: float = 1.50      # full arrow holds before fading
@@ -34,7 +45,20 @@ const FADE_TIME: float = 0.25      # tail dissolves toward head
 const TOTAL_LIFETIME: float = 2.0  # TRAVEL + HOLD + FADE
 const PREVIEW_OPACITY: float = 0.5 # translucency factor for hover preview arrows
 
+## Damage-type silhouette tuning (see the class doc).
+const DART_SPEED: float = 110.0    # px/s the RANGED darts march along the line
+const DART_MAX: int = 36           # hard cap on darts per tracer (spacing widens past it)
+const WAVE_SPEED: float = 5.5      # rad/s the SPELL wave slithers
+const WAVE_LENGTH: float = 56.0    # px per sine cycle of the SPELL wave
+const WAVE_SAMPLES_PER_CYCLE: float = 12.0  # below ~8 the polyline aliases into a zigzag
+const WAVE_SAMPLES_MAX: int = 192  # past this the cycle stretches instead of the curve coarsening
+
+## Wall-clock accumulator driving the marching darts / slithering wave. Advanced whenever any tracer
+## is alive, so every live tracer animates in sync instead of each one carrying its own phase.
+var _clock: float = 0.0
+
 func _process(delta: float) -> void:
+	_clock += delta
 	var needs_redraw := false
 	var to_remove: Array[int] = []
 
@@ -69,9 +93,12 @@ func _process(delta: float) -> void:
 ## `shape` is a ProjectileShape.Kind — the 2D translation of the unified projectile look (BOLT = the
 ## classic arrow and the default, so existing callers are unchanged; BALL = a traveling orb, CONE =
 ## a spray wedge, BEAM = an instant full-length flash, BURST = an impact flash at the target). The
-## element still supplies the colour. The LAN relay signal keeps its original 4-arg shape; viewers
-## fall back to the default arrow (shape is a local cosmetic only).
-func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0) -> void:
+## element still supplies the colour. The shape is a local cosmetic only, so the LAN relay signal does
+## not carry it; viewers fall back to the default line.
+## `attack_type` is a Constants.AttackType picking the damage-type silhouette (MELEE bar / RANGED
+## darts / SPELL wave). -1 — the default, and what every heal, cleanse and buff tracer passes — keeps
+## the classic single arrow. It IS relayed, so spectators see the same silhouette.
+func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, offset: Vector2 = Vector2.ZERO, duration_scale: float = 1.0, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1) -> void:
 	var inv := get_global_transform().affine_inverse()
 	var local_offset: Vector2 = inv.basis_xform(offset)
 	var life_scale: float = maxf(duration_scale, 0.05)
@@ -87,6 +114,7 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 		"hold_time": HOLD_TIME * life_scale,
 		"is_persistent": false,
 		"shape": shape,
+		"attack_type": attack_type,
 		"vfx_scale": maxf(vfx_scale, 0.05),
 		# A stable per-arrow seed so the palette particle spray is deterministic frame-to-frame (it is
 		# redrawn every frame during the arrow's life) instead of jittering.
@@ -94,7 +122,7 @@ func add_flash_arrow(from_global: Vector2, to_global: Vector2, damage: int, elem
 	})
 	set_process(true)
 	queue_redraw()
-	flash_arrow_added.emit(from_global, to_global, damage, element)
+	flash_arrow_added.emit(from_global, to_global, damage, element, attack_type)
 
 ## Monotonic per-arrow seed source for the particle spray — avoids Time/random calls in _draw and
 ## keeps each arrow's motes stable while still differing between arrows.
@@ -105,7 +133,9 @@ func _next_fx_seed() -> int:
 
 ## Set persistent arrows (for end-of-combat preview) — replaces any existing persistent arrows.
 ## arrow_data entries must have: from_global, to_global, damage, element.
-## Optional: source — an object with get_effective_attack() / get_active_element() for live updates.
+## Optional: attack_type — a Constants.AttackType picking the damage-type silhouette (-1 = classic arrow).
+## Optional: source — an object with get_effective_attack() / get_active_element() /
+## get_active_attack_type() for live updates (a stance flip can change all three).
 func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing persistent arrows, keep flash arrows and translucent hover-preview arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.is_persistent or a.get("is_preview", false))
@@ -123,6 +153,7 @@ func set_persistent_arrows(arrow_data: Array[Dictionary]) -> void:
 			"travel_time": 0.0,
 			"hold_time": 0.0,
 			"is_persistent": true,
+			"attack_type": int(data.get("attack_type", -1)),
 		}
 		if data.has("source"):
 			entry["source"] = data["source"]
@@ -142,6 +173,8 @@ func clear_persistent_arrows() -> void:
 ## Used during target selection to show the damage that WOULD be dealt (including
 ## splash/momentum hops) before the player commits to a target.
 ## arrow_data entries must have: from_global, to_global, damage, element.
+## Optional: attack_type — a Constants.AttackType picking the damage-type silhouette (-1 = classic
+## arrow), so a hover preview reads as the same melee bar / dart run / spell wave the hit will draw.
 func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
 	# Remove existing preview arrows, keep flash and end-of-combat persistent arrows
 	_arrows = _arrows.filter(func(a: Dictionary) -> bool: return not a.get("is_preview", false))
@@ -160,6 +193,7 @@ func set_preview_arrows(arrow_data: Array[Dictionary]) -> void:
 			"hold_time": 0.0,
 			"is_persistent": true,
 			"is_preview": true,
+			"attack_type": int(data.get("attack_type", -1)),
 		})
 
 	if not _arrows.is_empty():
@@ -258,10 +292,15 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	var line_color := Color(element_color.r, element_color.g, element_color.b, opacity)
 	var border_draw := Color(border_color.r, border_color.g, border_color.b, opacity * 0.8)
 
-	# Shape dispatch — the (element × shape) 2D look. BOLT (default) keeps the classic arrow.
+	# Shape dispatch — the (element × shape) 2D look. BOLT (default) is the line silhouette that the
+	# damage type then restyles; everything else is an explicitly authored shape and wins outright.
 	var shape: int = int(arrow.get("shape", ProjectileShape.Kind.BOLT))
 	if shape == ProjectileShape.Kind.AUTO:
 		shape = ProjectileShape.Kind.BOLT
+
+	# Damage-type silhouette (MELEE bar / RANGED darts / SPELL wave). -1 keeps the classic arrow.
+	var attack_type: int = _arrow_attack_type(arrow)
+	var styled: bool = attack_type >= 0 and shape == ProjectileShape.Kind.BOLT
 
 	# Palette particles — the 2D echo of the 3D ImpactBurst/ProjectileFx3D spray. Drawn under the
 	# shape silhouette for live flash tracers only (NONE and static preview/persistent arrows skip it),
@@ -294,6 +333,18 @@ func _draw_arrow(arrow: Dictionary) -> void:
 
 	# Skip if segment is too short to draw meaningfully
 	if draw_from.distance_to(draw_to) < 2.0:
+		return
+
+	# Damage-type silhouettes — all three keep the element colour and the damage-scaled thickness,
+	# and none of them draws the travelling head glow (it would blob the end back into an arrow tip).
+	if styled:
+		match attack_type:
+			Constants.AttackType.RANGED:
+				_draw_dart_run(draw_from, draw_to, thickness, line_color, border_draw)
+			Constants.AttackType.SPELL:
+				_draw_spell_wave(draw_from, draw_to, thickness, line_color, border_draw)
+			_:
+				_draw_melee_bar(draw_from, draw_to, thickness, line_color, border_draw)
 		return
 
 	# BOLT — the classic arrow: border line + main line + arrowhead.
@@ -338,6 +389,96 @@ func _draw_arrow(arrow: Dictionary) -> void:
 	# large FloatingCombatText number on the target itself — the committed-hit floating number, the
 	# hover-preview number on each affected creature, and the end-of-combat direct-attack total painted
 	# on the opponent's identity square. Drawing a pill on the line too would just double up the figure.
+
+# ---------------------------------------------------------------------------
+# Damage-type silhouettes — the (element colour) × (damage type) look. MELEE = a solid bar,
+# RANGED = a run of little ">>>>>" darts, SPELL = a slithering sine wave. The darts and the wave
+# march using the shared _clock, so only tracers that redraw every frame (flash arrows and the
+# end-of-combat arrows with a live source) animate; static hover previews hold a still frame.
+# ---------------------------------------------------------------------------
+
+## The damage type this arrow should be drawn as, or -1 for the classic arrow. Persistent arrows with
+## a live source re-query it every frame so a stance flip changes the silhouette along with the
+## damage and element already read that way.
+func _arrow_attack_type(arrow: Dictionary) -> int:
+	if arrow.is_persistent and arrow.has("source"):
+		var src: Object = arrow["source"]
+		if src != null and src.has_method("get_active_attack_type"):
+			return int(src.get_active_attack_type())
+	return int(arrow.get("attack_type", -1))
+
+## MELEE — a solid bar of damage: the classic tracer with its arrowhead removed. Flat caps (draw_line
+## adds none) keep it reading as a bar rather than a dart.
+func _draw_melee_bar(from: Vector2, to: Vector2, thickness: float, line_color: Color, border_draw: Color) -> void:
+	draw_line(from, to, border_draw, thickness + 2.5, true)
+	draw_line(from, to, line_color, thickness, true)
+
+## RANGED — a dotted line whose "dots" are little arrows (">>>>>"), marching toward the target. Each
+## dart is the same bordered-triangle pair the classic arrowhead uses, so the vocabulary matches.
+func _draw_dart_run(from: Vector2, to: Vector2, thickness: float, line_color: Color, border_draw: Color) -> void:
+	var seg: Vector2 = to - from
+	var length: float = seg.length()
+	if length < 6.0:
+		return
+	var dir: Vector2 = seg / length
+	var perp: Vector2 = Vector2(-dir.y, dir.x)
+	var wing: float = maxf(thickness * 0.75, 5.0)   # half-height of one dart
+	var depth: float = maxf(thickness * 1.35, 7.0)  # how far the wings trail behind the tip
+	var step: float = depth * 1.35                  # tip-to-tip spacing — tight, so it reads ">>>>>"
+	# Keep the draw cost bounded on long tracers rather than scaling with the board.
+	if length / step > float(DART_MAX):
+		step = length / float(DART_MAX)
+	# The border dart is the same triangle grown around its own centre, so the outline is even
+	# instead of pinching to nothing at the tip (which is what the single arrowhead gets away with).
+	var edge: float = maxf(thickness * 0.16, 1.5)
+	var d: float = fposmod(_clock * DART_SPEED, step) + depth
+	while d <= length:
+		var tip: Vector2 = from + dir * d
+		var back: Vector2 = tip - dir * depth
+		draw_colored_polygon(PackedVector2Array([
+			tip + dir * edge, back + perp * (wing + edge) - dir * edge, back - perp * (wing + edge) - dir * edge,
+		]), border_draw)
+		draw_colored_polygon(PackedVector2Array([
+			tip, back + perp * wing, back - perp * wing,
+		]), line_color)
+		d += step
+
+## SPELL — a sine wave slithering toward the target like a snake. The wavelength is fixed in pixels
+## (so a long tracer gets more crests, not stretched ones) and the phase runs with the clock, which
+## makes the crests travel source→target. The amplitude is tapered to zero at both ends so the snake
+## still starts on the caster and lands on the target.
+func _draw_spell_wave(from: Vector2, to: Vector2, thickness: float, line_color: Color, border_draw: Color) -> void:
+	var seg: Vector2 = to - from
+	var length: float = seg.length()
+	if length < WAVE_LENGTH:
+		# Too short to fit a cycle — draw the plain bar rather than a bent stub.
+		_draw_melee_bar(from, to, thickness, line_color, border_draw)
+		return
+	var dir: Vector2 = seg / length
+	var perp: Vector2 = Vector2(-dir.y, dir.x)
+	# Mostly flat in the damage, so a 1-damage spell still visibly slithers; capped on short tracers
+	# so a two-square hop doesn't whip.
+	var amp: float = minf(maxf(thickness * 0.45 + 5.0, 7.0), length * 0.12)
+	# Sampling follows the CYCLE COUNT, not the pixel length — sampling by length alone aliases a
+	# long tracer's many cycles into a zigzag. Past the sample budget the wavelength stretches rather
+	# than the curve coarsening, so an unusually long tracer gets a lazier snake, never a sawtooth.
+	var wavelength: float = WAVE_LENGTH
+	var samples: int = int(length / wavelength * WAVE_SAMPLES_PER_CYCLE)
+	if samples > WAVE_SAMPLES_MAX:
+		samples = WAVE_SAMPLES_MAX
+		wavelength = length / (float(WAVE_SAMPLES_MAX) / WAVE_SAMPLES_PER_CYCLE)
+	samples = maxi(samples, 16)
+	var phase: float = _clock * WAVE_SPEED
+	var points := PackedVector2Array()
+	points.resize(samples + 1)
+	for i in range(samples + 1):
+		var t: float = float(i) / float(samples)
+		var d: float = t * length
+		var taper: float = smoothstep(0.0, 0.16, t) * smoothstep(0.0, 0.16, 1.0 - t)
+		var wobble: float = sin(d / wavelength * TAU - phase) * amp * taper
+		points[i] = from + dir * d + perp * wobble
+	draw_polyline(points, border_draw, thickness + 2.5, true)
+	draw_polyline(points, line_color, thickness, true)
 
 # ---------------------------------------------------------------------------
 # Shape draw helpers (the 2D translation of ProjectileShape) — BALL / BURST orb, BEAM, CONE.

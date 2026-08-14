@@ -11,7 +11,7 @@ focal_point = Vector2(0.73077863, 0.24462003)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 description = "3 DMG to all enemies. 50% chance to freeze."
-attack_type = 1
+attack_type = 2
 element = 2
 elemental_chance = 50
 

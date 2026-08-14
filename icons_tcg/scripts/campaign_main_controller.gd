@@ -97,11 +97,23 @@ const HINT_SLOT_WIDTH: float = 150.0
 ## S26's `available` is deliberately tied to the release flag rather than hardcoded true: leaving it
 ## true would keep the Season 26 page (and its "clear the S25 board" unlock note) on the bounty board
 ## of a build where that unlock path does not exist, advertising a season the player cannot reach.
+## `available` answers only the RELEASE question — is the season finished enough to advertise. The
+## BUILD question (did this binary export the season at all) is applied on top by
+## available_seasons(), which is what the board iterates. A const cannot call BuildProfile, and
+## keeping the two axes separate is right anyway: the release flag is content-readiness and the
+## build tag is packaging.
 const SEASONS: Array[Dictionary] = [
 	{"label": "Season 25", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
 	{"label": "Season 26", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
 	{"label": "Season 27", "season": Constants.Season.S27, "available": false, "deck_root": ""},
 ]
+
+
+## Whether this binary exported the season a SEASONS entry describes. Applied in
+## _compute_visible_seasons on top of `available`; SEASONS itself is never filtered, because
+## _live_boards, _visible_seasons and every bounty lookup are keyed by its INDEX.
+static func _ships_season_at(index: int) -> bool:
+	return BuildProfile.ships_season(int(SEASONS[index].get("season", Constants.Season.S25)))
 
 ## Horizontal travel of the slide-in when paging between seasons.
 const SEASON_SLIDE_OFFSET: float = 80.0
@@ -240,12 +252,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		_back_prompt.request()
 
 ## Fills _visible_seasons: every season that is playable now (`available`) plus any the profile has
-## unlocked. An unreleased season the player has not unlocked is dropped entirely rather than shown
-## as "Coming Soon" — a season nobody can reach shouldn't advertise itself. S25 always qualifies, so
-## the list is never empty.
+## unlocked — intersected with the seasons this BINARY actually shipped. An unreleased season the
+## player has not unlocked is dropped entirely rather than shown as "Coming Soon" — a season nobody
+## can reach shouldn't advertise itself — and a season the build never exported is dropped for the
+## same reason one step earlier. S25 always qualifies, so the list is never empty.
 func _compute_visible_seasons() -> void:
 	_visible_seasons.clear()
 	for i: int in SEASONS.size():
+		if not _ships_season_at(i):
+			continue
 		if bool(SEASONS[i].get("available", false)) or _stats().is_season_unlocked(_season_of(i)):
 			_visible_seasons.append(i)
 
@@ -1018,6 +1033,10 @@ func roll_tournament_opponent() -> Dictionary:
 ## folder. Unreleased "Coming Soon" seasons are skipped — they show no preview.
 func _roll_bounties() -> void:
 	for season_index: int in SEASONS.size():
+		# Skip a season this build did not export as well as one that is not released — otherwise the
+		# deck-group folders it points at are absent from the pack and every tier warns "no decks".
+		if not _ships_season_at(season_index):
+			continue
 		if not bool(SEASONS[season_index].get("available", false)):
 			continue
 		for tier: Dictionary in TIERS:

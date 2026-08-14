@@ -214,6 +214,14 @@ func get_total_count() -> int:
 func has_achievement(id: StringName) -> bool:
 	return not _roster_entry(id).is_empty()
 
+## True when the achievement has a bespoke photo on disk, WITHOUT loading it. The profile-picture
+## picker builds its cell list from this and then loads each photo only as its cell scrolls into
+## view — asking get_icon_texture() instead would load every badge in the roster to decide which
+## ones to offer. Safe for unknown ids (returns false).
+func has_icon(id: StringName) -> bool:
+	var file: String = str(_roster_entry(id).get("icon", ""))
+	return file != "" and ResourceLoader.exists(ACHIEVEMENT_ART_DIR + file)
+
 ## The achievement's bespoke photo (assets/achievements/iconstcg/), or null when the achievement
 ## has no authored art. Callers that show achievement rows (the Achievements tab, the unlock popup)
 ## fall back to AchievementButton's placeholder icon on null; the profile-picture picker only offers

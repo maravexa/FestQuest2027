@@ -176,8 +176,15 @@ const SHADOW_GROUPS: Array[StringName] = [
 	ProfilerGroups.NPCS, ProfilerGroups.TERRAIN,
 ]
 
+## The GeometryInstance3D shadow walker, loaded by PATH at run time rather than named as a class.
+## See _shadow_applier() for why the indirection exists.
+const SHADOW_APPLIER_PATH: String = "res://ff27/scripts/shadow_caster_applier.gd"
+
 ## key -> current value. The live source of truth, persisted on change.
 var _values: Dictionary = {}
+
+## Memoised ShadowCasterApplier script; null until the first overworld shadow refresh asks for it.
+var _shadow_applier_script: GDScript = null
 
 
 func _ready() -> void:
@@ -456,31 +463,36 @@ func _apply_window() -> void:
 ## content reads object_shadows_enabled() at spawn (ChunkManager / WorldBuilder), so this only has
 ## to fix up what already exists.
 func apply_object_shadows_to_tree(tree: SceneTree) -> void:
-	if tree == null:
+	var applier: GDScript = _shadow_applier()
+	if applier == null:
 		return
-	var mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if object_shadows_enabled() \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for group: StringName in SHADOW_GROUPS:
-		for node: Node in tree.get_nodes_in_group(group):
-			_set_cast_shadow_recursive(node, mode)
+	applier.apply_to_tree(tree, SHADOW_GROUPS, object_shadows_enabled())
 
 
 ## Applies the current Object Shadows setting to a single freshly-spawned subtree. The spawners
 ## (ChunkManager / WorldBuilder) call this at spawn so streamed content matches the setting at birth
 ## without waiting for the next tree-wide refresh.
 func apply_object_shadows_to(node: Node) -> void:
-	var mode: int = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if object_shadows_enabled() \
-			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_set_cast_shadow_recursive(node, mode)
+	var applier: GDScript = _shadow_applier()
+	if applier == null:
+		return
+	applier.apply_to(node, object_shadows_enabled())
 
 
-static func _set_cast_shadow_recursive(node: Node, mode: int) -> void:
-	# Nodes flagged keep_shadow (palm fronds) opt OUT of the OFF walk, so they still cast once the sun shadow
-	# is enabled even in the cheap "object shadows off" mode — a bounded set of targeted shadow casters.
-	if node is GeometryInstance3D and not (mode == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and node.has_meta(&"keep_shadow")):
-		(node as GeometryInstance3D).cast_shadow = mode as GeometryInstance3D.ShadowCastingSetting
-	for child: Node in node.get_children():
-		_set_cast_shadow_recursive(child, mode)
+## The GeometryInstance3D walker, resolved at RUN time and memoised.
+##
+## VideoSettings is an autoload, so it is parsed at boot in every build — including the Icons TCG
+## standalone, which runs on a `disable_3d=yes` engine template where naming GeometryInstance3D is a
+## compile error (see BuildProfile.has_3d). A `preload()` or a bare `ShadowCasterApplier` reference
+## here would be resolved at PARSE time and take the whole boot down, so the path is a string and the
+## load is deferred to the first call — which, in a build with no 3D, never comes: the only callers
+## are DayNightCycle, WorldBuilder and ChunkManager, all overworld-only.
+func _shadow_applier() -> GDScript:
+	if not BuildProfile.has_3d():
+		return null
+	if _shadow_applier_script == null:
+		_shadow_applier_script = load(SHADOW_APPLIER_PATH) as GDScript
+	return _shadow_applier_script
 
 
 # ---------------------------------------------------------------------------
