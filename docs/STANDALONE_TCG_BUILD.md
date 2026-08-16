@@ -269,6 +269,17 @@ The version is *also* spelled out by hand in three `export_presets.cfg` output f
 FestQuest Linux preset and both Icons TCG presets). **Bump all four together** — nothing enforces
 it, so a stale filename is the failure mode to watch for.
 
+Three player-facing files carry the number too, and go with the same bump:
+
+| File | What to change |
+|---|---|
+| `README.md` | the badge line, and both filenames in the Download table |
+| `KNOWN_ISSUES.md` | the H1, and any repro command naming the binary |
+| `CHANGELOG.md` | promote `## Unreleased` to `## <version> — <title>`, open a fresh `Unreleased` |
+
+Historical documents — `docs/audit/*` and `docs/TCG_MICRO_BUILD_AUDIT.md` — are measurements taken
+against a named build. **Do not bump those**; the version in them is part of the finding.
+
 ## Building
 
 ```bash

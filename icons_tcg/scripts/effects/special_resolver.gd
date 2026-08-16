@@ -17,7 +17,9 @@ extends RefCounted
 ##
 ## Fields (all optional): damage:int, element:ElementType, true_damage:bool (bypasses resistances),
 ## heal:int (fixed amount), heal_to_full:bool. SPLASH adjacency damage is derived as floor(damage/2)
-## at preview time, matching creature SPLASH and chain_lightning's 2-of-4.
+## at preview time, matching creature SPLASH and chain_lightning's 2-of-4; a card whose splash does
+## NOT decay states the adjacency number outright as `splash_damage:int` (Ring Toss, 2 everywhere),
+## which overrides that derivation. Keep `splash_damage` in step with the card's `splash_decay`.
 ##
 ## Buff specials carry `buffs`: an Array of { stat:String, amount:int, is_percent:bool (optional) }
 ## mirroring the apply_buff() calls in the matching arm — the UI colours each token by stat (attack
@@ -44,13 +46,14 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ── Single-target damage ──
 	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
 	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
-	# Ring Toss also stuns for 2 turns; the mirror carries the number only, like every other entry
-	# whose secondary effect does not change the damage shown.
-	&"bc_special_ring_toss": {"damage": 2, "element": Constants.ElementType.PHYSICAL},
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
 	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
 	# ── Chain (SPLASH_ENEMY): 4 to primary, floor(4/2)=2 to each adjacent ──
 	&"mg_special_chain_lightning": {"damage": 4, "element": Constants.ElementType.STORM},
+	# ── Flat splash (SPLASH_ENEMY, no decay): 2 to the target and to each neighbour. `splash_damage`
+	#    suppresses the usual halving. Ring Toss also stuns the primary for 1 turn; the mirror carries
+	#    the numbers only, like every other entry whose secondary effect does not change them.
+	&"bc_special_ring_toss": {"damage": 2, "splash_damage": 2, "element": Constants.ElementType.PHYSICAL},
 	# ── Fixed AoE heals (ALL_ALLIES) ──
 	&"tf_special_natures_mending": {"heal": 3},
 	&"gg_special_soothing_broth": {"heal": 2},
@@ -71,65 +74,15 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
 	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
-	# ── Crescent Academy ──
-	&"s26_ca_special_final_exam": {"damage": 3, "element": Constants.ElementType.MAGIC},
-	&"s26_ca_special_blood_tithe": {"damage": 4, "element": Constants.ElementType.SANGUINE},
-	&"s26_ca_special_transfusion": {"heal": 4},
-	&"s26_ca_special_matriculation": {"buffs": [{"stat": "attack", "amount": 1}]},
-	&"s26_ca_special_clockwork_bulwark": {"buffs": [{"stat": "defense", "amount": 2}]},
-	&"s26_ca_special_accelerated_curriculum": {"buffs": [{"stat": "speed", "amount": 1}]},
-	&"s26_ca_special_tenure": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "hp", "amount": 2}]},
-	&"s26_ca_special_headmistress_decree": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}]},
-	# ── Motley Flotilla (S26) — sloth-performer control/sustain package ──
-	&"s26_mf_special_heckle": {"damage": 2, "element": Constants.ElementType.HEX},
-	&"s26_mf_special_hammock_nap": {"heal": 3},
-	&"s26_mf_special_drift_away": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
-	&"s26_mf_special_cant_be_bothered": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
-	&"s26_mf_special_limelight_loaf": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"s26_mf_special_encore_maybe": {"buffs": [{"stat": "speed", "amount": 1}]},
-	# ── ScrapHaulers ──
-	&"s26_sh_special_bucket_brigade": {"damage": 2, "element": Constants.ElementType.FROST},
-	&"s26_sh_special_backdraft": {"damage": 5, "element": Constants.ElementType.FIRE},
-	&"s26_sh_special_foam_blanket": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
-	# ── Black Banner (S26) — vampirate "bag of tricks" ──
-	&"s26_bb_special_cutlass_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
-	&"s26_bb_special_blood_price": {"damage": 4, "element": Constants.ElementType.SANGUINE},
-	&"s26_bb_special_marked_for_death": {"damage": 4, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
-	&"s26_bb_special_dead_mans_chest": {"damage": 2, "element": Constants.ElementType.HEX},
-	&"s26_bb_special_smoke_and_mirrors": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}]},
-	&"s26_bb_special_no_quarter": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "speed", "amount": 1}]},
-	# ── New S26 specials: Redfang Armada (aggro lifesteal) / Gilded Galley (gourmet fire+feast) / Painted Sirens (song magic) ──
-	&"s26_ra_special_boarding_broadside": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
-	&"s26_ra_special_crimson_tithe": {"damage": 3, "element": Constants.ElementType.SANGUINE},
-	&"s26_ra_special_bloodlust": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"s26_ra_special_feeding_frenzy": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "speed", "amount": 1}]},
-	&"s26_ra_special_powder_keg": {"damage": 4, "element": Constants.ElementType.FIRE},
-	&"s26_ra_special_drain_the_prize": {"damage": 5, "element": Constants.ElementType.SANGUINE},
-	&"s26_ra_special_wrath_of_rachel": {"damage": 4, "element": Constants.ElementType.SANGUINE},
-	&"s26_ra_special_no_survivors": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
-	&"s26_gg_special_galley_fire": {"damage": 3, "element": Constants.ElementType.FIRE},
-	&"s26_gg_special_hearty_broth": {"heal": 3},
-	&"s26_gg_special_spiced_rations": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"s26_gg_special_mise_en_place": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
-	&"s26_gg_special_flambe": {"damage": 4, "element": Constants.ElementType.FIRE},
-	&"s26_gg_special_second_helping": {"heal": 4},
-	&"s26_gg_special_raiding_party": {"damage": 4, "element": Constants.ElementType.FIRE},
-	&"s26_gg_special_grand_feast": {"heal_to_full": true},
-	&"s26_ps_special_sirens_verse": {"damage": 3, "element": Constants.ElementType.MAGIC},
-	&"s26_ps_special_tidal_mend": {"heal": 3},
-	&"s26_ps_special_resonant_ward": {"buffs": [{"stat": "defense", "amount": 2}]},
-	&"s26_ps_special_crashing_wave": {"damage": 4, "element": Constants.ElementType.FROST},
-	&"s26_ps_special_inked_empowerment": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"s26_ps_special_chorus_of_the_deep": {"damage": 4, "element": Constants.ElementType.STORM},
-	&"s26_ps_special_hannahs_aria": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}]},
-	# NOTE: s26_bb_special_plunder (steal gear) and s26_bb_special_press_gang (resurrect) carry no
-	# previewable number — like sl_special_steal / sl_special_necromancy, they are intentionally absent.
-	# NOTE: salvage_the_wreck (resurrect) and pick_the_bones (steal gear) carry no previewable
-	# number — like sl_special_necromancy / sl_special_steal, they are intentionally absent.
 	# Feast of Champions was omitted here while its .tres special_target_type still defaulted to
 	# ALL_ENEMIES (the resolver heals the FRIENDLY side), because a preview number attached to the
 	# wrong side is worse than none. The card now declares ALL_ALLIES, so the mirror entry is live.
 	&"gg_special_feast_of_champions": {"heal_to_full": true},
+	# NOTE: Season 26 had 46 entries here. Its Minion/Gear/Special cards were removed pending
+	# reauthoring, so the mirrors were dropped with them (they would otherwise fail
+	# validate_preview_coverage every debug run). The resolve_special() arms for those cards are
+	# deliberately KEPT below — re-adding a card under the same id restores its behaviour, and
+	# only its hover number needs re-mirroring here.
 }
 
 ## One-shot guard so the debug-build coverage check below runs once per session, not per special cast.
@@ -338,19 +291,46 @@ static func resolve_special(
 			results["special_effect"] = "lullaby"
 
 		&"bc_special_tangled_silks":
-			# Stun 1 enemy for 1 turn
+			# Stun 1 enemy for 2 turns. Raised from 1 turn when the card moved COMMON → ODD: as a
+			# Common it was a one-turn tempo tap available five to a deck, which is the same effect
+			# Ring Toss now carries as a rider. At ODD (3 copies) it is the guild's dedicated
+			# single-target lock, and the two no longer overlap — see Ring Toss below.
 			if target:
-				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
 		&"bc_special_ring_toss":
-			# 2 PHYSICAL damage to 1 enemy, and stun it for 2 turns. _single_damage records the hit
-			# and sets special_effect; the stun is layered on top and the effect label restated, so
-			# the log reads as the control card it still primarily is.
+			# 2 PHYSICAL damage to the target AND both its row neighbours, then stun the TARGET
+			# alone for 1 turn.
+			#
+			# The split with Tangled Silks: Silks is the long single-target lock (2 turns, no
+			# damage), Ring Toss is the damage card with a one-turn tap on whoever it was aimed at.
+			# The stun deliberately does NOT spread to the neighbours — a 3-wide stun plus 3-wide
+			# damage would strictly dominate Silks at the same rarity.
+			#
+			# Unlike Chain Lightning (4 to primary, floor(4/2)=2 to each adjacent) the neighbours
+			# take the FULL 2, because the ring lands on a cluster rather than arcing off a primary.
+			# The card carries splash_decay = 0 to say the same thing to the AI's splash scorer, and
+			# SPECIAL_PREVIEW carries an explicit `splash_damage` so the hover numbers do not apply
+			# the usual halving.
+			#
+			# Adjacents go into splash_pattern (not targets_hit) so the UI draws them as splash
+			# lines FROM the primary, exactly as Chain Lightning and creature SPLASH do.
 			if target:
 				_single_damage(target, Constants.ElementType.PHYSICAL, 2, 0, results)
-				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 2)
+				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
+				for adj: TCGCardInstance in _get_adjacent_in_row(target, board_state, not is_player):
+					if not adj.is_alive() or not adj.can_be_targeted():
+						continue
+					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.PHYSICAL, 2)
+					results["splash_pattern"].append({
+						"primary_target": target,
+						"splash_target": adj,
+						"damage": adj_dr["damage"],
+						"result": adj_dr["result"],
+					})
+					results["total_damage"] += adj_dr["damage"]
 			results["special_effect"] = "stun"
 
 		# ── Shadow Legion ──────────────────────────────────────────────────
@@ -1046,8 +1026,13 @@ static func get_special_preview(
 			continue
 
 		if base_damage > 0:
-			# SPLASH adjacency (non-primary) lands floor(primary/2); the primary takes the full hit.
-			var raw: int = int(base_damage * Constants.SPLASH_FRACTION) if (is_splash and creature != hovered) else base_damage
+			# SPLASH adjacency (non-primary) lands floor(primary/2) by default; the primary always
+			# takes the full hit. A profile carrying `splash_damage` states its adjacency number
+			# outright instead (Ring Toss does not decay), so the preview matches its resolver arm.
+			var raw: int = base_damage
+			if is_splash and creature != hovered:
+				raw = int(profile["splash_damage"]) if profile.has("splash_damage") \
+					else int(base_damage * Constants.SPLASH_FRACTION)
 			if profile.get("true_damage", false):
 				# True damage bypasses shields/resistances (assassinate is physical, not poison, so no
 				# ROTBORN transmute applies) — show it straight.

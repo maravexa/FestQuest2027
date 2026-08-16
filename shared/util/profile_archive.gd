@@ -1,17 +1,20 @@
 ## ProfileArchive — portable export/import of a player profile, for moving a save between devices.
 ##
-## Behind Player Profile → Settings → EXPORT PROFILE / IMPORT PROFILE. Writes a single
+## Behind Player Profile → Settings → Profile Manager → EXPORT / IMPORT. Writes a single
 ## self-contained `.iconsprofile` file (a ZIP, so it carries the custom-card art as-is rather than
 ## base64-bloating it — rename it to .zip to inspect one by hand).
 ##
 ## Archive layout:
 ##
 ##   manifest.json          schema + app id + username + build version + export timestamp
-##   marker.json            the profile's cosmetic marker fields (picture, banner, board colours),
-##                          which live in the SHARED user://profiles/_active.json rather than in the
-##                          profile directory — so a directory-only copy would silently lose them
+##   marker.json            the profile's identity + cosmetics (username, picture, banner, board
+##                          colours). Since multi-profile these also live inside the directory as
+##                          profile.json, so this entry is redundant for archives written by this
+##                          build — but it is what SCHEMA 1 archives from the single-profile era
+##                          carry (their marker lived in the SHARED _active.json, outside the
+##                          directory), and it stays authoritative on import so those still restore.
 ##   profile/…              every file under user://profiles/<id>/, paths kept relative
-##                          (collection.json, decks.json, …, _custom_cards/art/*.png)
+##                          (collection.json, decks.json, profile.json, …, _custom_cards/art/*.png)
 ##
 ## What is deliberately NOT included: keybinds, video settings, themes, and installed mods. Those
 ## are per-DEVICE, not per-profile — carrying them across would stomp the target machine's setup.
@@ -60,14 +63,24 @@ static func default_filename(username: String) -> String:
 	return "%s_%s.%s" % [safe, stamp, EXTENSION]
 
 
-## Writes the active profile to `dest_path`. Returns {ok: bool, message: String} — the message is
+## Writes a profile to `dest_path`. Returns {ok: bool, message: String} — the message is
 ## shown to the player either way, so it says what happened rather than naming an error code.
-static func export_archive(dest_path: String) -> Dictionary:
+##
+## `profile_id` selects WHICH profile: pass an id from ProfileMgr.list_profiles() to archive a
+## profile the player is not currently playing, or "" for the active one. Export never activates or
+## otherwise disturbs the profile it reads.
+static func export_archive(dest_path: String, profile_id: String = "") -> Dictionary:
 	var profile: Node = _profile_mgr()
-	if profile == null or not profile.has_profile():
-		return _fail("No active profile to export.")
+	if profile == null:
+		return _fail("Profile manager unavailable.")
+	var target_id: String = profile_id if profile_id != "" else str(profile.get_profile_id())
+	if target_id == "" or not DirAccess.dir_exists_absolute(profile.dir_for_id(target_id)):
+		return _fail("No profile to export.")
+	var info: Dictionary = profile.describe_profile(target_id)
+	if info.is_empty():
+		return _fail("That profile could not be read.")
 
-	var profile_dir: String = profile.get_profile_dir()
+	var profile_dir: String = profile.dir_for_id(target_id)
 	var files: Array[String] = []
 	_collect_files(profile_dir, "", files)
 
@@ -79,14 +92,14 @@ static func export_archive(dest_path: String) -> Dictionary:
 	var manifest: Dictionary = {
 		"schema": SCHEMA_VERSION,
 		"app": APP_ID,
-		"username": profile.get_username(),
+		"username": str(info["username"]),
 		"build_version": Constants.BUILD_VERSION,
 		"exported_at": Time.get_datetime_string_from_system(true),
 		"file_count": files.size(),
 	}
 	var wrote_all: bool = _write_entry(packer, MANIFEST_ENTRY, JSON.stringify(manifest, "\t").to_utf8_buffer())
 	wrote_all = _write_entry(packer, MARKER_ENTRY,
-		JSON.stringify(profile.get_marker_snapshot(), "\t").to_utf8_buffer()) and wrote_all
+		JSON.stringify(profile.get_marker_snapshot_for(target_id), "\t").to_utf8_buffer()) and wrote_all
 
 	for rel: String in files:
 		var data: PackedByteArray = FileAccess.get_file_as_bytes(profile_dir + rel)
@@ -144,10 +157,16 @@ static func read_manifest(src_path: String) -> Dictionary:
 	}
 
 
-## Restores `src_path` over the local profile of the same username and makes it active.
+## Restores `src_path` onto this device and makes it active.
+##
+## `replace_profile_id` decides where it lands: "" (the default) ADDS it as a new profile beside the
+## ones already here, overwriting nothing; an id from ProfileMgr.list_profiles() restores OVER that
+## profile, replacing its files. The caller asks the player which one they meant whenever the
+## archive's username is already in use — see ProfileManagerScreen._on_import_path_chosen.
+##
 ## Validates and unpacks to STAGING_DIR in full before anything live is touched; the swap itself
 ## (and its own rollback) belongs to ProfileMgr.adopt_restored_profile.
-static func import_archive(src_path: String) -> Dictionary:
+static func import_archive(src_path: String, replace_profile_id: String = "") -> Dictionary:
 	var manifest: Dictionary = read_manifest(src_path)
 	if not bool(manifest.get("ok", false)):
 		return manifest
@@ -209,9 +228,9 @@ static func import_archive(src_path: String) -> Dictionary:
 		return _fail("That profile archive is incomplete (%d of %d files)." % [extracted, expected])
 
 	var username: String = str(manifest["username"])
-	if not profile.adopt_restored_profile(username, marker, STAGING_DIR):
+	if not profile.adopt_restored_profile(username, marker, STAGING_DIR, replace_profile_id):
 		_remove_dir_recursive(STAGING_DIR)
-		return _fail("The profile could not be restored; your existing profile is unchanged.")
+		return _fail("The profile could not be restored; your existing profiles are unchanged.")
 
 	_remove_dir_recursive(STAGING_DIR)
 	return {

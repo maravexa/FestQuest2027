@@ -6,6 +6,81 @@ Player Profile → Settings → About.
 
 ---
 
+## Unreleased
+
+---
+
+## 0.4.3-Alpha — profiles, and a balance pass
+
+Several profiles on one device, a Profile Manager to keep them straight, and a round of card
+balance across the Bards College and the rarity tiers.
+
+### Added
+
+- **Multiple profiles.** The game can now hold as many saved profiles as you like and switch
+  between them at any time from the menus — no restart, no reinstall. Each keeps its own cards,
+  decks, doubloons, stats, achievements, custom cards and cosmetics.
+- **Profile Manager**, a new sub-menu at Player Profile → Settings. It lists every profile on the
+  device (avatar, name, when you last played it) and gathers every whole-profile action in one
+  place: **Switch**, **New Profile**, **Export**, **Import**, **Refresh Active** and **Delete**.
+  Refresh, Export, Import and Delete used to be four loose buttons on the Settings tab; with more
+  than one profile around, each of them needs to say *which* profile it means.
+- **Export any profile**, not only the one you are playing. Backing up an old account no longer
+  means switching to it first.
+
+### Changed
+
+- **Importing a profile whose name is already on this device now asks what you meant** — *Replace*
+  (restore over it) or *Add as New* (import a second profile beside it), instead of silently
+  overwriting the local profile of that name.
+- **Deleting a profile no longer drops you to the first-run prompt** unless it was your last one.
+  Delete the profile you are playing and the next most recent one takes over.
+- Creating a profile with a name you already have no longer moves into — and overwrites — the
+  existing profile's save. It gets its own storage.
+
+### Balance — Bards College
+
+- **Fire Dance** goes from 1 copy to 3 (its Odd-rarity maximum) in the **Bards College starter
+  deck**, trading out 2 Murkwater Wine. The starter had almost no way to push damage; it now opens
+  with three castings of a board-wide burn.
+- **Tangled Silks** is now **Odd** rarity and stuns for **2 turns** (was Common, 1 turn). As a
+  Common it was a one-turn tap you could run five of — the same effect Ring Toss carries as a
+  rider. It is now the guild's dedicated single-target lock, at 3 copies.
+- **Ring Toss** now **hits the target and both of its row neighbours for 2 physical damage each**,
+  and stuns **only the target**, for **1 turn** (was 2 physical to one target, stun 2 turns).
+  Unlike Chain Lightning, the neighbours take the full damage rather than half. The stun
+  deliberately does not spread — a three-wide stun plus three-wide damage would leave Tangled
+  Silks with no reason to exist.
+
+### Balance — rarity pass
+
+- **Fortify** (Imperial Legion) is now **Odd** rarity, matching **Arcane Barrier**, the Mages Guild
+  card it mirrors. Both are the same effect — 50% damage resistance to your whole side — and there
+  was no reason one of them cost a Rare slot and the other did not. Side effect: the Imperial
+  Legion starter deck's two copies of Fortify are now legal (Odd allows 3, Rare allowed 1).
+- **Slippin Cyd** and **Oak Witch Hannah** (Trashfighters) swap rarities — Cyd becomes **Exotic**,
+  Hannah becomes **Rare**. The guild had two Exotic witches; it now has one.
+- **Decks reseeded around that swap.** Slippin Cyd is now an Exotic-only pick: he is out of the
+  Trashfighters **starter deck** and out of every Common, Odd and Rare bounty deck, with Oak Witch
+  Hannah taking his slot in each. Both still appear together in the Exotic and Tournament decks.
+
+### Season 26 (still switched off)
+
+- **Flamesurfer Michalena is now Flamesurfer Michelena** — card name, id, creature tag and filename.
+- **The 126 Season 26 Minion, Gear and Special cards with no art yet have been removed**, ahead of
+  reauthoring that half of the season. Icons all stay (art or not), as does every card that already
+  has art, so what remains is 125 cards: 83 Icons, 28 Minions and 14 Gear — every one of the
+  non-Icons illustrated. Season 26 decks still reference the removed cards and will be rebuilt
+  alongside the new ones.
+
+### Fixed
+
+- Card art variant (theme) choices leaked between profiles: they were never reloaded when the
+  saved data was refreshed, so one profile's per-card themes could paint another's cards and be
+  written into its file.
+
+---
+
 ## 0.4.2-Alpha — first public alpha
 
 The first build published outside the project. Focused on making the game honest about what it

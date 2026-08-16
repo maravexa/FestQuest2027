@@ -11,10 +11,11 @@
 ##                  assets/concept_art/ with a full-size viewer. Read-only.
 ##   Jukebox      — the audio browser (JukeboxPanel): every registered music track and sound effect,
 ##                  auditionable, over a live visualiser. Read-only.
-##   Settings     — Audio (the global mixer), Video (a disabled stub), About, Refresh, portable profile
-##                  Export / Import (see shared/util/profile_archive.gd), and Delete Profile.
+##   Settings     — Audio (the global mixer), Video (a disabled stub), About, and the Profile
+##                  Manager sub-menu (ProfileManagerScreen): switch/create/export/import/refresh/
+##                  delete across every profile saved on this device.
 ##
-## Opened as a full-screen overlay by ProfileBar; Back (or deleting the profile) emits
+## Opened as a full-screen overlay by ProfileBar; Back (or deleting the last profile) emits
 ## back_requested and the host ProfileBar frees the overlay, returning to the previous screen.
 class_name PlayerProfileController
 extends PanelContainer
@@ -175,19 +176,15 @@ var _achievement_progress: Label = null
 ## Index of the Achievements tab within TABS (used to gate the progress label's visibility).
 const ACHIEVEMENTS_TAB: int = 2
 
-## The Settings tab's profile Export / Import file pickers. Built lazily on first use and kept
-## (rather than rebuilt per press) so the dialog isn't collected mid-pick and reopens where the
-## player last browsed to.
-var _export_dialog: FileDialog = null
-var _import_dialog: FileDialog = null
-
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
 	_tab_area.resized.connect(_layout_tab_pages)
 	_layout_tab_pages.call_deferred()
-	# Deleting the profile (from Settings) closes this screen; the host ProfileBar then drops
-	# back to its first-run prompt. Picking a new picture refreshes the full-res preview.
+	# profile_deleted only fires when the LAST profile is gone (deleting one while others remain
+	# hands play to another and emits profile_switched instead), so this closes the screen exactly
+	# when there is no profile left to show; the host ProfileBar then drops back to its first-run
+	# prompt. Picking a new picture refreshes the full-res preview.
 	_profile().profile_deleted.connect(func() -> void: back_requested.emit())
 	_profile().profile_picture_changed.connect(_on_picture_changed)
 	_profile().banner_changed.connect(_on_banner_changed)
@@ -1270,34 +1267,14 @@ func _build_settings_page() -> Control:
 	about_btn.pressed.connect(_open_about)
 	column.add_child(about_btn)
 
-	# Refresh Profile: re-pulls every saved file from disk (doubloons, unlocked cards, decks,
-	# stats, achievements) in case a manager's startup load desynced. Sits between About/credits
-	# and the destructive Delete Profile action.
-	var refresh_btn: Button = _make_setting_button("REFRESH PROFILE")
-	refresh_btn.pressed.connect(_on_refresh_profile.bind(refresh_btn))
-	column.add_child(refresh_btn)
-
-	# Export / Import Profile: write the whole profile to a portable file the player picks a path
-	# for, and restore one from the same file — the move-my-save-to-another-device pair. Both sit
-	# between Refresh and Delete: they are profile-data actions like Refresh, but Import overwrites,
-	# so they belong on the destructive side of it and above the irreversible Delete.
-	var export_btn: Button = _make_setting_button("EXPORT PROFILE")
-	export_btn.pressed.connect(_on_export_profile.bind(export_btn))
-	column.add_child(export_btn)
-
-	var import_btn: Button = _make_setting_button("IMPORT PROFILE")
-	import_btn.pressed.connect(_on_import_profile.bind(import_btn))
-	column.add_child(import_btn)
-
-	# Delete Profile: a red button with thick black text and a confirmation prompt.
-	var delete_btn: Button = _make_setting_button("DELETE PROFILE")
-	MenuStyle.style_exit_button(delete_btn)
-	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-		delete_btn.add_theme_color_override(state, Color.BLACK)
-	delete_btn.add_theme_constant_override("outline_size", 4)
-	delete_btn.add_theme_color_override("font_outline_color", Color.BLACK)
-	delete_btn.pressed.connect(_confirm_delete_profile)
-	column.add_child(delete_btn)
+	# Profile Manager: the sub-menu owning every WHOLE-PROFILE action — switch between the profiles
+	# saved on this device, create one, export/import a portable copy, refresh from disk, delete.
+	# These used to be four loose buttons here (Refresh / Export / Import / Delete), which only made
+	# sense while a single profile existed; with several they all need a subject, so they moved to a
+	# screen that shows the roster and acts on the profile selected in it.
+	var manager_btn: Button = _make_setting_button("PROFILE MANAGER")
+	manager_btn.pressed.connect(_open_profile_manager)
+	column.add_child(manager_btn)
 
 	# Keep the buttons stacked at the top; the rest of the column is empty space.
 	var spacer: Control = Control.new()
@@ -1343,131 +1320,21 @@ func _open_about() -> void:
 	about.back_requested.connect(about.queue_free)
 	add_child(about)
 
-## Re-reads all saved data for the active profile from disk, then rebuilds the data-driven tabs so
-## the refreshed doubloons / unlocked cards / stats show immediately. Gives the player a manual
-## recovery if a load ever desynced. Confirms inline on the button itself (no modal needed); the
-## button text reverts after a short beat. `button` is bound at connect time.
-func _on_refresh_profile(button: Button) -> void:
-	var ok: bool = _profile().reload_all_profile_data()
-	# Profile picture / banner re-sync via ProfileMgr's emitted signals (already connected in _ready);
-	# the data-bearing Profile picker + Stats pages are rebuilt below to reflect the reloaded values.
-	_rebuild_data_tabs()
-	_flash_button(button, "PROFILE RELOADED" if ok else "NO PROFILE TO RELOAD", "REFRESH PROFILE", 1.2)
+## Opens the Profile Manager sub-menu as a full-screen panel on top of this screen. Its Back button
+## / Escape emit back_requested, which frees the overlay and returns to Settings; anything it does
+## that changes the ACTIVE profile (switch, import, create, deleting the one being played) comes back
+## as active_profile_changed so the data-driven tabs are rebuilt for the new profile.
+func _open_profile_manager() -> void:
+	var manager := ProfileManagerScreen.new()
+	manager.back_requested.connect(manager.queue_free)
+	manager.active_profile_changed.connect(_rebuild_data_tabs)
+	add_child(manager)
 
-## Briefly replaces a Settings button's label with a status line, then restores it. The button is
-## disabled for the beat so the action cannot be re-fired while its result is still on screen.
-## The player may back out mid-beat, so the button is re-checked before it is touched again.
-func _flash_button(button: Button, message: String, restore_text: String, seconds: float = 2.4) -> void:
-	if not is_instance_valid(button):
-		return
-	button.text = message
-	button.disabled = true
-	await get_tree().create_timer(seconds).timeout
-	if is_instance_valid(button):
-		button.text = restore_text
-		button.disabled = false
-
-# ---------------------------------------------------------------------------
-# Export / Import Profile — portable save transfer (shared/util/profile_archive.gd)
-# ---------------------------------------------------------------------------
-
-## EXPORT PROFILE: asks for a destination on the real filesystem, then writes the whole active
-## profile there as one portable file.
-func _on_export_profile(button: Button) -> void:
-	if not _profile().has_profile():
-		_flash_button(button, "NO PROFILE TO EXPORT", "EXPORT PROFILE")
-		return
-	if _export_dialog == null:
-		_export_dialog = _make_file_dialog(FileDialog.FILE_MODE_SAVE_FILE, "Export Profile")
-	_export_dialog.current_file = ProfileArchive.default_filename(_profile().get_username())
-	_reconnect(_export_dialog.file_selected, _on_export_path_chosen.bind(button))
-	_export_dialog.popup_centered()
-
-
-func _on_export_path_chosen(path: String, button: Button) -> void:
-	var result: Dictionary = ProfileArchive.export_archive(path)
-	if not bool(result.get("ok", false)):
-		push_warning("Profile export failed: %s" % result.get("message", ""))
-	_flash_button(button, str(result.get("message", "")).to_upper(), "EXPORT PROFILE")
-
-
-## IMPORT PROFILE: picks an exported file, reads its manifest, and — only after the player confirms
-## what it is about to overwrite — restores it and switches to it.
-func _on_import_profile(button: Button) -> void:
-	if _import_dialog == null:
-		_import_dialog = _make_file_dialog(FileDialog.FILE_MODE_OPEN_FILE, "Import Profile")
-	_reconnect(_import_dialog.file_selected, _on_import_path_chosen.bind(button))
-	_import_dialog.popup_centered()
-
-
-func _on_import_path_chosen(path: String, button: Button) -> void:
-	# Validate BEFORE prompting, so a wrong file is reported as such rather than asked about.
-	var manifest: Dictionary = ProfileArchive.read_manifest(path)
-	if not bool(manifest.get("ok", false)):
-		_flash_button(button, str(manifest.get("message", "")).to_upper(), "IMPORT PROFILE")
-		return
-
-	var username: String = str(manifest["username"])
-	# Restoring lands the profile under ITS OWN username, so what gets overwritten is the local
-	# profile of that name — which may or may not be the one currently open. Say which it is.
-	var overwrites: bool = DirAccess.dir_exists_absolute(_profile().profile_dir_for(username))
-	var body: String = "Restore the profile '%s'?" % username
-	if str(manifest.get("exported_at", "")) != "":
-		body += "\nSaved %s (build %s)." % [manifest["exported_at"], manifest.get("build_version", "unknown")]
-	body += "\n\n"
-	if overwrites:
-		body += ("This REPLACES your local profile '%s' — its cards, decks, doubloons and progress "
-			+ "are overwritten and cannot be recovered.") % username
-	else:
-		body += "This adds '%s' to this device." % username
-	body += "\n\nThe game will switch to it."
-
-	var dialog := StyledConfirmDialog.new()
-	dialog.setup("Import Profile", body, "Restore" if overwrites else "Import", "Cancel")
-	add_child(dialog)
-	dialog.confirmed.connect(_do_import.bind(path, button))
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup()
-
-
-func _do_import(path: String, button: Button) -> void:
-	var result: Dictionary = ProfileArchive.import_archive(path)
-	if bool(result.get("ok", false)):
-		# The restored files are already loaded into every manager; rebuild the data-bearing tabs so
-		# the picture picker and Stats show the restored profile rather than the replaced one.
-		_rebuild_data_tabs()
-	else:
-		push_warning("Profile import failed: %s" % result.get("message", ""))
-	_flash_button(button, str(result.get("message", "")).to_upper(), "IMPORT PROFILE")
-
-
-## A filesystem file picker in the given mode, filtered to profile archives.
-func _make_file_dialog(mode: FileDialog.FileMode, title: String) -> FileDialog:
-	var dialog := FileDialog.new()
-	dialog.file_mode = mode
-	# ACCESS_FILESYSTEM, not ACCESS_USERDATA: the whole point is putting the backup somewhere the
-	# player can reach it from another device (a USB stick, a synced folder).
-	dialog.access = FileDialog.ACCESS_FILESYSTEM
-	dialog.filters = PackedStringArray([ProfileArchive.FILE_FILTER])
-	dialog.title = title
-	dialog.size = Vector2i(720, 520)
-	add_child(dialog)
-	return dialog
-
-
-## Rebinds a one-shot dialog signal, dropping any handler left from a previous press (each press
-## binds a fresh button reference, so stale connections would fire against a freed button).
-func _reconnect(sig: Signal, callable: Callable) -> void:
-	for c: Dictionary in sig.get_connections():
-		sig.disconnect(c["callable"])
-	sig.connect(callable)
-
-## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so Refresh Profile reflects
-## the freshly reloaded collection / doubloons at once. The Achievements tab refreshes via its own
-## progress readout, the Gallery tab reads a folder rather than profile data, and the Settings tab
-## holds no saved data, so none of the three is rebuilt — which also keeps the Refresh button (on
-## the Settings page) alive across the rebuild.
+## Rebuilds the data-driven tab pages (Profile picker + Stats) in place so a refresh — or a switch
+## to a different profile — reflects the freshly loaded collection / doubloons at once. The
+## Achievements tab refreshes via its own progress readout, the Gallery tab reads a folder rather
+## than profile data, and the Settings tab holds no saved data, so none of the three is rebuilt —
+## which also keeps the Profile Manager button alive across the rebuild.
 func _rebuild_data_tabs() -> void:
 	for index: int in [0, 1]:
 		if index >= _tab_pages.size():
@@ -1482,19 +1349,6 @@ func _rebuild_data_tabs() -> void:
 	# The Profile page was rebuilt, so re-apply the active sub-tab visibility on its fresh sub-pages.
 	_select_profile_subtab(_profile_subtab)
 	_layout_tab_pages()
-
-## Confirms (with a second prompt) and then permanently deletes the active profile.
-func _confirm_delete_profile() -> void:
-	var dialog := StyledConfirmDialog.new()
-	dialog.setup("Delete Profile",
-		("Permanently delete '%s'?\n\nThis erases your unlocked cards, custom decks, custom cards, "
-		+ "and doubloons.\nThis cannot be undone.") % _profile().get_username(),
-		"Delete Forever", "Cancel")
-	add_child(dialog)
-	dialog.confirmed.connect(_profile().delete_active_profile)
-	dialog.confirmed.connect(dialog.queue_free)
-	dialog.canceled.connect(dialog.queue_free)
-	dialog.popup()
 
 # ---------------------------------------------------------------------------
 # Back button (identical to the Campaign menu's)

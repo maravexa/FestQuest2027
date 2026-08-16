@@ -1,4 +1,4 @@
-# Known Issues — 0.4.2-Alpha
+# Known Issues — 0.4.3-Alpha
 
 Things that are wrong, that we know are wrong. Please don't file bugs for these; do file anything
 not on this list.
@@ -84,13 +84,14 @@ Deliberately deferred for this release, tracked in the audit:
   overworld scene set into the card game, but `InventoryManager → ItemDatabase` and
   `ModLoader → {CharacterRegistry, OutfitRegistry, CosmeticsCatalog, …}` still do. This is the
   "delete `ff27/` and Icons TCG still works" invariant, broken in 34 places. *(Batch L.)*
-- **New in 0.4.2: 4 leaked ObjectDB instances at process exit.** Deterministic in the exported
-  build (3/3 runs; `0.4.1` was clean 3/3), reported alongside "2 resources still in use at exit".
+- **4 leaked ObjectDB instances at process exit** (first seen in 0.4.2, still present in 0.4.3).
+  Deterministic in the exported build, reported alongside "2 resources still in use at exit".
   This is a *shutdown-order* warning, not a runtime leak — nothing accumulates during play and
-  memory is reclaimed by the OS on exit. Introduced somewhere in this release's changes;
-  bisecting was inconclusive because the same check on an editor run is cache-state dependent and
-  flips between runs. Reproduce with:
-  `./build/iconstcg/IconsTCG_0.4.2-Alpha.x86_64 --headless --quit-after 240 --verbose`.
+  memory is reclaimed by the OS on exit. The 0.4.3 verbose run names the culprits: it is the
+  **menu music stream** (`assets/audio/music/menu_theme.ogg`) — an `AudioStreamOggVorbis`, its
+  `OggPacketSequence`, and the matching playback pair — held past `AudioMgr` teardown. Reproduce
+  with:
+  `./build/iconstcg/IconsTCG_0.4.3-Alpha.x86_64 --headless --quit-after 240 --verbose`.
   Worth root-causing before 0.5, not worth blocking the alpha.
 - **Special card effects are hand-written code, not data** — a 700-line dispatch shadowed by a
   hand-maintained preview table that can silently disagree with it. Most of the "Cards and rules"

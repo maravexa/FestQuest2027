@@ -10,12 +10,13 @@ focal_point = Vector2(0.55803907, 0.4496656)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Stun 1 enemy creature for 1 turn"
+description = "Stun 1 enemy creature for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"bc_special_tangled_silks"
 card_name = "Tangled Silks"
+rarity = 1
 card_class = 3
 subclass = "Scroll"
 faction = 3

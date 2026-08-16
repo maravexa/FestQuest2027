@@ -17,17 +17,6 @@ extends Control
 func _profile() -> Node:
 	return get_node("/root/ProfileMgr")
 
-## First-run faction choices map each S25 guild to its starter deck. The guild list is
-## derived from GUILD_SEASON_MAP (Season.S25 entries) and each deck path is resolved by
-## convention, so there is no hand-maintained name/path table to drift.
-##
-## This reads `s25_starter_decks/` — the same folder GuildSelectController uses — rather
-## than `common/`. `common/` used to hold a byte-identical twin of it (one faction-named
-## deck each), but it is now the Campaign's Common-tier bounty pool: three archetype decks
-## per guild, named `<guild>_<archetype>.tres`, with no faction-named file to resolve by
-## convention. The starter folder is the deck a new profile should be granted anyway.
-const STARTER_DECK_DIR: String = "res://shared/data/decks/s25_starter_decks/"
-
 ## The deck builder scene the Shop button opens. It hosts three of the four EditorNavBar views as
 ## in-scene tabs — Shop, Deck Builder, and Deck Editor — so switching between them never reloads
 ## the card catalogue. The Card Editor is the only other view, and it lives in its own scene.
@@ -203,6 +192,7 @@ func _ready() -> void:
 	CurrencyMgr.doubloons_changed.connect(_on_doubloons_changed)
 	_profile().profile_created.connect(_on_profile_changed)
 	_profile().profile_deleted.connect(_on_profile_deleted)
+	_profile().profile_switched.connect(_on_profile_switched)
 	_profile().profile_picture_changed.connect(_on_profile_picture_changed)
 	_profile().banner_changed.connect(_on_banner_changed)
 
@@ -788,9 +778,15 @@ func _refresh_profile_display() -> void:
 func _on_profile_changed(_username: String) -> void:
 	_refresh_top_bar()
 
+## A different profile is now active (Profile Manager → Switch, or an import). Everything on the bar
+## is profile-derived — name, picture, banner, doubloons — so the whole thing repaints.
+func _on_profile_switched(_profile_id: String, _username: String) -> void:
+	_refresh_top_bar()
+
 func _on_profile_deleted() -> void:
 	_refresh_top_bar()
-	# Back to first-run so a fresh account can be created.
+	# The last profile is gone, so the game is back at first-run: prompt for a fresh account.
+	# (Deleting a profile while others remain hands play to one of them and never reaches here.)
 	_show_first_run()
 
 func _on_profile_picture_changed(_card_id: StringName) -> void:
@@ -841,170 +837,17 @@ func _pic_border_color() -> Color:
 func _show_first_run() -> void:
 	if _first_run_overlay != null:
 		return
-
-	# Full-screen overlay (not the small centered modal): the first-run prompt owns
-	# the whole screen and its content scales to fill it.
-	var overlay: Control = Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The shared creation prompt (also behind the Profile Manager's "New Profile"). Not cancellable
+	# here: at first run there is no profile to fall back to.
+	var overlay := ProfileCreatorOverlay.new()
+	overlay.allow_cancel = false
+	overlay.created.connect(_on_first_run_created)
 	add_child(overlay)
 	_first_run_overlay = overlay
 
-	# Opaque backdrop so nothing behind the prompt shows through.
-	var bg: ColorRect = ColorRect.new()
-	bg.color = Color(0.05, 0.05, 0.08, 1.0)
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.add_child(bg)
-
-	# Margin frame insets the content from the screen edges at any resolution.
-	var margin: MarginContainer = MarginContainer.new()
-	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
-		margin.add_theme_constant_override(side, 56)
-	overlay.add_child(margin)
-
-	var content: VBoxContainer = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 18)
-	margin.add_child(content)
-
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "Welcome, Challenger", 56)
-	content.add_child(title)
-
-	var subtitle: Label = Label.new()
-	subtitle.text = "Create your profile. Your username saves your unlocked cards, " \
-		+ "custom decks, custom cards, and doubloons."
-	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_font_size_override("font_size", 24)
-	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
-	content.add_child(subtitle)
-
-	var name_label: Label = Label.new()
-	name_label.text = "Username"
-	name_label.add_theme_font_size_override("font_size", 28)
-	name_label.add_theme_color_override("font_color", Color.WHITE)
-	content.add_child(name_label)
-
-	var name_edit: LineEdit = LineEdit.new()
-	name_edit.placeholder_text = "Enter a username"
-	name_edit.max_length = 24
-	name_edit.add_theme_font_size_override("font_size", 28)
-	content.add_child(name_edit)
-
-	var deck_label: Label = Label.new()
-	deck_label.text = "Choose your faction"
-	deck_label.add_theme_font_size_override("font_size", 28)
-	deck_label.add_theme_color_override("font_color", Color.WHITE)
-	content.add_child(deck_label)
-
-	# The faction grid takes all remaining vertical space; the buttons expand to fill it.
-	var deck_grid: GridContainer = GridContainer.new()
-	deck_grid.columns = 3
-	deck_grid.add_theme_constant_override("h_separation", 16)
-	deck_grid.add_theme_constant_override("v_separation", 16)
-	deck_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	deck_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(deck_grid)
-
-	var status: Label = Label.new()
-	status.add_theme_font_size_override("font_size", 22)
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.add_theme_color_override("font_color", Color("#CCAA33"))
-
-	var confirm: Button = Button.new()
-	confirm.text = "Start Playing"
-	MenuStyle.style_menu_button(confirm, 30, 360, 64)
-	confirm.disabled = true
-
-	# One colored button per S25 guild; picking one seeds that guild's starter deck.
-	var starter_guilds: Array[int] = _s25_guilds()
-	var selected: Array[int] = [-1]
-	var deck_buttons: Array[Button] = []
-	for i: int in starter_guilds.size():
-		var btn: Button = _build_faction_button(starter_guilds[i])
-		var idx: int = i
-		btn.pressed.connect(func() -> void:
-			selected[0] = idx
-			for j: int in deck_buttons.size():
-				deck_buttons[j].button_pressed = (j == idx)
-			confirm.disabled = name_edit.text.strip_edges().is_empty() or selected[0] < 0
-		)
-		deck_buttons.append(btn)
-		deck_grid.add_child(btn)
-
-	name_edit.text_changed.connect(func(_t: String) -> void:
-		confirm.disabled = name_edit.text.strip_edges().is_empty() or selected[0] < 0
-	)
-
-	confirm.pressed.connect(func() -> void:
-		var uname: String = name_edit.text.strip_edges()
-		if uname.is_empty():
-			status.text = "Enter a username first."
-			return
-		if selected[0] < 0:
-			status.text = "Pick a faction."
-			return
-		_profile().create_profile(uname, _starter_deck_path(starter_guilds[selected[0]]))
-		_close_first_run()
-	)
-
-	content.add_child(confirm)
-	content.add_child(status)
-	name_edit.grab_focus()
-
-## Returns the six S25 guilds, in enum order, for the first-run faction picker.
-func _s25_guilds() -> Array[int]:
-	var guilds: Array[int] = []
-	for guild: int in Constants.GUILD_SEASON_MAP:
-		if Constants.GUILD_SEASON_MAP[guild] == Constants.Season.S25:
-			guilds.append(guild)
-	return guilds
-
-## Resolves a guild enum to its starter deck path by naming convention
-## (e.g. IMPERIAL_LEGION → s25_starter_decks/imperial_legion.tres).
-func _starter_deck_path(guild: int) -> String:
-	var key: String = Constants.GuildFaction.keys()[guild].to_lower()
-	return "%s%s.tres" % [STARTER_DECK_DIR, key]
-
-## Builds a toggle button for one guild — faction name only, painted in the guild's
-## own palette. The selected (pressed) state shows the bright faction fill color.
-func _build_faction_button(guild: int) -> Button:
-	var btn: Button = Button.new()
-	btn.toggle_mode = true
-	btn.text = Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown")
-	btn.add_theme_font_size_override("font_size", 34)
-	btn.clip_text = false
-	btn.custom_minimum_size = Vector2(220, 96)
-	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	var fill: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)
-	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, fill)
-	var dark: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
-
-	btn.add_theme_stylebox_override("normal", _faction_stylebox(dark, alt))
-	btn.add_theme_stylebox_override("hover", _faction_stylebox(fill.lerp(Color.BLACK, 0.4), alt))
-	btn.add_theme_stylebox_override("pressed", _faction_stylebox(fill, Color.WHITE))
-	btn.add_theme_stylebox_override("focus", _faction_stylebox(fill.lerp(Color.BLACK, 0.4), alt))
-	btn.add_theme_color_override("font_color", alt)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
-	return btn
-
-## A rounded faction-button stylebox: solid background, contrasting border.
-func _faction_stylebox(bg: Color, border: Color) -> StyleBoxFlat:
-	var s: StyleBoxFlat = StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(3)
-	s.set_corner_radius_all(8)
-	s.content_margin_top = 10
-	s.content_margin_bottom = 10
-	s.content_margin_left = 16
-	s.content_margin_right = 16
-	return s
+func _on_first_run_created(username: String, starter_deck_path: String) -> void:
+	_profile().create_profile(username, starter_deck_path)
+	_close_first_run()
 
 func _close_first_run() -> void:
 	if _first_run_overlay != null:

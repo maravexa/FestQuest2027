@@ -147,6 +147,27 @@ func deserialize(data: Dictionary) -> void:
 # Standalone disk persistence (per-profile, independent of save slots)
 # ---------------------------------------------------------------------------
 
+## Re-pulls this profile's variants file, replacing whatever is in memory. Called by ProfileMgr when
+## the active profile is refreshed or SWITCHED — without it, the outgoing profile's per-card themes
+## would keep painting the incoming profile's cards (and be written into its file on the next edit).
+## Discards in-memory state first so a profile with no variants file starts from the defaults rather
+## than inheriting the previous profile's choices.
+func reload_from_disk() -> void:
+	_unlocked_themes.clear()
+	_active_theme.clear()
+	if _profile().has_profile():
+		_load_from_disk()
+	_ensure_registered_unlocked()
+
+## Drops every art-theme choice for a brand-new profile. Mirrors the other managers'
+## reset_for_new_profile; the registered themes are re-seeded as unlocked (the current unlock policy)
+## and persisted into the new profile's directory.
+func reset_for_new_profile() -> void:
+	_unlocked_themes.clear()
+	_active_theme.clear()
+	_ensure_registered_unlocked()
+	_save_to_disk()
+
 func _save_to_disk() -> void:
 	if not _profile().has_profile():
 		return

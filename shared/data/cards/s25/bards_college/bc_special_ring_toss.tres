@@ -6,9 +6,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "2 physical damage to 1 target and stun it for 2 turns"
+description = "2 physical damage to 1 target and its neighbours, and stun the target for 1 turn"
 keyword = &""
-damage_modifier = 0
+damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
@@ -36,7 +36,9 @@ defense_ability = null
 passive_ability = null
 unlock_source = &""
 creature_tag = &"bc_special_ring_toss"
-special_target_type = 0
+special_target_type = 4
+splash_radius = 1
+splash_decay = 0
 art_battle = null
 art_thumbnail = null
 flavor_text = "Step right up. Nobody escapes the ring."

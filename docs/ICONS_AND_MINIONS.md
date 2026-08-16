@@ -643,11 +643,13 @@ silent mismatch would change real damage, untestable here.
    `blood_ritual` (sacrifice target HP → true damage to an auto-picked enemy), `feast_of_champions`
    (heal-to-full), multi-stat buffs (`war_drums`, `iron_chef`).
 3. **Missing field shapes** — true-damage flag (`assassinate`, `blood_ritual` bypass shields), stun
-   *duration* in turns (`lullaby` 3, `ring_toss` 2 — `stun_chance` is a probability float, not turns),
-   and a secondary splash value; element stacks are only partly in `stack_count`.
+   *duration* in turns (`lullaby` 3, `tangled_silks` 2, `ring_toss` 1 — `stun_chance` is a probability
+   float, not turns), and a secondary splash value; element stacks are only partly in `stack_count`.
 4. **AI-scoring coupling** — `get_splash_preview()` already reads `special_ability.damage_modifier` for
    AI splash scoring (currently 0 for `chain_lightning`); populating it changes AI behaviour and must be
-   reconciled in the same pass.
+   reconciled in the same pass. `ring_toss` is the one special that already carries a real
+   `damage_modifier` (2) plus `splash_radius`/`splash_decay`, precisely so the AI's splash scorer sees
+   its true flat-2 spread rather than the placeholder 1.
 
 **Planned phases:**
 - **B.** Add structured special fields to `CardAbility` (special_damage, special_heal, true_damage,
@@ -2314,7 +2316,7 @@ these classes is genuinely nothing.
 - Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.
 
-The **Settings** tab carries, top to bottom: the Audio / Video stubs, **About**, **Refresh Profile**, **Export Profile**, **Import Profile**, and **Delete Profile**. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth) over a **Credits** panel and a **Licenses & Attribution** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
+The **Settings** tab carries, top to bottom: the Audio / Video stubs, **About**, and **Profile Manager**. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel (game title + build number, read from `Constants.BUILD_VERSION` — the single source of truth) over a **Credits** panel and a **Licenses & Attribution** panel. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).
 
 #### Profile → Picture sub-tab (picker + crop framing)
 
@@ -2366,7 +2368,7 @@ be on screen to choose from. It is one texture, fetched asynchronously, for the 
 
 It is scoped to the **current** picture, not stored per picture id: a focal point that centred one
 card's face lands somewhere arbitrary on the next, so `set_profile_picture()` drops it. It rides in
-the shared `_active.json` marker as an optional `picture_focus` object — written only once the
+the profile's own `profile.json` marker as an optional `picture_focus` object — written only once the
 player has actually re-framed something, so an untouched profile's marker is byte-identical to a
 pre-feature one. Because framing edits arrive per mouse-move, the marker write is **debounced**
 (`MARKER_SAVE_DEBOUNCE`, coalesced; any other setter's immediate save absorbs it, and `_exit_tree`
@@ -2375,6 +2377,66 @@ track the drag live. That signal covers "the picture changed" *and* "its framing
 listener re-resolves the same source-plus-focus pair either way — which is why
 `PlayerProfileController` re-seeds its controls only when the picture **id** differs, so a framing
 change cannot yank the slider out from under the drag that caused it.
+
+#### Profiles and the Profile Manager
+
+**Many profiles coexist on a device; exactly one is active.** `ProfileMgr`
+(`autoloads/profile_manager.gd`) owns the roster, which one is being played, and the storage
+directory every per-profile manager reads and writes through (`get_profile_path`).
+
+```
+user://profiles/_active.json      → { "active": "<profile_id>" }   the pointer, and nothing else
+user://profiles/<id>/profile.json → username, picture, banner, forced banners, board colours,
+                                    picture_focus, last_played
+user://profiles/<id>/…            → collection.json, currency.json, decks.json, stats.json,
+                                    achievements.json, card_variants.json, _custom_cards/
+```
+
+**Id vs username.** `<id>` is a filesystem-safe slug (`_sanitize`) derived from the username **once,
+at creation**, and never changes. The username is display text stored *inside* the profile. The
+split is what makes two players called "Mara" safe: `_unique_profile_id` hands the second one
+`mara_2`, so it cannot move into the first one's directory and inherit — then overwrite — its save.
+Every multi-profile API therefore takes an **id**, never a name.
+
+| Call | Does |
+|---|---|
+| `list_profiles()` | every profile as `{id, username, picture, banner, last_played, is_active}`, active first then most-recently-played. A directory scan plus one small read each — it never disturbs live state, so the manager can describe a profile it is not playing |
+| `describe_profile(id)` | one entry of the above, or `{}` for a non-profile. The **active** profile is described from memory, so a cosmetic change still mid-debounce already shows |
+| `switch_profile(id)` | live swap: flush the outgoing profile's pending writes, move the pointer, `_resync_managers()`. Emits `profile_switched` |
+| `create_profile(name, deck)` | a NEW profile beside the existing ones, active immediately |
+| `delete_profile(id)` | erases it. Deleting a non-active profile is files only; deleting the **active** one hands play to the most recent survivor (`profile_switched`), or returns the game to first-run when it was the last (`profile_deleted`) |
+| `find_profile_by_username(name)` | the id using that name, or `""` — how import detects a clash |
+| `reload_all_profile_data()` | re-read the active profile from disk (the Refresh recovery) |
+
+**`_resync_managers()` is the single body behind both Refresh and Switch**, so the two can never
+drift and leave one manager still serving the profile the player just left. It re-pulls
+`CurrencyMgr`, `CardCollectionMgr`, `DeckMgr`, `StatsMgr`, `AchievementMgr`, `CardVariantMgr` and
+`ModLoader.reload_profile_custom_cards()`, then re-broadcasts picture / banner / board colours.
+**Adding a per-profile manager means adding it here** — and giving it a `reload_from_disk()`.
+
+**Legacy migration is automatic and one-shot.** A pre-multi-profile install stored the username in
+`_active.json` alongside the cosmetics inline, with no `profile.json`. `_load_active` detects the
+missing marker, writes one from those inline fields, and rewrites the pointer to the id — resolving
+both shapes through the same `_sanitize` call, which is idempotent on an id. Nothing is lost and the
+path is never taken twice.
+
+**The Profile Manager screen** (`icons_tcg/ui/profile_manager_screen.gd`) is where all of this is
+exposed: Player Profile → **Settings → PROFILE MANAGER**, a full-screen overlay in the `AboutScreen`
+shape (own `ProfileBar`, Back / Escape → `back_requested`). A selectable list of every profile —
+avatar, username, last-played date and **its id**, since the id is what distinguishes two profiles
+sharing a name — beside the actions: **Switch / New / Export / Import / Refresh Active / Delete**.
+Everything but Refresh acts on the selected row; Refresh is inherently about the active profile.
+Anything that changes which profile is active emits `active_profile_changed`, which the host
+`PlayerProfileController` wires to `_rebuild_data_tabs()`.
+
+Before this, Refresh / Export / Import / Delete were four loose buttons on the Settings tab that
+just said "the profile", because only one could exist. With several, each action needs a subject.
+
+**`ProfileCreatorOverlay`** (`icons_tcg/ui/profile_creator_overlay.gd`) is the shared username +
+faction prompt behind *both* routes into a new profile: the ProfileBar's first run (`allow_cancel =
+false` — there is nothing to back out to) and the manager's **New Profile** (`allow_cancel = true`).
+It emits `created(username, starter_deck_path)` and leaves the `create_profile()` call to its host,
+since the two callers want different things to happen next.
 
 #### Export / Import Profile (portable saves)
 
@@ -2388,12 +2450,16 @@ What a profile actually is, and why a directory copy is not enough:
 |---|---|---|
 | collection / currency / decks / stats / achievements / card variants | `user://profiles/<id>/*.json` | `profile/…` |
 | Card Editor custom cards + their art | `user://profiles/<id>/_custom_cards/` | `profile/_custom_cards/…` |
-| picture, banner, forced banners, board colours | **`user://profiles/_active.json`** (shared marker) | `marker.json` |
+| username, picture, banner, forced banners, board colours | `user://profiles/<id>/profile.json` | `profile/profile.json` **and** `marker.json` |
 
-That last row is the trap: those fields live in the *shared* active-profile marker, not in the
-profile directory, so copying the directory alone silently loses the player's picture, banner and
-board colours. `ProfileMgr.get_marker_snapshot()` is the one definition of that payload, shared by
-`_save_active()`, the export, and `adopt_restored_profile()` on the way back in.
+That last row used to be the trap: before multi-profile those fields lived in the *shared*
+`_active.json`, outside the profile directory, so a directory copy silently lost the player's
+picture, banner and board colours — hence the separate `marker.json` entry. They now live inside the
+directory, so `marker.json` is redundant for archives this build writes. It is still written, and is
+still what import trusts, because SCHEMA 1 archives from the single-profile era carry **only** that
+copy. `ProfileMgr.get_marker_snapshot()` remains the one definition of the payload, shared by
+`_save_active()`, the export (via `get_marker_snapshot_for(id)`, which also reads profiles that are
+not active), and `adopt_restored_profile()` on the way back in.
 
 Deliberately **excluded**: keybinds, video settings, themes, and installed mods. Those are
 per-DEVICE, not per-profile — carrying them across would stomp the target machine's setup.
@@ -2407,16 +2473,21 @@ state and performs the swap:
 2. Unpack everything to `user://_profile_import_staging/`, refusing the archive if any entry fails,
    if it is empty, or if it holds fewer files than its manifest claims. Entries with `..` or an
    absolute path are dropped: the player is importing a file someone else handed them.
-3. Confirm with the player, naming the profile that will be overwritten.
-4. `ProfileMgr.adopt_restored_profile()` **moves the existing directory aside** (rather than
-   deleting it), moves the staged copy in, and only then removes the old one — putting the original
-   back if the move in fails. A failed import can never leave the player with no save.
-5. Re-point the marker, `reload_all_profile_data()`, and re-register custom cards through
+3. Ask the player **where it should land**. When no local profile uses that username there is
+   nothing to lose, so it is a plain Import / Cancel. When one does, the prompt is three-way —
+   *Replace* (restore over that profile, irreversible), *Add as New* (import a second profile beside
+   it, destroying nothing), *Cancel* — because both are legitimate and only the player knows which
+   they meant. The third button is `StyledConfirmDialog.setup_alt()`.
+4. `ProfileMgr.adopt_restored_profile(username, marker, staged_dir, replace_profile_id)` **moves any
+   existing directory aside** (rather than deleting it), moves the staged copy in, and only then
+   removes the old one — putting the original back if the move in fails. A failed import can never
+   leave the player with no save. `replace_profile_id` is `""` for *Add as New*, which allocates a
+   fresh id via `_unique_profile_id` and so overwrites nothing.
+5. Re-point the pointer + marker, `reload_all_profile_data()`, and re-register custom cards through
    `ModLoader.reload_profile_custom_cards()`.
 
-A restored profile lands under **its own** username and becomes active, so importing "Roamer" onto a
-device whose active profile is "Mara" creates `profiles/roamer/` and switches to it, leaving
-`profiles/mara/` untouched. Overwriting only happens when the names collide.
+An imported profile always becomes active. **Export is not limited to the active profile**: it takes
+a `profile_id`, so a profile can be backed up without switching to it first.
 
 > `ZIPPacker` writes a directory entry for every parent path it creates, so an archive containing
 > `profile/_custom_cards/art/x.png` also lists `profile/_custom_cards/art/`. The extractor skips

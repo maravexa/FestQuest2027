@@ -27,7 +27,7 @@ Five autoloads load **before** Constants (in order): JobSystem, SignalBus, Plugi
 - TCG_OPENING_HAND_SIZE: 5 (combat-tuning section of tcg_constants.gd, with the damage multipliers / proc chances)
 - CARDS_DRAWN_PER_TURN: 3
 - MAX_HAND_SIZE: 7
-- BUILD_VERSION: "0.4.0-Alpha" (single source of truth in `autoloads/constants/constants.gd`, shared by the overworld + every minigame; surfaced in the shared About screen)
+- BUILD_VERSION — the single source of truth, in `autoloads/constants/constants.gd`; shared by the overworld + every minigame and surfaced in the shared About screen. Deliberately not quoted here — see `docs/STANDALONE_TCG_BUILD.md` → "Versioning" for the bump checklist.
 
 ## Enums (in Constants)
 

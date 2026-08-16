@@ -11,12 +11,19 @@ extends Control
 
 signal confirmed
 signal canceled
+## Emitted when the optional THIRD choice is taken (see setup_alt). Only ever fires on a dialog that
+## opted into one; two-button dialogs behave exactly as before.
+signal alt_chosen
 
 var _panel: PanelContainer = null
 var _title_label: Label = null
 var _message_label: Label = null
 var _ok_button: Button = null
 var _cancel_button: Button = null
+## The optional middle button. Hidden unless setup_alt() gave it a label — a question with three
+## real answers ("replace this profile" / "add it as a new one" / "never mind") would otherwise have
+## to be asked as two chained prompts.
+var _alt_button: Button = null
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -77,6 +84,14 @@ func _build_ui() -> void:
 	_cancel_button.pressed.connect(_on_cancel)
 	btn_row.add_child(_cancel_button)
 
+	# Middle slot: the non-destructive alternative, styled as a neutral menu button so the red OK
+	# stays the only button that reads as "this is the one that destroys something".
+	_alt_button = Button.new()
+	MenuStyle.style_menu_button(_alt_button, 18, 160, 44)
+	_alt_button.visible = false
+	_alt_button.pressed.connect(_on_alt)
+	btn_row.add_child(_alt_button)
+
 	_ok_button = Button.new()
 	MenuStyle.style_menu_button(_ok_button, 18, 160, 44)
 	MenuStyle.style_exit_button(_ok_button)
@@ -90,6 +105,12 @@ func setup(title_text: String, message_text: String, ok_text: String = "OK", can
 	_ok_button.text = ok_text
 	_cancel_button.text = cancel_text
 
+## Adds (or, with an empty string, removes) the optional third choice between Cancel and OK. Call
+## after setup(). Pressing it emits `alt_chosen` and hides the dialog, exactly like the other two.
+func setup_alt(alt_text: String) -> void:
+	_alt_button.text = alt_text
+	_alt_button.visible = alt_text != ""
+
 ## Shows the dialog centred and focuses the (safe) Cancel button so Enter / Space don't fire the
 ## destructive action by default.
 func popup() -> void:
@@ -99,6 +120,10 @@ func popup() -> void:
 func _on_confirm() -> void:
 	visible = false
 	confirmed.emit()
+
+func _on_alt() -> void:
+	visible = false
+	alt_chosen.emit()
 
 func _on_cancel() -> void:
 	visible = false

@@ -2,7 +2,7 @@
 
 **A tactical card game about festival performers, cooks, pirates and the undead.**
 
-`0.4.2-Alpha` · Godot 4.7 · Windows & Linux · single-player and LAN multiplayer
+`0.4.3-Alpha` · Godot 4.7 · Windows & Linux · single-player and LAN multiplayer
 
 ---
 
@@ -42,8 +42,8 @@ Grab the latest build from the [Releases page](../../releases).
 
 | Platform | File |
 |---|---|
-| Linux | `IconsTCG_0.4.2-Alpha.x86_64` |
-| Windows | `IconsTCG_0.4.2-Alpha.exe` |
+| Linux | `IconsTCG_0.4.3-Alpha.x86_64` |
+| Windows | `IconsTCG_0.4.3-Alpha.exe` |
 
 Single self-contained executable — no installer, no runtime to fetch. Saves live in your user
 data directory, not next to the binary.

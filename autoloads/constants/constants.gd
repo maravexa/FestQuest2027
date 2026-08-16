@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.4.2-Alpha"
+const BUILD_VERSION: String = "0.4.3-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##
@@ -27,7 +27,7 @@ const BUILD_VERSION: String = "0.4.2-Alpha"
 ## (`/vampirates26`, or `/opensesame` which unlocks everything) — enough to keep authoring and
 ## balance-testing S26 inside a shipped build without exposing it to players.
 ##
-## The reason it is off for 0.4.2-Alpha: S26 card art is 22% complete (55 of 251 cards), so
+## The reason it is off for 0.4.3-Alpha: S26 card art is 22% complete (55 of 251 cards), so
 ## unlocking it would hand the player 196 guild-coloured fallback rectangles as the reward for
 ## finishing Season 25.
 ##

@@ -549,7 +549,7 @@ func is_tier_unlocked(tier_id: String, season: int = Constants.Season.S25) -> bo
 ## Two paths, and which of them exist depends on Constants.S26_RELEASED:
 ##   S26_RELEASED == true  — the normal shipped behaviour. Clearing the Season 25 board through to
 ##                           the Tournament tier (25 Exotic wins) opens it, OR the cheat flag.
-##   S26_RELEASED == false — the 0.4.2-Alpha behaviour. S26 is UNRELEASED: the earn-it path is
+##   S26_RELEASED == false — the 0.4.3-Alpha behaviour. S26 is UNRELEASED: the earn-it path is
 ##                           switched off entirely and the cheat flag (`/vampirates26`, or
 ##                           `/opensesame`) is the only way in. A player who clears the S25 board
 ##                           to Tournament sees no S26, exactly as if the season did not exist.
@@ -602,7 +602,7 @@ func unlock_s27() -> void:
 ##
 ## Given all three:
 ##   S25 — always available (a fresh profile starts here and sees nothing else).
-##   S26 — while Constants.S26_RELEASED is false (0.4.2-Alpha): the `vampirates26` / `opensesame`
+##   S26 — while Constants.S26_RELEASED is false (0.4.3-Alpha): the `vampirates26` / `opensesame`
 ##         cheats only. Once it flips true: clearing the S25 board to the Tournament tier, or a cheat.
 ##   S27 — the `opensesame` cheat only.
 ##   MOD — always available; content packs carry their own load gating, not a season unlock.
