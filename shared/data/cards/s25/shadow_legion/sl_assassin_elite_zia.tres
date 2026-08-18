@@ -16,13 +16,13 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Poison Blades"
-description = "Attacks add 1 poison token"
+description = "Attacks stack 1 poison"
 keyword = &"POISON_BLADES"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Shadowlurk"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 shield_modifier = 2
 dodge_chance = 0.3

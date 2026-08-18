@@ -19,7 +19,7 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Loot"
-description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
 [resource]

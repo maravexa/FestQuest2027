@@ -19,13 +19,13 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Formation"
-description = "+1 DEF per friendly adjacent minion"
+description = "+1 SHD per adjacent ally Minion"
 keyword = &"FORMATION"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Parry"
-description = "Counter Attack all melee attackers"
+description = "Counter all melee attackers"
 keyword = &"PARRY"
 
 [resource]

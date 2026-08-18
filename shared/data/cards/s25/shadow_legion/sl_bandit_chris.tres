@@ -15,14 +15,14 @@ elemental_chance = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Vanish"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 dodge_chance = 0.3
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pickpocket"
-description = "50% chance to steal a piece of gear from the attacker"
+description = "50% to steal the attacker's gear"
 keyword = &"PICKPOCKET"
 shield_modifier = 2
 

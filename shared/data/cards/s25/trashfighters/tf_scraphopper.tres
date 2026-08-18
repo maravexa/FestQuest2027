@@ -17,13 +17,13 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Haste"
-description = "can attack the same turn they are spawned"
+description = "Can attack the turn it spawns"
 keyword = &"HASTE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Burrow"
-description = "burrows while defending — untargetable and cannot attack (no attacks, specials, or gear can be used on it). Switch to attack stance to surface."
+description = "Untargetable in DEF stance. Cannot attack."
 keyword = &"BURROW"
 
 [resource]

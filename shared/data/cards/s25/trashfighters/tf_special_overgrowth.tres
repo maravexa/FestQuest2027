@@ -5,7 +5,7 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures +2 HP"
+description = "+2 max HP to all allies, permanently"
 attack_type = 2
 
 [resource]

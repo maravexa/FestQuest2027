@@ -2,17 +2,75 @@
 
 ## Turn Structure
 
-4-phase turns: DRAW → PLAY → COMBAT → END
+3-phase turns: DRAW → PLAY → END
 
 - DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
-- PLAY: Spawn creatures, equip gear, play specials. Hand auto-opens. Max 1 special per turn.
-- COMBAT: Select attackers, pick targets. Multi-attack creatures (speed > 1) attack multiple times. ACROBAT creatures auto-flip to defense after combat.
+- PLAY: **everything happens here, in any order.** Spawn creatures, attack, equip gear, cast specials — repeatedly, until you end the turn. Multi-attack creatures (speed > 1) attack multiple times; ACROBAT creatures auto-flip to defense after attacking. Hand auto-opens. **No per-turn caps on gear or specials** — spawn points are the only limit.
+  - Creatures are made combat-ready at the top of the phase, and a creature spawned mid-phase is prepared on arrival — which is what lets a **HASTE** body attack the turn it lands.
+  - Running out of attackers does **not** end the turn; only ending it does. `TurnPhase.COMBAT` still exists in the enum for save/protocol compatibility but is never entered.
+  - **The turn only auto-ends when NOTHING is left** — no attack, and no spawn point that could still pay for a card actually in hand. Both places the controller finishes a volley (`_check_arrow_preview_transition` when the last attacker is spent, and `_resolve_sequential_attacks` after the face-attack volley) route through `_end_turn_or_return_to_idle()`, which asks `_turn_has_actions_left()` — literally the same test the End Turn confirmation prompt asks, so "the game ended my turn for me" and "the game warned me before I ended it" can never disagree. Anything left over drops back to `PLAY_IDLE` instead; the manager keeps its combat gate armed for the whole phase, so a body spawned after the volley can still swing.
 - END: Element stacks proc (fire damage, poison true damage, storm → 1 damage split 50/50 true/shield, sanguine → max HP drain; frost/hex/shred are passive stat debuffs read live, with frost = −1 speed/stack and a freeze at 0 speed) and decay by 1 — but only for the side whose turn is about to begin, so pips resolve once per ROUND (every other game-turn), at the start of the owner's turn. Temp buffs decrement for both sides every game-turn.
 
 ## Spawn Timing
 
-Spawn points reset to 3 each turn (`Constants.SPAWN_POINTS_PER_TURN`). Costs: Icon 3, Odd Minion 2,
-Common Minion 1 (`TCGCardInstance.get_spawn_cost`).
+Spawn points reset to 4 each turn (`Constants.SPAWN_POINTS_PER_TURN`) and do not carry over.
+**Every card class spends from that one pool** — bodies and support alike:
+
+| | Common | Odd | Rare / Exotic |
+|---|---|---|---|
+| **Icon** | 3 | 3 | 3 |
+| **Minion** | 1 | 2 | 2 |
+| **Gear** | 0 | 1 | 1 |
+| **Special** | 1 | 1 | 1 |
+
+**RECRUIT** (`Constants.RECRUIT_DISCOUNT`) knocks 1 point off **one Common-or-Odd Minion per turn,
+per side**, while a friendly carrier is alive — so a Common minion is free and an Odd one costs 1,
+making a RECRUIT turn play like 5 points. It does **not** stack: two carriers still grant one
+discount. Carried as the defense ability of **Empress Rachel** (Imperial Legion) and **Bonehunter
+Squatch** (Shadow Legion). `TCGMatchManager.spawn_cost_for()` is the only price any caller quotes,
+so a card can never be refused at one price and charged at another.
+
+**DESPAWN** (`Constants.DESPAWN_SP_PENALTY`) is RECRUIT's mirror image, pointed at the *other* side:
+while an enemy carrier holds it live, your DRAW phase refreshes **one fewer** spawn point. Counted per
+live carrier (two carriers cost two points) and floored at zero. Carried as **Mushroom Spirit
+Taylor**'s attack ability *Spore Blight* (Shadow Legion), which is what makes it a stance decision
+rather than a passive drain: she only taxes you while she is holding **ATTACK** stance, so an opponent
+who ends their turn braced in DEFENSE hands the point back. Applied in
+`TCGMatchManager._despawn_penalty_against()` at step 6 of the DRAW phase and announced on the
+`despawn_applied` signal, which the combat log prints *before* the "Spawn points: N" line so the
+smaller number is already explained by the time it appears.
+
+**Resurrection costs spawn points too.** A GRAVE_ROB creature can now raise *any* creature, not
+just Minions: a Minion costs exactly what it costs to spawn, an Icon costs
+`Constants.RESURRECT_COST_ICON` (4). The resolver is handed the remaining budget and only considers
+bodies the side can pay for, so raising can never overdraw. Resurrection *specials* are unchanged —
+they already pay their own card cost and are not charged twice.
+
+Icons are flat-priced: an Icon is a whole turn's worth regardless of rarity. Support cards are cheap
+but no longer free, so stacking premium gear or casting a big Special competes with landing a body
+instead of riding along beside one. Rare and Exotic always share a rung — Exotic is a rarity of
+*acquisition*, not of tempo.
+
+**Support is flat at one point, with one exception.** Every Gear and every Special costs 1, except
+**Common Gear — the potion tier — which is free**, so topping a creature up never competes with
+landing a body. Specials used to ride a cheaper ladder than gear on the grounds that they also paid
+a one-per-turn cap; that cap no longer exists, so the discount was paying for nothing and a
+Common/Odd Special was a free tempo swing on the class whose entire gameplan is the effect.
+
+Note the exception is a **rarity** rule, not a subclass one. The parenthetical "(potions)" is how the
+tier reads in practice, not what the code tests: the two Common *weapons* ride the same free rung,
+and the five potions printed at Odd/Rare/Exotic pay a point like any other gear of their rarity.
+Rarity is the ladder every other class is priced on, so gear uses it rather than introducing a
+second, subclass-shaped pricing axis. If potions should be free at *every* rarity, that is a change
+to `TCGDeckMetrics.gear_spawn_cost()` (which would then need the CardDefinition, not just a rarity).
+
+The pool was 3 points when support first became payable; that combination cost the tier roughly a
+third of its per-turn capacity and blew the guild band open, which is what drove the 4-point pool.
+See `docs/S25_EXOTIC_BALANCE_AUDIT.md` §22–23.
+
+The one implementation is `TCGDeckMetrics.spawn_cost()`; `TCGCardInstance.get_spawn_cost()`
+delegates to it, so the live engine, the deck builder's tempo metrics and the headless balance audit
+can never disagree about what a card costs.
 
 **Summoning sickness is one turn for every creature class** (`Constants.SUMMON_SICKNESS`): a spawned
 creature enters `SLEEPING` and wakes to `AWAKE` in the next DRAW phase, so it attacks on the turn
@@ -418,7 +476,7 @@ the card. `SpecialResolver` never passes it into the damage pipeline (special da
 retyping a special cannot move a resist matchup. As authored today: every **Mages Guild** special is
 SPELL; **Bards College** is SPELL except Ring Toss / Tangled Silks; **Shadow Legion** is SPELL except
 Assassinate / Grave Robbing / Steal; **Trashfighters** has six spells (Horn of Fury, Feral Rage,
-Nature's Mending, Overgrowth, Regrowth, Venomcloud); **Gourmet Guild** has Kitchen Fire (SPELL) and
+Nature's Mending, Overgrowth, Regrowth, Noxmist); **Gourmet Guild** has Kitchen Fire (SPELL) and
 Spice Bomb (RANGED). Everything else keeps the MELEE default.
 
 **Unified projectile look (palette × shape).** Each flash tracer carries the attacker's authored `CardAbility.projectile_shape` (`ProjectileShape.Kind`: Auto/Ball/Bolt/Cone/Beam/Burst/None) plus its `vfx_scale`, passed to `AttackArrowsOverlay.add_flash_arrow(..., shape, vfx_scale)`. Auto/Bolt is the plain line, which the damage type above then restyles (bar / darts / wave); an explicitly authored Ball/Cone/Beam/Burst/None wins outright and keeps its own silhouette. The overlay draws that silhouette **and** a deterministic `ElementPalette`-driven 2D particle spray (a short comet trail behind the moving head, then an outward impact burst at the target), so every element reads by its own particle flavour rather than a bare coloured line. Particles are flash-tracer only — persistent/preview arrows stay clean. This is the same `shared/vfx/` palette the 3D layers use; the 2D overlay is its `Control._draw` echo. Cosmetic only — never affects damage timing or resolution. IconsTD reuses the identical path (`td_tower.get_projectile_shape()`/`get_vfx_scale()` → `td_engine._emit_hit` → `td_field` → the shared overlay).
@@ -639,14 +697,14 @@ silent mismatch would change real damage, untestable here.
 **Breaking points blocking a one-shot data migration (why Phase A is a mirror, not the unification):**
 1. **Verification burden** — making `resolve_special` read fields requires populating each `.tres` to
    match its literal *exactly*; any mismatch silently changes real damage, untestable here.
-2. **Multi-value / dynamic effects don't fit one field** — `chain_lightning` (4 primary + 2 adjacent),
+2. **Multi-value / dynamic effects don't fit one field** — `ball_lightning` (banded: full core + half ring),
    `blood_ritual` (sacrifice target HP → true damage to an auto-picked enemy), `feast_of_champions`
    (heal-to-full), multi-stat buffs (`war_drums`, `iron_chef`).
 3. **Missing field shapes** — true-damage flag (`assassinate`, `blood_ritual` bypass shields), stun
    *duration* in turns (`lullaby` 3, `tangled_silks` 2, `ring_toss` 1 — `stun_chance` is a probability
    float, not turns), and a secondary splash value; element stacks are only partly in `stack_count`.
 4. **AI-scoring coupling** — `get_splash_preview()` already reads `special_ability.damage_modifier` for
-   AI splash scoring (currently 0 for `chain_lightning`); populating it changes AI behaviour and must be
+   AI splash scoring (currently 0 for `ball_lightning`); populating it changes AI behaviour and must be
    reconciled in the same pass. `ring_toss` is the one special that already carries a real
    `damage_modifier` (2) plus `splash_radius`/`splash_decay`, precisely so the AI's splash scorer sees
    its true flat-2 spread rather than the placeholder 1.
@@ -715,6 +773,64 @@ SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-d
 
 See docs/AI_LOGIC.md for the full keyword list with synergy groups.
 
+### Stance decides when a keyword is live (DO NOT REGRESS)
+
+**Which slot a keyword is printed on is what decides when it is live.** This is the whole contract:
+
+| Slot | Live when |
+|---|---|
+| `attack_ability.keyword` | the creature holds **ATTACK** stance |
+| `defense_ability.keyword` | the creature holds **DEFENSE** stance |
+| `passive_ability.keyword` | always |
+| top-level `keywords` array | always — **but only when no ability slot also carries it** |
+| equipped **gear** | always — gear has no stance |
+
+Gear is the one deliberate carve-out. A piece of gear has exactly one ability slot (`gear_ability`),
+which is its whole printing rather than an ATTACK-stance half, and what sits there is overwhelmingly
+a *worn property*: `FIRE_IMMUNE` on the Grilldaddy Amulet, `ROTBORN` on the Rotborn Amulet, `RESIST_ALL` on
+the Rainbow Corset, `ELEMENTAL_WARD` on the Scrap Shield. Reading that slot as the wearer's attack
+stance would switch every one of them off the moment its holder braced — the opposite of what armour
+is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind.
+
+That last row is the subtle one. The top-level array is authored as an **INDEX**, not a second
+grant: **110 of the 363 shipped cards list their ability's keyword there as well** (Empress Rachel
+prints `COMMAND` on her attack ability *and* again in the array; Royal General Daniel prints `PARRY`
+on his defense ability and again in the array). Treating that copy as an always-on grant is what made
+every stance gate inert — Mages splashed in DEFENSE stance, PARRY countered in ATTACK stance, and the
+damage auras never switched off. So **a slot assignment WINS over the bare index**, and the index only
+grants on its own when no slot claims the keyword. Keep authoring the index — nothing needs a `.tres`
+edit — it simply no longer overrides the slot.
+
+Both stance slots are tested **before** either decides, so a card printing the same keyword on both
+abilities stays live in either stance rather than being gated to whichever slot was checked first.
+
+Three reads, on `TCGCardInstance`, and picking the wrong one is how this regressed:
+
+| Method | Stance | Auras | Use for |
+|---|---|---|---|
+| `has_keyword()` | aware | included | **combat and per-turn logic** — the default |
+| `has_printed_stance_keyword()` | aware | excluded | **aura broadcasters** — `AuraCalculator` reads every ally through this, so a *granted* keyword can never feed another aura (no recursion) while a broadcast still switches off when its carrier changes stance |
+| `has_intrinsic_keyword()` | blind | excluded | "is this printed on the card at all" — deck metrics, UI listings, and the activated-action checks below |
+
+`has_active_stance_keyword()` survives as an alias of `has_keyword()`; it was the only stance-aware
+read back when `has_keyword()` was blind. Prefer `has_keyword()` in new code.
+
+**Activated actions are the deliberate exception and stay stance-BLIND**: `GRAVE_ROB`, `RECYCLE`,
+`REUSE`, `LAUNCHER`, `LAUNCHABLE`. The player selects the creature, *then* picks the stance to act in,
+and `TCGMatchManager.request_conjure_minion` / `request_recycle_gear` call `switch_stance()` as part
+of resolving. Gating the eligibility check on the stance the creature happened to already be in would
+mean the board highlights an action and then refuses the click. Every one of those call sites reads
+`has_intrinsic_keyword()` on purpose — Conjurer Michael prints `GRAVE_ROB` on his *defense* ability
+and can still be sent at a graveyard from either stance.
+
+What this changed for live cards, most visible first: Mage `SPLASH` (attack ability → ATTACK only),
+Empress Rachel's `COMMAND` (ATTACK only) and `RECRUIT` (defense ability → DEFENSE only, same for
+Bonehunter Squatch), the two Bards minstrels' `VALOR` (ATTACK only), and every `PARRY` / `DODGE` /
+`RESIST` / `ELEMENTAL_WARD` / `STUDY` printed on a defense ability (DEFENSE only). Passive-slot
+keywords are untouched: Royal General Daniel's and Royal Captain Tony's `INSPIRE` is on their passive
+ability and is **deliberately** on in both stances, as are the five S26 passive `VALOR` carriers,
+`BODY_DOUBLE`, `ROTBORN` and the Pirates' `RECYCLE`.
+
 The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg_constants.gd`
 (one ordered table of `{id, status, group}`); the public `KEYWORDS` (authorable) and `ALL_KEYWORDS`
 (superset) arrays are **derived** from it so they can't drift. Validate with
@@ -732,12 +848,41 @@ read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_
 unit conversion lives in exactly one place. Mods can author either `keyword_value` or the legacy floats
 (`ModLoader._convert_ability` reads both).
 
+## Element pips (board readout)
+
+Each element that a creature is carrying gets **its own row** of pips along the bottom edge of its
+board square, stacked upward from the border, in `Constants.STACKING_ELEMENTS` order so an element
+always sits in the same position relative to the others.
+
+They used to share one centred row. "3 fire, 2 poison, 1 hex" arrived as six touching circles that
+the player had to count *and* sort by colour in their head. Split by element, every row is a single
+colour and its length **is** that element's stack count, so the two questions a player actually asks
+— which elements am I under, and how many of each — are both answered by looking rather than
+counting. An element with no stacks gets no row at all.
+
+`CardSlot._pip_column` is a bottom-aligned `VBoxContainer`; the overlay reserves height for every
+stacking element, which costs nothing because it is transparent and mouse-ignoring, and a creature
+carrying a single element renders exactly where the old single row did. Pip magnitude now matters as
+well as pip colour — see `docs/ELEMENTAL_MATRIX.md`, where every stacking element scales its effect
+with its stack count.
+
 ## Aura System
 
 Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura_bonuses() scans all allies. Cached on each creature as _cached_aura_bonuses.
 
-- VALOR: all allies +1 damage
-- INSPIRATION/INSPIRE: all allies +1 shield
+**Every broadcaster check reads `has_printed_stance_keyword()`** — stance-aware and aura-blind. Which
+slot the keyword sits on therefore decides when the aura pays out (see "Stance decides when a keyword
+is live" above): a broadcast printed on an ATTACK ability switches off the moment its carrier braces.
+Reading broadcasters stance-blind is what left VALOR and COMMAND permanently applied.
+
+- VALOR: all allies +1 damage. On the two Bards minstrels it is an **attack** ability (ATTACK stance
+  only); on the five S26 carriers and the Warlord's Standard gear it is a passive (always on).
+- COMMAND: all allies +1 damage — a second VALOR, and Empress Rachel's **attack** ability, so it pays
+  out only while she is swinging. It used to be a self-buff scaling with the friendly MINION count,
+  which paid the Empress twice for going wide (once in bodies, once in the aura).
+- INSPIRATION/INSPIRE: all allies +1 shield. On Royal General Daniel and Royal Captain Tony this is a
+  **passive** ability and is deliberately live in both stances; on Executive Rachel it is an attack
+  ability and follows her stance.
 - RALLY: front-row minions +1 damage
 - COMPANION: specific pairs +2 damage
 - FORMATION: +1 shield per adjacent creature (max +2)
@@ -748,10 +893,10 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
   `AuraCalculator.TENURE_DOUBLE_TURNS` (10) turns (`turns_on_board`). The **keyword** half is the one
   case where the aura system grants a *keyword* to allies, not just stats:
   `AuraCalculator.get_aura_keywords()` returns them, cached as `_cached_aura_keywords`. `has_keyword()`
-  reports intrinsic **or** granted keywords (so combat honours the grant) while `has_intrinsic_keyword()`
-  reports only the card's own — **AuraCalculator scans allies with the intrinsic form**, so a granted
-  keyword can never feed another aura (no recursion). Granted keywords also "always fire" through
-  `has_active_stance_keyword()`, so broadcast per-turn effects (REGENERATE/MENDING) reach the field.
+  reports printed **or** granted keywords (so combat honours the grant), while
+  `has_printed_stance_keyword()` reports only the card's own — **AuraCalculator scans allies with that
+  printed form**, so a granted keyword can never feed another aura (no recursion). Granted keywords
+  still reach broadcast per-turn effects (REGENERATE/MENDING), since those read `has_keyword()`.
   Each Professor's *unique* element + attribute/keyword identity lives on their stance abilities (the
   payload TENURE broadcasts).
 
@@ -996,7 +1141,7 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
 | Gourmet Guild | **Forager's Table** | FORAGE sustain — CHEF_MASTERY doubling every heal | Forager Jarren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
-| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a BODY_DOUBLE Empress and her COMMAND aura | Empress Rachel, Gem & Zozo, Lucy Furr |
+| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a BODY_DOUBLE Empress whose COMMAND aura feeds the board and whose RECRUIT discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
 | Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |
 | Mages Guild | **Elemental Storm** | Fire/frost/storm splash burst — Elementals, staves, mass weather | Arch Mage Mara, Stormy Darkcloud, Spellweaver Jess |
 | Mages Guild | **Alchemical Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
@@ -1376,48 +1521,80 @@ Battle music starts on `match_started` and is handed back to the menu loop by
 Full signal-to-sound table, the shield-break derivation, and the reason `shield_reset` is *not* a
 shield break: **`docs/AUDIO.md`**.
 
-## Card Art Variants (themes)
+## Card Art Skins
 
-Each card's art can have optional alternate **variant** images grouped by a **theme**. The implicit
-`default` theme (`CardDatabase.DEFAULT_ART_THEME`) is the base/core art every card already ships with;
-registered themes (`CardDatabase.ART_THEME_DISPLAY_NAMES`, currently `beach` / `halloween`) are
-additive alternate art sets. **Variants change ART ONLY** — never stats, abilities, keywords, or
-economy.
+Each card's art can have optional alternate images grouped into named **skins**. The implicit
+`default` skin (`CardDatabase.DEFAULT_SKIN`) is the base/core art every card already ships with;
+registered skins (`CardDatabase.SKIN_DISPLAY_NAMES`, currently `beach` / `halloween`) are additive
+alternate art sets. **Skins change ART ONLY** — never stats, abilities, keywords, or economy.
 
-- **On-disk convention.** Themed images live in a same-named subfolder of the season art dir,
+Renamed from "variants (themes)" in 0.4.4. Both old words were already taken in this codebase —
+Godot's own `Variant` type, and `UIThemeMgr`'s UI themes, which has its own `set_active_theme` — so
+"skin" is now the single name for the concept in code, in the UI, and in these docs. Saves and
+profile files written before the rename still load; see the compatibility note below.
+
+- **On-disk convention.** A skin's images live in a same-named subfolder of the season art dir,
   mirroring the base filename (season prefix stripped): `assets/card_art/s26/halloween/<name>.png`,
-  `assets/card_art/s26/beach/<name>.png`. A card "has" a theme only when a matching image exists; a
-  missing themed image falls back to the base art so a card never renders blank. The placeholder
-  beach (solid blue) / halloween (solid orange) sets ship for the S26 cards only.
-- **CardDatabase API.** `get_card_texture(card_id, theme := DEFAULT_ART_THEME)` — the DEFAULT path is
-  byte-for-byte the original (same `card_id` cache key + ModLoader path); a themed request is cached
-  under a `"theme|card_id"` key. `get_available_art_themes(card_id)` returns DEFAULT plus every
-  registered theme with art on disk (existence-checked, never cache-derived); `card_has_theme_art`,
-  `get_art_theme_display_name`, and `get_registered_art_themes` round out the queries.
-- **CardVariantMgr (autoload).** The player-state layer: which themes are **unlocked** and the
-  **active theme per card**. Persists per-profile (`card_variants.json`, immediate write like
-  CurrencyMgr) and is serialized into save slots by `SaveManager` (`card_variants` key). `default` is
-  always unlocked; `is_theme_unlocked` / `unlock_theme` gate the rest. Until dedicated unlock sources
-  (shop/datashards/achievements) are wired, every registered theme is **seeded unlocked**
-  (`_ensure_registered_unlocked`) so the feature is demonstrable. `get_selectable_themes_for_card`
-  (DEFAULT + unlocked-with-art), `get_active_theme` (self-healing — falls back to DEFAULT if the
-  stored theme lost its unlock or art), and `set_active_theme` are the per-card surface; emits
-  `active_theme_changed`.
+  `assets/card_art/s26/beach/<name>.png`. A card "has" a skin only when a matching image exists; a
+  missing skin image falls back to the base art so a card never renders blank.
+- **Shipped skin art is one card.** The beach (solid blue `#1E6EE6`) and halloween (solid orange
+  `#EB6E14`) sets were 45 flat-colour placeholders each — every S26 card — which made the scroller
+  appear on cards whose "skin" was a blank rectangle. They were deleted except
+  **`ca_headmistress_mara.png`** in each folder, so exactly one card demonstrates the feature and
+  every other card correctly reports having no skins. Adding real skin art stays drop-in: put the
+  PNG in the season's skin subfolder and that card gains the skin, no code change.
+- **CardDatabase API.** `get_card_texture(card_id, skin := DEFAULT_SKIN)` — the DEFAULT path is
+  byte-for-byte the original (same `card_id` cache key + ModLoader path); a skin request is cached
+  under a `"skin|card_id"` key. `get_available_skins(card_id)` returns DEFAULT plus every registered
+  skin with art on disk (existence-checked, never cache-derived); `card_has_skin_art`,
+  `get_skin_display_name`, and `get_registered_skins` round out the queries.
+- **CardSkinMgr (autoload).** The player-state layer: which skins are **unlocked** and the **active
+  skin per card**. Persists per-profile (`card_skins.json`, immediate write like CurrencyMgr) and is
+  serialized into save slots by `SaveManager` (`card_skins` key). `default` is always unlocked;
+  `is_skin_unlocked` / `unlock_skin` gate the rest. Until dedicated unlock sources
+  (shop/datashards/achievements) are wired, every registered skin is **seeded unlocked**
+  (`_ensure_registered_unlocked`) so the feature is demonstrable. `get_selectable_skins_for_card`
+  (DEFAULT + unlocked-with-art), `get_active_skin` (self-healing — falls back to DEFAULT if the
+  stored skin lost its unlock or art), and `set_active_skin` are the per-card surface; emits
+  `active_skin_changed`.
+- **Pre-rename compatibility.** A save slot carrying the old `card_variants` key is read into
+  `CardSkinMgr` by `SaveManager`, and a profile directory holding only `card_variants.json` is read
+  once by `CardSkinMgr._load_from_disk`. Inside the payload the old `unlocked_themes` /
+  `active_theme` keys are also accepted. Nothing writes either old name again, so the first save
+  after upgrading migrates the profile.
 - **Where it shows — `CardDatabase.get_active_card_texture(card_id)`.** This is the single resolution
-  point for "draw the chosen variant": it reads the card's active theme from `/root/CardVariantMgr`
+  point for "draw the chosen skin": it reads the card's active skin from `/root/CardSkinMgr`
   (decoupled lookup — falls back to DEFAULT base art when the autoload is absent, so tools/tests and
-  pre-variant output are byte-identical) and returns the themed texture. The **live match board**
+  pre-skin output are byte-identical) and returns the skin texture. The **live match board**
   uses it everywhere a card is drawn — creature slots (`card_slot`), hand cards (`hand_card`), and the
   spawn flash art (`game_board_controller`) — as do the `CardDetailCreaturePanel` previews (shop, card
   editor, detail views), so a card's art is consistent across the whole match. Identity squares keep
-  using the deck's profile-picture art (a separate avatar concept). The board reads the active theme
+  using the deck's profile-picture art (a separate avatar concept). The board reads the active skin
   at slot-population time; since the shop isn't reachable mid-match there's no need to react to
-  `active_theme_changed` live. **Multiplayer:** the active theme is local-only client cosmetic keyed
+  `active_skin_changed` live. **Multiplayer:** the active skin is local-only client cosmetic keyed
   by card id (never relayed), so each client renders its own player's chosen art.
-- **Shop scroller.** The deck-builder Shop tab's preview adds a ◀ Theme ▶ row (`_theme_row`,
-  `_on_theme_cycle` / `_refresh_theme_scroller`) shown only when the selected card has more than one
-  selectable theme. Cycling sets the card's active theme via `CardVariantMgr` (persisted) and
-  refreshes the preview; the label reads the active theme's display name.
+- **Shop scroller.** The deck-builder Shop tab's preview adds a ◀ Skin ▶ row (`_skin_row`,
+  `_on_skin_cycle` / `_refresh_skin_scroller`) shown only when the selected card has more than one
+  selectable skin. Cycling sets the card's active skin via `CardSkinMgr` (persisted) and refreshes
+  the preview; the label reads `Skin: <display name>`.
+
+### Collectables (slot-machine gallery unlocks)
+
+Gallery art doubles as the campaign slot machine's **collectable** reward. Every item is always
+listed, but a locked one renders dimmed (`LOCKED_TINT`), captioned `? ? ?`, with no hover
+affordance, no click, and **its texture is never loaded** — the art itself is not revealed before
+it is won.
+
+- **Identity** is the art's full `res://` path — `ConceptArtLibrary`'s only stable handle (titles
+  repeat across guild sections and indices shift whenever art is added).
+- **Storage** is `StatsMgr._unlocked_collectables`, a per-profile set beside the other unlock
+  records: `is_collectable_unlocked(path)`, `unlocked_collectables()`, `locked_collectables()`
+  (the pool a win draws from), `unlock_collectable(path)`. It serializes into `stats.json` and
+  save slots under `"unlocked_collectables"`, and emits `collectable_unlocked(art_path)`.
+- **The gallery listens** to that signal and rebuilds, so an item won while the tab is open
+  un-greys without reopening it.
+- A collectable win always lands something **still locked** (uniform over the locked pool), so a
+  full gallery is reached in a predictable number of wins rather than an worsening duplicate grind.
 
 ## Concept Art Gallery
 
@@ -2030,11 +2207,161 @@ behaviour); the viewport parks (`UPDATE_DISABLED`) when ASSETS is left. The shar
 the art (2D) / object (3D) sits in a vertical `ScrollContainer`, so the mouse wheel scrolls its thumbnails
 instead of clipping at the top.
 
+## In-match info popups (the three back-row squares)
+
+All three non-creature squares in the back row open a read-only popup on a plain click. They share
+one modal flow — a full-rect click catcher under a centred framed panel, dismissed by the Close
+button, a click outside, or Escape — and none of them can change the match.
+
+| Square | Popup | Owner |
+|---|---|---|
+| Graveyard | Every card in that graveyard, as a card grid | `GraveyardMenusController` (`icons_tcg/scripts/battle/graveyard_menus_controller.gd`) |
+| Deck | Cards Left `N / total`, Max Hand Size, Draw Per Turn | `BattleInfoPopups` (`icons_tcg/scripts/battle/battle_info_popups.gd`) |
+| Identity | Name, deck name, and the deck's `DeckPillarStrip` | `BattleInfoPopups` |
+
+Notes that are easy to get wrong:
+
+- **The deck square's "total" is the size the draw pile started at**, not `DeckBuilderController.DECK_SIZE`.
+  `CardBattleController.setup_match` records `board_state.get_deck(side).size()` immediately after
+  `TCGMatchManager.setup_match` and before `start_match` deals the opening hands, so a deck that lost
+  a card to a bad id still reports an honest denominator. The other two rows are the engine constants
+  `Constants.MAX_HAND_SIZE` (7) and `Constants.CARDS_DRAWN_PER_TURN` (3), read rather than restated.
+- **The identity popup reuses `DeckPillarStrip`** — the same component the deck builder pins under its
+  deck list — so a deck's nine pillars read identically in the builder and at the table.
+- **A remote human's pillars are withheld.** They are computed from the card list, and the host must
+  not be able to read a LAN opponent's deck off the board mid-match. The name rows still show (the
+  identity square already displays both). The AI's deck is public — the bounty board shows it — and
+  the local player's is their own, so the block is exactly `remote_opponent` for seat two and
+  `remote_player_one` for seat one (a both-seats refereed match, where this machine is a neutral host).
+- **The identity square keeps its combat meanings.** It is a face-attack target, a face-targeting
+  Special's confirm click, and the arrow-preview commit. The popup opens only on the fall-through
+  branch **and only when nothing was selected**: a click that cancels a selection just cancels, so
+  "click away to deselect" never costs an extra dismissal.
+- Both popups sit at `z_index` 20, above the hand panel's 10. Sibling order is not enough — the hand
+  panel sets an explicit `z_index`, which outranks it.
+- Viewer mode (LAN guest / spectator) is unchanged: `_on_deck_or_graveyard_clicked` and
+  `on_graveyard_clicked` both return early for `is_viewer`, and the identity click routes to
+  `BattleViewerController` as before.
+
+## Hand panel visibility
+
+The hand is an overlay covering the bottom `HAND_PANEL_HEIGHT_RATIO` (30%) of the screen — which
+includes the player's own back (Icon) row — so it is slid out of the way whenever it would hide
+something the player needs to watch. Three rules drive it, all in `CardBattleController`:
+
+| When | What |
+|---|---|
+| The player's PLAY phase opens (`_on_play_phase_started`) | slide fully out |
+| **The opponent's turn opens** (`_on_turn_started`, `is_player == false`) | slide fully away, so the whole field is visible while the AI acts |
+| An Icon is selected (`_set_hand_peek`) | drop to `HAND_ICON_PEEK_RATIO` (half), uncovering the Icon row while the cards stay reachable |
+
+All three go through `_slide_hand_to()`, a real translation of `offset_top`/`offset_bottom` over
+`HAND_SLIDE_SECONDS` rather than a fade, so the eye can follow where the cards went. The ↑/↓ arrows
+override any of them at any time. The LAN viewer path applies the same open-on-your-play-phase /
+close-otherwise rule from `apply_snapshot`.
+
+**The half-drop is no longer Icon-only.** *Any* card that is picked up and now needs a square —
+Icon, Minion, Gear or Special — drops the hand to `HAND_ICON_PEEK_RATIO`, because the panel covers
+the back row outright and the bottom of the player's own front row, and you cannot aim at a board
+you cannot see. It is applied once, at the tail of `_select_hand_card`, gated on
+`has_pending_target_selection()` rather than repeated per card class.
+
+**Cancelling raises it back.** `_cancel_current_selection` ends the peek *and* re-expands a collapsed
+hand, so "Escape, look again, pick something else" costs one key instead of Escape plus a hand
+toggle. Scoped to the player's own PLAY phase — a cancel firing while the AI moves has no hand to
+raise and must not shove one on screen.
+
+## Keyboard & controller
+
+The whole match is playable without a mouse. One helper owns it — `BattleKeyboardNav`
+(`icons_tcg/scripts/battle/battle_keyboard_nav.gd`) — and the rule it is built on is that **it never
+implements a game action**. Every confirm it makes dispatches the same `CardBattleController` handler
+a mouse click would (`_on_hand_card_clicked`, `_on_board_slot_clicked`, `_on_identity_clicked`,
+`_on_deck_or_graveyard_clicked`, `GraveyardMenusController.on_graveyard_clicked`). A rule change
+lands in one place and both input methods inherit it; they cannot drift.
+
+| Key | Pad | Meaning |
+|---|---|---|
+| ↑ / ↓ (nothing selected) | d-pad / stick | Raise and lower the hand panel |
+| ← / → (nothing selected) | d-pad / stick | Walk the hand (wraps — it is a short strip) |
+| `tcg_select` (SPACE) | A | Pick up the card under the selector; press again on a square to commit |
+| arrows (card held) | d-pad / stick | Move between **legal squares only** |
+| `tcg_freeform` (F) | L3 | Unpin the arrows — roam every square, valid or not |
+| `tcg_select` in freeform | A | Open that square's details |
+| ESC, or a click off a playable square | B | Cancel; the hand comes back up full |
+
+**Three modes, and the only difference is which squares the arrows may visit.** HAND walks the hand.
+BOARD is *pinned to the highlighted target set*, so the cursor cannot be steered at an illegal
+target and confirm is always safe to press. FREEFORM takes the pin off. Freeform is a *look-around*
+mode, not a play mode, and is deliberately available during the opponent's turn — a controller player
+needs some way to read the board while the AI moves.
+
+**The selector is an overlay, not a highlight.** `BattleCursorOverlay`
+(`icons_tcg/ui/battle_cursor_overlay.gd`) draws pulsing gold corner brackets over the *focused
+control's* global rect and follows it every frame. Two reasons it is not a fifth `set_highlight`
+colour: the board's highlights are StyleBox overrides that `clear_all_highlights()` repaints
+wholesale, so a cursor painted that way would be erased by any repaint; and the cursor has to compose
+**with** those highlights — sitting on a valid spawn slot must read as "this yellow slot, the one I
+am on", not replace the yellow. Following the rect also means it rides the hand's half-second slide
+for free.
+
+**Which squares are "legal" is tracked, not inferred.** `GameBoardController` records every control
+it paints as a target (`_mark_highlighted`) and exposes `get_highlighted_controls()`. Reading the
+state back off the slots was not an option: `clear_all_highlights()` repaints through a different
+path than `CardSlot.set_highlight()`, so a slot's own `_highlight_type` goes stale.
+`get_focus_cells()` is the matching enumeration of every navigable square, in reading order, with
+the back row's asymmetry (both graveyards face centre, both decks face the edge) stated structurally
+rather than sorted by x — the cells are enumerated before the first layout pass, when every rect is
+still zero.
+
+**Moving the cursor is the keyboard's hover.** It drives the same previews and damage tracers a mouse
+would (`hover_for_nav` → `BattleHoverPreview`), so a controller player sees what a mouse player sees.
+
+### Reaching the rest of the screen
+
+Most of the game's distinctive buttons are a `PanelContainer` + `gui_input` rather than a `Button`,
+because a themed Button cannot carry the branded fill/border/hover treatment without fighting the
+theme. The hidden cost is that a bare Control defaults to `FOCUS_NONE` and a handler reading only
+`InputEventMouseButton` has no keyboard path at all — **every one of those buttons was unreachable
+without a mouse.** `PanelButtonFocus` (`shared/ui/panel_button_focus.gd`) fixes all three halves at
+once: it makes the host focusable, activates it on `ui_accept`, and draws a focus ring (a focusable
+control whose focus you cannot *see* is not navigable). It is an overlay child rather than a stylebox
+swap, because the host's panel box is rebuilt by its owner on every hover and would erase a ring
+painted into it.
+
+Attached today to: the top bar's speaker and speed buttons, the ProfileBar's SHOP / DECK / `>_` /
+profile row / banner, and `HandCard` — that last one covers the battle hand, the deck-builder grid,
+the card browser, the conjure/graveyard viewer and the sandbox picker in a single place. It does not
+collide with the battle's gold cursor: `CardBattleController._input` consumes the arrows and Tab, so
+Godot's focus walk never sees them during a match.
+
+## Animation speed
+
+Settings → Video → **Animation Speed** (Instant / **Fast** / Slow) is the pause the battle inserts
+between one visible move and the next. It is the single pacing knob for both sides: it sets
+`TCGMatchManager.ai_action_delay` (every `await` in the engine that exists purely so a move can be
+watched) and the player's own sequential face-attack volley in `_resolve_sequential_attacks`. Seconds
+live in `CardBattleController.ANIM_SPEED_SECONDS`; the option labels live in `MiniGameSettings.VIDEO["tcg"]`.
+The match follows `video_changed` while running, so changing it from the pause menu re-paces the next
+move. LAN matches and `tools/tcg_sim/` always run at zero. See `docs/MINIGAME_SETTINGS.md`.
+
+It is also **one press away on the top bar**: a `SpeedButton` sits beside the mixer speaker and
+cycles `>` Slow → `>>` Fast → `>>>` Instant, because pacing is a thing you change mid-match and a
+modal is too far to reach for it. It writes the same setting through `set_video` and holds no state
+of its own, so it and the Settings row cannot disagree.
+
 ## Hotkeys
 
-SPACEBAR: toggle hand panel. TAB: toggle combat log. ENTER: end phase. SPACE/TAB/ENTER are guarded against firing when popups are open or text inputs are focused.
+SPACE: select / confirm (see "Keyboard & controller"). F: freeform navigation. TAB: toggle combat
+log. ENTER: end phase. Arrows (and a pad's d-pad / left stick) drive the gold selector. All of them
+are guarded against firing when popups are open or text inputs are focused.
 
-ESCAPE is handled by `_handle_escape()` in priority order (so it works even while an overlay menu is open): (1) a quit confirmation dialog is up → let it handle its own Escape; (2) a sandbox debug menu is open → close it; (3) the graveyard / conjure viewer is open → close it (**every game mode**, not just sandbox); (4) an in-progress selection exists (a card, attacker, …) → cancel it; (5) otherwise, in the normal game with nothing to dismiss → mirror the X / exit button (the quit confirmation dialog).
+The four named actions are the rebindable `tcg_*` rows in `MiniGameSettings`; `_input` matches the
+**actions**, not raw keycodes, which is what makes the Settings popup's Controls tab live. Direction
+rides the built-in `ui_*` actions instead, so a controller's d-pad and stick come along for free —
+see `docs/MINIGAME_SETTINGS.md` → "The Icons & Minions row set".
+
+ESCAPE is handled by `_handle_escape()` in priority order (so it works even while an overlay menu is open): (1) a quit confirmation dialog is up → let it handle its own Escape; (2) a sandbox debug menu is open → close it; (3) the graveyard / conjure viewer is open → close it (**every game mode**, not just sandbox); (4) the Deck / Player info popup is open → close it; (5) an in-progress selection exists (a card, attacker, …) → cancel it; (6) otherwise, in the normal game with nothing to dismiss → mirror the X / exit button (the quit confirmation dialog).
 
 ## Tournament Bracket (Double Elimination)
 
@@ -2389,7 +2716,7 @@ user://profiles/_active.json      → { "active": "<profile_id>" }   the pointer
 user://profiles/<id>/profile.json → username, picture, banner, forced banners, board colours,
                                     picture_focus, last_played
 user://profiles/<id>/…            → collection.json, currency.json, decks.json, stats.json,
-                                    achievements.json, card_variants.json, _custom_cards/
+                                    achievements.json, card_skins.json, _custom_cards/
 ```
 
 **Id vs username.** `<id>` is a filesystem-safe slug (`_sanitize`) derived from the username **once,
@@ -2410,7 +2737,7 @@ Every multi-profile API therefore takes an **id**, never a name.
 
 **`_resync_managers()` is the single body behind both Refresh and Switch**, so the two can never
 drift and leave one manager still serving the profile the player just left. It re-pulls
-`CurrencyMgr`, `CardCollectionMgr`, `DeckMgr`, `StatsMgr`, `AchievementMgr`, `CardVariantMgr` and
+`CurrencyMgr`, `CardCollectionMgr`, `DeckMgr`, `StatsMgr`, `AchievementMgr`, `CardSkinMgr` and
 `ModLoader.reload_profile_custom_cards()`, then re-broadcasts picture / banner / board colours.
 **Adding a per-profile manager means adding it here** — and giving it a `reload_from_disk()`.
 

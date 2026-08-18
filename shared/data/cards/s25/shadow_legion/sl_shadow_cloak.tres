@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "CloakShadow"
-description = "Auto-switch to DEF stance at the end of each turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 damage_modifier = 0
 shield_modifier = 0

@@ -25,7 +25,7 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "High Heat"
-description = "Resist Fire"
+description = "Half FIRE DMG"
 keyword = &"HIGH_HEAT"
 
 [resource]
@@ -37,8 +37,8 @@ card_class = 0
 subclass = "Griller"
 faction = 4
 hp = 9
-attack = 2
-defense = 2
+attack = 1
+defense = 1
 keywords = Array[StringName]([&"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

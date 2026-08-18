@@ -92,13 +92,17 @@ func _process(delta: float) -> void:
 ## Queue a card preview to appear after HOVER_DELAY seconds.
 ## If the preview is already visible, updates immediately.
 ## Pass board_state and is_player to enable aura description display for board creatures.
-func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true) -> void:
+##
+## `immediate` skips the hover delay. The delay exists so a mouse sweeping across the board does not
+## strobe previews; a keyboard or controller press is a deliberate request for THIS card's detail and
+## has no sweep to protect against, so the keyboard cursor asks for the panel straight away.
+func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true, immediate: bool = false) -> void:
 	_pending_card = card_instance
 	_pending_pos = hover_global_pos
 	_pending_is_hand = is_hand_card
 	_pending_board_state = board_state
 	_pending_is_player = is_player
-	if _preview_visible:
+	if _preview_visible or immediate:
 		_show_pending()
 	else:
 		_hover_timer = 0.0

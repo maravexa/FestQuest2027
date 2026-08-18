@@ -13,7 +13,7 @@ zoom = 1.3
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Adrenaline"
-description = "+1 SPD. 50% chance to stun"
+description = "+1 SPD, 50% to stun"
 keyword = &"STUN"
 damage_modifier = 2
 speed_modifier = 1

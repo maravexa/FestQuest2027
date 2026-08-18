@@ -24,7 +24,7 @@ stack_count = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
-description = "+2 DMG per other friendly Mage Icon, +1 per Mage Minion"
+description = "+2 DMG per ally Mage Icon, +1 per Minion"
 keyword = &"MAGIC_CIRCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -45,6 +45,7 @@ card_class = 0
 subclass = "Mage"
 faction = 1
 hp = 7
+attack = 2
 keywords = Array[StringName]([&"SPLASH", &"ELEMENTAL_WARD", &"MAGIC_CIRCLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

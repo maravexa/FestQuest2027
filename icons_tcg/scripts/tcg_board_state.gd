@@ -382,9 +382,11 @@ func refresh_all_auras(force: bool = false) -> void:
 		return
 	_auras_dirty = false
 	for is_player: bool in [true, false]:
+		# One side-wide broadcast walk per side, applied per receiver — not one walk per receiver.
+		var pre: Dictionary = AuraCalculator.compute_broadcasts(self, is_player)
 		for creature: TCGCardInstance in get_all_creatures(is_player):
 			var old_effective: int = creature.get_effective_shield()
-			creature.update_aura_bonuses(self, is_player)
+			creature.update_aura_bonuses(self, is_player, pre)
 			creature.update_board_awareness(self, is_player)
 			var new_effective: int = creature.get_effective_shield()
 			if new_effective > old_effective:
@@ -433,7 +435,13 @@ func get_creature_count(is_player: bool) -> int:
 
 ## Draws cards from the deck into the hand.
 ## Returns {cards_drawn: Array[TCGCardInstance], deckout_damage_taken: int}.
-## If deck is empty and apply_deckout is true, applies DECKOUT_DAMAGE per missing card.
+##
+## If the deck runs dry part-way and apply_deckout is true, DECKOUT_DAMAGE is charged ONCE for the
+## whole call, however many cards went unfilled — the penalty is a per-turn clock on an exhausted
+## deck, not a per-card tax. Scaling it per missing card would make it swing with how empty the
+## hand happened to be that turn, so a side that had just dumped its hand would be punished hardest
+## for a deck state it shares with the side that hoarded.
+##
 ## Pass apply_deckout=false for opening hand deals to avoid punishing empty/small decks.
 func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dictionary:
 	if count <= 0:
@@ -442,16 +450,17 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 	var deck: Array[TCGCardInstance] = get_deck(is_player)
 	var hand: Array[TCGCardInstance] = get_hand(is_player)
 	var drawn: Array[TCGCardInstance] = []
-	var deckout_damage: int = 0
 
 	for i: int in range(count):
 		if deck.is_empty():
-			if apply_deckout:
-				deckout_damage += damage_player(is_player, Constants.DECKOUT_DAMAGE)
-		else:
-			var card: TCGCardInstance = deck.pop_back()
-			hand.append(card)
-			drawn.append(card)
+			break
+		var card: TCGCardInstance = deck.pop_back()
+		hand.append(card)
+		drawn.append(card)
+
+	var deckout_damage: int = 0
+	if apply_deckout and drawn.size() < count:
+		deckout_damage = damage_player(is_player, Constants.DECKOUT_DAMAGE)
 
 	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
 

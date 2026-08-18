@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionStamina"
-description = "+1 SPD for 2 turns."
+description = "+1 SPD for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")

@@ -14,14 +14,14 @@ elemental_chance = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "High Heat"
-description = "Fire Resistant (half fire damage, fire stacks still apply)"
+description = "Half FIRE DMG. Burn still applies."
 keyword = &"HIGH_HEAT"
 elemental_resistances = Array[int]([0])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Smokescreen"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 shield_modifier = 2
 dodge_chance = 0.3
@@ -34,6 +34,7 @@ rarity = 1
 subclass = "Griller"
 faction = 4
 hp = 6
+defense = 0
 attack = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

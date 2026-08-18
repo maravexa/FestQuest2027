@@ -18,13 +18,13 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Scavenger"
-description = "Can use 1 turn to recycle gear cards from the graveyards"
+description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Nightmist"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 dodge_chance = 0.3
 

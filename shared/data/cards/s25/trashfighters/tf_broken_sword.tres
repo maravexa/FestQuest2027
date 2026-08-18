@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "SwordBroken"
-description = "Attacks are now melee"
+description = "+1 DMG, attacks are melee"
 damage_modifier = 1
 
 [resource]

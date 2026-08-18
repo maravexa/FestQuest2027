@@ -67,17 +67,74 @@ const BACK_ROW_SIZE: int  = 4
 # Player HP and hand limits
 # ---------------------------------------------------------------------------
 const PLAYER_MAX_HP: int        = 100
-const SPAWN_POINTS_PER_TURN: int = 3
-const CARDS_DRAWN_PER_TURN: int  = 3
+## Raised 3 -> 4 when Gear/Specials began spending from this pool. At 3 the tier lost roughly a
+## third of its per-turn capacity (mean deck cost rose 44 -> 63) and the guild band blew open —
+## see docs/S25_EXOTIC_BALANCE_AUDIT.md §22.
+const SPAWN_POINTS_PER_TURN: int = 4
+## The hand is a REFILL, not a per-turn draw allowance: every DRAW phase tops the active side back
+## up to MAX_HAND_SIZE, so a hand is only ever short when the deck cannot supply the difference.
+## There is deliberately no CARDS_DRAWN_PER_TURN — emptying your hand is never rewarded with extra
+## cards later, and hoarding it is never punished with dead draws.
 const MAX_HAND_SIZE: int         = 7
-const DECKOUT_DAMAGE: int        = 4
+## Charged ONCE per DRAW phase that could not refill the hand, not once per missing card — the
+## penalty is a flat clock on an exhausted deck, so it cannot spike with how empty the hand happens
+## to be that turn. At PLAYER_MAX_HP 100 an exhausted deck kills in 10 turns.
+const DECKOUT_DAMAGE: int        = 10
 
 # ---------------------------------------------------------------------------
 # Spawn costs
 # ---------------------------------------------------------------------------
+## Every card played in the PLAY phase spends from the same SPAWN_POINTS_PER_TURN pool. Bodies
+## (Icons/Minions) are the expensive tier; support cards are cheap but no longer free, so stacking
+## premium gear or casting a big Special competes with landing a body that turn.
+##
+##            Common  Odd  Rare/Exotic
+##   Icon        3     3        3        (flat — an Icon is a whole turn regardless of rarity)
+##   Minion      1     2        2
+##   Gear        0     1        1        (Common gear is the potion tier — see below)
+##   Special     1     1        1        (flat — every Special is worth a point)
+##
+## SUPPORT IS FLAT AT ONE POINT. Gear and Specials used to sit on separate rarity ladders that left
+## Common/Odd Specials free; a free Special is a free tempo swing on a class whose whole gameplan is
+## the effect, so the ladder is collapsed. The single exception is COMMON GEAR — the potion tier —
+## which stays free so topping a creature up never competes with landing a body.
+##
+## Rare and Exotic always share a rung: Exotic is a rarity of acquisition, not of tempo.
 const SPAWN_COST_ICON: int         = 3
 const SPAWN_COST_MINION_ODD: int   = 2
 const SPAWN_COST_MINION_COMMON: int = 1
+
+## Gear ladder, by CoreEnums.Rarity. Common (the potions) is free; everything above it costs a point.
+##
+## Note this is a RARITY rule, not a subclass one: the two Common WEAPONS ride the same free rung as
+## the eight Common potions, and the five potions printed at Odd/Rare/Exotic pay a point like any
+## other gear of their rarity. Rarity is the ladder every other class is priced on, so gear uses it
+## too rather than introducing a second, subclass-shaped pricing axis.
+const SPAWN_COST_GEAR_COMMON: int = 0
+const SPAWN_COST_GEAR_ODD: int    = 1
+const SPAWN_COST_GEAR_RARE: int   = 1
+
+## Special ladder, by CoreEnums.Rarity — flat. Every Special costs exactly one point at every rarity;
+## the three constants are kept (rather than collapsed to one) so the ladder stays the shape every
+## other class is priced on and a future tier split needs no new plumbing.
+const SPAWN_COST_SPECIAL_COMMON: int = 1
+const SPAWN_COST_SPECIAL_ODD: int    = 1
+const SPAWN_COST_SPECIAL_RARE: int   = 1
+
+## DESPAWN — spawn points knocked OFF THE OPPONENT's refresh, per live enemy carrier holding the
+## keyword in its active stance. The mirror image of RECRUIT below: RECRUIT discounts one card on
+## your own side, DESPAWN shrinks the other side's whole pool.
+const DESPAWN_SP_PENALTY: int = 1
+
+## RECRUIT — spawn points knocked off ONE Common-or-Odd Minion per turn, per side, while a friendly
+## carrier is alive. Deliberately capped at a flat 1 rather than waiving the whole cost: at 2 it
+## would be worth double on an Odd minion and turn a 4-point turn into a 6-point one.
+const RECRUIT_DISCOUNT: int = 1
+
+## Spawn points to raise a dead creature from the graveyard. Minions cost what they cost to spawn;
+## an Icon costs RESURRECT_COST_ICON — one point ABOVE its own spawn cost, because raising one
+## skips both the summoning sickness it would have paid and the card draw it would have cost.
+const RESURRECT_COST_ICON: int = 4
 
 # ---------------------------------------------------------------------------
 # Shop unlocks
@@ -166,18 +223,103 @@ const PHYSICAL_STUN_CHANCE_PCT: int = 10
 const SPELLWEAVE_DOUBLE_CHANCE_PCT: int = 50
 ## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
-## STORM — damage-over-time tick: 1 damage per upkeep while stacked, split 50/50 each tick between
-## TRUE damage (bypasses shields, poison-style) and NORMAL damage (shields first, fire-style).
-## A hybrid of FIRE and POISON. (FROST is a passive -1 speed/stack debuff with no tick — see
-## TCGCardInstance.get_effective_speed.)
-const STORM_TICK_DAMAGE: int = 1
-const STORM_TRUE_DAMAGE_CHANCE_PCT: int = 50
-## FIRE — burn tick damage per END phase (HIGH_HEAT halves it, floored).
-const BURN_TICK_DAMAGE: int = 1
-## POISON — true-damage tick per END phase (ROTBORN transmutes the tick into healing).
-const POISON_TICK_DAMAGE: int = 1
-## Opening hand size dealt at match start.
-const TCG_OPENING_HAND_SIZE: int = 5
+## ---------------------------------------------------------------------------
+## Element ticks
+##
+## THE TICKING ELEMENTS SCALE WITH THEIR STACK COUNT. A tick deals
+## `ceil(stacks * <ELEMENT>_TICK_DAMAGE)`, and then exactly one stack decays.
+##
+## They used to deal a FLAT 1 per tick regardless of the stack, with the count acting purely as a
+## countdown of remaining turns. That made the damage elements the odd ones out: HEX, SHRED and
+## FROST have always scaled with the stack (they are read per-stack in the get_effective_* getters),
+## so stacking them is worth doing while stacking burn was worth nothing — five burn pips and one
+## burn pip dealt the same damage on the turn you applied them, and against any shield at all the
+## single point was absorbed and vanished. Scaling puts every element on the same rule.
+## ---------------------------------------------------------------------------
+## EVERY TICKING ELEMENT IS ONE POINT PER STACK. A pip is a pip: five burn pips deal five.
+##
+## HISTORY — this was tried before and reverted, so the revert is worth stating plainly rather than
+## rediscovering. On the OLD pre-0.5 ruleset (docs/S25_EXOTIC_BALANCE_AUDIT.md §29, rounds 20-22) a
+## full point per stack widened the guild band 16.5 -> 25.5 and the deck spread 21.3 -> 33.9: shield
+## decks collapsed (Legion Bulwark 36.4) while resistance decks soared (Gourmet +6.0). Fire and Storm
+## were then dropped to half a point because they ALSO carry a pool affinity and so compounded twice.
+##
+## That measurement was taken against a ruleset the 0.5 reset has since replaced wholesale — one-phase
+## turns, 4 spawn points, flat support costs, refill-to-7 hands. The half-point price is being retired
+## on the grounds that "a pip is worth a point" is the readable rule and the old number no longer
+## describes this game. It stays retired only if the sweep agrees; see docs/0.5_BALANCE_AUDIT.md.
+##
+## The float type is KEPT even though all three values are now whole: the per-stack price is a tuning
+## lever that has already been fractional once and may be again, and ceil() at the point of use
+## depends on it.
+##
+## They are ceil()ed at the point of use, never floored: floor would make a single pip deal ZERO,
+## which would make a lone elemental proc completely wasted.
+## ---------------------------------------------------------------------------
+## STORM — per-stack tick, always applied THROUGH the shield at STORM_SHIELD_POOL_MULT. Storm is the
+## shield depleter; flame is the health burner. It used to flip a coin each tick between TRUE damage
+## (bypassing shields, poison-style) and normal damage, which left it a hybrid of FIRE and POISON
+## with no job of its own — and meant half its ticks skipped the very pool it is meant to be good
+## against. (FROST is a passive -1 speed/stack debuff with no tick — see get_effective_speed.)
+const STORM_TICK_DAMAGE: float = 1.0
+## FIRE — burn tick damage per stack per END phase (HIGH_HEAT halves it again, floored — see EffectElements).
+const BURN_TICK_DAMAGE: float = 1.0
+## POISON — true-damage tick per stack per END phase (ROTBORN transmutes the tick into healing).
+const POISON_TICK_DAMAGE: float = 1.0
+
+## ---------------------------------------------------------------------------
+## Multi-attack proc scaling
+##
+## A creature takes one combat sub-turn per point of effective SPEED, and EVERY swing rolls its
+## elemental proc independently — so a 3-speed body accrues three times the stacks of a 1-speed body
+## from the identical printed chance. Once element ticks began SCALING with the stack (see above),
+## that stopped being a linear advantage and became a compounding one: more swings means more stacks,
+## and each stack now deals more damage every turn it survives.
+##
+## Measured in docs/S25_EXOTIC_BALANCE_AUDIT.md §30: the decks that gained most from scaled ticks are
+## the repeat-attackers (Feral Pack +14.9, Trashfighters Fury +10.0), while the guilds whose damage
+## comes from Specials rather than from swinging LOST ground — Mages Guild went down when fire and
+## storm got stronger.
+##
+## So a creature that attacks more than once has its proc chance multiplied by
+## MULTI_ATTACK_PROC_MULT. It still procs more often per TURN than a single-attacker; it just no
+## longer scales one-for-one with its swing count. Single-attack creatures are untouched, which
+## leaves their proc chance relatively higher — the point of the change.
+##
+## NOTE this does NOT cover BURN_ON_HIT, which applies its stack unconditionally rather than on a
+## roll. That keyword is a second, smaller compounding vector; making it probabilistic would change
+## what the keyword IS, so it is left alone deliberately rather than by oversight.
+##
+## Rounded UP, so halving never deletes a small printed chance outright.
+const MULTI_ATTACK_PROC_MULT: float = 0.5
+## Attacks per turn at or below which a creature keeps its full printed proc chance.
+const MULTI_ATTACK_PROC_THRESHOLD: int = 1
+
+## ---------------------------------------------------------------------------
+## Element affinity — which POOL an element is good against
+##
+## Damage is split against shield and HP at face value first, then each portion is multiplied by the
+## element's affinity for that pool. The two damage-over-time elements have distinct jobs because of
+## WHERE they are routed, not because of a bonus on top:
+##
+##   FLAME eats HEALTH      — burn is routed at HP first.
+##   STORM eats SHIELDS     — storm is routed at the shield first.
+##
+## BOTH ARE 1.0: routing alone is the identity. They were 1.5 while a pip was worth half a point, so
+## a pip landing in its preferred pool paid 0.5 x 1.5 = 0.75. Once a pip became a full point that
+## same 1.5 made ONE pip deal ceil(1 x 1.5) = 2 — which contradicted the rule the pip price exists to
+## state. Poison never had an affinity to compound with, so the multipliers were also the whole
+## reason Fire and Storm had to be priced differently from it. At 1.0 the rule is literally true for
+## all three: one pip is one damage, and the elements differ only in which pool it eats.
+##
+## Rounded UP, matching the rest of the damage math (DamagePipeline._reduce), so an affinity never
+## silently rounds a small tick away to nothing.
+## ---------------------------------------------------------------------------
+const FLAME_HP_POOL_MULT: float = 1.0
+const STORM_SHIELD_POOL_MULT: float = 1.0
+## Opening hand size dealt at match start. Tied to MAX_HAND_SIZE so the "hand is always full"
+## rule holds from turn 1 rather than starting short and catching up on the first refill.
+const TCG_OPENING_HAND_SIZE: int = MAX_HAND_SIZE
 ## Maximum turns before the match is force-ended.
 const TCG_MAX_TURNS: int = 50
 
@@ -216,6 +358,12 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"TAUNT", "group": &"SPEC"},
 	{"id": &"MOMENTUM", "group": &"SPEC"},
 	{"id": &"UNTARGETABLE", "group": &"SPEC"},
+	# RECRUIT — while a friendly carrier is alive, ONE Common-or-Odd Minion spawned this turn costs
+	# RECRUIT_DISCOUNT less (a Common becomes free, an Odd drops to 1). Once per turn per side, not
+	# per carrier: two RECRUIT bodies do not stack, so the keyword is a flat +1 SP of tempo rather
+	# than a scaling engine. Filed under SPEC rather than a guild because both carriers
+	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
+	{"id": &"RECRUIT", "group": &"SPEC"},
 	# Imperial Legion
 	{"id": &"COMPANION", "group": &"IMPERIAL_LEGION"},
 	{"id": &"PACK_LEADER", "group": &"IMPERIAL_LEGION"},
@@ -289,6 +437,14 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BONEHUNTER", "group": &"SHADOW_LEGION"},
 	{"id": &"LIFESTEAL", "group": &"SHADOW_LEGION"},
 	{"id": &"PICKPOCKET", "group": &"SHADOW_LEGION"},
+	# DESPAWN (Mushroom Spirit Taylor's "Spore Blight") — a spawn-point tax on the OTHER side. While a
+	# carrier's DESPAWN is live, the enemy's next DRAW phase refreshes to DESPAWN_SP_PENALTY fewer
+	# spawn points. Counted per live carrier, so two carriers take two points.
+	#
+	# It is read with the stance-aware keyword check, which is the whole point of the card: Taylor
+	# only taxes while she is holding ATTACK stance, so ending a turn braced in DEFENSE gives the
+	# spawn points back. That makes it a real stance decision rather than a passive drain.
+	{"id": &"DESPAWN", "group": &"SHADOW_LEGION"},
 	# Special effect keywords. Specials are dispatched by card id (SpecialResolver.resolve_special),
 	# never by keyword, so a keyword that only labels a SPECIAL card does nothing at runtime. The
 	# inert SPECIAL_EFFECT labels (CHAIN_DAMAGE / AOE_MAX_HP / AOE_CLEANSE_HEAL / STUN_AND_HEAL /

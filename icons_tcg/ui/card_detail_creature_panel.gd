@@ -210,6 +210,11 @@ func set_interactive(on: bool) -> void:
 				ctrl.gui_input.connect(_on_region_gui_input.bind(region))
 
 ## The clickable regions keyed by the region name emitted to region_clicked.
+##
+## The ATK cell is listed ONCE, under &"atk". A GEAR / SPECIAL card renders its single ability into
+## that same cell (see the card_class match in the refresh), so the cell answers to three names — but
+## it may only be WIRED once, or one click would emit three times. The extra names are resolved on the
+## way out (_resolve_region) and on the way back in (_region_control), not by duplicating the entry.
 func _interactive_region_map() -> Dictionary:
 	return {
 		&"art": _art_container,
@@ -221,11 +226,32 @@ func _interactive_region_map() -> Dictionary:
 		&"footer": _footer_panel,
 	}
 
+## The region name a click on `region` reports. Everything is itself except the shared ability cell,
+## which reports what it is CURRENTLY RENDERING: &"gear" on a GEAR card, &"special" on a SPECIAL card,
+## &"atk" on a creature. Without this the card editor received &"atk" for every card class and opened
+## the Attack form over a gear or special card, which has no attack ability to edit.
+func _resolve_region(region: StringName) -> StringName:
+	if region != &"atk" or _current_card == null or _current_card.definition == null:
+		return region
+	match _current_card.definition.card_class:
+		Constants.CardClass.GEAR:
+			return &"gear"
+		Constants.CardClass.SPECIAL:
+			return &"special"
+	return region
+
+## The Control a region name highlights — the inverse of _resolve_region, so the golden border still
+## lands on the shared ability cell when the editor asks to highlight &"gear" / &"special".
+func _region_control(region: StringName) -> Control:
+	if region == &"gear" or region == &"special":
+		return _atk_ability_cell
+	return _interactive_region_map().get(region, null) as Control
+
 func _on_region_gui_input(event: InputEvent, region: StringName) -> void:
 	if not _interactive_regions:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		region_clicked.emit(region)
+		region_clicked.emit(_resolve_region(region))
 		accept_event()
 
 ## Draws the golden highlight border over `region` (one of the _interactive_region_map keys), or
@@ -240,7 +266,7 @@ func set_highlighted_region(region: StringName) -> void:
 func _reposition_region_highlight() -> void:
 	if _region_highlight == null:
 		return
-	var ctrl: Control = _interactive_region_map().get(_highlighted_region, null) as Control
+	var ctrl: Control = _region_control(_highlighted_region)
 	if ctrl == null or not ctrl.is_visible_in_tree():
 		_region_highlight.visible = false
 		return

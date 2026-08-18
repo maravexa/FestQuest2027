@@ -20,14 +20,14 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Antidote"
-description = "Resist Poison (50%)"
+description = "Half POISON DMG"
 keyword = &"ANTIDOTE"
 elemental_resistances = Array[int]([3])
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Landstrider"
-description = "30% chance to dodge incoming attacks"
+description = "30% to dodge"
 keyword = &"DODGE"
 shield_modifier = 2
 attack_type = 2
@@ -43,7 +43,7 @@ card_class = 0
 subclass = "Alchemist"
 faction = 1
 hp = 7
-attack = 2
+attack = 3
 defense = 2
 keywords = Array[StringName]([&"DODGE", &"ANTIDOTE"])
 attack_ability = SubResource("CardAbility_1")

@@ -20,7 +20,7 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Spellweave"
-description = "50% chance each turn to double her spell effects — double damage and double effects"
+description = "50% each turn to double her spells"
 keyword = &"SPELLWEAVE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -42,7 +42,7 @@ card_class = 0
 subclass = "Spellweaver"
 faction = 1
 hp = 6
-attack = 2
+attack = 3
 keywords = Array[StringName]([&"CLEANSE", &"SPELLWEAVE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

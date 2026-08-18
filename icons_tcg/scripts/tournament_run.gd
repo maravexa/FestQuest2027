@@ -396,6 +396,21 @@ func player_eliminated() -> bool:
 		return false
 	return entrants[p].get("eliminated", false)
 
+## True when the player ever lost a match in this run — i.e. they were dropped into the LOSERS
+## bracket at some point and came back up, rather than clearing the WINNERS side undefeated.
+##
+## Read by the reward path: an undefeated champion is guaranteed the Tournament bounty's Exotic
+## Icon outright, while a champion who fought back through the losers side only gets a coin flip
+## at it (SlotMachineController.LOSERS_BRACKET_GUARANTEE).
+func player_came_through_losers() -> bool:
+	var p: int = player_index()
+	if p < 0:
+		return false
+	for m: Dictionary in matches.values():
+		if m.get("played", false) and int(m.get("loser", -1)) == p:
+			return true
+	return false
+
 ## True when the player has no further matches to play (champion or eliminated).
 func is_player_finished() -> bool:
 	return player_won_tournament() or player_eliminated()

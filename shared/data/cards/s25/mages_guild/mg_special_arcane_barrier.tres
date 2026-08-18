@@ -10,7 +10,7 @@ focal_point = Vector2(0.48069304, 0.49802536)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly creatures gain 50% resistance to all damage for 2 turns."
+description = "50% DMG resist to all allies for 2 turns"
 attack_type = 2
 element = 4
 

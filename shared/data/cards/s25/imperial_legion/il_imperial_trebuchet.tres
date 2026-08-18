@@ -20,7 +20,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Launcher"
-description = "DIRECT Can sacrifice a minion or fire a launchable creature to add their HP as additional DMG"
+description = "DIRECT. Launch an ally, add its HP as DMG."
 keyword = &"LAUNCHER"
 
 [sub_resource type="Resource" id="CardAbility_2"]

@@ -11,6 +11,7 @@ focal_point = Vector2(0.4961623, 0.47287834)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletEmpress"
+description = "+1 DMG, +1 SHD, +1 HP"
 damage_modifier = 1
 shield_modifier = 1
 

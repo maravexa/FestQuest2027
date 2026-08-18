@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Flash Freeze"
-description = "Base DMG equals half current HP (rounded down)"
+description = "DMG equals half current HP"
 keyword = &"VITAL_GLUTEN"
 damage_modifier = 2
 element = 2
@@ -35,7 +35,7 @@ subclass = "Baker"
 faction = 4
 hp = 9
 keywords = Array[StringName]([&"VITAL_GLUTEN", &"CHEF_MASTERY"])
-attack = 2
+attack = 1
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

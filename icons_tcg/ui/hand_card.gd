@@ -120,6 +120,17 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
+	# This one tile is the card everywhere it appears — the battle hand, the deck builder's grid, the
+	# card browser, the conjure / graveyard viewer, the sandbox picker. Making it focusable here is
+	# what puts every one of those grids on the keyboard's directional focus walk in a single place;
+	# ui_accept then reports the same click the mouse does.
+	#
+	# It does NOT collide with the battle's own gold cursor: CardBattleController consumes the arrow
+	# keys and Tab in _input(), so Godot's focus walk never sees them during a match, and the hand's
+	# tiles are only reachable this way from the screens that do not consume them.
+	PanelButtonFocus.attach(self, _activate)
+	focus_entered.connect(_on_mouse_entered)
+	focus_exited.connect(_on_mouse_exited)
 	# The width the HOST asked for is the content scale's authority — and it is a HONEST width only
 	# because _content_host severs the minimum-size chain (see _build_ui), so the tile's own size
 	# follows what the host asked for instead of being clamped back up to the content's own minimum.
@@ -606,12 +617,11 @@ func _update_type_row(card: TCGCardInstance) -> void:
 	_set_color(_type_label, &"font_color", rarity_color)
 	_set_font_size(_type_label, _scaled(26))
 
+	# Every class costs spawn points now, so every card shows its price — except a free (Common
+	# Gear/Special) one, where a "0" badge would read as a stat rather than as "costs nothing".
 	var cost := card.get_spawn_cost()
-	if card.definition.card_class in [Constants.CardClass.ICON, Constants.CardClass.MINION]:
-		_spawn_cost_label.text = str(cost)
-		_spawn_cost_label.visible = true
-	else:
-		_spawn_cost_label.visible = false
+	_spawn_cost_label.text = str(cost)
+	_spawn_cost_label.visible = cost > 0
 
 func _update_bottom_row(card: TCGCardInstance) -> void:
 	if card.definition.card_class == Constants.CardClass.GEAR:
@@ -888,6 +898,11 @@ func _on_mouse_entered() -> void:
 
 func _on_mouse_exited() -> void:
 	hand_card_hover_exited.emit()
+
+## The tile's primary action, independent of what triggered it — the keyboard path (PanelButtonFocus,
+## on ui_accept) reports the same single click a left mouse button does.
+func _activate() -> void:
+	hand_card_clicked.emit(hand_index)
 
 func _on_gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed:

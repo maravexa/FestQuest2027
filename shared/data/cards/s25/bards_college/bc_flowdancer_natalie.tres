@@ -13,7 +13,7 @@ zoom = 1.35
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Ring Toss"
-description = "50% chance to stun target"
+description = "50% to stun"
 keyword = &"STUN"
 damage_modifier = 3
 keyword_value = 50
@@ -31,7 +31,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 
 [resource]

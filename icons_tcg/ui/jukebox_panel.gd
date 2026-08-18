@@ -386,7 +386,6 @@ func _build_palette_row() -> Control:
 	row.add_child(spacer)
 
 	_cycle_button = Button.new()
-	_cycle_button.focus_mode = Control.FOCUS_NONE
 	_cycle_button.tooltip_text = "Rotate through every unlocked palette"
 	_cycle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	MenuStyle.style_menu_button(_cycle_button, 15, 128, 40)
@@ -496,7 +495,6 @@ func _build_browser() -> Control:
 	for entry: Dictionary in FILTERS:
 		var btn: Button = Button.new()
 		btn.text = String(entry["label"])
-		btn.focus_mode = Control.FOCUS_NONE
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		MenuStyle.style_menu_button(btn, 16, 0, 40)
 		var kind: String = String(entry["kind"])
@@ -518,7 +516,6 @@ func _build_browser() -> Control:
 
 	var stop: Button = Button.new()
 	stop.text = "STOP"
-	stop.focus_mode = Control.FOCUS_NONE
 	stop.tooltip_text = "Stop the auditioned clip"
 	MenuStyle.style_menu_button(stop, 16, 0, 40)
 	stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -528,7 +525,6 @@ func _build_browser() -> Control:
 	# Beneath STOP because it is the other half of the same question — STOP silences what the jukebox
 	# is playing, this silences what the rest of the game is playing under it.
 	_menu_music_button = Button.new()
-	_menu_music_button.focus_mode = Control.FOCUS_NONE
 	_menu_music_button.tooltip_text = "Silence the game's ambient menu loop while you listen"
 	MenuStyle.style_menu_button(_menu_music_button, 16, 0, 40)
 	_menu_music_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -545,7 +541,6 @@ func _build_browser() -> Control:
 func _make_small_button(text: String, width: int, height: int = 40) -> Button:
 	var btn: Button = Button.new()
 	btn.text = text
-	btn.focus_mode = Control.FOCUS_NONE
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	MenuStyle.style_menu_button(btn, 18 if height >= 40 else 15, width, height)
 	btn.custom_minimum_size = Vector2(width, height)
@@ -610,7 +605,6 @@ func _make_group_header(group: String) -> Control:
 func _make_entry_button(entry: Dictionary) -> Button:
 	var btn: Button = Button.new()
 	btn.text = String(entry["title"])
-	btn.focus_mode = Control.FOCUS_NONE
 	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	btn.tooltip_text = "%s\n%s" % [String(entry["id"]), String(entry["path"])]
 	MenuStyle.style_menu_button(btn, 16, 0, 38)

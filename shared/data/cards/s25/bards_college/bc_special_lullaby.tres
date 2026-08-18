@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Put one enemy to sleep for 3 turns."
+description = "Stun 1 enemy for 3 turns"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

@@ -13,7 +13,7 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Chef's Kiss"
-description = "25% chance to stun"
+description = "25% to stun"
 keyword = &"STUN"
 damage_modifier = 2
 element = 3

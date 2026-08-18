@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionMead"
-description = "+1 DEF for 2 turns and max-heals 1 HP per turn (2 HP total) — heals, or raises max HP when already full. Healing Mastery doubles the heal."
+description = "+1 SHD and max-heal 1 HP per turn, for 2 turns"
 keyword = &"MAX_HEAL"
 damage_modifier = 1
 shield_modifier = 0

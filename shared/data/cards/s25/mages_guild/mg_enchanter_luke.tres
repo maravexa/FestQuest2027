@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
 ability_name = "Dispel"
-description = "Remove all temporary stat buffs and dodge effects from the target, and apply 1 Hex token. Does not affect aura/keyword bonuses or equipped gear."
+description = "Strip all buffs from 1 enemy. 1 hex."
 keyword = &"DISPEL"
 damage_modifier = 3
 attack_type = 2
@@ -25,7 +25,7 @@ element = 4
 script = ExtResource("2_ability")
 attack_type = 2
 ability_name = "Recharge"
-description = "Recycle a gear card from either graveyard (yours or the opponent's) back to your hand"
+description = "Recycle graveyard gear to your hand"
 keyword = &"RECYCLE"
 shield_modifier = 3
 element = 4
@@ -39,7 +39,7 @@ card_class = 0
 subclass = "Mage"
 faction = 1
 hp = 7
-attack = 2
+attack = 3
 defense = 2
 keywords = Array[StringName]([&"BLOODLUST", &"RECYCLE", &"DISPEL"])
 attack_ability = SubResource("CardAbility_attack")

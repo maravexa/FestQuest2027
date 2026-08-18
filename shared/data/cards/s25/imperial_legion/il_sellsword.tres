@@ -24,7 +24,7 @@ keyword = &"BOUNTY_HUNTER"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Parry"
-description = "Counter Attack all melee attackers"
+description = "Counter all melee attackers"
 keyword = &"PARRY"
 
 [resource]
@@ -34,6 +34,7 @@ card_name = "Sellsword"
 rarity = 1
 subclass = "Merc"
 hp = 5
+defense = 1
 attack = 3
 keywords = Array[StringName]([&"PARRY", &"BOUNTY_HUNTER"])
 attack_ability = SubResource("CardAbility_1")

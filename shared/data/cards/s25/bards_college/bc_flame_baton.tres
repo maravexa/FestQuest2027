@@ -12,7 +12,7 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "BatonFlame"
-description = "+1 DMG, attacks now do FIRE DMG"
+description = "+1 DMG, attacks deal FIRE"
 damage_modifier = 1
 element = 0
 

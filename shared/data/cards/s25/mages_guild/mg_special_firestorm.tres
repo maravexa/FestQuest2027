@@ -10,7 +10,7 @@ focal_point = Vector2(0.74753696, 0.5657291)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 DMG to all enemies. 50% chance to burn."
+description = "2 FIRE DMG to all enemies. 2 burn."
 attack_type = 2
 element = 0
 elemental_chance = 50

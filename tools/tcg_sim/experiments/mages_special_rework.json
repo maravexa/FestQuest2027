@@ -1,0 +1,50 @@
+{
+  "name": "mages_special_rework",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "revert_trio_proc",
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/effects/special_resolver.gd",
+          "find": "\t\t\t_aoe_damage(enemies, Constants.ElementType.FROST, 2, 2, results)",
+          "replace": "\t\t\t_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 2, 2, 50, \"freeze\", results, card_def.card_name)",
+          "expect_count": 1
+        },
+        {
+          "file": "icons_tcg/scripts/effects/special_resolver.gd",
+          "find": "\t\t\t# See the Blizzard arm: the trio carry no bonus roll.\n\t\t\t_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)",
+          "replace": "\t\t\t# 50% chance to apply its Fire effect (burn) on each enemy hit.\n\t\t\t_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 2, 2, 50, \"burn\", results, card_def.card_name)",
+          "expect_count": 1
+        },
+        {
+          "file": "icons_tcg/scripts/effects/special_resolver.gd",
+          "find": "\t\t\t_aoe_damage(enemies, Constants.ElementType.STORM, 2, 2, results)",
+          "replace": "\t\t\t_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 2, 2, 50, \"stun\", results, card_def.card_name)",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_chain_lightning",
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/effects/special_resolver.gd",
+          "find": "\t\t\t\t_banded_splash(target, board_state, is_player, Constants.ElementType.STORM, 5, results)\n\t\t\tresults[\"special_effect\"] = \"siege_volley\"",
+          "replace": "\t\t\t\t_single_damage(target, Constants.ElementType.STORM, 4, 1, results)\n\t\t\t\tvar adjacent := _get_adjacent_in_row(target, board_state, not is_player)\n\t\t\t\tfor adj: TCGCardInstance in adjacent:\n\t\t\t\t\tif not adj.is_alive() or not adj.can_be_targeted():\n\t\t\t\t\t\tcontinue\n\t\t\t\t\tvar adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.STORM, 2)\n\t\t\t\t\tif not adj_dr[\"immune\"]:\n\t\t\t\t\t\tadj.apply_element_stack(Constants.ElementType.STORM, 1)\n\t\t\t\t\tresults[\"splash_pattern\"].append({\n\t\t\t\t\t\t\"primary_target\": target,\n\t\t\t\t\t\t\"splash_target\": adj,\n\t\t\t\t\t\t\"damage\": adj_dr[\"damage\"],\n\t\t\t\t\t\t\"result\": adj_dr[\"result\"],\n\t\t\t\t\t})\n\t\t\t\t\tresults[\"total_damage\"] += adj_dr[\"damage\"]",
+          "expect_count": 1
+        },
+        {
+          "file": "icons_tcg/scripts/effects/special_resolver.gd",
+          "find": "\t&\"mg_special_ball_lightning\": {\"damage\": 5, \"element\": Constants.ElementType.STORM, \"splash_full_radius\": 1},",
+          "replace": "\t&\"mg_special_ball_lightning\": {\"damage\": 4, \"element\": Constants.ElementType.STORM},",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

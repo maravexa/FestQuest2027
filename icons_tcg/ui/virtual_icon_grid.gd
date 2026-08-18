@@ -243,7 +243,6 @@ func _acquire() -> Button:
 func _make_tile() -> Button:
 	var tile: Button = Button.new()
 	tile.expand_icon = true
-	tile.focus_mode = Control.FOCUS_NONE
 	tile.visible = false
 
 	# The locked-item padlock, built once per tile and shown per bind.

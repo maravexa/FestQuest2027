@@ -2,17 +2,75 @@
 
 ## Stacking Elements (Apply on Hit, Resolve at End of Combat)
 
+**Every stacking element now scales with its stack count.** A tick deals
+`ceil(stacks x TICK_DAMAGE)`, and then exactly one stack decays.
+
+**Fire and Storm are priced at HALF a point per stack; Poison is a full point.** Scaling at a full
+point for all three was measured and was too strong — see `docs/S25_EXOTIC_BALANCE_AUDIT.md` §29. Fire
+and Storm are the two elements that *also* carry a pool affinity, so their damage was compounding
+twice; halving the base is what stops a 5-stack burn dealing 8 to a 6-HP creature. Poison keeps the
+full point because it is the only ticking element with counterplay already printed on cards (UNDEAD
+immune, ROTBORN heals from it, ANTIDOTE blocks the stack) and it carries no affinity to compound
+with.
+
+The tick is **ceil()ed, never floored** — a floor would make a single pip deal zero, and a lone
+elemental proc would be completely wasted.
+
+The damage elements used to be the odd ones out: Fire, Storm and Poison each dealt a FLAT 1 per tick
+no matter how deep the stack, with the count acting purely as a countdown of remaining turns — while
+Hex, Shred and Frost have always been read per-stack in the `get_effective_*` getters. So stacking a
+debuff was worth doing and stacking a burn was worth nothing; worse, a flat 1 was absorbed and erased
+by any shield at all, which is why five burn pips could visibly do nothing. One rule now covers all
+of them.
+
 | Element | Proc Effect | Permanence | Decay |
 |---------|-------------|------------|-------|
-| **Fire** | 1 damage per upkeep while any stack remains (stack count = duration in rounds, NOT magnitude). Hits shields first; HIGH_HEAT halves it | Damage over time | -1/turn |
-| **Poison** | 1 TRUE damage per upkeep while stacked, bypasses shields (stack count = duration). UNDEAD immune; ROTBORN heals +1/tick | Damage over time | -1/turn |
+| **Fire** | `ceil(stacks x 0.5)` damage per upkeep. Shields absorb at face value; whatever reaches HP is multiplied by `FLAME_HP_POOL_MULT` (**+50%**) — flame is the element that eats health. HIGH_HEAT halves the tick again (floored) | Damage over time | -1/turn |
+| **Poison** | `stacks` TRUE damage per upkeep (a full point per stack), bypasses shields. UNDEAD immune; ROTBORN heals for the same amount instead | Damage over time | -1/turn |
 | **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
-| **Storm** | 1 damage per upkeep while stacked (stack count = duration in rounds). Each tick is a 50/50 split: TRUE damage (bypasses shields, like Poison) or NORMAL damage (shields first, like Fire) | Damage over time | -1/turn |
-| **Sanguine** | −1 max HP per upkeep while stacked, permanently (stack count = duration in rounds). Now a real stacking element — applied by attacks whose ability sets a Sanguine element + `elemental_chance` (e.g. Headmistress Mara) | Permanent drain over time | -1/turn |
+| **Storm** | `ceil(stacks x 0.5)` damage per upkeep, **always through the shield**, which absorbs at `STORM_SHIELD_POOL_MULT` (**+50%**) — storm is the element that eats shields | Damage over time | -1/turn |
+| **Sanguine** | −1 max HP per upkeep while stacked, permanently. **Deliberately NOT scaled** with the stack: this is permanent max-HP loss with no way back, so a 5-stack draining 5/turn would delete a creature rather than bleed it. The count stays a countdown here | Permanent drain over time | -1/turn |
 | **Hex** | Each stack reduces effective damage by 1 | Passive debuff | -1/turn |
 | **Shred** | Each stack reduces effective shield by 1 | Passive debuff | -1/turn |
 
 Shred pip color: #555555 (grey).
+
+### Pool affinity — which pool an element is good against
+
+Fire and Storm are both damage-over-time, and before this they were both simply "chip damage". The
+affinity multipliers give them opposite jobs: **flame eats health, storm eats shields.**
+
+The rule is applied in `TCGCardInstance.take_pool_weighted_damage()`: the tick is split against
+shield and HP **at face value first**, then each portion is multiplied by that pool's affinity and
+rounded UP (matching `DamagePipeline._reduce`). Splitting before multiplying is what keeps it
+explainable — the shield still stops the same *number of points* it always did, and the affinity only
+changes how much of that pool each stopped point removes:
+
+| Tick | Target | Result |
+|---|---|---|
+| 5 burn | 0 shield, 30 HP | raw `ceil(5 x 0.5)` = 3 → **5 HP** (`ceil(3 x 1.5)`) |
+| 1 burn | 0 shield, 30 HP | raw `ceil(1 x 0.5)` = 1 → **2 HP** — a lone pip is never worthless |
+| 6 burn | 1 shield, 30 HP | raw 3 → 1 stopped by the shield, 2 through at `ceil(2 x 1.5)` = **3 HP** |
+| 4 storm | 20 shield | raw 2 → **3 shield** stripped (`ceil(2 x 1.5)`) |
+| 6 storm | 1 shield, 30 HP | raw 3 → 1 shield, then **2 HP** — storm has no HP affinity, only a shield one |
+| 3 poison | 10 shield, 30 HP | **3 HP**, shield untouched — full point per stack, bypasses shields |
+
+**Storm no longer bypasses shields at all.** It used to flip a coin each tick between true damage
+(poison-style) and normal damage, which made it a hybrid of fire and poison with no job of its own —
+and once the shield affinity landed, half of every storm's ticks were skipping the very pool the
+element is supposed to be good against. The coin flip is gone. `STORM_TRUE_DAMAGE_CHANCE_PCT` has
+been retired, and the combat log now names the pool the tick actually hit.
+
+**HIGH_HEAT halves the burn tick (floored).** While burn was a flat 1 this same expression *deleted*
+it — `int(1 * 0.5)` is 0 — and that accidental immunity was the single reason Scrumptious Sizzle beat
+Elemental Storm (see `docs/S25_EXOTIC_BALANCE_AUDIT.md` §2, systemic finding 3). Now that burn scales,
+halving is a real halving: a 5-stack burns a HIGH_HEAT creature for 2 rather than 0. The FLOOR is
+kept deliberately, so a single pip still does nothing to a creature that lives in the fire while a
+real stack gets through. `RESIST_MULT_HIGH_HEAT` is shared with the resistance pipeline, which
+applies it to direct fire HITS; this is the burn TICK.
+
+The arithmetic is pinned by `tools/test_element_ticks.gd` (`godot --headless --script ...`), because
+a sweep can tell you a guild moved three points but not whether five burn pips dealt five damage.
 
 ## Non-Stacking Elements
 

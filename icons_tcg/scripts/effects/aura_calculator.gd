@@ -1,61 +1,170 @@
 ## AuraCalculator — static utility for computing aura bonuses and descriptions.
 ## Auras are stateless: they recalculate from board state every refresh.
 ## No tracking of who applied what — just check current board state.
+##
+## EVERY broadcaster check here reads TCGCardInstance.has_printed_stance_keyword(), which is both
+## stance-aware and aura-blind, and that pairing is deliberate:
+##
+##   • stance-aware — a broadcast printed on an ATTACK ability switches off the moment its carrier
+##     braces into DEFENSE. Reading broadcasters stance-blind is what left VALOR and COMMAND applied
+##     permanently. Which slot a keyword sits on therefore decides when its aura is live: Empress
+##     Rachel's COMMAND (attack ability) only pays out while she is attacking, her RECRUIT (defense
+##     ability) only while she is guarding, and a passive-slot aura — Royal General Daniel's and
+##     Royal Captain Tony's INSPIRE — is on in both stances by design.
+##   • aura-blind — a keyword this creature was GRANTED by someone else's aura must never broadcast
+##     onward, or two TENURE Professors would feed each other without bound.
 class_name AuraCalculator
 
 ## Turns a TENURE Professor must have held the board before its broadcast aura doubles.
 const TENURE_DOUBLE_TURNS: int = 10
 
+## True when `is_player`'s side has a live RECRUIT carrier on the board, which is what makes the
+## once-per-turn Minion discount available. A board-wide keyword read like the aura checks below,
+## so it lives here rather than on the manager — the AI scorer needs the same answer and only has
+## the board.
+##
+## PORTAL creatures count: an Icon still face-down in its portal is on the board and its keywords
+## are already live (that is how BODY_DOUBLE and the stat auras behave), so RECRUIT does not make
+## the player wait a turn for a body they have already committed the points to.
+##
+## Stance matters, like every other broadcast here. Both shipped carriers (Empress Rachel, Bonehunter
+## Squatch) print RECRUIT on their DEFENSE ability, so the discount is available while they are
+## guarding and not while they are swinging.
+static func side_has_recruit(board_state: TCGBoardState, is_player: bool) -> bool:
+	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
+		if ally.has_printed_stance_keyword(&"RECRUIT"):
+			return true
+	return false
+
 ## Returns total aura stat bonuses for a creature from all friendly sources on the board.
 ## Returned dict: {damage: int, shield: int, speed: int}
 static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Dictionary:
-	var bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
+	return get_aura_bonuses_batched(creature, board_state, is_player, compute_broadcasts(board_state, is_player))
+
+
+## Precomputes the side-wide broadcast aura state ONCE for a whole refresh pass.
+##
+## The broadcast half of every aura (VALOR/COMMAND, INSPIRE, RALLY, TENURE stats, TENURE/MAGNUM_OPUS
+## keyword grants) is identical for every receiver on the side except that a receiver never counts
+## its OWN broadcast — so computing it per receiver made a full-board refresh O(creatures²) keyword
+## scans. This computes the totals (and each broadcaster's own share, for that exclusion) once;
+## get_aura_bonuses_batched() then applies them per receiver in O(1). The dict lives only for the
+## duration of one refresh pass — nothing is cached across board mutations, so there is no
+## invalidation to get wrong.
+##
+## A corpse broadcasts nothing (the is_alive guard). Dead creatures are cleared by
+## TCGMatchManager._cleanup_dead_creatures(), but that runs at phase boundaries, so a creature
+## killed mid-combat is still sitting in its board slot when the death handler marks auras dirty
+## and refresh_all_auras() recomputes. Without the guard VALOR, INSPIRE and RALLY kept
+## broadcasting from the corpse for the rest of the resolution — and because refresh_all_auras()
+## commits a grown effective shield to current_shield, a dead INSPIRE carrier handed out real
+## armour that outlived it.
+static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> Dictionary:
 	var allies: Array[TCGCardInstance] = board_state.get_all_creatures(is_player)
 	# Research amplification (Crescent Academy): friendly Scholars scale Professor TENURE auras.
 	# Same for every Professor on this side, so compute it once.
 	var research_mult: float = _research_multiplier(allies)
-
+	var own: Dictionary = {}
+	var valor_total: int = 0
+	var inspire_total: int = 0
+	var rally_total: int = 0
+	var tenure_damage: int = 0
+	var tenure_shield: int = 0
+	var tenure_speed: int = 0
+	var kw_entries: Array[Dictionary] = []
 	for ally: TCGCardInstance in allies:
-		if ally == creature:
-			continue
-		# A corpse broadcasts nothing. Dead creatures are cleared by
-		# TCGMatchManager._cleanup_dead_creatures(), but that runs at phase boundaries, so a
-		# creature killed mid-combat is still sitting in its board slot when the death handler
-		# marks auras dirty and refresh_all_auras() recomputes. Without this guard VALOR, INSPIRE
-		# and RALLY kept broadcasting from the corpse for the rest of the resolution — and because
-		# refresh_all_auras() commits a grown effective shield to current_shield, a dead INSPIRE
-		# carrier handed out real armour that outlived it. The self-referential and TENURE auras
-		# below were always guarded; these three were the only unguarded ones.
 		if not ally.is_alive():
 			continue
 
-		# VALOR — all friendly creatures get +1 damage
-		if ally.has_intrinsic_keyword(&"VALOR"):
-			bonuses["damage"] += 1
+		# VALOR / COMMAND — all friendly creatures get +1 damage.
+		# COMMAND used to be a self-buff scaling with the friendly MINION count; it is now simply a
+		# second VALOR, so an Empress leading a wide board and one leading a narrow board hand out
+		# the same +1 and the keyword stops rewarding going wide on top of the bodies themselves.
+		var valor: int = 1 if (ally.has_printed_stance_keyword(&"VALOR") or ally.has_printed_stance_keyword(&"COMMAND")) else 0
 
 		# INSPIRE / INSPIRATION — all friendly creatures get +1 shield
 		# Card data uses &"INSPIRE"; check both for compatibility.
-		if ally.has_intrinsic_keyword(&"INSPIRATION") or ally.has_intrinsic_keyword(&"INSPIRE"):
-			bonuses["shield"] += 1
+		var inspire: int = 1 if (ally.has_printed_stance_keyword(&"INSPIRATION") or ally.has_printed_stance_keyword(&"INSPIRE")) else 0
 
-		# RALLY — friendly front-row MINIONS get +1 damage
-		if ally.has_intrinsic_keyword(&"RALLY"):
-			if creature.definition.card_class == Constants.CardClass.MINION:
-				if _is_in_front_row(creature, board_state, is_player):
-					bonuses["damage"] += 1
+		# RALLY — friendly front-row MINIONS get +1 damage (receiver-conditional, applied batched)
+		var rally: int = 1 if ally.has_printed_stance_keyword(&"RALLY") else 0
 
 		# TENURE (Crescent Academy) — a tenured Professor broadcasts its ACTIVE-STANCE ability's stat
 		# modifiers to EVERY friendly creature (stance-aware: attack modifiers in ATTACK stance,
 		# shield in DEFENSE). The stat portion doubles once the Professor has held the board
 		# TENURE_DOUBLE_TURNS+ turns (turns_on_board), then scales by research_mult (friendly Scholars).
-		# The keyword half is granted via get_aura_keywords.
-		if ally.has_intrinsic_keyword(&"TENURE"):
+		# The keyword half is granted via the kw_entries list below. Rounding stays PER BROADCASTER,
+		# exactly as the per-receiver walk rounded each ally's contribution.
+		var td: int = 0
+		var ts: int = 0
+		var tsp: int = 0
+		var is_tenure: bool = ally.has_printed_stance_keyword(&"TENURE")
+		if is_tenure:
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
 				var scale: float = (2.0 if ally.turns_on_board >= TENURE_DOUBLE_TURNS else 1.0) * research_mult
-				bonuses["damage"] += roundi(tab.damage_modifier * scale)
-				bonuses["shield"] += roundi(tab.shield_modifier * scale)
-				bonuses["speed"] += roundi(tab.speed_modifier * scale)
+				td = roundi(tab.damage_modifier * scale)
+				ts = roundi(tab.shield_modifier * scale)
+				tsp = roundi(tab.speed_modifier * scale)
+
+		valor_total += valor
+		inspire_total += inspire
+		rally_total += rally
+		tenure_damage += td
+		tenure_shield += ts
+		tenure_speed += tsp
+		if valor != 0 or inspire != 0 or rally != 0 or td != 0 or ts != 0 or tsp != 0:
+			own[ally] = {"valor": valor, "inspire": inspire, "rally": rally, "td": td, "ts": ts, "tsp": tsp}
+
+		# Keyword grants (mirrors get_aura_keyword_entries' broadcaster filter, in board order so the
+		# receiver-side dedup keeps the same first-occurrence order).
+		if is_tenure or ally.has_printed_stance_keyword(&"MAGNUM_OPUS"):
+			var kab: CardAbility = ally.get_active_ability()
+			if kab != null:
+				var kw: StringName = kab.keyword
+				if kw != &"" and kw != &"TENURE" and kw != &"MAGNUM_OPUS":
+					kw_entries.append({"keyword": kw, "source": ally.definition.card_name, "ally": ally})
+
+	return {
+		"allies": allies,
+		"research_mult": research_mult,
+		"own": own,
+		"valor_total": valor_total,
+		"inspire_total": inspire_total,
+		"rally_total": rally_total,
+		"tenure_damage": tenure_damage,
+		"tenure_shield": tenure_shield,
+		"tenure_speed": tenure_speed,
+		"kw_entries": kw_entries,
+	}
+
+
+## The batched form of get_aura_bonuses(): applies the precomputed side-wide broadcast totals
+## (minus this receiver's own contribution — a creature never buffs itself through a broadcast),
+## then runs the self-referential auras, which only walk the board when the receiver actually
+## carries the keyword. Must return exactly what the per-receiver walk returned.
+static func get_aura_bonuses_batched(
+	creature: TCGCardInstance,
+	board_state: TCGBoardState,
+	is_player: bool,
+	pre: Dictionary
+) -> Dictionary:
+	var bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
+	var allies: Array[TCGCardInstance] = pre["allies"]
+	var own: Dictionary = pre["own"].get(creature, {})
+
+	bonuses["damage"] += int(pre["valor_total"]) - int(own.get("valor", 0))
+	bonuses["shield"] += int(pre["inspire_total"]) - int(own.get("inspire", 0))
+
+	# RALLY — friendly front-row MINIONS get +1 damage per carrier
+	if creature.definition.card_class == Constants.CardClass.MINION:
+		var rally: int = int(pre["rally_total"]) - int(own.get("rally", 0))
+		if rally > 0 and _is_in_front_row(creature, board_state, is_player):
+			bonuses["damage"] += rally
+
+	bonuses["damage"] += int(pre["tenure_damage"]) - int(own.get("td", 0))
+	bonuses["shield"] += int(pre["tenure_shield"]) - int(own.get("ts", 0))
+	bonuses["speed"] += int(pre["tenure_speed"]) - int(own.get("tsp", 0))
 
 	# COMPANION — the creature with COMPANION gets +3 damage when its partner is on the board.
 	# Check if THIS creature has COMPANION, then look for its partner among allies.
@@ -64,7 +173,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 	# 20-25 turn format that pairing lands rarely enough that +2 was not worth building toward.
 	# PACK_LEADER below still grants +2 per companion creature — it stacks across every companion
 	# on the board rather than requiring one specific partner, so it is not the same trade.
-	if creature.has_intrinsic_keyword(&"COMPANION"):
+	if creature.has_printed_stance_keyword(&"COMPANION"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
@@ -76,7 +185,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 	# +2 damage per OTHER friendly companion creature.
 	# A "companion creature" is any creature whose passive ability carries COMPANION, so new
 	# companion cards are counted automatically without hardcoding specific card IDs.
-	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
+	if creature.has_printed_stance_keyword(&"PACK_LEADER"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
@@ -84,7 +193,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 				bonuses["damage"] += 2
 
 	# FORMATION — self-referential: +1 shield per adjacent ally, max +2
-	if creature.has_intrinsic_keyword(&"FORMATION"):
+	if creature.has_printed_stance_keyword(&"FORMATION"):
 		var adjacent_count: int = _count_adjacent(creature, board_state, is_player)
 		bonuses["shield"] += adjacent_count
 
@@ -94,7 +203,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 	# it belongs to. Weighting Icons over Minions keeps the named mages the ones worth protecting
 	# while still letting the Novice mages — which is what a Mages Guild board is mostly made of —
 	# contribute to the circle they are standing in.
-	if creature.has_intrinsic_keyword(&"MAGIC_CIRCLE"):
+	if creature.has_printed_stance_keyword(&"MAGIC_CIRCLE"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
@@ -116,35 +225,44 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 	# damage swing in the game on any caster-heavy table. Half-rate Minions keep the named casters
 	# the ones that matter while a swarm still feeds the siphon — mirroring the same Icon-over-Minion
 	# weighting MAGIC_CIRCLE uses.
-	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
+	if creature.has_printed_stance_keyword(&"ENERGY_SIPHON"):
 		var siphon_halves: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
 			if other != creature and other.is_alive():
 				siphon_halves += _siphon_half_points(other)
 		bonuses["damage"] += siphon_halves / 2  # integer division = round down
 
-	# COMMAND — self-buff: +1 damage per friendly MINION on the board (including self if MINION).
-	# COMMAND lives on the attack_ability, so its damage bonus only applies while the
-	# commander is in ATTACK stance — mirroring how attack_ability.damage_modifier is gated.
-	# Other damage auras (VALOR, RALLY, COMPANION, etc.) are intentionally stance-agnostic.
-	if creature.has_intrinsic_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
-		for ally: TCGCardInstance in allies:
-			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
-				bonuses["damage"] += 1
+	# COMMAND is no longer a self-buff — it broadcasts +1 DMG to the whole side from the ally loop
+	# above, exactly like VALOR, and is therefore stance-agnostic like every other damage aura.
 
 	return bonuses
 
 ## Keywords granted to `creature` by friendly aura broadcasters — creatures whose passive ability marks
 ## them as one: TENURE Professors and Headmistress Mara (MAGNUM_OPUS). Each broadcasts its ACTIVE-STANCE
 ## ability keyword to every friendly creature (Mara: MOMENTUM in ATTACK, TWILIGHT_WARD in DEFENSE).
-## De-duplicated; cached on the receiver and reported by has_keyword() (never has_intrinsic_keyword),
-## so a granted keyword drives combat without feeding another aura. The marker keywords are never
+## De-duplicated; cached on the receiver and reported by has_keyword() but never by
+## has_printed_stance_keyword() — which is the read every broadcaster check in this file uses — so a
+## granted keyword drives combat without feeding another aura. The marker keywords are never
 ## re-broadcast. TWILIGHT_WARD only matters on Undead (checked at the heal-vs-undead site), so it is
 ## granted broadly and simply lies inert on non-Undead.
 static func get_aura_keywords(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[StringName]:
 	var granted: Array[StringName] = []
 	for entry: Dictionary in get_aura_keyword_entries(creature, board_state, is_player):
 		granted.append(entry["keyword"] as StringName)
+	return granted
+
+
+## The batched form of get_aura_keywords(): reads the broadcaster list collected by
+## compute_broadcasts() instead of re-walking the board per receiver. Skips the receiver's own
+## broadcast and de-duplicates in the same board order as get_aura_keyword_entries().
+static func get_aura_keywords_batched(creature: TCGCardInstance, pre: Dictionary) -> Array[StringName]:
+	var granted: Array[StringName] = []
+	for entry: Dictionary in pre["kw_entries"]:
+		if entry["ally"] == creature:
+			continue
+		var kw: StringName = entry["keyword"]
+		if kw not in granted:
+			granted.append(kw)
 	return granted
 
 ## The same granted keywords as get_aura_keywords(), each paired with the name of the ally
@@ -158,7 +276,7 @@ static func get_aura_keyword_entries(creature: TCGCardInstance, board_state: TCG
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if ally == creature or not ally.is_alive():
 			continue
-		if not (ally.has_intrinsic_keyword(&"TENURE") or ally.has_intrinsic_keyword(&"MAGNUM_OPUS")):
+		if not (ally.has_printed_stance_keyword(&"TENURE") or ally.has_printed_stance_keyword(&"MAGNUM_OPUS")):
 			continue
 		var tab: CardAbility = ally.get_active_ability()
 		if tab == null:
@@ -180,10 +298,10 @@ static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
 	for a: TCGCardInstance in allies:
 		if not a.is_alive():
 			continue
-		if a.has_intrinsic_keyword(&"RESEARCH"):
-			var studying: bool = a.stance == Constants.Stance.DEFENSE and a.has_intrinsic_keyword(&"STUDY")
+		if a.has_printed_stance_keyword(&"RESEARCH"):
+			var studying: bool = a.stance == Constants.Stance.DEFENSE and a.has_printed_stance_keyword(&"STUDY")
 			frac += 0.25 * (2.0 if studying else 1.0)
-		if a.has_intrinsic_keyword(&"MAGNUM_OPUS"):
+		if a.has_printed_stance_keyword(&"MAGNUM_OPUS"):
 			frac += 0.10 * a.turns_on_board
 	return 1.0 + frac
 
@@ -216,13 +334,15 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 		if ally == creature or not ally.is_alive():
 			continue  # mirrors the corpse guard in get_aura_bonuses()
 		var ally_name: String = ally.definition.card_name
-		if ally.has_intrinsic_keyword(&"VALOR"):
+		if ally.has_printed_stance_keyword(&"VALOR"):
 			entries.append(_ally_entry("VALOR", "+1 DMG", ally_name))
-		if ally.has_intrinsic_keyword(&"INSPIRATION") or ally.has_intrinsic_keyword(&"INSPIRE"):
+		if ally.has_printed_stance_keyword(&"COMMAND"):
+			entries.append(_ally_entry("COMMAND", "+1 DMG", ally_name))
+		if ally.has_printed_stance_keyword(&"INSPIRATION") or ally.has_printed_stance_keyword(&"INSPIRE"):
 			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
-		if ally.has_intrinsic_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
+		if ally.has_printed_stance_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
 			entries.append(_ally_entry("RALLY", "+1 DMG", ally_name))
-		if ally.has_intrinsic_keyword(&"TENURE"):
+		if ally.has_printed_stance_keyword(&"TENURE"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
 				var doubled: bool = ally.turns_on_board >= TENURE_DOUBLE_TURNS
@@ -239,7 +359,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 					entries.append(_entry("TENURE", ", ".join(parts), "from %s%s" % [ally_name, tags], ally_name, EffectSource.ALLY))
 	# (COMPANION is checked on creature itself below, not on allies)
 
-	if creature.has_intrinsic_keyword(&"COMPANION"):
+	if creature.has_printed_stance_keyword(&"COMPANION"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
 				continue
@@ -251,7 +371,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 					ally.definition.card_name, EffectSource.ALLY))
 				break
 
-	if creature.has_intrinsic_keyword(&"PACK_LEADER"):
+	if creature.has_printed_stance_keyword(&"PACK_LEADER"):
 		var companion_count: int = 0
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
@@ -262,12 +382,12 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_self_entry("PACK LEADER", "+%d DMG" % (companion_count * 2),
 				"from %d companion creatures" % companion_count, &"PACK_LEADER"))
 
-	if creature.has_intrinsic_keyword(&"FORMATION"):
+	if creature.has_printed_stance_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
 		if adj > 0:
 			entries.append(_self_entry("FORMATION", "+%d SHD" % adj, "from %d adjacent allies" % adj, &"FORMATION"))
 
-	if creature.has_intrinsic_keyword(&"MAGIC_CIRCLE"):
+	if creature.has_printed_stance_keyword(&"MAGIC_CIRCLE"):
 		var circle_damage: int = 0
 		var mage_count: int = 0
 		for ally: TCGCardInstance in allies:
@@ -283,7 +403,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_self_entry("MAGIC_CIRCLE", "+%d DMG" % circle_damage,
 				"from %d friendly mages" % mage_count, &"MAGIC_CIRCLE"))
 
-	if creature.has_intrinsic_keyword(&"ENERGY_SIPHON"):
+	if creature.has_printed_stance_keyword(&"ENERGY_SIPHON"):
 		var siphon_halves: int = 0
 		var caster_count: int = 0
 		for other: TCGCardInstance in _field(board_state, is_player):
@@ -300,14 +420,7 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_self_entry("ENERGY_SIPHON", "+%d DMG" % (siphon_halves / 2),
 				"from %d casters on the field" % caster_count, &"ENERGY_SIPHON"))
 
-	if creature.has_intrinsic_keyword(&"COMMAND") and creature.stance == Constants.Stance.ATTACK:
-		var minion_count: int = 0
-		for ally: TCGCardInstance in allies:
-			if ally.is_alive() and ally.definition.card_class == Constants.CardClass.MINION:
-				minion_count += 1
-		if minion_count > 0:
-			entries.append(_self_entry("COMMAND", "+%d DMG" % minion_count,
-				"from %d friendly MINIONs" % minion_count, &"COMMAND"))
+	# COMMAND has no self entry any more — it is reported from the ally loop above like VALOR.
 
 	return entries
 
@@ -336,7 +449,7 @@ static func _self_entry(label: String, detail: String, context: String, keyword:
 ## benefits from being placed next to allies. The AI uses this to decide between
 ## clustering (return true) and spacing out (return false) on spawn.
 static func wants_adjacent_placement(card: TCGCardInstance) -> bool:
-	return card.has_intrinsic_keyword(&"FORMATION")
+	return card.has_printed_stance_keyword(&"FORMATION")
 
 # ---------------------------------------------------------------------------
 # Internal helpers

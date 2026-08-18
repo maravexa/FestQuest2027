@@ -20,15 +20,15 @@ elemental_chance = 50
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Smokescreen"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
-shield_modifier = 1
+shield_modifier = 2
 dodge_chance = 0.3
 
 [resource]

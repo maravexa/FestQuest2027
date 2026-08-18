@@ -77,6 +77,9 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_hover.bind(true))
 	mouse_exited.connect(_on_hover.bind(false))
+	# A PanelContainer is not focusable and reads no keys on its own — this is what puts the button
+	# on the keyboard/controller focus walk and gives it a visible focus ring. See PanelButtonFocus.
+	PanelButtonFocus.attach(self, open_popup)
 	AudioMgr.mix_changed.connect(_on_mix_changed)
 	_refresh_icon()
 

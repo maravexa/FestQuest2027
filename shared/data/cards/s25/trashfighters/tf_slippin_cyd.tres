@@ -13,7 +13,7 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Power Slide"
-description = "Deals damage equal to current HP. MOMENTUM."
+description = "DMG equals current HP. MOMENTUM."
 keyword = &"BODYWEIGHT"
 
 [sub_resource type="Resource" id="CardAbility_3"]

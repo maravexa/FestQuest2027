@@ -17,13 +17,15 @@ speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Pole Climb"
-shield_modifier = 3
+ability_name = "Spinning Pole"
+description = "Counter all melee attackers"
+shield_modifier = 2
+keyword = &"PARRY"
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 
 [resource]
@@ -36,7 +38,7 @@ subclass = "Acrobat"
 faction = 3
 hp = 7
 attack = 2
-keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"PARRY", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

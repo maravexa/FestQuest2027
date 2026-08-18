@@ -43,7 +43,9 @@ var has_burrow: bool = false
 
 ## Balance-audit metrics (TCGDeckMetrics — the same formulas the deck pillar strip / Deck Stats
 ## tab aggregate, so a card's numbers here sum to its deck's numbers there).
-var spawn_cost: int = 0                ## spawn points to deploy (Icon 3, Common minion 1, else 2)
+## Spawn points to play the card: Icon 3; Minion 1 (Common) / 2; Gear and Special 0 (Common) /
+## 1 (Odd) / 2 (Rare, Exotic). See TCGDeckMetrics.spawn_cost.
+var spawn_cost: int = 0
 var two_resist_retention: float = 0.0  ## share of its attack-stance hit kept vs two stacked 50% resists
 var stack_pressure: float = 0.0        ## expected element stacks applied per landed hit
 var stack_element: int = -1            ## the element those stacks are, or -1 when none

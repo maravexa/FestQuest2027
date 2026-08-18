@@ -11,7 +11,7 @@ focal_point = Vector2(0.57221925, 0.5657291)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "ArmorImperial"
-description = "+2 Def"
+description = "+2 SHD"
 shield_modifier = 2
 
 [resource]

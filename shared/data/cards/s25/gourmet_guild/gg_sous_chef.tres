@@ -30,6 +30,7 @@ rarity = 1
 subclass = "Chef"
 faction = 4
 hp = 6
+defense = 1
 attack = 3
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

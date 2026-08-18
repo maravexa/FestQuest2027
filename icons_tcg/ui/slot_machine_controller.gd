@@ -1,9 +1,11 @@
 ## SlotMachineController — post-victory reward slot machine (Campaign only).
 ##
-## Three reels that must match. Each spin: roll a 42% win chance; on a win the
-## reels land on a single card pulled from the *defeated AI's deck*, and that card
-## is emitted as a reward. The campaign tier sets how many spins the player gets
-## and the rarity distribution of any cards won.
+## Three reels that must match. Each spin rolls TIER_WIN_CHANCE (25% on the graded tiers, 50% on
+## Tournament); a winning spin then pays out one of three things — 80% a card of the tier's own
+## rarity, 10% a collectable gallery unlock, 10% the tier's "adjacent" slot (a neighbouring rarity,
+## or the jackpot at the top of the ladder). Cards come from the *defeated AI's deck*; collectables
+## and the jackpot do not. The campaign tier sets how many spins the player gets and which of those
+## outcome rows applies.
 ##
 ## Reels start showing a random card from the pool, blur while spinning, then
 ## finalize left → right with a half-second gap between each — about one second
@@ -15,14 +17,82 @@
 class_name SlotMachineController
 extends VBoxContainer
 
-## Emitted each time a spin lands a winning match. Carries the won card.
+## Emitted each time a spin lands a winning match on a CARD. Carries the won card.
 signal card_won(card_def: CardDefinition)
+## Emitted when a winning spin pays a collectable instead of a card. Carries the gallery art path
+## (the `res://` path ConceptArtLibrary uses as an item's identity), or &"" if every collectable is
+## already unlocked — the caller decides what to show for a duplicate.
+signal collectable_won(art_path: String)
+## Emitted when a winning spin pays the jackpot. Carries the doubloons already credited.
+signal jackpot_won(doubloons: int)
 
 ## Emitted once every available spin has been played.
 signal finished()
 
-## Per-spin chance that the three reels match and award a card.
-const WIN_CHANCE: float = 0.42
+## Per-spin chance that the three reels match and award SOMETHING, by campaign tier. Tournament
+## pays out twice as often as the graded tiers — it costs a whole bracket to reach, and its ten
+## spins are the run's payoff. Keys match TIER_SPINS (Rarity 0-3, plus TOURNAMENT_TIER = 4).
+const TIER_WIN_CHANCE: Dictionary = {
+	0: 0.25,  # COMMON
+	1: 0.25,  # ODD
+	2: 0.25,  # RARE
+	3: 0.25,  # EXOTIC
+	4: 0.50,  # TOURNAMENT
+}
+## Fallback for a caller with no recognised tier (non-campaign entry points).
+const DEFAULT_WIN_CHANCE: float = 0.25
+
+# ---------------------------------------------------------------------------
+# Winning-spin outcome table
+# ---------------------------------------------------------------------------
+# A spin that wins pays out ONE of three things. On the four graded tiers the split is:
+#   80%  a card of the tier's OWN rarity
+#   10%  a collectable (a gallery art unlock — see StatsMgr.unlock_collectable)
+#   10%  the "adjacent" slot, which is what differs per tier (ADJACENT_OUTCOMES below)
+# TOURNAMENT is the exception: it pays no collectables at all (TIER_COLLECTABLE), so its whole
+# 20% remainder is jackpot — 80% Exotic / 20% jackpot. Gallery art is a consolation prize for the
+# graded ladder; the run that costs a full bracket pays only cards and coin.
+## Chance a winning spin pays the tier's own rarity.
+const OUTCOME_SAME_TIER: float = 0.80
+## Chance a winning spin pays a collectable, on any tier not listed in TIER_COLLECTABLE.
+const OUTCOME_COLLECTABLE: float = 0.10
+
+## Per-tier override of OUTCOME_COLLECTABLE. Only Tournament appears here, at zero.
+const TIER_COLLECTABLE: Dictionary = {4: 0.0}
+
+## Chance a winning spin at `tier` pays a collectable. Whatever this does NOT claim falls through
+## to that tier's ADJACENT_OUTCOMES rows, which is why the two tables have to be read together —
+## the campaign poster advertises both through this same accessor.
+static func collectable_chance(tier: int) -> float:
+	return float(TIER_COLLECTABLE.get(tier, OUTCOME_COLLECTABLE))
+
+## What the remainder past the own-rarity and collectable bands pays, per tier, as
+## [weight, kind, value] rows whose weights are percentage points out of the whole 100.
+##   kind "rarity"  → a card of Rarity `value`
+##   kind "jackpot" → JACKPOT_DOUBLOONS
+## Each row must sum to exactly the remainder its tier leaves — 10 for the graded tiers, 20 for
+## Tournament, which spends no points on a collectable.
+## COMMON has only one neighbour so it spends the whole 10 there; the graded middle tiers split
+## 5/5 between their two neighbours; EXOTIC's upward neighbour is the jackpot rather than a rarity
+## that does not exist; TOURNAMENT sits above the ladder entirely and is all jackpot.
+const ADJACENT_OUTCOMES: Dictionary = {
+	0: [[10, "rarity", 1]],                          # COMMON  → 10% ODD
+	1: [[5, "rarity", 0], [5, "rarity", 2]],         # ODD     → 5% COMMON, 5% RARE
+	2: [[5, "rarity", 1], [5, "rarity", 3]],         # RARE    → 5% ODD, 5% EXOTIC
+	3: [[5, "rarity", 2], [5, "jackpot", 0]],        # EXOTIC  → 5% RARE, 5% JACKPOT
+	4: [[20, "jackpot", 0]],                         # TOURNAMENT → 20% JACKPOT (no collectable)
+}
+
+## Doubloons paid by a jackpot outcome.
+const JACKPOT_DOUBLOONS: int = 1000
+
+## Chance the Tournament bounty's Exotic Icon is still guaranteed to a champion who came up
+## through the LOSERS bracket. An undefeated Winners-bracket run is guaranteed it outright.
+const LOSERS_BRACKET_GUARANTEE: float = 0.5
+
+## The rarity a tier's "own rarity" card reward draws from. Identity for the graded tiers;
+## Tournament is not a rarity, so it pays Exotic — the tier it sits above.
+const TIER_OWN_RARITY: Dictionary = {0: 0, 1: 1, 2: 2, 3: 3, 4: 3}
 
 ## Number of spins granted per campaign tier. Keys are Rarity enum values
 ## (COMMON=0, ODD=1, RARE=2, EXOTIC=3) written as literals so this stays a valid
@@ -36,20 +106,8 @@ const TIER_SPINS: Dictionary = {
 	4: 10,  # TOURNAMENT
 }
 
-## Rarity reward weights per tier, indexed [COMMON, ODD, RARE, EXOTIC] (percent).
-## Index order matches the Rarity enum so the rolled index *is* the rarity value.
-## Weights are relative — _roll_rarity normalizes by their sum — so a row need not
-## total exactly 100.
-const TIER_RARITY_WEIGHTS: Dictionary = {
-	0: [90, 10, 0, 0],    # COMMON tier
-	1: [40, 50, 10, 0],   # ODD tier
-	2: [9, 40, 50, 1],    # RARE tier
-	3: [0, 25, 50, 25],   # EXOTIC tier
-	4: [0, 25, 25, 50],   # TOURNAMENT tier
-}
-
 ## Campaign tier id for the Tournament — one past the Rarity enum (COMMON..EXOTIC = 0..3).
-## Used as the key into TIER_SPINS / TIER_RARITY_WEIGHTS for Tournament matches.
+## Used as the key into TIER_SPINS / TIER_WIN_CHANCE / ADJACENT_OUTCOMES for Tournament matches.
 const TOURNAMENT_TIER: int = 4
 
 ## Animation timing.
@@ -61,6 +119,13 @@ const BLUR_STRENGTH: float = 4.0
 const REEL_SIZE: Vector2 = Vector2(120, 168)
 const _NEUTRAL_BORDER: Color = Color("#444466")
 const _WIN_BORDER: Color = Color("#FFD24A")
+
+## Reel-border colours for the two outcomes that pay no card, and so have no rarity colour to
+## settle on: a gallery-art unlock borders white, a jackpot borders Tournament red. The campaign
+## poster advertises both by the same colours with no word attached
+## (CampaignMainController.COLLECTABLE_COLOR / JACKPOT_COLOR) — keep the two pairs in step.
+const COLLECTABLE_BORDER: Color = Color.WHITE
+const JACKPOT_BORDER: Color = Color("#C0392B")
 
 # Cards from the defeated AI deck — the only source for reel images and rewards.
 var _pool: Array[CardDefinition] = []
@@ -74,7 +139,13 @@ var _spinning: bool = false
 
 ## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
 ## that unlocks that Icon in the shop). Consumed after the first spin so later spins roll normally.
-var _guarantee_exotic_icon: bool = false
+## Armed for a Tournament win: one spin is forced to land the bounty poster's Exotic Icon.
+## Clearing through the WINNERS bracket arms it outright; coming up through the LOSERS bracket
+## arms it only half the time (see LOSERS_BRACKET_GUARANTEE) — the undefeated run is worth more.
+var _guarantee_bounty_icon: bool = false
+
+## The Exotic Icon the Tournament bounty poster advertised, guaranteed to the champion.
+var _bounty_card_id: StringName = &""
 
 # Per-reel node bundles: {panel, bg, tex, mat, name, style}
 var _reels: Array[Dictionary] = []
@@ -181,11 +252,20 @@ func _build_reel() -> Dictionary:
 
 ## Loads the defeated AI's deck cards and the campaign tier, resets the reels,
 ## and arms the Spin All button. Call once before the player interacts.
-func configure(opponent_cards: Array, tier: int, season: int = -1) -> void:
+## `bounty_card_id` is the Exotic Icon the Tournament poster advertised, and `through_losers` says
+## whether the champion came up through the Losers bracket. Both are ignored outside Tournament.
+func configure(
+	opponent_cards: Array,
+	tier: int,
+	season: int = -1,
+	bounty_card_id: StringName = &"",
+	through_losers: bool = false
+) -> void:
 	# `season` scopes every reward to the bounty's own season: an S25 bounty pays out S25 cards, an
 	# S26 bounty S26 cards. -1 means "unscoped" (a non-campaign caller), which keeps the old
 	# catalogue-wide behaviour.
 	_season = season
+	_bounty_card_id = bounty_card_id
 	_pool.clear()
 	for c: Variant in opponent_cards:
 		var card: CardDefinition = c as CardDefinition
@@ -194,8 +274,13 @@ func configure(opponent_cards: Array, tier: int, season: int = -1) -> void:
 	_pool = _season_scoped(_pool)
 	_tier = tier
 	_spins_remaining = int(TIER_SPINS.get(tier, 1))
-	# Winning a tournament guarantees one random Exotic Icon on the first spin.
-	_guarantee_exotic_icon = tier == TOURNAMENT_TIER
+	# Clearing the Tournament guarantees the bounty's own Exotic Icon — outright for an undefeated
+	# (Winners-bracket) run, on a coin flip for a champion who lost once and came back up through
+	# the Losers bracket. A failed coin flip leaves the machine rolling normally, so the Icon is
+	# still reachable through an ordinary Exotic-rarity win; it just is not promised.
+	_guarantee_bounty_icon = false
+	if tier == TOURNAMENT_TIER:
+		_guarantee_bounty_icon = (not through_losers) or randf() < LOSERS_BRACKET_GUARANTEE
 
 	# Seed each reel with a random card so it looks like a primed machine.
 	for i: int in range(3):
@@ -231,15 +316,30 @@ func _do_spin() -> void:
 	# A tournament win guarantees the very first spin lands a random Exotic Icon (drawn from the
 	# whole catalogue, not the defeated deck). The flag is consumed so later spins roll normally.
 	var forced_def: CardDefinition = null
-	if _guarantee_exotic_icon:
-		_guarantee_exotic_icon = false
-		forced_def = _random_exotic_icon()
-	var win: bool = forced_def != null or (randf() < WIN_CHANCE and not _pool.is_empty())
+	if _guarantee_bounty_icon:
+		_guarantee_bounty_icon = false
+		forced_def = _bounty_icon_def()
+	var win_chance: float = float(TIER_WIN_CHANCE.get(_tier, DEFAULT_WIN_CHANCE))
+	var win: bool = forced_def != null or randf() < win_chance
 	var reel_defs: Array[CardDefinition] = [null, null, null]
 	var win_def: CardDefinition = null
+	# Resolved once here so the reels can SHOW what was won: a card outcome lands the card on all
+	# three reels as before, while a collectable / jackpot dresses the reels with pool art and is
+	# announced through its own signal after the reveal.
+	var outcome: Dictionary = {"kind": "card"} if forced_def != null else _roll_outcome()
 	if win:
-		win_def = forced_def if forced_def != null else _pick_card_of_rarity(_roll_rarity())
-		reel_defs = [win_def, win_def, win_def]
+		match String(outcome["kind"]):
+			"collectable":
+				reel_defs = _losing_reel_defs()  # no card art to show for a gallery unlock
+			"jackpot":
+				reel_defs = _losing_reel_defs()
+			_:
+				win_def = forced_def if forced_def != null else _pick_card_of_rarity(int(outcome.get("rarity", TIER_OWN_RARITY.get(_tier, 0))))
+				if win_def == null:
+					win = false  # empty pool — nothing to pay out, treat as a miss
+					reel_defs = _losing_reel_defs()
+				else:
+					reel_defs = [win_def, win_def, win_def]
 	else:
 		reel_defs = _losing_reel_defs()
 
@@ -256,9 +356,21 @@ func _do_spin() -> void:
 		if i < 2:
 			await _wait(REVEAL_GAP)
 
-	if win and win_def != null:
-		await _flash_win(win_def)
-		card_won.emit(win_def)
+	if not win:
+		return
+	match String(outcome["kind"]):
+		"collectable":
+			var art_path: String = _award_collectable()
+			await _flash_outcome(COLLECTABLE_BORDER)
+			collectable_won.emit(art_path)
+		"jackpot":
+			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS)
+			await _flash_outcome(JACKPOT_BORDER)
+			jackpot_won.emit(JACKPOT_DOUBLOONS)
+		_:
+			if win_def != null:
+				await _flash_win(win_def)
+				card_won.emit(win_def)
 
 func _finalize_reel(index: int, card: CardDefinition) -> void:
 	_reel_spinning[index] = false
@@ -339,26 +451,59 @@ func _flash_win(win_def: CardDefinition) -> void:
 	for i: int in range(3):
 		_set_reel_border(i, settled)
 
+## Flashes the reels gold, then settles all three on a cardless outcome's own colour (white for a
+## gallery-art unlock, red for the jackpot) and holds it there. Those spins show three unrelated
+## pool cards, so the border is the only thing on the machine that says what was won.
+func _flash_outcome(settled: Color) -> void:
+	for i: int in range(3):
+		_set_reel_border(i, _WIN_BORDER)
+	await _wait(0.45)
+	for i: int in range(3):
+		_set_reel_border(i, settled)
+
 # ---------------------------------------------------------------------------
 # Reward rolls
 # ---------------------------------------------------------------------------
 
-## Rolls a reward rarity from the current tier's weight table. Returns a Rarity
-## enum value (the table index maps directly onto the enum).
-func _roll_rarity() -> int:
-	var weights: Array = TIER_RARITY_WEIGHTS.get(_tier, [100, 0, 0, 0])
-	var total: int = 0
-	for w: int in weights:
-		total += w
-	if total <= 0:
-		return Constants.Rarity.COMMON
-	var roll: int = randi() % total
-	var acc: int = 0
-	for idx: int in range(weights.size()):
-		acc += int(weights[idx])
-		if roll < acc:
-			return idx
-	return Constants.Rarity.COMMON
+## Rolls WHAT a winning spin pays. Returns one of:
+##   {"kind": "card", "rarity": int}   — a card of that rarity, drawn from the defeated deck
+##   {"kind": "collectable"}           — a gallery art unlock
+##   {"kind": "jackpot"}               — JACKPOT_DOUBLOONS
+##
+## The roll is over the whole 100 points so the table reads exactly as designed: the first 80 are
+## the tier's own rarity, the next band its collectable chance (zero on Tournament), and the
+## remainder is the tier's ADJACENT rows. A tier missing from the table pays its own rarity
+## outright.
+func _roll_outcome() -> Dictionary:
+	var own_rarity: int = int(TIER_OWN_RARITY.get(_tier, Constants.Rarity.COMMON))
+	var coll_chance: float = collectable_chance(_tier)
+	var roll: float = randf()
+	if roll < OUTCOME_SAME_TIER:
+		return {"kind": "card", "rarity": own_rarity}
+	if roll < OUTCOME_SAME_TIER + coll_chance:
+		return {"kind": "collectable"}
+	# Remaining band — walk the tier's adjacent rows by their percentage-point weights.
+	var rows: Array = ADJACENT_OUTCOMES.get(_tier, [])
+	var pos: float = (roll - OUTCOME_SAME_TIER - coll_chance) * 100.0
+	var acc: float = 0.0
+	for row: Array in rows:
+		acc += float(row[0])
+		if pos < acc:
+			if String(row[1]) == "jackpot":
+				return {"kind": "jackpot"}
+			return {"kind": "card", "rarity": int(row[2])}
+	return {"kind": "card", "rarity": own_rarity}
+
+## Unlocks one still-locked collectable (a gallery art item) and returns its `res://` path, or ""
+## when the player already owns every one. Picks uniformly from what is still locked so a full
+## gallery is reached in a predictable number of wins rather than an ever-worsening duplicate grind.
+func _award_collectable() -> String:
+	var locked: PackedStringArray = StatsMgr.locked_collectables()
+	if locked.is_empty():
+		return ""
+	var path: String = locked[randi() % locked.size()]
+	StatsMgr.unlock_collectable(path)
+	return path
 
 ## Returns a card of the requested rarity from the defeated deck. If the deck has
 ## none of that rarity, the reward still comes from the deck (any card), so the
@@ -376,6 +521,18 @@ func _random_pool_card() -> CardDefinition:
 	if _pool.is_empty():
 		return null
 	return _pool[randi() % _pool.size()]
+
+## The card the Tournament bounty poster advertised — the guaranteed prize for clearing the
+## bracket. Falls back to a random Exotic Icon when no bounty card was passed (a non-campaign
+## caller, or a poster whose card has since left the catalogue), so the guarantee never pays
+## nothing. The bounty card is always an EXOTIC ICON by construction: CampaignMainController's
+## Tournament profile filter is [EXOTIC, ICON].
+func _bounty_icon_def() -> CardDefinition:
+	if _bounty_card_id != &"":
+		var def: CardDefinition = CardDatabase.get_card(_bounty_card_id)
+		if def != null and def.rarity == Constants.Rarity.EXOTIC and def.card_class == Constants.CardClass.ICON:
+			return def
+	return _random_exotic_icon()
 
 ## A random Exotic Icon from THIS SEASON's catalogue, preferring ones the player doesn't own yet so
 ## a tournament reward keeps expanding the collection. Returns null if the season defines no Exotic

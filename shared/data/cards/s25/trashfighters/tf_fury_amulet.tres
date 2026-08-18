@@ -12,6 +12,7 @@ zoom = 1.05
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletFury"
+description = "+1 SPD"
 speed_modifier = 1
 
 [resource]

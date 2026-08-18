@@ -15,6 +15,10 @@ signal stats_changed
 ## announce "[N] New Cards Unlocked in Shop". See check_shop_card_unlocks.
 signal shop_cards_unlocked(count: int)
 
+## Emitted when a concept-art collectable is won from the slot machine, carrying its `res://` path.
+## The gallery listens so a tab left open un-greys the item without a reopen.
+signal collectable_unlocked(art_path: String)
+
 ## Standalone per-profile persistence file name (resolved against the active profile dir).
 const STATS_FILE: String = "stats.json"
 
@@ -90,6 +94,15 @@ var _s27_unlocked: bool = false
 ## Keyed by card id rather than rarity so it stays a per-card record, and stored per profile in
 ## stats.json alongside the tier unlocks it complements.
 var _purchased_card_unlocks: Dictionary = {}
+
+## Concept-art collectables the player has won, as a set { art_res_path: true }.
+##
+## Collectables are the gallery's art items (ConceptArtLibrary), won from the campaign slot
+## machine. The gallery shows every item always — locked ones greyed and unopenable — so this set
+## is what turns one on. Keyed by the art's full `res://` path, which is ConceptArtLibrary's only
+## stable identity (titles repeat across guild sections, and indices shift whenever art is added).
+## Stored per profile in stats.json beside the other unlock records.
+var _unlocked_collectables: Dictionary = {}
 
 ## Campaign wins/losses keyed by the opponent's GuildFaction (enum int) — the data behind the
 ## faction heatmaps on the Stats screen. Counted only when the opponent faction is known.
@@ -186,6 +199,7 @@ func reset_for_new_profile() -> void:
 	_s26_campaign_unlocked = false
 	_s27_unlocked = false
 	_purchased_card_unlocks.clear()
+	_unlocked_collectables.clear()
 	_wins_by_faction.clear()
 	_losses_by_faction.clear()
 	_damage_dealt_by_element.clear()
@@ -736,6 +750,47 @@ func mark_card_unlock_purchased(card_id: StringName) -> bool:
 	return true
 
 
+# ---------------------------------------------------------------------------
+# Collectables (concept-art gallery unlocks — see _unlocked_collectables)
+# ---------------------------------------------------------------------------
+
+## True when this gallery art item has been won. `art_path` is the item's full `res://` path.
+func is_collectable_unlocked(art_path: String) -> bool:
+	return _unlocked_collectables.has(art_path)
+
+
+## Every collectable the player has unlocked.
+func unlocked_collectables() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for k: Variant in _unlocked_collectables:
+		out.append(str(k))
+	return out
+
+
+## Every gallery art item NOT yet unlocked, in library order. This is the pool the slot machine
+## draws a collectable win from, so a win always lands something new while anything remains.
+func locked_collectables() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for season: Variant in ConceptArtLibrary.list_entries_by_season():
+		for entry: Dictionary in ConceptArtLibrary.list_entries_by_season()[season]:
+			var path: String = str(entry.get("path", ""))
+			if path != "" and not _unlocked_collectables.has(path):
+				out.append(path)
+	return out
+
+
+## Records a won collectable and persists it. Returns false when the path is empty or was already
+## unlocked, so a caller can tell a fresh unlock from a duplicate.
+func unlock_collectable(art_path: String) -> bool:
+	if art_path == "" or _unlocked_collectables.has(art_path):
+		return false
+	_unlocked_collectables[art_path] = true
+	_save_to_disk()
+	collectable_unlocked.emit(art_path)
+	stats_changed.emit()
+	return true
+
+
 ## Seeds the shop-card announce state from whatever rarities are currently unlocked, WITHOUT
 ## announcing them, and marks the announcer seeded. Establishing the baseline at profile activation
 ## means the first rarity unlocked afterwards (in play or via a cheat) is detected as genuinely new
@@ -812,6 +867,7 @@ func serialize() -> Dictionary:
 		"s26_campaign_unlocked": _s26_campaign_unlocked,
 		"s27_unlocked": _s27_unlocked,
 		"purchased_card_unlocks": _purchased_card_unlocks.keys(),
+		"unlocked_collectables": _unlocked_collectables.keys(),
 		"wins_by_faction": _wins_by_faction.duplicate(),
 		"losses_by_faction": _losses_by_faction.duplicate(),
 		"damage_dealt_by_element": _damage_dealt_by_element.duplicate(),
@@ -858,6 +914,10 @@ func _load_from_data(data: Dictionary) -> void:
 	_purchased_card_unlocks.clear()
 	for cid: Variant in data.get("purchased_card_unlocks", []):
 		_purchased_card_unlocks[str(cid)] = true
+	# Same list→set shape. Absent on profiles that predate collectables.
+	_unlocked_collectables.clear()
+	for ap: Variant in data.get("unlocked_collectables", []):
+		_unlocked_collectables[str(ap)] = true
 	_wins_by_faction = _read_int_keyed_ints(data.get("wins_by_faction", {}))
 	_losses_by_faction = _read_int_keyed_ints(data.get("losses_by_faction", {}))
 	_damage_dealt_by_element = _read_int_keyed_ints(data.get("damage_dealt_by_element", {}))

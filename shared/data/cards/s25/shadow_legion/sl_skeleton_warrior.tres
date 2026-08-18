@@ -33,7 +33,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Formation"
-description = "+1 DEF per friendly adjacent minion"
+description = "+1 SHD per adjacent ally Minion"
 keyword = &"FORMATION"
 damage_modifier = 0
 shield_modifier = 0

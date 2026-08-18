@@ -1,6 +1,6 @@
 ## ProfileMgr — owns the player's PROFILES: the set of saved accounts on this device, which one is
 ## active, and the per-profile storage directory under which that account's progress is saved
-## (currency, custom decks, the unlocked-card collection, card art variants, and custom cards).
+## (currency, custom decks, the unlocked-card collection, card art skins, and custom cards).
 ##
 ## MANY profiles may exist side by side; exactly ONE is active at a time and every per-profile
 ## manager reads/writes through the active profile's directory (get_profile_path). Switching is a
@@ -16,7 +16,7 @@
 ##   user://profiles/<id>/currency.json     → CurrencyMgr
 ##   user://profiles/<id>/decks.json        → DeckMgr
 ##   user://profiles/<id>/collection.json   → CardCollectionMgr (owned cards)
-##   user://profiles/<id>/card_variants.json → CardVariantMgr
+##   user://profiles/<id>/card_skins.json → CardSkinMgr
 ##   user://profiles/<id>/_custom_cards/    → Card Editor mod (cards.json, mod.json, art/)
 ##
 ## `<id>` is a filesystem-safe slug derived from the username at creation time and never changes
@@ -489,7 +489,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_sibling("CardCollectionMgr").reset_for_new_profile(starter_deck_path)
 	# Art-theme choices belong to the profile that made them; without this the outgoing profile's
 	# per-card themes would be inherited and then written into the new profile's variants file.
-	_sibling("CardVariantMgr").reset_for_new_profile()
+	_sibling("CardSkinMgr").reset_for_new_profile()
 
 	# The collection now holds the starter deck, so give the new profile a portrait straight away
 	# (a random owned card) rather than an empty slot, then persist it. Seed the banner announcer
@@ -656,7 +656,7 @@ func delete_profile(profile_id: String) -> bool:
 	_sibling("AchievementMgr").reset_for_new_profile()
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("CardCollectionMgr").reset_for_new_profile("")
-	_sibling("CardVariantMgr").reset_for_new_profile()
+	_sibling("CardSkinMgr").reset_for_new_profile()
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
@@ -703,7 +703,7 @@ func _resync_managers() -> void:
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("StatsMgr").reload_from_disk()
 	_sibling("AchievementMgr").reload_from_disk()
-	_sibling("CardVariantMgr").reload_from_disk()
+	_sibling("CardSkinMgr").reload_from_disk()
 	# Custom cards live inside the profile directory, so they belong to the profile too.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):

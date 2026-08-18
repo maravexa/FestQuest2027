@@ -329,6 +329,8 @@ func _build_bar() -> void:
 	_profile_row.mouse_filter = Control.MOUSE_FILTER_STOP
 	_profile_row.tooltip_text = "Profile options"
 	_profile_row.gui_input.connect(_on_profile_row_input)
+	# Keyboard/controller reachability for a PanelContainer-based button — see PanelButtonFocus.
+	PanelButtonFocus.attach(_profile_row, _open_player_profile)
 	# Hovering the row highlights the username and the avatar frame border in gold.
 	_profile_row.mouse_entered.connect(_on_profile_row_hover.bind(true))
 	_profile_row.mouse_exited.connect(_on_profile_row_hover.bind(false))
@@ -375,6 +377,7 @@ func _build_bar() -> void:
 	_dev_console_button.add_theme_stylebox_override("panel", _dev_console_button_style(DEV_CONSOLE_GREEN))
 	# A click opens the Dev Console; hovering lifts the border to the brighter green.
 	_dev_console_button.gui_input.connect(_on_dev_console_button_input)
+	PanelButtonFocus.attach(_dev_console_button, _open_dev_console)
 	_dev_console_button.mouse_entered.connect(_on_dev_console_hover.bind(true))
 	_dev_console_button.mouse_exited.connect(_on_dev_console_hover.bind(false))
 	bar.add_child(_dev_console_button)
@@ -411,6 +414,7 @@ func _build_bar() -> void:
 	_deck_button.visible = show_deck_button and (shop_navigation_enabled or deck_button_action.is_valid())
 	_deck_button.add_theme_stylebox_override("panel", _shop_button_style(DECK_PURPLE))
 	_deck_button.gui_input.connect(_on_deck_button_input)
+	PanelButtonFocus.attach(_deck_button, activate_deck_button)
 	_deck_button.mouse_entered.connect(_on_deck_hover.bind(true))
 	_deck_button.mouse_exited.connect(_on_deck_hover.bind(false))
 	bar.add_child(_deck_button)
@@ -426,6 +430,7 @@ func _build_bar() -> void:
 	_shop_button.add_theme_stylebox_override("panel", _shop_button_style(HIGHLIGHT_GOLD))
 	# A click opens the Shop; hovering lifts the border to the brighter gold.
 	_shop_button.gui_input.connect(_on_shop_button_input)
+	PanelButtonFocus.attach(_shop_button, activate_shop_button)
 	_shop_button.mouse_entered.connect(_on_shop_hover.bind(true))
 	_shop_button.mouse_exited.connect(_on_shop_hover.bind(false))
 	bar.add_child(_shop_button)
@@ -452,6 +457,7 @@ func _build_bar() -> void:
 	_banner_click.mouse_filter = Control.MOUSE_FILTER_STOP
 	_banner_click.tooltip_text = "Profile options"
 	_banner_click.gui_input.connect(_on_profile_row_input)
+	PanelButtonFocus.attach(_banner_click, _open_player_profile)
 	_banner_click.mouse_entered.connect(_on_profile_row_hover.bind(true))
 	_banner_click.mouse_exited.connect(_on_profile_row_hover.bind(false))
 	add_child(_banner_click)
@@ -625,6 +631,11 @@ func _on_deck_hover(hovering: bool) -> void:
 func _on_deck_button_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
+	activate_deck_button()
+
+## The DECK button's action, independent of what triggered it. Split out from the mouse handler so
+## the keyboard path (PanelButtonFocus, on ui_accept) runs the same code rather than a copy of it.
+func activate_deck_button() -> void:
 	AudioMgr.play_sfx(&"ui_click")
 	# A host that can switch to its own deck view handles it in place; everyone else opens the
 	# deck builder as a fresh overlay.
@@ -689,6 +700,10 @@ func _close_dev_console() -> void:
 func _on_shop_button_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
+	activate_shop_button()
+
+## The SHOP button's action, independent of what triggered it — see activate_deck_button().
+func activate_shop_button() -> void:
 	AudioMgr.play_sfx(&"ui_click")
 	# A host that can serve the shop itself handles it in place; everyone else opens the deck
 	# builder on its Shop tab as a fresh overlay. Mirrors _on_deck_button_input exactly.

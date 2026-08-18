@@ -8,6 +8,224 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+### 0.5.0-Alpha — the gameplay redesign (in testing)
+
+Build number bumped to **0.5.0-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still
+describe 0.4.3 and are updated when the release is actually cut.
+
+- **Turns are now DRAW → PLAY → END.** PLAY and COMBAT are one free-form phase: spawn, attack,
+  equip and cast in any order until you end the turn. HASTE creatures can attack the turn they land.
+- **Spawn points are the only limit.** The one-Special-per-turn cap and the per-creature gear /
+  potion allowances are gone.
+- **Spawn points per turn: 3 → 4.** Support is flat: **every Gear and every Special costs 1**, except
+  Common Gear — the potion tier — which stays free.
+- **Your hand is always 7 cards.** The DRAW phase now refills the hand to full instead of dealing a
+  fixed 3, and the opening hand is 7 rather than 5. Emptying your hand is no longer punished with a
+  short hand next turn, and holding cards is no longer punished with dead draws — the only thing
+  that leaves you short is a deck that cannot cover the difference.
+- **Deck-out costs 10 HP per turn** (was 4 per card you failed to draw). It is charged once per DRAW
+  phase however many cards went unfilled, so an exhausted deck is a flat ten-turn clock rather than a
+  penalty that swung with how empty your hand happened to be that turn.
+- **New keyword DESPAWN** — while an enemy carrier holds it, your turn refreshes 1 fewer spawn point.
+  Carried by **Mushroom Spirit Taylor**, whose attack ability is now *Spore Blight*: she only taxes
+  you while she is holding ATTACK stance, so an opponent who braces gives the point back.
+- **New keyword RECRUIT** — one Common-or-Odd Minion per turn costs 1 less while a carrier is
+  alive. Carried by Empress Rachel and Bonehunter Squatch (replacing their defense abilities).
+- **COMMAND** now grants +1 DMG to all allies instead of scaling with the friendly minion count.
+- **Royal General Daniel** and **Royal Captain Tony** trade VALOR for INSPIRE (+1 SHD).
+- **Resurrection** raises any creature, not only Minions, and costs spawn points (Minion = its
+  spawn cost, Icon = 4).
+- **Hand UI** — a large spawn-point counter at the far left, a half-second slide instead of a pop, a
+  half-drop when an Icon is selected so the back row is reachable, and an "are you sure" prompt
+  (the game's own `StyledConfirmDialog`, not the OS one) when ending a turn with attacks or points
+  still unspent.
+- **Stance is free to flip until a creature attacks**, then locks for the turn — the first swing
+  commits the sub-turn count from the stance it swung in. A creature's SPD number on the board now
+  counts DOWN as it spends attacks, so "how many swings are left" is readable off the card.
+- **The hand hides itself for the opponent's turn**, so the whole field is visible while the AI
+  plays, and slides back out when your turn opens.
+- **Animation Speed** setting (Settings → Video): Instant, **Fast** (the default, half a second
+  between moves) or Slow (a full second). It paces both the opponent's moves and your own attack
+  volley; Instant resolves a turn in one frame.
+- **The match is playable without a mouse.** A pulsing gold selector rides the hand and the board:
+  ←/→ walk the hand and ↑/↓ raise and lower it, **SPACE** picks up the card under the selector, and
+  the hand drops to half height while the selector moves to the board — pinned to the legal squares
+  only, so it cannot be steered at an illegal target. SPACE again commits. **ESC** (or a click off a
+  playable square) cancels and brings the hand back up full.
+- **F is Freeform navigation** — the arrows come off the hand and the legal-target set, and the
+  cursor roams every square on the board, showing the same previews a mouse hover would. SPACE opens
+  that square's details: the card panel, the graveyard viewer, the deck panel, the player stats. It
+  works during the opponent's turn too, which is the point — a controller player needs some way to
+  read the board while the AI moves.
+- Controllers come along for free: the selector moves on the d-pad and left stick, with **A** to
+  confirm, **B** to cancel and **L3** for freeform.
+- **A speed button on the match top bar**, beside the audio speaker: one press cycles `>` Slow →
+  `>>` Fast → `>>>` Instant. Same setting as Settings → Video → Animation Speed, and the two stay in
+  lockstep — pacing is something you fix mid-match, not something to go hunting for in a menu.
+- **Element pips now scale.** Five burn pips deal five damage, not one — then one pip decays. Fire,
+  Storm and Poison used to deal a flat 1 per tick no matter how deep the stack, so stacking them was
+  worth nothing and any shield erased the tick outright. Hex, Shred and Frost always scaled; now
+  everything does. (Sanguine stays at 1/turn on purpose — it is permanent max-HP loss.)
+- **Flame eats health, Storm eats shields.** Burn that gets past a shield lands for 50% more; storm
+  absorbed by a shield strips 50% more of it. The two damage-over-time elements had been
+  interchangeable chip damage; now they have opposite jobs.
+- **Storm no longer bypasses shields.** It used to flip a coin each tick between true damage and
+  normal damage — half its ticks skipped the pool it is now built to attack. It always goes through
+  the shield.
+- **HIGH_HEAT halves burn instead of deleting it.** It only ever deleted burn as an accident of
+  arithmetic (a flat 1 tick, halved and floored); now that burn scales, a 5-stack gets through a
+  Griller for 2 instead of 0. A single pip still does nothing to it.
+
+- **A creature that attacks more than once per turn has its elemental proc chance halved.** It rolls
+  that proc once per swing, which double-dips now that stacks scale. No current card is affected —
+  every multi-attack card in S25 happens to carry no elemental proc — so this is forward pricing for
+  the first card printed with both, not a balance change.
+- **Fire and Storm are priced at half a point per stack; Poison stays at a full point.** Scaling at a
+  full point for all three was measured and was too strong — a shield-deck killer and a
+  resistance-deck gift (guild band 16.5 → 25.5). Fire and Storm are the two that also carry a pool
+  affinity, so their damage was compounding twice. Poison keeps the full point: it is the only
+  ticking element with counterplay already on cards (UNDEAD immunity, ROTBORN, ANTIDOTE) and has no
+  affinity to compound with. Ticks round UP, so a single pip is never worthless.
+- **Each element gets its own row of pips** on a creature's square instead of all of them sharing one
+  line. Every row is a single colour and its length is that element's stack count, so "which elements
+  am I under, and how many of each" is answered by looking rather than counting.
+- **Eight Exotic decks reseeded** toward a healthier offense/defense mix of gear and specials, with
+  sparse crossover inside each guild (Magical Music now runs Fire Dance alongside a trimmed Ring
+  Toss). Bards College gained 5 points and left the tier floor: Magical Music +7.1, Showstoppers
+  +6.9. Deck spread 28.1 → 21.3. Elemental Storm's cuts were reverted — it was the one deck using
+  its splash and tempo well, and taking them away cost it 3.5 points.
+- **Two new in-match popups**, matching the one the graveyard square already had. Clicking a **deck**
+  square shows how many cards are left out of that deck's starting size, the 7-card hand cap, the
+  refill-to-full draw rule and the deck-out damage. Clicking a **player** square shows that player's name, their deck's
+  name, and the deck's stat pillars — the same strip the deck builder shows. (A LAN opponent's
+  pillars stay hidden; their deck list isn't yours to read mid-match.)
+
+#### Fixed
+- **Most of the game's buttons could not be reached from a keyboard or controller.** The distinctive
+  branded buttons are panels with a mouse-click handler rather than real Buttons (a themed Button
+  cannot carry the fill/border/hover treatment), which left them unfocusable and deaf to every key:
+  the ProfileBar's SHOP, DECK, `>_`, profile row and banner, the in-match audio button, and every
+  card tile in the hand, the deck builder, the card browser and the graveyard viewer. They are now
+  focusable, activate on the same button that presses a real Button, and show a gold focus ring.
+- A further **17 real Buttons across the Icons & Minions menus were explicitly set unfocusable** —
+  the Player Profile tabs and sub-tabs, the banner picker, the Gallery's season tabs, the deck
+  builder's art-theme scroller, the Jukebox's whole control set, the achievement rows and filters,
+  the tournament bracket tabs, and the Icon grid tiles. The shared menu styling has defined a focus
+  look this whole time; these buttons were simply never allowed to have focus. They can now.
+- **Keywords ignored stance.** Which slot a keyword is printed on is supposed to decide when it is
+  live — attack ability in ATTACK stance, defense ability in DEFENSE, passive always — but two things
+  defeated that: the engine's keyword check read all three slots at once, and 110 of the 363 shipped
+  cards also list their ability's keyword in the always-on top-level array. So Mages splashed in
+  defense stance, PARRY countered in attack stance, and VALOR / COMMAND never switched off. The slot
+  now wins over that array copy, and the aura system reads broadcasters stance-aware. No card data
+  changed. (Royal General Daniel's and Royal Captain Tony's INSPIRE is on their *passive* slot and
+  stays on in both stances by design.)
+- The turn auto-ended the moment the last attack was spent, throwing away any spawn points still in
+  the pool. It now ends only when there is nothing left at all — no attack **and** no point that
+  could still pay for a card in hand, the same test the End Turn prompt asks.
+- The AI still refused to cast a second Special per turn, a rule the player is no longer bound by.
+- Turns advanced twice per AI turn, consuming the player's turn and letting the AI win unopposed
+  (`_run_ai_play_phase` ended the turn after `_run_ai_combat`, which already ends it).
+- Creatures could not be selected to attack: the yellow "attackable" highlight was painted only by
+  the manager's old combat prompt, which the one-phase turn removed. The controller paints it now,
+  and a board click with nothing selected picks an attacker again.
+- End Turn stopped auto-attacking when the enemy board was empty. With no creatures left to block,
+  End Turn again swings every attacker that can reach the player square — and does **not** prompt,
+  since spending those attacks is the whole point of the press.
+- The enemy player square can be attacked manually while the damage tracers are up; clicking it
+  during the arrow preview was a no-op.
+- The end-turn confirmation drew underneath the damage tracers.
+
+### Card renames
+
+Five S25 cards renamed. Each moved its card file, `id`, `card_name`, `creature_tag`, art (and
+`.import`), every deck list that runs it, and — for the specials — its `SpecialResolver` arm and
+`SPECIAL_PREVIEW` key, which address cards by id.
+
+| was | now | id |
+|---|---|---|
+| Seth's Amulet | **Grilldaddy Amulet** | `gg_grilldaddy_amulet` |
+| Cleaver | **Gourmet Cleaver** | `gg_gourmet_cleaver` |
+| Chain Lightning | **Ball Lightning** | `mg_special_ball_lightning` |
+| Mana Surge | **Magic Surge** | `mg_special_magic_surge` |
+| Venomcloud | **Noxmist** | `tf_special_noxmist` |
+
+The Grilldaddy Amulet's gear ability also drops the old proper noun (`AmuletSeth` →
+`AmuletGrilldaddy`). Shadow Legion's **Steal** keeps its name: renaming it to Pickpocket would have
+collided with the PICKPOCKET keyword the Shadow bandits already carry on defence — same guild,
+adjacent idea, unrelated mechanics.
+
+### Card text — the S25 description audit
+
+Every S25 card description was read against the code that actually runs it. Descriptions are display
+only, so none of this changes a match; the numbers on the cards were simply wrong.
+
+- **The storm trio deal 2, not 3.** Firestorm, Blizzard and Thunderstorm each printed "3 DMG to all
+  enemies"; the resolver deals **2**, plus 2 element stacks, before the 50% roll for a third (or the
+  stun). `SPECIAL_PREVIEW` — which the AI and the hover previews read — already had the correct 2, so
+  the card text was the only thing still claiming 3.
+- **Blight Spores deals no damage at all.** It printed "2 poison damage … 2 poison stacks". It
+  applies **1 poison and taxes the enemy 1 spawn point** — the spawn-point tax, its whole reason to
+  exist, was not mentioned anywhere on the card.
+- **Noxmist** (then Venomcloud) applies 2 poison, not 3. **Forest Stampede** is not a flat 4: it deals 3 +1 per four
+  living allies. **Nature's Mending** also clears poison. **Blood Ritual** hits the *strongest* enemy,
+  not one you pick. **Grave Robbing and Necromancy run identical code** and now read identically.
+- **Consolidated shared wording.** One mechanic now reads one way: RECYCLE/Loot/Scavenger had four
+  sentences for the same action, PARRY had three spellings of "counter", DODGE had eight. Stat
+  shorthand is uniform (DMG / SHD / HP / SPD — no more "+2 Def", "+2 DEF", "+1 ATK", "+3 damage").
+- **Cut to fit the cell.** ATK/DEF/PASSIVE cells are small and were cropping. The longest creature
+  description went from 144 characters to 47, the average from 39 to 24; the longest gear/special
+  from 138 to 70. Enchanter Luke's Dispel, Scraphopper's Burrow and Hearty Mead were the worst.
+
+### Balance — Mages Guild
+
+- **The elemental sweep trio no longer roll a bonus.** Firestorm, Blizzard and Thunderstorm each
+  ended on a 50% chance for a third element pip — a stun, in Thunderstorm's case. All three are now
+  flat: **2 DMG to all enemies plus 2 stacks of their element**, identical bar the colour. The trio
+  were priced as one card in three elements, but Thunderstorm's roll was a skipped enemy turn, which
+  is not the same card at all.
+- **Ball Lightning is Siege Volley in storm.** It was a narrower chain — 4 to the primary, 2 to each
+  neighbour, radius 1, a 33% proc. It now uses the same banded footprint: **5 STORM DMG and a
+  guaranteed storm stack to the aimed creature and both its neighbours, half damage and a 50% stack
+  to the two beyond** — the same damage, proc chance and radius as Siege Volley. Both cards run one
+  shared `_banded_splash` rather than two hand-copied bands that could drift.
+
+### Balance — Bards College
+
+- **Skydancer Ruby** and **Skydancer Rachel** trade Pole Climb (+3 SHD) for **Spinning Pole**: +2 SHD
+  and PARRY. The Skydancers brace behind the biggest raw shield in the guild and did nothing with it;
+  a point of shield for a counter-attack gives the DEF stance a reason to be held.
+
+### Dev tools
+
+- **The Card Editor can edit Gear and Special cards.** Clicking a gear or special card's ability cell
+  opened the *Attack* form — a slot those classes do not have — so their one driving ability could not
+  be edited at all, and saving a gear card stamped a junk "Basic Attack" onto it. The cell now reports
+  itself as GEAR/SPECIAL (it is the same widget the ATK cell uses), and the ability form retitles and
+  rebinds to whichever slot the card class actually carries.
+- **Deck Editor and Card Editor wear the dev-tool badge** — black fill, green border and text, the
+  same treatment as the ProfileBar ">_" Dev Console button, replacing the orange fill. The style now
+  lives once in `MenuStyle.style_dev_tool_button` instead of being redrawn per screen.
+
+### Credits
+
+- **Special Thanks now names the Season 25 roster.** The subtitle reads "Iconic Fantasy Fest Friends
+  (Season 25)" and lists all 59 people behind the S25 Icons after Mara Vexa, alphabetically, deduped
+  across guilds.
+
+### Card art
+
+- **Card art "variants" are now Skins**, everywhere: the deck-builder scroller reads `Skin: Beach`,
+  and the code follows (`CardSkinMgr`, `CardDatabase.get_available_skins`, `card_skins.json`). Both
+  old words were already taken here — Godot's `Variant` type and `UIThemeMgr`'s UI themes, which has
+  its own `set_active_theme` — so a reader had to guess which system a name belonged to. Saves and
+  profiles written before the rename still load and migrate on the next save.
+- **The placeholder skin art is gone.** The beach and halloween sets were 45 flat-colour rectangles
+  each — solid blue and solid orange, one per S26 card — so the scroller offered every S26 card a
+  "skin" that was a blank swatch. Only **Headmistress Mara** keeps hers in each set; every other card
+  now correctly reports having no skins and hides the scroller. Dropping real art back in is still
+  drop-in, no code change.
+
 ---
 
 ## 0.4.3-Alpha — profiles, and a balance pass
@@ -48,7 +266,7 @@ balance across the Bards College and the rarity tiers.
   rider. It is now the guild's dedicated single-target lock, at 3 copies.
 - **Ring Toss** now **hits the target and both of its row neighbours for 2 physical damage each**,
   and stuns **only the target**, for **1 turn** (was 2 physical to one target, stun 2 turns).
-  Unlike Chain Lightning, the neighbours take the full damage rather than half. The stun
+  Unlike the banded scrolls, the neighbours take the full damage rather than half. The stun
   deliberately does not spread — a three-wide stun plus three-wide damage would leave Tangled
   Silks with no reason to exist.
 

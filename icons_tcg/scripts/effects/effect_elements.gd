@@ -8,7 +8,7 @@ extends RefCounted
 ## applies 2). ANTIDOTE on the target is enforced inside TCGCardInstance.apply_element_stack.
 ## Returns {applied: bool, element: Constants.ElementType, new_count: int}
 static func apply_element_on_hit(
-	_attacker: TCGCardInstance,
+	attacker: TCGCardInstance,
 	target: TCGCardInstance,
 	element: Constants.ElementType,
 	proc_chance: int,
@@ -16,6 +16,12 @@ static func apply_element_on_hit(
 ) -> Dictionary:
 	if element not in Constants.STACKING_ELEMENTS:
 		return {"applied": false, "element": element, "new_count": 0}
+
+	# A multi-swing attacker rolls this proc once per swing, so its printed chance is scaled down —
+	# see _multi_attack_proc_chance. Applied here, at the single funnel every on-hit proc passes
+	# through, rather than at the call site: IconsTD reuses this function (passing a null attacker)
+	# and must be unaffected, and a second call site could otherwise miss the rule.
+	proc_chance = _multi_attack_proc_chance(attacker, proc_chance)
 
 	# UNDEAD are immune to poison stacks (poison only affects the living). ROTBORN is NOT
 	# blocked here — it accrues the stack and heals from it on each poison tick.
@@ -34,6 +40,28 @@ static func apply_element_on_hit(
 	# ANTIDOTE (or other guards) may have blocked the stack — report accurately.
 	return {"applied": new_count > before, "element": element, "new_count": new_count}
 
+## The proc chance an attacker actually rolls, after scaling for how many times it swings per turn.
+##
+## Effective SPEED is the attack budget: a 3-speed creature takes three combat sub-turns and rolls
+## this proc three times, accruing three times the stacks of a 1-speed creature from the identical
+## printed chance. That was merely a linear edge while ticks were flat; once ticks scale with the
+## stack it compounds, and it is the leading explanation for why the repeat-attack decks ran away
+## with rounds 21-23 (docs/S25_EXOTIC_BALANCE_AUDIT.md §30).
+##
+## Speed is read through get_effective_speed() rather than the live combat_turns_remaining counter,
+## which is mid-decrement during an attack — the question is "how many times does this creature swing
+## in a turn", not "how many swings are left".
+##
+## A null attacker (IconsTD's reuse of this function) and anything at or below the threshold keep
+## their full printed chance.
+static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: int) -> int:
+	if attacker == null or proc_chance <= 0:
+		return proc_chance
+	if attacker.get_effective_speed() <= Constants.MULTI_ATTACK_PROC_THRESHOLD:
+		return proc_chance
+	# Rounded UP so a small printed chance is never scaled away to zero.
+	return ceili(proc_chance * Constants.MULTI_ATTACK_PROC_MULT)
+
 ## Resolves all element tick effects on a creature during END phase.
 ## Returns {fire: Dictionary, sanguine: Dictionary, storm: Dictionary, frost: Dictionary}.
 ## Fire/Sanguine/Storm tick here; FROST is a passive speed debuff (see get_effective_speed) and
@@ -42,22 +70,27 @@ static func apply_element_on_hit(
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
-	# FIRE: burn damage = 1 per tick regardless of stack count (stacks = remaining turns)
-	# HIGH_HEAT: fire tick damage is halved (floored).
+	# FIRE: burn damage SCALES WITH THE STACK — 5 pips deal 5, then one pip decays. Damage that gets
+	# past the shield lands for FLAME_HP_POOL_MULT: flame is the element that eats health.
 	#
-	# INTENTIONAL floor, and the one deliberate exception to the round-up rule the rest of the
-	# damage math now follows (DamagePipeline._reduce). BURN_TICK_DAMAGE is 1, so int(1 * 0.5) = 0:
-	# HIGH_HEAT does not halve burn, it deletes it. That is the keyword's identity — a creature that
-	# lives in the fire does not catch fire — and it is why Scrumptious Sizzle is the only S25 Exotic
-	# deck that beats Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 3). Do not "fix" this to
-	# ceil(): it would silently delete the strongest defensive interaction in the tier.
+	# HIGH_HEAT HALVES the burn tick (floored). While burn was a flat 1 this same expression deleted
+	# it — int(1 * 0.5) is 0 — and that accidental immunity was the single reason Scrumptious Sizzle
+	# beat Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 3). Now that burn
+	# scales, halving is a real halving: a 5-stack burns a HIGH_HEAT creature for 2 instead of 0.
+	#
+	# The FLOOR is kept deliberately — it is the one exception to the round-up rule the rest of the
+	# damage math follows (DamagePipeline._reduce), and it is what preserves the keyword's flavour at
+	# the bottom of the curve: a single pip still does nothing to a creature that lives in the fire,
+	# while a real stack now gets through. RESIST_MULT_HIGH_HEAT is shared with the resistance
+	# pipeline, which applies it to direct fire HITS; this is the burn TICK.
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
-		var burn_damage: int = Constants.BURN_TICK_DAMAGE
+		var burn_damage: int = ceili(fire_stacks * Constants.BURN_TICK_DAMAGE)
 		if creature.has_keyword(&"HIGH_HEAT"):
 			burn_damage = int(burn_damage * Constants.RESIST_MULT_HIGH_HEAT)
 		if burn_damage > 0:
-			var result: Dictionary = creature.take_damage(burn_damage)
+			var result: Dictionary = creature.take_pool_weighted_damage(
+				burn_damage, 1.0, Constants.FLAME_HP_POOL_MULT)
 			results["fire"] = {
 				"stacks": fire_stacks,
 				"hp_lost": result["hp_lost"],
@@ -74,7 +107,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 				"high_heat_reduced": true,
 			}
 
-	# SANGUINE: drain max_hp by 1 per tick regardless of stack count (stacks = remaining turns)
+	# SANGUINE: drains max_hp by 1 per tick. Deliberately NOT scaled with the stack like the three
+	# damage elements: this is permanent max-HP loss with no way back, so a 5-stack draining 5 max HP
+	# a turn would end a creature outright rather than bleed it. The stack remains a countdown here.
 	var sang_stacks: int = creature.element_stacks.get(Constants.ElementType.SANGUINE, 0)
 	if sang_stacks > 0:
 		var old_max: int = creature.max_hp
@@ -100,23 +135,24 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"frozen": true,
 		}
 
-	# STORM: damage-over-time hybrid of FIRE and POISON — 1 damage per upkeep while stacked, with a
-	# 50/50 split each tick between TRUE damage (bypasses shields, like poison) and NORMAL damage
-	# (absorbed by shields first, like fire). Replaces the old shock/stun mechanic.
+	# STORM: THE SHIELD DEPLETER, scaling with the stack — 5 pips deal 5, then one pip decays. Shields
+	# absorb it at STORM_SHIELD_POOL_MULT, the exact mirror of flame's affinity for health.
+	#
+	# It used to flip a coin each tick between TRUE damage (bypassing shields, poison-style) and
+	# normal damage, which made it a hybrid of fire and poison with no job of its own — and once the
+	# shield affinity landed, half of every storm's ticks were ignoring the very pool the element is
+	# supposed to be good against. The coin flip is gone: storm always goes through the shield, and
+	# the two damage-over-time elements now have opposite, statable roles.
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
-		var is_true: bool = randi() % 100 < Constants.STORM_TRUE_DAMAGE_CHANCE_PCT
-		var storm_result: Dictionary
-		if is_true:
-			storm_result = creature.take_true_damage(Constants.STORM_TICK_DAMAGE)
-		else:
-			storm_result = creature.take_damage(Constants.STORM_TICK_DAMAGE)
+		var storm_damage: int = ceili(storm_stacks * Constants.STORM_TICK_DAMAGE)
+		var storm_result: Dictionary = creature.take_pool_weighted_damage(
+			storm_damage, Constants.STORM_SHIELD_POOL_MULT, 1.0)
 		results["storm"] = {
 			"stacks": storm_stacks,
 			"hp_lost": storm_result.get("hp_lost", 0),
 			"shield_absorbed": storm_result.get("shield_absorbed", 0),
 			"killed": storm_result.get("killed", false),
-			"true_damage": is_true,
 		}
 
 	# HEX, SHRED, and FROST's speed reduction are passive — applied in the get_effective_* getters
@@ -133,9 +169,13 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 	if poison_stacks <= 0:
 		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
-	# ROTBORN: transmute poison into healing — the tick damage becomes HP instead.
+	# Poison SCALES WITH THE STACK like burn and storm — 5 pips deal 5 true damage, then one decays.
+	var poison_damage: int = ceili(poison_stacks * Constants.POISON_TICK_DAMAGE)
+
+	# ROTBORN: transmute poison into healing — the tick damage becomes HP instead. It scales with the
+	# stack too, so the keyword stays worth exactly what the poison was worth.
 	if creature.transmutes_poison():
-		var healed: int = mini(Constants.POISON_TICK_DAMAGE, maxi(0, creature.max_hp - creature.current_hp))
+		var healed: int = mini(poison_damage, maxi(0, creature.max_hp - creature.current_hp))
 		if healed > 0:
 			creature.current_hp += healed
 		return {"stacks": poison_stacks, "hp_lost": 0, "killed": false, "healed": healed}
@@ -145,7 +185,7 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 		creature.element_stacks.erase(Constants.ElementType.POISON)
 		return {"stacks": 0, "hp_lost": 0, "killed": false, "healed": 0}
 
-	var result: Dictionary = creature.take_true_damage(Constants.POISON_TICK_DAMAGE)
+	var result: Dictionary = creature.take_true_damage(poison_damage)
 	return {
 		"stacks": poison_stacks,
 		"hp_lost": result["hp_lost"],

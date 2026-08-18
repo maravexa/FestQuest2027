@@ -10,7 +10,7 @@ focal_point = Vector2(0.55803907, 0.4496656)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Stun 1 enemy creature for 2 turns"
+description = "Stun 1 enemy for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")

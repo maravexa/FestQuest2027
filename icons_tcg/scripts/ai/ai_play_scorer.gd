@@ -30,6 +30,10 @@ const RESIST_PER_ENEMY_DAMAGE: float = 0.35
 ## SpecialResolver.SPECIAL_PREVIEW because there is no damage or heal figure to show the player.
 ## Without this they scored NO_TARGET_PENALTY against a full board and the AI refused to cast them.
 const UNPREVIEWABLE_PER_BODY: float = 1.5
+## Per element pip a special applies, expressed in the same currency as DAMAGE_PER_POINT. A poison
+## pip ticks POISON_TICK_DAMAGE (1.0) once per round and is unresisted, so it is priced as slightly
+## MORE than a point of instant damage — the damage arrives late but bypasses shields entirely.
+const STACK_PIP_VALUE: float = 0.6
 
 # ---------------------------------------------------------------------------
 # Single-target special valuation (see _pick_single_target)
@@ -46,12 +50,22 @@ const THREAT_TIEBREAK_WEIGHT: float = 0.15
 # ---------------------------------------------------------------------------
 
 ## An action scored below this is dropped from the plan rather than played. The apply loop in
-## TCGMatchManager executes every action it is handed and specials cost no spawn points, so without
-## this cut every "don't play this" penalty the scorers compute — NO_TARGET_PENALTY, the -10 for an
-## empty source graveyard, the -10 for a single-target special with nothing to aim at — only ever
-## reordered the plan and the card was played anyway. 0.0 is the natural line: every action that
-## does something lands positive, and only the penalised ones fall through it.
+## TCGMatchManager executes every action it is handed, so without this cut every "don't play this"
+## penalty the scorers compute — NO_TARGET_PENALTY, the -10 for an empty source graveyard, the -10
+## for a single-target special with nothing to aim at — only ever reordered the plan and the card
+## was played anyway. 0.0 is the natural line: every action that does something lands positive, and
+## only the penalised ones fall through it.
+##
+## Note this cut runs BEFORE the spawn-point budget pass, so a Common (0-cost) support card that
+## scored negative is still dropped — being free is not a reason to play a card that does nothing.
 const MIN_ACTION_SCORE: float = 0.0
+
+## Score charged per spawn point a Gear or Special costs. Matches the 1.5-per-point slope the spawn
+## side already uses (see _score_spawn's `(3 - cost) * 1.5`), so a point is worth the same wherever
+## it is spent. Deliberately a penalty anchored at zero rather than a cheapness bonus: a Common
+## support card costs 0 points and so scores exactly as it did before the support ladder existed,
+## which keeps this change a cost mechanic rather than a rewrite of the AI's card preferences.
+const SUPPORT_COST_WEIGHT: float = 1.5
 
 ## Chance, per play phase and by difficulty tier (index = tier - 1), that the AI swaps its
 ## best-scoring action for one of the next three. This is the ladder's primary lever: it degrades
@@ -62,6 +76,30 @@ const DEGRADE_CHANCE: PackedFloat32Array = [0.35, 0.20, 0.08, 0.0]
 ## Below it the pick stays naive — the leftmost valid body — which is a readable, exploitable tell
 ## and exactly the kind of execution gap a low tier is meant to have.
 const SMART_SPECIAL_TARGET_TIER: int = 3
+
+# ---------------------------------------------------------------------------
+# Board-clearing AoE: the momentum brake (see _aoe_momentum_adjust)
+# ---------------------------------------------------------------------------
+# Whole-enemy-side specials exist for ONE design reason: the original game had no SPECIAL class at
+# all, and playtesting showed that whoever built early board momentum simply won. Arrow Volley,
+# Thunderstorm and their per-guild siblings were added as the counter — the answer to being run
+# over, not a damage filler. The scorer used to value them purely by previewed damage, so the AI
+# fired its only sweeper into the first one or two bodies it saw and had nothing left when the
+# board actually got away from it. These constants make it hold the card until being overwhelmed
+# is the situation it is answering.
+
+## Fewer enemy bodies than this and a board-clearing AoE is deliberately held rather than spent.
+## Two is the floor at which a sweeper beats a single-target answer.
+const AOE_MIN_ENEMY_BODIES: int = 2
+## Charged against an AoE cast below that floor. Large enough to push a typical sweeper under
+## MIN_ACTION_SCORE (base 5.0 − support cost + a one-body damage bonus), so the card is HELD rather
+## than merely deprioritised — the plan is executed verbatim, so a preference would still spend it.
+const AOE_HOLD_PENALTY: float = 6.0
+## Per body of enemy board ADVANTAGE (their live bodies minus ours). This is the "interrupt their
+## momentum" term: the further behind on board the AI is, the more a sweeper is worth relative to
+## adding one more body of its own. It is what makes a second sweeper in the same turn — the
+## "double tap" that clears the commons outright — outbid a spawn when the AI is genuinely buried.
+const AOE_MOMENTUM_WEIGHT: float = 1.6
 
 ## Scores all play-phase actions and returns them sorted by priority.
 ## Each entry: {type: String, card: TCGCardInstance, card_index: int,
@@ -82,26 +120,40 @@ static func score_play_actions(
 	board_state: TCGBoardState,
 	hand: Array[TCGCardInstance],
 	spawn_points: int,
-	specials_played: int,
+	## Specials this side has already cast this turn. Kept in the signature (the manager and the
+	## controller both pass it, and TCGMatchManager still tracks it for the stats screen) but no
+	## longer gates anything — see the SPECIAL branch below.
+	_specials_played: int,
 	mode: Constants.AIPersonalityMode,
 	tier: int,
-	_side: bool = false,
+	side: bool = false,
 	rng: RandomNumberGenerator = null
 ) -> Array[Dictionary]:
 	var actions: Array[Dictionary] = []
+
+	# RECRUIT: while a live carrier holds the discount, ONE Common/Odd Minion this turn costs a
+	# point less. Mirrored from TCGMatchManager.spawn_cost_for so the plan is budgeted at the same
+	# prices the apply loop will actually charge (the scorer used to budget every minion at its
+	# printed cost and leave the discounted point unspent — docs/0.5_BALANCE_AUDIT.md §6 A4).
+	var recruit_live: bool = AuraCalculator.side_has_recruit(board_state, side)
 
 	for i: int in range(hand.size()):
 		var card: TCGCardInstance = hand[i]
 		match card.definition.card_class:
 			Constants.CardClass.ICON, Constants.CardClass.MINION:
-				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode)
+				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode, recruit_live)
 				if not action.is_empty():
 					actions.append(action)
 			Constants.CardClass.GEAR:
-				var gear_actions: Array[Dictionary] = _score_gear(card, i, board_state, mode)
-				actions.append_array(gear_actions)
+				if card.get_spawn_cost() <= spawn_points:
+					var gear_actions: Array[Dictionary] = _score_gear(card, i, board_state, mode)
+					actions.append_array(gear_actions)
 			Constants.CardClass.SPECIAL:
-				if specials_played < 1:
+				# No per-turn Special cap any more — spawn points are the only limit, exactly as for
+				# Gear above. The scorer used to refuse a second Special via `specials_played`, which
+				# survived the cap's removal from the engine and left the AI playing to a rule the
+				# player is no longer bound by.
+				if card.get_spawn_cost() <= spawn_points:
 					var action: Dictionary = _score_special(card, i, board_state, mode, tier)
 					if not action.is_empty():
 						actions.append(action)
@@ -130,7 +182,53 @@ static func score_play_actions(
 			actions[0] = actions[swap_idx]
 			actions[swap_idx] = temp
 
-	return actions
+	return _fit_to_budget(actions, spawn_points, recruit_live)
+
+## Trims a scored, ordered plan to what the turn's spawn points can actually pay for.
+##
+## Every class now costs points, so a plan is no longer a free list of wishes: without this the AI
+## would hand TCGMatchManager three actions worth 5 points, have the apply loop silently drop the
+## last two, and never get the chance to spend those points on something it could afford. Greedy in
+## plan order, so the highest-scoring actions reserve their points first and cheap actions fill the
+## remainder — which is also why this runs AFTER the tier degrade swap, letting a degraded AI
+## commit its points to the worse action exactly as it committed its priority to it.
+##
+## The same card can appear more than once (`_score_gear` emits one action per candidate target).
+## Those duplicates are the plan's fallbacks — the apply loop skips an equip whose target died or
+## went untargetable earlier in the same phase and takes the next one — so they are KEPT, but a
+## card is charged only the first time it appears. It can only ever be played once: the apply loop
+## looks it up by identity in the hand, and after it resolves it is gone.
+static func _fit_to_budget(
+	actions: Array[Dictionary],
+	spawn_points: int,
+	recruit_live: bool = false
+) -> Array[Dictionary]:
+	var affordable: Array[Dictionary] = []
+	var budget: int = spawn_points
+	var charged: Array[TCGCardInstance] = []
+	# RECRUIT prices the plan the way the apply loop will pay it: the first eligible Common/Odd
+	# Minion in plan order takes the once-per-turn discount (TCGMatchManager.spawn_cost_for /
+	# recruit_discount_used follow exactly this order when the plan executes).
+	var discount_left: bool = recruit_live
+	for action: Dictionary in actions:
+		var card: TCGCardInstance = action.get("card")
+		if card == null:
+			continue
+		if charged.has(card):
+			affordable.append(action)  # A fallback target for a card already paid for.
+			continue
+		var cost: int = card.get_spawn_cost()
+		var takes_discount: bool = discount_left and TCGDeckMetrics.recruit_discount_applies(card.definition)
+		if takes_discount:
+			cost = maxi(0, cost - Constants.RECRUIT_DISCOUNT)
+		if cost > budget:
+			continue
+		if takes_discount:
+			discount_left = false
+		budget -= cost
+		charged.append(card)
+		affordable.append(action)
+	return affordable
 
 ## Scores spawning a creature.
 static func _score_spawn(
@@ -138,10 +236,16 @@ static func _score_spawn(
 	hand_index: int,
 	board_state: TCGBoardState,
 	spawn_points: int,
-	mode: Constants.AIPersonalityMode
+	mode: Constants.AIPersonalityMode,
+	recruit_live: bool = false
 ) -> Dictionary:
 	var cost: int = card.get_spawn_cost()
-	if cost > spawn_points:
+	# The affordability gate admits the card at its potentially-discounted price; _fit_to_budget
+	# does the real once-per-turn accounting, so over-admitting here is trimmed there.
+	var gate_cost: int = cost
+	if recruit_live and TCGDeckMetrics.recruit_discount_applies(card.definition):
+		gate_cost = maxi(0, cost - Constants.RECRUIT_DISCOUNT)
+	if gate_cost > spawn_points:
 		return {}
 
 	# Determine row: Icons → back, Minions → front
@@ -157,8 +261,12 @@ static func _score_spawn(
 
 	var base_score: float = AIEvaluator.evaluate_card_value(card, board_state, mode)
 
-	# Spawn cost efficiency: cheaper = better per point
-	base_score += float(3 - cost) * 1.5
+	# Spawn cost efficiency: cheaper = better per point, measured against the most expensive body
+	# in the game (an Icon). Deliberately anchored to SPAWN_COST_ICON rather than to
+	# SPAWN_POINTS_PER_TURN: the pool size is a balance lever that moves between rounds, and
+	# tying this to it would silently re-weight every spawn against every support card each time
+	# the pool changed. The Icon cost is the fixed ceiling this term was calibrated against.
+	base_score += float(Constants.SPAWN_COST_ICON - cost) * 1.5
 
 	# Summoning sickness penalty: freshly spawned creatures can't act immediately
 	var sickness: int = Constants.SUMMON_SICKNESS.get(card.definition.card_class, 1)
@@ -199,11 +307,17 @@ static func _score_gear(
 
 	var results: Array[Dictionary] = []
 	var creatures: Array[TCGCardInstance] = board_state.get_all_creatures(gear_card.controller_is_player)
+	# Non-Common gear costs a point — a Common minion's worth of tempo. Charged once here rather
+	# than per candidate target, since every action below is the same card at the same price.
+	var cost_penalty: float = float(gear_card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
 
 	for creature: TCGCardInstance in creatures:
-		# Per-category allowance (permanent gear vs potion) — mirrors equip_gear's own gate, so
-		# the AI never plans an equip the engine will refuse.
 		if not creature.can_equip_gear(gear_card):
+			continue
+		# Slot occupancy — the gate equip_gear actually refuses on. can_equip_gear stopped being
+		# the engine's gate when the per-turn allowances were removed; without this check the plan
+		# paid a spawn point for an equip the engine bounced (docs/0.5_BALANCE_AUDIT.md §6 A7).
+		if not _gear_slot_free(creature, gear_card):
 			continue
 		if creature.creature_state == Constants.CreatureState.PORTAL:
 			continue  # Don't gear portal creatures
@@ -217,6 +331,7 @@ static func _score_gear(
 
 		# Personality adjustment (ALL_IN skips gear, DEFENSIVE prioritizes it)
 		score += AIPersonalityProfile.for_mode(mode).gear_flat_adjust
+		score -= cost_penalty
 
 		results.append({
 			"type": "equip",
@@ -229,6 +344,25 @@ static func _score_gear(
 		})
 
 	return results
+
+## True when `creature` has an open slot for this gear, mirroring equip_gear's slot dispatch: the
+## four permanent slots refuse a second occupant, while a potion always fits (TCGMatchManager's
+## _do_equip displaces the old potion first). An unrecognized subclass matches no slot and the
+## engine would refuse it — mirror that too.
+static func _gear_slot_free(creature: TCGCardInstance, gear_card: TCGCardInstance) -> bool:
+	if TCGCardInstance.is_consumable_gear(gear_card.definition):
+		return true
+	match gear_card.definition.subclass.to_lower():
+		"weapon":
+			return creature.equipped_weapon == null
+		"shield":
+			return creature.equipped_shield_gear == null
+		"armor":
+			return creature.equipped_armor == null
+		"amulet":
+			return creature.equipped_amulet == null
+		_:
+			return false
 
 ## True if this gear is an offensive POISON-element potion (Health Poison): a debuff the AI
 ## should attach to enemy creatures, not its own. Delegates to PotionEffect so the AI, the player
@@ -250,6 +384,7 @@ static func _score_offensive_potion(
 	var results: Array[Dictionary] = []
 	var ga: CardAbility = gear_card.definition.get_gear_ability()
 	var stacks: int = ga.damage_modifier if ga != null else 1
+	var cost_penalty: float = float(gear_card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
 
 	for enemy: TCGCardInstance in board_state.get_all_creatures(not gear_card.controller_is_player):
 		if not enemy.can_equip_gear(gear_card):
@@ -272,6 +407,7 @@ static func _score_offensive_potion(
 
 		# Damage-over-time fits patient archetypes; ALL_IN would rather burst directly.
 		score += AIPersonalityProfile.for_mode(mode).potion_dot_adjust
+		score -= cost_penalty
 
 		results.append({
 			"type": "equip",
@@ -299,6 +435,11 @@ static func _score_special(
 	var own_side: bool = card.controller_is_player
 	var enemy_side: bool = not own_side
 
+	# A Rare/Exotic special costs a point on top of the one-special-per-turn cap; the rest are free
+	# and this is a no-op for them. Applied before the early `return {}` arms so it can never make
+	# an unplayable special look playable — those return regardless.
+	score -= float(card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
+
 	# Personality adjustment — Control and Countersteal value specials highly;
 	# the swarm bonus lets Countersteal hold steal specials until the opponent
 	# commits creatures to the board.
@@ -315,6 +456,23 @@ static func _score_special(
 	# a big enough special bonus (COUNTERSTEAL's flat +4 plus its +3 swarm bonus) simply outbid it.
 	if not SpecialResolver.graveyard_has_valid_source(card.definition, board_state, own_side):
 		return {}
+
+	# Resurrection specials are ALSO unplayable when the body the resolver would raise has no board
+	# slot to land in: resurrect_from_graveyard() has no cross-row fallback, so a full destination
+	# row re-buries the card for a guaranteed no-op (docs/0.5_BALANCE_AUDIT.md §6 A6).
+	if _resurrect_would_no_op(card.definition, board_state, own_side):
+		return {}
+
+	# Mass Dispel strips temp buffs; against a board carrying none it does nothing at all. Same
+	# hard-skip logic as the empty-graveyard gate above (§6 A6).
+	if card.definition.id == &"mg_special_mass_dispel":
+		var any_buffed: bool = false
+		for enemy: TCGCardInstance in board_state.get_all_creatures(enemy_side):
+			if enemy.is_alive() and not enemy.buffs.is_empty():
+				any_buffed = true
+				break
+		if not any_buffed:
+			return {}
 
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
@@ -336,6 +494,12 @@ static func _score_special(
 		if board_bonus <= NO_TARGET_PENALTY:
 			return {}  # Affects nothing on this board — unplayable, not merely unattractive.
 		score += board_bonus
+
+	# Board-clearing sweepers are the momentum answer, not a damage filler — hold them until the
+	# board is actually getting away from this side. Applied to every whole-enemy-side special
+	# (damage, mass stun, dispel): each is a way to interrupt an opponent's snowball.
+	if target_type in [Constants.SpecialTarget.ALL_ENEMIES, Constants.SpecialTarget.SPLASH_ENEMY]:
+		score += _aoe_momentum_adjust(board_state, own_side)
 
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
@@ -369,6 +533,14 @@ static func _score_special(
 					if threat > best_threat:
 						best_threat = threat
 						best_target = candidate
+			# Sacrifice specials (Blood Ritual): the "target" is the AI's OWN body being traded away,
+			# so the pick runs at EVERY tier — a low tier is allowed to misplay its priorities, but
+			# feeding its best creature to its own card is self-harm, not an execution tell
+			# (docs/0.5_BALANCE_AUDIT.md §6 A3). The tier gate below stays for ordinary targeting.
+			elif _is_sacrifice_special(card.definition):
+				var sac: Dictionary = _pick_sacrifice_target(card.definition, candidates, board_state, own_side)
+				best_target = sac["target"]
+				score += float(sac["bonus"])
 			# Single-target specials: evaluate the board instead of firing at whoever stands in
 			# slot 0. Gated by tier — a low-tier AI keeps the naive, readable pick.
 			elif target_type in [Constants.SpecialTarget.SINGLE_ENEMY, Constants.SpecialTarget.SINGLE_ALLY] \
@@ -445,13 +617,21 @@ static func _pick_single_target(
 			if entry.get("is_buff", false):
 				bonus += BUFF_PER_BODY
 				continue
+			# Benefit is judged relative to the CASTER: damage to an enemy and healing on an ally
+			# are wins; healing an enemy (a ROTBORN transmuting the caster's poison) or damaging an
+			# ally are losses and score NEGATIVE. The old single-sign read scored an enemy heal as
+			# if it were the caster's gain — docs/0.5_BALANCE_AUDIT.md §6 A2.
+			var to_ally: bool = candidate.controller_is_player == own_side
 			var amount: int = int(entry.get("amount", 0))
 			if entry.get("is_heal", false):
-				bonus += float(amount) * HEAL_PER_POINT
+				bonus += float(amount) * HEAL_PER_POINT * (1.0 if to_ally else -1.0)
+			elif to_ally:
+				bonus -= float(amount) * DAMAGE_PER_POINT
 			else:
 				bonus += float(amount) * DAMAGE_PER_POINT
 				if amount >= candidate.current_hp + candidate.current_shield:
 					bonus += SINGLE_TARGET_KILL_BONUS
+			bonus += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
 
 		# Ranking is the payoff plus a small board-reading tie-break, so two targets a card treats
 		# identically are separated by what removing (or saving) them is worth.
@@ -469,6 +649,110 @@ static func _pick_single_target(
 			best_bonus = bonus
 
 	return {"target": best, "bonus": best_bonus}
+
+## Score adjustment applied to a board-clearing AoE, expressing "save it until you are being
+## overwhelmed". Two terms:
+##   • below AOE_MIN_ENEMY_BODIES live enemy bodies the card is HELD (a flat penalty big enough to
+##     drop it from the plan) — spending the tier's answer to a swarm on one body is how the AI
+##     used to end up empty-handed at turn 10;
+##   • at or above that floor it gains AOE_MOMENTUM_WEIGHT per body of ENEMY BOARD ADVANTAGE, so
+##     the value tracks how far behind this side actually is rather than raw enemy count. A deck
+##     that is even on board does not need a sweeper; one facing 5 bodies against its 1 does.
+## Because the bonus scales with the deficit, a second sweeper in the same turn clears
+## MIN_ACTION_SCORE and outbids a spawn exactly when the AI is buried — the intended "double tap"
+## that wipes the commons — without the AI double-tapping an even board.
+static func _aoe_momentum_adjust(board_state: TCGBoardState, own_side: bool) -> float:
+	var enemy_bodies: int = board_state.get_creature_count(not own_side)
+	if enemy_bodies < AOE_MIN_ENEMY_BODIES:
+		return -AOE_HOLD_PENALTY
+	var deficit: int = enemy_bodies - board_state.get_creature_count(own_side)
+	return float(maxi(0, deficit)) * AOE_MOMENTUM_WEIGHT
+
+## The sacrifice family: SINGLE_ALLY specials whose "target" is a body the caster destroys for a
+## payoff. Kept as an explicit id list, matching the resolver's own per-card dispatch.
+const _SACRIFICE_SPECIAL_IDS: Array[StringName] = [&"sl_special_blood_ritual"]
+
+static func _is_sacrifice_special(card_def: CardDefinition) -> bool:
+	return card_def.id in _SACRIFICE_SPECIAL_IDS
+
+## Picks the friendly body a sacrifice special (Blood Ritual) should feed on, at EVERY tier:
+##   {"target": TCGCardInstance, "bonus": float}
+##
+## Blood Ritual deals the sacrifice's CURRENT HP as true damage to the resolver's auto-picked
+## strongest enemy, so the payoff scales with the sacrifice's remaining HP and the cost is the
+## body itself — the exact OPPOSITE of the heal-flavoured "most damaged ally first" rule
+## _pick_single_target applies, which fed the ritual the least-HP ally and minimized its output
+## (docs/0.5_BALANCE_AUDIT.md §6 A3). Rank = damage payoff (+ kill bonus when the hit finishes
+## the auto-target; true damage ignores its shield) − what the board loses by giving the body up.
+## With no living enemy the damage hits nothing and the cast is pure self-harm: unplayable.
+static func _pick_sacrifice_target(
+	_card_def: CardDefinition,
+	candidates: Array[TCGCardInstance],
+	board_state: TCGBoardState,
+	own_side: bool
+) -> Dictionary:
+	# Mirror the resolver's enemy auto-pick (highest effective attack + current HP).
+	var auto_target: TCGCardInstance = null
+	var best_val: int = -1
+	for enemy: TCGCardInstance in board_state.get_all_creatures(not own_side):
+		if enemy.is_alive():
+			var val: int = enemy.get_effective_attack() + enemy.current_hp
+			if val > best_val:
+				best_val = val
+				auto_target = enemy
+	if auto_target == null:
+		return {"target": candidates[0], "bonus": NO_TARGET_PENALTY}
+
+	var best: TCGCardInstance = candidates[0]
+	var best_rank: float = -INF
+	var best_bonus: float = 0.0
+	for candidate: TCGCardInstance in candidates:
+		var payoff: float = float(candidate.current_hp) * DAMAGE_PER_POINT
+		if candidate.current_hp >= auto_target.current_hp:
+			payoff += SINGLE_TARGET_KILL_BONUS
+		var loss: float = AIEvaluator.calculate_threat_score(candidate) * THREAT_TIEBREAK_WEIGHT
+		var rank: float = payoff - loss
+		if rank > best_rank:
+			best_rank = rank
+			best = candidate
+			best_bonus = rank
+	return {"target": best, "bonus": best_bonus}
+
+## True when a resurrection special would be re-buried for a guaranteed no-op: the body the
+## resolver's value-pick would raise belongs to a row (Minions → front, Icons → back) that is
+## already full on the caster's side, and resurrect_from_graveyard() has no cross-row fallback.
+## Mirrors the resolver's pick WITHOUT its spawn-point filter (the scorer prices the card, not the
+## raise) — when the SP filter would shift the pick to a different-row body this gate can be wrong
+## in either direction, which is acceptable: it exists to stop the common guaranteed no-op, not to
+## re-implement the resolver.
+static func _resurrect_would_no_op(
+	card_def: CardDefinition,
+	board_state: TCGBoardState,
+	own_side: bool
+) -> bool:
+	var source_is_player: bool
+	if card_def.id in [&"sl_special_necromancy", &"sl_special_grave_robbing"]:
+		source_is_player = not own_side
+	elif card_def.id == &"tf_special_regrowth":
+		source_is_player = own_side
+	else:
+		return false
+	var best: TCGCardInstance = null
+	var best_value: int = -1
+	for card: TCGCardInstance in board_state.get_graveyard(source_is_player):
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.SPECIAL or cc == Constants.CardClass.GEAR:
+			continue
+		var val: int = card.definition.attack + card.definition.hp + card.definition.defense
+		if val > best_value:
+			best_value = val
+			best = card
+	if best == null:
+		return false  # Empty graveyard is graveyard_has_valid_source's gate, not this one.
+	var row: Constants.BoardRow = Constants.BoardRow.FRONT
+	if best.definition.card_class == Constants.CardClass.ICON:
+		row = Constants.BoardRow.BACK
+	return board_state.get_first_empty_slot(own_side, row) < 0
 
 ## How much a whole-side (ALL_ALLIES / ALL_ENEMIES) special is worth against the CURRENT board,
 ## as a delta on the flat base score. Built on SpecialResolver.get_special_preview(), the same
@@ -502,19 +786,29 @@ static func _board_value_bonus(
 
 	var preview: Array[Dictionary] = SpecialResolver.get_special_preview(card_def, null, board_state, own_side)
 	var affected: int = 0
-	var total_amount: int = 0
+	var benefit: float = 0.0
 	var is_buff: bool = false
-	var is_heal: bool = false
 	for entry: Dictionary in preview:
 		if entry.get("face", false):
 			continue
 		affected += 1
 		if entry.get("is_buff", false):
 			is_buff = true
+			continue
+		# Per-entry, side-aware accounting: damage to enemies and heals on allies count FOR the
+		# caster; heals on enemies (a ROTBORN transmuting the caster's poison AoE) and damage on
+		# allies count AGAINST it. A single whole-special sign used to let one enemy ROTBORN flip
+		# an entire poison AoE onto the heal scale — docs/0.5_BALANCE_AUDIT.md §6 A2.
+		var creature: TCGCardInstance = entry.get("creature")
+		var to_ally: bool = creature != null and creature.controller_is_player == own_side
+		var amount: float = float(int(entry.get("amount", 0)))
+		if entry.get("is_heal", false):
+			benefit += amount * HEAL_PER_POINT * (1.0 if to_ally else -1.0)
 		else:
-			total_amount += int(entry.get("amount", 0))
-			if entry.get("is_heal", false):
-				is_heal = true
+			benefit += amount * DAMAGE_PER_POINT * (-1.0 if to_ally else 1.0)
+		# Element pips carry their own value — for a stacks-only special they are the ENTIRE
+		# payload, so without this the card sums to zero benefit and reads as unplayable.
+		benefit += float(int(entry.get("stacks", 0))) * STACK_PIP_VALUE * (-1.0 if to_ally else 1.0)
 
 	if affected == 0:
 		return NO_TARGET_PENALTY
@@ -531,12 +825,12 @@ static func _board_value_bonus(
 			bonus += threat * RESIST_PER_ENEMY_DAMAGE
 		return bonus
 
-	# Damage / heal: value the total previewed amount. Over-heal is already trimmed out by the
-	# preview, so a heal cast on a full-health board correctly scores near zero.
-	var per_point: float = HEAL_PER_POINT if is_heal else DAMAGE_PER_POINT
-	if total_amount <= 0:
+	# Damage / heal: value the net previewed benefit. Over-heal is already trimmed out by the
+	# preview, so a heal cast on a full-health board correctly scores near zero — and a special
+	# whose net effect helps the OTHER side (all-ROTBORN board vs a poison AoE) is unplayable.
+	if benefit <= 0.0:
 		return NO_TARGET_PENALTY
-	return float(total_amount) * per_point
+	return benefit
 
 ## Value of a whole-side special the preview table carries no numbers for: worth what it lands on.
 ## get_targeting_preview() is the resolver's own affected-set query — the same one the hover tracers

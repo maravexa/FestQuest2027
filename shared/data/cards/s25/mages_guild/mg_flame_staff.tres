@@ -11,7 +11,7 @@ focal_point = Vector2(0.37885407, 0.4902878)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffFire"
-description = "+3 spell DMG, Attacks now deal fire damage"
+description = "+3 DMG, attacks deal FIRE"
 damage_modifier = 3
 element = 0
 

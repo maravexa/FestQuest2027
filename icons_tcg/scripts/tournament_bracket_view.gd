@@ -304,7 +304,6 @@ func _build_tab_header() -> Control:
 		var btn: Button = Button.new()
 		btn.text = TAB_NAMES[tab]
 		btn.flat = true
-		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 26)
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color.BLACK)

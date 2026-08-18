@@ -13,7 +13,7 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Thunder Yowl"
-description = "50% chance to stun"
+description = "50% to stun"
 keyword = &"STUN"
 damage_modifier = 4
 attack_type = 2
@@ -44,7 +44,7 @@ card_class = 0
 subclass = "Beast"
 faction = 1
 hp = 5
-attack = 3
+attack = 4
 keywords = Array[StringName]([&"ELEMENTAL_WARD", &"COMPANION", &"STUN"])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("CardAbility_1")

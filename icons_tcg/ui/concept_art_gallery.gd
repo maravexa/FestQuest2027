@@ -39,6 +39,12 @@ const SEASON_BAR_HEIGHT: int = 54
 
 ## Tile chrome: a thin gold border that brightens on hover, over the shared popup fill.
 const TILE_BORDER: Color = Color(0.8, 0.6, 0.0, 0.55)
+## Locked collectables are dimmed rather than hidden, so the gallery always shows how much art
+## exists and the player can see what is still out there to win.
+const LOCKED_TINT: Color = Color(1, 1, 1, 0.28)
+const LOCKED_CAPTION: String = "? ? ?"
+const LOCKED_CAPTION_COLOR: Color = Color(0.65, 0.65, 0.70)
+
 const TILE_BORDER_HOVER: Color = MenuStyle.COIN_GOLD
 
 ## Idle colour for an unselected season tab (the active one reads gold).
@@ -87,6 +93,9 @@ func _ready() -> void:
 	# Paging to another tab (Q/E) hides this page — close the viewer so it isn't still open when
 	# the player pages back around to the Gallery.
 	visibility_changed.connect(_on_visibility_changed)
+	# A collectable can be won while this tab is open (the post-game screen sits over it), so
+	# rebuild on unlock rather than only on open.
+	StatsMgr.collectable_unlocked.connect(_on_collectable_unlocked)
 
 
 ## Opens on the first season that actually HAS art, so the gallery never greets the player with an
@@ -137,7 +146,6 @@ func _build_season_bar() -> Control:
 	for folder: String in ConceptArtLibrary.shipped_season_folders():
 		var btn: Button = Button.new()
 		btn.text = ConceptArtLibrary.season_display_name(folder)
-		btn.focus_mode = Control.FOCUS_NONE
 		# Shared menu-button shape (grey fill + grey border), 44px tall with NO minimum width: each
 		# tab sizes to its own label, which is what the enclosing horizontal ScrollContainer is for.
 		# clip_text must stay OFF here — Button.get_minimum_size() drops the text's width when it is
@@ -291,6 +299,14 @@ func _build_empty_state() -> Control:
 ## One clickable tile: the thumbnail over its caption, framed by the shared popup chrome. The tile
 ## is a PanelContainer rather than a Button so it can lay its children out; the click and the hover
 ## highlight are wired by hand.
+## True when the art at `index` has been won. Collectables are unlocked from the campaign slot
+## machine and recorded per profile by StatsMgr, keyed by the art's `res://` path.
+func _is_unlocked(index: int) -> bool:
+	if index < 0 or index >= _entries.size():
+		return false
+	return StatsMgr.is_collectable_unlocked(str(_entries[index].get("path", "")))
+
+
 func _build_tile(index: int) -> Control:
 	var tile: PanelContainer = PanelContainer.new()
 	var box: StyleBoxFlat = MenuStyle.popup_panel_stylebox(TILE_BORDER)
@@ -316,20 +332,29 @@ func _build_tile(index: int) -> Control:
 	column.add_child(thumb)
 	_thumbs.append(thumb)
 
+	var unlocked: bool = _is_unlocked(index)
+	if not unlocked:
+		# Locked: dim the whole tile and drop the hover affordance, so it reads as "not yet yours"
+		# rather than as art that failed to load. The thumbnail itself is never assigned (see
+		# _load_thumbnails), so the art is not revealed before it is won.
+		tile.modulate = LOCKED_TINT
+		tile.mouse_default_cursor_shape = Control.CURSOR_ARROW
+
 	var caption: Label = Label.new()
-	caption.text = str(_entries[index]["title"])
+	caption.text = str(_entries[index]["title"]) if unlocked else LOCKED_CAPTION
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Safe to clip here (unlike the season tabs): the tile's custom_minimum_size fixes the width, so
 	# clipping only stops a long title from widening the tile — it can't collapse the label to zero.
 	caption.clip_text = true
 	caption.add_theme_font_size_override("font_size", 18)
-	caption.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
+	caption.add_theme_color_override("font_color", MenuStyle.COIN_GOLD if unlocked else LOCKED_CAPTION_COLOR)
 	caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(caption)
 
 	tile.gui_input.connect(_on_tile_gui_input.bind(index))
-	tile.mouse_entered.connect(func() -> void: box.border_color = TILE_BORDER_HOVER)
-	tile.mouse_exited.connect(func() -> void: box.border_color = TILE_BORDER)
+	if unlocked:
+		tile.mouse_entered.connect(func() -> void: box.border_color = TILE_BORDER_HOVER)
+		tile.mouse_exited.connect(func() -> void: box.border_color = TILE_BORDER)
 	return tile
 
 
@@ -351,6 +376,8 @@ func _load_thumbnails(generation: int) -> void:
 			return
 		if i >= _thumbs.size() or not is_instance_valid(_thumbs[i]):
 			return
+		if not _is_unlocked(i):
+			continue  # locked — leave the tile blank so the art itself stays unrevealed
 		_thumbs[i].texture = _make_thumbnail(texture)
 
 
@@ -374,6 +401,9 @@ func _make_thumbnail(source: Texture2D) -> Texture2D:
 func _on_tile_gui_input(event: InputEvent, index: int) -> void:
 	var mb: InputEventMouseButton = event as InputEventMouseButton
 	if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+		if not _is_unlocked(index):
+			accept_event()  # locked — swallow the click so the viewer never opens on unwon art
+			return
 		_open_viewer(index)
 		accept_event()
 
@@ -426,6 +456,8 @@ func _unhandled_input(event: InputEvent) -> void:
 func _open_viewer(index: int) -> void:
 	if index < 0 or index >= _entries.size():
 		return
+	if not _is_unlocked(index):
+		return  # also guards the ←/→ paging, which steps over the whole list
 	if _viewer == null:
 		_build_viewer()
 	_viewer.visible = true
@@ -545,5 +577,10 @@ func _make_viewer_button(text: String) -> Button:
 	btn.text = text
 	MenuStyle.style_menu_button(btn, 20, 180, 48)
 	btn.custom_minimum_size = Vector2(180, 48)
-	btn.focus_mode = Control.FOCUS_NONE
 	return btn
+
+
+## A collectable was won — repaint so the newly unlocked tile un-greys immediately.
+func _on_collectable_unlocked(_art_path: String) -> void:
+	if is_inside_tree():
+		_rebuild_content()

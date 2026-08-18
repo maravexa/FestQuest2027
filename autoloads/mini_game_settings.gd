@@ -62,7 +62,16 @@ const CONTROLS: Dictionary = {
 	# reachable from a controller no matter how the keyboard side is rebound. (The Controls tab
 	# rebinds only the key; widening the rebind store to arbitrary InputEvents is deferred.)
 	&"tcg": [
-		{"action": &"tcg_toggle_hand",        "label": "Show / Hide Hand",   "category": "Battle", "default": KEY_SPACE, "joy": JOY_BUTTON_X},
+		# Select is the battle's confirm: it picks the hand card under the gold selector, locks that
+		# card into the square the selector is on, and — in freeform — opens a square's details.
+		# It took SPACE over from the old "Show / Hide Hand" toggle, which the ↑/↓ arrows now do
+		# directly (BattleKeyboardNav): a dedicated hand-toggle key alongside them was a third way to
+		# do the same thing, and it was sitting on the key confirm needed.
+		{"action": &"tcg_select",             "label": "Select / Confirm",   "category": "Battle", "default": KEY_SPACE, "joy": JOY_BUTTON_A},
+		# Freeform unpins the arrows from the hand and the current target set so the cursor can read
+		# any square on the board. L3 on a pad — a "free look" binding by convention, and clear of the
+		# face buttons confirm and cancel use.
+		{"action": &"tcg_freeform",           "label": "Freeform Navigation","category": "Battle", "default": KEY_F,     "joy": JOY_BUTTON_LEFT_STICK},
 		{"action": &"tcg_toggle_combat_log",  "label": "Expand Combat Log",  "category": "Battle", "default": KEY_TAB,   "joy": JOY_BUTTON_Y},
 		{"action": &"tcg_end_phase",          "label": "End Phase",          "category": "Battle", "default": KEY_ENTER, "joy": JOY_BUTTON_START},
 	],
@@ -112,10 +121,17 @@ const CONTROLS: Dictionary = {
 ## global display settings (resolution / fullscreen, straight off VideoSettings), so a game with no
 ## per-game knobs still has a usable Video tab — see MiniGameSettingsPopup._build_video_tab.
 const VIDEO: Dictionary = {
-	# Empty on purpose. It used to carry Card Animations / Board Effects / Particle Density; a
-	# repo-wide grep found ZERO readers of any of the three (icons_tcg draws no particles at all),
-	# so all three were switches wired to nothing. Re-add one when the code that honours it lands.
-	&"tcg": [],
+	# Animation Speed is the pause the battle inserts between one visible move and the next: the AI's
+	# pacing between its plays and attacks (TCGMatchManager.ai_action_delay) and the player's own
+	# sequential face-attack volley. CardBattleController.ANIM_SPEED_SECONDS is where each option's
+	# seconds live; this table only names them. Instant runs a whole turn in one frame.
+	#
+	# It used to carry Card Animations / Board Effects / Particle Density instead; a repo-wide grep
+	# found ZERO readers of any of the three (icons_tcg draws no particles at all), so all three were
+	# switches wired to nothing. A row belongs here only once something READS it — this one does.
+	&"tcg": [
+		{"key": &"animation_speed", "label": "Animation Speed", "type": "enum", "options": ["Instant", "Fast", "Slow"], "default": 1},
+	],
 	&"td": [
 		{"key": &"shadow_quality",  "label": "Shadow Quality",     "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
 		{"key": &"fog",             "label": "Fog",                "type": "toggle", "default": false},

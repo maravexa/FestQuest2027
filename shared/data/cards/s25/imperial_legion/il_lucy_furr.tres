@@ -13,7 +13,7 @@ zoom = 1.3
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Chub Missile"
-description = "[[LAUNCHABLE] 50% chance to stun"
+description = "LAUNCHABLE. 50% to stun."
 keyword = &"STUN"
 damage_modifier = 4
 stun_chance = 0.5
@@ -27,7 +27,7 @@ keyword = &"COMPANION"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Underfoot"
-description = "Counter-Attack melee Attackers"
+description = "Counter all melee attackers"
 keyword = &"PARRY"
 shield_modifier = 3
 

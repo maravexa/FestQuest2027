@@ -64,6 +64,18 @@ var _filter_btn: OptionButton = null
 ## The compact speaker button left of the Exit X — opens the shared audio mixer without leaving the
 ## match. Shared with the ProfileBar's; see shared/ui/sound_button.gd.
 var _sound_btn: SoundButton = null
+
+## Set by the host BEFORE add_child() to put an animation-speed cycler beside the speaker. Opt-in
+## rather than automatic because this bar is shared by all three mini-games and the setting it drives
+## is per-game: only a game that actually declares a pacing key in MiniGameSettings.VIDEO has
+## anything for the button to cycle. Icons & Minions declares `animation_speed`; TD and Empire Icon
+## pace themselves by other means and leave this false.
+var show_speed_button: bool = false
+## Which per-game video key the speed button drives, when one is shown.
+var speed_setting_game: StringName = &"tcg"
+var speed_setting_key: StringName = &"animation_speed"
+## The compact speed cycler left of the speaker; null unless show_speed_button was set.
+var _speed_btn: SpeedButton = null
 var _exit_btn: Button = null
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
@@ -135,6 +147,14 @@ func _build_ui() -> void:
 		_filter_btn.add_item(f)
 	_filter_btn.item_selected.connect(_on_filter_changed)
 	top_bar.add_child(_filter_btn)
+
+	# The speed cycler sits immediately left of the speaker: both are "how the match presents itself"
+	# controls, and grouping them keeps the bar's right end a single cluster of presentation toggles
+	# ahead of the Exit X.
+	if show_speed_button:
+		_speed_btn = SpeedButton.make_compact(speed_setting_game, speed_setting_key, 20)
+		_speed_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		top_bar.add_child(_speed_btn)
 
 	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match
 	# without going out to a menu. Same component (and same popup) as the ProfileBar's, in its

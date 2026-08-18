@@ -91,6 +91,28 @@ static func style_start_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", green.darkened(0.1))
 
 
+## The Dev Console's green — the game's one "this is a developer tool" signal.
+const DEV_TOOL_GREEN: Color = Color("#5CE65C")
+const DEV_TOOL_GREEN_BRIGHT: Color = Color("#9CFF9C")
+
+## Styles a developer-tool button: BLACK fill, green border, green text — the ProfileBar ">_" Dev
+## Console treatment, lifted here so every dev entry point wears the same badge instead of each
+## screen inventing its own. The Deck Editor and Card Editor nav buttons use it too: they open the
+## same class of tool, so they should not read as ordinary (or merely orange) navigation.
+##
+## Builds on the shared menu-button shape — call style_menu_button first.
+static func style_dev_tool_button(button: Button) -> void:
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		style.bg_color = Color.BLACK
+		style.border_color = DEV_TOOL_GREEN_BRIGHT if state == "hover" else DEV_TOOL_GREEN
+		style.set_border_width_all(3)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", DEV_TOOL_GREEN)
+	button.add_theme_color_override("font_hover_color", DEV_TOOL_GREEN_BRIGHT)
+	button.add_theme_color_override("font_pressed_color", DEV_TOOL_GREEN.darkened(0.15))
+
+
 ## Styles a "back" button. Back/close/leave IS the "exit this menu" action, so it uses the
 ## exact same red-background white-text treatment as style_exit_button — one shared pattern
 ## for every button that leaves the current screen. Builds on the shared menu-button shape

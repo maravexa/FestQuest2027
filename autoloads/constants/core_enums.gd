@@ -207,10 +207,10 @@ const ANTIDOTE_ELEMENTS: Array[ElementType] = [
 # Element effect descriptions (reference data for UI tooltips)
 # ---------------------------------------------------------------------------
 const ELEMENT_EFFECTS: Dictionary = {
-	ElementType.FIRE:     "Burn stacks deal damage over time",
-	ElementType.STORM:    "1 damage per tick, 50/50 true or shield damage",
+	ElementType.FIRE:     "Damage per stack each turn, +50% against HP",
+	ElementType.STORM:    "Damage per stack each turn, +50% against shields (50% bypasses them)",
 	ElementType.FROST:    "Reduces speed by 1 per stack (frozen at 0 speed)",
-	ElementType.POISON:   "True damage per stack (bypasses shields)",
+	ElementType.POISON:   "True damage per stack each turn (bypasses shields)",
 	ElementType.MAGIC:    "No stacks, no procs",
 	ElementType.PHYSICAL: "No stacks, on-hit stun chance",
 	ElementType.HEAL:     "Restores creature HP",

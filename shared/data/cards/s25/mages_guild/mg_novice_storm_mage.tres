@@ -27,7 +27,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Mage Robes"
-description = "50% magic resist"
+description = "Half magic DMG"
 keyword = &"RESIST"
 element = 4
 elemental_resistances = Array[int]([4])
@@ -41,7 +41,7 @@ subclass = "Mage"
 faction = 1
 hp = 2
 attack = 2
-defense = 0
+defense = 1
 keywords = Array[StringName]([&"RESIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

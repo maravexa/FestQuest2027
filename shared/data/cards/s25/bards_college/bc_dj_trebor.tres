@@ -28,7 +28,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "DJ Booth"
-description = "Melee & ranged DMG halved"
+description = "Half melee and ranged DMG"
 keyword = &"RESIST_MELEE"
 keyword_value = 50
 resist_percent = 0.5

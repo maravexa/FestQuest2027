@@ -299,6 +299,17 @@ func commit_combat_turns() -> void:
 		_combat_turns_set = true
 		combat_turns_remaining = get_effective_speed()
 
+## The SPEED number to PAINT on a board card: attacks left this turn once the creature has swung,
+## its full effective speed before that. Attacking spends a sub-turn, and the player needs to see
+## that count come down — a 3-speed body that has swung twice should read "1", not "3".
+##
+## Deliberately a DISPLAY value rather than a change to get_effective_speed(): that getter feeds the
+## frost-freeze check (`get_effective_speed() == 0` means frozen in EffectElements), so draining the
+## real stat as a creature attacks would make any 1-speed attacker read as frozen the moment it
+## swung. The stat is untouched; only the number on the card follows the attacks.
+func get_display_speed() -> int:
+	return combat_turns_remaining if _combat_turns_set else get_effective_speed()
+
 ## True once the creature has committed to an action this COMBAT phase (every action path
 ## calls commit_combat_turns() before resolving). Read by the AI combat loop to tell a
 ## creature's first activation from a follow-up sub-turn — a surfaced BURROW creature dives
@@ -656,6 +667,48 @@ func take_damage(amount: int) -> Dictionary:
 		"killed": current_hp <= 0,
 		"overkill": overkill,
 		"total_damage": amount,
+	}
+
+## Applies damage that is BETTER AGAINST ONE POOL than the other — the element-affinity funnel.
+##
+## `amount` is split against shield and HP at face value first, then each portion is multiplied by
+## that pool's affinity and rounded UP. Splitting before multiplying is what keeps the rule
+## explainable: the shield still absorbs the same NUMBER OF TICKS it always did, the affinity only
+## changes how much of that pool each absorbed point removes. A storm tick of 4 into a 6-shield
+## strips 6 (4 x 1.5) instead of 4; a burn tick of 4 into an empty board takes 6 HP instead of 4.
+##
+## Multipliers of 1.0 make this identical to take_damage(), which is why that function stays the
+## entry point for everything without an affinity rather than being routed through here.
+##
+## Returns the same shape as take_damage().
+func take_pool_weighted_damage(amount: int, shield_mult: float, hp_mult: float) -> Dictionary:
+	# BODY_DOUBLE and the ward are checked by the same rules take_damage() uses — an element tick is
+	# still a damage source, so it must not skip either.
+	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
+	if amount <= 0:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
+	amount = _apply_transmutation_ward(amount)
+	if amount <= 0:
+		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
+
+	# Face-value split first: how many points the shield stops, and how many get past it.
+	var raw_to_shield: int = mini(current_shield, amount)
+	var raw_to_hp: int = amount - raw_to_shield
+
+	var shield_damage: int = ceili(raw_to_shield * shield_mult)
+	var hp_damage: int = ceili(raw_to_hp * hp_mult)
+
+	var shield_absorbed: int = mini(current_shield, shield_damage)
+	current_shield -= shield_absorbed
+	var hp_lost: int = mini(current_hp, hp_damage)
+	current_hp -= hp_lost
+	return {
+		"shield_absorbed": shield_absorbed,
+		"hp_lost": hp_lost,
+		"killed": current_hp <= 0,
+		"overkill": maxi(0, hp_damage - hp_lost),
+		"total_damage": shield_absorbed + hp_lost,
 	}
 
 ## Applies true damage bypassing shields (for poison).
@@ -1079,6 +1132,7 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 		removed = true
 	if removed:
 		_reverse_gear_stat_bonuses(gear_card)
+		invalidate_printed_keywords()
 	return removed
 
 ## Removes the equipped potion and reverses its stat bonuses, returning the removed card
@@ -1094,6 +1148,7 @@ func expire_consumable() -> TCGCardInstance:
 	var expired: TCGCardInstance = equipped_consumable
 	equipped_consumable = null
 	_reverse_gear_stat_bonuses(expired)
+	invalidate_printed_keywords()
 	return expired
 
 ## Ticks the equipped potion down by one round. Returns the potion card if it expired on
@@ -1277,76 +1332,182 @@ func transmutes_poison() -> bool:
 func is_immune_to_poison() -> bool:
 	return is_undead() and not has_keyword(&"ROTBORN")
 
-## True if the card has this keyword intrinsically (definition / abilities / gear) OR is being
-## granted it right now by a friendly TENURE aura. Combat and per-turn logic use this so an
-## aura-granted keyword actually takes effect. AuraCalculator MUST use has_intrinsic_keyword()
-## instead, so a granted keyword can never feed another aura (no recursion / runaway stacking).
+## THE keyword read. True when this keyword is LIVE on the card right now — printed on a slot whose
+## stance the creature is currently holding, or granted by a friendly TENURE aura.
+##
+## Which slot a keyword is printed on is what decides when it is live:
+##
+##   attack_ability   → only while the creature holds ATTACK stance
+##   defense_ability  → only while it holds DEFENSE stance
+##   passive_ability  → always
+##   top-level array  → always, but ONLY when no ability slot also carries it (see below)
+##   equipped GEAR    → always (gear has no stance — see _gear_grants)
+##
+## The top-level `keywords` array is authored as an INDEX, not a second grant: 110 of the shipped
+## cards list their ability's keyword there as well (Empress Rachel prints COMMAND on her attack
+## ability and again in the array). Treating that copy as an always-on grant is what made every
+## stance gate inert — Mages splashed in DEFENSE stance, PARRY countered in ATTACK stance, and the
+## damage auras never switched off. So a slot assignment WINS over the bare index, and the index only
+## grants on its own when no slot claims the keyword.
+##
+## Use has_intrinsic_keyword() for the stance-BLIND question ("is this printed on the card at all") —
+## deck metrics, UI listings, and the activated-action eligibility checks that let the player select a
+## creature and then pick the stance they want to act in.
+##
+## AuraCalculator must never call this for the RECEIVER's own keywords, only for a broadcaster's, so
+## a granted keyword can never feed another aura (no recursion / runaway stacking).
 func has_keyword(keyword: StringName) -> bool:
-	if has_intrinsic_keyword(keyword):
+	if has_printed_stance_keyword(keyword):
 		return true
 	return keyword in _cached_aura_keywords
 
-## Checks the top-level keywords array AND each ability's keyword field,
-## since migration stored keywords on abilities rather than the flat array.
-## Also scans equipped gear so amulets/armor can grant keywords (e.g. ROTBORN,
-## FIRE_IMMUNE) to the wearer. Excludes TENURE-granted keywords by design (see has_keyword).
-func has_intrinsic_keyword(keyword: StringName) -> bool:
-	var kw_str: String = str(keyword)
-	for kw: StringName in definition.keywords:
-		if str(kw) == kw_str:
-			return true
-	if definition.attack_ability and str(definition.attack_ability.keyword) == kw_str:
-		return true
-	if definition.defense_ability and str(definition.defense_ability.keyword) == kw_str:
-		return true
-	if definition.passive_ability and str(definition.passive_ability.keyword) == kw_str:
-		return true
+## Stance-aware but aura-BLIND: the keyword as PRINTED on this card and its equipped gear, gated by
+## the stance it is holding, with no TENURE grant folded in.
+##
+## This is the read AuraCalculator uses for a BROADCASTER. It needs both halves: aura-blind so a
+## granted keyword can never feed another aura (no recursion / runaway stacking), and stance-aware so
+## a damage aura printed on an attack ability actually switches off when its carrier braces. Reading
+## broadcasters stance-blind is what left VALOR and COMMAND permanently on.
+func has_printed_stance_keyword(keyword: StringName) -> bool:
+	var kw_set: Variant = _printed_kw_cache[stance]
+	if kw_set == null:
+		kw_set = _build_printed_kw_set(stance)
+		_printed_kw_cache[stance] = kw_set
+	return kw_set.has(keyword)
+
+
+## Lazy per-stance cache of the printed-keyword SET behind has_printed_stance_keyword(). The set
+## depends only on the definition (fixed for the creature's lifetime) and the four permanent gear
+## slots, so it is built once per stance and invalidated on any gear mutation — every mutation path
+## (equip_gear / strip_gear / expire_consumable, plus the raw slot nulling in
+## TCGMatchManager._resolve_loot) calls invalidate_printed_keywords(). Indexed by Stance
+## (ATTACK = 0, DEFENSE = 1); an entry is null until first queried in that stance.
+var _printed_kw_cache: Array = [null, null]
+
+
+## Drops both stance sets. MUST be called by anything that changes what this creature has printed:
+## equipping, stripping or expiring gear. Stance changes need no invalidation — the cache is keyed
+## by stance.
+func invalidate_printed_keywords() -> void:
+	_printed_kw_cache[0] = null
+	_printed_kw_cache[1] = null
+
+
+## Builds the exact set of keywords has_printed_stance_keyword() answers true for in `p_stance`,
+## mirroring _stance_slots_grant + _gear_grants:
+##   • a keyword printed on either combat slot is CLAIMED by the slots — granted only in the slot's
+##     stance, and the top-level index copy is never consulted for it;
+##   • unclaimed passive-slot and index keywords are granted in both stances;
+##   • equipped gear's keywords are granted in both stances (gear is never stance-gated, and
+##     has_printed_stance_keyword ORs the gear scan over the slot verdict).
+func _build_printed_kw_set(p_stance: Constants.Stance) -> Dictionary:
+	var out: Dictionary = {}
+	if definition != null:
+		var atk_kw: StringName = definition.attack_ability.keyword if definition.attack_ability != null else &""
+		var def_kw: StringName = definition.defense_ability.keyword if definition.defense_ability != null else &""
+		if p_stance == Constants.Stance.ATTACK and atk_kw != &"":
+			out[atk_kw] = true
+		if p_stance == Constants.Stance.DEFENSE and def_kw != &"":
+			out[def_kw] = true
+		if definition.passive_ability != null:
+			var passive_kw: StringName = definition.passive_ability.keyword
+			if passive_kw != &"" and passive_kw != atk_kw and passive_kw != def_kw:
+				out[passive_kw] = true
+		for kw: StringName in definition.keywords:
+			if kw != atk_kw and kw != def_kw:
+				out[kw] = true
 	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if gear_card == null:
 			continue
 		var gear_def: CardDefinition = gear_card.definition
 		for kw: StringName in gear_def.keywords:
-			if str(kw) == kw_str:
-				return true
+			out[kw] = true
 		var ga: CardAbility = gear_def.get_gear_ability()
-		if ga and str(ga.keyword) == kw_str:
-			return true
-		if gear_def.defense_ability and str(gear_def.defense_ability.keyword) == kw_str:
-			return true
-		if gear_def.passive_ability and str(gear_def.passive_ability.keyword) == kw_str:
-			return true
-	return false
+		if ga != null and ga.keyword != &"":
+			out[ga.keyword] = true
+		if gear_def.defense_ability != null and gear_def.defense_ability.keyword != &"":
+			out[gear_def.defense_ability.keyword] = true
+		if gear_def.passive_ability != null and gear_def.passive_ability.keyword != &"":
+			out[gear_def.passive_ability.keyword] = true
+	return out
 
-## Stance-aware keyword check for per-turn triggered effects (DRAW phase keywords).
-## Keywords on attack_ability fire only in ATTACK stance.
-## Keywords on defense_ability fire only in DEFENSE stance.
-## Keywords on the top-level array or passive_ability always fire (not stance-gated).
-## A TENURE-granted keyword (from a friendly Professor's aura) also always fires here, like a
-## top-level keyword, so broadcast per-turn keywords (REGENERATE / MENDING) reach the whole field.
-## Use has_keyword() for combat checks that must see all abilities regardless of stance.
+## Stance-BLIND: true if the keyword is printed anywhere on the card, its abilities or its gear,
+## whatever stance it is holding. Excludes TENURE-granted keywords by design (see has_keyword).
+##
+## This is the "does the card do this at all" question. Combat must NOT use it — see has_keyword —
+## but it is the right read for anything that describes a card rather than resolving it, and for the
+## activated actions (GRAVE_ROB / RECYCLE / REUSE / LAUNCHER) the player commits a stance to as part
+## of using them.
+func has_intrinsic_keyword(keyword: StringName) -> bool:
+	if keyword in definition.keywords:
+		return true
+	if definition.attack_ability and definition.attack_ability.keyword == keyword:
+		return true
+	if definition.defense_ability and definition.defense_ability.keyword == keyword:
+		return true
+	if definition.passive_ability and definition.passive_ability.keyword == keyword:
+		return true
+	# Gear is never stance-gated anyway, so the stance-aware path's gear scan is the same scan.
+	return _gear_grants(keyword)
+
+## Kept as the name the per-turn upkeep keywords (MAX_HEAL / FORAGE / SCAVENGER / AURA_FARM /
+## MENDING) and the BURROW / UNTARGETABLE checks call. It used to be the ONLY stance-aware read while
+## has_keyword() was stance-blind; now that has_keyword() is the stance gate, the two are the same
+## question and this forwards. Prefer has_keyword() in new code.
 func has_active_stance_keyword(keyword: StringName) -> bool:
-	var kw_str: String = str(keyword)
-	for kw: StringName in definition.keywords:
-		if str(kw) == kw_str:
-			return true
-	if definition.passive_ability and str(definition.passive_ability.keyword) == kw_str:
+	return has_keyword(keyword)
+
+## Resolves a CREATURE definition's slots against this creature's current stance, per the table in
+## has_keyword.
+func _stance_slots_grant(def: CardDefinition, keyword: StringName) -> bool:
+	if def == null:
+		return false
+	var on_attack: bool = def.attack_ability != null and def.attack_ability.keyword == keyword
+	var on_defense: bool = def.defense_ability != null and def.defense_ability.keyword == keyword
+	if on_attack or on_defense:
+		# A slot claims it — the stance decides, and the top-level index copy is not consulted.
+		return (on_attack and stance == Constants.Stance.ATTACK) \
+			or (on_defense and stance == Constants.Stance.DEFENSE)
+	if def.passive_ability != null and def.passive_ability.keyword == keyword:
 		return true
-	if keyword in _cached_aura_keywords:
-		return true
-	if stance == Constants.Stance.ATTACK:
-		if definition.attack_ability and str(definition.attack_ability.keyword) == kw_str:
+	return keyword in def.keywords
+
+## Keywords from equipped gear. Deliberately NOT stance-gated: a piece of gear has exactly one
+## ability slot (`gear_ability`), which is its whole printing rather than an ATTACK-stance half, and
+## what sits there is overwhelmingly a worn property — FIRE_IMMUNE on Seth's Amulet, ROTBORN on the
+## Rotborn Amulet, RESIST_ALL on the Rainbow Corset, ELEMENTAL_WARD on the Scrap Shield. Treating
+## that slot as the wearer's attack stance would switch every one of them off the moment its holder
+## braced, which is the opposite of what armour is for.
+func _gear_grants(keyword: StringName) -> bool:
+	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null:
+			continue
+		var gear_def: CardDefinition = gear_card.definition
+		if keyword in gear_def.keywords:
 			return true
-	else:
-		if definition.defense_ability and str(definition.defense_ability.keyword) == kw_str:
+		var ga: CardAbility = gear_def.get_gear_ability()
+		if ga != null and ga.keyword == keyword:
+			return true
+		if gear_def.defense_ability != null and gear_def.defense_ability.keyword == keyword:
+			return true
+		if gear_def.passive_ability != null and gear_def.passive_ability.keyword == keyword:
 			return true
 	return false
 
 ## Recalculates and caches aura stat bonuses from all friendly sources on the board.
 ## Call this every time board state changes (creature spawned, killed, or moved).
-func update_aura_bonuses(board_state: TCGBoardState, is_player: bool) -> void:
-	_cached_aura_bonuses = AuraCalculator.get_aura_bonuses(self, board_state, is_player)
-	_cached_aura_keywords = AuraCalculator.get_aura_keywords(self, board_state, is_player)
+## `pre` is an optional AuraCalculator.compute_broadcasts() result for this creature's side; the
+## full-board refresh passes it so the side-wide broadcast walk runs once per side instead of once
+## per creature. Callers without one get identical results from the per-creature path.
+func update_aura_bonuses(board_state: TCGBoardState, is_player: bool, pre: Dictionary = {}) -> void:
+	if pre.is_empty():
+		_cached_aura_bonuses = AuraCalculator.get_aura_bonuses(self, board_state, is_player)
+		_cached_aura_keywords = AuraCalculator.get_aura_keywords(self, board_state, is_player)
+	else:
+		_cached_aura_bonuses = AuraCalculator.get_aura_bonuses_batched(self, board_state, is_player, pre)
+		_cached_aura_keywords = AuraCalculator.get_aura_keywords_batched(self, pre)
 
 ## Updates board awareness flags (e.g., whether other friendly creatures exist).
 ## Call this every time board state changes, alongside update_aura_bonuses().
@@ -1359,13 +1520,13 @@ func update_board_awareness(board_state: TCGBoardState, is_player: bool) -> void
 			_has_friendly_allies = true
 			break
 
-## Returns the spawn cost for this card.
+## Returns the spawn-point cost to play this card this turn — for Gear and Specials as well as
+## bodies, since every class now spends from the same per-turn pool. Delegates to TCGDeckMetrics so
+## the engine, the deck builder's tempo metrics and the headless audit all price a card identically.
 func get_spawn_cost() -> int:
-	if definition.card_class == Constants.CardClass.ICON:
-		return Constants.SPAWN_COST_ICON
-	if definition.rarity == Constants.Rarity.COMMON:
-		return Constants.SPAWN_COST_MINION_COMMON
-	return Constants.SPAWN_COST_MINION_ODD
+	if definition == null:
+		return 0
+	return TCGDeckMetrics.spawn_cost(definition)
 
 # ---------------------------------------------------------------------------
 # Gear
@@ -1376,19 +1537,19 @@ func get_spawn_cost() -> int:
 static func is_consumable_gear(gear_def: CardDefinition) -> bool:
 	return gear_def != null and gear_def.subclass.to_lower() == "potion"
 
-## True while this creature can still equip `gear_card` this turn.
-## The two allowances are SEPARATE, matching what gear_equipped_this_turn and
-## consumable_used_this_turn describe: one permanent gear (weapon/shield/armor/amulet) AND one
-## consumable (potion) per creature per turn. Both reset in reset_turn_flags(). Potions used to
-## burn the permanent-gear budget, so drinking a potion blocked equipping armour that turn.
-## Callers that mutate state *before* equip_gear (e.g. displacing an already-equipped potion)
-## must gate on this so a refused equip never destroys what was already there.
+## True while this creature can accept `gear_card`.
+##
+## The per-turn allowances are GONE: spawn points are the only limit on how much gear is played in
+## a turn, so a creature may take as many pieces as its controller can pay for. The
+## gear_equipped_this_turn / consumable_used_this_turn flags are still written and still reset each
+## turn — the UI and the AI read them to show "already geared this turn" — but they no longer
+## refuse an equip.
+##
+## What remains is a validity check, not a budget: a null card is never equippable. Callers that
+## mutate state *before* equip_gear (e.g. displacing an already-worn potion) still gate on this so
+## a refused equip never destroys what was already there.
 func can_equip_gear(gear_card: TCGCardInstance) -> bool:
-	if gear_card == null or gear_card.definition == null:
-		return false
-	if is_consumable_gear(gear_card.definition):
-		return not consumable_used_this_turn
-	return not gear_equipped_this_turn
+	return gear_card != null and gear_card.definition != null
 
 ## Equips a gear card to the appropriate slot. Returns true on success.
 func equip_gear(gear_card: TCGCardInstance) -> bool:
@@ -1425,6 +1586,7 @@ func equip_gear(gear_card: TCGCardInstance) -> bool:
 		else:
 			gear_equipped_this_turn = true
 		_apply_gear_stat_bonuses(gear_card)
+		invalidate_printed_keywords()
 	return success
 
 # ---------------------------------------------------------------------------

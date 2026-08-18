@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Steal a fallen enemy from the opponent's graveyard. It rises under your control as undead."
+description = "Raise a creature from the enemy graveyard under your control as UNDEAD"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

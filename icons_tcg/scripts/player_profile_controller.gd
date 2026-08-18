@@ -334,7 +334,6 @@ func _make_tab_button(index: int) -> Button:
 	var btn: Button = Button.new()
 	btn.text = TABS[index]
 	btn.flat = true
-	btn.focus_mode = Control.FOCUS_NONE
 	btn.add_theme_font_size_override("font_size", 32)
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -471,7 +470,6 @@ func _build_profile_subtab_bar() -> Control:
 	for i: int in PROFILE_SUBTABS.size():
 		var btn: Button = Button.new()
 		btn.text = PROFILE_SUBTABS[i]
-		btn.focus_mode = Control.FOCUS_NONE
 		# Shared menu-button shape (grey fill + grey border), sized to match the Back button height.
 		MenuStyle.style_menu_button(btn, 22, 150, 50)
 		btn.clip_text = true
@@ -1203,7 +1201,6 @@ func _build_banner_button(banner: Dictionary) -> Button:
 	var btn: Button = Button.new()
 	# Textless swatch at the ProfileBar banner's aspect ratio — colours alone read the banner.
 	btn.custom_minimum_size = Vector2(roundf(BANNER_BUTTON_HEIGHT * BANNER_RATIO), BANNER_BUTTON_HEIGHT)
-	btn.focus_mode = Control.FOCUS_NONE
 
 	# Fill keeps the banner's rarity tint ("color"); the frame uses the "border" override when present
 	# (gold for the premium Exotic/Tournament banners), otherwise the same colour as the fill.

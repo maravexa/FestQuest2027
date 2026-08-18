@@ -10,7 +10,7 @@ focal_point = Vector2(0.55030453, 0.46900955)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Return one creature from your graveyard to the board in Awakening state. Unlike Necromancy, the creature returns alive and healthy."
+description = "Raise a creature from your graveyard, alive and healthy"
 attack_type = 2
 
 [resource]

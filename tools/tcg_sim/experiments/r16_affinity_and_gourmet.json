@@ -1,0 +1,127 @@
+{
+  "name": "r16_affinity_and_gourmet",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "revert_affinity",
+      "patches": [
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "const FLAME_HP_POOL_MULT: float = 1.0",
+          "replace": "const FLAME_HP_POOL_MULT: float = 1.5",
+          "expect_count": 1
+        },
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "const STORM_SHIELD_POOL_MULT: float = 1.0",
+          "replace": "const STORM_SHIELD_POOL_MULT: float = 1.5",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_gourmet_stats",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_baker_elle.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_baker_julie.tres",
+          "find": "\nattack = 1\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_cheese_artisan_natalie.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_chef_julia.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_chef_liz.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_chef_morel.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 4\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_chef_ram.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_forager_jarren.tres",
+          "find": "\nattack = 1\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_keen.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_seth.tres",
+          "find": "\nattack = 1\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_sous_chef.tres",
+          "find": "\nattack = 2\n",
+          "replace": "\nattack = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_line_cook.tres",
+          "find": "\nattack = 1\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_keen.tres",
+          "find": "\ndefense = 1\n",
+          "replace": "\ndefense = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_seth.tres",
+          "find": "\ndefense = 1\n",
+          "replace": "\ndefense = 2\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_iron_chef_deck",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/gourmet_guild_iron_chef.tres",
+          "find": "&\"gg_special_spice_bomb\", &\"gg_special_spice_bomb\", &\"gg_special_kitchen_fire\"",
+          "replace": "&\"gg_special_kitchen_fire\", &\"gg_line_cook\", &\"gg_line_cook\"",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

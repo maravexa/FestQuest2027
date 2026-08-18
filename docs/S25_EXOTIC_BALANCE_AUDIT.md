@@ -1,4 +1,13 @@
-# S25 Exotic-tier balance audit — rounds 7–14
+# S25 Exotic-tier balance audit — rounds 7–14 **[FROZEN ARCHIVE]**
+
+> **⚠️ THIS DOCUMENT IS A FROZEN HISTORICAL ARCHIVE (frozen 2026-08-16, after round 24).**
+> **The working balance document is `docs/0.5_BALANCE_AUDIT.md`. Do not act on anything below.**
+> Every deck-level number, standings table, matchup cell and lever recommendation in this file
+> predates at least one of three tier-resorting events (support SP costs §22, the stance-gating
+> fix §26, scaled element ticks §28) — §26 itself concludes "the balance was propped up by the
+> bug". Mechanics described below that NO LONGER EXIST: the one-special-per-turn cap, the
+> separate COMBAT phase, per-turn gear allowances, COMMAND-as-minion-count, ELEMENTAL_PARRY
+> (renamed ELEMENTAL_WARD in round 11). The durable findings were carried into the new file.
 
 **Every number in rounds 1–6 was measured with auras switched off. Round 7 is the first
 that measures the game players actually play.**
@@ -1551,3 +1560,750 @@ doing (§ the Icon-over-Minion split there) — but it is a **precision lever, n
 4. **Arcane Academy 50.9** — now mid-band and no longer a problem deck; the §20.5 recommendation to
    give it composition treatment is withdrawn.
 5. Still unrun: the §12.6 control sweep.
+
+## 22. Round 15 — Gear and Specials cost spawn points
+
+Seed 20250, 129,600 matches. Baseline re-run at the same seed on `11e7dfc3` and archived to
+`tools/tcg_sim/out/merged_baseline.json`; the post-change merge is `merged_sp.json`.
+
+**The change is a rules change, not a card change.** Every class now spends from the one
+`SPAWN_POINTS_PER_TURN` pool. Gear and Specials run the body ladder one point cheaper — **Common 0,
+Odd 1, Rare/Exotic 2** — on top of the existing one-Special-per-turn cap. Icons stay flat 3 and
+Minions stay 1/2. See `docs/ICONS_AND_MINIONS.md` → "Spawn Timing".
+
+### 22.1 It is not a neutral tempo brake — it is a guild-identity tax
+
+The static picture said this would be even-handed. It is not:
+
+| | before | after |
+|---|---:|---:|
+| Deck spread | 10.6 pts | **18.0 pts** |
+| Guild band | 3.1 pts | **14.9 pts** |
+| Timeout rate | 0.0000 | 0.0098 |
+| Player-seat | 0.5008 | 0.4993 |
+
+The guild band nearly **five-xed**, undoing every round from 8 to 14 — round 14 had just recorded
+the tightest band on file at 2.9.
+
+| Guild | before | after | Δ |
+|---|---:|---:|---:|
+| Shadow Legion | 50.5 | **56.6** | **+6.1** |
+| Gourmet Guild | 49.7 | **53.7** | **+4.0** |
+| Imperial Legion | 50.4 | **53.7** | **+3.3** |
+| Trashfighters | 50.0 | 49.6 | −0.4 |
+| Mages Guild | 51.3 | **44.7** | **−6.6** |
+| Bards College | 48.1 | **41.7** | **−6.4** |
+
+### 22.2 The static support cost does not predict the outcome
+
+This is the load-bearing finding. **All 18 exotic decks have identical composition** — 5 Icons, 20
+Minions, 7 Gear, 8 Specials — and their support tax lands in a 3.3-point band (17–20 points, 27.9%
+–31.2% of deck cost). Yet the win-rate response runs from **−8.1 to +6.7**.
+
+```
+corr(Δ win rate, #specials)          = +0.000   (identical across all decks)
+corr(Δ win rate, #gear)              = +0.000   (identical)
+corr(Δ win rate, support cost share) = −0.341   (weak)
+corr(Δ win rate, #cost-2 support)    = −0.375   (weak)
+```
+
+So the tax is not being paid in cards — every deck pays the same number of points for the same
+number of cards. It is being paid in **what those cards do**. A guild whose identity is a body on
+the field barely notices a point; a guild whose identity is the effect it casts loses a turn of its
+gameplan every time it wants both. Mages Guild and Bards College are the two guilds built on
+card-effect identity, and they are the two that collapsed.
+
+| Deck | Guild | before | after | Δ |
+|---|---|---:|---:|---:|
+| Showstoppers | Bards College | 49.8 | **41.6** | **−8.1** |
+| Elemental Storm | Mages Guild | 54.9 | **47.0** | **−7.9** |
+| Bardic Flames | Bards College | 51.1 | 45.2 | −5.8 |
+| Alchemical Chaos | Mages Guild | 47.6 | 42.0 | −5.6 |
+| Trashfighters Fury | Trashfighters | 47.2 | 43.0 | −4.2 |
+| Arcane Academy | Mages Guild | 50.9 | 47.0 | −3.9 |
+| Magical Music | Bards College | 44.2 | 41.2 | −3.0 |
+| Wild Growth | Trashfighters | 49.3 | 50.2 | +1.0 |
+| Feral Pack | Trashfighters | 53.5 | 55.7 | +2.1 |
+| Blades for Hire | Imperial Legion | 46.2 | 48.6 | +2.4 |
+| Iron Chef | Gourmet Guild | 49.5 | 52.4 | +2.8 |
+| Legion Bulwark | Imperial Legion | 51.1 | 54.0 | +2.9 |
+| Scrumptious Sizzle | Gourmet Guild | 53.5 | 56.5 | +2.9 |
+| Fury of the Empress | Imperial Legion | 53.8 | 57.3 | +3.5 |
+| Black Sails | Shadow Legion | 46.4 | 50.8 | +4.4 |
+| Forager's Table | Gourmet Guild | 46.1 | 51.0 | +4.9 |
+| Dark Shadows | Shadow Legion | 54.1 | **59.2** | **+5.1** |
+| Death & Taxes | Shadow Legion | 50.8 | **57.5** | **+6.7** |
+
+Note that the effect is **not** simply "the strong got stronger": Elemental Storm, first in the tier
+for twelve rounds, is now 12th. The reshuffle is along the guild-identity axis, not the power axis.
+
+### 22.3 Side effects
+
+- **Timeouts appeared.** 0.0000 → 0.0098 in the sweep (0.017 in the self-test), well inside the 10%
+  gate but no longer zero: a ~30% higher total deck cost makes matches longer.
+- **The self-test got *cleaner*.** All 18 mirrors now pass; the §21.3 pre-existing Fury of the
+  Empress / Feral Pack flags cleared. That is the multiple-comparison noise resolving, not a fix.
+- **Seat symmetry held** (0.4993), so nothing about the change is seat-dependent.
+
+### 22.4 Round 16 levers, if the mechanic is kept
+
+The implementation is correct and the mechanic does what it says — it is the **tuning** that is
+wrong for this tier. Ranked:
+
+1. **Raise `SPAWN_POINTS_PER_TURN` 3 → 4.** The cheapest test and the most likely fix. Mean deck
+   cost went 44 → 63 (+43%) against an unchanged 3-point turn, so the tier lost roughly a third of
+   its per-turn capacity; a 4-point turn restores the headroom while keeping support genuinely
+   competitive with bodies. One constant, one re-sweep.
+2. **Flatten the support ladder to Common 0 / everything else 1.** Halves the tax at its top end,
+   which is where the two collapsed guilds pay it.
+3. **Exempt Specials, price only Gear.** Specials already have the one-per-turn cap as their brake;
+   this change taxes them twice. Would leave Bards/Mages largely whole.
+4. **Keep the tuning and buy the two guilds back on card power.** The most work and the most risk —
+   it re-opens every card that rounds 8–14 settled.
+
+**Recommendation: do not ship the current numbers.** Lever 1 first; it is a one-constant change and
+the diagnosis in §22.2 points at capacity, not at the ladder's shape.
+
+## 23. Round 16 — 4 spawn points and cheaper support ladders
+
+Seed 20250, 129,600 matches. Compared against **both** prior states: `merged_baseline.json`
+(round 14, pre-SP) and `merged_sp.json` (round 15, 3 points with a shared 0/1/2 support ladder).
+
+Three changes, all rules-side:
+
+| | Common | Odd | Rare / Exotic |
+|---|---|---|---|
+| **Gear** | 0 | 1 | **1** (was 2) |
+| **Special** | 0 | **0** (was 1) | **1** (was 2) |
+
+plus `SPAWN_POINTS_PER_TURN` **3 → 4**. Gear and Specials now sit on separate ladders, Specials
+being the cheaper because they already pay a one-per-turn cap. The support tax roughly halved:
+19 → 10 points per deck, 30.2% → 18.5% of deck cost, and whole-deck turns-to-deploy fell 21.0 → 13.5
+(below even the pre-SP tier's 14.7 body-only figure).
+
+### 23.1 It recovered a third of the damage, and the deck spread got slightly worse
+
+| | R14 pre-SP | R15 (3pt) | **R16 (4pt)** |
+|---|---:|---:|---:|
+| Deck spread | 10.6 | 18.0 | **18.6** |
+| Guild band | 3.1 | 14.9 | **10.7** |
+| In band (46–54) | 15/18 | 8/18 | **10/18** |
+| Timeout rate | 0.0000 | 0.0098 | **0.0001** |
+| Player seat | 0.5008 | 0.4993 | **0.5020** |
+
+The timeout regression is **fixed** and seat symmetry is intact. But the guild band is still **3.4×**
+the pre-SP figure, and deck spread is now marginally the widest of the three states.
+
+### 23.2 The §22.4 lever-1 hypothesis was wrong
+
+§22.4 recommended this change on the reasoning that the tier had lost a third of its per-turn
+capacity and needed the headroom back. **The capacity was restored — and past restored, since
+turns-to-deploy now beats the pre-SP tier — and the guild reshuffle largely stayed.** Capacity was
+therefore at most a third of the effect, not the cause.
+
+| Guild | R14 | R15 | R16 | R16−R14 |
+|---|---:|---:|---:|---:|
+| Imperial Legion | 50.4 | 53.7 | **54.3** | **+3.9** |
+| Gourmet Guild | 49.7 | 53.7 | **53.6** | **+3.9** |
+| Shadow Legion | 50.5 | 56.6 | **53.9** | **+3.4** |
+| Trashfighters | 50.0 | 49.6 | 48.7 | −1.3 |
+| Mages Guild | 51.3 | 44.7 | **45.9** | **−5.4** |
+| Bards College | 48.1 | 41.7 | **43.6** | **−4.5** |
+
+Halving the tax bought Mages +1.2 and Bards +1.9 back out of the 6.6 and 6.4 they had lost. The
+axis did not move — the same three guilds are up and the same two are down.
+
+**Why the extra point did not help the guilds that needed it.** A spawn point is not a neutral
+resource: a body-centric deck converts it into board presence at full rate, while an effect-centric
+deck can only convert it into a card it was already going to cast under the one-per-turn cap. Adding
+a fourth point therefore *widens* the gap it was meant to close — which is exactly what the deck
+spread going 18.0 → 18.6 records. The correlation of the R16−R14 delta with a deck's support-point
+total also **strengthened** (−0.34 in round 15 → **−0.50** here), i.e. the surviving damage tracks
+the tax more cleanly now that the pool confound is gone.
+
+### 23.3 Standing
+
+| | Decks |
+|---|---|
+| **Above 54** | Dark Shadows 59.2 · Fury of the Empress 58.6 · Scrumptious Sizzle 57.3 · Legion Bulwark 54.7 |
+| **In band (10)** | Feral Pack 53.7 · Death & Taxes 53.6 · Iron Chef 52.7 · Forager's Table 49.4 · Wild Growth 49.0 · Arcane Academy 48.8 · Elemental Storm 48.4 · Blades for Hire 48.1 · Black Sails 47.5 · Bardic Flames 47.3 |
+| **Below 46** | Showstoppers 45.3 · Trashfighters Fury 43.9 · Alchemical Chaos 41.8 · Magical Music 40.6 |
+
+Elemental Storm — first in the tier for twelve rounds and the standing round-15 lever — is now 11th
+at 48.4 without ever being touched. That is the clearest single illustration that this mechanic
+re-sorts the tier on an axis unrelated to the one rounds 8–14 were tuning.
+
+### 23.4 The self-test flag is the known artifact
+
+`--selftest --games=400` flagged one mirror: Fury of the Empress 0.560 [0.511, 0.608], bit-identical
+to the flag the pre-SP baseline produced. In the full sweep at the same seed its mirror is
+**0.515 [0.466, 0.564]** — comfortably containing 0.5. This is the 18-way multiple-comparison problem
+§21.3 documented, not a seat bias. Timeouts were 0/7200 and all other mirrors passed.
+
+### 23.5 Where this leaves the mechanic
+
+The mechanic is implemented correctly and now costs the tier nothing in match length. What it still
+does is tax guild identity, and two rounds of tuning have established that **the tax's existence,
+not its size or the pool it is drawn from, is what moves the guild band.** Remaining options:
+
+1. **Make Specials free at every rarity, price Gear only.** The one-per-turn cap already brakes
+   Specials; Bards and Mages are the two guilds whose gameplan is Specials. This is the last tuning
+   lever that targets the actual axis rather than the magnitude.
+2. **Keep it and re-tune Mages/Bards card power upward** by roughly +4 to +5 win rate. This is real
+   work — it re-opens cards rounds 8–14 settled — but it is the only option that keeps the mechanic
+   at full strength.
+3. **Revert.** Rounds 8–14 spent six rounds getting the guild band to 2.9; this mechanic costs
+   ~8 points of that and no tuning found so far returns it.
+
+**Recommendation:** if the mechanic is wanted for its own sake, take option 1 and re-sweep; if the
+guild band is the priority, option 3. Do not ship the current numbers — four decks sit above 54 and
+four below 46.
+
+## 24. Round 17 — RECRUIT, one-phase turns, uncapped support
+
+Seed 20250, 129,600 matches, timeout **0.0001**, player-seat **0.5024 [0.500, 0.505]**. Compared
+against round 16 (`round16_sp4/merged_sp4.json`).
+
+A rules round, not a tuning round. Eleven changes; the ones that move numbers:
+
+- **RECRUIT** — one Common/Odd Minion per turn per side costs 1 less while a carrier is alive.
+  Carried by **Empress Rachel** (Imperial Legion) and **Bonehunter Squatch** (Shadow Legion).
+- **COMMAND** stopped being a minion-count self-buff and became a second VALOR (+1 DMG to allies).
+- **Royal General Daniel / Royal Captain Tony** traded VALOR for INSPIRE (+1 SHD instead of +1 DMG).
+- **The one-Special-per-turn cap is gone**; spawn points are the only limit on gear and specials.
+- **PLAY and COMBAT collapsed** into one free-form phase; resurrection costs spawn points.
+
+### 24.1 Standing
+
+| | R16 | **R17** |
+|---|---:|---:|
+| Deck spread | 18.6 | **20.2** |
+| Guild band | 10.7 | **12.2** |
+| Timeout rate | 0.0001 | 0.0001 |
+| Player seat | 0.5020 | 0.5024 |
+
+| Guild | R16 | R17 | Δ |
+|---|---:|---:|---:|
+| Imperial Legion | 54.3 | **55.0** | +0.7 |
+| Shadow Legion | 53.9 | 53.5 | −0.4 |
+| Gourmet Guild | 53.6 | 53.0 | −0.6 |
+| Trashfighters | 48.7 | 49.3 | +0.6 |
+| Mages Guild | 45.9 | 46.4 | +0.6 |
+| Bards College | 43.6 | **42.8** | −0.9 |
+
+Both spread metrics widened again. Three decks now sit above 54 (Dark Shadows 59.6, Fury of the
+Empress 58.3, Scrumptious Sizzle 57.5) and five below 46, with **Magical Music at 39.4 — the lowest
+any deck has recorded in this audit.**
+
+### 24.2 RECRUIT went to the two guilds that were already winning
+
+This was flagged before the change and the sweep bears it out, though modestly: Imperial Legion took
+the keyword and the top spot (+0.7 to 55.0). The effect is small because RECRUIT is capped at a flat
+1 point — but it is additive to a guild that did not need it, and Imperial now leads the tier.
+
+**RECRUIT introduces no seat bias.** All three mirrors of decks carrying or facing it sit on 0.5:
+Fury of the Empress **0.497 [0.449, 0.546]**, Dark Shadows 0.507, Legion Bulwark 0.490. The
+`--selftest` flag on Fury (0.578) is once more the 18-way multiple-comparison artifact §21.3
+documented, not a real asymmetry — worth re-checking here specifically because a new per-side
+resource is exactly the kind of change that *could* have created one.
+
+### 24.3 Uncapping Specials was the biggest single mover, and it cut both ways
+
+The largest deltas are not the RECRUIT decks — they are spell decks reacting to the removed cap:
+
+| Deck | Guild | R16 | R17 | Δ |
+|---|---|---:|---:|---:|
+| Elemental Storm | Mages Guild | 48.4 | **52.0** | **+3.7** |
+| Blades for Hire | Imperial Legion | 48.1 | 51.1 | +2.9 |
+| Alchemical Chaos | Mages Guild | 41.8 | 43.0 | +1.2 |
+| Arcane Academy | Mages Guild | 48.8 | **45.5** | **−3.4** |
+| Iron Chef | Gourmet Guild | 52.7 | 51.1 | −1.7 |
+| Showstoppers | Bards College | 45.3 | 43.9 | −1.4 |
+
+Mages Guild net **+0.6** — the cap removal gave the guild back roughly what round 16 could not, but
+distributed it unevenly (Elemental Storm +3.7, Arcane Academy −3.4). **Bards College got nothing
+(−0.9)** despite being the other Specials-identity guild, which is the round's most useful negative
+result: casting *more* Specials per turn only helps a deck whose Specials scale, and the Bards'
+support package is buffs that do not.
+
+### 24.4 Where the tier stands
+
+Rounds 15–17 have now moved the guild band 3.1 → 14.9 → 10.7 → **12.2**. Every round since spawn
+points began pricing support has widened it, and no lever tried so far has brought it back. The
+support-cost mechanic is doing what it was asked to do; it is still re-sorting the tier along guild
+identity, and the three-round trend says that is structural rather than a tuning artifact.
+
+The mechanics added this round are working correctly — the engine is clean, matches resolve, no seat
+bias, timeouts effectively zero. **The balance is not shippable as-is:** Magical Music at 39.4 needs
+roughly +7 to reach band, and Dark Shadows at 59.6 needs −6.
+
+## 25. Gear & Special composition audit (0.5.0-Alpha)
+
+Categories assigned by `tools/tcg_sim/` composition audit; per-card assignments are archived in
+`tools/tcg_sim/out/composition_audit.json`. Balance figures are the round-17/18 sweep.
+
+**Gear (45 S25 cards)** — offense 22, defense 13, utility 10. Classified by gear-ability keyword
+first (an offensive keyword with no defensive one is offense, and vice versa), falling back to the
+stat balance (damage+speed vs shield+HP). Potions are always utility.
+
+**Specials (48 S25 cards)** — categorised by what the card *is*, then by target shape:
+
+| Category | n | Rule |
+|---|---:|---|
+| `offense_single` | 3 | SINGLE_ENEMY / SINGLE_ANY damage |
+| `offense_splash` | 2 | SPLASH_ENEMY, or a non-zero splash radius |
+| `offense_multi` | 12 | ALL_ENEMIES |
+| `friendly_buff` | 23 | heals, stat buffs, resurrection — anything aimed at your own side |
+| `tempo_control` | 8 | stun / lullaby / dispel / recall / steal, with **no** damage |
+
+A damage special that *also* stuns (Ring Toss) is categorised by its target shape, not as tempo —
+the damage is the body of the card and the stun is a rider. Two cards (Recall, Steal) set their
+effect inside a helper rather than in the resolver arm, so they are mapped explicitly.
+
+### 25.1 The multi-target hypothesis is confirmed
+
+| Category | r vs win rate | top-6 mean | bottom-6 mean | gap |
+|---|---:|---:|---:|---:|
+| **special.tempo_control** | **−0.720** | 0.00 | 2.33 | **−2.33** |
+| **special.offense_splash** | **−0.646** | 0.00 | 1.00 | −1.00 |
+| **special.offense_multi** | **+0.442** | 2.83 | 1.17 | **+1.67** |
+| special.friendly_buff | +0.293 | 4.67 | 3.33 | +1.33 |
+| special.offense_single | +0.283 | 0.50 | 0.17 | +0.33 |
+| gear.offense | −0.289 | 2.83 | 4.33 | −1.50 |
+| gear.defense | +0.220 | 2.67 | 1.17 | +1.50 |
+| gear.utility | +0.105 | 1.50 | 1.50 | 0.00 |
+
+**Every one of the top six decks runs zero tempo-control specials and zero splash specials.** The
+bottom six average 2.33 tempo and 1.00 splash. Multi-target runs the other way: 2.83 in the top six
+against 1.17 in the bottom six.
+
+**It is the SHAPE, not the volume.** Total offense specials per deck correlates at only **+0.144** —
+the good and bad decks carry a similar *number* of offensive specials. What separates them is
+whether those specials hit the whole board.
+
+### 25.2 It is not purely a guild artifact
+
+Splash and tempo are concentrated in Bards and Mages, the two losing guilds, so the raw correlation
+could be guild identity rather than category. Holding guild constant, the best deck in a guild
+carries more multi-target than its worst in **4 of 6 guilds** (mean within-guild Spearman **+0.17**):
+
+| Guild | best → worst multi-target |
+|---|---|
+| Shadow Legion | Dark Shadows 3 → Black Sails 0 ✔ |
+| Trashfighters | Feral Pack 4 → Trashfighters Fury 1 ✔ |
+| Bards College | Bardic Flames 4 → Magical Music 1 ✔ |
+| Mages Guild | Elemental Storm 5 → Alchemical Chaos 2 ✔ |
+| Gourmet Guild | Scrumptious Sizzle 4 → Forager's Table 4 (tie) |
+| Imperial Legion | Fury 2 → Blades for Hire 4 ✘ |
+
+So the effect is real but **partial**: within-guild it is a weak positive, and Imperial Legion is a
+clean counter-example (its *worst* deck has the most AoE). Multi-target is a genuine contributor,
+not the whole story — the guild-identity tax from §22–24 is still the larger term.
+
+### 25.3 The concrete composition gaps
+
+Ranked by how far each underperformer sits from the top-six profile:
+
+| Deck | win% | Gap against the winning profile |
+|---|---:|---|
+| **Magical Music** | 39.4 | The worst offender on every axis: **3 splash** (most in the tier), only **1 multi**, 2 tempo, and **6 offense gear / 0 defense gear**. It is built entirely on single-point damage. |
+| **Showstoppers** | 43.9 | **4 tempo** (the tier's most), 1 multi, 1 splash, 0 defense gear. |
+| **Alchemical Chaos** | 43.0 | 2 multi, 1 splash, 2 tempo — a diluted Elemental Storm without its 5 AoE. |
+| **Trashfighters Fury** | 44.4 | **3 tempo**, only 1 multi, while sibling Feral Pack (53.9) runs 4 multi and 0 tempo. |
+| **Arcane Academy** | 45.5 | 2 multi vs Elemental Storm's 5, plus 2 tempo. |
+| **Black Sails** | 47.4 | **0 multi-target** — the only deck in the tier with none — against Dark Shadows' 3. |
+
+### 25.4 Recommended composition levers
+
+1. **Black Sails: +2 multi-target**, swapping its single-target and tempo slots. It is the only
+   zero-AoE deck and its guild sibling with 3 AoE is the tier leader.
+2. **Magical Music: convert 2 of its 3 splash into multi-target**, and move 2 gear slots from
+   offense to defense. It is the extreme on three separate axes and sits 6.1 points below the next
+   worst deck.
+3. **Trashfighters Fury and Showstoppers: cut tempo to at most 1**, converting the rest to AoE.
+   Zero of the top six decks run any tempo at all.
+4. **Do not simply add AoE to Imperial Legion decks** — it is the guild where the relationship
+   inverts, and it is already the top guild at 55.0.
+
+**Caveat on causation.** These are 18 observations with confounded guild identity. The correlations
+justify a targeted experiment — change Black Sails and Magical Music, re-sweep, and see whether the
+predicted movement appears — not a tier-wide rebuild on the strength of an r-value.
+
+### 25.5 Engine bug found and fixed during this audit
+
+The PLAY/COMBAT collapse (§24) shipped with `_run_ai_play_phase` calling `_execute_end_phase()`
+*after* `_run_ai_combat`, which already ends the turn itself. In live play that advanced the turn
+twice, consuming the player's turn and handing the AI back-to-back turns until it won — reported as
+"turns keep advancing even without the player playing anything."
+
+**The headless simulator did not catch it, and could not have.** With both seats on the AI the
+turns recurse: side A's end-phase starts side B's whole turn inside its own stack frame, so the
+entire match resolves in the innermost call and the duplicate `_execute_end_phase()` only runs as
+the stack unwinds, after the match is already decided. Re-running the sweep on the fixed build
+returns **all 324 matchup cells bit-identical** — the bug was completely inert in AI-vs-AI and only
+manifested when a real player's turn actually waited for input. The round-17 balance numbers
+therefore stand.
+
+`_run_player_combat` was removed at the same time: it was dead after the collapse and was a second
+path into `_execute_end_phase()`.
+
+## 26. Round 19 — the stance fix, and what it revealed
+
+Seed 20250, 129,600 matches, timeout 0.0001, player-seat 0.5018. Compared against round 18.
+
+The round's changes were the stance-aware keyword fix (a keyword printed on an ability slot is live
+only in that stance; 110 of 363 cards also listed their ability's keyword in the always-on top-level
+array, which defeated it) plus the new DESPAWN keyword on Mushroom Spirit Taylor.
+
+| | R18 | **R19** |
+|---|---:|---:|
+| Deck spread | 20.2 | **28.1** |
+| Guild band | 12.2 | **19.3** |
+| Timeout rate | 0.0001 | 0.0001 |
+| Player seat | 0.5024 | 0.5018 |
+
+| Guild | R18 | R19 | Δ |
+|---|---:|---:|---:|
+| Shadow Legion | 53.5 | **60.3** | **+6.8** |
+| Gourmet Guild | 53.0 | 56.6 | +3.7 |
+| Trashfighters | 49.3 | 50.3 | +1.0 |
+| Imperial Legion | **55.0** | **48.0** | **−7.0** |
+| Mages Guild | 46.4 | 43.6 | −2.8 |
+| Bards College | 42.8 | 41.1 | −1.7 |
+
+Imperial Legion was the guild built on always-on VALOR / COMMAND / INSPIRE auras. Making keywords
+respect their printed slot took that away and Shadow Legion inherited the tier: Legion Bulwark −9.7,
+Fury of the Empress −6.4, against Death & Taxes +8.1 and Black Sails +5.8. Tier-wide healing fell
+22% and resisted damage 10% — the same fix removing always-on defensive keywords.
+
+**The balance was propped up by the bug.** These numbers are worse and truer, and the R17/R18
+recommendations were computed against distorted data. Every correlation in §25 was therefore
+recomputed against R19 before being acted on (§27).
+
+## 27. Round 20 — the composition reseed
+
+Seed 20250, 129,600 matches. Eight decks reseeded within their own guild pools; the three top decks
+and Legion Bulwark deliberately untouched.
+
+### 27.1 §25's correlations survived R19
+
+| Category | r (R18) | r (R19) | top6 / bot6 (R19) |
+|---|---:|---:|---|
+| `special.offense_splash` | −0.646 | **−0.697** | 0.00 / 1.00 |
+| `special.tempo_control` | −0.720 | **−0.605** | 0.33 / 2.17 |
+| `special.friendly_buff` | +0.293 | **+0.409** | 4.50 / 3.17 |
+| `gear.offense` | −0.289 | −0.274 | 2.67 / 3.83 |
+| `gear.defense` | +0.220 | +0.213 | 3.50 / 2.00 |
+| `special.offense_multi` | +0.442 | +0.240 | 2.83 / 1.67 |
+
+Splash and tempo got *worse*, friendly-buff got stronger, and multi-target weakened but stayed
+positive. The winning profile is: **zero splash, at most one tempo, four-plus friendly buffs, some
+defensive gear.**
+
+### 27.2 The reseed
+
+Tier totals moved along every measured gradient: splash 7→2, tempo 20→11, multi 43→52, buff 67→71,
+offense gear 64→56, defense gear 39→44. All 18 decks re-validate through `DeckDefinition.validate`.
+
+| | R19 | **R20** |
+|---|---:|---:|
+| Deck spread | 28.1 | **21.3** |
+| Guild band | 19.3 | **16.6** |
+| Decks outside 45–55% | 9 | **7** |
+
+**Bards College was the success.** The guild went 41.1 → **46.1 (+5.0)**, from worst to fifth.
+Magical Music, the tier's floor, went 35.7 → **42.7 (+7.1)**; Showstoppers 41.8 → **48.7 (+6.9)** and
+is now in band. Cutting Ring Toss (splash) and Showstopper/Lullaby (tempo) for Fire Dance
+(multi-target) and free Common potions did exactly what the correlations predicted.
+
+### 27.3 The Mages reseed BACKFIRED, and that is the round's real finding
+
+| Deck | R19 | R20 | Δ |
+|---|---:|---:|---:|
+| Elemental Storm | 49.4 | **45.9** | **−3.5** |
+| Arcane Academy | 43.4 | 42.2 | −1.2 |
+| Alchemical Chaos | 40.2 | 41.8 | +1.6 |
+
+Mages Guild fell 43.6 → 42.4 and is now the bottom guild. Elemental Storm lost Chain Lightning
+(splash) and Mass Dispel (tempo) — both "bad" by the tier correlation — and gained Mana Surge and a
+Ring of Warding, both "good". It got worse by 3.5 points.
+
+**This is an ecological fallacy and it should be treated as a standing warning.** A correlation
+measured ACROSS decks does not license a change WITHIN one. Splash and tempo correlate with losing
+because losing decks carry them; Elemental Storm was the deck that used them well. `outlier_cards.py
+--within-guild` says the same thing directly: Elemental Storm's edge over its guild siblings is its
+fire package (Firestorm, Flame Staff, Fire Mage Mik), never its tempo slots, and the cards added to
+the two losing Mages decks (Arcane Barrier −10.3, Ring of Warding −7.4, Blizzard −7.4) sit on the
+losing side.
+
+**Correction applied.** Chain Lightning and Mass Dispel are restored to Elemental Storm, paid for by
+the Ring of Warding and one Mana Surge; one Mana Surge is kept, because a zero-buff deck was a
+genuine outlier. Reseed on tier correlations only where a deck is an EXTREME on an axis (Magical
+Music's 3 splash, Showstoppers' 4 tempo) — never to nudge a deck already at the mean.
+
+### 27.4 The guild band is a CARD POOL problem, not a deck-list problem
+
+The ceiling on any reseed. Counting only what each guild's pool *contains*:
+
+| Guild | R19 win% | buff specials | defense gear | splash | tempo |
+|---|---:|---:|---:|---:|---:|
+| Shadow Legion | 60.3 | 5 | 2 | 0 | 1 |
+| Gourmet Guild | 56.6 | 5 | 4 | 0 | 1 |
+| Trashfighters | 50.3 | 5 | 3 | 0 | 1 |
+| Imperial Legion | 48.0 | 4 | 2 | 0 | 0 |
+| Mages Guild | 43.6 | 2 | 2 | 1 | 2 |
+| Bards College | 41.1 | 2 | **0** | 1 | 3 |
+
+Pool `(buff + defense gear)` against guild win rate: **r = +0.82**. Pool `(splash + tempo)`:
+**r = −0.67**.
+
+**Bards College owns zero defensive gear** — all six of its gear cards are offense, plus one potion.
+Mages owns two buff specials against Shadow's five. No deck list can be dealt cards its guild does
+not have, which is why §25's "move 2 gear slots from offense to defense" was never executable for
+Magical Music. Closing the last of the guild band needs **new cards** (or repurposed ones), not
+another reseed: give Bards a defensive gear card and a second buff special, and give Mages a third
+buff special.
+
+## 28. Round 21 — scaled element ticks, measured alone
+
+Seed 20250, 129,600 matches. The deck lists are round 20's; the only change is the element rules —
+Fire/Storm/Poison ticks scaling with their stack count, plus the flame-vs-HP and storm-vs-shield pool
+affinities. Storm still flipped its 50/50 true-damage coin and HIGH_HEAT still nullified burn.
+
+| Guild | R20 | R21 | Δ |
+|---|---:|---:|---:|
+| Gourmet Guild | 55.8 | **62.3** | **+6.5** |
+| Shadow Legion | 58.9 | 58.9 | 0.0 |
+| Trashfighters | 50.1 | **56.1** | **+6.0** |
+| Bards College | 46.1 | 47.3 | +1.2 |
+| Imperial Legion | 46.7 | **38.3** | **−8.4** |
+| Mages Guild | 42.4 | **37.0** | **−5.4** |
+
+Guild band **16.6 → 25.3** — the widest this audit has recorded. Legion Bulwark fell to **36.1%**.
+
+**Scaled damage-over-time is a shield-deck killer and a resistance-deck gift.** The guilds that
+gained are the ones that can refuse the tick: Gourmet owns HIGH_HEAT (which nullified burn outright
+in this build) and the tier's deepest defensive gear. The guilds that collapsed are the ones whose
+plan is a big shield — Legion Bulwark is the shield deck, and a 5-stack storm tick that also
+half-bypassed shields went straight through it.
+
+This round is a **decomposition point, not a shippable state**: it isolates "scaling + affinity" from
+the two follow-up rules measured in round 22.
+
+## 29. Round 22 — final element rules, and the lever that actually matters
+
+Seed 20250, 129,600 matches. Three changes on top of round 21: HIGH_HEAT halves burn instead of
+nullifying it, storm's 50/50 true-damage branch is removed (it always goes through the shield), and
+Elemental Storm's deck is restored (§27.3).
+
+**All three together moved the tier by almost nothing.**
+
+| Guild | R21 | R22 | Δ |
+|---|---:|---:|---:|
+| Gourmet Guild | 62.3 | 61.8 | −0.4 |
+| Shadow Legion | 58.9 | 59.1 | +0.2 |
+| Trashfighters | 56.1 | 56.4 | +0.3 |
+| Bards College | 47.3 | 47.9 | +0.5 |
+| Imperial Legion | 38.4 | 38.5 | +0.2 |
+| Mages Guild | 37.0 | 36.3 | −0.7 |
+
+Guild band 25.2 → **25.5**. Every guild moved less than a point.
+
+### 29.1 Why the storm change cancelled itself
+
+Removing the true-damage branch does two opposing things at once, and they are almost exactly the
+same size. Storm no longer bypasses shields at all (which *helps* shield decks), but the +50% shield
+affinity now applies to **100%** of storm ticks instead of 50% (which *hurts* them). Net effect on
+Imperial Legion, the guild that lives behind shields: **+0.2**.
+
+The rule is still worth having — storm having one statable job beats a coin flip — but it is not a
+balance lever, and it should not be reached for as one.
+
+### 29.2 HIGH_HEAT halving is a smaller lever than it looks
+
+Gourmet Guild lost **0.4** from a change that took its signature keyword from full immunity to a
+halving. HIGH_HEAT is on few enough cards, against few enough fire sources, that the tier barely
+notices. It was worth doing on design grounds — the immunity was an accident of `int(1 * 0.5)`
+rather than an intent — but it does not pay for Gourmet's lead.
+
+### 29.3 The real finding: the scaled tick IS the distortion
+
+Against round 20 (the last build before the element rules changed):
+
+| Guild | R20 | R22 | Δ |
+|---|---:|---:|---:|
+| Gourmet Guild | 55.8 | **61.8** | **+6.0** |
+| Trashfighters | 50.1 | **56.4** | **+6.3** |
+| Bards College | 46.1 | 47.9 | +1.8 |
+| Shadow Legion | 58.9 | 59.1 | +0.1 |
+| Mages Guild | 42.4 | **36.3** | **−6.1** |
+| Imperial Legion | 46.7 | **38.5** | **−8.2** |
+
+Guild band **16.5 → 25.5**; deck spread 21.3 → **33.9**; decks outside 45–55% **7 → 14**. Legion
+Bulwark, the tier's shield deck, sits at 36.4.
+
+Scaled damage-over-time is a large redistribution that neither follow-up rule touched. A 5-stack burn
+dealt 5, then `ceil(5 x 1.5) = 8` to HP — against creatures whose HP is typically 6–9.
+
+*(An earlier draft of this section called it "a shield-deck killer and a resistance-deck gift". Round
+23 tested that directly and it is WRONG — see §30.2. It is left corrected rather than deleted because
+the wrong reading survived two rounds of numbers that were consistent with it.)*
+
+**The next lever is the tick constants, not another reseed.** `BURN_TICK_DAMAGE`,
+`STORM_TICK_DAMAGE` and `POISON_TICK_DAMAGE` are all 1, and every point is multiplied by the stack
+*and then* by the pool affinity. The scaling rule itself is sound and readable ("5 pips, 5 damage");
+what needs pricing is what one pip is worth. Options, cheapest first:
+
+1. **Drop the pool affinities to 1.25**, or apply them only when the tick is 3+. The affinity is
+   currently compounding on top of the scale, which is where the 8-damage tick comes from.
+2. **Sub-linear scale above a threshold** — e.g. full value to 3 stacks, half value beyond — keeping
+   "more pips hurt more" while capping the runaway.
+3. **Halve the base tick** for the two elements that also carry an affinity, leaving poison at 1.
+
+Any of these is one constant and a re-sweep. What should NOT happen is reseeding decks to chase a
+distortion that comes from the tick arithmetic — §27.3 is the standing warning about that.
+
+## 30. Round 23 — halving the fire and storm ticks
+
+Seed 20250, 129,600 matches. `BURN_TICK_DAMAGE` and `STORM_TICK_DAMAGE` drop from a full point per
+stack to **0.5** (ceil at the point of use, so a single pip never deals zero); `POISON_TICK_DAMAGE`
+stays at **1.0**. This is §29's option 3.
+
+| Guild | R20 (pre-element) | R22 (full tick) | **R23 (half tick)** | R22→R23 |
+|---|---:|---:|---:|---:|
+| Shadow Legion | 58.9 | 59.1 | **60.8** | +1.8 |
+| Trashfighters | 50.1 | 56.4 | **58.1** | +1.7 |
+| Gourmet Guild | 55.8 | 61.8 | **57.7** | −4.1 |
+| Bards College | 46.1 | 47.9 | **45.5** | −2.3 |
+| Imperial Legion | 46.7 | 38.5 | **40.2** | +1.7 |
+| Mages Guild | 42.4 | 36.3 | **37.6** | +1.3 |
+
+| | R20 | R22 | **R23** |
+|---|---:|---:|---:|
+| Guild band | 16.5 | 25.5 | **23.2** |
+| Deck spread | 21.3 | 33.9 | **33.4** |
+| Outside 45–55% | 7 | 14 | **14** |
+
+**Halving recovered 2.3 of the 9 points.** It did the intended thing to Gourmet (−4.1, as HIGH_HEAT
+matters less when burn is weaker) and gave Imperial and Mages back about 1.5 each — but Shadow and
+Trashfighters *also* gained, so the band closed far less than the per-pip cut suggests it should.
+
+### 30.2 The shield-deck explanation was wrong
+
+§29 attributed the R21/R22 distortion to scaled DoT punishing shield decks. Round 23 tests it
+directly, correlating each deck's Δ(R20→R23) against how much defensive gear it runs:
+
+**r = −0.003.** There is no relationship at all. Iron Chef (7 defensive gear) fell 3.3; Feral Pack
+(3) gained **14.9**; Black Sails (0) fell 3.1. Shields are simply not the axis.
+
+### 30.3 What the movement actually tracks
+
+The decks that gained are creature-combat decks that swing repeatedly:
+
+| Gained | Δ | | Lost | Δ |
+|---|---:|---|---|---:|
+| Feral Pack | **+14.9** | | Blades for Hire | −6.2 |
+| Trashfighters Fury | **+10.0** | | Fury of the Empress | −5.9 |
+| Dark Shadows | **+7.6** | | Legion Bulwark | −5.2 |
+| Scrumptious Sizzle | +4.8 | | Arcane Academy | −4.9 |
+
+**The leading hypothesis is attack frequency, not defence.** Stacks are applied *on hit*, and a stack
+now adds damage every turn it survives — so a deck that attacks often compounds twice over, while a
+deck that wins through Specials gains nothing from the change at all. That fits the guild picture:
+Imperial Legion has almost no elemental proc package, and Mages Guild's "elemental" identity is
+*direct* elemental damage from Specials rather than stack application — which is why the fire-and-storm
+guild went DOWN when fire and storm got stronger.
+
+This is a hypothesis, not a measured result. Testing it needs a per-deck "expected stacks applied per
+turn" metric joined against Δ, the same way §30.2 tested and killed the shield reading. **Do not tune
+on it until it has been tested** — the shield explanation also looked obvious and survived two rounds
+before the data refuted it.
+
+### 30.4 Where this leaves the element work
+
+The scaling rule is implemented, verified (`tools/test_element_ticks.gd`, 20 assertions) and reads
+well. The tier is NOT balanced around it: 23.2 band against 16.5 before, and 14 of 18 decks outside
+band. The remaining levers, in order of how well-founded they are:
+
+1. **Test the attack-frequency hypothesis** (§30.3) before any further tuning.
+2. **Reduce the pool affinities** from 1.5 to ~1.25 — §29's option 1, still untried, and the one
+   change that hits fire and storm without touching how stacks accumulate.
+3. **Price poison.** It is the one tick still at a full point per stack and the only one that
+   bypasses shields entirely, and it accounts for 42.6% of all damage dealt in the tier.
+
+## 31. Round 24 — halving the proc chance of multi-attack creatures
+
+Seed 20250, 129,600 matches. A creature whose effective SPEED exceeds
+`MULTI_ATTACK_PROC_THRESHOLD` has its elemental proc chance multiplied by
+`MULTI_ATTACK_PROC_MULT` (0.5), on the reasoning that it rolls that proc once per swing and so
+accrues stacks in proportion to its attack count.
+
+**Result: no measurable effect.** Guild band 23.2 → 23.2; every guild moved 0.1 or less except
+Trashfighters at −0.4.
+
+### 31.1 Why: the two card sets are disjoint
+
+S25 contains **14** cards that can push a creature above one attack per turn (13 with a positive
+`speed_modifier`, one HERDSTRIKE). **Zero of them carry any stacking-element proc.**
+
+| Guild | multi-attack cards | of which carry a stacking proc |
+|---|---:|---:|
+| Bards College | 5 | 0 |
+| Trashfighters | 5 | 0 |
+| Imperial Legion | 4 | 0 |
+| Shadow Legion | 0 | — |
+| Gourmet Guild | 0 | — |
+| Mages Guild | 0 | — |
+
+Halving the proc chance of creatures that have no proc chance halves nothing. The one live path is
+**speed-granting GEAR equipped onto a proc-carrying creature** — `tf_fury_amulet` grants FURY (+1
+combat turn), and Trashfighters is the only guild that runs it alongside real proc weight, which is
+exactly where the single −0.4 came from.
+
+### 31.2 The rule is still right; it is just not a lever *yet*
+
+Rolling a proc once per swing genuinely double-dips now that ticks scale with the stack, and that
+asymmetry should be priced whether or not a current card exploits it. The rule is kept as **forward
+pricing**: the first card printed with both multi-attack and an elemental proc would otherwise be
+mispriced from day one, and it is far cheaper to have the rule in place than to discover it later.
+
+It should NOT be counted as balance work. Nothing in the tier changed.
+
+### 31.3 What the data actually points at
+
+§30.3's attack-frequency hypothesis is now **refuted** alongside the shield hypothesis (§30.2). The
+measured predictor is **elemental proc weight** — the sum of `elemental_chance` across a deck's
+cards, restricted to stacking elements — against the gain from the whole element change:
+
+**r = +0.544**, the strongest relationship this audit has found for the element work.
+
+| Deck | proc weight | Δ (R20→R23) |
+|---|---:|---:|
+| Feral Pack | 1200 | **+14.9** |
+| Trashfighters Fury | 1050 | **+10.0** |
+| Dark Shadows | 1200 | **+7.6** |
+| Blades for Hire | 100 | −6.2 |
+| Fury of the Empress | 0 | −5.9 |
+| Legion Bulwark | 0 | −5.2 |
+
+Two explicable exceptions: Scrumptious Sizzle and Forager's Table gained (+4.8, +3.7) on zero proc
+weight — Gourmet gains **defensively** from HIGH_HEAT and its resistance package as everyone else's
+ticks get stronger, rather than by dealing tick damage itself.
+
+**The lever that tracks the problem is the proc itself, tier-wide** — the printed `elemental_chance`
+values, or the number of stacks a landed proc applies. That scales against Shadow's 800 and
+Trashfighters' 500 proportionally while barely touching Imperial's 100. Targeting a *subset* of
+proc-carriers (as this round did) cannot work when the subset is empty.
+
+### 31.4 Three hypotheses, two refuted, one measured
+
+Worth recording as method, because two plausible stories survived multiple rounds of consistent
+numbers before being tested and killed:
+
+| Hypothesis | Test | Verdict |
+|---|---|---|
+| Scaled DoT punishes shield decks | correlate Δ against defensive gear | **r = −0.003 — refuted** |
+| Scaled DoT rewards attack frequency | count multi-attack cards; sweep the nerf | **disjoint sets, no effect — refuted** |
+| Scaled DoT rewards stack application | correlate Δ against elemental proc weight | **r = +0.544 — supported** |
+
+Correlate the *direct mechanism* before tuning on a story about it.

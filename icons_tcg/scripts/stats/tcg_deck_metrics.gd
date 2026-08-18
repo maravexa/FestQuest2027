@@ -92,7 +92,7 @@ const PILLARS: Array[Dictionary] = [
 		"tip": "Total printed HP across the deck's creatures."},
 	{"key": "tempo", "label": "TEMPO", "name": "Tempo", "path": "tempo.bodies_per_turn",
 		"color": Color("#FFC23B"), "fmt": "1f",
-		"tip": "Bodies landable on an average turn at 3 spawn points.\nHigher = a wider, faster-deploying deck."},
+		"tip": "Bodies landable on an average turn at %d spawn points.\nHigher = a wider, faster-deploying deck." % TCGConst.SPAWN_POINTS_PER_TURN},
 	{"key": "burst", "label": "BURST", "name": "Offense tech", "path": "keyword_tech_totals.offensive",
 		"color": Color("#E8763A"), "fmt": "int",
 		"tip": "Cards carrying offensive keywords\n(FURY, LIFESTEAL, SPLASH, STUN, ...)."},
@@ -214,7 +214,7 @@ static func analyze_deck(file_name: String, deck: DeckDefinition, card_db: Objec
 	# row.composition.composition and leave rarity_mix unreachable.)
 	row.merge(_composition(by_class, by_rarity, copies))
 	row.merge(_creature_stats(creatures))
-	row.merge(_tempo(creatures))
+	row.merge(_tempo(creatures, gear, specials))
 	row.merge(_elements(creatures, specials))
 	row.merge(_keywords(cards))
 	row.merge(_gear_package(gear))
@@ -398,8 +398,13 @@ static func deck_series_colors(faction_a: int, faction_b: int) -> Array[Color]:
 # Per-card helpers (shared with CardSummaryProfile / the card summary panel)
 # ---------------------------------------------------------------------------
 
-## Spawn-point cost of one card. Gear and Specials cost 0 (they never compete for the 3 points a
-## turn); Icons cost 3, Common minions 1, everything else 2.
+## Spawn-point cost of one card — the ONE implementation. TCGCardInstance.get_spawn_cost()
+## delegates here so the live engine, the deck builder and the audit tool can never disagree about
+## what a card costs.
+##
+## Bodies: Icons cost 3 (flat), Common minions 1, every other minion 2.
+## Support: Gear is 0/1/1 and Specials are 0/0/1 by rarity — cheap, but no longer free, so they
+## compete for the turn's points instead of riding along with a body.
 static func spawn_cost(card: CardDefinition) -> int:
 	match card.card_class:
 		TCGConst.CardClass.ICON:
@@ -407,8 +412,55 @@ static func spawn_cost(card: CardDefinition) -> int:
 		TCGConst.CardClass.MINION:
 			return TCGConst.SPAWN_COST_MINION_COMMON if card.rarity == CoreEnums.Rarity.COMMON \
 				else TCGConst.SPAWN_COST_MINION_ODD
+		TCGConst.CardClass.GEAR:
+			return gear_spawn_cost(card.rarity)
+		TCGConst.CardClass.SPECIAL:
+			return special_spawn_cost(card.rarity)
 		_:
 			return 0
+
+## The Gear rarity ladder. Split out so callers holding only a rarity (shop previews, deck-builder
+## filters) can price a card without building a CardDefinition.
+static func gear_spawn_cost(rarity: int) -> int:
+	match rarity:
+		CoreEnums.Rarity.COMMON:
+			return TCGConst.SPAWN_COST_GEAR_COMMON
+		CoreEnums.Rarity.ODD:
+			return TCGConst.SPAWN_COST_GEAR_ODD
+		_:
+			# RARE and EXOTIC share the top rung.
+			return TCGConst.SPAWN_COST_GEAR_RARE
+
+## The Special rarity ladder — cheaper than gear at every step, because a Special is the whole
+## gameplan of the decks built around it and spawn points are now its only limit.
+static func special_spawn_cost(rarity: int) -> int:
+	match rarity:
+		CoreEnums.Rarity.COMMON:
+			return TCGConst.SPAWN_COST_SPECIAL_COMMON
+		CoreEnums.Rarity.ODD:
+			return TCGConst.SPAWN_COST_SPECIAL_ODD
+		_:
+			return TCGConst.SPAWN_COST_SPECIAL_RARE
+
+## True when RECRUIT's once-per-turn discount may be spent on this card: Common and Odd MINIONS
+## only. Rare/Exotic minions and every Icon pay full price, so RECRUIT accelerates a wide board
+## rather than cheapening the expensive bodies.
+static func recruit_discount_applies(card: CardDefinition) -> bool:
+	if card == null or card.card_class != TCGConst.CardClass.MINION:
+		return false
+	return card.rarity == CoreEnums.Rarity.COMMON or card.rarity == CoreEnums.Rarity.ODD
+
+## Spawn points to raise `card` from the graveyard. A Minion costs exactly what it costs to spawn;
+## an Icon costs RESURRECT_COST_ICON regardless of rarity. Gear/Specials are not raisable and
+## return 0 — callers gate on card class before charging.
+static func resurrect_cost(card: CardDefinition) -> int:
+	if card == null:
+		return 0
+	if card.card_class == TCGConst.CardClass.ICON:
+		return TCGConst.RESURRECT_COST_ICON
+	if card.card_class == TCGConst.CardClass.MINION:
+		return spawn_cost(card)
+	return 0
 
 ## The card's full keyword set: its own keywords array plus the keyword named by each of its five
 ## abilities — mirroring TCGCardInstance.has_intrinsic_keyword().
@@ -648,9 +700,19 @@ static func _damage_per_phase(list: Array) -> int:
 		total += dmg * spd
 	return total
 
-## Spawn-point economics. Gear and Specials cost 0 spawn points, so only creatures compete for the
-## 3 points a turn (SPAWN_POINTS_PER_TURN), and unspent points do not carry.
-static func _tempo(creatures: Array[CardDefinition]) -> Dictionary:
+## Spawn-point economics. Every class now spends from the same pool of points a turn
+## (SPAWN_POINTS_PER_TURN), and unspent points do not carry.
+##
+## The creature-only figures (total/mean/histogram/turns_to_deploy/bodies_per_turn) keep their
+## original meaning so they stay comparable with earlier audit runs — they answer "how long to get
+## this deck's bodies down". The support_* figures alongside them price the Gear/Special package,
+## and deck_* sums the two: the real number of turns the whole 40 cards costs, which is what the
+## support ladder actually changed.
+static func _tempo(
+	creatures: Array[CardDefinition],
+	gear: Array[CardDefinition],
+	specials: Array[CardDefinition]
+) -> Dictionary:
 	var total_cost: int = 0
 	var cost_hist: Dictionary = {}
 	for card: CardDefinition in creatures:
@@ -658,15 +720,38 @@ static func _tempo(creatures: Array[CardDefinition]) -> Dictionary:
 		total_cost += cost
 		cost_hist[str(cost)] = int(cost_hist.get(str(cost), 0)) + 1
 	var n: int = creatures.size()
+
+	var support_cost: int = 0
+	var support_hist: Dictionary = {}
+	var support_n: int = gear.size() + specials.size()
+	for list: Array in [gear, specials]:
+		for card: CardDefinition in list:
+			var cost: int = spawn_cost(card)
+			support_cost += cost
+			support_hist[str(cost)] = int(support_hist.get(str(cost), 0)) + 1
+
+	var deck_cost: int = total_cost + support_cost
+	var deck_n: int = n + support_n
 	return {
 		"tempo": {
 			"total_spawn_cost": total_cost,
 			"mean_spawn_cost": safe_div(total_cost, n),
 			"cost_histogram": cost_hist,
-			# Turns of 3 spawn points needed to deploy the whole creature package.
+			# Turns of SPAWN_POINTS_PER_TURN needed to deploy the whole creature package.
 			"turns_to_deploy": safe_div(total_cost, TCGConst.SPAWN_POINTS_PER_TURN),
 			# Bodies landable on an average turn at 3 points.
 			"bodies_per_turn": (TCGConst.SPAWN_POINTS_PER_TURN / safe_div(total_cost, n)) if n > 0 and total_cost > 0 else 0.0,
+			# Gear + Specials: the tempo tax the support ladder introduced. A deck whose support
+			# package is mostly Common still pays ~nothing; a Rare/Exotic-heavy one pays turns.
+			"support_spawn_cost": support_cost,
+			"mean_support_spawn_cost": safe_div(support_cost, support_n),
+			"support_cost_histogram": support_hist,
+			# Share of the deck's total point cost spent on support rather than bodies.
+			"support_cost_share": safe_div(support_cost, deck_cost),
+			# The whole 40-card list, which is what actually competes for the per-turn pool.
+			"deck_spawn_cost": deck_cost,
+			"mean_deck_spawn_cost": safe_div(deck_cost, deck_n),
+			"deck_turns_to_deploy": safe_div(deck_cost, TCGConst.SPAWN_POINTS_PER_TURN),
 		}
 	}
 

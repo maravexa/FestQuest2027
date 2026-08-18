@@ -19,7 +19,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Firebreather"
-description = "Melee Attacks +1 FIRE stack"
+description = "Melee attackers burn x1"
 keyword = &"ELEMENTAL_WARD"
 damage_modifier = 1
 element = 0
@@ -27,7 +27,7 @@ element = 0
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Stop Drop N Roll"
-shield_modifier = 1
+shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")

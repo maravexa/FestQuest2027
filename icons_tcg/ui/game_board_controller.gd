@@ -53,6 +53,9 @@ var _player_graveyard: GraveyardSquare = null
 var _opp_graveyard: GraveyardSquare = null
 var _center_divider: ColorRect = null
 
+## Squares currently painted as valid targets — see _mark_highlighted().
+var _highlighted: Array[Control] = []
+
 # Last-played-card flash: a transient square crop of the art of the card a side just played,
 # hosted in the empty position beside that side's deck square. The opponent slot drives the
 # single-player AI flash; the player slot lets multiplayer spectators see BOTH sides' plays.
@@ -690,8 +693,28 @@ func highlight_valid_targets(targets: Array[TCGCardInstance], highlight_type: St
 		var idx: int = slot_info["index"]
 		if idx >= 0 and idx < slots.size():
 			slots[idx].set_highlight(highlight_type)
+			_mark_highlighted(slots[idx])
+
+## Records that `control` is currently painted as a live target. The highlight itself is a StyleBox
+## override, which cannot be read back reliably (clear_all_highlights repaints via a different path
+## than set_highlight, so a slot's own `_highlight_type` goes stale). The keyboard cursor needs an
+## exact answer to "which squares can I move between right now", so the set is tracked explicitly
+## alongside the painting rather than inferred from it.
+func _mark_highlighted(control: Control) -> void:
+	if control != null and not _highlighted.has(control):
+		_highlighted.append(control)
+
+## The squares currently painted as valid targets, in board order. Freed controls are dropped on the
+## way out, so a caller never has to validity-check the result.
+func get_highlighted_controls() -> Array[Control]:
+	var live: Array[Control] = []
+	for control: Control in _highlighted:
+		if is_instance_valid(control):
+			live.append(control)
+	return live
 
 func clear_all_highlights() -> void:
+	_highlighted.clear()
 	for slot: CardSlot in _player_front_slots + _player_back_slots + _opp_front_slots + _opp_back_slots:
 		_restore_default_slot_style(slot)
 	# Restore graveyard squares too (they can be highlighted as a Conjure Minion target).
@@ -712,8 +735,10 @@ func highlight_graveyard(is_player: bool, highlight_type: String) -> void:
 	if gy == null:
 		return
 	if highlight_type != "conjure":
+		_highlighted.erase(gy)
 		_style_support_square(gy, _player_guild if is_player else _opp_guild, is_player)
 		return
+	_mark_highlighted(gy)
 	var style := StyleBoxFlat.new()
 	# Undead-purple highlight to read as "raise the dead" rather than a damage target.
 	style.bg_color = Color(0.5, 0.1, 0.8, 0.25)
@@ -741,8 +766,10 @@ func highlight_slot(slot: Control, highlight_type: String) -> void:
 			style.bg_color = Color(1.0, 1.0, 0.0, 0.15)
 			style.border_color = Color(1.0, 1.0, 0.0, 0.4)
 		_:
+			_highlighted.erase(slot)
 			_restore_default_slot_style(slot)
 			return
+	_mark_highlighted(slot)
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
@@ -763,8 +790,10 @@ func highlight_identity(is_player: bool, highlight_type: String) -> void:
 			style.bg_color = Color(0.8, 0.1, 0.1, 0.25)
 			style.border_color = Color(0.8, 0.1, 0.1, 0.6)
 		_:
+			_highlighted.erase(identity)
 			_style_identity_square(identity, _player_guild if is_player else _opp_guild, is_player)
 			return
+	_mark_highlighted(identity)
 	style.border_width_left = 2
 	style.border_width_right = 2
 	style.border_width_top = 2
@@ -859,6 +888,77 @@ func get_slot_for_card(card: TCGCardInstance) -> Dictionary:
 		slots = _player_back_slots if pos["is_player"] else _opp_back_slots
 
 	return {"slots": slots, "index": pos["slot"]}
+
+# ---------------------------------------------------------------------------
+# Keyboard / controller focus model
+# ---------------------------------------------------------------------------
+
+## Every square a keyboard or controller cursor can land on, in reading order: opponent back row,
+## opponent front row, player front row, player back row. This board owns the slot arrays, so it —
+## not the battle controller — is the honest place to enumerate them.
+##
+## Each cell is `{control, kind, row, slot_index, is_front_row, is_player}` where `kind` is one of
+## "slot" / "identity" / "deck" / "graveyard" and `row` is 0–3 top-to-bottom. The two placeholder
+## positions at each end of a back row (the turn clock and the last-played-card flash) are NOT
+## included: they are decoration with nothing to select.
+##
+## `slot_index` is meaningful only for "slot" cells; the support squares carry -1 and are addressed
+## by `kind` + `is_player`.
+func get_focus_cells() -> Array[Dictionary]:
+	var cells: Array[Dictionary] = []
+	cells.append_array(_back_row_cells(false, 0))
+	cells.append_array(_front_row_cells(false, 1))
+	cells.append_array(_front_row_cells(true, 2))
+	cells.append_array(_back_row_cells(true, 3))
+	return cells
+
+func _front_row_cells(p_is_player: bool, row: int) -> Array[Dictionary]:
+	var cells: Array[Dictionary] = []
+	var slots: Array[CardSlot] = _player_front_slots if p_is_player else _opp_front_slots
+	for i: int in range(slots.size()):
+		cells.append({
+			"control": slots[i], "kind": "slot", "row": row,
+			"slot_index": i, "is_front_row": true, "is_player": p_is_player,
+		})
+	return cells
+
+## Back-row cells in LEFT-TO-RIGHT SCREEN ORDER, which differs by side: both graveyards face the
+## centre line and both decks face the screen edge, so the player's row runs GY → icons → deck while
+## the opponent's runs deck → icons → GY. Sorting by the control's x position would be the obvious
+## alternative, but the cells are enumerated before the board has been laid out on the first frame,
+## when every rect is still zero — so the order is stated structurally instead.
+func _back_row_cells(p_is_player: bool, row: int) -> Array[Dictionary]:
+	var cells: Array[Dictionary] = []
+	var slots: Array[CardSlot] = _player_back_slots if p_is_player else _opp_back_slots
+	var identity: IdentitySquare = _player_identity if p_is_player else _opp_identity
+	var deck: DeckSquare = _player_deck if p_is_player else _opp_deck
+	var gy: GraveyardSquare = _player_graveyard if p_is_player else _opp_graveyard
+
+	var lead: Control = gy if p_is_player else deck
+	var lead_kind: String = "graveyard" if p_is_player else "deck"
+	var tail: Control = deck if p_is_player else gy
+	var tail_kind: String = "deck" if p_is_player else "graveyard"
+
+	if lead != null:
+		cells.append(_support_cell(lead, lead_kind, row, p_is_player))
+	for i: int in range(slots.size()):
+		cells.append({
+			"control": slots[i], "kind": "slot", "row": row,
+			"slot_index": i, "is_front_row": false, "is_player": p_is_player,
+		})
+		# The identity square sits in the middle of the icon slots on both sides — same split point
+		# _build_back_row() uses when it inserts the square.
+		if i == (Constants.BACK_ROW_SIZE >> 1) - 1 and identity != null:
+			cells.append(_support_cell(identity, "identity", row, p_is_player))
+	if tail != null:
+		cells.append(_support_cell(tail, tail_kind, row, p_is_player))
+	return cells
+
+func _support_cell(control: Control, kind: String, row: int, p_is_player: bool) -> Dictionary:
+	return {
+		"control": control, "kind": kind, "row": row,
+		"slot_index": -1, "is_front_row": false, "is_player": p_is_player,
+	}
 
 # ---------------------------------------------------------------------------
 # Internal helpers

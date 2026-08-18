@@ -1,0 +1,60 @@
+{
+  "name": "r15_pips_and_mages",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "revert_pips_to_half",
+      "patches": [
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "const STORM_TICK_DAMAGE: float = 1.0",
+          "replace": "const STORM_TICK_DAMAGE: float = 0.5",
+          "expect_count": 1
+        },
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "const BURN_TICK_DAMAGE: float = 1.0",
+          "replace": "const BURN_TICK_DAMAGE: float = 0.5",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_mages_icon_dmg",
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_alchemist_alicia.tres",  "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_alchemist_cadence.tres", "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_arch_mage_mara.tres",    "find": "\nattack = 2\n", "replace": "\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_conjurer_michael.tres",  "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_enchanter_luke.tres",    "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_fire_mage_mik.tres",     "find": "\nattack = 2\n", "replace": "\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_heal_mage_misha.tres",   "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_ice_mage_ram.tres",      "find": "\nattack = 2\n", "replace": "\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_luna_starpaw.tres",      "find": "\nattack = 4\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_spellweaver_jess.tres",  "find": "\nattack = 3\n", "replace": "\nattack = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_stormy_darkcloud.tres",  "find": "\nattack = 4\n", "replace": "\nattack = 3\n", "expect_count": 1}
+      ]
+    },
+    {
+      "name": "revert_misha_splash",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_heal_mage_misha.tres",
+          "find": "description = \"Splash heal, or splash DMG to UNDEAD\"\nkeyword = &\"SPLASH\"\n",
+          "replace": "description = \"Deals splash DMG\"\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_heal_mage_misha.tres",
+          "find": "keywords = Array[StringName]([&\"SPLASH\", &\"RESIST\", &\"MAGIC_CIRCLE\"])",
+          "replace": "keywords = Array[StringName]([&\"RESIST\", &\"MAGIC_CIRCLE\"])",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

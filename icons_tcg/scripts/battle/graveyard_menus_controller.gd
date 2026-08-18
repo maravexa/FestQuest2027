@@ -74,13 +74,13 @@ func on_graveyard_clicked(is_player: bool) -> void:
 		return
 	if (_bc.interaction_state == CardBattleController.InteractionState.COMBAT_ATTACKER_SELECTED
 			and _bc.selected_attacker != null
-			and _bc.selected_attacker.has_keyword(&"GRAVE_ROB")
+			and _bc.selected_attacker.has_intrinsic_keyword(&"GRAVE_ROB")
 			and _bc.selected_attacker.can_attack()
 			and _bc.match_manager != null and _bc.match_manager.board_state != null
-			and GraveyardResolver.graveyard_has_conjurable_minion(_bc.match_manager.board_state, is_player)):
+			and GraveyardResolver.graveyard_has_conjurable_creature(_bc.match_manager.board_state, is_player, _bc.match_manager.active_spawn_points)):
 		# Board full — there's nowhere to place a raised minion. Gracefully abort so the click
 		# doesn't waste the attack; the player can still switch and attack normally.
-		if not GraveyardResolver.can_place_conjured_minion(_bc.match_manager.board_state, true):
+		if not GraveyardResolver.can_place_conjured_creature(_bc.match_manager.board_state, true, is_player, _bc.match_manager.active_spawn_points):
 			_bc._combat_log.add_event("Minion row is full — %s can't Conjure right now" % _bc._cname(_bc.selected_attacker), "warning", "warn")
 			return
 		_open_conjure_select_menu(is_player)
@@ -92,7 +92,7 @@ func on_graveyard_clicked(is_player: bool) -> void:
 			and _bc._attacker_has_recycle(_bc.selected_attacker)
 			and _bc.selected_attacker.can_attack()
 			and _bc.match_manager != null and _bc.match_manager.board_state != null
-			and GraveyardResolver.graveyard_has_recyclable_card(_bc.match_manager.board_state, is_player, _bc.selected_attacker.has_keyword(&"REUSE"))):
+			and GraveyardResolver.graveyard_has_recyclable_card(_bc.match_manager.board_state, is_player, _bc.selected_attacker.has_intrinsic_keyword(&"REUSE"))):
 		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
 		# waste the attack; the player can still switch and attack normally.
 		if not GraveyardResolver.can_receive_recycled_card(_bc.match_manager.board_state, true):
@@ -122,7 +122,7 @@ func _open_conjure_select_menu(source_is_player: bool) -> void:
 func _open_recycle_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
 	_graveyard_action_is_recycle = true
-	_recycle_include_special = _bc.selected_attacker.has_keyword(&"REUSE")
+	_recycle_include_special = _bc.selected_attacker.has_intrinsic_keyword(&"REUSE")
 	var card_defs: Array[CardDefinition] = []
 	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
 		var cc: Constants.CardClass = card.definition.card_class

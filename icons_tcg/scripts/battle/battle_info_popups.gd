@@ -1,0 +1,246 @@
+## BattleInfoPopups — the read-only INFORMATION popups of CardBattleController: the Deck panel
+## (opened by clicking either deck square) and the Player panel (opened by clicking either identity
+## square while nothing is selected).
+##
+## Deliberately built to the same modal flow the graveyard viewer already uses — a full-rect click
+## catcher under a centred framed panel, Escape or a click outside closes it, and nothing it shows
+## can change the match. See GraveyardMenusController, which owns the graveyard half of that flow;
+## this class is its sibling for the two squares that had no popup.
+##
+## One panel serves both popups: only the body between the title and the Close button is rebuilt per
+## open, so the two never fight over position, size, or z-order.
+class_name BattleInfoPopups
+extends RefCounted
+
+## Above the hand panel's z_index (10) so the popup is never drawn behind the cards.
+const POPUP_Z_INDEX: int = 20
+
+## Panel widths. The Deck panel is three short rows; the Player panel has to fit DeckPillarStrip's
+## five-column grid, which crushes its labels below roughly this width.
+const DECK_PANEL_WIDTH: float = 420.0
+const PLAYER_PANEL_WIDTH: float = 560.0
+
+const LABEL_COLOR: Color = Color(0.68, 0.68, 0.76)
+const VALUE_COLOR: Color = Color.WHITE
+const TITLE_GOLD: Color = Color("#FFC23B")
+
+var _bc: CardBattleController
+
+## Built lazily on the first open — a match that never opens either popup never pays for them.
+var _root: Control = null
+var _catcher: ColorRect = null
+var _panel: PanelContainer = null
+var _title: Label = null
+var _body: VBoxContainer = null
+
+func _init(bc: CardBattleController) -> void:
+	_bc = bc
+
+## True while either info popup is up (it blocks the battle hotkeys behind it).
+func is_open() -> bool:
+	return _root != null and _root.visible
+
+func close() -> void:
+	if _root != null:
+		_root.visible = false
+
+# ---------------------------------------------------------------------------
+# Deck panel
+# ---------------------------------------------------------------------------
+
+## Deck square popup: how much of that side's deck is left, plus the two draw rules the whole match
+## runs on (they are engine constants, so they are read from Constants rather than restated here).
+func open_deck_panel(is_player: bool) -> void:
+	if _bc.match_manager == null or _bc.match_manager.board_state == null:
+		return
+	_ensure_built()
+	_reset_body(is_player, DECK_PANEL_WIDTH)
+	_title.text = "Your Deck" if is_player else "Opponent's Deck"
+
+	var remaining: int = _bc.match_manager.board_state.get_deck(is_player).size()
+	var total: int = _bc.starting_deck_size(is_player)
+	# Falls back to the live count so the row still reads sensibly if the match was stood up by a
+	# path that never recorded a starting size.
+	if total <= 0:
+		total = remaining
+	_body.add_child(_make_stat_row("Cards Left", "%d / %d" % [remaining, total],
+		"Cards still in the draw pile, out of the deck this match started with."))
+	_body.add_child(_make_stat_row("Max Hand Size", str(Constants.MAX_HAND_SIZE),
+		"Draws that would take the hand past this are skipped."))
+	_body.add_child(_make_stat_row("Draw Per Turn", "refill to %d" % Constants.MAX_HAND_SIZE,
+		"The hand refills to full at the start of each of this side's turns."))
+	_body.add_child(_make_stat_row("Deck-Out Damage", str(Constants.DECKOUT_DAMAGE),
+		"HP lost each turn the deck can no longer refill the hand."))
+
+	_show()
+
+# ---------------------------------------------------------------------------
+# Player panel
+# ---------------------------------------------------------------------------
+
+## Identity square popup: who is playing, what deck they brought, and that deck's balance pillars —
+## the same DeckPillarStrip the deck builder pins under its deck list, so a deck reads identically
+## in the builder and at the table.
+func open_player_panel(is_player: bool) -> void:
+	_ensure_built()
+	_reset_body(is_player, PLAYER_PANEL_WIDTH)
+	_title.text = "Player" if is_player else "Opponent"
+
+	var display_name: String = _bc._game_board.get_side_name(is_player) if _bc._game_board != null else ""
+	if display_name.is_empty():
+		display_name = "Player" if is_player else "Opponent"
+	_body.add_child(_make_stat_row("Name", display_name, ""))
+
+	var deck: DeckDefinition = _bc.deck_def_for(is_player)
+	var deck_name: String = deck.deck_name if deck != null else ""
+	if deck_name.is_empty():
+		deck_name = "Unnamed Deck"
+	_body.add_child(_make_stat_row("Deck", deck_name, ""))
+
+	if _deck_is_secret(is_player):
+		# A LAN opponent's list is theirs, not the host's to read off the board mid-match. The name
+		# rows above are already on screen (the identity square shows both), so only the pillars —
+		# which are computed FROM the card list — are withheld.
+		_body.add_child(_make_note("Deck contents are hidden for a LAN opponent."))
+	elif deck == null:
+		_body.add_child(_make_note("No deck information available for this side."))
+	else:
+		var strip := DeckPillarStrip.new()
+		_body.add_child(strip)
+		# After add_child: the cells are built in DeckPillarStrip._ready().
+		strip.update_from_ids(deck.card_ids)
+
+	_show()
+
+## True when this side's deck list must not be shown: it belongs to a REMOTE human. The AI's deck is
+## already public (the bounty board shows it) and the local player's is their own, so only a seat
+## driven over the network is withheld — including seat one in a both-seats refereed match, where the
+## machine running this board is a neutral host rather than either competitor.
+func _deck_is_secret(is_player: bool) -> bool:
+	if _bc.match_manager == null:
+		return false
+	if is_player:
+		return _bc.match_manager.remote_player_one
+	return _bc.match_manager.remote_opponent
+
+# ---------------------------------------------------------------------------
+# Shell
+# ---------------------------------------------------------------------------
+
+func _ensure_built() -> void:
+	if _root != null:
+		return
+
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.z_index = POPUP_Z_INDEX
+	_root.visible = false
+	_bc.add_child(_root)
+
+	_catcher = ColorRect.new()
+	_catcher.color = Color(0, 0, 0, 0.4)
+	_catcher.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
+	_catcher.gui_input.connect(_on_catcher_input)
+	_root.add_child(_catcher)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(center)
+
+	_panel = PanelContainer.new()
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_panel.custom_minimum_size = Vector2(420, 0)
+	MenuStyle.apply_popup_panel(_panel)
+	center.add_child(_panel)
+
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	_panel.add_child(column)
+
+	_title = Label.new()
+	_title.text = "Deck"
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_title.add_theme_font_size_override("font_size", 22)
+	_title.add_theme_color_override("font_color", TITLE_GOLD)
+	column.add_child(_title)
+
+	_body = VBoxContainer.new()
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_theme_constant_override("separation", 8)
+	column.add_child(_body)
+
+	var close_btn := Button.new()
+	close_btn.text = "← Close"
+	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	MenuStyle.style_menu_button(close_btn, 16, 0, 36)
+	MenuStyle.style_exit_button(close_btn)
+	close_btn.pressed.connect(close)
+	column.add_child(close_btn)
+
+## Empties the body, sizes the frame for the popup about to fill it, and repaints its border in the
+## clicked side's guild colour so the panel carries the same identity the square that opened it does.
+##
+## remove_child before queue_free: the freed rows are still children until the end of the frame, and
+## a Container sizes itself from the children it HAS — leaving them would keep the previous popup's
+## height as this one's minimum.
+func _reset_body(is_player: bool, panel_width: float) -> void:
+	for child: Node in _body.get_children():
+		_body.remove_child(child)
+		child.queue_free()
+	_panel.custom_minimum_size = Vector2(panel_width, 0)
+	var guild: Constants.GuildFaction = _bc._player_guild if is_player else _bc._opponent_guild
+	MenuStyle.apply_popup_panel(_panel, Constants.GUILD_ALT_COLORS.get(guild, MenuStyle.POPUP_BORDER_GOLD))
+
+func _show() -> void:
+	_root.visible = true
+
+## Clicking outside the panel closes the popup (the same dismissal the graveyard viewer offers).
+func _on_catcher_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if _panel == null or not _panel.get_global_rect().has_point(event.global_position):
+			close()
+			_bc.accept_event()
+
+# ---------------------------------------------------------------------------
+# Row builders
+# ---------------------------------------------------------------------------
+
+## One "Label ................ value" row. `hint` becomes the row's tooltip when non-empty — the
+## number is the readout, the tooltip is what explains the rule behind it.
+func _make_stat_row(label_text: String, value_text: String, hint: String) -> Control:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 16)
+	if not hint.is_empty():
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.tooltip_text = "%s — %s" % [label_text, hint]
+
+	var name_label := Label.new()
+	name_label.text = label_text
+	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.add_theme_color_override("font_color", LABEL_COLOR)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(name_label)
+
+	var value_label := Label.new()
+	value_label.text = value_text
+	value_label.add_theme_font_size_override("font_size", 17)
+	value_label.add_theme_color_override("font_color", VALUE_COLOR)
+	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	value_label.clip_text = true
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(value_label)
+	return row
+
+func _make_note(text: String) -> Control:
+	var note := Label.new()
+	note.text = text
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD
+	note.add_theme_font_size_override("font_size", 13)
+	note.add_theme_color_override("font_color", LABEL_COLOR)
+	return note

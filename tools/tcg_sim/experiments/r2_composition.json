@@ -1,0 +1,54 @@
+{
+  "name": "r2_composition",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "ds_direct_swap",
+      "filter_decks": ["shadow_legion_dark_shadows"],
+      "patches": [
+        {"file": "shared/data/decks/exotic/shadow_legion_dark_shadows.tres",
+         "find": "&\"sl_assassin\", &\"sl_assassin\", &\"sl_assassin\", &\"sl_assassin\", &\"sl_assassin\"",
+         "replace": "&\"sl_assassin\", &\"sl_assassin\", &\"sl_assassin\", &\"sl_skeleton_warrior\", &\"sl_skeleton_warrior\"",
+         "expect_count": 1}
+      ]
+    },
+    {
+      "name": "fp_wolf_swap",
+      "filter_decks": ["trashfighters_feral_pack"],
+      "patches": [
+        {"file": "shared/data/decks/exotic/trashfighters_feral_pack.tres",
+         "find": "&\"tf_armored_wolf\", &\"tf_armored_wolf\", &\"tf_armored_wolf\"",
+         "replace": "&\"tf_armored_wolf\", &\"tf_armored_wolf\", &\"tf_scraphopper\"",
+         "expect_count": 1}
+      ]
+    },
+    {
+      "name": "mg_elemental_atk3",
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"],
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_frost_elemental.tres",
+         "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_storm_elemental.tres",
+         "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_flame_elemental.tres",
+         "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1}
+      ]
+    },
+    {
+      "name": "mg_novice_hp3",
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"],
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_frost_mage.tres",
+         "find": "\nhp = 2\n", "replace": "\nhp = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_storm_mage.tres",
+         "find": "\nhp = 2\n", "replace": "\nhp = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_flame_mage.tres",
+         "find": "\nhp = 2\n", "replace": "\nhp = 3\n", "expect_count": 1}
+      ]
+    }
+  ]
+}

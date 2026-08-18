@@ -10,7 +10,7 @@ focal_point = Vector2(0.49358404, 0.5367133)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "All friendly minions gain +2 DMG for 2 turns"
+description = "+2 DMG to all allied Minions for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")

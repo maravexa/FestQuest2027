@@ -361,7 +361,9 @@ func on_poison_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary)
 
 func on_storm_tick(creature: TCGCardInstance, _stacks: int, result: Dictionary) -> void:
 	var damage_dealt: int = result.get("hp_lost", 0) + result.get("shield_absorbed", 0)
-	var kind: String = "true damage" if result.get("true_damage", false) else "damage"
+	# Storm always goes through the shield now (the true-damage coin flip is gone), so the line names
+	# the pool it actually hit rather than reporting a branch that no longer exists.
+	var kind: String = "shield damage" if result.get("shield_absorbed", 0) > 0 else "damage"
 	_bc._combat_log.add_event("%s shocked for %d %s %s" % [_bc._cname(creature), damage_dealt, _bc._celem(Constants.ElementType.STORM), kind], "elements", "shock")
 	if _bc._floating_combat_text != null and damage_dealt > 0:
 		var pos: Vector2 = _bc._game_board.get_card_global_center(creature)
@@ -384,6 +386,14 @@ func on_deckout(is_player: bool, damage: int) -> void:
 		var pos: Vector2 = _bc._game_board.get_identity_global_center(is_player)
 		_bc._floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
 	_bc._refresh_all()
+
+## DESPAWN — the enemy's Spore Blight carriers shrank this side's spawn-point refresh. Logged at the
+## top of the turn, before the "Spawn points: N" line, so the smaller number is already explained by
+## the time the player reads it.
+func on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
+	var who: String = "You" if is_player else "Opponent"
+	_bc._combat_log.add_event("DESPAWN: %s lose %d spawn point%s this turn (%d left)" % [
+		who, amount, "" if amount == 1 else "s", remaining], "keywords", "despawn")
 
 func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
 	# Flash arrow from attacker to target player

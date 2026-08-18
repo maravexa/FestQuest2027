@@ -11,7 +11,7 @@ focal_point = Vector2(0.60315764, 0.49995974)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletMara"
-description = "+3 damage"
+description = "+3 DMG"
 damage_modifier = 3
 
 [resource]

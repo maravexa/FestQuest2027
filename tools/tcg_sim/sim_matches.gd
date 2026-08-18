@@ -9,16 +9,23 @@
 ##   --decks=res://shared/data/decks/exotic/   deck folder to sweep
 ##   --games=N            matches per ordered pair (default 40)
 ##   --seed=S             base seed; the whole run is reproducible from it (default 20250)
-##   --shard=I --shards=K run only pair indices where index % K == I, for parallel processes
+##   --shard=I --shards=K run only every K-th of the pairs to be played, for parallel processes
 ##   --out=PATH           where to write the result JSON
 ##   --tier=N             AI difficulty tier (default 2, matching the Campaign bounty board)
 ##   --mirror             only play each deck against itself (the seat-bias validation test)
 ##   --selftest           mirror sweep + deck legality + timeout floor; exits non-zero on failure
+##   --filter-decks=A,B   only play pairs where at least one side is a listed deck (deck FILE
+##                        basenames without .tres). Cells keep their full-grid pair_index, so a
+##                        filtered sweep's cells are bit-identical to the same cells of a full
+##                        sweep at the same --seed — which is what makes a cheap targeted variant
+##                        run comparable against a full baseline.
 ##   --progress           print a line per completed pair
 ##
-## Determinism: the run's own RandomNumberGenerator (seeded from --seed) picks each match's AI
-## personality modes, then setup_match() seeds the global RNG that drives shuffles, the coin flip
-## and every in-match roll. Same --seed + same pair set => identical results.
+## Determinism: every pair derives its own RandomNumberGenerator from hash([--seed, pair_index])
+## to pick each match's AI personality modes, then setup_match() seeds the global RNG that drives
+## shuffles, the coin flip and every in-match roll. Same --seed + same FULL-GRID pair index =>
+## identical results — independent of --shards and --filter-decks, so any subset of the grid can
+## be re-run and diffed cell-for-cell against any other run at the same seed.
 ##
 ## Why the manager is never added to the scene tree: every `await get_tree().create_timer(...)` in
 ## the AI combat loop is guarded by `is_inside_tree()`. Kept out of the tree, those pacing delays
@@ -59,6 +66,11 @@ var _tier: int = 2
 var _mirror_only: bool = false
 var _selftest: bool = false
 var _progress: bool = false
+var _filter_decks: PackedStringArray = PackedStringArray()
+
+## Deck file basenames (without .tres), parallel to the loaded deck array — the stable names
+## --filter-decks matches against and the experiment tooling keys on.
+var _deck_files: Array[String] = []
 
 
 func _initialize() -> void:
@@ -82,6 +94,8 @@ func _initialize() -> void:
 		elif arg == "--selftest":
 			_selftest = true
 			_mirror_only = true
+		elif arg.begins_with("--filter-decks="):
+			_filter_decks = arg.trim_prefix("--filter-decks=").split(",", false)
 		elif arg == "--progress":
 			_progress = true
 	if not _deck_dir.ends_with("/"):
@@ -114,17 +128,17 @@ func _run() -> void:
 		return
 
 	var legality: Array[Dictionary] = _check_legality(decks)
-	var pairs: Array[Vector2i] = _build_pairs(decks.size())
-	var rng := RandomNumberGenerator.new()
-	rng.seed = _base_seed
+	# Each pair is (deck_i, deck_j, full_grid_index). The full-grid index seeds the pair's matches,
+	# so it must survive filtering — sharding balances load over LIST POSITION instead.
+	var pairs: Array[Vector3i] = _build_pairs(decks.size())
 
 	var started_ms: int = Time.get_ticks_msec()
 	var rows: Array[Dictionary] = []
-	for pair_index: int in range(pairs.size()):
-		if pair_index % _shards != _shard:
+	for list_pos: int in range(pairs.size()):
+		if list_pos % _shards != _shard:
 			continue
-		var pair: Vector2i = pairs[pair_index]
-		rows.append(_run_pair(decks[pair.x], decks[pair.y], pair, pair_index, rng))
+		var pair: Vector3i = pairs[list_pos]
+		rows.append(_run_pair(decks[pair.x], decks[pair.y], Vector2i(pair.x, pair.y), pair.z))
 		if _progress:
 			var last: Dictionary = rows[rows.size() - 1]
 			print("  [%d/%d] %s vs %s -> %d-%d (%d timeouts)" % [
@@ -143,6 +157,8 @@ func _run() -> void:
 			"shard": _shard,
 			"shards": _shards,
 			"mirror_only": _mirror_only,
+			"deck_files": _deck_files,
+			"filter_decks": Array(_filter_decks),
 			"pairs_played": rows.size(),
 			"elapsed_ms": elapsed_ms,
 			"engine": Engine.get_version_info()["string"],
@@ -166,6 +182,7 @@ func _run() -> void:
 
 func _load_decks(dir_path: String) -> Array[DeckDefinition]:
 	var out: Array[DeckDefinition] = []
+	_deck_files.clear()
 	var dir: DirAccess = DirAccess.open(dir_path)
 	if dir == null:
 		printerr("sim_matches: cannot open %s" % dir_path)
@@ -179,6 +196,7 @@ func _load_decks(dir_path: String) -> Array[DeckDefinition]:
 		var res: Resource = load(dir_path + entry)
 		if res is DeckDefinition:
 			out.append(res)
+			_deck_files.append(entry.trim_suffix(".tres"))
 	return out
 
 
@@ -196,13 +214,20 @@ func _check_legality(decks: Array[DeckDefinition]) -> Array[Dictionary]:
 
 ## Every ORDERED pair, so each matchup is played from both seats and any first-player or seat
 ## asymmetry cancels in the aggregate instead of being assumed away.
-func _build_pairs(n: int) -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
+##
+## Each entry is (i, j, full_grid_index) with full_grid_index = i * n + j. The index is what seeds
+## the pair's matches, so --mirror and --filter-decks subsets keep the SAME index (and therefore
+## the same matches) their cells would have in a full sweep at the same --seed.
+func _build_pairs(n: int) -> Array[Vector3i]:
+	var out: Array[Vector3i] = []
 	for i: int in range(n):
 		for j: int in range(n):
 			if _mirror_only and i != j:
 				continue
-			out.append(Vector2i(i, j))
+			if not _filter_decks.is_empty() \
+					and _deck_files[i] not in _filter_decks and _deck_files[j] not in _filter_decks:
+				continue
+			out.append(Vector3i(i, j, i * n + j))
 	return out
 
 
@@ -214,11 +239,17 @@ func _run_pair(
 	player_deck: DeckDefinition,
 	opponent_deck: DeckDefinition,
 	pair: Vector2i,
-	pair_index: int,
-	rng: RandomNumberGenerator
+	pair_index: int
 ) -> Dictionary:
 	# Both seats roll a random personality per match at difficulty tier 2, mirroring
 	# TCGMainController._build_campaign_config() so the results describe the decks players face.
+	#
+	# The personality stream is derived PER PAIR from (base seed, full-grid pair index) — never
+	# from a run-wide RNG — so a pair's matches are identical whatever subset of the grid this
+	# process happens to be running (any --shards split, any --filter-decks subset). A run-wide
+	# stream would advance differently per layout and silently decorrelate cells across runs.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1 + absi(hash([_base_seed, pair_index, "personalities"]))
 	var modes: Array = TCGConst.AIPersonalityMode.values()
 	var player_wins: int = 0
 	var opponent_wins: int = 0

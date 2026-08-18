@@ -23,7 +23,7 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
-description = "Resist Storm"
+description = "Half STORM DMG"
 keyword = &"RESIST"
 element = 1
 elemental_resistances = Array[int]([1])
@@ -47,7 +47,7 @@ rarity = 1
 subclass = "Elemental"
 faction = 1
 hp = 4
-attack = 2
+attack = 3
 keywords = Array[StringName]([&"STUN", &"ELEMENTAL_WARD", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

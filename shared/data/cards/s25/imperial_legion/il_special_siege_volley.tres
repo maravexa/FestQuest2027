@@ -10,10 +10,11 @@ focal_point = Vector2(0.32857913, 0.58507305)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 fire damage to all enemy creatures. 33% chance to burn."
+description = "5 FIRE DMG + burn to 1 enemy and its neighbours. Half to the 2 beyond."
+damage_modifier = 5
 attack_type = 1
 element = 0
-elemental_chance = 33
+elemental_chance = 100
 
 [resource]
 script = ExtResource("1_carddef")
@@ -22,6 +23,9 @@ card_name = "Siege Volley"
 rarity = 2
 card_class = 3
 subclass = "Scroll"
+special_target_type = 4
+splash_radius = 2
+splash_decay = 0
 hp = 0
 attack = 0
 defense = 0

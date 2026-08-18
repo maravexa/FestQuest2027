@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Venom Strike"
-description = "+1 DMG, DIRECT, 100% chance to apply 1 poison stack"
+description = "+1 DMG, DIRECT, 1 poison"
 keyword = &"DIRECT"
 damage_modifier = 1
 shield_modifier = 0
@@ -20,7 +20,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Smoke Step"
-description = "30% chance to dodge attack"
+description = "30% to dodge"
 keyword = &"DODGE"
 dodge_chance = 0.3
 damage_modifier = 0
@@ -55,7 +55,7 @@ subclass = "Assassin"
 faction = 5
 living_type = 0
 hp = 4
-attack = 3
+attack = 2
 defense = 3
 speed = 1
 keywords = Array[StringName]([])

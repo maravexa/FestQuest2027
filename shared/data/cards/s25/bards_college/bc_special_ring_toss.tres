@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "2 physical damage to 1 target and its neighbours, and stun the target for 1 turn"
+description = "2 DMG to 1 enemy and its neighbours. Stun the target 1 turn."
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0

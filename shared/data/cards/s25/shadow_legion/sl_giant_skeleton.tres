@@ -18,7 +18,7 @@ keyword = &"BONEHUNTER"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Bone Rattle"
-description = "50% chance to stun"
+description = "50% to stun"
 keyword = &"STUN"
 stun_chance = 0.5
 shield_modifier = 1

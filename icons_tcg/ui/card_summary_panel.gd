@@ -203,7 +203,7 @@ func _build_single(p: CardSummaryProfile) -> void:
 	tiles2.add_theme_constant_override("separation", 12)
 	tiles2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tiles2.add_child(_make_stat_tile("Spawn Cost", str(p.spawn_cost),
-		"of the 3 spawn points per turn", Color("#FFC23B")))
+		"of the %d spawn points per turn" % Constants.SPAWN_POINTS_PER_TURN, Color("#FFC23B")))
 	tiles2.add_child(_make_stat_tile("Resist Retention", "%d%%" % int(round(p.two_resist_retention * 100.0)),
 		"damage kept vs two 50% resists", Color("#4FC3F7")))
 	var pressure_sub: String = "no element stacks on hit"

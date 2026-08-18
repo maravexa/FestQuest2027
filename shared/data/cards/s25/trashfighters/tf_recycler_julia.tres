@@ -16,14 +16,14 @@ stack_count = 2
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Re-use"
-description = "Recycle a gear or special card from either graveyard back to your hand. +1 SHD"
+description = "+1 SHD. Recycle graveyard gear/special."
 keyword = &"REUSE"
 shield_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Recycle"
-description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
 [resource]

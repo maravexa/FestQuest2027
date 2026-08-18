@@ -123,9 +123,14 @@ var _attack_indicator: Panel = null
 # ---------------------------------------------------------------------------
 
 var _pip_overlay: Control = null
-var _pip_row: HBoxContainer = null
+## One HBoxContainer per element that currently has stacks, stacked bottom-up. See _build_pip_overlay.
+var _pip_column: VBoxContainer = null
 
 const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
+
+## Height of one element's pip row. ElementPip asks for PIP_SIZE + 2 px; this is that plus a hair of
+## breathing room so adjacent rows do not look like one blob.
+const PIP_ROW_HEIGHT: float = 13.0
 
 # ---------------------------------------------------------------------------
 # Style
@@ -501,21 +506,32 @@ func _build_overlays() -> void:
 	add_child(_attack_indicator)
 
 func _build_pip_overlay() -> void:
-	# Pip overlay anchored to the bottom edge of the slot — pips straddle the border
+	# Pip overlay anchored to the bottom edge of the slot — pips straddle the border.
+	#
+	# It is tall enough for EVERY stacking element to have its own row, because that is what the
+	# column below does: one row per element, not one row for all of them. The overlay is
+	# transparent and mouse-ignoring, so reserving the full height costs nothing on a creature
+	# carrying a single element — the column is bottom-aligned, so one row sits exactly where the
+	# single row used to.
 	_pip_overlay = Control.new()
 	_pip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pip_overlay.z_index = 1
 	_pip_overlay.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_pip_overlay.offset_top = -8.0    # 8px above bottom border
+	_pip_overlay.offset_top = -(PIP_ROW_HEIGHT * (Constants.STACKING_ELEMENTS.size() - 1) + 8.0)
 	_pip_overlay.offset_bottom = 8.0  # 8px below bottom border
 	add_child(_pip_overlay)
 
-	_pip_row = HBoxContainer.new()
-	_pip_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_pip_row.add_theme_constant_override("separation", 1)
-	_pip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pip_row.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_pip_overlay.add_child(_pip_row)
+	# One ROW PER ELEMENT, stacked bottom-up. Every stack used to go into a single row, which meant
+	# "3 red, 2 green, 1 purple" arrived as six touching circles the player had to count and sort by
+	# colour in their head. Split by element, each row is one colour and its length IS that element's
+	# stack count — the two questions a player actually asks ("which elements am I under?" and "how
+	# many of each?") are both answered by looking, not counting.
+	_pip_column = VBoxContainer.new()
+	_pip_column.alignment = BoxContainer.ALIGNMENT_END  # grow upward from the slot border
+	_pip_column.add_theme_constant_override("separation", 0)
+	_pip_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pip_column.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pip_overlay.add_child(_pip_column)
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -610,7 +626,7 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		"hp": card.current_hp,
 		"atk": card.get_effective_attack(),
 		"shield": card.current_shield,
-		"spd": card.get_effective_speed(),
+		"spd": card.get_display_speed(),  # attacks LEFT this turn once it has swung
 		"stunned": card.is_stunned,
 		"lost_turns": card.lost_turn_count,
 		"frozen": card.is_frozen,
@@ -721,7 +737,7 @@ func _update_stats_bar(
 	# SPD shows its number (including 1) for creatures; Gear and Specials have no speed at all, so
 	# StatDisplay maps them to 0 and they collapse to the stat circle like any other empty stat.
 	_set_stat_label(t_label, StatDisplay.speed_display_value(
-		card_instance.definition.card_class, card_instance.get_effective_speed()), 0, Constants.STAT_COLORS.spd)
+		card_instance.definition.card_class, card_instance.get_display_speed()), 0, Constants.STAT_COLORS.spd)
 
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
@@ -950,24 +966,34 @@ func _update_art_panel(
 		fallback.color = guild_color * Color(1, 1, 1, 0.3)
 
 func _update_pips(card_instance: TCGCardInstance) -> void:
-	# Unparent before freeing — same reason as _style_cell: queued-but-still-parented pips would keep
-	# taking width in this centre-aligned row for the rest of the frame, pushing the live pips
-	# off-centre (or out of the row) on any frame that repaints the slot more than once.
-	for child: Node in _pip_row.get_children():
-		_pip_row.remove_child(child)
+	# Unparent before freeing — same reason as _style_cell: queued-but-still-parented rows would keep
+	# taking height in this bottom-aligned column for the rest of the frame, pushing the live rows
+	# off the slot on any frame that repaints more than once.
+	for child: Node in _pip_column.get_children():
+		_pip_column.remove_child(child)
 		child.queue_free()
 
 	if card_instance == null:
 		return
 
+	# Iterated in STACKING_ELEMENTS order (not dictionary order) so an element always occupies the
+	# same row position relative to the others — a player learns "fire is the bottom row" once.
 	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
 		var stacks: int = card_instance.element_stacks.get(element, 0)
+		if stacks <= 0:
+			continue  # no row at all for an element that is not on the creature
 		var color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
-		# One pip per stack — 4 fire stacks = 4 red circles
+		var row: HBoxContainer = HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 1)
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.custom_minimum_size.y = PIP_ROW_HEIGHT
+		_pip_column.add_child(row)
+		# One pip per stack — 4 fire stacks = 4 red circles on the fire row
 		for _i: int in range(stacks):
 			var pip: ElementPip = _PIP_SCENE.instantiate() as ElementPip
 			pip.setup(color)
-			_pip_row.add_child(pip)
+			row.add_child(pip)
 
 func _update_overlays(card_instance: TCGCardInstance) -> void:
 	_overlay_container.visible = false

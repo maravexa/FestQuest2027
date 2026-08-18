@@ -9,10 +9,12 @@
 ## use to talk about those destinations, they simply no longer have buttons here.
 ##
 ## DECK EDITOR and CARD EDITOR are shown only while their DevTools mod toggle is on (flipped from
-## the Mods submenu) and hidden again the moment it is toggled off. Both are painted ORANGE so a
-## developer tool never reads as ordinary navigation. A solid-red BACK button is pinned to the right,
-## carrying the same filled weight as the dev buttons so it reads as a real control on every screen
-## this bar is hosted on (Shop / Deck Builder tabs, Deck Editor, Card Editor).
+## the Mods submenu) and hidden again the moment it is toggled off. Both wear the shared DEV-TOOL
+## badge — black fill, green border and text (`MenuStyle.style_dev_tool_button`) — the same treatment
+## as the ProfileBar ">_" Dev Console button, so every developer entry point in the game reads as one
+## family and never as ordinary navigation. A solid-red BACK button is pinned to the right, carrying
+## a filled weight of its own so it reads as a real control on every screen this bar is hosted on
+## (Shop / Deck Builder tabs, Deck Editor, Card Editor).
 ##
 ## The bar is purely a navigation surface. Pressing a button other than the current view emits
 ## `nav_requested(view)`; the host screen decides whether that means swapping a tab in place or
@@ -24,12 +26,6 @@ extends HBoxContainer
 ## The four navigable views. SHOP and DECK_BUILDER have no button on this bar (see the class docs)
 ## but are still emitted through it by hosts and used to set the active view.
 enum View { SHOP, DECK_BUILDER, DECK_EDITOR, CARD_EDITOR }
-
-## Fill for the developer-tool buttons. Orange is the bar's "this is a dev tool" signal, distinct
-## from the plain grey nav buttons and from BACK's red.
-const DEV_BUTTON_COLOR: Color = Color("#C2661E")
-const DEV_BUTTON_HOVER: Color = Color("#E07C2A")
-const DEV_BUTTON_PRESSED: Color = Color("#944B16")
 
 signal nav_requested(view: int)
 signal back_requested
@@ -107,10 +103,10 @@ func _make_nav_button(text: String, view: int) -> Button:
 	button.custom_minimum_size = Vector2.ZERO
 	button.clip_text = true
 	if view >= 0:
-		# Every remaining nav button is a developer tool, so all of them get the orange treatment;
-		# BACK (view < 0) keeps the red the caller applies.
-		MenuStyle.apply_button_palette(button, DEV_BUTTON_COLOR, DEV_BUTTON_HOVER,
-			DEV_BUTTON_PRESSED, DEV_BUTTON_COLOR.darkened(0.5))
+		# Every remaining nav button (DECK EDITOR / CARD EDITOR) is a developer tool, so all of them
+		# wear the shared dev-tool badge — black fill, green border and text, the same treatment as
+		# the ProfileBar ">_" Dev Console button. BACK (view < 0) keeps the red the caller applies.
+		MenuStyle.style_dev_tool_button(button)
 		button.pressed.connect(_on_nav_pressed.bind(view))
 		_buttons[view] = button
 	return button

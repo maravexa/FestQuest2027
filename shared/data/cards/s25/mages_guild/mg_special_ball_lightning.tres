@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_gvicj"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_8o00m"]
+script = ExtResource("1_gvicj")
+focal_point = Vector2(0.27056956, 0.5212381)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "5 STORM DMG + storm to 1 enemy and its neighbours. Half to the 2 beyond."
+damage_modifier = 5
+attack_type = 2
+element = 1
+elemental_chance = 100
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_special_ball_lightning"
+card_name = "Ball Lightning"
+rarity = 2
+card_class = 3
+subclass = "Scroll"
+faction = 1
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"mg_special_ball_lightning"
+special_target_type = 4
+splash_radius = 2
+splash_decay = 0
+art_focus = SubResource("Resource_8o00m")
+flavor_text = "Lightning never strikes once when Mara is casting."

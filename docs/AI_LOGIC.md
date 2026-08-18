@@ -67,16 +67,41 @@ All AI decisions use scoring functions that combine personality weights + deck p
 
 ### The play threshold — how the AI declines to play a card
 
-`TCGMatchManager._run_ai_play_phase` executes the plan it is handed verbatim, and specials cost no
-spawn points (only the one-per-turn cap), so a plan entry IS a play. `AIPlayScorer.score_play_actions`
-therefore drops every action scoring below `MIN_ACTION_SCORE` (0.0) before it returns: that is the
-only place a card can be held back for a better turn. Without it the "don't play this" penalties —
-`NO_TARGET_PENALTY` (−8), the −10 for a special with no valid target, the −10 for a resurrection with
-an empty source graveyard — only reordered the plan and the card was cast anyway.
+`TCGMatchManager._run_ai_play_phase` executes the plan it is handed verbatim, so a plan entry IS a
+play. `AIPlayScorer.score_play_actions` therefore drops every action scoring below
+`MIN_ACTION_SCORE` (0.0) before it returns: that is the only place a card can be held back for a
+better turn. Without it the "don't play this" penalties — `NO_TARGET_PENALTY` (−8), the −10 for a
+special with no valid target, the −10 for a resurrection with an empty source graveyard — only
+reordered the plan and the card was cast anyway.
 
 Every action that does something scores positive, so the cut removes only the penalised ones. Note
 that this also switches on the negative `spawn_flat_adjust` weights (DEFENSIVE −2, COUNTERSTEAL −3):
 those personalities now genuinely hold a marginal body back rather than merely ranking it last.
+
+### The spawn-point budget — how the AI decides it cannot afford a card
+
+Gear and Specials cost spawn points too (see `docs/ICONS_AND_MINIONS.md` → "Spawn Timing"), so a
+plan is no longer a free list of wishes and the one-per-turn special cap is no longer the only
+brake. Three things enforce the budget, outermost-first:
+
+1. **Scoring** — `_score_gear` and `_score_special` charge `SUPPORT_COST_WEIGHT` (1.5) per point,
+   matching the 1.5-per-point slope `_score_spawn` already uses, so a point is worth the same
+   wherever it is spent. It is a penalty anchored at zero, not a cheapness bonus: a free support
+   card scores exactly as it did before the ladder existed.
+
+   `_score_spawn`'s own term is anchored to `SPAWN_COST_ICON`, **not** to `SPAWN_POINTS_PER_TURN`.
+   The pool size is a balance lever that moves between rounds; tying the term to it would silently
+   re-weight every spawn against every support card each time the pool changed. The Icon cost is
+   the fixed ceiling the term was calibrated against.
+2. **Planning** — `_fit_to_budget` trims the sorted plan to what the turn can actually pay for,
+   greedily in plan order, so the highest-scoring actions reserve their points first. It runs
+   *after* the tier degrade swap, letting a degraded AI commit its points to the worse action
+   exactly as it committed its priority to it. `_score_gear` emits one action per candidate target
+   and those duplicates are kept as fallbacks — the apply loop skips an equip whose target died
+   earlier in the same phase and takes the next one — but a card is charged only once, since it can
+   only ever be played once.
+3. **Execution** — the apply loop re-checks affordability per action against what is actually left,
+   because earlier actions in the same plan have since been paid for.
 
 ### Difficulty tiers
 
@@ -227,3 +252,45 @@ DIRECT, RANGED, MOMENTUM, BURN_ON_HIT, DODGE_50, REFLECT_MELEE, PARRY, ELEMENTAL
 - **REUSE** — the stronger RECYCLE. Functions identically but recycles GEAR **and** SPECIAL cards. Carried on Recycler Julia's "Re-use" defense ability. A creature with REUSE always operates at the wider scope (keyword detection is stance-independent, matching GRAVE_ROB).
 - **UNTARGETABLE** — while active, nothing may be aimed at the carrier: no attacks, no single-target specials/splash, and no gear (friendly or hostile), enforced via `TCGCardInstance.is_untargetable()` (`has_active_stance_keyword(&"UNTARGETABLE")`, so it's stance-gated when carried on a stance ability). `can_be_targeted()` folds it into the attack-targeting path; the special/gear request chokepoints (`request_play_special` / `request_equip_gear` — potions go through the latter too) and both the player UI highlights and AI play scorers drop untargetable creatures. Carried on Scraphopper's **Burrow** defense ability, so it applies only in DEFENSE stance. The board renders an "UNTARGETABLE" grey overlay (same treatment as STUNNED). AoE / face specials still resolve over the side (they aren't aimed at a specific card).
   - **Sleeping Icons are untargetable too.** `is_untargetable()` also returns true for any **Icon** that isn't yet `AWAKE` — i.e. throughout its summoning sickness, which is now the single `SLEEPING` turn a Minion also serves (see `docs/ICONS_AND_MINIONS.md` → "Spawn Timing"). So an Icon can't be sniped (by attacks, specials, or gear) on the turn it lands; once `AWAKE` it becomes a valid target. **Minions stay targetable while sleeping.** This reuses every UNTARGETABLE enforcement seam above, so no separate plumbing is needed. Like other untargetable creatures, a sleeping Icon doesn't *block* — if it's the only defender, attacks route to the player's face.
+
+- **DESPAWN** — Mushroom Spirit Taylor's *Spore Blight* attack ability, and the only keyword that
+  reaches across the board into the opponent's economy: while it is live, their DRAW phase refreshes
+  `Constants.DESPAWN_SP_PENALTY` (1) fewer spawn points, per live carrier, floored at zero. Applied in
+  `TCGMatchManager._despawn_penalty_against()` and announced on `despawn_applied`. Read with the
+  stance-aware `has_keyword()`, so it only bites while the carrier holds ATTACK stance — a carrier
+  that ends its turn braced in DEFENSE hands the point back. The AI does not yet reason about it
+  (neither as a carrier choosing stance, nor as a victim planning around a smaller pool).
+
+### RECRUIT and the one-phase turn
+
+Two engine changes the scorers had to absorb:
+
+- **RECRUIT.** `TCGMatchManager.spawn_cost_for()` is the only price anything quotes, and
+  `_fit_to_budget` applies the discount to the first eligible Common/Odd Minion in plan order. The
+  AI's plan and the apply loop can therefore disagree about *which* minion gets discounted — the
+  board moves between planning and execution — but never about the total, because both spend
+  exactly one discount on one eligible body.
+- **One phase.** `_run_ai_play_phase` now spends its points, then calls `_run_ai_combat` itself, then
+  ends the turn. The AI still plans plays and attacks as two separate decisions; they simply resolve
+  inside one phase instead of two. The play/attack split is an AI implementation detail now, not a
+  rule of the game.
+- **No Special cap.** `AIPlayScorer.score_play_actions` used to refuse a second Special per turn via
+  its `specials_played` argument. That cap was removed from the engine with the one-phase turn, so
+  the scorer was playing to a rule the player is no longer bound by; spawn points are the only limit
+  for the AI too now. The argument is still passed (the manager tracks it for the stats screen) but
+  gates nothing — hence the leading underscore on the parameter.
+
+### Keywords are stance-gated — what the scorers see
+
+`TCGCardInstance.has_keyword()` is now stance-aware: a keyword printed on an attack ability is live
+only in ATTACK stance, on a defense ability only in DEFENSE, on a passive always, and equipped gear
+is never gated. See `docs/ICONS_AND_MINIONS.md` → "Stance decides when a keyword is live".
+
+Two consequences for the AI, neither of which it currently reasons about:
+
+- Every scorer that reads a keyword off a live creature now reads it **through the stance that
+  creature is holding**, so e.g. a Mage's SPLASH stops being counted while it is braced.
+- The **activated actions** (`GRAVE_ROB` / `RECYCLE` / `REUSE` / `LAUNCHER` / `LAUNCHABLE`) are the
+  deliberate exception and stay stance-blind, on both the AI and the player paths, because the
+  manager switches stance as part of resolving them. Nothing about AI conjure / recycle behaviour
+  changed.

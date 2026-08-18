@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Backstab"
-description = "DIRECT, 50% chance to apply 1 poison stack"
+description = "DIRECT, 50% to stack poison"
 keyword = &"DIRECT"
 damage_modifier = 0
 shield_modifier = 0
@@ -54,7 +54,7 @@ subclass = "Assassin"
 faction = 5
 living_type = 0
 hp = 2
-attack = 2
+attack = 1
 defense = 0
 speed = 1
 keywords = Array[StringName]([])

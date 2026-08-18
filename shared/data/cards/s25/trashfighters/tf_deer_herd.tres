@@ -18,13 +18,13 @@ damage_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Haste"
-description = "can attack the same turn they are spawned"
+description = "Can attack the turn it spawns"
 keyword = &"HASTE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Multiply"
-description = "+1HP per turn"
+description = "+1 HP per turn"
 keyword = &"MAX_HEAL"
 shield_modifier = 1
 
@@ -36,7 +36,7 @@ subclass = "Beast"
 faction = 2
 hp = 2
 attack = 0
-defense = 0
+defense = 1
 keywords = Array[StringName]([&"MAX_HEAL", &"HASTE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

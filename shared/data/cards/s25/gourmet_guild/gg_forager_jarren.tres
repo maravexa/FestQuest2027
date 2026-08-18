@@ -21,7 +21,7 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Forage"
-description = "Heal 2 HP per turn"
+description = "+2 HP per turn"
 keyword = &"FORAGE"
 
 [resource]
@@ -33,7 +33,7 @@ card_class = 0
 subclass = "Forager"
 faction = 4
 hp = 9
-attack = 2
+attack = 1
 defense = 2
 keywords = Array[StringName]([&"FORAGE"])
 attack_ability = SubResource("CardAbility_1")

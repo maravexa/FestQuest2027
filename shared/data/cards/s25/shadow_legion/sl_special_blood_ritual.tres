@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Sacrifice a friendly creature. Deal its current HP as true damage to one enemy."
+description = "Sacrifice 1 ally. Its HP as TRUE DMG to the strongest enemy."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

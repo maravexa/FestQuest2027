@@ -17,7 +17,7 @@ damage_modifier = 1
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Undead Bane"
-description = "+1 DMG to all Icons. 50% more damage to UNDEAD creatures."
+description = "+1 DMG to Icons, +50% DMG to UNDEAD"
 keyword = &"UNDEAD_BANE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -30,7 +30,7 @@ script = ExtResource("1_carddef")
 id = &"il_vampire_hunter"
 card_name = "Vampire Hunter"
 subclass = "Slayer"
-hp = 3
+hp = 4
 keywords = Array[StringName]([&"UNDEAD_BANE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

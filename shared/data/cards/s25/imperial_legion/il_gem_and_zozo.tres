@@ -25,7 +25,7 @@ keyword = &"COMPANION"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Camouflage"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 shield_modifier = 3
 dodge_chance = 0.3

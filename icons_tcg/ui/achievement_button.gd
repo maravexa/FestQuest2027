@@ -35,7 +35,6 @@ static func build(title: String, description: String, unlocked: bool, row_height
 	# style_menu_button shrink-centres the button; the rows fill the column width instead.
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.custom_minimum_size = Vector2(0, row_height)
-	btn.focus_mode = Control.FOCUS_NONE
 	if unlocked:
 		_apply_unlocked_border(btn)
 

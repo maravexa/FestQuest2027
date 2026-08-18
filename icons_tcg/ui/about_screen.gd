@@ -64,8 +64,21 @@ const CREDITS: Array[Dictionary] = [
 		{"role": "Producer", "people": ["Mara Vexa"]},
 		{"role": "Quality Assurance", "people": ["Mara Vexa"]},
 	]},
+	# The S25 Icon roster, credited by the person behind the Icon rather than the card name: every
+	# unique first name, alphabetical after the author. Duplicates across guilds (two Rachels, two
+	# Julias, …) are credited once; Arch Mage Mara is Mara Vexa, already at the head of the list.
 	{"department": "Special Thanks", "roles": [
-		{"role": "Special Thanks", "people": ["Mara Vexa"]},
+		{"role": "Iconic Fantasy Fest Friends (Season 25)", "people": [
+			"Mara Vexa",
+			"Alexis", "Alicia", "Angie", "Appa", "Arty", "Austin", "Cadence", "Cadi",
+			"Charlie", "Chef", "Chris", "Christian", "Crispy", "Crissi", "Crow", "Cyd",
+			"Daniel", "Elle", "Frankie", "Gem", "GHØT", "Hannah", "Hudson", "Janelle",
+			"Jarren", "Jason", "Jenna", "Jess", "Jo", "Julia", "Julie", "Kat",
+			"Keen", "Libby", "Liz", "Lucy", "Luke", "Luna", "Luna Starlight", "Matt",
+			"Michael", "Michelena", "Mik", "Misha", "Morel", "Natalie", "Neal", "Rachel",
+			"Ram", "Rio", "Ruby", "Seth", "Sky", "Squatch", "Stormy", "Taylor",
+			"Tony", "Trebor", "Zia", "Zozo",
+		]},
 	]},
 ]
 

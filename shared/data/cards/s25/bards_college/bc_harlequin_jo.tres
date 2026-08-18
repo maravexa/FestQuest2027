@@ -18,7 +18,7 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Heel Clack"
-description = "50% chance to stun"
+description = "50% to stun"
 keyword = &"STUN"
 shield_modifier = 2
 stun_chance = 0.5
@@ -26,7 +26,7 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 
 [resource]

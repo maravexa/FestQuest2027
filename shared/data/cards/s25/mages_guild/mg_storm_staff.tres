@@ -12,7 +12,7 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffStorm"
-description = "+3 spell DMG, Attacks now deal storm damage"
+description = "+3 DMG, attacks deal STORM"
 damage_modifier = 3
 element = 1
 

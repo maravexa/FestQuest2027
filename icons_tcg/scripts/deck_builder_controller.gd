@@ -148,12 +148,12 @@ var _sell_button: PanelContainer = null
 var _buy_cost_label: Label = null
 var _sell_cost_label: Label = null
 var _shop_status_label: Label = null
-# Card-art variant theme scroller (◀ Theme ▶) under the shop preview — hidden unless the selected
-# card has more than one unlocked art theme.
-var _theme_row: HBoxContainer = null
-var _theme_label: Label = null
-var _theme_prev_button: Button = null
-var _theme_next_button: Button = null
+# Card-art SKIN scroller (◀ Skin ▶) under the shop preview — hidden unless the selected
+# card has more than one unlocked skin.
+var _skin_row: HBoxContainer = null
+var _skin_label: Label = null
+var _skin_prev_button: Button = null
+var _skin_next_button: Button = null
 var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
 var _clear_button: Button = null
@@ -753,37 +753,35 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_preview.visible = false
 	preview_aspect.add_child(_shop_preview)
 
-	# Card-art variant theme scroller (◀ Theme ▶). Lets the player flip the preview between the
-	# Default art and any unlocked themed variant (Beach, Halloween, …). Variants change ART ONLY.
-	# Hidden until the selected card actually has more than one selectable theme.
-	_theme_row = HBoxContainer.new()
-	_theme_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	_theme_row.add_theme_constant_override("separation", 8)
-	_theme_row.visible = false
+	# Card-art SKIN scroller (◀ Skin ▶). Lets the player flip the preview between the Default art
+	# and any unlocked skin (Beach, Halloween, …). Skins change ART ONLY.
+	# Hidden until the selected card actually has more than one selectable skin.
+	_skin_row = HBoxContainer.new()
+	_skin_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_skin_row.add_theme_constant_override("separation", 8)
+	_skin_row.visible = false
 
-	_theme_prev_button = Button.new()
-	_theme_prev_button.text = "◀"
-	_theme_prev_button.focus_mode = Control.FOCUS_NONE
-	_theme_prev_button.custom_minimum_size = Vector2(32, 0)
-	_theme_prev_button.pressed.connect(_on_theme_cycle.bind(-1))
-	_theme_row.add_child(_theme_prev_button)
+	_skin_prev_button = Button.new()
+	_skin_prev_button.text = "◀"
+	_skin_prev_button.custom_minimum_size = Vector2(32, 0)
+	_skin_prev_button.pressed.connect(_on_skin_cycle.bind(-1))
+	_skin_row.add_child(_skin_prev_button)
 
-	_theme_label = Label.new()
-	_theme_label.text = "Default"
-	_theme_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_theme_label.custom_minimum_size = Vector2(120, 0)
-	_theme_label.add_theme_font_size_override("font_size", 16)
-	_theme_label.add_theme_color_override("font_color", Color.WHITE)
-	_theme_row.add_child(_theme_label)
+	_skin_label = Label.new()
+	_skin_label.text = "Skin: Default"
+	_skin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_skin_label.custom_minimum_size = Vector2(120, 0)
+	_skin_label.add_theme_font_size_override("font_size", 16)
+	_skin_label.add_theme_color_override("font_color", Color.WHITE)
+	_skin_row.add_child(_skin_label)
 
-	_theme_next_button = Button.new()
-	_theme_next_button.text = "▶"
-	_theme_next_button.focus_mode = Control.FOCUS_NONE
-	_theme_next_button.custom_minimum_size = Vector2(32, 0)
-	_theme_next_button.pressed.connect(_on_theme_cycle.bind(1))
-	_theme_row.add_child(_theme_next_button)
+	_skin_next_button = Button.new()
+	_skin_next_button.text = "▶"
+	_skin_next_button.custom_minimum_size = Vector2(32, 0)
+	_skin_next_button.pressed.connect(_on_skin_cycle.bind(1))
+	_skin_row.add_child(_skin_next_button)
 
-	_shop_section.add_child(_theme_row)
+	_shop_section.add_child(_skin_row)
 
 	# "Owned: N" — sits directly above the Buy / Sell buttons.
 	_shop_owned_label = Label.new()
@@ -1529,8 +1527,8 @@ func _refresh_shop_info() -> void:
 		_set_shop_button_enabled(_sell_button, false)
 		if _shop_preview != null:
 			_shop_preview.visible = false
-		if _theme_row != null:
-			_theme_row.visible = false
+		if _skin_row != null:
+			_skin_row.visible = false
 		return
 	var owned: int = CardCollectionMgr.get_owned_count(_selected_card_def.id)
 	_shop_owned_label.text = "Owned: %d" % owned
@@ -1560,35 +1558,35 @@ func _refresh_shop_info() -> void:
 		_shop_preview.update_card(inst)
 		_shop_preview.apply_guild_style(_selected_card_def.faction)
 		_shop_preview.visible = true
-	_refresh_theme_scroller()
+	_refresh_skin_scroller()
 
-## Updates the card-art theme scroller for the selected card: shows it only when the card has more
-## than one selectable (unlocked + art-present) theme, and labels it with the active theme's name.
-func _refresh_theme_scroller() -> void:
-	if _theme_row == null:
+## Updates the card-art skin scroller for the selected card: shows it only when the card has more
+## than one selectable (unlocked + art-present) skin, and labels it with the active skin's name.
+func _refresh_skin_scroller() -> void:
+	if _skin_row == null:
 		return
 	if _selected_card_def == null:
-		_theme_row.visible = false
+		_skin_row.visible = false
 		return
-	var themes: Array = CardVariantMgr.get_selectable_themes_for_card(_selected_card_def.id)
-	_theme_row.visible = themes.size() > 1
-	var active: StringName = CardVariantMgr.get_active_theme(_selected_card_def.id)
-	_theme_label.text = CardDatabase.get_art_theme_display_name(active)
+	var skins: Array = CardSkinMgr.get_selectable_skins_for_card(_selected_card_def.id)
+	_skin_row.visible = skins.size() > 1
+	var active: StringName = CardSkinMgr.get_active_skin(_selected_card_def.id)
+	_skin_label.text = "Skin: %s" % CardDatabase.get_skin_display_name(active)
 
-## Cycles the selected card's active art-variant theme by `dir` (+1 next / -1 prev), wrapping around,
-## and refreshes the preview. ART ONLY — no stats or economy change. Persisted via CardVariantMgr.
-func _on_theme_cycle(dir: int) -> void:
+## Cycles the selected card's active art skin by `dir` (+1 next / -1 prev), wrapping around,
+## and refreshes the preview. ART ONLY — no stats or economy change. Persisted via CardSkinMgr.
+func _on_skin_cycle(dir: int) -> void:
 	if _selected_card_def == null:
 		return
-	var themes: Array = CardVariantMgr.get_selectable_themes_for_card(_selected_card_def.id)
-	if themes.size() <= 1:
+	var skins: Array = CardSkinMgr.get_selectable_skins_for_card(_selected_card_def.id)
+	if skins.size() <= 1:
 		return
-	var current: StringName = CardVariantMgr.get_active_theme(_selected_card_def.id)
-	var idx: int = themes.find(current)
+	var current: StringName = CardSkinMgr.get_active_skin(_selected_card_def.id)
+	var idx: int = skins.find(current)
 	if idx < 0:
 		idx = 0
-	idx = wrapi(idx + dir, 0, themes.size())
-	CardVariantMgr.set_active_theme(_selected_card_def.id, themes[idx])
+	idx = wrapi(idx + dir, 0, skins.size())
+	CardSkinMgr.set_active_skin(_selected_card_def.id, skins[idx])
 	_refresh_shop_info()
 
 func _on_buy_pressed() -> void:

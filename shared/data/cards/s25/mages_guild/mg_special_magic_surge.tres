@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_w6mae"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_xu38w"]
+script = ExtResource("1_w6mae")
+focal_point = Vector2(0.5683519, 0.49609098)
+zoom = 1.1
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+description = "+2 DMG to all allies for 1 turn"
+attack_type = 2
+element = 4
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"mg_special_magic_surge"
+card_name = "Magic Surge"
+rarity = 1
+card_class = 3
+subclass = "Scroll"
+faction = 1
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"mg_special_magic_surge"
+special_target_type = 3
+art_focus = SubResource("Resource_xu38w")
+flavor_text = "The ley lines overflow. Every spell hits harder."

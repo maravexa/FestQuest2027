@@ -45,9 +45,32 @@ seeds them on startup and rewrites them on rebind, so a game reads its binding w
 `Input.is_action_pressed(&"<action>")` the moment it adopts the action.
 
 - **Empire** abilities are already consumed by `EIMatchController` (`ei_ability_*`) → live today.
+- **Icons & Minions** reads every one of its `tcg_*` rows through `is_action_pressed` in
+  `CardBattleController._input` → live today.
 - The other games still read hardcoded keycodes today, so their rows are **wired-up-ready**:
   rebinding persists and updates InputMap, and the game honours it once it switches its input check
   from the hardcoded `KEY_*` to `Input.is_action_pressed(&"<game>_<action>")`.
+
+### The Icons & Minions row set
+
+| Action | Default | Pad | What it does |
+|---|---|---|---|
+| `tcg_select` | `SPACE` | A | Confirm. Picks up the hand card under the gold selector, locks a held card into the square the selector is on, and opens a square's details in freeform. |
+| `tcg_freeform` | `F` | L3 | Unpins the arrows from the hand / target set so the cursor can roam the whole board. |
+| `tcg_toggle_combat_log` | `TAB` | Y | Expands the combat log. |
+| `tcg_end_phase` | `ENTER` | Start | Ends the turn. |
+
+**Direction is NOT in this table, on purpose.** The cursor moves on the built-in `ui_up` / `ui_down`
+/ `ui_left` / `ui_right` actions, which already carry a controller's d-pad and left stick alongside
+the arrow keys. Giving the battle its own private movement actions would have meant re-deriving the
+pad mapping and letting the battle drift from every other menu in the game; the cost is that
+movement is not rebindable from the Controls tab, which is the right trade for a direction key.
+
+`tcg_select` **took SPACE over from a `tcg_toggle_hand` row that no longer exists.** ↑/↓ now raise
+and lower the hand directly (see `docs/ICONS_AND_MINIONS.md` → "Keyboard & controller"), so a
+dedicated toggle key was a third way to do the same thing — and it was sitting on the key confirm
+needed. A stale `tcg_toggle_hand` in a player's saved overrides is ignored: `_load_overrides` only
+applies keys the spec still declares.
 
 Write API: `rebind(game, action, keycode)`, `unbind(...)`, `reset_action(...)`, `reset_controls(game)`.
 Read API: `get_keycode(...)`, `get_key_label(...)`, `keycode_label(...)` (static), `action_using(...)`.
@@ -65,6 +88,36 @@ Each game's renderer pulls the value it cares about through the typed read API a
 
 Read API: `video_value(game, key)`, `video_enabled(...)`, `video_index(...)`, `video_display(...)`.
 Write API: `set_video(game, key, value)`, `cycle_video(...)`, `reset_video(game)`.
+
+**A row belongs in `VIDEO` only once something reads it.** The `tcg` list was empty for a while for
+exactly that reason — it used to carry Card Animations / Board Effects / Particle Density, three
+switches wired to nothing. Its one row today is real:
+
+| Game | Key | Options | Read by |
+|---|---|---|---|
+| `tcg` | `animation_speed` | Instant / **Fast** / Slow | `CardBattleController.animation_delay()` |
+
+`animation_speed` is the pause the battle inserts **between one visible move and the next** — the AI's
+pacing between its plays and attacks (`TCGMatchManager.ai_action_delay`, the engine's single pacing
+knob) and the player's own sequential face-attack volley. The seconds behind each option live in
+`CardBattleController.ANIM_SPEED_SECONDS` (`[0.0, 0.5, 1.0]`); the table above only names them.
+Instant resolves a whole AI turn inside one frame. The battle follows `video_changed` while it is
+running, so changing the row from the in-match pause menu re-paces the very next move.
+
+Two matches ignore it and always run at zero: a LAN match on either seat (its moves arrive when the
+wire delivers them) and the headless simulator in `tools/tcg_sim/`.
+
+**It has a second writer: the top bar's speed button** (`shared/ui/speed_button.gd`), a one-press
+cycler sitting beside the mixer speaker on `CombatLogController`'s in-match bar. Pacing is a thing
+you want to change *mid-match*, and a modal is too far to reach for it. The button adds no state —
+it writes the same `animation_speed` key through `set_video`, and both it and the Settings row
+repaint off `video_changed`, so the two can never disagree.
+
+It cycles **slowest → fastest → wrap** (`>` Slow → `>>` Fast → `>>>` Instant), which is why it
+*decrements* the stored index: `VIDEO` lists the options fastest-first, and a glyph that gains
+chevrons as you press has to walk that list backwards. The bar is shared by all three mini-games, so
+the button is opt-in per host (`CombatLogController.show_speed_button`) — only a game that declares a
+pacing key has anything to cycle, and today only `tcg` does.
 
 ## Audio — the one tab that is *not* per-game
 

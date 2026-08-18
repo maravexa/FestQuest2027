@@ -18,14 +18,14 @@ attack_type = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Valor"
-description = "Ally cards gain +1 DMG"
-keyword = &"VALOR"
+ability_name = "Inspire"
+description = "+1 SHD to all allies"
+keyword = &"INSPIRE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Parry"
-description = "Counter Attack all melee attackers"
+description = "Counter all melee attackers"
 keyword = &"PARRY"
 
 [resource]
@@ -38,7 +38,7 @@ subclass = "Legion"
 hp = 8
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"PARRY", &"VALOR"])
+keywords = Array[StringName]([&"PARRY", &"INSPIRE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

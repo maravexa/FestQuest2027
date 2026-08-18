@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Steal gear from one target: 100% chance to steal 1 gear card, 50% chance for a 2nd, 10% chance for a 3rd. Stolen gear goes to your hand. Gear is stolen in random order."
+description = "Steal 1 gear from 1 enemy. 50% for a 2nd, 10% for a 3rd."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

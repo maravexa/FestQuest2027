@@ -13,7 +13,7 @@ zoom = 1.05
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Blood Bite"
-description = "LIFESTEAL: heal 1 HP whenever this deals damage. 50% chance to apply 1 sanguine stack."
+description = "LIFESTEAL 1 HP. 50% for 1 sanguine."
 keyword = &"LIFESTEAL"
 damage_modifier = 4
 element = 7

@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AxesRusty"
-description = "50% chance to stack poison on a hit"
+description = "+2 DMG, 50% to stack poison"
 keyword = &"POISON_BLADES"
 keyword_value = 50
 damage_modifier = 2

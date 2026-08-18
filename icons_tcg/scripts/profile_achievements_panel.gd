@@ -91,7 +91,6 @@ func _build_filter_bar() -> Control:
 	for f: StringName in filters:
 		var btn: Button = Button.new()
 		btn.text = "All" if f == FILTER_ALL else _achievements().get_game_label(f)
-		btn.focus_mode = Control.FOCUS_NONE
 		# Shared menu-button shape (grey fill + grey border), 44px tall with NO minimum width: each
 		# tab sizes to its own label, which is what the enclosing horizontal ScrollContainer is for.
 		# clip_text must stay OFF here — Button.get_minimum_size() drops the text's width when it is

@@ -6,10 +6,22 @@ signal hand_card_clicked(hand_index: int)
 signal hand_card_right_clicked(hand_index: int)
 signal hand_card_hovered(hand_index: int)
 signal hand_card_hover_exited()
+## Emitted once the card tiles have actually been rebuilt. update_hand() awaits a frame before it can
+## size the cards, so anything holding a reference INTO the hand (the keyboard cursor) has to wait for
+## this rather than for update_hand() to return — the tiles do not exist yet when it does.
+signal hand_rebuilt()
+
+## Amber, matching the "Spawn Cost" tile in the card summary panel so the same resource is the same
+## colour everywhere it is shown.
+const SP_COLOR: Color = Color("#FFC23B")
 
 var _hand_container: HBoxContainer = null
 var _hand_cards: Array[HandCard] = []
 var _selected_index: int = -1
+## Spawn-point readout pinned to the far left of the hand, so the number you are spending against
+## is in the same glance as the cards you are spending it on.
+var _sp_value_label: Label = null
+var _sp_caption_label: Label = null
 
 func _ready() -> void:
 	_build_ui()
@@ -22,19 +34,67 @@ func _build_ui() -> void:
 	var style: StyleBoxEmpty = StyleBoxEmpty.new()
 	add_theme_stylebox_override("panel", style)
 
+	# Row: [SP counter][cards]. The counter is a fixed-width column so the card strip's centring
+	# does not shift as the number changes width.
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 10)
+	row.clip_contents = false
+	add_child(row)
+	row.add_child(_build_sp_counter())
+
 	_hand_container = HBoxContainer.new()
 	_hand_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hand_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hand_container.add_theme_constant_override("separation", 6)
 	_hand_container.alignment = BoxContainer.ALIGNMENT_CENTER
 	_hand_container.clip_contents = false
-	add_child(_hand_container)
+	row.add_child(_hand_container)
+
+## The far-left spawn-point column: a very large live number over a "SPAWN PTS" caption. Sized to
+## fill the height the hand panel already has spare — spawn points are now the only limit on every
+## card class, so this is the single most consulted number on the screen. Labelled rather than
+## colour-coded alone: the number IS the readout, and the caption says what it counts.
+func _build_sp_counter() -> Control:
+	var box := VBoxContainer.new()
+	box.custom_minimum_size = Vector2(150, 0)
+	box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 0)
+
+	_sp_value_label = Label.new()
+	_sp_value_label.text = "0"
+	_sp_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sp_value_label.add_theme_font_size_override("font_size", 102)
+	_sp_value_label.add_theme_color_override("font_color", SP_COLOR)
+	_sp_value_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_sp_value_label.add_theme_constant_override("outline_size", 8)
+	box.add_child(_sp_value_label)
+
+	_sp_caption_label = Label.new()
+	_sp_caption_label.text = "SPAWN PTS"
+	_sp_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sp_caption_label.add_theme_font_size_override("font_size", 16)
+	_sp_caption_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
+	box.add_child(_sp_caption_label)
+	return box
+
+## Repaints the spawn-point readout. Dimmed to grey at zero so "nothing left to spend" reads at a
+## glance without relying on the colour alone — the number is still the primary channel.
+func set_spawn_points(spawn_points: int) -> void:
+	if _sp_value_label == null:
+		return
+	_sp_value_label.text = str(spawn_points)
+	_sp_value_label.add_theme_color_override(
+		"font_color", SP_COLOR if spawn_points > 0 else Color(0.55, 0.55, 0.6))
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
 func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
+	set_spawn_points(spawn_points)
 	# Clear existing hand cards — remove_child first so the container is empty
 	# before the await, preventing duplicates when update_hand() is called twice.
 	for child: Node in _hand_container.get_children():
@@ -44,6 +104,7 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	_selected_index = -1
 
 	if hand.is_empty():
+		hand_rebuilt.emit()
 		return
 
 	# Wait one frame so the panel has its final size after becoming visible.
@@ -71,20 +132,31 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 		hand_card.hand_card_hovered.connect(_on_card_hovered)
 		hand_card.hand_card_hover_exited.connect(_on_card_hover_exited)
 
-		# Dim logic
-		var should_dim: bool = false
-		if current_phase == Constants.TurnPhase.COMBAT:
-			should_dim = true
-		elif current_phase == Constants.TurnPhase.PLAY:
-			match card.definition.card_class:
-				Constants.CardClass.ICON, Constants.CardClass.MINION:
-					if card.get_spawn_cost() > spawn_points:
-						should_dim = true
-		elif current_phase != Constants.TurnPhase.PLAY:
+		# Dim logic. PLAY is the only phase a card is ever playable in — COMBAT no longer exists as
+		# a separate phase, so anything that is not PLAY dims wholesale.
+		var should_dim: bool = current_phase != Constants.TurnPhase.PLAY
+		if not should_dim and card.get_spawn_cost() > spawn_points:
+			# Gear and Specials spend from the same pool as bodies, so the unaffordable dim applies
+			# to every class rather than only to creatures.
 			should_dim = true
 
 		hand_card.set_dimmed(should_dim)
 		_hand_cards.append(hand_card)
+
+	hand_rebuilt.emit()
+
+## How many card tiles are currently built. Not the same as the logical hand size during the frame
+## between update_hand() clearing the row and its await rebuilding it — callers that drive a cursor
+## want the tiles that actually exist.
+func card_count() -> int:
+	return _hand_cards.size()
+
+## The card tile at `hand_index`, for anything that needs to point at it (the keyboard cursor frames
+## this control). Null when the index is out of range.
+func get_card_control(hand_index: int) -> Control:
+	if hand_index >= 0 and hand_index < _hand_cards.size():
+		return _hand_cards[hand_index]
+	return null
 
 ## Returns the global center position of the card at hand_index (for preview positioning).
 func get_card_global_position(hand_index: int) -> Vector2:

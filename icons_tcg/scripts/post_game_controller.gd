@@ -192,6 +192,8 @@ func _build_slot_section(vbox: VBoxContainer) -> void:
 
 	_slot_machine = SlotMachineController.new()
 	_slot_machine.card_won.connect(_on_slot_card_won)
+	_slot_machine.collectable_won.connect(_on_slot_collectable_won)
+	_slot_machine.jackpot_won.connect(_on_slot_jackpot_won)
 	_slot_section.add_child(_slot_machine)
 
 	_slot_section.add_child(HSeparator.new())
@@ -297,7 +299,8 @@ func show_results(
 		str(maxi(board_state.player_hp, 0)),
 		str(maxi(board_state.opponent_hp, 0)))
 
-	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won, campaign_season)
+	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won,
+		campaign_season, tournament_info)
 
 	# Every mode collapses to a single "Continue" button; the host routes it back to the bracket
 	# (Tournament), the bounty board (Campaign), or the main menu (Quickplay).
@@ -377,7 +380,8 @@ func _setup_slot_machine(
 	campaign_tier: int,
 	opponent_cards: Array,
 	doubloons_won: int,
-	campaign_season: int
+	campaign_season: int,
+	tournament_info: Dictionary = {}
 ) -> void:
 	_won_cards.clear()
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
@@ -395,7 +399,10 @@ func _setup_slot_machine(
 	_reserve_rewards_space(int(SlotMachineController.TIER_SPINS.get(campaign_tier, 1)))
 	_refresh_rewards_hand()
 	_panel.custom_minimum_size = _SLOT_PANEL_MIN_SIZE
-	_slot_machine.configure(opponent_cards, campaign_tier, campaign_season)
+	_slot_machine.configure(
+		opponent_cards, campaign_tier, campaign_season,
+		StringName(tournament_info.get("bounty_card_id", &"")),
+		bool(tournament_info.get("through_losers", false)))
 
 ## Pins the rewards grid to the footprint of the most cards this tier can award — one card per
 ## spin, so the tier's spin count IS the ceiling. Columns are derived from the slot panel's minimum
@@ -414,6 +421,20 @@ func _reserve_rewards_space(max_cards: int) -> void:
 	)
 
 ## A reel match landed — bank the card and refresh the rewards hand view.
+## A spin paid a collectable — the gallery art is already unlocked by the machine, so this only
+## reports it. An empty path means every collectable was already owned.
+func _on_slot_collectable_won(art_path: String) -> void:
+	if art_path == "":
+		_rewards_doubloon_label.text += "    Collectable: all found!"
+		return
+	_rewards_doubloon_label.text += "    Collectable unlocked: %s" % art_path.get_file().get_basename().capitalize()
+
+
+## A spin paid the jackpot — the doubloons are already credited by the machine.
+func _on_slot_jackpot_won(doubloons: int) -> void:
+	_rewards_doubloon_label.text += "    JACKPOT +%d doubloons!" % doubloons
+
+
 func _on_slot_card_won(card_def: CardDefinition) -> void:
 	if card_def == null:
 		return

@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "Target creature is so full it can't move. Stunned for 2 turns."
+description = "Stun 1 enemy for 2 turns"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

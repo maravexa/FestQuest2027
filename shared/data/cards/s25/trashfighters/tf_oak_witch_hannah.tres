@@ -27,7 +27,7 @@ attack_type = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
-description = "Turns 1 point of every incoming damage source into +1 HP (raises max HP at full health)"
+description = "Turns 1 DMG from every hit into +1 HP"
 keyword = &"TRANSMUTATION_WARD"
 
 [resource]

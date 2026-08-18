@@ -20,7 +20,7 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Beacon"
-description = "50% chance to stun"
+description = "50% to stun"
 keyword = &"STUN"
 shield_modifier = 2
 keyword_value = 50

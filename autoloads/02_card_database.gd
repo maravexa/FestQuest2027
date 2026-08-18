@@ -6,19 +6,19 @@ const CARD_ART_BASE_PATH := "res://assets/card_art/"
 const CARD_DIR := "res://shared/data/cards/"
 
 # ---------------------------------------------------------------------------
-# Card-art variant themes
+# Card-art SKINS
 #
-# A card's art can have optional alternate "variant" images grouped by THEME (e.g. Beach, Halloween).
-# The DEFAULT theme is the base/core art every card already ships with — implicit and never listed
-# here. Each registered theme's images live in a same-named subfolder of the season art dir, mirroring
+# A card's art can have optional alternate images grouped into named SKINS (e.g. Beach, Halloween).
+# The DEFAULT skin is the base/core art every card already ships with — implicit and never listed
+# here. Each registered skin's images live in a same-named subfolder of the season art dir, mirroring
 # the base filename convention (season prefix stripped):
-#     assets/card_art/s26/halloween/ps_the_muse_hannah.png   (s26_ps_the_muse_hannah, Halloween theme)
-#     assets/card_art/s26/beach/ps_the_muse_hannah.png        (s26_ps_the_muse_hannah, Beach theme)
-# A card "has" a theme only when a matching image exists on disk; a missing themed image falls back to
-# the base art. Variants change ART ONLY — never stats, abilities, or economy. Adding a theme is
-# additive: register it here, drop the art in, and it surfaces in the shop preview's theme scroller.
-const DEFAULT_ART_THEME: StringName = &"default"
-const ART_THEME_DISPLAY_NAMES: Dictionary = {
+#     assets/card_art/s26/halloween/ps_the_muse_hannah.png   (s26_ps_the_muse_hannah, Halloween skin)
+#     assets/card_art/s26/beach/ps_the_muse_hannah.png        (s26_ps_the_muse_hannah, Beach skin)
+# A card "has" a skin only when a matching image exists on disk; a missing skinned image falls back to
+# the base art. Skins change ART ONLY — never stats, abilities, or economy. Adding a skin is
+# additive: register it here, drop the art in, and it surfaces in the shop preview's skin scroller.
+const DEFAULT_SKIN: StringName = &"default"
+const SKIN_DISPLAY_NAMES: Dictionary = {
 	&"beach": "Beach",
 	&"halloween": "Halloween",
 }
@@ -35,7 +35,7 @@ const MISSING_ART_FLUSH_DELAY: float = 1.0
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
 
-## Resident card textures, keyed by card id (base art) or "theme|card_id" (a variant), in
+## Resident card textures, keyed by card id (base art) or "skin|card_id" (a skin), in
 ## LEAST-RECENTLY-USED FIRST order. Godot Dictionaries preserve insertion order, so recency is
 ## maintained by erasing and re-inserting on every hit, and eviction takes the first key.
 ##
@@ -50,7 +50,7 @@ var _texture_cache: Dictionary = {}  # StringName → Texture2D (never null)
 ## scan and the warning on every repeat lookup.
 var _missing_texture_keys: Dictionary = {}
 
-## Resolved art paths, keyed exactly like _texture_cache (card id, or "theme|card_id"). See
+## Resolved art paths, keyed exactly like _texture_cache (card id, or "skin|card_id"). See
 ## _default_texture_path for why this is separate from — and unbounded relative to — that cache.
 var _art_path_cache: Dictionary = {}
 
@@ -307,25 +307,25 @@ func has_card_art(card_id: StringName) -> bool:
 ## Searches s25/, s26/, s27/ subfolders in order, then the base folder.
 ## Returns null if no image is found; callers should display a guild-colored fallback.
 ##
-## `theme` selects an art variant: DEFAULT (the base art, the original behavior) or a registered
-## theme (see ART_THEME_DISPLAY_NAMES). A themed image lives in a same-named subfolder; if the card
-## has no art for that theme, this falls back to the base art so the card always renders.
-func get_card_texture(card_id: StringName, theme: StringName = DEFAULT_ART_THEME) -> Texture2D:
-	# DEFAULT theme keeps the original card_id-keyed cache + ModLoader path byte-for-byte unchanged.
-	if theme == &"" or theme == DEFAULT_ART_THEME:
+## `skin` selects an art skin: DEFAULT (the base art, the original behavior) or a registered
+## skin (see SKIN_DISPLAY_NAMES). A skinned image lives in a same-named subfolder; if the card
+## has no art for that skin, this falls back to the base art so the card always renders.
+func get_card_texture(card_id: StringName, skin: StringName = DEFAULT_SKIN) -> Texture2D:
+	# DEFAULT skin keeps the original card_id-keyed cache + ModLoader path byte-for-byte unchanged.
+	if skin == &"" or skin == DEFAULT_SKIN:
 		return _get_default_texture(card_id)
 
-	var cache_key: StringName = StringName("%s|%s" % [theme, card_id])
+	var cache_key: StringName = StringName("%s|%s" % [skin, card_id])
 	if _cache_knows(cache_key):
 		return _cache_fetch(cache_key)
-	var themed: Texture2D = _load_theme_texture(card_id, theme)
-	if themed == null:
-		# Themed art missing → fall back to the base art so the card never renders blank.
-		themed = _get_default_texture(card_id)
-	_cache_store(cache_key, themed)
-	return themed
+	var skinned: Texture2D = _load_skin_texture(card_id, skin)
+	if skinned == null:
+		# Skinned art missing → fall back to the base art so the card never renders blank.
+		skinned = _get_default_texture(card_id)
+	_cache_store(cache_key, skinned)
+	return skinned
 
-## Base-art lookup (the DEFAULT theme). Preserves the original cache key (card_id) and ModLoader path.
+## Base-art lookup (the DEFAULT skin). Preserves the original cache key (card_id) and ModLoader path.
 func _get_default_texture(card_id: StringName) -> Texture2D:
 	if _cache_knows(card_id):
 		return _cache_fetch(card_id)
@@ -377,25 +377,25 @@ func _default_texture_path(card_id: StringName) -> String:
 	_art_path_cache[card_id] = resolved
 	return resolved
 
-## Loads the themed variant image for a card, or null when none exists on disk (no fallback, no
+## Loads the skin image for a card, or null when none exists on disk (no fallback, no
 ## warning — callers decide how to fall back). Not cached here; get_card_texture owns the cache.
-func _load_theme_texture(card_id: StringName, theme: StringName) -> Texture2D:
-	var path: String = _theme_texture_path(card_id, theme)
+func _load_skin_texture(card_id: StringName, skin: StringName) -> Texture2D:
+	var path: String = _skin_texture_path(card_id, skin)
 	if path == "":
 		return null
 	return load(path) as Texture2D
 
-## The on-disk res:// path of a card's themed art, or "" when no such image exists. Mirrors the base
-## season-folder search but inserts the theme subfolder (e.g. s26/halloween/<filename>.png).
-## Memoised on the same "theme|id" key shape the texture cache uses — see _default_texture_path.
-func _theme_texture_path(card_id: StringName, theme: StringName) -> String:
-	var key: StringName = StringName("%s|%s" % [theme, card_id])
+## The on-disk res:// path of a card's skinned art, or "" when no such image exists. Mirrors the base
+## season-folder search but inserts the skin subfolder (e.g. s26/halloween/<filename>.png).
+## Memoised on the same "skin|id" key shape the texture cache uses — see _default_texture_path.
+func _skin_texture_path(card_id: StringName, skin: StringName) -> String:
+	var key: StringName = StringName("%s|%s" % [skin, card_id])
 	if key in _art_path_cache:
 		return _art_path_cache[key]
 	var resolved: String = ""
 	for season_folder: String in BuildProfile.shipped_seasons():
 		var filename: String = str(card_id).trim_prefix(season_folder + "_")
-		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(theme) + "/" + filename + ".png"
+		var path: String = CARD_ART_BASE_PATH + season_folder + "/" + str(skin) + "/" + filename + ".png"
 		if ResourceLoader.exists(path):
 			resolved = path
 			break
@@ -403,51 +403,51 @@ func _theme_texture_path(card_id: StringName, theme: StringName) -> String:
 	return resolved
 
 # ---------------------------------------------------------------------------
-# Card-art variant theme queries
+# Card-art skin queries
 # ---------------------------------------------------------------------------
 
-## All registered (non-default) art themes, in declaration order.
-func get_registered_art_themes() -> Array[StringName]:
+## All registered (non-default) art skins, in declaration order.
+func get_registered_skins() -> Array[StringName]:
 	var result: Array[StringName] = []
-	for key: StringName in ART_THEME_DISPLAY_NAMES.keys():
+	for key: StringName in SKIN_DISPLAY_NAMES.keys():
 		result.append(key)
 	return result
 
-## Human-readable label for a theme (DEFAULT → "Default"). Falls back to a capitalized id for
-## unregistered themes so a mod-supplied theme still shows a sensible name.
-func get_art_theme_display_name(theme: StringName) -> String:
-	if theme == &"" or theme == DEFAULT_ART_THEME:
+## Human-readable label for a skin (DEFAULT → "Default"). Falls back to a capitalized id for
+## unregistered skins so a mod-supplied skin still shows a sensible name.
+func get_skin_display_name(skin: StringName) -> String:
+	if skin == &"" or skin == DEFAULT_SKIN:
 		return "Default"
-	return ART_THEME_DISPLAY_NAMES.get(theme, str(theme).capitalize())
+	return SKIN_DISPLAY_NAMES.get(skin, str(skin).capitalize())
 
-## True if the card has a real image for this theme (DEFAULT is always true). Uses an on-disk
-## existence check, NOT the texture cache, so a base-art fallback is never mistaken for themed art.
-func card_has_theme_art(card_id: StringName, theme: StringName) -> bool:
-	if theme == &"" or theme == DEFAULT_ART_THEME:
+## True if the card has a real image for this skin (DEFAULT is always true). Uses an on-disk
+## existence check, NOT the texture cache, so a base-art fallback is never mistaken for skinned art.
+func card_has_skin_art(card_id: StringName, skin: StringName) -> bool:
+	if skin == &"" or skin == DEFAULT_SKIN:
 		return true
-	return _theme_texture_path(card_id, theme) != ""
+	return _skin_texture_path(card_id, skin) != ""
 
-## The art themes that actually exist for this card — DEFAULT first, then every registered theme with
-## a matching image. Drives the shop preview's theme scroller (further filtered by unlock state in
-## CardVariantMgr).
-func get_available_art_themes(card_id: StringName) -> Array[StringName]:
-	var result: Array[StringName] = [DEFAULT_ART_THEME]
-	for theme: StringName in ART_THEME_DISPLAY_NAMES.keys():
-		if card_has_theme_art(card_id, theme):
-			result.append(theme)
+## The art skins that actually exist for this card — DEFAULT first, then every registered skin with
+## a matching image. Drives the shop preview's skin scroller (further filtered by unlock state in
+## CardSkinMgr).
+func get_available_skins(card_id: StringName) -> Array[StringName]:
+	var result: Array[StringName] = [DEFAULT_SKIN]
+	for skin: StringName in SKIN_DISPLAY_NAMES.keys():
+		if card_has_skin_art(card_id, skin):
+			result.append(skin)
 	return result
 
-## Texture for a card using the player's currently-active variant theme (CardVariantMgr). This is the
-## single resolution point for "show the chosen variant" — used by the live match board (creature
+## Texture for a card using the player's currently-active skin (CardSkinMgr). This is the
+## single resolution point for "show the chosen skin" — used by the live match board (creature
 ## slots, hand cards, flash art) and the detail-panel previews so a card's art is consistent
-## everywhere it is drawn. Decoupled via a /root lookup: when CardVariantMgr is absent (isolated
-## tools/tests) it falls back to the DEFAULT base art, byte-identical to pre-variant output.
+## everywhere it is drawn. Decoupled via a /root lookup: when CardSkinMgr is absent (isolated
+## tools/tests) it falls back to the DEFAULT base art, byte-identical to pre-skin output.
 func get_active_card_texture(card_id: StringName) -> Texture2D:
-	var theme: StringName = DEFAULT_ART_THEME
-	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
-	if mgr != null and mgr.has_method("get_active_theme"):
-		theme = mgr.get_active_theme(card_id)
-	return get_card_texture(card_id, theme)
+	var skin: StringName = DEFAULT_SKIN
+	var mgr: Node = get_node_or_null("/root/CardSkinMgr")
+	if mgr != null and mgr.has_method("get_active_skin"):
+		skin = mgr.get_active_skin(card_id)
+	return get_card_texture(card_id, skin)
 
 ## Async counterpart of get_card_texture, for UI floods (card grids, browsers): a cached
 ## texture — or a cached miss — invokes `apply` immediately; otherwise the image loads on the
@@ -455,15 +455,15 @@ func get_active_card_texture(card_id: StringName) -> Texture2D:
 ## receives the resolved Texture2D or null (callers keep their guild-color fallback).
 ## Resolution order and cache keys match the sync getter exactly, so the two can be mixed —
 ## whichever resolves a card first primes the shared cache for the other.
-func get_card_texture_async(card_id: StringName, apply: Callable, theme: StringName = DEFAULT_ART_THEME) -> void:
+func get_card_texture_async(card_id: StringName, apply: Callable, skin: StringName = DEFAULT_SKIN) -> void:
 	var cache_key: StringName = card_id
-	if theme != &"" and theme != DEFAULT_ART_THEME:
-		cache_key = StringName("%s|%s" % [theme, card_id])
+	if skin != &"" and skin != DEFAULT_SKIN:
+		cache_key = StringName("%s|%s" % [skin, card_id])
 	if _cache_knows(cache_key):
 		apply.call(_cache_fetch(cache_key))
 		return
 	# Mod textures are already in memory — resolve them synchronously, like the sync getter.
-	if theme == &"" or theme == DEFAULT_ART_THEME:
+	if skin == &"" or skin == DEFAULT_SKIN:
 		var mod_loader: Node = get_node_or_null("/root/ModLoader")
 		if mod_loader and mod_loader.has_method("get_mod_texture"):
 			var mod_texture: Texture2D = mod_loader.get_mod_texture(card_id)
@@ -471,22 +471,22 @@ func get_card_texture_async(card_id: StringName, apply: Callable, theme: StringN
 				_cache_store(card_id, mod_texture)
 				apply.call(mod_texture)
 				return
-	_load_texture_async(card_id, theme, cache_key, apply)
+	_load_texture_async(card_id, skin, cache_key, apply)
 
-## Async variant-theme resolution point, mirroring get_active_card_texture.
+## Async skin resolution point, mirroring get_active_card_texture.
 func get_active_card_texture_async(card_id: StringName, apply: Callable) -> void:
-	var theme: StringName = DEFAULT_ART_THEME
-	var mgr: Node = get_node_or_null("/root/CardVariantMgr")
-	if mgr != null and mgr.has_method("get_active_theme"):
-		theme = mgr.get_active_theme(card_id)
-	get_card_texture_async(card_id, apply, theme)
+	var skin: StringName = DEFAULT_SKIN
+	var mgr: Node = get_node_or_null("/root/CardSkinMgr")
+	if mgr != null and mgr.has_method("get_active_skin"):
+		skin = mgr.get_active_skin(card_id)
+	get_card_texture_async(card_id, apply, skin)
 
-## The background half of get_card_texture_async: resolves the on-disk path (themed art falls
+## The background half of get_card_texture_async: resolves the on-disk path (skinned art falls
 ## back to the base art, matching the sync getter), loads it off the main thread, fills the
 ## shared cache, and delivers. Coroutine — fire-and-forget from get_card_texture_async.
-func _load_texture_async(card_id: StringName, theme: StringName, cache_key: StringName, apply: Callable) -> void:
+func _load_texture_async(card_id: StringName, skin: StringName, cache_key: StringName, apply: Callable) -> void:
 	var path: String
-	if theme == &"" or theme == DEFAULT_ART_THEME:
+	if skin == &"" or skin == DEFAULT_SKIN:
 		path = _default_texture_path(card_id)
 		if path == "":
 			_cache_store(cache_key, null)
@@ -494,9 +494,9 @@ func _load_texture_async(card_id: StringName, theme: StringName, cache_key: Stri
 			apply.call(null)
 			return
 	else:
-		path = _theme_texture_path(card_id, theme)
+		path = _skin_texture_path(card_id, skin)
 		if path == "":
-			# Themed art missing → fall back to the base art so the card never renders blank.
+			# Skinned art missing → fall back to the base art so the card never renders blank.
 			path = _default_texture_path(card_id)
 		if path == "":
 			_cache_store(cache_key, null)

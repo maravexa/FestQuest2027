@@ -65,6 +65,10 @@ var _campaign_season: int = Constants.Season.S25
 ## the fifth match is won — and losing any match eliminates the player with no reward. _tournament_round
 ## is the 1-based index of the match currently in progress (0 outside a gauntlet).
 const TOURNAMENT_MATCH_COUNT: int = 5
+
+## The Exotic Icon the Tournament bounty poster advertised for the run in progress — guaranteed to
+## the champion (outright from the Winners bracket, on a coin flip from the Losers bracket).
+var _tournament_bounty_card_id: StringName = &""
 var _tournament_active: bool = false
 var _tournament_round: int = 0
 
@@ -599,6 +603,8 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 	# The Tournament tier opens a double-elimination bracket instead of launching straight into a
 	# match: the player picks their way through their own matches from the bracket overview.
 	if tier_id == "tournament":
+		# The poster's Exotic Icon is the advertised prize — remember it for the reward path.
+		_tournament_bounty_card_id = profile_card_id
 		_begin_tournament(player_deck, opponent_deck, profile_card_id)
 		return
 
@@ -822,6 +828,10 @@ func _tournament_postgame_info(result: String) -> Dictionary:
 	var eliminated: bool = _tournament_run.player_eliminated()
 	info["is_final"] = champion or eliminated
 	info["champion"] = champion
+	# Reward inputs for the slot machine: WHICH Exotic Icon the bounty advertised, and whether the
+	# champion came up through the Losers bracket (which downgrades the guarantee to a coin flip).
+	info["bounty_card_id"] = _tournament_bounty_card_id
+	info["through_losers"] = _tournament_run.player_came_through_losers()
 	if champion:
 		info["status_text"] = "TOURNAMENT CHAMPION!"
 		info["status_color"] = Color("#22CC22")

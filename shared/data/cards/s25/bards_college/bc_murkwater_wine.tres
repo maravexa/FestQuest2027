@@ -12,7 +12,7 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionWine"
-description = "+1 ATK and +1 DEF for 2 turns."
+description = "+1 DMG, +1 SHD for 2 turns"
 
 [resource]
 script = ExtResource("1_carddef")

@@ -11,7 +11,7 @@ zoom = 1.2
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "3 DMG to all enemies. 50% chance to stun."
+description = "2 STORM DMG to all enemies. 2 storm."
 attack_type = 2
 element = 1
 elemental_chance = 50

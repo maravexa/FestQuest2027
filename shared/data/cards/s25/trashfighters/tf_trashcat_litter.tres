@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_3xeko"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="Resource_tlihq"]
+script = ExtResource("1_3xeko")
+focal_point = Vector2(0.6921056, 0.7514308)
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Treepounce"
+damage_modifier = 1
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Herdstrike"
+description = "+1 SPD for each point of current HP"
+keyword = &"HERDSTRIKE"
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Multiply"
+description = "+1 HP per turn"
+keyword = &"MAX_HEAL"
+shield_modifier = 1
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"tf_trashcat_litter"
+card_name = "Trashcat Litter"
+rarity = 1
+subclass = "Trashcat"
+faction = 2
+hp = 3
+keywords = Array[StringName]([&"MAX_HEAL", &"HERDSTRIKE"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"tf_trashcat_litter"
+art_focus = SubResource("Resource_tlihq")
+flavor_text = "The witches cutest companions"
+original_csv_id = "70"
+model_scene = ExtResource("3_superhero_model")

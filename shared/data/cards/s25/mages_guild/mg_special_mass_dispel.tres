@@ -10,7 +10,7 @@ focal_point = Vector2(0.61475956, 0.7088741)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Remove all temporary stat buffs and dodge effects from every enemy creature. Does not affect aura/keyword bonuses or equipped gear."
+description = "Clear every buff from all enemies. Gear and auras are untouched."
 attack_type = 2
 element = 4
 

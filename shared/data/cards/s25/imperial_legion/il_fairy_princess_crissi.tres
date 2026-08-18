@@ -20,13 +20,13 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Royal Blessing"
-description = "+1 SHD for all friendly creatures"
+description = "+1 SHD to all allies"
 keyword = &"INSPIRATION"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pixie Dust"
-description = "30% chance to dodge"
+description = "30% to dodge"
 keyword = &"DODGE"
 attack_type = 2
 dodge_chance = 0.3

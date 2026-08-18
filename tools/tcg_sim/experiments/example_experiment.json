@@ -1,0 +1,36 @@
+{
+  "name": "example_experiment",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "empress_atk3",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_empress_rachel.tres",
+          "find": "attack = 2",
+          "replace": "attack = 3",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "imperial_legion_fury_of_the_empress",
+        "imperial_legion_legion_bulwark"
+      ]
+    },
+    {
+      "name": "burn_100",
+      "patches": [
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "const BURN_TICK_DAMAGE: float = 0.5",
+          "replace": "const BURN_TICK_DAMAGE: float = 1.0",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

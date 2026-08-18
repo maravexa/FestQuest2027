@@ -118,7 +118,7 @@ Verified compliant: **100% typed returns** in sampled editors, **no bare `print(
 | `IAMapLibrary` | `register_mod_map(def)` | Icon Arena | ⚠️ no `mod_id`, no unregister ("stub") |
 | `IBStageLibrary` | `register_mod_stage(def)` | Icon Brawl | ⚠️ no `mod_id`, no unregister ("stub") |
 
-**Not moddable (no registry seam):** props (`scene_asset_registry.gd` const array), biomes, maps/island templates (`procedural_map_registry.gd`, `island_gen_config.gd`), recipes (`recipe_database.gd`), items (`item_database.gd`), skill trees, cutscenes, snippets, UI themes, TCG art variants — all hardcoded `const`/dicts with no `from_json`.
+**Not moddable (no registry seam):** props (`scene_asset_registry.gd` const array), biomes, maps/island templates (`procedural_map_registry.gd`, `island_gen_config.gd`), recipes (`recipe_database.gd`), items (`item_database.gd`), skill trees, cutscenes, snippets, UI themes, TCG art skins — all hardcoded `const`/dicts with no `from_json`.
 
 ### Consistency issues
 1. **Six orphaned hooks** — half-built plumbing; `disable_mod`/`unregister_mod` (`11_mod_loader.gd:766-811`) also don't call the orphaned `unregister_mod`s, so wiring them naively would leak on disable.

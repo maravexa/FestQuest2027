@@ -1,0 +1,31 @@
+{
+  "name": "r3_elementals",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "elem_atk3_ONLY_novice_back_to_2",
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"],
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_frost_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_storm_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_flame_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_frost_mage.tres", "find": "\nhp = 3\n", "replace": "\nhp = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_storm_mage.tres", "find": "\nhp = 3\n", "replace": "\nhp = 2\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_flame_mage.tres", "find": "\nhp = 3\n", "replace": "\nhp = 2\n", "expect_count": 1}
+      ]
+    },
+    {
+      "name": "elem_atk3_STACKED_on_novice_hp3",
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"],
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_frost_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_storm_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_flame_elemental.tres", "find": "\nattack = 2\n", "replace": "\nattack = 3\n", "expect_count": 1}
+      ]
+    }
+  ]
+}

@@ -194,6 +194,10 @@ var _spd_spin: Dictionary
 
 var _atk_data: Dictionary  # stance ability input refs
 var _def_data: Dictionary
+## The ATK section's header label and border style, kept so the section can be retitled ATK / GEAR /
+## SPECIAL as the card class changes — the one form drives whichever single ability the class carries.
+var _atk_header: Label = null
+var _atk_panel_style: StyleBoxFlat = null
 
 # Passive ability — full data dict matching _atk_data/_def_data structure
 var _passive_data: Dictionary = {}
@@ -950,7 +954,9 @@ func _on_preview_region_clicked(region: StringName) -> void:
 			_show_edit_mode(EditMode.STATS)
 		"art":
 			_show_edit_mode(EditMode.ASSETS)
-		"atk":
+		# "gear" / "special" are the same physical cell as "atk" — a GEAR/SPECIAL card's single driving
+		# ability — and open the same form, which _sync_ability_form_to_class has already retitled.
+		"atk", "gear", "special":
 			_show_edit_mode(EditMode.ABILITY_ATK)
 		"def":
 			_show_edit_mode(EditMode.ABILITY_DEF)
@@ -1318,6 +1324,11 @@ func _build_identity_section() -> VBoxContainer:
 	_reg_option(_type_dropdown, 26)
 	_type_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.card_class = _type_dropdown.get_item_id(idx)
+		# The primary ability form now drives a different field — retitle it and reload it from the
+		# slot the new class actually uses, so switching Minion → Gear shows the gear ability rather
+		# than leaving the attack ability's text sitting in a form that no longer writes to it.
+		_load_ability_from_resource(_preview_definition.get(_primary_ability_field()), _atk_data)
+		_sync_ability_form_to_class()
 		_refresh_all_previews()
 	)
 	left_col.add_child(_make_labeled_row("Type:", _type_dropdown))
@@ -1493,10 +1504,16 @@ func _build_ability_section(is_attack: bool) -> Control:
 	section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	section.add_theme_constant_override("separation", 6)
 	panel.add_child(section)
-	# Renamed: "Attack Stance"/"Defense Stance" → "ATK"/"DEF", tinted to match the border.
-	section.add_child(_make_section_header("ATK" if is_attack else "DEF", border_color))
+	# Renamed: "Attack Stance"/"Defense Stance" → "ATK"/"DEF", tinted to match the border. The ATK
+	# header and border are retitled to GEAR / SPECIAL by _sync_ability_form_to_class when the card
+	# being authored is one of those classes — the same form drives their single ability.
+	var header: Label = _make_section_header("ATK" if is_attack else "DEF", border_color)
+	section.add_child(header)
 
 	var data := {}
+	if is_attack:
+		_atk_header = header
+		_atk_panel_style = box_style
 
 	# Ability name
 	data.ability_name_input = LineEdit.new()
@@ -1665,8 +1682,32 @@ func _load_projectile_controls(ability: CardAbility, data: Dictionary) -> void:
 	if data.has("vfx_scale"):
 		data.vfx_scale.value = ability.vfx_scale if ability != null else 1.0
 
+## Which CardAbility field the PRIMARY (ATK) ability form drives, for the class currently selected in
+## the Type dropdown. A GEAR or SPECIAL card has no attack ability — it carries one driving ability in
+## its own field — and the card face renders that ability into the very same cell the ATK form backs
+## (see CardDetailCreaturePanel's card_class match). So the one form serves all three, and this is the
+## single place that decides which field it reads and writes.
+func _primary_ability_field() -> StringName:
+	match _preview_definition.card_class:
+		Constants.CardClass.GEAR:
+			return &"gear_ability"
+		Constants.CardClass.SPECIAL:
+			return &"special_ability"
+	return &"attack_ability"
+
+## True when the card being authored carries a single driving ability instead of the creature
+## ATK/DEF/PASSIVE triplet — the DEF and PASSIVE forms are meaningless for it and are not applied.
+func _is_single_ability_class() -> bool:
+	return _preview_definition.card_class in [Constants.CardClass.GEAR, Constants.CardClass.SPECIAL]
+
 func _apply_ability(is_attack: bool, data: Dictionary) -> void:
-	var existing: CardAbility = _preview_definition.attack_ability if is_attack else _preview_definition.defense_ability
+	# The DEF form never writes to a GEAR / SPECIAL card: it would stamp a junk defense ability onto a
+	# card class that has no defense stance, and _rebuild_keywords_from_abilities would then publish
+	# that ability's keyword on the card.
+	if not is_attack and _is_single_ability_class():
+		return
+	var field: StringName = _primary_ability_field() if is_attack else &"defense_ability"
+	var existing: CardAbility = _preview_definition.get(field)
 	var ability: CardAbility = existing if existing != null else CardAbility.new()
 	ability.ability_name = data.ability_name_input.text.strip_edges()
 	ability.description = data.description_input.text.strip_edges()
@@ -1686,10 +1727,7 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 		if data.resist_checks[i].button_pressed:
 			ability.elemental_resistances.append(Constants.ElementType.values()[i])
 	_apply_projectile_controls(ability, data)
-	if is_attack:
-		_preview_definition.attack_ability = ability
-	else:
-		_preview_definition.defense_ability = ability
+	_preview_definition.set(field, ability)
 	_rebuild_keywords_from_abilities()
 
 # ---------------------------------------------------------------------------
@@ -1820,6 +1858,9 @@ func _build_passive_ability_section() -> VBoxContainer:
 	return section
 
 func _apply_passive_ability() -> void:
+	# Same rule as the DEF form — a GEAR / SPECIAL card has no passive slot to write into.
+	if _is_single_ability_class():
+		return
 	var ability: CardAbility = _preview_definition.passive_ability
 	if ability == null:
 		ability = CardAbility.new()
@@ -1941,6 +1982,36 @@ func _select_art(art_id: StringName, texture: Texture2D) -> void:
 
 ## A section title: UPPERCASE, centered, no decorative em-dashes. An optional color tints it (the
 ## ATK/DEF stance titles pass their red/blue border color so the title matches the box).
+## Retitles the primary ability form for the class being authored, and hides the DEF / PASSIVE forms
+## when that class has no such slots. Called after every class change and after a load, so the form
+## always advertises which ability it is editing rather than always claiming to be the attack stance.
+##
+## Colours match the card face: GEAR and SPECIAL each get their own accent so the section is not a red
+## "ATK" block sitting over a card that has no attack.
+func _sync_ability_form_to_class() -> void:
+	var title: String = "ATK"
+	var accent: Color = Color("#CC2222")
+	match _preview_definition.card_class:
+		Constants.CardClass.GEAR:
+			title = "GEAR"
+			accent = Color("#C9A227")
+		Constants.CardClass.SPECIAL:
+			title = "SPECIAL"
+			accent = Color("#9B5DE5")
+	if _atk_header != null:
+		_atk_header.text = title
+		_atk_header.add_theme_color_override("font_color", accent)
+	if _atk_panel_style != null:
+		_atk_panel_style.border_color = accent
+	var single: bool = _is_single_ability_class()
+	if _mode_def != null and single:
+		_mode_def.visible = false
+	if _mode_passive != null and single:
+		_mode_passive.visible = false
+	# A class switch while the DEF / PASSIVE form was open would otherwise leave the panel blank.
+	if single and _edit_mode in [EditMode.ABILITY_DEF, EditMode.PASSIVE]:
+		_show_edit_mode(EditMode.ABILITY_ATK)
+
 func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) -> Label:
 	var label := Label.new()
 	label.text = text.to_upper()
@@ -2236,16 +2307,23 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 	_shd_spin.spin.value = card_data.get("base_shield", 1)
 	_spd_spin.spin.value = card_data.get("base_speed", 1)
 
-	# Abilities
-	_load_ability_data(card_data.get("attack_ability", {}), _atk_data)
+	# The class drives which ability the primary form edits, so it must be committed to the preview
+	# definition before that form is loaded (the dropdown selection above fires no signal).
+	_preview_definition.card_class = _type_dropdown.get_selected_id()
+	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
+	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
+
+	# Abilities — the primary form takes the slot this class actually uses (attack / gear / special).
+	var primary_key: String = {
+		&"gear_ability": "gear_ability",
+		&"special_ability": "special_ability",
+	}.get(_primary_ability_field(), "attack_ability")
+	_load_ability_data(card_data.get(primary_key, {}), _atk_data)
 	_load_ability_data(card_data.get("defense_ability", {}), _def_data)
 
 	# Passive ability — always present
 	_load_ability_data(card_data.get("passive_ability", {}), _passive_data)
-
-	# GEAR / SPECIAL abilities (no form widgets) — carry them on the preview definition.
-	_preview_definition.gear_ability = CustomCardCodec.ability_from_json(card_data.get("gear_ability", {}))
-	_preview_definition.special_ability = CustomCardCodec.ability_from_json(card_data.get("special_ability", {}))
+	_sync_ability_form_to_class()
 
 	# Flavor text
 	_flavor_input.text = card_data.get("flavor_text", "")
@@ -2683,13 +2761,15 @@ func _load_core_card_for_editing(card_def: CardDefinition) -> void:
 	_shd_spin.spin.value = card_def.defense
 	_spd_spin.spin.value = card_def.speed
 
-	_load_ability_from_resource(card_def.attack_ability, _atk_data)
-	_load_ability_from_resource(card_def.defense_ability, _def_data)
-	_load_ability_from_resource(card_def.passive_ability, _passive_data)
-	# GEAR / SPECIAL abilities have no form widgets — carry them on the preview definition so the GEAR /
-	# SPECIAL cell renders the real ability and inline edits + saves round-trip them.
+	# The unedited slots ride along on the preview definition so a save round-trips them untouched;
+	# the one the ATK form drives for this class is loaded into the form below.
 	_preview_definition.gear_ability = card_def.gear_ability
 	_preview_definition.special_ability = card_def.special_ability
+	_preview_definition.card_class = card_def.card_class
+	_load_ability_from_resource(card_def.get(_primary_ability_field()), _atk_data)
+	_load_ability_from_resource(card_def.defense_ability, _def_data)
+	_load_ability_from_resource(card_def.passive_ability, _passive_data)
+	_sync_ability_form_to_class()
 
 	_flavor_input.text = card_def.flavor_text
 
@@ -2808,17 +2888,24 @@ func _on_save_to_core_pressed() -> void:
 
 	# Abilities: merge the editor-managed fields onto the existing ability resources (keeping
 	# editor-omitted fields), or null them out when the editor left the section blank.
-	card.attack_ability = _merge_ability_from_ui(card.attack_ability, _atk_data)
-	card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
-	card.passive_ability = _merge_ability_from_ui(card.passive_ability, _passive_data)
-	# GEAR / SPECIAL driving abilities are edited inline on the card (no widgets), so write them straight
-	# from the preview definition (carries the loaded ability + any inline edits).
+	# Slots the ATK form does not drive for this class carry straight over from the preview definition;
+	# the driven one is merged out of the form. On a GEAR / SPECIAL card the DEF and PASSIVE forms are
+	# never applied (see _apply_ability), so they are nulled rather than written from stale widgets.
+	var primary: StringName = _primary_ability_field()
+	card.attack_ability = _preview_definition.attack_ability
 	card.gear_ability = _preview_definition.gear_ability
 	card.special_ability = _preview_definition.special_ability
+	card.set(primary, _merge_ability_from_ui(card.get(primary), _atk_data))
+	if _is_single_ability_class():
+		card.defense_ability = null
+		card.passive_ability = null
+	else:
+		card.defense_ability = _merge_ability_from_ui(card.defense_ability, _def_data)
+		card.passive_ability = _merge_ability_from_ui(card.passive_ability, _passive_data)
 
 	# Recompute keywords from whatever abilities survived the merge.
 	var kws: Array[StringName] = []
-	for a: CardAbility in [card.attack_ability, card.defense_ability, card.passive_ability]:
+	for a: CardAbility in [card.get(primary), card.defense_ability, card.passive_ability]:
 		if a != null and a.keyword != &"" and a.keyword not in kws:
 			kws.append(a.keyword)
 	card.keywords = kws

@@ -103,8 +103,8 @@ const HINT_SLOT_WIDTH: float = 150.0
 ## keeping the two axes separate is right anyway: the release flag is content-readiness and the
 ## build tag is packaging.
 const SEASONS: Array[Dictionary] = [
-	{"label": "Season 25", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
-	{"label": "Season 26", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
+	{"label": "Season 25 - The Younger Scrolls", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
+	{"label": "Season 26 - Vampirates", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
 	{"label": "Season 27", "season": Constants.Season.S27, "available": false, "deck_root": ""},
 ]
 
@@ -124,12 +124,26 @@ const SEASON_SLIDE_DURATION: float = 0.18
 ## MenuStyle.autoscale_label), rather than being a fixed size.
 const TITLE_FONT_SIZE: int = 84
 
+## Fixed height reserved for the Wins line at the foot of every poster.
+const WINS_LINE_HEIGHT: int = 34
+
+## The Wins line's fixed font size. Fixed rather than normalized — every poster's text is the same
+## shape ("Wins: NN%"), so there is nothing to reconcile between them.
+const WINS_FONT_SIZE: int = 26
+
 ## Fixed vertical band the title occupies on every poster. Because the title font is
 ## autoscaled per-poster (a long word like "Tournament" shrinks more than "Odd"), the
 ## rendered title heights would otherwise differ and push each poster's rewards to a
 ## different Y. Reserving a constant band — taller than the largest title — and centering
 ## the text in it keeps the rewards below aligned row-to-row across all posters.
-const TITLE_BAND_HEIGHT: int = 110
+##
+## Was a flat 110. The Wins line (34) and the enlarged card-name caption (+10, see
+## PREVIEW_CAPTION_HEIGHT) are both paid for out of THIS band rather than out of the bounty
+## picture: the band was deliberate slack around a title that autoscales well below it, and
+## shrinking it shifts the picture and everything under it UP by exactly the space the new line
+## needs, so the art keeps its full-poster-width square. It is a minimum, not a clamp — a title
+## that genuinely needs more height still gets it.
+const TITLE_BAND_HEIGHT: int = 110 - WINS_LINE_HEIGHT - 10
 
 ## The doubloon reward line's fixed font size and coin diameter. Fixed (not autoscaled) so the
 ## min/max payouts read at an identical size across every poster.
@@ -154,15 +168,40 @@ const RARITY_COLORS: Array[Color] = [
 	Color("#8E44AD"),  # Exotic — purple
 ]
 
+## Colours for the two non-card outcomes on the spins line. Neither is a rarity, so neither can
+## borrow a RARITY_COLORS entry: a gallery-art win is white and a jackpot is Tournament red (the
+## same #C0392B the Tournament poster uses). Both percentages carry no word — the colour is the
+## label — so these must match the reel border SlotMachineController settles on for that outcome
+## (SlotMachineController.COLLECTABLE_BORDER / JACKPOT_BORDER).
+const COLLECTABLE_COLOR: Color = Color.WHITE
+const JACKPOT_COLOR: Color = Color("#C0392B")
+
 ## "Thick" text-outline thicknesses for the poster title and the reward lines — doubled from
 ## their previous values (4/3 → 8/6 → here 16/12) so every bordered poster text reads with a
 ## much heavier black border.
 const TITLE_OUTLINE_SIZE: int = 16
 const REWARD_OUTLINE_SIZE: int = 12
 
-## The deck-preview crop's faction-coloured border thickness and its caption band height.
+## The deck-preview crop's faction-coloured border thickness and its caption band height. The
+## caption band grew 28 → 38 to carry the enlarged card-name text below; the extra 10 is taken
+## out of TITLE_BAND_HEIGHT so the poster's total content height is unchanged.
 const PREVIEW_BORDER_WIDTH: int = 6
-const PREVIEW_CAPTION_HEIGHT: int = 28
+const PREVIEW_CAPTION_HEIGHT: int = 38
+
+## The bounty card's name caption, beneath its art: font bounds, text-border thickness, and the
+## FontVariation embolden amount. Godot has no synthetic bold, so weight comes from the variation
+## rather than a separate bold font file (matching UITheme.font_weight's approach).
+##
+## The caption runs INVERTED against the rest of the poster — black text inside a light border,
+## where every other bordered string here is light text inside a black one. The border colour is
+## the poster's own text colour, so a locked tier's caption dims with it. The border thinned twice
+## after the inversion (20 → 16 → 8): a light outline reads much heavier than a black one at the
+## same pixel width, and at 16 it was closing up the counters of the emboldened glyphs.
+const CAPTION_FONT_MAX: int = 30
+const CAPTION_FONT_MIN: int = 14
+const CAPTION_OUTLINE_SIZE: int = 4
+const CAPTION_EMBOLDEN: float = 0.7
+const CAPTION_TEXT_COLOR: Color = Color.BLACK
 
 ## Resolves the directory a (season, tier) draws its opponent decks from: the season's deck_root
 ## joined with the tier id (e.g. S26 + "rare" → "res://shared/data/decks/s26/rare/"). Decks are
@@ -738,6 +777,10 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, spins
 	# shared normalization pass in _fill_tiers (so all five posters match), not per-poster.
 	box.add_child(_spins_reward_line(tier_id, text_color, spins_entries))
 
+	# Line 3 — how often a spin pays anything at all. Line 2's percentages are conditional on a
+	# win, so without this the poster advertised a split of an unstated whole.
+	box.add_child(_wins_reward_line(tier_id, text_color))
+
 	return box
 
 ## Maps a campaign tier id to the key its reward tables use in SlotMachineController
@@ -769,18 +812,48 @@ const REWARD_TEXT_SCALE: float = 0.8
 func _spins_reward_line(tier_id: String, text_color: Color, spins_entries: Array = []) -> Control:
 	var rarity: int = _tier_rarity(tier_id)
 	var spins: int = int(SlotMachineController.TIER_SPINS.get(rarity, 1))
-	var weights: Array = SlotMachineController.TIER_RARITY_WEIGHTS.get(rarity, [])
 	var dim_hex: String = text_color.darkened(0.15).to_html(false)
+
+	# Rebuild the advertised odds from the live loot table, so the poster can never drift from what
+	# the machine actually pays. A winning spin is 80% the tier's own rarity, then that tier's
+	# collectable chance, and the rest is its ADJACENT rows (a neighbouring rarity, or the jackpot).
+	# Tournament pays no collectable, so its white segment drops out on its own.
+	var pct_by_rarity: Dictionary = {}
+	var own_rarity: int = int(SlotMachineController.TIER_OWN_RARITY.get(rarity, 0))
+	pct_by_rarity[own_rarity] = int(round(SlotMachineController.OUTCOME_SAME_TIER * 100.0))
+	var jackpot_pct: int = 0
+	for row: Array in SlotMachineController.ADJACENT_OUTCOMES.get(rarity, []) as Array:
+		if String(row[1]) == "jackpot":
+			jackpot_pct += int(row[0])
+		else:
+			var r: int = int(row[2])
+			pct_by_rarity[r] = int(pct_by_rarity.get(r, 0)) + int(row[0])
 
 	# Build the per-rarity percentage segments and a tag-free copy for width measurement.
 	var parts: Array[String] = []
 	var plain_parts: Array[String] = []
-	for i: int in range(weights.size()):
-		var weight: int = int(weights[i])
+	for i: int in range(RARITY_COLORS.size()):
+		var weight: int = int(pct_by_rarity.get(i, 0))
 		if weight <= 0:
 			continue
 		parts.append("[color=#%s]%02d%%[/color]" % [RARITY_COLORS[i].to_html(false), weight])
 		plain_parts.append("%02d%%" % weight)
+	# Jackpot and collectable ride the same line so the poster advertises the whole table. They are
+	# carried by colour alone (Tournament red / white) rather than a "JACKPOT"/"ART" word: on the
+	# Exotic and Tournament posters, which are the only two that show them, the words overran the
+	# poster's right edge. The colours match the reel borders the slot machine settles on.
+	#
+	# Order is fixed rather than table-driven: the rarity percentages climb left-to-right, the
+	# jackpot follows as the top of that ladder, and the card-art collectable is ALWAYS last. Every
+	# tier that pays one pays the same 10%, so pinning it to the right edge gives the reader a fixed
+	# landmark rather than a segment that slides around as the rarity rows change.
+	if jackpot_pct > 0:
+		parts.append("[color=#%s]%02d%%[/color]" % [JACKPOT_COLOR.to_html(false), jackpot_pct])
+		plain_parts.append("%02d%%" % jackpot_pct)
+	var coll_pct: int = int(round(SlotMachineController.collectable_chance(rarity) * 100.0))
+	if coll_pct > 0:
+		parts.append("[color=#%s]%02d%%[/color]" % [COLLECTABLE_COLOR.to_html(false), coll_pct])
+		plain_parts.append("%02d%%" % coll_pct)
 	var bb_sep: String = "[color=#%s], [/color]" % dim_hex
 	var body: String = "[color=#%s]Spins: %d  [lb][/color]%s[color=#%s][rb][/color]" % [
 		dim_hex, spins, bb_sep.join(parts), dim_hex]
@@ -803,6 +876,29 @@ func _spins_reward_line(tier_id: String, text_color: Color, spins_entries: Array
 	var plain: String = "Spins: %d  [%s]" % [spins, ", ".join(plain_parts)]
 	spins_entries.append({"rich": rich, "plain": plain})
 	return rich
+
+## The win-rate line, sitting directly under the spins line: how often a single spin pays out
+## anything at all (SlotMachineController.TIER_WIN_CHANCE — 25% on the graded tiers, 50% on
+## Tournament). Read straight off the machine's own table, like the spins line, so the poster
+## cannot drift from what it rolls. Every percentage on the line ABOVE is conditional on this one.
+func _wins_reward_line(tier_id: String, text_color: Color) -> Control:
+	var rarity: int = _tier_rarity(tier_id)
+	var chance: float = float(SlotMachineController.TIER_WIN_CHANCE.get(
+		rarity, SlotMachineController.DEFAULT_WIN_CHANCE))
+
+	var label: Label = Label.new()
+	label.text = "Wins: %d%%" % int(round(chance * 100.0))
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.custom_minimum_size = Vector2(0, WINS_LINE_HEIGHT)
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.clip_text = true
+	label.add_theme_font_size_override("font_size", WINS_FONT_SIZE)
+	label.add_theme_color_override("font_color", text_color.darkened(0.15))
+	label.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
+	label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_ignore_mouse(label)
+	return label
 
 ## The doubloon payout reward line, split into three parts spanning the poster width: the
 ## minimum payout pinned to the left, a dash divider centered, and the maximum payout pinned to
@@ -993,19 +1089,41 @@ func _build_deck_preview(season_index: int, tier_id: String, text_color: Color, 
 	holder.resized.connect(fit_square)
 	fit_square.call_deferred()
 
-	# Caption: the name of the card whose art is shown.
+	# Caption: the name of the card whose art is shown. Sized up, emboldened, and inverted — black
+	# text in a heavy light border, so it reads against the art it sits under.
 	var caption: Label = Label.new()
 	caption.text = card.card_name if card != null else ""
 	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	caption.custom_minimum_size = Vector2(0, PREVIEW_CAPTION_HEIGHT)
-	MenuStyle.autoscale_label(caption, 22, 10)
-	caption.add_theme_color_override("font_color", text_color)
-	caption.add_theme_constant_override("outline_size", 4)
-	caption.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	caption.add_theme_color_override("font_color", CAPTION_TEXT_COLOR)
+	caption.add_theme_constant_override("outline_size", CAPTION_OUTLINE_SIZE)
+	caption.add_theme_color_override("font_outline_color", text_color)
 	_ignore_mouse(caption)
 	block.add_child(caption)
+	_embolden_label(caption, CAPTION_EMBOLDEN)
+	# Autoscaled AFTER the embolden is queued, so its own deferred fit measures the bold font and
+	# a long name still shrinks to the poster width instead of clipping.
+	MenuStyle.autoscale_label(caption, CAPTION_FONT_MAX, CAPTION_FONT_MIN)
 	return block
+
+## Wraps a label's font in a FontVariation with the given embolden amount — Godot has no synthetic
+## bold, so this is how a single label gets weight without shipping a second font file. Deferred
+## because get_theme_font() only resolves the INHERITED menu font once the label is in the tree;
+## called earlier it would silently substitute the engine default and undo the screen's typography.
+func _embolden_label(label: Label, amount: float) -> void:
+	var apply: Callable = func() -> void:
+		if not is_instance_valid(label):
+			return
+		var base_font: Font = label.get_theme_font("font")
+		# Already emboldened (a re-entrant call would otherwise nest variations, compounding weight).
+		if base_font == null or base_font is FontVariation:
+			return
+		var bold: FontVariation = FontVariation.new()
+		bold.base_font = base_font
+		bold.variation_embolden = amount
+		label.add_theme_font_override("font", bold)
+	apply.call_deferred()
 
 # ---------------------------------------------------------------------------
 # Bounty roll — the next-deck logic, owned here on the Campaign screen

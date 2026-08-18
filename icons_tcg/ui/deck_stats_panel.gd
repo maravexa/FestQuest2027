@@ -428,7 +428,7 @@ func _build_kpi_section(row_a: Dictionary, row_b: Dictionary) -> void:
 		{"caption": "Damage / Phase", "path": "stats_all.damage_per_phase", "fmt": "int",
 			"sub": "if every body swings unblocked"},
 		{"caption": "Turns to Deploy", "path": "tempo.turns_to_deploy", "fmt": "1f",
-			"sub": "at 3 spawn points per turn"},
+			"sub": "at %d spawn points per turn" % Constants.SPAWN_POINTS_PER_TURN},
 		{"caption": "Median Hit", "path": "hit_size.median", "fmt": "int",
 			"sub": "typical attack-stance swing"},
 		{"caption": "Resist Retention", "path": "hit_size.two_resist_retention", "fmt": "pct",

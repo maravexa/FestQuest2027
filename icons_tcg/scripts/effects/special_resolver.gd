@@ -17,9 +17,19 @@ extends RefCounted
 ##
 ## Fields (all optional): damage:int, element:ElementType, true_damage:bool (bypasses resistances),
 ## heal:int (fixed amount), heal_to_full:bool. SPLASH adjacency damage is derived as floor(damage/2)
-## at preview time, matching creature SPLASH and chain_lightning's 2-of-4; a card whose splash does
+## at preview time, matching creature SPLASH and ball_lightning's banded core; a card whose splash does
 ## NOT decay states the adjacency number outright as `splash_damage:int` (Ring Toss, 2 everywhere),
 ## which overrides that derivation. Keep `splash_damage` in step with the card's `splash_decay`.
+##
+## `stacks:int` (+ optional `stack_element:ElementType`, defaulting to `element`) mirrors the element
+## pips a special applies per target, so a card whose whole payload is stacks — Blight Spores, which
+## deals no damage at all — still previews a number instead of reading as "affects nothing". Damaging
+## specials that ALSO stack may carry it; the pip count then rides alongside their damage entry.
+##
+## `splash_full_radius:int` widens the FULL-damage core of a SPLASH card. The default (absent, i.e.
+## 0) is the classic shape: only the aimed creature takes full damage and every neighbour is halved.
+## Siege Volley states 1, meaning the aimed creature and both its neighbours take the full hit and
+## only the ring beyond them is halved. Keep it ≤ the card's own `splash_radius`.
 ##
 ## Buff specials carry `buffs`: an Array of { stat:String, amount:int, is_percent:bool (optional) }
 ## mirroring the apply_buff() calls in the matching arm — the UI colours each token by stat (attack
@@ -33,23 +43,30 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"il_special_arrow_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
 	&"bc_special_fire_dance": {"damage": 3, "element": Constants.ElementType.FIRE},
 	&"bc_special_pyrotechnics": {"damage": 4, "element": Constants.ElementType.FIRE},
-	&"sl_special_poison_cloud": {"damage": 2, "element": Constants.ElementType.POISON},
-	&"tf_special_animal_stampede": {"damage": 4, "element": Constants.ElementType.PHYSICAL},
-	&"tf_special_venomcloud": {"damage": 1, "element": Constants.ElementType.POISON},
+	# Blight Spores (was Poison Cloud) deals NO instant damage — its payload is one poison pip plus
+	# the spawn-point tax. `stacks` is what makes that previewable: without it the entry would carry
+	# no number, read as "affects nothing", and the AI would refuse to cast the card.
+	&"sl_special_blight_spores": {"stacks": 1, "stack_element": Constants.ElementType.POISON},
+	# Forest Stampede scales with the caster's own board, so its number is not a constant. It is
+	# deliberately absent from this table — a fixed mirror would advertise the wrong damage on every
+	# board but one, and AIPlayScorer values it structurally instead (see _unpreviewable_board_value).
+	&"tf_special_noxmist": {"damage": 1, "element": Constants.ElementType.POISON},
 	&"gg_special_kitchen_fire": {"damage": 4, "element": Constants.ElementType.FIRE},
 	&"gg_special_spice_bomb": {"damage": 2, "element": Constants.ElementType.FIRE},
-	# ── AoE damage + proc (proc effect doesn't change the number) ──
-	&"il_special_siege_volley": {"damage": 3, "element": Constants.ElementType.FIRE},
-	&"mg_special_blizzard": {"damage": 3, "element": Constants.ElementType.FROST},
-	&"mg_special_firestorm": {"damage": 3, "element": Constants.ElementType.FIRE},
-	&"mg_special_thunderstorm": {"damage": 3, "element": Constants.ElementType.STORM},
+	# Banded splash: 5 damage to a 3-wide core (the aimed creature + both neighbours), half that to
+	# the ring beyond it — a five-creature footprint in one row. See _banded_splash.
+	&"il_special_siege_volley": {"damage": 5, "element": Constants.ElementType.FIRE, "splash_full_radius": 1},
+	# The elemental sweep trio: flat damage + 2 stacks, no bonus roll, identical bar the element.
+	&"mg_special_blizzard": {"damage": 2, "element": Constants.ElementType.FROST, "stacks": 2},
+	&"mg_special_firestorm": {"damage": 2, "element": Constants.ElementType.FIRE, "stacks": 2},
+	&"mg_special_thunderstorm": {"damage": 2, "element": Constants.ElementType.STORM, "stacks": 2},
 	# ── Single-target damage ──
 	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
 	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
 	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
-	# ── Chain (SPLASH_ENEMY): 4 to primary, floor(4/2)=2 to each adjacent ──
-	&"mg_special_chain_lightning": {"damage": 4, "element": Constants.ElementType.STORM},
+	# Ball Lightning is Siege Volley in storm — same banded core, so the same mirror shape.
+	&"mg_special_ball_lightning": {"damage": 5, "element": Constants.ElementType.STORM, "splash_full_radius": 1},
 	# ── Flat splash (SPLASH_ENEMY, no decay): 2 to the target and to each neighbour. `splash_damage`
 	#    suppresses the usual halving. Ring Toss also stuns the primary for 1 turn; the mirror carries
 	#    the numbers only, like every other entry whose secondary effect does not change them.
@@ -64,7 +81,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}]},
 	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 2}]},
 	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
-	&"mg_special_mana_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
+	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
 	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}]},
@@ -150,8 +167,10 @@ static func resolve_special(
 				_single_damage(target, Constants.ElementType.FIRE, 3, 3, results)
 
 		&"il_special_siege_volley":
-			# Fire version of Arrow Volley — 3 fire damage to all enemies, 33% chance to burn
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 33, "burn", results, card_def.card_name)
+			# A bombardment, not a volley — see _banded_splash for the shape. Fire.
+			if target:
+				_banded_splash(target, board_state, is_player, Constants.ElementType.FIRE, 5, results)
+			results["special_effect"] = "siege_volley"
 
 		&"il_special_fortify":
 			# All friendly 50% damage resistance for 2 turns.
@@ -193,38 +212,27 @@ static func resolve_special(
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
-			# 50% chance to apply its Frost effect (freeze) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 3, 1, 50, "freeze", results, card_def.card_name)
+			# The elemental sweep trio are pure and identical bar their element: flat damage plus two
+			# stacks, no bonus roll. Each used to end on a 50% roll for a third pip (a stun, on
+			# Thunderstorm) — removed so the three read and price as one card in three colours.
+			_aoe_damage(enemies, Constants.ElementType.FROST, 2, 2, results)
 
-		&"mg_special_chain_lightning":
-			# 4 storm to primary, then the bolt chains 2 storm to up to 2 adjacent
-			# creatures in the same row. The adjacents go into splash_pattern (not
-			# targets_hit) so the UI draws the chain FROM the primary target — one line
-			# caster→primary, then smaller lines primary→adjacent (same as Mara's SPLASH).
+		&"mg_special_ball_lightning":
+			# Siege Volley in storm: the SAME _banded_splash — same damage, same guaranteed core
+			# proc, same radius — differing only in element. It used to be a narrower chain (4 to
+			# the primary, 2 to each neighbour, radius 1); the guild's big single-target-plus-splash
+			# scroll is now one shape shared by two guilds rather than two near-misses.
 			if target:
-				_single_damage(target, Constants.ElementType.STORM, 4, 1, results)
-				var adjacent := _get_adjacent_in_row(target, board_state, not is_player)
-				for adj: TCGCardInstance in adjacent:
-					if not adj.is_alive() or not adj.can_be_targeted():
-						continue
-					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.STORM, 2)
-					if not adj_dr["immune"]:
-						adj.apply_element_stack(Constants.ElementType.STORM, 1)
-					results["splash_pattern"].append({
-						"primary_target": target,
-						"splash_target": adj,
-						"damage": adj_dr["damage"],
-						"result": adj_dr["result"],
-					})
-					results["total_damage"] += adj_dr["damage"]
+				_banded_splash(target, board_state, is_player, Constants.ElementType.STORM, 5, results)
+			results["special_effect"] = "siege_volley"
 
 		&"mg_special_firestorm":
-			# 50% chance to apply its Fire effect (burn) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FIRE, 3, 0, 50, "burn", results, card_def.card_name)
+			# See the Blizzard arm: the trio carry no bonus roll.
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)
 
 		&"mg_special_thunderstorm":
-			# 50% chance to apply its Storm effect (stun) on each enemy hit.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.STORM, 3, 1, 50, "stun", results, card_def.card_name)
+			# See the Blizzard arm. This arm is where the trio lost the most: its roll was a STUN.
+			_aoe_damage(enemies, Constants.ElementType.STORM, 2, 2, results)
 
 		&"mg_special_arcane_barrier":
 			# All friendly gain 50% resistance to all damage types for 2 turns
@@ -233,7 +241,7 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"mg_special_mana_surge":
+		&"mg_special_magic_surge":
 			# All friendly +2 DMG for 1 turn
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
@@ -309,14 +317,14 @@ static func resolve_special(
 			# The stun deliberately does NOT spread to the neighbours — a 3-wide stun plus 3-wide
 			# damage would strictly dominate Silks at the same rarity.
 			#
-			# Unlike Chain Lightning (4 to primary, floor(4/2)=2 to each adjacent) the neighbours
+			# Unlike the banded scrolls (full damage only out to the core) the neighbours
 			# take the FULL 2, because the ring lands on a cluster rather than arcing off a primary.
 			# The card carries splash_decay = 0 to say the same thing to the AI's splash scorer, and
 			# SPECIAL_PREVIEW carries an explicit `splash_damage` so the hover numbers do not apply
 			# the usual halving.
 			#
 			# Adjacents go into splash_pattern (not targets_hit) so the UI draws them as splash
-			# lines FROM the primary, exactly as Chain Lightning and creature SPLASH do.
+			# lines FROM the primary, exactly as Ball Lightning and creature SPLASH do.
 			if target:
 				_single_damage(target, Constants.ElementType.PHYSICAL, 2, 0, results)
 				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
@@ -334,8 +342,17 @@ static func resolve_special(
 			results["special_effect"] = "stun"
 
 		# ── Shadow Legion ──────────────────────────────────────────────────
-		&"sl_special_poison_cloud":
-			_aoe_damage(enemies, Constants.ElementType.POISON, 2, 2, results)
+		&"sl_special_blight_spores":
+			# A TEMPO card, not a damage card. No instant damage and a single poison pip — one pip
+			# ticks once for POISON_TICK_DAMAGE and is then decayed away, so the poison lasts
+			# exactly one round. Its real payload is the spawn-point tax: the same "opponent
+			# refreshes 1 fewer spawn point" effect Mushroom Spirit Taylor's Spore Blight ability
+			# broadcasts via DESPAWN, fired once instead of held as an aura. UNDEAD are
+			# poison-immune and ROTBORN transmutes it, so _aoe_damage's immunity guard correctly
+			# denies them the pip — the SP tax lands regardless, since it is a player-level effect.
+			_aoe_damage(enemies, Constants.ElementType.POISON, 0, 1, results)
+			results["enemy_sp_penalty"] = Constants.DESPAWN_SP_PENALTY
+			results["special_effect"] = "blight_spores"
 
 		&"sl_special_fog_of_war":
 			# All friendly 25% dodge for 2 turns. Deliberately weaker per-turn than the other
@@ -417,11 +434,21 @@ static func resolve_special(
 			resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
 
 		# ── Trashfighters ──────────────────────────────────────────────────
-		&"tf_special_animal_stampede":
-			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 4, 0, results)
+		&"tf_special_forest_stampede":
+			# The herd grows with the forest: 3 physical to every enemy, +1 for every 4 friendly
+			# creatures standing on the caster's side. A full board (13 slots) tops out at +3.
+			# Counted BEFORE any damage resolves, so a body that dies to the stampede itself still
+			# contributed to the wave that killed it.
+			var herd: int = 0
+			for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
+				if ally.is_alive():
+					herd += 1
+			@warning_ignore("integer_division")
+			var stampede_damage: int = 3 + herd / 4
+			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, stampede_damage, 0, results)
 
-		&"tf_special_venomcloud":
-			_aoe_damage(enemies, Constants.ElementType.POISON, 1, 3, results)
+		&"tf_special_noxmist":
+			_aoe_damage(enemies, Constants.ElementType.POISON, 1, 2, results)
 
 		&"tf_special_rusted_chains":
 			# Stun 1 enemy for 2 turns
@@ -947,16 +974,20 @@ static func get_targeting_preview(
 				out.append({"creature": hovered})
 		Constants.SpecialTarget.SPLASH_ENEMY:
 			if hovered != null and hovered.is_alive() and enemies.has(hovered):
-				out.append({"creature": hovered})
-				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, not is_player):
-					if adj.is_alive() and adj.can_be_targeted():
-						out.append({"creature": adj})
+				# Radius comes from the CARD, so a wide-footprint shell (Siege Volley, radius 2)
+				# previews everything it will actually hit. Absent/0 keeps the classic one hop.
+				var r_e: int = maxi(1, card_def.splash_radius)
+				for e: Dictionary in _get_row_band(hovered, board_state, not is_player, r_e):
+					var c_e: TCGCardInstance = e["creature"]
+					if c_e == hovered or c_e.can_be_targeted():
+						out.append({"creature": c_e, "distance": e["distance"]})
 		Constants.SpecialTarget.SPLASH_ALLY:
 			if hovered != null and hovered.is_alive() and allies.has(hovered):
-				out.append({"creature": hovered})
-				for adj: TCGCardInstance in _get_adjacent_in_row(hovered, board_state, is_player):
-					if adj.is_alive() and adj.can_be_targeted():
-						out.append({"creature": adj})
+				var r_a: int = maxi(1, card_def.splash_radius)
+				for e: Dictionary in _get_row_band(hovered, board_state, is_player, r_a):
+					var c_a: TCGCardInstance = e["creature"]
+					if c_a == hovered or c_a.can_be_targeted():
+						out.append({"creature": c_a, "distance": e["distance"]})
 		Constants.SpecialTarget.SELF_PLAYER:
 			out.append({"face": true, "is_player": is_player})
 		Constants.SpecialTarget.ENEMY_PLAYER:
@@ -996,6 +1027,8 @@ static func get_special_preview(
 	var buffs: Array = profile.get("buffs", [])
 	var minions_only: bool = profile.get("minions_only", false)
 	var shadow_or_undead_only: bool = profile.get("shadow_or_undead_only", false)
+	var stack_pips: int = int(profile.get("stacks", 0))
+	var stack_element: Constants.ElementType = profile.get("stack_element", element)
 
 	for entry: Dictionary in affected:
 		if entry.get("face", false):
@@ -1026,13 +1059,17 @@ static func get_special_preview(
 			continue
 
 		if base_damage > 0:
-			# SPLASH adjacency (non-primary) lands floor(primary/2) by default; the primary always
-			# takes the full hit. A profile carrying `splash_damage` states its adjacency number
-			# outright instead (Ring Toss does not decay), so the preview matches its resolver arm.
+			# SPLASH adjacency lands floor(primary/2) by default; the primary always takes the full
+			# hit. `splash_full_radius` widens that full-damage core (Siege Volley: the aimed
+			# creature AND its neighbours), and a profile carrying `splash_damage` states its
+			# adjacency number outright instead (Ring Toss does not decay).
 			var raw: int = base_damage
 			if is_splash and creature != hovered:
-				raw = int(profile["splash_damage"]) if profile.has("splash_damage") \
-					else int(base_damage * Constants.SPLASH_FRACTION)
+				var full_r: int = int(profile.get("splash_full_radius", 0))
+				var dist: int = int(entry.get("distance", 1))
+				if dist > full_r:
+					raw = int(profile["splash_damage"]) if profile.has("splash_damage") \
+						else int(base_damage * Constants.SPLASH_FRACTION)
 			if profile.get("true_damage", false):
 				# True damage bypasses shields/resistances (assassinate is physical, not poison, so no
 				# ROTBORN transmute applies) — show it straight.
@@ -1045,6 +1082,20 @@ static func get_special_preview(
 				out.append({"creature": creature, "amount": transmuted, "is_heal": true, "element": Constants.ElementType.HEAL})
 			else:
 				out.append({"creature": creature, "amount": int(resolved.get("damage", 0)), "is_heal": false, "element": element})
+			continue
+
+		if stack_pips > 0:
+			# Stacks-only special (Blight Spores): no instant number, but the pips ARE the payload,
+			# so they preview as their own entry. A target immune to the element — UNDEAD/ANTIDOTE
+			# against poison, FIRE_IMMUNE against fire — gets no pip from _aoe_damage's guard, so it
+			# is skipped here too rather than promised one. `amount: 0` is carried so every consumer
+			# can read the entry uniformly.
+			if creature.resolve_incoming_damage(stack_element, 0).get("immune", false):
+				continue
+			out.append({
+				"creature": creature, "amount": 0, "is_heal": false,
+				"element": stack_element, "stacks": stack_pips,
+			})
 			continue
 		# No previewable number (buff / stun / dispel / dynamic) — omit; the UI shows no number.
 	return out
@@ -1087,11 +1138,20 @@ static func get_splash_preview(
 	var radius: int = card_def.splash_radius if card_def.splash_radius > 0 else 1
 	var decay: int = card_def.splash_decay
 
-	# For damage preview use the special ability's damage_modifier; for stun cards use 1 as indicator
+	# For damage preview use the special ability's damage_modifier; for stun cards use 1 as indicator.
+	# SPECIAL_PREVIEW wins when it carries a number, so this and the hover preview quote the same
+	# damage rather than drifting apart (the mirror is the maintained figure).
 	var base_value: int = 1
 	var special_ability: CardAbility = card_def.get_special_ability()
 	if special_ability and special_ability.damage_modifier > 0:
 		base_value = special_ability.damage_modifier
+	var mirror: Dictionary = SPECIAL_PREVIEW.get(card_def.id, {})
+	if int(mirror.get("damage", 0)) > 0:
+		base_value = int(mirror["damage"])
+	# A banded card (Siege Volley) keeps FULL damage out to splash_full_radius and halves beyond it,
+	# instead of the linear per-hop decay. Without this the AI reads its whole 5-slot footprint as
+	# full damage and over-values aiming it.
+	var full_radius: int = int(mirror.get("splash_full_radius", -1))
 
 	var center_pos: Dictionary = board_state.find_card_position(center_target)
 	if center_pos.is_empty():
@@ -1106,7 +1166,11 @@ static func get_splash_preview(
 	var center_slot: int = center_pos["slot"]
 
 	for distance: int in range(0, radius + 1):
-		var value_at_distance: int = maxi(0, base_value - (decay * distance))
+		var value_at_distance: int
+		if full_radius >= 0:
+			value_at_distance = base_value if distance <= full_radius else int(base_value * Constants.SPLASH_FRACTION)
+		else:
+			value_at_distance = maxi(0, base_value - (decay * distance))
 		if value_at_distance <= 0:
 			break
 		var slots_to_check: Array[int] = []
@@ -1231,6 +1295,46 @@ static func _aoe_damage_with_proc(
 	results["special_effect"] = "aoe_damage"
 
 
+## The banded-splash footprint shared by Siege Volley (fire) and Ball Lightning (storm): a WIDE core
+## — the aimed creature and both its row-neighbours — takes the full `damage` and a GUARANTEED element
+## stack; the ring beyond it takes Constants.SPLASH_FRACTION of that damage and half the stack chance.
+## Five bodies across one row, three of them at full force.
+##
+## The aimed creature goes in targets_hit and the rest in splash_pattern, so the UI draws one line
+## caster→impact and smaller lines outward from it.
+##
+## Both callers pass through here rather than each spelling the band out: the two cards are defined as
+## the same shape in two elements, and a copy would let them drift apart silently. `splash_full_radius`
+## in SPECIAL_PREVIEW is the AI-facing mirror of this core width — keep the two in step.
+static func _banded_splash(
+	target: TCGCardInstance,
+	board_state: TCGBoardState,
+	is_player: bool,
+	element: Constants.ElementType,
+	damage: int,
+	results: Dictionary
+) -> void:
+	var band: Array[Dictionary] = _get_row_band(target, board_state, not is_player, 2)
+	for entry: Dictionary in band:
+		var creature: TCGCardInstance = entry["creature"]
+		var in_core: bool = int(entry["distance"]) <= 1
+		var dmg: int = damage if in_core else int(damage * Constants.SPLASH_FRACTION)
+		var proc_pct: int = 100 if in_core else 50
+		var dr: Dictionary = _apply_resisted_damage(creature, element, dmg)
+		if not dr["immune"] and randi() % 100 < proc_pct:
+			creature.apply_element_stack(element, 1)
+		if creature == target:
+			results["targets_hit"].append({
+				"creature": creature, "damage": dr["damage"], "result": dr["result"],
+			})
+		else:
+			results["splash_pattern"].append({
+				"primary_target": target, "splash_target": creature,
+				"damage": dr["damage"], "result": dr["result"],
+			})
+		results["total_damage"] += dr["damage"]
+
+
 ## Single-target damage with optional element stacks.
 static func _single_damage(
 	target: TCGCardInstance,
@@ -1273,6 +1377,40 @@ static func _aoe_heal(
 
 
 ## Returns the up-to-2 adjacent creatures in the same row as center_target on the given side.
+## Every creature within `radius` slots of `center` in the SAME row, paired with its slot distance:
+## Array of {creature: TCGCardInstance, distance: int}, `center` itself included at distance 0 and
+## always first. Ordered by increasing distance so a caller can band the effect (full damage inside
+## one distance, halved beyond it) without re-deriving positions.
+##
+## The radius-aware generalisation of _get_adjacent_in_row below, which stays as-is because Chain
+## Lightning and Ring Toss both want exactly the one-hop neighbours and read better saying so.
+static func _get_row_band(
+	center: TCGCardInstance,
+	board_state: TCGBoardState,
+	target_is_player: bool,
+	radius: int
+) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var pos: Dictionary = board_state.find_card_position(center)
+	if pos.is_empty():
+		return out
+	var row: Array
+	if pos["row"] == Constants.BoardRow.FRONT:
+		row = board_state.get_front_row(target_is_player)
+	else:
+		row = board_state.get_back_row(target_is_player)
+	var center_slot: int = pos["slot"]
+	out.append({"creature": center, "distance": 0})
+	for d: int in range(1, maxi(0, radius) + 1):
+		for slot: int in [center_slot - d, center_slot + d]:
+			if slot < 0 or slot >= row.size():
+				continue
+			var c: TCGCardInstance = row[slot] as TCGCardInstance
+			if c != null and c.is_alive():
+				out.append({"creature": c, "distance": d})
+	return out
+
+
 static func _get_adjacent_in_row(
 	center: TCGCardInstance,
 	board_state: TCGBoardState,
@@ -1395,7 +1533,8 @@ static func resurrect_from_graveyard(
 	results: Dictionary,
 	random_pick: bool = false,
 	minions_only: bool = false,
-	chosen: TCGCardInstance = null
+	chosen: TCGCardInstance = null,
+	sp_budget: int = -1
 ) -> void:
 	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
 	var candidates: Array[TCGCardInstance] = []
@@ -1404,6 +1543,12 @@ static func resurrect_from_graveyard(
 		if cc == Constants.CardClass.SPECIAL or cc == Constants.CardClass.GEAR:
 			continue
 		if minions_only and cc != Constants.CardClass.MINION:
+			continue
+		# Raising costs spawn points now, so anything the caster cannot pay for is not a candidate
+		# at all. Filtering HERE rather than charging afterwards is what makes overdraw impossible:
+		# the cost depends on which body the picker lands on, and for the random/AI path that
+		# choice is made below. sp_budget < 0 means "not spending points" (the battle sandbox).
+		if sp_budget >= 0 and TCGDeckMetrics.resurrect_cost(card.definition) > sp_budget:
 			continue
 		candidates.append(card)
 
@@ -1461,6 +1606,9 @@ static func resurrect_from_graveyard(
 		board_state.place_creature(best, row, slot, dest_is_player)
 		results["targets_hit"].append({"creature": best})
 		results["special_effect"] = "resurrect"
+		# The caller deducts this. Only set on the success arm — a no_space/no_target resurrect
+		# costs nothing, so an absent key reads as zero everywhere.
+		results["resurrect_cost"] = TCGDeckMetrics.resurrect_cost(best.definition)
 	else:
 		graveyard.append(best)
 		results["special_effect"] = "no_space"

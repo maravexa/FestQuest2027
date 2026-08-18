@@ -41,12 +41,19 @@ static func _evaluate_side(board_state: TCGBoardState, is_player: bool) -> float
 			Constants.CreatureState.AWAKE:
 				card_score *= 1.0
 
-		# Element stack awareness — heavily stacked creatures are near death
-		var total_stacks: int = 0
-		for element: Constants.ElementType in card.element_stacks:
-			total_stacks += card.element_stacks[element]
-		if total_stacks > 0:
-			card_score -= float(total_stacks) * 1.5
+		# Element stack awareness — a creature carrying DAMAGING stacks is partly dead already.
+		# Only the stack types that actually deal tick damage count (fire, storm, sanguine, and
+		# poison on a target it can hurt): poison on an immune Undead or a ROTBORN was being
+		# penalized despite doing nothing (or healing), and the control stacks (frost/hex/shred)
+		# already show up through the stats this score reads — hex lowers get_effective_attack,
+		# a frozen creature takes the ×0.5 below — so counting them here double-charged them.
+		var damaging_stacks: int = card.element_stacks.get(Constants.ElementType.FIRE, 0) \
+			+ card.element_stacks.get(Constants.ElementType.STORM, 0) \
+			+ card.element_stacks.get(Constants.ElementType.SANGUINE, 0)
+		if not card.is_immune_to_poison() and not card.transmutes_poison():
+			damaging_stacks += card.element_stacks.get(Constants.ElementType.POISON, 0)
+		if damaging_stacks > 0:
+			card_score -= float(damaging_stacks) * 1.5
 
 		# Frozen/stunned creatures lose value
 		if card.is_frozen or card.is_stunned:
@@ -95,14 +102,22 @@ static func evaluate_heal_value(
 	return ally_value + enemy_value * 1.5
 
 ## Evaluates priority of targeting a creature with high element stacks.
-## Creatures with high burn/poison stacks will die to ticks — lower target priority.
+## Creatures whose damaging stacks will kill them by themselves are a wasted target — the ticks
+## finish the job for free. Tick math mirrors EffectElements.resolve_element_ticks /
+## resolve_poison_tick exactly: burn and storm deal ceil(stacks × 0.5) each per round
+## (BURN_TICK_DAMAGE / STORM_TICK_DAMAGE), poison deals a full point per pip
+## (POISON_TICK_DAMAGE) — and deals NOTHING to a poison-immune Undead, while a ROTBORN is
+## HEALED by it. The old read counted burn at double its real rate, ignored storm entirely,
+## and called immune poison lethal (docs/0.5_BALANCE_AUDIT.md §6 A5).
 static func evaluate_element_target_priority(target: TCGCardInstance) -> float:
 	var burn: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
-	# ROTBORN heals from poison rather than dying to it, so its poison pips aren't lethal ticks.
-	var poison: int = 0 if target.transmutes_poison() else target.element_stacks.get(Constants.ElementType.POISON, 0)
-	var _sanguine: int = target.element_stacks.get(Constants.ElementType.SANGUINE, 0)
-	# If they'll die to ticks, deprioritize attacking them (save attacks for others)
-	var tick_damage: int = burn + poison
-	if tick_damage >= target.current_hp:
+	var storm: int = target.element_stacks.get(Constants.ElementType.STORM, 0)
+	var poison: int = target.element_stacks.get(Constants.ElementType.POISON, 0)
+	if target.transmutes_poison() or target.is_immune_to_poison():
+		poison = 0
+	var tick_damage: int = ceili(float(burn) * Constants.BURN_TICK_DAMAGE) \
+		+ ceili(float(storm) * Constants.STORM_TICK_DAMAGE) \
+		+ ceili(float(poison) * Constants.POISON_TICK_DAMAGE)
+	if tick_damage > 0 and tick_damage >= target.current_hp:
 		return -5.0  # Will die to ticks, don't waste an attack
 	return 0.0

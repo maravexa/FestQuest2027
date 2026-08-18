@@ -12,7 +12,7 @@ focal_point = Vector2(0.35436112, 0.7649715)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Zweihander"
-description = "50% chance to stun"
+description = "50% to stun"
 keyword = &"STUN"
 damage_modifier = 3
 stun_chance = 0.5
@@ -20,7 +20,7 @@ stun_chance = 0.5
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Recycle"
-description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
+description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 
 [sub_resource type="Resource" id="CardAbility_2"]

@@ -12,7 +12,7 @@ damage_modifier = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Aged Reserve"
-description = "50% Physical Resistance"
+description = "Half physical DMG"
 keyword = &"RESIST"
 resist_percent = 0.5
 

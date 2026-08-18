@@ -15,11 +15,15 @@ extends RefCounted
 ## chosen: the specific graveyard minion to raise (player picks via the conjure menu). When null
 ## (e.g. AI), a random eligible minion is raised instead.
 ## Returns the same result dict shape as SpecialResolver.resolve_special().
+## sp_budget: spawn points the conjuring side has left. Raising is priced (see
+## TCGDeckMetrics.resurrect_cost) and the resolver only considers bodies within the budget, so the
+## caller can safely deduct results["resurrect_cost"] afterwards. -1 = unpriced (battle sandbox).
 static func resolve_graveyard_attack(
 	board_state: TCGBoardState,
 	is_player: bool,
 	source_is_player: bool,
-	chosen: TCGCardInstance = null
+	chosen: TCGCardInstance = null,
+	sp_budget: int = -1
 ) -> Dictionary:
 	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
@@ -31,8 +35,9 @@ static func resolve_graveyard_attack(
 
 	# Raise the chosen minion (or a random one if none was picked) from the selected graveyard
 	# onto the caster's side as undead. Guarded so we never warn on an empty/minionless graveyard.
-	if graveyard_has_conjurable_minion(board_state, source_is_player):
-		SpecialResolver.resurrect_from_graveyard(source_is_player, is_player, true, board_state, results, true, true, chosen)
+	if graveyard_has_conjurable_creature(board_state, source_is_player, sp_budget):
+		SpecialResolver.resurrect_from_graveyard(
+			source_is_player, is_player, true, board_state, results, true, false, chosen, sp_budget)
 	else:
 		results["special_effect"] = "no_target"
 
@@ -40,25 +45,50 @@ static func resolve_graveyard_attack(
 
 
 ## Returns true if the side `is_player` can conjure — i.e. EITHER graveyard (player or opponent)
-## holds at least one Minion to raise. Used by combat UI/AI to gate the action.
-static func can_conjure_from_graveyard(board_state: TCGBoardState, _is_player: bool) -> bool:
-	return (graveyard_has_conjurable_minion(board_state, true)
-			or graveyard_has_conjurable_minion(board_state, false))
+## holds at least one raisable creature it can afford. Used by combat UI/AI to gate the action.
+static func can_conjure_from_graveyard(board_state: TCGBoardState, _is_player: bool, sp_budget: int = -1) -> bool:
+	return (graveyard_has_conjurable_creature(board_state, true, sp_budget)
+			or graveyard_has_conjurable_creature(board_state, false, sp_budget))
 
 
-## Returns true if the graveyard on the given side holds at least one Minion to conjure.
-static func graveyard_has_conjurable_minion(board_state: TCGBoardState, source_is_player: bool) -> bool:
+## Returns true if the graveyard on the given side holds at least one creature that can be raised
+## AND paid for. Icons are eligible now, not only Minions — raising is priced instead of restricted
+## (Minion = its spawn cost, Icon = RESURRECT_COST_ICON), so the limit is the point pool.
+## sp_budget < 0 means "not spending points" (the battle sandbox).
+static func graveyard_has_conjurable_creature(
+	board_state: TCGBoardState, source_is_player: bool, sp_budget: int = -1
+) -> bool:
 	for card: TCGCardInstance in board_state.get_graveyard(source_is_player):
-		if card.definition.card_class == Constants.CardClass.MINION:
-			return true
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc != Constants.CardClass.MINION and cc != Constants.CardClass.ICON:
+			continue
+		if sp_budget >= 0 and TCGDeckMetrics.resurrect_cost(card.definition) > sp_budget:
+			continue
+		return true
 	return false
 
 
-## Returns true if the conjuring side has room to place a raised minion. Conjure Minion only
-## raises Minion-class creatures, which belong in the FRONT (minion) row — so a full minion row
-## means the conjure can't land and the action must gracefully abort rather than be wasted.
-static func can_place_conjured_minion(board_state: TCGBoardState, dest_is_player: bool) -> bool:
-	return board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0
+## Returns true if the conjuring side has room for at least one creature it could actually raise.
+## Placement is class-segregated (Icons → back row, Minions → front), so "is there space" now
+## depends on WHICH bodies are raisable: a full minion row no longer blocks raising an Icon.
+static func can_place_conjured_creature(
+	board_state: TCGBoardState, dest_is_player: bool, source_is_player: bool, sp_budget: int = -1
+) -> bool:
+	var front_free: bool = board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.FRONT) >= 0
+	var back_free: bool = board_state.get_first_empty_slot(dest_is_player, Constants.BoardRow.BACK) >= 0
+	if not front_free and not back_free:
+		return false
+	for card: TCGCardInstance in board_state.get_graveyard(source_is_player):
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc != Constants.CardClass.MINION and cc != Constants.CardClass.ICON:
+			continue
+		if sp_budget >= 0 and TCGDeckMetrics.resurrect_cost(card.definition) > sp_budget:
+			continue
+		if cc == Constants.CardClass.ICON and back_free:
+			return true
+		if cc == Constants.CardClass.MINION and front_free:
+			return true
+	return false
 
 
 ## Resolves a "graveyard recycle" — a RECYCLE / REUSE creature (e.g. Enchanter Luke's Recharge or a

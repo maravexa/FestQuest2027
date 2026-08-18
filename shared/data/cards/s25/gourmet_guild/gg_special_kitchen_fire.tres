@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "4 fire damage to all enemies and applies 2 fire stacks per target."
+description = "4 FIRE DMG to all enemies. 2 burn."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

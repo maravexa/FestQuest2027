@@ -96,7 +96,7 @@ Characters are data-driven and moddable, mirroring cards but as **presets over a
 
 ## Save Format
 
-Multi-slot JSON saves under `SAVE_DIR = "user://saves/"`, one file per slot: `slot_%d.save` (slot 0 = autosave), each with a companion `slot_%d_thumb.png`. `SAVE_VERSION = 3` (older saves migrated on load). Each save is a top-level dict of `version` + `metadata` plus sections that SaveManager delegates to each sub-manager's `serialize()` / `deserialize()`: card_collection, card_variants, deck_mgr, currency, stats, tournament, game_layer_mgr, datashard, and a `plugins` bundle collected via SaveOrchestrator (per-mini-game state). Note: the GameLayerMgr layer stack is not saved — only decryption level persists.
+Multi-slot JSON saves under `SAVE_DIR = "user://saves/"`, one file per slot: `slot_%d.save` (slot 0 = autosave), each with a companion `slot_%d_thumb.png`. `SAVE_VERSION = 3` (older saves migrated on load). Each save is a top-level dict of `version` + `metadata` plus sections that SaveManager delegates to each sub-manager's `serialize()` / `deserialize()`: card_collection, card_skins, deck_mgr, currency, stats, tournament, game_layer_mgr, datashard, and a `plugins` bundle collected via SaveOrchestrator (per-mini-game state). Note: the GameLayerMgr layer stack is not saved — only decryption level persists.
 
 ## Resolution / Scaling
 

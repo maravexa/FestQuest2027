@@ -22,12 +22,14 @@ static func evaluate_hand(
 	# tier ladder's second real lever, and it runs DOWNWARD: a redraw trades a card this scorer has
 	# ranked below everything else in hand for an unseen card of average deck quality, so shaping the
 	# opening hand harder is the stronger play. Tier 1 therefore plays what it was dealt and tier 4
-	# re-rolls three of five through its personality's mull_* weights.
+	# re-rolls three cards through its personality's mull_* weights.
 	#
-	# The count must be expressed against the OPENING HAND, not the max hand size: the previous
-	# 3 + tier exceeded Constants.TCG_OPENING_HAND_SIZE (5) from tier 2 upward, so tiers 2-4 kept the
-	# whole hand and all 20 mull_* weights in AIPersonalityProfile were dead in the shipping game.
-	var keep_count: int = mini(hand.size(), maxi(1, 6 - tier))  # 5 / 4 / 3 / 2 across tiers 1-4
+	# The count must be expressed against the OPENING HAND, not a literal: it is the DISCARD side of
+	# the ladder (0/1/2/3 across tiers 1-4) that is tuned, so it is derived from
+	# Constants.TCG_OPENING_HAND_SIZE and follows that constant when it moves. A hard-coded keep
+	# count above the opening hand size makes the upper tiers keep everything and kills all 20
+	# mull_* weights in AIPersonalityProfile, which is exactly what the previous 3 + tier did.
+	var keep_count: int = mini(hand.size(), maxi(1, Constants.TCG_OPENING_HAND_SIZE - (tier - 1)))
 
 	var kept: Array[int] = []
 	for i: int in range(keep_count):
@@ -43,12 +45,15 @@ static func _score_card_for_mulligan(card: TCGCardInstance, mode: Constants.AIPe
 		+ float(card.current_defense) * profile.mull_defense_weight \
 		+ float(card.current_hp) * profile.mull_hp_weight
 
-	# Spawn cost awareness: cheap cards are better for opening
+	# Spawn cost awareness: cheap cards are better for opening. Gated to bodies — Gear and Specials
+	# also cost points now, but their own class adjustments below already price them, and their
+	# 0-2 range would otherwise collect the "cheap minion" opener bonus meant for a turn-one body.
 	var spawn_cost: int = card.get_spawn_cost()
-	if spawn_cost <= 1:
+	var is_body: bool = card.definition.card_class in [Constants.CardClass.ICON, Constants.CardClass.MINION]
+	if is_body and spawn_cost <= 1:
 		base += 2.0  # Cheap minions are great openers
-	elif spawn_cost >= 3:
-		base -= 1.0  # Icons cost all spawn points for one turn
+	elif spawn_cost >= Constants.SPAWN_COST_ICON:
+		base -= 1.0  # Icons are the most expensive body in the game
 
 	# Card class awareness
 	match card.definition.card_class:

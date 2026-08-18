@@ -19,7 +19,7 @@ damage_modifier = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "Auto switch to DEF stance at end of turn"
+description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
 
 [sub_resource type="Resource" id="CardAbility_2"]

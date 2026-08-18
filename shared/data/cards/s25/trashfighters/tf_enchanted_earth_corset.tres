@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Enchanted Earth"
-description = "Grants 50% damage resist"
+description = "50% resist to all elements"
 keyword = &"RESIST_ALL"
 resist_percent = 0.5
 
