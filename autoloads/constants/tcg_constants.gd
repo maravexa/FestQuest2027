@@ -219,6 +219,13 @@ const PICKPOCKET_STEAL_CHANCE: float = 0.5
 const LOOT_STEAL_CHANCE: float = 0.5
 ## Stun chance for PHYSICAL element hits (percentage 0–100).
 const PHYSICAL_STUN_CHANCE_PCT: int = 10
+## DODGE — the hard ceiling on a creature's TOTAL dodge chance (percentage 0–100), after every
+## printed ability, every DODGE-granting gear and every temporary buff have been summed.
+## DODGE is fully additive (see TCGCardInstance.get_dodge_chance) and the pool now carries enough
+## sources — Ring of Shadows, Shadow Cloak, Vanish, Fog of War — that a stacked creature could
+## reach 100% and become literally unhittable. 80 keeps the archetype's ceiling short of that:
+## an all-in dodge build still eats roughly one swing in five.
+const MAX_DODGE_CHANCE_PCT: int = 80
 ## SPELLWEAVE — per-turn chance that the carrier's active-stance ability numbers double (0–100).
 const SPELLWEAVE_DOUBLE_CHANCE_PCT: int = 50
 ## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
@@ -356,6 +363,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BURN_ON_HIT", "group": &"SPEC"},
 	{"id": &"DODGE", "group": &"SPEC"},
 	{"id": &"TAUNT", "group": &"SPEC"},
+	# MESMERIZE — TAUNT's per-victim twin: instead of screening the whole board, the carrier locks
+	# the ONE creature it last landed a hit on into attacking it back. Split out of TAUNT because
+	# the two designs shipped on the same keyword, so the Flowdancers' "target is taunted on
+	# successful attacks" resolved as "every enemy must attack this Flowdancer, hit or not".
+	{"id": &"MESMERIZE", "group": &"SPEC"},
 	{"id": &"MOMENTUM", "group": &"SPEC"},
 	{"id": &"UNTARGETABLE", "group": &"SPEC"},
 	# RECRUIT — while a friendly carrier is alive, ONE Common-or-Odd Minion spawned this turn costs

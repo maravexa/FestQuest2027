@@ -55,12 +55,22 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			heal_amount = 1
 
 		if heal_amount > 0:
-			var effective: int = HealResolver.resolve_heal(heal_amount, card.definition.living_type)
-			if effective > 0:
-				stats.record_healing(card, mini(effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + effective, card.max_hp)
-			elif effective < 0:
-				card.take_true_damage(-effective)
+			_apply_upkeep_heal(card, heal_amount, stats)
+
+		# SCAVENGER spills to the neighbours (the Common Bard's "Pan Handle"): the same +1 HP the
+		# carrier heals itself is also paid to each ALIVE creature directly beside it. Adjacency is
+		# same side / same row / one slot either way (TCGBoardState.get_adjacent_creatures), and
+		# because Minions are always spawned to the FRONT row and Icons to the BACK, a Minion
+		# carrier's neighbours are always Minions — "adjacent minions" needs no class filter.
+		# Stance-gated like the self-heal above: Pan Handle is a DEFENSE ability, so a busking bard
+		# in ATTACK stance pays nobody. Routed through the same HealResolver path, so the shared
+		# Living-type matrix applies to the neighbours too (Invariant #1) and an undead neighbour is
+		# burned rather than topped up. Two adjacent carriers each pay the other, which is intended.
+		if card.has_active_stance_keyword(&"SCAVENGER"):
+			for neighbour: TCGCardInstance in board_state.get_adjacent_creatures(card):
+				if neighbour.creature_state == Constants.CreatureState.PORTAL:
+					continue
+				_apply_upkeep_heal(neighbour, 1, stats)
 
 		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
 		if card.has_active_stance_keyword(&"AURA_FARM"):
@@ -88,6 +98,20 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
 			elif mend_effective < 0:
 				card.take_true_damage(-mend_effective)
+
+
+## Applies one upkeep heal to one creature through the shared Living-type matrix, capping at max HP
+## and recording the healing. Extracted so the SCAVENGER/FORAGE self-heal and the SCAVENGER
+## adjacency spill can never disagree about the undead interaction or the stats bookkeeping.
+static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMatchStats) -> void:
+	if amount <= 0:
+		return
+	var effective: int = HealResolver.resolve_heal(amount, card.definition.living_type)
+	if effective > 0:
+		stats.record_healing(card, mini(effective, card.max_hp - card.current_hp))
+		card.current_hp = mini(card.current_hp + effective, card.max_hp)
+	elif effective < 0:
+		card.take_true_damage(-effective)
 
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.

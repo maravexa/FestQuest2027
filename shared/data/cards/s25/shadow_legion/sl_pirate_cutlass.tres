@@ -12,14 +12,14 @@ damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 9
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"sl_pirate_cutlass"
-card_name = "Pirate Cutlass"
+card_name = "Cursed Cutlass"
 season = 0
 rarity = 1
 card_class = 2

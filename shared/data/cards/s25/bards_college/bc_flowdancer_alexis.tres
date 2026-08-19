@@ -18,9 +18,9 @@ speed_modifier = 1
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
-description = "target is taunted on successful attacks"
-keyword = &"TAUNT"
-shield_modifier = 2
+description = "MESMERIZE: the last enemy hit can only attack this dancer back"
+keyword = &"MESMERIZE"
+shield_modifier = 3
 attack_type = 2
 element = 4
 
@@ -41,7 +41,7 @@ faction = 3
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"TAUNT", &"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"MESMERIZE", &"GRACEFUL_TRANSITIONS"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

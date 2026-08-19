@@ -38,11 +38,17 @@ extends RefCounted
 ## `shadow_or_undead_only:true` (Eclipse) restricts it to Shadow Legion or Undead bodies. Each flag
 ## mirrors the `continue` guard in its resolver arm, so the preview never promises a buff the commit
 ## path will skip.
+##
+## `both_sides:true` (Eclipse) widens an ALL_ALLIES card's preview to the OPPONENT's board as well,
+## because its resolver arm iterates `friendly + enemies`. Without it the tracers would show only
+## half of what the cast does and hide the card's whole drawback.
 const SPECIAL_PREVIEW: Dictionary = {
 	# ── AoE damage ──
 	&"il_special_arrow_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
 	&"bc_special_fire_dance": {"damage": 3, "element": Constants.ElementType.FIRE},
-	&"bc_special_pyrotechnics": {"damage": 4, "element": Constants.ElementType.FIRE},
+	# Pyrotechnics is the third instance of the banded-splash shape (Siege Volley, Ball Lightning),
+	# so it carries the same mirror. It was a 4-damage ALL_ENEMIES sweep with 3 burn until round 23.
+	&"bc_special_pyrotechnics": {"damage": 5, "element": Constants.ElementType.FIRE, "splash_full_radius": 1},
 	# Blight Spores (was Poison Cloud) deals NO instant damage — its payload is one poison pip plus
 	# the spawn-point tax. `stacks` is what makes that previewable: without it the entry would carry
 	# no number, read as "affects nothing", and the AI would refuse to cast the card.
@@ -70,7 +76,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ── Flat splash (SPLASH_ENEMY, no decay): 2 to the target and to each neighbour. `splash_damage`
 	#    suppresses the usual halving. Ring Toss also stuns the primary for 1 turn; the mirror carries
 	#    the numbers only, like every other entry whose secondary effect does not change them.
-	&"bc_special_ring_toss": {"damage": 2, "splash_damage": 2, "element": Constants.ElementType.PHYSICAL},
+	&"bc_special_ring_toss": {"damage": 3, "splash_damage": 3, "element": Constants.ElementType.PHYSICAL},
 	# ── Fixed AoE heals (ALL_ALLIES) ──
 	&"tf_special_natures_mending": {"heal": 3},
 	&"gg_special_soothing_broth": {"heal": 2},
@@ -79,13 +85,13 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
 	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true},
 	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}]},
-	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 2}]},
+	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 3}]},
 	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
 	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
 	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}]},
-	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true},
+	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true, "both_sides": true},
 	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}]},
 	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}]},
 	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
@@ -204,9 +210,10 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_shield_wall":
-			# All friendly +2 SHD (defense) for 2 turns
+			# All friendly +3 SHD (defense) for 2 turns. Was +2 until round 26 — Shield Wall is
+			# exclusive to Legion Bulwark at 3 copies, the deck's one high-concentration lever.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 3, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -265,7 +272,12 @@ static func resolve_special(
 			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 1, results)
 
 		&"bc_special_pyrotechnics":
-			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 3, results)
+			# The Bards' big fire scroll, rebuilt on the shared _banded_splash shape it now makes a
+			# trio with (Siege Volley in fire, Ball Lightning in storm). Was an ALL_ENEMIES sweep for
+			# 4 + 3 burn; it is now aimed, hitting a 3-wide core at full and the ring beyond at half.
+			if target:
+				_banded_splash(target, board_state, is_player, Constants.ElementType.FIRE, 5, results)
+			results["special_effect"] = "siege_volley"
 
 		&"bc_special_encore":
 			# All friendly +1 combat turn for 1 turn (speed feeds into combat_turns_remaining)
@@ -309,8 +321,9 @@ static func resolve_special(
 			results["special_effect"] = "stun"
 
 		&"bc_special_ring_toss":
-			# 2 PHYSICAL damage to the target AND both its row neighbours, then stun the TARGET
-			# alone for 1 turn.
+			# 3 PHYSICAL damage to the target AND both its row neighbours, then stun the TARGET
+			# alone for 1 turn. (Was 2 until round 24 — see the audit: Magical Music is the only
+			# deck that runs this card, so it is the guild's one deck-local lever.)
 			#
 			# The split with Tangled Silks: Silks is the long single-target lock (2 turns, no
 			# damage), Ring Toss is the damage card with a one-turn tap on whoever it was aimed at.
@@ -318,7 +331,7 @@ static func resolve_special(
 			# damage would strictly dominate Silks at the same rarity.
 			#
 			# Unlike the banded scrolls (full damage only out to the core) the neighbours
-			# take the FULL 2, because the ring lands on a cluster rather than arcing off a primary.
+			# take the FULL 3, because the ring lands on a cluster rather than arcing off a primary.
 			# The card carries splash_decay = 0 to say the same thing to the AI's splash scorer, and
 			# SPECIAL_PREVIEW carries an explicit `splash_damage` so the hover numbers do not apply
 			# the usual halving.
@@ -326,12 +339,12 @@ static func resolve_special(
 			# Adjacents go into splash_pattern (not targets_hit) so the UI draws them as splash
 			# lines FROM the primary, exactly as Ball Lightning and creature SPLASH do.
 			if target:
-				_single_damage(target, Constants.ElementType.PHYSICAL, 2, 0, results)
+				_single_damage(target, Constants.ElementType.PHYSICAL, 3, 0, results)
 				target.apply_stun(card_def.card_name, EffectSource.SPECIAL, 1)
 				for adj: TCGCardInstance in _get_adjacent_in_row(target, board_state, not is_player):
 					if not adj.is_alive() or not adj.can_be_targeted():
 						continue
-					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.PHYSICAL, 2)
+					var adj_dr: Dictionary = _apply_resisted_damage(adj, Constants.ElementType.PHYSICAL, 3)
 					results["splash_pattern"].append({
 						"primary_target": target,
 						"splash_target": adj,
@@ -369,12 +382,18 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"sl_special_eclipse":
-			# Friendly SHADOW LEGION *or* UNDEAD creatures gain +2 DMG and +2 DEF for 1 turn.
-			# Unlike the guild's other buffs this is faction/type-gated rather than "all friendly":
-			# the eclipse empowers the night's own, so a Shadow Legion body qualifies whatever its
-			# living type, and any Undead qualifies whatever guild it came from. A living
-			# out-of-guild mercenary gets nothing.
-			for creature: TCGCardInstance in friendly:
+			# EVERY SHADOW LEGION *or* UNDEAD creature ON THE FIELD gains +2 DMG and +2 DEF for 1
+			# turn — the caster's and the opponent's alike.
+			#
+			# It is gated on faction/type rather than on side, and deliberately not on ownership: an
+			# eclipse falls on the whole board, so it empowers the night's own wherever they stand. A
+			# Shadow Legion body qualifies whatever its living type and any Undead qualifies whatever
+			# guild it came from, while a living out-of-guild mercenary gets nothing on either side.
+			#
+			# That makes it the guild's one buff with a real cost attached: cast into a Shadow Legion
+			# mirror or against a deck running Undead and it hands the opponent the same +2/+2, so it
+			# is a card the player has to read the board for rather than a free team pump.
+			for creature: TCGCardInstance in friendly + enemies:
 				if creature.definition.faction != Constants.GuildFaction.SHADOW_LEGION \
 						and not creature.is_undead():
 					continue
@@ -960,7 +979,10 @@ static func get_targeting_preview(
 				if c.is_alive():
 					out.append({"creature": c})
 		Constants.SpecialTarget.ALL_ALLIES:
-			for c: TCGCardInstance in allies:
+			# `both_sides` cards (Eclipse) resolve over the enemy board too, so their tracers have to
+			# reach it — the mirror's own flag decides, so the preview cannot drift from the arm.
+			var both: bool = bool(SPECIAL_PREVIEW.get(card_def.id, {}).get("both_sides", false))
+			for c: TCGCardInstance in (allies + enemies if both else allies):
 				if c.is_alive():
 					out.append({"creature": c})
 		Constants.SpecialTarget.SINGLE_ENEMY:
@@ -1471,6 +1493,15 @@ static func _recall_creature(
 	board_state: TCGBoardState,
 	results: Dictionary
 ) -> void:
+	# The creature coming home is the whole point of the special, and unlike stripped gear it has
+	# somewhere to stay — the board. So a destination hand with no room REFUSES the recall outright
+	# rather than overflowing (an eighth card) or discarding (destroying a creature because a hand
+	# was full). Checked first, before anything is stripped or removed, so a refused recall leaves
+	# the board exactly as it found it. Mirrors GraveyardResolver's "destination hand is full" guard.
+	if board_state.get_hand(target.owner_is_player).size() >= Constants.MAX_HAND_SIZE:
+		results["special_effect"] = "no_space"
+		results["recall_blocked"] = true
+		return
 	results["recall_target"] = target
 	# Strip BEFORE the state wipe below: strip_gear() reverses each piece's stat bonuses, so the
 	# creature must still be holding them when it runs.
@@ -1630,6 +1661,9 @@ static func _steal_gear(
 	results["special_effect"] = "steal"
 	results["steal_target"] = target
 	results["stolen_gear_names"] = [] as Array[String]
+	# Same key Recall reports its overflow under, so the combat log's "no room in hand" line covers
+	# both paths (CardBattleController._log_steal_result / _log_recall_result).
+	results["discarded_gear_names"] = [] as Array[String]
 
 	var all_gear: Array[TCGCardInstance] = []
 	if target.equipped_weapon:
@@ -1646,7 +1680,6 @@ static func _steal_gear(
 		return
 
 	var steal_chances: Array[float] = Constants.GEAR_STEAL_CHANCES
-	var hand: Array[TCGCardInstance] = board_state.get_hand(is_player)
 
 	for i: int in range(mini(all_gear.size(), steal_chances.size())):
 		if randf() < steal_chances[i]:
@@ -1656,7 +1689,10 @@ static func _steal_gear(
 				# hand and later graveyards to the thief's side rather than the victim's.
 				gear_card.owner_is_player = is_player
 				gear_card.controller_is_player = is_player
-				hand.append(gear_card)
+				# Through the hand cap — this rolls up to three pieces in one cast, so a nearly-full
+				# hand could take the thief several cards past seven in a single special.
+				if not board_state.add_to_hand(gear_card, is_player):
+					results["discarded_gear_names"].append(gear_card.definition.card_name)
 				results["stolen_gear_names"].append(gear_card.definition.card_name)
 				results["targets_hit"].append({
 					"creature": target,

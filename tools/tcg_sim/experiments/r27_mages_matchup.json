@@ -1,0 +1,88 @@
+{
+  "name": "r27_mages_matchup",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "cloak_resist_magic_50",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "load_steps=4",
+          "replace": "load_steps=5",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "replace": "[sub_resource type=\"Resource\" id=\"CardAbility_2\"]\nscript = ExtResource(\"2_ability\")\nability_name = \"Warded Weave\"\ndescription = \"50% resist vs spells\"\nkeyword = &\"RESIST\"\nelement = 4\nkeyword_value = 50\n\n[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "defense_ability = null",
+          "replace": "defense_ability = SubResource(\"CardAbility_2\")",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "shadow_legion_black_sails"
+      ]
+    },
+    {
+      "name": "cloak_resist_magic_25",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "load_steps=4",
+          "replace": "load_steps=5",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "replace": "[sub_resource type=\"Resource\" id=\"CardAbility_2\"]\nscript = ExtResource(\"2_ability\")\nability_name = \"Warded Weave\"\ndescription = \"25% resist vs spells\"\nkeyword = &\"RESIST\"\nelement = 4\nkeyword_value = 25\n\n[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "defense_ability = null",
+          "replace": "defense_ability = SubResource(\"CardAbility_2\")",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "shadow_legion_black_sails"
+      ]
+    },
+    {
+      "name": "cloak_resist_all_25",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "load_steps=4",
+          "replace": "load_steps=5",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "replace": "[sub_resource type=\"Resource\" id=\"CardAbility_2\"]\nscript = ExtResource(\"2_ability\")\nability_name = \"Shadow Weave\"\ndescription = \"25% resist to all damage\"\nkeyword = &\"RESIST_ALL\"\nelement = 5\nkeyword_value = 25\n\n[resource]\nscript = ExtResource(\"1_carddef\")\nid = &\"sl_shadow_cloak\"",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "defense_ability = null",
+          "replace": "defense_ability = SubResource(\"CardAbility_2\")",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "shadow_legion_black_sails"
+      ]
+    }
+  ]
+}

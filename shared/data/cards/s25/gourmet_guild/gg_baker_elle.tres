@@ -6,11 +6,12 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Cold Plate"
-description = "DMG equals half current HP"
+ability_name = "Frozen Candy"
+description = "DMG equals half current HP, 50% frost"
 keyword = &"VITAL_GLUTEN"
 damage_modifier = 2
 element = 2
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -32,7 +33,7 @@ rarity = 2
 card_class = 0
 subclass = "Baker"
 faction = 4
-hp = 9
+hp = 10
 defense = 2
 keywords = Array[StringName]([&"VITAL_GLUTEN", &"CHEF_MASTERY"])
 attack = 2

@@ -6,9 +6,17 @@
 ## flags) and only auras had a description API. Without this, a player who sees creatures
 ## suddenly dodging after a Fog of War has to read the combat log to find out why.
 ##
+## The goal is that the panel, not the card text, is the authority on what is true right now: what
+## the creature IS (its Living type's intrinsic rules), what it is PRINTED with (its live stance
+## ability, its passive, every damage reduction with the engine's REAL coverage), what is DERIVED
+## (dodge chance), and what the board and recent turns have added (auras, buffs, bonuses, status).
+##
 ## Deliberately EXCLUDED:
-##   - Equipped gear — the preview's right-hand column already lists all five slots.
-##   - Element stacks — the right-hand column's ELEMENTAL PIPS row already shows them.
+##   - Equipped gear — the preview's right-hand column already lists all five slots. Keywords that
+##     gear GRANTS still appear here (a resist worn as an amulet is a live resist), attributed to
+##     the gear card by EffectSource.describe_keyword_source.
+##   - Nothing about element stacks except the pips themselves: the right-hand column's ELEMENTAL
+##     PIPS row shows the coloured dots, and a PIPS row here says in words what each one is doing.
 ##   - Permanent buffs (RESEARCH / Tutelage) and Overgrowth — these are baked straight into the
 ##     base stats with no record kept, so they are unrecoverable by design.
 ##
@@ -18,13 +26,49 @@
 class_name ActiveEffectCollector
 
 ## Categories, in the order they are emitted.
+## TYPE / ABILITY / DEFENSE / STAT are the ALWAYS-ON half of the list — what the creature is and
+## what it is printed with. STATUS / PIPS / AURA / BUFF / BONUS are the SITUATIONAL half — what the
+## board and the last few turns have done to it. Emitted in that order so a row's position tells you
+## which of the two it is before you read it.
+##
+## Within the situational half the HARMFUL, time-critical rows come first (a stun, a burn draining
+## HP every turn) ahead of the standing bonuses. The column truncates at MAX_AURA_ROWS with a
+## "+N more" line, so emission order decides what survives on a crowded creature — and a poison tick
+## the player needs to plan around must never be the row that falls off in favour of a +1 DMG aura.
+const CAT_TYPE: String = "TYPE"
+const CAT_ABILITY: String = "ABILITY"
+const CAT_DEFENSE: String = "DEFENSE"
+const CAT_STAT: String = "STAT"
 const CAT_AURA: String = "AURA"
 const CAT_BUFF: String = "BUFF"
 const CAT_BONUS: String = "BONUS"
+const CAT_PIP: String = "PIPS"
 const CAT_STATUS: String = "STATUS"
+
+## Element stack -> the condition it reads as on the receiving creature. The WORD is what a player
+## looks for ("am I poisoned?"); the number and its unit are computed live per element in
+## _collect_element_stacks, because the three ticking elements do not agree on either.
+const PIP_STATUS: Dictionary = {
+	Constants.ElementType.FIRE:     "Burned",
+	Constants.ElementType.STORM:    "Shocked",
+	Constants.ElementType.POISON:   "Poisoned",
+	Constants.ElementType.FROST:    "Chilled",
+	Constants.ElementType.SANGUINE: "Bled",
+	Constants.ElementType.HEX:      "Hexed",
+	Constants.ElementType.SHRED:    "Shredded",
+}
 
 ## Sentinel for "this effect has no turn limit" (auras, permanent bonuses).
 const NO_DURATION: int = -1
+
+## Keywords _collect_mitigation writes a DEFENSE row for, stating the engine's real coverage. An
+## ability carrying one of these has its printed text suppressed in its ABILITY row — the DEFENSE
+## row supersedes it, and printing both put "Half magic DMG" directly above the line explaining
+## that it is not, in fact, only magic.
+const MITIGATION_KEYWORDS: Array[StringName] = [
+	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"ANTIDOTE", &"HIGH_HEAT", &"FIRE_IMMUNE",
+	&"DUELIST", &"COLORSHIFT",
+]
 
 ## Maps TCGCardInstance stat keys to (display abbreviation, StatDisplay palette key).
 const STAT_LABELS: Dictionary = {
@@ -48,11 +92,245 @@ static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_pl
 	if creature == null:
 		return effects
 
+	_collect_living_type(creature, effects)
+	_collect_abilities(creature, effects)
+	_collect_mitigation(creature, effects)
+	_collect_derived_stats(creature, effects)
+	_collect_status(creature, effects)
+	_collect_element_stacks(creature, effects)
 	_collect_auras(creature, board_state, is_player, effects)
 	_collect_buffs(creature, effects)
 	_collect_permanent_bonuses(creature, effects)
-	_collect_status(creature, effects)
 	return effects
+
+# ---------------------------------------------------------------------------
+# Always-on: what the creature IS and what it is PRINTED with
+# ---------------------------------------------------------------------------
+
+## Intrinsic Living-type rules. These are applied by the engine to EVERY creature of the type —
+## DamagePipeline's undead-physical step, resolve_incoming_damage's poison immunity, the shared
+## HealEffMatrix — and are printed on no card anywhere, so a player watching an Undead minion eat
+## half a sword blow had no way to find out why. Stated here instead.
+##
+## Reads the LIVE type (get_effective_living_type), so a creature raised as Undead by Grave Robbing
+## reports the undead rules rather than the ones its card was printed with.
+static func _collect_living_type(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
+	if creature.definition == null:
+		return
+	var parts: Array[String] = []
+	match creature.get_effective_living_type():
+		Constants.LivingType.UNDEAD:
+			parts.append("takes %d%% less %s damage" % [
+				roundi((1.0 - Constants.RESIST_MULT_UNDEAD_PHYSICAL) * 100.0),
+				Constants.ElementType.keys()[Constants.ElementType.PHYSICAL]])
+			# ROTBORN overrides the blanket immunity — it accrues poison and heals from every tick.
+			if creature.transmutes_poison():
+				parts.append("ROTBORN turns POISON into healing")
+			else:
+				parts.append("immune to POISON damage and pips")
+			# TWILIGHT_WARD is the one thing that switches the heal backlash off.
+			if creature.has_keyword(&"TWILIGHT_WARD"):
+				parts.append("cannot be healed, but TWILIGHT_WARD stops healing hurting it")
+			else:
+				parts.append("healing DAMAGES it")
+		Constants.LivingType.MECH:
+			parts.append("healing does nothing — only REPAIR restores it")
+			parts.append("immune to status effects")
+		_:
+			return  # Living is the baseline: no intrinsic rule to disclose.
+	out.append(_entry(CAT_TYPE,
+		Constants.LivingType.keys()[creature.get_effective_living_type()].capitalize(),
+		" · ".join(parts), NO_DURATION,
+		Constants.LivingType.keys()[creature.get_effective_living_type()].capitalize(),
+		EffectSource.SELF))
+
+## The creature's own printed abilities: the one its CURRENT stance has live, plus the passive
+## (which is live in both stances). The stance-gated half is the point — a player looking at a
+## braced creature should see what bracing actually gave it, not have to remember which half of the
+## card is switched on right now.
+##
+## The other combat slot is deliberately NOT listed: it is inert until the creature flips, and
+## listing it would put two contradictory ability rows on a panel whose whole job is to say what is
+## true at this moment.
+static func _collect_abilities(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
+	var definition: CardDefinition = creature.definition
+	if definition == null:
+		return
+	var stance_name: String = "ATTACK stance" if creature.stance == Constants.Stance.ATTACK else "DEFENSE stance"
+	_append_ability(creature, creature.get_active_ability(), stance_name, out)
+	_append_ability(creature, definition.passive_ability, "passive", out)
+
+## One ability row: its stat modifiers, its keyword, and its printed text, with `context` naming
+## why it is live ("ATTACK stance" / "passive"). Skipped when the ability carries nothing at all.
+static func _append_ability(creature: TCGCardInstance, ability: CardAbility, context: String, out: Array[Dictionary]) -> void:
+	if ability == null:
+		return
+	# A HEAL-element ability spends its damage_modifier on HEALING, not damage (EffectHeal reads the
+	# same number), so labelling it "+3 DMG" told the player the opposite of what the swing does.
+	var heals: bool = ability.element == Constants.ElementType.HEAL
+	var stat_parts: Array[String] = []
+	for pair: Array in [
+		["attack", ability.damage_modifier], ["shield", ability.shield_modifier],
+		["speed", ability.speed_modifier], ["hp", ability.health_modifier],
+	]:
+		var amount: int = int(pair[1])
+		if amount == 0:
+			continue
+		var labels: Array = STAT_LABELS.get(str(pair[0]), ["", ""])
+		if str(pair[0]) == "attack" and heals:
+			labels = ["HEAL", "hp"]
+		stat_parts.append(StatDisplay.bbcode(str(labels[1]), "%+d %s" % [amount, str(labels[0])]))
+
+	var parts: Array[String] = stat_parts.duplicate()
+	var text: String = ability.description.strip_edges()
+	var upper_text: String = text.to_upper()
+	# The element is only worth a token when this ability actually DELIVERS it — a swing or a pip
+	# roll. On a pure keyword passive it is an authoring default (PHYSICAL, or the flavour element
+	# of a resist) that says nothing about what the creature does, and it is dropped when the
+	# printed text already names it.
+	var elem_name: String = Constants.ElementType.keys()[ability.element]
+	if (ability.damage_modifier > 0 or ability.elemental_chance > 0) \
+			and ability.element != Constants.ElementType.PHYSICAL and not heals \
+			and not upper_text.contains(elem_name):
+		parts.append(elem_name.capitalize())
+	if ability.elemental_chance > 0:
+		parts.append("%d%% to apply %d pip%s" % [
+			ability.elemental_chance, ability.stack_count, "" if ability.stack_count == 1 else "s"])
+	# Printed text last, unless a DEFENSE row is about to say it better (MITIGATION_KEYWORDS) or it
+	# only restates a stat token this row already shows ("Bone Shield: +2 SHD").
+	if text != "" and ability.keyword not in MITIGATION_KEYWORDS and not _restates(text, stat_parts):
+		parts.append(text)
+	if parts.is_empty():
+		return
+	var name: String = ability.ability_name if ability.ability_name != "" else EffectSource.keyword_label(ability.keyword)
+	if name == "":
+		name = context.capitalize()
+	out.append(_entry(CAT_ABILITY, name, "[color=#9AA4BE](%s)[/color] %s" % [context, " · ".join(parts)],
+		NO_DURATION, name, EffectSource.SELF))
+
+## True when `text` says nothing the stat tokens have not already said — "+2 SHD" beside a +2 shield
+## modifier. Compared with whitespace stripped so spacing differences do not defeat it.
+static func _restates(text: String, stat_parts: Array[String]) -> bool:
+	if stat_parts.is_empty():
+		return false
+	var needle: String = text.to_upper().replace(" ", "")
+	var haystack: String = " ".join(stat_parts).to_upper().replace(" ", "")
+	return needle != "" and haystack.contains(needle)
+
+## Every damage-reduction currently live on the creature, stated with the coverage the ENGINE
+## actually applies rather than the coverage its card text implies.
+##
+## This exists because the two disagree on shipped cards: DamagePipeline.resist_covers() widens a
+## MAGIC resist to every SPELL attack and a PHYSICAL resist to every MELEE/RANGED one whatever
+## element the blow carries, and RESIST_MELEE covers ranged as well — so a Novice Mage printed
+## "Half magic DMG" halves an incoming poison spell, with nothing on the card to explain it. Each
+## row below describes the real rule, so the panel is the authority even when the card text is not.
+static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
+	if creature.has_keyword(&"HIGH_HEAT"):
+		_append_mitigation(creature, &"HIGH_HEAT", "%d%% less FIRE damage (burn pips still apply)" % [
+			roundi((1.0 - Constants.RESIST_MULT_HIGH_HEAT) * 100.0)], out)
+
+	var resist: CardAbility = creature.find_ability_with_keyword(&"RESIST")
+	if resist != null:
+		var elem: String = Constants.ElementType.keys()[resist.element]
+		var coverage: String = "%d%% less %s damage" % [resist.get_resist_pct(), elem]
+		# The two widened elements — see DamagePipeline.resist_covers.
+		if resist.element == Constants.ElementType.MAGIC:
+			coverage += ", and of EVERY spell-type attack whatever its element"
+		elif resist.element == Constants.ElementType.PHYSICAL:
+			coverage += ", and of EVERY melee or ranged attack whatever its element"
+		_append_mitigation(creature, &"RESIST", coverage, out)
+
+	var resist_all: CardAbility = creature.find_ability_with_keyword(&"RESIST_ALL")
+	if resist_all != null:
+		_append_mitigation(creature, &"RESIST_ALL",
+			"%d%% less damage of any element from any source" % resist_all.get_resist_pct(), out)
+
+	var resist_melee: CardAbility = creature.find_ability_with_keyword(&"RESIST_MELEE")
+	if resist_melee != null:
+		_append_mitigation(creature, &"RESIST_MELEE",
+			"%d%% less damage from melee AND ranged attacks of any element" % resist_melee.get_resist_pct(), out)
+
+	if creature.has_keyword(&"ANTIDOTE"):
+		var covered: Array[String] = []
+		for element: Constants.ElementType in creature.get_antidote_elements():
+			covered.append(Constants.ElementType.keys()[element])
+		_append_mitigation(creature, &"ANTIDOTE", "%d%% less %s damage · blocks those pips entirely" % [
+			roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(covered)], out)
+
+	# DUELIST only pays out while the PARRY half is also live and the blow is melee.
+	if creature.has_keyword(&"DUELIST") and creature.has_keyword(&"PARRY"):
+		_append_mitigation(creature, &"DUELIST", "%d%% less damage from a melee blow it parries" % [
+			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0)], out)
+
+	if creature.has_keyword(&"COLORSHIFT"):
+		var last: String = "the last element that struck it"
+		if creature.colorshift_last_hit_element >= 0:
+			last = Constants.ElementType.keys()[creature.colorshift_last_hit_element]
+		_append_mitigation(creature, &"COLORSHIFT", "%d%% less repeated damage — currently %s" % [
+			roundi((1.0 - Constants.RESIST_MULT_COLORSHIFT) * 100.0), last], out)
+
+	if creature.has_keyword(&"FIRE_IMMUNE"):
+		_append_mitigation(creature, &"FIRE_IMMUNE", "takes no FIRE damage at all", out)
+
+## One mitigation row, attributed through EffectSource.describe_keyword_source so a resist worn as
+## gear names the gear rather than the keyword.
+static func _append_mitigation(creature: TCGCardInstance, keyword: StringName, detail: String, out: Array[Dictionary]) -> void:
+	var src: Dictionary = EffectSource.describe_keyword_source(creature, keyword)
+	var name: String = str(src["name"])
+	# describe_keyword_source falls back to the KEYWORD ("Resist") for a creature's own ability,
+	# which is deliberate where the ability names are uninformative — but a resist ability is always
+	# named for the thing it is ("Elemental Attunement", "Mage Robes"), and that name is what the
+	# player sees on the card face. Prefer it when the creature prints one.
+	if str(src["kind"]) == EffectSource.SELF:
+		var carrier: CardAbility = creature.find_ability_with_keyword(keyword)
+		if carrier != null and carrier.ability_name != "":
+			name = carrier.ability_name
+	out.append(_entry(CAT_DEFENSE, name, detail, NO_DURATION, name, str(src["kind"])))
+
+## Derived stats that are LIVE but appear on no face of the card — today the accumulated dodge
+## chance, which is summed across the printed DODGE, every gear source and every active buff by
+## get_dodge_chance() and was previously visible only as attacks mysteriously missing.
+##
+## The dodge BUFF keeps its own timed row in _collect_buffs; this is the total the engine actually
+## rolls against, which is the number the player needs.
+static func _collect_derived_stats(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
+	var dodge: float = creature.get_dodge_chance()
+	if dodge > 0.0:
+		var src: Dictionary = EffectSource.describe_keyword_source(creature, &"DODGE")
+		var capped: String = ""
+		if roundi(dodge * 100.0) >= Constants.MAX_DODGE_CHANCE_PCT:
+			capped = " (capped)"
+		out.append(_entry(CAT_STAT, "Dodge", "%d%% chance to avoid an incoming attack%s" % [
+			roundi(dodge * 100.0), capped], NO_DURATION, str(src["name"]), str(src["kind"])))
+
+	# Attacks left this turn. combat_turns_remaining only means anything once the creature has
+	# committed (has_acted_this_combat); before that the card's SPD cell already reads as the count.
+	if creature.has_acted_this_combat() and creature.combat_turns_remaining > 0:
+		out.append(_entry(CAT_STAT, "Attacks left",
+			StatDisplay.bbcode("spd", "%d this turn" % creature.combat_turns_remaining),
+			NO_DURATION, "", ""))
+
+	if creature.is_untargetable():
+		out.append(_entry(CAT_STAT, "Untargetable",
+			"cannot be attacked, healed, or targeted by gear or a special — %s" % _untargetable_reason(creature),
+			NO_DURATION, "", ""))
+
+## Which of the several untargetable sources is actually in force, so the row explains itself rather
+## than leaving the player to guess whether it is the keyword, the burrow or summoning sickness.
+## Ordered to match TCGCardInstance.is_untargetable()'s own precedence.
+static func _untargetable_reason(creature: TCGCardInstance) -> String:
+	if creature.creature_state != Constants.CreatureState.AWAKE:
+		return "still summoning"
+	if creature.has_keyword(&"BURROW"):
+		return "BURROW (flip to ATTACK stance to surface)"
+	if creature.has_keyword(&"UNTARGETABLE"):
+		return "UNTARGETABLE"
+	if creature.has_keyword(&"STEALTH_100"):
+		return "STEALTH_100, for its first turn on the board"
+	if creature.has_keyword(&"BODY_DOUBLE"):
+		return "BODY_DOUBLE, while any other friendly creature stands"
+	return "an active keyword"
 
 # ---------------------------------------------------------------------------
 # Sources
@@ -141,6 +419,65 @@ static func _collect_permanent_bonuses(creature: TCGCardInstance, out: Array[Dic
 		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("shd", "+%d SHD" % creature.bonus_shield),
 			NO_DURATION, creature.bonus_shield_source, creature.bonus_shield_source_kind))
 
+## What each stack of each element is actually doing to this creature, in words.
+##
+## The pip ROW on the gear side shows the coloured dots and the count; it cannot say that two fire
+## pips are two damage a turn while two sanguine pips are still only one max HP a turn, or that a
+## ROTBORN creature is being HEALED by the poison on it. Every number here is recomputed with the
+## same expression the tick uses (EffectElements.resolve_element_ticks / resolve_poison_tick and the
+## get_effective_* getters), so the row cannot drift from what the END phase will actually do.
+##
+## Stacks decay by exactly one per round (decay_element_stacks), so the stack count IS the number of
+## rounds the condition has left — which is what the duration bullet is given.
+static func _collect_element_stacks(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
+	for element: Constants.ElementType in Constants.STACKING_ELEMENTS:
+		var stacks: int = creature.element_stacks.get(element, 0)
+		if stacks <= 0:
+			continue
+		var detail: String = _pip_detail(creature, element, stacks)
+		if detail == "":
+			continue
+		out.append(_entry(CAT_PIP, str(PIP_STATUS.get(element, Constants.ElementType.keys()[element])),
+			detail, stacks,
+			str(PIP_STATUS.get(element, Constants.ElementType.keys()[element])), EffectSource.ELEMENT))
+
+## The live effect of `stacks` of `element` on this creature. Mirrors the tick math exactly,
+## including the modifiers that change it: HIGH_HEAT halves burn (floored, so a small stack really
+## does nothing), ROTBORN turns the poison tick into healing, ARMOR_BREAK doubles what SHRED takes.
+static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementType, stacks: int) -> String:
+	match element:
+		Constants.ElementType.FIRE:
+			var burn: int = ceili(stacks * Constants.BURN_TICK_DAMAGE)
+			if creature.has_keyword(&"HIGH_HEAT"):
+				burn = int(burn * Constants.RESIST_MULT_HIGH_HEAT)
+				if burn <= 0:
+					return "HIGH_HEAT smothers a stack this small — no burn damage"
+				return "%s (halved by HIGH_HEAT)" % StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
+			return StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
+		Constants.ElementType.STORM:
+			return "%s, spent against shields first" % StatDisplay.bbcode(
+				"dmg", "-%d DMG/turn" % ceili(stacks * Constants.STORM_TICK_DAMAGE))
+		Constants.ElementType.POISON:
+			var poison: int = ceili(stacks * Constants.POISON_TICK_DAMAGE)
+			if creature.transmutes_poison():
+				return "%s — ROTBORN transmutes the tick into healing" % StatDisplay.bbcode(
+					"hp", "+%d HP/turn" % poison)
+			return "%s, ignores shields" % StatDisplay.bbcode("hp", "-%d HP/turn" % poison)
+		Constants.ElementType.SANGUINE:
+			# Deliberately NOT scaled with the stack — see EffectElements. The stack is a countdown.
+			return "%s, permanently — the stack is how many turns it keeps draining" % StatDisplay.bbcode(
+				"hp", "-1 max HP/turn")
+		Constants.ElementType.FROST:
+			var frost: String = StatDisplay.bbcode("spd", "-%d SPD" % stacks)
+			return "%s — frozen: no combat turns at all" % frost if creature.get_effective_speed() == 0 else frost
+		Constants.ElementType.HEX:
+			return StatDisplay.bbcode("dmg", "-%d DMG" % stacks)
+		Constants.ElementType.SHRED:
+			if creature.has_keyword(&"ARMOR_BREAK"):
+				return "%s (ARMOR_BREAK doubles it)" % StatDisplay.bbcode("shd", "-%d SHD" % (stacks * 2))
+			return StatDisplay.bbcode("shd", "-%d SHD" % stacks)
+	return ""
+
 ## Negative status. lost_turn_count is already counted in rounds (decremented once per end
 ## phase for the owning side), so it is NOT halved.
 static func _collect_status(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
@@ -148,6 +485,12 @@ static func _collect_status(creature: TCGCardInstance, out: Array[Dictionary]) -
 		var turns: int = creature.lost_turn_count if creature.lost_turn_count > 0 else NO_DURATION
 		out.append(_entry(CAT_STATUS, "Stunned", "cannot attack", turns,
 			creature.stun_source, creature.stun_source_kind))
+	# MESMERIZE — the lock is invisible on the board (the creature simply finds it has one legal
+	# target), so it is stated here on the creature that is under it.
+	if creature.mesmerized_by != null and creature.mesmerized_by.is_alive():
+		out.append(_entry(CAT_STATUS, "Mesmerized",
+			"can only attack %s while it lives" % creature.mesmerized_by.definition.card_name,
+			NO_DURATION, creature.mesmerized_by.definition.card_name, EffectSource.ENEMY))
 	if creature.is_frozen:
 		out.append(_entry(CAT_STATUS, "Frozen", "speed reduced to 0", NO_DURATION,
 			creature.frozen_source, creature.frozen_source_kind))

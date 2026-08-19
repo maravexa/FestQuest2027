@@ -456,10 +456,13 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 							number_entries.append({"global_pos": to_pos, "text": "-%d" % amount, "color": CombatTextPalette.floating_text_color(hit_element)})
 					elif int(hit.get("stacks", 0)) > 0:
 						# Stacks-only special (Blight Spores): there is no damage number to show, so
-						# preview the element pips it applies instead, in that element's colour.
+						# preview the element stacks it applies instead, in that element's colour.
+						# Named by the element itself ("+1 Poison") rather than the generic "pip"
+						# wording — the pip count is already the number, and the element is the part
+						# the player needs to read off the tracer.
 						number_entries.append({
 							"global_pos": to_pos,
-							"text": "%d pip" % int(hit["stacks"]) if int(hit["stacks"]) == 1 else "%d pips" % int(hit["stacks"]),
+							"text": "+%d %s" % [int(hit["stacks"]), Constants.ElementType.keys()[hit_element].capitalize()],
 							"color": CombatTextPalette.floating_text_color(hit_element),
 						})
 		arrows.append({"from_global": origin, "to_global": to_pos, "damage": 0,

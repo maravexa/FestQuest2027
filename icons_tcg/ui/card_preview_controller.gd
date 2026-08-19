@@ -9,8 +9,11 @@
 ##   Centre: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
 ##   Right:  Guild-styled gear panel with 5 slots — hidden when no gear is equipped
 ##
-## The two flanking columns are deliberately symmetric: same width, same guild styling, same
-## row widget shape. The outer container is transparent; all visual styling lives on the flanks.
+## The two flanking columns share their guild styling and row-widget shape, but not their width:
+## the gear side is five fixed slot rows, while the effects side carries wrapping prose and is 20%
+## wider for it (see AURA_PANEL_WIDTH). _update_preview_size sums the two independently, so the
+## card column stays at its own fixed ratio between them either way. The outer container is
+## transparent; all visual styling lives on the flanks.
 ## For contexts that only need the creature view (e.g. card editor), use
 ## CardDetailCreaturePanel directly instead of this wrapper.
 class_name CardPreviewController
@@ -21,15 +24,23 @@ const HOVER_DELAY: float = 0.3
 const MTG_ASPECT: float = 5.0 / 7.0
 ## Minimum width reserved for the gear column when it is visible.
 const GEAR_PANEL_WIDTH: float = 200.0
-## Minimum width reserved for the Active Effects column when it is visible. Matches the gear
-## column so the card sits centred between two equal flanks.
-const AURA_PANEL_WIDTH: float = 200.0
+## Minimum width reserved for the Active Effects column when it is visible. 20% wider than the gear
+## column: the gear side is five fixed slot rows, while this side carries wrapping prose — the
+## Living-type rules, a resist's real coverage — and every pixel it lacks becomes another wrapped
+## line. The two flanks are therefore deliberately unequal, and _update_preview_size already sums
+## them independently, so the card still sits between them without either being clipped.
+const AURA_PANEL_WIDTH: float = 240.0
 ## Gap between the three columns. Used both as the HBox separation constant and in the width
 ## math in _update_preview_size — they must stay identical, hence the single constant.
 const SPLIT_SEPARATION: float = 8.0
 ## Most effect rows the Active Effects column will render. The column cannot scroll (every node
 ## is MOUSE_FILTER_IGNORE), so anything beyond this collapses into a "+N more" line.
-const MAX_AURA_ROWS: int = 8
+##
+## Raised from 8 when the collector grew past auras and buffs to also state the creature's Living-
+## type rules, its live stance ability, its passive, every damage reduction and its dodge total: a
+## geared-up Icon under two auras now routinely produces a dozen rows, and at 8 the situational
+## half — the buffs and status a player is actually checking for — was the half that fell off.
+const MAX_AURA_ROWS: int = 14
 
 # ---------------------------------------------------------------------------
 # Pending hover state
@@ -42,6 +53,10 @@ var _pending_pos: Vector2 = Vector2.ZERO
 var _pending_is_hand: bool = false
 var _pending_board_state: TCGBoardState = null
 var _pending_is_player: bool = true
+## True while the panel is being used as an embedded static detail view (show_card_static) rather
+## than a floating hover/right-click preview. Static hosts own their own visibility, so the
+## auto-hide guards below leave them alone.
+var _static_mode: bool = false
 
 # ---------------------------------------------------------------------------
 # UI references
@@ -78,12 +93,33 @@ func _ready() -> void:
 	z_index = 100
 	_build_preview_panel()
 	hide_preview()
+	# A floating preview must never outlive the screen that owns it. The panel is top_level, so it
+	# is positioned in viewport space and draws at z 100 over everything — a host that merely HIDES
+	# itself (a menu going away without being freed, a layer pushed on top) would otherwise leave a
+	# card floating over whatever comes next, and leave _preview_visible true so the panel pops
+	# straight back when the host is shown again. CanvasItem's visibility_changed propagates from
+	# the parent chain, so this catches the host's hide as well as our own.
+	visibility_changed.connect(_on_visibility_changed)
+	tree_exiting.connect(_on_tree_exiting)
 
 func _process(delta: float) -> void:
 	if _pending_card != null and not _preview_visible:
 		_hover_timer += delta
 		if _hover_timer >= HOVER_DELAY:
 			_show_pending()
+
+## Hidden (directly or because a parent hid) — drop the floating preview and the pending hover so
+## nothing is left on screen and nothing reappears when the host comes back. The embedded static
+## view is exempt: its host owns its visibility and expects the panel to still be there on return.
+func _on_visibility_changed() -> void:
+	if not _static_mode and not is_visible_in_tree():
+		hide_preview()
+
+## Leaving the tree — same reasoning as _on_visibility_changed, for hosts that reparent rather
+## than free.
+func _on_tree_exiting() -> void:
+	if not _static_mode:
+		hide_preview()
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -102,6 +138,7 @@ func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is
 	_pending_is_hand = is_hand_card
 	_pending_board_state = board_state
 	_pending_is_player = is_player
+	_static_mode = false
 	if _preview_visible or immediate:
 		_show_pending()
 	else:
@@ -113,10 +150,20 @@ func hide_preview() -> void:
 	_hover_timer = 0.0
 	_preview_panel.visible = false
 	_preview_visible = false
+	_static_mode = false
 
 ## Whether the floating preview is currently on screen.
 func is_preview_visible() -> bool:
 	return _preview_visible
+
+## The floating panel's on-screen rect, for hosts that need to test whether a click landed on the
+## preview (the panel is MOUSE_FILTER_IGNORE, so it never reports a click of its own). The panel is
+## top_level, so this is already in viewport coordinates — the same space an InputEventMouseButton's
+## global_position is in. An empty Rect2 while nothing is showing, which no point is inside.
+func get_preview_rect() -> Rect2:
+	if not _preview_visible or _preview_panel == null:
+		return Rect2()
+	return _preview_panel.get_global_rect()
 
 ## Show the floating detail preview immediately (no hover delay) for a card, positioned at the
 ## given cursor location. Used by the deck builder's right-click toggle.
@@ -126,12 +173,14 @@ func show_card_floating(card_instance: TCGCardInstance, hover_global_pos: Vector
 	_pending_is_hand = true
 	_pending_board_state = null
 	_pending_is_player = true
+	_static_mode = false
 	_show_pending()
 
 ## Show card detail immediately, filling this node's natural bounds.
 ## Used to embed this as a static detail view — no hover delay, no absolute positioning.
 ## Call again whenever the card data changes.
 func show_card_static(card: TCGCardInstance) -> void:
+	_static_mode = true
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, false, null, true)
 	_populate_gear_slots(card)

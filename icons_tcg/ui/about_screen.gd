@@ -20,6 +20,27 @@ signal back_requested
 ## Gold shared with the rest of the profile screens for section titles and accents.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
+## Minimum comfortable width for ONE credits column, in pixels. The grid fits as many columns as it
+## can give this much width to, so the roll is three columns on a desktop, two in a narrow window and
+## one on a phone-shaped viewport — derived from the actual width rather than hard-coded breakpoints.
+const CREDITS_MIN_COLUMN_WIDTH: int = 300
+## Never more than this many columns however wide the screen gets: past three the department cards
+## flatten into short wide strips and the roll stops reading as a credits list.
+const CREDITS_MAX_COLUMNS: int = 3
+## Font size for names in a full-width department's newspaper columns. Slightly under the 26 the
+## grid cards use, because a full-width card carries the whole roster rather than a role's two or
+## three people.
+const WIDE_NAME_FONT_SIZE: int = 24
+
+## The credits grid, kept so the resize handler can recompute its column count.
+var _credits_grid: GridContainer = null
+## Full-width departments' name containers, kept so the same resize handler can re-slice them into
+## the SAME number of columns the grid is using. Each entry is
+## {"host": HBoxContainer, "people": Array} — see _rebuild_wide_name_columns.
+var _wide_name_blocks: Array[Dictionary] = []
+## Column count the wide blocks were last built at; the rebuild is skipped when it has not moved.
+var _wide_columns_applied: int = 0
+
 ## Red shared by the profile/campaign Back buttons.
 
 ## Display name of the card game this build belongs to.
@@ -67,17 +88,19 @@ const CREDITS: Array[Dictionary] = [
 	# The S25 Icon roster, credited by the person behind the Icon rather than the card name: every
 	# unique first name, alphabetical after the author. Duplicates across guilds (two Rachels, two
 	# Julias, …) are credited once; Arch Mage Mara is Mara Vexa, already at the head of the list.
-	{"department": "Special Thanks", "roles": [
+	{"department": "Special Thanks", "full_width": true, "roles": [
 		{"role": "Iconic Fantasy Fest Friends (Season 25)", "people": [
 			"Mara Vexa",
-			"Alexis", "Alicia", "Angie", "Appa", "Arty", "Austin", "Cadence", "Cadi",
-			"Charlie", "Chef", "Chris", "Christian", "Crispy", "Crissi", "Crow", "Cyd",
-			"Daniel", "Elle", "Frankie", "Gem", "GHØT", "Hannah", "Hudson", "Janelle",
-			"Jarren", "Jason", "Jenna", "Jess", "Jo", "Julia", "Julie", "Kat",
-			"Keen", "Libby", "Liz", "Lucy", "Luke", "Luna", "Luna Starlight", "Matt",
-			"Michael", "Michelena", "Mik", "Misha", "Morel", "Natalie", "Neal", "Rachel",
-			"Ram", "Rio", "Ruby", "Seth", "Sky", "Squatch", "Stormy", "Taylor",
-			"Tony", "Trebor", "Zia", "Zozo",
+			"Alexis", "Alicia", "Angie", "Appa", "Arty", "Austin",
+			"Cadence Murkwater", "Charlie", "Chef", "Chris", "Christian", "Crispy",
+			"Crissi", "Crow", "Cyd", "Daniel", "Elle", "Empress Rachel",
+			"Frankie", "Gemini Furr [Gem-Gem]", "GHØT", "Hannah", "Hudson", "Janelle",
+			"Jason", "Jenna", "Jerren", "Jessica Starlight", "Jo", "Julia",
+			"Julie", "Kat", "Keen", "Libby", "Liz", "Lucy Furr",
+			"Luke", "Luna", "Luna Starlight", "Matt", "Michael", "Michelena",
+			"Mik", "Misha", "Morel", "Natalie", "Natalie M", "Neal",
+			"Ram", "Rio", "Ruby Rose", "Sasquatch", "Seth", "Sky",
+			"Stormy Lefloof", "Taylor", "Tony", "Trebor", "Zia", "Zoe Furr [Zozo]",
 		]},
 	]},
 ]
@@ -256,53 +279,183 @@ func _build_licenses_panel() -> Control:
 func _build_credits_panel() -> Control:
 	var built: Dictionary = _build_titled_panel("Credits")
 	var content: VBoxContainer = built["content"]
+	_wide_name_blocks.clear()
+	_wide_columns_applied = 0
 
-	# Each department: a centred department heading over its centred role/person entries.
+	# Ordinary departments are independent cards in a responsive grid rather than one tall column.
+	# The column count is recomputed from the grid's own width on every resize (see
+	# _refresh_credits_columns), so one scene reads correctly from a narrow viewport up to a desktop.
+	_credits_grid = GridContainer.new()
+	_credits_grid.columns = CREDITS_MAX_COLUMNS
+	_credits_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_credits_grid.add_theme_constant_override("h_separation", 16)
+	_credits_grid.add_theme_constant_override("v_separation", 16)
+	_credits_grid.resized.connect(_refresh_credits_columns)
+	content.add_child(_credits_grid)
+
+	# A department marked full_width sits BELOW the grid at the full panel width instead of taking
+	# one grid cell. Special Thanks is the whole S25 roster: in a third-width cell it is either sixty
+	# rows tall or an unreadable run of wrapped names, and neither is a credits roll.
+	var wide: Array[Dictionary] = []
 	for department: Dictionary in CREDITS:
-		var dept_box: VBoxContainer = VBoxContainer.new()
-		dept_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		dept_box.add_theme_constant_override("separation", 10)
+		if bool(department.get("full_width", false)):
+			wide.append(department)
+		else:
+			_credits_grid.add_child(_build_department_card(department))
+	for department: Dictionary in wide:
+		content.add_child(_build_wide_department_card(department))
 
-		var dept_lbl: Label = Label.new()
-		dept_lbl.text = str(department["department"]).to_upper()
-		dept_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		dept_lbl.add_theme_font_size_override("font_size", 28)
-		dept_lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-		dept_lbl.add_theme_constant_override("outline_size", 3)
-		dept_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-		dept_box.add_child(dept_lbl)
-
-		for role: Dictionary in department["roles"]:
-			dept_box.add_child(_make_credit_entry(str(role["role"]), role["people"]))
-
-		content.add_child(dept_box)
-
+	_refresh_credits_columns()
 	return built["panel"]
 
-## One credit entry: a small dim role label centred over the larger white name(s) below it, in the
-## classic film/game-credits stacked style. Multiple people each get their own centred line, so a
-## role shared by future contributors fans out without any layout change.
+## Fits as many CREDITS_MIN_COLUMN_WIDTH-wide columns as the grid's current width allows, capped at
+## CREDITS_MAX_COLUMNS and floored at 1, then re-slices every full-width department to match. Driven
+## by the grid's own `resized` signal, so it follows a window resize, a viewport change or the scroll
+## bar appearing — no polling, no breakpoint table.
+##
+## Assigning `columns` re-lays-out the grid and therefore re-fires `resized`; the equality guards are
+## what stop that being an infinite loop (the width read back is unchanged, so the second pass
+## computes the same count and changes nothing).
+func _refresh_credits_columns() -> void:
+	if _credits_grid == null or not is_instance_valid(_credits_grid):
+		return
+	var available: float = _credits_grid.size.x
+	if available <= 0.0:
+		return
+	# n columns occupy n*MIN + (n-1)*gap, so the largest n that fits is (width + gap) / (MIN + gap).
+	var gap: int = _credits_grid.get_theme_constant("h_separation")
+	var fits: int = int((available + float(gap)) / float(CREDITS_MIN_COLUMN_WIDTH + gap))
+	var columns: int = clampi(fits, 1, CREDITS_MAX_COLUMNS)
+	if columns != _credits_grid.columns:
+		_credits_grid.columns = columns
+	_rebuild_wide_name_columns(columns)
+
+## Re-slices every full-width department's name list into `columns` newspaper columns — one name per
+## line, split so the block is a third the height at three columns and full length at one.
+##
+## Column-major on purpose: the roster is alphabetical, so a reader scans DOWN a column and then
+## across, exactly like a printed credits list. A GridContainer would fill row-major and scatter the
+## alphabet across the row instead, which is why this builds explicit VBox columns.
+func _rebuild_wide_name_columns(columns: int) -> void:
+	if columns == _wide_columns_applied:
+		return
+	_wide_columns_applied = columns
+	for block: Dictionary in _wide_name_blocks:
+		var host: HBoxContainer = block["host"]
+		if not is_instance_valid(host):
+			continue
+		for child: Node in host.get_children():
+			host.remove_child(child)
+			child.queue_free()
+		var people: Array = block["people"]
+		# ceil() so the last column is the SHORT one; floor would need an extra column to fit.
+		var per_column: int = int(ceil(float(people.size()) / float(columns)))
+		for c: int in range(columns):
+			var column: VBoxContainer = VBoxContainer.new()
+			column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			column.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+			column.add_theme_constant_override("separation", 2)
+			for i: int in range(c * per_column, mini((c + 1) * per_column, people.size())):
+				column.add_child(_make_person_label(str(people[i]), WIDE_NAME_FONT_SIZE))
+			host.add_child(column)
+
+## A full-width department: the same card chrome as a grid card, but its roles' names are laid out in
+## newspaper columns that track the grid's column count (see _rebuild_wide_name_columns).
+func _build_wide_department_card(department: Dictionary) -> Control:
+	var built: Dictionary = _make_department_shell(department)
+	var box: VBoxContainer = built["content"]
+
+	for role: Dictionary in department["roles"]:
+		var entry: VBoxContainer = VBoxContainer.new()
+		entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		entry.add_theme_constant_override("separation", 6)
+		entry.add_child(_make_role_label(str(role["role"])))
+
+		var host: HBoxContainer = HBoxContainer.new()
+		host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		host.add_theme_constant_override("separation", 24)
+		entry.add_child(host)
+		# Registered before the first _refresh_credits_columns fills it.
+		_wide_name_blocks.append({"host": host, "people": role["people"]})
+		box.add_child(entry)
+
+	return built["card"]
+
+## One department as a self-contained card: a gold heading over its role entries in its own bordered
+## panel, so the grid reads as a set of components rather than columns of floating text.
+func _build_department_card(department: Dictionary) -> Control:
+	var built: Dictionary = _make_department_shell(department)
+	var box: VBoxContainer = built["content"]
+	for role: Dictionary in department["roles"]:
+		box.add_child(_make_credit_entry(str(role["role"]), role["people"]))
+	return built["card"]
+
+## The shared card chrome + gold department heading, returning {"card": PanelContainer,
+## "content": VBoxContainer}. Both the grid cards and the full-width cards use it so a department
+## looks identical whichever layout it lands in.
+func _make_department_shell(department: Dictionary) -> Dictionary:
+	var card: PanelContainer = PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Top-aligned: a short card (Production) must not stretch to the height of a tall one merely
+	# because they share a grid row.
+	card.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	var style: StyleBoxFlat = StyleBoxFlat.new()
+	style.bg_color = Color(0.11, 0.11, 0.16)
+	style.border_color = Color(0.32, 0.32, 0.42, 0.9)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(14)
+	card.add_theme_stylebox_override("panel", style)
+
+	var box: VBoxContainer = VBoxContainer.new()
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_theme_constant_override("separation", 10)
+	card.add_child(box)
+
+	var dept_lbl: Label = Label.new()
+	dept_lbl.text = str(department["department"]).to_upper()
+	dept_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Wrap rather than clip: a long department name in a one-column layout must stay readable.
+	dept_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dept_lbl.add_theme_font_size_override("font_size", 26)
+	dept_lbl.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	dept_lbl.add_theme_constant_override("outline_size", 3)
+	dept_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	box.add_child(dept_lbl)
+
+	return {"card": card, "content": box}
+
+## One credit entry: a small dim role label centred over the name(s) below it, one per line, in the
+## classic film/game-credits stacked style.
 func _make_credit_entry(role: String, people: Array) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_theme_constant_override("separation", 2)
-
-	var role_lbl: Label = Label.new()
-	role_lbl.text = role
-	role_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	role_lbl.add_theme_font_size_override("font_size", 20)
-	role_lbl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
-	box.add_child(role_lbl)
-
+	box.add_child(_make_role_label(role))
 	for person: Variant in people:
-		var name_lbl: Label = Label.new()
-		name_lbl.text = str(person)
-		name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_lbl.add_theme_font_size_override("font_size", 26)
-		name_lbl.add_theme_color_override("font_color", Color.WHITE)
+		var name_lbl: Label = _make_person_label(str(person), 26)
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		box.add_child(name_lbl)
-
 	return box
+
+## The small dim label naming a role, above its people.
+func _make_role_label(role: String) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = role
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
+	return lbl
+
+## One contributor's name, styled for the roll.
+func _make_person_label(person: String, font_size: int) -> Label:
+	var lbl: Label = Label.new()
+	lbl.text = person
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.add_theme_font_size_override("font_size", font_size)
+	lbl.add_theme_color_override("font_color", Color.WHITE)
+	return lbl
 
 # ---------------------------------------------------------------------------
 # Shared chrome (mirrors the Player Profile's bordered panel + Back button)

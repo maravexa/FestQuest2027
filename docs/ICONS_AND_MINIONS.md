@@ -367,40 +367,102 @@ Rarity-colored type row on hand cards: bronze=Common, silver(#999999)=Odd, gold(
 Floating hover panel (`CardPreviewController`), appearing 300ms after hover. `mouse_filter = IGNORE`
 on every node — the preview never blocks board interaction.
 
-**Three columns.** The card sits between two symmetric flanking panels, each 200px wide with the same
-guild styling (background: guild color darkened 50% at 85% opacity; border: 3px guild accent) and an
+**Three columns.** The card sits between two flanking panels — Active Effects 240px, gear 200px —
+with the same guild styling (background: guild color darkened 50% at 85% opacity; border: 3px guild accent) and an
 8px gutter (`SPLIT_SEPARATION`). Either flank is hidden when it has nothing to show, and the panel's
 total width recomputes from which are visible. The card column itself is sized to
 `min(viewport.y * 0.825, 750)` tall at a fixed 5:7 MTG portrait ratio.
 
 - **Left — ACTIVE EFFECTS** (`AuraSlotDisplay` rows fed by `ActiveEffectCollector.collect()`).
-  Everything modifying the creature that is *not* gear and *not* an element stack: AURA bonuses and
-  aura-granted keywords (from `AuraCalculator`), temporary BUFFs from SPECIAL cards (named by the
-  card that applied them — see `apply_buff`'s `source_name`), dodge and damage-resist buffs,
-  permanent kill-trigger BONUSes (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen).
+  **The panel — not the card text — is the authority on what is true of this creature right now.**
+  Everything modifying it that is *not* gear and *not* an element stack, in two halves:
+
+  | Half | Categories | What it covers |
+  |---|---|---|
+  | **Always-on** | `TYPE` `ABILITY` `DEFENSE` `STAT` | What the creature IS and what it is PRINTED with |
+  | **Situational** | `STATUS` `PIPS` `AURA` `BUFF` `BONUS` | What the board and the last few turns have done to it |
+
+  Within the situational half the harmful, time-critical rows are emitted first. The column
+  truncates at `MAX_AURA_ROWS`, so emission order decides what survives on a crowded creature, and a
+  poison tick the player has to plan around must never be the row that falls off in favour of a +1
+  DMG aura.
+
+  - **TYPE** — the intrinsic Living-type rules, which are applied by the engine to *every* creature
+    of that type and printed on *no* card: UNDEAD takes 50% less PHYSICAL damage, is immune to
+    POISON damage and pips, and is DAMAGED by healing; MECH ignores healing entirely (only REPAIR
+    restores it) and is immune to status. Read off `get_effective_living_type()`, so a creature
+    raised Undead by Grave Robbing reports the undead rules rather than its printed ones. ROTBORN
+    and TWILIGHT_WARD amend the line they change. Living is the baseline and prints nothing.
+  - **ABILITY** — the ability the creature's CURRENT stance has live, plus its passive, each tagged
+    with why it is live (`(DEFENSE stance)` / `(passive)`). The *other* combat slot is deliberately
+    absent: it is inert until the creature flips, and showing both would put two contradictory rows
+    on a panel whose job is to state this moment.
+  - **DEFENSE** — every damage reduction in force, stated with the coverage the ENGINE applies
+    rather than the coverage the card text implies. This is the row that resolves the standing
+    divergence in `resist_covers()`: a Novice Mage printed "Half magic DMG" reads
+    *"50% less MAGIC damage, and of EVERY spell-type attack whatever its element"*.
+  - **STAT** — live values that appear on no face of the card: the accumulated dodge chance from
+    `get_dodge_chance()` (printed DODGE + gear + buffs, flagged when it hits the 80% cap), attacks
+    left once the creature has committed, and untargetability *with the reason* (summoning /
+    BURROW / UNTARGETABLE / STEALTH_100 / BODY_DOUBLE).
+  - **PIPS** — what each element stack on the creature is actually DOING, in words. The gear side's
+    ELEMENTAL PIPS row shows the coloured dots and the count; it cannot say that two fire pips are
+    two damage a turn while two sanguine pips are still only one max HP a turn, or that a ROTBORN
+    creature is being *healed* by the poison on it. Every number is recomputed with the same
+    expression the END-phase tick uses (`EffectElements.resolve_element_ticks` /
+    `resolve_poison_tick` and the `get_effective_*` getters), including the modifiers that change it
+    — HIGH_HEAT halves burn (floored, so a small stack really does nothing), ROTBORN turns the
+    poison tick into healing, ARMOR_BREAK doubles what SHRED takes. Stacks decay by exactly one per
+    round, so the stack count IS the rounds remaining and is what the duration bullet shows.
+
+    | Element | Reads as | Effect |
+    |---|---|---|
+    | FIRE | Burned | `-N DMG/turn` |
+    | STORM | Shocked | `-N DMG/turn`, spent against shields first |
+    | POISON | Poisoned | `-N HP/turn`, ignores shields |
+    | FROST | Chilled | `-N SPD` (and the freeze when it reaches 0) |
+    | SANGUINE | Bled | `-1 max HP/turn` — deliberately unscaled; the stack is the countdown |
+    | HEX | Hexed | `-N DMG` |
+    | SHRED | Shredded | `-N SHD` |
+
+  - **AURA / BUFF / BONUS / STATUS** — aura bonuses and aura-granted keywords (from
+    `AuraCalculator`), temporary BUFFs from SPECIAL cards (named by the card that applied them — see
+    `apply_buff`'s `source_name`), dodge and damage-resist buffs, permanent kill-trigger BONUSes
+    (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen).
 
   Each row is a **bulleted list item**:
 
   ```
-  [3]  Bloodlust (Self)          BONUS
+  [3]  (Self)  Bloodlust                   BONUS
        +2 DMG
   ```
 
   The duration is the row's list **marker** — a square `TurnCounterBadge.build_bullet()` pinned to
   the row's left, carrying the number alone (an effect with no time limit shows `∞` rather than
   hiding, since "this one is permanent" is information). Buff counters are stored doubled internally
-  and converted back to card-facing turns for display. The **granting ability or card is the
-  headline**, with the relation in small parentheses beside it and the classification as a small
-  tinted tag at the right. Capped at 8
-  rows (`MAX_AURA_ROWS`) with a "+N more" line — the column cannot scroll. Needs a live
-  `board_state` to derive auras, so it stays hidden in the deck builder and card browser.
+  and converted back to card-facing turns for display. The **relation leads** as a compact
+  fixed-width tag, so the **full effect / card name** beside it lines up into a readable column
+  instead of starting at a different x on every row; the classification is a small tinted tag at the
+  right. Names **wrap** rather than ellipsize (a trimmed card title hides the word that identifies
+  it), and the detail line is not indented under the header — it starts at the row's left edge and
+  uses the panel's full width. Capped at 14 rows (`MAX_AURA_ROWS`) with a "+N more" line — the
+  column cannot scroll. Needs a live `board_state` to derive auras; every other category works
+  without one, so the panel is useful in the deck builder and card browser too.
+
+  Two de-duplication rules keep the list honest rather than repetitive: an ability carrying a
+  mitigation keyword (`MITIGATION_KEYWORDS`) has its printed text suppressed in its ABILITY row
+  because the DEFENSE row supersedes it, and a description that only restates a stat token the row
+  already shows ("Bone Shield: +2 SHD") is dropped. A HEAL-element ability's `damage_modifier` is
+  labelled `+N HEAL` in green, never `+N DMG` — it is what the swing heals for.
 
 ### Effect source attribution
 
-Every Active Effects row is **headed** by what granted it, with the relation beside it — a wolf that
-grew on kills reads **Bloodlust** `(Self)`, a shielded ally reads **Shield Wall** `(Special)`. The
-name leads because it is the part a player recognises; it used to be the small parenthetical while a
-generic classification ("Kill bonus") took the headline, which had it backwards.
+Every Active Effects row names what granted it: the relation first as a compact tag, then the full
+effect or card name — a wolf that grew on kills reads `(Self)` **Bloodlust**, a shielded ally reads
+`(Special)` **Shield Wall**. The name is the part a player recognises, so it takes the row's spare
+width and the headline type size; the relation leads only because it is fixed-width and lets the
+names line up. (The generic classification — "Kill bonus" — used to take the headline, which had it
+backwards.)
 
 `EffectSource` (`icons_tcg/scripts/effects/effect_source.gd`) owns the vocabulary: the kind constants
 (`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `format_kind()` `"(Kind)"` formatter, the
@@ -748,8 +810,61 @@ silent mismatch would change real damage, untestable here.
 14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
 13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
 14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
+14c. MESMERIZE: the **attacker's** reaction, not the defender's. A carrier that lands a hit transfixes that one creature onto itself — see "TAUNT vs MESMERIZE" below.
 15. Kill check → LOOT → graveyard → MOMENTUM chain
 16. Decrement combat_turns_remaining
+
+## The hand cap (MAX_HAND_SIZE)
+
+A hand is never larger than `Constants.MAX_HAND_SIZE` (7), and two chokepoints in `TCGBoardState`
+enforce it rather than every caller's arithmetic:
+
+- **`draw_cards()`** clamps its `count` to the free space. Today's callers each compute a safe number
+  of their own, so nothing changes for them — but the invariant no longer *depends* on that. The
+  clamp is applied to `count` rather than by breaking out of the draw loop, because the deckout
+  penalty fires when fewer cards came back than were asked for, and cutting the loop short would
+  charge a side for a deck that had plenty left. Undrawn cards stay on top of the deck.
+- **`add_to_hand()`** is the chokepoint for every card entering a hand OUTSIDE the draw step: LOOT,
+  PICKPOCKET and the Steal special. Each of those used to `hand.append()` unconditionally, and since
+  LOOT rolls **four** separate steals off a single kill and Steal up to three, a nearly-full hand
+  quietly grew past seven. Overflow is **discarded to the graveyard**, because by the time these
+  callers run, the gear has already been stripped off its wearer and has nowhere to go back to —
+  Recall already had exactly this rule for gear it could not fit; this generalises it. The combat log
+  reports it ("no room in hand — X is discarded").
+
+Once a hand was over cap it **stayed** there: the turn's refill asks for `MAX_HAND_SIZE - hand.size()`,
+read a negative, and drew nothing to bring it back down. That is what made the overflow visible as a
+persistent 8+ card hand rather than a single-turn blip.
+
+Recall is the one exception to "discard the overflow": the creature coming home is the point of the
+special and, unlike stripped gear, it has somewhere else to be. A destination hand with no room
+**refuses** the recall outright — checked before anything is stripped or removed from the board, so a
+refused recall leaves the board as it found it, and a full hand can never destroy a creature.
+
+## TAUNT vs MESMERIZE
+
+Two different designs shipped on the **same** `TAUNT` keyword, and the global implementation won —
+which is why a Flowdancer that had hit nothing still walled off the entire board.
+
+| Keyword | Carriers | Rule |
+|---|---|---|
+| `TAUNT` | "Hold the Line" — Pearlshield Warden, Reefwall Guardian, Ironhull Sentinel | **Board-wide screen.** While a living TAUNT creature is a legal target, every enemy attack must go through it. Filtered inside `TCGBoardState.get_valid_targets()` per side. |
+| `MESMERIZE` | "Mesmerize" — the Bards' Flowdancers + Harlequin Jo, and the Sirens (Muse Hannah, Colorshifter Eddie) | **Per-victim fixation.** Landing a hit locks that ONE creature into attacking the carrier back. Nothing is screened until a hit lands, and hitting a second creature releases the first. |
+
+MESMERIZE state lives on the **victim** (`TCGCardInstance.mesmerized_by`), set by pipeline step 14c
+(`TCGMatchManager._apply_mesmerize`) and read in `get_valid_targets()`, which is the single place every
+attacker — player, AI and hover preview alike — asks what it may hit, so all three agree for free.
+
+The check runs **ahead of both the front-row rule and DIRECT**: the lock is on one specific attacker
+rather than on the board, so it overrides row ordering and DIRECT's freedom to reach past the front
+line. It is re-validated on every read rather than trusted — a mesmerizer that died, was recalled to
+hand or went untargetable breaks the spell, and the stale reference is dropped there and then
+(`_handle_creature_death` also clears both directions so the preview's Active Effects column never
+lists a caster already in the graveyard). The victim sees a `Mesmerized` STATUS row naming who holds it.
+
+**One victim at a time** is the shape of the keyword: `_apply_mesmerize` releases whoever the carrier
+held before. Without that release a carrier that swung twice would hold two enemies and creep back
+toward the board-wide TAUNT this was split out of.
 
 ## Attack Types
 
@@ -1137,9 +1252,9 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Bards College | **Bardic Flames** | Fire-dancer aggro — burn stacks off batons, knives and pyrotechnics | Firedancer Angie, Firedancer Michelena, DJ Trebor |
 | Bards College | **Showstoppers** | Crowd control — TAUNT, stun-lock, Lullaby | Skydancer Rachel, DJ Ghot, Firedancer Michelena |
 | Bards College | **Magical Music** | Minstrel/DJ support — VALOR + INSPIRE auras behind RESIST_MELEE | DJ Ghot, DJ Trebor, Skydancer Rachel |
-| Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — HIGH_HEAT bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jarren |
+| Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — HIGH_HEAT bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jerren |
 | Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
-| Gourmet Guild | **Forager's Table** | FORAGE sustain — CHEF_MASTERY doubling every heal | Forager Jarren, Baker Julie, Cheese Artisan Natalie |
+| Gourmet Guild | **Forager's Table** | FORAGE sustain — CHEF_MASTERY doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
 | Imperial Legion | **Fury of the Empress** | COMPANION beasts around a BODY_DOUBLE Empress whose COMMAND aura feeds the board and whose RECRUIT discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
 | Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |

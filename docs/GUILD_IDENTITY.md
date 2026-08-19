@@ -1,0 +1,129 @@
+# Guild Identity & Stat Bands — S25
+
+**Status: authoritative for card AUTHORING and BALANCE LEVERS. Written 2026-08-18.**
+
+This document is the **design constraint** that balance tuning works inside. `docs/0.5_BALANCE_AUDIT.md`
+owns the *measurement* (win rates, sweeps, lever pricing); this file owns the *shape* every guild is
+allowed to have. When a lever would move a guild outside its band, the lever is wrong, not the band.
+
+Read alongside `docs/0.5_BALANCE_AUDIT.md` (method + round log) and `docs/ELEMENTAL_MATRIX.md`
+(element rules).
+
+---
+
+## 1. The universal cap
+
+**10 HP is the maximum printed starting HP for ANY creature, in any season, at any rarity.**
+
+This is a hard ceiling, not a band edge. It exists so the damage curve, the element pip economy
+(1 pip = 1 damage) and the 50-turn limit all stay in a fixed relationship. A body above 10 HP
+re-prices every sweeper in the game.
+
+Runtime HP may exceed 10 via gear, buffs, FORAGE/REGENERATE/MAX_HEAL and `health_modifier`. The cap
+governs the **printed `hp` field on `CardDefinition` only**.
+
+## 2. HP bands by guild — Icons (S25)
+
+Icons exist at RARE and EXOTIC only. The band is the guild's *body identity*; it is the first thing
+checked when a card is authored and the last thing checked before a lever ships.
+
+| Guild | Icon HP band | Identity in one line |
+|---|---|---|
+| **Gourmet Guild** | **8–10** | Tankiest. Highest default HP in the game; the body IS the plan. |
+| **Imperial Legion** | **7–9** | Tanky, but trades a point of HP for a point of SHD. Formation and aura discipline. |
+| **Bards College** | **6–8** | Balanced utility. Every stat sits in the middle of the pool by design. |
+| **Shadow Legion** | **5–9** | Bag of tricks. Widest band in the game: mostly frail and slippery, with a small handful of genuinely tanky shadows. |
+| **Trashfighters** | **5–7** | Berserkers and HP-growers. Below-average HP paying for above-average speed and damage. |
+| **Mages Guild** | **5–6** | Glass cannons. The lowest HP in the game, compensated with shields and spell damage/utility. |
+
+### Minion tiers derived from the bands
+
+Minions exist at COMMON and ODD only. They are **downscaled bodies of the same guild**, and their
+HP must preserve the guild's rank order — a guild whose Icons are the tankiest cannot have the
+frailest commons.
+
+| Guild | COMMON HP | ODD HP |
+|---|---|---|
+| Gourmet Guild | 4 | 5–6 |
+| Imperial Legion | 3–4 | 4–5 |
+| Bards College | **3** | 4–5 |
+| Shadow Legion | 2–3 | 4–5 |
+| Trashfighters | 1–2 | 3–5 |
+| Mages Guild | 2 | 4 |
+
+Rule of thumb: **COMMON ≈ 45% of the guild's Icon band midpoint, ODD ≈ 65%**, rounded, then adjusted
+for the guild's own texture. Gourmet and Imperial sit at the top of both rows; Trashfighters and
+Mages at the bottom; Bards and Shadow in the middle.
+
+**Costing an HP change to a minion tier (round 17):** an HP point is worth its **fraction of the
+body**, not its absolute value — +1 on a 2 HP common measured 0.63 pts of deck win rate per copy,
+against 0.27–0.45 for −1 on a 7 HP Icon. Moving a COMMON tier up a point is therefore one of the
+strongest levers in the game, and granting one guild its band row can be worth **+5 to +7 guild
+points** on its own. Expect to pay for it on the guild's own axis (§5.2) rather than granting it
+free; see `docs/0.5_BALANCE_AUDIT.md` round 17, where both Bards doses overshot ~2×.
+
+## 3. What each guild compensates WITH
+
+HP is only one axis. A guild that is low on HP must be paid back somewhere specific, and that
+"somewhere" is as much identity as the HP number is. Charge for a buff on the guild's own axis.
+
+| Guild | Pays in | Gets back | Never |
+|---|---|---|---|
+| **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, HIGH_HEAT fire resist, REGENERATE / FORAGE sustain, CHEF_MASTERY heal scaling | Burst. Gourmet wins long, not fast. |
+| **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / COMMAND / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
+| **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), GRACEFUL_TRANSITIONS stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
+| **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, DESPAWN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
+| **Trashfighters** | Below-average HP, no premium Icon body | Speed and damage growth (BODYWEIGHT, VITALITY, BLOODLUST, HASTE), ELEMENTAL_WARD retaliation, poison, HERDSTRIKE swarm, RECYCLE / SCAVENGER | Static tanking. A Trash body should be *becoming* strong, not starting strong. |
+| **Mages** | Lowest HP in the game | Highest raw spell damage, the only real AoE (SPLASH / banded splash), element stacking, STUN, RESIST (element-gated), MAGIC_CIRCLE, ANTIDOTE / CLEANSE | Durable printed bodies. Their survivability must be **conditional** (shields, resists, stance abilities), never printed HP. |
+
+## 4. The intended counterplay meta
+
+Counterplay should be a **cycle, not a hierarchy**, and its amplitude should be roughly equal
+everywhere. A designed counter is a matchup around **55–60%**; anything past ~62% is a hard counter
+and reads as an unplayable matchup rather than a meta.
+
+Named counters (design intent):
+
+- **Gourmet fire-resist decks counter Bards fire decks.** Scrumptious Sizzle / Iron Chef carry
+  HIGH_HEAT en masse; Bardic Flames' offence is FIRE. Flame Resist > Flame DMG.
+- **Mages splash/AoE counters Imperial formation and aura decks.** Legion Bulwark and Fury of the
+  Empress win by assembling a wide, mutually-buffing board; banded splash is the answer to a wide
+  board, and Imperial has no elemental defence to blunt it.
+- **Bards RESIST_MELEE counters weapon-damage decks** (Imperial, Gourmet cleavers, Shadow cutlasses).
+- **Shadow tempo denial counters Trashfighters' growth curve** — DESPAWN and gear theft punish a
+  deck whose bodies need time to become threats.
+- **Trashfighters' swarm + ELEMENTAL_WARD counters Mages** — 2 HP mage bodies die to chip damage,
+  and every melee swing into a warded Trash body pays an element stack back.
+
+That last three form the intended cycle: **Mages > Shadow > Trashfighters > Mages**, sitting
+alongside **Imperial > Gourmet > Bards > Imperial**. Both cycles are real in the current build; the
+first one's amplitude is roughly 3× the second's, which is the standing balance problem (§5 of the
+audit round log).
+
+## 5. Rules for levers (how this doc constrains balance tuning)
+
+1. **The band is a constraint, not a target.** A guild sitting at 51% win rate with an out-of-band
+   Icon is still wrong; a guild at 47% with every card in band is a *tuning* problem, not an
+   identity problem, and the lever must be found off the HP axis.
+2. **Buy points on the guild's own axis** (§3, "Gets back"). Mages needing points takes spell
+   damage or shields, never printed HP. Trashfighters takes speed/growth, never static bulk.
+   Shadow takes tricks, never sweeper damage.
+3. **Minion HP must preserve the Icon rank order** (§2). A minion-chassis lever that inverts the
+   ladder is rejected regardless of what it does to the sweep.
+4. **A counter cell above ~62% is a bug in the counter, not a feature.** Bring the counter down
+   before buffing the victim.
+5. **Exemptions are named, not implied.** Any card deliberately outside its band is listed in §6
+   with its reason. A card outside its band and not in §6 is a defect.
+
+## 6. Named band exemptions
+
+| Card | Guild | Band | Actual | Reason |
+|---|---|---|---|---|
+| Imperial Trebuchet | Imperial Legion | 7–9 | 5 | Siege engine, not a legionnaire: 0 printed attack, LAUNCHER-only. Its identity is "fragile artillery". **MEASURED 2026-08-18** (round 17): raising it 5→7 HP made both decks that run it *worse* (Legion Bulwark −1.4, Blades for Hire −1.2) while the Imperial deck that doesn't run it gained — a 0-attack body that survives longer holds a board slot and soaks targeting without contributing damage. Exemption kept on evidence, not on flavour. |
+
+## 7. Other seasons
+
+The bands above are **S25 only**. S26 (Redfang Armada / Crescent Academy / Painted Sirens / Motley
+Flotilla) and S27 have no authored bands yet — but **§1's 10 HP cap is universal and is currently
+violated**: S26 has 1 body over the cap and S27 has 5 (see the audit round log). Authoring bands for
+S26/S27 is follow-up work; bringing those six cards under 10 is not optional.

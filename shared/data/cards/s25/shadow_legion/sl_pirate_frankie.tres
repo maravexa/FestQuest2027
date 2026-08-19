@@ -6,13 +6,19 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Golden Flintlock"
+ability_name = "Cursed Flintlock"
+description = "Deals SHRED damage"
 damage_modifier = 3
 attack_type = 1
+element = 9
+elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Pirate Trader"
+ability_name = "Scurvy Rations"
+description = "Heals 1 HP at the start of every turn"
+keyword = &"REGENERATE"
+damage_modifier = 1
 shield_modifier = 1
 element = 6
 
@@ -33,7 +39,7 @@ faction = 5
 hp = 8
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"RECYCLE"])
+keywords = Array[StringName]([&"RECYCLE", &"REGENERATE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

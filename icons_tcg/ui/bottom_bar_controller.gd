@@ -1,11 +1,18 @@
-## BottomBarController — turn/phase info and end-phase button.
+## BottomBarController — the hand toggle, the hand count, and the end-turn button.
+##
+## The "Turn N — X PHASE" readout that used to sit in the centre is gone. In a one-phase turn
+## (DRAW → PLAY → END, with combat folded into PLAY) it only ever read "PLAY PHASE", and the turn
+## number is already on the board beside the active side's graveyard — so it was a permanent label
+## restating something the board says better.
 class_name BottomBarController
 extends PanelContainer
 
 signal end_phase_pressed
 signal hand_toggle_pressed
 
-var _info_label: Label = null
+## The end-turn button's only caption. See the comment where it is built.
+const END_BUTTON_TEXT: String = "END"
+
 var _hand_label: Label = null
 var _end_phase_btn: Button = null
 var _hand_toggle_btn: Button = null
@@ -30,33 +37,21 @@ func _build_ui() -> void:
 
 	# Hand toggle — far left
 	_hand_toggle_btn = Button.new()
-	_hand_toggle_btn.text = "▲ Hand"
+	_hand_toggle_btn.text = "▲ HAND"
 	_hand_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_hand_toggle_btn.custom_minimum_size = Vector2(90, 0)
 	_hand_toggle_btn.pressed.connect(func() -> void: hand_toggle_pressed.emit())
 	hbox.add_child(_hand_toggle_btn)
 
-	# Left spacer — pushes turn label to center
-	var left_spacer: Control = Control.new()
-	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_child(left_spacer)
-
-	# Turn/Phase label — centered by equal spacers on both sides
-	_info_label = Label.new()
-	_info_label.text = "Turn 0 — WAITING"
-	_info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_info_label.add_theme_font_size_override("font_size", 12)
-	_info_label.add_theme_color_override("font_color", Color.WHITE)
-	hbox.add_child(_info_label)
-
-	# The turn-clock readout no longer lives here — it now sits on the board, in the empty square
+	# One spacer, not two: with the centre readout gone there is nothing to centre, so the bar is
+	# simply the hand controls at one end and the end-turn button at the other.
+	#
+	# The turn-clock readout does not live here either — it sits on the board, in the empty square
 	# beside the active player's graveyard (see GameBoardController.set_turn_timer), so all three
 	# views can tell at a glance which side is acting.
-
-	# Right spacer — pushes end button to right
-	var right_spacer: Control = Control.new()
-	right_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_child(right_spacer)
+	var spacer: Control = Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(spacer)
 
 	# Hand count
 	_hand_label = Label.new()
@@ -67,11 +62,13 @@ func _build_ui() -> void:
 	_hand_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	hbox.add_child(_hand_label)
 
-	# End Phase button — far right
+	# End button — far right. One phase means one thing this button ever does, so it carries one
+	# short word rather than a per-phase caption ("End Play" / "End Combat" / "End Turn") that had
+	# three spellings for the same press.
 	_end_phase_btn = Button.new()
-	_end_phase_btn.text = "End Phase"
+	_end_phase_btn.text = END_BUTTON_TEXT
 	_end_phase_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_end_phase_btn.custom_minimum_size = Vector2(110, 0)
+	_end_phase_btn.custom_minimum_size = Vector2(90, 0)
 	_end_phase_btn.pressed.connect(func() -> void: end_phase_pressed.emit())
 	hbox.add_child(_end_phase_btn)
 
@@ -79,23 +76,14 @@ func _build_ui() -> void:
 # Public API
 # ---------------------------------------------------------------------------
 
-func update_phase(turn: int, phase: Constants.TurnPhase) -> void:
-	var phase_names: Array[String] = ["DRAW PHASE", "PLAY PHASE", "COMBAT PHASE", "END PHASE"]
-	var phase_label: String = phase_names[phase] if phase < phase_names.size() else "UNKNOWN"
-	_info_label.text = "Turn %d — %s" % [turn, phase_label]
-
-	# Update button label contextually
-	match phase:
-		Constants.TurnPhase.PLAY:
-			_end_phase_btn.text = "End Play"
-			_end_phase_btn.visible = true
-			_end_phase_btn.disabled = false
-		Constants.TurnPhase.COMBAT:
-			_end_phase_btn.text = "End Combat"
-			_end_phase_btn.visible = true
-			_end_phase_btn.disabled = false
-		_:
-			_end_phase_btn.visible = false
+## Shows or hides the END button for the phase. `turn` is unused now that the centre readout is
+## gone, but the signature is kept: every caller passes it and the parameter documents that this is
+## the per-turn refresh.
+func update_phase(_turn: int, phase: Constants.TurnPhase) -> void:
+	var interactive: bool = phase == Constants.TurnPhase.PLAY or phase == Constants.TurnPhase.COMBAT
+	_end_phase_btn.visible = interactive
+	if interactive:
+		_end_phase_btn.disabled = false
 
 func update_hand_count(count: int) -> void:
 	_hand_label.text = "Hand: %d/%d" % [count, Constants.MAX_HAND_SIZE]
@@ -103,11 +91,8 @@ func update_hand_count(count: int) -> void:
 func set_end_phase_visible(p_visible: bool) -> void:
 	_end_phase_btn.visible = p_visible
 
-func set_end_phase_label(text: String) -> void:
-	_end_phase_btn.text = text
-
 func update_hand_toggle_text(is_expanded: bool) -> void:
-	_hand_toggle_btn.text = "▼ Hand" if is_expanded else "▲ Hand"
+	_hand_toggle_btn.text = "▼ HAND" if is_expanded else "▲ HAND"
 
 ## Spectators have no hand, so the hand-toggle button is hidden for them.
 func set_hand_toggle_visible(p_visible: bool) -> void:

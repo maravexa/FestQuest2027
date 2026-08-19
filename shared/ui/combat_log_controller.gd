@@ -77,6 +77,19 @@ var speed_setting_key: StringName = &"animation_speed"
 ## The compact speed cycler left of the speaker; null unless show_speed_button was set.
 var _speed_btn: SpeedButton = null
 var _exit_btn: Button = null
+
+## Height every control on the top bar shares, and the side of the three SQUARE tiles at its right
+## end (speed / sound / exit). Everything on the row is pinned to it so nothing is a different
+## height from anything else.
+##
+## 34 is not arbitrary: it is the tallest NATURAL minimum on the row (the themed filter dropdown's),
+## and custom_minimum_size is a floor rather than a cap — anything shorter would simply be ignored
+## by that control and the row would go back to being ragged. The exit button needs its stylebox
+## margins squashed to reach it (see _build_ui), since style_menu_button's 20/8 padding is sized for
+## a full-screen menu button and made the X 50x39.
+const TOP_BAR_CONTROL_HEIGHT: int = 34
+## The bar's own height: the controls plus the panel's 4 px content margin on each side.
+const TOP_BAR_HEIGHT: int = TOP_BAR_CONTROL_HEIGHT + 8
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
 ## Chat / command box pinned to the bottom of the expanded log panel — always present. Plain text
@@ -113,7 +126,7 @@ func _build_ui() -> void:
 	# TopBar — always visible thin bar
 	var top_bar_panel: PanelContainer = PanelContainer.new()
 	top_bar_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar_panel.custom_minimum_size = Vector2(0, 34)
+	top_bar_panel.custom_minimum_size = Vector2(0, TOP_BAR_HEIGHT)
 	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
 	bar_style.bg_color = Color(0, 0, 0, 0.7)
 	bar_style.set_content_margin_all(4)
@@ -126,9 +139,9 @@ func _build_ui() -> void:
 	top_bar_panel.add_child(top_bar)
 
 	_toggle_btn = Button.new()
-	_toggle_btn.text = "▼ Combat Log"
+	_toggle_btn.text = "▼ LOG"
 	_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_toggle_btn.custom_minimum_size = Vector2(130, 0)
+	_toggle_btn.custom_minimum_size = Vector2(76, TOP_BAR_CONTROL_HEIGHT)
 	_toggle_btn.pressed.connect(_toggle_log)
 	top_bar.add_child(_toggle_btn)
 
@@ -141,7 +154,7 @@ func _build_ui() -> void:
 	top_bar.add_child(_preview_label)
 
 	_filter_btn = ThemedDropdown.new()
-	_filter_btn.custom_minimum_size = Vector2(120, 0)
+	_filter_btn.custom_minimum_size = Vector2(120, TOP_BAR_CONTROL_HEIGHT)
 	_filter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for f: String in FILTER_OPTIONS:
 		_filter_btn.add_item(f)
@@ -152,26 +165,41 @@ func _build_ui() -> void:
 	# controls, and grouping them keeps the bar's right end a single cluster of presentation toggles
 	# ahead of the Exit X.
 	if show_speed_button:
-		_speed_btn = SpeedButton.make_compact(speed_setting_game, speed_setting_key, 20)
+		_speed_btn = SpeedButton.make_square(speed_setting_game, speed_setting_key, TOP_BAR_CONTROL_HEIGHT)
 		_speed_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		_speed_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top_bar.add_child(_speed_btn)
 
 	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match
 	# without going out to a menu. Same component (and same popup) as the ProfileBar's, in its
 	# compact form. Its popup parents to the tree root, not to this bar — the bar is a thin strip and
 	# a full-rect modal inside it would be squeezed to 34 px tall.
-	_sound_btn = SoundButton.make_compact(22)
+	_sound_btn = SoundButton.make_square(TOP_BAR_CONTROL_HEIGHT)
 	_sound_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_sound_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top_bar.add_child(_sound_btn)
 
 	_exit_btn = Button.new()
 	_exit_btn.text = "X"
-	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
-	_exit_btn.custom_minimum_size = Vector2(36, 0)
-	MenuStyle.style_menu_button(_exit_btn, 16, 36, 0)
+	MenuStyle.style_menu_button(_exit_btn, 16, TOP_BAR_CONTROL_HEIGHT, TOP_BAR_CONTROL_HEIGHT)
 	MenuStyle.style_exit_button(_exit_btn)
-	# style_menu_button re-centers the button; keep it pinned at the bar's right end.
+	# style_menu_button sets its own minimum from the width/height it was given AND re-centres the
+	# button; pin the exact square back on and keep it at the bar's right end.
+	_exit_btn.custom_minimum_size = Vector2(TOP_BAR_CONTROL_HEIGHT, TOP_BAR_CONTROL_HEIGHT)
 	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_exit_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# style_menu_button's padding (20 px sides, 8 px top/bottom) is sized for a full-screen menu
+	# button and made this one 50x39 — wider than it is tall, and taller than everything beside it.
+	# Squash all four states down so the square minimum above is what actually decides the size.
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var box: StyleBoxFlat = (_exit_btn.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		box.set_content_margin_all(2)
+		_exit_btn.add_theme_stylebox_override(state, box)
+	# A bolder X. The engine's regular font has no bold face here, so the glyph is thickened with a
+	# white outline in its own colour — the same trick AuraSlotDisplay uses on its effect names.
+	_exit_btn.add_theme_constant_override("outline_size", 4)
+	for state: String in ["font_outline_color", "font_hover_outline_color", "font_pressed_outline_color"]:
+		_exit_btn.add_theme_color_override(state, Color.WHITE)
 	_exit_btn.pressed.connect(func() -> void: exit_requested.emit())
 	top_bar.add_child(_exit_btn)
 
@@ -339,7 +367,7 @@ func _toggle_log() -> void:
 		_log_panel.modulate.a = 0.0
 		var tween: Tween = create_tween()
 		tween.tween_property(_log_panel, "modulate:a", 1.0, 0.15)
-		_toggle_btn.text = "▲ Combat Log"
+		_toggle_btn.text = "▲ LOG"
 		_rebuild_visible_log()
 	else:
 		var tween: Tween = create_tween()
@@ -348,7 +376,7 @@ func _toggle_log() -> void:
 			_log_panel.visible = false
 			_log_panel.custom_minimum_size.y = 0
 		)
-		_toggle_btn.text = "▼ Combat Log"
+		_toggle_btn.text = "▼ LOG"
 
 func _passes_filter(event_type: String) -> bool:
 	match _active_filter:

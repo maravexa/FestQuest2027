@@ -45,6 +45,7 @@ subclass = "Beast"
 faction = 1
 hp = 5
 attack = 4
+defense = 2
 keywords = Array[StringName]([&"ELEMENTAL_WARD", &"COMPANION", &"STUN"])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("CardAbility_1")

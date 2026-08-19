@@ -1,0 +1,46 @@
+{
+  "name": "r25_shadow_cloak",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "strip_gt",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "description = \"Auto-switch to DEF stance each turn\"\nkeyword = &\"GRACEFUL_TRANSITIONS\"\ndamage_modifier = 0\nshield_modifier = 0",
+          "replace": "description = \"\"\nkeyword = &\"\"\ndamage_modifier = 0\nshield_modifier = 0",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["shadow_legion_black_sails"]
+    },
+    {
+      "name": "cloak_shd2",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "description = \"Auto-switch to DEF stance each turn\"\nkeyword = &\"GRACEFUL_TRANSITIONS\"\ndamage_modifier = 0\nshield_modifier = 0",
+          "replace": "description = \"+2 SHD. Auto-switch to DEF stance each turn\"\nkeyword = &\"GRACEFUL_TRANSITIONS\"\ndamage_modifier = 0\nshield_modifier = 2",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["shadow_legion_black_sails"]
+    },
+    {
+      "name": "strip_gt_shd2",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "description = \"Auto-switch to DEF stance each turn\"\nkeyword = &\"GRACEFUL_TRANSITIONS\"\ndamage_modifier = 0\nshield_modifier = 0",
+          "replace": "description = \"+2 SHD\"\nkeyword = &\"\"\ndamage_modifier = 0\nshield_modifier = 2",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["shadow_legion_black_sails"]
+    }
+  ]
+}

@@ -7,12 +7,14 @@
 ##
 ## Laid out as a bulleted list item:
 ##
-##     [3]  Bloodlust (Self)          BONUS
-##          +2 DMG
+##     [3]  (Self)  Bloodlust                 BONUS
+##     +2 DMG
 ##
-## The duration bullet is the row's list marker; the granting ability or card is the headline; the
-## relation and the classification are small trim. It reads top-down as "what is this, who gave it
-## to me, how long does it last" in one line instead of four.
+## The duration bullet is the row's list marker; the relation is a compact tag; the granting
+## ability or card is the headline beside it (wrapping, never ellipsized); the classification is
+## right-aligned trim. Relation leads because it is fixed-width — the names then line up into a
+## column rather than starting at a different x on every row. The detail line below is NOT indented
+## under the header: it starts at the row's left edge and uses the panel's full width.
 class_name AuraSlotDisplay
 extends PanelContainer
 
@@ -32,10 +34,15 @@ var _row_style: StyleBoxFlat = null
 ## stays free of cross-class references — keep them in sync with that script's CAT_ constants.
 ## The AURA green matches the card face's existing inline aura line.
 const CATEGORY_COLORS: Dictionary = {
-	"AURA":   Color("#88CC88"),
-	"BUFF":   Color("#88AAEE"),
-	"BONUS":  Color("#DDBB66"),
-	"STATUS": Color("#DD7777"),
+	"TYPE":    Color("#B58BD8"),
+	"ABILITY": Color("#D8D8E8"),
+	"DEFENSE": Color("#7FC4D8"),
+	"STAT":    Color("#C8B06A"),
+	"AURA":    Color("#88CC88"),
+	"BUFF":    Color("#88AAEE"),
+	"BONUS":   Color("#DDBB66"),
+	"PIPS":    Color("#E0864C"),
+	"STATUS":  Color("#DD7777"),
 }
 const CATEGORY_FALLBACK_COLOR: Color = Color("#888888")
 
@@ -67,25 +74,17 @@ func _build_ui() -> void:
 	_row_style.content_margin_bottom = 3
 	add_theme_stylebox_override("panel", _row_style)
 
-	# The row is a bulleted list item: duration marker on the LEFT, text to its right. The marker
-	# used to be a centred "N / TURNS LEFT" stack UNDER the text, which cost three lines per effect
-	# and put the least specific information in the most prominent place.
-	var row: HBoxContainer = HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 6)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(row)
-
-	_turn_badge = TurnCounterBadge.build_bullet()
-	row.add_child(_turn_badge)
-
+	# The row is two stacked bands: a HEADER (duration marker, relation, name, category) and the
+	# detail line under it. The detail used to be indented inside a column that started to the right
+	# of the marker, which cost it ~30px of every line and made long effect text wrap two or three
+	# times in a panel that had the room. It now starts at the row's left edge and runs the full
+	# width, with only the header keeping the marker's gutter.
 	var content: VBoxContainer = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", 1)
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(content)
+	add_child(content)
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -93,31 +92,41 @@ func _build_ui() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(header)
 
-	# Name first and largest: it is what the player recognises.
+	_turn_badge = TurnCounterBadge.build_bullet()
+	header.add_child(_turn_badge)
+
+	# Relation FIRST, as a compact left-hand tag: "(Gear)", "(Special)", "(Self)". It is the same
+	# width every row, so the names beside it line up into a readable column instead of starting at
+	# a different x on every line.
+	_kind_label = Label.new()
+	# Top-aligned like the bullet, so both tags stay level with the FIRST line of a name that wraps
+	# rather than drifting to the vertical centre of a two-line row.
+	_kind_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_kind_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_kind_label.add_theme_font_size_override("font_size", 10)
+	_kind_label.add_theme_color_override("font_color", SOURCE_COLOR)
+	_kind_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(_kind_label)
+
+	# The effect's own name to the RIGHT of that tag, given the row's spare width and allowed to WRAP
+	# rather than ellipsize: a card title is the part the player is trying to read, and trimming
+	# "Enchanted Earth Corset" to "Enchanted Earth C…" hides exactly the word that identifies it.
 	_name_label = Label.new()
+	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_name_label.add_theme_font_size_override("font_size", NAME_FONT_SIZE)
 	_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_name_label.add_theme_constant_override("outline_size", NAME_OUTLINE_SIZE)
 	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	_name_label.clip_text = true
-	_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	# WORD_SMART, not WORD: it breaks between words first and falls back to breaking INSIDE a word
+	# that is too long for the column on its own, so no single long title can push the category tag
+	# off the right edge of a narrow row.
+	_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_name_label)
 
-	# Relation, small, immediately beside the name. Expands so the category tag is pushed to the
-	# row's right edge.
-	_kind_label = Label.new()
-	_kind_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_kind_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_kind_label.add_theme_font_size_override("font_size", 10)
-	_kind_label.add_theme_color_override("font_color", SOURCE_COLOR)
-	_kind_label.clip_text = true
-	_kind_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_kind_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(_kind_label)
-
 	# Classification tag, right-aligned so it labels the row without leading it.
 	_category_label = Label.new()
+	_category_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_category_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_category_label.add_theme_font_size_override("font_size", 10)
 	_category_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

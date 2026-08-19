@@ -6,10 +6,11 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "CloakShadow"
-description = "Auto-switch to DEF stance each turn"
-keyword = &"GRACEFUL_TRANSITIONS"
+description = "+2 SHD. +20% dodge"
+keyword = &"DODGE"
 damage_modifier = 0
-shield_modifier = 0
+shield_modifier = 2
+keyword_value = 20
 speed_modifier = 0
 attack_type = 0
 element = 5
@@ -28,7 +29,7 @@ faction = 5
 living_type = 0
 hp = 0
 attack = 0
-defense = 0
+defense = 2
 speed = 0
 keywords = Array[StringName]([])
 gear_ability = SubResource("CardAbility_1")

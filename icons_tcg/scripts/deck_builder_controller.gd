@@ -187,6 +187,12 @@ var _stats_return_tab: int = Tab.DECK_BUILDER
 # on/off by right-clicking a card. _preview_card_id tracks which card it is currently showing.
 var _detail_preview: CardPreviewController = null
 var _preview_card_id: StringName = &""
+# Any click outside the preview panel dismisses it (_input, which runs ahead of the grids' own
+# gui_input). These two remember the card that dismissal was showing and the frame it happened on,
+# so the right-click that lands on that SAME card immediately afterwards reads as the toggle-off it
+# has always been instead of re-opening the panel it just closed.
+var _preview_dismissed_card_id: StringName = &""
+var _preview_dismissed_frame: int = -1
 
 # State
 var _active_tab: Tab = Tab.DECK_BUILDER
@@ -222,6 +228,12 @@ func _ready() -> void:
 ## cancel belongs in _unhandled_input so a focused text field or dropdown consumes it first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	# Escape closes the top-most thing first: while the floating detail preview is up it is what
+	# goes away, and only a second press backs out of the builder.
+	if _detail_preview != null and _detail_preview.is_preview_visible():
+		get_viewport().set_input_as_handled()
+		_hide_detail_preview()
 		return
 	# Consumed before request(): confirming frees this overlay, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
@@ -264,6 +276,12 @@ func _is_icon_card(card_def: CardDefinition) -> bool:
 ## of the default focus traversal) so a focused tab button can't swallow the arrows — but skipped
 ## while a text field or dropdown holds focus so they keep their native arrow/TAB behaviour.
 func _input(event: InputEvent) -> void:
+	# A click anywhere outside the floating detail preview dismisses it. Handled here (ahead of the
+	# grids' gui_input) rather than on the panel itself, which is MOUSE_FILTER_IGNORE and so never
+	# sees a click of its own — the panel's rect is tested directly instead.
+	if event is InputEventMouseButton and event.is_pressed():
+		_dismiss_preview_on_outside_click()
+
 	var is_key: bool = event is InputEventKey
 	# Pad navigation reads the D-pad (button) events only: analog-stick motion events repeat far
 	# too fast for a grid cursor.
@@ -1129,6 +1147,10 @@ func _on_card_right_clicked(card_def: CardDefinition) -> void:
 	if _detail_preview.is_preview_visible() and _preview_card_id == card_def.id:
 		_hide_detail_preview()
 		return
+	# The outside-click handler already closed this same card's preview on this frame — that click
+	# WAS the toggle-off, so leave it closed rather than immediately reopening it.
+	if _preview_dismissed_card_id == card_def.id and _preview_dismissed_frame == Engine.get_process_frames():
+		return
 	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(card_def, true)
 	_detail_preview.show_card_floating(inst, get_global_mouse_position())
 	_preview_card_id = card_def.id
@@ -1138,6 +1160,27 @@ func _hide_detail_preview() -> void:
 	if _detail_preview != null:
 		_detail_preview.hide_preview()
 	_preview_card_id = &""
+
+## Closes the floating detail preview when a click lands anywhere but on the panel itself. The
+## card and frame are recorded so _on_card_right_clicked can tell "right-clicked the open card to
+## close it" (which arrives on this same frame, since _input runs before the tile's gui_input)
+## apart from "right-clicked a card while some other card's preview was open".
+func _dismiss_preview_on_outside_click() -> void:
+	if _detail_preview == null or not _detail_preview.is_preview_visible():
+		return
+	# get_global_mouse_position() is the same canvas space the panel is positioned and measured in
+	# (see CardPreviewController._position_preview), which an InputEventMouseButton's own
+	# global_position — a window/screen coordinate — is not.
+	if _detail_preview.get_preview_rect().has_point(get_global_mouse_position()):
+		return
+	_preview_dismissed_card_id = _preview_card_id
+	_preview_dismissed_frame = Engine.get_process_frames()
+	_hide_detail_preview()
+
+## Leaving the screen (freed, reparented, or merely hidden by a host) takes the floating preview
+## with it — it is top_level, so it would otherwise keep drawing over whatever comes next.
+func _exit_tree() -> void:
+	_hide_detail_preview()
 
 # ---------------------------------------------------------------------------
 # Deck editing (double-click to add / remove)
@@ -1670,6 +1713,7 @@ func _show_shop_status(message: String, ok: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_back_pressed() -> void:
+	_hide_detail_preview()
 	back_requested.emit()
 
 # ---------------------------------------------------------------------------

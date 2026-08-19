@@ -1774,7 +1774,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_resolve_research_attack(attacker, target, research_ability)
 		return
 
-	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at 100%
+	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at
+	# Constants.MAX_DODGE_CHANCE_PCT inside get_dodge_chance().
 	var dodge_chance: float = target.get_dodge_chance()
 
 	if dodge_chance > 0.0 and randf() < dodge_chance:
@@ -2052,6 +2053,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# into its controller's hand. Reaction to being hit, so it fires even if the defender died.
 	if target.stance == Constants.Stance.DEFENSE and target.has_keyword(&"PICKPOCKET"):
 		_resolve_pickpocket(target, attacker, keyword_events)
+
+	# Step 14c: MESMERIZE — the ATTACKER's reaction, not the target's. A Flowdancer or a Siren does
+	# not screen the board the way a TAUNT wall does; it transfixes the one creature it just landed a
+	# hit on, and that creature must swing back at it (TCGBoardState.get_valid_targets). Fires here,
+	# past the dodge return and the damage resolution, so "on successful attacks" means exactly that.
+	if attacker.is_alive() and attacker.has_keyword(&"MESMERIZE") and target.is_alive() \
+			and target.controller_is_player != attacker.controller_is_player:
+		_apply_mesmerize(attacker, target, keyword_events)
 
 	attack_resolved.emit(attacker, target, damage_result)
 
@@ -2426,10 +2435,12 @@ func _resolve_pickpocket(defender: TCGCardInstance, attacker: TCGCardInstance, k
 		return
 	var stolen: TCGCardInstance = gear_slots[randi() % gear_slots.size()]
 	if attacker.strip_gear(stolen):
-		var defender_hand: Array[TCGCardInstance] = board_state.get_hand(defender.controller_is_player)
-		defender_hand.append(stolen)
+		# Through the hand cap: a thief with a full hand still takes the gear off its victim, but
+		# the piece is discarded rather than making an eighth card (TCGBoardState.add_to_hand).
+		var kept: bool = board_state.add_to_hand(stolen, defender.controller_is_player)
 		_record_steal(defender)
-		keyword_events.append({"keyword": "PICKPOCKET", "text": "PICKPOCKET: %s steals %s from %s!" % [defender.definition.card_name, stolen.definition.card_name, attacker.definition.card_name]})
+		var fate: String = "" if kept else " — no room in hand, it is discarded"
+		keyword_events.append({"keyword": "PICKPOCKET", "text": "PICKPOCKET: %s steals %s from %s!%s" % [defender.definition.card_name, stolen.definition.card_name, attacker.definition.card_name, fate]})
 
 ## Resolves LOOT keyword on kill — 50% chance to steal each equipped gear to hand.
 func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
@@ -2444,8 +2455,9 @@ func _resolve_loot(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 			continue
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
 		if randf() < Constants.LOOT_STEAL_CHANCE:
-			var attacker_hand: Array[TCGCardInstance] = board_state.get_hand(attacker.controller_is_player)
-			attacker_hand.append(gear_card)
+			# The biggest overflow source there was: a kill on a fully-kitted creature rolls FOUR
+			# separate steals, each of which used to append to the hand unconditionally.
+			board_state.add_to_hand(gear_card, attacker.controller_is_player)
 			_record_steal(attacker)
 			gear_looted.emit(attacker, target, gear_card)
 	# Clear gear from the dead creature
@@ -2676,9 +2688,33 @@ func _execute_end_phase() -> void:
 ## a corpse never carries the stun, freeze, element stacks, buffs or broken shields it died holding —
 ## which is what a resurrection would otherwise hand straight back to the raised creature. See
 ## TCGCardInstance.clear_combat_status.
+## MESMERIZE — transfixes `target` onto `attacker`, releasing whoever that attacker held before.
+##
+## ONE victim at a time is the whole shape of the keyword: it is a redirect, not a board screen, so
+## a carrier that hits a second creature lets the first one go. Without the release pass a Flowdancer
+## that swung twice would hold two enemies at once and creep back toward the board-wide TAUNT this
+## was split out of.
+func _apply_mesmerize(attacker: TCGCardInstance, target: TCGCardInstance, events: Array[Dictionary]) -> void:
+	if target.mesmerized_by == attacker:
+		return
+	for enemy: TCGCardInstance in board_state.get_all_creatures(target.controller_is_player):
+		if enemy.mesmerized_by == attacker:
+			enemy.mesmerized_by = null
+	target.mesmerized_by = attacker
+	events.append({"keyword": "MESMERIZE", "text": "MESMERIZE: %s is transfixed — it can only attack %s" % [
+		target.definition.card_name, attacker.definition.card_name]})
+
 func _handle_creature_death(card: TCGCardInstance) -> void:
 	_record_creature_slain(card)
 	card.clear_combat_status()
+	# A dead mesmerizer releases its victim, and a dead victim stops pointing at anyone.
+	# get_valid_targets re-validates the reference anyway, but clearing it here is what keeps the
+	# preview's Active Effects column from listing a spell whose caster is already in the graveyard.
+	card.mesmerized_by = null
+	for side: bool in [true, false]:
+		for other: TCGCardInstance in board_state.get_all_creatures(side):
+			if other.mesmerized_by == card:
+				other.mesmerized_by = null
 	board_state.move_to_graveyard(card)
 	_resolve_bonehunter(card)
 	# Losing a body removes whatever aura it broadcast and breaks the adjacency of its neighbours,

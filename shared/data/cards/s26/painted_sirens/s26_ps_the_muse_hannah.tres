@@ -7,8 +7,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
-description = "TAUNT: mesmerized enemies must attack this Siren first."
-keyword = &"TAUNT"
+description = "MESMERIZE: the last enemy this Siren hits can only attack her back."
+keyword = &"MESMERIZE"
 damage_modifier = 1
 attack_type = 2
 element = 4
@@ -43,7 +43,7 @@ hp = 9
 attack = 3
 defense = 2
 speed = 3
-keywords = Array[StringName]([&"TAUNT", &"LURE", &"COLORSHIFT"])
+keywords = Array[StringName]([&"MESMERIZE", &"LURE", &"COLORSHIFT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -45,6 +45,9 @@ var _popup: AudioSettingsPopup = null
 
 ## A SoundButton sized for a thin in-match top bar: no wide side margins, a smaller glyph, and the
 ## square-ish shape the neighbouring filter dropdown and Exit button already use.
+## Inset between the square tile's edge and its glyph, on both axes — see make_square.
+const MARGIN: int = 3
+
 static func make_compact(glyph: int = 22) -> SoundButton:
 	var btn := SoundButton.new()
 	btn.glyph_size = glyph
@@ -53,6 +56,18 @@ static func make_compact(glyph: int = 22) -> SoundButton:
 	btn.border_width = 2
 	btn.corner_radius = 4
 	btn.fill = Color(0.16, 0.16, 0.18, 0.9)
+	return btn
+
+
+## A compact SoundButton forced to an exact SQUARE of `size` px. Used by the in-match top bar, where
+## this button sits in a row of three that have to read as one set of equal tiles rather than three
+## differently-proportioned widgets. Equal margins on both axes are what make it square: the glyph
+## fills whatever is left.
+static func make_square(size: int) -> SoundButton:
+	var btn := make_compact(maxi(1, size - MARGIN * 2))
+	btn.margin_h = MARGIN
+	btn.margin_v = MARGIN
+	btn.custom_minimum_size = Vector2(size, size)
 	return btn
 
 

@@ -28,7 +28,7 @@ keyword_value = 25
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Companion"
-description = "COMPANION: +2 DMG while the Blood Empress is on the board."
+description = "COMPANION: +3 DMG while the Blood Empress is on the board."
 keyword = &"COMPANION"
 
 [resource]

@@ -11,8 +11,11 @@ focal_point = Vector2(0.5863994, 0.48641902)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Light Whip"
+ability_name = "Hoop Toss"
+description = "50% to stun"
+keyword = &"STUN"
 damage_modifier = 2
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -23,9 +26,9 @@ keyword = &"GRACEFUL_TRANSITIONS"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
-description = "target is taunted on successful attacks"
-keyword = &"TAUNT"
-shield_modifier = 2
+description = "MESMERIZE: the last enemy hit can only attack this dancer back"
+keyword = &"MESMERIZE"
+shield_modifier = 3
 attack_type = 2
 element = 4
 
@@ -38,7 +41,7 @@ subclass = "Acrobat"
 faction = 3
 hp = 4
 attack = 2
-keywords = Array[StringName]([&"TAUNT", &"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"MESMERIZE", &"GRACEFUL_TRANSITIONS", &"STUN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

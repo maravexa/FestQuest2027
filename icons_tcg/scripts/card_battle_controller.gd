@@ -1257,6 +1257,11 @@ func _on_play_phase_started(spawn_points: int) -> void:
 	_refresh_attacker_highlights()
 	if not _hand_expanded:
 		_toggle_hand()  # Auto-open hand so player can see their cards
+	# The opponent's board can already be empty when the turn opens — the player wiped it last turn,
+	# or it never held a body. _check_arrow_preview_transition only ever runs off the back of a
+	# RESOLVED attack, so nothing used to arm the face preview at a turn boundary: the tracers stayed
+	# dark and End Turn had no committed swing to spend until the player attacked once by hand.
+	_arm_undefended_face_preview()
 
 func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int) -> void:
 	var side: String = "You" if card.owner_is_player else "Opponent"
@@ -1338,6 +1343,12 @@ func _log_steal_result(card: TCGCardInstance, result: Dictionary) -> void:
 	for gear_name: String in stolen:
 		_combat_log.add_event("STEAL: %s stole %s from %s" % [
 			thief, gear_name, target_name], "specials", "steal")
+	# Gear the thief had no room for is discarded rather than overflowing the hand past
+	# MAX_HAND_SIZE — say so, exactly as the Recall log does.
+	var discarded: Array = result.get("discarded_gear_names", [])
+	if not discarded.is_empty():
+		_combat_log.add_event("STEAL: no room in hand — %s is discarded" % ", ".join(discarded),
+			"specials", "steal")
 	if target != null:
 		_spawn_steal_text(_game_board.get_card_global_center(target))
 
@@ -1436,11 +1447,20 @@ func _on_hand_card_clicked(hand_index: int) -> void:
 	if interaction_state == InteractionState.WAITING:
 		return  # Not player's turn
 
-	# During COMBAT, hand card clicks cancel any current selection
+	# One free-form phase: reaching for the hand while a combat selection or the face preview is up
+	# should still PICK the card. Cancel what is showing, then fall through and select it — the old
+	# early return swallowed the first click, so every card needed clicking twice, and with the face
+	# preview now armed at turn start that would be every undefended turn.
 	if interaction_state in [InteractionState.COMBAT_IDLE, InteractionState.COMBAT_ATTACKER_SELECTED,
 			InteractionState.COMBAT_ARROW_PREVIEW]:
+		# Going to the hand ends the preview outright rather than restoring a suspended one behind
+		# the card that is about to be selected.
+		_arrow_preview_suspended = false
 		_cancel_current_selection()
-		return
+		# Back to a clean idle so the selection below starts from exactly the state a PLAY_IDLE click
+		# would — no leftover attacker highlights sitting under the spawn-slot ones.
+		interaction_state = InteractionState.PLAY_IDLE
+		_game_board.clear_all_highlights()
 
 	if match_manager == null or not match_manager.is_player_turn:
 		return
@@ -2255,8 +2275,8 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance], preserve_toggles: b
 	_refresh_attack_selection_highlights()
 	_draw_attack_arrows()
 
-	# Show End Turn button
-	_bottom_bar.set_end_phase_label("End Turn")
+	# Show the END button — its caption is fixed (BottomBarController.END_BUTTON_TEXT), so entering
+	# the preview only has to make sure it is on screen.
 	_bottom_bar.set_end_phase_visible(true)
 
 	var total_damage: int = 0
@@ -2349,6 +2369,52 @@ func _clear_attack_arrows() -> void:
 	# and no per-creature hover preview is active in that state.
 	if _floating_combat_text != null:
 		_floating_combat_text.clear_preview_text()
+
+## Arms the face-tracer preview when the opponent's board is ALREADY undefended at the moment this
+## is called — the turn-start twin of _check_arrow_preview_transition, which only fires after an
+## attack resolves. Returns true when it entered the preview.
+##
+## Deliberately narrower than _check_arrow_preview_transition: it ONLY ever enters the preview and
+## leaves interaction_state untouched in every other case, so a turn opening against a defended board
+## still starts in PLAY_IDLE. It never ends the turn either — a turn must not resolve itself before
+## the player has looked at it.
+func _arm_undefended_face_preview() -> bool:
+	if is_viewer or match_manager == null or match_manager.board_state == null:
+		return false
+	if not match_manager.is_player_turn or match_manager.current_phase != Constants.TurnPhase.PLAY:
+		return false
+	var remaining: Array[TCGCardInstance] = _get_remaining_attackers()
+	if remaining.is_empty():
+		return false
+	for attacker: TCGCardInstance in remaining:
+		# Any defender at all and the face is not a legal target — the front-row-first rule stands.
+		if not match_manager.board_state.get_valid_targets(attacker, true).is_empty():
+			return false
+		# A burrowed creature must surface before it can swing; opening the preview now would
+		# silently forfeit it (the same rule _check_arrow_preview_transition applies).
+		if attacker.can_surface_to_attack():
+			return false
+	# An all-healer board has nothing to send at the face, so an empty preview would just be a
+	# tracer-less state the player has to click out of. Stay idle instead.
+	var any_face_attacker: bool = false
+	for attacker: TCGCardInstance in remaining:
+		if _default_attack_toggle(attacker):
+			any_face_attacker = true
+			break
+	if not any_face_attacker:
+		return false
+	_enter_arrow_preview(remaining)
+	return true
+
+## True when at least one creature in the current preview is both toggled ON and actually able to
+## reach the face — i.e. End Turn has a swing to resolve. The same pair of tests _resolve_sequential_
+## attacks collects with, so the two can never disagree about whether there is anything to commit.
+func _has_toggled_face_attacker() -> bool:
+	for creature: Variant in _attack_toggles:
+		var card: TCGCardInstance = creature as TCGCardInstance
+		if card != null and _attack_toggles[card] and _can_attack_face(card):
+			return true
+	return false
 
 func _check_arrow_preview_transition() -> void:
 	var remaining_attackers: Array[TCGCardInstance] = _get_remaining_attackers()
@@ -2549,8 +2615,10 @@ func _resolve_sequential_attacks() -> void:
 	interaction_state = InteractionState.WAITING
 
 	if attackers.is_empty():
-		# No attackers selected — skip to end phase with no damage
-		match_manager.request_skip_combat()
+		# Nothing is committed to the face (every attacker toggled off, or every one of them a
+		# healer). This used to end the turn outright with no damage and no prompt — a whole turn
+		# thrown away by one click. Hand control back instead; End Turn is the way out, and it asks.
+		_end_turn_or_return_to_idle()
 		return
 
 	# Sequential resolution — each hit is a separate damage event
@@ -2754,7 +2822,19 @@ func _on_end_phase_pressed() -> void:
 	# Arrow-preview: the player has already picked which attackers swing at the face. End Turn is
 	# the "go" button for that selection, never a prompt.
 	if interaction_state == InteractionState.COMBAT_ARROW_PREVIEW:
-		_resolve_sequential_attacks()
+		if _has_toggled_face_attacker():
+			_resolve_sequential_attacks()
+			return
+		# Nothing is committed to the face — every attacker was toggled off, or none of them can
+		# reach it. Resolving an empty selection used to fall into request_skip_combat(), which ended
+		# the whole turn with no attacks and no prompt. Drop the preview and take the normal
+		# end-of-turn path instead, so unused attacks are always confirmed before they are thrown away.
+		_cancel_current_selection()
+		var unused_preview: String = _unused_turn_summary()
+		if unused_preview != "":
+			_confirm_end_turn(unused_preview)
+			return
+		_commit_end_turn()
 		return
 
 	# ENEMY BOARD EMPTY: every remaining attacker can only hit the player square, and the tracers

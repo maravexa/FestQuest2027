@@ -17,11 +17,12 @@ speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Heel Clack"
-description = "50% to stun"
-keyword = &"STUN"
-shield_modifier = 2
-stun_chance = 0.5
+ability_name = "Mesmerize"
+description = "MESMERIZE: the last enemy hit can only attack this dancer back"
+keyword = &"MESMERIZE"
+shield_modifier = 3
+attack_type = 2
+element = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -38,9 +39,9 @@ card_class = 0
 subclass = "Acrobat"
 faction = 3
 hp = 7
-attack = 2
+attack = 3
 defense = 2
-keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS", &"STUN"])
+keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS", &"MESMERIZE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

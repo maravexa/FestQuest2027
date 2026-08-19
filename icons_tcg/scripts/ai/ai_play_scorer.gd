@@ -788,12 +788,22 @@ static func _board_value_bonus(
 	var affected: int = 0
 	var benefit: float = 0.0
 	var is_buff: bool = false
+	# Buffed bodies are counted PER SIDE. Almost every buff special is friendly-only, but Eclipse
+	# empowers every Shadow Legion / Undead body on BOTH boards — counting them blind would have the
+	# AI paying a spawn point to hand the opponent +2/+2 and calling it value.
+	var buffed_allies: int = 0
+	var buffed_foes: int = 0
 	for entry: Dictionary in preview:
 		if entry.get("face", false):
 			continue
 		affected += 1
 		if entry.get("is_buff", false):
 			is_buff = true
+			var buffed: TCGCardInstance = entry.get("creature")
+			if buffed != null and buffed.controller_is_player != own_side:
+				buffed_foes += 1
+			else:
+				buffed_allies += 1
 			continue
 		# Per-entry, side-aware accounting: damage to enemies and heals on allies count FOR the
 		# caster; heals on enemies (a ROTBORN transmuting the caster's poison AoE) and damage on
@@ -814,7 +824,13 @@ static func _board_value_bonus(
 		return NO_TARGET_PENALTY
 
 	if is_buff:
-		var bonus: float = float(affected) * BUFF_PER_BODY
+		# Net bodies, for the same reason the damage/heal accounting above is side-aware: a buff
+		# landing on the opponent is worth exactly as much against the caster as one landing on its
+		# own board is worth for it.
+		var net_bodies: int = buffed_allies - buffed_foes
+		if net_bodies <= 0:
+			return NO_TARGET_PENALTY
+		var bonus: float = float(net_bodies) * BUFF_PER_BODY
 		# A pure damage-resistance buff (Fortify / Arcane Barrier) is only worth what it prevents,
 		# so weight it by the incoming threat rather than by body count alone.
 		if _is_resist_buff(card_def):

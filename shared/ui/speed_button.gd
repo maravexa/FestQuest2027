@@ -45,6 +45,14 @@ const GLYPHS: Dictionary = {
 	2: ">",
 }
 
+## When > 0 the button renders as a square tile of this many px — see make_square.
+var square_size: int = 0
+## Inset between a square tile's edge and its glyph, on both axes. Matches SoundButton.MARGIN.
+const SQUARE_MARGIN: int = 3
+## Never shrink the fitted glyph below this, however narrow the tile: past it the chevrons stop
+## being readable and the button would be worse than a wider one.
+const MIN_SQUARE_FONT: int = 9
+
 var _label: Label = null
 
 ## A SpeedButton sized for the thin in-match top bar, matching SoundButton.make_compact().
@@ -53,6 +61,22 @@ static func make_compact(p_game: StringName = &"tcg", p_key: StringName = &"anim
 	btn.game = p_game
 	btn.key = p_key
 	btn.glyph_size = glyph
+	return btn
+
+
+## A SpeedButton forced to an exact SQUARE of `size` px, to sit in the top bar's row of equal tiles
+## beside SoundButton.make_square().
+##
+## The compact form reserves 2.2x the glyph width so the bar does not reflow as the state cycles
+## through ">", ">>", ">>>". A square has no such spare width, so square mode instead SHRINKS the
+## font until the widest glyph fits the tile — measured against the real theme font in _ready()
+## rather than estimated, so it fits whatever font the active UI theme supplies.
+static func make_square(p_game: StringName, p_key: StringName, size: int) -> SpeedButton:
+	var btn := make_compact(p_game, p_key, size)
+	btn.margin_h = SQUARE_MARGIN
+	btn.margin_v = SQUARE_MARGIN
+	btn.square_size = size
+	btn.custom_minimum_size = Vector2(size, size)
 	return btn
 
 
@@ -71,10 +95,16 @@ func _ready() -> void:
 	_label = Label.new()
 	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.add_theme_font_size_override("font_size", glyph_size)
 	_label.add_theme_color_override("font_color", accent)
-	# Wide enough for the three-chevron state so the bar does not reflow as the player cycles.
-	_label.custom_minimum_size = Vector2(glyph_size * 2.2, glyph_size)
+	if square_size > 0:
+		var inner: int = maxi(1, square_size - SQUARE_MARGIN * 2)
+		var fitted: int = _fit_font_size(inner)
+		_label.add_theme_font_size_override("font_size", fitted)
+		_label.custom_minimum_size = Vector2(inner, inner)
+	else:
+		_label.add_theme_font_size_override("font_size", glyph_size)
+		# Wide enough for the three-chevron state so the bar does not reflow as the player cycles.
+		_label.custom_minimum_size = Vector2(glyph_size * 2.2, glyph_size)
 	add_child(_label)
 
 	gui_input.connect(_on_gui_input)
@@ -148,3 +178,22 @@ func _option_count() -> int:
 		if StringName(str(spec.get("key", ""))) == key:
 			return (spec.get("options", []) as Array).size()
 	return 0
+
+
+
+## The largest font size at which the WIDEST glyph still fits `inner` px, measured against the
+## label's own theme font. Walks down from glyph_size and floors at MIN_SQUARE_FONT.
+func _fit_font_size(inner: int) -> int:
+	var widest: String = ""
+	for value: Variant in GLYPHS.values():
+		if str(value).length() > widest.length():
+			widest = str(value)
+	var font: Font = _label.get_theme_font(&"font")
+	if font == null or widest == "":
+		return maxi(MIN_SQUARE_FONT, inner / 2)
+	var size: int = glyph_size
+	while size > MIN_SQUARE_FONT:
+		if font.get_string_size(widest, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= float(inner):
+			break
+		size -= 1
+	return size

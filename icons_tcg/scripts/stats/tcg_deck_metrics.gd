@@ -34,7 +34,7 @@ const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 const DEFENSIVE_KEYWORDS: Array[StringName] = [
 	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"DODGE",
 	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"TRANSMUTATION_WARD", &"HIGH_HEAT",
-	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"BURROW",
+	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"MESMERIZE", &"BURROW",
 	&"UNTARGETABLE", &"STEALTH_100", &"COLORSHIFT",
 ]
 

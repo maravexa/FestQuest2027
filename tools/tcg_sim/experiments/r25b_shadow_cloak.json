@@ -1,0 +1,40 @@
+{
+  "name": "r25b_shadow_cloak",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "cloak_def2",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "hp = 0\nattack = 0\ndefense = 0\nspeed = 0",
+          "replace": "hp = 0\nattack = 0\ndefense = 2\nspeed = 0",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["shadow_legion_black_sails"]
+    },
+    {
+      "name": "strip_gt_def2",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "hp = 0\nattack = 0\ndefense = 0\nspeed = 0",
+          "replace": "hp = 0\nattack = 0\ndefense = 2\nspeed = 0",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_shadow_cloak.tres",
+          "find": "keyword = &\"GRACEFUL_TRANSITIONS\"",
+          "replace": "keyword = &\"\"",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["shadow_legion_black_sails"]
+    }
+  ]
+}

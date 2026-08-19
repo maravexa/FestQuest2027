@@ -12,9 +12,11 @@ focal_point = Vector2(0.56964105, 0.6044169)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mockery"
-damage_modifier = 1
-attack_type = 1
-element = 4
+description = "HEX damage + 50% chance of a hex pip"
+damage_modifier = 2
+attack_type = 2
+element = 8
+elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "+2 DMG, +2 SHD to allied Shadow Legion and UNDEAD for 1 turn"
+description = "+2 DMG, +2 SHD to ALL Shadow Legion and UNDEAD on the field for 1 turn — both sides"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0

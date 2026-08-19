@@ -59,6 +59,17 @@ var element_stacks: Dictionary = {}
 ## Constants.ElementType value) so -1 can mark "unset".
 var colorshift_last_hit_element: int = -1
 
+## MESMERIZE: the creature that has transfixed this one, or null. A mesmerized creature must spend
+## its attacks on its mesmerizer for as long as that creature is still a legal target — the rule
+## itself lives in TCGBoardState.get_valid_targets(), the single place every attacker (player, AI
+## and preview alike) asks what it may hit, so nothing here reads this field.
+##
+## Set by TCGMatchManager step 14c when a MESMERIZE carrier lands a hit, and cleared when the
+## mesmerizer dies, leaves the board, or fixates somebody else. A HARD reference: a creature that
+## dies is moved to the graveyard rather than freed, and get_valid_targets re-validates the
+## reference on every read, so a stale one is dropped rather than followed.
+var mesmerized_by: TCGCardInstance = null
+
 ## LURE (defense ability): an element stolen from a target that overrides BOTH stance elements
 ## (attack and defense) until the next LURE hit overwrites it. -1 = no steal active. Read at the top
 ## of get_element_for_stance so the stolen affinity survives stance flips and gear swaps.
@@ -926,8 +937,10 @@ func tick_buffs() -> void:
 ## Total chance (0.0–1.0) to dodge an incoming attack. DODGE is fully ADDITIVE and stacks from
 ## every source at once: each printed DODGE ability on the card, each equipped gear granting DODGE
 ## (a Ring of Shadows on a Shadow Assassin is 30% + 30%, not 30%), and every active temporary dodge
-## buff (apply_dodge_buff accumulates rather than replacing). Capped at 100% — stack enough of it
-## and a creature simply cannot be hit, which is the intended ceiling of the archetype.
+## buff (apply_dodge_buff accumulates rather than replacing). Capped at Constants.MAX_DODGE_CHANCE_PCT
+## (80%) — the pool carries enough dodge sources to reach 100% on one body, and an unhittable
+## creature is not a ceiling, it is a hole. This is the ONLY place the cap is applied; both
+## consumers (TCGMatchManager step 2 and EffectMomentum._check_dodge) read it through here.
 ##
 ## Note this deliberately does NOT go through find_ability_with_keyword, which returns the FIRST
 ## matching ability and would silently drop every DODGE source after it.
@@ -937,7 +950,7 @@ func get_dodge_chance() -> float:
 		chance += float(dodge_ability.get_dodge_pct()) / 100.0
 	if dodge_buff_active:
 		chance += dodge_buff_chance
-	return minf(1.0, chance)
+	return minf(float(Constants.MAX_DODGE_CHANCE_PCT) / 100.0, chance)
 
 ## Returns the CardAbility carrying the given keyword, checking this creature's
 ## attack/defense/passive abilities first, then each equipped gear slot. Null if absent.

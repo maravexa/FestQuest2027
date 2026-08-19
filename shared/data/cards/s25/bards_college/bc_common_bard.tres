@@ -29,7 +29,7 @@ resist_percent = 0.5
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pan Handle"
-description = "+1 HP per turn"
+description = "+1 HP per turn to self and adjacent allies"
 keyword = &"SCAVENGER"
 shield_modifier = 2
 attack_type = 2

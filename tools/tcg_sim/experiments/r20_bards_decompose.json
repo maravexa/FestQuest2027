@@ -1,0 +1,172 @@
+{
+  "name": "r20_bards_decompose",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "revert_icon_dmg",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_dj_ghot.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_dj_trebor.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_flowdancer_natalie.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_harlequin_jo.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_minstrel_libby.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_skydancer_janelle.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_skydancer_ruby.tres",
+          "find": "\nattack = 3\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_odd_minion_shd",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_firedancer.tres",
+          "find": "\nattack = 2\ndefense = 2\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_flowdancer.tres",
+          "find": "\nattack = 2\ndefense = 2\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_skydancer.tres",
+          "find": "\nattack = 2\ndefense = 2\n",
+          "replace": "\nattack = 2\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_jester_mockery",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_jester.tres",
+          "find": "ability_name = \"Mockery\"\ndescription = \"HEX damage + 50% chance of a hex pip\"\ndamage_modifier = 2\nattack_type = 2\nelement = 8\nelemental_chance = 50\n",
+          "replace": "ability_name = \"Mockery\"\ndamage_modifier = 1\nattack_type = 1\nelement = 4\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_mesmerize_shd",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_flowdancer_alexis.tres",
+          "find": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 3",
+          "replace": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 2",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_flowdancer_natalie.tres",
+          "find": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 3",
+          "replace": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 2",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_flowdancer.tres",
+          "find": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 3",
+          "replace": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 2",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_jo_mesmerize",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_harlequin_jo.tres",
+          "find": "ability_name = \"Mesmerize\"\ndescription = \"target is taunted on successful attacks\"\nkeyword = &\"TAUNT\"\nshield_modifier = 3\nattack_type = 2\nelement = 4\n",
+          "replace": "ability_name = \"Heel Clack\"\ndescription = \"50% to stun\"\nkeyword = &\"STUN\"\nshield_modifier = 2\nstun_chance = 0.5\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_harlequin_jo.tres",
+          "find": "keywords = Array[StringName]([&\"GRACEFUL_TRANSITIONS\", &\"TAUNT\"])",
+          "replace": "keywords = Array[StringName]([&\"GRACEFUL_TRANSITIONS\", &\"STUN\"])",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "revert_panhandle_adjacency",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/match/tcg_upkeep_resolver.gd",
+          "find": "\t\tif card.has_active_stance_keyword(&\"SCAVENGER\"):\n\t\t\tfor neighbour: TCGCardInstance in board_state.get_adjacent_creatures(card):\n\t\t\t\tif neighbour.creature_state == Constants.CreatureState.PORTAL:\n\t\t\t\t\tcontinue\n\t\t\t\t_apply_upkeep_heal(neighbour, 1, stats)\n",
+          "replace": "\t\tif false:  # variant: adjacency spill disabled\n\t\t\tpass\n",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

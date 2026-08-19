@@ -287,6 +287,20 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 	for card: TCGCardInstance in get_all_creatures(defending_player):
 		card.update_board_awareness(self, defending_player)
 
+	# MESMERIZE — a transfixed attacker must spend its attack on the creature that mesmerized it.
+	# Checked FIRST, ahead of both the front-row rule and DIRECT: the lock is on this one attacker
+	# rather than on the board, so it overrides the row ordering and DIRECT's freedom to reach past
+	# it alike. It is also re-validated here rather than trusted — the mesmerizer may have died,
+	# been recalled to hand or gone untargetable since the hit that set it, and any of those breaks
+	# the spell.
+	if attacker.mesmerized_by != null:
+		var mesmerizer: TCGCardInstance = attacker.mesmerized_by
+		if mesmerizer.is_alive() and mesmerizer.can_be_targeted() \
+				and get_all_creatures(defending_player).has(mesmerizer):
+			var transfixed: Array[TCGCardInstance] = [mesmerizer]
+			return transfixed
+		attacker.mesmerized_by = null
+
 	var has_direct: bool = attacker.has_keyword(&"DIRECT")
 
 	var front: Array = get_front_row(defending_player)
@@ -304,6 +318,11 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 
 	# DIRECT keyword bypasses the front-row-first rule — the attacker may target any
 	# creature on the field. TAUNT still intercepts first.
+	#
+	# TAUNT here is the BOARD-WIDE screen ("Hold the Line": every enemy must come through this
+	# creature). The per-attacker fixation the Flowdancers and the Sirens apply is MESMERIZE, a
+	# separate keyword handled above — the two shared this one before, which made a Flowdancer that
+	# had hit nothing still wall off the whole board.
 	if has_direct:
 		var all_targets: Array[TCGCardInstance] = []
 		all_targets.append_array(front_targets)
@@ -444,11 +463,21 @@ func get_creature_count(is_player: bool) -> int:
 ##
 ## Pass apply_deckout=false for opening hand deals to avoid punishing empty/small decks.
 func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dictionary:
+	var deck: Array[TCGCardInstance] = get_deck(is_player)
+	var hand: Array[TCGCardInstance] = get_hand(is_player)
+
+	# Never draw past the cap. Today's callers each compute a safe count of their own (the refill
+	# asks for MAX_HAND_SIZE - hand.size(), the opening deal fills an empty hand), so this changes
+	# nothing for them — it makes "a hand is never larger than MAX_HAND_SIZE" true at the one place
+	# cards come out of a deck, rather than depending on every caller's arithmetic staying right.
+	#
+	# CLAMPED rather than broken out of mid-loop: the deckout penalty below fires when fewer cards
+	# came back than were asked for, and cutting the loop short would charge a side for a deck that
+	# had plenty left. Undrawn cards stay on top of the deck.
+	count = mini(count, Constants.MAX_HAND_SIZE - hand.size())
 	if count <= 0:
 		return {"cards_drawn": [] as Array[TCGCardInstance], "deckout_damage_taken": 0}
 
-	var deck: Array[TCGCardInstance] = get_deck(is_player)
-	var hand: Array[TCGCardInstance] = get_hand(is_player)
 	var drawn: Array[TCGCardInstance] = []
 
 	for i: int in range(count):
@@ -463,6 +492,28 @@ func draw_cards(is_player: bool, count: int, apply_deckout: bool = true) -> Dict
 		deckout_damage = damage_player(is_player, Constants.DECKOUT_DAMAGE)
 
 	return {"cards_drawn": drawn, "deckout_damage_taken": deckout_damage}
+
+## Puts `card` into `is_player`'s hand, or into its owner's graveyard when that hand is already at
+## Constants.MAX_HAND_SIZE. Returns true when it landed in hand.
+##
+## Every path that puts a card into a hand OUTSIDE the draw step goes through here: LOOT (up to four
+## pieces of gear off a single kill), PICKPOCKET, and the Steal special (up to three). Each of those
+## appended unconditionally, so a full hand quietly grew past seven — and once over the cap it
+## STAYED there, because the turn's refill asks for `MAX_HAND_SIZE - hand.size()`, reads a negative,
+## and draws nothing to bring it back down.
+##
+## Overflow is DISCARDED rather than refused because by the time these callers reach here the gear
+## has already been stripped off its wearer and has nowhere to go back to. Recall already had
+## exactly this rule for the gear it could not fit; this generalises it.
+func add_to_hand(card: TCGCardInstance, is_player: bool) -> bool:
+	if card == null:
+		return false
+	var hand: Array[TCGCardInstance] = get_hand(is_player)
+	if hand.size() >= Constants.MAX_HAND_SIZE:
+		move_to_graveyard(card)
+		return false
+	hand.append(card)
+	return true
 
 # ---------------------------------------------------------------------------
 # Legacy / compatibility accessors

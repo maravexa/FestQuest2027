@@ -1,0 +1,266 @@
+{
+  "name": "r17_identity_bands",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "mg_icons_to_band",
+      "filter_decks": [
+        "mages_guild_alchemical_chaos",
+        "mages_guild_arcane_academy",
+        "mages_guild_elemental_storm"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_arch_mage_mara.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_alchemist_cadence.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_alchemist_alicia.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_conjurer_michael.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_fire_mage_mik.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_ice_mage_ram.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/mages_guild/mg_enchanter_luke.tres",
+          "find": "\nhp = 7\n",
+          "replace": "\nhp = 6\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "il_icons_to_band",
+      "filter_decks": [
+        "imperial_legion_blades_for_hire",
+        "imperial_legion_fury_of_the_empress",
+        "imperial_legion_legion_bulwark"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_empress_rachel.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_lucy_furr.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_beast_tamer_jason.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_blademaster_rio.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_fairy_princess_crissi.tres",
+          "find": "\nhp = 5\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "il_icons_to_band_plus_trebuchet",
+      "filter_decks": [
+        "imperial_legion_blades_for_hire",
+        "imperial_legion_fury_of_the_empress",
+        "imperial_legion_legion_bulwark"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_empress_rachel.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_lucy_furr.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_beast_tamer_jason.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_blademaster_rio.tres",
+          "find": "\nhp = 6\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_fairy_princess_crissi.tres",
+          "find": "\nhp = 5\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/imperial_legion/il_imperial_trebuchet.tres",
+          "find": "\nhp = 5\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "tf_icons_to_band",
+      "filter_decks": [
+        "trashfighters_feral_pack",
+        "trashfighters_trashfighters_fury",
+        "trashfighters_wild_growth"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/trashfighters/tf_chef_ironhide.tres",
+          "find": "\nhp = 8\n",
+          "replace": "\nhp = 7\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/trashfighters/tf_slippin_cyd.tres",
+          "find": "\nhp = 4\n",
+          "replace": "\nhp = 5\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/trashfighters/tf_sliding_christian.tres",
+          "find": "\nhp = 4\n",
+          "replace": "\nhp = 5\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "bc_commons_hp3_all",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_jester.tres",
+          "find": "\nhp = 2\n",
+          "replace": "\nhp = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_common_bard.tres",
+          "find": "\nhp = 2\n",
+          "replace": "\nhp = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_firebreather.tres",
+          "find": "\nhp = 2\n",
+          "replace": "\nhp = 3\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "bc_commons_hp3_pair",
+      "filter_decks": [
+        "bards_college_bardic_flames",
+        "bards_college_magical_music",
+        "bards_college_showstoppers"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_jester.tres",
+          "find": "\nhp = 2\n",
+          "replace": "\nhp = 3\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/bards_college/bc_common_bard.tres",
+          "find": "\nhp = 2\n",
+          "replace": "\nhp = 3\n",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "gg_hp_texture_by_subclass",
+      "filter_decks": [
+        "gourmet_guild_foragers_table",
+        "gourmet_guild_iron_chef",
+        "gourmet_guild_scrumptious_sizzle"
+      ],
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_seth.tres",
+          "find": "\nhp = 9\n",
+          "replace": "\nhp = 10\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_grilldaddy_keen.tres",
+          "find": "\nhp = 9\n",
+          "replace": "\nhp = 10\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_baker_julie.tres",
+          "find": "\nhp = 9\n",
+          "replace": "\nhp = 10\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_baker_elle.tres",
+          "find": "\nhp = 9\n",
+          "replace": "\nhp = 10\n",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_forager_jerren.tres",
+          "find": "\nhp = 9\n",
+          "replace": "\nhp = 8\n",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}
