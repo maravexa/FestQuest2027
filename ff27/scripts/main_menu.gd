@@ -478,6 +478,10 @@ func _on_cybergirl_pressed() -> void:
 ## so we anchor it full-rect ourselves. Its Back button / Escape emit back_requested, freeing it.
 func _on_credits_pressed() -> void:
 	var about: AboutScreen = AboutScreen.new()
+	# No mini-game layer is active here — this is the top-level title screen — so the Build Details
+	# "Game" row is told the project name outright instead of resolving to one of the five layers.
+	# Read from ProjectSettings so the Icons TCG standalone (config/name.tcg_only) names itself.
+	about.game_title = String(ProjectSettings.get_setting("application/config/name", "FestQuest 2027"))
 	about.set_anchors_preset(Control.PRESET_FULL_RECT)
 	about.back_requested.connect(about.queue_free)
 	add_child(about)

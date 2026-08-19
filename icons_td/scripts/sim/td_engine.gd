@@ -17,10 +17,20 @@ signal towers_changed
 signal level_won
 signal level_lost
 ## Emitted once per resolved tower hit (primary + each splash target) carrying the field-local
-## from/to positions and the full damage breakdown (damage, dodged, immune, heal, hp_lost,
-## shield_absorbed, resisted, stunned, crit). TDField listens and drives the shared Icons & Minions
-## tracer + floating-combat-text overlays from it, so the simulation never renders projectiles itself.
+## from/to positions, the firing tower's cosmetic look (shape / vfx_scale / attack_type) and the full
+## damage breakdown (damage, dodged, immune, heal, hp_lost, shield_absorbed, resisted, stunned, crit).
+## TDField listens and drives the shared Icons & Minions tracer + floating-combat-text overlays from
+## it, so the simulation never renders projectiles itself, and TDBattleAudioPresenter turns the same
+## payload into the element hit sound.
 signal hit_landed(info: Dictionary)
+## Emitted once per creep death, whatever killed it — a tower hit OR an element damage-over-time tick
+## (which lands nowhere near hit_landed). Carries the field-local death position and whether it was a
+## boss (icon) creep, so presenters don't have to re-derive either from the corpse.
+signal creep_killed(pos: Vector2, is_boss: bool)
+## Emitted when a creep reaches the base and takes leak_damage off it, carrying the creep's active
+## element and the HP it cost. The IconsTD counterpart of the card game's direct_damage_dealt: the
+## element is what the base was hit WITH, so the leak sounds like the creep that caused it.
+signal base_leaked(element: Constants.ElementType, damage: int)
 ## Emitted when a placed tower gains a level from earned XP (field-local position + the new level), so
 ## TDField can float a rarity-coloured "LV N" note on it. Tower stats update through towers_changed.
 signal tower_leveled(pos: Vector2, new_level: int)
@@ -344,8 +354,12 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 	var impact: Vector2 = target.world_pos
 	var shape: int = t.get_projectile_shape()
 	var vfx_scale: float = t.get_vfx_scale()
+	# The tower's damage type picks the tracer silhouette (MELEE bar / RANGED darts / SPELL wave).
+	# It is the SAME get_attack_type() the damage triangle above keys off, so what the tracer draws is
+	# what the shot actually rolled — a stun-rolling melee tower can never draw as a spell.
+	var attack_type: int = int(t.get_attack_type())
 	var primary: Dictionary = target.apply_hit(dmg, element, is_melee, proc, stacks, stun_chance)
-	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale)
+	_emit_hit(t.world_pos, impact, element, primary, is_crit, shape, vfx_scale, attack_type)
 	_award_tower_damage_xp(t, primary)
 	if bool(primary.get("killed", false)):
 		_on_enemy_killed(target)
@@ -364,7 +378,7 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 				var hit: Dictionary = e.apply_hit(splash_dmg, element, is_melee, proc, stacks, stun_chance)
 				# Splash radiates from the primary impact to each neighbour, mirroring the card game.
 				# The CRIT callout stays on the primary target to keep the splash numbers uncluttered.
-				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale)
+				_emit_hit(impact, splash_impact, element, hit, false, shape, vfx_scale, attack_type)
 				_award_tower_damage_xp(t, hit)
 				if bool(hit.get("killed", false)):
 					_on_enemy_killed(e)
@@ -373,7 +387,10 @@ func _fire(t: TDTower, target: TDEnemy) -> void:
 
 ## Packages a resolved hit's positions + breakdown and emits hit_landed for the field overlays.
 ## `crit` flags a RANGED critical shot so the field floats a CRIT callout on the target.
-func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0) -> void:
+## `attack_type` is a Constants.AttackType (-1 = the overlay's classic arrow) picking the tracer
+## silhouette, so an IconsTD zap reads as the same melee bar / dart run / spell wave the card game
+## draws for that damage type. Cosmetic only.
+func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: Dictionary, crit: bool = false, shape: int = ProjectileShape.Kind.BOLT, vfx_scale: float = 1.0, attack_type: int = -1) -> void:
 	var info: Dictionary = hit.duplicate()
 	info["from"] = from
 	info["to"] = to
@@ -381,6 +398,7 @@ func _emit_hit(from: Vector2, to: Vector2, element: Constants.ElementType, hit: 
 	info["crit"] = crit
 	info["shape"] = shape
 	info["vfx_scale"] = vfx_scale
+	info["attack_type"] = attack_type
 	hit_landed.emit(info)
 
 ## Banks XP on `t` for the damage a hit actually inflicted (HP lost + shield absorbed), leveling it up
@@ -408,6 +426,7 @@ func _on_enemy_killed(e: TDEnemy) -> void:
 		return
 	e.set_meta("td_credited", true)
 	kills += 1
+	creep_killed.emit(e.world_pos, e.is_boss)
 	_add_essence(_kill_essence(e.is_boss))
 
 ## Essence a killed creep pays, scaling every TD_KILL_ESSENCE_BLOCK_WAVES (10) waves: a minion starts
@@ -426,8 +445,10 @@ func _leak(e: TDEnemy) -> void:
 	if e.has_meta("td_leaked"):
 		return
 	e.set_meta("td_leaked", true)
+	var leaked: int = mini(e.leak_damage, base_hp)
 	base_hp = maxi(0, base_hp - e.leak_damage)
 	base_hp_changed.emit(base_hp)
+	base_leaked.emit(e.get_element(), leaked)
 	if base_hp <= 0:
 		_lose()
 

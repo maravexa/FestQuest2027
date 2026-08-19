@@ -64,6 +64,12 @@ const FRAMING_ZOOM_STEP: float = 0.05
 ## column and the square preview above it keeps the rest.
 const FRAMING_SOURCE_HEIGHT: int = 170
 
+## The mini-game layer whose ProfileBar opened this screen (a DevCheats.Game). The profile itself is
+## global, but the Settings tab's About overlay names the layer you are on, so the identity has to
+## travel this far. ProfileBar sets it at instantiation; the default keeps a directly-instanced
+## profile screen reading as the card game, as it always did.
+var game_context: int = DevCheats.Game.ICONS_MINIONS
+
 ## Index of the tab currently shown.
 var _active_tab: int = 0
 
@@ -1314,6 +1320,8 @@ func _open_audio_settings() -> void:
 ## Its Back button / Escape emit back_requested, which frees the overlay and returns to Settings.
 func _open_about() -> void:
 	var about: AboutScreen = AboutScreen.new()
+	# Set before add_child — AboutScreen builds its Build Details panel in _ready.
+	about.game_context = game_context
 	about.back_requested.connect(about.queue_free)
 	add_child(about)
 

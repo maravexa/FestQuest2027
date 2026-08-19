@@ -6,15 +6,23 @@
 ## CyberGIRL content viewport.
 ##
 ## Combat feedback reuses the Icons & Minions overlays wholesale: a tower hit is drawn by the shared
-## AttackArrowsOverlay (tracer thickness scales with the damage) and a FloatingCombatText number on
-## the creep reports exactly what landed — damage / shield-absorbed / RESIST / DODGE / heal — driven
-## off the engine's hit_landed signal. (The engine no longer renders its own projectiles.)
+## AttackArrowsOverlay (element colour × damage-type silhouette, thickness scaling with the damage —
+## the same look the card game draws) and a FloatingCombatText number on the creep reports exactly
+## what landed — damage / shield-absorbed / RESIST / DODGE / heal — driven off the engine's
+## hit_landed signal. (The engine no longer renders its own projectiles.) The audio half of the same
+## signal is TDBattleAudioPresenter's.
 class_name TDField
 extends Control
 
-## Emitted after a successful placement / sale so the HUD can refresh affordability, and
-## when the player selects an existing tower (to surface its stats).
+## Emitted after a successful placement so the HUD can refresh affordability, and when the player
+## selects an existing tower (to surface its stats). A SALE is `tower_sold` rather than a second
+## `tower_placed`: both refresh the HUD identically, but they are opposite actions and a presenter
+## that sounds a deployment must not also sound the sale that undid it.
 signal tower_placed
+signal tower_sold
+## Emitted when a right-click flips a placed tower's stance (ATTACK ⇄ DEFENSE). Right-click is not a
+## Button, so nothing else would make the flip audible.
+signal tower_stance_toggled
 signal tower_selected(tower: TDTower)
 signal placement_rejected(reason: String)
 
@@ -128,7 +136,12 @@ func _on_hit_landed(info: Dictionary) -> void:
 	if _attack_arrows != null:
 		var shape: int = int(info.get("shape", ProjectileShape.Kind.BOLT))
 		var vfx_scale: float = float(info.get("vfx_scale", 1.0))
-		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale)
+		# The firing tower's damage type picks the tracer silhouette — a MELEE bar, a run of RANGED
+		# darts, or a slithering SPELL wave — exactly as in the card game. Omitting it (the old
+		# behaviour) fell back to the overlay's -1 classic arrow, so every tower drew the same line
+		# whatever it fired.
+		var attack_type: int = int(info.get("attack_type", -1))
+		_attack_arrows.add_flash_arrow(from_g, to_g, int(info.get("damage", 0)), element, Vector2.ZERO, TRACER_DURATION_SCALE, shape, vfx_scale, attack_type)
 	if _floating_text == null:
 		return
 	if bool(info.get("dodged", false)):
@@ -244,11 +257,12 @@ func _handle_right_click(cell: Vector2i, shift: bool) -> void:
 	if shift:
 		if engine.sell_tower(cell):
 			_selected_tower = null
-			tower_placed.emit()  # the sold tower is gone; refresh() drops any popup pinned to it
+			tower_sold.emit()  # the sold tower is gone; refresh() drops any popup pinned to it
 		_preview.refresh(self, engine, selected_card != null)
 		queue_redraw()
 		return
 	if engine.toggle_tower_stance(cell):
+		tower_stance_toggled.emit()
 		# Keep the toggled tower selected so its range ring reflects the new stance immediately.
 		_selected_tower = engine.get_tower_at(cell)
 		if _selected_tower != null:

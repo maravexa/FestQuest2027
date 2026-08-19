@@ -897,6 +897,9 @@ func _open_player_profile() -> void:
 		push_warning("ProfileBar: could not load player_profile.tscn")
 		return
 	var screen: Control = scene.instantiate()
+	# Hand the profile screen this bar's layer identity, so its Settings → About overlay names the
+	# mini-game the player is actually in rather than always the card game.
+	screen.game_context = game_context
 	add_child(screen)
 	_player_profile_overlay = screen
 	screen.back_requested.connect(_close_player_profile)

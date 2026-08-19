@@ -7,10 +7,12 @@ presenter that decides what makes a noise.
 audio chosen to be roughly right rather than authored for this game. Swapping a clip is a file
 overwrite — see "Replacing a sound" at the end.
 
-**Scope: Icons TCG.** The TCG is the only layer wired for match audio today. Menu music plays on the
-title screen and the TCG menus, and the global button-click hook covers the entire game (overworld
-included) because it costs nothing to have it there. The overworld and the other four mini-games
-have no music or gameplay SFX yet; adopting them is a call into `AudioMgr`, not new plumbing.
+**Scope: Icons TCG and Icons TD.** Those two layers are wired for match audio, from one shared sound
+vocabulary — the same element hits, the same card-on-table, death, shield-break and victory/defeat
+clips — so the two read as the same game. Menu music plays on the title screen and both layers'
+menus, and the global button-click hook covers the entire game (overworld included) because it costs
+nothing to have it there. The overworld, Empire Icon, Icon Brawl and Icon Arena have no music or
+gameplay SFX yet; adopting them is a call into `AudioMgr`, not new plumbing.
 
 ## Pieces
 
@@ -25,6 +27,7 @@ have no music or gameplay SFX yet; adopting them is a call into `AudioMgr`, not 
 | `JukeboxPanel` | `icons_tcg/ui/jukebox_panel.gd` | The Jukebox tab: browse and audition the registry, over a live visualiser. |
 | `JukeboxVisualizer` | `icons_tcg/ui/jukebox/jukebox_visualizer.gd` | Base class for visualisations, and the seam mods plug into. |
 | `BattleAudioPresenter` | `icons_tcg/scripts/battle/battle_audio_presenter.gd` | Turns `TCGMatchManager` signals into sound. The audio sibling of `BattleResultsPresenter`. |
+| `TDBattleAudioPresenter` | `icons_td/scripts/ui/td_battle_audio_presenter.gd` | The same, for `TDEngine` — IconsTD's match audio, on the same clips. |
 | Assets | `assets/audio/` | `music/`, `sfx/ui/`, `sfx/element/`, `sfx/match/`, plus `LICENSES.md`. |
 | Verifier | `tools/verify_audio.gd` | Headless smoke test — buses, registry, element coverage, loops, mix round-trip, playback, settings UI. |
 
@@ -117,6 +120,40 @@ silences the match and changes nothing else.
 Deliberate silences: a **dodge** and an **immune** hit make no sound. `BattleResultsPresenter`
 already pops a "DODGE" label, and an attack that connected with nothing must not sound like one
 that did.
+
+## What makes a noise in an IconsTD level
+
+`TDBattleAudioPresenter` is the same idea against `TDEngine`, connected in
+`TDBattleController._connect_engine()`. It plays the **same clips** rather than a second set, so a
+tower zap and a card-game attack are the one sound; only the signal that triggers it differs.
+
+| IconsTD signal | Sound | The TCG beat it mirrors |
+|---|---|---|
+| match start | battle music takes over the menu loop | `match_started` |
+| `wave_changed` | soft bell — a wave is IconsTD's turn boundary | `turn_started` |
+| `TDField.tower_placed` | card hitting the table | `creature_spawned` |
+| `hit_landed` | the hit's **element**, plus a glass tink if a shield broke | `attack_resolved` |
+| `creep_killed` | death sound | `creature_killed` |
+| `base_leaked` | the leaking creep's **element** | `direct_damage_dealt` |
+| `level_won` / `level_lost` | victory / defeat stinger | `match_ended` |
+
+Plus four IconsTD-only entries with no card-game counterpart, all of them mouse-on-the-field actions
+that are **not** `BaseButton` presses and would otherwise be the only silent controls in the match:
+selling a tower (back click), flipping its stance (toggle tick), a refused placement (error), and a
+tower levelling up (confirm chime — a reward, not an impact).
+
+The same deliberate silences apply (dodge, immune). Two derivations specific to this engine:
+
+- **Deaths come from `creep_killed`, not `hit_landed`'s `killed` flag.** A creep that burns down on
+  an element damage-over-time tick dies with no hit to hang the sound on, and a poisoned wave
+  expiring in silence is the case that would be most obviously wrong.
+- **A sale is `TDField.tower_sold`, not a second `tower_placed`.** Both refresh the HUD identically,
+  but the deployment sound must not play for the sale that undid it.
+
+`TDBattleController._exit_tree()` hands the music back to the menu loop, for the same reason
+`CardBattleController` does: the presenter is a `RefCounted` with no tree notifications, and the
+controller is the one node that reliably learns the screen is gone (forfeits and the CyberGIRL
+popping the layer included).
 
 Two derivations that are easy to get wrong, both handled in the presenter:
 

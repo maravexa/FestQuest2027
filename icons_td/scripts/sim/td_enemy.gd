@@ -104,6 +104,13 @@ func shield_max() -> int:
 func is_halted() -> bool:
 	return inst != null and (inst.is_stunned or inst.is_frozen)
 
+## The element this creep attacks WITH — the same get_active_element() the card game asks, resolved
+## from the card's active (DEFENSE) stance so gear/ward overrides are honoured. Creeps never attack a
+## tower, so this only surfaces when one reaches the base: TDEngine._leak carries it on base_leaked so
+## the leak sounds like the creep that caused it. PHYSICAL for a creep with no instance.
+func get_element() -> Constants.ElementType:
+	return inst.get_active_element() if inst != null else Constants.ElementType.PHYSICAL
+
 ## True if the creep currently carries any element stacks (drives a small status tint).
 func dominant_status_color(fallback: Color) -> Color:
 	if inst == null or inst.element_stacks.is_empty():

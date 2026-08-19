@@ -207,8 +207,31 @@ only, so none of this changes a match; the numbers on the cards were simply wron
   same treatment as the ProfileBar ">_" Dev Console button, replacing the orange fill. The style now
   lives once in `MenuStyle.style_dev_tool_button` instead of being redrawn per screen.
 
+### Icons TD — audio and tracers
+
+- **IconsTD tower shots now draw the card game's tracer.** A tracer's look is
+  `(element colour) × (damage type)`, and IconsTD was passing no damage type — so every tower drew
+  the legacy single arrow whatever it fired. Melee towers now draw the solid bar, ranged towers the
+  marching dart run, and spell towers the slithering wave, off the same `get_attack_type()` the
+  stun/crit damage triangle already keys off.
+- **IconsTD levels have sound.** The layer was silent apart from button clicks. It now plays the
+  **same clips as the card game** — element hits, the shield-break tink, card-on-table, creep death,
+  turn bell, victory/defeat — from a new `TDBattleAudioPresenter` built as the twin of the TCG's
+  `BattleAudioPresenter`. Battle music runs for the length of a level and hands back to the menu loop
+  on the way out; the IconsTD main menu now starts that loop like the TCG menu does.
+- **The four mouse-on-the-field actions are audible too** — placing, selling, flipping a tower's
+  stance, and a refused placement. None of them is a Button, so the global click hook never saw them.
+- Deliberately still silent, matching the card game: a **DODGE** and an **IMMUNE** hit. The floating
+  label already says what happened, and a shot that connected with nothing must not sound like one
+  that did.
+
 ### Credits
 
+- **About names the mini-game you are actually in.** The Build Details "Game" row was hard-coded to
+  *Icons & Minions* on a screen that is opened from all five layers' Player Profiles, so IconsTD,
+  Empire Icon, Icon Arena and Icon Brawl all claimed to be the card game. It now follows the layer
+  you opened it from, and the title screen's Credits button names the project itself. The **Build**
+  row stays shared — one `BUILD_VERSION` for one binary.
 - **Special Thanks now names the Season 25 roster.** The subtitle reads "Iconic Fantasy Fest Friends
   (Season 25)" and lists all 59 people behind the S25 Icons after Mara Vexa, alphabetically, deduped
   across guilds.

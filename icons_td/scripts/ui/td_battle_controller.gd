@@ -29,6 +29,9 @@ var _def: TDMapDef = null
 var _deck: Array[CardDefinition] = []
 var _engine: TDEngine = null
 var _field: TDField = null
+## The match's audio layer — turns the same engine signals the HUD/field read into sound. Owns no
+## state; see TDBattleAudioPresenter (the IconsTD twin of the card game's BattleAudioPresenter).
+var _audio: TDBattleAudioPresenter = null
 
 var _essence_label: Label = null
 var _base_label: Label = null
@@ -69,6 +72,7 @@ func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
 	_quit_confirm = null
 	_pause_overlay = null
 	_right_column = null
+	_audio = TDBattleAudioPresenter.new()
 
 	MenuStyle.apply_black_background(self)
 
@@ -79,11 +83,28 @@ func setup(def: TDMapDef, deck: Array[CardDefinition]) -> void:
 	_build_hud()
 	_field.attach(_engine)
 	_field.tower_placed.connect(_on_board_changed)
+	_field.tower_sold.connect(_on_board_changed)
+	# Board actions the player takes with the MOUSE ON THE FIELD — placing, selling, flipping a
+	# stance, a refused placement. None of them is a Button, so AudioMgr's global click hook never
+	# sees them and they would otherwise be the only silent controls in the match.
+	_field.tower_placed.connect(_audio.on_tower_placed)
+	_field.tower_sold.connect(_audio.on_tower_sold)
+	_field.tower_stance_toggled.connect(_audio.on_tower_stance_toggled)
+	_field.placement_rejected.connect(_audio.on_placement_rejected)
 
 	_connect_engine()
 	_refresh_labels()
+	_audio.on_match_started()
 	if _combat_log != null:
 		_combat_log.add_event("Match started — build your towers, then Start Wave.", "normal", "match")
+
+## Hands the music back to the menu loop on the way out. The presenter starts the battle track but
+## cannot stop it: it is a RefCounted with no tree notifications, so this controller is the one node
+## that reliably learns the screen is gone — and this covers the exits that never produce a result
+## (forfeit, the CyberGIRL popping the layer) as well as the ones that do. Mirrors
+## CardBattleController._exit_tree; play_music() no-ops if the menu loop is already the track.
+func _exit_tree() -> void:
+	AudioMgr.play_music(&"menu")
 
 # ---------------------------------------------------------------------------
 # HUD
@@ -244,6 +265,13 @@ func _connect_engine() -> void:
 	_engine.status_message.connect(_on_status)
 	_engine.level_won.connect(_on_level_won)
 	_engine.level_lost.connect(_on_level_lost)
+	# Audio. Connected here beside the HUD wiring, the way CardBattleController connects
+	# BattleAudioPresenter beside BattleResultsPresenter — the visual half of hit_landed is TDField's.
+	_engine.wave_changed.connect(_audio.on_wave_started)
+	_engine.hit_landed.connect(_audio.on_hit_landed)
+	_engine.creep_killed.connect(_audio.on_creep_killed)
+	_engine.base_leaked.connect(_audio.on_base_leaked)
+	_engine.tower_leveled.connect(_audio.on_tower_leveled)
 
 func _process(_delta: float) -> void:
 	if _engine == null or _start_btn == null:
@@ -401,11 +429,13 @@ func _on_combat_log_command(command: String) -> void:
 func _on_level_won() -> void:
 	if _combat_log != null:
 		_combat_log.add_event("VICTORY — level cleared!", "keywords", "result")
+	_audio.on_match_ended(true)
 	_show_overlay(true, _engine.compute_stars())
 
 func _on_level_lost() -> void:
 	if _combat_log != null:
 		_combat_log.add_event("DEFEAT — the base fell.", "error", "result")
+	_audio.on_match_ended(false)
 	_show_overlay(false, 0)
 
 func _show_overlay(won: bool, stars: int) -> void:

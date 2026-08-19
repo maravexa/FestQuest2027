@@ -123,6 +123,14 @@ combat-feedback overlays wholesale**, so a tower zap reads exactly like a card-g
   uses). `add_flash_arrow` gained an optional `duration_scale` (default `1.0`, unchanged for the card
   game); `TDField` passes `TRACER_DURATION_SCALE` (0.4) so rapid tower fire reads as snappy zaps
   instead of piling up 2-second beams.
+- **The tracer's LOOK is the card game's, in full**: `(element colour) × (damage type)`. `TDEngine`
+  carries the firing tower's `get_attack_type()` on `hit_landed` as `attack_type`, and `TDField`
+  passes it to `add_flash_arrow`, so a tower draws the **MELEE bar / RANGED dart run / SPELL wave**
+  silhouette its damage type calls for — the same `get_attack_type()` the stun/crit damage triangle
+  keys off, so the tracer can never disagree with what the shot rolled. An explicitly authored
+  projectile shape (BALL/CONE/BEAM/BURST/NONE, via `AbilityFx`) still wins over the silhouette, and
+  `-1` falls back to the overlay's classic single arrow. (**Until 0.4.4 IconsTD passed no damage type
+  at all**, so every tower drew that legacy arrow whatever it fired.)
 - **`FloatingCombatText`** (`shared/ui/floating_combat_text.gd`) floats a number **on the creep**
   spelling out the outcome — element-coloured HP damage (via `CombatTextPalette`), a blue `(N)`
   shield-absorbed, a `RESIST N` line, a grey `DODGE`, a green `+N` heal (ROTBORN), or a `0` for a
@@ -130,10 +138,46 @@ combat-feedback overlays wholesale**, so a tower zap reads exactly like a card-g
 
 `TDField` owns both as full-rect, mouse-transparent child overlays and drives them from the engine's
 `hit_landed(info)` signal. `TDEngine._fire` emits one `hit_landed` per hit (primary tower→creep, and
-each splash from the impact point outward) carrying the field-local from/to plus the full breakdown
-that `TDEnemy.apply_hit` now returns (`dodged / immune / heal / damage / shield_absorbed / hp_lost /
+each splash from the impact point outward) carrying the field-local from/to, the firing tower's
+cosmetic look (`shape` / `vfx_scale` / `attack_type`), plus the full breakdown that
+`TDEnemy.apply_hit` now returns (`dodged / immune / heal / damage / shield_absorbed / hp_lost /
 resisted / killed`). **`apply_hit` rolls DODGE** (the creep is a real `TCGCardInstance`, so it dodges
 like any card-game creature) and runs the same resistance → shields → procs pipeline as before.
+
+### Match audio (`TDBattleAudioPresenter`)
+
+`icons_td/scripts/ui/td_battle_audio_presenter.gd` is the **audio twin of the card game's
+`BattleAudioPresenter`** and is built the same way: a `RefCounted` of pure signal handlers, owning no
+state and making no gameplay decisions, connected in `TDBattleController._connect_engine()` beside
+the HUD wiring. Deleting it silences the match and changes nothing else. It reuses the card game's
+sound VOCABULARY rather than inventing one, so the two layers are audibly the same game:
+
+| IconsTD signal | Sound | Card-game beat it mirrors |
+|---|---|---|
+| match start (`setup`) | battle music takes over the menu loop | `match_started` |
+| `wave_changed` | soft bell | `turn_started` — a wave IS IconsTD's turn boundary |
+| `TDField.tower_placed` | card hitting the table | `creature_spawned` |
+| `TDField.tower_sold` / `tower_stance_toggled` / `placement_rejected` | back click / toggle tick / error | the global button hook's own vocabulary |
+| `hit_landed` | the hit's **element**, plus a glass tink if a shield broke | `attack_resolved` |
+| `creep_killed` | death sound | `creature_killed` |
+| `base_leaked` | the leaking creep's **element** | `direct_damage_dealt` |
+| `tower_leveled` | confirm chime | *(no counterpart — a reward, not an impact)* |
+| `level_won` / `level_lost` | victory / defeat stinger | `match_ended` |
+
+Deliberate silences match the card game's: a **DODGE** and an **IMMUNE** hit make no sound, because
+`TDField` already floats the "DODGE" / "0" label and a shot that connected with nothing must not
+sound like one that did. `AudioMgr`'s 50 ms repeat guard collapses a four-creep splash into one
+impact. Two IconsTD-specific derivations:
+
+- **`creep_killed` is its own engine signal**, not `hit_landed`'s `killed` flag — a creep that burns
+  down on an element damage-over-time tick dies with no hit to hang the sound on.
+- **A sale is `tower_sold`, not a second `tower_placed`.** Both refresh the HUD identically, but they
+  are opposite actions and the deployment sound must not also play for the sale that undid it.
+
+Battle music is started by the presenter and handed back to the menu loop by
+`TDBattleController._exit_tree()` (the presenter is a `RefCounted` with no tree notifications, and
+`_exit_tree` covers forfeits and the CyberGIRL popping the layer as well as a decided result).
+`TDMainController._ready()` starts the menu loop, matching `TCGMainController`. See `docs/AUDIO.md`.
 
 ## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
 

@@ -35,6 +35,11 @@ var _battle_instance: Control = null
 var _editor_instance: Control = null
 
 func _ready() -> void:
+	# Menu music, matching TCGMainController: this is the IconsTD root, the one screen every route
+	# into and back out of the layer passes through. play_music() no-ops on the track already
+	# playing, so the loop rides across the menus and across returning from a level rather than
+	# restarting each time (TDBattleController._exit_tree hands it back after a match).
+	AudioMgr.play_music(&"menu")
 	_setup_styling()
 	_profile_bar = _make_profile_bar()
 	add_child(_profile_bar)

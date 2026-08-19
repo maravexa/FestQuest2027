@@ -1,10 +1,13 @@
-## AboutScreen — the Icons & Minions "About" overlay, opened from the Player Profile's Settings
-## tab. It floats on top of the profile screen as a full-screen black panel and is dismissed with
-## its own Back button or Escape, emitting `back_requested` so the host frees it.
+## AboutScreen — the shared "About" overlay, opened from the Player Profile's Settings tab of EVERY
+## mini-game layer (and from the FestQuest title screen's Credits button). It floats on top of its
+## host as a full-screen black panel and is dismissed with its own Back button or Escape, emitting
+## `back_requested` so the host frees it.
 ##
 ## Two stacked sections inside a vertical scroll:
-##   Build Details — the game title and the current build number (read from Constants.BUILD_VERSION
-##                   so the single source of truth in Constants stays authoritative).
+##   Build Details — the game title and the current build number. The TITLE is per-layer: one screen
+##                   serves five mini-games, so it names whichever layer opened it (see
+##                   `game_context` / `game_title`). The BUILD NUMBER is not — Constants.BUILD_VERSION
+##                   is one number for the whole binary, because the layers ship as one binary.
 ##   Credits       — a classic, centred video-game credits roll grouped by department, each role
 ##                   listing the person (or people) who filled it. The whole roll is driven by the
 ##                   CREDITS data table below: adding a contributor is a one-line edit (append a
@@ -43,8 +46,21 @@ var _wide_columns_applied: int = 0
 
 ## Red shared by the profile/campaign Back buttons.
 
-## Display name of the card game this build belongs to.
-const GAME_TITLE: String = "Icons & Minions"
+## Title used when `game_context` names a layer with no entry in DevCheats.GAME_NAMES — the card
+## game, which is the layer this screen was originally written for.
+const GAME_TITLE_FALLBACK: String = "Icons & Minions"
+
+## The mini-game layer this About screen was opened from, naming the Build Details "Game" row. One
+## screen serves all five layers, so it has to be told which one it is showing. DevCheats.Game is
+## reused as the layer identity because it is the one every shared screen already carries (ProfileBar,
+## CombatLogController, UnifiedMods, DevConsoleController) — a second parallel enum would be a second
+## thing to keep in sync. Set it BEFORE add_child: the panel is built in _ready.
+var game_context: int = DevCheats.Game.ICONS_MINIONS
+
+## Explicit title, for a host that is NOT a mini-game layer. The FestQuest title screen opens this
+## same credits roll with no layer active, and naming a card game there would be wrong; it passes the
+## project name instead. Empty (the default) resolves the title from `game_context`.
+var game_title: String = ""
 
 ## The credits roll, grouped by department. Each department is { "department": String, "roles":
 ## Array[Dictionary] }, and each role is { "role": String, "people": Array[String] }. Every role is
@@ -108,9 +124,12 @@ const CREDITS: Array[Dictionary] = [
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
-	# Identical top bar to the profile screen, but it must NOT navigate anywhere from here.
+	# Identical top bar to the profile screen, but it must NOT navigate anywhere from here. It gets
+	# the same layer identity this screen was opened with, so the bar picks up the host layer's Theme
+	# Editor context instead of always painting itself as the card game's.
 	var bar: ProfileBar = ProfileBar.new()
 	bar.navigation_enabled = false
+	bar.game_context = game_context
 	add_child(bar)
 
 ## Escape backs out exactly like the Back button, consuming the event so it does not bubble down to
@@ -189,10 +208,19 @@ func _build_build_details_panel() -> Control:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(grid)
 
-	_add_detail_row(grid, "Game", GAME_TITLE)
+	_add_detail_row(grid, "Game", _resolve_game_title())
 	_add_detail_row(grid, "Build", Constants.BUILD_VERSION)
 
 	return built["panel"]
+
+## The name for the "Game" row: the host's explicit override if it set one, otherwise the display
+## name of the mini-game layer that opened this screen. Deliberately NOT applied to the build number
+## beside it — every layer ships in the same binary off the same Constants.BUILD_VERSION, so a
+## per-layer version would be inventing a distinction that does not exist.
+func _resolve_game_title() -> String:
+	if not game_title.strip_edges().is_empty():
+		return game_title
+	return String(DevCheats.GAME_NAMES.get(game_context, GAME_TITLE_FALLBACK))
 
 ## Appends a label/value pair as one row of the build-details grid (label left, value right).
 func _add_detail_row(grid: GridContainer, label_text: String, value_text: String) -> void:
