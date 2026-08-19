@@ -243,7 +243,8 @@ Rules:
 
 ## Build & Verification
 
-- **Check for a Godot binary before assuming there isn't one** (`which godot`). On the primary dev machine `/usr/bin/godot` is Godot **4.7.1 stable** and headless works: `godot --headless --editor --quit` imports the project and reports every script parse/compile error, and `godot --headless --script <tool>.gd` runs a `SceneTree` tool script with all autoloads live. Use it — a real compile beats a hand-trace.
+- **Check for a Godot binary before assuming there isn't one** (`which godot`). On the primary dev machine `/usr/bin/godot` is Godot **4.7.1 stable** and headless works: `godot --headless --editor --quit` imports the project, and `godot --headless --script <tool>.gd` runs a `SceneTree` tool script with all autoloads live. Use it — a real compile beats a hand-trace.
+- **`--editor --quit` does NOT report every parse error.** Measured on this project: an undeclared identifier, and a call to a static function that no longer exists, both pass it silently and only fail when something actually loads the script. A CyberGIRL refactor once passed it while nine scenes were broken. **Run `godot --headless tools/verify_scripts_parse.tscn` after any broad refactor** — it force-loads all ~720 scripts and is the gate the editor pass is not. (It carries a small `KNOWN_BROKEN` baseline of scripts already rotted by API drift; fix one, delete its line.)
 - Two gotchas when writing a `--script` tool (both documented with workarounds in `tools/tcg_sim/README.md`):
   - Autoload names are **not** global identifiers while the tool script is being compiled (the tool *is* the main loop, so it compiles before the autoload list is applied). Preload the constants scripts directly, fetch autoloads from the tree, and `load()` engine classes at run time.
   - Autoload `_ready()` runs **after** `SceneTree._initialize()`. Do the work from `_process()` on a later frame.

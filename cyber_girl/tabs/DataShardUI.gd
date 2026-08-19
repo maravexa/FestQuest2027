@@ -11,6 +11,11 @@
 class_name DataShardUI
 extends Control
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Callback set by CyberGirlMenu so the Back button returns to the panel list.
 var back_callback: Callable = Callable()
 
@@ -84,6 +89,8 @@ var _panel_width: float   = 0.0
 
 func _ready() -> void:
 	_back_btn.pressed.connect(_on_back_pressed)
+	_apply_text_standard()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_text_standard)
 	_sets_view_btn.pressed.connect(func() -> void: _switch_archive_view(true))
 	_all_unlocked_btn.pressed.connect(func() -> void: _switch_archive_view(false))
 	_left_hint.pressed.connect(func() -> void: _slide_to_panel(_current_panel - 1))
@@ -337,11 +344,11 @@ func _make_shard_card(shard_id: String) -> Control:
 	var is_queued: bool = shard_id in mgr.decrypt_queue
 
 	var name_label: Label = Label.new()
-	name_label.add_theme_font_size_override("font_size", 26)
+	UITextStandard.attach(name_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	vbox.add_child(name_label)
 
 	var badge_label: Label = Label.new()
-	badge_label.add_theme_font_size_override("font_size", 22)
+	UITextStandard.attach(badge_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	vbox.add_child(badge_label)
 
 	if is_active or is_queued:
@@ -356,7 +363,7 @@ func _make_shard_card(shard_id: String) -> Control:
 		badge_label.add_theme_color_override("font_color", Color("#44ff88"))
 		var queue_btn: Button = Button.new()
 		queue_btn.text = "+ QUEUE"
-		queue_btn.add_theme_font_size_override("font_size", 24)
+		UITextStandard.attach(queue_btn, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 		queue_btn.pressed.connect(func() -> void:
 			mgr.queue_shard(shard_id)
 		)
@@ -382,7 +389,7 @@ func _make_lore_card(shard: LoreShard) -> Control:
 	var btn: Button = Button.new()
 	btn.text = shard.display_name
 	btn.custom_minimum_size = Vector2(320, 120)
-	btn.add_theme_font_size_override("font_size", 24)
+	UITextStandard.attach(btn, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	btn.pressed.connect(func() -> void: _on_shard_selected(shard.shard_id))
 	return btn
@@ -470,3 +477,18 @@ func _scan_lore_shards_dir() -> PackedStringArray:
 
 func _scan_sets_dir() -> PackedStringArray:
 	return PackedStringArray(ResourceLibrary.list_resource_paths("res://shared/data/lore/sets/"))
+
+
+## Role sizes + palette colours for the carousel chrome the scene authored at 24-26 px in default
+## white. Per-shard rows take their roles where they are built.
+func _apply_text_standard() -> void:
+	var primary: Color = CyberDeckThemeMgr.get_color(&"primary")
+	var dim: Color = CyberDeckThemeMgr.get_color(&"dim")
+	for btn: Button in [_sets_view_btn, _all_unlocked_btn, _left_hint, _right_hint, _back_btn]:
+		if btn != null:
+			UITextStandard.attach(btn, UITextStandard.Role.HEADER,
+				{"color": primary, "context": CG_TEXT_CONTEXT})
+	for lbl: Label in [_queue_shard_name, _queue_count_label]:
+		if lbl != null:
+			UITextStandard.attach(lbl, UITextStandard.Role.BODY,
+				{"color": dim, "context": CG_TEXT_CONTEXT})

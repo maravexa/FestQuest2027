@@ -4,6 +4,11 @@
 class_name SetRow
 extends VBoxContainer
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Emitted when a slot is clicked — carries the lore_shard_id to view.
 signal shard_selected(lore_shard_id: String)
 
@@ -38,6 +43,19 @@ var _is_expanded: bool = false
 func _ready() -> void:
 	_slot_grid.visible = false
 	_expand_btn.pressed.connect(_toggle_expand)
+	_apply_text_standard()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_text_standard)
+
+
+## Role sizes + palette colours for a row the scene authored at 12-14px with no theme connection.
+## The status text keeps its own state colour (set in populate), so only its size is taken here.
+func _apply_text_standard() -> void:
+	UITextStandard.attach(_name_label, UITextStandard.Role.SUBTITLE,
+		{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_status_label, UITextStandard.Role.BODY,
+		{"keep_color": true, "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_expand_btn, UITextStandard.Role.HEADER,
+		{"color": CyberDeckThemeMgr.get_color(&"dim"), "context": CG_TEXT_CONTEXT})
 
 
 # ---------------------------------------------------------------------------

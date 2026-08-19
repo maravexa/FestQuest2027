@@ -3,6 +3,11 @@
 class_name SaveLoadPanel
 extends PanelContainer
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 var back_callback: Callable
 
 var _content: VBoxContainer
@@ -100,7 +105,7 @@ func _build_ui() -> void:
 
 	# Status label for confirmations
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_status_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_status_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.4))
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.visible = false
@@ -121,7 +126,7 @@ func _build_ui() -> void:
 
 	_confirm_label = Label.new()
 	_confirm_label.text = "Load this save? Unsaved progress will be lost."
-	_confirm_label.add_theme_font_size_override("font_size", 18)
+	UITextStandard.attach(_confirm_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_confirm_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.6))
 	_confirm_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -221,7 +226,7 @@ func _show_slots() -> void:
 	if slots.is_empty():
 		var empty_label: Label = Label.new()
 		empty_label.text = "No saves found."
-		empty_label.add_theme_font_size_override("font_size", 18)
+		UITextStandard.attach(empty_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 		empty_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 		empty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_slot_list.add_child(empty_label)

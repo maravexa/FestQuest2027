@@ -3,6 +3,11 @@
 class_name InventoryPanel
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Manual model-rotation speed (radians/sec) while Q / E are held in the 3D loadout preview.
 const PREVIEW_ROTATE_SPEED: float = 1.6
 
@@ -173,7 +178,7 @@ func _apply_theme() -> void:
 	for btn: Button in _filter_buttons:
 		var is_active: bool = (btn == _active_filter_btn)
 		btn.add_theme_color_override("font_color",
-			CyberDeckThemeMgr.get_color(&"primary") if is_active else CyberDeckThemeMgr.get_color(&"disabled"))
+			CyberDeckThemeMgr.get_color(&"primary") if is_active else CyberDeckThemeMgr.get_color(&"dim"))
 
 
 func setup(context: Dictionary) -> void:
@@ -212,13 +217,13 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = "INVENTORY"
-	_title_label.add_theme_font_size_override("font_size", 42)
+	UITextStandard.attach(_title_label, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_title_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title_label)
 
 	_gold_label = Label.new()
-	_gold_label.add_theme_font_size_override("font_size", 28)
+	UITextStandard.attach(_gold_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	_gold_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_gold_label)
@@ -246,7 +251,7 @@ func _build_ui() -> void:
 	for fc: Dictionary in filter_categories:
 		var btn: Button = Button.new()
 		btn.text = fc.label
-		btn.add_theme_font_size_override("font_size", 20)
+		UITextStandard.attach(btn, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 		btn.custom_minimum_size = Vector2(150, 48)
 		_style_filter_button(btn, fc.category == _current_category)
 		var cat: int = fc.category
@@ -263,7 +268,7 @@ func _build_ui() -> void:
 
 	var sort_label: Label = Label.new()
 	sort_label.text = "Sort:"
-	sort_label.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(sort_label, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	sort_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	sort_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sort_bar.add_child(sort_label)
@@ -277,7 +282,7 @@ func _build_ui() -> void:
 	for sf: Dictionary in sort_fields:
 		var btn: Button = Button.new()
 		btn.text = sf.label + " \u25B2"
-		btn.add_theme_font_size_override("font_size", 18)
+		UITextStandard.attach(btn, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 		btn.custom_minimum_size = Vector2(120, 42)
 		_style_sort_button(btn)
 		var field: String = sf.field
@@ -316,18 +321,18 @@ func _build_ui() -> void:
 	detail_scroll.add_child(_detail_panel)
 
 	_detail_name = Label.new()
-	_detail_name.add_theme_font_size_override("font_size", 30)
+	UITextStandard.attach(_detail_name, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_name.text = "Select an item"
 	_detail_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_panel.add_child(_detail_name)
 
 	_detail_category = Label.new()
-	_detail_category.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_detail_category, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_category.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	_detail_panel.add_child(_detail_category)
 
 	_detail_rarity = Label.new()
-	_detail_rarity.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_detail_rarity, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_panel.add_child(_detail_rarity)
 
 	_detail_panel.add_child(HSeparator.new())
@@ -337,23 +342,23 @@ func _build_ui() -> void:
 	_detail_description.fit_content = true
 	_detail_description.scroll_active = false
 	_detail_description.custom_minimum_size = Vector2(0, 110)
-	_detail_description.add_theme_font_size_override("normal_font_size", 20)
+	UITextStandard.attach(_detail_description, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_description.add_theme_color_override("default_color", Color(0.8, 0.8, 0.85))
 	_detail_panel.add_child(_detail_description)
 
 	_detail_value = Label.new()
-	_detail_value.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_detail_value, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_value.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	_detail_panel.add_child(_detail_value)
 
 	_detail_quantity = Label.new()
-	_detail_quantity.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_detail_quantity, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_quantity.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	_detail_panel.add_child(_detail_quantity)
 
 	# Food/herb effect summary + Eat button (only meaningful for edible items).
 	_detail_effect = Label.new()
-	_detail_effect.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_detail_effect, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_detail_effect.add_theme_color_override("font_color", Color(0.5, 0.85, 0.55))
 	_detail_effect.visible = false
 	_detail_panel.add_child(_detail_effect)
@@ -399,7 +404,7 @@ func _build_ui() -> void:
 	_solo_content.add_child(footer)
 
 	_item_count_label = Label.new()
-	_item_count_label.add_theme_font_size_override("font_size", 18)
+	UITextStandard.attach(_item_count_label, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_item_count_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_item_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_item_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -438,7 +443,7 @@ func _build_player_preview() -> Control:
 
 	_preview_title = Label.new()
 	_preview_title.text = "LOADOUT"
-	_preview_title.add_theme_font_size_override("font_size", 22)
+	UITextStandard.attach(_preview_title, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_preview_title.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_preview_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(_preview_title)
@@ -502,7 +507,7 @@ func _build_player_preview() -> Control:
 
 	# Equipped-slots summary under the preview.
 	_loadout_label = Label.new()
-	_loadout_label.add_theme_font_size_override("font_size", 16)
+	UITextStandard.attach(_loadout_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_loadout_label.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
 	_loadout_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_loadout_label.custom_minimum_size = Vector2(0, 48)
@@ -523,7 +528,7 @@ func _build_trading_ui() -> void:
 	# Header
 	_trade_header = Label.new()
 	_trade_header.text = "TRADING"
-	_trade_header.add_theme_font_size_override("font_size", 63)
+	UITextStandard.attach(_trade_header, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_trade_header.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 	_trade_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trading_content.add_child(_trade_header)
@@ -541,12 +546,12 @@ func _build_trading_ui() -> void:
 
 	var player_label: Label = Label.new()
 	player_label.text = "YOUR INVENTORY"
-	player_label.add_theme_font_size_override("font_size", 41)
+	UITextStandard.attach(player_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	player_label.add_theme_color_override("font_color", Color(0.3, 0.8, 0.3))
 	player_side.add_child(player_label)
 
 	_player_gold_label = Label.new()
-	_player_gold_label.add_theme_font_size_override("font_size", 36)
+	UITextStandard.attach(_player_gold_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_player_gold_label.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3))
 	player_side.add_child(_player_gold_label)
 
@@ -578,12 +583,12 @@ func _build_trading_ui() -> void:
 	player_detail_bg.add_child(player_detail_vbox)
 
 	_player_detail_name = Label.new()
-	_player_detail_name.add_theme_font_size_override("font_size", 34)
+	UITextStandard.attach(_player_detail_name, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_player_detail_name.add_theme_color_override("font_color", Color(0.9, 0.95, 0.9))
 	player_detail_vbox.add_child(_player_detail_name)
 
 	_player_detail_info = Label.new()
-	_player_detail_info.add_theme_font_size_override("font_size", 29)
+	UITextStandard.attach(_player_detail_info, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_player_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
 	player_detail_vbox.add_child(_player_detail_info)
 
@@ -597,12 +602,12 @@ func _build_trading_ui() -> void:
 
 	var shop_label: Label = Label.new()
 	shop_label.text = "SHOP"
-	shop_label.add_theme_font_size_override("font_size", 41)
+	UITextStandard.attach(shop_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	shop_label.add_theme_color_override("font_color", Color(0.3, 0.5, 0.9))
 	shop_side.add_child(shop_label)
 
 	_shop_gold_label = Label.new()
-	_shop_gold_label.add_theme_font_size_override("font_size", 36)
+	UITextStandard.attach(_shop_gold_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_shop_gold_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
 	_shop_gold_label.text = "SHOP"
 	shop_side.add_child(_shop_gold_label)
@@ -635,12 +640,12 @@ func _build_trading_ui() -> void:
 	shop_detail_bg.add_child(shop_detail_vbox)
 
 	_shop_detail_name = Label.new()
-	_shop_detail_name.add_theme_font_size_override("font_size", 34)
+	UITextStandard.attach(_shop_detail_name, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_shop_detail_name.add_theme_color_override("font_color", Color(0.9, 0.92, 1.0))
 	shop_detail_vbox.add_child(_shop_detail_name)
 
 	_shop_detail_info = Label.new()
-	_shop_detail_info.add_theme_font_size_override("font_size", 29)
+	UITextStandard.attach(_shop_detail_info, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_shop_detail_info.add_theme_color_override("font_color", Color(0.85, 0.75, 0.3))
 	shop_detail_vbox.add_child(_shop_detail_info)
 
@@ -661,7 +666,7 @@ func _build_trading_ui() -> void:
 
 	_trade_msg_label = Label.new()
 	_trade_msg_label.text = ""
-	_trade_msg_label.add_theme_font_size_override("font_size", 36)
+	UITextStandard.attach(_trade_msg_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_trade_msg_label.add_theme_color_override("font_color", Color(0.9, 0.85, 0.4))
 	_trade_msg_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_trade_msg_label.custom_minimum_size = Vector2(495, 0)
@@ -794,24 +799,24 @@ func _make_solo_row() -> Control:
 	hbox.add_child(rarity_bar)
 
 	var name_label: Label = Label.new()
-	name_label.add_theme_font_size_override("font_size", 34)
+	UITextStandard.attach(name_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(name_label)
 
 	# Item category on the items tabs; the equipped-hand tag on the Spells tab.
 	var info_label: Label = Label.new()
-	info_label.add_theme_font_size_override("font_size", 27)
+	UITextStandard.attach(info_label, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	hbox.add_child(info_label)
 
 	var qty_label: Label = Label.new()
-	qty_label.add_theme_font_size_override("font_size", 32)
+	UITextStandard.attach(qty_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	qty_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
 	qty_label.custom_minimum_size = Vector2(90, 0)
 	qty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(qty_label)
 
 	var val_label: Label = Label.new()
-	val_label.add_theme_font_size_override("font_size", 29)
+	UITextStandard.attach(val_label, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	val_label.add_theme_color_override("font_color", Color(0.7, 0.65, 0.4))
 	val_label.custom_minimum_size = Vector2(113, 0)
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -823,7 +828,7 @@ func _make_solo_row() -> Control:
 	fav_btn.toggle_mode = true
 	fav_btn.focus_mode = Control.FOCUS_NONE
 	fav_btn.custom_minimum_size = Vector2(48, 0)
-	fav_btn.add_theme_font_size_override("font_size", 26)
+	UITextStandard.attach(fav_btn, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	fav_btn.add_theme_color_override("font_color", Color(0.95, 0.85, 0.3))
 	fav_btn.tooltip_text = "Favorite (Q quick-equip)"
 	fav_btn.toggled.connect(_on_fav_toggled.bind(fav_btn))
@@ -1149,7 +1154,7 @@ func _toast(message: String) -> void:
 	if _toast_label == null:
 		_toast_label = Label.new()
 		_toast_label.top_level = true
-		_toast_label.add_theme_font_size_override("font_size", 24)
+		UITextStandard.attach(_toast_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 		_toast_label.add_theme_color_override("font_color", Color(1.0, 0.55, 0.4))
 		_toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(_toast_label)
@@ -1387,20 +1392,20 @@ func _make_trade_row(is_shop: bool) -> Control:
 	hbox.add_child(rarity_bar)
 
 	var name_lbl: Label = Label.new()
-	name_lbl.add_theme_font_size_override("font_size", 42)
+	UITextStandard.attach(name_lbl, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(name_lbl)
 
 	# Shop rows: stock count. Sell rows: owned quantity.
 	var a_lbl: Label = Label.new()
-	a_lbl.add_theme_font_size_override("font_size", 39)
+	UITextStandard.attach(a_lbl, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	a_lbl.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6) if is_shop else Color(0.7, 0.7, 0.7))
 	a_lbl.custom_minimum_size = Vector2(210 if is_shop else 96, 0)
 	hbox.add_child(a_lbl)
 
 	# Shop rows: buy price. Sell rows: sell value.
 	var b_lbl: Label = Label.new()
-	b_lbl.add_theme_font_size_override("font_size", 39)
+	UITextStandard.attach(b_lbl, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	b_lbl.add_theme_color_override("font_color", Color(0.9, 0.8, 0.3) if is_shop else Color(0.85, 0.72, 0.2))
 	b_lbl.custom_minimum_size = Vector2(120 if is_shop else 210, 0)
 	b_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1488,7 +1493,7 @@ func _style_filter_button(btn: Button, active: bool) -> void:
 	btn.add_theme_stylebox_override("focus", hover)
 
 	btn.add_theme_color_override("font_color",
-		CyberDeckThemeMgr.get_color(&"primary") if active else CyberDeckThemeMgr.get_color(&"disabled"))
+		CyberDeckThemeMgr.get_color(&"primary") if active else CyberDeckThemeMgr.get_color(&"dim"))
 
 
 func _style_sort_button(btn: Button) -> void:

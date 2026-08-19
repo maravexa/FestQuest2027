@@ -6,6 +6,12 @@
 class_name CyberGirlMenu
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so every role here is attached with `keep_color` — the role supplies the
+## SIZE and outline, the palette keeps supplying the colour. Taking the role's neutral grey would
+## turn the whole device off-palette.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 const SLIDE_DURATION := 0.15
 const BUMP_OVERSHOOT := 20.0
 const BUMP_OUT_DURATION := 0.08
@@ -218,13 +224,15 @@ func _update_tab_indicators() -> void:
 		if i == current_tab:
 			dot.scale = Vector2(1.4, 1.4)
 			dot.modulate = CyberDeckThemeMgr.get_color(&"primary")
-			tab_btn.add_theme_font_size_override("font_size", 14)
+			UITextStandard.attach(tab_btn, UITextStandard.Role.HEADER,
+				{"keep_color": true, "scale": 1.1, "context": CG_TEXT_CONTEXT})
 			tab_btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 		else:
 			dot.scale = Vector2.ONE
 			dot.modulate = CyberDeckThemeMgr.get_color(&"faint")
-			tab_btn.add_theme_font_size_override("font_size", 13)
-			tab_btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+			UITextStandard.attach(tab_btn, UITextStandard.Role.HEADER,
+				{"keep_color": true, "context": CG_TEXT_CONTEXT})
+			tab_btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 
 # ---------------------------------------------------------------------------
@@ -514,10 +522,10 @@ func _populate_controls_panel() -> void:
 
 func _make_panel_header(text: String) -> Label:
 	var lbl := Label.new()
-	lbl.text = text.to_upper()
-	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.text = text
+	UITextStandard.attach(lbl, UITextStandard.Role.SECTION,
+		{"keep_color": true, "context": CG_TEXT_CONTEXT})
 	lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
-	lbl.add_theme_constant_override("outline_size", 0)
 	_panel_header_labels.append(lbl)
 	return lbl
 
@@ -582,23 +590,27 @@ func _apply_theme() -> void:
 	var q_hint: Label = $MarginContainer/DeviceLayout/TabBar/QHint
 	var e_hint: Label = $MarginContainer/DeviceLayout/TabBar/EHint
 	for hint: Label in [q_hint, e_hint]:
-		hint.add_theme_font_size_override("font_size", 12)
+		UITextStandard.attach(hint, UITextStandard.Role.CAPTION,
+			{"keep_color": true, "context": CG_TEXT_CONTEXT})
 		hint.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Tab buttons (base colors — _update_tab_indicators overwrites active tab)
 	for btn: Button in _tab_buttons:
-		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+		UITextStandard.attach(btn, UITextStandard.Role.HEADER,
+			{"keep_color": true, "context": CG_TEXT_CONTEXT})
+		btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 		btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
 		btn.add_theme_color_override("font_pressed_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 	# Footer hint
 	var hint_label: Label = $MarginContainer/DeviceLayout/FooterBar/HintLabel
-	hint_label.add_theme_font_size_override("font_size", 12)
+	UITextStandard.attach(hint_label, UITextStandard.Role.CAPTION,
+		{"keep_color": true, "context": CG_TEXT_CONTEXT})
 	hint_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Boot label
-	_boot_label.add_theme_font_size_override("font_size", 42)
+	UITextStandard.attach(_boot_label, UITextStandard.Role.DISPLAY,
+		{"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_boot_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 	# Boot progress bar

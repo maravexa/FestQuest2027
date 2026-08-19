@@ -4,6 +4,11 @@
 class_name LoreViewerPanel
 extends Control
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Emitted when the back button is pressed.
 signal back_pressed()
 
@@ -26,7 +31,36 @@ var _current_shard: LoreShard = null
 
 func _ready() -> void:
 	_back_button.pressed.connect(func() -> void: back_pressed.emit())
+	_apply_text_standard()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_text_standard)
 	hide()
+
+
+## Sizes every label from the shared role table and paints it from the CyberGIRL palette. The
+## scene authored these at 11-16px with no colour at all: the type badge and "Part 1 of 4" line
+## sat at 11px, below the legibility floor, in default white against the device's cyan.
+func _apply_text_standard() -> void:
+	var primary: Color = CyberDeckThemeMgr.get_color(&"primary")
+	var dim: Color = CyberDeckThemeMgr.get_color(&"dim")
+	for pair: Array in [
+		[_shard_name_label, UITextStandard.Role.SUBTITLE, primary],
+		[_set_name_label, UITextStandard.Role.BODY, dim],
+		[_type_badge, UITextStandard.Role.SECTION, dim],
+		[_part_label, UITextStandard.Role.CAPTION, dim],
+		[_back_button, UITextStandard.Role.HEADER, primary],
+	]:
+		var ctrl: Control = pair[0] as Control
+		if ctrl == null:
+			continue
+		UITextStandard.attach(ctrl, pair[1], {"color": pair[2], "context": CG_TEXT_CONTEXT})
+	if _text_viewer != null:
+		UITextStandard.attach(_text_viewer, UITextStandard.Role.BODY,
+			{"color": primary, "context": CG_TEXT_CONTEXT})
+	for stub: Node in (_audio_stub.get_children() if _audio_stub != null else []):
+		var lbl: Label = stub as Label
+		if lbl != null:
+			UITextStandard.attach(lbl, UITextStandard.Role.BODY,
+				{"color": dim, "context": CG_TEXT_CONTEXT})
 
 
 # ---------------------------------------------------------------------------

@@ -12,6 +12,11 @@
 class_name CyberGirlSettingsPanel
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Set by CyberGirlMenu when shown as a detail; called to return to the Controls panel.
 var back_callback: Callable
 
@@ -65,12 +70,12 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = "SETTINGS"
-	_title_label.add_theme_font_size_override("font_size", 48)
+	UITextStandard.attach(_title_label, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	col.add_child(_title_label)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = "Device configuration"
-	_subtitle_label.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_subtitle_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	col.add_child(_subtitle_label)
 
 	col.add_child(HSeparator.new())
@@ -143,13 +148,13 @@ func _add_row(title: String, subtitle: String, badge: String, on_press: Callable
 	var name_label: Label = Label.new()
 	name_label.text = title
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_label.add_theme_font_size_override("font_size", 26)
+	UITextStandard.attach(name_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	text_box.add_child(name_label)
 
 	var sub_label: Label = Label.new()
 	sub_label.text = subtitle
 	sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	sub_label.add_theme_font_size_override("font_size", 15)
+	UITextStandard.attach(sub_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	text_box.add_child(sub_label)
 
 	var indicator: Label = Label.new()
@@ -163,7 +168,7 @@ func _add_row(title: String, subtitle: String, badge: String, on_press: Callable
 	indicator.anchor_bottom = 1.0
 	indicator.offset_left = -_BADGE_STRIP
 	indicator.offset_right = -12
-	indicator.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(indicator, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	btn.add_child(indicator)
 
 	btn.pressed.connect(on_press)

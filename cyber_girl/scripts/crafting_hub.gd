@@ -11,6 +11,11 @@
 class_name CyberGirlCraftingHub
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 ## Set by CyberGirlMenu when shown as a detail; called to return to the Inventory panel.
 var back_callback: Callable
 
@@ -78,7 +83,7 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = "CRAFTING"
-	_title_label.add_theme_font_size_override("font_size", 40)
+	UITextStandard.attach(_title_label, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_title_label)
@@ -158,7 +163,7 @@ func _update_tab_styles() -> void:
 	for i in _tab_buttons.size():
 		var btn: Button = _tab_buttons[i]
 		var active: bool = String(_TABS[i]["id"]) == _current_tab
-		var color: Color = CyberDeckThemeMgr.get_color(&"primary") if active else CyberDeckThemeMgr.get_color(&"faint")
+		var color: Color = CyberDeckThemeMgr.get_color(&"primary") if active else CyberDeckThemeMgr.get_color(&"dim")
 		btn.add_theme_color_override("font_color", color)
 		btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
 

@@ -4,6 +4,11 @@
 class_name CyberGirlMenuItem
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 signal pressed
 
 @export var title_text: String = "":
@@ -102,7 +107,7 @@ func _build_ui() -> void:
 	_icon_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_icon_label.size_flags_horizontal = SIZE_EXPAND_FILL
 	_icon_label.size_flags_vertical = SIZE_EXPAND_FILL
-	_icon_label.add_theme_font_size_override("font_size", 48)
+	UITextStandard.attach(_icon_label, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_icon_rect.add_child(_icon_label)
 
 	var vbox := VBoxContainer.new()
@@ -112,12 +117,12 @@ func _build_ui() -> void:
 
 	_title_label = Label.new()
 	_title_label.text = title_text
-	_title_label.add_theme_font_size_override("font_size", 42)
+	UITextStandard.attach(_title_label, UITextStandard.Role.DISPLAY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	vbox.add_child(_title_label)
 
 	_subtitle_label = Label.new()
 	_subtitle_label.text = subtitle_text
-	_subtitle_label.add_theme_font_size_override("font_size", 28)
+	UITextStandard.attach(_subtitle_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	vbox.add_child(_subtitle_label)
 
 

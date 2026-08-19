@@ -11,6 +11,11 @@
 class_name WikiPanel
 extends Control
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 const WikiArticleViewScene: PackedScene = preload("res://cyber_girl/components/WikiArticleView.tscn")
 
 # ── Node refs ─────────────────────────────────────────────────────────────────
@@ -38,6 +43,9 @@ func _ready() -> void:
 
 	# Connect wiki unlock signal so HomeView updates when a new article unlocks.
 	SaveManager.datashard.wiki_article_unlocked.connect(_on_wiki_article_unlocked)
+
+	_apply_text_standard()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_text_standard)
 
 	_show_home()
 
@@ -114,7 +122,8 @@ func _rebuild_category_list() -> void:
 	if articles.is_empty():
 		var empty_lbl: Label = Label.new()
 		empty_lbl.text = "No entries found."
-		empty_lbl.add_theme_font_size_override("font_size", 33)
+		UITextStandard.attach(empty_lbl, UITextStandard.Role.BODY,
+			{"color": CyberDeckThemeMgr.get_color(&"dim"), "context": CG_TEXT_CONTEXT})
 		_category_list.add_child(empty_lbl)
 		return
 
@@ -136,14 +145,16 @@ func _rebuild_category_list() -> void:
 
 func _add_category_row(category: String, articles: Array[WikiArticle]) -> void:
 	var cat_label: Label = Label.new()
-	cat_label.text = category.to_upper()
-	cat_label.add_theme_font_size_override("font_size", 28)
+	cat_label.text = category
+	UITextStandard.attach(cat_label, UITextStandard.Role.SECTION,
+		{"color": CyberDeckThemeMgr.get_color(&"dim"), "context": CG_TEXT_CONTEXT})
 	_category_list.add_child(cat_label)
 
 	for article: WikiArticle in articles:
 		var entry_btn: Button = Button.new()
 		entry_btn.text = article.display_name
-		entry_btn.add_theme_font_size_override("font_size", 33)
+		UITextStandard.attach(entry_btn, UITextStandard.Role.BODY,
+			{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})
 		entry_btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		entry_btn.flat = true
 		var aid: String = article.article_id
@@ -177,3 +188,15 @@ func _update_breadcrumb(article: WikiArticle) -> void:
 		parts.append(article.subcategory)
 	parts.append(article.display_name)
 	_breadcrumb_label.text = " > ".join(parts)
+
+
+## Role sizes + palette colours for the Wiki chrome. The scene authored 30-33 px in default white.
+## The category and entry buttons are rebuilt on navigation, so they take their roles where they
+## are created (see _make_category_label / the entry button builder) rather than here.
+func _apply_text_standard() -> void:
+	UITextStandard.attach(_breadcrumb_label, UITextStandard.Role.SUBTITLE,
+		{"color": CyberDeckThemeMgr.get_color(&"dim"), "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_nav_back_btn, UITextStandard.Role.HEADER,
+		{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_search_bar, UITextStandard.Role.BODY,
+		{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})

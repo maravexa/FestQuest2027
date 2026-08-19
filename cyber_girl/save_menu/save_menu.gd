@@ -4,6 +4,11 @@
 class_name SaveMenu
 extends Control
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 const SLOT_COUNT: int = 6
 
 ## Set by CyberGirlMenu._show_detail_scene() for back navigation.
@@ -63,13 +68,13 @@ func _build_ui() -> void:
 
 	_title = Label.new()
 	_title.text = "SAVE / LOAD"
-	_title.add_theme_font_size_override("font_size", 16)
+	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_title)
 
 	_back_btn = Button.new()
 	_back_btn.text = "BACK"
-	_back_btn.add_theme_font_size_override("font_size", 12)
+	UITextStandard.attach(_back_btn, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_back_btn.pressed.connect(_on_back_pressed)
 	header.add_child(_back_btn)
 
@@ -122,7 +127,7 @@ func _build_ui() -> void:
 
 	# Toast label (floating, bottom center)
 	_toast_label = Label.new()
-	_toast_label.add_theme_font_size_override("font_size", 14)
+	UITextStandard.attach(_toast_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_toast_label.offset_top = -40
@@ -137,7 +142,7 @@ func _build_ui() -> void:
 func _add_section_header(text: String) -> void:
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 13)
+	UITextStandard.attach(lbl, UITextStandard.Role.SECTION, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_slot_list.add_child(lbl)
 	_section_headers.append(lbl)
 
@@ -180,13 +185,13 @@ func _build_confirm_dialog() -> void:
 
 	_dialog_label = Label.new()
 	_dialog_label.text = "OVERWRITE SLOT?"
-	_dialog_label.add_theme_font_size_override("font_size", 20)
+	UITextStandard.attach(_dialog_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_dialog_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dvbox.add_child(_dialog_label)
 
 	_dialog_sub_label = Label.new()
 	_dialog_sub_label.text = "This action cannot be undone."
-	_dialog_sub_label.add_theme_font_size_override("font_size", 13)
+	UITextStandard.attach(_dialog_sub_label, UITextStandard.Role.BODY, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_dialog_sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dvbox.add_child(_dialog_sub_label)
 
@@ -398,12 +403,12 @@ func _style_header_button(btn: Button) -> void:
 	btn.add_theme_stylebox_override("hover", hover)
 
 	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-	btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+	btn.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 	btn.add_theme_color_override("font_hover_color", CyberDeckThemeMgr.get_color(&"primary"))
 
 
 func _style_dialog_button(btn: Button, color: Color) -> void:
-	btn.add_theme_font_size_override("font_size", 14)
+	UITextStandard.attach(btn, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	btn.custom_minimum_size = Vector2(100, 32)
 
 	var normal := StyleBoxFlat.new()

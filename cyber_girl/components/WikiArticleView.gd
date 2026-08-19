@@ -6,6 +6,11 @@
 class_name WikiArticleView
 extends Control
 
+## Theme context for this screen's text roles. This screen previously took NO theme at all — it
+## kept the engine's default white text inside a cyan device — so it now both attaches roles for
+## size and follows CyberDeckThemeMgr for colour, like the rest of the CyberGIRL shell.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 signal article_link_activated(article_id: String)
 
 @onready var _title_label: Label          = $VBox/TitleLabel
@@ -15,6 +20,19 @@ signal article_link_activated(article_id: String)
 
 func _ready() -> void:
 	_body.meta_clicked.connect(_on_meta_clicked)
+	_apply_text_standard()
+	CyberDeckThemeMgr.theme_changed.connect(_apply_text_standard)
+
+
+## Role sizes + palette colours. The scene authored 45/28/33 px in default white — a scale shared
+## with nothing else in the device, and the one screen that never read as cyan at all.
+func _apply_text_standard() -> void:
+	UITextStandard.attach(_title_label, UITextStandard.Role.DISPLAY,
+		{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_meta_label, UITextStandard.Role.BODY,
+		{"color": CyberDeckThemeMgr.get_color(&"dim"), "context": CG_TEXT_CONTEXT})
+	UITextStandard.attach(_body, UITextStandard.Role.BODY,
+		{"color": CyberDeckThemeMgr.get_color(&"primary"), "context": CG_TEXT_CONTEXT})
 
 
 # ---------------------------------------------------------------------------

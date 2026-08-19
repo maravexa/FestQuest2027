@@ -272,7 +272,9 @@ Insert a plain `Control` to break the propagation.
   `attach()` parented its responder *before* assigning role/opts, so `_ready()` fired a stray
   default-BODY styling pass that silently defeated `keep_size` and `keep_color` (the correct
   `apply()` then skipped the very dimension the stray pass had overwritten).
-- Run both checkers after UI work, the way `set_art_compression.py --check` is run after art drops.
+- **`tools/verify_scripts_parse.tscn`** — force-loads every script; the gate `--editor --quit` is
+  not (see Phase C fallout). Run it after any broad refactor.
+- Run these checkers after UI work, the way `set_art_compression.py --check` is run after art drops.
 
 ---
 
@@ -338,13 +340,67 @@ nothing read them. They are now live.
    selective). Since `UITextStandard`'s whole API is static, its verifier is a **scene**
    (`tools/verify_text_standard.tscn`), not a `--script` tool.
 
-### Phase C — CyberGIRL reconciliation (bigger, design decision needed)
-- [ ] Collapse the two incompatible size scales (11–20 shell vs 20–63 panels) onto the role
-      table; decide the intended device-screen aesthetic once.
-- [ ] Re-point the seven theme-orphaned files (Wiki, Lore, DataShard, save/load panel) at the
-      `cybergirl` context so theme switches reach them.
-- [ ] Palette semantics: `faint` and `disabled` are chrome-only; text de-emphasis is `dim`.
-      (Two worst uses already fixed; sweep the rest.)
+### Phase C — CyberGIRL reconciliation ✅ DONE (2026-08)
+
+**The design question was settled by measurement, not opinion.** The audit flagged "two
+incompatible size scales" (an 11–20px device shell hosting 20–63px panels) but could not say which
+was right, because the CyberGIRL renders through a `SubViewportContainer`. If that container
+magnified its viewport, the shell's small type would have been correct and the panels wrong.
+Instantiating the overlay headless and reading the real numbers settled it:
+
+```
+SVContainer : size=(1920, 1080)  stretch=true  shrink=1
+SubViewport : size=(1920, 1080)
+MAGNIFICATION = 1.0
+```
+
+`stretch = true` **resizes** the SubViewport to the container rather than scaling it up — the
+scene file's `1280x720` is a design-time default that never survives to runtime. So CyberGIRL text
+renders 1:1 with every other layer, both scales were measured against the same pixels, and the
+discrepancy was real. Both now collapse onto the one role table.
+
+- [x] **One scale.** Every text site in `cyber_girl/` is on a role — `grep add_theme_font_size_override
+      cyber_girl/` returns **0**. The shell's 11–14px text came up to the CAPTION/BODY/HEADER
+      floors; the trade view's blanket-multiplied 27/29/32/34/36/39/41/63 came down to the same six
+      sizes the shell uses (34 sites in `inventory_panel.gd` alone).
+- [x] **Colour stays cyan.** Roles are attached with `keep_color` (or an explicit palette colour),
+      so the role supplies size + outline while `CyberDeckThemeMgr` keeps supplying colour. Taking
+      the role's neutral grey would have turned the whole device off-palette — the one thing this
+      refactor must not do.
+- [x] **The seven theme-orphaned files are connected.** `LoreViewerPanel`, `SetRow`,
+      `WikiPanel`, `WikiArticleView`, `DataShardUI` and `save_load_panel` now attach roles *and*
+      follow `CyberDeckThemeMgr.theme_changed`, so switching the CyberGIRL theme finally reaches
+      them. Previously they kept the engine's default white text inside a cyan device — the Wiki
+      tab did not read as CyberGIRL at all.
+- [x] **Palette semantics enforced.** `faint` and `disabled` are chrome (separators, borders,
+      plates); text de-emphasis is `dim`. Swept across the save menu, save-slot cards, crafting
+      hub, mods panel and the inventory filter buttons.
+
+Left deliberately: the stale `theme_override_font_sizes` still sitting in the CyberGIRL `.tscn`
+files. They are dead at runtime (the code attaches a role over them) and editing scene properties
+carries more risk than the tidiness is worth; the same design-time-duplicate wart is noted for
+`tcg_main.tscn` in §5.
+
+### Phase C fallout — the verification gate was lying
+
+The CyberGIRL sweep briefly shipped a script that used `CG_TEXT_CONTEXT` without declaring it (a
+patch script's own guard saw the identifier in the code it had just written and skipped adding the
+declaration). **`godot --headless --editor --quit` reported that project as clean.** Nine scenes
+were broken.
+
+Probed deliberately afterwards: an undeclared identifier and a call to a static function that no
+longer exists **both pass the editor import pass silently**, and only fail when something actually
+loads the script. This invalidates the claim CLAUDE.md used to make about that command, which is
+now corrected.
+
+`tools/verify_scripts_parse.tscn` force-loads all ~720 project scripts and reports what fails. On
+its first run it immediately surfaced **four scripts already rotted by API drift** and never
+noticed: `bracket_selector.gd` (calls `BracketProgress.get_progress()` / `.create_for()`, neither
+of which exists), `tcg_test_match.gd` (`TCGCardInstance.from_definition()`, renamed to
+`create_from_definition()`), `character_phase0_demo.gd` (passes a `SubViewport` where `assemble()`
+wants a `Node3D`), and `veg_promotion_test.gd`. They are unrelated to this audit and are carried
+as a documented `KNOWN_BROKEN` baseline so the gate is usable now while the debt stays visible.
+**`bracket_selector.gd` is a real screen, not a dev tool — worth a look.**
 
 ### Phase D — structural dedup (from the cross-layer audit; separate efforts)
 - [ ] One shared `MatchResultOverlay` (TD/EI/Brawl each hand-roll VICTORY/DEFEAT; Arena has

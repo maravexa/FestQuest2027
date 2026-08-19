@@ -3,6 +3,11 @@
 class_name SaveSlotCard
 extends PanelContainer
 
+## Theme context for this screen's text roles. CyberGIRL paints its own cyan palette through
+## CyberDeckThemeMgr, so roles are attached with `keep_color`: the role supplies size + outline,
+## the palette keeps supplying colour.
+const CG_TEXT_CONTEXT: StringName = &"cybergirl"
+
 signal save_requested(slot_index: int)
 signal load_requested(slot_index: int)
 
@@ -68,7 +73,7 @@ func _build_ui() -> void:
 
 	_empty_thumb_label = Label.new()
 	_empty_thumb_label.text = "+"
-	_empty_thumb_label.add_theme_font_size_override("font_size", 24)
+	UITextStandard.attach(_empty_thumb_label, UITextStandard.Role.TITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_empty_thumb_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_thumb_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_thumb_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -85,11 +90,11 @@ func _build_ui() -> void:
 	info_vbox.add_child(top_row)
 
 	_slot_label = Label.new()
-	_slot_label.add_theme_font_size_override("font_size", 18)
+	UITextStandard.attach(_slot_label, UITextStandard.Role.SUBTITLE, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	top_row.add_child(_slot_label)
 
 	_layer_badge = Label.new()
-	_layer_badge.add_theme_font_size_override("font_size", 12)
+	UITextStandard.attach(_layer_badge, UITextStandard.Role.SECTION, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_layer_badge.visible = false
 	_badge_style = StyleBoxFlat.new()
 	_badge_style.set_corner_radius_all(4)
@@ -101,12 +106,12 @@ func _build_ui() -> void:
 	top_row.add_child(_layer_badge)
 
 	_timestamp_label = Label.new()
-	_timestamp_label.add_theme_font_size_override("font_size", 13)
+	UITextStandard.attach(_timestamp_label, UITextStandard.Role.CAPTION, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_timestamp_label.visible = false
 	info_vbox.add_child(_timestamp_label)
 
 	_playtime_label = Label.new()
-	_playtime_label.add_theme_font_size_override("font_size", 12)
+	UITextStandard.attach(_playtime_label, UITextStandard.Role.CAPTION, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	_playtime_label.visible = false
 	info_vbox.add_child(_playtime_label)
 
@@ -148,7 +153,7 @@ func _apply_theme() -> void:
 
 	if _empty_thumb_label:
 		_empty_thumb_label.add_theme_color_override("font_color",
-			CyberDeckThemeMgr.get_color(&"faint"))
+			CyberDeckThemeMgr.get_color(&"dim"))
 	if _slot_label:
 		_slot_label.add_theme_color_override("font_color",
 			CyberDeckThemeMgr.get_color(&"primary"))
@@ -160,7 +165,7 @@ func _apply_theme() -> void:
 			CyberDeckThemeMgr.get_color(&"dim"))
 	if _playtime_label:
 		_playtime_label.add_theme_color_override("font_color",
-			CyberDeckThemeMgr.get_color(&"faint"))
+			CyberDeckThemeMgr.get_color(&"dim"))
 
 	if _save_btn:
 		_style_slot_button(_save_btn, CyberDeckThemeMgr.get_color(&"primary"))
@@ -263,7 +268,7 @@ func _format_playtime(total_seconds: int) -> String:
 
 
 func _style_slot_button(btn: Button, color: Color) -> void:
-	btn.add_theme_font_size_override("font_size", 13)
+	UITextStandard.attach(btn, UITextStandard.Role.HEADER, {"keep_color": true, "context": CG_TEXT_CONTEXT})
 	btn.custom_minimum_size = Vector2(70, 28)
 
 	var normal := StyleBoxFlat.new()
