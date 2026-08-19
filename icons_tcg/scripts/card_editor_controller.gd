@@ -1227,7 +1227,7 @@ func _build_card3d_viewer(parent: Control) -> void:
 	if viewer_script == null:
 		var unavailable := Label.new()
 		unavailable.text = "3D object preview is not part of this build."
-		unavailable.add_theme_color_override("font_color", Color(0.55, 0.58, 0.66))
+		unavailable.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_reg_font(unavailable, 18)
 		parent.add_child(unavailable)
 		return
@@ -1243,7 +1243,7 @@ func _build_card3d_viewer(parent: Control) -> void:
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
-	hint.add_theme_color_override("font_color", Color(0.55, 0.58, 0.66))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_reg_font(hint, 18)
 	parent.add_child(hint)
 

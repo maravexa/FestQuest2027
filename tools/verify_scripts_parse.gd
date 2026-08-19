@@ -10,6 +10,10 @@
 ## them. A whole CyberGIRL refactor once compiled "clean" that way while nine scenes were broken.
 ##
 ## Run this after any broad refactor. It is the cheap gate that the editor pass is not.
+##
+## ONE ORDERING CAVEAT: a newly added `class_name` is not in the global class list until the editor
+## has imported once, so scripts referencing it report "Identifier not declared" here until you run
+## `godot --headless --editor --quit` a single time. Run the import first, then this.
 extends Node
 
 ## Directories that are not part of the game build.

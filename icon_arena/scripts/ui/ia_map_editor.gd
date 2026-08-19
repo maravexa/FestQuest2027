@@ -334,15 +334,8 @@ func _fmt(f: float) -> String:
 # ---------------------------------------------------------------------------
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(200.0, 0.0)
-	l.add_theme_color_override("font_color", Color(0.78, 0.82, 0.88))
-	row.add_child(l)
-	row.add_child(control)
-	return row
+	return EditorWidgets.labeled_row(text, control)
+
 
 
 func _labeled_block(text: String, control: Control) -> VBoxContainer:
@@ -372,17 +365,13 @@ func _make_text_area() -> TextEdit:
 
 
 func _mini_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
-	return l
+	return EditorWidgets.mini_label(text)
+
 
 
 func _set_status(text: String, ok: bool = true) -> void:
-	if _status == null:
-		return
-	_status.text = text
-	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
+	EditorWidgets.set_status(_status, text, ok)
+
 
 
 func _input(event: InputEvent) -> void:

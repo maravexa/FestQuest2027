@@ -81,7 +81,7 @@ func _build_layout() -> void:
 	_title_label.text = "Debug Creature Editor"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title_label.add_theme_font_size_override("font_size", 14)
-	_title_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
+	_title_label.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(_title_label)
 
 	_build_base_stats_section(vbox)
@@ -97,7 +97,7 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 	var stats_label := Label.new()
 	stats_label.text = "BASE STATS"
 	stats_label.add_theme_font_size_override("font_size", 12)
-	stats_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
+	stats_label.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(stats_label)
 
 	var stats_grid := GridContainer.new()
@@ -121,37 +121,37 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 
 	var stance_lbl := Label.new()
 	stance_lbl.text = "Stance:"
-	stance_lbl.add_theme_font_size_override("font_size", 11)
+	stance_lbl.add_theme_font_size_override("font_size", 12)
 	stance_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(stance_lbl)
 	_stance_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_stance_dropdown.add_item("ATTACK", 0)
 	_stance_dropdown.add_item("DEFENSE", 1)
-	_stance_dropdown.add_theme_font_size_override("font_size", 11)
+	_stance_dropdown.add_theme_font_size_override("font_size", 12)
 	drop_grid.add_child(_stance_dropdown)
 
 	var st_lbl := Label.new()
 	st_lbl.text = "State:"
-	st_lbl.add_theme_font_size_override("font_size", 11)
+	st_lbl.add_theme_font_size_override("font_size", 12)
 	st_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(st_lbl)
 	_state_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_state_dropdown.add_item("SLEEPING", 0)
 	_state_dropdown.add_item("AWAKENING", 1)
 	_state_dropdown.add_item("ACTIVE", 2)
-	_state_dropdown.add_theme_font_size_override("font_size", 11)
+	_state_dropdown.add_theme_font_size_override("font_size", 12)
 	drop_grid.add_child(_state_dropdown)
 
 	var lt_lbl := Label.new()
 	lt_lbl.text = "Living Type:"
-	lt_lbl.add_theme_font_size_override("font_size", 11)
+	lt_lbl.add_theme_font_size_override("font_size", 12)
 	lt_lbl.add_theme_color_override("font_color", Color.WHITE)
 	drop_grid.add_child(lt_lbl)
 	_living_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_living_type_dropdown.add_item("LIVING", 0)
 	_living_type_dropdown.add_item("UNDEAD", 1)
 	_living_type_dropdown.add_item("MECH", 2)
-	_living_type_dropdown.add_theme_font_size_override("font_size", 11)
+	_living_type_dropdown.add_theme_font_size_override("font_size", 12)
 	drop_grid.add_child(_living_type_dropdown)
 
 	var status_hbox := HBoxContainer.new()
@@ -160,13 +160,13 @@ func _build_base_stats_section(vbox: VBoxContainer) -> void:
 
 	_stunned_check = CheckBox.new()
 	_stunned_check.text = "Stunned"
-	_stunned_check.add_theme_font_size_override("font_size", 11)
+	_stunned_check.add_theme_font_size_override("font_size", 12)
 	_stunned_check.add_theme_color_override("font_color", Color.WHITE)
 	status_hbox.add_child(_stunned_check)
 
 	_frozen_check = CheckBox.new()
 	_frozen_check.text = "Frozen"
-	_frozen_check.add_theme_font_size_override("font_size", 11)
+	_frozen_check.add_theme_font_size_override("font_size", 12)
 	_frozen_check.add_theme_color_override("font_color", Color.WHITE)
 	status_hbox.add_child(_frozen_check)
 
@@ -174,7 +174,7 @@ func _build_element_stacks_section(vbox: VBoxContainer) -> void:
 	var elem_label := Label.new()
 	elem_label.text = "ELEMENT STACKS"
 	elem_label.add_theme_font_size_override("font_size", 12)
-	elem_label.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
+	elem_label.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(elem_label)
 
 	var elem_grid := GridContainer.new()
@@ -188,7 +188,7 @@ func _build_element_stacks_section(vbox: VBoxContainer) -> void:
 		var element: Constants.ElementType = Constants.STACKING_ELEMENTS[i]
 		var e_lbl := Label.new()
 		e_lbl.text = elem_names[i] + ":"
-		e_lbl.add_theme_font_size_override("font_size", 10)
+		e_lbl.add_theme_font_size_override("font_size", 12)
 		var e_color: Color = Constants.ELEMENT_COLORS.get(element, Color.WHITE)
 		e_lbl.add_theme_color_override("font_color", e_color)
 		elem_grid.add_child(e_lbl)
@@ -198,7 +198,7 @@ func _build_element_stacks_section(vbox: VBoxContainer) -> void:
 		spin.max_value = 99
 		spin.step = 1
 		spin.custom_minimum_size = Vector2(60, 0)
-		spin.add_theme_font_size_override("font_size", 10)
+		spin.add_theme_font_size_override("font_size", 12)
 		elem_grid.add_child(spin)
 		_element_inputs[element] = spin
 
@@ -206,12 +206,12 @@ func _build_keywords_display_section(vbox: VBoxContainer) -> void:
 	var hdr := Label.new()
 	hdr.text = "KEYWORDS"
 	hdr.add_theme_font_size_override("font_size", 12)
-	hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
+	hdr.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(hdr)
 
 	_keywords_display = Label.new()
 	_keywords_display.text = "(none)"
-	_keywords_display.add_theme_font_size_override("font_size", 11)
+	_keywords_display.add_theme_font_size_override("font_size", 12)
 	_keywords_display.add_theme_color_override("font_color", Color.WHITE)
 	_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(_keywords_display)
@@ -220,7 +220,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	var hdr := Label.new()
 	hdr.text = "STANCE ABILITIES"
 	hdr.add_theme_font_size_override("font_size", 12)
-	hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
+	hdr.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(hdr)
 
 	# Column headers row
@@ -235,35 +235,35 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	var hp_hdr := Label.new()
 	hp_hdr.text = "HP"
 	hp_hdr.custom_minimum_size = Vector2(60, 0)
-	hp_hdr.add_theme_font_size_override("font_size", 11)
+	hp_hdr.add_theme_font_size_override("font_size", 12)
 	hp_hdr.add_theme_color_override("font_color", Constants.STAT_COLORS.hp)
 	col_headers.add_child(hp_hdr)
 
 	var d_hdr := Label.new()
 	d_hdr.text = "D"
 	d_hdr.custom_minimum_size = Vector2(60, 0)
-	d_hdr.add_theme_font_size_override("font_size", 11)
+	d_hdr.add_theme_font_size_override("font_size", 12)
 	d_hdr.add_theme_color_override("font_color", Constants.STAT_COLORS.dmg)
 	col_headers.add_child(d_hdr)
 
 	var s_hdr := Label.new()
 	s_hdr.text = "S"
 	s_hdr.custom_minimum_size = Vector2(60, 0)
-	s_hdr.add_theme_font_size_override("font_size", 11)
+	s_hdr.add_theme_font_size_override("font_size", 12)
 	s_hdr.add_theme_color_override("font_color", Constants.STAT_COLORS.shd)
 	col_headers.add_child(s_hdr)
 
 	var t_hdr := Label.new()
 	t_hdr.text = "T"
 	t_hdr.custom_minimum_size = Vector2(60, 0)
-	t_hdr.add_theme_font_size_override("font_size", 11)
+	t_hdr.add_theme_font_size_override("font_size", 12)
 	t_hdr.add_theme_color_override("font_color", Constants.STAT_COLORS.spd)
 	col_headers.add_child(t_hdr)
 
 	var type_hdr := Label.new()
 	type_hdr.text = "Type"
 	type_hdr.custom_minimum_size = Vector2(80, 0)
-	type_hdr.add_theme_font_size_override("font_size", 11)
+	type_hdr.add_theme_font_size_override("font_size", 12)
 	type_hdr.add_theme_color_override("font_color", Color("#AAAAAA"))
 	col_headers.add_child(type_hdr)
 
@@ -275,7 +275,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	var atk_lbl := Label.new()
 	atk_lbl.text = "Attack:"
 	atk_lbl.custom_minimum_size = Vector2(80, 0)
-	atk_lbl.add_theme_font_size_override("font_size", 11)
+	atk_lbl.add_theme_font_size_override("font_size", 12)
 	atk_lbl.add_theme_color_override("font_color", Color.WHITE)
 	atk_row.add_child(atk_lbl)
 
@@ -290,7 +290,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 
 	_atk_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_atk_type_dropdown.custom_minimum_size = Vector2(80, 0)
-	_atk_type_dropdown.add_theme_font_size_override("font_size", 11)
+	_atk_type_dropdown.add_theme_font_size_override("font_size", 12)
 	atk_row.add_child(_atk_type_dropdown)
 
 	# Defense row
@@ -301,7 +301,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 	var def_lbl := Label.new()
 	def_lbl.text = "Defense:"
 	def_lbl.custom_minimum_size = Vector2(80, 0)
-	def_lbl.add_theme_font_size_override("font_size", 11)
+	def_lbl.add_theme_font_size_override("font_size", 12)
 	def_lbl.add_theme_color_override("font_color", Color.WHITE)
 	def_row.add_child(def_lbl)
 
@@ -316,7 +316,7 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 
 	_def_type_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_def_type_dropdown.custom_minimum_size = Vector2(80, 0)
-	_def_type_dropdown.add_theme_font_size_override("font_size", 11)
+	_def_type_dropdown.add_theme_font_size_override("font_size", 12)
 	def_row.add_child(_def_type_dropdown)
 
 	# ATK keyword row
@@ -330,32 +330,32 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 
 	var atk_kw_lbl := Label.new()
 	atk_kw_lbl.text = "ATK Keywords:"
-	atk_kw_lbl.add_theme_font_size_override("font_size", 11)
+	atk_kw_lbl.add_theme_font_size_override("font_size", 12)
 	atk_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	atk_kw_row.add_child(atk_kw_lbl)
 
 	_atk_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
-	_atk_keyword_dropdown.add_theme_font_size_override("font_size", 11)
+	_atk_keyword_dropdown.add_theme_font_size_override("font_size", 12)
 	_atk_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	atk_kw_row.add_child(_atk_keyword_dropdown)
 
 	var atk_add_btn := Button.new()
 	atk_add_btn.text = "+"
 	atk_add_btn.custom_minimum_size = Vector2(28, 0)
-	atk_add_btn.add_theme_font_size_override("font_size", 11)
+	atk_add_btn.add_theme_font_size_override("font_size", 12)
 	atk_add_btn.pressed.connect(_on_atk_keyword_add_pressed)
 	atk_kw_row.add_child(atk_add_btn)
 
 	var atk_rem_btn := Button.new()
 	atk_rem_btn.text = "-"
 	atk_rem_btn.custom_minimum_size = Vector2(28, 0)
-	atk_rem_btn.add_theme_font_size_override("font_size", 11)
+	atk_rem_btn.add_theme_font_size_override("font_size", 12)
 	atk_rem_btn.pressed.connect(_on_atk_keyword_remove_pressed)
 	atk_kw_row.add_child(atk_rem_btn)
 
 	_atk_keyword_list = Label.new()
 	_atk_keyword_list.text = "(none)"
-	_atk_keyword_list.add_theme_font_size_override("font_size", 11)
+	_atk_keyword_list.add_theme_font_size_override("font_size", 12)
 	_atk_keyword_list.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
 	atk_kw_section.add_child(_atk_keyword_list)
 
@@ -370,32 +370,32 @@ func _build_stance_abilities_section(vbox: VBoxContainer) -> void:
 
 	var def_kw_lbl := Label.new()
 	def_kw_lbl.text = "DEF Keywords:"
-	def_kw_lbl.add_theme_font_size_override("font_size", 11)
+	def_kw_lbl.add_theme_font_size_override("font_size", 12)
 	def_kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	def_kw_row.add_child(def_kw_lbl)
 
 	_def_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
-	_def_keyword_dropdown.add_theme_font_size_override("font_size", 11)
+	_def_keyword_dropdown.add_theme_font_size_override("font_size", 12)
 	_def_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	def_kw_row.add_child(_def_keyword_dropdown)
 
 	var def_add_btn := Button.new()
 	def_add_btn.text = "+"
 	def_add_btn.custom_minimum_size = Vector2(28, 0)
-	def_add_btn.add_theme_font_size_override("font_size", 11)
+	def_add_btn.add_theme_font_size_override("font_size", 12)
 	def_add_btn.pressed.connect(_on_def_keyword_add_pressed)
 	def_kw_row.add_child(def_add_btn)
 
 	var def_rem_btn := Button.new()
 	def_rem_btn.text = "-"
 	def_rem_btn.custom_minimum_size = Vector2(28, 0)
-	def_rem_btn.add_theme_font_size_override("font_size", 11)
+	def_rem_btn.add_theme_font_size_override("font_size", 12)
 	def_rem_btn.pressed.connect(_on_def_keyword_remove_pressed)
 	def_kw_row.add_child(def_rem_btn)
 
 	_def_keyword_list = Label.new()
 	_def_keyword_list.text = "(none)"
-	_def_keyword_list.add_theme_font_size_override("font_size", 11)
+	_def_keyword_list.add_theme_font_size_override("font_size", 12)
 	_def_keyword_list.add_theme_color_override("font_color", Color(0.8, 0.8, 0.8))
 	def_kw_section.add_child(_def_keyword_list)
 
@@ -403,7 +403,7 @@ func _build_passive_ability_section(vbox: VBoxContainer) -> void:
 	var hdr := Label.new()
 	hdr.text = "PASSIVE ABILITY"
 	hdr.add_theme_font_size_override("font_size", 12)
-	hdr.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0, 0.8))
+	hdr.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	vbox.add_child(hdr)
 
 	var passive_row := HBoxContainer.new()
@@ -412,12 +412,12 @@ func _build_passive_ability_section(vbox: VBoxContainer) -> void:
 
 	var kw_lbl := Label.new()
 	kw_lbl.text = "Keyword:"
-	kw_lbl.add_theme_font_size_override("font_size", 11)
+	kw_lbl.add_theme_font_size_override("font_size", 12)
 	kw_lbl.add_theme_color_override("font_color", Color.WHITE)
 	passive_row.add_child(kw_lbl)
 
 	_passive_keyword_dropdown = ThemedDropdown.make(&"tcg_menu")
-	_passive_keyword_dropdown.add_theme_font_size_override("font_size", 11)
+	_passive_keyword_dropdown.add_theme_font_size_override("font_size", 12)
 	_passive_keyword_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	passive_row.add_child(_passive_keyword_dropdown)
 
@@ -452,7 +452,7 @@ func _create_modifier_spin() -> SpinBox:
 	spin.max_value = 20
 	spin.step = 1
 	spin.custom_minimum_size = Vector2(60, 0)
-	spin.add_theme_font_size_override("font_size", 11)
+	spin.add_theme_font_size_override("font_size", 12)
 	return spin
 
 func _setup_keyword_dropdowns() -> void:
@@ -471,7 +471,7 @@ func _setup_keyword_dropdowns() -> void:
 func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color.WHITE)
 	grid.add_child(lbl)
 
@@ -480,7 +480,7 @@ func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 	spin.max_value = 999
 	spin.step = 1
 	spin.custom_minimum_size = Vector2(70, 0)
-	spin.add_theme_font_size_override("font_size", 11)
+	spin.add_theme_font_size_override("font_size", 12)
 	grid.add_child(spin)
 	return spin
 

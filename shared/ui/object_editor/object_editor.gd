@@ -159,7 +159,7 @@ func _build_top_bar(parent: VBoxContainer) -> void:
 	var dev_tag := Label.new()
 	dev_tag.text = "dev tool"
 	dev_tag.add_theme_font_size_override("font_size", 13)
-	dev_tag.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	dev_tag.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	dev_tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bar.add_child(dev_tag)
 
@@ -273,7 +273,7 @@ func _build_viewer_column() -> Control:
 	hint.text = "Drag to orbit · Wheel to zoom · Right-drag to pan"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	column.add_child(hint)
 
 	column.add_child(_build_anim_row())

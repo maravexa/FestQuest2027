@@ -495,28 +495,11 @@ func _on_match_over(player_won: bool) -> void:
 	if _end_overlay != null:
 		return
 	_ended_won = player_won
-	_end_overlay = PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.06, 0.07, 0.11, 0.95)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(20)
-	_end_overlay.add_theme_stylebox_override("panel", sb)
-	_end_overlay.set_anchors_preset(Control.PRESET_CENTER)
-	_end_overlay.position = Vector2(-170.0, -90.0)
-	_end_overlay.custom_minimum_size = Vector2(340.0, 160.0)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 16)
-	_end_overlay.add_child(vb)
-	var title := Label.new()
-	title.text = "VICTORY" if player_won else "DEFEAT"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 40)
-	title.add_theme_color_override("font_color", Color(0.3, 1.0, 0.4) if player_won else Color(1.0, 0.3, 0.3))
-	vb.add_child(title)
-	var ret := _menu_button("Return to Menu")
-	ret.pressed.connect(func() -> void: _emit_finished(player_won))
-	vb.add_child(ret)
-	add_child(_end_overlay)
+	var overlay := MatchResultOverlay.new()
+	add_child(overlay)
+	overlay.setup(player_won, {"continue_label": "Return to Menu", "show_retry": false})
+	overlay.continue_requested.connect(func() -> void: _emit_finished(player_won))
+	_end_overlay = overlay
 
 
 func _emit_finished(won: bool) -> void:
@@ -560,62 +543,25 @@ func _show_pause_menu() -> void:
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_DISABLED
 
-	var overlay := Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The shared pause menu, plus this screen's one distinctive entry. The bespoke panel this
+	# replaced also used its own dark stylebox rather than MenuStyle's popup frame, so the Brawl
+	# pause menu did not even match the other mini-games' chrome.
+	var overlay := PauseOverlay.new()
 	add_child(overlay)
-	_pause_overlay = overlay
-
-	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.55)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.add_child(dim)
-
-	var panel := PanelContainer.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.07, 0.08, 0.12, 0.97)
-	sb.set_corner_radius_all(10)
-	sb.set_content_margin_all(20)
-	panel.add_theme_stylebox_override("panel", sb)
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-170.0, -110.0)
-	panel.custom_minimum_size = Vector2(340.0, 220.0)
-	overlay.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 16)
-	panel.add_child(vb)
-
-	var title := Label.new()
-	title.text = "PAUSED"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	UITextStandard.attach(title, UITextStandard.Role.DISPLAY,
-		{"base_size": 34, "color": Color.WHITE, "context": TEXT_CONTEXT})
-	vb.add_child(title)
-
-	var resume := _menu_button("Resume")
-	resume.pressed.connect(_resume_from_pause)
-	vb.add_child(resume)
+	overlay.setup(TEXT_CONTEXT, "Exit Match")
+	overlay.resumed.connect(_resume_from_pause)
+	overlay.quit_requested.connect(func() -> void: _emit_finished(false))
 
 	# AI on/off toggle: when off the AI opponent idles and does nothing (a practice dummy).
 	var ai_toggle := CheckButton.new()
 	ai_toggle.text = "AI Opponent"
 	ai_toggle.button_pressed = _ai_enabled
-	ai_toggle.add_theme_font_size_override("font_size", 20)
 	ai_toggle.toggled.connect(_set_ai_enabled)
-	vb.add_child(ai_toggle)
+	UITextStandard.attach(ai_toggle, UITextStandard.Role.SUBTITLE,
+		{"keep_color": true, "context": TEXT_CONTEXT})
+	overlay.add_extra(ai_toggle)
 
-	# Mirrors the Arena pause menu: the in-match theme context is only reachable from here, and
-	# brawl_play had no entry point at all until the text roles started reading it.
-	var theme := _menu_button("Theme")
-	theme.pressed.connect(func() -> void: ThemeEditor.open_for(TEXT_CONTEXT, self))
-	vb.add_child(theme)
-
-	var quit := _menu_button("Exit Match")
-	MenuStyle.style_exit_button(quit)
-	quit.pressed.connect(func() -> void: _emit_finished(false))
-	vb.add_child(quit)
+	_pause_overlay = overlay
 
 
 ## Enable/disable the AI opponent (mirrored onto every non-player fighter). Off → the AI idles.
@@ -629,7 +575,10 @@ func _set_ai_enabled(on: bool) -> void:
 func _resume_from_pause() -> void:
 	if _pause_overlay == null:
 		return
-	_pause_overlay.queue_free()
+	# PauseOverlay frees itself when its own Resume/Quit/Esc fires, but handle_back() also routes
+	# here with the overlay still alive — so free it only if it is not already on its way out.
+	if is_instance_valid(_pause_overlay) and not _pause_overlay.is_queued_for_deletion():
+		_pause_overlay.queue_free()
 	_pause_overlay = null
 	if _vp != null:
 		_vp.process_mode = Node.PROCESS_MODE_INHERIT

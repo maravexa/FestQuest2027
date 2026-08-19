@@ -273,7 +273,7 @@ func _build_preview_column() -> Control:
 
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
-	hint.add_theme_color_override("font_color", Color(0.55, 0.58, 0.66))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	hint.add_theme_font_size_override("font_size", 12)
 	col.add_child(hint)
 
@@ -920,23 +920,13 @@ func _clear_form() -> void:
 
 
 func _section(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", 16)
-	l.add_theme_color_override("font_color", Color("#3FE0B0"))
-	return l
+	return EditorWidgets.section_header(text, Color("#3FE0B0"))
+
 
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var l := Label.new()
-	l.text = text
-	l.custom_minimum_size = Vector2(170, 0)
-	row.add_child(l)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
-	return row
+	return EditorWidgets.labeled_row(text, control)
+
 
 
 func _read_row(label: String, value: String) -> HBoxContainer:
@@ -1017,10 +1007,8 @@ func _short_path(path: String) -> String:
 
 
 func _mini_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
-	return l
+	return EditorWidgets.mini_label(text)
+
 
 
 func _spacer() -> Control:
@@ -1030,10 +1018,8 @@ func _spacer() -> Control:
 
 
 func _set_status(text: String, ok: bool = true) -> void:
-	if _status == null:
-		return
-	_status.text = text
-	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
+	EditorWidgets.set_status(_status, text, ok)
+
 
 
 # ---------------------------------------------------------------------------

@@ -219,8 +219,8 @@ func _build_preview_area(parent: VBoxContainer) -> void:
 
 	var hint := Label.new()
 	hint.text = "actual scene · live · hover preview (clicks inert)"
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	header.add_child(hint)
 
 	var spacer := Control.new()
@@ -551,7 +551,7 @@ func _add_text_overrides_section() -> void:
 	_add_section("Button / Label Text")
 	var hint := Label.new()
 	hint.text = "Override visible text for tagged widgets (theme_key → text)."
-	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_fields_container.add_child(hint)

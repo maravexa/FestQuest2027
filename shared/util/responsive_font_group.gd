@@ -1,6 +1,13 @@
 ## ResponsiveFontGroup — scales a set of registered Control fonts with a container's live width, so
 ## form text stays proportional as the window / panel resizes.
 ##
+## NOT a replacement for, nor replaced by, UITextStandard — the two solve different problems and
+## both stay. UITextStandard answers "how big should this ROLE of text be so it stays legible on
+## this window" (a project-wide floor, applied per label). This answers "shrink these particular
+## controls until they FIT this box" (a local constraint, applied to a registered set). Text that
+## must fit a box needs both: take the role's size as the base you register here, so the fit starts
+## from the standard rather than from a hardcoded number.
+##
 ## A consumer registers each control with a BASE size (the size it should show at `reference_width`),
 ## then calls apply(width) whenever the container resizes. The card editor's right-hand form column
 ## uses it; the deck builder's forms could adopt it. Pulled out of card_editor_controller, which

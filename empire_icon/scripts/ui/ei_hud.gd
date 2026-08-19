@@ -122,8 +122,7 @@ var _thumb_root: Node = null
 ## Resolved building display images, cached per id, shared by the build button + the hover details popup.
 var _building_img_cache: Dictionary = {}
 ## Cursor-following details popup for a HOVERED build button. Lazily created; shown on enter, hidden on exit.
-var _btn_detail_panel: PanelContainer = null
-var _btn_detail_box: VBoxContainer = null
+var _btn_detail_panel: HoverInfoCard = null
 
 
 func setup(root: Control, arm_building: Callable, arm_ability: Callable, idle_pressed: Callable) -> void:
@@ -861,50 +860,21 @@ func _show_build_detail(def: EIBuildingDef, button: Control) -> void:
 	if def == null or world == null or _root == null:
 		return
 	if _btn_detail_panel == null:
-		_btn_detail_panel = PanelContainer.new()
-		MenuStyle.apply_popup_panel(_btn_detail_panel)
-		_btn_detail_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_btn_detail_box = VBoxContainer.new()
-		_btn_detail_box.add_theme_constant_override("separation", 3)
-		_btn_detail_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_btn_detail_panel.add_child(_btn_detail_box)
+		# The shared hover card — same widget the match hover uses (see HoverInfoCard).
+		_btn_detail_panel = HoverInfoCard.new()
+		_btn_detail_panel.set_body_width(280)
 		_root.add_child(_btn_detail_panel)
-	for child in _btn_detail_box.get_children():
-		child.queue_free()
 
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 8)
-	_btn_detail_box.add_child(header)
-	header.add_child(EIWidgets.portrait_rect(_building_button_texture(def), 44, EILibrary.faction_fill_color(world.player_faction)))
-	var titlecol := VBoxContainer.new()
-	titlecol.add_theme_constant_override("separation", 0)
-	titlecol.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(titlecol)
-	var nm := Label.new()
-	nm.text = EILibrary.display_name_for(def, world.player_faction)
-	nm.add_theme_font_size_override("font_size", 16)
-	nm.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
-	titlecol.add_child(nm)
-	var role := Label.new()
-	role.text = _building_role_text(def)
-	role.add_theme_font_size_override("font_size", 12)
-	role.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
-	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	role.custom_minimum_size = Vector2(230, 0)
-	titlecol.add_child(role)
-
-	var cost := EIWidgets.make_cost_label()
-	cost.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	cost.custom_minimum_size = Vector2(280, 0)
-	cost.text = "Cost: %s" % EIWidgets.cost_markup(def.cost, world.player_economy())
-	_btn_detail_box.add_child(cost)
-
+	_btn_detail_panel.set_header(
+		EILibrary.display_name_for(def, world.player_faction),
+		_building_role_text(def),
+		_building_button_texture(def),
+		EILibrary.faction_fill_color(world.player_faction))
+	_btn_detail_panel.clear_body()
+	_btn_detail_panel.add_rich_line(
+		"Cost: %s" % EIWidgets.cost_markup(def.cost, world.player_economy()))
 	for line: String in _building_detail_lines(def):
-		var l := Label.new()
-		l.text = line
-		l.add_theme_font_size_override("font_size", 13)
-		l.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
-		_btn_detail_box.add_child(l)
+		_btn_detail_panel.add_line(line)
 
 	_btn_detail_panel.reset_size()
 	var sz: Vector2 = _btn_detail_panel.size

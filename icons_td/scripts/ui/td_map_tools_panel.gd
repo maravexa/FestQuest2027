@@ -147,11 +147,8 @@ func _build() -> Control:
 # --- Small form builders ----------------------------------------------------
 
 func _section(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", 15)
-	l.add_theme_color_override("font_color", Color("#E0C341"))
-	return l
+	return EditorWidgets.section_header(text, Color("#E0C341"))
+
 
 func _labeled(text: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()

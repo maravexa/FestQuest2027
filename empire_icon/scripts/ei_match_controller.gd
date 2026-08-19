@@ -44,13 +44,13 @@ var _combat_log: CombatLogController = null
 ## Hover / selection preview panel (unit / resource / building info under the cursor). Doubles as the
 ## left-click popup: clicking a unit or resource PINS it to that entity (_pinned_entity) until the
 ## unit is deselected / the resource is clicked away. Carries the asset's portrait in its top-left.
-var _hover_panel: PanelContainer = null
-var _hover_portrait: TextureRect = null
+var _hover_card: HoverInfoCard = null
 ## The entity the portrait texture was last built for, so the per-frame text refresh doesn't rebuild
 ## the (atlas-cropped) portrait every tick — only when the previewed entity actually changes.
 var _hover_portrait_for = null
-var _hover_title: Label = null
-var _hover_body: Label = null
+## Portrait resolved for _hover_portrait_for, so the per-tick header refresh does not re-crop it.
+var _hover_portrait_texture: Texture2D = null
+
 var _hover_entity = null
 ## When set, the preview panel is PINNED to this entity (a single-selected unit or a clicked resource)
 ## and stays shown — locked beside the entity, not following the cursor — until it is deselected /
@@ -238,7 +238,7 @@ func _build_hud() -> void:
 	_status_label.position = Vector2(-100, COMBAT_LOG_BAR_HEIGHT + 44.0)
 	hud.add_child(_status_label)
 
-	_build_hover_panel(hud)
+	_build_hover_card(hud)
 
 	# Placement-ghost error text that follows the cursor (only while an invalid build is armed).
 	_place_error = EIWidgets.make_label("")
@@ -260,39 +260,11 @@ func _build_hud() -> void:
 
 ## The cursor-following info panel, also used (pinned) as the left-click popup for units/resources. A
 ## portrait of the asset sits in the TOP-LEFT, with the title + body (HP / activity / amount) beside it.
-func _build_hover_panel(hud: Control) -> void:
-	_hover_panel = PanelContainer.new()
-	MenuStyle.apply_popup_panel(_hover_panel)
-	_hover_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hover_panel.visible = false
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hover_panel.add_child(row)
-	# Asset portrait (top-left): card art for units, a pictograph for buildings, a color swatch for
-	# resources — set per entity in _refresh_hover_text.
-	_hover_portrait = TextureRect.new()
-	_hover_portrait.custom_minimum_size = Vector2(48, 48)
-	_hover_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_hover_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_hover_portrait.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	_hover_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(_hover_portrait)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 1)
-	vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(vb)
-	_hover_title = Label.new()
-	_hover_title.add_theme_font_size_override("font_size", 16)
-	_hover_title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
-	_hover_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(_hover_title)
-	_hover_body = Label.new()
-	_hover_body.add_theme_font_size_override("font_size", 14)
-	_hover_body.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
-	_hover_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vb.add_child(_hover_body)
-	hud.add_child(_hover_panel)
+func _build_hover_card(hud: Control) -> void:
+	# The shared hover card (portrait + title + body) — see HoverInfoCard for what this replaced.
+	_hover_card = HoverInfoCard.new()
+	_hover_card.visible = false
+	hud.add_child(_hover_card)
 
 
 ## Refresh the bottom command bar (resource readout, civ buttons, idle count, ability bar, build costs).
@@ -535,7 +507,7 @@ func _update_hover(camera: Camera3D, mouse_local: Vector2) -> void:
 		_hide_hover()
 		return
 	_refresh_hover_text()
-	_hover_panel.visible = true
+	_hover_card.visible = true
 	_position_hover(mouse_local)
 
 
@@ -543,8 +515,8 @@ func _hide_hover() -> void:
 	_hover_entity = null
 	_pinned_entity = null
 	_hover_portrait_for = null
-	if _hover_panel != null:
-		_hover_panel.visible = false
+	if _hover_card != null:
+		_hover_card.visible = false
 	_set_hover_perimeter(null)
 
 
@@ -558,20 +530,20 @@ func _set_pinned(entity) -> void:
 	_pinned_entity = entity
 	_hover_entity = entity
 	_refresh_hover_text()
-	if _hover_panel != null:
-		_hover_panel.visible = true
+	if _hover_card != null:
+		_hover_card.visible = true
 	_position_panel_for_pinned()
 
 
 ## Position the PINNED preview beside its entity (projected to screen), not at the cursor.
 func _position_panel_for_pinned() -> void:
-	if _hover_panel == null or _pinned_entity == null or not is_instance_valid(_pinned_entity) or _rig == null:
+	if _hover_card == null or _pinned_entity == null or not is_instance_valid(_pinned_entity) or _rig == null:
 		return
 	var cam: Camera3D = _rig.get_camera()
 	if cam == null:
 		return
-	_hover_panel.reset_size()
-	var sz: Vector2 = _hover_panel.size
+	_hover_card.reset_size()
+	var sz: Vector2 = _hover_card.size
 	var vp: Vector2 = get_viewport_rect().size
 	var wp: Vector3 = _pinned_entity.global_position + Vector3(0.0, 1.0, 0.0)
 	var p := Vector2(vp.x - sz.x - 16.0, 80.0)
@@ -579,7 +551,7 @@ func _position_panel_for_pinned() -> void:
 		p = cam.unproject_position(wp) + Vector2(20.0, -sz.y * 0.5)
 	p.x = clampf(p.x, 8.0, maxf(8.0, vp.x - sz.x - 8.0))
 	p.y = clampf(p.y, 8.0, maxf(8.0, vp.y - sz.y - 8.0))
-	_hover_panel.position = p
+	_hover_card.position = p
 
 
 ## The portrait texture for a previewed asset (item 10): a unit's focus-cropped card art (ship → its
@@ -746,34 +718,34 @@ func _refresh_hover_text() -> void:
 	# Asset portrait in the panel's top-left (item 10): card art for units, a pictograph for buildings/
 	# ships, a color swatch for resources. Rebuilt only when the previewed entity changes (the text
 	# below refreshes every tick, but the portrait must not re-crop an atlas each frame).
-	if _hover_portrait != null and e != _hover_portrait_for:
+	# The portrait is re-resolved only when the previewed entity changes: the text below refreshes
+	# every tick, but _entity_portrait_texture re-crops an atlas and must not run per frame.
+	if e != _hover_portrait_for:
 		_hover_portrait_for = e
-		var ptex: Texture2D = _entity_portrait_texture(e)
-		_hover_portrait.texture = ptex
-		_hover_portrait.visible = ptex != null
+		_hover_portrait_texture = _entity_portrait_texture(e)
 		# Recolor the preview border by the entity's rarity tier (units/buildings); neutral for resources.
 		_apply_hover_border(_hover_border_color(e))
 	if e is EIUnit:
-		_hover_title.text = e.display_name()
+		_set_hover_header(e.display_name())
 		var lines: PackedStringArray = PackedStringArray()
 		lines.append("HP: %d/%d" % [maxi(e.current_hp, 0), e.max_hp])
 		lines.append(e.activity_text())
 		var carry: String = e.carry_text()
 		if carry != "":
 			lines.append(carry)
-		_hover_body.text = "\n".join(lines)
+		_hover_card.set_body_text("\n".join(lines))
 	elif e is EIResourceNode:
-		_hover_title.text = e.resource_name()
-		_hover_body.text = "Remaining: %d" % e.amount_left()
+		_set_hover_header(e.resource_name())
+		_hover_card.set_body_text("Remaining: %d" % e.amount_left())
 	elif e is EIBuilding:
-		_hover_title.text = e.display_name()
+		_set_hover_header(e.display_name())
 		var blines: PackedStringArray = PackedStringArray()
 		blines.append("HP: %d/%d" % [maxi(e.current_hp, 0), e.max_hp])
 		if e.under_construction:
 			blines.append("Under construction")
 		elif e.garrison_kind() != EIBuildingDef.Garrison.NONE:
 			blines.append("Garrison: %d/%d" % [e.garrison_count(), e.garrison_capacity()])
-		_hover_body.text = "\n".join(blines)
+		_hover_card.set_body_text("\n".join(blines))
 	else:
 		_hide_hover()
 
@@ -788,18 +760,23 @@ func _hover_border_color(e) -> Color:
 
 
 func _apply_hover_border(color: Color) -> void:
-	if _hover_panel != null:
-		MenuStyle.apply_popup_panel(_hover_panel, color)
+	if _hover_card != null:
+		_hover_card.set_border_color(color)
+
+
+## Title + the portrait resolved for the current entity (cached in _hover_portrait_texture).
+func _set_hover_header(title: String) -> void:
+	_hover_card.set_header(title, "", _hover_portrait_texture, Color.WHITE, 48)
 
 
 func _position_hover(mouse_local: Vector2) -> void:
-	_hover_panel.reset_size()
-	var sz: Vector2 = _hover_panel.size
+	_hover_card.reset_size()
+	var sz: Vector2 = _hover_card.size
 	var vp: Vector2 = get_viewport_rect().size
 	var p: Vector2 = mouse_local + Vector2(18.0, 18.0)
 	p.x = clampf(p.x, 0.0, maxf(0.0, vp.x - sz.x))
 	p.y = clampf(p.y, 0.0, maxf(0.0, vp.y - sz.y))
-	_hover_panel.position = p
+	_hover_card.position = p
 
 
 func _update_place_error(mouse_local: Vector2) -> void:
@@ -1071,20 +1048,14 @@ func _on_match_over(player_won: bool) -> void:
 
 func _show_end_overlay(player_won: bool) -> void:
 	_ended_won = player_won
-	_end_overlay = PanelContainer.new()
-	_end_overlay.set_anchors_preset(Control.PRESET_CENTER)
-	_end_overlay.position = Vector2(-160, -70)
-	_end_overlay.custom_minimum_size = Vector2(320, 140)
-	var vb := VBoxContainer.new()
-	_end_overlay.add_child(vb)
-	var title := EIWidgets.make_label("VICTORY" if player_won else "DEFEAT")
-	title.add_theme_font_size_override("font_size", 32)
-	title.add_theme_color_override("font_color", Color(0.3, 1.0, 0.4) if player_won else Color(1.0, 0.3, 0.3))
-	vb.add_child(title)
-	var ret := EIWidgets.make_button("Return to Menu")
-	ret.pressed.connect(func(): match_finished.emit(StringName(map.get("id", &"")), player_won))
-	vb.add_child(ret)
-	add_child(_end_overlay)
+	# The shared end-of-match screen. A skirmish cannot be replayed from here (the map is rebuilt
+	# from the menu), so it shows only the Return button.
+	var overlay := MatchResultOverlay.new()
+	add_child(overlay)
+	overlay.setup(player_won, {"continue_label": "Return to Menu", "show_retry": false})
+	overlay.continue_requested.connect(
+		func() -> void: match_finished.emit(StringName(map.get("id", &"")), player_won))
+	_end_overlay = overlay
 
 
 ## Esc/back hook from the CyberGIRL. A stray ESC must NOT drop the player out of the skirmish:
@@ -1133,52 +1104,25 @@ func _show_pause_menu() -> void:
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_DISABLED
 
-	var overlay := Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The shared pause menu (Resume / Settings / Theme / 3D Objects / Quit). This screen used to
+	# hand-roll the same dimmer, panel and buttons; see PauseOverlay.add_extra for what actually
+	# differed between the match screens.
+	var overlay := PauseOverlay.new()
 	add_child(overlay)
+	overlay.setup(&"empire_play", "Exit Skirmish")
+	overlay.resumed.connect(_resume_from_pause)
+	overlay.quit_requested.connect(
+		func() -> void: match_finished.emit(StringName(map.get("id", &"")), false))
 	_pause_overlay = overlay
-
-	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.55)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.add_child(dim)
-
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-170, -110)
-	panel.custom_minimum_size = Vector2(340, 220)
-	MenuStyle.apply_popup_panel(panel)
-	overlay.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 16)
-	panel.add_child(vb)
-
-	var title := EIWidgets.make_label("PAUSED")
-	title.add_theme_font_size_override("font_size", 34)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(title)
-
-	var resume := _make_menu_button("Resume")
-	resume.pressed.connect(_resume_from_pause)
-	vb.add_child(resume)
-
-	var theme := _make_menu_button("Theme")
-	theme.pressed.connect(func() -> void: ThemeEditor.open_for(&"empire_play", self))
-	vb.add_child(theme)
-
-	var exit := _make_menu_button("Exit Skirmish")
-	MenuStyle.style_exit_button(exit)
-	exit.pressed.connect(func(): match_finished.emit(StringName(map.get("id", &"")), false))
-	vb.add_child(exit)
 
 
 func _resume_from_pause() -> void:
 	if _pause_overlay == null:
 		return
-	_pause_overlay.queue_free()
+	# PauseOverlay frees itself when its own Resume/Quit/Esc fires, but handle_back() also routes
+	# here with the overlay still alive — so free it only if it is not already on its way out.
+	if is_instance_valid(_pause_overlay) and not _pause_overlay.is_queued_for_deletion():
+		_pause_overlay.queue_free()
 	_pause_overlay = null
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT

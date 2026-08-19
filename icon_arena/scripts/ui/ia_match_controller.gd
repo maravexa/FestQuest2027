@@ -312,60 +312,31 @@ func _show_pause_menu() -> void:
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_DISABLED
 
-	var overlay := Control.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	# The shared pause menu, plus this screen's one distinctive entry.
+	var overlay := PauseOverlay.new()
 	add_child(overlay)
-	_pause_overlay = overlay
-
-	var dim := ColorRect.new()
-	dim.color = Color(0.0, 0.0, 0.0, 0.55)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	overlay.add_child(dim)
-
-	var panel := PanelContainer.new()
-	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.position = Vector2(-170.0, -110.0)
-	panel.custom_minimum_size = Vector2(340.0, 220.0)
-	MenuStyle.apply_popup_panel(panel)
-	overlay.add_child(panel)
-
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 16)
-	panel.add_child(vb)
-
-	var title := Label.new()
-	title.text = "PAUSED"
-	title.add_theme_font_size_override("font_size", 34)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vb.add_child(title)
-
-	var resume := _make_menu_button("Resume")
-	resume.pressed.connect(_resume_from_pause)
-	vb.add_child(resume)
+	overlay.setup(TEXT_CONTEXT, "Exit Match")
+	overlay.resumed.connect(_resume_from_pause)
+	overlay.quit_requested.connect(func() -> void: match_finished.emit(_map_id_value(), false))
 
 	# Perspective toggle (third- ⇄ first-person), per the Icon Arena brief.
-	var perspective := _make_menu_button(_perspective_label())
+	var perspective := Button.new()
+	perspective.text = _perspective_label()
 	perspective.pressed.connect(func() -> void:
 		_toggle_view_mode()
 		perspective.text = _perspective_label())
-	vb.add_child(perspective)
+	overlay.add_extra(perspective)
 
-	var theme := _make_menu_button("Theme")
-	theme.pressed.connect(func() -> void: ThemeEditor.open_for(&"arena_play", self))
-	vb.add_child(theme)
-
-	var exit := _make_menu_button("Exit Match")
-	MenuStyle.style_exit_button(exit)
-	exit.pressed.connect(func() -> void: match_finished.emit(_map_id_value(), false))
-	vb.add_child(exit)
+	_pause_overlay = overlay
 
 
 func _resume_from_pause() -> void:
 	if _pause_overlay == null:
 		return
-	_pause_overlay.queue_free()
+	# PauseOverlay frees itself when its own Resume/Quit/Esc fires, but handle_back() also routes
+	# here with the overlay still alive — so free it only if it is not already on its way out.
+	if is_instance_valid(_pause_overlay) and not _pause_overlay.is_queued_for_deletion():
+		_pause_overlay.queue_free()
 	_pause_overlay = null
 	if _world != null:
 		_world.process_mode = Node.PROCESS_MODE_INHERIT

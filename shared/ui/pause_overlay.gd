@@ -26,6 +26,10 @@ var _context: StringName = &""
 ## Settings popup to this game. &"" when the context isn't a managed mini-game (Settings is hidden).
 var _game: StringName = &""
 var _panel: PanelContainer
+var _vbox: VBoxContainer
+## Number of host-supplied entries added through add_extra(), so successive extras keep the order
+## they were added in rather than stacking in reverse.
+var _extra_count: int = 0
 var _title_label: Label
 var _resume_btn: Button
 var _settings_btn: Button
@@ -66,12 +70,13 @@ func _build_ui() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 16)
 	_panel.add_child(vbox)
+	_vbox = vbox
 
 	_title_label = Label.new()
 	_title_label.text = "PAUSED"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 28)
-	_title_label.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(_title_label, UITextStandard.Role.TITLE,
+		{"base_size": 28, "color": MenuStyle.POPUP_BORDER_GOLD})
 	vbox.add_child(_title_label)
 
 	_resume_btn = _make_button(vbox, "Resume")
@@ -106,6 +111,27 @@ func _make_button(parent: VBoxContainer, text: String) -> Button:
 	MenuStyle.style_menu_button(btn, 20, 240, 48)
 	parent.add_child(btn)
 	return btn
+
+
+## Adds a host-supplied entry to the menu, directly under Resume — the slot for the one or two
+## controls a particular match screen needs that the others do not (Icon Arena's third-/first-person
+## toggle, Icon Brawl's AI-opponent switch). A Button gets the standard menu-button styling so it
+## cannot be told apart from the built-in entries; anything else (a CheckButton, a row) is added as
+## given. Returns the control so the caller can keep driving it.
+##
+## This hook is why the three match screens could stop hand-rolling their own pause menus: what
+## actually differed between them was never the panel, the dimmer or the buttons — it was one extra
+## control each.
+func add_extra(control: Control) -> Control:
+	if control == null:
+		return null
+	var btn: Button = control as Button
+	if btn != null:
+		MenuStyle.style_menu_button(btn, 20, 240, 48)
+	_vbox.add_child(control)
+	_vbox.move_child(control, _resume_btn.get_index() + 1 + _extra_count)
+	_extra_count += 1
+	return control
 
 
 ## Configures the overlay for a play context, an optional quit-button label, and whether the

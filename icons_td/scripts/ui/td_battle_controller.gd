@@ -413,11 +413,11 @@ func _show_overlay(won: bool, stars: int) -> void:
 		return
 	if _field != null:
 		_field.set_selected_card(null)
-	var overlay := TDResultOverlay.new()
-	overlay.setup(won, stars)
+	var overlay := MatchResultOverlay.new()
+	add_child(overlay)
+	overlay.setup(won, {"stars_text": TDFormat.stars_text(stars)})
 	overlay.retry_requested.connect(_on_retry)
 	overlay.continue_requested.connect(func() -> void: match_finished.emit(_def.id, won, stars))
-	add_child(overlay)
 	_overlay = overlay
 
 func _on_retry() -> void:

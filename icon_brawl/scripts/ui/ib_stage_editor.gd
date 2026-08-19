@@ -417,11 +417,8 @@ func _on_save_pressed() -> void:
 # ---------------------------------------------------------------------------
 
 func _section_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", 14)
-	l.add_theme_color_override("font_color", Color(0.7, 0.78, 0.95))
-	return l
+	return EditorWidgets.section_header(text, Color("#E67E22"))
+
 
 
 func _platform_spin(value: float, on_change: Callable) -> SpinBox:
@@ -460,17 +457,13 @@ func _vec_row(label: String, value: Vector2, on_change: Callable, out: Array[Spi
 
 
 func _mini_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
-	return l
+	return EditorWidgets.mini_label(text)
+
 
 
 func _set_status(text: String, ok: bool = true) -> void:
-	if _status == null:
-		return
-	_status.text = text
-	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
+	EditorWidgets.set_status(_status, text, ok)
+
 
 
 func _input(event: InputEvent) -> void:

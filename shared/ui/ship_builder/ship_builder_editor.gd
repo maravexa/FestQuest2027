@@ -224,7 +224,7 @@ func _build_preview_panel() -> Control:
 	hint.text = "Drag to orbit · wheel to zoom"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(hint)
 	return col
 
@@ -338,7 +338,7 @@ func _build_sockets_panel() -> VBoxContainer:
 	var hint := Label.new()
 	hint.text = "Along: stern↔bow · Across: port↔starboard · Up: keel↔mast"
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.7))
 	col.add_child(hint)
 

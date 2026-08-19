@@ -274,6 +274,8 @@ Insert a plain `Control` to break the propagation.
   `apply()` then skipped the very dimension the stray pass had overwritten).
 - **`tools/verify_scripts_parse.tscn`** — force-loads every script; the gate `--editor --quit` is
   not (see Phase C fallout). Run it after any broad refactor.
+- **`tools/verify_shared_widgets.tscn`** — runtime checks for the Phase D components
+  (PauseOverlay extras, MatchResultOverlay shapes, HoverInfoCard refresh-safety, EditorWidgets).
 - Run these checkers after UI work, the way `set_art_compression.py --check` is run after art drops.
 
 ---
@@ -402,19 +404,40 @@ wants a `Node3D`), and `veg_promotion_test.gd`. They are unrelated to this audit
 as a documented `KNOWN_BROKEN` baseline so the gate is usable now while the debt stays visible.
 **`bracket_selector.gd` is a real screen, not a dev tool — worth a look.**
 
-### Phase D — structural dedup (from the cross-layer audit; separate efforts)
-- [ ] One shared `MatchResultOverlay` (TD/EI/Brawl each hand-roll VICTORY/DEFEAT; Arena has
-      none; `td_result_overlay.gd` self-documents the promotion).
-- [ ] Adopt `shared/ui/pause_overlay.gd` in EI/Arena/Brawl matches and the ff27 pause menu
-      (four independent re-implementations today).
-- [ ] One `HoverInfoCard` (EI hover popup, EI HUD details, TD preview popup are documented
-      mirrors of each other).
-- [ ] Editor-tool kit (`_mini_label`, `_set_status`, `_labeled`, section headers ×3 variants,
-      editor top bars ×5) → shared editor widgets; would also clear most of the 57 lint
-      warnings.
-- [ ] Merge `ResponsiveFontGroup` / `MenuStyle.normalize_*` fit-to-container helpers with the
-      standard (they solve a different problem — fitting a box — and stay, but should take
-      role-derived starting sizes).
+### Phase D — structural dedup ✅ DONE (2026-08)
+
+- [x] **`PauseOverlay` adopted** by Empire Icon, Icon Arena and Icon Brawl (Icons TD already used
+      it). All three had rebuilt the same dimmer, 340×220 centred panel and button column; Brawl's
+      even used a bespoke stylebox instead of `MenuStyle`'s popup frame, so its pause menu did not
+      match the other games. What actually differed was **one control each**, so the shared overlay
+      grew `add_extra()` — Arena's third-/first-person toggle and Brawl's AI-opponent switch now
+      sit in the standard menu. Adopting it also gives all three the Settings and 3D Objects
+      entries they never had.
+- [x] **New `MatchResultOverlay`** (`shared/ui/`), replacing three hand-rolled end screens whose
+      headline was 32 px (EI), 40 px (Brawl) or 96 px (TD), in two different greens and two
+      different reds, with only TD dimming the match behind it. `td_result_overlay.gd` — which had
+      carried a note proposing exactly this — is deleted. It takes `stars_text` as a **String**
+      rather than a star count, so `shared/` does not reach into a mini-game for `TDFormat`.
+- [x] **New `HoverInfoCard`** (`shared/ui/`), adopted by the Empire Icon match hover and the EI
+      HUD's build-details card. `set_header()` is assignment-only and `set_body_text()` reuses one
+      label, because a hover card refreshes every tick — a rebuild-per-call API would have churned
+      nodes continuously. **`TDPreviewPopup` deliberately keeps its own body:** its tower view is a
+      two-column ATTACK/DEFENSE comparison with live per-frame fields, a genuinely different widget.
+      Forcing it through a generic card would have traded real duplication for a worse abstraction.
+- [x] **New `EditorWidgets`** (`shared/ui/`) — the five authoring tools' private copies of
+      `_mini_label`, `_set_status`, `_labeled` and the section header now delegate to one kit. Each
+      tool keeps its own accent (the kit takes it as an argument), so the three mutually
+      incompatible section-header styles collapsed without flattening five layers into one palette.
+- [x] **`ResponsiveFontGroup` boundary documented.** It stays: it answers "shrink these controls
+      until they FIT this box", which is a different question from the standard's "how big should
+      this role of text be". Text that must fit a box wants both — register the role's size as the
+      base.
+
+**The lint baseline is now 0 errors and 0 warnings.** The audit had predicted the editor kit would
+clear most of the 57 warnings; measuring showed that was wrong — 44 of them were in the two Icons
+TCG **sandbox debug editors**, which the kit does not touch. Those were cleared directly (an 11px
+cluster and amber headers at alpha 0.8), and the last 13 were editor hint lines lifted to the
+muted floor. A zero baseline is what makes the check useful: the next warning is a real one.
 
 ### Explicit non-goals
 - The 108px branded title words, `FloatingCombatText` (contrast-aware by design), chart canvas

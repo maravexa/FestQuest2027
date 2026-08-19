@@ -39,7 +39,7 @@ func _build_layout() -> void:
 	title.text = "Edit Player Square"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
+	title.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	_vbox.add_child(title)
 
 	# Name + HP fields in a 2-column grid.
@@ -51,7 +51,7 @@ func _build_layout() -> void:
 
 	var name_lbl := Label.new()
 	name_lbl.text = "Name:"
-	name_lbl.add_theme_font_size_override("font_size", 11)
+	name_lbl.add_theme_font_size_override("font_size", 12)
 	name_lbl.add_theme_color_override("font_color", Color.WHITE)
 	grid.add_child(name_lbl)
 
@@ -64,7 +64,7 @@ func _build_layout() -> void:
 
 	var hint := Label.new()
 	hint.text = "Click a card below to use its art as the profile picture:"
-	hint.add_theme_font_size_override("font_size", 11)
+	hint.add_theme_font_size_override("font_size", 12)
 	hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 	_vbox.add_child(hint)
 
@@ -87,7 +87,7 @@ func _build_layout() -> void:
 func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 	var lbl := Label.new()
 	lbl.text = label_text
-	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", Color.WHITE)
 	grid.add_child(lbl)
 
@@ -96,7 +96,7 @@ func _add_stat_row(grid: GridContainer, label_text: String) -> SpinBox:
 	spin.max_value = 9999
 	spin.step = 1
 	spin.custom_minimum_size = Vector2(70, 0)
-	spin.add_theme_font_size_override("font_size", 11)
+	spin.add_theme_font_size_override("font_size", 12)
 	grid.add_child(spin)
 	return spin
 

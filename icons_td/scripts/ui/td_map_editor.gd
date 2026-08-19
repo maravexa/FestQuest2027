@@ -409,17 +409,13 @@ func _parse_key(k: String) -> Vector2i:
 
 
 func _mini_label(text: String) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_color_override("font_color", Color(0.65, 0.68, 0.75))
-	return l
+	return EditorWidgets.mini_label(text)
+
 
 
 func _set_status(text: String, ok: bool = true) -> void:
-	if _status == null:
-		return
-	_status.text = text
-	_status.add_theme_color_override("font_color", Color(0.5, 0.8, 0.5) if ok else Color(0.9, 0.5, 0.5))
+	EditorWidgets.set_status(_status, text, ok)
+
 
 
 func _input(event: InputEvent) -> void:

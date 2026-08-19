@@ -32,7 +32,7 @@ func _build_layout() -> void:
 	title.text = "Add Card to Hand"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 14)
-	title.add_theme_color_override("font_color", Color(0.8, 0.6, 0.0))
+	title.add_theme_color_override("font_color", Color(0.9, 0.72, 0.2))
 	_vbox.add_child(title)
 
 	# Close button. The card browser (~395 card nodes) is built lazily on first
