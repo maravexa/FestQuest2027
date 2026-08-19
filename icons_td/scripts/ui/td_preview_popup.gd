@@ -16,11 +16,17 @@
 class_name TDPreviewPopup
 extends PanelContainer
 
-const TITLE_FONT_SIZE: int = 22
-const SUB_FONT_SIZE: int = 14
-const ROW_FONT_SIZE: int = 16
+## Text roles (docs/TEXT_LEGIBILITY_AUDIT.md). This popup floats over the live play surface, so
+## every string in it is outlined — the field behind it is bright, animated and arbitrary.
+## TITLE keeps its authored 22 px (the 320 px popup is laid out around it) and gains the
+## size-proportional outline; the rest take their role's base directly.
+## Theme context for this popup's text roles (Unified Theme Editor → "Icons TD — In-Match").
+const TEXT_CONTEXT: StringName = &"td_play"
+const TITLE_BASE_PX: int = 22
+const SUB_ROLE: UITextStandard.Role = UITextStandard.Role.BODY
+const ROW_ROLE: UITextStandard.Role = UITextStandard.Role.HEADER
 ## Slightly smaller rows inside the narrow stance columns so the key/value pairs fit two-up.
-const COL_ROW_FONT_SIZE: int = 15
+const COL_ROW_ROLE: UITextStandard.Role = UITextStandard.Role.BODY
 
 ## Stance-column accents. The ATTACK column wears a red border, the DEFENSE column a blue one, so a
 ## glance tells the two profiles apart (matches the board's offensive-red / defensive-blue language).
@@ -29,7 +35,7 @@ const DEF_BORDER: Color = Color("#4488FF")  # blue — DEFENSE stance column
 ## Damage-triangle special tints (match the floating-combat-text callouts on the field).
 const STUN_COLOR: Color = Color("#FFD54F")
 const CRIT_COLOR: Color = Color("#FF7043")
-const MUTED_COLOR: Color = Color(0.55, 0.57, 0.62)
+const MUTED_COLOR: Color = UITextStandard.COLOR_MUTED
 
 var _title: Label = null
 var _subtitle: Label = null
@@ -66,16 +72,13 @@ func _init() -> void:
 
 	_title = Label.new()
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_title.add_theme_font_size_override("font_size", TITLE_FONT_SIZE)
-	_title.add_theme_constant_override("outline_size", 4)
-	_title.add_theme_color_override("font_outline_color", Color.BLACK)
+	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"context": TEXT_CONTEXT, "base_size": TITLE_BASE_PX, "keep_color": true})
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vb.add_child(_title)
 
 	_subtitle = Label.new()
 	_subtitle.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_subtitle.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
-	_subtitle.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	UITextStandard.attach(_subtitle, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
 	vb.add_child(_subtitle)
 
 	var sep: HSeparator = HSeparator.new()
@@ -119,8 +122,7 @@ func display_tower(t: TDTower) -> void:
 	var facts_label: Label = Label.new()
 	facts_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	facts_label.text = " · ".join(facts)
-	facts_label.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
-	facts_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.85))
+	UITextStandard.attach(facts_label, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.75, 0.78, 0.85), "outlined": true})
 	facts_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	facts_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_rows.add_child(facts_label)
@@ -190,7 +192,7 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	# live stance's heading.
 	var heading: Label = Label.new()
 	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	heading.add_theme_font_size_override("font_size", ROW_FONT_SIZE)
+	UITextStandard.attach(heading, ROW_ROLE, {"context": TEXT_CONTEXT, "keep_color": true, "outlined": true})
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	col.add_child(heading)
 
@@ -199,8 +201,9 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	var name_label: Label = Label.new()
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label.text = ab_name if ab_name != "" else "—"
-	name_label.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
-	name_label.add_theme_color_override("font_color", Color(0.84, 0.87, 0.93) if ab_name != "" else MUTED_COLOR)
+	UITextStandard.attach(name_label, SUB_ROLE, {
+		"context": TEXT_CONTEXT, "outlined": true,
+		"color": Color(0.84, 0.87, 0.93) if ab_name != "" else MUTED_COLOR})
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(name_label)
@@ -212,22 +215,22 @@ func _build_stance_column(parent: HBoxContainer, t: TDTower, s: Constants.Stance
 	# Per-stance stats: damage, the on-hit element, range (DEFENSE = half), shield, fire rate, and the
 	# special (stun/crit). The element row is the element THIS stance fires with (ATTACK uses the weapon;
 	# DEFENSE an elemental ward, else the weapon) — the per-stance elements the player asked to see.
-	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_FONT_SIZE)
+	_add_row_to(col, "DMG", str(t.damage_for_stance(s)), Constants.STAT_COLORS["dmg"], COL_ROW_ROLE)
 	var el: Constants.ElementType = t.element_for_stance(s)
-	_add_row_to(col, "ELEM", TDFormat.element_name(el), TDFormat.element_color(el), COL_ROW_FONT_SIZE)
-	_add_row_to(col, "RNG", "%.1f" % t.range_cells_for_stance(s), Color("#9CE0FF"), COL_ROW_FONT_SIZE)
-	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_FONT_SIZE)
+	_add_row_to(col, "ELEM", TDFormat.element_name(el), TDFormat.element_color(el), COL_ROW_ROLE)
+	_add_row_to(col, "RNG", "%.1f" % t.range_cells_for_stance(s), Color("#9CE0FF"), COL_ROW_ROLE)
+	_add_row_to(col, "SHLD", str(t.shield_for_stance(s)), Constants.STAT_COLORS["shd"], COL_ROW_ROLE)
 	var cd: float = t.cooldown_for_stance(s)
 	var rate: String = ("%.2f/s" % (1.0 / cd)) if cd > 0.0 else "—"
-	_add_row_to(col, "RATE", rate, Constants.STAT_COLORS["spd"], COL_ROW_FONT_SIZE)
+	_add_row_to(col, "RATE", rate, Constants.STAT_COLORS["spd"], COL_ROW_ROLE)
 	var stun: float = t.stun_chance_for_stance(s)
 	var crit: float = t.crit_chance_for_stance(s)
 	if stun > 0.0:
-		_add_row_to(col, "Stun", "%d%%" % roundi(stun * 100.0), STUN_COLOR, COL_ROW_FONT_SIZE)
+		_add_row_to(col, "Stun", "%d%%" % roundi(stun * 100.0), STUN_COLOR, COL_ROW_ROLE)
 	elif crit > 0.0:
-		_add_row_to(col, "Crit", "%d%% +50%%" % roundi(crit * 100.0), CRIT_COLOR, COL_ROW_FONT_SIZE)
+		_add_row_to(col, "Crit", "%d%% +50%%" % roundi(crit * 100.0), CRIT_COLOR, COL_ROW_ROLE)
 	else:
-		_add_row_to(col, "Special", "—", MUTED_COLOR, COL_ROW_FONT_SIZE)
+		_add_row_to(col, "Special", "—", MUTED_COLOR, COL_ROW_ROLE)
 	return heading
 
 ## Moves the active-stance highlight: the live stance's heading shows a ● and its accent colour at
@@ -236,10 +239,12 @@ func _update_tower_active(t: TDTower) -> void:
 	var atk_on: bool = t.stance == Constants.Stance.ATTACK
 	if _atk_heading != null:
 		_atk_heading.text = "ATTACK ●" if atk_on else "ATTACK"
-		_atk_heading.add_theme_color_override("font_color", ATK_BORDER if atk_on else ATK_BORDER.darkened(0.35))
+		_atk_heading.add_theme_color_override("font_color",
+			ATK_BORDER if atk_on else UITextStandard.ensure_legible(ATK_BORDER.darkened(0.35)))
 	if _def_heading != null:
 		_def_heading.text = "DEFENSE ●" if not atk_on else "DEFENSE"
-		_def_heading.add_theme_color_override("font_color", DEF_BORDER if not atk_on else DEF_BORDER.darkened(0.35))
+		_def_heading.add_theme_color_override("font_color",
+			DEF_BORDER if not atk_on else UITextStandard.ensure_legible(DEF_BORDER.darkened(0.35)))
 
 ## A translucent-fill, coloured-border box for a stance column.
 func _column_stylebox(border: Color) -> StyleBoxFlat:
@@ -321,11 +326,11 @@ func _clear_rows() -> void:
 
 ## Adds a "Label  value" row to the main rows column and returns the value Label for live updates.
 func _add_row(key: String, value: String, value_color: Color) -> Label:
-	return _add_row_to(_rows, key, value, value_color, ROW_FONT_SIZE)
+	return _add_row_to(_rows, key, value, value_color, ROW_ROLE)
 
 ## Adds a "Label  value" row to an arbitrary container (the main column or a stance column) and
 ## returns the value Label so callers can live-update it.
-func _add_row_to(parent: Container, key: String, value: String, value_color: Color, font_size: int = ROW_FONT_SIZE) -> Label:
+func _add_row_to(parent: Container, key: String, value: String, value_color: Color, role: UITextStandard.Role = ROW_ROLE) -> Label:
 	var row: HBoxContainer = HBoxContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_theme_constant_override("separation", 8)
@@ -334,16 +339,14 @@ func _add_row_to(parent: Container, key: String, value: String, value_color: Col
 	var key_label: Label = Label.new()
 	key_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	key_label.text = key
-	key_label.add_theme_font_size_override("font_size", font_size)
-	key_label.add_theme_color_override("font_color", Color(0.70, 0.73, 0.80))
+	UITextStandard.attach(key_label, role, {"context": TEXT_CONTEXT, "color": Color(0.70, 0.73, 0.80), "outlined": true})
 	key_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(key_label)
 
 	var val_label: Label = Label.new()
 	val_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	val_label.text = value
-	val_label.add_theme_font_size_override("font_size", font_size)
-	val_label.add_theme_color_override("font_color", value_color)
+	UITextStandard.attach(val_label, role, {"context": TEXT_CONTEXT, "color": value_color, "outlined": true})
 	val_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(val_label)
 	return val_label
@@ -357,8 +360,7 @@ func _add_keywords(keywords: Array[StringName]) -> void:
 	var note: Label = Label.new()
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	note.text = ", ".join(parts)
-	note.add_theme_font_size_override("font_size", SUB_FONT_SIZE)
-	note.add_theme_color_override("font_color", Color(0.65, 0.80, 0.95))
+	UITextStandard.attach(note, SUB_ROLE, {"context": TEXT_CONTEXT, "color": Color(0.65, 0.80, 0.95), "outlined": true})
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(200.0, 0.0)
 	_rows.add_child(note)

@@ -113,7 +113,7 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
 	var name_label: Label = Label.new()
 	name_label.text = level.display_name
 	name_label.add_theme_font_size_override("font_size", 30)
-	name_label.add_theme_color_override("font_color", Color.WHITE if unlocked else Color(0.5, 0.5, 0.55))
+	name_label.add_theme_color_override("font_color", Color.WHITE if unlocked else UITextStandard.COLOR_MUTED)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(name_label)
@@ -134,7 +134,7 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
 	status.add_theme_font_size_override("font_size", 26)
 	if not unlocked:
 		status.text = "🔒 LOCKED"
-		status.add_theme_color_override("font_color", Color(0.6, 0.4, 0.4))
+		status.add_theme_color_override("font_color", Color(0.78, 0.55, 0.55))
 	else:
 		var stars: int = IconsTDSaveManager.get_stars(level_id)
 		status.text = TDFormat.stars_text(stars) if stars > 0 else "NEW"

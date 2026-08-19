@@ -496,7 +496,7 @@ func _build_left_panel() -> Control:
 	hint.text = "Scroll to zoom · drag to look around · Q / E to rotate · PgUp / PgDn for animations"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(hint)
 
 	# The animations dropdown — every clip the character's rig can play.
@@ -680,7 +680,7 @@ func _build_appearance_content() -> Control:
 	build_hint.text = "Middle = neutral. Master sets the gendered default; per-region sliders fine-tune. Worn clothing follows."
 	build_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	build_hint.add_theme_font_size_override("font_size", 13)
-	build_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	build_hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(build_hint)
 
 	# Heritage / ethnicity (additive — slide from base toward each heritage; 0 = none).
@@ -702,14 +702,14 @@ func _build_appearance_content() -> Control:
 	prop_hint.text = "Overall Scale resizes the whole body; Height stretches vertically only (width is the Weight slider above)."
 	prop_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prop_hint.add_theme_font_size_override("font_size", 13)
-	prop_hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	prop_hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(prop_hint)
 
 	var hint: Label = Label.new()
 	hint.text = "◀ ▶ steps presets · the swatch opens a colour picker with a hex field."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 13)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(hint)
 
 	_build_tattoo_section(col)
@@ -819,7 +819,7 @@ func _build_tattoo_section(col: VBoxContainer) -> void:
 	tip.text = "Turn Paint Mode on, then drag on the character to ink. Tattoos ride morphs and show in portraits."
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tip.add_theme_font_size_override("font_size", 13)
-	tip.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	tip.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(tip)
 
 	_refresh_tattoo_ui()
@@ -973,7 +973,7 @@ func _build_clothing_content() -> Control:
 	intro.text = "Tap a slot's preview to choose what your character wears."
 	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	intro.add_theme_font_size_override("font_size", 14)
-	intro.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	intro.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(intro)
 
 	# One row per slot: a clickable thumbnail of the worn item + its name. The grid picker (opened on tap)
@@ -1218,7 +1218,7 @@ func _build_fit_panel() -> Control:
 	hint.text = "Nudge how the selected gear sits in the hand. Core gear is pre-aligned — this is mainly for modded gear. Saved automatically."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.6, 0.7))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	box.add_child(hint)
 
 	_fit_target_option = OptionButton.new()

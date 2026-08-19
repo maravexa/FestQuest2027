@@ -4,6 +4,9 @@
 class_name GearSlotDisplay
 extends PanelContainer
 
+## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 var _slot_icon_label: Label = null
 var _gear_name_label: Label = null
 var _modifier_text: RichTextLabel = null  # BBCode for per-stat color (DMG red, SHD blue, HP green)
@@ -50,27 +53,31 @@ func _build_ui() -> void:
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	content.add_child(header)
 
+	# Text roles follow UITextStandard (responsive, floor-clamped): the slot tag is a SECTION
+	# micro-header, the gear name is BODY with the standard fake-bold outline, and the modifier
+	# line is CAPTION. keep_color leaves the per-state colours (Empty vs equipped, BBCode stat
+	# tints) to this script.
 	_slot_icon_label = Label.new()
-	_slot_icon_label.add_theme_font_size_override("font_size", 11)
 	_slot_icon_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_slot_icon_label, UITextStandard.Role.SECTION, {"context": TEXT_CONTEXT})
 	header.add_child(_slot_icon_label)
 
 	_gear_name_label = Label.new()
 	_gear_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_gear_name_label.add_theme_font_size_override("font_size", 11)
 	_gear_name_label.clip_text = true
 	_gear_name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_gear_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_gear_name_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true, "keep_color": true})
 	header.add_child(_gear_name_label)
 
 	_modifier_text = RichTextLabel.new()
 	_modifier_text.bbcode_enabled = true
 	_modifier_text.scroll_active = false
 	_modifier_text.fit_content = true
-	_modifier_text.add_theme_font_size_override("normal_font_size", 10)
 	_modifier_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_modifier_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_modifier_text.visible = false
+	UITextStandard.attach(_modifier_text, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "keep_color": true})
 	content.add_child(_modifier_text)
 
 	# Centered duration badge. Only the potion slot ever drives it; every other slot leaves it
@@ -82,15 +89,23 @@ func _build_ui() -> void:
 # Public API
 # ---------------------------------------------------------------------------
 
+## Pins the wrapping modifier line to the width this row will actually get. See
+## AuraSlotDisplay.set_content_width for why this must happen before the text is set.
+func set_content_width(px: float) -> void:
+	if _modifier_text == null or px <= 0.0:
+		return
+	_modifier_text.custom_minimum_size.x = px
+	_modifier_text.size.x = px
+
 ## Update this slot with a gear card instance (null = empty slot).
 ## slot_label is the logical name (e.g. "Amulet") displayed as gray uppercase text.
 func update_slot(gear_card: TCGCardInstance, slot_label: String, _slot_icon: String) -> void:
 	_slot_icon_label.text = slot_label.to_upper()
-	_slot_icon_label.add_theme_color_override("font_color", Color("#888888"))
 
 	if gear_card == null:
 		_gear_name_label.text = "Empty"
-		_gear_name_label.add_theme_color_override("font_color", Color("#444444"))
+		# Muted, not invisible: the old #444444 was indistinguishable from the panel behind it.
+		_gear_name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_modifier_text.visible = false
 		_turn_badge.visible = false
 		add_theme_stylebox_override("panel", _empty_style)

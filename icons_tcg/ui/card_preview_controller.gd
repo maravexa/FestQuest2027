@@ -19,10 +19,15 @@
 class_name CardPreviewController
 extends Control
 
+## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 const HOVER_DELAY: float = 0.3
 ## Standard MTG portrait card aspect ratio: 2.5" wide × 3.5" tall.
 const MTG_ASPECT: float = 5.0 / 7.0
-## Minimum width reserved for the gear column when it is visible.
+## Minimum width reserved for the gear column when it is visible. Both flank widths are authored
+## at the 1080p reference and multiplied by UITextStandard.growth_for_role in _apply_flank_widths,
+## tracking the responsive fonts the flank rows now use.
 const GEAR_PANEL_WIDTH: float = 200.0
 ## Minimum width reserved for the Active Effects column when it is visible. 20% wider than the gear
 ## column: the gear side is five fixed slot rows, while this side carries wrapping prose — the
@@ -33,6 +38,9 @@ const AURA_PANEL_WIDTH: float = 240.0
 ## Gap between the three columns. Used both as the HBox separation constant and in the width
 ## math in _update_preview_size — they must stay identical, hence the single constant.
 const SPLIT_SEPARATION: float = 8.0
+## Horizontal chrome between a flank column's outer width and the text inside it: the guild panel's
+## 10px content margins plus a row plate's 6px ones, both sides.
+const FLANK_TEXT_INSET: float = 32.0
 ## Most effect rows the Active Effects column will render. The column cannot scroll (every node
 ## is MOUSE_FILTER_IGNORE), so anything beyond this collapses into a "+N more" line.
 ##
@@ -73,6 +81,12 @@ var _aura_rows: Array[AuraSlotDisplay] = []
 var _aura_overflow_label: Label = null
 
 # Gear side: styled PanelContainer wrapping the slot VBoxContainer.
+## Usable text width inside each flank, resolved by _apply_flank_widths. Re-applied to each row as
+## it is populated: a row that is still hidden does not lay out, so a width pinned onto a hidden
+## row can be stale by the time it is shown and measured.
+var _aura_text_width: float = 0.0
+var _gear_text_width: float = 0.0
+
 var _gear_panel_container: PanelContainer = null
 var _gear_side: VBoxContainer = null
 var _elemental_pips_row: PanelContainer = null
@@ -92,6 +106,7 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	z_index = 100
 	_build_preview_panel()
+	_apply_flank_widths()
 	hide_preview()
 	# A floating preview must never outlive the screen that owns it. The panel is top_level, so it
 	# is positioned in viewport space and draws at z 100 over everything — a host that merely HIDES
@@ -213,12 +228,34 @@ func _build_preview_panel() -> void:
 	_preview_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(_preview_panel)
 
+	# A plain Control between the panel and the columns, for the same reason card_slot.gd keeps a
+	# `_frame_host`: Control::get_minimum_size() ignores children — only Containers aggregate them —
+	# so this host reports zero and the columns can no longer inflate the panel that frames them.
+	#
+	# They used to. Wrapping text cannot report its true height until it has been laid out once at
+	# its real width, so on the frame a column was filled it measured every line as if the column
+	# were zero-wide: the Active Effects side asked for 1162 px where it truly needed 271, and the
+	# card column 1124 against 356. PanelContainer honoured those minimums, which is exactly why the
+	# first hover of a match covered the screen and then shrank over the next two hovers as the
+	# columns gradually retained a laid-out width. Deferring the reveal cannot fix it — a hidden
+	# control never lays out, so the inflation simply moved to the moment it was shown.
+	#
+	# The panel's size is therefore authoritative (_update_preview_size sets it outright) and the
+	# columns fit inside it. That is the intended design anyway: the effects column caps itself at
+	# MAX_AURA_ROWS and folds the rest into a "+N more" line rather than growing.
+	var split_host: Control = Control.new()
+	split_host.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	split_host.clip_contents = true
+	split_host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_preview_panel.add_child(split_host)
+
 	var split: HBoxContainer = HBoxContainer.new()
 	split.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	split.add_theme_constant_override("separation", int(SPLIT_SEPARATION))
 	split.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_preview_panel.add_child(split)
+	split.set_anchors_preset(Control.PRESET_FULL_RECT)
+	split_host.add_child(split)
 
 	# Left column: active effects — added to the HBox FIRST, which is what puts it on the left
 	# of the card. Hidden until the creature actually has something active.
@@ -261,9 +298,8 @@ func _build_aura_panel() -> VBoxContainer:
 
 	var header: Label = Label.new()
 	header.text = "ACTIVE EFFECTS"
-	header.add_theme_font_size_override("font_size", 11)
-	header.add_theme_color_override("font_color", Color("#888888"))
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(header, UITextStandard.Role.SECTION, {"context": TEXT_CONTEXT})
 	vbox.add_child(header)
 
 	# Pool the rows up front so a hover never allocates. Unused rows are simply hidden.
@@ -276,9 +312,8 @@ func _build_aura_panel() -> VBoxContainer:
 		vbox.add_child(row)
 
 	_aura_overflow_label = Label.new()
-	_aura_overflow_label.add_theme_font_size_override("font_size", 10)
-	_aura_overflow_label.add_theme_color_override("font_color", Color("#888888"))
 	_aura_overflow_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_aura_overflow_label, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT})
 	_aura_overflow_label.visible = false
 	vbox.add_child(_aura_overflow_label)
 
@@ -313,18 +348,17 @@ func _build_gear_panel() -> VBoxContainer:
 
 	var pips_header: Label = Label.new()
 	pips_header.text = "ELEMENTAL PIPS"
-	pips_header.add_theme_font_size_override("font_size", 11)
-	pips_header.add_theme_color_override("font_color", Color("#888888"))
 	pips_header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(pips_header, UITextStandard.Role.SECTION, {"context": TEXT_CONTEXT})
 	pips_inner.add_child(pips_header)
 
 	_elemental_pips_text = RichTextLabel.new()
 	_elemental_pips_text.bbcode_enabled = true
 	_elemental_pips_text.scroll_active = false
 	_elemental_pips_text.fit_content = true
-	_elemental_pips_text.add_theme_font_size_override("normal_font_size", 10)
 	_elemental_pips_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_elemental_pips_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_elemental_pips_text, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "keep_color": true})
 	pips_inner.add_child(_elemental_pips_text)
 
 	# Rows 2–6: gear slots.
@@ -356,6 +390,13 @@ func _show_pending() -> void:
 	_pending_card = null
 	_pending_board_state = null
 	_hover_timer = 0.0
+	# Columns get their width BEFORE any text goes into them. Both flanks carry RichTextLabels with
+	# fit_content, and such a label reports the height its text needs AT ITS CURRENT WIDTH — so
+	# filling them while the columns are still unsized made every one of them measure its content
+	# in a zero-width column and demand an enormous height. That fed straight into the panel's
+	# combined minimum size, which is what made the first hover of a match cover the screen and
+	# then converge over the next two hovers as the columns kept their previously-laid-out width.
+	_apply_flank_widths()
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, is_hand, board_state, is_player)
 	_populate_gear_slots(card)
@@ -365,6 +406,37 @@ func _show_pending() -> void:
 	_position_preview(pos)
 	_preview_panel.visible = true
 	_preview_visible = true
+
+## Pins both flank columns to their target width. Called before the columns are populated (see
+## _show_pending) and again from _ready, so a fit_content label never measures its text in a
+## zero-width column. The widths depend only on the window, never on the card being shown.
+##
+## The flanks' text is UITextStandard-responsive, so the columns track the same growth their text
+## sees — a fixed-width column holding grown text would just wrap more, which is the original
+## "unreadable on some screens" defect in a new shape. BODY is the role the flank rows headline
+## with, so it sets the pace for the column.
+func _apply_flank_widths() -> void:
+	var growth: float = UITextStandard.growth_for_role(UITextStandard.Role.BODY, self)
+	var aura_w: float = AURA_PANEL_WIDTH * growth
+	var gear_w: float = GEAR_PANEL_WIDTH * growth
+	if _aura_panel_container != null:
+		_aura_panel_container.custom_minimum_size = Vector2(aura_w, 0)
+	if _gear_panel_container != null:
+		_gear_panel_container.custom_minimum_size = Vector2(gear_w, 0)
+
+	# Pinning the COLUMN is not enough: the wrapping labels inside it are what get measured, and
+	# they are still at zero width until a layout pass runs. Push the usable width down to each of
+	# them too, so their first measurement is already the right one.
+	_aura_text_width = aura_w - FLANK_TEXT_INSET
+	_gear_text_width = gear_w - FLANK_TEXT_INSET
+	for row: AuraSlotDisplay in _aura_rows:
+		row.set_content_width(_aura_text_width)
+	for slot: GearSlotDisplay in [_amulet_slot, _armor_slot, _weapon_slot, _shield_slot, _potion_slot]:
+		if slot != null:
+			slot.set_content_width(_gear_text_width)
+	if _elemental_pips_text != null:
+		_elemental_pips_text.custom_minimum_size.x = _gear_text_width
+		_elemental_pips_text.size.x = _gear_text_width
 
 func _update_preview_size() -> void:
 	var viewport: Vector2 = get_viewport_rect().size
@@ -378,19 +450,20 @@ func _update_preview_size() -> void:
 	# Card detail column: fixed MTG portrait ratio (5:7), never expands beyond this width.
 	var creature_width: float = target_height * MTG_ASPECT
 
+	# Already applied by _apply_flank_widths() before the columns were filled; re-derived here only
+	# to add them up.
+	var aura_width: float = _aura_panel_container.custom_minimum_size.x
+	var gear_width: float = _gear_panel_container.custom_minimum_size.x
+
 	# Total panel width includes each flanking column only when that column is visible.
 	var total_width: float = creature_width
 	if _aura_panel_container != null and _aura_panel_container.visible:
-		total_width += SPLIT_SEPARATION + AURA_PANEL_WIDTH
+		total_width += SPLIT_SEPARATION + aura_width
 	if _gear_panel_container != null and _gear_panel_container.visible:
-		total_width += SPLIT_SEPARATION + GEAR_PANEL_WIDTH
+		total_width += SPLIT_SEPARATION + gear_width
 	total_width = min(total_width, viewport.x - min_padding * 2)
 
 	_creature_panel.custom_minimum_size = Vector2(creature_width, 0)
-	if _aura_panel_container != null and _aura_panel_container.visible:
-		_aura_panel_container.custom_minimum_size = Vector2(AURA_PANEL_WIDTH, 0)
-	if _gear_panel_container != null and _gear_panel_container.visible:
-		_gear_panel_container.custom_minimum_size = Vector2(GEAR_PANEL_WIDTH, 0)
 
 	_preview_panel.custom_minimum_size = Vector2(total_width, target_height)
 	_preview_panel.size = Vector2(total_width, target_height)
@@ -473,7 +546,7 @@ func _populate_elemental_pips(card: TCGCardInstance) -> void:
 			var elem_name: String = Constants.ElementType.keys()[element]
 			parts.append("[color=#%s]%s %d[/color]" % [hex, elem_name, count])
 	if parts.is_empty():
-		_elemental_pips_text.bbcode_text = "[color=#444444]—[/color]"
+		_elemental_pips_text.bbcode_text = "[color=#8A90A2]—[/color]"
 	else:
 		_elemental_pips_text.bbcode_text = "  ".join(parts)
 
@@ -487,8 +560,9 @@ func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_
 	for i: int in range(_aura_rows.size()):
 		var row: AuraSlotDisplay = _aura_rows[i]
 		if i < shown:
-			row.update_effect(effects[i])
 			row.visible = true
+			row.set_content_width(_aura_text_width)
+			row.update_effect(effects[i])
 		else:
 			row.visible = false
 
@@ -499,6 +573,8 @@ func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_
 	_aura_panel_container.visible = not effects.is_empty()
 
 func _populate_gear_slots(card: TCGCardInstance) -> void:
+	for slot: GearSlotDisplay in [_amulet_slot, _armor_slot, _weapon_slot, _shield_slot, _potion_slot]:
+		slot.set_content_width(_gear_text_width)
 	_populate_elemental_pips(card)
 	_amulet_slot.update_slot(card.equipped_amulet, "Amulet", "")
 	_armor_slot.update_slot(card.equipped_armor, "Armor", "")

@@ -69,21 +69,11 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 1)
 	panel.add_child(grid)
 
+	# Shared stat rows (UIStatRow / docs/TEXT_LEGIBILITY_AUDIT.md). Outlined: this overlay sits on
+	# top of the live 3D world with only a translucent plate behind it.
 	for row: Dictionary in _ROWS:
-		var name_label := Label.new()
-		name_label.text = String(row["label"])
-		name_label.add_theme_font_size_override("font_size", 13)
-		name_label.add_theme_color_override("font_color", Color(0.65, 0.65, 0.72))
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(name_label)
-		var value_label := Label.new()
-		value_label.text = "—"
-		value_label.add_theme_font_size_override("font_size", 13)
-		value_label.add_theme_color_override("font_color", Color.WHITE)
-		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(value_label)
-		_value_labels[StringName(row["id"])] = value_label
+		_value_labels[StringName(row["id"])] = UIStatRow.add_to_grid(
+			grid, String(row["label"]), "—", {"outlined": true})
 	_fps_label = _value_labels[&"fps"] as Label
 
 

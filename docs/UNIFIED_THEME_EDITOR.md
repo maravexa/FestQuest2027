@@ -31,6 +31,24 @@ bar's **SHOP / DECK** buttons, keyed `shop_button` / `deck_button`. Instances li
 `UITheme.text_styles`; a consumer reads one via `UIThemeMgr.get_text_style(context, key)`, which
 synthesises a code default (mirroring the hardcoded look) for any key not yet committed.
 
+A **third** consumer now shares the schema: the eight **text roles** keyed `text_display`,
+`text_title`, `text_subtitle`, `text_header`, `text_section`, `text_body`, `text_caption`,
+`text_stat` — the tiers every screen's ordinary text is built from (`UITextStandard`; see
+`docs/TEXT_LEGIBILITY_AUDIT.md`). These behave differently from the title-word / branded-button
+keys in two ways worth knowing:
+
+- **Zero means "defer to the role", not "none".** `font_size = 0` keeps the role's responsive
+  size and `outline_width = 0` keeps the role's own outline decision. Committing a non-zero value
+  *pins* that dimension and takes the text off the responsive path — which is a legitimate choice,
+  just an explicit one. The editor labels these fields accordingly.
+- **Their defaults do NOT live in `UIThemeMgr`.** They come from
+  `UITextStandard.default_role_styles()`. `UIThemeMgr` is a generic theme store and must not
+  reference a `class_name` global: an autoload cannot rely on those being registered when its
+  `_ready()` runs, and doing so threw `Nonexistent function` five times at boot under `--script`.
+  `get_text_style` therefore returns **null** for an uncommitted role key, and each consumer
+  supplies the default — `UITextStandard.apply()` at runtime, and the editor's
+  `_ensure_text_style()` when seeding fields.
+
 ### `UIThemeMgr` — the provider (`autoloads/ui_theme_mgr.gd`, autoload)
 Holds the **active `UITheme` per context** and is the single source every themeable node
 reads from.
@@ -135,7 +153,13 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
    `TITLE_WORDS`); the default is the fallback when a committed theme has no `text_styles`, so the look
    is preserved at boot even before any `default.tres` carries the styles, and the editor seeds editable
    fields from it.
-7. **Fidelity rule**: a context's code default (or `default.tres`, if it carries the token) MUST equal
+7. **Ordinary text** (the common case — you do not need a bespoke `UITextStyle` key for it): call
+   `UITextStandard.attach(label, UITextStandard.Role.BODY, {"context": MY_CONTEXT})`. That one call
+   gives the label its size tier, contrast floor, outline policy, live re-styling on window resize
+   **and** on `theme_changed` for this context. Prefer this over hand-rolling a size + colour; see
+   `docs/TEXT_LEGIBILITY_AUDIT.md` for the role table. A layer usually declares its context once as
+   a `TEXT_CONTEXT` const and passes it from its text-building helper.
+8. **Fidelity rule**: a context's code default (or `default.tres`, if it carries the token) MUST equal
    the screen's current hardcoded values for every element you theme, or the look changes at boot.
 
 ## Status
@@ -150,9 +174,18 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   words** ICONS / & / MINIONS etc. via `MenuStyle.apply_title_word_theme`); and the **profile bar**
   (its bottom rule **and the SHOP / DECK buttons** — fill, border, hover border, text, outline, font —
   restyle per `*_profile` context; the remaining function-coded widgets keep their semantic colours).
-- **Deferred (heavier):** play-screen chrome
-  (card_battle board, ei_match HUD, campaign posters), the remaining profile-bar widgets
-  (the doubloon counter, the `>_` Console button, the avatar frame), and mod-theme loading.
+- **Done (2026-08, text):** the editor's **Text Roles** section — all eight tiers editable per
+  context, with the box fields hidden (these are labels, not buttons) and the zero-means fields
+  relabelled. The `*_play` contexts are no longer write-only: `tcg_play`, `td_play`, `empire_play`,
+  `arena_play` and `brawl_play` are each **read** by their layer's text entry point
+  (`EIWidgets`, `IAMatchController._hud_label`, `IBMatchController._outline_hud`,
+  `TDBattleController._stat_label` + `TDPreviewPopup`, and the TCG battle preview widgets), so
+  editing a role restyles a whole surface. `brawl_play` also gained its first entry point — a
+  Theme button on the Brawl pause menu, mirroring Arena's.
+- **Deferred (heavier):** play-screen **chrome** — panels, borders and backgrounds on the
+  card_battle board, the ei_match HUD and the campaign posters (their *text* is now themed, their
+  boxes are not) — the remaining profile-bar widgets (the doubloon counter, the `>_` Console
+  button, the avatar frame), and mod-theme loading.
 
 ## Gotchas
 - `res://` is read-only in exported builds — Save to Core works in editor/debug; the editor
@@ -161,4 +194,12 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
 - Borders are flat (width + corner radius); dashed/dotted styles aren't native (later).
 - Free "floating" positioning is layout, not a theme token — out of scope; alignment/padding
   are covered.
-- No Godot binary in the dev container: hand-review GDScript before committing.
+- **An autoload must not reference a `class_name` global** (see the `UITextStyle` section above):
+  global classes are not reliably registered when autoload `_ready()` runs. Keep such data with the
+  class that owns it and let consumers pull it.
+- **GDScript static functions are unreachable under `--script`** in Godot 4.7 — the call reports
+  `Nonexistent function '<name>' in base 'GDScript'` whether it goes through the `class_name` or a
+  `preload()` const, while script *constants* resolve normally. Headless tests for a static API
+  must run as a **scene** (`godot --headless some_test.tscn`); see `tools/verify_text_standard.tscn`.
+- On the primary dev machine `/usr/bin/godot` is Godot 4.7.1 and headless works — prefer a real
+  compile (`--headless --editor --quit`) over hand-review. Hand-review only where no binary exists.

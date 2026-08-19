@@ -515,7 +515,7 @@ func _populate_controls_panel() -> void:
 func _make_panel_header(text: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = text.to_upper()
-	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 	lbl.add_theme_constant_override("outline_size", 0)
 	_panel_header_labels.append(lbl)
@@ -594,7 +594,7 @@ func _apply_theme() -> void:
 
 	# Footer hint
 	var hint_label: Label = $MarginContainer/DeviceLayout/FooterBar/HintLabel
-	hint_label.add_theme_font_size_override("font_size", 11)
+	hint_label.add_theme_font_size_override("font_size", 12)
 	hint_label.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	# Boot label

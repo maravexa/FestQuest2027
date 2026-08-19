@@ -60,8 +60,7 @@ func _ready() -> void:
 
 	var hint := Label.new()
 	hint.text = "TAB ▸ switch tab"
-	hint.add_theme_font_size_override("font_size", 10)
-	hint.add_theme_color_override("font_color", Color(0.6, 0.62, 0.68))
+	UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
 	box.add_child(hint)
 
 	box.add_child(HSeparator.new())
@@ -91,7 +90,7 @@ func _highlight_tabs() -> void:
 	for i in range(_tab_labels.size()):
 		var lit: bool = i == _tab
 		_tab_labels[i].add_theme_color_override("font_color",
-			Color(0.95, 0.88, 0.4) if lit else Color(0.55, 0.57, 0.62))
+			Color(0.95, 0.88, 0.4) if lit else UITextStandard.COLOR_MUTED)
 
 
 ## Rebuilds the rows from the active tab's item set (owned items only). An equipped item is marked ●,

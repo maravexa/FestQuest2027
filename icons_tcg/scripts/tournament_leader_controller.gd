@@ -127,7 +127,7 @@ func _build_match_screen() -> void:
 	var seam: Label = Label.new()
 	seam.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	seam.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	seam.add_theme_color_override("font_color", Color("#7E8A9A"))
+	seam.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	# Shown only briefly before the live refereed board mounts on top (and while a match is loading).
 	seam.text = "Loading match…"
 	vb.add_child(seam)

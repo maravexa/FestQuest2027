@@ -469,8 +469,8 @@ func _rebuild_ship_content() -> void:
 	if s.hosted.is_empty():
 		var none := Label.new()
 		none.text = "No units aboard — right-click this ship with units selected to board them"
-		none.add_theme_font_size_override("font_size", 11)
-		none.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		none.add_theme_font_size_override("font_size", 12)
+		none.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		none.custom_minimum_size = Vector2(210, 0)
 		vb.add_child(none)
@@ -488,8 +488,8 @@ func _rebuild_ship_content() -> void:
 			grid.add_child(p)
 		var hint := Label.new()
 		hint.text = "Click a portrait to release"
-		hint.add_theme_font_size_override("font_size", 11)
-		hint.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
+		hint.add_theme_font_size_override("font_size", 12)
+		hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		vb.add_child(hint)
 
 
@@ -595,7 +595,7 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		var maxed := Label.new()
 		maxed.text = "Fully upgraded"
 		maxed.add_theme_font_size_override("font_size", 12)
-		maxed.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		maxed.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		vb.add_child(maxed)
 		return
 
@@ -603,7 +603,7 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		# Capped by the civilization level — advance the civ (command center) to raise the cap.
 		var gated := Label.new()
 		gated.text = "Level up the Command Center to raise the cap"
-		gated.add_theme_font_size_override("font_size", 11)
+		gated.add_theme_font_size_override("font_size", 12)
 		gated.add_theme_color_override("font_color", Color(0.85, 0.75, 0.55))
 		gated.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		gated.custom_minimum_size = Vector2(210, 0)
@@ -652,7 +652,7 @@ func _build_camp_conversion(vb: VBoxContainer, b) -> void:
 	vb.add_child(HSeparator.new())
 	var note := Label.new()
 	note.text = "Upgrade this camp into a Command Center (60s)."
-	note.add_theme_font_size_override("font_size", 11)
+	note.add_theme_font_size_override("font_size", 12)
 	note.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(210, 0)
@@ -704,7 +704,7 @@ func _build_garrison_panel(vb: VBoxContainer, b) -> void:
 		var none := Label.new()
 		none.text = "No units garrisoned"
 		none.add_theme_font_size_override("font_size", 13)
-		none.add_theme_color_override("font_color", Color(0.7, 0.7, 0.75))
+		none.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		vb.add_child(none)
 		return
 
@@ -722,8 +722,8 @@ func _build_garrison_panel(vb: VBoxContainer, b) -> void:
 
 	var hint := Label.new()
 	hint.text = "Click a portrait to release"
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.65, 0.65, 0.7))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	vb.add_child(hint)
 
 
@@ -1079,7 +1079,7 @@ func _garrison_portrait(unit) -> Button:
 	else:
 		b.text = unit.display_name()
 		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 11)
+		b.add_theme_font_size_override("font_size", 12)
 	return b
 
 

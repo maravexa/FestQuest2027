@@ -43,7 +43,7 @@ func _build_ui() -> void:
 	# every glyph by height/1080 — 9 became 6.4 physical px on the 1366x768 panels this ships to.
 	# 12 is the floor that survives that downscale (8.5 px) and the string is a fixed 4 characters.
 	_deck_label.add_theme_font_size_override("font_size", 12)
-	_deck_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
+	_deck_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	vbox.add_child(_deck_label)
 
 	# Count number — 60% height

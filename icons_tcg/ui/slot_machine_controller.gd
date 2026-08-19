@@ -238,7 +238,7 @@ func _build_reel() -> Dictionary:
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	name_label.offset_top = -22.0
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 10)
+	name_label.add_theme_font_size_override("font_size", 12)
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.add_theme_constant_override("outline_size", 3)
 	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))

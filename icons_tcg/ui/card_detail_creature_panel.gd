@@ -789,7 +789,7 @@ func _build_detail_vbox() -> VBoxContainer:
 	passive_inner_vbox.add_child(_aura_section)
 
 	_aura_text = Label.new()
-	_aura_text.add_theme_font_size_override("font_size", 10)
+	_aura_text.add_theme_font_size_override("font_size", 12)
 	_aura_text.add_theme_color_override("font_color", Color("#88CC88"))
 	_aura_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_aura_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -798,8 +798,8 @@ func _build_detail_vbox() -> VBoxContainer:
 
 	# Flavor text — italic dimmed gray, hidden when empty
 	_flavor_text_label = Label.new()
-	_flavor_text_label.add_theme_font_size_override("font_size", 9)
-	_flavor_text_label.add_theme_color_override("font_color", Color(0.55, 0.55, 0.55, 0.9))
+	_flavor_text_label.add_theme_font_size_override("font_size", 12)
+	_flavor_text_label.add_theme_color_override("font_color", Color(0.72, 0.72, 0.76, 1.0))
 	_flavor_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flavor_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_flavor_text_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1113,8 +1113,8 @@ func _make_stat_label() -> Label:
 func _make_sub_label(text: String) -> Label:
 	var lbl: Label = Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color("#666666"))
+	lbl.add_theme_font_size_override("font_size", 12)
+	lbl.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1183,7 +1183,7 @@ func _make_ability_label() -> RichTextLabel:
 	rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	rtl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rtl.add_theme_font_size_override("normal_font_size", 11)
+	rtl.add_theme_font_size_override("normal_font_size", 12)
 	# Mouse-transparent so clicks fall through to the ability cell (its region opens the right-hand
 	# ability settings); ability fields are edited there, not inline on the card.
 	rtl.mouse_filter = Control.MOUSE_FILTER_IGNORE

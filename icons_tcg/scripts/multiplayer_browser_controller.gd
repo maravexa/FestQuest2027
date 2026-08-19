@@ -90,7 +90,7 @@ func _build_ui() -> void:
 	# Column headers above the list, so the server rows read like a table.
 	var header: Label = Label.new()
 	header.text = "  SERVER" + " ".repeat(40) + "PLAYERS    STATUS"
-	header.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	header.add_theme_font_size_override("font_size", 16)
 	column.add_child(header)
 

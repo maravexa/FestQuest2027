@@ -218,13 +218,13 @@ func _update_font_sizes() -> void:
 	if _portrait_gear_type_label != null:
 		_portrait_gear_type_label.add_theme_font_size_override("font_size", _scaled(24))
 		_portrait_gear_type_label.add_theme_constant_override("outline_size", _scaled(4))
-		_portrait_gear_type_label.add_theme_color_override("font_color", Color("#888888"))
+		_portrait_gear_type_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_portrait_gear_type_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	if _portrait_fallback_name_label != null:
-		_portrait_fallback_name_label.add_theme_font_size_override("font_size", _scaled(10))
+		_portrait_fallback_name_label.add_theme_font_size_override("font_size", _scaled(12))
 		_portrait_fallback_name_label.add_theme_constant_override("outline_size", _scaled(3))
 	if _overlay_label != null:
-		_overlay_label.add_theme_font_size_override("font_size", _scaled(11))
+		_overlay_label.add_theme_font_size_override("font_size", _scaled(13))
 
 
 ## Sets the card frame's aspect ratio for a stance. The frame's AspectRatioContainer then fits it
@@ -395,7 +395,7 @@ func _build_portrait_layout() -> void:
 	_portrait_fallback_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_portrait_fallback_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_portrait_fallback_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_portrait_fallback_name_label.add_theme_font_size_override("font_size", 10)
+	_portrait_fallback_name_label.add_theme_font_size_override("font_size", 12)
 	_portrait_fallback_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_portrait_fallback_name_label.add_theme_constant_override("outline_size", 3)
 	_portrait_fallback_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
@@ -468,7 +468,11 @@ func _build_overlays() -> void:
 	sleep_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sleep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	sleep_label.add_theme_font_size_override("font_size", 14)
-	sleep_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7, 0.5))
+	# Near-opaque: this label is the only signal the creature cannot act, and at the old 0.5
+	# alpha it was grey-on-grey over the sleep plate.
+	sleep_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.88, 0.95))
+	sleep_label.add_theme_constant_override("outline_size", 2)
+	sleep_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	sleep_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sleep_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_sleeping_card_back.add_child(sleep_label)
@@ -490,7 +494,7 @@ func _build_overlays() -> void:
 	_overlay_label.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_overlay_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_overlay_label.add_theme_font_size_override("font_size", 11)
+	_overlay_label.add_theme_font_size_override("font_size", 13)
 	_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 	_overlay_container.add_child(_overlay_label)
 

@@ -338,8 +338,7 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 		var season_lbl := Label.new()
 		season_lbl.text = "— %s —" % season_label_text
 		season_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		season_lbl.add_theme_font_size_override("font_size", 10)
-		season_lbl.add_theme_color_override("font_color", Color(0.45, 0.45, 0.45))
+		UITextStandard.attach(season_lbl, UITextStandard.Role.SECTION)
 		vbox.add_child(season_lbl)
 
 		# Guild buttons in GUILD_COLUMN_COUNT columns that split the panel evenly. The season's

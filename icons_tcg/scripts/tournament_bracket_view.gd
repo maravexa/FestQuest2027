@@ -865,7 +865,7 @@ func _make_match_node(m: Dictionary, is_next: bool, mode: int, names: Array[Labe
 	vs.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vs.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	vs.add_theme_font_size_override("font_size", HEADER_FONT)
-	vs.add_theme_color_override("font_color", Color(0.5, 0.52, 0.6))
+	vs.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	# Scaled with the NAMES, not the headers: the round label is now twice its old size, and a "vs"
 	# that grew with it would both out-shout the entrants and outgrow the VS_W divider column it has
 	# to fit inside (a Label wider than its band widens the whole node).

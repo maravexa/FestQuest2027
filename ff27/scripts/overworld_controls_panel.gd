@@ -61,8 +61,7 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "Controls"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
 	vbox.add_child(title)
 
 	var hint := Label.new()

@@ -54,7 +54,7 @@ func _build_ui() -> void:
 	# Separator
 	var sep: Label = Label.new()
 	sep.text = "─────────────────────────"
-	sep.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
+	sep.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	sep.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_content.add_child(sep)
 
@@ -87,7 +87,7 @@ func _build_ui() -> void:
 
 	var sep2: Label = Label.new()
 	sep2.text = "─────────────────────────"
-	sep2.add_theme_color_override("font_color", Color(0.4, 0.4, 0.5))
+	sep2.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	sep2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_content.add_child(sep2)
 

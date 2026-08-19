@@ -288,7 +288,7 @@ func _build_hover_panel(hud: Control) -> void:
 	_hover_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_hover_title)
 	_hover_body = Label.new()
-	_hover_body.add_theme_font_size_override("font_size", 13)
+	_hover_body.add_theme_font_size_override("font_size", 14)
 	_hover_body.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 	_hover_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vb.add_child(_hover_body)

@@ -68,6 +68,10 @@ var _player_ref: CharacterBody3D = null
 
 
 func _ready() -> void:
+	# The key prompts render over the live 3D world with no backing plate — SUBTITLE role gives
+	# them the standard outline and a responsive size (docs/TEXT_LEGIBILITY_AUDIT.md).
+	UITextStandard.attach(_interaction_prompt, UITextStandard.Role.SUBTITLE)
+	UITextStandard.attach(_build_prompt, UITextStandard.Role.SUBTITLE)
 	_build_vitals_hud()
 	_build_underwater_tint()
 	_build_crosshair()
@@ -112,16 +116,17 @@ func _build_vitals_hud() -> void:
 	_magic_bar.add_child(_magic_preview)
 
 	_effects_label = Label.new()
-	_effects_label.add_theme_font_size_override("font_size", 14)
-	_effects_label.add_theme_color_override("font_color", Color(0.6, 0.85, 0.6))
+	UITextStandard.attach(_effects_label, UITextStandard.Role.BODY,
+		{"color": Color(0.6, 0.85, 0.6), "outlined": true})
 	box.add_child(_effects_label)
 
 
 ## A small caption label tinted toward its bar's colour.
 func _add_vital_label(box: VBoxContainer, color: Color) -> Label:
 	var label := Label.new()
-	label.add_theme_font_size_override("font_size", 14)
-	label.add_theme_color_override("font_color", color.lerp(Color.WHITE, 0.5))
+	# Outlined: the vitals stack sits top-left over whatever terrain the player is standing on.
+	UITextStandard.attach(label, UITextStandard.Role.BODY,
+		{"color": color.lerp(Color.WHITE, 0.5), "outlined": true})
 	box.add_child(label)
 	return label
 

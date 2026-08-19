@@ -251,7 +251,7 @@ func _build_preview_panel() -> Control:
 	hint.text = "Drag to orbit · wheel to zoom"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	col.add_child(hint)
 	return col
 
@@ -264,7 +264,7 @@ func _populate_world(vp: SubViewport) -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.07, 0.07, 0.08)   # darker neutral grey for the preview window
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.52, 0.58)
+	env.ambient_light_color = UITextStandard.COLOR_MUTED
 	env.ambient_light_energy = 1.0
 	we.environment = env
 	vp.add_child(we)
@@ -918,7 +918,7 @@ func _fill_widget_stats(box: VBoxContainer, comp: WeaponComponent) -> void:
 		var none := Label.new()
 		none.text = "—"
 		none.add_theme_font_size_override("font_size", 12)
-		none.add_theme_color_override("font_color", Color(0.5, 0.52, 0.58))
+		none.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		none.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(none)
 		return
@@ -933,13 +933,13 @@ func _compact_stat_row(label: String, value: String) -> Control:
 	var l := Label.new()
 	l.text = label
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.add_theme_font_size_override("font_size", 11)
+	l.add_theme_font_size_override("font_size", 12)
 	l.add_theme_color_override("font_color", Color(0.66, 0.68, 0.74))
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(l)
 	var v := Label.new()
 	v.text = value
-	v.add_theme_font_size_override("font_size", 11)
+	v.add_theme_font_size_override("font_size", 12)
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(v)
 	return row

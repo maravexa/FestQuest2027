@@ -9,6 +9,9 @@
 class_name IAMatchController
 extends Control
 
+## Theme context for this screen's text roles (Unified Theme Editor → "Icon Arena — In-Match").
+const TEXT_CONTEXT: StringName = &"arena_play"
+
 signal match_finished(map_id: StringName, won: bool)
 
 ## Clearance kept between the bottom-anchored HUD clusters and the screen edge so multi-line readouts
@@ -222,12 +225,18 @@ func _make_bar(fill: Color) -> ProgressBar:
 	return bar
 
 
+## Every HUD and scoreboard string is built here, so this is where the layer's text standard and
+## its theme context are applied. `font_size` stays the authored per-readout size (the HUD is laid
+## out around it); the STAT role supplies the outline — the arena is lit and shadowed, and unoutlined
+## text vanished over bright geometry — plus short-window compensation and the contrast floor.
+## Themeable via the Unified Theme Editor's "Icon Arena — In-Match" page (&"arena_play").
 func _hud_label(font_size: int, color: Color, text: String = "") -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(l, UITextStandard.Role.STAT, {
+		"base_size": font_size, "color": color, "context": TEXT_CONTEXT,
+	})
 	return l
 
 
@@ -473,10 +482,10 @@ func _show_scoreboard() -> void:
 	h_pad.custom_minimum_size = Vector2(96.0, 0.0)
 	h_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(h_pad)
-	var h_name := _hud_label(18, Color(0.6, 0.64, 0.72), "OPERATIVE")
+	var h_name := _hud_label(18, UITextStandard.COLOR_MUTED, "OPERATIVE")
 	h_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(h_name)
-	var h_kills := _hud_label(18, Color(0.6, 0.64, 0.72), "KILLS")
+	var h_kills := _hud_label(18, UITextStandard.COLOR_MUTED, "KILLS")
 	h_kills.custom_minimum_size = Vector2(80.0, 0.0)
 	h_kills.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	header.add_child(h_kills)

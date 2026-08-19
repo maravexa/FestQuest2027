@@ -13,13 +13,14 @@
 class_name TurnCounterBadge
 extends RefCounted
 
+## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 ## Light grey plate matching the card-face badges in CardDetailCreaturePanel.
 const PLATE_COLOR: Color = Color(0.82, 0.82, 0.82, 0.9)
 ## Dark ink on the light plate.
 const NUMBER_COLOR: Color = Color(0.12, 0.12, 0.16, 1.0)
-const CAPTION_COLOR: Color = Color("#888888")
 const NUMBER_FONT_SIZE: int = 18
-const CAPTION_FONT_SIZE: int = 9
 
 ## Bullet geometry + type size. Square, so a 1-digit and a 2-digit count occupy the same marker
 ## column and the text beside them stays aligned down the list.
@@ -64,12 +65,13 @@ static func build(caption: String = "TURNS LEFT") -> CenterContainer:
 	number.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	plate.add_child(number)
 
+	# SECTION micro-header on the dark column background (the old 9px #888888 was both below the
+	# size floor and below the contrast floor).
 	var caption_label: Label = Label.new()
 	caption_label.text = caption
 	caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	caption_label.add_theme_font_size_override("font_size", CAPTION_FONT_SIZE)
-	caption_label.add_theme_color_override("font_color", CAPTION_COLOR)
 	caption_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(caption_label, UITextStandard.Role.SECTION, {"context": TEXT_CONTEXT})
 	column.add_child(caption_label)
 
 	center.set_meta(&"number_label", number)

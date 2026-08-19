@@ -50,8 +50,9 @@ func _create_cardinals() -> void:
 	for data: Dictionary in CARDINALS:
 		var label: Label = Label.new()
 		label.text = data.label
-		var col: Color = Color(0, 0.9, 0.9) if data.major else Color(0, 0.5, 0.5)
-		label.add_theme_color_override("font_color", col)
+		# Minor cardinals were Color(0, 0.5, 0.5) — under the floor on the translucent strip.
+		var col: Color = Color(0, 0.9, 0.9) if data.major else Color(0, 0.62, 0.62)
+		UITextStandard.attach(label, UITextStandard.Role.HEADER, {"color": col, "outlined": true})
 		container.add_child(label)
 		_cardinal_labels.append(label)
 
@@ -71,7 +72,8 @@ func _create_pois() -> void:
 			})
 			var label: Label = Label.new()
 			label.text = guild_name.substr(0, 3).to_upper()
-			label.add_theme_color_override("font_color", guild_color)
+			# Guild colours come from ZoneData content, so they are floor-lifted rather than trusted.
+			UITextStandard.attach(label, UITextStandard.Role.HEADER, {"color": guild_color, "outlined": true})
 			container.add_child(label)
 			_poi_labels.append(label)
 

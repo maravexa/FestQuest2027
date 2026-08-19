@@ -12,6 +12,9 @@
 class_name IBMatchController
 extends Control
 
+## Theme context for this screen's text roles (Unified Theme Editor → "Icon Brawl — In-Match").
+const TEXT_CONTEXT: StringName = &"brawl_play"
+
 signal match_finished(stage_id: StringName, won: bool)
 
 ## A KO past these many times ends the match (best-of: first to deplete the opponent's stocks wins).
@@ -268,6 +271,7 @@ func _build_hud() -> void:
 		name_label.text = "Fighter %d" % (i + 1)
 		name_label.add_theme_font_size_override("font_size", 16)
 		name_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
+		_outline_hud(name_label, 16)
 		col.add_child(name_label)
 		_name_labels.append(name_label)
 
@@ -275,13 +279,15 @@ func _build_hud() -> void:
 		pct.text = "0%"
 		pct.add_theme_font_size_override("font_size", 40)
 		pct.add_theme_color_override("font_color", Color.WHITE)
+		_outline_hud(pct, 40)
 		col.add_child(pct)
 		_percent_labels.append(pct)
 
 		var stock := Label.new()
 		stock.text = "Stocks: %d" % START_STOCKS
 		stock.add_theme_font_size_override("font_size", 15)
-		stock.add_theme_color_override("font_color", Color(0.7, 0.78, 0.9))
+		stock.add_theme_color_override("font_color", Color(0.78, 0.84, 0.94))
+		_outline_hud(stock, 15)
 		col.add_child(stock)
 		_stock_labels.append(stock)
 
@@ -318,8 +324,17 @@ func _build_hud() -> void:
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.add_theme_font_size_override("font_size", 18)
 	_status_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.7))
+	_outline_hud(_status_label, 18)
 	_status_label.text = "A/D move · W jump×2 · J jab · K hook · L special · Space shield · Shift dodge · I grab · S down"
 	hud.add_child(_status_label)
+
+
+## HUD text sits over the lit 3D stage — the standard outline keeps it readable against bright
+## geometry (docs/TEXT_LEGIBILITY_AUDIT.md, STAT role rule).
+func _outline_hud(label: Label, font_size: int) -> void:
+	UITextStandard.attach(label, UITextStandard.Role.STAT, {
+		"base_size": font_size, "keep_color": true, "context": TEXT_CONTEXT,
+	})
 
 
 func _refresh_hud() -> void:
@@ -575,8 +590,8 @@ func _show_pause_menu() -> void:
 	var title := Label.new()
 	title.text = "PAUSED"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color.WHITE)
+	UITextStandard.attach(title, UITextStandard.Role.DISPLAY,
+		{"base_size": 34, "color": Color.WHITE, "context": TEXT_CONTEXT})
 	vb.add_child(title)
 
 	var resume := _menu_button("Resume")
@@ -590,6 +605,12 @@ func _show_pause_menu() -> void:
 	ai_toggle.add_theme_font_size_override("font_size", 20)
 	ai_toggle.toggled.connect(_set_ai_enabled)
 	vb.add_child(ai_toggle)
+
+	# Mirrors the Arena pause menu: the in-match theme context is only reachable from here, and
+	# brawl_play had no entry point at all until the text roles started reading it.
+	var theme := _menu_button("Theme")
+	theme.pressed.connect(func() -> void: ThemeEditor.open_for(TEXT_CONTEXT, self))
+	vb.add_child(theme)
 
 	var quit := _menu_button("Exit Match")
 	MenuStyle.style_exit_button(quit)

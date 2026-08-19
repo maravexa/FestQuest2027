@@ -245,7 +245,7 @@ func _refresh_states() -> void:
 		var indicator: Label = row.get("indicator")
 		indicator.text = "ON" if on else "OFF"
 		indicator.add_theme_color_override("font_color",
-			CyberDeckThemeMgr.get_color(&"primary") if on else CyberDeckThemeMgr.get_color(&"disabled"))
+			CyberDeckThemeMgr.get_color(&"primary") if on else CyberDeckThemeMgr.get_color(&"dim"))
 
 
 func _apply_theme() -> void:

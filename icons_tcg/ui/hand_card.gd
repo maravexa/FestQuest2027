@@ -200,7 +200,7 @@ func _update_font_sizes() -> void:
 	if _gear_type_label != null:
 		_set_font_size(_gear_type_label, _scaled(24))
 		_set_constant(_gear_type_label, &"outline_size", _scaled(4))
-		_set_color(_gear_type_label, &"font_color", Color("#888888"))
+		_set_color(_gear_type_label, &"font_color", UITextStandard.COLOR_MUTED)
 		_set_color(_gear_type_label, &"font_outline_color", Color(0, 0, 0, 0.9))
 	if _type_label != null:
 		_set_font_size(_type_label, _scaled(26))
@@ -220,7 +220,7 @@ func _update_font_sizes() -> void:
 		_name_panel_style.content_margin_top = _scaled(1)
 		_name_panel_style.content_margin_bottom = _scaled(1)
 	if _fallback_name_label != null:
-		_set_font_size(_fallback_name_label, _scaled(11))
+		_set_font_size(_fallback_name_label, _scaled(12))
 		_set_constant(_fallback_name_label, &"outline_size", _scaled(3))
 	if _locked_label != null:
 		_set_font_size(_locked_label, _scaled(18))
@@ -310,7 +310,7 @@ func _build_ui() -> void:
 	_fallback_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_fallback_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_fallback_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_fallback_name_label.add_theme_font_size_override("font_size", 11)
+	_fallback_name_label.add_theme_font_size_override("font_size", 12)
 	_fallback_name_label.add_theme_color_override("font_color", Color.WHITE)
 	_fallback_name_label.add_theme_constant_override("outline_size", 3)
 	_fallback_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))

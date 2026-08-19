@@ -83,8 +83,7 @@ func _build_ui() -> void:
 
 	_title = Label.new()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override("font_size", 26)
-	_title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
 	vbox.add_child(_title)
 
 	# Main area: recipe list (left) | recipe detail (right).

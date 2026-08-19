@@ -98,8 +98,8 @@ func _build_ui() -> void:
 
 	# Subtitle (guilds + turns)
 	_subtitle_label = Label.new()
-	_subtitle_label.add_theme_font_size_override("font_size", 12)
-	_subtitle_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	_subtitle_label.add_theme_font_size_override("font_size", 13)
+	_subtitle_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
 	vbox.add_child(_subtitle_label)
 
 	# Tournament progress line — how many of the gauntlet's matches have been won so far.
@@ -350,8 +350,8 @@ func _add_stat_row(label_text: String, player_val: String, opponent_val: String)
 	var stat_label: Label = Label.new()
 	stat_label.text = label_text + ":"
 	stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_label.add_theme_font_size_override("font_size", 12)
-	stat_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	stat_label.add_theme_font_size_override("font_size", 13)
+	stat_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
 	hbox.add_child(stat_label)
 
 	var p_label: Label = Label.new()
@@ -493,7 +493,7 @@ func _build_reward_tile(card: CardDefinition) -> Control:
 	name_label.offset_top = -22.0
 	name_label.text = card.card_name
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 10)
+	name_label.add_theme_font_size_override("font_size", 12)
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.add_theme_constant_override("outline_size", 3)
 	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))

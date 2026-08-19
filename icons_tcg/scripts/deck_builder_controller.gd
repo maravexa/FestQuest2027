@@ -76,6 +76,8 @@ const MAX_MINIONS: int = 20
 
 ## Buying costs 100% of a card's cost; selling refunds SHOP_SELL_RATIO of it.
 const SHOP_SELL_RATIO: float = 0.3
+## Shared size for a Buy/Sell button's title AND its doubloon cost — the two are a matched pair.
+const SHOP_ACTION_FONT_SIZE: int = 24
 
 ## Deck Editor tab: the shipped DeckDefinition .tres directories it browses and writes back to,
 ## each paired with the label heading its group in the deck picker. Order drives grouping (season
@@ -586,8 +588,8 @@ func _setup_left_column() -> void:
 
 	_inventory_hint_label = Label.new()
 	_inventory_hint_label.text = "Double-click a card to add it."
-	_inventory_hint_label.add_theme_font_size_override("font_size", 11)
-	_inventory_hint_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	_inventory_hint_label.add_theme_font_size_override("font_size", 12)
+	_inventory_hint_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_left_col.add_child(_inventory_hint_label)
 
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
@@ -697,8 +699,8 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	var hint: Label = Label.new()
 	hint.text = "Double-click an Icon to remove it from your roster." if roster_mode \
 		else "Double-click a card to remove it."
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_deck_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters
@@ -842,8 +844,8 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 func _make_shop_action_button(title: String, base_color: Color, on_press: Callable) -> Array:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Slightly taller than the standard 36px menu button to fit the title + cost subtitle.
-	panel.custom_minimum_size = Vector2(0, 56)
+	# Tall enough for the two matched lines (title over cost) plus their separation and margins.
+	panel.custom_minimum_size = Vector2(0, SHOP_ACTION_FONT_SIZE * 2 + 22)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.set_meta("base_color", base_color)
 	panel.set_meta("enabled", false)
@@ -854,12 +856,15 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(content)
 
+	# Title and cost are one pair and read as one: same role, same authored size, same outline
+	# weight. The cost used to be 15px against the title's 24 and looked like a footnote on the
+	# button whose price it states.
 	var title_label: Label = Label.new()
 	title_label.text = title
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_size_override("font_size", 24)
-	title_label.add_theme_color_override("font_color", Color.WHITE)
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(title_label, UITextStandard.Role.TITLE,
+		{"base_size": SHOP_ACTION_FONT_SIZE, "color": Color.WHITE})
 	content.add_child(title_label)
 
 	# Cost subtitle: the doubloon number followed by a gold coin with a black border.
@@ -871,14 +876,13 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 
 	var cost_label: Label = Label.new()
 	cost_label.text = "0"
-	cost_label.add_theme_font_size_override("font_size", 15)
-	cost_label.add_theme_color_override("font_color", Color("#FFD24A"))
-	cost_label.add_theme_constant_override("outline_size", 4)
-	cost_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(cost_label, UITextStandard.Role.TITLE,
+		{"base_size": SHOP_ACTION_FONT_SIZE, "color": MenuStyle.COIN_GOLD})
 	cost_row.add_child(cost_label)
 
-	cost_row.add_child(MenuStyle.make_coin(16, Color.BLACK, 1.0))
+	# Coin scaled to the cost text it follows, so the two stay a matched unit.
+	cost_row.add_child(MenuStyle.make_coin(int(SHOP_ACTION_FONT_SIZE * 0.85), Color.BLACK, 1.0))
 
 	panel.gui_input.connect(func(event: InputEvent) -> void:
 		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
@@ -1814,8 +1818,8 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	var hint: Label = Label.new()
 	hint.text = "Double-click a card to remove it. Right-click to preview."
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_editor_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree

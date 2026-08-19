@@ -345,6 +345,14 @@ func default_text_styles(context_id: StringName) -> Dictionary:
 	# Every context gets a dropdown style so the shared ThemedDropdown component can theme its button
 	# face + popup list from the active theme (and fall back to this code default until committed).
 	out[&"dropdown"] = _dropdown_default()
+	# NOTE: the eight text-role keys (&"text_title", &"text_body", …) are deliberately NOT seeded
+	# here. This manager is a generic theme store and must not depend on UITextStandard: an autoload
+	# cannot rely on `class_name` globals being registered when it runs, and reaching for one made
+	# every `--script` tool spew "Nonexistent function" at boot (the gotcha in
+	# tools/tcg_sim/README.md). The role defaults live with the roles instead —
+	# UITextStandard.default_role_styles() — and each consumer applies them:
+	# UITextStandard.apply() when get_text_style returns null here, and the Theme Editor when it
+	# seeds an editable field group. See docs/TEXT_LEGIBILITY_AUDIT.md.
 	if TITLE_WORDS.has(context_id):
 		var words: Array = TITLE_WORDS[context_id]
 		for i: int in words.size():

@@ -137,7 +137,7 @@ func _build_ui() -> void:
 func _add_section_header(text: String) -> void:
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_font_size_override("font_size", 13)
 	_slot_list.add_child(lbl)
 	_section_headers.append(lbl)
 
@@ -218,7 +218,7 @@ func _apply_theme() -> void:
 	_style_header_button(_back_btn)
 
 	for lbl: Label in _section_headers:
-		lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"faint"))
+		lbl.add_theme_color_override("font_color", CyberDeckThemeMgr.get_color(&"dim"))
 
 	if _toast_label:
 		_toast_label.add_theme_color_override("font_color",

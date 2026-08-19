@@ -6,13 +6,20 @@
 class_name EIWidgets
 extends RefCounted
 
+## Theme context these widgets take their text roles from, so the Unified Theme Editor's
+## "Empire Icon — In-Match" page drives the HUD, the build bar and the action popups.
+## See docs/TEXT_LEGIBILITY_AUDIT.md and docs/UNIFIED_THEME_EDITOR.md.
+const TEXT_CONTEXT: StringName = &"empire_play"
 
-## A plain 16px label that ignores the mouse (captions, headers).
+
+## A plain body label that ignores the mouse (captions, headers). Sized/coloured by the shared
+## text standard (HEADER role: 16px at the 1080p reference, floor-clamped and short-window
+## compensated), so every EI surface tracks docs/TEXT_LEGIBILITY_AUDIT.md automatically.
 static func make_label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", 16)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(l, UITextStandard.Role.HEADER, {"context": TEXT_CONTEXT})
 	return l
 
 
@@ -50,11 +57,13 @@ static func make_square_button(progress_getter: Callable = Callable()) -> Button
 	return b
 
 
-## A small centered caption (building/ship name) under a square button.
+## A small centered caption (building/ship name) under a square button. CAPTION role: the old
+## fixed 11px was the flagged mid-match small-text factory for the whole build bar.
 static func make_small_center_label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", 11)
+	UITextStandard.attach(l, UITextStandard.Role.CAPTION,
+		{"color": Color(0.9, 0.9, 0.94), "context": TEXT_CONTEXT})
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.custom_minimum_size = Vector2(78, 0)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -70,8 +79,9 @@ static func make_cost_label() -> RichTextLabel:
 	l.fit_content = true
 	l.scroll_active = false
 	l.autowrap_mode = TextServer.AUTOWRAP_OFF
-	l.add_theme_font_size_override("normal_font_size", 12)
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(l, UITextStandard.Role.CAPTION,
+		{"keep_color": true, "outlined": true, "context": TEXT_CONTEXT})
 	return l
 
 

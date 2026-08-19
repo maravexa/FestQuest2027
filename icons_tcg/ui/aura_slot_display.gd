@@ -18,6 +18,9 @@
 class_name AuraSlotDisplay
 extends PanelContainer
 
+## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 ## The effect's own NAME — the ability or card granting it ("Bloodlust") — as the row's headline.
 ## It used to be the small parenthetical while a generic classification ("Kill bonus") took the
 ## lead; the name is the part a player actually recognises, so the two swapped.
@@ -44,16 +47,11 @@ const CATEGORY_COLORS: Dictionary = {
 	"PIPS":    Color("#E0864C"),
 	"STATUS":  Color("#DD7777"),
 }
-const CATEGORY_FALLBACK_COLOR: Color = Color("#888888")
+const CATEGORY_FALLBACK_COLOR: Color = UITextStandard.COLOR_MUTED
 
 ## Dimmed tint for the "(Self)" relation beside the name — present but never competing with the
 ## name itself for attention.
 const SOURCE_COLOR: Color = Color("#9AA4BE")
-
-## Headline type size for the effect name, and the thick text outline that fakes a bold weight over
-## the engine's regular font — the same trick AchievementButton uses for its titles.
-const NAME_FONT_SIZE: int = 15
-const NAME_OUTLINE_SIZE: int = 3
 
 func _ready() -> void:
 	_build_ui()
@@ -103,20 +101,19 @@ func _build_ui() -> void:
 	# rather than drifting to the vertical centre of a two-line row.
 	_kind_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_kind_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_kind_label.add_theme_font_size_override("font_size", 10)
-	_kind_label.add_theme_color_override("font_color", SOURCE_COLOR)
 	_kind_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_kind_label, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "color": SOURCE_COLOR})
 	header.add_child(_kind_label)
 
 	# The effect's own name to the RIGHT of that tag, given the row's spare width and allowed to WRAP
 	# rather than ellipsize: a card title is the part the player is trying to read, and trimming
 	# "Enchanted Earth Corset" to "Enchanted Earth C…" hides exactly the word that identifies it.
+	# BODY role with the standard fake-bold outline — the same headline treatment as the gear
+	# column's names, and responsive to viewport size (the old fixed 15px stayed tiny while the
+	# card beside it scaled up).
 	_name_label = Label.new()
 	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_name_label.add_theme_font_size_override("font_size", NAME_FONT_SIZE)
-	_name_label.add_theme_color_override("font_color", Color.WHITE)
-	_name_label.add_theme_constant_override("outline_size", NAME_OUTLINE_SIZE)
-	_name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	UITextStandard.attach(_name_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true})
 	# WORD_SMART, not WORD: it breaks between words first and falls back to breaking INSIDE a word
 	# that is too long for the column on its own, so no single long title can push the category tag
 	# off the right edge of a narrow row.
@@ -128,23 +125,35 @@ func _build_ui() -> void:
 	_category_label = Label.new()
 	_category_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_category_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_category_label.add_theme_font_size_override("font_size", 10)
 	_category_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UITextStandard.attach(_category_label, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "keep_color": true})
 	header.add_child(_category_label)
 
 	_detail_text = RichTextLabel.new()
 	_detail_text.bbcode_enabled = true
 	_detail_text.scroll_active = false
 	_detail_text.fit_content = true
-	_detail_text.add_theme_font_size_override("normal_font_size", 10)
 	_detail_text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_detail_text.visible = false
+	UITextStandard.attach(_detail_text, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "keep_color": true})
 	content.add_child(_detail_text)
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
+
+## Pins the wrapping detail line to the width this row will actually get, BEFORE any text is put
+## in it. A fit_content RichTextLabel reports the height its text needs at its CURRENT width, so a
+## label still sitting at zero width measures every line as one character and demands a runaway
+## height — which propagated all the way up to the preview panel. Assigning `size` as well as the
+## minimum is what forces the immediate re-shape: the minimum alone only takes effect at the next
+## layout pass, one frame too late for the panel that is being measured right now.
+func set_content_width(px: float) -> void:
+	if _detail_text == null or px <= 0.0:
+		return
+	_detail_text.custom_minimum_size.x = px
+	_detail_text.size.x = px
 
 ## Populate this row from one ActiveEffectCollector entry:
 ## {category: String, label: String, detail: String, turns: int, source: String, source_kind: String}.

@@ -155,8 +155,7 @@ func _build_ui() -> void:
 
 	var title := Label.new()
 	title.text = "CHARACTER LEVEL"
-	title.add_theme_font_size_override("font_size", 30)
-	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD, "scale": 1.15})
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
@@ -506,12 +505,12 @@ func _populate_hover(node: SkillNodeDef) -> void:
 
 	var cost := Label.new()
 	cost.text = "Cost: %d skill point%s" % [node.cost, "" if node.cost == 1 else "s"]
-	cost.add_theme_font_size_override("font_size", 12)
+	cost.add_theme_font_size_override("font_size", 13)
 	cost.add_theme_color_override("font_color", Color(0.72, 0.75, 0.82))
 	_hover_box.add_child(cost)
 
 	var req := Label.new()
-	req.add_theme_font_size_override("font_size", 12)
+	req.add_theme_font_size_override("font_size", 13)
 	if node.prerequisites.is_empty():
 		req.text = "Requires: nothing (root skill)"
 	else:
@@ -525,8 +524,8 @@ func _populate_hover(node: SkillNodeDef) -> void:
 
 	var desc := Label.new()
 	desc.text = node.description
-	desc.add_theme_font_size_override("font_size", 12)
-	desc.add_theme_color_override("font_color", Color(0.66, 0.68, 0.74))
+	desc.add_theme_font_size_override("font_size", 13)
+	desc.add_theme_color_override("font_color", Color(0.72, 0.75, 0.82))
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.custom_minimum_size = Vector2(280, 0)
 	_hover_box.add_child(desc)

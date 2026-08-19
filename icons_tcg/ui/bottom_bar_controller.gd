@@ -7,6 +7,9 @@
 class_name BottomBarController
 extends PanelContainer
 
+## Theme context for this widget's text roles (Unified Theme Editor → "Icons TCG — In-Match").
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 signal end_phase_pressed
 signal hand_toggle_pressed
 
@@ -58,8 +61,7 @@ func _build_ui() -> void:
 	_hand_label.text = "Hand: 0/7"
 	_hand_label.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_hand_label.custom_minimum_size = Vector2(80, 0)
-	_hand_label.add_theme_font_size_override("font_size", 11)
-	_hand_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	UITextStandard.attach(_hand_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "color": Color(0.78, 0.78, 0.84)})
 	hbox.add_child(_hand_label)
 
 	# End button — far right. One phase means one thing this button ever does, so it carries one

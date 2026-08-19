@@ -11,6 +11,9 @@
 class_name TDBattleController
 extends PanelContainer
 
+## Theme context for this screen's text roles (Unified Theme Editor → "Icons TD — In-Match").
+const TEXT_CONTEXT: StringName = &"td_play"
+
 signal match_finished(level_id: StringName, won: bool, stars: int)
 
 ## Height of the shared combat-log top bar; the right column sits below it.
@@ -206,7 +209,7 @@ func _build_right_column() -> PanelContainer:
 	_start_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_start_btn.add_child(_start_label_box)
 	_start_label_box.add_child(_start_line_label("START WAVE", 24, Color("#2ECC71"), 4))
-	_start_label_box.add_child(_start_line_label("SPACEBAR", 15, Color(0.8, 0.8, 0.85, 0.45), 0))
+	_start_label_box.add_child(_start_line_label("SPACEBAR", 15, Color(0.8, 0.8, 0.85, 0.9), 0))
 
 	return panel
 
@@ -439,12 +442,14 @@ func _strip_style() -> StyleBoxFlat:
 	s.content_margin_bottom = 10
 	return s
 
+## The HUD strip's readouts (wave / essence / base HP). STAT role: outlined over the live field,
+## floor-clamped, short-window compensated, and themeable through the Unified Theme Editor's
+## "Icons TD — In-Match" page. `font_size` stays the authored per-readout size.
 func _stat_label(text: String, color: Color, font_size: int = 30) -> Label:
 	var l: Label = Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_constant_override("outline_size", 6)
-	l.add_theme_color_override("font_outline_color", Color.BLACK)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UITextStandard.attach(l, UITextStandard.Role.STAT, {
+		"base_size": font_size, "color": color, "context": TEXT_CONTEXT,
+	})
 	return l

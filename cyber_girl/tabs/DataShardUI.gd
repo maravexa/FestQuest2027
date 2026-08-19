@@ -365,7 +365,7 @@ func _make_shard_card(shard_id: String) -> Control:
 		# Locked state — desaturated, garbled name.
 		var raw_name: String = shard.display_name if shard != null else shard_id
 		name_label.text = DataShardManager.garble(raw_name)
-		name_label.add_theme_color_override("font_color", Color("#888888"))
+		name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		var min_level: int = mgr._rarity_to_min_level(shard.rarity if shard != null else Constants.Rarity.COMMON)
 		badge_label.text = "LOCKED LVL %d" % min_level
 		badge_label.add_theme_color_override("font_color", Color("#ff4444"))

@@ -324,7 +324,7 @@ func _make_hint(text: String, align: HorizontalAlignment) -> Control:
 	hint.horizontal_alignment = align
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 20)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	slot.add_child(hint)
 	return slot
 

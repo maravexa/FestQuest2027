@@ -98,8 +98,7 @@ func _build_ui() -> void:
 	var title := Label.new()
 	title.text = "Performance"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 26)
-	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
 	vbox.add_child(title)
 
 	# --- Live stats grid ---
@@ -109,24 +108,12 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 2)
 	vbox.add_child(grid)
 	for row: Dictionary in _STAT_ROWS:
-		var name_label := Label.new()
-		name_label.text = String(row["label"])
-		name_label.add_theme_font_size_override("font_size", 14)
-		name_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
-		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		grid.add_child(name_label)
-		var value_label := Label.new()
-		value_label.text = "—"
-		value_label.add_theme_font_size_override("font_size", 14)
-		value_label.add_theme_color_override("font_color", Color.WHITE)
-		grid.add_child(value_label)
-		_stat_values[StringName(row["id"])] = value_label
+		_stat_values[StringName(row["id"])] = UIStatRow.add_to_grid(grid, String(row["label"]))
 	_fps_label = _stat_values[&"fps"] as Label
 
 	var gpu_note := Label.new()
 	gpu_note.text = "GPU render time reads 0 on drivers without GPU timer queries;\nmeasurements then fall back to whole-frame time (best read GPU-bound)."
-	gpu_note.add_theme_font_size_override("font_size", 12)
-	gpu_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	UITextStandard.attach(gpu_note, UITextStandard.Role.CAPTION)
 	vbox.add_child(gpu_note)
 
 	vbox.add_child(HSeparator.new())
@@ -167,7 +154,7 @@ func _build_ui() -> void:
 	dd_note.text = "Debug draw modes are limited on the Compatibility renderer — if the view\ndoesn't change, the mode is unsupported here. Wireframe may need a scene reload."
 	dd_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	dd_note.add_theme_font_size_override("font_size", 12)
-	dd_note.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	dd_note.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	vbox.add_child(dd_note)
 
 	# --- Footer ---
@@ -309,9 +296,8 @@ func _add_result_row(label_text: String, ms: float, percent: float, unit: String
 
 	var name_label := Label.new()
 	name_label.text = label_text
-	name_label.add_theme_font_size_override("font_size", 14)
-	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.custom_minimum_size = Vector2(180, 0)
+	UITextStandard.attach(name_label, UITextStandard.Role.BODY)
 	row.add_child(name_label)
 
 	# Percent bar: a fixed-width track with a gold fill sized to the category's share.
@@ -330,8 +316,7 @@ func _add_result_row(label_text: String, ms: float, percent: float, unit: String
 
 	var value_label := Label.new()
 	value_label.text = "%.2f %s (%.0f%%)" % [ms, unit, percent]
-	value_label.add_theme_font_size_override("font_size", 14)
-	value_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
+	UITextStandard.attach(value_label, UITextStandard.Role.BODY, {"color": UITextStandard.COLOR_MUTED})
 	row.add_child(value_label)
 
 	_results_box.add_child(row)

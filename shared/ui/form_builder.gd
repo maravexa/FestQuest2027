@@ -29,16 +29,18 @@ static func field_row(label_text: String, min_label_width: int = 180) -> HBoxCon
 	var lbl := Label.new()
 	lbl.text = label_text
 	lbl.custom_minimum_size = Vector2(min_label_width, 0)
-	lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
+	# HEADER role: base 16 matches the engine default these rows used to inherit, so the look is
+	# unchanged — it just gains the floor and short-window compensation.
+	UITextStandard.attach(lbl, UITextStandard.Role.HEADER, {"color": Color(0.85, 0.85, 0.9)})
 	row.add_child(lbl)
 	return row
 
 
 ## A gold, upper-cased section header label. Returned UNPARENTED — add it to the
-## target container yourself.
+## target container yourself. SECTION role (docs/TEXT_LEGIBILITY_AUDIT.md) keeps the accent gold
+## while picking up the size floor and short-window compensation.
 static func section(title: String) -> Label:
 	var lbl := Label.new()
 	lbl.text = title.to_upper()
-	lbl.add_theme_font_size_override("font_size", 13)
-	lbl.add_theme_color_override("font_color", Color(1.0, 0.823, 0.29))
+	UITextStandard.attach(lbl, UITextStandard.Role.SECTION, {"color": MenuStyle.COIN_GOLD})
 	return lbl

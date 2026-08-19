@@ -626,7 +626,7 @@ func _build_ui() -> void:
 	# Count label between filter bar and grid
 	_count_label = Label.new()
 	_count_label.add_theme_font_size_override("font_size", 14)
-	_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.6))
+	_count_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	add_child(_count_label)
 
 	_card_grid_scroll = ScrollContainer.new()
@@ -882,7 +882,8 @@ func _make_label_button(text: String, font_size: int, font_color: Color, callbac
 ## sitting in their own horizontal row.
 func _add_filter_button(row: Container, text: String, callback: Callable) -> Button:
 	var button: Button = Button.new()
-	button.text = text
+	# Filter chips are labels, not prose — upper-cased so the whole filter column reads as one set.
+	button.text = text.to_upper()
 	button.add_theme_font_size_override("font_size", 12)
 	# Equal width across the 4-column grid; clip long labels rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -911,7 +912,7 @@ func _add_filter_button(row: Container, text: String, callback: Callable) -> But
 
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
-	button.text = text
+	button.text = text.to_upper()
 	button.add_theme_font_size_override("font_size", 12)
 	# Equal width across the 4-column grid; clip rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -977,8 +978,8 @@ func _add_guild_filter_section(parent: VBoxContainer, season_label: String, seas
 func _add_guild_button(row: Container, text: String, guild: int, guild_color: Color, season: int = -1) -> void:
 	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
-	button.text = text
-	button.add_theme_font_size_override("font_size", 11)
+	button.text = text.to_upper()
+	button.add_theme_font_size_override("font_size", 12)
 	# Equal width across the 3-column grid; clip long faction names rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
@@ -1025,7 +1026,7 @@ func _add_sort_button(label: String, field: String, accent: Color) -> void:
 	button.clip_text = true
 	button.custom_minimum_size = Vector2(0, 30)
 	button.set_meta("sort_field", field)
-	button.set_meta("sort_label", label)
+	button.set_meta("sort_label", label.to_upper())
 	button.set_meta("accent", accent)
 	button.pressed.connect(func():
 		if _sort_field == field:

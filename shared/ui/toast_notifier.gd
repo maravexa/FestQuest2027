@@ -85,18 +85,19 @@ static func make_panel(title: String, accent: Color, suffix: String = "") -> Pan
 	dot.color = accent
 	hbox.add_child(dot)
 
+	# BODY / CAPTION roles (docs/TEXT_LEGIBILITY_AUDIT.md). The accent is a caller-supplied item
+	# colour — rarity tints and guild colours both land here — so it passes through the role's
+	# legibility floor rather than being trusted as-is.
 	var name_label: Label = Label.new()
 	name_label.text = title
-	name_label.add_theme_font_size_override("font_size", 15)
-	name_label.add_theme_color_override("font_color", accent)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UITextStandard.attach(name_label, UITextStandard.Role.BODY, {"color": accent})
 	hbox.add_child(name_label)
 
 	if suffix != "":
 		var suffix_label: Label = Label.new()
 		suffix_label.text = suffix
-		suffix_label.add_theme_font_size_override("font_size", 14)
-		suffix_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+		UITextStandard.attach(suffix_label, UITextStandard.Role.CAPTION)
 		hbox.add_child(suffix_label)
 
 	return panel

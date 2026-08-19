@@ -400,7 +400,7 @@ func _build_ui() -> void:
 
 	_item_count_label = Label.new()
 	_item_count_label.add_theme_font_size_override("font_size", 18)
-	_item_count_label.add_theme_color_override("font_color", Color(0.5, 0.5, 0.5))
+	_item_count_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_item_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_item_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	footer.add_child(_item_count_label)
@@ -854,7 +854,7 @@ func _update_item_row(row: Control, index: int) -> void:
 	name_label.add_theme_color_override("font_color", rarity_color)
 	var info_label: Label = refs[&"info"]
 	info_label.text = ItemDatabase.CATEGORY_NAMES.get(item.category, "")
-	info_label.add_theme_color_override("font_color", Color(0.45, 0.45, 0.5))
+	info_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	info_label.custom_minimum_size = Vector2(180, 0)
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	var qty_label: Label = refs[&"qty"]

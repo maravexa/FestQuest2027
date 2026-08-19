@@ -87,8 +87,7 @@ func _build_ui() -> void:
 	_title = Label.new()
 	_title.text = "Script Forge"
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override("font_size", 26)
-	_title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	UITextStandard.attach(_title, UITextStandard.Role.TITLE, {"color": MenuStyle.POPUP_BORDER_GOLD})
 	vbox.add_child(_title)
 
 	# Tabs.
@@ -186,8 +185,8 @@ func _build_build_view() -> Control:
 	left.add_child(_section_header("Functions"))
 	var hint := Label.new()
 	hint.text = "First function is the free base. Add more via AND / OR; tick NOT to negate."
-	hint.add_theme_font_size_override("font_size", 11)
-	hint.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	left.add_child(hint)
 	_slots_box = VBoxContainer.new()
 	_slots_box.add_theme_constant_override("separation", 4)
@@ -199,7 +198,7 @@ func _build_build_view() -> Control:
 	left.add_child(_operators_box)
 	_operator_cap_label = Label.new()
 	_operator_cap_label.add_theme_font_size_override("font_size", 12)
-	_operator_cap_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	_operator_cap_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	left.add_child(_operator_cap_label)
 
 	left.add_child(_divider())
@@ -306,7 +305,7 @@ func _refresh_firmware() -> void:
 		var hint := Label.new()
 		hint.text = "+ add firmware →" if _build_firmware.is_empty() else "(+%d more)" % (3 - _build_firmware.size())
 		hint.add_theme_font_size_override("font_size", 12)
-		hint.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
+		hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_firmware_box.add_child(hint)
 	# Device summary + budget.
 	var types: Array[String] = []
@@ -324,7 +323,7 @@ func _refresh_slots() -> void:
 	if _build_slots.is_empty():
 		var empty := Label.new()
 		empty.text = "No functions yet — pick one from the panel."
-		empty.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+		empty.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		empty.add_theme_font_size_override("font_size", 12)
 		_slots_box.add_child(empty)
 		return
@@ -390,7 +389,7 @@ func _refresh_operators() -> void:
 		var empty := Label.new()
 		empty.text = "No operators placed."
 		empty.add_theme_font_size_override("font_size", 12)
-		empty.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+		empty.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_operators_box.add_child(empty)
 	for i: int in _build_operators.size():
 		var snip: CodeSnippet = SnippetDatabase.get_snippet(_build_operators[i])
@@ -476,7 +475,7 @@ func _refresh_library() -> void:
 	if scripts.is_empty():
 		var empty := Label.new()
 		empty.text = "No compiled scripts yet."
-		empty.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))
+		empty.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 		_library_box.add_child(empty)
 		return
 	for script: CompiledScript in scripts:

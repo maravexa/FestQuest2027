@@ -545,13 +545,19 @@ static func apply_popup_panel(panel: Control, border_color: Color = POPUP_BORDER
 
 
 ## Styles a heading label (large, centered, with outline).
+##
+## Delegates to the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md): `font_size` stays the
+## authored size at the 1080p reference, but the label now also gets short-window compensation
+## and the standard's size-proportional outline instead of the flat 3 px this used to stamp on
+## everything from a 22 px sub-heading to a 72 px title. Every existing caller keeps its size
+## argument and its white-on-outline look.
 static func style_heading(label: Label, text: String, font_size: int = 36) -> void:
 	label.text = text
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", Color.WHITE)
-	label.add_theme_constant_override("outline_size", 3)
-	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(label, UITextStandard.Role.DISPLAY, {
+		"base_size": font_size,
+		"color": Color.WHITE,
+	})
 
 
 ## Styles a single heading "word-tile" as coloured text with a thick text outline, over a

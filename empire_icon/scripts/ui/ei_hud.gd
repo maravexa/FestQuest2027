@@ -221,7 +221,7 @@ func _add_btn_name_strip(content: Control) -> Label:
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.clip_text = true
-	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.add_theme_font_size_override("font_size", 13)
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(name_label)
 	return name_label
@@ -259,7 +259,7 @@ func _make_building_btn_content(b: Button) -> Dictionary:
 	cost_label.fit_content = false
 	cost_label.scroll_active = false
 	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	cost_label.add_theme_font_size_override("normal_font_size", 10)
+	cost_label.add_theme_font_size_override("normal_font_size", 12)
 	cost_label.add_theme_constant_override("outline_size", 3)
 	cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
 	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -370,7 +370,7 @@ func _make_idle_cell(badge: String) -> Control:
 
 ## Pin a hotkey badge ("⇧Q" / "1") to a button corner. `top_right` puts it at the top-right (build
 ## buttons); otherwise top-left (god abilities, with an enlarged number). Mouse-transparent, on top.
-func _add_hotkey_badge(btn: Button, text: String, top_right: bool = false, font_size: int = 11) -> void:
+func _add_hotkey_badge(btn: Button, text: String, top_right: bool = false, font_size: int = 12) -> void:
 	var badge := Label.new()
 	badge.text = text
 	badge.add_theme_font_size_override("font_size", font_size)
@@ -887,7 +887,7 @@ func _show_build_detail(def: EIBuildingDef, button: Control) -> void:
 	titlecol.add_child(nm)
 	var role := Label.new()
 	role.text = _building_role_text(def)
-	role.add_theme_font_size_override("font_size", 11)
+	role.add_theme_font_size_override("font_size", 12)
 	role.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 	role.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	role.custom_minimum_size = Vector2(230, 0)
@@ -902,7 +902,7 @@ func _show_build_detail(def: EIBuildingDef, button: Control) -> void:
 	for line: String in _building_detail_lines(def):
 		var l := Label.new()
 		l.text = line
-		l.add_theme_font_size_override("font_size", 12)
+		l.add_theme_font_size_override("font_size", 13)
 		l.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
 		_btn_detail_box.add_child(l)
 

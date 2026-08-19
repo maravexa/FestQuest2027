@@ -461,7 +461,7 @@ func _make_nav_hint(text: String) -> Label:
 	var hint: Label = Label.new()
 	hint.text = text
 	hint.add_theme_font_size_override("font_size", 18)
-	hint.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return hint
 
@@ -554,8 +554,9 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 
 	var title_labels: Array = []
 	var spins_entries: Array = []
+	var wins_labels: Array = []
 	for tier: Dictionary in TIERS:
-		box.add_child(_build_poster(tier, season_index, title_labels, spins_entries))
+		box.add_child(_build_poster(tier, season_index, title_labels, spins_entries, wins_labels))
 	# Normalize every poster's title to one shared, responsive font size so they read at an
 	# identical size rather than each autoscaling independently.
 	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
@@ -565,13 +566,27 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 	var spins_min: int = maxi(1, int(round(10 * REWARD_TEXT_SCALE)))
 	MenuStyle.normalize_richtext_fonts(spins_entries, spins_max, spins_min)
 
+	# The wins line sits directly under the spins line and states the same kind of fact, so the two
+	# must read at ONE size. The spins size is not known up front — it is whatever the shared
+	# normalization above settled on to fit the narrowest poster — so the wins line adopts it here
+	# rather than carrying a fixed size that only matched at one window width. The row is grown to
+	# match as well: it is the bottom-most line on the poster, so a font taller than its reserved
+	# band spilled over the poster's foot.
+	if not spins_entries.is_empty() and not wins_labels.is_empty():
+		var spins_rich: RichTextLabel = (spins_entries[0] as Dictionary)["rich"] as RichTextLabel
+		var resolved: int = spins_rich.get_theme_font_size("normal_font_size")
+		if resolved > 0:
+			for lbl: Label in wins_labels:
+				lbl.add_theme_font_size_override("font_size", resolved)
+				lbl.custom_minimum_size = Vector2(0, maxi(WINS_LINE_HEIGHT, resolved + 6))
+
 ## Builds a single bounty poster: a clickable rectangle that fills the board vertically and
 ## shares the width equally with its siblings (20% each). Content is stacked top-to-bottom as
 ## the upper-cased mode name (underlined), the full-width card-art square + caption, an expanding
 ## spacer, and the reward lines pinned to the foot. A locked or coming-soon tier overlays a
 ## translucent black status band across its centre 20%. `title_labels` collects each poster's
 ## title so the caller can normalize them to one shared font size.
-func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = [], spins_entries: Array = []) -> Button:
+func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = [], spins_entries: Array = [], wins_labels: Array = []) -> Button:
 	var tier_id: String = tier["id"]
 	var color: Color = tier["color"]
 	var multiplier: float = tier["multiplier"]
@@ -673,7 +688,7 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 
 	# Bottom: the reward lines, anchored to the foot of the poster.
 	if season_available:
-		stack.add_child(_build_rewards(tier_id, multiplier, text_color, spins_entries))
+		stack.add_child(_build_rewards(tier_id, multiplier, text_color, spins_entries, wins_labels))
 
 	# Status band: a translucent black bar across the centre 20% of the poster carrying the
 	# state line and (for a locked tier) its unlock requirement. Layered over the content so it
@@ -761,7 +776,7 @@ func _build_status_bar(line1: String, line2: String, line1_color: Color) -> Cont
 ## percentage tinted its rarity colour). Slot numbers are read straight from
 ## SlotMachineController so the advertised chances match what it actually rolls — Tournament
 ## included.
-func _build_rewards(tier_id: String, multiplier: float, text_color: Color, spins_entries: Array = []) -> Control:
+func _build_rewards(tier_id: String, multiplier: float, text_color: Color, spins_entries: Array = [], wins_labels: Array = []) -> Control:
 	var box: VBoxContainer = VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_BEGIN
 	box.add_theme_constant_override("separation", 4)
@@ -779,7 +794,7 @@ func _build_rewards(tier_id: String, multiplier: float, text_color: Color, spins
 
 	# Line 3 — how often a spin pays anything at all. Line 2's percentages are conditional on a
 	# win, so without this the poster advertised a split of an unstated whole.
-	box.add_child(_wins_reward_line(tier_id, text_color))
+	box.add_child(_wins_reward_line(tier_id, text_color, wins_labels))
 
 	return box
 
@@ -881,7 +896,7 @@ func _spins_reward_line(tier_id: String, text_color: Color, spins_entries: Array
 ## anything at all (SlotMachineController.TIER_WIN_CHANCE — 25% on the graded tiers, 50% on
 ## Tournament). Read straight off the machine's own table, like the spins line, so the poster
 ## cannot drift from what it rolls. Every percentage on the line ABOVE is conditional on this one.
-func _wins_reward_line(tier_id: String, text_color: Color) -> Control:
+func _wins_reward_line(tier_id: String, text_color: Color, wins_labels: Array = []) -> Control:
 	var rarity: int = _tier_rarity(tier_id)
 	var chance: float = float(SlotMachineController.TIER_WIN_CHANCE.get(
 		rarity, SlotMachineController.DEFAULT_WIN_CHANCE))
@@ -893,11 +908,14 @@ func _wins_reward_line(tier_id: String, text_color: Color) -> Control:
 	label.custom_minimum_size = Vector2(0, WINS_LINE_HEIGHT)
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.clip_text = true
+	# Starting size only — _fill_tiers replaces it with the size the spins line settled on, so the
+	# two lines match at every window width.
 	label.add_theme_font_size_override("font_size", WINS_FONT_SIZE)
 	label.add_theme_color_override("font_color", text_color.darkened(0.15))
 	label.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
 	label.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(label)
+	wins_labels.append(label)
 	return label
 
 ## The doubloon payout reward line, split into three parts spanning the poster width: the

@@ -125,8 +125,8 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var name_label := Label.new()
 	name_label.text = String(pillar["label"])
-	name_label.add_theme_font_size_override("font_size", 10)
-	name_label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
+	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Clipped for the same reason as the ELEMENTS cell's label: a long label (SUSTAIN, TEMPO) must
@@ -169,8 +169,8 @@ func _make_elements_cell() -> Control:
 
 	var name_label := Label.new()
 	name_label.text = "ELEMENTS"
-	name_label.add_theme_font_size_override("font_size", 10)
-	name_label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
+	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# The longest label in the strip by some margin. Clipped so its text can never widen this cell

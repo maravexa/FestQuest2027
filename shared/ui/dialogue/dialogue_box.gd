@@ -89,7 +89,7 @@ func _build() -> void:
 	_portrait_placeholder.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_portrait_placeholder.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_portrait_placeholder.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_portrait_placeholder.add_theme_color_override("font_color", Color(0.5, 0.5, 0.55))
+	_portrait_placeholder.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_portrait_placeholder.add_theme_font_size_override("font_size", 48)
 	_portrait_frame.add_child(_portrait_placeholder)
 

@@ -79,7 +79,7 @@ func _build_ui() -> void:
 
 	var players_header: Label = Label.new()
 	players_header.text = "PLAYERS"
-	players_header.add_theme_color_override("font_color", Color(0.55, 0.55, 0.62))
+	players_header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	players_header.add_theme_font_size_override("font_size", 18)
 	column.add_child(players_header)
 

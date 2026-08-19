@@ -399,6 +399,15 @@ func _build_general_fields() -> void:
 	_build_text_style_group("Dropdown", &"dropdown", true)
 	_add_int_field("Item Icon Max (0 = auto)", _working.dropdown_icon_max, 0, 128, func(v: int) -> void: _working.dropdown_icon_max = v)
 
+	# Text roles — the eight tiers every screen's text is built from (UITextStandard; see
+	# docs/TEXT_LEGIBILITY_AUDIT.md). Editing one restyles every widget in this context that took
+	# its text from that role. Size and outline default to 0 = "leave it to the role", which keeps
+	# the responsive sizing; committing a non-zero size pins it instead.
+	_add_section("Text Roles")
+	for key: StringName in UITextStandard.ordered_style_keys():
+		_ensure_text_style(key)
+		_build_text_style_group(String(key).trim_prefix("text_").capitalize(), key, false, true)
+
 
 # ──────────────────────────────────────────────────────────────────────────
 # Context-specific field groups — title words + profile-bar branded buttons.
@@ -434,13 +443,20 @@ func _build_profile_bar_fields() -> void:
 ## Builds the editable fields for one UITextStyle (a title word or a branded button), bound directly
 ## to the resource in _working.text_styles[key] so edits flow into the live preview. `show_hover` adds
 ## the box's hover-border field (the SHOP/DECK buttons light up; the title words have no hover state).
-func _build_text_style_group(title: String, key: StringName, show_hover: bool) -> void:
+## `role_mode` marks a text-role style (&"text_title", &"text_body", …): those keys have no box, and
+## a zero in their size / outline fields means "defer to the role" rather than "none", so the labels
+## say so. See UITextStandard.default_role_styles().
+func _build_text_style_group(title: String, key: StringName, show_hover: bool, role_mode: bool = false) -> void:
 	_add_subsection(title)
 	var style: UITextStyle = _working.text_styles[key]
 	_add_color_field("  Text Color", style.text_color, func(c: Color) -> void: style.text_color = c)
 	_add_color_field("  Outline (font-border)", style.outline_color, func(c: Color) -> void: style.outline_color = c)
-	_add_int_field("  Outline Width", style.outline_width, 0, 40, func(v: int) -> void: style.outline_width = v)
-	_add_int_field("  Font Size (0 = default)", style.font_size, 0, 200, func(v: int) -> void: style.font_size = v)
+	var outline_hint: String = "  Outline Width (0 = role default)" if role_mode else "  Outline Width"
+	_add_int_field(outline_hint, style.outline_width, 0, 40, func(v: int) -> void: style.outline_width = v)
+	var size_hint: String = "  Font Size (0 = responsive)" if role_mode else "  Font Size (0 = default)"
+	_add_int_field(size_hint, style.font_size, 0, 200, func(v: int) -> void: style.font_size = v)
+	if role_mode:
+		return
 	_add_color_field("  Box Fill", style.fill_color, func(c: Color) -> void: style.fill_color = c)
 	_add_color_field("  Box Border", style.border_color, func(c: Color) -> void: style.border_color = c)
 	if show_hover:
@@ -458,6 +474,10 @@ func _ensure_text_style(key: StringName) -> void:
 		return
 	var defaults: Dictionary = UIThemeMgr.default_text_styles(_context)
 	var base_style: Variant = defaults.get(key, null)
+	if base_style == null:
+		# Text-role keys (&"text_body", …) are owned by UITextStandard rather than UIThemeMgr —
+		# see the note in UIThemeMgr.default_text_styles for why the autoload does not seed them.
+		base_style = UITextStandard.default_role_styles().get(key, null)
 	_working.text_styles[key] = (base_style as UITextStyle).clone() if base_style is UITextStyle else UITextStyle.new()
 
 
