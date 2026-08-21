@@ -22,8 +22,7 @@ static func resolve(
 			],
 		}
 	# Repair is always positive (only affects Mech).
-	var repaired: int = mini(amount, target.max_hp - target.current_hp)
-	target.current_hp += repaired
+	var repaired: int = target.heal_up_to_max(amount)
 	return {
 		"success": true,
 		"actual_amount": repaired,

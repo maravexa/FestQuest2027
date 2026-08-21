@@ -15,7 +15,7 @@ script = ExtResource("2_ability")
 ability_name = "Blood Bite"
 description = "LIFESTEAL 1 HP. 50% for 1 sanguine."
 keyword = &"LIFESTEAL"
-damage_modifier = 4
+damage_modifier = 2
 element = 7
 elemental_chance = 50
 
@@ -42,7 +42,7 @@ rarity = 1
 subclass = "Beast"
 faction = 2
 hp = 5
-attack = 3
+attack = 2
 defense = 3
 keywords = Array[StringName]([&"LIFESTEAL", &"ELEMENTAL_WARD", &"BLOODLUST"])
 attack_ability = SubResource("CardAbility_1")

@@ -82,11 +82,67 @@ a sweep can tell you a guild moved three points but not whether five burn pips d
 
 ## Stack Application
 
-Base chance: ability.elemental_chance (0-100%). If roll succeeds, apply +1 stack of the ability's element.
+If the proc roll succeeds, apply +1 stack of the ability's element (× `stack_count`, × any doubling).
 
 BURN_ON_HIT keyword: applies 1 fire stack to the target on every hit, unconditionally (independent of the chance roll).
 
 stack_count field (CardAbility, default 1): how many stacks a successful on-hit proc applies. Arch Mage Mara, Fire Mage Mik, and Ice Mage Ram set this to 2 ("always applies 2 stacks").
+
+## THE ELEMENT PROC STANDARD (0.5) — read this before authoring any card
+
+**The proc chance is NOT authored per card. It is derived from what the card IS.**
+
+| card | procs its element |
+|---|---|
+| **COMMON Minion** | **50%** |
+| **ODD (or better) Minion** | **100%** |
+| **ICON** (any rarity) | **100%, plus a 50% roll to DOUBLE the pips** |
+
+So an Icon always lands at least one pip and lands two half the time. The rarity ladder reads as
+"more reliable, then more of it" rather than as an arbitrary percentage typed onto each card.
+
+**Applies to:** FIRE, STORM, FROST, POISON, SANGUINE, HEX, SHRED — every guild, every faction, every
+season. MAGIC / PHYSICAL / HEAL are not in the list because they apply no stack.
+
+**Two exemptions:**
+- **STUN abilities.** A stun is not a status pip; it is rolled from `get_stun_pct()`. Standardizing
+  these would silently re-tune every stunner in the game.
+- **GEAR.** A weapon's authored chance is its own (Resonance Grenade's guaranteed storm proc).
+  `get_active_proc()` takes the MAX of creature and weapon, so gear can only ever help.
+
+### How to author a card under the standard
+
+Set `element`. **Leave `elemental_chance` alone** — the engine ignores it for any governed ability.
+Set `stack_count` if the card should apply more than one pip per proc (that is still per-card).
+
+This is deliberately an ENGINE rule, not a value baked into the `.tres` files:
+
+- Every S26 and S27 card still to be authored inherits it for free. **Future season work follows
+  the standard automatically** — there is nothing to remember and nothing to copy.
+- No card can drift off it, and no balance round can accidentally re-tune one card's reliability
+  while leaving its tier-mates behind. Before 0.5 the same tier held 0%, 33%, 50% and 100% cards
+  with no rule behind the split, and most defense abilities had never had a number typed in at all.
+- Modded cards obey it too.
+
+### Where it lives
+
+| piece | file |
+|---|---|
+| The table, the element list, the exemptions | `autoloads/constants/tcg_constants.gd` → "ELEMENT PROC STANDARD" |
+| Facade re-export | `autoloads/constants/constants.gd` → `element_proc_chance_pct()` etc. |
+| Per-card resolution (one implementation, shared by engine and UI) | `CardDefinition.proc_chance_for()` / `proc_double_chance_for()` |
+| Combined with gear, read by the engine | `TCGCardInstance.get_active_proc()` |
+| The double-pip roll | `TCGMatchManager` attack resolution, step 10, beside SPELLWEAVE's doubling |
+
+The double roll is deliberately NOT made in `get_active_proc()`: that getter is a pure read of
+stored state like every other getter on the instance, so it reports `double_chance` and the
+resolution site rolls it. SPELLWEAVE's pip doubling is independent and multiplies with it — a
+spellweaving Icon that wins both rolls applies four pips.
+
+**`elemental_chance` is now legacy for creatures.** It is still read for gear, for STUN abilities,
+and for any element outside the list, so the field stays — but a number typed onto a Minion or Icon
+ability with a status element has no effect. `docs/0.5_BALANCE_AUDIT.md` round 34 measures what
+adopting the standard cost.
 
 ## Resistances & Immunities
 
@@ -113,14 +169,148 @@ stack_count field (CardAbility, default 1): how many stacks a successful on-hit 
 
 Shields are a separate HP pool. Damage hits shields first, then HP.
 - current_shield: depletes as damage is absorbed
-- get_effective_shield(): base + gear + stance + auras - shred stacks
-- reset_shields(): called at DRAW phase, sets current_shield = get_effective_shield()
+- get_effective_shield(): base + gear + stance + auras - shred stacks. The regenerating MAXIMUM.
+- reset_shields(): called at DRAW phase, sets current_shield = get_effective_shield() + overshield
 - Poison bypasses shields entirely (true damage via take_true_damage)
 - Shield aura bonuses (INSPIRATION, FORMATION) adjust current_shield immediately on board refresh
+- All damage absorption goes through the single `_absorb_shield()` chokepoint
+
+### Overshield — the one buffer that does NOT regenerate (BONEHUNTER)
+
+`TCGCardInstance.overshield` raises the shield CAP above `get_effective_shield()` **without raising
+the printed maximum**. It is the only shield in the game that damage removes *permanently*:
+
+| | regular shield | overshield (bone armour) |
+|---|---|---|
+| counts toward `get_effective_shield()` | yes | **no** |
+| refilled at upkeep | yes, to full | **no — carried over at its eroded value** |
+| absorbed first | second | **first** |
+| restored by | every DRAW phase | **only another corpse** |
+
+Damage eats it FIRST, and that ordering is load-bearing: consumed last, the self-refilling regular
+buffer would shield it from ever being whittled — which is precisely the defect this replaced.
+Before 0.5 BONEHUNTER raised the MAX, so `reset_shields()` handed the entire accumulated stack back
+every single turn and an unanswered Bonehunter grew without limit.
+
+Every site that caps `current_shield` at the effective maximum must cap at
+`get_effective_shield() + overshield` instead — `switch_stance()` and
+`TCGBoardState.refresh_all_auras()` do. A stance flip or a dying INSPIRE carrier claws back only
+what it granted, never bone armour. See `docs/0.5_BALANCE_AUDIT.md` round 36 for the measurement.
+
+### Overheal — the same contract for HP (MAX_HEAL, AURA_FARM)
+
+`TCGCardInstance.overheal` is the HP twin of the overshield, and follows the identical rule:
+**`max_hp` stays pinned at what the card was printed with** (plus gear and stat buffs, which are
+identity rather than accrual), and the cap-growth keywords push `current_hp` ABOVE it instead.
+
+| | regular HP | overheal |
+|---|---|---|
+| counts toward `max_hp` | yes | **no — the printed maximum never grows** |
+| restored by healing | yes, up to `max_hp` | **no** |
+| eroded by damage | yes | **yes, and FIRST** |
+| granted by | — | MAX_HEAL, AURA_FARM |
+
+In ordinary play this changes less than the shield version did, because nothing refills HP each
+turn — a raised maximum and an overheal look the same until something removes them. It exists so
+that *"reduce HP to the maximum if it is above it"* is a well-defined operation, which is what
+DISPEL needs.
+
+**Two rules for any code that touches HP:**
+1. **Heal through `heal_up_to_max(amount)`.** It caps at `max_hp` and returns what was actually
+   restored, and critically it NEVER reduces `current_hp`. The eight call sites it replaced all
+   wrote `current_hp = mini(current_hp + x, max_hp)`, which silently strips overheal off a creature
+   sitting above its maximum — a lifesteal proc would have deleted a Deer Herd's accrued growth.
+2. **Clamp to `get_hp_cap()`, never to `max_hp`.** SANGUINE's max-HP drain and the gear-strip paths
+   do. Damage removes overheal; nothing else may.
+
+All HP loss goes through the single `_lose_hp()` chokepoint, which erodes overheal first — the same
+shape as `_absorb_shield()`.
+
+## DISPEL — reset to spawn conditions
+
+`DISPEL` (Enchanter Luke's attack ability) returns the target to the state it spawned in. It is the
+counterpart to all of the accrual above: everything the board did to a creature comes off at once.
+
+| | dispel |
+|---|---|
+| equipped gear (4 slots + potion) | **stripped and sent to the owner's GRAVEYARD** |
+| element stacks, stat buffs, dodge/damage-resist buffs | cleared |
+| stun, freeze, lost turns, LURE-stolen element | cleared |
+| BLOODLUST damage / BONEHUNTER shield accruals | cleared |
+| DMG, SPD, DEF, max HP | **always reset to printed — up or down** |
+| HP and SHIELD | **clamped DOWN to the maximum if above it (overheal / bone armour); left alone if below** |
+
+**Dispel never heals.** A creature at 2 of 6 HP is still at 2 of 6 afterwards. That asymmetry is the
+point: it is a reset of what was ADDED, not a restoration.
+
+Gear goes to its **owner's** graveyard, not the dispelled creature's side — a piece taken by
+PICKPOCKET had its ownership flipped to the thief at steal time, and destroying it must not hand the
+victim a card back.
+
+Deliberately untouched, because none of it is a board effect: stance (a dispel does not un-commit an
+attacker mid-combat), summoning sickness / `creature_state`, `turns_on_board` (TENURE progress),
+ownership, and the living-type override. Aura bonuses are not cleared either — they are derived from
+the board on every refresh and would reappear immediately; a dispel removes what was *done to* the
+creature, not who is standing next to it.
+
+Two cards dispel, and they share one implementation:
+
+| card | scope | cost |
+|---|---|---|
+| **Enchanter Luke** — "Dispel" attack ability | the creature it hits | **spawn points equal to the TARGET's spawn cost**: 1 Common Minion / 2 Odd Minion / **3 Icon**, paid from the attacker's pool. Nothing dispellable → charges nothing; short of points → announced and skipped, the attack still lands. |
+| **Mass Dispel** (Mages Guild SPECIAL) | **one whole SIDE — yours or theirs, the caster picks** | no extra cost — the special's own spawn cost was already paid |
+
+Implementation: `TCGBoardState.dispel_creature()` does the gear-to-graveyard half and calls
+`TCGCardInstance.dispel_to_spawn_state()`; both cards go through it so they cannot drift.
+
+> **A dispel erases the CASTER's debuffs too — and that is deliberate.** Element stacks are "effects
+> on the target", so a dispel strips the fire / frost / hex the dispelling side put there. A dispel
+> is a RESPAWN: the creature starts clean, and that means clean of everything.
+>
+> Round 38 measured the cost of that at **−0.9 Mages Guild** when Mass Dispel could only hit the
+> enemy board — the guild's whole plan is stacking elements on the enemies it then wiped clean.
+> Round 39's answer was not to soften the wipe but to make the target a CHOICE: `ALL_EITHER_SIDE`
+> lets the caster reset their own poisoned board instead, which recovered +0.4 of it.
+>
+> **Mass Dispel's target side is chosen by clicking any creature on it** — both boards highlight,
+> and the click names a team rather than a victim. `AIPlayScorer._dispel_side_value()` scores both
+> sides for the AI, flipping the sign of every term by whose board it is; without it the generic
+> threat ranking would always pick the biggest enemy, i.e. always the worse half of the card.
 
 ## Physical Stun Check
 
 When a physical attack depletes the target's remaining shields (shields go to 0 from this hit): 10% chance to stun for 1 turn. Higher for heavy hitters (exact formula TBD).
+
+## Stun is a SUB-TURN TAX, not a lock
+
+A stun costs its victim `lost_turn_count` **combat sub-turns**, subtracted from effective speed in
+`TCGCardInstance.get_effective_speed()` in exactly the same place, and by exactly the same rule, as
+FROST's per-pip subtraction:
+
+```
+total = max(total, 1)                       # stance/gear modifiers can never zero a creature
+total -= element_stacks[FROST]              # one sub-turn per frost pip
+total -= lost_turn_count                    # one sub-turn per turn of stun
+return max(total, 0)                        # only these two may reach zero
+```
+
+So a 1-turn stun takes one swing of a 2-speed body's two, and all of a 1-speed body's one. It used to
+be a boolean in `_is_combat_ready()` that switched attacking off wholesale — which meant a stun was
+worth *more* the faster the target was, the exact opposite of what a speed guild needs (see
+`docs/GUILD_IDENTITY.md` §3a). `is_stunned` and `is_frozen` are now display signals only;
+`combat_turns_remaining` is the single gate.
+
+Consequences worth knowing when authoring:
+
+- **Every stun carries turns.** `apply_stun()` defaults to `turns = 1` — a zero-turn stun would be a
+  no-op under this model. The STUN keyword proc, the physical stun chance and STUN_MELEE are all
+  1-turn stuns; stun specials author 1–3.
+- **A stun landing mid-turn bites immediately.** `apply_stun()` also deducts from
+  `combat_turns_remaining`, because the count for the current turn was committed before the stun
+  existed. It cannot double-dip: on any other turn `prepare_for_combat()` re-derives the count from
+  effective speed, which already includes the tax.
+- **The LAUNCHER recoil goes through the same door** (`TCGMatchManager._apply_launch_recoil`), so
+  firing spends the rest of the current turn as well as the next two.
 
 ## Proc Cadence (once per round, not once per game-turn)
 

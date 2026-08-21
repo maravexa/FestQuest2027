@@ -131,6 +131,7 @@ const DATASHARD_CONTENT_RANGES  = _Core.DATASHARD_CONTENT_RANGES
 const DATASHARD_EXOTIC_MAX_ITEMS = _Core.DATASHARD_EXOTIC_MAX_ITEMS
 const STACKING_ELEMENTS         = _Core.STACKING_ELEMENTS
 const ANTIDOTE_ELEMENTS         = _Core.ANTIDOTE_ELEMENTS
+const ELEMENT_PIP_NAMES         = _Core.ELEMENT_PIP_NAMES
 const ELEMENT_EFFECTS           = _Core.ELEMENT_EFFECTS
 const RARITY_COLORS             = _Core.RARITY_COLORS
 const STAT_COLORS               = _Core.STAT_COLORS
@@ -185,6 +186,37 @@ func is_keyword_authorable(kw: StringName) -> bool:
 
 func keyword_status(kw: StringName) -> StringName:
 	return _TCG.keyword_status(kw)
+
+## Element-stack naming (re-exported from core_enums.gd). Every player-facing string that applies,
+## doubles or blocks a stack takes its noun from here rather than saying "pip" — see
+## ELEMENT_PIP_NAMES for why.
+func element_pip_label(element: int, count: int) -> String:
+	return _Core.element_pip_label(element, count)
+
+func element_pip_noun(element: int) -> String:
+	return _Core.element_pip_noun(element)
+
+# ---------------------------------------------------------------------------
+# Element proc standard (re-exported from tcg_constants.gd) — how often an attack carrying a status
+# element applies that element's stack, derived from card class + rarity rather than authored per
+# card. See tcg_constants.gd for the table and the rationale, docs/ELEMENTAL_MATRIX.md for the
+# player-facing rule, and TCGCardInstance.get_active_proc() for the one place it is applied.
+# ---------------------------------------------------------------------------
+const PROC_STANDARD_ELEMENTS        = _TCG.PROC_STANDARD_ELEMENTS
+const PROC_STANDARD_EXEMPT_KEYWORDS = _TCG.PROC_STANDARD_EXEMPT_KEYWORDS
+const PROC_CHANCE_MINION_COMMON     = _TCG.PROC_CHANCE_MINION_COMMON
+const PROC_CHANCE_MINION_ODD        = _TCG.PROC_CHANCE_MINION_ODD
+const PROC_CHANCE_ICON              = _TCG.PROC_CHANCE_ICON
+const PROC_DOUBLE_CHANCE_ICON       = _TCG.PROC_DOUBLE_CHANCE_ICON
+
+func element_proc_is_standardized(element: int, keyword: StringName) -> bool:
+	return _TCG.element_proc_is_standardized(element, keyword)
+
+func element_proc_chance_pct(card_class: int, rarity: int) -> int:
+	return _TCG.element_proc_chance_pct(card_class, rarity)
+
+func element_proc_double_pct(card_class: int) -> int:
+	return _TCG.element_proc_double_pct(card_class)
 
 # Combat tuning (re-exported from tcg_constants.gd) — balance values for the
 # TCG damage pipeline. See tcg_constants.gd for per-constant documentation.

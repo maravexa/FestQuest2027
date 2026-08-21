@@ -8,10 +8,16 @@
 script = ExtResource("1_gptlp")
 focal_point = Vector2(0.41237068, 0.50963175)
 
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionHeal"
-description = "Heal 2 HP per turn for 2 turns"
 damage_modifier = 2
 element = 6
 
@@ -25,6 +31,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_sjpnd")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"il_health_potion"
 art_focus = SubResource("Resource_ynm76")

@@ -7,14 +7,15 @@
 ##
 ## Laid out as a bulleted list item:
 ##
-##     [3]  (Self)  Bloodlust                 BONUS
+##     [3]  Bloodlust (Self)                  BONUS
 ##     +2 DMG
 ##
-## The duration bullet is the row's list marker; the relation is a compact tag; the granting
-## ability or card is the headline beside it (wrapping, never ellipsized); the classification is
-## right-aligned trim. Relation leads because it is fixed-width — the names then line up into a
-## column rather than starting at a different x on every row. The detail line below is NOT indented
-## under the header: it starts at the row's left edge and uses the panel's full width.
+## The duration bullet is the row's list marker; the granting ability or card is the headline; the
+## relation follows it as a dimmed qualifier; the classification is right-aligned trim. The name
+## leads because it is the part a player recognises — the relation only makes sense once you know
+## what it is qualifying. The detail line below is NOT indented under the header: it starts at the
+## row's left edge and uses the panel's full width, with its stat modifiers coloured from the shared
+## palette and set at double size (see STAT_EMPHASIS and CardTextMarkup).
 class_name AuraSlotDisplay
 extends PanelContainer
 
@@ -52,6 +53,11 @@ const CATEGORY_FALLBACK_COLOR: Color = UITextStandard.COLOR_MUTED
 ## Dimmed tint for the "(Self)" relation beside the name — present but never competing with the
 ## name itself for attention.
 const SOURCE_COLOR: Color = Color("#9AA4BE")
+
+## How much larger a coloured stat modifier renders than the surrounding detail text. The numbers
+## are what a player is scanning this column FOR — "does this creature hit harder or block more, and
+## by how much" — so they are pulled out of the prose rather than set in it.
+const STAT_EMPHASIS: int = 2
 
 func _ready() -> void:
 	_build_ui()
@@ -93,33 +99,39 @@ func _build_ui() -> void:
 	_turn_badge = TurnCounterBadge.build_bullet()
 	header.add_child(_turn_badge)
 
-	# Relation FIRST, as a compact left-hand tag: "(Gear)", "(Special)", "(Self)". It is the same
-	# width every row, so the names beside it line up into a readable column instead of starting at
-	# a different x on every line.
+	# Name and relation share a FLOW container so the relation sits immediately after the title it
+	# qualifies — "Bloodlust (Self)" — instead of leading the row. An HFlowContainer rather than a
+	# plain HBox: each is laid out at its own width and the relation simply drops to a second line
+	# when a long title has used the row up, which is what keeps a title like "Enchanted Earth
+	# Corset" from squeezing the category tag off the right edge. (A wrapping Label cannot do this
+	# job here — inside an HBox it would either take the whole row or collapse to its longest word.)
+	var title_flow: HFlowContainer = HFlowContainer.new()
+	title_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_flow.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	title_flow.add_theme_constant_override("h_separation", 4)
+	title_flow.add_theme_constant_override("v_separation", 0)
+	title_flow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(title_flow)
+
+	# The effect's own name leads: a card title is the part the player is trying to read. BODY role
+	# with the standard fake-bold outline — the same headline treatment as the gear column's names,
+	# and responsive to viewport size (the old fixed 15px stayed tiny while the card beside it
+	# scaled up).
+	_name_label = Label.new()
+	_name_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	UITextStandard.attach(_name_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true})
+	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_flow.add_child(_name_label)
+
+	# Relation AFTER the name, as a compact dimmed qualifier: "(Gear)", "(Special)", "(Self)".
 	_kind_label = Label.new()
-	# Top-aligned like the bullet, so both tags stay level with the FIRST line of a name that wraps
-	# rather than drifting to the vertical centre of a two-line row.
+	# Top-aligned like the bullet, so the tag stays level with the title rather than drifting to the
+	# vertical centre of a two-line row.
 	_kind_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_kind_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_kind_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	UITextStandard.attach(_kind_label, UITextStandard.Role.CAPTION, {"context": TEXT_CONTEXT, "color": SOURCE_COLOR})
-	header.add_child(_kind_label)
-
-	# The effect's own name to the RIGHT of that tag, given the row's spare width and allowed to WRAP
-	# rather than ellipsize: a card title is the part the player is trying to read, and trimming
-	# "Enchanted Earth Corset" to "Enchanted Earth C…" hides exactly the word that identifies it.
-	# BODY role with the standard fake-bold outline — the same headline treatment as the gear
-	# column's names, and responsive to viewport size (the old fixed 15px stayed tiny while the
-	# card beside it scaled up).
-	_name_label = Label.new()
-	_name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UITextStandard.attach(_name_label, UITextStandard.Role.BODY, {"context": TEXT_CONTEXT, "outlined": true})
-	# WORD_SMART, not WORD: it breaks between words first and falls back to breaking INSIDE a word
-	# that is too long for the column on its own, so no single long title can push the category tag
-	# off the right edge of a narrow row.
-	_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	header.add_child(_name_label)
+	title_flow.add_child(_kind_label)
 
 	# Classification tag, right-aligned so it labels the row without leading it.
 	_category_label = Label.new()
@@ -170,8 +182,16 @@ func update_effect(effect: Dictionary) -> void:
 	_name_label.text = source if source != "" else str(effect.get("label", ""))
 	_kind_label.text = EffectSource.format_kind(str(effect.get("source_kind", "")))
 
+	# Every stat token in the detail is painted from the shared palette and rendered at DOUBLE the
+	# caption size, so "+2 SHD" reads as the badge it is rather than as another word in the
+	# sentence. CardTextMarkup also colours the element names and gives them their contrasting
+	# border, and it leaves anything the collector already coloured alone (while still enlarging it
+	# if that colour was a stat colour). Done here, at paint time, rather than in the collector: the
+	# font size is a property of this widget, and the collector has no business knowing it.
 	var detail: String = str(effect.get("detail", ""))
-	_detail_text.bbcode_text = detail
+	_detail_text.bbcode_text = CardTextMarkup.colorize(detail, {
+		"stat_font_px": UITextStandard.size_for(UITextStandard.Role.CAPTION, _detail_text) * STAT_EMPHASIS,
+	})
 	_detail_text.visible = detail != ""
 
 	TurnCounterBadge.set_bullet_value(

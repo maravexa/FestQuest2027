@@ -12,7 +12,7 @@ zoom = 1.25
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletVitality"
-description = "+2 HP"
+description = ""
 health_modifier = 2
 
 [resource]

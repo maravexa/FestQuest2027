@@ -114,8 +114,18 @@ generating session; the enforcement tool (§6) re-derives the live list at any t
   red, gold) pass on hue. Dark-ink-on-light-plate text (e.g. `TurnCounterBadge` numbers) is
   exempt — it must *not* be routed through `apply()`.
 - **Truncation**: prefer `AUTOWRAP_WORD_SMART` over ellipsis for identifying text (card/gear
-  names) — `aura_slot_display.gd` documents why. `clip_text` stays off on Buttons
-  (minimum-size collapse; see `concept_art_gallery.gd:151`).
+  names): trimming "Enchanted Earth Corset" to "Enchanted Earth C…" hides exactly the word that
+  identifies it. When such a name shares a row with a fixed tag that must not be pushed off the
+  edge, an `HFlowContainer` beats a wrapping `Label` in an `HBox` — the tag drops to a second line
+  instead of the name claiming the whole row (`aura_slot_display.gd` does this). `clip_text` stays
+  off on Buttons (minimum-size collapse; see `concept_art_gallery.gd:151`).
+- **Semantic colour in body text**: stat modifiers and element names inside card rules text are not
+  styled by hand — `CardTextMarkup.colorize()` paints them from `Constants.STAT_COLORS` /
+  `Constants.ELEMENT_COLORS` at paint time, so authored `.tres` text and mod-authored JSON text get
+  the same palette with no BBCode in the source. Element tokens carry a luminance-chosen contrasting
+  border rather than a lifted hue: `ensure_legible()` is the rule for *reading* greys, but an
+  element must keep its identity colour, so the border carries the legibility instead. See
+  `docs/ICONS_AND_MINIONS.md` → "Card text colouring".
 
 ### 3.3 Three consumption tiers
 

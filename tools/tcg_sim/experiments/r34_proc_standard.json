@@ -1,0 +1,56 @@
+{
+  "name": "r34_proc_standard",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "no_proc_standard",
+      "patches": [
+        {
+          "file": "autoloads/constants/tcg_constants.gd",
+          "find": "\treturn element in PROC_STANDARD_ELEMENTS and not (keyword in PROC_STANDARD_EXEMPT_KEYWORDS)",
+          "replace": "\treturn false  # EXPERIMENT: proc standard disabled, authored elemental_chance is used",
+          "expect_count": 1
+        }
+      ]
+    },
+    {
+      "name": "no_card_edits",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_line_cook.tres",
+          "find": "description = \"SHRED damage\"\ndamage_modifier = 2\nelement = 9",
+          "replace": "damage_modifier = 2",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/gourmet_guild/gg_sous_chef.tres",
+          "find": "description = \"SHRED damage\"\ndamage_modifier = 2\nelement = 9",
+          "replace": "damage_modifier = 2",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_giant_skeleton.tres",
+          "find": "ability_name = \"Bone Club\"\ndescription = \"50% to stun\"\nkeyword = &\"STUN\"\nkeyword_value = 50\ndamage_modifier = 4",
+          "replace": "ability_name = \"Bone Club\"\ndamage_modifier = 4",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_giant_skeleton.tres",
+          "find": "ability_name = \"Bone Rattle\"\ndescription = \"+1 SHD\"\nshield_modifier = 1",
+          "replace": "ability_name = \"Bone Rattle\"\ndescription = \"50% to stun\"\nkeyword = &\"STUN\"\nstun_chance = 0.5\nshield_modifier = 1",
+          "expect_count": 1
+        },
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_giant_skeleton.tres",
+          "find": "attack = 3\ndefense = 0",
+          "replace": "attack = 3\ndefense = 2",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

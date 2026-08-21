@@ -18,6 +18,13 @@ class_name AuraCalculator
 ## Turns a TENURE Professor must have held the board before its broadcast aura doubles.
 const TENURE_DOUBLE_TURNS: int = 10
 
+## SHD each FERAL_GUARDIAN carrier grants to each friendly creature STANDING NEXT TO IT.
+##
+## Deliberately larger than INSPIRE's +1 because the reach is so much smaller: INSPIRE pays the whole
+## side, while this pays at most the two same-row neighbours the carrier is actually shielding. Round
+## 32 swept +2 against +3 to pick this number — see docs/0.5_BALANCE_AUDIT.md.
+const FERAL_GUARDIAN_SHIELD: int = 2
+
 ## True when `is_player`'s side has a live RECRUIT carrier on the board, which is what makes the
 ## once-per-turn Minion discount available. A board-wide keyword read like the aura checks below,
 ## so it lives here rather than on the manager — the AI scorer needs the same answer and only has
@@ -89,6 +96,14 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		# RALLY — friendly front-row MINIONS get +1 damage (receiver-conditional, applied batched)
 		var rally: int = 1 if ally.has_printed_stance_keyword(&"RALLY") else 0
 
+		# NOTE: FERAL_GUARDIAN is deliberately NOT precomputed here. Every aura in this dict is
+		# side-wide — the same total for every receiver bar its own share — but Feral Guardian is
+		# ADJACENCY-scoped, i.e. a genuinely pairwise relation between one carrier and one receiver.
+		# There is no single total to subtract a share from, so it is resolved per receiver in
+		# get_aura_bonuses_batched() alongside the other board-walking auras (COMPANION,
+		# MAGIC_CIRCLE, ENERGY_SIPHON). Those walks are already O(allies) per receiver; this adds no
+		# new order of cost, and there is at most one Feral Guardian pair per neighbour slot.
+
 		# TENURE (Crescent Academy) — a tenured Professor broadcasts its ACTIVE-STANCE ability's stat
 		# modifiers to EVERY friendly creature (stance-aware: attack modifiers in ATTACK stance,
 		# shield in DEFENSE). The stat portion doubles once the Professor has held the board
@@ -114,7 +129,8 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		tenure_shield += ts
 		tenure_speed += tsp
 		if valor != 0 or inspire != 0 or rally != 0 or td != 0 or ts != 0 or tsp != 0:
-			own[ally] = {"valor": valor, "inspire": inspire, "rally": rally, "td": td, "ts": ts, "tsp": tsp}
+			own[ally] = {"valor": valor, "inspire": inspire, "rally": rally,
+				"td": td, "ts": ts, "tsp": tsp}
 
 		# Keyword grants (mirrors get_aura_keyword_entries' broadcaster filter, in board order so the
 		# receiver-side dedup keeps the same first-occurrence order).
@@ -161,6 +177,16 @@ static func get_aura_bonuses_batched(
 		var rally: int = int(pre["rally_total"]) - int(own.get("rally", 0))
 		if rally > 0 and _is_in_front_row(creature, board_state, is_player):
 			bonuses["damage"] += rally
+
+	# FERAL_GUARDIAN — every friendly creature STANDING NEXT TO a carrier gets FERAL_GUARDIAN_SHIELD.
+	# No subclass or card-class test: the guardian shields whoever is beside her. Self-exclusion is
+	# structural rather than bookkeeping — a creature is never adjacent to itself — so unlike the
+	# broadcast auras there is no `own` share to subtract. Two carriers side by side guard each other.
+	for ally: TCGCardInstance in allies:
+		if ally == creature or not ally.is_alive():
+			continue
+		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
+			bonuses["shield"] += FERAL_GUARDIAN_SHIELD
 
 	bonuses["damage"] += int(pre["tenure_damage"]) - int(own.get("td", 0))
 	bonuses["shield"] += int(pre["tenure_shield"]) - int(own.get("ts", 0))
@@ -342,6 +368,8 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
 		if ally.has_printed_stance_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
 			entries.append(_ally_entry("RALLY", "+1 DMG", ally_name))
+		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
+			entries.append(_ally_entry("FERAL GUARDIAN", "+%d SHD" % FERAL_GUARDIAN_SHIELD, ally_name))
 		if ally.has_printed_stance_keyword(&"TENURE"):
 			var tab: CardAbility = ally.get_active_ability()
 			if tab != null:
@@ -445,11 +473,34 @@ static func _self_entry(label: String, detail: String, context: String, keyword:
 # Placement helpers
 # ---------------------------------------------------------------------------
 
-## True if a creature carries an adjacency-based aura (FORMATION) and therefore
-## benefits from being placed next to allies. The AI uses this to decide between
-## clustering (return true) and spacing out (return false) on spawn.
+## True when two friendly creatures stand in NEIGHBOURING SLOTS OF THE SAME ROW — the receiver test
+## for FERAL_GUARDIAN. Same relation _count_adjacent() counts for FORMATION, expressed pairwise:
+## a front-row body and a back-row body are never adjacent, however their slots line up.
+static func _are_adjacent(a: TCGCardInstance, b: TCGCardInstance, board_state: TCGBoardState, _is_player: bool) -> bool:
+	var pa: Dictionary = board_state.find_card_position(a)
+	var pb: Dictionary = board_state.find_card_position(b)
+	if pa.is_empty() or pb.is_empty():
+		return false
+	if pa["row"] != pb["row"]:
+		return false
+	return absi(int(pa["slot"]) - int(pb["slot"])) == 1
+
+## True if a creature carries an adjacency-based aura and therefore benefits from being placed next
+## to allies. The AI uses this to decide between clustering (return true) and spacing out (return
+## false) on spawn — the default is spaced, to dilute splash damage.
+##
+## Both directions of the relation belong here:
+##   FORMATION       — the carrier gains shield per adjacent ally (it wants neighbours FOR itself).
+##   FERAL_GUARDIAN  — the carrier GRANTS shield to each adjacent ally (it wants neighbours TO GUARD).
+##
+## FERAL_GUARDIAN was missing at first and the omission was measurable, not cosmetic: with Mama
+## spawned under the spaced rule her aura almost never had a neighbour to pay, and a sweep of +2 vs
+## +3 SHD came back indistinguishable (Trashfighters +0.1, no z above 0.3) — a null result produced
+## by placement, not by the balance of the number. Any future adjacency keyword must be added here
+## or it will be swept against an AI that actively avoids building the board it needs.
 static func wants_adjacent_placement(card: TCGCardInstance) -> bool:
-	return card.has_printed_stance_keyword(&"FORMATION")
+	return card.has_printed_stance_keyword(&"FORMATION") \
+		or card.has_printed_stance_keyword(&"FERAL_GUARDIAN")
 
 # ---------------------------------------------------------------------------
 # Internal helpers

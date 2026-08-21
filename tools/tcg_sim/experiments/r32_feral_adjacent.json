@@ -1,0 +1,21 @@
+{
+  "name": "r32_feral_adjacent",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "adjacent_shd_3",
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/effects/aura_calculator.gd",
+          "find": "const FERAL_GUARDIAN_SHIELD: int = 2",
+          "replace": "const FERAL_GUARDIAN_SHIELD: int = 3",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

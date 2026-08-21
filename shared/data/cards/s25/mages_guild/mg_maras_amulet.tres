@@ -8,10 +8,16 @@
 script = ExtResource("1_875iw")
 focal_point = Vector2(0.60315764, 0.49995974)
 
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AmuletMara"
-description = "+3 DMG"
 damage_modifier = 3
 
 [resource]
@@ -26,6 +32,7 @@ hp = 0
 attack = 3
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_sjpnd")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_maras_amulet"
 art_focus = SubResource("Resource_c2awk")

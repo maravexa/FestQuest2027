@@ -42,20 +42,36 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
 		if has_regen and card.can_heal():
 			var regen_amount: int = regenerate_amount(regen_ability)
-			var regen_heal: int = mini(regen_amount, card.max_hp - card.current_hp)
+			var regen_heal: int = card.heal_up_to_max(regen_amount)
+			# Overflow past the cap becomes overheal when the granting ability asks for it (the
+			# Enchanted Earth Corset), matching what `overheals` does on the FORAGE path below. Left
+			# off, a regenerator still tops up to full and stops, exactly as Misha's Amulet always has.
+			if regen_ability != null and regen_ability.overheals and regen_heal < regen_amount:
+				card.add_overheal(regen_amount - regen_heal,
+					regen_ability.ability_name if regen_ability.ability_name != "" else "Regenerate",
+					EffectSource.GEAR)
+				regen_heal = regen_amount
 			if regen_heal > 0:
-				card.current_hp += regen_heal
 				stats.record_healing(card, regen_heal)
 
-		# Healing keywords — use HealResolver for type interaction (damages undead)
+		# Healing keywords — use HealResolver for type interaction (damages undead).
+		#
+		# FORAGE's amount is read from the carrying ability's damage_modifier, falling back to the
+		# historical 2 when it authors none. Every Gourmet forager leaves the field at 0 and so keeps
+		# healing 2; the Trashfighter Ranger authors a 1. `overheals` on the same ability decides
+		# whether the surplus stops at max HP or overflows into overheal — a property of the ability,
+		# not of the keyword, so one guild's forager can overflow while another's tops up.
 		var heal_amount: int = 0
+		var heal_ability: CardAbility = null
 		if card.has_active_stance_keyword(&"FORAGE"):
-			heal_amount = 2
+			heal_ability = find_active_keyword_ability(card, &"FORAGE")
+			heal_amount = forage_amount(heal_ability)
 		elif card.has_active_stance_keyword(&"SCAVENGER"):
 			heal_amount = 1
 
 		if heal_amount > 0:
-			_apply_upkeep_heal(card, heal_amount, stats)
+			_apply_upkeep_heal(card, heal_amount, stats,
+				heal_ability != null and heal_ability.overheals)
 
 		# SCAVENGER spills to the neighbours (the Common Bard's "Pan Handle"): the same +1 HP the
 		# carrier heals itself is also paid to each ALIVE creature directly beside it. Adjacency is
@@ -72,10 +88,11 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 					continue
 				_apply_upkeep_heal(neighbour, 1, stats)
 
-		# AURA_FARM: +1 max HP per turn (also heals the new HP point)
+		# AURA_FARM: +1 HP of cap growth per turn. Granted as OVERHEAL rather than a bigger printed
+		# maximum (see TCGCardInstance.overheal) — it still adds a point of body every upkeep, but
+		# damage erodes it and healing does not put it back.
 		if card.has_active_stance_keyword(&"AURA_FARM"):
-			card.max_hp += 1
-			card.current_hp += 1
+			card.add_overheal(1, "Aura Farm", "SELF")
 
 	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
 	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING
@@ -94,8 +111,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 				continue
 			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
 			if mend_effective > 0:
-				stats.record_healing(card, mini(mend_effective, card.max_hp - card.current_hp))
-				card.current_hp = mini(card.current_hp + mend_effective, card.max_hp)
+				stats.record_healing(card, card.heal_up_to_max(mend_effective))
 			elif mend_effective < 0:
 				card.take_true_damage(-mend_effective)
 
@@ -103,15 +119,83 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 ## Applies one upkeep heal to one creature through the shared Living-type matrix, capping at max HP
 ## and recording the healing. Extracted so the SCAVENGER/FORAGE self-heal and the SCAVENGER
 ## adjacency spill can never disagree about the undead interaction or the stats bookkeeping.
-static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMatchStats) -> void:
+static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMatchStats,
+		overheals: bool = false) -> void:
 	if amount <= 0:
 		return
 	var effective: int = HealResolver.resolve_heal(amount, card.definition.living_type)
 	if effective > 0:
-		stats.record_healing(card, mini(effective, card.max_hp - card.current_hp))
-		card.current_hp = mini(card.current_hp + effective, card.max_hp)
+		var restored: int = card.heal_up_to_max(effective)
+		# Overflow: whatever the cap refused becomes overheal rather than being thrown away, so a
+		# forager at full HP keeps growing instead of ticking against a ceiling. Granted through
+		# add_overheal so it is the same eroding, un-healable body AURA_FARM pays in.
+		if overheals and restored < effective:
+			card.add_overheal(effective - restored, "Forage", EffectSource.SELF)
+			restored = effective
+		stats.record_healing(card, restored)
 	elif effective < 0:
 		card.take_true_damage(-effective)
+
+
+## The per-turn HP a FORAGE ability restores: its authored `keyword_value`, or the historical 2 when
+## the ability leaves it unset. Read from the keyword parameter rather than a stat field — a number
+## parked in damage_modifier would also change what the forager hits for (see
+## CardAbility.get_keyword_count).
+static func forage_amount(ability: CardAbility) -> int:
+	if ability == null:
+		return 2
+	return maxi(1, ability.get_keyword_count(2))
+
+
+## The ACTIVE ability carrying `keyword` on this creature, stance-aware, or null. Generalised from
+## find_active_regenerate_ability so FORAGE (and any future parameterised upkeep keyword) can read
+## its own parameter without a second copy of the stance rules.
+static func find_active_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
+	var def: CardDefinition = card.definition
+	if def == null:
+		return null
+	if def.passive_ability != null and def.passive_ability.keyword == keyword:
+		return def.passive_ability
+	if card.stance == Constants.Stance.ATTACK:
+		if def.attack_ability != null and def.attack_ability.keyword == keyword:
+			return def.attack_ability
+	else:
+		if def.defense_ability != null and def.defense_ability.keyword == keyword:
+			return def.defense_ability
+	for gear: Variant in [card.equipped_weapon, card.equipped_shield_gear, card.equipped_armor, card.equipped_amulet]:
+		var gear_card: TCGCardInstance = gear as TCGCardInstance
+		if gear_card == null or gear_card.definition == null:
+			continue
+		var ga: CardAbility = gear_card.definition.get_gear_ability()
+		if ga != null and ga.keyword == keyword:
+			return ga
+	return null
+
+
+## TAKE_ROOT — the Trashfighter Witches' defense ability, resolved at the END of the carrier's turn.
+##
+## Every combat sub-turn the creature did NOT spend becomes max(1, keyword_value) points of
+## OVERHEAL. It is the defensive face of the guild's speed identity: turns are the currency in both
+## directions, so bracing converts unspent speed into body, and anything that taxes those turns
+## (frost pips, a stun, a rival Beacon) shrinks the payout by exactly what it took — because
+## `combat_turns_remaining` was derived from an effective speed those taxes had already reduced.
+##
+## DEFENSE stance only, via has_active_stance_keyword: the witch has to actually be bracing.
+## Overheal rather than healing, so the growth erodes under damage and cannot be topped back up.
+static func run_take_root(board_state: TCGBoardState, is_player: bool) -> void:
+	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
+		if card.creature_state == Constants.CreatureState.PORTAL or not card.is_alive():
+			continue
+		if not card.has_active_stance_keyword(&"TAKE_ROOT"):
+			continue
+		var unspent: int = maxi(card.combat_turns_remaining, 0)
+		if unspent <= 0:
+			continue
+		var ability: CardAbility = find_active_keyword_ability(card, &"TAKE_ROOT")
+		var per_turn: int = maxi(1, ability.get_keyword_count(1)) if ability != null else 1
+		card.add_overheal(per_turn * unspent,
+			ability.ability_name if (ability != null and ability.ability_name != "") else "Take Root",
+			EffectSource.SELF)
 
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.

@@ -3,6 +3,80 @@
 ## access everything through the Constants autoload.
 extends RefCounted
 
+## Element ids only — the ELEMENT PROC STANDARD below needs them and this file predates any
+## dependency on core_enums. core_enums imports nothing, so this cannot cycle.
+const _Core = preload("res://autoloads/constants/core_enums.gd")
+
+# ---------------------------------------------------------------------------
+# ELEMENT PROC STANDARD (0.5)
+#
+# How often an attack that carries a status element also APPLIES that element's stack. Before 0.5
+# every card authored its own `elemental_chance` by hand, and the result was noise: across the
+# shipped corpus the same tier held 0%, 33%, 50% and 100% cards with no rule behind the split, and
+# most defense abilities had simply never had a number typed into them at all.
+#
+# The standard replaces the authored number with one derived from WHAT THE CARD IS:
+#
+#   | card                  | procs its element        |
+#   |-----------------------|--------------------------|
+#   | COMMON Minion         | 50%                      |
+#   | ODD (or better) Minion| 100%                     |
+#   | ICON (any rarity)     | 100%, +50% to DOUBLE it  |
+#
+# An Icon therefore always lands at least one pip and lands two half the time — the rarity ladder
+# reads as "more reliable, then more of it" rather than as an arbitrary percentage per card.
+#
+# It is resolved in ENGINE, not baked into the .tres files, in TCGCardInstance.get_active_proc().
+# That is the whole point: every existing card, every S26 and S27 card still to be authored, and
+# every modded card inherits the rule for free, and no card can drift off it. New content sets
+# `element` and leaves `elemental_chance` alone.
+#
+# Two deliberate exemptions, both because the field means something else there:
+#   • STUN abilities (PROC_STANDARD_EXEMPT_KEYWORDS) — a stun is not a status pip and is rolled by
+#     its own get_stun_pct(); standardizing these would silently re-tune every stunner.
+#   • GEAR — a weapon's authored chance is its own (Resonance Grenade's guaranteed storm), and
+#     get_active_proc() takes the MAX of creature and weapon, so gear can still only ever help.
+# MAGIC, PHYSICAL and HEAL are absent from PROC_STANDARD_ELEMENTS because they apply no stack.
+# ---------------------------------------------------------------------------
+
+## The elements whose on-hit stack proc the standard governs.
+const PROC_STANDARD_ELEMENTS: Array[int] = [
+	_Core.ElementType.FIRE, _Core.ElementType.STORM, _Core.ElementType.FROST,
+	_Core.ElementType.POISON, _Core.ElementType.SANGUINE, _Core.ElementType.HEX,
+	_Core.ElementType.SHRED,
+]
+
+## Ability keywords the standard leaves alone, keeping their authored `elemental_chance`.
+const PROC_STANDARD_EXEMPT_KEYWORDS: Array[StringName] = [&"STUN"]
+
+const PROC_CHANCE_MINION_COMMON: int = 50
+const PROC_CHANCE_MINION_ODD: int = 100
+const PROC_CHANCE_ICON: int = 100
+## Chance an ICON's landed proc applies TWICE the pips. Stacks multiplicatively with SPELLWEAVE,
+## which doubles pips by its own separate roll.
+const PROC_DOUBLE_CHANCE_ICON: int = 50
+
+## True when the standard governs this ability's proc, i.e. it carries a status element and is not
+## one of the exempt keywords. Takes raw fields rather than a CardAbility so this file stays free of
+## class_name references (an autoload domain file compiles before the global class list is applied).
+static func element_proc_is_standardized(element: int, keyword: StringName) -> bool:
+	return element in PROC_STANDARD_ELEMENTS and not (keyword in PROC_STANDARD_EXEMPT_KEYWORDS)
+
+## The standardized proc chance (0-100) for a creature of this class and rarity.
+## GEAR and SPECIAL are not creatures and return -1, meaning "not governed — use the authored value".
+static func element_proc_chance_pct(card_class: int, rarity: int) -> int:
+	match card_class:
+		CardClass.ICON:
+			return PROC_CHANCE_ICON
+		CardClass.MINION:
+			return PROC_CHANCE_MINION_COMMON if rarity == _Core.Rarity.COMMON else PROC_CHANCE_MINION_ODD
+		_:
+			return -1
+
+## Chance (0-100) that a landed proc applies double pips. Icons only; 0 for everything else.
+static func element_proc_double_pct(card_class: int) -> int:
+	return PROC_DOUBLE_CHANCE_ICON if card_class == CardClass.ICON else 0
+
 # ---------------------------------------------------------------------------
 # TCG Enums
 # ---------------------------------------------------------------------------
@@ -422,10 +496,13 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BURROW", "group": &"TRASHFIGHTERS"},
 	{"id": &"RESIST_ALL", "group": &"TRASHFIGHTERS"},
 	# Gourmet Guild
-	# VITAL_GLUTEN — the Bakers' HP→damage conversion: printed attack is REPLACED by current HP / 2
-	# rounded down, in ATTACK stance only (TCGCardInstance._bodyweight_base). Half the rate of the
-	# Trashfighters' BODYWEIGHT, on bodies with roughly double the HP, so a full-health 9 HP Baker
-	# opens at 4 base. Gear and buffs still add on top; VITALITY does not stack with it.
+	# VITAL_GLUTEN — the HP→damage conversion: printed attack is REPLACED by current HP / 2 rounded
+	# down, in ATTACK stance only (TCGCardInstance._bodyweight_base). Half the rate of BODYWEIGHT
+	# below. Gear and buffs still add on top; VITALITY does not stack with it.
+	# `group` is GOURMET_GUILD because that is where it was authored (a full-health 9 HP Baker opens
+	# at 4 base), but it is NOT guild-exclusive: the Trashfighter Sliders carry it too since the
+	# half-rate pass. `group` is a free-form documentation tag with no engine behaviour — see the
+	# registry header — so a shared keyword needs no second entry.
 	{"id": &"VITAL_GLUTEN", "group": &"GOURMET_GUILD"},
 	{"id": &"HIGH_HEAT", "group": &"GOURMET_GUILD"},
 	{"id": &"REGENERATE", "group": &"GOURMET_GUILD"},
@@ -521,11 +598,71 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
 	# the editor dropdowns are index-parallel over the derived arrays (see the header note).
 	{"id": &"DUELIST", "group": &"IMPERIAL_LEGION"},
-	# S25 — the Trashfighter Sliders (Slippin Cyd / Sliding Christian). BODYWEIGHT replaces the
-	# carrier's PRINTED attack with its current HP while in ATTACK stance (gear and buff deltas still
-	# apply on top); DEFENSE stance is unaffected. Distinct from VITALITY, which adds current HP to
-	# the base instead of displacing it — TCGCardInstance skips VITALITY when both are present.
+	# S25 — BODYWEIGHT replaces the carrier's PRINTED attack with its current HP while in ATTACK
+	# stance (gear and buff deltas still apply on top); DEFENSE stance is unaffected. Distinct from
+	# VITALITY, which adds current HP to the base instead of displacing it — TCGCardInstance skips
+	# VITALITY when both are present.
+	# CARRIED BY NO SHIPPED CARD: its only two, the Trashfighter Sliders (Slippin Cyd / Sliding
+	# Christian), moved to VITAL_GLUTEN's half rate in the Trashfighter half-rate pass. It stays
+	# registered and authorable — this array is index-parallel with the editor dropdowns, so entries
+	# are appended and never removed — and _bodyweight_base() still implements it for mods.
 	{"id": &"BODYWEIGHT", "group": &"TRASHFIGHTERS"},
+	# S25 — the Trashfighter Sliders' "Power Slide", after the half-rate pass. HALF_VITALITY ADDS
+	# current HP / 2 (rounded down) to the carrier's attack in ATTACK stance, on top of the printed
+	# stat. It completes the HP→damage family, which is a 2x2 over {full, half} x {replace, add}:
+	#
+	#              | REPLACES printed attack | ADDS to printed attack
+	#   full HP    | BODYWEIGHT              | VITALITY
+	#   half HP    | VITAL_GLUTEN            | HALF_VITALITY
+	#
+	# Additive is what restores the Sliders' "DEFENSE stance does less damage" theme: at printed 3,
+	# a replacement put a fresh 5 HP Slider at 2 in ATTACK against 3 in DEFENSE, inverting the
+	# stance choice until AURA_FARM had grown it to 8 HP. Adding puts it at 5 vs 3 from turn one.
+	# Like VITALITY it is ATTACK-stance only, and TCGCardInstance counts HP exactly once when a card
+	# carries more than one member of the family.
+	{"id": &"HALF_VITALITY", "group": &"TRASHFIGHTERS"},
+	# S25 — Mama Trash Cat's "Feral Guardian" defense ability. An ADJACENCY aura: each friendly
+	# creature in a neighbouring slot of the SAME ROW gets AuraCalculator.FERAL_GUARDIAN_SHIELD (+2),
+	# whatever its subclass or card class — at most two receivers. Stance-aware like every other aura
+	# there, so it is live only while Mama is guarding. It is the one aura NOT precomputed side-wide
+	# (adjacency is pairwise), and it must stay listed in AuraCalculator.wants_adjacent_placement()
+	# or the AI spawns its carrier spaced and the aura never finds a neighbour to pay.
+	{"id": &"FERAL_GUARDIAN", "group": &"TRASHFIGHTERS"},
+	# S25 — Ranger Matt's "Beacon" defense ability. The STUN twin of ELEMENTAL_WARD: a melee
+	# attacker that connects with the carrier is stunned, unconditionally, for the number of turns in
+	# the ability's keyword_value (CardAbility.get_keyword_count, default 1). No damage is reflected — the payload is purely the
+	# lost turn. Resolved in TCGMatchManager._resolve_attack step 14b, immediately after the ward.
+	#
+	# It is a real threat now only because stun became a SUB-TURN TAX rather than an on/off lock
+	# (TCGCardInstance.get_effective_speed): a beacon costs a 1-speed attacker its whole combat and a
+	# 3-speed attacker one swing of three, which is the shape the Trashfighters' speed identity needs
+	# — fast decks pay a proportional price, slow ones pay everything.
+	{"id": &"STUN_MELEE", "group": &"TRASHFIGHTERS"},
+	# S25 — the Trashfighter Witches' defense ability ("Stoneflesh" / "Oakskin"). At the END of the
+	# carrier's turn, while it is in DEFENSE stance, every combat sub-turn it did NOT spend becomes
+	# max(1, keyword_value) points of OVERHEAL — body that damage erodes and healing cannot put
+	# back (see TCGCardInstance.overheal), exactly like AURA_FARM's growth.
+	#
+	# This is the guild's speed identity expressed defensively: turns are the Trashfighters' currency
+	# in both directions, so a witch that braces instead of swinging converts its unspent speed into
+	# staying power, and anything that taxes its turns (frost, a stun, a beacon) shrinks the payout
+	# by exactly the number of turns it took. Resolved in TCGMatchManager END phase step 4b, which
+	# runs before lost_turn_count is decremented so the tax is still visible in the count.
+	{"id": &"TAKE_ROOT", "group": &"TRASHFIGHTERS"},
+	# S25 — Mama Trash Cat's "Feral Vengeance" passive. Each time a friendly creature dies, every
+	# living carrier on THAT side banks one combat sub-turn, paid out at the top of its next turn and
+	# spent at the end of it. Eight minions swept off the board hand a surviving cat +8 SPD for one
+	# turn — +10 in ATTACK stance once her printed 1 and Frenzy's +1 are counted.
+	#
+	# Its own side only: the keyword is grief, not opportunism. Banked rather than granted because
+	# "for the next turn" is the whole design — a mid-turn grant would land after
+	# commit_combat_turns() had already fixed the count, so the turns would be unspendable.
+	# Two counters, see TCGCardInstance.vengeance_pending. Resolved in
+	# TCGMatchManager._handle_creature_death / _execute_play_phase / the END phase.
+	#
+	# This is the guild's answer to a board wipe, and the reason the Trashfighter damage ceiling is
+	# survivable: a control deck that clears the field pays for it in the one body it left standing.
+	{"id": &"FERAL_VENGEANCE", "group": &"TRASHFIGHTERS"},
 ]
 
 ## Authorable keywords (status AUTHORABLE) — offered in the card / sandbox editor dropdowns.

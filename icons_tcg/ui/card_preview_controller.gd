@@ -5,7 +5,8 @@
 ##
 ## Layout:
 ##   Left:   Guild-styled Active Effects panel — auras, temporary buffs, kill bonuses and
-##           status, each with its remaining duration. Hidden when the creature has none.
+##           status, each with its remaining duration. BOARD PREVIEWS ONLY: hidden entirely for
+##           hand cards and the static/embedded detail view, and for a board creature with none.
 ##   Centre: CardDetailCreaturePanel at fixed MTG card aspect ratio (5:7 portrait)
 ##   Right:  Guild-styled gear panel with 5 slots — hidden when no gear is equipped
 ##
@@ -200,7 +201,7 @@ func show_card_static(card: TCGCardInstance) -> void:
 	_creature_panel.update_card(card, false, null, true)
 	_populate_gear_slots(card)
 	# No board state in the static/embedded view, so auras cannot be derived — column stays hidden.
-	_populate_aura_panel(card, null, true)
+	_populate_aura_panel(card, null, true, true)
 	_style_preview_for_guild(card.definition.faction)
 	# Remove absolute sizing/positioning so the panel fills its parent container naturally.
 	_preview_panel.custom_minimum_size = Vector2.ZERO
@@ -400,7 +401,7 @@ func _show_pending() -> void:
 	_creature_panel.apply_guild_style(card.definition.faction)
 	_creature_panel.update_card(card, is_hand, board_state, is_player)
 	_populate_gear_slots(card)
-	_populate_aura_panel(card, board_state, is_player)
+	_populate_aura_panel(card, board_state, is_player, is_hand)
 	_style_preview_for_guild(card.definition.faction)
 	_update_preview_size()
 	_position_preview(pos)
@@ -553,7 +554,21 @@ func _populate_elemental_pips(card: TCGCardInstance) -> void:
 ## Fills the left column from ActiveEffectCollector and hides it when there is nothing to show.
 ## board_state may be null (hand cards, deck builder) — auras need the live board, so without it
 ## the collector returns only the effects it can derive from the instance alone.
-func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> void:
+##
+## `is_hand` suppresses the column entirely. Active Effects describe what is happening to a card
+## RIGHT NOW on the board — auras it stands in, buffs and status it is carrying, damage it is
+## currently reducing. A card still in hand is in none of that: without a board state the collector
+## can only restate the card's own printed rules, which the centre panel already prints, so the
+## column was adding a second copy of the card text and a lot of width to every hand hover. Board
+## previews (and only board previews) keep it.
+func _populate_aura_panel(card: TCGCardInstance, board_state: TCGBoardState, is_player: bool, is_hand: bool = false) -> void:
+	if is_hand:
+		for row: AuraSlotDisplay in _aura_rows:
+			row.visible = false
+		_aura_overflow_label.visible = false
+		_aura_panel_container.visible = false
+		return
+
 	var effects: Array[Dictionary] = ActiveEffectCollector.collect(card, board_state, is_player)
 	var shown: int = mini(effects.size(), MAX_AURA_ROWS)
 

@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Reduce"
 description = "Shreds x2"
-damage_modifier = 3
+damage_modifier = 2
 element = 9
 elemental_chance = 100
 stack_count = 2

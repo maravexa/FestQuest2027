@@ -1002,7 +1002,12 @@ func _update_pips(card_instance: TCGCardInstance) -> void:
 func _update_overlays(card_instance: TCGCardInstance) -> void:
 	_overlay_container.visible = false
 
-	if card_instance.is_stunned:
+	# STUNNED is a "cannot act" plate, so it is only drawn when the stun has actually taken the
+	# creature's whole combat. A stun is now a sub-turn tax (TCGCardInstance.get_effective_speed), so
+	# a 2-speed body under a 1-turn stun still swings once — greying it out would say the opposite.
+	# For that partial case the reduced SPD number on the card carries it, and the preview's Active
+	# Effects column names the stun and its remaining turns.
+	if card_instance.is_stunned and card_instance.get_effective_speed() <= 0:
 		_overlay_container.visible = true
 		_overlay_bg.color = STUN_OVERLAY
 		_overlay_label.text = "STUNNED (%d)" % card_instance.lost_turn_count

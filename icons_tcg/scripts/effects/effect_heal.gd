@@ -46,8 +46,7 @@ static func resolve(
 				"description": "%s cannot be healed (Undead)" % target.definition.card_name,
 			}
 		# Healing — clamp to max_hp.
-		var healed: int = mini(amount, target.max_hp - target.current_hp)
-		target.current_hp += healed
+		var healed: int = target.heal_up_to_max(amount)
 		return {
 			"success": true,
 			"actual_amount": healed,

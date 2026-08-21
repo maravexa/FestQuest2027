@@ -1,0 +1,21 @@
+{
+  "name": "r31b_feral_self1",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "self_shd_1",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/trashfighters/tf_mama_trash_cat.tres",
+          "find": "shield_modifier = 2",
+          "replace": "shield_modifier = 1",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

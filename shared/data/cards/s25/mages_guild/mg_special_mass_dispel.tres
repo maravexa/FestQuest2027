@@ -10,7 +10,7 @@ focal_point = Vector2(0.61475956, 0.7088741)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Clear every buff from all enemies. Gear and auras are untouched."
+description = "Dispel a whole side, yours or theirs: gear destroyed, all effects cleared, stats reset."
 attack_type = 2
 element = 4
 
@@ -20,6 +20,7 @@ id = &"mg_special_mass_dispel"
 card_name = "Mass Dispel"
 rarity = 2
 card_class = 3
+special_target_type = 9
 subclass = "Scroll"
 faction = 1
 hp = 0

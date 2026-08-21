@@ -156,6 +156,20 @@ var is_frozen: bool = false
 ## Decremented once per end phase for the owning player's creatures.
 var lost_turn_count: int = 0
 
+## FERAL_VENGEANCE (Mama Trash Cat's "Feral Vengeance"). Two counters rather than one, because the
+## keyword pays out on the turn AFTER the deaths that earned it:
+##   vengeance_pending — allies slain since the last payout, banked and not yet spendable.
+##   vengeance_speed   — the bonus currently live, added to effective speed and spent this turn.
+## arm_vengeance() moves pending → live at the top of the carrier's turn; clear_vengeance() zeroes
+## the live half at the end of it. A single counter would either pay out mid-turn (after
+## commit_combat_turns had already fixed the count, so the turns would be unspendable) or carry
+## indefinitely — neither is "for the next turn".
+var vengeance_pending: int = 0
+var vengeance_speed: int = 0
+## Display name + EffectSource kind of the ability banking the vengeance, for the Active Effects row.
+var vengeance_source: String = ""
+var vengeance_source_kind: String = ""
+
 ## Permanent combat bonuses from kill triggers (BLOODLUST, BONEHUNTER).
 ## Added to effective stats in get_effective_attack() / get_effective_shield().
 ## Persist through aura recalculation, stance changes, and shield resets.
@@ -168,6 +182,47 @@ var bonus_attack_source: String = ""
 var bonus_attack_source_kind: String = ""
 var bonus_shield_source: String = ""
 var bonus_shield_source_kind: String = ""
+
+## OVERSHIELD — bone armour (BONEHUNTER). The amount by which this creature's shield CAP is raised
+## above get_effective_shield(), and the thing that makes the keyword self-limiting.
+##
+## It is NOT part of get_effective_shield(): the card's printed maximum never grows. What it does is
+## let current_shield sit above that maximum and, crucially, it is **eroded by damage and never
+## restored**. reset_shields() hands back `effective + overshield`, so the regular buffer refills
+## every turn exactly as it always did while the bone armour only ever comes back by harvesting
+## another corpse.
+##
+## Why it is not simply `bonus_shield` (the BLOODLUST-style permanent stat bonus it used to be):
+## raising the MAX meant reset_shields() refilled the whole stack every single turn, so an
+## unanswered Bonehunter grew without limit and chipping at it accomplished nothing — it was back at
+## full next upkeep. As a decaying cap extension the same board of corpses still makes it enormous,
+## but every point of damage that lands is a point it does not get back. Round 36 measures this.
+##
+## Damage eats the bone armour FIRST (see _absorb_shield): it is the outer layer, and if it were
+## consumed last the self-refilling regular buffer would shield it from ever being whittled at all,
+## which is the exact defect this replaced.
+var overshield: int = 0
+## Display name + EffectSource kind of what granted the overshield. Display-only, like the
+## bonus_* sources above.
+var overshield_source: String = ""
+var overshield_source_kind: String = ""
+
+## OVERHEAL — the HP mirror of `overshield`, and the same contract: the amount by which current_hp
+## is allowed to sit ABOVE max_hp, granted by the cap-growth keywords (MAX_HEAL, AURA_FARM).
+##
+## max_hp itself stays pinned at what the card was printed with (plus gear and stat buffs, which are
+## permanent identity rather than accrual). Overheal is eroded by damage and **never healed back**:
+## `heal_up_to_max()` tops the creature up to max_hp and no further, so a point of overheal that gets
+## chipped off only returns by growing the cap again.
+##
+## In ordinary play this changes less than the overshield rework did — nothing refills HP each turn,
+## so a raised max and an overheal look the same until something removes them. It exists so that
+## "reduce HP to the maximum if it is above it" is a well-defined operation, which is what DISPEL
+## needs (see dispel_to_spawn_state).
+var overheal: int = 0
+## Display name + EffectSource kind of what granted the overheal. Display-only.
+var overheal_source: String = ""
+var overheal_source_kind: String = ""
 
 # ---------------------------------------------------------------------------
 # Aura / board awareness — recalculated each board refresh
@@ -290,16 +345,25 @@ func roll_spellweave() -> void:
 		return
 	spellweave_active = randi() % 100 < Constants.SPELLWEAVE_DOUBLE_CHANCE_PCT
 
-## Resets current_shield to the effective shield value at the start of each turn.
+## Resets current_shield at the start of each turn: back up to the effective maximum, PLUS whatever
+## BONEHUNTER overshield has not been chewed through yet. The regular buffer refills exactly as it
+## always did; the bone armour is carried over at its eroded value rather than regenerated.
 ## Accounts for base defense + gear bonuses + current stance modifier - shred stacks.
 func reset_shields() -> void:
-	current_shield = get_effective_shield()
+	current_shield = get_effective_shield() + overshield
 
 ## Sets combat_turns_remaining from base speed as an initial estimate.
 ## The actual count is recalculated on the first attack once stance is committed.
 func prepare_for_combat() -> void:
 	combat_turns_remaining = get_effective_speed()
 	_combat_turns_set = false
+	_committed_turn_total = 0
+
+## The sub-turn count committed at this creature's first swing of the phase. Kept only so the number
+## SPENT so far stays derivable (`_committed_turn_total - combat_turns_remaining`) after the count
+## has been decremented — which is what recommit_combat_turns_for_stance() needs to re-derive a
+## remainder for a new stance without ever handing back a turn that was already used.
+var _committed_turn_total: int = 0
 
 ## On a creature's first attack of the COMBAT phase, lock in its combat sub-turn count from
 ## effective speed now that stance is committed (prepare_for_combat ran before stance was final).
@@ -309,6 +373,33 @@ func commit_combat_turns() -> void:
 	if not _combat_turns_set:
 		_combat_turns_set = true
 		combat_turns_remaining = get_effective_speed()
+		_committed_turn_total = combat_turns_remaining
+
+## Re-derives the remaining sub-turns for the stance the creature is holding NOW, after it has
+## already swung this phase. Call it immediately after a post-commit stance flip.
+##
+## commit_combat_turns() fixes the count from the speed of the stance the creature swung in, which is
+## why flipping stance afterwards used to be forbidden outright: a Harlequin Jo who committed 2 turns
+## from her ATTACK-stance Split Kick (+1 SPD) would otherwise carry both into DEFENSE, where she only
+## earns 1. This re-derives instead of forbidding — turns ALREADY SPENT are preserved and the
+## remainder is recomputed against the new stance's effective speed:
+##
+##     spent     = committed total - what is left
+##     remaining = max(effective speed in the new stance - spent, 0)
+##
+## So Jo, having swung once of two, braces with 0 left (1 - 1) and gives up her second swing for the
+## shield; an equal-speed creature that swung once of two keeps its second swing, which now lands at
+## DEFENSE damage. No creature can ever end up holding a turn its current stance does not earn, and
+## the operation is its own inverse — flipping back re-derives from the same `spent`.
+##
+## Does NOT touch _combat_turns_set: the creature has still acted this phase, and the caller's own
+## "are there turns left" gate is what stops a fully spent body from flipping for a free shield.
+func recommit_combat_turns_for_stance() -> void:
+	if not _combat_turns_set:
+		return
+	var spent: int = _committed_turn_total - combat_turns_remaining
+	combat_turns_remaining = maxi(get_effective_speed() - spent, 0)
+	_committed_turn_total = spent + combat_turns_remaining
 
 ## The SPEED number to PAINT on a board card: attacks left this turn once the creature has swung,
 ## its full effective speed before that. Attacking spends a sub-turn, and the player needs to see
@@ -337,7 +428,9 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 	stance = new_stance
 	var new_effective: int = get_effective_shield()
 	var delta: int = new_effective - old_effective
-	current_shield = clampi(current_shield + delta, 0, new_effective)
+	# Upper bound includes the overshield: a stance flip must not shave off bone armour that only
+	# damage is allowed to remove.
+	current_shield = clampi(current_shield + delta, 0, new_effective + overshield)
 	# NOTE: switch_stance emits NO signals. It is a plain property assignment only.
 
 # ---------------------------------------------------------------------------
@@ -390,19 +483,34 @@ func get_effective_attack() -> int:
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
-	# VITALITY: +1 damage per current HP (attack stance only). Skipped under BODYWEIGHT or
-	# VITAL_GLUTEN, both of which have already spent current HP as the base — a card carrying
-	# VITALITY alongside either would otherwise count its HP twice.
-	if stance == Constants.Stance.ATTACK and has_keyword(&"VITALITY") \
+	# The ADDITIVE half of the HP→damage family (ATTACK stance only; see _bodyweight_base for the
+	# replacing half and the full 2x2):
+	#   VITALITY      — +1 damage per current HP.
+	#   HALF_VITALITY — +1 damage per TWO current HP, rounded down (the Trashfighter Sliders).
+	# Both are skipped entirely under BODYWEIGHT or VITAL_GLUTEN, which have already spent current
+	# HP as the BASE — a card carrying an adder alongside a replacer would otherwise count its HP
+	# twice. VITALITY wins over HALF_VITALITY on a card that somehow prints both, since it is the
+	# strictly larger term; this mirrors BODYWEIGHT winning over VITAL_GLUTEN below.
+	if stance == Constants.Stance.ATTACK \
 			and not has_keyword(&"BODYWEIGHT") and not has_keyword(&"VITAL_GLUTEN"):
-		total += current_hp
+		if has_keyword(&"VITALITY"):
+			total += current_hp
+		elif has_keyword(&"HALF_VITALITY"):
+			total += current_hp / 2  # integer division — rounds down, as the keyword specifies
 	return maxi(total, 0)
 
 ## The starting value of get_effective_attack(): normally `current_attack`, but two keywords REPLACE
-## the PRINTED attack stat (definition.attack) with a function of current HP in ATTACK stance:
+## the PRINTED attack stat (definition.attack) with a function of current HP in ATTACK stance.
+## These are the REPLACING half of the HP→damage family; VITALITY and HALF_VITALITY are the ADDING
+## half and are applied in get_effective_attack() above, which skips them whenever either keyword
+## here is present so HP is never counted twice.
 ##
-##   BODYWEIGHT    (Trashfighter Sliders) — printed attack becomes current HP.
-##   VITAL_GLUTEN  (Gourmet Bakers)       — printed attack becomes current HP / 2, rounded DOWN.
+##   BODYWEIGHT    (Deer Herd)            — printed attack becomes current HP.
+##   VITAL_GLUTEN  (Bakers)               — printed attack becomes current HP / 2, rounded DOWN.
+##
+## BODYWEIGHT's original carriers, the Trashfighter Sliders, moved to HALF_VITALITY's additive half
+## rate; the Trashfighter Deer Herd now carries it on its "Trample" attack ability, pairing the
+## keyword with MAX_HEAL so the herd's per-turn growth IS its damage growth.
 ##
 ## Both preserve every runtime modifier already folded into current_attack — equipped gear,
 ## temporary buffs, RESEARCH grants — as a delta on top, so a Baker still gets full value from a
@@ -428,7 +536,8 @@ func _bodyweight_base() -> int:
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
 ## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
 ## ARMOR_BREAK doubles the SHRED stack reduction on this creature.
-## This is the value shields reset to at the start of each turn.
+## This is the value shields reset to at the start of each turn, BEFORE any BONEHUNTER overshield is
+## added back on top — the bone armour deliberately does not raise this printed maximum.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
 	if net_display:
@@ -536,12 +645,29 @@ func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
 	return get_ability_for_stance(p_stance)
 
 
-## Proc chance (0-100) and stack count for the element this creature is currently attacking with.
-## The HIGHER of the wielder's own ability and the ability that supplied the element, because both
-## rules have to keep working: a Mages Guild staff supplies FIRE and leaves the chance to the mage
-## holding it (every shipped staff authors no chance at all), while a weapon that DOES author one —
-## Resonance Grenade — must be able to proc in the hands of a fighter who has none. Taking the max
-## means equipping gear can never make a creature's own proc worse than it was bare-handed.
+## Proc chance (0-100), stack count, and double-proc chance for the element this creature is
+## currently attacking with.
+##
+## The chance is the HIGHER of the wielder's own ability and the ability that supplied the element,
+## because both rules have to keep working: a Mages Guild staff supplies FIRE and leaves the chance
+## to the mage holding it (every shipped staff authors no chance at all), while a weapon that DOES
+## author one — Resonance Grenade — must be able to proc in the hands of a fighter who has none.
+## Taking the max means equipping gear can never make a creature's own proc worse than it was
+## bare-handed.
+##
+## THE ELEMENT PROC STANDARD is applied here and nowhere else. For the creature's OWN ability the
+## authored `elemental_chance` is IGNORED and replaced by the value its card class and rarity earn
+## (Constants.element_proc_chance_pct): 50% for a Common Minion, 100% for an Odd-or-better Minion,
+## 100% for an Icon — which additionally rolls `double_chance` to apply twice the pips. Gear keeps
+## its authored number, so the max rule above still lets a weapon out-proc its wielder.
+##
+## Only abilities carrying a STATUS element are governed, and STUN abilities are exempt (their
+## number is a stun probability, not a pip chance) — see Constants.element_proc_is_standardized.
+## Everything else falls through to the authored value exactly as before.
+##
+## `double_chance` is REPORTED, not rolled: this is a pure read of stored state, like every other
+## getter here, and the randomness belongs at the resolution site (TCGMatchManager step 10) beside
+## SPELLWEAVE's pip doubling.
 func get_active_proc() -> Dictionary:
 	var stance_ability: CardAbility = get_active_ability()
 	var element_ability: CardAbility = get_element_source_ability(stance)
@@ -550,9 +676,26 @@ func get_active_proc() -> Dictionary:
 	for ability: CardAbility in [stance_ability, element_ability]:
 		if ability == null:
 			continue
-		chance = maxi(chance, ability.elemental_chance)
+		# The standard governs the creature's own ability only. `element_ability` is a GEAR ability
+		# whenever it differs from the stance ability, and gear is not a Minion or an Icon.
+		var is_own: bool = ability == stance_ability
+		chance = maxi(chance, _standardized_proc_chance(ability) if is_own else ability.elemental_chance)
 		stacks = maxi(stacks, ability.stack_count)
-	return {"chance": chance, "stacks": stacks}
+	return {"chance": chance, "stacks": stacks, "double_chance": _standardized_proc_double_chance(stance_ability)}
+
+## This creature's proc chance for one of its OWN abilities. Delegates to the definition so the
+## engine and every UI that prints the number read the same implementation.
+func _standardized_proc_chance(ability: CardAbility) -> int:
+	if definition == null:
+		return ability.elemental_chance
+	return definition.proc_chance_for(ability)
+
+## Chance (0-100) that this creature's landed proc applies double pips — Icons only, and only for an
+## ability the standard actually governs.
+func _standardized_proc_double_chance(ability: CardAbility) -> int:
+	if ability == null or definition == null:
+		return 0
+	return definition.proc_double_chance_for(ability)
 
 
 ## Returns the element the creature would attack with in `p_stance`, weapon override included:
@@ -628,13 +771,27 @@ func get_effective_speed() -> int:
 	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
 		total += current_hp
-	# Non-frost speed never drops a creature below one combat turn — preserves the historical floor
+	# FERAL_VENGEANCE: one combat turn per ally slain since this creature's last turn. Added as a
+	# plain modifier above the floor rather than below it with the taxes — it is a bonus, and a
+	# creature holding vengeance should never end up slower than one that is not.
+	total += vengeance_speed
+	# Modifier speed never drops a creature below one combat turn — preserves the historical floor
 	# for negative stance/gear speed modifiers (e.g. the Undertow tattoo's -2 SPD).
 	total = maxi(total, 1)
-	# FROST stacks then reduce speed (one combat sub-turn per pip), mirroring HEX→attack /
-	# SHRED→shield. Only frost can drive a creature to 0: a fully frosted creature takes no combat
-	# turns and is frozen.
+	# The two TURN TAXES, applied below the floor because they are the only things allowed to take a
+	# creature's whole combat away. Both are counted in COMBAT SUB-TURNS, which is the rule that
+	# makes speed the deck-level answer to control:
+	#
+	#   FROST            one sub-turn per pip, mirroring HEX→attack / SHRED→shield.
+	#   lost_turn_count  one sub-turn per turn of stun (proc stuns, stun specials, LAUNCHER recoil).
+	#
+	# Stun used to be a FLAG that switched attacking off wholesale in _is_combat_ready() — a 1-turn
+	# stun cost a 1-speed body one swing and a 3-speed body all three, so the faster the creature the
+	# more a single stun was worth. Taxing sub-turns instead means a 2-speed creature under a 1-turn
+	# stun still swings once, and a deck that buys speed is buying its way out of control. Frost
+	# already worked this way; this is stun catching up to it.
 	total -= element_stacks.get(Constants.ElementType.FROST, 0)
+	total -= lost_turn_count
 	return maxi(total, 0)
 
 ## Effective max HP = stored max_hp + health_modifier from the active stance ability.
@@ -666,11 +823,9 @@ func take_damage(amount: int) -> Dictionary:
 	if amount <= 0:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	# current_shield is the actual remaining buffer — absorb from it directly
-	var shield_absorbed: int = mini(current_shield, amount)
-	current_shield -= shield_absorbed
+	var shield_absorbed: int = _absorb_shield(amount)
 	var remaining: int = amount - shield_absorbed
-	var hp_lost: int = mini(current_hp, remaining)
-	current_hp -= hp_lost
+	var hp_lost: int = _lose_hp(remaining)
 	var overkill: int = maxi(0, remaining - hp_lost)
 	return {
 		"shield_absorbed": shield_absorbed,
@@ -710,10 +865,8 @@ func take_pool_weighted_damage(amount: int, shield_mult: float, hp_mult: float) 
 	var shield_damage: int = ceili(raw_to_shield * shield_mult)
 	var hp_damage: int = ceili(raw_to_hp * hp_mult)
 
-	var shield_absorbed: int = mini(current_shield, shield_damage)
-	current_shield -= shield_absorbed
-	var hp_lost: int = mini(current_hp, hp_damage)
-	current_hp -= hp_lost
+	var shield_absorbed: int = _absorb_shield(shield_damage)
+	var hp_lost: int = _lose_hp(hp_damage)
 	return {
 		"shield_absorbed": shield_absorbed,
 		"hp_lost": hp_lost,
@@ -730,10 +883,9 @@ func take_true_damage(amount: int) -> Dictionary:
 	amount = _apply_transmutation_ward(amount)
 	if amount <= 0:
 		return {"hp_lost": 0, "killed": false, "shield_absorbed": 0}
-	var hp_before: int = current_hp
-	current_hp -= amount
+	var hp_lost: int = _lose_hp(amount)
 	return {
-		"hp_lost": mini(amount, hp_before),
+		"hp_lost": hp_lost,
 		"killed": current_hp <= 0,
 		"shield_absorbed": 0,
 	}
@@ -952,6 +1104,24 @@ func get_dodge_chance() -> float:
 		chance += dodge_buff_chance
 	return minf(float(Constants.MAX_DODGE_CHANCE_PCT) / 100.0, chance)
 
+## Total chance (0.0–1.0) that this creature's attack STUNS its target. Like DODGE above, STUN is
+## fully ADDITIVE across every source: the creature's own printed STUN ability plus each equipped
+## gear granting it. A Light Whip is "+50% chance to stun", not "50% chance to stun" — hung on a
+## body that already stuns at 50% it reaches 100%, and on a body with none it is the whole 50%.
+##
+## It used to read through find_ability_with_keyword, which returns only the FIRST match: a stunning
+## creature that picked up a stunning weapon got the creature's number and the gear did nothing,
+## which made every stun-granting weapon a dead slot on exactly the creatures that wanted it.
+##
+## Capped at 100% and floored at 0. Unlike DODGE there is no sub-100 ceiling: a guaranteed stun is
+## still answerable — the target keeps its shields, its retaliation and its own turn after the lost
+## one — whereas a guaranteed dodge is unhittable.
+func get_stun_chance() -> float:
+	var chance: float = 0.0
+	for stun_ability: CardAbility in find_all_abilities_with_keyword(&"STUN"):
+		chance += float(stun_ability.get_stun_pct()) / 100.0
+	return clampf(chance, 0.0, 1.0)
+
 ## Returns the CardAbility carrying the given keyword, checking this creature's
 ## attack/defense/passive abilities first, then each equipped gear slot. Null if absent.
 ## Only the FIRST match — for a keyword whose value stacks across sources use
@@ -1046,17 +1216,31 @@ func clear_all_buffs() -> void:
 # Status (stun / freeze) — with source attribution
 # ---------------------------------------------------------------------------
 
-## Stuns this creature, optionally for `turns` lost turns, and records what did it so the preview's
-## Active Effects column can attribute the status ("(Ring Toss : Special)"). `turns` ADDS to
-## lost_turn_count exactly as the old inline assignments did; pass 0 for a proc-style stun that the
-## end phase clears on its own. Direct `is_stunned = true` assignment still works (IconsTD and the
-## sandbox editor use it) — it simply leaves the status unattributed.
-func apply_stun(source_name: String = "", source_kind: String = "", turns: int = 0) -> void:
+## Stuns this creature for `turns` combat sub-turns, and records what did it so the preview's Active
+## Effects column can attribute the status ("(Ring Toss : Special)"). `turns` ADDS to
+## lost_turn_count, which get_effective_speed() spends as a sub-turn tax.
+##
+## The default is 1, not 0. A stun with no turns on it used to mean "set the flag and let the end
+## phase clear it", which worked only because _is_combat_ready() treated the flag as a total lock;
+## now that the count is the whole mechanism, a zero-turn stun would be a no-op. Every proc stun
+## (the STUN keyword, the PHYSICAL stun chance, BEACON) is therefore a ONE-turn stun, which is what
+## it always effectively was against the 1-speed bodies it was tuned on.
+##
+## The same deduction is taken off combat_turns_remaining immediately, because a stun landing in the
+## middle of the victim's OWN turn (a BEACON firing at the creature attacking it) has to bite now —
+## the count for this turn was committed before the stun existed. It cannot double-dip: a stun landing
+## on any other turn hits a count that prepare_for_combat() overwrites from effective speed before
+## the creature next acts.
+##
+## Direct `is_stunned = true` assignment still works (IconsTD and the sandbox editor use it) — it
+## simply leaves the status unattributed and, in this engine, mechanically inert.
+func apply_stun(source_name: String = "", source_kind: String = "", turns: int = 1) -> void:
 	is_stunned = true
 	stun_source = source_name
 	stun_source_kind = source_kind
 	if turns > 0:
 		lost_turn_count += turns
+		combat_turns_remaining = maxi(combat_turns_remaining - turns, 0)
 
 ## Clears the stun flag and its attribution. Does NOT touch lost_turn_count — the end phase owns
 ## that counter and calls this only once it has run out.
@@ -1076,6 +1260,31 @@ func clear_freeze() -> void:
 	is_frozen = false
 	frozen_source = ""
 	frozen_source_kind = ""
+
+## FERAL_VENGEANCE — banks one combat turn for the death of a friendly creature. Called by
+## TCGMatchManager._handle_creature_death for every living carrier on the dead creature's OWN side.
+## Banked, not granted: see the vengeance_pending declaration for why the payout is deferred a turn.
+func record_ally_slain(source_name: String = "", source_kind: String = "") -> void:
+	vengeance_pending += 1
+	vengeance_source = source_name
+	vengeance_source_kind = source_kind
+
+## Moves banked vengeance to the live half. Called once at the top of the carrier's own turn, BEFORE
+## prepare_for_combat() derives combat_turns_remaining from effective speed — otherwise the bonus
+## would be a turn late every time.
+func arm_vengeance() -> void:
+	if vengeance_pending <= 0:
+		return
+	vengeance_speed += vengeance_pending
+	vengeance_pending = 0
+
+## Spends the live vengeance at the end of the carrier's turn. The bonus is a single turn's fury, not
+## a permanent stat — a cat that banks eight deaths gets eight extra swings ONCE.
+func clear_vengeance() -> void:
+	vengeance_speed = 0
+	if vengeance_pending <= 0:
+		vengeance_source = ""
+		vengeance_source_kind = ""
 
 ## Wipes every transient combat status this creature picked up in play and returns it to the state a
 ## freshly spawned copy would be in: no element stacks, no temporary buffs, no stun or freeze, no
@@ -1100,8 +1309,70 @@ func clear_combat_status() -> void:
 	clear_stun()
 	clear_freeze()
 	lost_turn_count = 0
+	# Accrual buffers go too: bone armour and overheal are things this body picked up in play, not
+	# identity, and a corpse must not carry them back onto the board. Cleared BEFORE reset_shields(),
+	# which now hands back `effective + overshield`.
+	overshield = 0
+	overshield_source = ""
+	overshield_source_kind = ""
+	overheal = 0
+	overheal_source = ""
+	overheal_source_kind = ""
 	stance = Constants.Stance.DEFENSE
 	reset_shields()
+
+## DISPEL — returns this creature to its SPAWN CONDITIONS in place, without healing it.
+##
+## The caller strips and re-homes the gear first (it needs the board to send it to the graveyard);
+## everything else is here. What happens:
+##
+##   • every transient effect the board put on it is cleared — element stacks, temporary stat buffs,
+##     the dodge and damage-resist buffs, stun, freeze, lost turns, and a LURE-stolen element;
+##   • the accrued kill-trigger bonuses (BLOODLUST damage, BONEHUNTER shield) are wiped;
+##   • DMG, SPD, DEF and max HP are reset to the printed values — ALWAYS, up or down;
+##   • HP and SHIELD are clamped DOWN to their maximum if they are above it, and otherwise left
+##     exactly where they are. **Dispel never heals.** A creature at 2 of 6 HP stays at 2.
+##
+## Overheal and overshield are what "above the maximum" means here, and clearing them is the whole
+## reason those two buffers exist as explicit fields: before them, cap growth was indistinguishable
+## from a printed stat and there was nothing well-defined for a dispel to take back.
+##
+## Deliberately NOT touched, because none of it is a board effect: stance (a dispel does not
+## un-commit an attacker mid-combat), summoning sickness / creature_state (it does not put an awake
+## Icon back to sleep), turns_on_board (TENURE progress), ownership, and the living-type override.
+## Aura bonuses are not cleared either — they are derived from the board every refresh, so they
+## would simply reappear on the next one; a dispel removes what was DONE to the creature, not who
+## is standing next to it.
+func dispel_to_spawn_state() -> void:
+	element_stacks.clear()
+	clear_all_buffs()
+	clear_stun()
+	clear_freeze()
+	lost_turn_count = 0
+	lure_element_override = -1
+	bonus_attack = 0
+	bonus_attack_source = ""
+	bonus_attack_source_kind = ""
+	bonus_shield = 0
+	bonus_shield_source = ""
+	bonus_shield_source_kind = ""
+	overheal = 0
+	overheal_source = ""
+	overheal_source_kind = ""
+	overshield = 0
+	overshield_source = ""
+	overshield_source_kind = ""
+	if definition != null:
+		current_attack = definition.attack
+		current_speed = definition.speed
+		current_defense = definition.defense
+		base_shield = definition.defense
+		max_hp = definition.hp
+	invalidate_printed_keywords()
+	# Clamp DOWN only — never restore. The buffers above are already zero, so the caps are the
+	# printed ones.
+	current_hp = mini(current_hp, max_hp)
+	current_shield = mini(current_shield, get_effective_shield())
 
 # ---------------------------------------------------------------------------
 # Kill-trigger bonuses — with source attribution
@@ -1112,6 +1383,67 @@ func clear_combat_status() -> void:
 ## `source_name`/`source_kind` are display-only strings — resolve them with
 ## EffectSource.describe_keyword_source(), which is where the "which ability was that?" search lives
 ## (kept out of this class so TCGCardInstance never has to reference EffectSource).
+## Takes `amount` out of the shield buffer and returns how much was actually absorbed, eroding the
+## BONEHUNTER overshield first. The ONE place current_shield is reduced by damage, so no damage path
+## can absorb without also whittling the bone armour — the two damage entry points (take_damage and
+## the multiplier-split path) both route through here.
+func _absorb_shield(amount: int) -> int:
+	var absorbed: int = mini(current_shield, maxi(0, amount))
+	current_shield -= absorbed
+	overshield = maxi(0, overshield - absorbed)
+	return absorbed
+
+## Takes `amount` off HP and returns how much was actually lost, eroding OVERHEAL first. The ONE
+## place current_hp is reduced by damage, so no damage path can bypass the erosion — all three
+## entry points (take_damage, the multiplier-split path, take_true_damage) route through here.
+## Deliberately allows current_hp to go <= 0: the callers decide what a kill means.
+func _lose_hp(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	overheal = maxi(0, overheal - amount)
+	var lost: int = mini(amount, maxi(0, current_hp))
+	current_hp -= amount
+	return lost
+
+## Heals up to `amount`, capped at max_hp, and returns the HP actually restored.
+##
+## NEVER reduces current_hp. That is the whole reason this exists: the eight call sites it replaced
+## all wrote `current_hp = mini(current_hp + x, max_hp)`, which silently STRIPS overheal from a
+## creature sitting above its maximum — a lifesteal proc would have deleted a Deer Herd's accrued
+## cap growth. Healing does not restore overheal, but it must not take it either.
+func heal_up_to_max(amount: int) -> int:
+	if amount <= 0:
+		return 0
+	var healed: int = mini(amount, maxi(0, max_hp - current_hp))
+	current_hp += healed
+	return healed
+
+## Grants overheal: raises current_hp above max_hp without raising the printed maximum.
+## The HP counterpart of add_overshield(); used by the cap-growth keywords (MAX_HEAL, AURA_FARM).
+func add_overheal(amount: int, source_name: String = "", source_kind: String = "") -> void:
+	if amount <= 0:
+		return
+	overheal += amount
+	current_hp += amount
+	overheal_source = source_name
+	overheal_source_kind = source_kind
+
+## The ceiling current_hp may sit at right now — the printed maximum plus surviving overheal.
+## Every site that used to clamp current_hp down to max_hp must clamp to this instead, or it will
+## shave overheal that only damage is allowed to remove.
+func get_hp_cap() -> int:
+	return max_hp + overheal
+
+## Grants BONEHUNTER bone armour: raises the shield CAP and the buffer together, without touching the
+## printed maximum. See the `overshield` declaration for why this is not add_kill_bonus("shield").
+func add_overshield(amount: int, source_name: String = "", source_kind: String = "") -> void:
+	if amount <= 0:
+		return
+	overshield += amount
+	current_shield += amount
+	overshield_source = source_name
+	overshield_source_kind = source_kind
+
 func add_kill_bonus(stat: String, amount: int, source_name: String = "", source_kind: String = "") -> void:
 	match stat:
 		"attack":
@@ -1248,11 +1580,14 @@ func can_attack() -> bool:
 ## it is awake, still has combat sub-turns, and is not stunned/frozen/turn-skipped. Shared by
 ## can_attack() and can_surface_to_attack() so the two never drift.
 func _is_combat_ready() -> bool:
+	# is_stunned / is_frozen are deliberately NOT tested here any more. Both are now DISPLAY signals
+	# for a status whose mechanical bite is a sub-turn tax inside get_effective_speed(), and
+	# combat_turns_remaining is derived from that — so a creature with turns left has genuinely
+	# earned them, stun or no stun, and a creature the tax has driven to zero already answers false
+	# on the count alone. Testing the flags as well is what made every stun an all-or-nothing lock
+	# regardless of speed.
 	return (creature_state == Constants.CreatureState.AWAKE
-		and combat_turns_remaining > 0
-		and not is_stunned
-		and not is_frozen
-		and lost_turn_count <= 0)
+		and combat_turns_remaining > 0)
 
 ## True when an active stance-gated BURROW is the ONLY thing keeping this creature from attacking,
 ## so toggling to ATTACK stance would surface it and let it strike this sub-turn (e.g. a Scraphopper
@@ -1638,7 +1973,7 @@ func _remove_stat_modifier(stat: String, amount: int) -> void:
 			current_speed -= amount
 		"hp":
 			max_hp -= amount
-			current_hp = mini(current_hp, max_hp)
+			current_hp = mini(current_hp, get_hp_cap())
 		"shield":
 			base_shield -= amount
 			current_shield = mini(current_shield, base_shield)
@@ -1654,11 +1989,11 @@ func _reverse_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 		current_shield = mini(current_shield, base_shield)
 	if def.hp != 0:
 		max_hp -= def.hp
-		current_hp = mini(current_hp, max_hp)
+		current_hp = mini(current_hp, get_hp_cap())
 	var ga: CardAbility = def.get_gear_ability()
 	if ga != null and ga.health_modifier != 0:
 		max_hp -= ga.health_modifier
-		current_hp = mini(current_hp, max_hp)
+		current_hp = mini(current_hp, get_hp_cap())
 	# POISON stacks applied on equip are an effect on the holder, not a reversible stat bonus.
 	current_attack = maxi(current_attack, 0)
 	current_speed = maxi(current_speed, 0)
@@ -1728,13 +2063,13 @@ func resolve_max_heal(potency: int) -> Dictionary:
 	if effective < 0:
 		take_true_damage(-effective)
 		return {"healed": 0, "damaged": -effective, "max_hp_gained": 0}
+	# At (or above) the cap the growth becomes OVERHEAL rather than a bigger printed maximum — the
+	# same contract BONEHUNTER's bone armour follows. `max_hp_gained` keeps its name and meaning for
+	# every caller and the stats screen: it is still "cap growth, not healing".
 	if current_hp >= max_hp:
-		max_hp += effective
-		current_hp = max_hp
+		add_overheal(effective)
 		return {"healed": 0, "damaged": 0, "max_hp_gained": effective}
-	var before: int = current_hp
-	current_hp = mini(current_hp + effective, max_hp)
-	return {"healed": current_hp - before, "damaged": 0, "max_hp_gained": 0}
+	return {"healed": heal_up_to_max(effective), "damaged": 0, "max_hp_gained": 0}
 
 # ---------------------------------------------------------------------------
 # LAN multiplayer serialization (the authoritative -> viewer card_view contract)

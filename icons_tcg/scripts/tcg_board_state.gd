@@ -237,6 +237,54 @@ func move_to_graveyard(card: TCGCardInstance) -> void:
 	else:
 		opponent_graveyard.append(card)
 
+## DISPEL — resets `target` to its spawn conditions and destroys everything it was holding.
+## Returns the display names of the gear that was destroyed, for the combat log.
+##
+## Lives here because the two callers — Enchanter Luke's single-target DISPEL in TCGMatchManager and
+## the Mages Guild's MASS DISPEL special in SpecialResolver — must do exactly the same thing, and
+## this class is the one that owns the graveyard both halves need.
+##
+## Gear goes to its OWNER's graveyard, not the dispelled creature's side: a piece taken by
+## PICKPOCKET had its ownership flipped to the thief at steal time, and destroying it must not hand
+## the victim a card back. move_to_graveyard() already routes by `owner_is_player`, so this is
+## automatic rather than a special case.
+##
+## strip_gear() is called for the four hard slots so each piece's stat bonuses are reversed while the
+## creature still holds them; the potion leaves through expire_consumable(), the only path that slot
+## accepts. dispel_to_spawn_state() then hard-resets the stats, which documents what it does and does
+## not touch.
+func dispel_creature(target: TCGCardInstance) -> Array[String]:
+	var destroyed: Array[String] = []
+	if target == null:
+		return destroyed
+	for slot: Variant in [target.equipped_weapon, target.equipped_shield_gear,
+			target.equipped_armor, target.equipped_amulet]:
+		var gear_card: TCGCardInstance = slot as TCGCardInstance
+		if gear_card == null or not target.strip_gear(gear_card):
+			continue
+		move_to_graveyard(gear_card)
+		destroyed.append(gear_card.definition.card_name)
+	var spent_potion: TCGCardInstance = target.expire_consumable()
+	if spent_potion != null:
+		move_to_graveyard(spent_potion)
+		destroyed.append(spent_potion.definition.card_name)
+	target.dispel_to_spawn_state()
+	return destroyed
+
+## True when `target` is carrying anything a DISPEL would actually take off it. Used to decide
+## whether the dispel is worth announcing (and, for the single-target version, worth paying for).
+static func has_dispellable_state(target: TCGCardInstance) -> bool:
+	if target == null:
+		return false
+	return target.equipped_weapon != null or target.equipped_shield_gear != null \
+		or target.equipped_armor != null or target.equipped_amulet != null \
+		or target.equipped_consumable != null \
+		or not target.buffs.is_empty() or target.dodge_buff_active or target.damage_resist_buff_active \
+		or not target.element_stacks.is_empty() or target.is_stunned or target.is_frozen \
+		or target.lure_element_override >= 0 \
+		or target.bonus_attack != 0 or target.bonus_shield != 0 \
+		or target.overheal != 0 or target.overshield != 0
+
 ## Returns {row: Constants.BoardRow, slot: int, is_player: bool} or empty dict if not found.
 func find_card_position(card: TCGCardInstance) -> Dictionary:
 	for is_player: bool in [true, false]:
@@ -411,7 +459,9 @@ func refresh_all_auras(force: bool = false) -> void:
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)
 			elif new_effective < old_effective:
-				creature.current_shield = mini(creature.current_shield, new_effective)
+				# Cap includes the BONEHUNTER overshield: losing an aura must claw back the armour
+				# that aura granted, never the bone armour only damage is allowed to remove.
+				creature.current_shield = mini(creature.current_shield, new_effective + creature.overshield)
 
 
 func get_all_creatures(is_player: bool) -> Array[TCGCardInstance]:

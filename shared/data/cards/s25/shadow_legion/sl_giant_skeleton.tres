@@ -7,20 +7,21 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Bone Club"
+description = "50% to stun"
+keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
-description = "+1 SHD whenever any creature dies"
+description = "+1 temp SHD whenever any creature dies"
 keyword = &"BONEHUNTER"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Bone Rattle"
-description = "50% to stun"
-keyword = &"STUN"
-stun_chance = 0.5
+description = "+1 SHD"
 shield_modifier = 1
 
 [resource]

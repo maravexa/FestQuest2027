@@ -22,6 +22,15 @@ var _selected_index: int = -1
 ## is in the same glance as the cards you are spending it on.
 var _sp_value_label: Label = null
 var _sp_caption_label: Label = null
+## Monotonic rebuild ticket. update_hand() parks on an `await` before it can size and build the card
+## tiles, so two calls landing in the same frame both get past the clear at the top and then BOTH
+## build a full row on the far side — leaving a container of 14 tiles for a 7-card hand, the second
+## batch a mirror of the first and every one of its `hand_index` values a duplicate of an earlier
+## tile's. Clicking one of those mirrors played whatever card sat at the repeated index, and the
+## repaint that followed collapsed the row back to 7, reading as several cards vanishing at once.
+## Each call takes a ticket; on the far side of the await, a call whose ticket is no longer the
+## latest drops out and lets the newest one own the row.
+var _rebuild_ticket: int = 0
 
 func _ready() -> void:
 	_build_ui()
@@ -95,8 +104,10 @@ func set_spawn_points(spawn_points: int) -> void:
 
 func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhase, spawn_points: int) -> void:
 	set_spawn_points(spawn_points)
+	_rebuild_ticket += 1
+	var ticket: int = _rebuild_ticket
 	# Clear existing hand cards — remove_child first so the container is empty
-	# before the await, preventing duplicates when update_hand() is called twice.
+	# before the await, so the row is never presented holding tiles for a hand that has moved on.
 	for child: Node in _hand_container.get_children():
 		_hand_container.remove_child(child)
 		child.queue_free()
@@ -109,6 +120,16 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 
 	# Wait one frame so the panel has its final size after becoming visible.
 	await get_tree().process_frame
+
+	# Superseded while parked: a later update_hand() has taken the ticket, already cleared the row
+	# and will build the current hand itself. Building ours now would append a second batch of tiles
+	# to the same container with a second run of hand_index values — the duplicated-hand bug. Bail
+	# without emitting hand_rebuilt, since the winning call emits it for the row that survives.
+	if ticket != _rebuild_ticket:
+		return
+	# The battle can be torn down across the await (match end, layer pop).
+	if not is_inside_tree() or _hand_container == null or not is_instance_valid(_hand_container):
+		return
 
 	# Cards fill the available height of the hand panel minus outer panel padding (2px top + 2px bottom).
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)

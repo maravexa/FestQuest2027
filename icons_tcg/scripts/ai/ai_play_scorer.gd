@@ -41,6 +41,25 @@ const STACK_PIP_VALUE: float = 0.6
 
 ## Added when the previewed damage would finish the chosen target outright (through its shield).
 const SINGLE_TARGET_KILL_BONUS: float = 4.0
+## Weight on a SPEED grant's payoff when the AI decides where to hang it. A grant of +N SPD buys the
+## receiver N extra swings, so it is priced as N x that creature's own swing_value() — which is why
+## the AI concentrates every speed source it holds on ONE body instead of spreading them.
+##
+## This is the whole reason the Trashfighter speed identity has a route through the AI. Their damage
+## ceiling is 4 printed (docs/GUILD_IDENTITY.md §3a) and their scaling is supposed to come from
+## stacking speed on a big hitter — a Stamina Potion, a Fury Amulet and a Horn of Fury in one turn is
+## +3 SPD on a single creature. Scored flat (the old `base 3 + 2 if awake`), the AI hung them on
+## whichever body it happened to walk past first and the combo never assembled.
+##
+## Deliberately below 1.0: a speed grant is worth its swings only if the creature survives to take
+## them, and it does nothing at all on a turn the receiver has no target.
+const SPEED_GRANT_WEIGHT: float = 0.55
+
+## Weight on the ALLIES' swing values when pricing a side-wide SPEED buff (Horn of Fury, Feral Rage).
+## Lower than SPEED_GRANT_WEIGHT per point because a side-wide buff cannot choose its receivers —
+## it pays out across whatever is on the board, big hitters and 1-damage chaff alike.
+const SPEED_BUFF_PER_SWING: float = 0.35
+
 ## Weight on the candidate's threat score when comparing otherwise-equal targets. Deliberately small
 ## against DAMAGE_PER_POINT so a lethal or high-damage hit still outranks "the scariest body".
 const THREAT_TIEBREAK_WEIGHT: float = 0.15
@@ -329,6 +348,16 @@ static func _score_gear(
 		if creature.creature_state == Constants.CreatureState.AWAKE:
 			score += 2.0
 
+		# SPEED grants are the one gear category whose value depends almost entirely on WHO wears it:
+		# +1 SPD on a 4-damage poison-stacking Icon is a whole extra swing plus a whole extra pip,
+		# and on a 1-damage chaff body it is nearly nothing. Pricing it by the receiver's own
+		# swing_value() is what makes the AI stack every speed source it holds onto the same creature
+		# — each successive grant is scored against that same high value, so the second and third
+		# pieces prefer the body already carrying the first.
+		var speed_grant: int = speed_grant_of(gear_card.definition)
+		if speed_grant > 0:
+			score += float(speed_grant) * swing_value(creature) * SPEED_GRANT_WEIGHT
+
 		# Personality adjustment (ALL_IN skips gear, DEFENSIVE prioritizes it)
 		score += AIPersonalityProfile.for_mode(mode).gear_flat_adjust
 		score -= cost_penalty
@@ -463,16 +492,22 @@ static func _score_special(
 	if _resurrect_would_no_op(card.definition, board_state, own_side):
 		return {}
 
-	# Mass Dispel strips temp buffs; against a board carrying none it does nothing at all. Same
-	# hard-skip logic as the empty-graveyard gate above (§6 A6).
+	# Mass Dispel picks a SIDE and resets it. Score both, take the better, and skip the card outright
+	# if neither is worth it — the same hard-skip shape as the empty-graveyard gate above (§6 A6).
+	#
+	# `mass_dispel_side` is threaded to the action so the executor clicks a creature on the chosen
+	# side. Without this the generic targeted-special path would rank candidates by THREAT and
+	# therefore always pick the biggest enemy — i.e. always dispel the enemy board, which round 38
+	# measured as the actively WORSE half of the card for an elemental deck (it erases the caster's
+	# own pips along with everything else).
+	var mass_dispel_side: bool = own_side
 	if card.definition.id == &"mg_special_mass_dispel":
-		var any_buffed: bool = false
-		for enemy: TCGCardInstance in board_state.get_all_creatures(enemy_side):
-			if enemy.is_alive() and not enemy.buffs.is_empty():
-				any_buffed = true
-				break
-		if not any_buffed:
-			return {}
+		var enemy_gain: float = _dispel_side_value(board_state, enemy_side, true)
+		var own_gain: float = _dispel_side_value(board_state, own_side, false)
+		if maxf(enemy_gain, own_gain) <= 0.0:
+			return {}  # Nothing worth resetting on either board.
+		mass_dispel_side = enemy_side if enemy_gain >= own_gain else own_side
+		score += maxf(enemy_gain, own_gain)
 
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
@@ -500,6 +535,26 @@ static func _score_special(
 	# (damage, mass stun, dispel): each is a way to interrupt an opponent's snowball.
 	if target_type in [Constants.SpecialTarget.ALL_ENEMIES, Constants.SpecialTarget.SPLASH_ENEMY]:
 		score += _aoe_momentum_adjust(board_state, own_side)
+
+	# ALL_EITHER_SIDE: the click names a side, so restrict the candidate pick below to that side.
+	# Any living creature on it will do — the resolver reads only which team the target stands on.
+	if target_type == Constants.SpecialTarget.ALL_EITHER_SIDE:
+		var side_pick: TCGCardInstance = null
+		for c: TCGCardInstance in board_state.get_all_creatures(mass_dispel_side):
+			if c.is_alive() and c.can_be_targeted():
+				side_pick = c
+				break
+		if side_pick == null:
+			return {}  # Nothing clickable on the chosen side.
+		return {
+			"type": "special",
+			"card": card,
+			"card_index": hand_index,
+			"target": side_pick,
+			"row": Constants.BoardRow.FRONT,
+			"slot": 0,
+			"score": score,
+		}
 
 	if SpecialResolver.is_targeted(target_type):
 		var candidates: Array[TCGCardInstance]
@@ -580,6 +635,48 @@ static func _score_special(
 		"slot": 0,
 		"score": score,
 	}
+
+## How much resetting a whole SIDE is worth to the caster, from the caster's point of view.
+## Positive means "worth dispelling"; <= 0 on both sides means the card does nothing useful.
+##
+## The sign flips with whose board it is, which is the entire subtlety of this card:
+##   • On the ENEMY board, what a dispel TAKES is good for us — their gear, their buffs, their
+##     accrued kill bonuses, their overheal and bone armour. What it GIVES BACK is our own element
+##     pips, which it wipes off them; those count AGAINST the play. Round 38 measured that term as
+##     the whole of Mass Dispel's negative result when the AI always chose the enemy board.
+##   • On our OWN board it is the mirror: the enemy debuffs stacked on us are what we are paying to
+##     remove, and our own gear/buffs/accruals are the price.
+##
+## Weights are deliberately coarse — this decides WHICH SIDE, not whether the card is good — but
+## gear is weighted highest because destroying it is permanent while a pip is one turn of tempo.
+static func _dispel_side_value(board_state: TCGBoardState, side: bool, is_enemy_side: bool) -> float:
+	var gained: float = 0.0
+	var lost: float = 0.0
+	for c: TCGCardInstance in board_state.get_all_creatures(side):
+		if not c.is_alive() or not TCGBoardState.has_dispellable_state(c):
+			continue
+		var gear_count: int = 0
+		for g: Variant in [c.equipped_weapon, c.equipped_shield_gear, c.equipped_armor,
+				c.equipped_amulet, c.equipped_consumable]:
+			if g != null:
+				gear_count += 1
+		var pips: int = 0
+		for amount: int in c.element_stacks.values():
+			pips += amount
+		var stuck: float = 1.0 if (c.is_stunned or c.is_frozen) else 0.0
+		# "Theirs to lose" — gear, temporary buffs, kill accruals, cap growth.
+		var theirs: float = float(gear_count) * 2.0 + float(c.buffs.size()) \
+			+ float(c.bonus_attack + c.bonus_shield) * 0.5 \
+			+ float(c.overheal + c.overshield) * 0.5
+		# "Ours to lose" — the pips and status WE put on them.
+		var ours: float = float(pips) + stuck
+		if is_enemy_side:
+			gained += theirs
+			lost += ours
+		else:
+			gained += ours
+			lost += theirs
+	return gained - lost
 
 ## Picks the body a SINGLE_ENEMY / SINGLE_ALLY special should be aimed at, and returns how much
 ## that pick is worth on top of the flat base score:
@@ -831,6 +928,17 @@ static func _board_value_bonus(
 		if net_bodies <= 0:
 			return NO_TARGET_PENALTY
 		var bonus: float = float(net_bodies) * BUFF_PER_BODY
+		# A side-wide SPEED buff is worth the swings it buys, not the bodies it touches — the same
+		# argument the resist branch below makes about incoming damage. Without this the Horn of Fury
+		# priced identically on a board of three 1-damage chaff bodies and on one holding a geared-up
+		# hitter, so the AI never learned to sound it at the moment the combo was live.
+		var speed_buff: int = _speed_buff_of(card_def)
+		if speed_buff > 0:
+			var swings: float = 0.0
+			for ally: TCGCardInstance in board_state.get_all_creatures(own_side):
+				if ally != null and ally.is_alive():
+					swings += swing_value(ally)
+			bonus += float(speed_buff) * swings * SPEED_BUFF_PER_SWING
 		# A pure damage-resistance buff (Fortify / Arcane Barrier) is only worth what it prevents,
 		# so weight it by the incoming threat rather than by body count alone.
 		if _is_resist_buff(card_def):
@@ -867,6 +975,49 @@ static func _unpreviewable_board_value(
 	if bodies == 0:
 		return NO_TARGET_PENALTY
 	return float(bodies) * UNPREVIEWABLE_PER_BODY
+
+## What ONE extra combat turn from this creature is worth, in the scorer's own currency.
+##
+## Two components, because the Trashfighters buy speed for both reasons: the raw damage the swing
+## lands, and the element stack it rolls on the way in. A poison-stacking body with a modest attack
+## can be a better speed target than a bigger hitter that procs nothing, and the identity depends on
+## the AI seeing that.
+##
+## Read in ATTACK stance via get_attack_in_stance() rather than from the creature's current stance —
+## the question is what the extra turn is worth if the AI commits to using it, and it flips stance to
+## attack anyway. The proc term is expected value: chance x stacks, priced at STACK_PIP_VALUE like
+## every other pip in this file.
+static func swing_value(creature: TCGCardInstance) -> float:
+	if creature == null or not creature.is_alive():
+		return 0.0
+	var dmg: float = float(creature.get_attack_in_stance(Constants.Stance.ATTACK))
+	var value: float = dmg * DAMAGE_PER_POINT
+	var proc: Dictionary = creature.get_active_proc()
+	var chance: float = float(int(proc.get("chance", 0))) / 100.0
+	if chance > 0.0:
+		value += chance * float(int(proc.get("stacks", 1))) * STACK_PIP_VALUE
+	return value
+
+## How much SPD a piece of gear grants its wearer: the card's own `speed` stat (Stamina Potion) plus
+## its gear ability's `speed_modifier` (Fury Amulet). Both routes reach the wearer's effective speed,
+## so a scorer that read only one of them would be blind to half the guild's speed package.
+static func speed_grant_of(gear_def: CardDefinition) -> int:
+	if gear_def == null:
+		return 0
+	var grant: int = gear_def.speed
+	var ga: CardAbility = gear_def.get_gear_ability()
+	if ga != null:
+		grant += ga.speed_modifier
+	return maxi(grant, 0)
+
+## SPD a side-wide buff special hands each body it touches, read from the resolver's own preview
+## table so the scorer and the tracers can never disagree about the number.
+static func _speed_buff_of(card_def: CardDefinition) -> int:
+	var profile: Dictionary = SpecialResolver.SPECIAL_PREVIEW.get(card_def.id, {})
+	for b: Dictionary in profile.get("buffs", []) as Array:
+		if String(b.get("stat", "")) == "speed":
+			return int(b.get("amount", 0))
+	return 0
 
 ## True when this special's SPECIAL_PREVIEW buff list is a damage-resistance percentage rather than
 ## a flat stat — the family whose value depends on incoming damage, not on board size.

@@ -12,7 +12,7 @@ damage_modifier = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
-description = "+1 SHD whenever any creature dies"
+description = "+1 temp SHD whenever any creature dies"
 keyword = &"BONEHUNTER"
 
 [sub_resource type="Resource" id="CardAbility_2"]

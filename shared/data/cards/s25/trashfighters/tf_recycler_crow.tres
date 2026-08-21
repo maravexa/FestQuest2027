@@ -14,7 +14,7 @@ script = ExtResource("2_ability")
 ability_name = "Zweihander"
 description = "50% to stun"
 keyword = &"STUN"
-damage_modifier = 3
+damage_modifier = 2
 stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -40,6 +40,7 @@ card_class = 0
 subclass = "Recycler"
 faction = 2
 hp = 6
+attack = 2
 defense = 2
 keywords = Array[StringName]([&"ELEMENTAL_WARD", &"RECYCLE", &"STUN"])
 attack_ability = SubResource("CardAbility_1")

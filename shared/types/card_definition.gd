@@ -3,6 +3,18 @@
 class_name CardDefinition
 extends Resource
 
+## The TCG constants script, preloaded DIRECTLY rather than reached through the `Constants` autoload.
+##
+## This file sits in the compile-time dependency chain of the headless `--script` tools (they
+## preload DeckDefinition, which preloads this), and autoload names are not global identifiers while
+## a `--script` tool is being compiled — the tool IS the main loop, so it compiles before the autoload
+## list is applied. A runtime `Constants.foo()` call in a method body here is a COMPILE error there
+## ("Identifier not found: Constants") that takes the whole simulator down with it, while
+## `verify_scripts_parse` and the in-editor game both pass. Type annotations like
+## `Constants.ElementType` are resolved differently and are fine; CALLS are not.
+## See tools/tcg_sim/README.md → "Two gotchas when writing a --script tool".
+const _TCGConst = preload("res://autoloads/constants/tcg_constants.gd")
+
 @export_group("Identity")
 @export var id: StringName
 @export var card_name: String
@@ -132,6 +144,33 @@ func get_attack_element() -> Constants.ElementType:
 	if attack_ability:
 		return attack_ability.element
 	return Constants.ElementType.PHYSICAL
+
+## The ELEMENT PROC STANDARD resolved for one of THIS card's abilities: the chance (0-100) that a
+## hit carrying `ability`'s element also applies that element's stack.
+##
+## The authored `elemental_chance` is ignored for any ability the standard governs (a status element,
+## not a STUN) and replaced by what this card's class and rarity earn — 50% for a Common Minion,
+## 100% for an Odd-or-better Minion or any Icon. Everything else, gear included, keeps its authored
+## number. See Constants for the table and the reasoning.
+##
+## Lives here rather than on CardAbility because the answer depends on the CARD, not the ability, and
+## here it is reachable from a bare definition — so the deck builder, the card browser and the hover
+## preview all print the number the engine will actually roll. TCGCardInstance.get_active_proc() is
+## the only place it is combined with gear and rolled.
+func proc_chance_for(ability: CardAbility) -> int:
+	if ability == null:
+		return 0
+	if not _TCGConst.element_proc_is_standardized(ability.element, ability.keyword):
+		return ability.elemental_chance
+	var standard: int = _TCGConst.element_proc_chance_pct(card_class, rarity)
+	return standard if standard >= 0 else ability.elemental_chance
+
+## Chance (0-100) that a landed proc on `ability` applies DOUBLE pips — Icons only, and only for an
+## ability the standard governs. 0 means "never doubles".
+func proc_double_chance_for(ability: CardAbility) -> int:
+	if ability == null or not _TCGConst.element_proc_is_standardized(ability.element, ability.keyword):
+		return 0
+	return _TCGConst.element_proc_double_pct(card_class)
 
 func get_defense_element() -> Constants.ElementType:
 	if defense_ability:

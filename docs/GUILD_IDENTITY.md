@@ -73,8 +73,44 @@ HP is only one axis. A guild that is low on HP must be paid back somewhere speci
 | **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / COMMAND / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
 | **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), GRACEFUL_TRANSITIONS stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
 | **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, DESPAWN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
-| **Trashfighters** | Below-average HP, no premium Icon body | Speed and damage growth (BODYWEIGHT, VITALITY, BLOODLUST, HASTE), ELEMENTAL_WARD retaliation, poison, HERDSTRIKE swarm, RECYCLE / SCAVENGER | Static tanking. A Trash body should be *becoming* strong, not starting strong. |
+| **Trashfighters** | Below-average HP, no premium Icon body, and a hard **4 printed DMG ceiling** in ATTACK stance | TURNS. Speed and the things that spend it: element stacking off many small swings, HP→damage growth (HALF_VITALITY, VITALITY, BODYWEIGHT), STUN_MELEE / ELEMENTAL_WARD retaliation, TAKE_ROOT, HASTE, HERDSTRIKE swarm, RECYCLE / SCAVENGER | Static tanking, and **hitting hard**. A Trash body should be *becoming* strong, not starting strong — and it should win by swinging more often, never by swinging harder. |
 | **Mages** | Lowest HP in the game | Highest raw spell damage, the only real AoE (SPLASH / banded splash), element stacking, STUN, RESIST (element-gated), MAGIC_CIRCLE, ANTIDOTE / CLEANSE | Durable printed bodies. Their survivability must be **conditional** (shields, resists, stance abilities), never printed HP. |
+
+### 3a. Trashfighters are the SPEED guild — what that commits the engine to
+
+The guild's currency is **combat sub-turns**, in both directions, and two engine rules exist to make
+that a real identity rather than a flavour note:
+
+- **Speed = turns, and every turn tax is counted in turns.** FROST has always spent one sub-turn per
+  pip. **Stun now does the same** (`TCGCardInstance.get_effective_speed`): a 1-turn stun on a 2-speed
+  body costs it one swing of two, not its whole combat. Stun used to be an on/off flag in
+  `_is_combat_ready()`, which meant the *faster* a creature was the *more* a single stun was worth —
+  precisely backwards for a guild that buys speed to outrun control. `is_stunned` / `is_frozen` are
+  now display signals; `combat_turns_remaining` is the only gate.
+- **Printed damage is capped at 4 in ATTACK stance.** Base + the ATTACK ability's `damage_modifier`
+  must not exceed 4 on any Trashfighter creature. Scaling comes from stacking speed and from the
+  HP→damage family, never from a bigger printed number.
+
+The **HP-scalers are the named exception** to that ceiling: Earth Witch Kat, Oak Witch Hannah
+(VITALITY), Slippin Cyd, Sliding Christian (HALF_VITALITY) and the Deer Herd (BODYWEIGHT) all read
+above 4 live, because their damage IS their body and the ceiling constrains the *printed* stat.
+That is the Wild Growth identity and it is deliberate; see §6.
+
+`TAKE_ROOT` is the same currency spent defensively: a witch bracing in DEFENSE stance banks every
+sub-turn it did NOT spend as overheal at the end of the turn. Anything that taxes those turns shrinks
+the payout by exactly what it took, because the count was derived from an effective speed the tax had
+already reduced — so frost and beacons cut a witch's sustain as well as its output.
+
+## 3b. The element proc standard is NOT a per-guild lever
+
+A card's chance to apply its element's stack is fixed by class and rarity — 50% for a Common Minion,
+100% for an Odd-or-better Minion, 100% + a 50% double roll for an Icon — across every guild and
+season. It is resolved in engine from the card's class/rarity, so **`elemental_chance` is not a dial
+a balance round may turn on a creature.** The levers that remain for an elemental guild are which
+element a card carries, its `stack_count`, and the ordinary stat chassis.
+
+STUN abilities and GEAR are exempt and keep their authored numbers. Full rule:
+`docs/ELEMENTAL_MATRIX.md` → "THE ELEMENT PROC STANDARD".
 
 ## 4. The intended counterplay meta
 
