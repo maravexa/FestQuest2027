@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "PotionPoison"
-description = "1 poison per turn for 2 turns"
+description = ""
 keyword = &""
 damage_modifier = 1
 shield_modifier = 0

@@ -1,0 +1,21 @@
+{
+  "name": "r36b_bonehunter_2",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "overshield_2_per_corpse",
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/tcg_match_manager.gd",
+          "find": "\t\t\tcreature.add_overshield(1, str(src[\"name\"]), str(src[\"kind\"]))",
+          "replace": "\t\t\tcreature.add_overshield(2, str(src[\"name\"]), str(src[\"kind\"]))",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

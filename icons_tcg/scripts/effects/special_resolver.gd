@@ -82,31 +82,50 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"gg_special_soothing_broth": {"heal": 2},
 	&"gg_special_royal_feast": {"heal": 4},
 	# ── Buffs (ALL_ALLIES) — `buffs` mirrors the apply_buff() calls in resolve_special() ──
-	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
-	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true},
-	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}]},
-	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 3}]},
-	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}]},
-	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}]},
-	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}]},
-	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}]},
-	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true, "both_sides": true},
-	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}]},
-	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}]},
-	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}]},
-	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}]},
-	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}]},
+	#
+	# `turns` mirrors those calls' DURATION argument, and exists so the card can print how long its
+	# buff lasts. Card-level rather than per-buff because no shipped special applies two buffs with
+	# different lifetimes — if one ever does, move the key onto the individual buff entries.
+	# `turns: 0` means PERMANENT (Overgrowth writes max_hp directly and is never ticked down).
+	# Read it through buff_duration(); do not index the key inline.
+	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 2},
+	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true, "turns": 2},
+	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "turns": 2},
+	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 3}], "turns": 2},
+	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 2},
+	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 1},
+	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 1},
+	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}], "turns": 2},
+	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}], "turns": 2},
+	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true, "both_sides": true, "turns": 1},
+	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}], "turns": 1},
+	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 2},
+	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}], "turns": 0},
+	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 2},
+	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}], "turns": 2},
 	# Feast of Champions was omitted here while its .tres special_target_type still defaulted to
 	# ALL_ENEMIES (the resolver heals the FRIENDLY side), because a preview number attached to the
 	# wrong side is worse than none. The card now declares ALL_ALLIES, so the mirror entry is live.
-	&"gg_special_feast_of_champions": {"heal_to_full": true},
+	&"gg_special_feast_of_champions": {"heal_to_full": true, "turns": 1},
 	# NOTE: Season 26 had 46 entries here. Its Minion/Gear/Special cards were removed pending
 	# reauthoring, so the mirrors were dropped with them (they would otherwise fail
 	# validate_preview_coverage every debug run). The resolve_special() arms for those cards are
 	# deliberately KEPT below — re-adding a card under the same id restores its behaviour, and
 	# only its hover number needs re-mirroring here.
 }
+
+## How many turns this special's buff lasts, from the SPECIAL_PREVIEW mirror.
+##
+## Returns -1 when the card grants no timed buff at all (a damage or heal special, or one that is not
+## mirrored), and 0 when the effect is PERMANENT. Callers should treat those two differently: -1 means
+## "say nothing about duration", 0 means "say permanent".
+static func buff_duration(card_def: CardDefinition) -> int:
+	if card_def == null:
+		return -1
+	var profile: Dictionary = SPECIAL_PREVIEW.get(card_def.id, {})
+	if not profile.has("turns"):
+		return -1
+	return int(profile["turns"])
 
 ## One-shot guard so the debug-build coverage check below runs once per session, not per special cast.
 static var _preview_coverage_checked: bool = false
@@ -261,10 +280,26 @@ static func resolve_special(
 				_recall_creature(target, board_state, results)
 
 		&"mg_special_mass_dispel":
-			# Strip all temp buffs from every enemy creature
-			for enemy: TCGCardInstance in enemies:
-				enemy.clear_all_buffs()
-				results["targets_hit"].append({"creature": enemy})
+			# MASS DISPEL — the whole enemy board, dispelled. Each enemy gets exactly the reset
+			# Enchanter Luke's single-target DISPEL applies: gear destroyed to its owner's
+			# graveyard, every transient effect cleared, kill-trigger accruals wiped, DMG/SPD/DEF
+			# reset to printed, and HP/SHIELD clamped DOWN to their maximum without ever healing.
+			# Shared with the single-target version through TCGBoardState.dispel_creature() so the
+			# two can never drift — this special IS the card the keyword is named after.
+			#
+			# Unlike the single-target DISPEL this costs no EXTRA spawn points: it is a SPECIAL, and
+			# its cost was already paid to play the card.
+			# The CLICKED creature names the side. Defensively that is your own board — the way out
+			# of a field that is poisoned, hexed, frozen or stunned, at the price of your own gear
+			# and buffs. Offensively it is theirs — the answer to overhealers and overshielders, at
+			# the price of every pip you had on them.
+			var dispel_side: Array[TCGCardInstance] = friendly if (target != null and friendly.has(target)) else enemies
+			var mass_dispelled_gear: Array[String] = []
+			for victim: TCGCardInstance in dispel_side:
+				mass_dispelled_gear.append_array(board_state.dispel_creature(victim))
+				results["targets_hit"].append({"creature": victim})
+			results["dispelled_gear_names"] = mass_dispelled_gear
+			results["dispelled_own_side"] = target != null and friendly.has(target)
 			results["special_effect"] = "dispel"
 
 		# ── Bards College ──────────────────────────────────────────────────
@@ -488,9 +523,11 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"tf_special_horn_of_fury":
-			# All friendly +1 combat turn for 1 turn
+			# All friendly +1 combat turn for 2 turns — the horn is the guild's speed enabler, and a
+			# one-turn version could never stack with the gear route (a potion equipped and an amulet
+			# hung on the same turn the horn sounds) before it expired.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("speed", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -548,8 +585,9 @@ static func resolve_special(
 			for creature: TCGCardInstance in friendly:
 				if not creature.is_alive():
 					continue
-				var healed: int = creature.max_hp - creature.current_hp
-				creature.current_hp = creature.max_hp
+				# heal_up_to_max rather than `current_hp = max_hp`: a heal-to-full must not SHAVE a
+				# creature already sitting above its maximum on overheal.
+				var healed: int = creature.heal_up_to_max(creature.max_hp)
 				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
@@ -813,8 +851,9 @@ static func resolve_special(
 			for creature: TCGCardInstance in friendly:
 				if not creature.is_alive():
 					continue
-				var healed: int = creature.max_hp - creature.current_hp
-				creature.current_hp = creature.max_hp
+				# heal_up_to_max rather than `current_hp = max_hp`: a heal-to-full must not SHAVE a
+				# creature already sitting above its maximum on overheal.
+				var healed: int = creature.heal_up_to_max(creature.max_hp)
 				creature.apply_buff("hp", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("attack", 1, 1, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("defense", 1, 1, card_def.card_name, EffectSource.SPECIAL)
@@ -885,6 +924,11 @@ static func is_targeted(target_type: Constants.SpecialTarget) -> bool:
 		Constants.SpecialTarget.SINGLE_ANY,
 		Constants.SpecialTarget.SPLASH_ENEMY,
 		Constants.SpecialTarget.SPLASH_ALLY,
+		# ALL_EITHER_SIDE is "targeted" in the only sense this predicate means: it needs a click
+		# before it can resolve. The click names a SIDE rather than a victim, and is_aoe() stays
+		# false for it so the controller passes the clicked creature through instead of resolving
+		# with a null target.
+		Constants.SpecialTarget.ALL_EITHER_SIDE,
 	]
 
 
@@ -898,7 +942,10 @@ static func targets_enemy_side(target_type: Constants.SpecialTarget) -> bool:
 
 ## Returns true if the targeted special may target a creature on either side.
 static func targets_both_sides(target_type: Constants.SpecialTarget) -> bool:
-	return target_type == Constants.SpecialTarget.SINGLE_ANY
+	return target_type in [
+		Constants.SpecialTarget.SINGLE_ANY,
+		Constants.SpecialTarget.ALL_EITHER_SIDE,
+	]
 
 
 ## Returns the resolved target type for a card.
@@ -921,6 +968,7 @@ static func highlights_enemy_creatures(target_type: Constants.SpecialTarget) -> 
 		Constants.SpecialTarget.SPLASH_ENEMY,
 		Constants.SpecialTarget.ALL_ENEMIES,
 		Constants.SpecialTarget.SINGLE_ANY,
+		Constants.SpecialTarget.ALL_EITHER_SIDE,
 	]
 
 
@@ -931,6 +979,7 @@ static func highlights_ally_creatures(target_type: Constants.SpecialTarget) -> b
 		Constants.SpecialTarget.SPLASH_ALLY,
 		Constants.SpecialTarget.ALL_ALLIES,
 		Constants.SpecialTarget.SINGLE_ANY,
+		Constants.SpecialTarget.ALL_EITHER_SIDE,
 	]
 
 
@@ -994,6 +1043,14 @@ static func get_targeting_preview(
 		Constants.SpecialTarget.SINGLE_ANY:
 			if hovered != null and hovered.is_alive() and (allies.has(hovered) or enemies.has(hovered)):
 				out.append({"creature": hovered})
+		Constants.SpecialTarget.ALL_EITHER_SIDE:
+			# The hovered creature names a SIDE — trace every living body on it, so the player sees
+			# which whole team the click is about to reset before committing.
+			if hovered != null and hovered.is_alive():
+				var side: Array[TCGCardInstance] = allies if allies.has(hovered) else (enemies if enemies.has(hovered) else [] as Array[TCGCardInstance])
+				for c: TCGCardInstance in side:
+					if c.is_alive():
+						out.append({"creature": c})
 		Constants.SpecialTarget.SPLASH_ENEMY:
 			if hovered != null and hovered.is_alive() and enemies.has(hovered):
 				# Radius comes from the CARD, so a wide-footprint shell (Siege Volley, radius 2)

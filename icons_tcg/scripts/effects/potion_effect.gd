@@ -63,7 +63,9 @@ static func describe_per_turn(gear_def: CardDefinition) -> String:
 	var amount: int = int(effect["amount"])
 	match effect["kind"]:
 		KIND_POISON:
-			return "%d poison pip%s per turn" % [amount, "" if amount == 1 else "s"]
+			# Named through Constants.element_pip_label rather than spelling out "poison pip" — see
+			# Constants.ELEMENT_PIP_NAMES for why no player-facing string says "pip".
+			return "%s per turn" % Constants.element_pip_label(Constants.ElementType.POISON, amount)
 		KIND_HEAL:
 			return "%d HP healed per turn" % amount
 		KIND_MAX_HEAL:

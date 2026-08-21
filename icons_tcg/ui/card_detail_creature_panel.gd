@@ -1017,13 +1017,13 @@ func _populate_card_detail(card: TCGCardInstance, _is_hand_card: bool) -> void:
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
 			_passive_ability_cell.visible = false
 		Constants.CardClass.SPECIAL:
-			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL", "special")
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.get_special_ability(), "SPECIAL", "special", card.definition)
 			_hide_ability_cell(_def_ability_cell, _def_attack_icon)
 			_passive_ability_cell.visible = false
 		_:
 			# ability_name must be non-empty to show the cell; null or empty name hides it gracefully.
-			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK", "atk")
-			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF", "def")
+			_style_ability_cell(_atk_ability_cell, _atk_ability_text, _atk_attack_icon, card.definition.attack_ability, "ATK", "atk", card.definition)
+			_style_ability_cell(_def_ability_cell, _def_ability_text, _def_attack_icon, card.definition.defense_ability, "DEF", "def", card.definition)
 			_style_passive_ability_cell(_passive_ability_cell, _passive_ability_text, card.definition.passive_ability, card.definition.faction, "passive")
 
 	_update_flavor_text(card)
@@ -1192,7 +1192,10 @@ func _make_ability_label() -> RichTextLabel:
 ## Show or hide the ATK/DEF ability cell.
 ## Hidden when ability is null or has neither a name nor a description.
 ## Special cards (ability_name == "") show their description directly under the label prefix.
-func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, ability: CardAbility, label_prefix: String, slot: String = "") -> void:
+## `card_def` is the card the ability belongs to; it is needed only to resolve the ELEMENT PROC
+## STANDARD, whose percentage depends on the card's class and rarity rather than on the ability.
+## Optional so the editor's stand-alone cells keep working — they fall back to the authored number.
+func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack_icon: TextureRect, ability: CardAbility, label_prefix: String, slot: String = "", card_def: CardDefinition = null) -> void:
 	# In editable mode a non-null but empty ability still shows (with click-to-edit placeholders) so it
 	# can be filled in on the card; read-only mode keeps hiding the empty cell.
 	var editable_slot: bool = _editable and slot != ""
@@ -1239,14 +1242,35 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 	if ability.speed_modifier != 0:
 		lines += StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(ability.speed_modifier)) + " "
 	lines += "%s" % elem_name
-	if ability.elemental_chance > 0:
-		lines += " [%d%%]" % ability.elemental_chance
+	# The ELEMENT PROC STANDARD number, not the authored one — this is what the engine will roll.
+	var proc_pct: int = card_def.proc_chance_for(ability) if card_def != null else ability.elemental_chance
+	if proc_pct > 0:
+		lines += " [%d%%]" % proc_pct
+		var dbl_pct: int = card_def.proc_double_chance_for(ability) if card_def != null else 0
+		if dbl_pct > 0:
+			lines += " [%d%% x2]" % dbl_pct
+	# A SPECIAL's buff has a lifetime, and without it the card reads as a permanent grant. Sourced
+	# from SpecialResolver.SPECIAL_PREVIEW, the same mirror the hover tracers price the card from,
+	# so the number on the card and the number in the preview cannot drift apart. -1 means the card
+	# grants no timed buff (a damage or heal special) and says nothing; 0 means the effect is
+	# permanent and says so.
+	if card_def != null and card_def.card_class == Constants.CardClass.SPECIAL:
+		var buff_turns: int = SpecialResolver.buff_duration(card_def)
+		if buff_turns == 0:
+			lines += " (permanent)"
+		elif buff_turns > 0:
+			lines += " for %d turn%s" % [buff_turns, "" if buff_turns == 1 else "s"]
 	if editable_slot:
 		var desc_shown: String = ability.description if ability.description != "" else "(add description…)"
 		lines += "\n%s" % desc_shown
 	elif ability.description != "" and ability.description != ability.ability_name:
 		lines += "\n%s" % ability.description
-	text_label.bbcode_text = lines
+	# One colouring pass over the WHOLE assembled cell, so the authored description gets exactly the
+	# same palette the derived stat tokens above already use. This is what fixed the inconsistency
+	# the panel used to show: the DEF stance line drew a blue "+1 SHD" from shield_modifier while a
+	# passive whose printed text says "+1 SHD" rendered it in plain white. Mod-authored text is plain
+	# strings too, so it inherits the same treatment with nothing for the author to do.
+	text_label.bbcode_text = CardTextMarkup.colorize(lines)
 
 ## Hides an ability cell and its attack-type icon overlay.
 func _hide_ability_cell(cell: PanelContainer, attack_icon: TextureRect) -> void:
@@ -1286,10 +1310,13 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 
 	var lines: String = "[b]GEAR[/b]\n"
 	var stat_parts: Array[String] = []
+	# DMG / SHD, not ATK / DEF. Those are the names the stat used everywhere else on the card — the
+	# creature stat row, the ability cells, the Active Effects column — and a gear card calling the
+	# same two numbers something different made its line read as a third kind of stat.
 	if card_def.attack != 0:
-		stat_parts.append(StatDisplay.bbcode("dmg", "%s ATK" % _format_modifier(card_def.attack)))
+		stat_parts.append(StatDisplay.bbcode("dmg", "%s DMG" % _format_modifier(card_def.attack)))
 	if card_def.defense != 0:
-		stat_parts.append(StatDisplay.bbcode("shd", "%s DEF" % _format_modifier(card_def.defense)))
+		stat_parts.append(StatDisplay.bbcode("shd", "%s SHD" % _format_modifier(card_def.defense)))
 	if card_def.speed != 0:
 		stat_parts.append(StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(card_def.speed)))
 	var hp_boost: int = card_def.hp + (ability.health_modifier if ability != null else 0)
@@ -1306,18 +1333,32 @@ func _style_gear_cell(cell: PanelContainer, text_label: RichTextLabel, attack_ic
 	# card whose stats are all zero (e.g. Health Potion) still shows what it does.
 	var per_turn: String = PotionEffect.describe_per_turn(card_def)
 	if per_turn != "":
-		lines += "[color=#AACCFF]%s[/color]\n" % per_turn
+		# Left PLAIN for CardTextMarkup to paint. It used to carry a bespoke pale-blue that made a
+		# potion's "+2 HP per turn" a different colour from every other HP figure on the card.
+		lines += "%s\n" % per_turn
 	if element != Constants.ElementType.PHYSICAL:
 		var elem_line: String = Constants.ElementType.keys()[element]
-		if ability != null and ability.elemental_chance > 0:
-			elem_line += " [%d%%]" % ability.elemental_chance
+		var gear_proc_pct: int = card_def.proc_chance_for(ability) if (card_def != null and ability != null) else 0
+		if gear_proc_pct > 0:
+			elem_line += " [%d%%]" % gear_proc_pct
 		lines += "%s\n" % elem_line
 	if editable_slot:
 		var gear_desc: String = ability.description if (ability != null and ability.description != "") else "(add description…)"
 		lines += gear_desc
 	elif ability != null and ability.description != "":
 		lines += ability.description
-	text_label.bbcode_text = lines.strip_edges()
+	# A potion is the one gear class that EXPIRES, and how long it lasts is as much a part of the
+	# card as what it grants — a +3 DMG potion and a +3 DMG weapon are not the same purchase. Every
+	# potion runs for Constants.POTION_DURATION_TURNS, so the figure is read from there rather than
+	# authored per card, where it had rotted into three different hand-written phrasings.
+	#
+	# LAST, on its own line, because the duration qualifies everything above it. Appended to the stat
+	# row instead, a potion with no stats (Health Poison) opens with a bare "for 2 turns" before
+	# saying what lasts that long; placed before the description, the Magic Potion reads its lifetime
+	# before its effect.
+	if TCGCardInstance.is_consumable_gear(card_def):
+		lines = lines.strip_edges() + "\nLasts %d turns" % Constants.POTION_DURATION_TURNS
+	text_label.bbcode_text = CardTextMarkup.colorize(lines.strip_edges())
 
 ## Show or hide the PASSIVE ability cell.
 ## Hidden when ability is null — passive ability is optional per the card schema.
@@ -1359,4 +1400,4 @@ func _style_passive_ability_cell(cell: PanelContainer, text_label: RichTextLabel
 		lines = "[b]PASSIVE[/b]: %s" % ability.ability_name
 		if ability.description != "":
 			lines += "\n%s" % ability.description
-	text_label.bbcode_text = lines
+	text_label.bbcode_text = CardTextMarkup.colorize(lines)

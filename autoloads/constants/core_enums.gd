@@ -196,6 +196,38 @@ const STACKING_ELEMENTS: Array[ElementType] = [
 ]
 
 # ---------------------------------------------------------------------------
+# What one stack of each element is CALLED in player-facing text.
+#
+# "pip" is the name of the coloured dot the board paints (ElementPip, the preview's ELEMENTAL PIPS
+# row) — it is the widget, not the effect. Rules text that said "50% to apply 1 pip" was naming the
+# UI element instead of the thing being applied, and read the same for a burn as for a shred. Every
+# string that describes applying, doubling or blocking a stack pulls its noun from here instead, so
+# the card says "50% to apply 1 burn" and the wording follows the element automatically.
+#
+# Nouns, lower-case, safe to drop mid-sentence, and pluralised by ELEMENT_PIP_PLURAL below.
+# ---------------------------------------------------------------------------
+const ELEMENT_PIP_NAMES: Dictionary = {
+	ElementType.FIRE:     "burn",
+	ElementType.STORM:    "shock",
+	ElementType.FROST:    "freeze",
+	ElementType.POISON:   "poison",
+	ElementType.SANGUINE: "bleed",
+	ElementType.HEX:      "hex",
+	ElementType.SHRED:    "shred",
+}
+
+## `count` stacks of `element`, named and pluralised: "1 burn", "3 freezes". Falls back to the raw
+## enum name for a non-stacking element so a caller can never print an empty noun.
+static func element_pip_label(element: ElementType, count: int) -> String:
+	var noun: String = str(ELEMENT_PIP_NAMES.get(element, ElementType.keys()[element].to_lower()))
+	return "%d %s%s" % [count, noun, "" if count == 1 else "s"]
+
+## Just the noun for `element`, unpluralised — for the sentences that talk about the condition
+## rather than counting it ("blocks burn entirely").
+static func element_pip_noun(element: ElementType) -> String:
+	return str(ELEMENT_PIP_NAMES.get(element, ElementType.keys()[element].to_lower()))
+
+# ---------------------------------------------------------------------------
 # Elements the ANTIDOTE keyword resists: 50% damage reduction on a direct hit
 # and full immunity to the corresponding stacks (no DoT / freeze accrues).
 # ---------------------------------------------------------------------------

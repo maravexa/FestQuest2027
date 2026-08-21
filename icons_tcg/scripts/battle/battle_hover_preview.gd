@@ -123,7 +123,9 @@ func _update_face_hover_damage_preview() -> void:
 	var damage: int = attacker.get_effective_attack()
 	var element: Constants.ElementType = attacker.get_active_element()
 	var attack_type: int = int(attacker.get_active_attack_type())
-	var turns: int = maxi(attacker.combat_turns_remaining, 1)
+	# get_display_speed() rather than the raw combat_turns_remaining — see _draw_attack_arrows for
+	# why the stored count is a stale estimate until the creature's first swing commits it.
+	var turns: int = maxi(attacker.get_display_speed(), 1)
 	var arrows: Array[Dictionary] = []
 	# One tracer per remaining combat turn (multi-speed creatures show multiple lines), matching
 	# _draw_attack_arrows.

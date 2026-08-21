@@ -13,23 +13,25 @@ zoom = 1.7
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Dawnbreaker"
-damage_modifier = 3
+damage_modifier = 2
 element = 0
 elemental_chance = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Beacon"
-description = "50% to stun"
-keyword = &"STUN"
+description = "Melee attackers stunned 1 turn"
+keyword = &"STUN_MELEE"
 shield_modifier = 2
-keyword_value = 50
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Forage"
-description = "+2 HP per turn"
+description = "+1 HP per turn, overhealing"
 keyword = &"FORAGE"
+keyword_value = 1
+overheals = true
 
 [resource]
 script = ExtResource("1_carddef")
@@ -42,7 +44,7 @@ faction = 2
 hp = 6
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"FORAGE", &"STUN"])
+keywords = Array[StringName]([&"FORAGE", &"STUN_MELEE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

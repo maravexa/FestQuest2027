@@ -778,6 +778,10 @@ func _run_queued_refresh_all() -> void:
 		return
 	_game_board.refresh_full_board()
 	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
+	# Catches the spends that repaint through the engine signals rather than through
+	# _refresh_after_action — a Conjure Minion paying its resurrect cost out of combat, most
+	# notably. Idempotent: a no-op whenever the hand is already tucked away.
+	_autohide_hand_if_spent()
 
 ## Public board-orientation repaint for the LAN host. After the host applies a guest's relayed stance
 ## toggle (TCGMatchManager.apply_remote_stance), the authoritative creature's stance is mutated
@@ -805,6 +809,28 @@ func _refresh_after_action() -> void:
 	_hand_area.update_hand(hand, match_manager.current_phase, match_manager.active_spawn_points)
 	_bottom_bar.update_hand_count(hand.size())
 	_refresh_attacker_highlights()
+	_autohide_hand_if_spent()
+
+## Tucks the hand fully away once the player's last spawn point is gone.
+##
+## Spawn points are handed out once at the top of the PLAY phase and only ever spend down from
+## there — nothing inside a turn gives one back — so reaching zero means every remaining card in
+## hand is unplayable for the rest of the turn. Leaving the panel out just covers the board the
+## player now has to spend the turn attacking with, and every card in it is greyed out anyway.
+##
+## Deliberately does NOT re-open the hand when points are available: opening is the player's call
+## (and the phase-start auto-open's), so this can't fight a hand the player has just tucked away
+## by hand. Because points never come back mid-turn, there is nothing for a re-open to react to.
+func _autohide_hand_if_spent() -> void:
+	if is_spectator or is_viewer or not _hand_expanded:
+		return
+	if match_manager == null or not match_manager.is_player_turn:
+		return
+	if match_manager.current_phase != Constants.TurnPhase.PLAY:
+		return
+	if match_manager.active_spawn_points > 0:
+		return
+	_toggle_hand()
 
 ## Repaints the selectable-attacker highlights, but only while the player is idle in their own PLAY
 ## phase — mid-selection the board is showing targets and must not be overpainted.
@@ -823,10 +849,13 @@ func _cancel_current_selection() -> void:
 	# Backing out of a selection puts the hand all the way back up, so "Escape, look again, pick
 	# something else" needs one key rather than Escape plus a hand toggle. Scoped to the player's own
 	# PLAY phase: a cancel that fires while the AI is moving (or in a viewer seat) has no hand to
-	# raise and should not shove one on screen.
+	# raise and should not shove one on screen. Also scoped to having a spawn point left to spend —
+	# otherwise the first cancel after the last point went would undo _autohide_hand_if_spent and
+	# put a hand of unplayable cards back over the board.
 	if not is_spectator and not is_viewer and not _hand_expanded \
 			and match_manager != null and match_manager.is_player_turn \
-			and match_manager.current_phase == Constants.TurnPhase.PLAY:
+			and match_manager.current_phase == Constants.TurnPhase.PLAY \
+			and match_manager.active_spawn_points > 0:
 		_toggle_hand()
 	_hover.clear_hover_damage_preview()
 	match interaction_state:
@@ -1255,8 +1284,11 @@ func _on_play_phase_started(spawn_points: int) -> void:
 	# Combat is open for the whole phase now, so the selectable-attacker highlights are painted
 	# here rather than by the manager's old combat prompt. Nothing else paints them.
 	_refresh_attacker_highlights()
-	if not _hand_expanded:
-		_toggle_hand()  # Auto-open hand so player can see their cards
+	# Auto-open the hand so the player can see their cards — but not on a turn that opens with no
+	# spawn points at all (a full despawn), where nothing in hand is playable and
+	# _autohide_hand_if_spent would shut it again on the first action anyway.
+	if not _hand_expanded and spawn_points > 0:
+		_toggle_hand()
 	# The opponent's board can already be empty when the turn opens — the player wiped it last turn,
 	# or it never held a body. _check_arrow_preview_transition only ever runs off the back of a
 	# RESOLVED attack, so nothing used to arm the face preview at a turn boundary: the tracers stayed
@@ -1747,13 +1779,20 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 	if not is_player:
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
-	if creature == null or not creature.can_attack():
+	# can_act_in_combat() rather than can_attack(): a creature burrowed in DEFENSE stance answers
+	# false to can_attack() (BURROW blocks attacking) but true to can_surface_to_attack(), and
+	# _get_player_attackers() already paints it as selectable so the player can surface it. Gating
+	# the click on can_attack() made that highlight a lie — the burrowed body could not be selected
+	# at all, so it could never be flipped back to ATTACK and stayed underground for the match.
+	if creature == null or not creature.can_act_in_combat():
 		return
 
 	# LAUNCHER: if this creature has LAUNCHER and there are valid launch candidates,
 	# enter simultaneous-highlight mode: enemies (normal attack), red friendlies
 	# (sacrifice), green friendlies (LAUNCHABLE). No pop-up dialog.
-	if creature.has_intrinsic_keyword(&"LAUNCHER"):
+	# Gated on can_attack() so a burrowed launcher surfaces first (right-click) instead of firing
+	# a launch the engine would reject.
+	if creature.can_attack() and creature.has_intrinsic_keyword(&"LAUNCHER"):
 		var friendly: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
 		var can_launch: bool = false
 		for ally: TCGCardInstance in friendly:
@@ -1777,6 +1816,18 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 		_cancel_current_selection()
 		return
 
+	# A burrowed attacker was selected only so it can be surfaced with a right-click — it cannot
+	# heal, research or strike from underground (the engine rejects the request and the selection
+	# silently evaporates). Swallow target clicks here; the one thing still allowed is handing the
+	# selection to another creature.
+	if not selected_attacker.can_attack():
+		if is_player and creature != null and creature.can_act_in_combat():
+			var carry_burrow: bool = _arrow_preview_suspended
+			_cancel_current_selection()
+			_select_attacker(creature)
+			_arrow_preview_suspended = carry_burrow
+		return
+
 	# HEAL element: friendly creature is a valid target — check BEFORE the "switch attacker"
 	# branch so that clicking an ally who can_attack() heals them rather than selecting them.
 	if is_player and creature != null and creature.is_alive():
@@ -1794,8 +1845,9 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 		_execute_player_attack(creature)
 		return
 
-	# Clicking a different friendly attackable creature → switch to it
-	if is_player and creature != null and creature.can_attack():
+	# Clicking a different friendly attackable creature → switch to it. can_act_in_combat() so the
+	# switch can also land on a burrowed creature, matching the idle-click gate.
+	if is_player and creature != null and creature.can_act_in_combat():
 		# Switching straight from one attacker to another is not "backing out" of the arrow preview,
 		# so carry the suspension across the cancel: the face tracers stay up and a later cancel still
 		# returns to the preview instead of stranding them.
@@ -1824,6 +1876,22 @@ func _select_attacker(attacker: TCGCardInstance) -> void:
 	# Selecting an attacker changes no board data — only UI selection state.
 	# Just reset and reapply highlights (no full 18-slot rebuild on the click→target path).
 	_game_board.clear_all_highlights()
+
+	# Surface-only selection: a creature burrowed in DEFENSE stance can now be SELECTED (so the
+	# player can right-click it back into ATTACK) but cannot swing from down there — request_attack
+	# rejects it. Painting red targets would promise attacks the engine refuses, so show the
+	# selection ring alone and say what the click is actually for.
+	if not attacker.can_attack():
+		var burrow_slot_info: Dictionary = _game_board.get_slot_for_card(attacker)
+		if not burrow_slot_info.is_empty():
+			var burrow_slots: Array[CardSlot] = burrow_slot_info["slots"]
+			var burrow_idx: int = burrow_slot_info["index"]
+			if burrow_idx >= 0 and burrow_idx < burrow_slots.size():
+				burrow_slots[burrow_idx].set_highlight("selected")
+		_combat_log.add_event(
+			"Selected %s — burrowed; right-click to surface into ATTACK stance" % _cname(attacker),
+			"combat", "select")
+		return
 
 	_highlight_attacker_and_targets(attacker)
 
@@ -1929,8 +1997,14 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		return
 	_is_processing_input = true
 
-	# Only handle right-clicks during combat states
-	if interaction_state not in [InteractionState.COMBAT_IDLE,
+	# Right-click toggles stance from whichever state the board is idling in. PLAY and COMBAT are one
+	# free-form phase now, so a player turn OPENS in PLAY_IDLE and only ever re-enters COMBAT_IDLE
+	# after an attack resolves. Gating on the COMBAT_* states alone therefore swallowed every
+	# right-click at the start of a turn, and the player had to left-click a creature first (which
+	# moves the state to COMBAT_ATTACKER_SELECTED) before stance would flip. PLAY_IDLE is the same
+	# "nothing selected, board is live" state this handler was written for — treat them identically.
+	if interaction_state not in [InteractionState.PLAY_IDLE,
+			InteractionState.COMBAT_IDLE,
 			InteractionState.COMBAT_ATTACKER_SELECTED,
 			InteractionState.COMBAT_ARROW_PREVIEW]:
 		_is_processing_input = false
@@ -2003,23 +2077,63 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 func _deferred_stance_refresh(creature: TCGCardInstance) -> void:
 	_game_board.refresh_full_board()
 	_game_board.clear_all_highlights()
+	# A creature that just dove back into its burrow cannot attack from down there, so leaving it
+	# as the selected attacker would paint an attacker ring and a set of red targets the player can
+	# no longer click. Hand the board back to the general attacker highlights instead — which still
+	# include this one, since it can surface again while it has sub-turns left. _deselect_attacker
+	# rather than _cancel_current_selection: this is the selection resolving, not the player backing
+	# out of it, so the hand must not come back up.
+	if not creature.can_attack():
+		_deselect_attacker()
+		_is_processing_input = false
+		return
 	_highlight_attacker_and_targets(creature)
 	_is_processing_input = false
 
+## True when `creature` may still flip stance even though it has already swung this COMBAT phase.
+##
+## The one sanctioned case is the RE-BURROW: a creature whose defense_ability carries BURROW
+## (Scraphopper) surfaces into ATTACK, lands its hit, then spends what is left of its sub-turns
+## going back underground before the opponent's turn. That is the entire point of a multi-attack
+## burrower, and the AI has always been allowed to do it (TCGMatchManager._run_ai_combat's
+## "attack, then dive" branch) — the player's right-click was the only side of the board it was
+## locked out of.
+##
+## It does not reopen the exploit the post-attack lock exists to stop. Diving costs the creature
+## the rest of its combat: BURROW blocks attacking, so the moment it is back in DEFENSE it cannot
+## swing again with the sub-turn count it earned in ATTACK stance. A creature WITHOUT a stance-gated
+## BURROW would gain the defense ability's shield for free after swinging, so it stays locked.
+##
+## can_release_burrow() is a pure question about the card definition — which ability the keyword is
+## printed on — despite living beside the AI's risk math; the engine's own dive branch calls it too.
+func _can_reburrow_after_acting(creature: TCGCardInstance) -> bool:
+	return creature.stance == Constants.Stance.ATTACK and AIBurrowPlanner.can_release_burrow(creature)
+
 func _toggle_stance(creature: TCGCardInstance) -> void:
-	# Stance is free to flip as often as you like UNTIL the creature attacks. The first swing calls
-	# commit_combat_turns(), which locks the sub-turn count in from the speed of the stance it swung
-	# in — so letting the stance change afterwards would mean the creature keeps a count it no
-	# longer earns (or loses one it does).
-	if creature.has_acted_this_combat():
+	# Stance is free to flip WHILE THE CREATURE STILL HAS SWINGS LEFT — including after it has
+	# already attacked, so a body can trade its last sub-turn for a brace before the opponent's turn.
+	#
+	# What is still forbidden is the flip by a creature that has spent its whole volley: swinging at
+	# full ATTACK power and then bracing at no cost would collapse the stance choice into "always
+	# attack, then always flip", which is exactly what the old blanket lock existed to stop. So the
+	# gate moved from "has it acted" to "has it anything left to spend", and the cost of flipping is
+	# paid in sub-turns by recommit_combat_turns_for_stance() below rather than by refusing outright.
+	# The re-burrow keeps its own exemption for the exhausted case — see _can_reburrow_after_acting.
+	if creature.has_acted_this_combat() and creature.combat_turns_remaining <= 0 \
+			and not _can_reburrow_after_acting(creature):
 		_combat_log.add_event(
-			"%s has already attacked — stance is locked for this turn" % _cname(creature),
+			"%s has no attacks left — stance is locked for this turn" % _cname(creature),
 			"warning", "stance")
 		return
 	if creature.stance == Constants.Stance.ATTACK:
 		creature.switch_stance(Constants.Stance.DEFENSE)
 	else:
 		creature.switch_stance(Constants.Stance.ATTACK)
+	# The count committed at the first swing was derived from the stance the creature has just left,
+	# so re-derive the remainder against the stance it is now in. Turns already spent stay spent; a
+	# creature whose new stance is slower simply has fewer (or none) left. No-op before the first
+	# swing, when nothing is committed yet and prepare_for_combat's estimate still stands.
+	creature.recommit_combat_turns_for_stance()
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
 	_combat_log.add_event("%s switched to %s stance" % [_cname(creature), stance_name], "combat", "stance")
 	# switch_stance fires no engine signal, so on the LAN host this is the only hook that tells the
@@ -2281,7 +2395,7 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance], preserve_toggles: b
 
 	var total_damage: int = 0
 	for attacker: TCGCardInstance in attackers:
-		total_damage += attacker.get_effective_attack() * attacker.combat_turns_remaining
+		total_damage += attacker.get_effective_attack() * attacker.get_display_speed()
 	_combat_log.add_event(
 		"%d creature(s) ready — click to toggle attacks, right-click for stance, End Turn to confirm (%d damage)" % [
 		attackers.size(), total_damage], "combat", "combat")
@@ -2323,8 +2437,19 @@ func _draw_attack_arrows() -> void:
 		var damage: int = attacker.get_effective_attack()
 		var element: Constants.ElementType = attacker.get_active_element()
 
-		# One arrow per remaining combat turn (multi-speed creatures show multiple arrows)
-		for _i: int in range(attacker.combat_turns_remaining):
+		# One arrow per remaining combat turn (multi-speed creatures show multiple arrows).
+		#
+		# get_display_speed(), NOT combat_turns_remaining. Before a creature's first swing the stored
+		# count is only an ESTIMATE: prepare_for_combat() fills it in at the top of the turn, when
+		# every body is still in the stance it ended the last turn in, and commit_combat_turns()
+		# re-derives it from effective speed at the moment of the first attack. Anything that changes
+		# effective speed in between — flipping to a stance whose ability carries speed_modifier
+		# (Harlequin Jo's Split Kick, Scraphopper), picking up FURY, HERDSTRIKE tracking current HP,
+		# a speed aura — left the estimate stale, so the face preview drew ONE tracer for a creature
+		# that then swung twice on End Turn. get_display_speed() reads live effective speed until the
+		# count is committed and the committed remainder afterwards, which is exactly what
+		# _resolve_sequential_attacks' `while can_attack()` loop will spend.
+		for _i: int in range(attacker.get_display_speed()):
 			arrow_data.append({
 				"from_global": attacker_pos,
 				"to_global": target_pos,

@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "HatChef"
-description = "+1 SHD, +1 HP per turn"
+description = ""
 keyword = &""
 damage_modifier = 0
 shield_modifier = 1

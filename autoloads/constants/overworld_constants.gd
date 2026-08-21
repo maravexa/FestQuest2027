@@ -43,4 +43,10 @@ enum SpecialTarget {
 	SELF_PLAYER   = 6,  ## Affects the player (HP heal, shield, etc.)
 	ENEMY_PLAYER  = 7,  ## Direct damage to opponent HP
 	SINGLE_ANY    = 8,  ## Player picks one creature on either side
+	## Player picks a SIDE by clicking any creature on it; the special hits that creature's WHOLE
+	## side. Reuses SINGLE_ANY's interaction (both boards highlight, either accepts a click) — the
+	## click chooses a team, not a creature. Mass Dispel is the shipped case: defensively it wipes a
+	## poisoned friendly board clean, offensively it resets enemy overhealers and overshielders.
+	## Appended last; the enum is index-parallel with authored .tres values, so never reorder.
+	ALL_EITHER_SIDE = 9,
 }

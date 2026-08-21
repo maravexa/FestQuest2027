@@ -224,6 +224,8 @@ const KEYWORD_CONSTANTS: Dictionary = {
 	&"RALLY":       {"stat": "DMG", "amount": 1},
 	&"INSPIRE":     {"stat": "SHD", "amount": 1},
 	&"INSPIRATION": {"stat": "SHD", "amount": 1},
+	# Mirrors AuraCalculator.FERAL_GUARDIAN_SHIELD — keep the two in step.
+	&"FERAL_GUARDIAN": {"stat": "SHD", "amount": 2},
 }
 
 ## A number the text puts against a keyword whose payout the ENGINE fixes, vs that fixed value.

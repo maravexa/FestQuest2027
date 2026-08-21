@@ -114,7 +114,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	if sang_stacks > 0:
 		var old_max: int = creature.max_hp
 		creature.max_hp = maxi(1, creature.max_hp - 1)
-		creature.current_hp = mini(creature.current_hp, creature.max_hp)
+		# Clamp to the HP CAP, not to max_hp: SANGUINE drains the printed maximum, and overheal
+		# sitting above it is only damage's to remove.
+		creature.current_hp = mini(creature.current_hp, creature.get_hp_cap())
 		results["sanguine"] = {
 			"stacks": sang_stacks,
 			"max_hp_drained": old_max - creature.max_hp,
@@ -175,9 +177,7 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 	# ROTBORN: transmute poison into healing — the tick damage becomes HP instead. It scales with the
 	# stack too, so the keyword stays worth exactly what the poison was worth.
 	if creature.transmutes_poison():
-		var healed: int = mini(poison_damage, maxi(0, creature.max_hp - creature.current_hp))
-		if healed > 0:
-			creature.current_hp += healed
+		var healed: int = creature.heal_up_to_max(poison_damage)
 		return {"stacks": poison_stacks, "hp_lost": 0, "killed": false, "healed": healed}
 
 	# UNDEAD: immune to poison ticks — clear any lingering stacks, take no damage.

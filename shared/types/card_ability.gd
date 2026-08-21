@@ -13,6 +13,15 @@ extends Resource
 @export var shield_modifier: int = 0
 @export var speed_modifier: int = 0
 @export var health_modifier: int = 0  ## Raises the creature's max HP while the active stance ability (or equipped gear) carries it
+## Whether a per-turn heal from this ability OVERFLOWS into overheal instead of stopping at max HP.
+##
+## Off by default, so every already-authored healing ability keeps capping exactly as it did. Turned
+## on, the surplus is granted through TCGCardInstance.add_overheal — body that sits above the printed
+## maximum, that damage erodes and that healing cannot put back (the same currency AURA_FARM's growth
+## and BONEHUNTER's bone armour are paid in). Read today by the FORAGE upkeep; it is deliberately a
+## property of the ABILITY rather than of the keyword, so one guild's forager can overflow while
+## another's still tops up to full.
+@export var overheals: bool = false
 
 @export_group("Type")
 @export var attack_type: Constants.AttackType = Constants.AttackType.MELEE
@@ -83,6 +92,17 @@ func get_keyword_pct(fallback: int) -> int:
 ## out of the stat fields, where a value would also change the creature's attack or shield.
 func get_cleanse_count() -> int:
 	return maxi(1, keyword_value) if keyword_value >= 0 else 1
+
+## The keyword parameter as a COUNT — turns, HP per turn, stacks — with `fallback` standing in when
+## the ability leaves keyword_value unset. The count-flavoured twin of get_keyword_pct(), which is
+## identical arithmetic under a name that would lie at a count call site.
+##
+## Prefer this over reading a stat field (damage_modifier / shield_modifier) for a keyword's
+## argument. A value parked in a stat field does not just parameterise the keyword — it also changes
+## what the creature hits or blocks for. That is the bug get_cleanse_count() exists to document, and
+## it is why TAKE_ROOT's HP-per-turn and STUN_MELEE's turn count live here.
+func get_keyword_count(fallback: int) -> int:
+	return keyword_value if keyword_value >= 0 else fallback
 
 ## Resist reduction as a 0.0-1.0 fraction, for damage-multiplier math: dmg * (1.0 - get_resist_fraction()).
 func get_resist_fraction() -> float:

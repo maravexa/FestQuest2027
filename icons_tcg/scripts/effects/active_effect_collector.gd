@@ -127,7 +127,7 @@ static func _collect_living_type(creature: TCGCardInstance, out: Array[Dictionar
 			if creature.transmutes_poison():
 				parts.append("ROTBORN turns POISON into healing")
 			else:
-				parts.append("immune to POISON damage and pips")
+				parts.append("immune to POISON damage and to poison stacks")
 			# TWILIGHT_WARD is the one thing that switches the heal backlash off.
 			if creature.has_keyword(&"TWILIGHT_WARD"):
 				parts.append("cannot be healed, but TWILIGHT_WARD stops healing hurting it")
@@ -189,13 +189,24 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 	# of a resist) that says nothing about what the creature does, and it is dropped when the
 	# printed text already names it.
 	var elem_name: String = Constants.ElementType.keys()[ability.element]
-	if (ability.damage_modifier > 0 or ability.elemental_chance > 0) \
+	# The ELEMENT PROC STANDARD number, not the authored one — the panel must show what the engine
+	# will actually roll. A Common Minion authoring no chance still procs at 50%, and an Icon says so
+	# twice: the guaranteed pip and the roll to double it.
+	var proc_pct: int = creature.definition.proc_chance_for(ability) if creature.definition != null else ability.elemental_chance
+	var proc_double_pct: int = creature.definition.proc_double_chance_for(ability) if creature.definition != null else 0
+	if (ability.damage_modifier > 0 or proc_pct > 0) \
 			and ability.element != Constants.ElementType.PHYSICAL and not heals \
 			and not upper_text.contains(elem_name):
 		parts.append(elem_name.capitalize())
-	if ability.elemental_chance > 0:
-		parts.append("%d%% to apply %d pip%s" % [
-			ability.elemental_chance, ability.stack_count, "" if ability.stack_count == 1 else "s"])
+	if proc_pct > 0:
+		# Named, not "1 pip": "pip" is the coloured dot the board draws, and reads identically for a
+		# burn and a shred. Constants.element_pip_label supplies the element's own noun and its
+		# plural, so this line follows the ability's element with nothing to keep in sync.
+		parts.append("%d%% to apply %s" % [
+			proc_pct, Constants.element_pip_label(ability.element, ability.stack_count)])
+		if proc_double_pct > 0:
+			parts.append("%d%% to double the %s" % [
+				proc_double_pct, Constants.element_pip_noun(ability.element)])
 	# Printed text last, unless a DEFENSE row is about to say it better (MITIGATION_KEYWORDS) or it
 	# only restates a stat token this row already shows ("Bone Shield: +2 SHD").
 	if text != "" and ability.keyword not in MITIGATION_KEYWORDS and not _restates(text, stat_parts):
@@ -205,8 +216,18 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 	var name: String = ability.ability_name if ability.ability_name != "" else EffectSource.keyword_label(ability.keyword)
 	if name == "":
 		name = context.capitalize()
-	out.append(_entry(CAT_ABILITY, name, "[color=#9AA4BE](%s)[/color] %s" % [context, " · ".join(parts)],
-		NO_DURATION, name, EffectSource.SELF))
+	# One effect per LINE. These used to be middot-joined into a single run, so an Armored Wolf's
+	# "Jagged Armor" read as "(defense) +1 SHD · Poison · 50% to apply 1 poison · Melee attackers
+	# poisoned x1" — four unrelated facts the eye has to parse apart, with the printed rules text
+	# buried at the end of the run. The stat tokens stay together on the opening line (they are a
+	# badge row, and the Active Effects column renders them at double size); everything after that
+	# gets its own line.
+	var head: String = "[color=#9AA4BE](%s)[/color]" % context
+	if not stat_parts.is_empty():
+		head += " " + " ".join(stat_parts)
+	var body: Array[String] = parts.slice(stat_parts.size())
+	var detail: String = head if body.is_empty() else head + "\n" + "\n".join(body)
+	out.append(_entry(CAT_ABILITY, name, detail, NO_DURATION, name, EffectSource.SELF))
 
 ## True when `text` says nothing the stat tokens have not already said — "+2 SHD" beside a +2 shield
 ## modifier. Compared with whitespace stripped so spacing differences do not defeat it.
@@ -227,7 +248,7 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ## row below describes the real rule, so the panel is the authority even when the card text is not.
 static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
 	if creature.has_keyword(&"HIGH_HEAT"):
-		_append_mitigation(creature, &"HIGH_HEAT", "%d%% less FIRE damage (burn pips still apply)" % [
+		_append_mitigation(creature, &"HIGH_HEAT", "%d%% less FIRE damage (burn still applies)" % [
 			roundi((1.0 - Constants.RESIST_MULT_HIGH_HEAT) * 100.0)], out)
 
 	var resist: CardAbility = creature.find_ability_with_keyword(&"RESIST")
@@ -253,10 +274,13 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 
 	if creature.has_keyword(&"ANTIDOTE"):
 		var covered: Array[String] = []
+		var blocked: Array[String] = []
 		for element: Constants.ElementType in creature.get_antidote_elements():
 			covered.append(Constants.ElementType.keys()[element])
-		_append_mitigation(creature, &"ANTIDOTE", "%d%% less %s damage · blocks those pips entirely" % [
-			roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(covered)], out)
+			blocked.append(Constants.element_pip_noun(element))
+		_append_mitigation(creature, &"ANTIDOTE", "%d%% less %s damage · blocks %s entirely" % [
+			roundi((1.0 - Constants.RESIST_MULT_ANTIDOTE) * 100.0), "/".join(covered),
+			"/".join(blocked)], out)
 
 	# DUELIST only pays out while the PARRY half is also live and the blow is melee.
 	if creature.has_keyword(&"DUELIST") and creature.has_keyword(&"PARRY"):
@@ -418,6 +442,19 @@ static func _collect_permanent_bonuses(creature: TCGCardInstance, out: Array[Dic
 	if creature.bonus_shield > 0:
 		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("shd", "+%d SHD" % creature.bonus_shield),
 			NO_DURATION, creature.bonus_shield_source, creature.bonus_shield_source_kind))
+	# BONEHUNTER bone armour. Reported separately from the kill bonus above because it behaves
+	# differently and the player needs to see which one they are looking at: this number is a
+	# buffer that damage eats and only another corpse restores, not a permanent stat.
+	if creature.overshield > 0:
+		out.append(_entry(CAT_BONUS, "Bone armour",
+			StatDisplay.bbcode("shd", "+%d SHD" % creature.overshield) + " (eroded by damage, not restored)",
+			NO_DURATION, creature.overshield_source, creature.overshield_source_kind))
+	# Overheal — the HP twin of the bone armour above. Same reason for showing it separately: the
+	# player needs to know this part of the HP bar cannot be healed back once it is gone.
+	if creature.overheal > 0:
+		out.append(_entry(CAT_BONUS, "Overheal",
+			StatDisplay.bbcode("hp", "+%d HP" % creature.overheal) + " (eroded by damage, not restored)",
+			NO_DURATION, creature.overheal_source, creature.overheal_source_kind))
 
 ## What each stack of each element is actually doing to this creature, in words.
 ##

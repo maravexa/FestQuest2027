@@ -1,15 +1,21 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://d0staxwtxwerp"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="Resource_dos8d"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "AxesRusty"
-description = "+2 DMG, 50% to stack poison"
-keyword = &"POISON_BLADES"
-keyword_value = 50
+description = "50% chance to poison"
 damage_modifier = 2
+shield_modifier = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -23,6 +29,7 @@ hp = 0
 attack = 2
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_dos8d")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"tf_rusty_axes"
 flavor_text = "Scrap blades for hacking"

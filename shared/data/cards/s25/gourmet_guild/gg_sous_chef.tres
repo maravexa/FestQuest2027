@@ -7,7 +7,9 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Chop"
+description = "SHRED damage"
 damage_modifier = 2
+element = 9
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

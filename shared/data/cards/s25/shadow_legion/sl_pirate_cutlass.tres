@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "CutlassPirate"
-description = "+2 DMG"
+description = ""
 keyword = &""
 damage_modifier = 2
 shield_modifier = 0

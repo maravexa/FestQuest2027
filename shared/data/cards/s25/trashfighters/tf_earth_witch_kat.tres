@@ -15,8 +15,10 @@ element = 9
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Stoneflesh"
-keyword = &"MAX_HEAL"
+description = "+1 HP per unspent turn, overhealing"
+keyword = &"TAKE_ROOT"
 shield_modifier = 2
+keyword_value = 1
 attack_type = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -34,8 +36,8 @@ card_class = 0
 subclass = "Witch"
 faction = 2
 hp = 5
-defense = 3
-keywords = Array[StringName]([&"VITALITY", &"MAX_HEAL", &"TRANSMUTATION_WARD"])
+defense = 2
+keywords = Array[StringName]([&"VITALITY", &"TAKE_ROOT", &"TRANSMUTATION_WARD"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -1,0 +1,21 @@
+{
+  "name": "r34b_skeleton_shd1",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "skeleton_shd_1",
+      "patches": [
+        {
+          "file": "shared/data/cards/s25/shadow_legion/sl_giant_skeleton.tres",
+          "find": "attack = 3\ndefense = 0",
+          "replace": "attack = 3\ndefense = 1",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

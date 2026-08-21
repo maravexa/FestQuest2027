@@ -9,12 +9,19 @@ script = ExtResource("1_21qhy")
 focal_point = Vector2(0.55932826, 0.48448464)
 zoom = 1.2
 
+[sub_resource type="Resource" id="Resource_dos8d"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "CorsetFlame"
-description = "+1 SHD, 50% to burn"
-keyword = &"BURN_ON_HIT"
-shield_modifier = 1
+description = "melee attackers burned x1"
+keyword = &"ELEMENTAL_WARD"
+element = 0
 
 [resource]
 script = ExtResource("1_carddef")
@@ -26,7 +33,9 @@ subclass = "Armor"
 faction = 3
 hp = 0
 attack = 0
+defense = 1
 speed = 0
+attack_ability = SubResource("Resource_dos8d")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"bc_flaming_corset"
 art_focus = SubResource("Resource_tae0k")

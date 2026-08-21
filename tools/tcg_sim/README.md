@@ -42,6 +42,28 @@ passes — it was ~197 ms at round 24), so the full 324-ordered-pair × 400-game
 profile before shrinking them: the cost history is `refresh_all_auras()` and the
 printed-keyword scans dominating the combat loop (see `docs/0.5_BALANCE_AUDIT.md` §4).
 
+### The parse verifier does NOT gate this
+
+`godot --headless tools/verify_scripts_parse.tscn` is a SCENE, so the autoloads exist by the time it
+loads anything — a runtime `Constants.foo()` call added to a script in this tool's compile-time
+dependency chain (`CardDefinition`, `DeckDefinition`, `CardAbility`, …) passes it and the in-editor
+game, then fails HERE with `Compile Error: Identifier not found: Constants`.
+
+**The failure is silent in the worst way.** The sim still writes its result files; every match is
+decided by the fallback path, so every deck converges toward 50% and the sweep looks merely
+*uninteresting* rather than broken (spread collapsing to ~2 points and every variant coming back
+byte-identical is the signature). Caught once in round 34.
+
+Cheap gate before trusting any sweep — it takes under a second:
+
+```bash
+godot --headless --script tools/tcg_sim/sim_matches.gd -- --games=2 --shard=0 --shards=16 \
+    --out=res://tools/tcg_sim/out/probe.json 2>&1 | grep -iE "Compile Error|Identifier not found"
+```
+
+Silence means it compiled. The fix in a shared type is to `preload()` the constants script directly
+rather than reaching through the autoload — see the note at the top of `shared/types/card_definition.gd`.
+
 ## Determinism & subsets (the basis of all attribution)
 
 Every pair's matches derive from `hash([--seed, full_grid_pair_index])` — never from run-wide

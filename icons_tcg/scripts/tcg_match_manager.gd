@@ -527,6 +527,10 @@ func _execute_play_phase() -> void:
 	# than at a phase boundary that no longer exists. Creatures spawned later in the same phase are
 	# prepared individually in _do_spawn, which is what lets a HASTE body attack the turn it lands.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
+		# FERAL_VENGEANCE pays out HERE, one line before the count is derived from effective speed —
+		# bank the deaths since this creature's last turn, then read the speed they bought. Arming it
+		# after prepare_for_combat() would make the bonus a turn late every time.
+		card.arm_vengeance()
 		card.prepare_for_combat()
 
 	if is_player_turn and player_ai != null:
@@ -1269,6 +1273,11 @@ func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	if attacker == null or not attacker.can_attack() or not board_state.get_all_creatures(is_player_turn).has(attacker):
 		return false
 	attacker.switch_stance(chosen_stance)
+	# Mirrors the local CardBattleController._toggle_stance path: a flip made AFTER the creature has
+	# swung re-derives its remaining sub-turns against the new stance, so the host's authoritative
+	# count matches what the guest was shown. The can_attack() gate above already restricts this to
+	# a creature that still has swings left, which is the same rule the local gate applies.
+	attacker.recommit_combat_turns_for_stance()
 	board_state.mark_auras_dirty()
 	return true
 
@@ -1804,9 +1813,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# damage, no stacks). Poison only affects the living.
 	if attack_element == Constants.ElementType.POISON and (target.transmutes_poison() or target.is_immune_to_poison()):
 		if target.transmutes_poison():
-			var heal_amount: int = mini(effective_damage, maxi(0, target.max_hp - target.current_hp))
+			var heal_amount: int = target.heal_up_to_max(effective_damage)
 			if heal_amount > 0:
-				target.current_hp += heal_amount
 				_record_healing(target, heal_amount)
 			var heal_text: String
 			if heal_amount > 0:
@@ -1936,6 +1944,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			# via get_effective_attack()). The proc CHANCE is untouched — the keyword doubles what
 			# lands, it does not make it land more often.
 			var stacks_applied: int = maxi(1, int(proc["stacks"]))
+			# ELEMENT PROC STANDARD — an Icon's proc lands double pips half the time. Rolled here
+			# rather than in get_active_proc() so that getter stays a pure read of stored state,
+			# exactly as SPELLWEAVE's doubling is rolled at cast time and read back as a flag.
+			# The two are independent and multiply: a spellweaving Icon that wins both rolls
+			# applies four pips.
+			var double_pct: int = int(proc.get("double_chance", 0))
+			if double_pct > 0 and randi() % 100 < double_pct:
+				stacks_applied *= 2
 			if attacker.spellweave_active:
 				stacks_applied *= 2
 			var elem_result: Dictionary = EffectElements.apply_element_on_hit(
@@ -1975,9 +1991,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if poison_count > poison_before:
 			_emit_element_stack(target, Constants.ElementType.POISON, poison_count)
 
-	# DISPEL: the single-target Mass Dispel (Enchanter Luke's "Dispel" attack ability). Strips the
-	# target's temporary stat buffs and dodge buff — the same clear_all_buffs() the Mass Dispel special
-	# runs over every enemy — while aura/keyword bonuses and equipped gear survive untouched.
+	# DISPEL (Enchanter Luke's "Dispel" attack ability) — resets the target to its SPAWN CONDITIONS.
+	# Everything the board did to it comes off: all four gear slots plus the potion are stripped and
+	# sent to the GRAVEYARD, every transient effect is cleared, the kill-trigger accruals are wiped,
+	# DMG and SPD are reset to printed, and HP/SHIELD are clamped DOWN to their maximum if they sit
+	# above it (overheal and bone armour). It never HEALS: a target below its maximum stays there.
+	# The reset itself lives in TCGCardInstance.dispel_to_spawn_state(), which documents what is
+	# deliberately left alone (stance, summoning sickness, auras).
 	#
 	# Read off the ACTIVE-stance ability (_active_ability, resolved at Step 10), not has_keyword():
 	# DISPEL rides an ATTACK ability, so it must fire only when the creature is actually attacking with
@@ -1986,20 +2006,36 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# nothing while a fully shielded hit still does — landing the attack is what counts, not getting
 	# damage through.
 	if _active_ability != null and _active_ability.keyword == &"DISPEL":
-		# All three things clear_all_buffs() removes — stat buffs live in `buffs`, the dodge and
-		# damage-resist buffs are their own flags — so a target carrying only a dodge buff still
-		# reports something to strip and still gets a log line.
-		var had_buffs: bool = not target.buffs.is_empty() \
-			or target.dodge_buff_active or target.damage_resist_buff_active
-		if had_buffs:
-			target.clear_all_buffs()
-			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s strips %s's temporary buffs!" % [
-				attacker.definition.card_name, target.definition.card_name]})
+		# COSTS SPAWN POINTS, priced at what the TARGET costs to put on the board: 1 for a Common
+		# Minion, 2 for an Odd one, 3 for an Icon. Unpicking an Icon is the expensive play and
+		# clearing a chaff minion is nearly free, so the ability scales with what it is worth rather
+		# than being a flat reset stapled to every swing.
+		#
+		# Paid from the ATTACKER's pool, which is `active_spawn_points` — DISPEL rides an attack
+		# ability, and attacks only resolve on their controller's own turn, so the live pool always
+		# belongs to the attacking side.
+		#
+		# The RECRUIT discount deliberately does NOT apply: that is a rebate on SPAWNING your own
+		# Minions, not on reaching across the board.
+		var dispel_cost: int = target.get_spawn_cost()
+		if not TCGBoardState.has_dispellable_state(target):
+			# Nothing to take off it — charge nothing rather than burning points on a no-op.
+			pass
+		elif active_spawn_points < dispel_cost:
+			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: not enough spawn points to dispel %s (needs %d, have %d)" % [
+				target.definition.card_name, dispel_cost, active_spawn_points]})
+		else:
+			active_spawn_points -= dispel_cost
+			var dispelled_gear: Array[String] = board_state.dispel_creature(target)
+			var gear_note: String = ""
+			if not dispelled_gear.is_empty():
+				gear_note = " (%s destroyed)" % ", ".join(dispelled_gear)
+			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s resets %s to its spawn state for %d SP!%s" % [
+				attacker.definition.card_name, target.definition.card_name, dispel_cost, gear_note]})
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:
-		_record_healing(attacker, mini(1, attacker.max_hp - attacker.current_hp))
-		attacker.current_hp = mini(attacker.current_hp + 1, attacker.max_hp)
+		_record_healing(attacker, attacker.heal_up_to_max(1))
 		keyword_events.append({"keyword": "LIFESTEAL", "text": "LIFESTEAL: %s drains 1 HP!" % attacker.definition.card_name})
 
 	# Step 12b: SPLASH — deal floor(effective_damage/2) to creatures adjacent to the target.
@@ -2047,6 +2083,26 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 				_emit_element_stack(attacker, ward_element, ward_count)
 				parry_resolved.emit(target, attacker, 0, ward_element)
 				keyword_events.append({"keyword": "ELEMENTAL_WARD", "text": "ELEMENTAL_WARD: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, ward_count]})
+
+	# Step 14a-bis: STUN_MELEE (Ranger Matt's "Beacon") — the STUN twin of the ward above. A melee
+	# attacker that connects is stunned outright, no roll: the payload is turns, not damage. Placed
+	# after the ward and gated on attacker.is_alive() for the same reason it is — an earlier PARRY
+	# may already have killed it, and there is nothing left to stun.
+	#
+	# Worth exactly as much as the attacker is slow. Stun is a sub-turn tax now
+	# (TCGCardInstance.get_effective_speed), so a beacon takes a 1-speed attacker's whole combat and
+	# one swing of three from a 3-speed one. That is the point: it punishes the control decks that
+	# rely on a single heavy body and barely inconveniences another speed deck.
+	if _is_melee_attack(attacker) and attacker.is_alive() and target.has_keyword(&"STUN_MELEE"):
+		var beacon: CardAbility = _find_keyword_ability(target, &"STUN_MELEE")
+		var beacon_turns: int = maxi(1, beacon.get_keyword_count(1)) if beacon != null else 1
+		attacker.apply_stun(EffectSource.card_name(target), EffectSource.relation(target, attacker),
+			beacon_turns)
+		_record_stun(attacker)
+		creature_stunned.emit(attacker)
+		keyword_events.append({"keyword": "STUN_MELEE", "text": "BEACON: %s stuns %s for %d turn%s!" % [
+			target.definition.card_name, attacker.definition.card_name, beacon_turns,
+			"" if beacon_turns == 1 else "s"]})
 
 	# Step 14b: PICKPOCKET — defense-stance reaction. When a creature in DEFENSE stance
 	# is attacked, it has a 50% chance to steal one random equipped gear from the attacker
@@ -2106,16 +2162,18 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# soul, not a heal being cast on it — and it is capped at the reaper's missing HP.
 		if attacker.is_alive() and attacker.has_keyword(&"SOUL_REAPER"):
 			var reap_amount: int = int(ceil(float(attacker.max_hp) * 0.5))
-			var reaped: int = mini(reap_amount, maxi(0, attacker.max_hp - attacker.current_hp))
+			var reaped: int = attacker.heal_up_to_max(reap_amount)
 			if reaped > 0:
-				attacker.current_hp += reaped
 				_record_healing(attacker, reaped)
 			soul_reaper_triggered.emit(attacker, reaped)
 
 	# Step 16: STUN — on-hit stun proc (only if target survived the attack)
 	if target.is_alive():
-		var stun_ability: CardAbility = _find_keyword_ability(attacker, &"STUN")
-		if stun_ability != null and randf() < float(stun_ability.get_stun_pct()) / 100.0:
+		# Summed across the attacker's own STUN and every stun-granting gear it wears — see
+		# TCGCardInstance.get_stun_chance. Reading the first matching ability instead meant a
+		# stunning weapon was inert on a creature that already stunned.
+		var stun_chance: float = attacker.get_stun_chance()
+		if stun_chance > 0.0 and randf() < stun_chance:
 			# Attributed to the creature that landed it, like the physical stun above — the attacker's
 			# card name is what lets the player find the thing that stunned them on the board.
 			target.apply_stun(EffectSource.card_name(attacker), EffectSource.relation(attacker, target))
@@ -2162,9 +2220,8 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		# ROTBORN transmutes splashed poison into healing instead of taking it.
 		var splash_heal_back: int = int(splash_resolved_dmg.get("heal", 0))
 		if splash_heal_back > 0:
-			var restored: int = mini(splash_heal_back, maxi(0, adj.max_hp - adj.current_hp))
+			var restored: int = adj.heal_up_to_max(splash_heal_back)
 			if restored > 0:
-				adj.current_hp += restored
 				_record_healing(adj, restored)
 			splash_resolved.emit(attacker, primary_target, adj, {
 				"dodged": false, "shield_absorbed": 0, "hp_lost": 0, "killed": false,
@@ -2240,9 +2297,8 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 				_handle_creature_death(adj)
 			continue
 		# Living — heal (capped at max HP)
-		var actual_splash_heal: int = mini(splash_heal, adj.max_hp - adj.current_hp)
+		var actual_splash_heal: int = adj.heal_up_to_max(splash_heal)
 		if actual_splash_heal > 0:
-			adj.current_hp += actual_splash_heal
 			_record_healing(adj, actual_splash_heal)
 		splash_heal_resolved.emit(attacker, primary_target, adj, actual_splash_heal)
 
@@ -2320,9 +2376,11 @@ func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstanc
 ## Shared by the player and AI launch paths so the two can never disagree on the cost.
 func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
 	var source: Dictionary = EffectSource.describe_keyword_source(launcher, &"LAUNCHER")
-	launcher.lost_turn_count += 2
-	launcher.stun_source = str(source["name"])
-	launcher.stun_source_kind = str(source["kind"])
+	# Routed through apply_stun rather than poking lost_turn_count directly, so the recoil spends the
+	# rest of THIS turn's sub-turns too. Under the sub-turn model the raw counter only taxes future
+	# turns (prepare_for_combat re-derives from it), which would have let a multi-speed launcher fire
+	# and then keep swinging on the very turn it recoiled.
+	launcher.apply_stun(str(source["name"]), str(source["kind"]), 2)
 
 ## Player request: execute a launch attack. Validates that it is the player's combat turn,
 ## kills or preserves the sacrifice, resolves the boosted attack, then stuns the launcher
@@ -2480,9 +2538,8 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 		return
 
 	# Living — heal the target (capped at max HP)
-	var actual_heal: int = mini(heal_amount, target.max_hp - target.current_hp)
+	var actual_heal: int = target.heal_up_to_max(heal_amount)
 	if actual_heal > 0:
-		target.current_hp += actual_heal
 		_record_healing(target, actual_heal)
 	var heal_result: Dictionary = {
 		"shield_absorbed": 0, "hp_lost": 0, "killed": false,
@@ -2655,6 +2712,12 @@ func _execute_end_phase() -> void:
 	for card: TCGCardInstance in all_creatures:
 		card.tick_buffs()
 
+	# 4b. TAKE_ROOT — the Trashfighter Witches bank whatever combat sub-turns they did not spend as
+	# overheal. Runs HERE, at the end of the turn, because "unspent" is only knowable once combat is
+	# over, and BEFORE step 5 decrements lost_turn_count so a stun that cost the witch turns has
+	# already shrunk the payout it is about to collect.
+	TCGUpkeepResolver.run_take_root(board_state, is_player_turn)
+
 	# 5. Clear stun/frost on current player's creatures; decrement LAUNCHER lost_turn_count
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		if card.lost_turn_count > 0:
@@ -2668,6 +2731,10 @@ func _execute_end_phase() -> void:
 		else:
 			card.clear_stun()
 		card.clear_freeze()
+		# FERAL_VENGEANCE is one turn's fury, spent whether or not the extra swings were used.
+		# Deaths that happened DURING this turn sit in the pending half and are untouched here, so
+		# they arm at the top of the next one.
+		card.clear_vengeance()
 
 	# Cleanup dead
 	_cleanup_dead_creatures()
@@ -2706,6 +2773,14 @@ func _apply_mesmerize(attacker: TCGCardInstance, target: TCGCardInstance, events
 
 func _handle_creature_death(card: TCGCardInstance) -> void:
 	_record_creature_slain(card)
+	# FERAL_VENGEANCE — every living carrier on the DEAD creature's OWN side banks a combat turn.
+	# Its own side only: the keyword is grief, not opportunism, and a cat does not get faster because
+	# the enemy lost something. Self-excluded structurally — the corpse is the creature we are burying.
+	for ally: TCGCardInstance in board_state.get_all_creatures(card.owner_is_player):
+		if ally == card or not ally.is_alive() or not ally.has_keyword(&"FERAL_VENGEANCE"):
+			continue
+		var vsrc: Dictionary = EffectSource.describe_keyword_source(ally, &"FERAL_VENGEANCE")
+		ally.record_ally_slain(str(vsrc["name"]), str(vsrc["kind"]))
 	card.clear_combat_status()
 	# A dead mesmerizer releases its victim, and a dead victim stops pointing at anyone.
 	# get_valid_targets re-validates the reference anyway, but clearing it here is what keeps the
@@ -2723,9 +2798,16 @@ func _handle_creature_death(card: TCGCardInstance) -> void:
 	board_state.mark_auras_dirty()
 	creature_killed.emit(card)
 
-## BONEHUNTER — +1 permanent shield to every living carrier on the board each time ANY creature
-## dies, friendly or foe. The bonehunter picks over every corpse on the field, not just the ones it
-## made: it does not need to land the kill, and its own allies dying feed it too.
+## BONEHUNTER — +1 shield to every living carrier on the board each time ANY creature dies, friendly
+## or foe. The bonehunter picks over every corpse on the field, not just the ones it made: it does
+## not need to land the kill, and its own allies dying feed it too.
+##
+## The grant is an OVERSHIELD, not a permanent maximum: it raises the buffer and its cap without
+## raising the printed shield stat, and it is eroded by damage and never regenerated (see
+## TCGCardInstance.overshield). It used to raise the MAX via add_kill_bonus("shield"), which meant
+## reset_shields() refilled the entire accumulated stack every upkeep — an unanswered Bonehunter grew
+## without bound and chipping at it achieved nothing. Now the corpses still pile the armour on, but
+## every point of damage that lands is a point it has to earn back.
 ##
 ## Sits in _handle_creature_death because that is the single chokepoint every death routes through —
 ## attack kills, splash, momentum hops, specials, element ticks and the end-of-phase cleanup sweep
@@ -2742,8 +2824,9 @@ func _resolve_bonehunter(dead_card: TCGCardInstance) -> void:
 			if not creature.has_keyword(&"BONEHUNTER"):
 				continue
 			var src: Dictionary = EffectSource.describe_keyword_source(creature, &"BONEHUNTER")
-			creature.add_kill_bonus("shield", 1, str(src["name"]), str(src["kind"]))
-			creature.current_shield += 1  # Immediate effect for the rest of the current combat
+			# add_overshield raises the buffer AND its cap together, so the point is live for the
+			# rest of the current combat without a separate current_shield bump.
+			creature.add_overshield(1, str(src["name"]), str(src["kind"]))
 			bonehunter_triggered.emit(creature)
 
 # Thin delegates into TCGMatchStats — kept so the ~40 internal call sites

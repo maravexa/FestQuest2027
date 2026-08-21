@@ -457,12 +457,77 @@ total width recomputes from which are visible. The card column itself is sized t
 
 ### Effect source attribution
 
-Every Active Effects row names what granted it: the relation first as a compact tag, then the full
-effect or card name — a wolf that grew on kills reads `(Self)` **Bloodlust**, a shielded ally reads
-`(Special)` **Shield Wall**. The name is the part a player recognises, so it takes the row's spare
-width and the headline type size; the relation leads only because it is fixed-width and lets the
-names line up. (The generic classification — "Kill bonus" — used to take the headline, which had it
-backwards.)
+Every Active Effects row names what granted it: the full effect or card name as the headline, then
+the relation as a dimmed qualifier right after it — a wolf that grew on kills reads
+**Bloodlust** `(Self)`, a shielded ally reads **Shield Wall** `(Special)`. The name leads because it
+is the part a player recognises; the relation only means anything once you know what it is
+qualifying. (The generic classification — "Kill bonus" — used to take the headline, which had it
+backwards, and the relation used to lead, which read as a label with no subject.)
+
+The two share an `HFlowContainer` rather than sitting in the row's `HBoxContainer` directly. That is
+what keeps them adjacent without a long title crowding out the right-aligned category tag: each is
+laid out at its own width, and the relation simply drops to a second line when a title like
+"Enchanted Earth Corset" has used the row up. A wrapping `Label` cannot do this job in an `HBox` —
+it either claims the whole row (pushing the relation to the far right, nowhere near the name it
+qualifies) or collapses to its longest word.
+
+### Card text colouring — `CardTextMarkup`
+
+`shared/ui/card_text_markup.gd` is the one place plain card text becomes coloured BBCode, and it
+runs at **paint time**, not authoring time.
+
+The problem it solves: a card's rules text is a plain string — `CardAbility.description` on a
+`.tres`, or the `"description"` field of a JSON ability in a mod. Nothing in that pipeline knows
+what colour a stat token should be. So the detail panel used to paint a blue `+1 SHD` for a stance
+ability (derived from `shield_modifier` through `StatDisplay.bbcode`) while the very same `+1 SHD`
+printed in a *passive's* description rendered plain white — the Recruit shows both, one above the
+other. Asking authors to embed BBCode would fix the shipped cards and leave every mod behind.
+
+Two token families are recognised, case-insensitively and on word boundaries:
+
+| Family | Matches | Treatment |
+|---|---|---|
+| Stat modifier | `+1 SHD`, `-2 DMG`, `3 HP`, `+1 max HP` | `Constants.STAT_COLORS` |
+| Element | `FIRE`, `Poison`, `Heal`, `Sanguine`, … | `Constants.ELEMENT_COLORS` + a contrasting border |
+
+Elements get the border because the element palette is picked for board readability, not for text on
+a dark panel: `POISON` is pure black and `SHRED` near-black — both vanish without one — while
+`STORM`'s near-white yellow needs the opposite. The border colour is chosen per element from its own
+luminance, so the **hue is never shifted to chase legibility**: the element keeps its identity and
+the border does the work.
+
+Word boundaries are what keep it from over-firing: `Heal` matches, `heals` does not; `HEX` matches,
+`hexed` does not.
+
+Text that already carries BBCode is respected — anything inside an existing `[color=…]` span passes
+through untouched, so a caller that has already coloured part of its string (the many
+`StatDisplay.bbcode()` sites in `ActiveEffectCollector`) can hand the whole thing over without
+double-wrapping. The one thing that still applies to a pre-coloured span is the `stat_font_px`
+enlargement, and only when that colour *is* a stat colour: size is not colour, so "every modifier
+renders at double size" has to mean every modifier however it got painted.
+
+Call sites: the three `CardDetailCreaturePanel` cells (ATK/DEF, gear, passive) colour their whole
+assembled string in one pass, and `AuraSlotDisplay` colours each Active Effects detail line with
+`stat_font_px` set to `STAT_EMPHASIS` (2) × its resolved caption size. Never bake the result into a
+resource or a save — it is display markup, regenerated on every paint, so a palette change takes
+effect everywhere at once.
+
+### One effect per line, and no "pips" in player-facing text
+
+Two wording rules the Active Effects column follows:
+
+- **An ability row breaks its effects onto separate lines.** The stat tokens stay together on the
+  opening line beside the `(stance)` tag — they are a badge row, and they render at double size —
+  and every fact after that gets its own line. An Armored Wolf's "Jagged Armor" used to middot-join
+  into `(defense) +1 SHD · Poison · 50% to apply 1 poison · Melee attackers poisoned x1`: four
+  unrelated facts to parse apart, with the printed rules text buried at the end of the run.
+- **"pip" never appears in player-facing text.** A pip is the coloured dot the board draws
+  (`ElementPip`, the preview's ELEMENTAL PIPS row) — it is the widget, not the effect, and it reads
+  identically for a burn and a shred. `Constants.ELEMENT_PIP_NAMES` maps each stacking element to
+  its own noun (`burn` / `shock` / `freeze` / `poison` / `bleed` / `hex` / `shred`), and
+  `Constants.element_pip_label(element, count)` / `element_pip_noun(element)` supply the counted and
+  bare forms. So a proc line reads "50% to apply 1 burn", and adding an element to the table is the
+  only thing needed to make every such sentence follow it.
 
 `EffectSource` (`icons_tcg/scripts/effects/effect_source.gd`) owns the vocabulary: the kind constants
 (`SELF` / `ALLY` / `ENEMY` / `SPECIAL` / `GEAR` / `ELEMENT`), the `format_kind()` `"(Kind)"` formatter, the
@@ -803,7 +868,7 @@ silent mismatch would change real damage, untestable here.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
-10b. DISPEL (Enchanter Luke's "Dispel" attack ability): strips the target's temporary stat buffs, dodge buff and damage-resist buff — the same `clear_all_buffs()` the Mass Dispel special runs over every enemy, aimed at one target. Aura/keyword bonuses and equipped gear are untouched. Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through.
+10b. DISPEL (Enchanter Luke's "Dispel" attack ability): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard; element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a LURE-stolen element are cleared; the BLOODLUST/BONEHUNTER accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. TRANSMUTATION_WARD: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
@@ -1176,27 +1241,138 @@ buyable in the shop like any other Rare.
 ### Trashfighter tuning pass
 
 **The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
-`damage_modifier = 5` for the new `BODYWEIGHT` keyword, and both cards dropped to **5 HP** (from 6).
-The result: a fresh Slider slides for exactly **5**, and every upkeep its "Aura Farm" passive ability
-(`AURA_FARM`, +1 max HP per turn, healing the new point too) adds **+1 to the swing** — the class
-ability is now the damage engine, not just a survivability perk. Chip damage cuts the swing straight
-back down, and the bigger hits feed bigger overkill into the `MOMENTUM` chain they already carry.
+`damage_modifier = 5` for an HP-conversion keyword, and both cards dropped to **5 HP** (from 6). Every
+upkeep their "Aura Farm" passive ability (`AURA_FARM`, +1 max HP per turn, healing the new point too)
+grows the body, and therefore the swing — the class ability is the damage engine, not just a
+survivability perk. Chip damage cuts the swing straight back down, and the bigger hits feed bigger
+overkill into the `MOMENTUM` chain they already carry.
 
-`BODYWEIGHT` is a **replacement**, not a bonus — that is what separates it from `VITALITY`:
+**The Sliders carry `HALF_VITALITY` as of the Trashfighter half-rate pass.** They originally shipped
+with `BODYWEIGHT` (current HP *replacing* the printed attack), which put a fresh 5 HP Slider at a
+**5** swing and a grown 9 HP one at **9**. They now ADD half their current HP on top of the printed
+3, so a fresh Slider slides for **5** and a 9 HP one for **7** — the same opening number, a gentler
+curve, and every point of AURA_FARM growth is worth half a point of damage instead of a full one.
 
-| | `VITALITY` (Earth Witch Kat) | `BODYWEIGHT` (the Sliders) |
+`BODYWEIGHT` moved rather than retired: the **Deer Herd** now carries it on its "Trample" attack
+ability. The herd is printed at 1 attack / 2 HP with `MAX_HEAL` (+1 HP per turn) on its DEFENSE
+ability, so it swings for its **current HP** in ATTACK stance and for the printed **1** in DEFENSE —
+and because `MAX_HEAL` is claimed by the defense slot, the growth only happens while it braces. Graze
+to grow, then trample. Its engine path in `_bodyweight_base()` is unchanged.
+
+**Why ADD rather than REPLACE.** The intermediate version of this pass gave the Sliders
+`VITAL_GLUTEN` (the Bakers' half-rate *replacement*), and that inverted the card: at printed 3, a
+fresh 5 HP Slider swung for **2** in ATTACK against **3** in DEFENSE, so Cannonball out-damaged
+Power Slide until AURA_FARM had grown the body to 8 HP. An additive keyword restores the intended
+"DEFENSE stance does less damage" theme at every HP total, which is the whole reason the stance
+choice exists on this card.
+
+The HP→damage family is a 2×2 over {full, half} × {replace, add}:
+
+| | REPLACES printed attack | ADDS to printed attack |
 |---|---|---|
-| ATTACK stance | printed attack **+** current HP | current HP **in place of** the printed attack |
-| DEFENSE stance | unaffected | unaffected |
+| **full HP** | `BODYWEIGHT` — the Deer Herd | `VITALITY` — Earth Witch Kat |
+| **half HP** (rounded down) | `VITAL_GLUTEN` — the Gourmet Bakers | `HALF_VITALITY` — the Sliders |
 
-Both live in `TCGCardInstance.get_effective_attack`; BODYWEIGHT enters through `_bodyweight_base()`,
-which swaps `definition.attack` for `current_hp` while preserving every runtime delta already folded
-into `current_attack` (equipped gear, temporary buffs, RESEARCH grants) — so a Slider still gets full
-value out of a sword, only its own printed 3 is displaced. A card carrying both keywords counts HP
-once: `get_effective_attack` skips the VITALITY term when BODYWEIGHT is present.
+All four live in `TCGCardInstance.get_effective_attack`, are **ATTACK-stance only**, and are
+mutually exclusive by construction: the two replacements enter through `_bodyweight_base()`, which
+swaps `definition.attack` for its HP term while preserving every runtime delta already folded into
+`current_attack` (equipped gear, temporary buffs, RESEARCH grants) — so a Slider still gets full
+value out of a sword. The two adders are applied afterwards and are **skipped entirely** whenever a
+replacement is present, so HP is never counted twice; `VITALITY` wins over `HALF_VITALITY` on a card
+printing both, mirroring `BODYWEIGHT` winning over `VITAL_GLUTEN`.
 
 DEFENSE stance is deliberately untouched, which is what keeps the Sliders' **"Cannonball" swinging for
-3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as the weapon.
+3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as a weapon.
+
+### Element proc standard — authoring note
+
+A creature's chance to apply its element's stack is **not authored**. It comes from its class and
+rarity (Common Minion 50%, Odd+ Minion 100%, Icon 100% with a 50% roll to double the pips), resolved
+in engine for every guild, faction and season. When authoring a card, set `element` and leave
+`elemental_chance` alone; set `stack_count` if it should apply more than one pip. STUN abilities and
+gear are exempt and keep their authored numbers. The full rule, the rationale and the file map are in
+`docs/ELEMENTAL_MATRIX.md` → "THE ELEMENT PROC STANDARD".
+
+### Beacon (`STUN_MELEE`) — the retaliation stun
+
+Ranger Matt's DEFENSE ability. A melee attacker that connects with the carrier is stunned,
+**unconditionally**, for `keyword_value` turns (default 1). It is the STUN twin of `ELEMENTAL_WARD`
+and shares its shape exactly: melee only, no roll, payload is the status and not damage, and it
+fires even if the defender died to the blow. Resolved in `TCGMatchManager._resolve_attack` step
+14a-bis, immediately after the ward and gated on `attacker.is_alive()` for the same reason — an
+earlier PARRY may already have killed it.
+
+It replaced Matt's old `STUN` at 50%, which was a *self*-proc: `STUN` fires when its carrier lands a
+hit, so on a DEFENSE ability it only did anything on the turns Matt was bracing *and* attacking.
+Beacon does what the card text always implied.
+
+The keyword only became worth printing once stun stopped being an on/off lock. As a sub-turn tax it
+costs a 1-speed attacker its entire combat and a 3-speed attacker one swing of three — so it taxes
+the slow, single-heavy-body control decks hard and barely troubles another speed deck. That
+asymmetry is the point; see `docs/GUILD_IDENTITY.md` §3a and `docs/ELEMENTAL_MATRIX.md` → "Stun is a
+SUB-TURN TAX".
+
+### Take Root (`TAKE_ROOT`) — unspent turns become body
+
+The Trashfighter Witches' DEFENSE ability ("Stoneflesh" / "Oakskin"). At the **end** of the carrier's
+own turn, while it is in DEFENSE stance, every combat sub-turn it did **not** spend becomes
+`keyword_value` (default 1) points of **overheal** — the same eroding, un-healable body `AURA_FARM`
+grows and `BONEHUNTER` pays its bone armour in (see `TCGCardInstance.overheal`).
+
+So a 3-speed witch that braces without swinging banks 3; one that swung once banks 2. It is the
+guild's speed identity turned inward: turns are the currency in both directions, and bracing converts
+unspent speed into staying power.
+
+**Anything that taxes those turns shrinks the payout by exactly what it took**, with no special-casing
+— `combat_turns_remaining` was derived from an effective speed that frost pips, a stun and a rival
+Beacon had already reduced. A 3-speed witch under 2 frost pips banks 1. That coupling is why the
+resolution sits at END-phase step 4b, *before* step 5 decrements `lost_turn_count`.
+
+Both witches also dropped from 3 printed SHD to 2 in the same pass; the +2 `shield_modifier` on the
+ability is unchanged, so a bracing witch still reads 4 SHD.
+
+### Feral Guardian — an adjacency aura
+
+Mama Trash Cat's DEFENSE ability is **"Feral Guardian"** (`FERAL_GUARDIAN`): every friendly creature
+**standing next to her** gets **+2 SHD** (`AuraCalculator.FERAL_GUARDIAN_SHIELD`), and the ability
+also carries `shield_modifier = 1`, so she keeps **+1 SHD herself** while guarding. It replaced her
+old "Nightmist" 30% DODGE ability, so she no longer dodges at all.
+
+The two halves are independent: the `shield_modifier` is the ordinary defense-ability bonus every
+card can print (read by `get_effective_shield()` in DEFENSE stance), while the +2 aura is the
+keyword. One Mama guarding alone therefore reads 3 SHD — printed 2, ability 1, nothing from her own
+aura; two Mamas standing side by side guard *each other* and read 5 apiece.
+
+The self bonus is `1` rather than `2` because round 33 priced it: each point of it is worth ≈ +1.3
+guild win rate, and at `2` the guild sat 1.4 points ABOVE where this whole Trashfighter arc started.
+
+**Adjacency means neighbouring slots of the SAME ROW** — the identical relation `_count_adjacent()`
+counts for FORMATION, expressed pairwise by `_are_adjacent()`. A front-row body and a back-row body
+are never adjacent however their slots line up, so a guardian shields at most **two** creatures.
+There is **no subclass or card-class test**: she shields whoever is beside her, Beast or not.
+
+**It is the one aura that is NOT in the batched broadcast.** Every other entry in
+`compute_broadcasts()` is side-wide — one total, minus the receiver's own share. Adjacency is a
+genuinely pairwise relation with no single total to subtract from, so Feral Guardian is resolved per
+receiver in `get_aura_bonuses_batched()` beside the other board-walking auras (COMPANION,
+MAGIC_CIRCLE, ENERGY_SIPHON). Self-exclusion is structural rather than bookkeeping: a creature is
+never adjacent to itself. It remains stance-aware (dead while she attacks) and corpse-guarded.
+
+**An adjacency keyword MUST be added to `wants_adjacent_placement()`.** That predicate is what tells
+the AI to cluster a card on spawn instead of applying the default spaced, anti-splash rule. Feral
+Guardian was omitted at first, and the omission was measurable rather than cosmetic: with Mama spawned
+spaced, her aura rarely had a neighbour to pay, and a +2-vs-+3 sweep came back indistinguishable
+(Trashfighters +0.1, no z above 0.3). Adding her moved the guild **+2.3** on its own and made the
++2/+3 difference legible at +0.8. See `docs/0.5_BALANCE_AUDIT.md` round 32.
+
+**On sizing.** +2 is deliberately larger than INSPIRE's +1 because the reach is so much smaller —
+two neighbours rather than the whole side. Round 32 measured +3 at +0.8 guild win rate over +2, which
+pushes Feral Pack out of the band; +2 is the shipped number.
+
+`Trashcat Litter` moved from the one-member `Trashcat` subclass to **Beast** in the r30 pass. That is
+now purely a taxonomy change as far as this aura is concerned — Feral Guardian no longer reads
+subclass at all — but it still matters elsewhere: subclass is read by `BEAST_WHISPERER`
+(`DamagePipeline`), so the Litter is a legal bonus-damage target for that keyword.
 
 `MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
 still on the card's top-level `keywords` array and on the "Cannonball" defense ability, and combat asks
@@ -1266,7 +1442,7 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, BONEHUNTER stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
 | Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
 | Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison ELEMENTAL_PARRY armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
-| Trashfighters | **Wild Growth** | HP as ammunition — BODYWEIGHT sliders, witch VITALITY, MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
+| Trashfighters | **Wild Growth** | HP as ammunition — HALF_VITALITY sliders, witch VITALITY, BODYWEIGHT + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
 
 Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
 five Exotic and five Rare Icons, so nine archetype slots cannot be disjoint; what is

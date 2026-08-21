@@ -255,9 +255,7 @@ static func _apply_hop(
 	# ROTBORN transmutes the chained poison into HP instead of taking it.
 	var transmuted: int = int(resolved.get("heal", 0))
 	if transmuted > 0:
-		var restored: int = mini(transmuted, maxi(0, chain_target.max_hp - chain_target.current_hp))
-		if restored > 0:
-			chain_target.current_hp += restored
+		var restored: int = chain_target.heal_up_to_max(transmuted)
 		return {"result": {
 			"target": chain_target, "damage": 0, "hp_lost": 0, "shield_absorbed": 0,
 			"killed": false, "type": "immune", "healed": restored,

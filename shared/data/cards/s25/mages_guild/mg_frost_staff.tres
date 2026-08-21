@@ -9,10 +9,17 @@ script = ExtResource("1_j5ms3")
 focal_point = Vector2(0.20611452, 0.13822846)
 zoom = 1.4
 
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffFrost"
-description = "+3 DMG, attacks deal FROST"
+description = "attacks deal FROST"
 damage_modifier = 3
 element = 2
 
@@ -28,6 +35,7 @@ hp = 0
 attack = 3
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_sjpnd")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_frost_staff"
 art_focus = SubResource("Resource_ok43u")

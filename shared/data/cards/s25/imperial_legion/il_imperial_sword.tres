@@ -8,10 +8,17 @@
 script = ExtResource("1_sjpnd")
 focal_point = Vector2(0.60960317, 0.58507305)
 
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "SwordImperial"
-description = "+2 DMG"
+description = "Attacks are now Melee"
 damage_modifier = 2
 
 [resource]
@@ -25,6 +32,7 @@ hp = 0
 attack = 2
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_sjpnd")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"il_imperial_sword"
 art_focus = SubResource("Resource_ve5yu")

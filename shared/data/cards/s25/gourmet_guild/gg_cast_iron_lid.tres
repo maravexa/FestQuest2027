@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "ShieldCastIron"
-description = "+2 SHD"
+description = ""
 shield_modifier = 2
 
 [resource]

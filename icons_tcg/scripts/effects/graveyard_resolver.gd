@@ -198,7 +198,11 @@ static func _recycle_from_graveyard(
 
 	graveyard.erase(best)
 
-	# Reset to a clean, replayable hand card homed to the recycler's side.
+	# Reset to a clean, replayable hand card homed to the recycler's side. The accrual buffers go
+	# first: current_hp is about to be pinned to max_hp, so leaving overheal set would claim a cap
+	# extension the card no longer has.
+	best.overheal = 0
+	best.overshield = 0
 	best.current_hp = best.max_hp
 	best.element_stacks.clear()
 	best.clear_all_buffs()

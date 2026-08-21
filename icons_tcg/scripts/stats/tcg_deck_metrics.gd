@@ -45,10 +45,14 @@ const OFFENSIVE_KEYWORDS: Array[StringName] = [
 	&"BLOODLUST", &"BONEHUNTER", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
 ]
 
-## The only uncapped, linear-in-current-HP scalers in the engine. VITALITY and BODYWEIGHT turn HP
-## into attack; HERDSTRIKE turns HP into extra combat sub-turns.
+## The only uncapped, linear-in-current-HP scalers in the engine. VITALITY, BODYWEIGHT and
+## VITAL_GLUTEN turn HP into attack; HERDSTRIKE turns HP into extra combat sub-turns.
+## VITAL_GLUTEN belongs here for the same reason as the other two — it is the half-rate form of
+## BODYWEIGHT, and a deck of Bakers and Sliders is exactly as HP-scaled as the metric is meant to
+## catch. It was missing while its only carriers were the Gourmet Bakers, so this metric under-read
+## Forager's Table; the Sliders' move onto the keyword is what surfaced the gap.
 const HP_SCALER_KEYWORDS: Array[StringName] = [
-	&"VITALITY", &"BODYWEIGHT", &"HERDSTRIKE",
+	&"VITALITY", &"HALF_VITALITY", &"BODYWEIGHT", &"VITAL_GLUTEN", &"HERDSTRIKE",
 ]
 
 ## HP/max-HP growth keywords. TRANSMUTATION_WARD is counted here too because it grows the same
@@ -61,7 +65,7 @@ const SUSTAIN_KEYWORDS: Array[StringName] = [
 ## Board-wide stat auras resolved by AuraCalculator.
 const AURA_KEYWORDS: Array[StringName] = [
 	&"VALOR", &"INSPIRE", &"INSPIRATION", &"RALLY", &"COMPANION", &"PACK_LEADER",
-	&"FORMATION", &"MAGIC_CIRCLE", &"ENERGY_SIPHON", &"COMMAND",
+	&"FORMATION", &"MAGIC_CIRCLE", &"ENERGY_SIPHON", &"COMMAND", &"FERAL_GUARDIAN",
 ]
 
 const ALL_ELEMENTS: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -492,13 +496,23 @@ static func keyword_buckets_for_card(card: CardDefinition) -> Dictionary:
 			out[bucket] = matched
 	return out
 
-## Expected element stacks applied per landed attack-stance hit: chance × stacks (0.0 when the
-## attack ability applies no element stacks).
+## Expected element stacks applied per landed attack-stance hit: chance × stacks × the Icon
+## double-proc term (0.0 when the attack ability applies no element stacks).
+##
+## Reads the ELEMENT PROC STANDARD through card.proc_chance_for() rather than the authored
+## `elemental_chance`, so this metric matches what the engine rolls. It has to include the double
+## term or every Icon under-reports by 50%: an Icon procs 100% for 1 pip and doubles half the time,
+## i.e. 1.5 expected pips, not 1.
 static func expected_stacks_per_hit(card: CardDefinition) -> float:
 	var ab: CardAbility = card.attack_ability
-	if ab == null or ab.elemental_chance <= 0:
+	if ab == null:
 		return 0.0
-	return (float(ab.elemental_chance) / 100.0) * float(maxi(1, ab.stack_count))
+	var chance: int = card.proc_chance_for(ab)
+	if chance <= 0:
+		return 0.0
+	var stacks: float = float(maxi(1, ab.stack_count))
+	var double_mult: float = 1.0 + float(card.proc_double_chance_for(ab)) / 100.0
+	return (float(chance) / 100.0) * stacks * double_mult
 
 ## Share of a hit of size `h` retained behind two stacked 50% resists. Defense reductions are
 ## per-step ROUNDED UP (DamagePipeline._reduce), so a hit never rounds to nothing: 100% at h=1,

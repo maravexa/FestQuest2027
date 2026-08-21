@@ -1,0 +1,21 @@
+{
+  "name": "r31_feral_guardian",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "feral_aura_2",
+      "patches": [
+        {
+          "file": "icons_tcg/scripts/effects/aura_calculator.gd",
+          "find": "\t\tvar feral: int = 1 if ally.has_printed_stance_keyword(&\"FERAL_GUARDIAN\") else 0",
+          "replace": "\t\tvar feral: int = 2 if ally.has_printed_stance_keyword(&\"FERAL_GUARDIAN\") else 0",
+          "expect_count": 1
+        }
+      ]
+    }
+  ]
+}

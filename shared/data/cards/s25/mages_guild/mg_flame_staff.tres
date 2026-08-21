@@ -8,12 +8,21 @@
 script = ExtResource("1_5xgpv")
 focal_point = Vector2(0.37885407, 0.4902878)
 
+[sub_resource type="Resource" id="Resource_sjpnd"]
+script = ExtResource("2_ability")
+ability_name = "Basic Attack"
+description = "A standard attack."
+damage_modifier = 2
+element = 0
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "StaffFire"
-description = "+3 DMG, attacks deal FIRE"
+description = "attacks deal FIRE"
+keyword = &"RESIST_MELEE"
 damage_modifier = 3
 element = 0
+keyword_value = 0
 
 [resource]
 script = ExtResource("1_carddef")
@@ -27,6 +36,8 @@ hp = 0
 attack = 3
 defense = 0
 speed = 0
+keywords = Array[StringName]([&"RESIST_MELEE"])
+attack_ability = SubResource("Resource_sjpnd")
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_flame_staff"
 art_focus = SubResource("Resource_rj2p2")
