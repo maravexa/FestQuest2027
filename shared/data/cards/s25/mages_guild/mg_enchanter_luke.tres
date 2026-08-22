@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_attack"]
 script = ExtResource("2_ability")
 ability_name = "Dispel"
-description = "Dispel 1 enemy, costs SP equal to its spawn cost. 1 hex."
+description = "DISPEL 1 enemy: gear destroyed, buffs and overheal reset. Free. 1 hex."
 keyword = &"DISPEL"
 damage_modifier = 3
 attack_type = 2

@@ -150,9 +150,31 @@ const GOLD:   int = 100
 # ---------------------------------------------------------------------------
 # Max copies per rarity
 # ---------------------------------------------------------------------------
+## Copy caps for GEAR and SPECIAL cards, and the fallback for anything unclassified.
+##
+## Rarity is the copy cap, which makes this table a deck-building constraint rather than a
+## rarity flavour note — see docs/GUILD_IDENTITY.md §4b, where the 4 ODD / 3 RARE / 1 EXOTIC
+## Special standard is built on exactly these numbers.
 const MAX_COPIES: Dictionary = {
 	Rarity.COMMON: 5,
 	Rarity.ODD:    3,
+	Rarity.RARE:   1,
+	Rarity.EXOTIC: 1,
+}
+
+## Copy caps for MINIONS, which are deliberately far looser than for support cards.
+##
+## A deck's twenty minion slots are its CHASSIS — the repeated bodies that define what the deck
+## does turn to turn — while gear and specials are the tools it reaches for. Capping both on the
+## same table forced every deck to spread its chassis across five or six different bodies, which
+## blurred exactly the identity the tier ladder is supposed to teach. At 10 / 5 a deck can commit
+## ten copies of a single COMMON body and read as one clear pillar.
+##
+## RARE and EXOTIC stay at 1: there are no RARE or EXOTIC minions in S25, and if any are ever
+## authored they should behave like the singleton cards they are.
+const MAX_COPIES_MINION: Dictionary = {
+	Rarity.COMMON: 10,
+	Rarity.ODD:    5,
 	Rarity.RARE:   1,
 	Rarity.EXOTIC: 1,
 }
@@ -271,6 +293,53 @@ const STAT_COLORS: Dictionary = {
 	"dmg": Color("#CC2222"),
 	"shd": Color("#4488FF"),
 	"spd": Color("#AA44FF"),
+}
+
+# ---------------------------------------------------------------------------
+# Minion pillars — the three chassis lines every S25 guild is built from
+# ---------------------------------------------------------------------------
+
+## Each guild prints exactly three COMMON and three ODD minions, and they pair into three PILLARS:
+## one COMMON body and its ODD counterpart. A deck's identity is which pillar it leans on, and the
+## tier ladder teaches them in order — a COMMON-tier deck is two pure pillars, an EXOTIC deck blends
+## all three (see docs/0.5_BALANCE_AUDIT.md round 52 for the per-tier minion patterns).
+##
+## Format: GuildFaction -> { pillar_name: [COMMON id, ODD id] }.
+##
+## Imperial, Mages and Shadow pair by subclass or element with no ambiguity. Bards and Trashfighters
+## do not — every Trashfighter minion is subclass "Beast" — so their pairings are DESIGNER-SET
+## (2026-08-22) rather than derived, and must not be "corrected" from the card data.
+const MINION_PILLARS: Dictionary = {
+	GuildFaction.IMPERIAL_LEGION: {
+		"Merc":      [&"il_huntress", &"il_sellsword"],
+		"Soldier":   [&"il_recruit", &"il_royal_guard"],
+		"Slayer":    [&"il_vampire_hunter", &"il_vampire_slayer"],
+	},
+	GuildFaction.MAGES_GUILD: {
+		"Flame":     [&"mg_novice_flame_mage", &"mg_flame_elemental"],
+		"Frost":     [&"mg_novice_frost_mage", &"mg_frost_elemental"],
+		"Storm":     [&"mg_novice_storm_mage", &"mg_storm_elemental"],
+	},
+	GuildFaction.TRASHFIGHTERS: {
+		"Herd":      [&"tf_deer_herd", &"tf_trashcat_litter"],
+		"Vengeance": [&"tf_rotborn_possum", &"tf_mama_trash_cat"],
+		"Bruiser":   [&"tf_scraphopper", &"tf_armored_wolf"],
+	},
+	GuildFaction.BARDS_COLLEGE: {
+		"Fire":      [&"bc_firebreather", &"bc_firedancer"],
+		"Acrobat":   [&"bc_jester", &"bc_flowdancer"],
+		"Minstrel":  [&"bc_common_bard", &"bc_skydancer"],
+	},
+	GuildFaction.GOURMET_GUILD: {
+		"Griller":   [&"gg_griller", &"gg_pit_boss"],
+		"Chef":      [&"gg_line_cook", &"gg_sous_chef"],
+		"Forager":   [&"gg_forager", &"gg_barista"],
+	},
+	GuildFaction.SHADOW_LEGION: {
+		"Assassin":  [&"sl_minor_vampire", &"sl_shadow_assassin"],
+		"Pirate":    [&"sl_pirate_grunt", &"sl_pirate_corsair"],
+		"Undead":    [&"sl_skeleton_warrior", &"sl_giant_skeleton"],
+	},
 }
 
 # ---------------------------------------------------------------------------

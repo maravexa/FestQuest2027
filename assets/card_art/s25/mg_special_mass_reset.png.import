@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://kbqmh4c6c17"
-path="res://.godot/imported/sl_assassin.png-7acaa15799e50179481bd04e0bafab3d.ctex"
+uid="uid://dvhxcrph7e24a"
+path="res://.godot/imported/mg_special_mass_reset.png-cf8b03f9a368e569b99c07d5282922e1.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/sl_assassin.png"
-dest_files=["res://.godot/imported/sl_assassin.png-7acaa15799e50179481bd04e0bafab3d.ctex"]
+source_file="res://assets/card_art/s25/mg_special_mass_reset.png"
+dest_files=["res://.godot/imported/mg_special_mass_reset.png-cf8b03f9a368e569b99c07d5282922e1.ctex"]
 
 [params]
 

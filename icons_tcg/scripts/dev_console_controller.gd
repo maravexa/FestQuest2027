@@ -19,6 +19,8 @@
 ##   /unlock <tier>        — unlock a Campaign bounty tier: odd | rare | exotic | tournament  [I&M]
 ##   /cardcollector        — add 5 copies of every card to the collection (unlocks all cards)  [I&M]
 ##   /achieve <all|name>   — unlock every achievement, or the one with the given id            [I&M]
+##   /curator              — unlock all concept art and card-art skins                          [I&M]
+##   /deckmaxxing          — unlock all S25 cards + save every Exotic deck to the editor        [I&M]
 ##   /opensesame           — unlock everything (tiers, Season 26 + the unreleased Season 27, cards,
 ##                           doubloons, decks, achievements, banners)                          [I&M]
 ## The actual cheats live in DevCheats (shared) so this console and the combat-log console share one

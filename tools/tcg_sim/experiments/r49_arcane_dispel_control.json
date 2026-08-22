@@ -1,0 +1,52 @@
+{
+  "name": "r49_arcane_dispel_control",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "v1_jess_second_dispeller",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_ice_mage_ram\"",
+          "replace": "&\"mg_spellweaver_jess\"",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "mages_guild_arcane_academy"
+      ]
+    },
+    {
+      "name": "v2_blizzard_out",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "card_ids = Array[StringName]([&\"mg_arch_mage_mara\", &\"mg_alchemist_cadence\", &\"mg_enchanter_luke\", &\"mg_conjurer_michael\", &\"mg_ice_mage_ram\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_storm_mage\", &\"mg_novice_storm_mage\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_maras_amulet\", &\"mg_mishas_amulet\", &\"mg_heal_staff\", &\"mg_frost_staff\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_special_mass_dispel\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_blizzard\", &\"mg_special_blizzard\", &\"mg_special_blizzard\", &\"mg_special_magic_surge\", &\"mg_special_magic_surge\"])",
+          "replace": "card_ids = Array[StringName]([&\"mg_arch_mage_mara\", &\"mg_alchemist_cadence\", &\"mg_enchanter_luke\", &\"mg_conjurer_michael\", &\"mg_ice_mage_ram\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_storm_mage\", &\"mg_novice_storm_mage\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_maras_amulet\", &\"mg_mishas_amulet\", &\"mg_heal_staff\", &\"mg_frost_staff\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_special_mass_dispel\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_magic_surge\", &\"mg_special_recall\", &\"mg_special_magic_surge\", &\"mg_special_magic_surge\"])",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "mages_guild_arcane_academy"
+      ]
+    },
+    {
+      "name": "v3_full_dispel_control",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "card_ids = Array[StringName]([&\"mg_arch_mage_mara\", &\"mg_alchemist_cadence\", &\"mg_enchanter_luke\", &\"mg_conjurer_michael\", &\"mg_ice_mage_ram\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_storm_mage\", &\"mg_novice_storm_mage\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_maras_amulet\", &\"mg_mishas_amulet\", &\"mg_heal_staff\", &\"mg_frost_staff\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_special_mass_dispel\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_blizzard\", &\"mg_special_blizzard\", &\"mg_special_blizzard\", &\"mg_special_magic_surge\", &\"mg_special_magic_surge\"])",
+          "replace": "card_ids = Array[StringName]([&\"mg_arch_mage_mara\", &\"mg_alchemist_cadence\", &\"mg_enchanter_luke\", &\"mg_conjurer_michael\", &\"mg_spellweaver_jess\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_frost_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_flame_mage\", &\"mg_novice_storm_mage\", &\"mg_novice_storm_mage\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_frost_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_flame_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_storm_elemental\", &\"mg_maras_amulet\", &\"mg_mishas_amulet\", &\"mg_heal_staff\", &\"mg_frost_staff\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_ring_of_warding\", &\"mg_special_mass_dispel\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_arcane_barrier\", &\"mg_special_magic_surge\", &\"mg_special_recall\", &\"mg_special_magic_surge\", &\"mg_special_magic_surge\"])",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": [
+        "mages_guild_arcane_academy"
+      ]
+    }
+  ]
+}

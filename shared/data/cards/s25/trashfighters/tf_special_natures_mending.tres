@@ -10,7 +10,7 @@ focal_point = Vector2(0.4201053, 0.50382864)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Heal all allies 3 HP. Clears poison."
+description = "Fully heal all allies and clear all poison"
 attack_type = 2
 element = 6
 
@@ -18,7 +18,7 @@ element = 6
 script = ExtResource("1_carddef")
 id = &"tf_special_natures_mending"
 card_name = "Nature's Mending"
-rarity = 2
+rarity = 3
 card_class = 3
 subclass = "Scroll"
 faction = 2

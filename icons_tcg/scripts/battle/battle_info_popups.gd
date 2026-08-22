@@ -17,8 +17,13 @@ const POPUP_Z_INDEX: int = 20
 
 ## Panel widths. The Deck panel is three short rows; the Player panel has to fit DeckPillarStrip's
 ## five-column grid, which crushes its labels below roughly this width.
-const DECK_PANEL_WIDTH: float = 420.0
-const PLAYER_PANEL_WIDTH: float = 560.0
+## Every dimension and font size in these popups is multiplied by this. They were authored at a
+## size that read as a tooltip rather than a panel — at 1080p the player popup occupied about a
+## fifth of the width and its pillar rows were unreadable at a glance.
+const UI_SCALE: float = 2.0
+
+const DECK_PANEL_WIDTH: float = 420.0 * UI_SCALE
+const PLAYER_PANEL_WIDTH: float = 560.0 * UI_SCALE
 
 const LABEL_COLOR: Color = Color(0.68, 0.68, 0.76)
 const VALUE_COLOR: Color = Color.WHITE
@@ -105,6 +110,10 @@ func open_player_panel(is_player: bool) -> void:
 	elif deck == null:
 		_body.add_child(_make_note("No deck information available for this side."))
 	else:
+		var bars := MinionPillarBars.new()
+		bars.ui_scale = UI_SCALE
+		_body.add_child(bars)
+		bars.update_from_ids(deck.card_ids, _bc.get_node_or_null("/root/CardDatabase"))
 		var strip := DeckPillarStrip.new()
 		_body.add_child(strip)
 		# After add_child: the cells are built in DeckPillarStrip._ready().
@@ -152,30 +161,30 @@ func _ensure_built() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	_panel.custom_minimum_size = Vector2(420, 0)
+	_panel.custom_minimum_size = Vector2(420 * UI_SCALE, 0)
 	MenuStyle.apply_popup_panel(_panel)
 	center.add_child(_panel)
 
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10)
+	column.add_theme_constant_override("separation", int(10 * UI_SCALE))
 	_panel.add_child(column)
 
 	_title = Label.new()
 	_title.text = "Deck"
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title.add_theme_font_size_override("font_size", 22)
+	_title.add_theme_font_size_override("font_size", int(22 * UI_SCALE))
 	_title.add_theme_color_override("font_color", TITLE_GOLD)
 	column.add_child(_title)
 
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_theme_constant_override("separation", 8)
+	_body.add_theme_constant_override("separation", int(8 * UI_SCALE))
 	column.add_child(_body)
 
 	var close_btn := Button.new()
 	close_btn.text = "← Close"
 	close_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	MenuStyle.style_menu_button(close_btn, 16, 0, 36)
+	MenuStyle.style_menu_button(close_btn, int(16 * UI_SCALE), 0, int(36 * UI_SCALE))
 	MenuStyle.style_exit_button(close_btn)
 	close_btn.pressed.connect(close)
 	column.add_child(close_btn)
@@ -213,14 +222,14 @@ func _on_catcher_input(event: InputEvent) -> void:
 func _make_stat_row(label_text: String, value_text: String, hint: String) -> Control:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 16)
+	row.add_theme_constant_override("separation", int(16 * UI_SCALE))
 	if not hint.is_empty():
 		row.mouse_filter = Control.MOUSE_FILTER_STOP
 		row.tooltip_text = "%s — %s" % [label_text, hint]
 
 	var name_label := Label.new()
 	name_label.text = label_text
-	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.add_theme_font_size_override("font_size", int(15 * UI_SCALE))
 	name_label.add_theme_color_override("font_color", LABEL_COLOR)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -228,9 +237,14 @@ func _make_stat_row(label_text: String, value_text: String, hint: String) -> Con
 
 	var value_label := Label.new()
 	value_label.text = value_text
-	value_label.add_theme_font_size_override("font_size", 17)
+	value_label.add_theme_font_size_override("font_size", int(17 * UI_SCALE))
 	value_label.add_theme_color_override("font_color", VALUE_COLOR)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# clip_text zeroes a Label's MINIMUM width. Without an expand flag the HBox then hands this
+	# label exactly that minimum — nothing — and every value on both popups rendered blank while its
+	# label sat there looking fine. Expanding alongside the name label gives it half the row to clip
+	# inside, which is what the right-alignment was always for.
+	value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	value_label.clip_text = true
 	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(value_label)
@@ -241,6 +255,6 @@ func _make_note(text: String) -> Control:
 	note.text = text
 	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD
-	note.add_theme_font_size_override("font_size", 13)
+	note.add_theme_font_size_override("font_size", int(13 * UI_SCALE))
 	note.add_theme_color_override("font_color", LABEL_COLOR)
 	return note

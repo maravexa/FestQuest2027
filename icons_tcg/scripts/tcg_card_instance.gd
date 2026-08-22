@@ -672,7 +672,6 @@ func get_active_proc() -> Dictionary:
 	var stance_ability: CardAbility = get_active_ability()
 	var element_ability: CardAbility = get_element_source_ability(stance)
 	var chance: int = 0
-	var stacks: int = 1
 	for ability: CardAbility in [stance_ability, element_ability]:
 		if ability == null:
 			continue
@@ -680,7 +679,27 @@ func get_active_proc() -> Dictionary:
 		# whenever it differs from the stance ability, and gear is not a Minion or an Icon.
 		var is_own: bool = ability == stance_ability
 		chance = maxi(chance, _standardized_proc_chance(ability) if is_own else ability.elemental_chance)
-		stacks = maxi(stacks, ability.stack_count)
+
+	# PIPS ARE ADDITIVE, AND AFFINITY IS THE REWARD.
+	#
+	# This used to be maxi() across the two abilities, which made an element weapon worth nothing to
+	# a creature that already applied as many pips of its own — a Flame Staff on Fire Mage Mik was
+	# pure damage and zero burn. Now the weapon's stack_count ADDS, but only on top of pips the
+	# wielder was already applying IN THE SAME ELEMENT:
+	#
+	#   fire creature + fire staff  -> its own pips + the staff's  (1 -> 2, an Icon's 2 -> 3)
+	#   other creature + fire staff -> the staff's alone           (flat 1)
+	#
+	# So matching a weapon to a caster's own element is strictly better than bolting it onto whoever
+	# is holding a free slot, which is the affinity incentive the elemental guilds are built around.
+	var stacks: int = 1
+	if element_ability != null and element_ability != stance_ability:
+		var own_stacks: int = 0
+		if stance_ability != null and stance_ability.element == element_ability.element:
+			own_stacks = stance_ability.stack_count
+		stacks = maxi(1, own_stacks + element_ability.stack_count)
+	elif stance_ability != null:
+		stacks = maxi(1, stance_ability.stack_count)
 	return {"chance": chance, "stacks": stacks, "double_chance": _standardized_proc_double_chance(stance_ability)}
 
 ## This creature's proc chance for one of its OWN abilities. Delegates to the definition so the
@@ -1326,8 +1345,17 @@ func clear_combat_status() -> void:
 ## The caller strips and re-homes the gear first (it needs the board to send it to the graveyard);
 ## everything else is here. What happens:
 ##
-##   • every transient effect the board put on it is cleared — element stacks, temporary stat buffs,
-##     the dodge and damage-resist buffs, stun, freeze, lost turns, and a LURE-stolen element;
+##   • every transient effect the board put on it is cleared — temporary stat buffs, the dodge and
+##     damage-resist buffs, stun, freeze, lost turns, and a LURE-stolen element;
+##   • **element stacks are NOT touched.** DISPEL is "everything but stacks"; stacks belong to
+##     CLEANSE, which is the effect that subtracts them. That split is deliberate and is what keeps
+##     the four removal effects distinct from one another:
+##       RECALL  — creature and everything it holds go back to hand
+##       CLEANSE — subtract element stacks
+##       DISPEL  — subtract gear, over-stats and temporary buffs
+##       MASS RESET — respawn a board: all of the above, gear to hand, and stats restored
+##     It also removes the anti-synergy round 38 measured at −0.9 on the Mages Guild, where a
+##     stacking guild's own removal spell wiped its own burn, frost and poison off the board.
 ##   • the accrued kill-trigger bonuses (BLOODLUST damage, BONEHUNTER shield) are wiped;
 ##   • DMG, SPD, DEF and max HP are reset to the printed values — ALWAYS, up or down;
 ##   • HP and SHIELD are clamped DOWN to their maximum if they are above it, and otherwise left
@@ -1344,7 +1372,7 @@ func clear_combat_status() -> void:
 ## would simply reappear on the next one; a dispel removes what was DONE to the creature, not who
 ## is standing next to it.
 func dispel_to_spawn_state() -> void:
-	element_stacks.clear()
+	# element_stacks deliberately untouched — that is CLEANSE's effect, see the note above.
 	clear_all_buffs()
 	clear_stun()
 	clear_freeze()
@@ -1373,6 +1401,32 @@ func dispel_to_spawn_state() -> void:
 	# printed ones.
 	current_hp = mini(current_hp, max_hp)
 	current_shield = mini(current_shield, get_effective_shield())
+
+## MASS RESET — respawns this creature in place: everything a DISPEL takes, plus the element stacks,
+## plus a full restore, plus summoning sickness. The card's contract is "as if we recalled it and
+## instantly respawned it", so it ends up exactly as it would if it had just been played:
+##
+##   • DISPEL's whole reset (gear already removed by the caller, buffs / stun / freeze / lost turns /
+##     LURE cleared, kill accruals wiped, DMG / SPD / DEF / max HP back to printed, over-stats gone);
+##   • element stacks cleared — a respawned body is a NEW body, so unlike a plain DISPEL nothing
+##     carries over;
+##   • HP and SHIELD restored to their printed maxima. This is the half that makes the effect a
+##     recovery play on your own board: dispel clamps down and never heals, a respawn arrives whole;
+##   • the living-type override dropped, so a Grave-Robbed body reverts to what it was printed as;
+##   • summoning sickness reimposed, exactly as RECALL does it. This is the price: a reset board
+##     cannot act on the turn it reforms.
+##
+## Gear is NOT touched here — the caller returns it to hand (TCGBoardState.reset_creature), which is
+## what separates a reset from a dispel: a dispel DESTROYS gear, a reset hands it back.
+func respawn_to_spawn_state() -> void:
+	dispel_to_spawn_state()
+	element_stacks.clear()
+	_living_type_overridden = false
+	current_hp = max_hp
+	current_shield = get_effective_shield()
+	var sickness: int = Constants.SUMMON_SICKNESS.get(definition.card_class, 1) if definition != null else 1
+	turns_until_active = sickness
+	creature_state = Constants.CreatureState.PORTAL if sickness >= 2 else Constants.CreatureState.SLEEPING
 
 # ---------------------------------------------------------------------------
 # Kill-trigger bonuses — with source attribution

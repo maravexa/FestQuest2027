@@ -10,14 +10,14 @@ focal_point = Vector2(0.5090533, 0.4632063)
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "50% DMG resist to all allies for 2 turns"
+description = "50% DMG resist to all allies for 3 turns"
 element = 4
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_special_fortify"
 card_name = "Fortify"
-rarity = 1
+rarity = 2
 card_class = 3
 subclass = "Scroll"
 hp = 0

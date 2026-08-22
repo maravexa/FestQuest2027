@@ -11,14 +11,14 @@ zoom = 1.2
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "7 DMG to 1 enemy"
+description = "8 physical DMG to 1 enemy"
 attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"il_special_bombard"
 card_name = "Bombard"
-rarity = 2
+rarity = 3
 card_class = 3
 subclass = "Scroll"
 hp = 0

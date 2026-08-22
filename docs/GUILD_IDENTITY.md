@@ -136,6 +136,66 @@ alongside **Imperial > Gourmet > Bards > Imperial**. Both cycles are real in the
 first one's amplitude is roughly 3× the second's, which is the standing balance problem (§5 of the
 audit round log).
 
+### 4a. What "balanced" means here — the guild-pair ship criterion
+
+**A cycle is measured between GUILDS, not between decks.** Deck-level matchups across guild lines
+are allowed to be lopsided — that is where matchup texture lives, and a 30/70 deck cell is *content*
+rather than a defect, **provided the guild-vs-guild aggregate it sits inside is level.** A guild may
+be generally weak to another and still be balanced against it, if one of its three decks is built to
+hard-counter that opponent and pulls the pairing back.
+
+Three consequences:
+
+1. **The gate is the 9-cell guild aggregate, not the cell.** Each guild pair is 3 decks × 3 decks ×
+   both seat orders; that aggregate is what must sit near 50, and the deck cells inside it are free
+   to spread as far as the design wants.
+2. **Not every guild pair needs a triangle.** A pair that is simply even is fine. A triangle is one
+   way to reach a level aggregate, not a requirement of every triple.
+3. **A triangle that exists and is balanced at the guild band is shippable as it stands.** An
+   amplified cycle is a defect only when it drags a guild aggregate off 50 or a guild off its band.
+
+**Statistical significance is not the test.** At n=7200 per guild pair a 95% interval is about
+±1.2 points, so almost any real design difference reads as "polarized" and the test says nothing
+useful. Judge guild pairs on a DESIGN tolerance: within **±2.5** of 50 is level, out to **±7.5** is
+the acceptable edge, and past that the pair needs either a counter-deck built inside it or the
+counter's amplitude brought down.
+
+Measured 2026-08-22 (audit round 48): 8 of the 20 guild triples are cycles and 12 are hierarchies.
+The `Mages > Shadow > Trashfighters > Mages` cycle above is real and is the most amplified of the
+eight (10.8 against a median of ~4), confirming §4's "roughly 3×". The
+`Imperial > Gourmet > Bards > Imperial` cycle has **collapsed to a hierarchy** — Bards > Imperial >
+Gourmet — because the Gourmet-over-Bards edge flattened to 49.4/50.6, a coin flip. Three guild pairs
+are outside the ±7.5 tolerance: Shadow vs Trash 60.0, Bards vs Shadow 58.0, and **Mages vs Trash
+34.2**, whose nine deck cells span only 25–40 — no Mages deck counters Trashfighters at all, which
+is the textbook case this section exists to name.
+
+### 4b. The SPECIAL rarity standard — 4 ODD / 3 RARE / 1 EXOTIC per guild
+
+**Every guild prints exactly eight Specials, split 4 ODD / 3 RARE / 1 EXOTIC.** Ruled 2026-08-22 and
+applied to all six S25 guilds in audit round 51. No guild prints a COMMON Special.
+
+The split is a deck-building constraint before it is a flavour one, because rarity IS the copy cap
+(`Constants.MAX_COPIES`): ODD 3, RARE 1, EXOTIC 1. So the standard reads, in deck terms:
+
+| Rarity | Count | Copies each | What it is for |
+|---|--:|--:|---|
+| ODD | 4 | up to 3 | the guild's repeatable plan — the effects a deck is allowed to lean on |
+| RARE | 3 | 1 | strong singletons; drawn sometimes, never built around |
+| EXOTIC | 1 | 1 | the guild's signature Special, one per guild, one per deck |
+
+Consequences worth knowing before authoring:
+
+1. **Promoting a Special ODD → RARE breaks every deck holding more than one copy.** The r51 pass had
+   to reseed 22 decks across six tiers for four promotions. Check holdings first.
+2. **Demoting RARE → ODD is free on legality** and is the lever that lets a deck lean on an effect —
+   Steal went RARE → ODD in r51 precisely so the Shadow decks could run three of it.
+3. **A guild's EXOTIC should be the thing the guild is FOR**, since it is the one Special that can
+   never appear twice: Recall (Mages), Pyrotechnics (Bards), Necromancy (Shadow), Feast of Champions
+   (Gourmet), Bombard (Imperial), Nature's Mending (Trashfighters).
+4. **Authoring S26 and S27 starts from this shape**, not from the effect list. Decide the 4/3/1 slots
+   first, then fill them — a guild with five good ODD ideas has to promote one, and promotion means
+   the effect must be worth printing at a single copy.
+
 ## 5. Rules for levers (how this doc constrains balance tuning)
 
 1. **The band is a constraint, not a target.** A guild sitting at 51% win rate with an out-of-band
@@ -146,8 +206,10 @@ audit round log).
    Shadow takes tricks, never sweeper damage.
 3. **Minion HP must preserve the Icon rank order** (§2). A minion-chassis lever that inverts the
    ladder is rejected regardless of what it does to the sweep.
-4. **A counter cell above ~62% is a bug in the counter, not a feature.** Bring the counter down
-   before buffing the victim.
+4. **A counter cell above ~62% is a bug in the counter when the GUILD PAIR around it is also
+   tilted.** Bring the counter down before buffing the victim. Where the guild aggregate is already
+   level (§4a), a >62% deck cell is texture and may stand — the cell is evidence of a problem only
+   when the pairing it belongs to has not been balanced by a counter-deck on the other side.
 5. **Exemptions are named, not implied.** Any card deliberately outside its band is listed in §6
    with its reason. A card outside its band and not in §6 is a defect.
 

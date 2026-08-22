@@ -19,6 +19,65 @@ static func calculate_threat_score(
 		+ float(creature.current_hp + creature.current_shield) * hp_weight
 
 
+## Per gear card a dispel would destroy. The heaviest term by design: gear is a CARD, drawn and paid
+## for, and the reset sends it to its owner's graveyard rather than back to hand.
+const DISPEL_PER_GEAR: float = 3.0
+## Per point of overheal / overshield the reset clamps away. These are the eroding buffers the
+## HP-growth and corpse-armour keywords accrue, and they are exactly what "above the maximum" means.
+const DISPEL_PER_OVER_POINT: float = 1.0
+## Per point of accrued bonus attack / shield reset to printed (BLOODLUST and BONEHUNTER stacks,
+## stat buffs). Attack is worth more than shield for the same reason threat weights it double.
+const DISPEL_PER_BONUS_ATK: float = 0.8
+const DISPEL_PER_BONUS_SHD: float = 0.5
+## Per timed buff entry, plus the two flag buffs (dodge, damage-resist) the reset clears.
+const DISPEL_PER_BUFF: float = 1.5
+## Element stacks carry no term at all: DISPEL is "everything but stacks" and leaves them on the
+## target (see TCGCardInstance.dispel_to_spawn_state), so aiming a reset at a burning, poisoned
+## enemy costs the caster nothing. Subtracting stacks is CLEANSE's effect, not this one's.
+## Stun and freeze ARE still cleared, and those are control WE applied — handed back by the reset.
+const DISPEL_PER_OWN_CONTROL: float = -2.0
+## A dispel only redirects a swing when it is worth at least this much — roughly one gear card.
+## Below it the ordinary profile target rule wins, because the swing's damage still has to land
+## somewhere useful.
+const DISPEL_MIN_VALUE: float = 3.0
+
+## Net value of dispelling `target`, from the DISPELLER's point of view.
+##
+## DISPEL is the one effect whose value is not monotone in "how much state is on the target".
+## Everything the enemy BUILT UP is profit when it comes off — gear, stat accruals, overheal,
+## overshield, timed buffs. But the same reset also clears every element stack, stun and freeze that
+## WE put there (TCGCardInstance.dispel_to_spawn_state clears both halves), and round 38 measured
+## that giving-back half as a genuine loss rather than a rounding error. So the two halves are
+## summed with opposite signs and a target can score NEGATIVE — meaning "do not aim the dispel here".
+##
+## Mirrors what the reset actually touches; `TCGBoardState.has_dispellable_state()` is the boolean
+## twin of this function and the two must move together.
+static func dispel_value(target: TCGCardInstance) -> float:
+	if target == null:
+		return 0.0
+	var value: float = 0.0
+	for gear: TCGCardInstance in [
+		target.equipped_weapon, target.equipped_shield_gear, target.equipped_armor,
+		target.equipped_amulet, target.equipped_consumable,
+	]:
+		if gear != null:
+			value += DISPEL_PER_GEAR
+	value += float(target.overheal) * DISPEL_PER_OVER_POINT
+	value += float(target.overshield) * DISPEL_PER_OVER_POINT
+	value += float(maxi(target.bonus_attack, 0)) * DISPEL_PER_BONUS_ATK
+	value += float(maxi(target.bonus_shield, 0)) * DISPEL_PER_BONUS_SHD
+	value += float(target.buffs.size()) * DISPEL_PER_BUFF
+	if target.dodge_buff_active:
+		value += DISPEL_PER_BUFF
+	if target.damage_resist_buff_active:
+		value += DISPEL_PER_BUFF
+	if target.is_stunned:
+		value += DISPEL_PER_OWN_CONTROL
+	if target.is_frozen:
+		value += DISPEL_PER_OWN_CONTROL
+	return value
+
+
 ## Evaluates the overall board advantage for a given side.
 ## Positive = advantage, negative = disadvantage.
 ## Accounts for creature state (sleeping creatures contribute less).

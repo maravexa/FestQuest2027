@@ -271,6 +271,42 @@ func dispel_creature(target: TCGCardInstance) -> Array[String]:
 	target.dispel_to_spawn_state()
 	return destroyed
 
+## MASS RESET — respawns `target` in place and hands its gear BACK, rather than destroying it.
+##
+## The difference from dispel_creature() is entirely in where the gear goes: a dispel sends all five
+## slots to the owner's graveyard, a reset returns them to the owner's HAND so they can be replayed.
+## Overflow is the exception — a hand already at MAX_HAND_SIZE has nowhere to put a card, so the
+## surplus falls to the graveyard exactly as a recall's does. That matters on a wide board: five
+## geared creatures can easily produce more cards than one hand can hold.
+##
+## Returns {"returned": [names], "discarded": [names]} so the log can tell the two apart.
+func reset_creature(target: TCGCardInstance) -> Dictionary:
+	var returned: Array[String] = []
+	var discarded: Array[String] = []
+	if target == null:
+		return {"returned": returned, "discarded": discarded}
+	for slot: Variant in [target.equipped_weapon, target.equipped_shield_gear,
+			target.equipped_armor, target.equipped_amulet, target.equipped_consumable]:
+		var gear_card: TCGCardInstance = slot as TCGCardInstance
+		if gear_card == null:
+			continue
+		# The potion leaves through its own path; the four permanent slots through strip_gear.
+		if gear_card == target.equipped_consumable:
+			if target.expire_consumable() == null:
+				continue
+		elif not target.strip_gear(gear_card):
+			continue
+		# Gear goes to whoever OWNS it — PICKPOCKET / Steal may have flipped that mid-match.
+		var gear_hand: Array[TCGCardInstance] = get_hand(gear_card.owner_is_player)
+		if gear_hand.size() < Constants.MAX_HAND_SIZE:
+			gear_hand.append(gear_card)
+			returned.append(gear_card.definition.card_name)
+		else:
+			move_to_graveyard(gear_card)
+			discarded.append(gear_card.definition.card_name)
+	target.respawn_to_spawn_state()
+	return {"returned": returned, "discarded": discarded}
+
 ## True when `target` is carrying anything a DISPEL would actually take off it. Used to decide
 ## whether the dispel is worth announcing (and, for the single-target version, worth paying for).
 static func has_dispellable_state(target: TCGCardInstance) -> bool:
@@ -280,7 +316,7 @@ static func has_dispellable_state(target: TCGCardInstance) -> bool:
 		or target.equipped_armor != null or target.equipped_amulet != null \
 		or target.equipped_consumable != null \
 		or not target.buffs.is_empty() or target.dodge_buff_active or target.damage_resist_buff_active \
-		or not target.element_stacks.is_empty() or target.is_stunned or target.is_frozen \
+		or target.is_stunned or target.is_frozen \
 		or target.lure_element_override >= 0 \
 		or target.bonus_attack != 0 or target.bonus_shield != 0 \
 		or target.overheal != 0 or target.overshield != 0

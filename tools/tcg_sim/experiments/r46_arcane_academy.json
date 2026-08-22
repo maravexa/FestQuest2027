@@ -1,0 +1,70 @@
+{
+  "name": "r46_arcane_academy",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": true,
+  "variants": [
+    {
+      "name": "v1_heal_staff_to_flame",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_heal_staff\"",
+          "replace": "&\"mg_flame_staff\"",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["mages_guild_arcane_academy"]
+    },
+    {
+      "name": "v2_warding_to_flame",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_ring_of_warding\"",
+          "replace": "&\"mg_flame_staff\"",
+          "expect_count": 3
+        }
+      ],
+      "filter_decks": ["mages_guild_arcane_academy"]
+    },
+    {
+      "name": "v3_blizzard_to_firestorm",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_special_blizzard\"",
+          "replace": "&\"mg_special_firestorm\"",
+          "expect_count": 3
+        }
+      ],
+      "filter_decks": ["mages_guild_arcane_academy"]
+    },
+    {
+      "name": "v4_ram_to_mik",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_ice_mage_ram\"",
+          "replace": "&\"mg_fire_mage_mik\"",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["mages_guild_arcane_academy"]
+    },
+    {
+      "name": "v5_conjurer_to_stormy",
+      "patches": [
+        {
+          "file": "shared/data/decks/exotic/mages_guild_arcane_academy.tres",
+          "find": "&\"mg_conjurer_michael\"",
+          "replace": "&\"mg_stormy_darkcloud\"",
+          "expect_count": 1
+        }
+      ],
+      "filter_decks": ["mages_guild_arcane_academy"]
+    }
+  ]
+}

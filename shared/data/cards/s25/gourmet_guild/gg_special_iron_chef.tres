@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = ""
-description = "+1 DMG, +2 SHD to all allies for 2 turns"
+description = "+1 DMG, +2 SHD to all allies for 3 turns"
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -21,7 +21,7 @@ script = ExtResource("1_carddef")
 id = &"gg_special_iron_chef"
 card_name = "Iron Chef"
 season = 0
-rarity = 1
+rarity = 2
 card_class = 3
 subclass = "Scroll"
 faction = 4

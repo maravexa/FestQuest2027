@@ -22,6 +22,7 @@ ability_name = "StaffFrost"
 description = "attacks deal FROST"
 damage_modifier = 3
 element = 2
+stack_count = 1
 
 [resource]
 script = ExtResource("1_carddef")

@@ -19,6 +19,10 @@
 class_name DeckPillarStrip
 extends PanelContainer
 
+## The strip was clicked. Hosts that can show a fuller breakdown (the starter-deck picker swaps its
+## card preview for a verbose stats panel) connect this; hosts that cannot simply ignore it.
+signal strip_clicked
+
 ## A pillar meter is scaled to (cohort ceiling × HEADROOM) so a deck matching the strongest shipped
 ## Exotic deck fills ~91% — leaving visible headroom for a deck that beats the cohort, instead of a
 ## meter that pins at full and stops reporting.
@@ -30,9 +34,24 @@ const HEADROOM: float = 1.1
 ## appended to the last PILLAR_ROWS row where the padding spacer used to sit.
 const ELEMENTS_KEY: String = "elements"
 
+## Key prefix for the MINION PILLAR cells — the third row. One cell per pillar of the deck's guild,
+## in Constants.MINION_PILLARS' canonical order (so the same pillar is always in the same column and
+## three decks of a guild compare straight across).
+const MINION_PILLAR_PREFIX: String = "mp:"
+
 ## The ELEMENTS histogram is the same slim band as a pillar meter — it carries no text, so it needs
 ## no more height than its neighbours, and the row of bars reads as one row.
 const ELEMENT_BAR_HEIGHT: float = 5.0
+
+## Multiplies every font size and bar height in the strip. Hosts that render the strip large — the
+## starter-deck picker gives it a full column — raise this instead of restyling the cells, so the
+## deck-builder version it was authored for stays exactly as it was at 1.0.
+##
+## Set it BEFORE the strip enters the tree: the cells are built in _ready() and read it once.
+var ui_scale: float = 1.0
+
+## The faction-tinted plate behind the minion-pillar row, retinted once the deck names its guild.
+var _pillar_row_panel: PanelContainer = null
 
 ## pillar key -> { value_label, meter, cell }, so an update can address cells by pillar regardless
 ## of which row they were laid out on.
@@ -74,16 +93,33 @@ func _ready() -> void:
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 8)
+		# The MINION PILLAR row is its own thing: three equal thirds on a faction-tinted plate,
+		# rather than three cells padded out to the five-column grid the stat rows use. Padding it
+		# to five would have squeezed the pillars into 3/5 of the width for no reason — they are not
+		# columns of the same table.
+		var is_pillar_row: bool = not row_keys.is_empty() \
+			and String(row_keys[0]).begins_with(MINION_PILLAR_PREFIX)
 		var placed: int = 0
 		for key: String in row_keys:
 			if key == ELEMENTS_KEY:
 				row.add_child(_make_elements_cell())
 				placed += 1
 				continue
+			if key.begins_with(MINION_PILLAR_PREFIX):
+				row.add_child(_make_minion_pillar_cell(key))
+				placed += 1
+				continue
 			var pillar: Dictionary = _pillar_by_key(key)
 			if not pillar.is_empty():
 				row.add_child(_make_cell(pillar))
 				placed += 1
+		if is_pillar_row:
+			_pillar_row_panel = PanelContainer.new()
+			_pillar_row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_pillar_row_panel.add_theme_stylebox_override("panel", _pillar_row_style(Color(0.2, 0.2, 0.26)))
+			_pillar_row_panel.add_child(row)
+			column.add_child(_pillar_row_panel)
+			continue
 		# Padded against cells actually placed, not the key count, so an unknown key can never
 		# knock the remaining columns out of alignment.
 		for _i: int in range(columns - placed):
@@ -103,7 +139,23 @@ func _layout_rows() -> Array:
 	if rows.is_empty():
 		return [[ELEMENTS_KEY]]
 	(rows[rows.size() - 1] as Array).append(ELEMENTS_KEY)
+	# Third row: the guild's three MINION PILLARS. Built as three keyed slots rather than from the
+	# guild's own pillar names, because the strip is created before it has seen a deck — the labels
+	# are filled in by _update_minion_pillars once the card list arrives.
+	rows.append([MINION_PILLAR_PREFIX + "0", MINION_PILLAR_PREFIX + "1", MINION_PILLAR_PREFIX + "2"])
 	return rows
+
+## The faction-tinted plate behind the minion-pillar row. The guild colour is a dark fill by design
+## (Constants.GUILD_COLORS are card backgrounds), so it reads as a tint rather than a slab.
+func _pillar_row_style(fill: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.set_corner_radius_all(3)
+	style.content_margin_left = 6
+	style.content_margin_right = 6
+	style.content_margin_top = 4
+	style.content_margin_bottom = 4
+	return style
 
 func _pillar_by_key(key: String) -> Dictionary:
 	for pillar: Dictionary in TCGDeckMetrics.PILLARS:
@@ -125,7 +177,7 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var name_label := Label.new()
 	name_label.text = String(pillar["label"])
-	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -136,7 +188,7 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var value_label := Label.new()
 	value_label.text = "0"
-	value_label.add_theme_font_size_override("font_size", 13)
+	value_label.add_theme_font_size_override("font_size", int(13 * ui_scale))
 	value_label.add_theme_color_override("font_color", Color.WHITE)
 	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(value_label)
@@ -145,7 +197,7 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var meter := PillarMeter.new()
 	meter.color = pillar["color"]
-	meter.custom_minimum_size = Vector2(0, 5)
+	meter.custom_minimum_size = Vector2(0, 5 * ui_scale * 2.0)
 	meter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cell.add_child(meter)
@@ -169,7 +221,7 @@ func _make_elements_cell() -> Control:
 
 	var name_label := Label.new()
 	name_label.text = "ELEMENTS"
-	name_label.add_theme_font_size_override("font_size", 12)
+	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -180,7 +232,7 @@ func _make_elements_cell() -> Control:
 
 	_element_value = Label.new()
 	_element_value.text = "0"
-	_element_value.add_theme_font_size_override("font_size", 13)
+	_element_value.add_theme_font_size_override("font_size", int(13 * ui_scale))
 	_element_value.add_theme_color_override("font_color", Color.WHITE)
 	_element_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_element_value)
@@ -188,7 +240,7 @@ func _make_elements_cell() -> Control:
 	cell.add_child(header)
 
 	_element_hist = ElementHistogram.new()
-	_element_hist.custom_minimum_size = Vector2(0, ELEMENT_BAR_HEIGHT)
+	_element_hist.custom_minimum_size = Vector2(0, ELEMENT_BAR_HEIGHT * ui_scale * 2.0)
 	_element_hist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_element_hist.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cell.add_child(_element_hist)
@@ -196,6 +248,112 @@ func _make_elements_cell() -> Control:
 	_element_cell = cell
 	_set_element_tooltip([])
 	return cell
+
+## One MINION PILLAR cell: "<Pillar>  n%" over a bar FILLED to that pillar's share of the twenty
+## minion slots, the fill itself split by RARITY in rarity colours.
+##
+## Two readings in one mark, which is the point: the bar's LENGTH says how much of the chassis this
+## pillar is, and its COLOUR says what that chassis is made of — a pillar that is ten commons reads
+## as one long bronze bar, a pillar that is four odds reads as a short grey one. Built to the same
+## header + bar shape as a pillar cell and the ELEMENTS cell so all three rows line up.
+func _make_minion_pillar_cell(key: String) -> Control:
+	var cell := VBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Equal stretch AND equal minimum: three pillars are three thirds of the row, and a long pillar
+	# name must not buy its cell more width than its neighbours get.
+	cell.size_flags_stretch_ratio = 1.0
+	cell.custom_minimum_size = Vector2(1, 0)
+	cell.add_theme_constant_override("separation", 2)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 4)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var name_label := Label.new()
+	name_label.text = "—"
+	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
+	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	name_label.clip_text = true
+	header.add_child(name_label)
+
+	var value_label := Label.new()
+	value_label.text = "0%"
+	value_label.add_theme_font_size_override("font_size", int(13 * ui_scale))
+	value_label.add_theme_color_override("font_color", Color.WHITE)
+	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	header.add_child(value_label)
+	cell.add_child(header)
+
+	var hist := ElementHistogram.new()
+	# fills_bar OFF: this bar is a PARTIAL fill (the pillar's share), not a full-width breakdown
+	# like ELEMENTS, so the last segment must not stretch to the right edge.
+	hist.fills_bar = false
+	hist.custom_minimum_size = Vector2(0, ELEMENT_BAR_HEIGHT * ui_scale * 2.0)
+	hist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(hist)
+
+	_cells[key] = {"value_label": value_label, "name_label": name_label, "hist": hist, "cell": cell}
+	return cell
+
+## Fills the three MINION PILLAR cells from a card list. Reads the guild off the first minion it
+## finds, so a mixed or empty list simply leaves the row blank rather than guessing.
+func _update_minion_pillars(card_ids: Array) -> void:
+	var guild: int = -1
+	var counts: Dictionary = {}
+	var total: int = 0
+	for cid: Variant in card_ids:
+		var def: CardDefinition = CardDatabase.get_card(cid)
+		if def == null or def.card_class != Constants.CardClass.MINION:
+			continue
+		if guild < 0:
+			guild = int(def.faction)
+		counts[cid] = int(counts.get(cid, 0)) + 1
+		total += 1
+	if _pillar_row_panel != null:
+		_pillar_row_panel.add_theme_stylebox_override("panel", _pillar_row_style(
+			Constants.GUILD_COLORS.get(guild, Color(0.2, 0.2, 0.26))))
+	var pillars: Dictionary = Constants.MINION_PILLARS.get(guild, {})
+	var names: Array = pillars.keys()
+	for i: int in range(3):
+		var cell: Dictionary = _cells.get(MINION_PILLAR_PREFIX + str(i), {})
+		if cell.is_empty():
+			continue
+		if i >= names.size() or total <= 0:
+			(cell["name_label"] as Label).text = "—"
+			(cell["value_label"] as Label).text = "0%"
+			(cell["hist"] as ElementHistogram).set_segments([])
+			(cell["cell"] as Control).tooltip_text = ""
+			continue
+		var pillar_name: String = String(names[i])
+		var segments: Array[Dictionary] = []
+		var pillar_total: int = 0
+		var breakdown: Array[String] = []
+		for cid: Variant in pillars[pillar_name]:
+			var def: CardDefinition = CardDatabase.get_card(cid)
+			var n: int = int(counts.get(cid, 0))
+			if def == null or n <= 0:
+				continue
+			pillar_total += n
+			segments.append({
+				"share": float(n) / float(total),
+				"color": Constants.RARITY_COLORS.get(def.rarity, Color.GRAY),
+			})
+			breakdown.append("%s x%d (%s)" % [
+				def.card_name, n, Constants.Rarity.keys()[def.rarity].capitalize()])
+		# Rarity DESCENDING inside the bar, matching every other pillar readout in the game.
+		segments.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			return float(a["share"]) > float(b["share"]))
+		var pct: int = int(round(100.0 * float(pillar_total) / float(total)))
+		(cell["name_label"] as Label).text = pillar_name
+		(cell["value_label"] as Label).text = "%d%%" % pct
+		(cell["hist"] as ElementHistogram).set_segments(segments)
+		(cell["cell"] as Control).tooltip_text = "%s pillar — %d of %d minions (%d%%)\n%s" % [
+			pillar_name, pillar_total, total, pct,
+			"\n".join(breakdown) if not breakdown.is_empty() else "none in this deck"]
 
 ## Writes the ELEMENTS cell's hover text: every element named in full with its share and body count.
 ## The bar itself is unlabelled, so this is the only place the colours are spelled out.
@@ -213,8 +371,14 @@ func _set_element_tooltip(mix: Array) -> void:
 
 ## Recomputes every pillar from the working deck's (duplicate-bearing) card-id list. Cheap enough
 ## to run on every deck edit — one pass over ≤ 40 cards.
+func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed \
+			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		strip_clicked.emit()
+
 func update_from_ids(card_ids: Array) -> void:
 	var analysis: Dictionary = TCGDeckMetrics.analyze_ids(card_ids, CardDatabase)
+	_update_minion_pillars(card_ids)
 	var values: Array[float] = TCGDeckMetrics.pillar_values(analysis)
 	var ceilings: Array[float] = TCGDeckMetrics.reference_ceilings(CardDatabase)
 	for i: int in range(TCGDeckMetrics.PILLARS.size()):
@@ -277,6 +441,11 @@ class ElementHistogram:
 	## TCGDeckMetrics.element_mix() entries, already sorted widest-first.
 	var _segments: Array[Dictionary] = []
 
+	## When true (the ELEMENTS cell) the segments are a breakdown of the WHOLE bar, so the last one
+	## is stretched to the right edge to absorb rounding. When false (a minion-pillar cell) the
+	## segments are a PARTIAL fill and the remainder must stay visible as empty track.
+	var fills_bar: bool = true
+
 	func _ready() -> void:
 		resized.connect(queue_redraw)
 
@@ -292,12 +461,20 @@ class ElementHistogram:
 			draw_rect(full, Color(0.55, 0.55, 0.62, 0.18), true)
 			return
 
+		if not fills_bar:
+			# Partial fill: draw the empty track first so the unfilled remainder reads as "not this
+			# pillar" rather than as background.
+			draw_rect(full, Color(0.55, 0.55, 0.62, 0.18), true)
+
 		var x: float = 0.0
 		for i: int in range(_segments.size()):
 			var entry: Dictionary = _segments[i]
-			# The last segment absorbs the accumulated rounding so the bar always ends exactly at
-			# the full width — a 1px gap at the right edge would read as a missing element.
-			var end_x: float = size.x if i == _segments.size() - 1 else x + size.x * float(entry["share"])
+			# The last segment absorbs the accumulated rounding so a full-width bar always ends
+			# exactly at the edge — a 1px gap there would read as a missing element. A partial fill
+			# gets no such stretch; its length IS the datum.
+			var end_x: float = x + size.x * float(entry["share"])
+			if fills_bar and i == _segments.size() - 1:
+				end_x = size.x
 			var width: float = maxf(0.0, end_x - x)
 			if width <= 0.0:
 				continue

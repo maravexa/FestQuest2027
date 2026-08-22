@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dvhxcrph7e24a"
-path="res://.godot/imported/mg_special_mass_dispel.png-5fb27c356115c4efc1df0245417aeded.ctex"
+uid="uid://c4hb4rtsi3xis"
+path="res://.godot/imported/sl_minor_vampire.png-f907e68621767c89b26772428082df81.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/mg_special_mass_dispel.png"
-dest_files=["res://.godot/imported/mg_special_mass_dispel.png-5fb27c356115c4efc1df0245417aeded.ctex"]
+source_file="res://assets/card_art/s25/sl_minor_vampire.png"
+dest_files=["res://.godot/imported/sl_minor_vampire.png-f907e68621767c89b26772428082df81.ctex"]
 
 [params]
 

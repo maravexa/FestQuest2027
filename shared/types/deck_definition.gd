@@ -223,7 +223,11 @@ func validate(mode: Constants.DeckMode, card_db: Node) -> Dictionary:
 		if card == null:
 			continue
 		var count: int = card_counts[cid]
-		var max_copies: int = Constants.MAX_COPIES.get(card.rarity, 1)
+		# Minions cap far looser than gear/specials — the twenty minion slots are the deck's
+		# chassis, not its toolbox. See Constants.MAX_COPIES_MINION.
+		var cap_table: Dictionary = Constants.MAX_COPIES_MINION \
+			if card.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
+		var max_copies: int = cap_table.get(card.rarity, 1)
 		if count > max_copies:
 			errors.append("Card '%s' (%s) has %d copies, max allowed is %d" % [cid, Constants.Rarity.keys()[card.rarity], count, max_copies])
 

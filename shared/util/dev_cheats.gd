@@ -5,7 +5,8 @@
 ##
 ## Availability:
 ##   - `/help` and `/ilovemoney` work in ALL three mini-games (Icons & Minions, IconsTD, Empire Icon).
-##   - The rest (`/cardcollector`, `/unlock`, `/achieve`, `/opensesame`) are Icons & Minions only —
+##   - The rest (`/cardcollector`, `/unlock`, `/achieve`, `/opensesame`, `/curator`, `/deckmaxxing`)
+##     are Icons & Minions only —
 ##     they manipulate TCG-only progression (Campaign bounty tiers, the card collection, achievements,
 ##     profile banners) that the other two mini-games don't have.
 ##   - `/help` lists ONLY the commands available under the asking game.
@@ -35,7 +36,7 @@ const GAME_NAMES: Dictionary = {
 ## Commands available in every mini-game.
 const UNIVERSAL_COMMANDS: PackedStringArray = ["help", "ilovemoney", "bighead"]
 ## Commands available only in Icons & Minions (TCG-only progression/state).
-const ICONS_MINIONS_COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "opensesame", "vampirates26"]
+const ICONS_MINIONS_COMMANDS: PackedStringArray = ["cardcollector", "unlock", "achieve", "opensesame", "vampirates26", "curator", "deckmaxxing"]
 
 ## Copies of each card granted by `/cardcollector` (and by `/opensesame`).
 const CARD_COLLECTOR_COPIES: int = 5
@@ -106,6 +107,10 @@ static func run(raw: String, game: int, extra_help: Array = []) -> Array:
 			return _cmd_opensesame()
 		"vampirates26":
 			return _cmd_vampirates26()
+		"curator":
+			return _cmd_curator()
+		"deckmaxxing":
+			return _cmd_deckmaxxing()
 	return [_err("unknown command '/%s'." % command)]
 
 # ---------------------------------------------------------------------------
@@ -124,6 +129,8 @@ static func _cmd_help(game: int, extra_help: Array) -> Array:
 		lines.append(_info("  /unlock <tier>         unlock a Campaign tier: odd | rare | exotic | tournament"))
 		lines.append(_info("  /achieve <all | name>  unlock all achievements, or one by id (e.g. first_blood)"))
 		lines.append(_info("  /opensesame            unlock everything (tiers, S26 + S27, cards, doubloons, decks, achievements, banners)"))
+		lines.append(_info("  /curator               unlock all concept art and card-art skins"))
+		lines.append(_info("  /deckmaxxing           unlock all S25 cards and save every Exotic deck to the deck editor"))
 		if not Constants.S26_RELEASED:
 			lines.append(_info("  /vampirates26          reveal the unreleased Season 26 (Vampirates) and nothing else"))
 	for entry: Variant in extra_help:
@@ -282,6 +289,45 @@ static func _cmd_vampirates26() -> Array:
 
 ## Copies every default deck (the Exotic group) into the player's saved decks. Each deck is duplicated
 ## before being handed to DeckMgr — never the shared on-disk resource. Returns the number added.
+## /curator — unlock every gallery collectable AND every earned-only card-art skin.
+##
+## Both ride StatsMgr's single collectable pool (see StatsMgr.locked_collectables), so this walks
+## that pool rather than the ConceptArtLibrary and the skin registry separately — a new reward kind
+## added to the pool is picked up here for free, and "already unlocked" stays StatsMgr's call.
+##
+## The narrow ART counterpart to /opensesame: it grants no cards, no tiers and no currency, so a
+## profile can browse the whole gallery and every skin from an otherwise untouched progression.
+static func _cmd_curator() -> Array:
+	var stats: Node = _node("StatsMgr")
+	if stats == null:
+		return [_err("StatsMgr is unavailable.")]
+	var art: int = 0
+	var skins: int = 0
+	# locked_collectables() returns a snapshot, so unlocking as we walk it is safe.
+	for entry: String in stats.locked_collectables():
+		if not stats.unlock_collectable(entry):
+			continue
+		if entry.begins_with(stats.SKIN_COLLECTABLE_PREFIX):
+			skins += 1
+		else:
+			art += 1
+	if art == 0 and skins == 0:
+		return [_ok("nothing left to unlock — every collectable and skin is already yours.")]
+	return [_ok("curator: unlocked %d gallery collectable(s) and %d card-art skin(s)." % [art, skins])]
+
+## /deckmaxxing — unlock every SEASON 25 card and save all 18 Exotic decks into the deck editor.
+##
+## Deliberately narrower than /cardcollector: it stops at S25, so a profile set up this way still
+## shows the real season gating (S26 hidden while unreleased, S27 absent from the build) while
+## holding everything the shipped season can build. That makes it the deck-building and balance
+## command, where an S26 card turning up in the editor would be a bug rather than a convenience.
+static func _cmd_deckmaxxing() -> Array:
+	var granted: int = CardCollectionMgr.grant_cards_for_season(
+		Constants.Season.S25, CARD_COLLECTOR_COPIES, SOURCE)
+	var decks_added: int = _grant_default_decks()
+	return [_ok("deckmaxxing: %d copies each of %d S25 cards, and %d Exotic deck(s) saved to the deck editor." % [
+		CARD_COLLECTOR_COPIES, granted, decks_added])]
+
 static func _grant_default_decks() -> int:
 	# ResourceLibrary rather than a bare .tres filter: exported builds list these as
 	# `<name>.tres.remap`, so the filter matched nothing and the cheat granted zero decks.

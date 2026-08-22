@@ -767,8 +767,17 @@ func unlocked_collectables() -> PackedStringArray:
 	return out
 
 
-## Every gallery art item NOT yet unlocked, in library order. This is the pool the slot machine
-## draws a collectable win from, so a win always lands something new while anything remains.
+## Prefix marking a collectable that is a CARD ART SKIN rather than a gallery image. The slot
+## machine pays both from one pool, and `unlock_collectable` routes on this prefix.
+const SKIN_COLLECTABLE_PREFIX: String = "skin:"
+
+## Every gallery art item NOT yet unlocked, in library order, PLUS every earned-only card skin still
+## locked. This is the pool the slot machine draws a collectable win from, so a win always lands
+## something new while anything remains.
+##
+## Skins ride the same pool rather than a second one because they are the same reward to a player —
+## art they did not have before — and a separate pool would need its own drop rate, its own
+## exhaustion rule and its own reel face for no design gain.
 func locked_collectables() -> PackedStringArray:
 	var out: PackedStringArray = []
 	for season: Variant in ConceptArtLibrary.list_entries_by_season():
@@ -776,6 +785,11 @@ func locked_collectables() -> PackedStringArray:
 			var path: String = str(entry.get("path", ""))
 			if path != "" and not _unlocked_collectables.has(path):
 				out.append(path)
+	var skin_mgr: Node = get_node_or_null("/root/CardSkinMgr")
+	if skin_mgr != null:
+		for skin: StringName in CardSkinMgr.EARNED_SKINS:
+			if not skin_mgr.is_skin_unlocked(skin):
+				out.append(SKIN_COLLECTABLE_PREFIX + String(skin))
 	return out
 
 
@@ -784,6 +798,19 @@ func locked_collectables() -> PackedStringArray:
 func unlock_collectable(art_path: String) -> bool:
 	if art_path == "" or _unlocked_collectables.has(art_path):
 		return false
+	# A skin collectable is owned by CardSkinMgr, not by the gallery set — record it there and let
+	# the same signals fire, so a caller cannot tell the two reward kinds apart.
+	if art_path.begins_with(SKIN_COLLECTABLE_PREFIX):
+		var skin_mgr: Node = get_node_or_null("/root/CardSkinMgr")
+		if skin_mgr == null:
+			return false
+		var skin := StringName(art_path.trim_prefix(SKIN_COLLECTABLE_PREFIX))
+		if skin_mgr.is_skin_unlocked(skin):
+			return false
+		skin_mgr.unlock_skin(skin)
+		collectable_unlocked.emit(art_path)
+		stats_changed.emit()
+		return true
 	_unlocked_collectables[art_path] = true
 	_save_to_disk()
 	collectable_unlocked.emit(art_path)

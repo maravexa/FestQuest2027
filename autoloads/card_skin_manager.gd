@@ -49,11 +49,22 @@ func _ready() -> void:
 func _profile() -> Node:
 	return get_node("/root/ProfileMgr")
 
+## Skins that are NOT auto-unlocked — they have a real acquisition source and must be won.
+##
+## Everything else is still blanket-unlocked (see _unlocked_skins) because no source is wired for it
+## yet. A skin listed here is deliberately opted OUT of that placeholder, so adding an entry without
+## also giving it a source makes it permanently unobtainable. Today: `conceptart` is paid out by the
+## post-game slot machine, alongside the concept-art gallery collectables
+## (StatsMgr.locked_collectables).
+const EARNED_SKINS: Array[StringName] = [&"conceptart"]
+
 ## Marks every registered skin as unlocked if it isn't already (placeholder unlock policy — see
-## _unlocked_skins). Saves once if anything changed.
+## _unlocked_skins), EXCEPT the ones with a real source. Saves once if anything changed.
 func _ensure_registered_unlocked() -> void:
 	var changed: bool = false
 	for skin: StringName in CardDatabase.get_registered_skins():
+		if skin in EARNED_SKINS:
+			continue
 		if not _unlocked_skins.get(skin, false):
 			_unlocked_skins[skin] = true
 			changed = true

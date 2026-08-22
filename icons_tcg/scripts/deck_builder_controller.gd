@@ -1219,7 +1219,9 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 		_show_status("Deck is full — %d cards is the limit." % DECK_SIZE, false)
 		return
 	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5.
-	var max_copies: int = Constants.MAX_COPIES.get(card_def.rarity, 1)
+	var copy_caps: Dictionary = Constants.MAX_COPIES_MINION \
+		if card_def.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
+	var max_copies: int = copy_caps.get(card_def.rarity, 1)
 	var current: int = _count_in_deck(card_def.id)
 	if current >= max_copies:
 		var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()

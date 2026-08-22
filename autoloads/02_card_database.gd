@@ -21,6 +21,9 @@ const DEFAULT_SKIN: StringName = &"default"
 const SKIN_DISPLAY_NAMES: Dictionary = {
 	&"beach": "Beach",
 	&"halloween": "Halloween",
+	# Art from RETIRED cards, rehomed onto the card that inherited their slot. Shadow Assassin
+	# carries the old Assassin painting here — the body left the set, the art did not.
+	&"conceptart": "Concept Art",
 }
 # Injected into the PCK at export time by addons/card_manifest. Keep in sync with
 # manifest_export_plugin.gd (CARD_DIR + MANIFEST_PATH).
@@ -220,7 +223,21 @@ func _register_card(res: Resource, source_path: String) -> bool:
 # ---------------------------------------------------------------------------
 
 ## Returns the CardDefinition with the given id, or null if not found.
+## Card ids that were RENAMED after cards had already been saved into player collections and decks.
+##
+## A save file stores raw ids, so renaming one silently deletes the card from every existing
+## collection and every player-built deck that held it — the card simply stops resolving. This map
+## keeps the old id working; there is no other id-migration mechanism in the project.
+##
+## Add an entry whenever a shipped card id changes, and never remove one.
+const LEGACY_CARD_IDS: Dictionary = {
+	&"mg_special_mass_dispel": &"mg_special_mass_reset",  # renamed when Mass Dispel became Mass Reset
+	&"sl_assassin": &"sl_minor_vampire",  # Assassin retired; its slot is the Minor Vampire
+}
+
 func get_card(id: StringName) -> CardDefinition:
+	if id not in _cards and LEGACY_CARD_IDS.has(id):
+		return _cards.get(LEGACY_CARD_IDS[id], null)
 	if id not in _cards:
 		# Check for String vs StringName key type mismatch before reporting not-found.
 		var id_str := str(id)

@@ -1604,6 +1604,28 @@ func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 			best = ally
 	return best
 
+## The friendly body carrying the most element stacks, or null when the side is clean. The CLEANSE
+## twin of _best_heal_ally: same eligibility rules (alive, not the attacker, targetable), ranked by
+## total stacks rather than by missing HP.
+##
+## Ties break toward the body with the most stacks of a single element, since a cleanse strips
+## whole elements in dictionary order and a concentrated pile is more likely to be fully cleared.
+func _best_cleanse_ally(attacker: TCGCardInstance) -> TCGCardInstance:
+	var best: TCGCardInstance = null
+	var most_stacks: int = 0
+	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
+		if ally == attacker or not ally.is_alive():
+			continue
+		if ally.is_untargetable():
+			continue
+		var total: int = 0
+		for amount: int in ally.element_stacks.values():
+			total += amount
+		if total > most_stacks:
+			most_stacks = total
+			best = ally
+	return best
+
 ## Picks the smartest target for a HEAL-element attacker, or null if it should hold.
 ## A heal "attack" heals Living, deals true damage to Undead, and does nothing to Mech, so
 ## the AI never wastes a heal on the player's Living/Mech creatures (which would help them).
@@ -1614,6 +1636,26 @@ func _choose_heal_element_target(
 	enemy_targets: Array[TCGCardInstance],
 	preferred_enemy: TCGCardInstance
 ) -> TCGCardInstance:
+	# CLEANSE borrows this chooser (its ability carries the HEAL element to reach friendly bodies),
+	# but it wants the OPPOSITE of what a heal wants, on both axes:
+	#
+	#   • it should never aim at an ENEMY. A heal "attack" on an undead is real damage, so the arms
+	#     below rightly hunt one — but _resolve_cleanse strips the TARGET's element stacks, and the
+	#     stacks on an enemy are the CASTER's own burn, frost, poison and storm. Cleansing an enemy
+	#     is pure self-harm and deals no damage either, since the CLEANSE branch in _resolve_attack
+	#     intercepts before the damage and heal arms.
+	#   • among allies it should pick the most STACKED body, not the most WOUNDED one. A healthy
+	#     ally drowning in burn is exactly the target a cleanse exists for, and it is invisible to
+	#     the missing-HP comparison below.
+	var cleanse_ability: CardAbility = attacker.get_active_ability()
+	if cleanse_ability != null and cleanse_ability.keyword == &"CLEANSE":
+		var stacked: TCGCardInstance = _best_cleanse_ally(attacker)
+		if stacked != null:
+			return stacked
+		# Nothing stacked to clean: fall back to a friendly body so the swing is a harmless no-op
+		# rather than a gift, and never to an enemy.
+		return _best_heal_ally(attacker)
+
 	var best_ally: TCGCardInstance = _best_heal_ally(attacker)
 	var most_missing: int = 0
 	if best_ally != null:
@@ -2006,32 +2048,23 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# nothing while a fully shielded hit still does — landing the attack is what counts, not getting
 	# damage through.
 	if _active_ability != null and _active_ability.keyword == &"DISPEL":
-		# COSTS SPAWN POINTS, priced at what the TARGET costs to put on the board: 1 for a Common
-		# Minion, 2 for an Odd one, 3 for an Icon. Unpicking an Icon is the expensive play and
-		# clearing a chaff minion is nearly free, so the ability scales with what it is worth rather
-		# than being a flat reset stapled to every swing.
+		# COSTS NOTHING. It was priced at the TARGET's spawn cost (1 Common / 2 Odd / 3 Icon) from
+		# round 38 until round 47. Round 38 isolated that price and measured it at **+0.1** on the
+		# only deck that runs Luke without a Mass Dispel — i.e. the cost bought nothing at the
+		# balance level while capping how often the effect could be reached at all.
 		#
-		# Paid from the ATTACKER's pool, which is `active_spawn_points` — DISPEL rides an attack
-		# ability, and attacks only resolve on their controller's own turn, so the live pool always
-		# belongs to the attacking side.
-		#
-		# The RECRUIT discount deliberately does NOT apply: that is a rebate on SPAWNING your own
-		# Minions, not on reaching across the board.
-		var dispel_cost: int = target.get_spawn_cost()
-		if not TCGBoardState.has_dispellable_state(target):
-			# Nothing to take off it — charge nothing rather than burning points on a no-op.
-			pass
-		elif active_spawn_points < dispel_cost:
-			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: not enough spawn points to dispel %s (needs %d, have %d)" % [
-				target.definition.card_name, dispel_cost, active_spawn_points]})
-		else:
-			active_spawn_points -= dispel_cost
+		# The pacing brake is the CARRIER, not the price. DISPEL rides an ATTACK ability, so it can
+		# only fire on a combat sub-turn the carrier actually spends swinging, at the one target it
+		# chose. A 1-speed Icon therefore dispels at most once a turn no matter how much is stacked
+		# across the board, which is the control tempo the Mages Guild is meant to have against
+		# overheal and buff stacking (docs/0.5_BALANCE_AUDIT.md round 47).
+		if TCGBoardState.has_dispellable_state(target):
 			var dispelled_gear: Array[String] = board_state.dispel_creature(target)
 			var gear_note: String = ""
 			if not dispelled_gear.is_empty():
 				gear_note = " (%s destroyed)" % ", ".join(dispelled_gear)
-			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s resets %s to its spawn state for %d SP!%s" % [
-				attacker.definition.card_name, target.definition.card_name, dispel_cost, gear_note]})
+			keyword_events.append({"keyword": "DISPEL", "text": "DISPEL: %s resets %s to its spawn state!%s" % [
+				attacker.definition.card_name, target.definition.card_name, gear_note]})
 
 	# Step 11: LIFESTEAL — heal 1 HP when dealing HP damage (bypasses undead heal restriction)
 	if attacker.has_keyword(&"LIFESTEAL") and damage_result["hp_lost"] > 0:

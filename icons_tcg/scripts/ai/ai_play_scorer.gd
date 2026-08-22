@@ -64,6 +64,15 @@ const SPEED_BUFF_PER_SWING: float = 0.35
 ## against DAMAGE_PER_POINT so a lethal or high-damage hit still outranks "the scariest body".
 const THREAT_TIEBREAK_WEIGHT: float = 0.15
 
+## Applied to equipping a HEAL-element weapon while the far side has no undead body to point it at.
+## Large enough to drive the equip under MIN_ACTION_SCORE from the 8.0 ceiling a DEFENSIVE awake
+## equip reaches (3.0 base + 2.0 awake + 3.0 gear_flat_adjust), so the plan DROPS the action rather
+## than merely ranking it low — the same reasoning as NO_TARGET_PENALTY's comment above.
+const HEAL_WEAPON_WRONG_TARGET_PENALTY: float = -12.0
+## Per targetable UNDEAD body on the far side, for that same weapon: there the heal reverses into
+## 150% damage (Constants.HealEffMatrix), which is a real upgrade over a physical swing.
+const HEAL_WEAPON_PER_UNDEAD: float = 1.0
+
 # ---------------------------------------------------------------------------
 # Execution quality by difficulty tier
 # ---------------------------------------------------------------------------
@@ -329,6 +338,10 @@ static func _score_gear(
 	# Non-Common gear costs a point — a Common minion's worth of tempo. Charged once here rather
 	# than per candidate target, since every action below is the same card at the same price.
 	var cost_penalty: float = float(gear_card.get_spawn_cost()) * SUPPORT_COST_WEIGHT
+	# HEAL-element weapons are scored against the far side's LIVING TYPES — the one element whose
+	# sign depends on what it hits. A property of the board, not of the receiver, so it is computed
+	# once here rather than per candidate.
+	var heal_weapon_adjust: float = _heal_weapon_adjust(gear_card, board_state)
 
 	for creature: TCGCardInstance in creatures:
 		if not creature.can_equip_gear(gear_card):
@@ -361,6 +374,7 @@ static func _score_gear(
 		# Personality adjustment (ALL_IN skips gear, DEFENSIVE prioritizes it)
 		score += AIPersonalityProfile.for_mode(mode).gear_flat_adjust
 		score -= cost_penalty
+		score += heal_weapon_adjust
 
 		results.append({
 			"type": "equip",
@@ -373,6 +387,44 @@ static func _score_gear(
 		})
 
 	return results
+
+## True when equipping `gear_def` would make its wearer ATTACK with the HEAL element. Mirrors the
+## weapon override in TCGCardInstance.get_element_for_stance exactly: only the WEAPON slot overrides
+## the wearer's natural element, and only with a non-PHYSICAL gear-ability element.
+static func _grants_heal_attack(gear_def: CardDefinition) -> bool:
+	if gear_def == null or gear_def.subclass.to_lower() != "weapon":
+		return false
+	var ability: CardAbility = gear_def.get_gear_ability()
+	return ability != null and ability.element == Constants.ElementType.HEAL
+
+
+## Score adjustment for a weapon that would turn its wearer's swings into HEALS.
+##
+## HEAL is the one element whose SIGN depends on the target. TCGMatchManager._resolve_attack step 8b
+## HEALS a non-undead target for the swing's damage instead of hurting it, and step 8c reverses it
+## into 150% damage against undead (Constants.HealEffMatrix). This scorer read no element at all, so
+## a Heal Staff scored exactly what a Flame Staff scored: the AI equipped it into a board of Living
+## enemies and every swing handed the opponent HP. Across the S25 Exotic tier there are 427 Living
+## bodies and 18 undead ones, so "nothing undead to point it at" is the ordinary case rather than an
+## edge case (docs/0.5_BALANCE_AUDIT.md round 46).
+##
+## Refuses the equip outright rather than merely disliking it: DEFENSIVE's +3.0 gear_flat_adjust
+## would outbid a soft penalty the same way CONTROL and COUNTERSTEAL outbid NO_TARGET_PENALTY. An
+## empty enemy board counts as nothing to point it at too — the combat loop's no-enemies arm does
+## retarget a heal onto the most-injured ally, but that fallback is worth less than the card.
+static func _heal_weapon_adjust(gear_card: TCGCardInstance, board_state: TCGBoardState) -> float:
+	if not _grants_heal_attack(gear_card.definition):
+		return 0.0
+	var undead_targets: int = 0
+	for enemy: TCGCardInstance in board_state.get_all_creatures(not gear_card.controller_is_player):
+		if enemy.is_untargetable():
+			continue
+		if enemy.is_undead():
+			undead_targets += 1
+	if undead_targets == 0:
+		return HEAL_WEAPON_WRONG_TARGET_PENALTY
+	return float(undead_targets) * HEAL_WEAPON_PER_UNDEAD
+
 
 ## True when `creature` has an open slot for this gear, mirroring equip_gear's slot dispatch: the
 ## four permanent slots refuse a second occupant, while a potion always fits (TCGMatchManager's
@@ -501,9 +553,9 @@ static func _score_special(
 	# measured as the actively WORSE half of the card for an elemental deck (it erases the caster's
 	# own pips along with everything else).
 	var mass_dispel_side: bool = own_side
-	if card.definition.id == &"mg_special_mass_dispel":
-		var enemy_gain: float = _dispel_side_value(board_state, enemy_side, true)
-		var own_gain: float = _dispel_side_value(board_state, own_side, false)
+	if card.definition.id == &"mg_special_mass_reset":
+		var enemy_gain: float = _reset_side_value(board_state, enemy_side, true)
+		var own_gain: float = _reset_side_value(board_state, own_side, false)
 		if maxf(enemy_gain, own_gain) <= 0.0:
 			return {}  # Nothing worth resetting on either board.
 		mass_dispel_side = enemy_side if enemy_gain >= own_gain else own_side
@@ -640,20 +692,27 @@ static func _score_special(
 ## Positive means "worth dispelling"; <= 0 on both sides means the card does nothing useful.
 ##
 ## The sign flips with whose board it is, which is the entire subtlety of this card:
-##   • On the ENEMY board, what a dispel TAKES is good for us — their gear, their buffs, their
-##     accrued kill bonuses, their overheal and bone armour. What it GIVES BACK is our own element
-##     pips, which it wipes off them; those count AGAINST the play. Round 38 measured that term as
-##     the whole of Mass Dispel's negative result when the AI always chose the enemy board.
-##   • On our OWN board it is the mirror: the enemy debuffs stacked on us are what we are paying to
-##     remove, and our own gear/buffs/accruals are the price.
+##   • On the ENEMY board, what a reset TAKES is good for us — their gear, their buffs, their accrued
+##     kill bonuses, their overheal and bone armour, and above all a turn of tempo, since every body
+##     reforms with summoning sickness. What it GIVES BACK is our own element pips, the stun or
+##     freeze we had on them, and the HP it restores. Round 38 measured the pip term as the whole of
+##     the card's negative result back when the AI always chose the enemy board.
+##   • On our OWN board it is the mirror: the enemy debuffs stacked on us and the HP we get back are
+##     what we are paying for, and our gear, buffs, accruals and a slept turn are the price.
 ##
-## Weights are deliberately coarse — this decides WHICH SIDE, not whether the card is good — but
-## gear is weighted highest because destroying it is permanent while a pip is one turn of tempo.
-static func _dispel_side_value(board_state: TCGBoardState, side: bool, is_enemy_side: bool) -> float:
+## Weights are deliberately coarse — this decides WHICH SIDE, not whether the card is good. Note
+## gear is worth LESS here than to a dispel: a reset hands it back to its owner's hand, so stripping
+## it costs the victim a replay rather than the card itself.
+static func _reset_side_value(board_state: TCGBoardState, side: bool, is_enemy_side: bool) -> float:
 	var gained: float = 0.0
 	var lost: float = 0.0
 	for c: TCGCardInstance in board_state.get_all_creatures(side):
-		if not c.is_alive() or not TCGBoardState.has_dispellable_state(c):
+		# No has_dispellable_state() gate here, unlike the single-target DISPEL. A reset does things
+		# to a creature carrying NOTHING — it sleeps it, and it heals it — so a pristine body is a
+		# real term on both sides of the ledger (a cost on ours, a gain on theirs) rather than a
+		# no-op to skip. Filtering on "is it dispellable" would hide exactly the own-board case the
+		# card is best in: a wounded, poisoned, ungeared field.
+		if not c.is_alive():
 			continue
 		var gear_count: int = 0
 		for g: Variant in [c.equipped_weapon, c.equipped_shield_gear, c.equipped_armor,
@@ -664,12 +723,22 @@ static func _dispel_side_value(board_state: TCGBoardState, side: bool, is_enemy_
 		for amount: int in c.element_stacks.values():
 			pips += amount
 		var stuck: float = 1.0 if (c.is_stunned or c.is_frozen) else 0.0
-		# "Theirs to lose" — gear, temporary buffs, kill accruals, cap growth.
-		var theirs: float = float(gear_count) * 2.0 + float(c.buffs.size()) \
+		# A reset RESTORES the body, so its missing HP and shield are handed back too. On the enemy
+		# board that is a straight gift and belongs on the cost side; on ours it is the recovery we
+		# are casting the card for.
+		var restored: float = float(maxi(c.max_hp - c.current_hp, 0)) * 0.5
+		# Sleep is the reset's real weapon: every creature reforms with summoning sickness and loses
+		# a turn. Weighted above any single piece of gear, and it is the reason an assembled enemy
+		# board is worth resetting even though they get their gear back.
+		var sleep_value: float = 3.0
+		# "Theirs to lose" — gear, temporary buffs, kill accruals, cap growth. Gear is 1.0 rather
+		# than 2.0 here because a RESET returns it to their hand to replay; only a DISPEL destroys it.
+		var theirs: float = float(gear_count) * 1.0 + float(c.buffs.size()) \
 			+ float(c.bonus_attack + c.bonus_shield) * 0.5 \
-			+ float(c.overheal + c.overshield) * 0.5
-		# "Ours to lose" — the pips and status WE put on them.
-		var ours: float = float(pips) + stuck
+			+ float(c.overheal + c.overshield) * 0.5 \
+			+ sleep_value
+		# "Ours to lose" — the pips and status WE put on them, plus the HP we hand back.
+		var ours: float = float(pips) + stuck + restored
 		if is_enemy_side:
 			gained += theirs
 			lost += ours

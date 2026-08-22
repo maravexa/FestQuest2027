@@ -67,7 +67,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"mg_special_firestorm": {"damage": 2, "element": Constants.ElementType.FIRE, "stacks": 2},
 	&"mg_special_thunderstorm": {"damage": 2, "element": Constants.ElementType.STORM, "stacks": 2},
 	# ── Single-target damage ──
-	&"il_special_bombard": {"damage": 7, "element": Constants.ElementType.PHYSICAL},
+	&"il_special_bombard": {"damage": 8, "element": Constants.ElementType.PHYSICAL},
 	&"il_special_fire_bomb": {"damage": 3, "element": Constants.ElementType.FIRE},
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
 	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
@@ -78,7 +78,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	#    the numbers only, like every other entry whose secondary effect does not change them.
 	&"bc_special_ring_toss": {"damage": 3, "splash_damage": 3, "element": Constants.ElementType.PHYSICAL},
 	# ── Fixed AoE heals (ALL_ALLIES) ──
-	&"tf_special_natures_mending": {"heal": 3},
+	&"tf_special_natures_mending": {"heal_to_full": true},
 	&"gg_special_soothing_broth": {"heal": 2},
 	&"gg_special_royal_feast": {"heal": 4},
 	# ── Buffs (ALL_ALLIES) — `buffs` mirrors the apply_buff() calls in resolve_special() ──
@@ -88,21 +88,21 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# different lifetimes — if one ever does, move the key onto the individual buff entries.
 	# `turns: 0` means PERMANENT (Overgrowth writes max_hp directly and is never ticked down).
 	# Read it through buff_duration(); do not index the key inline.
-	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 2},
+	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 3},
 	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true, "turns": 2},
 	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "turns": 2},
 	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 3}], "turns": 2},
 	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 2},
-	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 1},
+	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 3}], "turns": 2},
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 1},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}], "turns": 2},
 	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}], "turns": 2},
 	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true, "both_sides": true, "turns": 1},
 	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}], "turns": 1},
 	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 2},
-	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 2}], "turns": 0},
+	&"tf_special_overgrowth": {"buffs": [{"stat": "hp", "amount": 3}], "turns": 0},
 	&"gg_special_liquid_courage": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 2},
-	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}], "turns": 2},
+	&"gg_special_iron_chef": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}], "turns": 3},
 	# Feast of Champions was omitted here while its .tres special_target_type still defaulted to
 	# ALL_ENEMIES (the resolver heals the FRIENDLY side), because a preview number attached to the
 	# wrong side is worse than none. The card now declares ALL_ALLIES, so the mirror entry is live.
@@ -185,7 +185,7 @@ static func resolve_special(
 
 		&"il_special_bombard":
 			if target:
-				_single_damage(target, Constants.ElementType.PHYSICAL, 7, 0, results)
+				_single_damage(target, Constants.ElementType.PHYSICAL, 8, 0, results)
 
 		&"il_special_fire_bomb":
 			if target:
@@ -198,15 +198,17 @@ static func resolve_special(
 			results["special_effect"] = "siege_volley"
 
 		&"il_special_fortify":
-			# All friendly 50% damage resistance for 2 turns.
+			# All friendly 50% damage resistance for 3 turns.
 			#
 			# Was +3 SHD for 1 turn, then +3 SHD for 2 turns, and neither version moved either
 			# Imperial deck that runs it by more than the field drift: a shield buffer is spent by
 			# the first hit that lands, so in a 21–24 turn format it is one absorbed swing. A
 			# multiplier is spent by nothing and scales with the size of what is coming, which is
 			# what a "fortify" should read as. See docs/S25_EXOTIC_BALANCE_AUDIT.md §12, R5-5.
+			# Promoted ODD -> RARE with the 4/3/1 special standard, and the duration went 2 -> 3
+			# turns to carry the rarity.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_damage_resist_buff(0.5, 3, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -268,9 +270,21 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"mg_special_magic_surge":
-			# All friendly +2 DMG for 1 turn
+			# All friendly SPELL attackers +3 DMG for 2 turns.
+			#
+			# "Spell damage only" is applied by filtering the RECIPIENTS rather than gating the buff
+			# at damage time: apply_buff() bakes its amount straight into current_attack and reverses
+			# it on expiry, so a live attack-type gate would need its own recomputed term, the way the
+			# Magic Potion bonus does in TCGCardInstance.get_effective_attack.
+			#
+			# The filter reads the ATTACK-stance ability rather than the ACTIVE one on purpose:
+			# "is this a spell attacker" must not depend on which stance the body happens to be
+			# holding when the scroll is played.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
+				var atk_ability: CardAbility = creature.definition.attack_ability if creature.definition != null else null
+				if atk_ability == null or atk_ability.attack_type != Constants.AttackType.SPELL:
+					continue
+				creature.apply_buff("attack", 3, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -279,28 +293,37 @@ static func resolve_special(
 			if target:
 				_recall_creature(target, board_state, results)
 
-		&"mg_special_mass_dispel":
-			# MASS DISPEL — the whole enemy board, dispelled. Each enemy gets exactly the reset
-			# Enchanter Luke's single-target DISPEL applies: gear destroyed to its owner's
-			# graveyard, every transient effect cleared, kill-trigger accruals wiped, DMG/SPD/DEF
-			# reset to printed, and HP/SHIELD clamped DOWN to their maximum without ever healing.
-			# Shared with the single-target version through TCGBoardState.dispel_creature() so the
-			# two can never drift — this special IS the card the keyword is named after.
+		&"mg_special_mass_reset":
+			# MASS RESET — a whole side RESPAWNED. Not a mass dispel: every creature on the chosen
+			# board ends up exactly as if it had been recalled and immediately replayed —
 			#
-			# Unlike the single-target DISPEL this costs no EXTRA spawn points: it is a SPECIAL, and
-			# its cost was already paid to play the card.
-			# The CLICKED creature names the side. Defensively that is your own board — the way out
-			# of a field that is poisoned, hexed, frozen or stunned, at the price of your own gear
-			# and buffs. Offensively it is theirs — the answer to overhealers and overshielders, at
-			# the price of every pip you had on them.
-			var dispel_side: Array[TCGCardInstance] = friendly if (target != null and friendly.has(target)) else enemies
-			var mass_dispelled_gear: Array[String] = []
-			for victim: TCGCardInstance in dispel_side:
-				mass_dispelled_gear.append_array(board_state.dispel_creature(victim))
+			#   • all five gear slots go back to their OWNER'S HAND (graveyard only on overflow),
+			#     where a DISPEL would have destroyed them;
+			#   • every transient effect goes, element stacks included — a respawned body is a new
+			#     body, so unlike a plain DISPEL nothing carries over;
+			#   • stats return to printed and over-stats vanish, but HP and SHIELD are RESTORED
+			#     rather than clamped down. That is the half that makes this a recovery play;
+			#   • summoning sickness is reimposed. A reset board cannot act on the turn it reforms,
+			#     and that is the whole price of the card.
+			#
+			# The CLICKED creature names the side, as before. On your own board it is a mass
+			# recovery — heal, cleanse, and your gear back in hand to replay — bought with a turn of
+			# tempo. On theirs it strips the buffs, over-stats and gear off an assembled board and
+			# puts it to sleep, but hands their gear back to them and HEALS them on the way out.
+			#
+			# Costs no EXTRA spawn points: it is a SPECIAL, and its cost was paid to play the card.
+			var reset_side: Array[TCGCardInstance] = friendly if (target != null and friendly.has(target)) else enemies
+			var reset_returned: Array[String] = []
+			var reset_discarded: Array[String] = []
+			for victim: TCGCardInstance in reset_side:
+				var moved: Dictionary = board_state.reset_creature(victim)
+				reset_returned.append_array(moved["returned"])
+				reset_discarded.append_array(moved["discarded"])
 				results["targets_hit"].append({"creature": victim})
-			results["dispelled_gear_names"] = mass_dispelled_gear
+			results["reset_gear_names"] = reset_returned
+			results["discarded_gear_names"] = reset_discarded
 			results["dispelled_own_side"] = target != null and friendly.has(target)
-			results["special_effect"] = "dispel"
+			results["special_effect"] = "mass_reset"
 
 		# ── Bards College ──────────────────────────────────────────────────
 		&"bc_special_fire_dance":
@@ -512,8 +535,19 @@ static func resolve_special(
 			results["special_effect"] = "stun"
 
 		&"tf_special_natures_mending":
-			# Heal all friendly 3 HP + clear poison stacks
-			_aoe_heal(friendly, 3, true, false, results)
+			# Fully heal all friendly and clear every poison stack. No single heal number can express
+			# "to full" — each body's heal is its own missing HP — so this does not route through
+			# _aoe_heal.
+			for creature: TCGCardInstance in friendly:
+				if not creature.is_alive() or not creature.can_heal():
+					continue
+				# heal_up_to_max, not `current_hp = max_hp`: a body sitting above its maximum on
+				# overheal must not be SHAVED by a heal (mirrors Feast of Champions).
+				var mended: int = creature.heal_up_to_max(creature.max_hp)
+				creature.element_stacks.erase(Constants.ElementType.POISON)
+				results["targets_hit"].append({"creature": creature, "healed": mended})
+				results["total_healed"] += mended
+			results["special_effect"] = "heal"
 
 		&"tf_special_feral_rage":
 			# All friendly +2 combat turns for 1 turn
@@ -532,10 +566,10 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"tf_special_overgrowth":
-			# All friendly +2 max HP and +2 current HP (permanent — direct stat write)
+			# All friendly +3 max HP and +3 current HP (permanent — direct stat write)
 			for creature: TCGCardInstance in friendly:
-				creature.max_hp += 2
-				creature.current_hp += 2
+				creature.max_hp += 3
+				creature.current_hp += 3
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -565,10 +599,10 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"gg_special_iron_chef":
-			# All friendly +1 ATK +2 DEF for 2 turns
+			# All friendly +1 ATK +2 DEF for 3 turns
 			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
-				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("attack", 1, 3, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 3, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -1580,11 +1614,23 @@ static func _recall_creature(
 		else:
 			board_state.move_to_graveyard(gear_card)
 			discarded_gear.append(gear_card.definition.card_name)
-	results["recalled_gear_names"] = returned_gear
-	results["discarded_gear_names"] = discarded_gear
+	# The potion comes home too. RECALL's contract is "the creature and everything it is holding go
+	# back to hand" — a consumable was a card its owner paid for, and burning it on the way out made
+	# recalling your own geared body a partial loss. Same owner-hand and full-hand rules as the four
+	# permanent slots above; only a genuinely full hand sends it to the graveyard instead.
 	var spent_potion: TCGCardInstance = target.expire_consumable()
 	if spent_potion != null:
-		board_state.move_to_graveyard(spent_potion)
+		var potion_hand: Array[TCGCardInstance] = board_state.get_hand(spent_potion.owner_is_player)
+		var potion_reserved: int = 1 if spent_potion.owner_is_player == target.owner_is_player else 0
+		if potion_hand.size() < Constants.MAX_HAND_SIZE - potion_reserved:
+			potion_hand.append(spent_potion)
+			returned_gear.append(spent_potion.definition.card_name)
+		else:
+			board_state.move_to_graveyard(spent_potion)
+			discarded_gear.append(spent_potion.definition.card_name)
+
+	results["recalled_gear_names"] = returned_gear
+	results["discarded_gear_names"] = discarded_gear
 
 	target.element_stacks.clear()
 	target.clear_all_buffs()

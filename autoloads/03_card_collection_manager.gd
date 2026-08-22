@@ -73,6 +73,26 @@ func grant_starter_collection(deck_path: String) -> void:
 # ---------------------------------------------------------------------------
 # Card ownership
 # ---------------------------------------------------------------------------
+## Adds `copies` of every card belonging to ONE season, unlocking that season's collection without
+## touching the others. Returns how many distinct cards were granted.
+##
+## The season-scoped twin of grant_all_cards, and it suspends autosave the same way: writing the
+## collection to disk once per card turns a few hundred grants into a few hundred file writes.
+func grant_cards_for_season(season: int, copies: int, source: String) -> int:
+	if copies <= 0:
+		return 0
+	var granted: int = 0
+	_suspend_autosave = true
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if card.id == &"" or card.season != season:
+			continue
+		for _i: int in range(copies):
+			add_card(card.id, source)
+		granted += 1
+	_suspend_autosave = false
+	_save_to_disk()
+	return granted
+
 
 ## Dev/cheat: grants `copies` of every card in the database, unlocking the full collection.
 ## Routes through add_card (invariant #4) but suspends per-card disk writes so the whole grant

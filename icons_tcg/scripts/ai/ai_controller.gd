@@ -129,7 +129,7 @@ func decide_combat_action(
 		return {"stance": Constants.Stance.ATTACK, "target": null}
 
 	var stance: Constants.Stance = _choose_stance(attacker)
-	var target: TCGCardInstance = _choose_target(attacker, valid_targets)
+	var target: TCGCardInstance = _choose_target(attacker, valid_targets, stance)
 
 	return {"stance": stance, "target": target}
 
@@ -166,17 +166,22 @@ func _choose_stance(attacker: TCGCardInstance) -> Constants.Stance:
 
 ## Chooses target based on the active personality profile's target rule.
 ## (MOMENTUM-aware targeting is a roadmap item: every profile resolves to a
-## rule below, so keyword-driven target overrides would slot in before this.)
+## rule below, so keyword-driven target overrides slot in before this — DISPEL is the first.)
 ##
 ## An expendable creature — one the AI has already written off to free its board slot — always
 ## trades: it hunts the target it can actually kill rather than chipping the biggest threat,
 ## since the swing it is taking is likely its last.
 func _choose_target(
 	attacker: TCGCardInstance,
-	targets: Array[TCGCardInstance]
+	targets: Array[TCGCardInstance],
+	stance: Constants.Stance = Constants.Stance.ATTACK
 ) -> TCGCardInstance:
 	if AIBurrowPlanner.is_expendable(attacker, board_state, current_mode):
 		return _find_most_efficient_target(attacker, targets)
+
+	var dispel_target: TCGCardInstance = _find_dispel_target(attacker, targets, stance)
+	if dispel_target != null:
+		return dispel_target
 
 	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
 	match profile.target_rule:
@@ -189,6 +194,40 @@ func _choose_target(
 		_:
 			# Target highest threat
 			return _find_highest_threat_target(targets)
+
+## The target a DISPEL carrier should aim at, or null to fall through to the profile's own rule.
+##
+## DISPEL rides an ATTACK ability (TCGMatchManager reads it off `_active_ability`), so it fires only
+## when this creature is actually swinging in ATTACK stance — which is why the chosen stance is
+## passed in rather than assumed. A braced Enchanter dispels nothing, and overriding its target
+## would cost damage for an effect that never resolves.
+##
+## Redirecting the swing is not free: the damage still lands wherever it is aimed, so the override
+## only takes over when the reset is worth at least DISPEL_MIN_VALUE. Below that the ordinary rule
+## keeps the swing pointed at whatever it was already going to kill.
+##
+## Before this existed the AI had NO DISPEL term of any kind — round 37 flagged that its whole
+## effect "returns ~0 from a sweep no matter how strong it is", because an Enchanter swung at the
+## highest-threat body rather than at the geared, overhealed one the reset was designed to unpick.
+func _find_dispel_target(
+	attacker: TCGCardInstance,
+	targets: Array[TCGCardInstance],
+	stance: Constants.Stance
+) -> TCGCardInstance:
+	if stance != Constants.Stance.ATTACK:
+		return null
+	var ability: CardAbility = attacker.get_ability_for_stance(Constants.Stance.ATTACK)
+	if ability == null or ability.keyword != &"DISPEL":
+		return null
+
+	var best: TCGCardInstance = null
+	var best_value: float = AIEvaluator.DISPEL_MIN_VALUE
+	for t: TCGCardInstance in targets:
+		var value: float = AIEvaluator.dispel_value(t)
+		if value >= best_value:
+			best_value = value
+			best = t
+	return best
 
 ## The wounded target this attacker is most likely to finish. Shields absorb damage BEFORE HP, so
 ## the comparison is on effective HP: a 2-HP body behind an 8-point shield is a 10-point kill, not a
