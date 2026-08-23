@@ -1038,6 +1038,34 @@ static func is_aoe(target_type: Constants.SpecialTarget) -> bool:
 	]
 
 
+## True for specials whose effect covers an entire SIDE of the board rather than a picked creature:
+## the two AoE types, plus ALL_EITHER_SIDE where the click chooses which side gets hit.
+##
+## Wider than is_aoe() on purpose. is_aoe() answers "does the resolver ignore the target argument"
+## (ALL_EITHER_SIDE does not — it reads the side off the creature it is handed); this answers "does
+## the effect cover a whole side", which is the question the CLICK TARGET depends on.
+static func is_whole_side(target_type: Constants.SpecialTarget) -> bool:
+	return target_type in [
+		Constants.SpecialTarget.ALL_ENEMIES,
+		Constants.SpecialTarget.ALL_ALLIES,
+		Constants.SpecialTarget.ALL_EITHER_SIDE,
+	]
+
+
+## True when a click ANYWHERE on `side_is_player`'s half of the board should fire this special —
+## an empty square, an untargetable body, or the bare board between squares, not just a creature.
+##
+## A whole-side special does not care WHICH creature was clicked, so demanding a precise hit on one
+## was friction with no rule behind it: a player throwing Arrow Volley at the enemy board would clip
+## a gap between squares and have the aim cancelled from under them. Anything narrower than a whole
+## side still needs a real target and keeps the strict behaviour.
+static func accepts_side_click(target_type: Constants.SpecialTarget, side_is_player: bool) -> bool:
+	if not is_whole_side(target_type):
+		return false
+	return highlights_ally_creatures(target_type) if side_is_player \
+		else highlights_enemy_creatures(target_type)
+
+
 ## Returns the board positions a special would affect, for drawing translucent hover-preview
 ## tracers (one per affected creature / face) from the caster's identity square. Each entry is:
 ##   {"creature": TCGCardInstance}      — a board creature the special touches

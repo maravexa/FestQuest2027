@@ -6,12 +6,17 @@
 ## Usage:
 ##   godot --headless --script tools/tcg_sim/sim_matches.gd -- [options]
 ##
-##   --decks=res://shared/data/decks/exotic/   deck folder to sweep
+##   --decks=res://shared/data/decks/exotic/   deck folder to sweep. Comma-separated folders
+##                        sweep their union; with multiple folders each deck's stable name is
+##                        prefixed "<folder>/<file>" so basenames may repeat across folders.
 ##   --games=N            matches per ordered pair (default 40)
 ##   --seed=S             base seed; the whole run is reproducible from it (default 20250)
 ##   --shard=I --shards=K run only every K-th of the pairs to be played, for parallel processes
 ##   --out=PATH           where to write the result JSON
 ##   --tier=N             AI difficulty tier (default 2, matching the Campaign bounty board)
+##   --deck-mode=M        deck legality mode for the folder: standard (default), xl, rainbow.
+##                        XL sweeps validate against DeckMode.XL (80 cards, doubled COMMON/ODD
+##                        copy caps); mixed folders holding cross-guild rainbow decks use rainbow.
 ##   --mirror             only play each deck against itself (the seat-bias validation test)
 ##   --selftest           mirror sweep + deck legality + timeout floor; exits non-zero on failure
 ##   --filter-decks=A,B   only play pairs where at least one side is a listed deck (deck FILE
@@ -63,6 +68,7 @@ var _base_seed: int = 20250
 var _shard: int = 0
 var _shards: int = 1
 var _tier: int = 2
+var _deck_mode: int = TCGConst.DeckMode.STANDARD
 var _mirror_only: bool = false
 var _selftest: bool = false
 var _progress: bool = false
@@ -89,6 +95,14 @@ func _initialize() -> void:
 			_shards = maxi(1, int(arg.trim_prefix("--shards=")))
 		elif arg.begins_with("--tier="):
 			_tier = clampi(int(arg.trim_prefix("--tier=")), 1, 4)
+		elif arg.begins_with("--deck-mode="):
+			match arg.trim_prefix("--deck-mode="):
+				"xl":
+					_deck_mode = TCGConst.DeckMode.XL
+				"rainbow":
+					_deck_mode = TCGConst.DeckMode.RAINBOW
+				_:
+					_deck_mode = TCGConst.DeckMode.STANDARD
 		elif arg == "--mirror":
 			_mirror_only = true
 		elif arg == "--selftest":
@@ -98,8 +112,12 @@ func _initialize() -> void:
 			_filter_decks = arg.trim_prefix("--filter-decks=").split(",", false)
 		elif arg == "--progress":
 			_progress = true
-	if not _deck_dir.ends_with("/"):
-		_deck_dir += "/"
+	# _deck_dir may be a comma-separated list of folders; normalize each entry.
+	var dirs: PackedStringArray = _deck_dir.split(",", false)
+	for i: int in range(dirs.size()):
+		if not dirs[i].ends_with("/"):
+			dirs[i] += "/"
+	_deck_dir = ",".join(dirs)
 
 
 func _process(_delta: float) -> bool:
@@ -180,30 +198,38 @@ func _run() -> void:
 # Setup
 # ---------------------------------------------------------------------------
 
-func _load_decks(dir_path: String) -> Array[DeckDefinition]:
+func _load_decks(dir_list: String) -> Array[DeckDefinition]:
 	var out: Array[DeckDefinition] = []
 	_deck_files.clear()
-	var dir: DirAccess = DirAccess.open(dir_path)
-	if dir == null:
-		printerr("sim_matches: cannot open %s" % dir_path)
-		return out
-	var names: Array[String] = []
-	for entry: String in dir.get_files():
-		if entry.ends_with(".tres"):
-			names.append(entry)
-	names.sort()  # stable pair indices across shards and runs
-	for entry: String in names:
-		var res: Resource = load(dir_path + entry)
-		if res is DeckDefinition:
-			out.append(res)
-			_deck_files.append(entry.trim_suffix(".tres"))
+	var dirs: PackedStringArray = dir_list.split(",", false)
+	for dir_path: String in dirs:
+		var dir: DirAccess = DirAccess.open(dir_path)
+		if dir == null:
+			printerr("sim_matches: cannot open %s" % dir_path)
+			continue
+		var names: Array[String] = []
+		for entry: String in dir.get_files():
+			if entry.ends_with(".tres"):
+				names.append(entry)
+		names.sort()  # stable pair indices across shards and runs
+		for entry: String in names:
+			var res: Resource = load(dir_path + entry)
+			if res is DeckDefinition:
+				out.append(res)
+				# With a single folder the stable name stays the bare basename (back-compat with
+				# the experiment tooling); a multi-folder union prefixes the folder so basenames
+				# may repeat across folders without colliding.
+				var stem: String = entry.trim_suffix(".tres")
+				if dirs.size() > 1:
+					stem = dir_path.trim_suffix("/").get_file() + "/" + stem
+				_deck_files.append(stem)
 	return out
 
 
 func _check_legality(decks: Array[DeckDefinition]) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for deck: DeckDefinition in decks:
-		var result: Dictionary = deck.validate(TCGConst.DeckMode.STANDARD, _card_db)
+		var result: Dictionary = deck.validate(_deck_mode, _card_db)
 		out.append({
 			"deck": deck.deck_name,
 			"valid": result["valid"],

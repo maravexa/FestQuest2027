@@ -104,9 +104,40 @@ const HINT_SLOT_WIDTH: float = 150.0
 ## build tag is packaging.
 const SEASONS: Array[Dictionary] = [
 	{"label": "Season 25 - The Younger Scrolls", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
+	{"label": "Season 25 XL - Double Decks", "season": Constants.Season.S25, "available": true, "xl": true, "deck_root": "res://shared/data/decks/xl/"},
 	{"label": "Season 26 - Vampirates", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
 	{"label": "Season 27", "season": Constants.Season.S27, "available": false, "deck_root": ""},
 ]
+
+## The S25 XL board's per-tier opponent pools, as deck_root subfolders. Each tier's pool is the
+## UNION of the listed folders — the ladder climbs from pure single-pillar decks (Common) through
+## every XL build style up to the cross-faction rainbow exploits (Exotic/Tournament):
+##   Common     — Pillarmax only
+##   Odd        — + Mono-Duo
+##   Rare       — + Mono-Trio and cross-guild Duo
+##   Exotic     — + Rainbow
+##   Tournament — the Exotic pool, played as a bracket
+const XL_TIER_POOLS: Dictionary = {
+	"common": ["pillarmax"],
+	"odd": ["pillarmax", "mono_duo"],
+	"rare": ["pillarmax", "mono_duo", "mono_trio", "duo"],
+	"exotic": ["pillarmax", "mono_duo", "mono_trio", "duo", "rainbow"],
+	"tournament": ["pillarmax", "mono_duo", "mono_trio", "duo", "rainbow"],
+}
+
+## Whether a SEASONS page is the DeckXL board. An XL page shares its season's card pool and season
+## gate but runs its own bounty track: its StatsMgr tier ids are "xl_"-prefixed (see
+## _storage_tier_id) and its opponent pools come from XL_TIER_POOLS instead of a per-tier folder.
+static func _is_xl_page(season_index: int) -> bool:
+	return bool(SEASONS[season_index].get("xl", false))
+
+## The tier id a page's tier is RECORDED under: the bare tier id everywhere except an XL page,
+## which namespaces it ("common" -> "xl_common") so the XL board runs its own doubled win track
+## (StatsMgr.TIER_PREREQS) without touching the standard S25 counters. Only StatsMgr-facing calls
+## and the tier_selected emission use this — the bounty-roll dictionaries stay keyed by
+## (season_index, bare tier id), which already distinguishes the XL page by its index.
+static func _storage_tier_id(season_index: int, tier_id: String) -> String:
+	return "xl_" + tier_id if _is_xl_page(season_index) else tier_id
 
 
 ## Whether this binary exported the season a SEASONS entry describes. Applied in
@@ -213,6 +244,21 @@ func _tier_deck_dir(season_index: int, tier_id: String) -> String:
 	if root.is_empty():
 		return ""
 	return root + tier_id + "/"
+
+## The full list of directories a (season, tier) draws its opponent decks from. A normal season
+## has exactly one (deck_root + tier id); an XL page unions the XL_TIER_POOLS subfolders for the
+## tier, so higher XL tiers face every build style unlocked so far.
+func _tier_deck_dirs(season_index: int, tier_id: String) -> Array[String]:
+	var out: Array[String] = []
+	var root: String = String(SEASONS[season_index].get("deck_root", ""))
+	if root.is_empty():
+		return out
+	if _is_xl_page(season_index):
+		for sub: String in XL_TIER_POOLS.get(tier_id, []):
+			out.append(root + sub + "/")
+	else:
+		out.append(root + tier_id + "/")
+	return out
 
 ## The live poster rows, keyed by SEASONS index → its tiers HBoxContainer. Every page that got built
 ## registers its row here so a stats change — a met S25 prerequisite, or the Tournament unlock that
@@ -603,6 +649,13 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	if season_available and not unlocked:
 		bottom_note = _unlock_note(season_index, tier_id)
 
+	# The XL board is played with the player's active XL deck — there is no fallback to a 40-card
+	# deck. Until one is saved, every XL poster locks with a pointer at the Deck Editor's
+	# Standard/XL toggle instead of silently doing nothing when pressed.
+	if unlocked and _is_xl_page(season_index) and DeckMgr.get_active_xl_deck() == null:
+		unlocked = false
+		bottom_note = "Save an XL deck in the Deck Editor"
+
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -621,8 +674,8 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 		# season's Tournament deck group (the host calls roll_tournament_opponent right after).
 		poster.pressed.connect(func() -> void:
 			_active_match_season = season_index
-			tier_selected.emit(tier_id, multiplier, opponent_deck, profile_card_id,
-				_season_of(season_index)))
+			tier_selected.emit(_storage_tier_id(season_index, tier_id), multiplier, opponent_deck,
+				profile_card_id, _season_of(season_index)))
 	else:
 		poster.disabled = true
 		poster.focus_mode = Control.FOCUS_NONE
@@ -711,12 +764,12 @@ func _is_tier_unlocked(season_index: int, tier_id: String) -> bool:
 	var season: int = _season_of(season_index)
 	if not _stats().is_season_unlocked(season):
 		return false
-	return _stats().is_tier_unlocked(tier_id, season)
+	return _stats().is_tier_unlocked(_storage_tier_id(season_index, tier_id), season)
 
 ## The line shown beneath "LOCKED" on a locked poster: the locked tier's own win prerequisite with
 ## progress ON THAT SEASON's track, e.g. "Win 5 Odd matches (2/5)".
 func _unlock_note(season_index: int, tier_id: String) -> String:
-	return _stats().get_unlock_requirement_text(tier_id, _season_of(season_index))
+	return _stats().get_unlock_requirement_text(_storage_tier_id(season_index, tier_id), _season_of(season_index))
 
 ## Builds the poster's status band: a translucent black bar spanning the full poster width and
 ## occupying its centre 20% vertically, carrying a two-line message — `line1` (e.g. "LOCKED",
@@ -1193,14 +1246,20 @@ func _pick_opponent_deck(season_index: int, tier_id: String) -> DeckDefinition:
 ## Loads every DeckDefinition .tres from the given (season, tier)'s deck-group directory.
 func _load_tier_decks(season_index: int, tier_id: String) -> Array[DeckDefinition]:
 	var decks: Array[DeckDefinition] = []
-	var dir_path: String = _tier_deck_dir(season_index, tier_id)
-	if dir_path.is_empty():
+	var dir_paths: Array[String] = _tier_deck_dirs(season_index, tier_id)
+	if dir_paths.is_empty():
 		push_warning("CampaignMain: no deck directory for season %d tier '%s'" % [season_index, tier_id])
 		return decks
+	for dir_path: String in dir_paths:
+		_append_dir_decks(dir_path, decks)
+	return decks
+
+## Appends every DeckDefinition .tres in one directory to `decks`.
+func _append_dir_decks(dir_path: String, decks: Array[DeckDefinition]) -> void:
 	var dir: DirAccess = DirAccess.open(dir_path)
 	if dir == null:
 		push_warning("CampaignMain: cannot open '%s'" % dir_path)
-		return decks
+		return
 	# Exported builds expose resources as ".tres.remap" stubs, so a directory scan
 	# for plain ".tres" matches nothing. Normalize "<name>.tres.remap" back to
 	# "<name>.tres" (load() follows the remap) and de-duplicate against any plain
@@ -1220,7 +1279,6 @@ func _load_tier_decks(season_index: int, tier_id: String) -> Array[DeckDefinitio
 		var deck: DeckDefinition = load(dir_path + name) as DeckDefinition
 		if deck != null:
 			decks.append(deck)
-	return decks
 
 ## Picks the card whose art represents a deck on the poster this roll. Rather than always showing
 ## the deck's first profile card, it draws at random from the tier's full playlist — every Common

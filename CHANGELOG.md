@@ -8,6 +8,69 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+### 0.5.1-Alpha — starter-deck picker, pillar chassis, Shadow rework (in testing)
+
+Build number bumped to **0.5.1-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still
+describe 0.4.3 and are updated when the release is actually cut. The Icons TCG standalone was
+exported for Windows and Linux at 0.5.0-Alpha immediately before this bump.
+
+- **DeckXL game mode.** 80-card decks with every deck limit doubled — COMMON/ODD copy caps ×2
+  (minions 20/10, gear/Specials 10/6), 12 Icons, 40 minions — while RARE and EXOTIC keep 1 copy
+  per unique card (`Constants.DECK_RULES`, `DeckDefinition.validate()` copy multiplier). The Deck
+  Builder's new top-bar **Format: Standard/XL** toggle edits and saves XL decks into a separate
+  `DeckMgr` store with its own active deck. The bounty board gained a **Season 25 XL** page
+  between S25 and S26: the same ladder against pools of generated XL decks (Common = Pillarmax
+  → Exotic/Tournament = + cross-faction Rainbow exploit decks) on a doubled win track
+  (10/20/30/50, `xl_*` in `StatsMgr.TIER_PREREQS`). 183 XL opponent decks were generated under
+  `shared/data/decks/xl/` and balance-swept end to end; findings in `docs/XL_SWEEP_0.5.0.md`.
+- **AoE specials no longer cancel when you click near a target instead of on one.** A special that
+  covers a whole side (`ALL_ENEMIES` / `ALL_ALLIES` / `ALL_EITHER_SIDE` — 31 of the 48 S25 specials,
+  Arrow Volley among them) now fires from a click anywhere on an accepted side: empty squares, the
+  identity square, and the bare board between squares all count, because the effect covers the side
+  rather than the square. Clipping a gap while throwing a volley at the enemy board used to cancel
+  the cast. The empty squares of a targeted side now light up too, so the board states the rule.
+  Firing into an empty side is still refused (the aim stays up rather than wasting the card), a
+  click on a side the special does not accept still cancels, and single/splash specials are
+  unchanged. The LAN guest seat mirrors the same rule.
+- **SYNC filter toggle.** A third lone toggle in the card-picker filter bar, shown on the Deck
+  Builder and Deck Editor: it mirrors the catalogue's filters and sort onto the deck panel beside
+  it, so the deck being built can be sliced for analysis instead of only the catalogue. GROUP,
+  UNLOCKED and SYNC are now each pinned to a fixed quarter of their row, in the same columns as the
+  Type / Rarity / Sort grids above, rather than sharing the line out between however many are
+  visible.
+- **DeckXL deck building: fuse two decks, overfill, then gate on Save.** The XL saved-deck
+  dropdown lists every saved standard deck in a second section; picking one appends its 40 cards
+  to the working deck, so an XL deck is assembled by dropping two 40s in. XL deck limits are
+  advisory while building (the working deck may overfill past 80 and past the copy caps) and are
+  enforced at the Save button, which disables itself and names every unmet condition — including
+  the singleton Icons a duplicated deck doubles, and any card the collection is short of. XL now
+  permits up to six guilds, since a rainbow build is one of the mode's five deck styles.
+- **The minion-pillar readouts became multi-guild.** Both `DeckPillarStrip` and `MinionPillarBars`
+  used to read the guild off the first minion they found, which mis-described every cross-guild XL
+  deck. Pillars are now gathered per guild, each cell/row is plated in its own guild's colour, and
+  the strip wraps at five pillars per line (an 18-pillar rainbow deck reads as four lines). Blank
+  pillars are kept only while a deck runs fewer than three, then give up their slots to real ones.
+- **Minion copy caps raised, and decks rebuilt on three PILLARS.** COMMON minions cap at 10 (was 5)
+  and ODD at 5 (was 3) — minions only; gear and Specials keep 5/3 so the Special rarity standard
+  still holds. Every guild's three COMMON and three ODD minions pair into three pillars
+  (`Constants.MINION_PILLARS`), and all 90 decks across five tiers were reseeded onto a per-tier
+  pattern: a COMMON deck is two pure pillars, an EXOTIC deck blends all three.
+- **Every guild's Specials are now 4 ODD / 3 RARE / 1 EXOTIC.** Rarity is the copy cap, so this is a
+  deck-building constraint: only the four ODD Specials can be run in multiples. Bombard and Nature's
+  Mending became EXOTIC; Fortify, Magic Surge, Overgrowth and Iron Chef became RARE; Steal became
+  ODD. Their effects were retuned with their rarities.
+- **The four removal effects were split apart.** RECALL returns a creature and everything it holds
+  to hand; CLEANSE subtracts element stacks; DISPEL subtracts gear, over-stats and temporary buffs
+  and nothing else; **Mass Dispel became MASS RESET**, which respawns a whole side — gear back to
+  hand, stats restored, summoning sickness reimposed.
+- **Assassin retired; Minor Vampire replaces it.** An UNDEAD Common on Skeleton Warrior's chassis
+  with SANGUINE attacks and a 20% Shadowblend dodge. The Assassin's art became a *Concept Art* skin
+  for Shadow Assassin, unlockable from the post-game slot machine.
+- **New starter-deck picker.** A wrapping faction carousel: three pillar decks per guild, each the
+  COMMON-tier build with RARE Icons only, with pros/cons, both pillar readouts and a card preview.
+- **New dev cheats** — `/curator` (all concept art and card-art skins) and `/deckmaxxing` (all S25
+  cards plus every Exotic deck in the deck editor).
+
 ### 0.5.0-Alpha — the gameplay redesign (in testing)
 
 Build number bumped to **0.5.0-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still

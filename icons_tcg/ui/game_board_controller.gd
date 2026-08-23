@@ -19,7 +19,10 @@ signal board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_hovered(slot_index: int, is_front_row: bool, is_player: bool)
 signal board_slot_hover_exited()
-signal board_background_clicked()
+## The board itself was clicked, away from every slot / identity / support square. `side_is_player`
+## says which HALF the click landed on (the centre divider is the boundary), so a whole-side special
+## can treat bare board on a side as aiming at that side instead of as a click into nothing.
+signal board_background_clicked(side_is_player: bool)
 signal identity_clicked(is_player: bool)
 signal identity_hovered(is_player: bool)
 signal identity_hover_exited()
@@ -152,7 +155,16 @@ func _build_board() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		board_background_clicked.emit()
+		board_background_clicked.emit(_side_at((event as InputEventMouseButton).position.y))
+
+## Which half of the board a LOCAL y coordinate falls on: the two rows above the centre divider are
+## the opponent's, the two below are the player's. Falls back to the midpoint if the divider has not
+## been laid out yet, which is the same line it sits on.
+func _side_at(local_y: float) -> bool:
+	var boundary: float = size.y * 0.5
+	if _center_divider != null:
+		boundary = _center_divider.position.y + _center_divider.size.y * 0.5
+	return local_y >= boundary
 
 func _make_placeholder() -> Control:
 	var ph: Control = Control.new()

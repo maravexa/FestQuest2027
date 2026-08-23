@@ -587,9 +587,12 @@ func _on_campaign_back() -> void:
 ## deck-selection screen — the opponent deck is inherited from the bounty, the player deck is
 ## their active deck.
 func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName, season: int) -> void:
-	var player_deck: DeckDefinition = _resolve_player_deck()
+	# An "xl_" tier is an S25 XL bounty: it is played with the player's active XL deck, never a
+	# 40-card one. The board locks XL posters until an XL deck exists, so a null here is a defect.
+	var is_xl: bool = tier_id.begins_with("xl_")
+	var player_deck: DeckDefinition = DeckMgr.get_active_xl_deck() if is_xl else _resolve_player_deck()
 	if player_deck == null:
-		push_warning("TCGMainController: no player deck available for Campaign")
+		push_warning("TCGMainController: no %splayer deck available for Campaign" % ("XL " if is_xl else ""))
 		return
 	if opponent_deck == null:
 		push_warning("TCGMainController: Campaign bounty supplied no AI deck for tier '%s'" % tier_id)
@@ -602,7 +605,7 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 
 	# The Tournament tier opens a double-elimination bracket instead of launching straight into a
 	# match: the player picks their way through their own matches from the bracket overview.
-	if tier_id == "tournament":
+	if tier_id.trim_prefix("xl_") == "tournament":
 		# The poster's Exotic Icon is the advertised prize — remember it for the reward path.
 		_tournament_bounty_card_id = profile_card_id
 		_begin_tournament(player_deck, opponent_deck, profile_card_id)
@@ -850,7 +853,8 @@ func _tournament_postgame_info(result: String) -> Dictionary:
 ## post-game slot machine uses to scale its spins and reward odds. Tournament maps onto
 ## SlotMachineController.TOURNAMENT_TIER (its richer reel table). Defaults to COMMON.
 func _tier_id_to_rarity(tier_id: String) -> int:
-	match tier_id:
+	# XL tiers ("xl_common"…) pay out on the same reward tables as their base tier.
+	match tier_id.trim_prefix("xl_"):
 		"odd":
 			return Constants.Rarity.ODD
 		"rare":
@@ -1039,7 +1043,8 @@ func _on_battle_finished(result: String, action: String) -> void:
 			if _tournament_run != null and not _tournament_reported and _tournament_current_match_id != &"":
 				_tournament_run.report_player_result(_tournament_current_match_id, false)
 				_tournament_reported = true
-			_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
+			_stats().record_campaign_loss(_campaign_tier_id if _campaign_tier_id != "" else "tournament",
+				_campaign_opponent_faction(), _campaign_season)
 		elif _campaign_mode and _campaign_tier_id != "":
 			_stats().record_campaign_loss(_campaign_tier_id, _campaign_opponent_faction(),
 				_campaign_season)
@@ -1213,7 +1218,8 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 
 	if _tournament_run != null and _tournament_run.player_eliminated():
 		# Out of the tournament — record the loss (no penalty) and walk away with nothing.
-		_stats().record_campaign_loss("tournament", _campaign_opponent_faction())
+		_stats().record_campaign_loss(_campaign_tier_id if _campaign_tier_id != "" else "tournament",
+			_campaign_opponent_faction(), _campaign_season)
 		return 0
 
 	if _tournament_run == null or not _tournament_run.player_won_tournament():
@@ -1223,7 +1229,8 @@ func _award_tournament_match(match_manager: TCGMatchManager) -> int:
 
 	# Champion — the bracket is cleared. Credit the Tournament-tier Campaign win, tally the
 	# tournament, and pay the full reward.
-	_stats().record_campaign_win("tournament", _campaign_opponent_faction(), _campaign_season)
+	_stats().record_campaign_win(_campaign_tier_id if _campaign_tier_id != "" else "tournament",
+		_campaign_opponent_faction(), _campaign_season)
 	_stats().record_tournament_won()
 	var base: int = _compute_base_reward(match_manager)
 	var reward: int = maxi(int(round(base * _reward_multiplier)), 0)

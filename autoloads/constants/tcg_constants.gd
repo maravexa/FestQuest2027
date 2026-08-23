@@ -247,11 +247,24 @@ const SUMMON_SICKNESS: Dictionary = {
 
 # ---------------------------------------------------------------------------
 # Deck building rules
+#
+# "copy_multiplier" scales the COMMON and ODD copy caps (MAX_COPIES /
+# MAX_COPIES_MINION) for the mode — the DeckXL rule is "double all deck
+# limits". RARE and EXOTIC stay at 1 copy per unique card in every mode, and
+# Icons stay 1 copy each regardless of rarity, so the multiplier deliberately
+# never touches them. "copy_multiplier_by_size" is the RAINBOW variant of the
+# same dial: a 40-card rainbow deck plays at standard caps, an 80-card one at
+# XL caps.
+#
+# XL does NOT cap guilds below RAINBOW's six. A rainbow build is one of DeckXL's five deck styles
+# (PILLARMAX / MONO-DUO / MONO-TRIO / DUO / RAINBOW), so an XL deck spanning every guild is legal
+# XL — capping XL at two guilds would have made the mode's own top tier unbuildable. RAINBOW stays
+# a separate mode because it is the one that also legalises a 40-card cross-guild deck.
 # ---------------------------------------------------------------------------
 const DECK_RULES: Dictionary = {
 	DeckMode.STANDARD: { "size": 40, "max_guilds": 1 },
-	DeckMode.XL:       { "size": 80, "max_guilds": 2 },
-	DeckMode.RAINBOW:  { "size_options": [40, 80], "max_guilds": 6 },
+	DeckMode.XL:       { "size": 80, "max_guilds": 6, "copy_multiplier": 2 },
+	DeckMode.RAINBOW:  { "size_options": [40, 80], "max_guilds": 6, "copy_multiplier_by_size": { 40: 1, 80: 2 } },
 	DeckMode.TEST:     { "size": 10, "max_guilds": 6 },
 }
 

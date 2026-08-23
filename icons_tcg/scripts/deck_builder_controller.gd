@@ -74,6 +74,25 @@ const DECK_SIZE: int = 40
 const MAX_ICONS: int = 6
 const MAX_MINIONS: int = 20
 
+## DeckXL mode ("double all deck limits"): the top-bar Standard/XL toggle flips the builder
+## between the two deck formats. XL doubles the size and class caps and the COMMON/ODD copy
+## caps (RARE/EXOTIC stay at 1 copy per unique card, per Constants.DECK_RULES), and routes
+## every save/load/active-deck action at DeckMgr's separate XL deck list.
+var _xl_mode: bool = false
+var _xl_toggle_button: Button = null
+
+## The active deck-size limit: DECK_SIZE, doubled in XL mode.
+func _deck_size_limit() -> int:
+	return DECK_SIZE * 2 if _xl_mode else DECK_SIZE
+
+## The active Icon-count cap: MAX_ICONS, doubled in XL mode.
+func _max_icons_limit() -> int:
+	return MAX_ICONS * 2 if _xl_mode else MAX_ICONS
+
+## The active Minion-count cap: MAX_MINIONS, doubled in XL mode.
+func _max_minions_limit() -> int:
+	return MAX_MINIONS * 2 if _xl_mode else MAX_MINIONS
+
 ## Buying costs 100% of a card's cost; selling refunds SHOP_SELL_RATIO of it.
 const SHOP_SELL_RATIO: float = 0.3
 ## Shared size for a Buy/Sell button's title AND its doubloon cost — the two are a matched pair.
@@ -97,6 +116,12 @@ const DECK_DIRS: Array = [
 	{"path": "res://shared/data/decks/s26/rare/", "label": "S26 RARE", "season": Constants.Season.S26},
 	{"path": "res://shared/data/decks/s26/exotic/", "label": "S26 EXOTIC", "season": Constants.Season.S26},
 	{"path": "res://shared/data/decks/s26/tournament/", "label": "S26 TOURNAMENT", "season": Constants.Season.S26},
+	# The S25 XL bounty pools (DeckXL mode). Loading one auto-switches the builder to XL format.
+	{"path": "res://shared/data/decks/xl/pillarmax/", "label": "XL PILLARMAX", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/xl/mono_duo/", "label": "XL MONO-DUO", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/xl/mono_trio/", "label": "XL MONO-TRIO", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/xl/duo/", "label": "XL DUO", "season": Constants.Season.S25},
+	{"path": "res://shared/data/decks/xl/rainbow/", "label": "XL RAINBOW", "season": Constants.Season.S25},
 ]
 
 
@@ -206,6 +231,17 @@ var _deck_card_ids: Array[StringName] = []
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
 ## is the "Load saved deck…" placeholder, so item N maps to _saved_deck_names[N - 1]).
 var _saved_deck_names: Array[StringName] = []
+
+## What picking each dropdown entry DOES, parallel to _saved_deck_names. In XL mode the list is
+## two sections: the saved XL decks (ENTRY_LOAD — replace the working deck) and, beneath a
+## heading, every saved STANDARD deck (ENTRY_ADD — append its 40 cards to the working deck, the
+## one-click way to fuse two small decks into an XL one). ENTRY_HEADING marks the section label
+## itself, which is disabled and holds a slot only to keep the two arrays index-aligned.
+var _saved_deck_kinds: Array[String] = []
+
+const ENTRY_LOAD: String = "load"
+const ENTRY_ADD: String = "add"
+const ENTRY_HEADING: String = "heading"
 
 # Deck Editor tab state: its working deck (independent of the Deck Builder's _deck_card_ids), the
 # path of the shipped .tres currently loaded for editing (&"" when none), and the picker entries
@@ -499,6 +535,16 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 		parent.add_child(_deck_controls_row)
 		return
 
+	# Standard/XL format toggle — leftmost so the row reads "<format>: name / decks / actions".
+	# Flipping it swaps the saved-deck list (DeckMgr's standard vs XL store) and doubles/halves
+	# every builder limit; the working card list is kept so nothing is lost by a stray click.
+	_xl_toggle_button = Button.new()
+	_xl_toggle_button.text = "Format: Standard"
+	_xl_toggle_button.tooltip_text = "Toggle between Standard (40-card) and XL (80-card, doubled limits) decks."
+	MenuStyle.style_menu_button(_xl_toggle_button, 15, 0, 40)
+	_xl_toggle_button.pressed.connect(_on_xl_toggle_pressed)
+	_deck_controls_row.add_child(_xl_toggle_button)
+
 	_deck_name_edit = LineEdit.new()
 	_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_name_edit.placeholder_text = "Custom Deck"
@@ -602,6 +648,11 @@ func _setup_left_column() -> void:
 	_inventory_browser.card_selected.connect(_on_browser_card_selected)
 	_inventory_browser.card_double_clicked.connect(_on_inventory_card_double_clicked)
 	_inventory_browser.card_right_clicked.connect(_on_card_right_clicked)
+	# SYNC: the catalogue's filters, mirrored onto whichever deck panel this tab is showing.
+	# Connected on the INVENTORY browser only — it is the panel the filters are pressed on, and
+	# the deck panels are what they are applied TO (see _push_filter_sync).
+	_inventory_browser.filter_sync_toggled.connect(_on_filter_sync_toggled)
+	_inventory_browser.filters_changed.connect(_on_inventory_filters_changed)
 	# The browser's own "N cards" count is hidden — the count lives in the panel header beside the
 	# title (matching Current Deck), fed by the browser's grid_refreshed signal.
 	_inventory_browser.set_count_label_visible(false)
@@ -612,6 +663,51 @@ func _setup_left_column() -> void:
 
 ## Keeps the inventory/catalogue panel's count readout (beside the title) in sync with the
 ## number of cards currently visible in the grid.
+## The deck panel the SYNC toggle mirrors onto for the tab currently shown: the Deck Builder's
+## "Current Deck" grid, or the Deck Editor's grid. Null on every other tab (and before the panels
+## are built), which is what makes _push_filter_sync a no-op there.
+func _sync_target_browser() -> CardBrowserController:
+	match _active_tab:
+		Tab.DECK_BUILDER:
+			return _deck_grid_browser
+		Tab.DECK_EDITOR:
+			return _editor_grid_browser
+		_:
+			return null
+
+## Pushes the catalogue's filters onto this tab's deck panel — or clears them when SYNC is off, so
+## the panel goes back to showing the whole deck.
+func _push_filter_sync() -> void:
+	var target: CardBrowserController = _sync_target_browser()
+	if target == null or _inventory_browser == null:
+		return
+	target.apply_filter_state(
+		_inventory_browser.get_filter_state() if _inventory_browser.is_filter_sync_enabled() else {})
+
+## Drops any mirrored filters from BOTH deck panels. Called when the tab changes: the panel being
+## left keeps its cards, and a filter it can no longer be un-filtered from (the toggle lives on the
+## catalogue's filter bar, which the Shop tab does not show SYNC on) would strand cards out of view.
+func _clear_filter_sync_targets() -> void:
+	for browser: CardBrowserController in [_deck_grid_browser, _editor_grid_browser]:
+		if browser != null:
+			browser.apply_filter_state({})
+
+## SYNC pressed on the catalogue: mirror its filters onto this tab's deck panel, or lift them.
+func _on_filter_sync_toggled(enabled: bool) -> void:
+	_push_filter_sync()
+	var message: String = ("Deck panel now follows the catalogue filters." if enabled
+		else "Deck panel shows the whole deck again.")
+	# Each tab has its own status line, and the other one is not on screen.
+	if _active_tab == Tab.DECK_EDITOR:
+		_show_editor_status(message, true)
+	else:
+		_show_status(message, true)
+
+## A catalogue filter changed — re-push it if the deck panel is following along.
+func _on_inventory_filters_changed() -> void:
+	if _inventory_browser != null and _inventory_browser.is_filter_sync_enabled():
+		_push_filter_sync()
+
 func _on_inventory_grid_refreshed(card_count: int) -> void:
 	if _inventory_count_label != null:
 		_inventory_count_label.text = "(%d cards)" % card_count
@@ -688,7 +784,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	header.add_child(title)
 
 	_deck_count_label = Label.new()
-	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % DECK_SIZE)
+	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % _deck_size_limit())
 	_deck_count_label.add_theme_font_size_override("font_size", 14)
 	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1093,6 +1189,13 @@ func _set_active_tab(tab: Tab) -> void:
 		_inventory_browser.set_show_locked_seasons(is_editor)
 		if is_editor:
 			_inventory_browser.set_season_filter(-1)
+		# SYNC only means something on the two pages with a deck panel beside the catalogue. The
+		# Shop's right-hand panel is Buy/Sell controls, so there is nothing there to filter.
+		_inventory_browser.set_filter_sync_available(is_builder or is_editor)
+		# Re-point the mirror at THIS tab's deck panel, and clear the one it just left so a filtered
+		# grid is never abandoned mid-filter on a tab the toggle is no longer visible on.
+		_clear_filter_sync_targets()
+		_push_filter_sync()
 	# Retitle the left panel for its current role, with a matching click / double-click hint.
 	if _inventory_title_label != null:
 		var builder_title: String = "Your Icons" if roster_mode else "Inventory"
@@ -1214,20 +1317,37 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 	if roster_mode:
 		_add_to_roster(card_def)
 		return
-	# Total deck size cap.
-	if _deck_card_ids.size() >= DECK_SIZE:
-		_show_status("Deck is full — %d cards is the limit." % DECK_SIZE, false)
-		return
-	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5.
+	# The DECK-LIMIT caps below (size, copies, class composition) are hard in Standard mode and
+	# ADVISORY in XL mode. An XL deck is built by fusing whole decks together, so it has to be
+	# allowed to overfill and then be trimmed back — the Save button is where legality is enforced
+	# (see _deck_save_blockers), and every over-limit add says so as it happens. Ownership is NOT
+	# part of that relaxation: it is an economy rule, not a deck-building limit, so it stays hard
+	# in both modes.
+	var over_limit: String = ""
+	if _deck_card_ids.size() >= _deck_size_limit():
+		over_limit = "Deck is full — %d cards is the limit." % _deck_size_limit()
+	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5 —
+	# with the Common/Odd caps doubled in XL mode (Rare/Exotic stay unique).
 	var copy_caps: Dictionary = Constants.MAX_COPIES_MINION \
 		if card_def.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
 	var max_copies: int = copy_caps.get(card_def.rarity, 1)
+	if _xl_mode and (card_def.rarity == Constants.Rarity.COMMON or card_def.rarity == Constants.Rarity.ODD):
+		max_copies *= 2
 	var current: int = _count_in_deck(card_def.id)
-	if current >= max_copies:
+	if over_limit.is_empty() and current >= max_copies:
 		var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
 		var copy_word: String = "copy" if max_copies == 1 else "copies"
-		_show_status("%s cards are limited to %d %s — '%s' is at the limit." % [
-			rarity_name, max_copies, copy_word, card_def.card_name], false)
+		over_limit = "%s cards are limited to %d %s — '%s' is at the limit." % [
+			rarity_name, max_copies, copy_word, card_def.card_name]
+	# Class composition caps: at most MAX_ICONS Icons, MAX_MINIONS Minions (doubled in XL).
+	if over_limit.is_empty() and card_def.card_class == Constants.CardClass.ICON \
+			and _count_class_in_deck(Constants.CardClass.ICON) >= _max_icons_limit():
+		over_limit = "A deck can hold at most %d Icons." % _max_icons_limit()
+	if over_limit.is_empty() and card_def.card_class == Constants.CardClass.MINION \
+			and _count_class_in_deck(Constants.CardClass.MINION) >= _max_minions_limit():
+		over_limit = "A deck can hold at most %d Minions." % _max_minions_limit()
+	if not over_limit.is_empty() and not _xl_mode:
+		_show_status(over_limit, false)
 		return
 	# Ownership cap: you can only stack as many copies as you actually own.
 	var owned: int = CardCollectionMgr.get_owned_count(card_def.id)
@@ -1238,17 +1358,10 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 			var owned_word: String = "copy" if owned == 1 else "copies"
 			_show_status("You only own %d %s of '%s'." % [owned, owned_word, card_def.card_name], false)
 		return
-	# Class composition caps: at most MAX_ICONS Icons, MAX_MINIONS Minions.
-	if card_def.card_class == Constants.CardClass.ICON \
-			and _count_class_in_deck(Constants.CardClass.ICON) >= MAX_ICONS:
-		_show_status("A deck can hold at most %d Icons." % MAX_ICONS, false)
-		return
-	if card_def.card_class == Constants.CardClass.MINION \
-			and _count_class_in_deck(Constants.CardClass.MINION) >= MAX_MINIONS:
-		_show_status("A deck can hold at most %d Minions." % MAX_MINIONS, false)
-		return
 	_deck_card_ids.append(card_def.id)
 	_refresh_deck_grid()
+	if not over_limit.is_empty():
+		_show_status("%s Added anyway — trim before saving." % over_limit, false)
 
 ## Roster mode add: distinct Icons only, up to roster_limit, and only ones the player owns.
 func _add_to_roster(card_def: CardDefinition) -> void:
@@ -1314,13 +1427,19 @@ func _refresh_deck_grid() -> void:
 			"font_color", Color("#66CC66") if full else Color(0.7, 0.7, 0.8))
 	else:
 		_deck_count_label.text = "(%d/%d  %dI %dM)" % [
-			count, DECK_SIZE,
+			count, _deck_size_limit(),
 			_count_class_in_deck(Constants.CardClass.ICON),
 			_count_class_in_deck(Constants.CardClass.MINION)]
-		var at_size: bool = count == DECK_SIZE
-		_deck_count_label.add_theme_color_override(
-			"font_color", Color("#66CC66") if at_size else Color(0.7, 0.7, 0.8))
+		# Green at exactly the deck size, amber past it — XL building lets the working deck
+		# overfill, so "too many" has to read differently from "not there yet".
+		var colour: Color = Color(0.7, 0.7, 0.8)
+		if count == _deck_size_limit():
+			colour = Color("#66CC66")
+		elif count > _deck_size_limit():
+			colour = Color("#CCAA33")
+		_deck_count_label.add_theme_color_override("font_color", colour)
 	_clear_button.disabled = _deck_card_ids.is_empty()
+	_update_save_gate()
 	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
 	if _pillar_strip != null:
 		_pillar_strip.update_from_ids(_deck_card_ids)
@@ -1330,6 +1449,93 @@ func _refresh_deck_grid() -> void:
 # ---------------------------------------------------------------------------
 # Save / load
 # ---------------------------------------------------------------------------
+
+## The deck-legality mode a save is judged against. Standard decks are single-guild 40s; an XL
+## deck is judged against DeckMode.XL, which doubles the Common/Odd copy caps and permits every XL
+## build style up to a six-guild rainbow. The exact card count is checked separately (below) rather
+## than left to the mode's own size rule, so an OVERFILLED working deck still reports its copy and
+## guild problems instead of hiding them behind a size error.
+func _deck_save_mode() -> Constants.DeckMode:
+	return Constants.DeckMode.XL if _xl_mode else Constants.DeckMode.STANDARD
+
+## Every reason the working deck cannot be saved, most structural first, or an empty array when it
+## is legal. This is the single definition of "saveable" — the Save button's enabled state, its
+## tooltip and the press-time backstop all read it, so they can never disagree.
+##
+## Deck limits (size, copies, guild count) come from DeckDefinition.validate() so the builder and
+## the engine judge a deck by exactly the same rules. Ownership is checked here too because XL's
+## bulk deck-fusing can stack more copies than the player owns, which single-card adds cannot.
+func _deck_save_blockers() -> Array[String]:
+	var out: Array[String] = []
+	var count: int = _deck_card_ids.size()
+	var limit: int = _deck_size_limit()
+	if count != limit:
+		out.append("A%s deck must have exactly %d cards to save (currently %d)." % [
+			"n XL" if _xl_mode else "", limit, count])
+	if _count_class_in_deck(Constants.CardClass.ICON) > _max_icons_limit():
+		out.append("A deck can hold at most %d Icons." % _max_icons_limit())
+	if _count_class_in_deck(Constants.CardClass.MINION) > _max_minions_limit():
+		out.append("A deck can hold at most %d Minions." % _max_minions_limit())
+
+	var probe: DeckDefinition = DeckDefinition.new()
+	probe.card_ids = _deck_card_ids.duplicate()
+	var result: Dictionary = probe.validate(_deck_save_mode(), CardDatabase)
+	for error: String in result.get("errors", []):
+		# Size is reported above against the builder's own limit, in the builder's words.
+		if not error.begins_with("Deck size"):
+			out.append(error)
+
+	# Ownership: name the cards the collection cannot cover, not just that something is short.
+	var needed: Dictionary = {}
+	for cid: StringName in _deck_card_ids:
+		needed[cid] = int(needed.get(cid, 0)) + 1
+	var short: Array[String] = []
+	for cid: StringName in needed:
+		var owned: int = CardCollectionMgr.get_owned_count(cid)
+		if int(needed[cid]) <= owned:
+			continue
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		var label: String = card.card_name if card != null else String(cid)
+		short.append("%s (needs %d, own %d)" % [label, int(needed[cid]), owned])
+	if not short.is_empty():
+		short.sort()
+		var listed: String = ", ".join(short.slice(0, 3))
+		if short.size() > 3:
+			listed += " and %d more" % (short.size() - 3)
+		out.append("You don't own enough copies: %s." % listed)
+	return out
+
+## Enables or disables the Save button from _deck_save_blockers, putting every unmet condition in
+## its tooltip so a disabled button always explains itself.
+func _update_save_gate() -> void:
+	if roster_mode or _save_button == null:
+		return
+	var blockers: Array[String] = _deck_save_blockers()
+	_save_button.disabled = not blockers.is_empty()
+	if blockers.is_empty():
+		_save_button.tooltip_text = "Save this deck."
+	else:
+		_save_button.tooltip_text = "Cannot save yet:\n• %s" % "\n• ".join(blockers)
+
+## Flips the builder between Standard and XL deck formats. Non-destructive: the working card
+## list is preserved (an over-limit list simply cannot save until trimmed), while the saved-deck
+## dropdown, the count label and every limit re-read the new mode.
+func _on_xl_toggle_pressed() -> void:
+	_set_xl_mode(not _xl_mode)
+	_show_status("XL format: limits doubled (80 cards)." if _xl_mode
+		else "Standard format: 40-card decks.", true)
+
+## Applies a deck-format change: updates the toggle's label, re-lists the mode's saved decks and
+## refreshes the deck grid so the count label and full-deck colour re-read the new limits.
+func _set_xl_mode(enabled: bool) -> void:
+	if _xl_mode == enabled:
+		return
+	_xl_mode = enabled
+	if _xl_toggle_button != null:
+		_xl_toggle_button.text = "Format: XL" if _xl_mode else "Format: Standard"
+	_refresh_saved_decks_dropdown()
+	if not roster_mode:
+		_refresh_deck_grid()
 
 func _on_save_pressed() -> void:
 	# Roster mode persists straight through the game's save manager (no name / size validation).
@@ -1342,20 +1548,19 @@ func _on_save_pressed() -> void:
 	if deck_name.is_empty():
 		_show_status("Enter a deck name before saving.", false)
 		return
-	if _deck_card_ids.size() != DECK_SIZE:
-		_show_status("A deck must have exactly %d cards to save (currently %d)." % [
-			DECK_SIZE, _deck_card_ids.size()], false)
-		return
-	if _count_class_in_deck(Constants.CardClass.ICON) > MAX_ICONS:
-		_show_status("A deck can hold at most %d Icons." % MAX_ICONS, false)
-		return
-	if _count_class_in_deck(Constants.CardClass.MINION) > MAX_MINIONS:
-		_show_status("A deck can hold at most %d Minions." % MAX_MINIONS, false)
+	# The Save button is normally disabled while the deck is illegal, so this is the backstop for
+	# a press that slipped through (a keyboard activation mid-edit, a host that never refreshed).
+	var blockers: Array[String] = _deck_save_blockers()
+	if not blockers.is_empty():
+		_show_status(blockers[0], false)
 		return
 	var deck: DeckDefinition = DeckDefinition.new()
 	deck.deck_name = deck_name
 	deck.card_ids = _deck_card_ids.duplicate()
-	DeckMgr.save_deck(deck)
+	if _xl_mode:
+		DeckMgr.save_xl_deck(deck)
+	else:
+		DeckMgr.save_deck(deck)
 	# DeckMgr.save_deck replaces by name, so re-saving the loaded deck overwrites it in place; typing
 	# a different name in the field is the "save as a copy" path. Either way the dropdown ends up
 	# pointing at what was just written, so a further edit + Save keeps overwriting the same deck.
@@ -1363,12 +1568,23 @@ func _on_save_pressed() -> void:
 	_select_deck_in_dropdown(StringName(deck_name))
 	_show_status("Saved deck '%s' (%d cards)." % [deck_name, deck.card_ids.size()], true)
 
-## Selecting a saved deck in the dropdown loads it into the editor (index 0 is the placeholder).
+## Selecting a dropdown entry either LOADS that saved deck into the editor or, for XL mode's
+## standard-deck section, ADDS its cards to the working deck (index 0 is the placeholder).
 func _on_saved_deck_chosen(index: int) -> void:
 	if index <= 0 or index > _saved_deck_names.size():
 		return
 	var deck_name: StringName = _saved_deck_names[index - 1]
-	var deck: DeckDefinition = DeckMgr.get_deck(deck_name)
+	var kind: String = _saved_deck_kinds[index - 1]
+	if kind == ENTRY_HEADING:
+		return
+	if kind == ENTRY_ADD:
+		_append_standard_deck(deck_name)
+		# Back to the placeholder so the SAME entry can be picked again — an OptionButton only
+		# emits item_selected when the selection changes, and adding one deck twice (a PILLARMAX)
+		# is the headline use of this section.
+		_saved_decks_dropdown.select(0)
+		return
+	var deck: DeckDefinition = DeckMgr.get_xl_deck(deck_name) if _xl_mode else DeckMgr.get_deck(deck_name)
 	if deck == null:
 		_show_status("Could not load '%s'." % deck_name, false)
 		return
@@ -1376,11 +1592,38 @@ func _on_saved_deck_chosen(index: int) -> void:
 	_refresh_deck_grid()
 	_show_status("Loaded deck '%s'." % deck.deck_name, true)
 
+## Appends every card of a saved STANDARD deck to the working XL deck. Deliberately unclamped:
+## the working list may overfill past the 80-card limit (and past copy caps) so two decks can be
+## dropped in and then trimmed, which is exactly the workflow the Save gate exists to police.
+func _append_standard_deck(deck_name: StringName) -> void:
+	var deck: DeckDefinition = DeckMgr.get_deck(deck_name)
+	if deck == null:
+		_show_status("Could not load '%s'." % deck_name, false)
+		return
+	if deck.card_ids.is_empty():
+		_show_status("'%s' has no cards to add." % deck_name, false)
+		return
+	for cid: StringName in deck.card_ids:
+		_deck_card_ids.append(cid)
+	_refresh_deck_grid()
+	var count: int = _deck_card_ids.size()
+	var limit: int = _deck_size_limit()
+	if count > limit:
+		_show_status("Added '%s' (+%d) — deck is %d/%d, %d over. Trim it to save." % [
+			deck_name, deck.card_ids.size(), count, limit, count - limit], false)
+	else:
+		_show_status("Added '%s' (+%d) — deck is %d/%d." % [
+			deck_name, deck.card_ids.size(), count, limit], true)
+
 ## Loads a saved deck into the Deck Builder's working state: its cards, its NAME into the name field,
 ## and its entry selected in the saved-decks dropdown. Carrying the name across is what lets an edit
 ## be committed with a bare Save press — the field is already the deck you loaded, and DeckMgr
 ## replaces by name. Callers refresh the deck grid themselves (the opening build already does).
 func _apply_loaded_deck(deck: DeckDefinition) -> void:
+	# A deck bigger than the standard size is an XL deck wherever it came from (the Deck Editor's
+	# XL folders, an XL save) — adopt XL mode so its limits and save routing match the content.
+	if deck.card_ids.size() > DECK_SIZE:
+		_set_xl_mode(true)
 	_deck_card_ids = deck.card_ids.duplicate()
 	if _deck_name_edit != null:
 		_deck_name_edit.text = deck.deck_name
@@ -1392,7 +1635,13 @@ func _apply_loaded_deck(deck: DeckDefinition) -> void:
 func _select_deck_in_dropdown(deck_name: StringName) -> void:
 	if _saved_decks_dropdown == null:
 		return
-	var index: int = _saved_deck_names.find(deck_name)
+	# Only a LOAD entry can be "the deck you are editing" — XL mode also lists the standard decks
+	# as add-actions, and a standard deck may share a name with an XL one.
+	var index: int = -1
+	for i: int in range(_saved_deck_names.size()):
+		if _saved_deck_kinds[i] == ENTRY_LOAD and _saved_deck_names[i] == deck_name:
+			index = i
+			break
 	_saved_decks_dropdown.select((index + 1) if index >= 0 else 0)
 
 func _refresh_saved_decks_dropdown() -> void:
@@ -1400,23 +1649,52 @@ func _refresh_saved_decks_dropdown() -> void:
 		return  # roster mode has no saved-decks dropdown
 	_saved_decks_dropdown.clear()
 	_saved_deck_names.clear()
-	_saved_decks_dropdown.add_item("Load saved deck…")
-	for deck: DeckDefinition in DeckMgr.get_all_decks():
+	_saved_deck_kinds.clear()
+	_saved_decks_dropdown.add_item("Load saved XL deck…" if _xl_mode else "Load saved deck…")
+	var saved: Array[DeckDefinition] = DeckMgr.get_all_xl_decks() if _xl_mode else DeckMgr.get_all_decks()
+	for deck: DeckDefinition in saved:
 		var label: String = deck.deck_name
-		if DeckMgr.is_active_deck(StringName(deck.deck_name)):
+		var is_active: bool = DeckMgr.is_active_xl_deck(StringName(deck.deck_name)) if _xl_mode \
+				else DeckMgr.is_active_deck(StringName(deck.deck_name))
+		if is_active:
 			label += "   ★ Active"
-		_saved_decks_dropdown.add_item(label)
-		_saved_deck_names.append(StringName(deck.deck_name))
+		_add_dropdown_entry(label, StringName(deck.deck_name), ENTRY_LOAD)
+	if not _xl_mode:
+		return
+	# XL mode's second section: the standard decks, offered as ADDITIONS rather than loads. An XL
+	# deck is two standard decks' worth of cards, so building one by fusing decks you already have
+	# is the shortest path to every XL style — the same deck twice is a PILLARMAX, two different
+	# guilds' decks is a DUO. Adding never replaces the working deck and never clamps to the size
+	# limit; the Save button is what holds the line (see _deck_save_blockers).
+	var standard: Array[DeckDefinition] = DeckMgr.get_all_decks()
+	if standard.is_empty():
+		return
+	_add_dropdown_entry("── Add a standard deck's cards ──", &"", ENTRY_HEADING)
+	_saved_decks_dropdown.set_item_disabled(_saved_decks_dropdown.item_count - 1, true)
+	for deck: DeckDefinition in standard:
+		_add_dropdown_entry("+  %s  (%d)" % [deck.deck_name, deck.card_ids.size()],
+			StringName(deck.deck_name), ENTRY_ADD)
+
+## Appends one dropdown item and its parallel (name, kind) bookkeeping, so an item's index always
+## maps to the same entry in both arrays.
+func _add_dropdown_entry(label: String, deck_name: StringName, kind: String) -> void:
+	_saved_decks_dropdown.add_item(label)
+	_saved_deck_names.append(deck_name)
+	_saved_deck_kinds.append(kind)
 
 ## Marks the deck currently chosen in the saved-decks dropdown as the active deck.
 func _on_set_active_pressed() -> void:
 	var index: int = _saved_decks_dropdown.selected
-	if index <= 0 or index > _saved_deck_names.size():
+	if index <= 0 or index > _saved_deck_names.size() or _saved_deck_kinds[index - 1] != ENTRY_LOAD:
 		_show_status("Pick a saved deck from the list to make it active.", false)
 		return
 	var deck_name: StringName = _saved_deck_names[index - 1]
-	DeckMgr.set_active_deck(deck_name)
-	_show_status("'%s' is now your active deck." % deck_name, true)
+	if _xl_mode:
+		DeckMgr.set_active_xl_deck(deck_name)
+		_show_status("'%s' is now your active XL deck." % deck_name, true)
+	else:
+		DeckMgr.set_active_deck(deck_name)
+		_show_status("'%s' is now your active deck." % deck_name, true)
 
 ## Keeps the dropdown's ★ Active marker in sync when the active deck changes (here or elsewhere),
 ## preserving the current selection. Preserved BY NAME, not by index: the rebuild re-lists every
@@ -1427,7 +1705,8 @@ func _on_active_deck_changed(_deck_name: StringName) -> void:
 		return
 	var selected_index: int = _saved_decks_dropdown.selected
 	var selected_name: StringName = &""
-	if selected_index > 0 and selected_index <= _saved_deck_names.size():
+	if selected_index > 0 and selected_index <= _saved_deck_names.size() \
+			and _saved_deck_kinds[selected_index - 1] == ENTRY_LOAD:
 		selected_name = _saved_deck_names[selected_index - 1]
 	_refresh_saved_decks_dropdown()
 	_select_deck_in_dropdown(selected_name)

@@ -57,6 +57,13 @@ const TIER_PREREQS: Dictionary = {
 	"rare": {"tier": "odd", "wins": 10},
 	"exotic": {"tier": "rare", "wins": 15},
 	"tournament": {"tier": "exotic", "wins": 25},
+	# The S25 XL bounty board (DeckXL mode) runs the same ladder on its own "xl_"-prefixed
+	# tier ids, with every win requirement DOUBLED — the mode doubles the decks, so it
+	# doubles the track. XL Common has no entry: like Common, it is always unlocked.
+	"xl_odd": {"tier": "xl_common", "wins": 10},
+	"xl_rare": {"tier": "xl_odd", "wins": 20},
+	"xl_exotic": {"tier": "xl_rare", "wins": 30},
+	"xl_tournament": {"tier": "xl_exotic", "wins": 50},
 }
 
 ## Campaign wins keyed by SEASON-SCOPED tier key — see _tier_key. Season 25 uses the bare tier_id
@@ -881,7 +888,13 @@ func get_unlock_requirement_text(tier_id: String, season: int = Constants.Season
 	var need: int = int(req["wins"])
 	var have: int = mini(get_campaign_wins(str(req["tier"]), season), need)
 	var noun: String = "match" if need == 1 else "matches"
-	return "Win %d %s %s (%d/%d)" % [need, str(req["tier"]).capitalize(), noun, have, need]
+	# XL tier ids pretty-print as "XL Common" rather than capitalize()'s "Xl_common".
+	var tier_name: String = str(req["tier"])
+	if tier_name.begins_with("xl_"):
+		tier_name = "XL " + tier_name.trim_prefix("xl_").capitalize()
+	else:
+		tier_name = tier_name.capitalize()
+	return "Win %d %s %s (%d/%d)" % [need, tier_name, noun, have, need]
 
 # ---------------------------------------------------------------------------
 # Serialization helpers (called by SaveManager)

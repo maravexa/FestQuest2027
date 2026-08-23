@@ -307,7 +307,7 @@ func _build_layout() -> void:
 	_game_board.identity_clicked.connect(_on_identity_clicked)
 	_game_board.identity_hovered.connect(_hover.on_identity_hovered_preview)
 	_game_board.identity_hover_exited.connect(_hover.on_identity_hover_exited_preview)
-	_game_board.board_background_clicked.connect(_cancel_current_selection)
+	_game_board.board_background_clicked.connect(_on_board_background_clicked)
 	_game_board.deck_clicked.connect(_on_deck_or_graveyard_clicked)
 	_game_board.graveyard_clicked.connect(_graveyard_menus.on_graveyard_clicked)
 	vbox.add_child(_game_board)
@@ -1630,6 +1630,65 @@ func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bo
 		_combat_log.add_event("Cannot spawn there", "warning", "warn")
 		_cancel_current_selection()
 
+## True while a WHOLE-SIDE special is being aimed and `side_is_player`'s half of the board is a
+## side it accepts — the state in which a click anywhere on that half should fire the card instead
+## of being judged as a hit or a miss on a particular square.
+##
+## Viewer seats are excluded: a LAN guest has no live match manager to resolve against and runs its
+## own relay path (BattleViewerController), which mirrors this behaviour on its own side.
+func _is_aiming_whole_side_at(side_is_player: bool) -> bool:
+	return not is_viewer \
+		and interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
+		and _selected_card != null \
+		and _selected_card.definition.card_class == Constants.CardClass.SPECIAL \
+		and SpecialResolver.accepts_side_click(_special_target_type, side_is_player)
+
+## Casts the whole-side special currently being aimed at `side_is_player`'s half of the board.
+##
+## Returns false — leaving the aim up rather than cancelling — when that half holds no creatures at
+## all. A whole-side effect on an empty side does nothing, so firing there would spend the card and
+## its spawn point for no result; the player keeps the aim and can click somewhere useful or press
+## Escape, which is exactly what an empty-square click has always done.
+func _fire_whole_side_special(side_is_player: bool) -> bool:
+	var first: TCGCardInstance = _first_creature_on_side(side_is_player)
+	if first == null:
+		return false
+	# AoE resolves with NO target (the resolver iterates the side); ALL_EITHER_SIDE reads the side
+	# off the creature it is handed, so it gets whichever one is standing there.
+	var special_target: TCGCardInstance = \
+		null if SpecialResolver.is_aoe(_special_target_type) else first
+	if match_manager.request_play_special(selected_hand_index, special_target):
+		_cancel_current_selection()
+		_refresh_after_action()
+	else:
+		_combat_log.add_event("Cannot play that special", "warning", "warn")
+		_cancel_current_selection()
+	return true
+
+## The first living creature on a side, front row before back, or null on an empty side.
+func _first_creature_on_side(side_is_player: bool) -> TCGCardInstance:
+	for row: Array in [match_manager.board_state.get_front_row(side_is_player),
+			match_manager.board_state.get_back_row(side_is_player)]:
+		for entry: Variant in row:
+			var creature: TCGCardInstance = entry as TCGCardInstance
+			if creature != null and creature.is_alive():
+				return creature
+	return null
+
+## A click on the bare board, away from every square. Normally that is the "click away to cancel"
+## gesture — but while a whole-side special is aimed at the clicked side it fires the card, because
+## the effect covers the side rather than a square, and the gaps between squares are precisely where
+## players kept losing an Arrow Volley cast.
+func _on_board_background_clicked(side_is_player: bool) -> void:
+	if is_viewer:
+		_viewer.on_board_background_clicked(side_is_player)
+		return
+	if _is_aiming_whole_side_at(side_is_player):
+		# A no-op on an empty side: the aim stays up rather than being cancelled by the miss.
+		_fire_whole_side_special(side_is_player)
+		return
+	_cancel_current_selection()
+
 func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if _selected_card == null:
 		_cancel_current_selection()
@@ -1637,6 +1696,11 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 
 	if _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
 		var tt: Constants.SpecialTarget = _special_target_type
+		# Whole-side specials fire from a click on ANY square of an accepted side — occupied, empty
+		# or holding an untargetable body — because the effect covers the side, not the square.
+		if SpecialResolver.accepts_side_click(tt, is_player):
+			_fire_whole_side_special(is_player)
+			return
 		var special_row: Array = match_manager.board_state.get_front_row(is_player) if is_front_row else match_manager.board_state.get_back_row(is_player)
 		if slot_index < 0 or slot_index >= special_row.size():
 			return
@@ -1708,7 +1772,11 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			_combat_log.add_event("Cannot equip there", "warning", "warn")
 			_cancel_current_selection()
 
-func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
+## Paints every EMPTY square of one row. `highlight` defaults to the yellow spawn marker the
+## spawn flow wants; the whole-side special flow passes its own tone so the empty squares read as
+## part of the same target set as the creatures beside them.
+func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool,
+		highlight: String = "spawn_valid") -> void:
 	var slots: Array
 	if row == Constants.BoardRow.FRONT:
 		slots = match_manager.board_state.get_front_row(p_is_player)
@@ -1723,7 +1791,7 @@ func _highlight_empty_slots(row: Constants.BoardRow, p_is_player: bool) -> void:
 
 	for i: int in range(slots.size()):
 		if i < visual_slots.size() and slots[i] == null:
-			visual_slots[i].set_highlight("spawn_valid")
+			visual_slots[i].set_highlight(highlight)
 
 func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 	# Offensive POISON-element potions can target any creature (friendly or enemy)
@@ -1757,6 +1825,15 @@ func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Con
 	if SpecialResolver.highlights_ally_creatures(target_type):
 		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
 		_game_board.highlight_valid_targets(allies if aoe else _targetable(allies), "heal_living")
+	# A whole-side special accepts a click anywhere on the side, so the EMPTY squares light up in the
+	# same colour as the creatures — otherwise the board says "aim at a body" while the rules say
+	# "aim at the side", and the player has to discover the difference by getting it wrong.
+	for side_is_player: bool in [false, true]:
+		if not SpecialResolver.accepts_side_click(target_type, side_is_player):
+			continue
+		var tone: String = "heal_living" if side_is_player else "valid_target"
+		_highlight_empty_slots(Constants.BoardRow.FRONT, side_is_player, tone)
+		_highlight_empty_slots(Constants.BoardRow.BACK, side_is_player, tone)
 	if SpecialResolver.targets_self_face(target_type):
 		_game_board.highlight_identity(true, "valid_target")
 	if SpecialResolver.targets_enemy_face(target_type):
@@ -2793,6 +2870,11 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 			else:
 				_combat_log.add_event("Cannot play that special", "warning", "warn")
 				_cancel_current_selection()
+			return
+		# An identity square is part of its side of the board, so a whole-side special aimed at that
+		# side fires from it too rather than doing nothing.
+		if _is_aiming_whole_side_at(p_is_player):
+			_fire_whole_side_special(p_is_player)
 		return
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
 		if selected_attacker == null:

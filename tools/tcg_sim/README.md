@@ -15,6 +15,9 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 
 Output lands in `tools/tcg_sim/out/` (git-ignored).
 
+The `xl/` subfolder holds the DeckXL generation + analysis tooling (the 183 XL decks and the
+XL sweeps of `docs/XL_SWEEP_0.5.0.md`) — see `xl/README.md`.
+
 ## Running
 
 ```bash

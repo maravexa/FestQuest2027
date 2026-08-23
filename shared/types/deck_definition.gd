@@ -218,6 +218,13 @@ func validate(mode: Constants.DeckMode, card_db: Node) -> Dictionary:
 		errors.append("Deck uses %d guilds, max allowed is %d for mode %s" % [guild_set.size(), max_guilds, Constants.DeckMode.keys()[mode]])
 
 	# --- Copy count checks ---
+	# DeckXL rule: XL-sized modes double the COMMON/ODD copy caps via the mode's
+	# "copy_multiplier" (RAINBOW resolves it from deck size — an 80-card rainbow deck
+	# plays at XL caps). RARE and EXOTIC always stay at 1 copy per unique card.
+	var copy_mult: int = int(rules.get("copy_multiplier", 1))
+	var mult_by_size: Dictionary = rules.get("copy_multiplier_by_size", {})
+	if mult_by_size.has(deck_size):
+		copy_mult = int(mult_by_size[deck_size])
 	for cid: StringName in card_counts:
 		var card: CardDefinition = card_db.get_card(cid)
 		if card == null:
@@ -228,6 +235,8 @@ func validate(mode: Constants.DeckMode, card_db: Node) -> Dictionary:
 		var cap_table: Dictionary = Constants.MAX_COPIES_MINION \
 			if card.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
 		var max_copies: int = cap_table.get(card.rarity, 1)
+		if card.rarity == Constants.Rarity.COMMON or card.rarity == Constants.Rarity.ODD:
+			max_copies *= copy_mult
 		if count > max_copies:
 			errors.append("Card '%s' (%s) has %d copies, max allowed is %d" % [cid, Constants.Rarity.keys()[card.rarity], count, max_copies])
 

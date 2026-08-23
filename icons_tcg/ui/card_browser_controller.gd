@@ -21,6 +21,14 @@ signal grid_refreshed(card_count: int)
 signal card_hovered(card_instance: TCGCardInstance, hand_card: HandCard)
 signal card_hover_exited
 
+## Emitted whenever the filter or sort selection changes, so a host mirroring these filters onto
+## another panel (see SYNC) can re-push them. Fired from the single choke point every filter setter
+## already funnels through, so no setter can forget it.
+signal filters_changed
+
+## Emitted when the SYNC toggle is pressed, carrying its new state.
+signal filter_sync_toggled(enabled: bool)
+
 var _filter_source: String = "all"  # "all", "core", "modded", or "mod:<mod_id>" (a specific pack)
 ## The Source filter's button options, in row order: "core", "modded", then one "mod:<id>" per loaded
 ## content pack. Used to map a filter value back to its button index for highlighting.
@@ -126,6 +134,24 @@ var _group_toggle: Button = null
 ## is, so it already covers any future per-card gate as well as today's Exotic Icons.
 var _unlocked_only: bool = true
 var _unlocked_toggle: Button = null
+
+## SYNC — mirrors THIS browser's filters onto the host's other card panel, so the deck being built
+## can be sliced by the same filters for analysis ("show me just this deck's Odd minions"). The
+## browser never reaches into the other panel itself: it owns the toggle and announces the state,
+## and the host — which is the only thing that knows which grid is the deck panel on the page it is
+## showing — does the mirroring. Available only on the pages that HAVE a second panel (see
+## set_filter_sync_available), so it is hidden everywhere else.
+var _sync_toggle: Button = null
+var _filter_sync: bool = false
+var _filter_sync_available: bool = false
+
+## The row holding GROUP / UNLOCKED / SYNC, and the separation it shares with the filter grids
+## above so the toggles land in the same columns.
+var _toggle_row: HBoxContainer = null
+const TOGGLE_ROW_SEPARATION: int = 4
+## How much of the toggle line one toggle occupies — a quarter, matching the four-across filter
+## grids. Three toggles therefore fill three quarters and the fourth column stays empty.
+const TOGGLE_WIDTH_FRACTION: float = 0.25
 
 ## Caller-supplied "is this card locked?" test (the shop's purchase gate). Invalid by default, which
 ## means nothing is locked — every grid outside the shop shows plain tiles as before.
@@ -391,6 +417,50 @@ func set_show_locked_seasons(show_locked: bool) -> void:
 	_show_locked_seasons = show_locked
 	_refresh_season_filter_visibility()
 	_refresh_card_grid()
+
+## Shows or hides the SYNC toggle. Only a page with a SECOND card panel for the filters to act on
+## — the Deck Builder and the Deck Editor, whose right-hand panel is the deck being edited — has
+## anything for it to do, so every other host leaves it off. Safe to call before the filter bar
+## exists; the visibility pass is re-run when it is built.
+func set_filter_sync_available(available: bool) -> void:
+	if _filter_sync_available == available:
+		return
+	_filter_sync_available = available
+	_refresh_lone_toggle_visibility()
+
+## Whether the SYNC toggle is currently on.
+func is_filter_sync_enabled() -> bool:
+	return _filter_sync
+
+## This browser's filter + sort selection, in the form apply_filter_state() takes — what SYNC
+## mirrors onto the other panel.
+##
+## Deliberately carries neither GROUP nor UNLOCKED. Those are display modes of the grid they are
+## pressed on (how many tiles one card gets; whether unbuyable cards are hidden) rather than
+## questions about WHICH cards belong in the grid, and the deck panel answers both differently:
+## it has no lock concept at all, and its duplicate tiles are the deck's own copies.
+func get_filter_state() -> Dictionary:
+	return {
+		"source": _filter_source, "type": _filter_type, "rarity": _filter_rarity,
+		"guild": _filter_guild, "season": _filter_season,
+		"sort_field": _sort_field, "sort_ascending": _sort_ascending,
+	}
+
+## Applies a get_filter_state() dictionary to this browser, refreshing the grid and its filter-bar
+## highlights. Every key is optional and falls back to "all", so apply_filter_state({}) is how a
+## host clears a panel it was mirroring onto.
+func apply_filter_state(state: Dictionary) -> void:
+	# Sort is set as plain state first: the setters below each end in a grid refresh, so having the
+	# sort already in place means the first of them lays the grid out correctly rather than sorting
+	# it twice.
+	_sort_field = String(state.get("sort_field", "guild"))
+	_sort_ascending = bool(state.get("sort_ascending", true))
+	_set_source_filter(String(state.get("source", "all")))
+	_set_type_filter(int(state.get("type", -1)))
+	_set_rarity_filter(int(state.get("rarity", -1)))
+	_set_guild_filter(int(state.get("guild", -1)))
+	_set_season_filter(int(state.get("season", -1)))
+	_highlight_active_sort()
 
 ## Whether cards and filter buttons for `season` belong in this grid at all — the profile's season
 ## unlock (StatsMgr), unless this browser was told to show locked seasons.
@@ -732,16 +802,29 @@ func _setup_filter_bar() -> void:
 	]:
 		_add_sort_button(sort_opt[0], sort_opt[1], sort_opt[2])
 
-	# GROUP + UNLOCKED — the two lone toggles. Neither is a filter GROUP (no title line, no "All"),
-	# so they share ONE horizontal row instead of taking a titled section each: two stacked rows of
-	# chrome for two booleans is a poor trade in a column this narrow.
+	# GROUP + UNLOCKED + SYNC — the lone toggles. None of them is a filter GROUP (no title line, no
+	# "All"), so they share ONE line instead of taking a titled section each: three stacked rows of
+	# chrome for three booleans is a poor trade in a column this narrow.
 	#
 	# They also wear the same shape as the grouped filter buttons (Icon / Minion / Common / HP …)
 	# rather than the section-title style they started with, because that is what they behave like —
 	# something you press that lights up — whereas a title's press means "clear this group".
+	#
+	# Each toggle is a FIXED QUARTER of the line, in the same columns as the Type / Rarity / Sort
+	# grids above it, so three toggles fill three quarters and leave the fourth empty.
+	#
+	# The width is imposed in _resize_lone_toggles rather than by letting the row share itself out,
+	# because how many of these toggles are shown depends on the host: UNLOCKED only appears where
+	# something can be locked, SYNC only where there is a second panel to filter. Left to a
+	# container, two visible toggles would take half the line each and three a third — the chip size
+	# would move with the host's configuration and line up with nothing above it. A 4-column grid
+	# has the same problem from the other side: a hidden child takes no cell, so the survivors slide
+	# left into the wrong columns.
 	var toggle_row: HBoxContainer = HBoxContainer.new()
 	toggle_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	toggle_row.add_theme_constant_override("separation", 4)
+	toggle_row.add_theme_constant_override("separation", TOGGLE_ROW_SEPARATION)
+	toggle_row.resized.connect(_resize_lone_toggles)
+	_toggle_row = toggle_row
 	left_col.add_child(toggle_row)
 
 	_group_toggle = _add_filter_button(toggle_row, "Group", _toggle_grouped)
@@ -751,6 +834,11 @@ func _setup_filter_bar() -> void:
 	_unlocked_toggle = _add_filter_button(toggle_row, "Unlocked", _toggle_unlocked_only)
 	_unlocked_toggle.tooltip_text = ("On: hide cards you cannot buy yet.\n"
 		+ "Off: show them too, greyed out and marked LOCKED.")
+
+	_sync_toggle = _add_filter_button(toggle_row, "Sync", _toggle_filter_sync)
+	_sync_toggle.tooltip_text = ("On: these filters also apply to the deck panel, so the deck can\n"
+		+ "be sliced the same way for analysis.\n"
+		+ "Off: the deck panel always shows the whole deck.")
 
 	# Right column: Guild header + per-season sections (title line + 3-wide guild grid).
 	var right_col: VBoxContainer = VBoxContainer.new()
@@ -788,7 +876,9 @@ func _setup_filter_bar() -> void:
 	_highlight_active_sort()
 	_set_filter_button_active(_group_toggle, _grouped)
 	_set_filter_button_active(_unlocked_toggle, _unlocked_only)
+	_set_filter_button_active(_sync_toggle, _filter_sync)
 	_refresh_lone_toggle_visibility()
+	_resize_lone_toggles()
 
 	# Drop the season sections the profile hasn't unlocked out of the bar (S26 until the Tournament
 	# bounty tier, S27 until the `opensesame` cheat) so no filter advertises hidden content.
@@ -1248,11 +1338,48 @@ func _toggle_unlocked_only() -> void:
 	_refresh_card_grid()
 
 
-## Hides the UNLOCKED toggle on grids that have no lock concept (the deck builder inventory, the
-## deck grid, a conjure pool): a control that can never change anything is worse than no control.
+## Flips the SYNC toggle and announces it. Mirroring the filters is the HOST's job — this browser
+## has no idea which of the page's grids is the deck panel, or whether the page even has one.
+func _toggle_filter_sync() -> void:
+	_filter_sync = not _filter_sync
+	_set_filter_button_active(_sync_toggle, _filter_sync)
+	filter_sync_toggled.emit(_filter_sync)
+
+
+## Pins every lone toggle to a fixed quarter of its row, in the same columns as the four-across
+## filter grids above. Re-run whenever the row is resized and whenever a toggle is shown or hidden,
+## so the chips never resize themselves to share out the line between however many are visible.
+func _resize_lone_toggles() -> void:
+	if _toggle_row == null:
+		return
+	var width: float = _toggle_row.size.x
+	if width <= 0.0:
+		return  # not laid out yet; the resized signal brings us back
+	# The grids above split their width into four columns with the same separation between them,
+	# so a toggle matches a grid cell exactly.
+	var cell: float = (width - 3.0 * float(TOGGLE_ROW_SEPARATION)) * TOGGLE_WIDTH_FRACTION
+	if cell <= 0.0:
+		return
+	for toggle: Button in [_group_toggle, _unlocked_toggle, _sync_toggle]:
+		if toggle == null:
+			continue
+		# SIZE_FILL, never EXPAND: leftover width must stay as the empty fourth column instead of
+		# being handed to the toggles.
+		toggle.size_flags_horizontal = Control.SIZE_FILL
+		if absf(toggle.custom_minimum_size.x - cell) > 0.5:
+			toggle.custom_minimum_size.x = cell
+
+
+## Hides the lone toggles that can do nothing on this grid, because a control that can never change
+## anything is worse than no control: UNLOCKED on grids with no lock concept (the deck builder
+## inventory, the deck grid, a conjure pool), and SYNC on every page without a second card panel to
+## mirror the filters onto.
 func _refresh_lone_toggle_visibility() -> void:
 	if _unlocked_toggle != null:
 		_unlocked_toggle.visible = _locked_predicate.is_valid()
+	if _sync_toggle != null:
+		_sync_toggle.visible = _filter_sync_available
+	_resize_lone_toggles()
 
 
 ## How many slots a card occupies in the ungrouped view: one per copy owned, and always at least
@@ -1306,6 +1433,11 @@ func _refresh_card_grid() -> void:
 	if _count_label != null:
 		_count_label.text = "%d cards" % _slots.size()
 	grid_refreshed.emit(_visible_cards.size())
+	# The SYNC hook. Announced from here rather than from each filter setter because this is the
+	# one call every one of them already ends in, so a setter added later cannot forget it. A host
+	# must only ever connect this on the browser it mirrors FROM: apply_filter_state() refreshes the
+	# grid it is applied to, so cross-connecting two browsers would ping-pong.
+	filters_changed.emit()
 
 ## `locked` is the card's already-resolved lock state, passed in rather than re-derived — see the
 ## entry loop in _refresh_card_grid.

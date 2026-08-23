@@ -24,6 +24,17 @@ var _decks: Array[DeckDefinition] = []
 ## only from the Deck Builder. &"" means no deck is active (no decks exist).
 var _active_deck_name: StringName = &""
 
+## The player's saved DeckXL decks (80-card doubled-limit decks, DeckMode.XL/RAINBOW), kept as a
+## SEPARATE list from the standard 40-card decks: the Deck Builder's Standard/XL toggle flips
+## between the two lists, and the S25 XL bounty board plays only from this one. Same lifecycle as
+## _decks (saved to decks.json, serialized into save slots).
+var _xl_decks: Array[DeckDefinition] = []
+
+## The active XL deck's name — the deck XL Campaign bounties are played with. Managed exactly like
+## _active_deck_name but over _xl_decks; the two actives are independent, so switching the Deck
+## Builder between Standard and XL never disturbs the other mode's selection.
+var _active_xl_deck_name: StringName = &""
+
 func _ready() -> void:
 	if _profile().has_profile():
 		_load_from_disk()
@@ -42,6 +53,8 @@ func _profile() -> Node:
 func reload_for_profile() -> void:
 	_decks.clear()
 	_active_deck_name = &""
+	_xl_decks.clear()
+	_active_xl_deck_name = &""
 	if _profile().has_profile():
 		_load_from_disk()
 
@@ -150,6 +163,85 @@ func get_deck_type_vector(deck: DeckDefinition) -> Vector3i:
 	return deck.get_type_vector(CardDatabase)
 
 # ---------------------------------------------------------------------------
+# DeckXL decks — the parallel 80-card list. Thin mirrors of the standard API
+# over _xl_decks; both lists share the deck_saved / deck_deleted /
+# active_deck_changed signals (consumers re-read whichever list they show).
+# ---------------------------------------------------------------------------
+
+## Saves an XL deck, replacing any XL deck with the same deck_name.
+func save_xl_deck(deck: DeckDefinition) -> void:
+	if deck == null:
+		push_warning("DeckMgr.save_xl_deck: null deck")
+		return
+	var replaced: bool = false
+	for i: int in range(_xl_decks.size()):
+		if _xl_decks[i].deck_name == deck.deck_name:
+			_xl_decks[i] = deck
+			replaced = true
+			break
+	if not replaced:
+		_xl_decks.append(deck)
+	var adopted: bool = false
+	if _active_xl_deck_name == &"":
+		_active_xl_deck_name = StringName(deck.deck_name)
+		adopted = true
+	_save_to_disk()
+	deck_saved.emit(deck)
+	if adopted:
+		active_deck_changed.emit(_active_xl_deck_name)
+
+## Removes an XL deck by name.
+func delete_xl_deck(deck_name: StringName) -> void:
+	for i: int in range(_xl_decks.size()):
+		if _xl_decks[i].deck_name == deck_name:
+			var removed: DeckDefinition = _xl_decks[i]
+			_xl_decks.remove_at(i)
+			var was_active: bool = _active_xl_deck_name == StringName(removed.deck_name)
+			if was_active:
+				_active_xl_deck_name = StringName(_xl_decks[0].deck_name) if not _xl_decks.is_empty() else &""
+			_save_to_disk()
+			deck_deleted.emit(removed.deck_name)
+			if was_active:
+				active_deck_changed.emit(_active_xl_deck_name)
+			return
+
+## Marks a saved XL deck as the active XL deck (what XL Campaign bounties are played with).
+func set_active_xl_deck(deck_name: StringName) -> void:
+	if get_xl_deck(deck_name) == null:
+		push_warning("DeckMgr.set_active_xl_deck: no XL deck named '%s'" % deck_name)
+		return
+	if _active_xl_deck_name == deck_name:
+		return
+	_active_xl_deck_name = deck_name
+	_save_to_disk()
+	active_deck_changed.emit(_active_xl_deck_name)
+
+## The active XL deck's name, or &"" when none is active.
+func get_active_xl_deck_name() -> StringName:
+	return _active_xl_deck_name
+
+## The active XL DeckDefinition, or null when no XL deck is active.
+func get_active_xl_deck() -> DeckDefinition:
+	if _active_xl_deck_name == &"":
+		return null
+	return get_xl_deck(_active_xl_deck_name)
+
+## True when the named XL deck is the active XL deck.
+func is_active_xl_deck(deck_name: StringName) -> bool:
+	return _active_xl_deck_name != &"" and _active_xl_deck_name == deck_name
+
+## Returns the XL deck with the given name, or null if not found.
+func get_xl_deck(deck_name: StringName) -> DeckDefinition:
+	for deck: DeckDefinition in _xl_decks:
+		if deck.deck_name == deck_name:
+			return deck
+	return null
+
+## Returns all saved XL decks.
+func get_all_xl_decks() -> Array[DeckDefinition]:
+	return _xl_decks.duplicate()
+
+# ---------------------------------------------------------------------------
 # Serialization (called by SaveManager)
 # ---------------------------------------------------------------------------
 
@@ -160,7 +252,16 @@ func serialize() -> Dictionary:
 		for cid: StringName in deck.card_ids:
 			ids.append(str(cid))
 		decks_data.append({"deck_name": deck.deck_name, "card_ids": ids})
-	return {"player_decks": decks_data, "active_deck": str(_active_deck_name)}
+	var xl_data: Array = []
+	for deck: DeckDefinition in _xl_decks:
+		var ids: Array = []
+		for cid: StringName in deck.card_ids:
+			ids.append(str(cid))
+		xl_data.append({"deck_name": deck.deck_name, "card_ids": ids})
+	return {
+		"player_decks": decks_data, "active_deck": str(_active_deck_name),
+		"xl_decks": xl_data, "active_xl_deck": str(_active_xl_deck_name),
+	}
 
 func deserialize(data: Dictionary) -> void:
 	_decks.clear()
@@ -171,6 +272,16 @@ func deserialize(data: Dictionary) -> void:
 			deck.card_ids.append(StringName(cid))
 		_decks.append(deck)
 	_active_deck_name = StringName(str(data.get("active_deck", "")))
+	_xl_decks.clear()
+	for deck_data: Dictionary in data.get("xl_decks", []):
+		var deck: DeckDefinition = DeckDefinition.new()
+		deck.deck_name = deck_data.get("deck_name", "")
+		for cid: String in deck_data.get("card_ids", []):
+			deck.card_ids.append(StringName(cid))
+		_xl_decks.append(deck)
+	_active_xl_deck_name = StringName(str(data.get("active_xl_deck", "")))
+	if _active_xl_deck_name != &"" and get_xl_deck(_active_xl_deck_name) == null:
+		_active_xl_deck_name = StringName(_xl_decks[0].deck_name) if not _xl_decks.is_empty() else &""
 	_ensure_valid_active()
 
 # ---------------------------------------------------------------------------

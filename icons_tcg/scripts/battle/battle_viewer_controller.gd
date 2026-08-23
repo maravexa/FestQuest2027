@@ -151,9 +151,14 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 				if gtarget != null:
 					submit({"type": "equip", "hand_index": _bc._v_hand_index, "target_inst": gtarget.net_id})
 			CardBattleController.ViewerSel.HAND_SPECIAL:
+				var stt: Constants.SpecialTarget = aimed_special_target_type()
+				# Whole-side specials fire from ANY square of an accepted side, empty included —
+				# the guest seat mirrors the host's rule (see SpecialResolver.accepts_side_click).
+				if SpecialResolver.accepts_side_click(stt, is_player_side):
+					submit_whole_side_special(is_player_side)
+					return
 				var starget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
 				if starget != null and _bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size():
-					var stt: Constants.SpecialTarget = _bc._viewer_hand_cards[_bc._v_hand_index].definition.special_target_type
 					var v_side_ok: bool = (is_player_side and SpecialResolver.highlights_ally_creatures(stt)) \
 						or (not is_player_side and SpecialResolver.highlights_enemy_creatures(stt))
 					if v_side_ok:
@@ -180,6 +185,34 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 				_bc._game_board.highlight_valid_targets([atk], "selected")
 				_bc._game_board.highlight_valid_targets(all_creatures(false), "valid_target")
 				_bc._combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat", "select")
+
+## The target type of the special this seat is currently aiming, or SINGLE_ENEMY when it is not
+## aiming one (a value accepts_side_click() answers false for, so callers need no second guard).
+func aimed_special_target_type() -> Constants.SpecialTarget:
+	if _bc._v_sel != CardBattleController.ViewerSel.HAND_SPECIAL \
+			or _bc._v_hand_index < 0 or _bc._v_hand_index >= _bc._viewer_hand_cards.size():
+		return Constants.SpecialTarget.SINGLE_ENEMY
+	return _bc._viewer_hand_cards[_bc._v_hand_index].definition.special_target_type
+
+## Relays a whole-side special aimed at one side of the board. AoE sends no target (-1) and the host
+## iterates the side; ALL_EITHER_SIDE sends any creature standing there, which is how the host reads
+## back WHICH side was picked. An empty side is left alone — the effect would do nothing, so the aim
+## stays up instead of spending the card.
+func submit_whole_side_special(side_is_player: bool) -> void:
+	var stt: Constants.SpecialTarget = aimed_special_target_type()
+	var occupants: Array[TCGCardInstance] = all_creatures(side_is_player)
+	if occupants.is_empty():
+		return
+	var inst_id: int = -1 if SpecialResolver.is_aoe(stt) else occupants[0].net_id
+	submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": inst_id})
+
+## A click on the bare board from a guest seat: fires a whole-side special aimed at that side, and
+## otherwise does nothing (a guest's selection is cleared with Escape, not by clicking away).
+func on_board_background_clicked(side_is_player: bool) -> void:
+	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY:
+		return
+	if SpecialResolver.accepts_side_click(aimed_special_target_type(), side_is_player):
+		submit_whole_side_special(side_is_player)
 
 func on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	# Right-click an own creature while an attacker is selected to flip the stance the attack is

@@ -747,7 +747,7 @@ committed special-damage arrows fall back to) and pointing at **every** affected
 - **Single / splash** (`SINGLE_ENEMY/ALLY/ANY`, `SPLASH_*`): one tracer to the hovered creature,
   plus splash-adjacency tracers. Resolves with that creature as the target.
 - **AoE** (`ALL_ENEMIES`, `ALL_ALLIES`): tracers to every creature on the side at once (hover any
-  highlighted square). The player still clicks a square to confirm, but the resolved target is
+  highlighted square). The player still clicks to confirm, but the resolved target is
   `null` — the resolver iterates the whole side.
 - **Face** (`SELF_PLAYER`, `ENEMY_PLAYER`): confirmed by clicking the matching identity square
   (the square is highlighted). Used by the resurrection specials, which have no board target.
@@ -757,6 +757,36 @@ Tracer color: ally / self specials read green (HEAL); enemy specials use the car
 / `targets_self_face` / `targets_enemy_face` / `is_aoe` / `get_targeting_preview`); the AI's own
 `is_targeted` / `targets_enemy_side` predicates are unchanged. The client relays the chosen target
 inst (or `-1` for AoE / face) to the host, which validates and resolves it like any other action.
+
+### Whole-side specials accept a click ANYWHERE on the side
+
+A special whose effect covers a whole side — `ALL_ENEMIES`, `ALL_ALLIES`, and `ALL_EITHER_SIDE`,
+which is 31 of the 48 S25 specials (`ALL_ENEMIES` is `CardDefinition.special_target_type`'s
+DEFAULT, so most specials never state it) — fires from a click on **any** part of an accepted side:
+an occupied square, an empty square, an untargetable body, the identity square, or the bare board
+between squares. `SpecialResolver.accepts_side_click(target_type, side_is_player)` is the single
+predicate; `is_whole_side()` is deliberately wider than `is_aoe()` (`ALL_EITHER_SIDE` still needs
+the target argument to name a side, so it is not AoE, but it *is* whole-side for click purposes).
+
+The rule it replaces was "click a creature or the aim is cancelled". Aiming covers the side, not a
+square, so precision bought nothing and cost casts: players sweeping Arrow Volley across the enemy
+board would clip a gap between squares and have the cast cancelled from under them. **Anything
+narrower than a whole side is unchanged** and still needs a real target.
+
+Three consequences worth knowing:
+
+- The **empty squares of an accepted side are highlighted** in the same tone as its creatures
+  (`_highlight_special_targets_by_type` → `_highlight_empty_slots`), so the board states the rule
+  instead of leaving it to be discovered by getting it wrong.
+- `GameBoardController.board_background_clicked` now carries **which half** was clicked (the centre
+  divider is the boundary, `_side_at()`), because bare board is the case that used to cancel. A
+  click on a side the special does not accept still cancels, like any other miss.
+- Firing into an **empty side is refused** — the aim stays up rather than spending the card and its
+  spawn point on an effect with nothing to hit (`_fire_whole_side_special` returns false).
+
+The LAN guest seat mirrors all of this through `BattleViewerController.submit_whole_side_special()`
+so host and client stay identical, per the rule at the top of this section. Regression gate:
+`godot --headless tools/verify_aoe_targeting.tscn`.
 
 **Per-creature hover treatment (host / single-player).** On top of the tracers, the special hover gets
 the same red/green square + floating-number treatment as the creature-attack hover, driven by
@@ -2061,14 +2091,40 @@ twice reuses what it made. Two invariants to keep:
 The count label reports TILES (what is on screen); the `grid_refreshed` signal keeps reporting
 unique cards, which is what its consumer (the inventory header) means by "how many cards match".
 
-**The two lone toggles share one row.** GROUP and UNLOCKED are neither of them a filter *group* —
-no title line, no "All" — so they sit side by side in a single `HBoxContainer` rather than taking a
-titled section each; two stacked rows of chrome for two booleans is a poor trade in a column this
-narrow. They wear the **filter-button** shape (`_add_filter_button`, same as Icon / Minion / Common /
-HP) rather than the section-title style, because that is what they behave like: something you press
-that lights up, where a title's press means "clear this group". Their lit/dim states come from
-`_set_filter_button_active`, extracted from `_highlight_active_filter` so a lone toggle outside a
-grid wears exactly the same two looks.
+**The three lone toggles share one row.** GROUP, UNLOCKED and SYNC are none of them a filter
+*group* — no title line, no "All" — so they sit side by side in a single `HBoxContainer` rather than
+taking a titled section each; three stacked rows of chrome for three booleans is a poor trade in a
+column this narrow. They wear the **filter-button** shape (`_add_filter_button`, same as Icon /
+Minion / Common / HP) rather than the section-title style, because that is what they behave like:
+something you press that lights up, where a title's press means "clear this group". Their lit/dim
+states come from `_set_filter_button_active`, extracted from `_highlight_active_filter` so a lone
+toggle outside a grid wears exactly the same two looks.
+
+Each toggle is pinned to a **fixed quarter** of the row by `_resize_lone_toggles()`, landing in the
+same columns as the four-across Type / Rarity / Sort grids above (three toggles fill three quarters
+and the fourth column stays empty). The width is imposed rather than shared out because how many
+toggles are visible depends on the host — UNLOCKED needs a lock predicate, SYNC needs a second panel
+— and a container would hand two visible toggles half the line each and three a third, so the chip
+size would drift with configuration and line up with nothing above it. A 4-column `GridContainer`
+fails the same way from the other side: a hidden child takes no cell, so the survivors slide left
+into the wrong columns.
+
+**SYNC — filtering the deck panel for analysis.** Shown only on the Deck Builder and Deck Editor
+tabs (`set_filter_sync_available`), the two pages whose right-hand panel is a second card grid. On,
+the catalogue's filters and sort are mirrored onto that deck panel, so the deck being built can be
+sliced the same way you slice the catalogue ("show me just this deck's Odd minions"); off, the deck
+panel shows the whole deck.
+
+The browser never reaches into the other panel itself — it owns the toggle and announces state
+(`filter_sync_toggled`, plus `filters_changed` from `_refresh_card_grid()`, the one call every
+filter setter already ends in), and `DeckBuilderController` does the mirroring, since only the host
+knows which grid is the deck panel on the tab it is showing (`_sync_target_browser`,
+`_push_filter_sync`). The mirrored state (`get_filter_state` / `apply_filter_state`) carries source,
+type, rarity, guild, season and sort — but **not** GROUP or UNLOCKED, which are display modes of the
+grid they are pressed on rather than questions about which cards belong in it. Changing tabs clears
+the mirror from both deck panels, so a filtered panel is never stranded on a page whose toggle is
+not shown. Connect `filters_changed` only on the browser you mirror FROM: `apply_filter_state()`
+refreshes the grid it is applied to, so cross-connecting two browsers would ping-pong.
 
 **Navigation: the top bar owns it, the bottom bar is dev-only.** The deck builder's own `ProfileBar`
 sets BOTH `shop_button_action` and `deck_button_action`, so SHOP and DECK stay live on every tab and
@@ -2316,6 +2372,51 @@ Selection cursor: each grid (`CardBrowserController`) tracks a highlighted "curs
 The ProfileBar's Shop button is a no-op inside the deck builder itself (`shop_navigation_enabled = false`) — reopening would spawn a second builder and reload the whole catalogue.
 
 Lazy-load reveal order and the guild filter buttons both follow `Constants.GUILD_LOAD_ORDER` — a single hand-authored list grouped by season (S25 → S26 → S27, ordered within each season). Cards whose faction isn't listed (mods) stream in last. Each pooled card gets its final `custom_minimum_size` set *after* `add_child` (HandCard's `_build_ui` resets it on `_ready`), so cards render at full size as they appear rather than squished until load completes.
+
+## DeckXL mode (XL decks + the S25 XL board)
+
+DeckXL "simply doubles all deck limits": an XL deck is **80 cards** with every COMMON/ODD copy
+cap doubled (minions 20/10, gear/Specials 10/6) while **RARE and EXOTIC stay at 1 copy per unique
+card** and Icons stay 1 copy each. Rules live in `Constants.DECK_RULES` (`DeckMode.XL`, and
+`DeckMode.RAINBOW` at 80 cards, whose `copy_multiplier` / `copy_multiplier_by_size` entries
+`DeckDefinition.validate()` consumes). The five emergent build styles — PILLARMAX / MONO-DUO /
+MONO-TRIO / DUO / RAINBOW — and their shipped opponent pools are documented in
+`shared/data/decks/README.md` → "The S25 XL bounty pools"; the balance sweeps that weigh them
+(including the rainbow "brokenness" ranking) are `docs/XL_SWEEP_0.5.0.md`.
+
+- **Deck Builder**: the top bar's leftmost **Format: Standard / XL** toggle flips the working
+  limits and swaps the saved-deck dropdown between `DeckMgr`'s two stores (`save_deck` vs
+  `save_xl_deck`, independent active decks). Loading any deck bigger than 40 cards auto-switches
+  the builder to XL. XL decks persist in the same `decks.json` under `xl_decks` /
+  `active_xl_deck`.
+  - **Fusing decks.** In XL mode the saved-deck dropdown grows a second section listing every
+    saved STANDARD deck; picking one **appends** its 40 cards to the working deck instead of
+    replacing it, so an XL deck is built by dropping two 40s in (the same deck twice is a
+    PILLARMAX, two guilds' decks a DUO). The dropdown snaps back to its placeholder after an add
+    so the same entry can be picked again.
+  - **Overfill, then gate.** XL deck limits (size, copy caps, Icon/Minion counts) are ADVISORY
+    while building — the working deck may overfill past 80 and past the copy caps so two decks can
+    be fused and then trimmed. Legality is enforced at the **Save button**, which disables itself
+    and lists every unmet condition in its tooltip (`_deck_save_blockers`, judged by
+    `DeckDefinition.validate(DeckMode.XL)` plus an ownership check). Ownership is NOT relaxed:
+    fusing two copies of one deck needs two copies of its cards, and the singleton
+    RARE/EXOTIC Icons a duplicated deck doubles are named by the gate so they can be swapped out.
+  - **Multi-guild pillar readout.** The `DeckPillarStrip`'s MINION PILLAR section is rebuilt per
+    deck rather than fixed at three cells: pillars are gathered across every guild the deck fields
+    minions from (densest guild first, canonical pillar order inside a guild), each cell is plated
+    in **its own guild's colour**, and lines wrap at `MAX_PILLARS_PER_LINE` (5) — an 18-pillar
+    rainbow deck lays out as four lines. Unused pillars are kept as blanks only while the deck runs
+    fewer than `MIN_PILLAR_SLOTS` (3) pillars; past that the blanks are dropped and the real
+    pillars take the slots. `MinionPillarBars` (in-match deck popup, starter picker) follows the
+    same rules. Regression gate: `godot --headless tools/verify_deckxl.tscn`.
+- **Campaign**: the bounty board's **Season 25 XL** page (between S25 and S26) replays the S25
+  ladder against XL opponent pools with the unlock track **doubled** (10/20/30/50 wins — see the
+  `xl_*` entries in `StatsMgr.TIER_PREREQS`). Its StatsMgr tier ids are `xl_`-prefixed
+  (`_storage_tier_id`), so its counters never feed the standard S25 track. XL bounties are played
+  with the **active XL deck**; until one is saved every XL poster locks with a pointer at the
+  Deck Editor toggle.
+- **Sim**: `tools/tcg_sim/sim_matches.gd` grew `--deck-mode=standard|xl|rainbow` (legality mode)
+  and comma-separated `--decks=` folder unions for the XL sweeps.
 
 ## Deck Editor (developer tool)
 

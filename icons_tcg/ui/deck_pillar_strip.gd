@@ -34,10 +34,19 @@ const HEADROOM: float = 1.1
 ## appended to the last PILLAR_ROWS row where the padding spacer used to sit.
 const ELEMENTS_KEY: String = "elements"
 
-## Key prefix for the MINION PILLAR cells — the third row. One cell per pillar of the deck's guild,
-## in Constants.MINION_PILLARS' canonical order (so the same pillar is always in the same column and
-## three decks of a guild compare straight across).
-const MINION_PILLAR_PREFIX: String = "mp:"
+## Widest a MINION PILLAR line gets before it wraps. A standard deck has one guild's three pillars;
+## a DeckXL deck can field up to eighteen (six guilds x three), and eighteen cells on one line would
+## be unreadable slivers. Five is what the deck column fits at the stat rows' cell width.
+const MAX_PILLARS_PER_LINE: int = 5
+
+## How many pillar slots the section shows when the deck leans on fewer, padded with the present
+## guild's UNUSED pillars in Constants.MINION_PILLARS' canonical order (so the same pillar sits in
+## the same column and two decks of a guild compare straight across).
+##
+## A blank slot is a real reading — "you are running none of this" — but it is only worth a slot
+## while there is nothing better to show. A deck on three or more pillars, which in practice means
+## any XL build past a mono-duo, drops every blank and spends the space on its actual pillars.
+const MIN_PILLAR_SLOTS: int = 3
 
 ## The ELEMENTS histogram is the same slim band as a pillar meter — it carries no text, so it needs
 ## no more height than its neighbours, and the row of bars reads as one row.
@@ -50,8 +59,10 @@ const ELEMENT_BAR_HEIGHT: float = 5.0
 ## Set it BEFORE the strip enters the tree: the cells are built in _ready() and read it once.
 var ui_scale: float = 1.0
 
-## The faction-tinted plate behind the minion-pillar row, retinted once the deck names its guild.
-var _pillar_row_panel: PanelContainer = null
+## The MINION PILLAR section: one or more lines of pillar cells, rebuilt from scratch on every
+## update. How many cells it needs is a property of the DECK — one guild's three pillars, or up to
+## eighteen across six guilds in an XL rainbow build — so it cannot be laid out in _ready().
+var _pillar_section: VBoxContainer = null
 
 ## pillar key -> { value_label, meter, cell }, so an update can address cells by pillar regardless
 ## of which row they were laid out on.
@@ -93,33 +104,16 @@ func _ready() -> void:
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_theme_constant_override("separation", 8)
-		# The MINION PILLAR row is its own thing: three equal thirds on a faction-tinted plate,
-		# rather than three cells padded out to the five-column grid the stat rows use. Padding it
-		# to five would have squeezed the pillars into 3/5 of the width for no reason — they are not
-		# columns of the same table.
-		var is_pillar_row: bool = not row_keys.is_empty() \
-			and String(row_keys[0]).begins_with(MINION_PILLAR_PREFIX)
 		var placed: int = 0
 		for key: String in row_keys:
 			if key == ELEMENTS_KEY:
 				row.add_child(_make_elements_cell())
 				placed += 1
 				continue
-			if key.begins_with(MINION_PILLAR_PREFIX):
-				row.add_child(_make_minion_pillar_cell(key))
-				placed += 1
-				continue
 			var pillar: Dictionary = _pillar_by_key(key)
 			if not pillar.is_empty():
 				row.add_child(_make_cell(pillar))
 				placed += 1
-		if is_pillar_row:
-			_pillar_row_panel = PanelContainer.new()
-			_pillar_row_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			_pillar_row_panel.add_theme_stylebox_override("panel", _pillar_row_style(Color(0.2, 0.2, 0.26)))
-			_pillar_row_panel.add_child(row)
-			column.add_child(_pillar_row_panel)
-			continue
 		# Padded against cells actually placed, not the key count, so an unknown key can never
 		# knock the remaining columns out of alignment.
 		for _i: int in range(columns - placed):
@@ -128,6 +122,14 @@ func _ready() -> void:
 			spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			row.add_child(spacer)
 		column.add_child(row)
+
+	_pillar_section = VBoxContainer.new()
+	_pillar_section.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pillar_section.add_theme_constant_override("separation", 4)
+	column.add_child(_pillar_section)
+	# Blank slots up front, so a strip that is shown before it has seen a deck reads as a strip
+	# rather than as a missing widget.
+	_update_minion_pillars([])
 
 ## The strip's cell grid: TCGDeckMetrics.PILLAR_ROWS with ELEMENTS_KEY appended to the last row.
 ## Copied rather than mutated in place — PILLAR_ROWS is a shared const, and appending to the live
@@ -139,22 +141,26 @@ func _layout_rows() -> Array:
 	if rows.is_empty():
 		return [[ELEMENTS_KEY]]
 	(rows[rows.size() - 1] as Array).append(ELEMENTS_KEY)
-	# Third row: the guild's three MINION PILLARS. Built as three keyed slots rather than from the
-	# guild's own pillar names, because the strip is created before it has seen a deck — the labels
-	# are filled in by _update_minion_pillars once the card list arrives.
-	rows.append([MINION_PILLAR_PREFIX + "0", MINION_PILLAR_PREFIX + "1", MINION_PILLAR_PREFIX + "2"])
 	return rows
 
-## The faction-tinted plate behind the minion-pillar row. The guild colour is a dark fill by design
-## (Constants.GUILD_COLORS are card backgrounds), so it reads as a tint rather than a slab.
-func _pillar_row_style(fill: Color) -> StyleBoxFlat:
+## The plate behind ONE pillar cell, filled in its guild's primary colour — which is what tells a
+## multi-guild XL deck's pillars apart at a glance, and the only channel that says where a pillar
+## came from. Constants.GUILD_COLORS are card-background fills, dark by design, so the plate reads
+## as a tint under white text rather than as a slab; the accent colour edges it so two adjacent
+## guilds never blur into one block. A pillar with no guild (an empty deck's placeholder) keeps the
+## neutral grey the section used to carry.
+func _pillar_cell_style(faction: int) -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
-	style.bg_color = fill
+	style.bg_color = Constants.GUILD_COLORS.get(faction, Color(0.2, 0.2, 0.26))
+	var edge: Color = Constants.GUILD_ALT_COLORS.get(faction, Color(0.5, 0.5, 0.6))
+	edge.a = 0.45
+	style.border_color = edge
+	style.set_border_width_all(1)
 	style.set_corner_radius_all(3)
-	style.content_margin_left = 6
-	style.content_margin_right = 6
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
+	style.content_margin_left = 5
+	style.content_margin_right = 5
+	style.content_margin_top = 3
+	style.content_margin_bottom = 3
 	return style
 
 func _pillar_by_key(key: String) -> Dictionary:
@@ -249,29 +255,39 @@ func _make_elements_cell() -> Control:
 	_set_element_tooltip([])
 	return cell
 
-## One MINION PILLAR cell: "<Pillar>  n%" over a bar FILLED to that pillar's share of the twenty
-## minion slots, the fill itself split by RARITY in rarity colours.
+## One MINION PILLAR cell: "<Pillar>  n%" over a bar FILLED to that pillar's share of the deck's
+## minions, the fill itself split by RARITY in rarity colours, all sitting on its guild's plate.
 ##
-## Two readings in one mark, which is the point: the bar's LENGTH says how much of the chassis this
-## pillar is, and its COLOUR says what that chassis is made of — a pillar that is ten commons reads
-## as one long bronze bar, a pillar that is four odds reads as a short grey one. Built to the same
-## header + bar shape as a pillar cell and the ELEMENTS cell so all three rows line up.
-func _make_minion_pillar_cell(key: String) -> Control:
+## Three readings in one mark, which is the point: the PLATE says which guild the pillar belongs to,
+## the bar's LENGTH says how much of the chassis this pillar is, and its COLOUR says what that
+## chassis is made of — a pillar that is ten commons reads as one long bronze bar, a pillar that is
+## four odds reads as a short grey one. Built to the same header + bar shape as a stat cell and the
+## ELEMENTS cell so every line of the strip lines up.
+func _make_minion_pillar_cell(entry: Dictionary, total: int) -> Control:
+	var faction: int = int(entry["faction"])
+	var count: int = int(entry["count"])
+
+	var plate := PanelContainer.new()
+	plate.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Equal stretch AND equal minimum: a long pillar name must not buy its cell more width than its
+	# neighbours get, or the lines stop reading as one grid.
+	plate.size_flags_stretch_ratio = 1.0
+	plate.custom_minimum_size = Vector2(1, 0)
+	plate.mouse_filter = Control.MOUSE_FILTER_STOP
+	plate.add_theme_stylebox_override("panel", _pillar_cell_style(faction))
+
 	var cell := VBoxContainer.new()
 	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Equal stretch AND equal minimum: three pillars are three thirds of the row, and a long pillar
-	# name must not buy its cell more width than its neighbours get.
-	cell.size_flags_stretch_ratio = 1.0
-	cell.custom_minimum_size = Vector2(1, 0)
 	cell.add_theme_constant_override("separation", 2)
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.add_child(cell)
 
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 4)
 	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var name_label := Label.new()
-	name_label.text = "—"
+	name_label.text = String(entry["name"])
 	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -279,10 +295,14 @@ func _make_minion_pillar_cell(key: String) -> Control:
 	name_label.clip_text = true
 	header.add_child(name_label)
 
+	var pct: int = int(round(100.0 * float(count) / float(maxi(total, 1))))
 	var value_label := Label.new()
-	value_label.text = "0%"
+	value_label.text = "%d%%" % pct
 	value_label.add_theme_font_size_override("font_size", int(13 * ui_scale))
-	value_label.add_theme_color_override("font_color", Color.WHITE)
+	# A pillar the deck does not run states its zero in the muted colour rather than in white, so a
+	# line of blanks never competes with the pillars that carry the deck.
+	value_label.add_theme_color_override("font_color",
+		Color.WHITE if count > 0 else UITextStandard.COLOR_MUTED)
 	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(value_label)
 	cell.add_child(header)
@@ -294,66 +314,156 @@ func _make_minion_pillar_cell(key: String) -> Control:
 	hist.custom_minimum_size = Vector2(0, ELEMENT_BAR_HEIGHT * ui_scale * 2.0)
 	hist.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hist.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hist.set_segments(entry.get("segments", []))
 	cell.add_child(hist)
 
-	_cells[key] = {"value_label": value_label, "name_label": name_label, "hist": hist, "cell": cell}
-	return cell
+	plate.tooltip_text = _pillar_tooltip(entry, total, pct)
+	return plate
 
-## Fills the three MINION PILLAR cells from a card list. Reads the guild off the first minion it
-## finds, so a mixed or empty list simply leaves the row blank rather than guessing.
+## A pillar cell's hover text: which guild it belongs to, what share of the minion chassis it is,
+## and every card making it up. The plate colour is the only on-screen mark for the guild, so the
+## guild is NAMED here — colour is never the sole channel.
+func _pillar_tooltip(entry: Dictionary, total: int, pct: int) -> String:
+	var faction: int = int(entry["faction"])
+	if faction < 0:
+		return "Minion pillars — no minions in this deck yet."
+	var guild_keys: Array = Constants.GuildFaction.keys()
+	var guild: String = ""
+	if faction < guild_keys.size():
+		guild = " (%s)" % String(guild_keys[faction]).to_lower().capitalize()
+	var breakdown: Array = entry.get("breakdown", [])
+	return "%s pillar%s — %d of %d minions (%d%%)\n%s" % [
+		String(entry["name"]), guild, int(entry["count"]), total, pct,
+		"\n".join(breakdown) if not breakdown.is_empty() else "none in this deck"]
+
+## Rebuilds the MINION PILLAR section from a card list.
+##
+## Multi-guild by construction: the old readout took the guild off the FIRST minion it found and
+## showed that guild's three pillars, which silently mis-described any DeckXL deck built across
+## factions (a duo deck reported half its chassis; a rainbow deck reported a sixth of it). Pillars
+## are now gathered per guild — densest guild first, canonical pillar order inside a guild — and
+## each cell carries its own guild's plate. A single-guild deck comes out exactly as it did: three
+## cells, one colour.
 func _update_minion_pillars(card_ids: Array) -> void:
-	var guild: int = -1
+	if _pillar_section == null:
+		return
+	for child: Node in _pillar_section.get_children():
+		_pillar_section.remove_child(child)
+		child.queue_free()
+
 	var counts: Dictionary = {}
+	var faction_totals: Dictionary = {}
 	var total: int = 0
 	for cid: Variant in card_ids:
 		var def: CardDefinition = CardDatabase.get_card(cid)
 		if def == null or def.card_class != Constants.CardClass.MINION:
 			continue
-		if guild < 0:
-			guild = int(def.faction)
+		var faction: int = int(def.faction)
 		counts[cid] = int(counts.get(cid, 0)) + 1
+		faction_totals[faction] = int(faction_totals.get(faction, 0)) + 1
 		total += 1
-	if _pillar_row_panel != null:
-		_pillar_row_panel.add_theme_stylebox_override("panel", _pillar_row_style(
-			Constants.GUILD_COLORS.get(guild, Color(0.2, 0.2, 0.26))))
-	var pillars: Dictionary = Constants.MINION_PILLARS.get(guild, {})
-	var names: Array = pillars.keys()
-	for i: int in range(3):
-		var cell: Dictionary = _cells.get(MINION_PILLAR_PREFIX + str(i), {})
-		if cell.is_empty():
+
+	var display: Array[Dictionary] = _pillars_to_show(_pillar_entries(counts, faction_totals, total))
+	var columns: int = mini(maxi(display.size(), 1), MAX_PILLARS_PER_LINE)
+	var line: HBoxContainer = null
+	for i: int in range(display.size()):
+		if i % MAX_PILLARS_PER_LINE == 0:
+			line = HBoxContainer.new()
+			line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			line.add_theme_constant_override("separation", 4)
+			_pillar_section.add_child(line)
+		line.add_child(_make_minion_pillar_cell(display[i], total))
+	# A part-filled last line is padded out to a full one, so its cells keep the same width as the
+	# lines above instead of stretching to fill the row.
+	var trailing: int = display.size() % MAX_PILLARS_PER_LINE
+	if line != null and trailing > 0:
+		for _i: int in range(columns - trailing):
+			var spacer := Control.new()
+			spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			spacer.custom_minimum_size = Vector2(1, 0)
+			spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			line.add_child(spacer)
+
+## Every pillar of every guild the deck fields minions from, guild by guild (the guild contributing
+## the most minions first, ties by enum order) and in canonical pillar order inside each guild.
+## Zero-copy pillars are included — _pillars_to_show decides whether any of them earn a slot.
+func _pillar_entries(counts: Dictionary, faction_totals: Dictionary, total: int) -> Array[Dictionary]:
+	var factions: Array = faction_totals.keys()
+	factions.sort_custom(func(a: Variant, b: Variant) -> bool:
+		var ta: int = int(faction_totals[a])
+		var tb: int = int(faction_totals[b])
+		return int(a) < int(b) if ta == tb else ta > tb)
+	var out: Array[Dictionary] = []
+	for faction: Variant in factions:
+		var pillars: Dictionary = Constants.MINION_PILLARS.get(int(faction), {})
+		for pillar_name: Variant in pillars:
+			out.append(_pillar_entry(int(faction), String(pillar_name), pillars[pillar_name],
+				counts, total))
+	return out
+
+## One pillar's readout: its copies, its rarity-split bar segments (rarity descending, matching
+## every other pillar readout in the game) and the card list its tooltip names.
+func _pillar_entry(faction: int, pillar_name: String, pillar_cards: Variant,
+		counts: Dictionary, total: int) -> Dictionary:
+	var segments: Array[Dictionary] = []
+	var breakdown: Array[String] = []
+	var pillar_total: int = 0
+	for cid: Variant in pillar_cards:
+		var def: CardDefinition = CardDatabase.get_card(cid)
+		var n: int = int(counts.get(cid, 0))
+		if def == null or n <= 0:
 			continue
-		if i >= names.size() or total <= 0:
-			(cell["name_label"] as Label).text = "—"
-			(cell["value_label"] as Label).text = "0%"
-			(cell["hist"] as ElementHistogram).set_segments([])
-			(cell["cell"] as Control).tooltip_text = ""
-			continue
-		var pillar_name: String = String(names[i])
-		var segments: Array[Dictionary] = []
-		var pillar_total: int = 0
-		var breakdown: Array[String] = []
-		for cid: Variant in pillars[pillar_name]:
-			var def: CardDefinition = CardDatabase.get_card(cid)
-			var n: int = int(counts.get(cid, 0))
-			if def == null or n <= 0:
-				continue
-			pillar_total += n
-			segments.append({
-				"share": float(n) / float(total),
-				"color": Constants.RARITY_COLORS.get(def.rarity, Color.GRAY),
-			})
-			breakdown.append("%s x%d (%s)" % [
-				def.card_name, n, Constants.Rarity.keys()[def.rarity].capitalize()])
-		# Rarity DESCENDING inside the bar, matching every other pillar readout in the game.
-		segments.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-			return float(a["share"]) > float(b["share"]))
-		var pct: int = int(round(100.0 * float(pillar_total) / float(total)))
-		(cell["name_label"] as Label).text = pillar_name
-		(cell["value_label"] as Label).text = "%d%%" % pct
-		(cell["hist"] as ElementHistogram).set_segments(segments)
-		(cell["cell"] as Control).tooltip_text = "%s pillar — %d of %d minions (%d%%)\n%s" % [
-			pillar_name, pillar_total, total, pct,
-			"\n".join(breakdown) if not breakdown.is_empty() else "none in this deck"]
+		pillar_total += n
+		segments.append({
+			"share": float(n) / float(maxi(total, 1)),
+			"color": Constants.RARITY_COLORS.get(def.rarity, Color.GRAY),
+		})
+		breakdown.append("%s x%d (%s)" % [
+			def.card_name, n, Constants.Rarity.keys()[def.rarity].capitalize()])
+	segments.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["share"]) > float(b["share"]))
+	return {
+		"faction": faction, "name": pillar_name, "count": pillar_total,
+		"segments": segments, "breakdown": breakdown,
+	}
+
+## Which pillars get a cell. Three or more pillars in play means the deck IS its pillar spread, so
+## every blank is dropped and only the pillars it actually runs are shown. Below that — a mono deck,
+## or a two-pillar duo — the blanks are kept up to MIN_PILLAR_SLOTS and the slots are shown in
+## canonical order, which is what lets two decks of a guild be compared column by column.
+func _pillars_to_show(entries: Array[Dictionary]) -> Array[Dictionary]:
+	if entries.is_empty():
+		var blanks: Array[Dictionary] = []
+		for _i: int in range(MIN_PILLAR_SLOTS):
+			blanks.append({"faction": -1, "name": "—", "count": 0,
+				"segments": [], "breakdown": []})
+		return blanks
+
+	var used: Array[int] = []
+	for i: int in range(entries.size()):
+		if int(entries[i]["count"]) > 0:
+			used.append(i)
+
+	var out: Array[Dictionary] = []
+	if used.size() >= MIN_PILLAR_SLOTS:
+		for i: int in used:
+			out.append(entries[i])
+		return out
+
+	# Keep every pillar in play, then pad with unused ones, then restore canonical order so the
+	# padding never reshuffles the columns.
+	var chosen: Dictionary = {}
+	for i: int in used:
+		chosen[i] = true
+	for i: int in range(entries.size()):
+		if chosen.size() >= MIN_PILLAR_SLOTS:
+			break
+		chosen[i] = true
+	var indices: Array = chosen.keys()
+	indices.sort()
+	for i: Variant in indices:
+		out.append(entries[int(i)])
+	return out
 
 ## Writes the ELEMENTS cell's hover text: every element named in full with its share and body count.
 ## The bar itself is unlabelled, so this is the only place the colours are spelled out.
