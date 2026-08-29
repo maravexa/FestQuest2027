@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://icons_mini/scripts/mini_main_controller.gd" id="1_ctrl"]
+
+[node name="MiniMain" type="PanelContainer"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_ctrl")
+
+[node name="Frame" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 48
+theme_override_constants/margin_top = 150
+theme_override_constants/margin_right = 48
+theme_override_constants/margin_bottom = 48
+
+[node name="Row" type="HBoxContainer" parent="Frame"]
+layout_mode = 2
+
+[node name="LeftSpacer" type="Control" parent="Frame/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0
+
+[node name="ContentColumn" type="VBoxContainer" parent="Frame/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+size_flags_stretch_ratio = 3.0
+theme_override_constants/separation = 24
+
+[node name="TitleRow" type="HBoxContainer" parent="Frame/Row/ContentColumn"]
+layout_mode = 2
+alignment = 1
+
+[node name="IconsWord" type="Label" parent="Frame/Row/ContentColumn/TitleRow"]
+layout_mode = 2
+text = "ICONS"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 108
+
+[node name="MiniWord" type="Label" parent="Frame/Row/ContentColumn/TitleRow"]
+layout_mode = 2
+text = "MINI"
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 108
+
+[node name="MiniGamesButton" type="Button" parent="Frame/Row/ContentColumn"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "MINI GAMES"
+
+[node name="ModsButton" type="Button" parent="Frame/Row/ContentColumn"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "MODS"
+
+[node name="ExitButton" type="Button" parent="Frame/Row/ContentColumn"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+clip_text = true
+text = "EXIT"
+
+[node name="RightSpacer" type="Control" parent="Frame/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_stretch_ratio = 1.0

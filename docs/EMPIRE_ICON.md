@@ -1057,3 +1057,14 @@ hook yet) — the documented next step.
   draws, but a fully-explored map renders every node at once. A `MultiMeshInstance3D` for the forest
   (one draw call for the whole thing) is the proper long-term fix if the draw-call budget gets tight.
 </content>
+
+
+## End of match
+
+`EIMatchController._show_end_overlay()` builds the shared `MatchResultOverlay` (`shared/ui/`) —
+`VictoryScreenFrame`'s full-screen five-band screen, the same one Icons TCG, Icons TD and Icon Brawl
+end on. `_result_opts()` fills this layer's three columns: **POST GAME REVIEW** (units standing,
+buildings held, population — yours against the enemy's), **SPOILS OF WAR** (which side's command
+center was razed, the actual victory condition `EIWorld._check_victory()` tests) and **REWARDS**
+(what was left in the four resource stores). A skirmish cannot be replayed from the screen — the map
+is rebuilt from the menu — so its action bar is a single **RETURN TO MENU**.

@@ -110,11 +110,14 @@ func open_player_panel(is_player: bool) -> void:
 	elif deck == null:
 		_body.add_child(_make_note("No deck information available for this side."))
 	else:
-		var bars := MinionPillarBars.new()
-		bars.ui_scale = UI_SCALE
-		_body.add_child(bars)
-		bars.update_from_ids(deck.card_ids, _bc.get_node_or_null("/root/CardDatabase"))
+		# No separate MinionPillarBars chart here any more — DeckPillarStrip's minion-pillar section
+		# below carries the same guild / share / rarity-mix reading, beside the numbers it belongs
+		# with. Two readouts of one thing was one too many. (Same call the starter-deck picker made;
+		# MinionPillarBars itself is still used there and by tools/verify_deckxl.gd.)
 		var strip := DeckPillarStrip.new()
+		# Same 2x scale as the rest of the popup — without it the strip rendered its
+		# authored 12/13 px labels inside a popup whose every other element is doubled.
+		strip.ui_scale = UI_SCALE
 		_body.add_child(strip)
 		# After add_child: the cells are built in DeckPillarStrip._ready().
 		strip.update_from_ids(deck.card_ids)

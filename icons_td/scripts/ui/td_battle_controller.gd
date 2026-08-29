@@ -143,6 +143,10 @@ func _build_hud() -> void:
 
 	_right_column = _build_right_column()
 	content.add_child(_right_column)
+	# The column folds to a slim slice (see CollapsiblePanel), handing the field its full width —
+	# SPACE still starts waves while it is away. Its width clamp keeps writing the CONTENT's
+	# minimum size, which the wrapper forwards while expanded.
+	CollapsiblePanel.wrap(_right_column, false)
 
 	# --- Overlay layer hosting the combat log's expandable panel so it floats over the field/column
 	# instead of being force-fit full-screen by this PanelContainer. ---
@@ -180,7 +184,7 @@ func _build_right_column() -> PanelContainer:
 	_wave_label = Label.new()
 	_wave_label.text = "WAVE - / -"
 	_wave_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_wave_label.add_theme_font_size_override("font_size", 26)
+	_wave_label.add_theme_font_size_override("font_size", UITouch.font_px(26))
 	_wave_label.add_theme_color_override("font_color", Color.WHITE)
 	_wave_label.add_theme_constant_override("outline_size", 5)
 	_wave_label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -240,7 +244,7 @@ func _start_line_label(text: String, font_size: int, color: Color, outline: int)
 	var l: Label = Label.new()
 	l.text = text
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", font_size)
+	l.add_theme_font_size_override("font_size", UITouch.font_px(font_size))
 	l.add_theme_color_override("font_color", color)
 	if outline > 0:
 		l.add_theme_constant_override("outline_size", outline)
@@ -373,9 +377,8 @@ func _on_toggle_speed() -> void:
 ## Escape opens the shared pause menu (the combat-log X still forfeits directly). The overlay
 ## handles its own Escape-to-resume, so this only opens one when none is showing.
 func _unhandled_input(event: InputEvent) -> void:
-	if not (event is InputEventKey and event.pressed and not event.echo):
-		return
-	if event.keycode != KEY_ESCAPE:
+	# ui_cancel rather than a raw KEY_ESCAPE, so a gamepad's B pauses exactly like Esc does.
+	if not event.is_action_pressed(&"ui_cancel"):
 		return
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		return
@@ -445,10 +448,51 @@ func _show_overlay(won: bool, stars: int) -> void:
 		_field.set_selected_card(null)
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
-	overlay.setup(won, {"stars_text": TDFormat.stars_text(stars)})
+	overlay.setup(won, _result_opts(won, stars))
 	overlay.retry_requested.connect(_on_retry)
 	overlay.continue_requested.connect(func() -> void: match_finished.emit(_def.id, won, stars))
 	_overlay = overlay
+
+## This level's numbers, laid into the shared end-of-match screen's three columns: what happened
+## (review), what was at stake (spoils), and what the run banked (rewards). See
+## `shared/ui/match_result_overlay.gd`.
+func _result_opts(won: bool, stars: int) -> Dictionary:
+	var total: int = _engine.total_waves()
+	var reached: int = clampi(_engine.wave_index + 1, 0, total)
+	var opts: Dictionary = {
+		"context": TEXT_CONTEXT,
+		"subtitle": "%s — %d / %d waves" % [_level_name(), reached, total],
+		"stars_text": TDFormat.stars_text(stars),
+		"review_headings": ["STAT", "RESULT"],
+		"review_rows": [
+			["Waves Survived", "%d / %d" % [reached, total]],
+			["Enemies Killed", str(_engine.kills)],
+			["Base HP Left", str(maxi(_engine.base_hp, 0))],
+			["Towers Standing", str(_engine.towers.size())],
+			["Essence Unspent", str(_engine.essence)],
+		],
+		# The star row is this layer's trophy, so it is the one display-sized thing on the screen
+		# besides the result word.
+		"spoils_lines": [{
+			"text": TDFormat.stars_text(stars) if won else "The base fell before the last wave.",
+			"color": MatchResultOverlay.STAR_COLOR if won else MatchResultOverlay.LOSE_COLOR,
+			"base_px": 96 if won else MatchResultOverlay.SUBTITLE_PX,
+		}],
+	}
+	if won:
+		opts["reward_lines"] = [
+			{"text": "Level cleared", "color": MatchResultOverlay.WIN_COLOR},
+			"%d of 3 stars banked" % stars,
+		]
+	else:
+		opts["rewards_empty"] = "Clear the level to bank its stars."
+	return opts
+
+## The level's display name for the result subtitle, falling back to its id.
+func _level_name() -> String:
+	if _def == null:
+		return "Level"
+	return _def.display_name if _def.display_name != "" else String(_def.id)
 
 func _on_retry() -> void:
 	# Persist a win before retrying so progress isn't lost, then rebuild the match.

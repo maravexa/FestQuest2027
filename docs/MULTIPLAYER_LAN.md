@@ -279,3 +279,55 @@ snapshot. (Reconnection of an *active player* mid-match is still out of scope �
   flash arrows on viewers), but board state itself is still re-rendered wholesale each update.
 - A dropped **active player** (not spectator) does not yet rejoin mid-match — their seat is left
   idle until the leader's turn clock force-ends it / the referee ends the match.
+
+## Android
+
+LAN play on Android needs permissions the APK does not get by default. Godot's Android exporter
+writes **no `<uses-permission>` entries at all** unless the preset asks for them, and every preset
+here shipped with an empty permission set through 0.5.2-Alpha. The symptom is not a subtle one:
+
+| Action | What the player saw | Why |
+|---|---|---|
+| Host a game | an error opening the game port | `ENetMultiplayerPeer.create_server()` cannot create a socket without `INTERNET` |
+| Join a game | an error about the discovery port | `PacketPeerUDP.bind(9511)` fails for the same reason, on a port that is provably free |
+
+Both are one root cause — a **packaging** fault, not a networking one. Confirm it on any build by
+reading the manifest out of the APK itself rather than trusting the preset:
+
+```bash
+AAPT=~/Android/Sdk/build-tools/35.0.0/aapt2
+$AAPT dump xmltree --file AndroidManifest.xml build/iconsmini/IconsMini2D-<version>.apk \
+  | grep -A1 uses-permission
+```
+
+Four permissions must appear. All three Android presets carry them in
+`permissions/custom_permissions`, which is used in preference to the exporter's per-permission
+booleans because it writes the permission strings verbatim and cannot be silently dropped by a
+key-name mismatch:
+
+| Permission | Needed for |
+|---|---|
+| `INTERNET` | every socket — ENet host/join AND the UDP discovery bind |
+| `ACCESS_NETWORK_STATE` | interface enumeration behind `IP.get_local_addresses()` |
+| `ACCESS_WIFI_STATE` | as above, on Wi-Fi |
+| `CHANGE_WIFI_MULTICAST_STATE` | the multicast/broadcast lock Android's Wi-Fi stack checks |
+
+### Broadcast reception is still not guaranteed
+
+`CHANGE_WIFI_MULTICAST_STATE` grants the *right* to hold a `WifiManager.MulticastLock`, but
+**Godot does not expose the lock** and so never acquires one. Android's Wi-Fi driver may therefore
+still drop inbound limited-broadcast (`255.255.255.255`) frames to save power, which shows up as a
+browser that binds cleanly and then lists nothing.
+
+`LanDiscovery` works around this without a plugin: a host beacons to `255.255.255.255` **and** to
+the subnet-directed broadcast of every local IPv4 interface (`192.168.1.42` → `192.168.1.255`).
+A directed broadcast is an ordinary frame addressed to the subnet and survives that filtering; some
+consumer routers also drop `255.255.255.255` between wireless clients while forwarding directed
+broadcasts normally. The /24 prefix is assumed because Godot exposes no netmask — a wrong guess
+costs one wasted packet per second and never a failure, since the limited broadcast is always sent
+as well. The listening socket also enables broadcast explicitly, which some platforms require
+before they will deliver broadcast frames to a bound socket at all.
+
+If discovery still comes up empty on a phone, the remaining causes are outside the app: AP client
+isolation (very common on guest Wi-Fi), the two devices being on different subnets, or a VPN
+holding the default route. Joining by typed address still works in all three cases.

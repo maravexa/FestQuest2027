@@ -10,6 +10,74 @@ class_name TCGUpkeepResolver
 extends RefCounted
 
 
+## The HP this creature will actually REGAIN at the start of its controller's next turn, from the
+## same keyword set run_healing_keywords() pays out: MAX_HEAL, REGENERATE, FORAGE / SCAVENGER, a
+## neighbour's SCAVENGER spill, and the side's MENDING aura.
+##
+## Kept in this file, and built out of the same helpers the payout uses, so the projection and the
+## payout cannot drift — that is the whole reason it is not a second implementation somewhere in the
+## UI. Drives the HP bar's regeneration dashes (see StatSegmentBar).
+##
+## Two deliberate clamps:
+##   • routed through the shared Living-type matrix, so an UNDEAD projects 0 rather than a heal that
+##     would in fact burn it (the bar marks cells that come BACK, and that is not one);
+##   • capped at the room actually left under max_hp, because heal_up_to_max discards the surplus.
+##     Overheal (AURA_FARM, an `overheals` forager's overflow) is deliberately not projected: it
+##     lands ABOVE the cap rather than refilling an empty cell.
+##
+## FIRE's suppression is then taken off the capped total — one HP per pip, the mirror of STORM's
+## shield-recharge block. It is subtracted ONCE here and spent from a per-turn budget in the payout
+## (TCGCardInstance.heal_suppression_remaining), so the two agree however the engine splits the
+## healing across sources.
+static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
+		card: TCGCardInstance) -> int:
+	if card == null or card.definition == null or not card.is_alive():
+		return 0
+	if card.creature_state == Constants.CreatureState.PORTAL:
+		return 0
+
+	var raw: int = 0
+	# MAX_HEAL short-circuits its own card's other heals exactly as the payout loop's `continue`
+	# does — but not the two board-wide sources below, which are paid in separate passes.
+	if card.has_active_stance_keyword(&"MAX_HEAL"):
+		raw += maxi(card.max_hp - card.current_hp, 0)
+	else:
+		var regen_ability: CardAbility = find_active_regenerate_ability(card)
+		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
+		if has_regen and card.can_heal():
+			raw += regenerate_amount(regen_ability)
+		if card.has_active_stance_keyword(&"FORAGE"):
+			raw += forage_amount(find_active_keyword_ability(card, &"FORAGE"))
+		elif card.has_active_stance_keyword(&"SCAVENGER"):
+			raw += 1
+
+	if board_state != null:
+		# A busking neighbour pays this creature +1 (SCAVENGER's adjacency spill).
+		for neighbour: TCGCardInstance in board_state.get_adjacent_creatures(card):
+			if neighbour.creature_state == Constants.CreatureState.PORTAL:
+				continue
+			if neighbour.has_active_stance_keyword(&"SCAVENGER"):
+				raw += 1
+		# MENDING is +1 per singing ally, to everyone on the side including the singers.
+		for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
+			if ally.creature_state == Constants.CreatureState.PORTAL:
+				continue
+			if ally.has_active_stance_keyword(&"MENDING"):
+				raw += 1
+
+	if raw <= 0:
+		return 0
+	# definition.living_type, not the effective one — matching what the payout loop reads.
+	var effective: int = HealResolver.resolve_heal(raw, card.definition.living_type)
+	if effective <= 0:
+		return 0
+	# Cap at the room left FIRST, then take FIRE's suppression off what would actually have landed —
+	# the same order heal_up_to_max applies them in, which is what keeps this exact rather than
+	# approximately right (subtracting the pips before the cap over-reports on a nearly-full body).
+	var capped: int = mini(effective, maxi(card.max_hp - card.current_hp, 0))
+	return maxi(capped - card.element_stacks.get(Constants.ElementType.FIRE, 0), 0)
+
+
 ## Processes per-turn healing keywords for the side whose turn is starting.
 static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, stats: TCGMatchStats) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
@@ -240,7 +308,13 @@ static func find_gear_regenerate_ability(gear_def: CardDefinition) -> CardAbilit
 static func regenerate_amount(ability: CardAbility) -> int:
 	if ability == null:
 		return 1
-	return maxi(1, ability.damage_modifier)
+	# keyword_value FIRST, damage_modifier as the legacy fallback — the same precedence FORAGE and
+	# every other parameterised keyword uses. REGENERATE read damage_modifier alone, which parked a
+	# keyword parameter in a STAT field: harmless on a passive or gear slot, but on an ATTACK ability
+	# it would be a real damage buff, and it made the "one stat modifier per ability" canon
+	# unstatable for a card that regenerates. Existing cards are unaffected (keyword_value defaults
+	# to -1, so they still read damage_modifier).
+	return maxi(1, ability.get_keyword_count(ability.damage_modifier))
 
 ## HP a piece of gear regenerates on its wearer each turn, or 0 when it carries no REGENERATE.
 ##

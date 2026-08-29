@@ -13,6 +13,10 @@ extends CanvasLayer
 
 
 func _ready() -> void:
+	# Esc must reach this fallback even while something has paused the tree (the station-trade
+	# flow opens the CyberGIRL over a paused overworld). The layers' own EscapeClosers consume the
+	# press first in normal play; this hop only ever acts when nothing deeper did.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	if GameLayerMgr.has_signal("cyber_girl_opened"):
 		GameLayerMgr.cyber_girl_opened.connect(_on_cyber_girl_opened)
 
@@ -22,8 +26,6 @@ func _on_cyber_girl_opened() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
-		return
 
 	# The triptych tab keys (Q / E) only navigate while the bare CyberGIRL menu is showing. When a
 	# child layer is pushed on top (e.g. the inventory loadout preview, where Q / E rotate the 3D

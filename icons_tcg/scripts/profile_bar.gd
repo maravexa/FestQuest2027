@@ -91,6 +91,18 @@ var _dev_console_label: Label = null
 var _sound_button: SoundButton = null
 ## The optional teal DECK button (left of the Shop button), shown only when show_deck_button is on.
 var _deck_button: PanelContainer = null
+## The red ✕ that leaves the screen — the bar's right-most chip, and THE unified back control (see
+## ExitButton). Built only when `exit_action` is set, so a screen that has nowhere to go back to
+## (the main menu) simply doesn't get one.
+var _exit_button: ExitButton = null
+## Host slot on the RIGHT of the bar, immediately left of the ">_" / SOUND / DECK / SHOP / ✕ chips —
+## for a screen's own readout. Filled through add_right_widget(). Currently UNUSED: its one consumer
+## was the Player Profile's achievement-progress line, which moved onto the Achievements tab's own
+## filter row (ProfileAchievementsPanel). The slot is kept because it is the sanctioned way for a
+## screen to put a readout on this bar — see add_right_widget() for why there is no left-hand twin.
+var _right_slot: HBoxContainer = null
+## Widgets handed to add_right_widget before _build_bar ran, flushed into the slot once it exists.
+var _pending_right: Array[Control] = []
 var _deck_label: Label = null
 
 ## When false, clicking the profile row does NOT open the Player Profile screen. Set false on
@@ -114,6 +126,19 @@ var show_dev_console_button: bool = true
 ## shop_navigation_enabled is false) it is suppressed unless that screen supplies a
 ## deck_button_action — see the visibility rule in _build_bar.
 var show_deck_button: bool = true
+
+## What the red ✕ does. Set it BEFORE add_child() and the bar builds the button; leave it unset and
+## no ✕ appears. This is the seam every screen's old bottom-bar BACK button now runs through — the
+## action is unchanged (`back_requested.emit()` / `_on_back_pressed()`), only its home moved.
+var exit_action: Callable = Callable()
+
+## Whether the bar also wires Esc / pad-B to exit_action (ExitButton.attach_escape). On by
+## default — this is what makes Esc work on every mini-game menu without each screen writing its
+## own handler, hosted in the CyberGIRL or standalone alike (the CyberGIRL's own Esc hop then
+## becomes a pure fallback: the closer consumes the press first). A screen whose OWN root handler
+## does something richer than "leave" (the deck builder closes its floating preview first, the
+## Player Profile offers Esc to the active tab) turns this off and keeps that handler.
+var escape_enabled: bool = true
 
 ## Optional in-scene handler for the DECK button, set by a host that can serve the request ITSELF
 ## rather than by opening a second copy of the deck builder over the top of itself.
@@ -368,6 +393,13 @@ func _build_bar() -> void:
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	bar.add_child(spacer)
 
+	# Host widgets on the right, ahead of the chip cluster — a screen's own readout sits here rather
+	# than in a bottom bar of its own. Empty on most screens.
+	_right_slot = HBoxContainer.new()
+	_right_slot.add_theme_constant_override("separation", 12)
+	_right_slot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bar.add_child(_right_slot)
+
 	# --- Right edge, left of the Shop button: the ">_" Dev Console button (black fill,
 	# green border + text). Hidden unless the Mods submenu has toggled the dev console on. ---
 	_dev_console_button = PanelContainer.new()
@@ -389,7 +421,7 @@ func _build_bar() -> void:
 	# SOUND button (white), between the ">_" console button and DECK. It opens the same global mixer
 	# every other audio entry point opens (AudioSettingsPopup over AudioMgr) and shows at a glance
 	# whether the game is silenced. Unlike ">_" it is ALWAYS visible — audio is a player setting, not
-	# a dev tool. Its size is matched to the console button's in _match_sound_button_size().
+	# a dev tool. Its size is unified with the whole chip cluster in _unify_chip_sizes().
 	_sound_button = SoundButton.new()
 	_sound_button.glyph_size = SHOP_FONT_SIZE
 	# The mixer popup goes to the tree root (SoundButton's default) rather than to this bar, unlike
@@ -397,11 +429,11 @@ func _build_bar() -> void:
 	# must cover the window whatever the bar happens to be sized to, and the root is the one parent
 	# that guarantees it.
 	# Narrow side margins deliberately: the button's NATURAL width has to stay under the console
-	# button's, or the minimum size set in _match_sound_button_size() would be the smaller of the two
+	# button's, or the minimum size set in _unify_chip_sizes() would be the smaller of the two
 	# and lose. The matched size supplies the width; these only keep the glyph off the border.
 	_sound_button.margin_h = 8
 	bar.add_child(_sound_button)
-	_match_sound_button_size.call_deferred()
+	_unify_chip_sizes.call_deferred()
 
 	# DECK button (exotic-rarity purple), left of SHOP — present on every bar. It opens the shared
 	# deck builder on its Deck Builder tab (a roster, in the mini-games' roster mode). Hidden only
@@ -439,6 +471,26 @@ func _build_bar() -> void:
 	# the full label size.
 	_shop_label = _make_shop_text("SHOP", SHOP_FONT_SIZE, HIGHLIGHT_GOLD, Color.BLACK, 12)
 	_shop_button.add_child(_shop_label)
+
+	# --- Right-most: the red ✕. It is the last child of the bar, so it lands flush against the
+	# bar's 16 px right inset — the top-right corner of the screen. See ExitButton. ---
+	if exit_action.is_valid():
+		_exit_button = ExitButton.new()
+		_exit_button.glyph_size = SHOP_FONT_SIZE
+		_exit_button.pressed.connect(func() -> void:
+			if exit_action.is_valid():
+				exit_action.call())
+		bar.add_child(_exit_button)
+		# The keyboard/pad half of the exit standard: Esc fires the same action as the ✕. The
+		# closer sits in this bar's subtree, so anything opened later — a pushed sub-screen, a
+		# popup, the bar's own overlays — is a later sibling of the bar and is offered the press
+		# first; the closer only acts when nothing deeper consumed it.
+		if escape_enabled:
+			ExitButton.attach_escape(self, func() -> void:
+				if exit_action.is_valid():
+					exit_action.call())
+
+	_flush_pending_widgets()
 
 	# --- Transparent click-catcher over the banner's left region. Added after the bar HBox so it
 	# sits ON TOP of the profile row, the picture, and the username: a click anywhere across the
@@ -537,19 +589,30 @@ func _make_shop_text(text: String, font_size: int, font_color: Color, outline_co
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
 
-## Sizes the SOUND button to the ">_" Dev Console button, as asked for: the two are the bar's
-## square-ish glyph buttons and reading as a matched pair is the point. Height is matched as well as
-## width, or the pair would sit at two different heights whenever the console button's font metrics
-## differ from a 48 px glyph plus margins.
+## ONE height for every chip on the bar, taken from the DECK / SHOP pair (the labelled chips whose
+## height follows their 48 px title + margins), and applied to every SQUARE chip — ">_", SOUND and
+## the ✕ — as both width and height. Every chip already wears the same 3 px border + black fill,
+## so with the heights unified the whole cluster reads as one family instead of five nearly-equal
+## rectangles.
 ##
-## The size is TAKEN from the console button rather than hard-coded, so the pair stays matched if its
-## glyph or font size changes. It is measured deferred because a Label reports no width until its
-## font has resolved. Measuring works while the console button is hidden — visibility affects the
-## parent container's layout, not a control's own minimum size.
-func _match_sound_button_size() -> void:
-	if _sound_button == null or _dev_console_button == null:
+## Measured deferred because a Label reports no width until its font has resolved. Measuring works
+## while a chip is hidden — visibility affects the parent container's layout, not a control's own
+## minimum size.
+func _unify_chip_sizes() -> void:
+	var h: float = 0.0
+	if _shop_button != null:
+		h = maxf(h, _shop_button.get_combined_minimum_size().y)
+	if _deck_button != null:
+		h = maxf(h, _deck_button.get_combined_minimum_size().y)
+	if h <= 0.0:
 		return
-	_sound_button.custom_minimum_size = _dev_console_button.get_combined_minimum_size()
+	for chip: Control in [_dev_console_button, _sound_button, _exit_button]:
+		if chip != null:
+			chip.custom_minimum_size = Vector2(h, h)
+	# The labelled pair pins to the same height too, so font-metric drift can never unlevel them.
+	for chip: Control in [_shop_button, _deck_button]:
+		if chip != null:
+			chip.custom_minimum_size.y = h
 
 
 ## Black-filled, coloured-border stylebox for the SHOP / DECK buttons (border colour varies by
@@ -701,6 +764,36 @@ func _on_shop_button_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
 	activate_shop_button()
+
+## Parks a host widget on the RIGHT of the bar, immediately left of the ">_" / SOUND / DECK / SHOP /
+## ✕ chips — for a screen's own READOUT. Safe before the bar enters the tree: the slot is built in
+## _build_bar, so anything handed over early is queued and re-parented once it exists.
+##
+## No screen calls this today (the Player Profile's progress line, which used to, now lives on the
+## Achievements tab's filter row). It stays as the sanctioned place for a per-screen readout,
+## because the alternative — a host reaching into the chip row itself — would break the bar's
+## right-to-left chip ordering.
+##
+## There is deliberately no left-hand equivalent. The bar's left is IDENTITY — avatar, username,
+## banner — and the whole width of it is the profile's click target; a host button parked there
+## reads as part of the banner rather than as part of the screen. Screen-specific controls belong
+## in that screen's own action row (the card-tooling screens' DECK EDITOR / CARD EDITOR chips lead
+## the deck controls row and the card editor's top bar for exactly this reason).
+func add_right_widget(widget: Control) -> void:
+	if widget == null:
+		return
+	if _right_slot == null:
+		_pending_right.append(widget)
+		return
+	if widget.get_parent() != null:
+		widget.get_parent().remove_child(widget)
+	_right_slot.add_child(widget)
+
+## Moves anything handed to add_right_widget before the bar was built into the slot that now exists.
+func _flush_pending_widgets() -> void:
+	for widget: Control in _pending_right:
+		add_right_widget(widget)
+	_pending_right.clear()
 
 ## The SHOP button's action, independent of what triggered it — see activate_deck_button().
 func activate_shop_button() -> void:

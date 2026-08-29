@@ -141,6 +141,10 @@ func _apply_character_thumbnail(entry: AssetEntry, btn: Button) -> bool:
 ## rebuild, but the thumbnailer is a non-Control helper that persists; recreate it if it was torn down.
 ## The render cache is static, so cached thumbnails survive a rebuild either way.
 func _ensure_model_thumbs() -> void:
+	# Mirrors _unit_model_factory(): the thumbnailer renders a Node3D scene, so in a disable_3d build
+	# the load can only fail loudly, and there is nothing for it to render. See BuildProfile.has_3d().
+	if not BuildProfile.has_3d():
+		return
 	if _model_thumbs == null or not is_instance_valid(_model_thumbs):
 		var thumbnailer: GDScript = load(MODEL_THUMBNAILER_PATH) as GDScript
 		if thumbnailer == null:

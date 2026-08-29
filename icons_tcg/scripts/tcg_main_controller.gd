@@ -26,10 +26,36 @@ const BRACKET_SELECTOR_PATH: String = "res://icons_tcg/scenes/bracket_selector.t
 const CARD_BATTLE_PATH: String = "res://icons_tcg/scenes/card_battle.tscn"
 const GUILD_SELECT_PATH: String = "res://icons_tcg/scenes/guild_select.tscn"
 const CAMPAIGN_PATH: String = "res://icons_tcg/scenes/campaign_main.tscn"
-const MODS_PATH: String = "res://icons_tcg/scenes/mods.tscn"
 const MULTIPLAYER_BROWSER_PATH: String = "res://icons_tcg/scenes/multiplayer_browser.tscn"
 const MULTIPLAYER_LOBBY_PATH: String = "res://icons_tcg/scenes/multiplayer_lobby.tscn"
 const MULTIPLAYER_BATTLE_VIEW_PATH: String = "res://icons_tcg/scenes/multiplayer_battle_view.tscn"
+
+# --- Optional sections, resolved by PATH so a product can leave them out of the pack -------------
+#
+# LAN multiplayer and the shared Mods screen are whole SECTIONS of this menu that not every product
+# ships. The web build has neither: a browser tab cannot broadcast UDP for the server browser, cannot
+# accept an inbound ENet connection, and has no filesystem for a player to install a mod pack into —
+# so both are entered from nowhere there (BuildProfile.has_lan_multiplayer / has_mods_menu).
+#
+# Naming their classes here would resolve them at PARSE time and make the files impossible to leave
+# out of the pack no matter what the preset says. That is the same rule the disable_3d seams follow
+# (docs/STANDALONE_TCG_BUILD.md -> "The rule this imposes on the code"), applied to a PRODUCT axis
+# instead of an engine one — and it is why the vars below are typed Node/Control rather than by class.
+const MULTIPLAYER_SESSION_PATH: String = "res://icons_tcg/scripts/net/multiplayer_session.gd"
+const NET_TOURNAMENT_BRIDGE_PATH: String = "res://icons_tcg/scripts/net/net_tournament_bridge.gd"
+const TOURNAMENT_LEADER_PATH: String = "res://icons_tcg/scripts/tournament_leader_controller.gd"
+const TOURNAMENT_CLIENT_PATH: String = "res://icons_tcg/scripts/tournament_client_controller.gd"
+const UNIFIED_MODS_PATH: String = "res://shared/ui/unified_mods.gd"
+
+## Loaded optional-section scripts, keyed by path. Cached because these are hit per screen open, and
+## null-safe: a product that excluded the file gets null, which every call site below already has to
+## handle since the entry point was gated before it got here.
+var _optional_scripts: Dictionary = {}
+
+func _optional_script(path: String) -> GDScript:
+	if not _optional_scripts.has(path):
+		_optional_scripts[path] = load(path) as GDScript
+	return _optional_scripts[path] as GDScript
 
 ## Context passed by GameLayerMgr when this scene was pushed.
 var context: Dictionary = {}
@@ -59,6 +85,12 @@ var _campaign_tier_id: String = ""
 ## Common win must not advance S25's Odd tier. Set from the bounty poster; defaults to S25 for any
 ## path that starts a campaign match without going through the board.
 var _campaign_season: int = Constants.Season.S25
+
+## The tutorial lesson in progress ("tutorial_1" … "tutorial_5"), or "" for every other match.
+## A tutorial match runs OUTSIDE the campaign economy: no doubloons won or lost, no bounty-track
+## advance, no post-game slot machine — its reward is StatsMgr.record_tutorial_completed (which
+## the Icons 101 achievement counts) and its post-game Continue returns to the bounty board.
+var _tutorial_level_id: String = ""
 
 ## The Tournament gauntlet: the "Tournament" Campaign tier runs five Exotic matches back to
 ## back. Rewards (doubloons + the post-game slot machine) are all-or-nothing — withheld until
@@ -121,9 +153,6 @@ var _title_words: Array[Label] = []
 ## The shared profile/doubloon top bar overlay.
 var _profile_bar: ProfileBar = null
 
-## Esc-to-exit confirmation for the top menu, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
-
 ## Active child scenes.
 var _guild_select_instance: Control = null
 var _battle_instance: Control = null
@@ -133,13 +162,13 @@ var _mods_instance: Control = null
 ## Multiplayer (LAN) flow. The session node is reparented to /root (fixed name) so RPC paths
 ## match across peers; it persists across the browser → lobby → battle transitions and is torn
 ## down when the player backs out of the multiplayer flow entirely.
-var _mp_session: MultiplayerSession = null
+var _mp_session: Node = null  # MultiplayerSession; see MULTIPLAYER_SESSION_PATH
 var _mp_browser_instance: Control = null
 var _mp_lobby_instance: Control = null
 var _mp_battle_instance: Control = null
 ## LAN tournament: the orchestration bridge (reparented to /root) + the active leader/contestant
 ## screen. Mounted when the host presses "Start Tournament" in the lobby.
-var _mp_tournament_bridge: NetTournamentBridge = null
+var _mp_tournament_bridge: Node = null  # NetTournamentBridge; see NET_TOURNAMENT_BRIDGE_PATH
 var _mp_tournament_instance: Control = null
 
 func _ready() -> void:
@@ -150,6 +179,14 @@ func _ready() -> void:
 	# already playing, so the loop rides across all of that instead of restarting each time.
 	AudioMgr.play_music(&"menu")
 	_profile_bar = ProfileBar.new()
+	# The ✕ is on EVERY screen, including this one. Here there is no parent screen to return to, so
+	# it does what the menu's EXIT item does — leaves the game — and is the one ✕ in the game that
+	# asks first, because the press is unrecoverable.
+	#
+	# Left unset in the browser: ProfileBar builds no ✕ when exit_action is invalid, and a build
+	# that cannot end its own session (BuildProfile.can_quit) has nothing for the button to do.
+	if BuildProfile.can_quit():
+		_profile_bar.exit_action = _confirm_exit_game
 	add_child(_profile_bar)
 
 	# The achievement-unlock popup floats above every Icons & Minions screen. Mounting it once
@@ -167,7 +204,16 @@ func _ready() -> void:
 	_quickplay_btn.pressed.connect(_on_quickplay_pressed)
 	_multiplayer_btn.pressed.connect(_on_multiplayer_pressed)
 	_mods_btn.pressed.connect(_on_mods_pressed)
-	_exit_btn.pressed.connect(_on_back_pressed)
+	# Same confirmed exit as the top bar's ✕ — one action, one behaviour, whichever control fires it.
+	_exit_btn.pressed.connect(_confirm_exit_game)
+
+	# Three menu items the browser cannot honour, hidden rather than left to fail: LAN needs a UDP
+	# broadcast and an inbound ENet connection, MODS needs a filesystem to install a pack into, and
+	# EXIT needs a process to end. The two that remain — CAMPAIGN and QUICKPLAY — are SIZE_EXPAND_FILL,
+	# so they take the freed height rather than leaving a gap. See BuildProfile.
+	_multiplayer_btn.visible = BuildProfile.has_lan_multiplayer()
+	_mods_btn.visible = BuildProfile.has_mods_menu()
+	_exit_btn.visible = BuildProfile.can_quit()
 
 	UIThemeMgr.theme_changed.connect(_on_theme_changed)
 	_apply_theme()
@@ -176,23 +222,27 @@ func _ready() -> void:
 	# immediately (Godot's default ui_* actions already carry joypad bindings).
 	_campaign_btn.grab_focus.call_deferred()
 
-	_back_prompt = BackPrompt.attach(self, "Exit Icons & Minions?",
-		"Press Esc again to leave the game.",
-		func() -> void: _on_back_pressed())
 
 	# First run: no profile yet → prompt for a username + starter deck before play.
 	_profile_bar.check_first_run()
 
 
-## ESC / pad-B at the top menu = the EXIT button, behind a double-tap confirmation. Only while the
-## menu itself is showing — every submenu and overlay is deeper in the tree, so it consumes cancel
-## before this (the subtree root) is offered the press.
+## ESC / pad-B at the top menu = the EXIT button. Only while the menu itself is showing — every
+## submenu and overlay is deeper in the tree, so it consumes cancel before this (the subtree root)
+## is offered the press.
+##
+## This is the one Esc in the game that still asks. Backing out of a MENU is instant everywhere,
+## because it is one keypress to undo; backing out of the TITLE screen ends the session, so it goes
+## through the same confirmation the ✕ and the EXIT item use.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel") or not _menu_container.visible:
 		return
-	# Consumed before request(): confirming exits the layer, after which get_viewport() is null.
+	# In the browser there is nothing to confirm — Esc would open a dialog whose only outcome is a
+	# frozen canvas. Leave the press unhandled so the browser's own Esc behaviour stands.
+	if not BuildProfile.can_quit():
+		return
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
+	_confirm_exit_game()
 
 func _setup_tcg_menu_styling() -> void:
 	# Black background
@@ -277,6 +327,7 @@ func _on_campaign_pressed() -> void:
 
 func _on_quickplay_pressed() -> void:
 	_campaign_mode = false
+	_tutorial_level_id = ""
 	_reward_multiplier = 1.0
 	_show_guild_select()
 
@@ -290,6 +341,17 @@ func _on_mods_pressed() -> void:
 ## it — the CyberGIRL stack, or the title screen via GameLayerMgr's standalone-return fallback.
 ## In the portable Icons TCG standalone there is no host above this screen: it IS the root scene,
 ## so EXIT leaves the game.
+## Asks before leaving the game, then leaves. Wired to the top bar's ✕ (see _build_ui): every other
+## screen's ✕ steps back one screen and is trivially undone, but from the title screen there is
+## nothing above to return to, so the press ends the session and has to be confirmed.
+func _confirm_exit_game() -> void:
+	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
+	var leaving: String = "Exit Icons & Minions?" if BuildProfile.is_tcg_only() else "Leave Icons & Minions?"
+	dialog.setup(leaving, "Your profile and decks are already saved.", "Exit", "Stay")
+	dialog.confirmed.connect(_on_back_pressed)
+	add_child(dialog)
+	dialog.popup()
+
 func _on_back_pressed() -> void:
 	if BuildProfile.is_tcg_only():
 		get_tree().quit()
@@ -346,10 +408,6 @@ func _hide_current_menu() -> void:
 		_mods_instance.visible = false
 	else:
 		_menu_container.visible = false
-	# Leaving the menu closes an open exit prompt so it isn't still up on the way back.
-	# (_unhandled_input already gates on _menu_container.visible, so it cannot fire meanwhile.)
-	if _back_prompt != null and is_instance_valid(_back_prompt):
-		_back_prompt.visible = false
 
 func _restore_after_submenu() -> void:
 	if _mods_instance != null:
@@ -361,19 +419,25 @@ func _restore_after_submenu() -> void:
 
 # ---------------------------------------------------------------------------
 # Mods submenu flow (the Deck/Card Editor and Dev Tools toggles are self-contained,
-# handled inside ModsController via DevTools)
+# handled inside UnifiedMods via DevTools)
 # ---------------------------------------------------------------------------
 
+## Opens the SHARED Mods screen — the same UnifiedMods every other mini-game shows. Icons & Minions
+## used to carry its own near-identical copy (ModsController + mods.tscn), which is why a change made
+## to the shared screen appeared everywhere except here; the copy is gone and this is the one screen.
 func _show_mods() -> void:
-	_menu_container.visible = false
-
-	var mods_scene: PackedScene = load(MODS_PATH)
-	if mods_scene == null:
-		push_warning("TCGMainController: could not load mods.tscn")
-		_menu_container.visible = true
+	# Resolved BEFORE anything is hidden: a product that excluded the Mods screen must not be left
+	# staring at a blank page. Its MODS button is hidden anyway, so this is belt and braces.
+	var mods_script: GDScript = _optional_script(UNIFIED_MODS_PATH)
+	if mods_script == null:
 		return
-
-	_mods_instance = mods_scene.instantiate()
+	_menu_container.visible = false
+	if _profile_bar != null:
+		_profile_bar.visible = false  # UnifiedMods hosts its own bar; avoid a double bar.
+	var mods: Control = mods_script.new()
+	mods.game_context = DevCheats.Game.ICONS_MINIONS
+	mods.game_id = &"icons_and_minions"
+	_mods_instance = mods
 	add_child(_mods_instance)
 	_mods_instance.back_requested.connect(_on_mods_back)
 
@@ -382,6 +446,8 @@ func _on_mods_back() -> void:
 		_mods_instance.queue_free()
 		_mods_instance = null
 	_menu_container.visible = true
+	if _profile_bar != null:
+		_profile_bar.visible = true
 
 # ---------------------------------------------------------------------------
 # Multiplayer (LAN) flow: server browser → lobby → networked battle view
@@ -396,8 +462,11 @@ func _on_mods_back() -> void:
 func _ensure_mp_session() -> void:
 	if _mp_session != null and is_instance_valid(_mp_session):
 		return
-	_mp_session = MultiplayerSession.new()
-	_mp_session.name = String(MultiplayerSession.SESSION_NODE_NAME)
+	var session_script: GDScript = _optional_script(MULTIPLAYER_SESSION_PATH)
+	if session_script == null:
+		return  # product does not ship LAN multiplayer; the entry point is hidden there
+	_mp_session = session_script.new()
+	_mp_session.name = String(session_script.SESSION_NODE_NAME)
 	get_tree().root.call_deferred("add_child", _mp_session)
 	# Handle match/tournament start at the SESSION level (not just from the lobby) so a peer that
 	# connects mid-match — a live-joining or reconnecting spectator — is routed straight into the
@@ -503,8 +572,11 @@ func _on_mp_battle_exit() -> void:
 func _ensure_mp_tournament_bridge() -> void:
 	if _mp_tournament_bridge != null and is_instance_valid(_mp_tournament_bridge):
 		return
-	_mp_tournament_bridge = NetTournamentBridge.new()
-	_mp_tournament_bridge.name = String(NetTournamentBridge.BRIDGE_NODE_NAME)
+	var bridge_script: GDScript = _optional_script(NET_TOURNAMENT_BRIDGE_PATH)
+	if bridge_script == null:
+		return
+	_mp_tournament_bridge = bridge_script.new()
+	_mp_tournament_bridge.name = String(bridge_script.BRIDGE_NODE_NAME)
 	_mp_tournament_bridge.session = _mp_session
 	# Anchored at /root (fixed name) so the RPC path matches across peers and survives a parent
 	# layer being process-disabled — same pattern as the session and match bridge.
@@ -533,15 +605,16 @@ func _on_mp_tournament_starting(_config: Dictionary) -> void:
 		_profile_bar.visible = false
 	_ensure_mp_tournament_bridge()
 
-	if _mp_session != null and _mp_session.role == MultiplayerSession.Role.HOST:
-		var leader: TournamentLeaderController = TournamentLeaderController.new()
+	var session_script: GDScript = _optional_script(MULTIPLAYER_SESSION_PATH)
+	if _mp_session != null and session_script != null and _mp_session.role == session_script.Role.HOST:
+		var leader: Control = _optional_script(TOURNAMENT_LEADER_PATH).new()
 		leader.session = _mp_session
 		leader.bridge = _mp_tournament_bridge
 		_mp_tournament_instance = leader
 		add_child(leader)
 		leader.exit_requested.connect(_on_mp_tournament_exit)
 	else:
-		var client: TournamentClientController = TournamentClientController.new()
+		var client: Control = _optional_script(TOURNAMENT_CLIENT_PATH).new()
 		client.session = _mp_session
 		client.bridge = _mp_tournament_bridge
 		_mp_tournament_instance = client
@@ -587,6 +660,12 @@ func _on_campaign_back() -> void:
 ## deck-selection screen — the opponent deck is inherited from the bounty, the player deck is
 ## their active deck.
 func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_deck: DeckDefinition, profile_card_id: StringName, season: int) -> void:
+	# A "tutorial_" tier is a lesson from the board's Icons 101 page — its own flow entirely.
+	if TutorialLevels.is_tutorial_tier(tier_id):
+		_launch_tutorial(tier_id, opponent_deck, profile_card_id)
+		return
+	_tutorial_level_id = ""
+
 	# An "xl_" tier is an S25 XL bounty: it is played with the player's active XL deck, never a
 	# 40-card one. The board locks XL posters until an XL deck exists, so a null here is a defect.
 	var is_xl: bool = tier_id.begins_with("xl_")
@@ -617,6 +696,46 @@ func _on_campaign_tier_selected(tier_id: String, multiplier: float, opponent_dec
 		_campaign_instance.visible = false
 
 	var config: Dictionary = _build_campaign_config(player_deck, opponent_deck, profile_card_id)
+	_last_match_config = config
+	_start_battle(config)
+
+## Launches a Tutorial lesson from the board's Icons 101 page: the player's active deck against
+## the lesson's scripted trainer deck. The TutorialLevels entry travels in the match config as
+## "tutorial_level", which is what makes CardBattleController stand up the hint director and the
+## match manager play the deck unshuffled. Deliberately NOT campaign mode: no doubloons either
+## way, no tier advance, no slot machine — see _award_match_doubloons' tutorial branch.
+func _launch_tutorial(level_id: String, opponent_deck: DeckDefinition, profile_card_id: StringName) -> void:
+	var level: Dictionary = TutorialLevels.get_level(level_id)
+	var player_deck: DeckDefinition = _resolve_player_deck()
+	if level.is_empty() or player_deck == null or opponent_deck == null:
+		push_warning("TCGMainController: cannot launch tutorial '%s' (level/deck missing)" % level_id)
+		return
+
+	_campaign_mode = false
+	_tournament_active = false
+	_tournament_round = 0
+	_campaign_tier_id = ""
+	_reward_multiplier = 0.0
+	_tutorial_level_id = level_id
+	if _campaign_instance != null:
+		_campaign_instance.visible = false
+
+	# Difficulty tier 1: the lowest execution quality — a trainer should show mechanics off, not
+	# punish. The mode is part of the lesson (an aggressive guild teaches by attacking).
+	var ai_personality: AIPersonality = AIPersonality.new()
+	ai_personality.mode = int(level.get("ai_mode", Constants.AIPersonalityMode.ALL_IN)) as Constants.AIPersonalityMode
+	ai_personality.difficulty_tier = 1
+	ai_personality.personality_id = &"tutorial_ai"
+	var config: Dictionary = {
+		"player_deck": player_deck,
+		"opponent_deck": opponent_deck,
+		"ai_personality": ai_personality,
+		"player_guild": _deck_representative_guild(player_deck),
+		"opponent_guild": int(level.get("guild", Constants.GuildFaction.IMPERIAL_LEGION)),
+		"opponent_profile_card_id": profile_card_id,
+		"season_filter": [Constants.Season.S25],
+		"tutorial_level": level,
+	}
 	_last_match_config = config
 	_start_battle(config)
 
@@ -994,6 +1113,10 @@ func _start_battle(config: Dictionary) -> void:
 	if board_theme.is_empty():
 		board_theme = "cyber" if Constants.Season.S27 in sf else "parchment"
 
+	# TUTORIAL: must be assigned BEFORE setup_match — it decides the match manager's scripted-deck
+	# flags, which have to exist before the decks are shuffled.
+	(_battle_instance as CardBattleController).tutorial_level = config.get("tutorial_level", {})
+
 	_battle_instance.setup_match(
 		player_deck, opponent_deck, ai_personality, sf,
 		player_guild, opponent_guild, board_theme, opponent_profile_card_id
@@ -1034,7 +1157,10 @@ func _on_battle_finished(result: String, action: String) -> void:
 	if result == "forfeit":
 		# A forfeit never reaches the reward provider, so its loss is recorded here. It breaks
 		# the win streak (Quickplay and Campaign) and, in Campaign, counts against the bounty.
-		_stats().record_match_result(false)
+		# A tutorial forfeit is the one free walk-away: quitting a lesson mid-read must not
+		# punish the streak of a player who only came to learn.
+		if _tutorial_level_id == "":
+			_stats().record_match_result(false)
 		if _tournament_active:
 			# Quitting mid-tournament ends the run: record the forfeited match as a player loss in
 			# the bracket, then score a Tournament loss. Unlike a rarity-tier Campaign match it
@@ -1073,6 +1199,14 @@ func _on_battle_finished(result: String, action: String) -> void:
 	# below (Play Again), _start_battle hides it again.
 	if _profile_bar != null:
 		_profile_bar.visible = true
+
+	# A Tutorial lesson always returns to the bounty board (its Icons 101 page carries the
+	# completion mark the match may just have earned). Handled ahead of the tournament and
+	# campaign branches — a tutorial is neither, whatever flags an earlier match left behind.
+	if _tutorial_level_id != "":
+		_tutorial_level_id = ""
+		_return_to_campaign()
+		return
 
 	# Tournament (double-elim): a forfeit (quitting mid-match) leaves the run entirely. Otherwise — a
 	# played-out win or loss, whether the player advanced, dropped to the Losers bracket, was
@@ -1154,6 +1288,25 @@ func _compute_base_reward(match_manager: TCGMatchManager) -> int:
 ## can display it. Returns 0 unless the just-finished match was a victory. Wired as
 ## the battle's reward_provider and invoked the moment the match concludes.
 func _award_match_doubloons(_result: String, match_manager: TCGMatchManager) -> int:
+	# A Tutorial lesson sits outside the CAMPAIGN economy: it feeds the lifetime stats and the win
+	# streak (the match really happened), but it advances no bounty tier, records no campaign win or
+	# loss — which is what keeps "First Blood" (and every faction-win achievement) a campaign
+	# achievement — charges nothing on a defeat, and never spins the post-game reels.
+	#
+	# It does pay, though: a flat TutorialLevels.COMPLETION_DOUBLOONS on a win, returned so the
+	# results screen shows it like any other purse.
+	if _tutorial_level_id != "":
+		if match_manager == null:
+			return 0
+		var tutorial_won: bool = match_manager.match_state == TCGMatchManager.MatchState.VICTORY
+		_stats().record_match_stats(match_manager.get_match_stats())
+		_stats().record_match_result(tutorial_won)
+		if not tutorial_won:
+			return 0
+		_stats().record_tutorial_completed(_tutorial_level_id)
+		CurrencyMgr.add_doubloons(TutorialLevels.COMPLETION_DOUBLOONS)
+		return TutorialLevels.COMPLETION_DOUBLOONS
+
 	# The Tournament gauntlet pays all-or-nothing, on its own track — handle it first.
 	if _tournament_active:
 		return _award_tournament_match(match_manager)

@@ -278,14 +278,14 @@ func _build_roles_row(p: CardSummaryProfile) -> Control:
 
 	var caption := Label.new()
 	caption.text = "Combat roles:"
-	caption.add_theme_font_size_override("font_size", 14)
+	caption.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	caption.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	row.add_child(caption)
 
 	if p.keyword_buckets.is_empty():
 		var none := Label.new()
 		none.text = "statline only — no keyword tech"
-		none.add_theme_font_size_override("font_size", 13)
+		none.add_theme_font_size_override("font_size", UITouch.font_px(13))
 		none.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
 		row.add_child(none)
 		return row
@@ -319,7 +319,7 @@ func _build_roles_row(p: CardSummaryProfile) -> Control:
 		inner.add_child(dot)
 		var label := Label.new()
 		label.text = "%s ×%d" % [String(info["label"]), keywords.size()]
-		label.add_theme_font_size_override("font_size", 13)
+		label.add_theme_font_size_override("font_size", UITouch.font_px(13))
 		label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		inner.add_child(label)
@@ -429,7 +429,7 @@ func _compare_column(p: CardSummaryProfile, accent: Color) -> Control:
 	col.add_theme_constant_override("separation", 6)
 	var name_lbl := Label.new()
 	name_lbl.text = p.card_name
-	name_lbl.add_theme_font_size_override("font_size", 20)
+	name_lbl.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	name_lbl.add_theme_color_override("font_color", accent)
 	col.add_child(name_lbl)
 	col.add_child(_build_identity_row(p, accent))
@@ -502,7 +502,7 @@ func _make_stat_tile(caption: String, value: String, sub: String, accent: Color)
 
 	var cap := Label.new()
 	cap.text = caption
-	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	cap.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(cap)
@@ -516,7 +516,7 @@ func _make_stat_tile(caption: String, value: String, sub: String, accent: Color)
 
 	var sub_lbl := Label.new()
 	sub_lbl.text = sub
-	sub_lbl.add_theme_font_size_override("font_size", 12)
+	sub_lbl.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	sub_lbl.add_theme_color_override("font_color", Color(0.65, 0.65, 0.72))
 	sub_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -540,7 +540,7 @@ func _make_element_chip(elem: Dictionary) -> Control:
 	row.add_child(dot)
 	var lbl := Label.new()
 	lbl.text = String(elem.get("label", ""))
-	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
 	row.add_child(lbl)
 	return row
@@ -572,7 +572,7 @@ func _chart_section(title: String, body: Control, legend: Control) -> Control:
 	var cap := Label.new()
 	cap.text = title
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_size_override("font_size", 16)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	cap.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
 	box.add_child(cap)
 	box.add_child(body)

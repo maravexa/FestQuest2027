@@ -182,7 +182,7 @@ func _check_percent(def: CardDefinition, slot: String, ab: CardAbility, upper: S
 	var actual: int = -1
 	var label: String = ""
 	match ab.keyword:
-		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE":
+		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL":
 			actual = ab.get_resist_pct()
 			label = "resist"
 		&"DODGE":

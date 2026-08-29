@@ -259,6 +259,14 @@ cover the window whatever the bar happens to be sized to. A host with a better p
 audio counterpart of the concept-art gallery. An 80 / 20 split: the visualiser stage on the left, the
 file browser on the right, filtered between MUSIC and EFFECTS.
 
+**Both panels fold, so the visualiser can have the whole tab.** The browser folds sideways to a slim
+`›` slice, and the now-playing line + control grid beneath the stage folds DOWNWARD to a slim strip
+carrying a `▼` / `▲` chevron — both through the shared `CollapsiblePanel` (`wrap_edge(…, Edge.BOTTOM)`
+for the vertical one). Measured at 1600×900: folding the controls takes the stage from 878 to 1036
+logical px tall, and folding both leaves it 2044 × 1036 — the full tab bar the two chevrons. Content
+is hidden rather than freed, so the filter, the playing clip, and every switch survive the round
+trip. `set_controls_collapsed()` / `are_controls_collapsed()` drive the lower fold from code.
+
 **It browses the registry, not `assets/audio/`.** The registry is the set of clips the game can
 actually address (everything is played by id, never by path), so a stray file on disk that no id
 points at is unreachable in play and does not belong in a browser claiming to show the game's audio.

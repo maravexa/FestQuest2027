@@ -212,6 +212,18 @@ Consequences worth knowing before authoring:
    when the pairing it belongs to has not been balanced by a counter-deck on the other side.
 5. **Exemptions are named, not implied.** Any card deliberately outside its band is listed in §6
    with its reason. A card outside its band and not in §6 is a defect.
+6. **ONE STAT MODIFIER PER STANCE ABILITY.** An attack or defense ability may move exactly one of
+   DMG / SHD / SPD / HP. Two is an ability being paid twice for one slot: Royal Guard's Twin Strike
+   was +1 DMG *and* +1 SPD, which is a damage buff and an extra attack on the same line, and the
+   card's real price was set as if it were one. Where a card needs both, the second one goes into
+   its **printed stat** instead — Royal Guard's +1 DMG moved to base attack 3, so its ATTACK stance
+   hits for exactly what it always did while DEFENSE stance gains the point it was never paid.
+
+   A keyword's PARAMETER is not a stat modifier however it happens to be stored. REGENERATE's
+   amount used to live in `damage_modifier`, which is inert on a defense ability but would be a real
+   buff on an attack one; it now reads `keyword_value` first, like every other parameterised
+   keyword, so the rule is expressible for a card that regenerates. Gated by
+   `godot --headless tools/verify_card_canon.tscn`, which fails the build on any second modifier.
 
 ## 6. Named band exemptions
 

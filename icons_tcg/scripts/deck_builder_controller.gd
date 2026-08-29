@@ -33,7 +33,6 @@ extends PanelContainer
 signal back_requested
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
 ## Requests navigation to the Card Editor (the only EditorNavBar view that lives in another scene).
 ## The Shop, Deck Builder, and Deck Editor tabs are all handled in place; only that cross-scene
 ## target bubbles up to the host.
@@ -183,6 +182,35 @@ var _skin_prev_button: Button = null
 var _skin_next_button: Button = null
 var _deck_name_edit: LineEdit = null
 var _deck_count_label: Label = null
+
+## Per-class readouts in the Current Deck header, to the right of the size count: Icons and Minions
+## against the active format's caps, then raw Gear and Special counts. Four separate Labels rather
+## than one formatted string so the ONE segment that is over its cap can go red on its own — which
+## is what turns "why is Save greyed out" into a glance. Not built in roster mode.
+var _deck_icons_label: Label = null
+var _deck_minions_label: Label = null
+var _deck_gear_label: Label = null
+var _deck_special_label: Label = null
+
+## Card ids in the working deck that break a deck-building rule, as a set { id: true }. Recomputed
+## on every deck edit by _refresh_deck_grid and read back through _is_deck_card_violating, which is
+## the Current Deck grid's red-border predicate.
+var _deck_violations: Dictionary = {}
+
+## Colours for the Current Deck header's class readout. The size count keeps its own scale (neutral
+## / green at exactly the deck size / amber past it) — see _refresh_deck_grid.
+const DECK_COUNT_NEUTRAL: Color = Color(0.7, 0.7, 0.8)
+const DECK_COUNT_AT_CAP: Color = Color("#66CC66")
+const DECK_COUNT_OVER_CAP: Color = Color("#E5484D")
+
+## The Save button's tint while the deck is illegal. It is NOT Button.disabled — see _update_save_gate.
+const SAVE_BLOCKED_MODULATE: Color = Color(0.52, 0.52, 0.58)
+
+## Status-line flash used when the player presses a Save button that looks inert: this many
+## fade-out/fade-in pulses, each half taking this long.
+const STATUS_FLASH_PULSES: int = 3
+const STATUS_FLASH_HALF: float = 0.11
+var _status_flash_tween: Tween = null
 var _clear_button: Button = null
 var _saved_decks_dropdown: OptionButton = null
 var _set_active_button: Button = null
@@ -255,11 +283,6 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
 	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
-	# Esc / pad-B backs out behind the same double-tap confirmation every menu uses. Without one
-	# here the press would fall through to whichever screen hosts this overlay and back THAT out.
-	_back_prompt = BackPrompt.attach(self, "Leave the deck builder?",
-		"Any unsaved deck changes are kept. Press Esc again to go back.",
-		func() -> void: _on_back_pressed())
 
 
 ## Esc / pad-B backs out of the builder. Separate from _input (which owns the grid cursor keys):
@@ -275,7 +298,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	# Consumed before request(): confirming frees this overlay, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
+	_on_back_pressed()
 
 ## Switches the already-open builder to another tab — used by the host bar when its SHOP / DECK
 ## button is pressed while this overlay is already up (so the buttons re-target instead of stacking
@@ -460,10 +483,6 @@ func _build_ui() -> void:
 	# Lift the filters out of the inventory browser (its _ready() built the filter bar) into the
 	# right-hand 20% filter column, switching them to a vertical stack to suit the narrow column.
 	_relocate_filter_bar()
-	_setup_bottom_bar(root_vbox)
-	# Roster mode (mini-game host) hides the developer Deck/Card editor nav options entirely.
-	if roster_mode and _nav_bar != null:
-		_nav_bar.set_editor_views_allowed(false)
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. The Shop
 	# button is a no-op here — this screen already IS the Shop, so clicking it must not reload.
@@ -474,6 +493,10 @@ func _build_ui() -> void:
 	profile_bar.shop_navigation_enabled = false
 	profile_bar.deck_button_action = _on_profile_bar_deck_pressed
 	profile_bar.shop_button_action = _on_profile_bar_shop_pressed
+	# The bar's red ✕ leaves the whole card-tooling flow — what the bottom bar's BACK used to do.
+	profile_bar.exit_action = _on_back_pressed
+	# This screen's own root handler owns Esc (it closes the floating detail preview first).
+	profile_bar.escape_enabled = false
 	add_child(profile_bar)
 
 	# Floating right-click detail preview, overlaid above everything (it covers the full viewport
@@ -511,7 +534,7 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	if roster_mode:
 		var note: Label = Label.new()
 		note.text = "Pick up to %d Icons. Buy more in the Shop." % roster_limit
-		note.add_theme_font_size_override("font_size", 15)
+		note.add_theme_font_size_override("font_size", UITouch.font_px(15))
 		note.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		note.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -535,7 +558,16 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 		parent.add_child(_deck_controls_row)
 		return
 
-	# Standard/XL format toggle — leftmost so the row reads "<format>: name / decks / actions".
+	# The developer DECK EDITOR / CARD EDITOR chips lead the row. They belong with the deck
+	# ACTIONS, not on the profile banner: the ProfileBar is identity + navigation (who you are,
+	# doubloons, SHOP / DECK), and parking tooling buttons across the banner read as though they
+	# were part of it.
+	_build_nav_bar()
+	if _nav_bar != null:
+		_deck_controls_row.add_child(_nav_bar)
+
+	# Standard/XL format toggle — first of the deck controls proper, so the row reads
+	# "<tooling> | <format>: name / decks / actions".
 	# Flipping it swaps the saved-deck list (DeckMgr's standard vs XL store) and doubles/halves
 	# every builder limit; the working card list is kept so nothing is lost by a stray click.
 	_xl_toggle_button = Button.new()
@@ -549,13 +581,16 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_name_edit.placeholder_text = "Custom Deck"
 	_deck_name_edit.select_all_on_focus = true
-	_deck_name_edit.add_theme_font_size_override("font_size", 16)
+	_deck_name_edit.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	# The name is one of the save conditions, so the button's grey has to track it keystroke by
+	# keystroke — otherwise typing a name leaves Save looking blocked until the next deck edit.
+	_deck_name_edit.text_changed.connect(_on_deck_name_changed)
 	_deck_controls_row.add_child(_deck_name_edit)
 
 	# Saved-deck dropdown: selecting an entry loads that deck into the editor.
 	_saved_decks_dropdown = ThemedDropdown.make(&"tcg_menu")
 	_saved_decks_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_saved_decks_dropdown.add_theme_font_size_override("font_size", 14)
+	_saved_decks_dropdown.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_saved_decks_dropdown.item_selected.connect(_on_saved_deck_chosen)
 	_deck_controls_row.add_child(_saved_decks_dropdown)
 
@@ -589,6 +624,10 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 
 	parent.add_child(_deck_controls_row)
 
+## The edge columns' collapse wrappers (see CollapsiblePanel). Stretch-ratio writes go to THESE.
+var _filter_wrap: CollapsiblePanel = null
+var _right_wrap: CollapsiblePanel = null
+
 func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
 	_main_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -601,6 +640,11 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_setup_filter_column()
 	_setup_left_column()
 	_setup_right_column()
+	# Both edge columns fold to a slim slice (see CollapsiblePanel), handing their width to the
+	# catalogue grid. The wrappers carry the per-tab stretch ratios from here on — see
+	# _set_active_tab.
+	_filter_wrap = CollapsiblePanel.wrap(_filter_col, true)
+	_right_wrap = CollapsiblePanel.wrap(_right_col, false)
 
 ## Left column: the shared card grid — owned cards (Deck Builder tab) or the full catalogue
 ## (Shop tab). Carries its own floating hover preview, the same as the card-battle scenes.
@@ -618,14 +662,14 @@ func _setup_left_column() -> void:
 
 	_inventory_title_label = Label.new()
 	_inventory_title_label.text = "Inventory"
-	_inventory_title_label.add_theme_font_size_override("font_size", 16)
+	_inventory_title_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_inventory_title_label.add_theme_color_override("font_color", Color.WHITE)
 	_inventory_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(_inventory_title_label)
 
 	_inventory_count_label = Label.new()
 	_inventory_count_label.text = "(0 cards)"
-	_inventory_count_label.add_theme_font_size_override("font_size", 14)
+	_inventory_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_inventory_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	_inventory_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_inventory_count_label)
@@ -634,7 +678,7 @@ func _setup_left_column() -> void:
 
 	_inventory_hint_label = Label.new()
 	_inventory_hint_label.text = "Double-click a card to add it."
-	_inventory_hint_label.add_theme_font_size_override("font_size", 12)
+	_inventory_hint_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_inventory_hint_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_left_col.add_child(_inventory_hint_label)
 
@@ -660,6 +704,10 @@ func _setup_left_column() -> void:
 	_left_col.add_child(_inventory_browser)
 	# Default to S25 only — user can broaden via the filter bar.
 	_inventory_browser.set_season_filter(Constants.Season.S25)
+	# ...and to CORE only, so modpack cards are opt-in: the Mods button (or a specific pack's button)
+	# brings them in. Without this the catalogue opened on "all" and quietly mixed every installed
+	# pack's cards in with the shipped ones.
+	_inventory_browser.set_source_filter("core")
 
 ## Keeps the inventory/catalogue panel's count readout (beside the title) in sync with the
 ## number of cards currently visible in the grid.
@@ -750,7 +798,7 @@ func _setup_filter_column() -> void:
 
 	var header: Label = Label.new()
 	header.text = "Filters"
-	header.add_theme_font_size_override("font_size", 16)
+	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	header.add_theme_color_override("font_color", Color.WHITE)
 	col.add_child(header)
 
@@ -775,27 +823,36 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_theme_constant_override("separation", 10)
 
 	var title: Label = Label.new()
 	title.text = "Your Roster" if roster_mode else "Current Deck"
-	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	_deck_count_label = Label.new()
 	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % _deck_size_limit())
-	_deck_count_label.add_theme_font_size_override("font_size", 14)
+	_deck_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_deck_count_label)
+
+	# Class readout, top-right of the panel beside the size count. Roster mode has no classes to
+	# count — a mini-game roster is Icons and nothing else — so it keeps the size count alone.
+	if not roster_mode:
+		_deck_icons_label = _make_deck_class_label(header)
+		_deck_minions_label = _make_deck_class_label(header)
+		_deck_gear_label = _make_deck_class_label(header)
+		_deck_special_label = _make_deck_class_label(header)
 
 	_deck_section.add_child(header)
 
 	var hint: Label = Label.new()
 	hint.text = "Double-click an Icon to remove it from your roster." if roster_mode \
 		else "Double-click a card to remove it."
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_deck_section.add_child(hint)
 
@@ -812,6 +869,9 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.card_right_clicked.connect(_on_card_right_clicked)
 	# Clicking a deck card makes the deck grid the active selection grid (mouse mirrors TAB).
 	_deck_grid_browser.card_selected.connect(_on_deck_grid_card_selected)
+	# Red borders on the cards that are keeping this deck from saving. Set once — the predicate reads
+	# _deck_violations, which _refresh_deck_grid recomputes on every edit.
+	_deck_grid_browser.set_violation_predicate(_is_deck_card_violating)
 	_deck_section.add_child(_deck_grid_browser)
 	_deck_grid_browser.set_filter_bar_visible(false)
 	_deck_grid_browser.set_count_label_visible(false)
@@ -819,7 +879,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.set_target_columns(4)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 12)
+	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.custom_minimum_size.y = 26
@@ -879,7 +939,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 
 	_skin_prev_button = Button.new()
 	_skin_prev_button.text = "◀"
-	_skin_prev_button.custom_minimum_size = Vector2(32, 0)
+	_skin_prev_button.custom_minimum_size = Vector2(UITouch.min_target(32.0), UITouch.button_height(0))
 	_skin_prev_button.pressed.connect(_on_skin_cycle.bind(-1))
 	_skin_row.add_child(_skin_prev_button)
 
@@ -887,13 +947,13 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	_skin_label.text = "Skin: Default"
 	_skin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_skin_label.custom_minimum_size = Vector2(120, 0)
-	_skin_label.add_theme_font_size_override("font_size", 16)
+	_skin_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_skin_label.add_theme_color_override("font_color", Color.WHITE)
 	_skin_row.add_child(_skin_label)
 
 	_skin_next_button = Button.new()
 	_skin_next_button.text = "▶"
-	_skin_next_button.custom_minimum_size = Vector2(32, 0)
+	_skin_next_button.custom_minimum_size = Vector2(UITouch.min_target(32.0), UITouch.button_height(0))
 	_skin_next_button.pressed.connect(_on_skin_cycle.bind(1))
 	_skin_row.add_child(_skin_next_button)
 
@@ -902,7 +962,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	# "Owned: N" — sits directly above the Buy / Sell buttons.
 	_shop_owned_label = Label.new()
 	_shop_owned_label.text = "Owned: 0"
-	_shop_owned_label.add_theme_font_size_override("font_size", 16)
+	_shop_owned_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_shop_owned_label.add_theme_color_override("font_color", Color.WHITE)
 	_shop_owned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_section.add_child(_shop_owned_label)
@@ -926,7 +986,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_section.add_child(button_row)
 
 	_shop_status_label = Label.new()
-	_shop_status_label.add_theme_font_size_override("font_size", 12)
+	_shop_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_shop_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_shop_status_label.custom_minimum_size.y = 26
@@ -1064,15 +1124,17 @@ func _refresh_stats_panel_if_live() -> void:
 	if _stats_panel != null and _stats_panel.visible:
 		_stats_panel.refresh()
 
-## Bottom bar: the shared EditorNavBar. SHOP and DECK BUILDER swap the tab in place here; DECK
-## EDITOR / CARD EDITOR (shown only when their mod toggle is on) bubble up via nav_requested, and
-## BACK closes the whole card-tooling flow.
-func _setup_bottom_bar(parent: VBoxContainer) -> void:
+## The shared EditorNavBar (DECK EDITOR / CARD EDITOR, both dev-gated), built here and handed to
+## the top bar's left slot by _build_ui. It used to be a 60 px bottom strip; leaving is the top
+## bar's red ✕ now, so nothing is left to justify a bar of its own.
+func _build_nav_bar() -> void:
 	_nav_bar = EditorNavBar.new()
 	_nav_bar.set_current_view(_tab_to_view(start_tab))
 	_nav_bar.nav_requested.connect(_on_nav_requested)
-	_nav_bar.back_requested.connect(_on_back_pressed)
-	parent.add_child(_nav_bar)
+	# Roster mode (mini-game host) hides the developer Deck/Card editor nav options entirely,
+	# leaving the cluster empty and therefore zero-width in the bar.
+	if roster_mode:
+		_nav_bar.set_editor_views_allowed(false)
 
 ## Routes an EditorNavBar request: SHOP / DECK BUILDER / DECK EDITOR switch the tab in place (no
 ## reload — they share this scene's catalogue); CARD EDITOR is bubbled up to the host ProfileBar
@@ -1157,10 +1219,12 @@ func _set_active_tab(tab: Tab) -> void:
 	if _editor_controls_row != null:
 		_editor_controls_row.visible = is_editor
 	# Deck Builder / Deck Editor: 20/40/40. Shop: 20/50/30 (a wider catalogue beside Buy/Sell).
+	# The edge columns' ratios live on their collapse wrappers (see CollapsiblePanel.wrap).
 	_left_col.size_flags_stretch_ratio = 5.0 if is_shop else 2.0
-	_right_col.size_flags_stretch_ratio = 3.0 if is_shop else 2.0
-	if _filter_col != null:
-		_filter_col.size_flags_stretch_ratio = 2.0 if is_shop else 1.0
+	if _right_wrap != null:
+		_right_wrap.set_expanded_ratio(3.0 if is_shop else 2.0)
+	if _filter_wrap != null:
+		_filter_wrap.set_expanded_ratio(2.0 if is_shop else 1.0)
 	# Keep the nav bar's active-view highlight in sync with the current tab.
 	if _nav_bar != null:
 		_nav_bar.set_current_view(_tab_to_view(tab))
@@ -1326,13 +1390,7 @@ func _add_card_to_deck(card_def: CardDefinition) -> void:
 	var over_limit: String = ""
 	if _deck_card_ids.size() >= _deck_size_limit():
 		over_limit = "Deck is full — %d cards is the limit." % _deck_size_limit()
-	# Copy limits by rarity: Rare/Exotic are unique (1), Odd up to 3, Common up to 5 —
-	# with the Common/Odd caps doubled in XL mode (Rare/Exotic stay unique).
-	var copy_caps: Dictionary = Constants.MAX_COPIES_MINION \
-		if card_def.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
-	var max_copies: int = copy_caps.get(card_def.rarity, 1)
-	if _xl_mode and (card_def.rarity == Constants.Rarity.COMMON or card_def.rarity == Constants.Rarity.ODD):
-		max_copies *= 2
+	var max_copies: int = _max_copies_of(card_def)
 	var current: int = _count_in_deck(card_def.id)
 	if over_limit.is_empty() and current >= max_copies:
 		var rarity_name: String = Constants.Rarity.keys()[card_def.rarity].capitalize()
@@ -1409,8 +1467,140 @@ func _count_class_in(ids: Array[StringName], card_class: Constants.CardClass) ->
 			n += 1
 	return n
 
+## The copy cap for ONE card under the active format: the rarity table (Minions get the looser
+## MAX_COPIES_MINION — the twenty minion slots are the deck's chassis, not its toolbox), with the
+## Common/Odd caps doubled in XL. Icons are one copy each whatever their rarity, which is a separate
+## rule in DeckDefinition.validate and is spelled out here so the builder cannot disagree with it.
+##
+## Single definition, shared by the add path and the violation scan, so a card can never be
+## accepted by one and flagged by the other.
+func _max_copies_of(card_def: CardDefinition) -> int:
+	if card_def.card_class == Constants.CardClass.ICON:
+		return 1
+	var caps: Dictionary = Constants.MAX_COPIES_MINION \
+		if card_def.card_class == Constants.CardClass.MINION else Constants.MAX_COPIES
+	var max_copies: int = int(caps.get(card_def.rarity, 1))
+	if _xl_mode and (card_def.rarity == Constants.Rarity.COMMON or card_def.rarity == Constants.Rarity.ODD):
+		max_copies *= 2
+	return max_copies
+
+## The Current Deck grid's red-border test. See _recompute_deck_violations.
+func _is_deck_card_violating(card_def: CardDefinition) -> bool:
+	return card_def != null and _deck_violations.has(card_def.id)
+
+## Recomputes which card ids in the working deck break a deck-building rule, so the Current Deck
+## grid can paint them red.
+##
+## ATTRIBUTION IS THE POINT. _deck_save_blockers already says what is wrong in words, but a
+## deck-wide sentence ("a deck can hold at most 6 Icons") is only actionable once the player can see
+## WHICH cards to pull. So a class or guild overflow flags every member of the offending group —
+## any one of them is a legitimate card to cut — rather than flagging nothing.
+##
+## Mirrors the rules _deck_save_blockers enforces: copy caps by rarity, Icon uniqueness, the format's
+## guild cap, the class caps, and ownership. Deck SIZE is deliberately absent — it is a property of
+## the deck as a whole and belongs to no individual card, and the size count already reports it.
+func _recompute_deck_violations() -> void:
+	_deck_violations = {}
+	if roster_mode:
+		return
+
+	var counts: Dictionary = {}
+	for cid: StringName in _deck_card_ids:
+		counts[cid] = int(counts.get(cid, 0)) + 1
+
+	# Per-card rules: over its copy cap, or more copies stacked than the collection can cover.
+	for cid: StringName in counts:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card == null:
+			# An id the database cannot resolve is itself a save blocker — flag it so the tile that
+			# somehow rendered for it is not the one card on screen with nothing wrong.
+			_deck_violations[cid] = true
+			continue
+		var n: int = int(counts[cid])
+		if n > _max_copies_of(card) or n > CardCollectionMgr.get_owned_count(cid):
+			_deck_violations[cid] = true
+
+	# Class caps.
+	_flag_class_overflow(Constants.CardClass.ICON, _max_icons_limit())
+	_flag_class_overflow(Constants.CardClass.MINION, _max_minions_limit())
+
+	# Guild cap: Standard is mono-guild, XL allows all six. Rank the guilds by how many cards each
+	# fields and flag everything outside the allowed top slice — the minority guilds are the ones
+	# the player is being asked to cut, and flagging the majority instead would read as nonsense.
+	var max_guilds: int = int(Constants.DECK_RULES.get(_deck_save_mode(), {}).get("max_guilds", 6))
+	var by_guild: Dictionary = {}
+	for cid: StringName in _deck_card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card != null:
+			by_guild[card.faction] = int(by_guild.get(card.faction, 0)) + 1
+	if by_guild.size() <= max_guilds:
+		return
+	var ranked: Array = by_guild.keys()
+	ranked.sort_custom(_guild_by_count_desc.bind(by_guild))
+	var over_quota: Dictionary = {}
+	for i: int in range(max_guilds, ranked.size()):
+		over_quota[ranked[i]] = true
+	for cid: StringName in counts:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card != null and over_quota.has(card.faction):
+			_deck_violations[cid] = true
+
+## Guild ranking for the guild-cap scan: most cards first, ties broken by enum order so the same
+## deck always flags the same guilds (an unstable tie would make the red borders flicker between
+## two evenly-split guilds on every edit).
+func _guild_by_count_desc(a: int, b: int, by_guild: Dictionary) -> bool:
+	var ca: int = int(by_guild.get(a, 0))
+	var cb: int = int(by_guild.get(b, 0))
+	if ca != cb:
+		return ca > cb
+	return a < b
+
+## Flags every card of `card_class` in the deck when that class is over `limit`.
+func _flag_class_overflow(card_class: Constants.CardClass, limit: int) -> void:
+	if _count_class_in_deck(card_class) <= limit:
+		return
+	for cid: StringName in _deck_card_ids:
+		var card: CardDefinition = CardDatabase.get_card(cid)
+		if card != null and card.card_class == card_class:
+			_deck_violations[cid] = true
+
+## One segment of the Current Deck header's class readout, styled to match the size count.
+func _make_deck_class_label(header: HBoxContainer) -> Label:
+	var label: Label = Label.new()
+	label.add_theme_font_size_override("font_size", UITouch.font_px(14))
+	label.add_theme_color_override("font_color", DECK_COUNT_NEUTRAL)
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(label)
+	return label
+
+## Repaints the Current Deck header's class readout: Icons and Minions against the active format's
+## caps, Gear and Special as plain counts. Gear and Special have no cap of their own — they share
+## whatever the Icon and Minion slots leave — so they are shown as a count, not a fraction.
+func _refresh_deck_class_counts() -> void:
+	if _deck_icons_label == null:
+		return
+	_set_capped_count(_deck_icons_label, "I",
+		_count_class_in_deck(Constants.CardClass.ICON), _max_icons_limit())
+	_set_capped_count(_deck_minions_label, "M",
+		_count_class_in_deck(Constants.CardClass.MINION), _max_minions_limit())
+	_deck_gear_label.text = "G %d" % _count_class_in_deck(Constants.CardClass.GEAR)
+	_deck_special_label.text = "S %d" % _count_class_in_deck(Constants.CardClass.SPECIAL)
+
+## Writes one "<tag> <n>/<cap>" segment: red over the cap, green exactly at it, neutral below.
+func _set_capped_count(label: Label, tag: String, n: int, cap: int) -> void:
+	label.text = "%s %d/%d" % [tag, n, cap]
+	var colour: Color = DECK_COUNT_NEUTRAL
+	if n > cap:
+		colour = DECK_COUNT_OVER_CAP
+	elif n == cap:
+		colour = DECK_COUNT_AT_CAP
+	label.add_theme_color_override("font_color", colour)
+
 ## Rebuilds the deck grid from _deck_card_ids and refreshes the count readout.
 func _refresh_deck_grid() -> void:
+	# Before the grid rebinds: _bind_tile asks _is_deck_card_violating per tile, and that reads the
+	# set computed here, so this has to be current by the time set_card_source lands.
+	_recompute_deck_violations()
 	if _deck_grid_browser != null:
 		var defs: Array = []
 		for cid: StringName in _deck_card_ids:
@@ -1418,6 +1608,10 @@ func _refresh_deck_grid() -> void:
 			if card != null:
 				defs.append(card)
 		_deck_grid_browser.set_card_source(defs)
+		# set_card_source parks and rebinds every tile, which paints the borders — but a refresh that
+		# changed only WHICH cards are illegal (an ownership change, an XL toggle) leaves the tiles
+		# bound and untouched, so re-assert over the live window too. Cheap: window-bounded.
+		_deck_grid_browser.refresh_violations()
 
 	var count: int = _deck_card_ids.size()
 	if roster_mode:
@@ -1426,18 +1620,16 @@ func _refresh_deck_grid() -> void:
 		_deck_count_label.add_theme_color_override(
 			"font_color", Color("#66CC66") if full else Color(0.7, 0.7, 0.8))
 	else:
-		_deck_count_label.text = "(%d/%d  %dI %dM)" % [
-			count, _deck_size_limit(),
-			_count_class_in_deck(Constants.CardClass.ICON),
-			_count_class_in_deck(Constants.CardClass.MINION)]
+		_deck_count_label.text = "(%d/%d)" % [count, _deck_size_limit()]
 		# Green at exactly the deck size, amber past it — XL building lets the working deck
 		# overfill, so "too many" has to read differently from "not there yet".
-		var colour: Color = Color(0.7, 0.7, 0.8)
+		var colour: Color = DECK_COUNT_NEUTRAL
 		if count == _deck_size_limit():
-			colour = Color("#66CC66")
+			colour = DECK_COUNT_AT_CAP
 		elif count > _deck_size_limit():
 			colour = Color("#CCAA33")
 		_deck_count_label.add_theme_color_override("font_color", colour)
+		_refresh_deck_class_counts()
 	_clear_button.disabled = _deck_card_ids.is_empty()
 	_update_save_gate()
 	# Live metrics: this tab's pillar strip and (if showing) the Deck Stats panel track every edit.
@@ -1467,6 +1659,11 @@ func _deck_save_mode() -> Constants.DeckMode:
 ## bulk deck-fusing can stack more copies than the player owns, which single-card adds cannot.
 func _deck_save_blockers() -> Array[String]:
 	var out: Array[String] = []
+	# The name is checked here, not only in _on_save_pressed, because an unnamed deck is one of the
+	# reasons Save sits greyed out — and "we don't always know why" was exactly the complaint. It is
+	# listed FIRST: it is the cheapest condition to satisfy.
+	if _deck_name_edit != null and _deck_name_edit.text.strip_edges().is_empty():
+		out.append("Give the deck a name.")
 	var count: int = _deck_card_ids.size()
 	var limit: int = _deck_size_limit()
 	if count != limit:
@@ -1511,7 +1708,12 @@ func _update_save_gate() -> void:
 	if roster_mode or _save_button == null:
 		return
 	var blockers: Array[String] = _deck_save_blockers()
-	_save_button.disabled = not blockers.is_empty()
+	# Deliberately NOT Button.disabled. A disabled Button swallows the click without emitting
+	# `pressed`, so the single moment the player most wants an explanation — pressing the greyed-out
+	# Save — was the one moment nothing whatsoever happened. The button stays live and greys itself
+	# by modulate instead; _on_save_pressed already refuses an illegal deck, and now flashes the
+	# reason on the status line when it does.
+	_save_button.modulate = Color.WHITE if blockers.is_empty() else SAVE_BLOCKED_MODULATE
 	if blockers.is_empty():
 		_save_button.tooltip_text = "Save this deck."
 	else:
@@ -1537,6 +1739,10 @@ func _set_xl_mode(enabled: bool) -> void:
 	if not roster_mode:
 		_refresh_deck_grid()
 
+## Typing in the deck-name field changes whether the deck can be saved, so the gate re-reads.
+func _on_deck_name_changed(_text: String) -> void:
+	_update_save_gate()
+
 func _on_save_pressed() -> void:
 	# Roster mode persists straight through the game's save manager (no name / size validation).
 	if roster_mode:
@@ -1544,21 +1750,27 @@ func _on_save_pressed() -> void:
 			roster_set.call(_deck_card_ids.duplicate())
 		_show_status("Saved your roster (%d Icons)." % _deck_card_ids.size(), true)
 		return
-	var deck_name: String = _deck_name_edit.text.strip_edges()
-	if deck_name.is_empty():
-		_show_status("Enter a deck name before saving.", false)
-		return
-	# The Save button is normally disabled while the deck is illegal, so this is the backstop for
-	# a press that slipped through (a keyboard activation mid-edit, a host that never refreshed).
+	# The Save button greys itself but stays pressable (see _update_save_gate), so this is the
+	# primary path for a blocked save, not a backstop: it is where the player finds out WHY. The
+	# first blocker is the most structural one; the rest stay in the button's tooltip so a single
+	# line of status text cannot push the card grid around.
 	var blockers: Array[String] = _deck_save_blockers()
 	if not blockers.is_empty():
-		_show_status(blockers[0], false)
+		var hint: String = blockers[0]
+		if blockers.size() > 1:
+			hint += "  (+%d more — hover Save for the full list)" % (blockers.size() - 1)
+		_flash_status(hint, false)
 		return
+	var deck_name: String = _deck_name_edit.text.strip_edges()
 	var deck: DeckDefinition = DeckDefinition.new()
 	deck.deck_name = deck_name
 	deck.card_ids = _deck_card_ids.duplicate()
 	if _xl_mode:
 		DeckMgr.save_xl_deck(deck)
+		# Writing the first XL deck earns "Supersized"; re-check so the unlock and its popup fire
+		# here rather than on whatever screen the player opens next. Scoped to the XL branch
+		# because that is the only deck-save achievement — move it out if another is added.
+		get_node("/root/AchievementMgr").check_all()
 	else:
 		DeckMgr.save_deck(deck)
 	# DeckMgr.save_deck replaces by name, so re-saving the loaded deck overwrites it in place; typing
@@ -1716,6 +1928,22 @@ func _show_status(message: String, ok: bool) -> void:
 	_status_label.text = message
 	_status_label.add_theme_color_override(
 		"font_color", Color("#66CC66") if ok else Color("#CCAA33"))
+
+## Status text that PULSES, for a message the player asked for by pressing something that looked
+## inert. A silent line change at the bottom of a busy panel is easy to miss — and if the press
+## repeats the same blocker, the text does not change at all, so without the pulse the button would
+## still read as doing nothing. Three quick fades cannot be missed and cost one tween.
+func _flash_status(message: String, ok: bool) -> void:
+	_show_status(message, ok)
+	if _status_label == null or not is_inside_tree():
+		return
+	if _status_flash_tween != null and _status_flash_tween.is_valid():
+		_status_flash_tween.kill()
+	_status_label.modulate = Color.WHITE
+	_status_flash_tween = create_tween()
+	for _i: int in range(STATUS_FLASH_PULSES):
+		_status_flash_tween.tween_property(_status_label, "modulate:a", 0.15, STATUS_FLASH_HALF)
+		_status_flash_tween.tween_property(_status_label, "modulate:a", 1.0, STATUS_FLASH_HALF)
 
 # ---------------------------------------------------------------------------
 # Shop
@@ -2020,7 +2248,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	# Deck picker: choosing an entry loads that shipped deck's .tres into the editor.
 	_deck_picker = ThemedDropdown.make(&"tcg_menu")
 	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deck_picker.add_theme_font_size_override("font_size", 14)
+	_deck_picker.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_deck_picker.item_selected.connect(_on_editor_deck_chosen)
 	_editor_controls_row.add_child(_deck_picker)
 
@@ -2028,7 +2256,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	_editor_deck_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_deck_name_edit.placeholder_text = "Deck name"
 	_editor_deck_name_edit.select_all_on_focus = true
-	_editor_deck_name_edit.add_theme_font_size_override("font_size", 16)
+	_editor_deck_name_edit.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_editor_controls_row.add_child(_editor_deck_name_edit)
 
 	_editor_save_button = Button.new()
@@ -2083,14 +2311,14 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	var title: Label = Label.new()
 	title.text = "Current Deck"
-	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	title.add_theme_color_override("font_color", Color.WHITE)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
 	_editor_count_label = Label.new()
 	_editor_count_label.text = "(0 cards)"
-	_editor_count_label.add_theme_font_size_override("font_size", 14)
+	_editor_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_editor_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	_editor_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_editor_count_label)
@@ -2099,7 +2327,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	var hint: Label = Label.new()
 	hint.text = "Double-click a card to remove it. Right-click to preview."
-	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_editor_section.add_child(hint)
 
@@ -2123,7 +2351,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	_editor_grid_browser.set_target_columns(4)
 
 	_editor_status_label = Label.new()
-	_editor_status_label.add_theme_font_size_override("font_size", 12)
+	_editor_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_editor_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_editor_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_editor_status_label.custom_minimum_size.y = 26

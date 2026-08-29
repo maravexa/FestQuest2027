@@ -25,6 +25,9 @@ func _ready() -> void:
 		"TOWER ROSTER",
 		[Constants.Season.S25])
 	_profile_bar.game_context = DevCheats.Game.ICONS_TD
+	# The bar's red ✕ is this screen's back control (the bottom BACK it replaced is gone) —
+	# see ExitButton.
+	_profile_bar.exit_action = func() -> void: back_requested.emit()
 	add_child(_profile_bar)
 
 func _build_ui() -> void:
@@ -46,7 +49,7 @@ func _build_ui() -> void:
 
 	var subtitle: Label = Label.new()
 	subtitle.text = "Bounty Board · Season 25 · clear a level to unlock the next"
-	subtitle.add_theme_font_size_override("font_size", 24)
+	subtitle.add_theme_font_size_override("font_size", UITouch.font_px(24))
 	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	column.add_child(subtitle)
 
@@ -55,13 +58,6 @@ func _build_ui() -> void:
 	_poster_row.add_theme_constant_override("separation", 18)
 	column.add_child(_poster_row)
 
-	var back_btn: Button = Button.new()
-	back_btn.text = "BACK"
-	MenuStyle.style_menu_button(back_btn, 28, 240, 64)
-	MenuStyle.style_back_button(back_btn)
-	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	column.add_child(back_btn)
 
 	_populate()
 
@@ -105,14 +101,14 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
 
 	var tier_label: Label = Label.new()
 	tier_label.text = RarityBadge.get_rarity_display_name(tier).to_upper()
-	tier_label.add_theme_font_size_override("font_size", 22)
+	tier_label.add_theme_font_size_override("font_size", UITouch.font_px(22))
 	tier_label.add_theme_color_override("font_color", tier_color)
 	tier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(tier_label)
 
 	var name_label: Label = Label.new()
 	name_label.text = level.display_name
-	name_label.add_theme_font_size_override("font_size", 30)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(30))
 	name_label.add_theme_color_override("font_color", Color.WHITE if unlocked else UITextStandard.COLOR_MUTED)
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -120,7 +116,7 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
 
 	var info: Label = Label.new()
 	info.text = "%d waves" % level.waves.size()
-	info.add_theme_font_size_override("font_size", 20)
+	info.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	info.add_theme_color_override("font_color", Color(0.7, 0.7, 0.78))
 	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(info)
@@ -131,7 +127,7 @@ func _make_poster(level: TDMapDef, unlocked: bool) -> Control:
 
 	var status: Label = Label.new()
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status.add_theme_font_size_override("font_size", 26)
+	status.add_theme_font_size_override("font_size", UITouch.font_px(26))
 	if not unlocked:
 		status.text = "🔒 LOCKED"
 		status.add_theme_color_override("font_color", Color(0.78, 0.55, 0.55))

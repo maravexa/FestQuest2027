@@ -142,11 +142,11 @@ func _apply_dropdown_theme() -> void:
 		ds = UITextStyle.new()
 	var scale: float = _viewport_scale()
 	var font_size: int = ds.font_size if ds.font_size > 0 else BASE_FONT_SIZE
-	font_size = clampi(int(round(float(font_size) * scale)), MIN_FONT_SIZE, MAX_FONT_SIZE)
+	font_size = UITouch.font_px(clampi(int(round(float(font_size) * scale)), MIN_FONT_SIZE, MAX_FONT_SIZE))
 	var radius: int = ds.corner_radius
 	var border_w: int = ds.border_width
 	var pad_h: int = maxi(6, int(round(8.0 * scale)))
-	var pad_v: int = maxi(3, int(round(4.0 * scale)))
+	var pad_v: int = _row_pad_v(font_size, maxi(3, int(round(4.0 * scale))))
 	var hover_border: Color = ds.border_hover_color if ds.border_hover_color.a > 0.0 \
 		else ds.border_color.lightened(0.25)
 
@@ -187,7 +187,7 @@ func _apply_dropdown_theme() -> void:
 			var face_fs: int = font_size if manage_font_size else get_theme_font_size(&"font_size")
 			if face_fs <= 0:
 				face_fs = font_size
-			var list_fs: int = clampi(int(round(float(face_fs) * list_scale)), MIN_FONT_SIZE, MAX_FONT_SIZE)
+			var list_fs: int = UITouch.font_px(clampi(int(round(float(face_fs) * list_scale)), MIN_FONT_SIZE, MAX_FONT_SIZE))
 			pop.add_theme_font_size_override("font_size", list_fs)
 		# Taller rows for a scaled list (the "twice as tall" ask) via extra vertical item separation.
 		if scaled_list:
@@ -358,7 +358,7 @@ func _build_custom_row(idx: int, ds: UITextStyle, t: UITheme, list_fs: int, icon
 		row.add_theme_color_override(state, col)
 
 	var pad_h: int = 10
-	var pad_v: int = maxi(4, int(round(float(list_fs) * 0.35)))  # taller rows track the list font
+	var pad_v: int = _row_pad_v(list_fs, maxi(4, int(round(float(list_fs) * 0.35))))  # taller rows track the list font
 	var normal_bg: Color = ds.fill_color.lightened(0.06) if idx == selected else Color(0, 0, 0, 0)
 	var hover_box: StyleBoxFlat = _box(t.bg_hover, Color(0, 0, 0, 0), 0, maxi(0, ds.corner_radius - 2), pad_h, pad_v)
 	row.add_theme_stylebox_override("normal", _box(normal_bg, Color(0, 0, 0, 0), 0, maxi(0, ds.corner_radius - 2), pad_h, pad_v))
@@ -372,6 +372,15 @@ func _build_custom_row(idx: int, ds: UITextStyle, t: UITheme, list_fs: int, icon
 		_hide_custom_popup())
 	return row
 
+## Vertical padding for a text row of the given font size: the authored value, floored on touch
+## devices so the row's tappable height reaches roughly UITouch.MIN_TARGET_PX. Identity on
+## desktop. Used by the button face, the popup rows, and the popup height estimate — the three
+## must agree or the list mis-measures.
+static func _row_pad_v(font_px: int, authored: int) -> int:
+	if UITouch.is_touch_device():
+		return maxi(authored, (UITouch.MIN_TARGET_PX - font_px) / 2 - 2)
+	return authored
+
 ## Sizes + positions the panel under (or, if it would overflow, above) the button face, matching the
 ## face width, capped to 60% of the viewport with the row list scrolling when longer.
 func _layout_custom_popup() -> void:
@@ -379,7 +388,7 @@ func _layout_custom_popup() -> void:
 	var vp: Vector2 = get_viewport_rect().size
 	var width: float = maxf(face.size.x, 96.0)
 	var list_fs: int = _custom_list_font_size()
-	var row_h: float = float(list_fs) + 2.0 * maxf(4.0, float(list_fs) * 0.35)
+	var row_h: float = float(list_fs) + 2.0 * float(_row_pad_v(list_fs, int(maxf(4.0, float(list_fs) * 0.35))))
 	var content_h: float = row_h * float(get_item_count()) + 12.0
 	var panel_h: float = minf(content_h, vp.y * 0.6)
 	_custom_panel.custom_minimum_size = Vector2(width, panel_h)
@@ -395,7 +404,7 @@ func _custom_list_font_size() -> int:
 	var face_fs: int = get_theme_font_size(&"font_size")
 	if face_fs <= 0:
 		face_fs = BASE_FONT_SIZE
-	return clampi(int(round(float(face_fs) * maxf(list_scale, 1.0))), MIN_FONT_SIZE, MAX_FONT_SIZE)
+	return UITouch.font_px(clampi(int(round(float(face_fs) * maxf(list_scale, 1.0))), MIN_FONT_SIZE, MAX_FONT_SIZE))
 
 ## Thumbnail cap for the row icon (swatch), scaled with the list font.
 func _custom_icon_cap() -> int:

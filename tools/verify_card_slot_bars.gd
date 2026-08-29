@@ -1,0 +1,192 @@
+extends Node
+
+## Regression guard for the SIMPLE board card's HP / SHIELD segment bars. Run headless:
+##
+##     godot --headless tools/verify_card_slot_bars.tscn
+##
+## The bug this exists for: CardSlot.update_display early-outs on a change signature, and that
+## signature listed a creature's CURRENT hp/shield but not the DERIVED maxima the bars size their
+## segment count from (get_effective_max_hp / get_effective_shield, which fold in auras,
+## bonus_shield, spellweave and the stance ability). A modifier that raised the ceiling without
+## moving the current value therefore left the bar showing a stale cell count — which read as "the
+## count is wrong after a stance switch", since a stance flip moves current_shield and so was often
+## what eventually corrected it.
+
+var _fail: int = 0
+var _checks: int = 0
+var _slot: CardSlot = null
+var _inst: TCGCardInstance = null
+
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	print("=== SIMPLE card bar verification ===")
+	get_viewport().size = Vector2i(1920, 1080)
+
+	# A creature whose defense ability moves its shield, so stance genuinely changes the ceiling.
+	var def: CardDefinition = null
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if card.card_class == Constants.CardClass.MINION and card.defense_ability != null \
+				and card.defense_ability.shield_modifier != 0:
+			def = card
+			break
+	if def == null:
+		print("  FAIL  no creature with a stance shield modifier to test against")
+		get_tree().quit(1)
+		return
+	print("  using '%s' (defense shield_modifier %+d)" % [def.card_name, def.defense_ability.shield_modifier])
+
+	_inst = TCGCardInstance.create_from_definition(def, true)
+	var host := Control.new()
+	host.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(host)
+	_slot = preload("res://icons_tcg/ui/card_slot.tscn").instantiate()
+	_slot.custom_minimum_size = Vector2(150, 150)
+	host.add_child(_slot)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# --- the bars track the live stats ---
+	for stance: int in [Constants.Stance.ATTACK, Constants.Stance.DEFENSE, Constants.Stance.ATTACK]:
+		_inst.switch_stance(stance)
+		await _repaint()
+		var label: String = "ATTACK" if stance == Constants.Stance.ATTACK else "DEFENSE"
+		_expect(_shd()._total == StatSegmentBar.segment_count(
+				_inst.current_shield, _inst.get_effective_shield()),
+			"%s: shield cells (%d) match the live ceiling (%d)" % [label, _shd()._total, _inst.get_effective_shield()])
+		_expect(_hp()._total == StatSegmentBar.segment_count(
+				_inst.current_hp, _inst.get_effective_max_hp()),
+			"%s: hp cells (%d) match effective max hp (%d)" % [label, _hp()._total, _inst.get_effective_max_hp()])
+		_expect(_shd()._filled == _inst.current_shield,
+			"%s: shield fill line follows the live shield (%d)" % [label, _shd()._filled])
+
+	# --- the two bars share one cell width ---
+	_expect(_hp()._scale_total == _shd()._scale_total and _hp()._scale_total >= _hp()._total,
+		"hp and shield bars share a denominator (%d), so a cell is one width" % _hp()._scale_total)
+
+	# --- THE REGRESSION: a ceiling raised without the current value moving ---
+	_inst.switch_stance(Constants.Stance.DEFENSE)
+	await _repaint()
+	var before: int = _shd()._total
+	_inst._cached_aura_bonuses["shield"] = 3  # what a neighbouring shield aura arriving does
+	await _repaint()
+	_expect(_shd()._total > before and _shd()._total == StatSegmentBar.segment_count(
+			_inst.current_shield, _inst.get_effective_shield()),
+		"an aura raising the shield ceiling regrows the bar (%d -> %d cells)" % [before, _shd()._total])
+	_expect(_shd()._filled == _inst.current_shield,
+		"the filled count still reads the live shield (%d)" % _shd()._filled)
+
+	_inst._cached_aura_bonuses["shield"] = 0
+	await _repaint()
+	_expect(_shd()._total == before, "removing the aura shrinks it back")
+
+	# --- SHIELD regeneration dashes, and STORM blocking them ---
+	print("-- shield regen --")
+	_inst.reset_shields()
+	var full_shield: int = _inst.current_shield
+	_inst.current_shield = 0
+	await _repaint()
+	_expect(_shd()._regen == full_shield,
+		"an empty shield marks all %d cells as coming back" % full_shield)
+	_expect(_inst.projected_shield() == full_shield,
+		"...which is exactly what the reset will restore (%d)" % _inst.projected_shield())
+
+	# One storm pip blocks one point of recharge — the whole reason the dash exists.
+	_inst.apply_element_stack(Constants.ElementType.STORM, 1)
+	await _repaint()
+	_expect(_shd()._regen == maxi(full_shield - 1, 0),
+		"1 storm pip blocks 1 cell (%d marked)" % _shd()._regen)
+	_inst.apply_element_stack(Constants.ElementType.STORM, 2)
+	await _repaint()
+	_expect(_shd()._regen == maxi(full_shield - 3, 0),
+		"3 storm pips block 3 (%d marked of %d)" % [_shd()._regen, full_shield])
+
+	# ...and the ENGINE agrees: the reset lands exactly where the bar promised.
+	var promised: int = _shd()._regen
+	_inst.reset_shields()
+	_expect(_inst.current_shield == promised,
+		"the upkeep reset restores exactly the marked cells (%d)" % _inst.current_shield)
+	_expect(_inst.current_shield < full_shield,
+		"...which is short of a full refill (%d < %d)" % [_inst.current_shield, full_shield])
+
+	# A shield already fuller than the storm-capped target is never clawed back — only damage
+	# removes shield.
+	_inst.current_shield = full_shield
+	_inst.reset_shields()
+	_expect(_inst.current_shield == full_shield, "storm never REDUCES a shield it did not damage")
+	for _i: int in 4:
+		_inst.decay_element_stacks()
+	await _repaint()
+
+	# --- HP regeneration dashes ---
+	print("-- hp regen --")
+	_inst.current_hp = maxi(_inst.max_hp - 3, 1)
+	_inst.projected_upkeep_heal = 0
+	await _repaint()
+	_expect(_hp()._regen == 0, "a creature with no upkeep healing marks nothing")
+	_inst.projected_upkeep_heal = 2
+	await _repaint()
+	_expect(_hp()._regen == 2, "a projected 2 HP heal marks 2 cells (%d)" % _hp()._regen)
+	# The mark is an annotation on EMPTY cells, so it can never exceed the hole it fills.
+	_inst.projected_upkeep_heal = 99
+	await _repaint()
+	_expect(_hp()._regen == _hp()._total - _hp()._filled,
+		"an oversized projection marks the hole and no more (%d)" % _hp()._regen)
+	_inst.projected_upkeep_heal = 0
+
+	# --- element pips sit ON the art, not off the slot's bottom edge ---
+	print("-- pips --")
+	_inst.apply_element_stack(Constants.ElementType.FIRE, 2)
+	await _repaint()
+	await get_tree().process_frame
+	var art: Control = _slot._portrait_art_panel
+	var pips: Control = _slot._pip_overlay
+	_expect(pips.get_parent() == art, "the pip overlay is parented to the card art")
+	_expect(_slot._pip_column.alignment == BoxContainer.ALIGNMENT_CENTER,
+		"pips grow from the centre of the art rather than stacking up from an edge")
+	var art_rect: Rect2 = art.get_global_rect()
+	var pip_rect: Rect2 = pips.get_global_rect()
+	_expect(art_rect.encloses(pip_rect) or art_rect.abs().intersects(pip_rect),
+		"...and the pips land inside the art (%s in %s)" % [str(pip_rect), str(art_rect)])
+	for _i: int in 3:
+		_inst.decay_element_stacks()
+	await _repaint()
+
+	# --- damage preview splits shield-then-hp across the two bars ---
+	_slot.set_damage_preview(2, 1)
+	_expect(_shd()._preview == mini(2, _shd()._filled), "shield bar flashes the shield share of a hit")
+	_expect(_hp()._preview == 1, "hp bar flashes the hp share of a hit")
+	_slot.clear_damage_preview()
+	_expect(_shd()._preview == 0 and _hp()._preview == 0, "clearing the preview stops both flashes")
+
+	print("---")
+	if _fail == 0:
+		print("RESULT: PASS (%d checks)" % _checks)
+	else:
+		print("RESULT: FAIL — %d of %d checks failed" % [_fail, _checks])
+	get_tree().quit(1 if _fail > 0 else 0)
+
+
+func _repaint() -> void:
+	_slot.update_display(_inst)
+	await get_tree().process_frame
+
+
+func _hp() -> StatSegmentBar:
+	return _slot._simple_hp_bar
+
+
+func _shd() -> StatSegmentBar:
+	return _slot._simple_shd_bar
+
+
+func _expect(condition: bool, label: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % label)
+	else:
+		_fail += 1
+		print("  FAIL  %s" % label)

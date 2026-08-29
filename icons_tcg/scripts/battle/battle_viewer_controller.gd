@@ -52,7 +52,6 @@ func rebuild_hand(hand_views: Array, spawn_points: int) -> void:
 		if inst != null:
 			_bc._viewer_hand_cards.append(inst)
 	_bc._hand_area.update_hand(_bc._viewer_hand_cards, _bc._v_phase, spawn_points)
-	_bc._bottom_bar.update_hand_count(_bc._viewer_hand_cards.size())
 
 ## Flashes a just-played card on the correct side. The host computes which side ("is_player") the
 ## play lands on from this recipient's seat, so we just forward it to the board.
@@ -66,15 +65,14 @@ func flash(flash_data: Dictionary) -> void:
 	inst.net_display = true
 	_bc._game_board.flash_card(bool(flash_data.get("is_player", false)), inst)
 
+## Refreshes the END control on the hand panel — which is the whole bottom bar now. A spectator
+## never gets one, and a guest only on their own turn in a phase they could end.
 func update_bottom_bar() -> void:
-	_bc._bottom_bar.update_phase(_bc._v_turn, _bc._v_phase)
-	# update_phase exposes the End button for PLAY/COMBAT; a spectator never gets one, and a guest
-	# only on their own turn.
 	if _bc.is_spectator:
-		_bc._bottom_bar.set_end_phase_visible(false)
-	else:
-		var can_act: bool = _bc._v_your_turn and (_bc._v_phase == Constants.TurnPhase.PLAY or _bc._v_phase == Constants.TurnPhase.COMBAT)
-		_bc._bottom_bar.set_end_phase_visible(can_act)
+		_bc._hand_area.set_end_phase_visible(false)
+		return
+	var can_act: bool = _bc._v_your_turn and (_bc._v_phase == Constants.TurnPhase.PLAY or _bc._v_phase == Constants.TurnPhase.COMBAT)
+	_bc._hand_area.set_end_phase_visible(can_act)
 
 func clear_selection() -> void:
 	_bc._v_sel = CardBattleController.ViewerSel.NONE

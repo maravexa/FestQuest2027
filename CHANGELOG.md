@@ -8,6 +8,467 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+### 0.5.3-Alpha — Icons TCG in the browser, aggressive art pruning, campaign arrow alignment
+
+- **Icons TCG now ships a fourth product: a browser build**, hosted on Cloudflare Pages. New
+  `Icons TCG — Web` preset (`tcg_only,season_s25,lowres_art`), a custom web engine template
+  (`tools/build_web_template.sh`), and `tools/build_web.sh`, which exports, assembles the deploy
+  directory and enforces the host's limits locally instead of letting the upload fail. Full
+  mechanism, ledger and deployment notes in the new `docs/WEB_BUILD.md`.
+- **Everything about the web build is shaped by one hard constraint**: Cloudflare Pages refuses any
+  single asset over 25 MiB, on every plan. A stock Godot web export puts both of its large files
+  over it — `index.wasm` at 37.0 MiB and `index.pck` at 39.7 MiB — so neither "make it smaller if
+  convenient" nor "deploy it anyway" was an option. Both now fit:
+
+  | | stock | shipped |
+  |---|---:|---:|
+  | `index.wasm` | 37.0 MiB | **22.8 MiB** |
+  | `index.pck` | 39.7 MiB | **19.6 MiB** |
+
+- **The engine template**, built with `disable_3d`, `optimize=size_extra` (`-Oz`) and a set of
+  verified-unused module opt-outs. `-Oz` plus the module trims is what closed the gap; the advanced
+  text server (ICU + HarfBuzz) was measured at only ~1.5 MiB and is therefore **kept**, so web text
+  shapes and kerns exactly as desktop text does. Each opt-out is documented at the call site,
+  including the ones deliberately kept — `enet` above all, because `MultiplayerSession` names
+  `ENetMultiplayerPeer` and GDScript resolves class names at parse time, so removing the module
+  would take the boot down the same way a missing 3D class does.
+- **`addons/lowres_art/`** re-encodes card and concept art at export time — 768 px q0.90 → 512 px
+  q0.80 — for exports carrying the new `lowres_art` feature, and no others. It uses the same
+  `_customize_resource()` seam as `addons/tcg_only_strip/`, which turns out to be called for
+  **imported textures** too: Godot then rewrites that path's `.import` inside the pack to point at
+  the replacement, so no second art tree exists and the `assets/card_art/<season>/<id>.png`
+  convention every consumer resolves against is untouched. 294 images, 26.0 MiB → 9.4 MiB. UI icons
+  and achievement badges stay lossless — crisp edges, and under 1 MiB for the set.
+- **Fixed: the project icon shipped 3.5 MiB of raw SVG into every pack.** `config/icon` pointed at
+  `assets/icon.svg`, a 3.6 MiB file that was really a 1920×1920 PNG in a base64 wrapper, and Godot
+  force-exports the configured icon as a RAW file. It is now `assets/icon.png` (512×512, 101 KiB),
+  with the master moved to `shared/migrate/assets/icon_master.svg`, which every preset already
+  excludes. **This saves 3.5 MiB on every build** — desktop, Android and web alike — and is
+  unrelated to the web work; the same audit simply found it.
+- **The browser does not get LAN multiplayer or EXIT**, gated through the new
+  `BuildProfile.is_web()` / `has_lan_multiplayer()` / `can_quit()` rather than a bare
+  `OS.has_feature("web")` at each call site. A tab cannot broadcast UDP for the server browser or
+  accept an inbound ENet connection, and `SceneTree.quit()` in a browser leaves a frozen canvas that
+  reads as a crash — so the MULTIPLAYER item, the EXIT item, the title screen's ✕ and the
+  Esc-at-title confirmation are all absent there instead of failing when pressed.
+- **The web title screen is now CAMPAIGN and QUICKPLAY vs AI, and nothing else.** LAN multiplayer
+  and the Mods screen (with its Dev Tools toggle) are gone from the browser build: a tab cannot
+  broadcast UDP or accept an inbound ENet connection, and it has no filesystem to install a mod pack
+  into. New `BuildProfile.has_mods_menu()` joins `has_lan_multiplayer()`; the two remaining buttons
+  are `SIZE_EXPAND_FILL`, so they take the freed height rather than leaving a gap.
+- **Those sections are left out of the web pack too**, which needed a code change rather than a
+  filter. `TCGMainController` named `MultiplayerSession`, `NetTournamentBridge`,
+  `TournamentLeaderController`, `TournamentClientController` and `UnifiedMods` directly, and GDScript
+  resolves class names at parse time — naming them made the files impossible to exclude. They now go
+  through path constants and load on first use: the same seam pattern the `disable_3d` 3D classes
+  use, applied to a **product** axis instead of an engine one. Worth **80.7 KiB**, which is 0.4% of
+  the pack — the reason to do it is the product, not the bytes.
+- **`tools/card_cost.py`** — what one more card costs, and how many more fit. It attributes pack
+  bytes to individual cards (art via the imported `.ctex` / the `lowres_art` re-encode, data via the
+  customised `.res`, plus the `.tres.remap` stub) and projects forward, measuring the new season's
+  art from **its own images** rather than assuming the current season's average.
+
+  | marginal cost of one more card | desktop | web |
+  |---|---:|---:|
+  | data only, no art yet | 2.10 KiB | 2.18 KiB |
+  | data + its art image | 78.9 KiB | 28.5 KiB |
+
+  **Art is 97% of what a card costs.** Rules, stats, keywords and flavour text are two kilobytes; the
+  picture is seventy-seven.
+- **Web art dropped to 448 px q0.75**, from 512 px q0.80. `index.pck` **19.52 → 16.54 MiB**, and
+  the headroom under Cloudflare's 25 MiB per-file ceiling went from 5.48 to **8.46 MiB**.
+
+  This was a scheduling decision, not an aesthetic one. At 512/q0.80 a complete Season 26 (251 cards
+  + 251 images) projected to 25.82 MiB — **over the ceiling by 0.82 MiB**, so the web build would
+  have stopped being deployable partway through the season. At 448/q0.75 the same season lands at
+  20.91 MiB with 4.09 MiB spare, and room goes from 218 to **485 more fully-arted cards**. The cost:
+  the card detail preview is now sampled slightly below its ~500 px display size; everywhere else
+  card art appears — board, hand, deck builder, bounty posters — 448 px is still above 1:1.
+
+  Marginal cost of one more card on web is now **2.16 KiB** (data only) or **19.9 KiB** (with art),
+  down from 2.18 / 28.5. Art is still 89% of what a card costs. `tools/card_cost.py` reads the live
+  `ART_RULES`, so the projection retunes with the setting.
+- **The 3D seams now guard the `load()`, not just the use.** `OceanState`, `ZoneData`,
+  `SkillTreeLibrary`, `FF27SaveManager` (map context, world builder, dropped items, new-game seed
+  reset) and `AssetPickerGrid` asked for their overworld scripts unconditionally and handled the null
+  that came back. Correct, but not quiet: in a `disable_3d` build Godot logs the whole parse failure
+  first — 25 `Parse Error` lines per session, which on desktop nobody reads and in a browser is 25
+  red errors in every player's devtools. Each now checks `BuildProfile.has_3d()` before loading.
+  Both the desktop standalone and the web build now boot with **zero** errors.
+- **Web engine template: −1.63 MiB more** from `disable_physics_2d`, `disable_navigation_2d` and
+  `disable_xr` — the repo has zero references to any 2D physics, 2D navigation or XR class, so a card
+  game pays for none of them. `index.wasm` is now **21.15 MiB** (5.47 MiB over the wire). Two further
+  levers were built and measured and **declined**, recorded so nobody re-measures them: `deprecated=no`
+  (−0.45 MiB raw, but deprecated calls fail at run time) and dropping the advanced text server
+  (−1.53 MiB, but it costs OpenType shaping and every future non-Latin locale — and note it is far
+  less than the ~8 MiB of ICU you would expect, because `-Oz` and LTO already strip the unused half).
+- **`tools/pack_reach.py`** — a new tool that answers "what can this product actually drop". It walks
+  every reference kind (`preload`, `class_name`, `ExtResource`, run-time `load()` path strings) and
+  separates **hard** edges, which the engine resolves for you, from **soft** ones, which a
+  `BuildProfile` predicate can gate. `--why <path>` prints the shortest chain that drags a file in.
+- **Two dead ends closed on the sibling-layer prune, with measurements.** Excluding
+  `empire_icon/*` and friends from the Icons TCG product breaks the boot — each layer registers a
+  save-manager autoload and Godot instantiates those regardless of feature tags. And an export plugin
+  cannot do it either: `_export_file()` is **never called for `.gd`**, because Godot compiles
+  GDScript in a separate pass that bypasses export plugins (instrumented: it saw scenes and resources
+  and not one script). The prize is 0.66 MiB and the unlock is a small refactor — `pack_reach.py`
+  proves the four save managers have zero hard dependencies on their own layers. See
+  `docs/TCG_MICRO_BUILD_AUDIT.md` Finding 10.
+- **Measured, for the record: converting the source PNGs to WebP saves nothing in any build.**
+  180.95 MiB of sources would become 25.26 MiB on disk, and 0 bytes would leave any pack — Godot
+  ships the `.ctex`, never the source, and for card and concept art that `.ctex` already holds lossy
+  WebP. It is a git-repository lever, not a build one, and it would break the `<id>.png` convention
+  five systems resolve against.
+- **The Campaign board's paging arrows now line up with the bounty posters.** They were anchored to
+  the screen's vertical midpoint at a fixed 55% of the season area's height, so they were both
+  shorter than the posters and centred on a different line. They now copy the active page's poster
+  row rect exactly — same top, same bottom, same height — re-derived on every resize and carried
+  across a Q/E page turn. Verified by `tools/probe_campaign.tscn`, which gained the alignment check:
+  row and both arrows at top 394 / bottom 1019 / height 625 on both pages.
+
+### 0.5.3-Alpha — Griller damage, Blight Spores chip, Soul Reaper overheal (in testing)
+
+Build number bumped to **0.5.3-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still
+describe 0.4.3 and are updated when the release is actually cut.
+
+- **Hot Coals replaces Smokescreen** on Grilldaddy Keen and Pit Boss. The Gourmet Guild's only two
+  DODGE carriers now run `ELEMENTAL_WARD` at FIRE instead: a melee attacker that connects takes one
+  burn stack, no roll, no reflected damage. Shield values are unchanged (3 / 2), so the swap moves
+  exactly one thing — evasion out, a status ward in. Measured on the standard Exotic pool it cost
+  the guild 2.3 points on its own; the Griller buff below is the compensating half.
+- **The Griller pillar hits for +1 across the board** — Red Hot 2→3 (Griller), Sear 2→3 (Pit Boss),
+  Flamebroil 4→5 (Grilldaddy Keen), Flaming Fork 4→5 (Grilldaddy Seth). Note this pushes against the
+  printed guild identity in `docs/GUILD_IDENTITY.md`, which lists "low damage" as what Gourmet pays
+  for its HP band; the pillar was chosen because it is already the guild's designated damage arm.
+- **Blight Spores now does three things** instead of two: 1 POISON damage, 1 poison pip, and the
+  existing "enemy refreshes 1 fewer SP" tax. The instant point of damage was added because the card
+  read as affecting nothing on the turn it landed. Its `SPECIAL_PREVIEW` mirror carries the damage
+  number alongside the stack so the AI and the tracers both see the full payload. UNDEAD are still
+  poison-immune and ROTBORN still transmutes, so against those bodies the card remains SP-tax-only.
+- **SOUL_REAPER overheals.** The half-max-HP reap used to be clipped by the printed maximum, so a
+  reaper already at full HP banked nothing for the kill. The surplus is now granted through
+  `add_overheal()` — the same eroding, un-healable body AURA_FARM's growth and an `overheals`
+  forager's overflow are paid in, which damage removes and healing cannot restore.
+
+Measured together on the standard Exotic pool (18 decks, 400 games/pair, 129,600 matches, seed
+20250), the guild band **tightened from 10.0 to 7.5 points** (SD 3.89 → 2.97): Gourmet +1.8 and
+Shadow +1.6 against the previous sweep, with every other guild drifting down 0.7–0.9 as the
+zero-sum mirror. Deck spread narrowed 20.9 → 18.7 points. Within Gourmet the change is uneven —
+Scrumptious Sizzle +2.6 and Iron Chef +2.9 recover what Hot Coals cost them, but Forager's Table
+runs only Pit Boss and lands at −0.7, making it the deck worst served by the pair of changes.
+
+### 0.5.2-Alpha — Icons Mini build, 3D asset prune (in testing)
+
+Build number bumped to **0.5.2-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still
+describe 0.4.3 and are updated when the release is actually cut.
+
+- **New canon: ONE stat modifier per stance ability.** An attack or defense ability may move exactly
+  one of DMG / SHD / SPD / HP. Two is an ability paid twice for one slot — Royal Guard's Twin Strike
+  was +1 DMG *and* +1 SPD, a damage buff and an extra attack on one line, priced as if it were one
+  thing. Six abilities violated it:
+  - **Royal Guard** — Twin Strike is +1 SPD only, and the damage it used to add moved into the
+    printed stat (base DMG 2 → **3**). ATTACK stance therefore hits for exactly the 3 it always did,
+    while DEFENSE stance gains the point it was never paid.
+  - **Gem & Zozo** — Twin Strike is +1 SPD only.
+  - **Beast Herder Arty** — Adrenaline is **+2 SPD** only (was +2 DMG / +1 SPD); flavour text cleared.
+  - **Gemini Fang** (S26) — Twin Fang carried the same +2 DMG / +1 SPD shape on a card whose whole
+    identity is "only ever hunts in pairs", so it is resolved the same way, to **+2 SPD**.
+  - **Pirate Frankie / Hudson** — their `damage_modifier` was never a stat modifier: on a DEFENSE
+    ability it does not reach `get_effective_attack()` at all, it was REGENERATE's amount parked in a
+    stat field. `regenerate_amount()` now reads `keyword_value` first (the precedence every other
+    parameterised keyword uses, and backwards compatible), and the two pirates moved onto it. They
+    still heal 1 HP a turn.
+
+  Gated by `godot --headless tools/verify_card_canon.tscn`, which fails the build on any second
+  modifier — it checks all 491 stance abilities, not just the ones we knew about.
+- **Fire and Storm lost their damage affinities and gained suppression instead.** Both elements used
+  to claim their pool with a +50% DAMAGE multiplier (`FLAME_HP_POOL_MULT` /
+  `STORM_SHIELD_POOL_MULT`, applied by `take_pool_weighted_damage()`). Both constants, that function
+  and the whole affinity concept are **gone** — they had already been tuned to 1.0 in the 0.5 reset,
+  so removing them changes no number. Each element now states its pool by stopping it coming back:
+  - **STORM** — plain damage tick, plus its existing **−1 shield RECHARGE per pip**.
+  - **FIRE** — plain damage tick, plus **−1 HP of HEALING per pip**, the exact mirror. Spent from a
+    per-turn budget armed beside the shield reset, and applied at `heal_up_to_max()` — the one door
+    every heal in the game goes through (upkeep keywords, heal attacks, potions, lifesteal, soul
+    reaper) — so a burn cannot be healed around by picking a different source.
+
+  A damage affinity only made the tick bigger; suppression stops the damage being *undone*, which is
+  what "eats shields" and "eats health" should mean. Both are once-per-turn, so the board card's
+  SHD/HP dashes forecast them exactly. **This is a real buff to fire against healing decks** — re-run
+  `tools/tcg_sim/` alongside the storm change before trusting existing sweep numbers. The Elements
+  lesson's FIRE and STORM hints were rewritten to teach it (the fire one used to say "heal through
+  them", which is now precisely the wrong advice).
+- **Mages Guild card fixes.**
+  - **Arch Mage Mara actually splashes now.** Her Stormbolt has been printed "Deals splash DMG" since
+    it shipped and carried no SPLASH keyword, so it never did. The keyword rides the ATTACK ability,
+    so it is live in attack stance and off in defense, where Greater Ward is the active ability.
+  - **The Novice Mages' ward narrowed to spells.** "Half magic DMG" was an element-matched MAGIC
+    RESIST, and `resist_covers` widens MAGIC to every spell — but it also still catches anything
+    carrying the MAGIC *element*, weapon blows included (Baker Julie's MELEE Sweet Roll, Chef
+    Ironhide's RANGED War Bark). The robes were quietly blunting swords. New keyword **RESIST_SPELL**,
+    the exact mirror of RESIST_MELEE: the attack TYPE and nothing else. Arch Mage Mara's Greater Ward
+    deliberately stays element-matched — that is the difference between an apprentice's robes and an
+    arch mage's. Regression gate: `godot --headless tools/verify_mages_guild.tscn`.
+- **STORM now blocks shield RECHARGE — one point per pip.** Every shield resets to full at its
+  controller's upkeep, which is what made storm's grinding pointless against a braced defender: the
+  tick chewed the buffer down and the next turn handed all of it back. `reset_shields()` now assigns
+  `projected_shield()` = `max(current, max(effective + overshield − STORM stacks, 0))`, so three pips
+  on a 4-shield body bring it back to 1, not 4. Floored at 0, and never below the shield already held
+  — only damage takes shield away. **This is a real buff to storm**; re-run `tools/tcg_sim/` before
+  trusting existing sweep numbers against Mages Guild or Bards College storm decks.
+- **The SHD/HP bars now forecast the next upkeep.** The stance-switch preview is gone; the marked
+  cells are the ones that come BACK next turn, and the mark is a small coloured dash — a minus sign
+  inside the empty cell — instead of a border around it (a bordered cell reads as a second kind of
+  FILLED cell at board scale, the exact confusion the mark exists to avoid). Shield dashes come from
+  `TCGCardInstance.projected_shield()`, which is the very expression the reset assigns; HP dashes from
+  `TCGUpkeepResolver.project_upkeep_heal()`, built from the same helpers that pay MAX_HEAL /
+  REGENERATE / FORAGE / SCAVENGER / MENDING out and cached onto the instance by the aura refresh,
+  since a `CardSlot` cannot see the MENDING singer three squares away. So what a card promises and
+  what the turn delivers cannot drift.
+- **Element pips sit on the card art, centred**, as a child of the portrait panel. They used to hang
+  off the bottom edge of the SLOT, straddling the border — outside the card, over the gap between
+  squares, where on a packed board they read as belonging to the row rather than to any one creature.
+- **New Help menu — the whole rules script, readable on demand.** `HelpMenu` flattens every
+  tutorial hint into one page per hint in authored order, rendered through the same pieces the live
+  popup uses (`TutorialPopup.render_body`, now a public static, over the hint's own looping demo
+  board) — a second READER over TutorialLevels, never a second copy of it, so adding a hint to a
+  lesson puts it here with no other edit. A collapsible table of contents on the left lists every
+  page grouped under its lesson and jumps to one on click; LEFT/RIGHT arrow keys page the whole
+  script, clamped rather than wrapped, since an ordered course that silently loops loses the
+  reader their place. Opens from the in-match pause menu (between **Settings** and **Quit**) and
+  from Player Profile → **Settings** (between **About** and **Profile Manager**). The pause menu
+  offers it only for a mini-game that HAS a reader — `PauseOverlay.HELP_MENU_PATHS` maps game id to
+  script path, and a context with no entry hides the button rather than opening an empty screen.
+  Escape is taken in `_input`, the seam the settings popup already sits on, so a reader opened from
+  the pause menu closes itself rather than the menu behind it. Regression gate:
+  `godot --headless tools/verify_help_menu.tscn`.
+- **Icons TCG Tutorial — nine new mechanic lessons, and the popups that were teaching wrong.**
+  - **Nine new hints**, distributed to the lesson whose trainer deck can actually raise them:
+    **stances** and **gear** (armor/shield/amulet, and potions in their own slot) in Basics;
+    **resistance vs immunity** and **healing / overheal / overshield** in Elements; **weapons**
+    (how they rewrite attack TYPE and ELEMENT, and how a bow walks past melee retaliation) and
+    **spacing** (empty squares stop splash and momentum dead) in Speed & Bleed; **the four shapes a
+    SPECIAL comes in** — buff, single target, splash, AoE — in Stun & Aura; and **dodge** in Steal &
+    Loot. Five new trigger types back them (`gear_equipped` with a slot filter, `splash`, `dodge`,
+    `resisted`, `heal`), read off the results the damage pipeline already reports rather than off new
+    signals. The trainer decks gained the cards those triggers need, and `verify_tutorial.tscn` now
+    fails the build if any hint's trigger is unreachable from its own lesson's deck — a hint nothing
+    can fire is invisible, and nothing at run time would ever say so.
+  - **"Attack the Enemy" now teaches the interaction, not the damage.** Three separate huntresses
+    take one swing each in round-robin, each through a full click-cycle — attacker lights up yellow,
+    target lights up red, blow lands, selection clears. The old loop had one creature hit three times
+    with nothing between the blows, which reads as "attacking is automatic".
+  - **"Strike the Player" shows the player square where it actually is.** The demo board grew a
+    three-rank shape — your line, their line, and their BACK rank above it — with a real
+    `IdentitySquare` carrying the trainer's guild colours and profile picture in the centre cell of
+    five, exactly where the live board puts it. It was a hand-rolled red "TRAINER" tile hung off the
+    right-hand end of the enemy row, which is nowhere on the real board.
+  - **"The Undead" names why its two numbers differ**, flashing RESIST on the recruit's blunted
+    physical hit and WEAK on Misha's heal burning the skeleton. A bare `-1` and `-3` just looked like
+    two ordinary hits of different sizes.
+  - **Popups are full width.** The panel was capped at 1040px "so desktop text lines stay readable",
+    which folded almost every authored sentence onto a second line mid-clause.
+  - **A cleared lesson pays a flat 5 doubloons** (shown on the poster where a bounty prints its
+    payout range) and still spins **no reward reels**. Flat rather than scaled: a payout that grew
+    with the beating you gave a tutorial would be the best doubloon rate in the game.
+  - **A tutorial can never unlock First Blood.** It already recorded no campaign win — this pins it:
+    the reward path is now gated end to end, and the verification drives it for real to prove a
+    lesson moves no campaign counter, charges no loss penalty, and leaves the profile it tested on
+    exactly as it found it.
+- **Icons TCG match-screen UI polish.**
+  - **Every modal now draws over the hand panel.** The hand is anchored across the bottom of the
+    screen at z 10, and the pause menu, its Settings popup, the theme editor, the graveyard/conjure
+    viewer and the sandbox debug menus all sat at the default z — so each lost its lowest rows behind
+    the cards (Quit included). They now carry explicit z bands expressed against
+    `PauseOverlay.OVERLAY_Z_INDEX`, and the post-game results screen is raised above the pause menu
+    too, since the tree is not paused while that menu is open and a match can end underneath it. The
+    3D Object Editor was always fine because it opens on its own `CanvasLayer`.
+  - **Theme and 3D Objects moved into a `Dev Settings` submenu** on the shared pause menu, and that
+    submenu's button only appears while DEV TOOLS is enabled in Mods. Both are authoring tools and
+    were being offered to players mid-match between Resume and Quit. Escape now unwinds one level at
+    a time: out of the submenu first, then out of the pause menu.
+  - **Frozen creatures can no longer attack.** FROST is a passive speed tax and `is_frozen` is raised
+    at upkeep when it has taken all of a creature's speed — but the next step of the same END phase
+    decays a frost pip off the very creatures the flag was just raised on, and one pip is exactly what
+    locks a 1-speed body. `prepare_for_combat()` then re-derived a speed of 1 and the creature swung a
+    full turn with FROZEN painted across it. The flag is now a hard gate in `_is_combat_ready()`; a
+    *stun* is unchanged and still only taxes sub-turns. Regression gate:
+    `godot --headless tools/verify_freeze_lock.tscn`.
+  - **The END button stays on screen.** Hand card tiles were sized from the panel height alone, and a
+    tile's size is a minimum an `HBoxContainer` will never shrink below — so a full hand overflowed
+    the row and shoved the END box off the right-hand edge of the window. Tile width is now also
+    capped (and floored, since a minimum size is reported as an integer and rounds up once per card)
+    to the strip between the two flanking boxes. Those boxes also shrank from 150px to 104px, which
+    is what the SP readout actually needs and removes the dead space that made END look like a
+    mostly-empty plate. Regression gate:
+    `godot --headless tools/verify_battle_overlay_order.tscn`.
+  - **HP / SHIELD segment bars rescaled.** In SIMPLE board-card mode the two bars each spread their
+    own segments across the full width, so 1 shield drew one box exactly as wide as five HP boxes.
+    They now share a denominator: one segment is one width in both, and a bar with fewer segments
+    stops short of the right edge. Each bar also spans BOTH stances, so its cell count no longer
+    changes on a flip — and the cells the other stance would add are outlined in the stat's own
+    colour (green HP, blue SHIELD) as a live stance-switch preview.
+- **Icons TCG Tutorial mode — "Icons 101".** The bounty board grew a Tutorial page, one **Q**
+  press to the LEFT of "Season 25 - The Younger Scrolls" (never the landing page): five lesson
+  posters in the standard five-poster layout, each themed in the guild it teaches and always
+  unlocked — **Basics** (Imperial Legion — spawning, attacking, striking the player square),
+  **Elements** (Mages Guild — Fire→Frost→Storm waves with the weather scrolls), **Speed & Bleed**
+  (Trashfighters — poison, burrows, the growing Deer Herd, SPD multi-attacks, counterdamage,
+  Momentum), **Stun & Aura** (Bards College — HEX, the stun scrolls, the Icon Minstrels' auras) and
+  **Steal & Loot** (Shadow Legion — sanguine, undead rules, gear theft, shred, DIRECT assassins,
+  Assassinate, Blight Spores SP denial, Necromancy). Each lesson is a real match against a
+  hand-authored, wave-ordered trainer deck (`shared/data/decks/tutorial/` — tutorial decks ignore
+  the standard deck limits on purpose) played **unshuffled** with the trainer pinned to **20 HP**;
+  Basics additionally caps the trainer at 2 minion spawns per turn. Full-screen hint popups fire
+  the first time each mechanic actually occurs (mobile-sized text, card-text colouring, the
+  melee/ranged/spell icons), each embedding a looping two-rank × five-slot mini board of real card
+  instances replaying the mechanic through the live board widgets; the AI freezes on an engine
+  action gate while a popup is up. Lessons pay no doubloons and touch no bounty track — completion
+  is per-profile in StatsMgr, shown as **✓ COMPLETE** on the posters, and finishing all five earns
+  the new **Icons 101** achievement. Regression gate:
+  `godot --headless tools/verify_tutorial.tscn`. See `docs/ICONS_AND_MINIONS.md` → "Tutorial mode".
+- **New product: Icons Mini**, the unified mini-games build. Boots to its own title screen
+  (`icons_mini/scenes/mini_main.tscn`): the shared top bar, a single **MINI GAMES** entry opening a
+  game list tagged 2D/3D per row, and MODS / EXIT beneath it. Games launch standalone, so each
+  one's own Exit returns to this title; exiting the title exits the program. A new profile gets the
+  usual username + starter-deck prompt before anything launches. Two branches selected by custom
+  feature tags — `icons_mini,mini_2d` (Icons TCG + Icons TD, on the `disable_3d` engine template)
+  and `icons_mini` (all five mini-games) — across Linux, Windows and Android.
+  See `docs/STANDALONE_TCG_BUILD.md` → "The Icons Mini build".
+- **The Icons Mini 3D branch ships 637 MB instead of ~1.1 GB.** The FF27 ModularOutfitsFantasy
+  clothing pack (~531 MB) and the overworld-only dungeon / props / building prop sets are dropped:
+  nothing references them — `OutfitRegistry` finds the clothing by a runtime directory scan, which
+  simply comes back empty. Everything the mini-games actually reach is kept, listed in
+  `BuildProfile.MINI_3D_STRIPPED_GLOBS`, and the asset manifest prunes itself by the same list so it
+  never advertises a file the pack lacks. A larger prune of the loose asset-pack textures was tried
+  and reverted: a model's imported `.scn` is compressed, so grepping it for texture references finds
+  nothing and looks like they are unused, but `ResourceLoader.get_dependencies()` reports 1047 MB of
+  them are genuinely referenced — the stripped build died on its first boot with
+  `Can't load dependency`. `tools/model_deps.gd` now reports that properly.
+- **The Icons TCG post-match screen is now a full-screen five-band layout.** It was a small centred
+  card that grew and re-centred itself under the cursor whenever the slot machine or a won card
+  appeared. It now claims the whole viewport: a title band (VICTORY / DEFEAT at 96 px, the matchup
+  line and the tournament progress line), a body row of three exact thirds — **POST GAME REVIEW**
+  (the quick stats as a STAT / YOU / OPPONENT table, values in each side's guild colour), **SPOILS
+  OF WAR** (the slot machine) and **REWARDS** (the doubloon settlement plus the won-card grid) —
+  and a full-width green all-caps **CONTINUE** bar three times the old button height. The three
+  columns are exact thirds because each sits in a plain Control cell, which reports no minimum size
+  for its child, so the row splits by stretch ratio rather than by the widest content. The slot
+  reels and the reward tiles are sized from the real width of a third and rescale on every window
+  resize (`SlotMachineController.set_reel_scale()`), so the columns fill instead of floating. Every
+  size still comes from a `UITextStandard` role. A match with no spins — a defeat, or any
+  non-Campaign match — keeps all three columns and says why they are empty, rather than collapsing
+  the layout. The rewards grid scrolls, which retires the footprint-reservation hack the old centred
+  panel needed.
+- **Every mini-game now ends on that same screen.** The layout lives in a new shared
+  `VictoryScreenFrame` (`shared/ui/victory_screen_frame.gd`); `PostGameController` (Icons TCG) and
+  `MatchResultOverlay` (Icons TD, Empire Icon, Icon Brawl) are both content-only subclasses of it,
+  so a finished match looks the same whichever layer finished it. `MatchResultOverlay` was a small
+  centred headline with one or two buttons; it now takes `review_rows` / `spoils_lines` /
+  `reward_lines` and each host feeds its own numbers in:
+  - **Icons TD** — waves survived, enemies killed, base HP left, towers standing, essence unspent;
+    the star row at display size in Spoils; level cleared + stars banked in Rewards. Keeps its
+    RETRY button beside CONTINUE. The stale "promote `TDResultOverlay` to a shared overlay" note in
+    `docs/ICONS_TD.md` is retired — this is that promotion, finished.
+  - **Empire Icon** — units standing, buildings held and population against the enemy's; which
+    side's command center was razed; what was left in the four resource stores.
+  - **Icon Brawl** — stocks left, KOs landed and damage taken per fighter; stocks taken in Spoils.
+  A column a host says nothing about shows its empty-state line rather than collapsing, so the
+  screen keeps one shape across every layer and every outcome. **Icon Arena is the gap**: it
+  declares `_ended` / `_ended_won` and never sets them, so it shows no result screen at all and
+  there was nothing to convert.
+- **Four achievements gained their photos, and one was renamed.** `Shredder`, `What a Stunner` and
+  `Potion Master` had been sitting on `AchievementButton`'s placeholder sword since they were
+  written; they now carry their own badges, as does the renamed `Bewitched`. **`sabrina` →
+  `bewitched`** ("Sabrina" → "Bewitched", same 1000-Hex-pip condition), and the old Sabrina photo
+  was renamed `achievement_disenchanted.png` and attached to **Disenchanted**
+  (`faction_beat_mages_guild`), which had no art of its own. All five badges are 512×512 and import
+  lossless, matching the rest of the set.
+  - The rename is **migrated, not breaking**. Two things on disk are keyed by an achievement id:
+    this profile's unlocked set (`achievements.json`) and a profile picture stored as
+    `"achievement:<id>"`. `AchievementMgr.LEGACY_IDS` maps `sabrina` → `bewitched`, `migrate_id()`
+    is the single read point, and `_load_from_disk()` rewrites the id and saves once so the
+    migration is paid one time rather than on every boot. `ProfileMgr._migrate_picture_id()` does
+    the same for a worn picture — without it the picker would stop recognising the wearer's own
+    picture as worn and orphan any re-crop override. A player who had earned Sabrina keeps the
+    achievement and keeps it wearable; the picture they wear becomes the new Bewitched art, since
+    the old art now belongs to a different achievement.
+- **The achievement completion readout moved onto the Achievements tab's own filter row.** It had
+  ended up in the ProfileBar's right-hand slot when the bottom bar was deleted — a screen-level
+  readout parked on a shared bar, gated on the active tab from the host controller. It is now
+  right-anchored on the same line as the mini-game filter tabs, inside `ProfileAchievementsPanel`,
+  which owns both the number and the tabs it sits beside. The row gained the achievement list's own
+  40 px side inset, so the tabs line up with the rows below and the readout is no longer flush
+  against the screen edge. The tabs keep their horizontal scroller for narrow windows; the readout
+  is a *sibling* of that scroller rather than a child, so it stays pinned right instead of scrolling
+  away. A single-mini-game build (the Icons TCG standalone) drops the tabs but keeps the row, so the
+  readout survives there too. **The fraction is scoped to the active filter** — "All" reads the whole
+  roster (44 / 44), "Icons TD" reads only Icons TD's (1 / 1) — since a number sitting on the filter
+  row that ignored the filter would contradict the tab the player just pressed. It is counted over
+  `get_roster()`, which AchievementMgr has already scoped to the mini-games the build ships, so the
+  per-game figures sum to the "All" figure and "All" still agrees with `get_unlocked_count()` /
+  `get_total_count()`. An unlock landing while the panel is open now restyles its row as well as
+  moving the readout. `PlayerProfileController` loses `_achievement_progress`,
+  `_refresh_achievement_progress()` and `ACHIEVEMENTS_TAB` with it. `ProfileBar.add_right_widget()`
+  is kept — it is the sanctioned way for a screen to put a readout on that bar — but now documents
+  that it has no consumer.
+- **New achievement: "Supersized"** — *Save your first XL Deck*. Earned the moment a DeckXL deck is
+  written from the deck editor; `_on_save_pressed` re-checks on the XL branch so the unlock and its
+  popup fire there rather than on whatever screen the player opens next. The condition is derived
+  from `DeckMgr.get_all_xl_decks()` being non-empty rather than a "have they ever" flag, matching
+  every other roster condition — and since `check_all()` only ever ADDS to the unlocked set,
+  deleting the deck afterwards cannot take the achievement back. No bespoke photo yet, so it shows
+  `AchievementButton`'s placeholder sword. Roster is now 45 (41 Icons & Minions).
+- **Concept art: three pieces retired, one refiled.** Deleted `Firedancer_Angie` and
+  `Skydancer_Jess` (Bard's College) and `Demolitions_Expert_Mik` (Imperial Legion); moved
+  `Apprentice_Smith` from the Mages Guild section to Imperial Legion. The gallery is a directory
+  scan, so the folder IS the grouping and no registration changed — `ConceptArtLibrary` now lists 93
+  pieces (Bard's College 16, Imperial Legion 20, Mages Guild 22). Note that moving a PNG makes Godot
+  re-import it at the project default (lossless), silently dropping concept art's lossy q=0.9: run
+  `python3 tools/set_art_compression.py` after any concept/card-art move, then reimport. Similarly
+  named pieces that were NOT touched: `Firedancer_Mikelena`, `Spellweaver_Jess`, `Recycler_Angie`,
+  `Blacksmith_Michael`.
+- **The Jukebox's control block folds away, so the visualiser can have the whole tab.** The
+  now-playing line and the switch grid beneath the stage are now one block behind a `▼` / `▲`
+  chevron; the browser already folded sideways, so the two together hand the visualiser the entire
+  screen. Measured at 1600×900: folding the controls takes the stage from 878 to 1036 logical px
+  tall, and folding both leaves it 2044 × 1036. Content is hidden rather than freed, so the filter,
+  the playing clip and every switch survive the round trip. `JukeboxPanel.set_controls_collapsed()`
+  / `are_controls_collapsed()` drive it from code.
+- **`CollapsiblePanel` folds on either axis now.** It only understood left/right edges; it gained an
+  `Edge` enum and `wrap_edge()`, with `wrap(panel, edge_left)` kept intact for the nine existing
+  side-panel call sites. A top/bottom panel folds to a horizontal strip with `▲`/`▼` chevrons (the
+  `⌃`/`⌄` carets were tried first — the project font draws them off the baseline at button size).
+  The two axes place the chevron differently on purpose: a side panel is tall and narrow, so its
+  chevron overlays the inner-edge top corner as before, while a top/bottom panel is wide and short,
+  where an overlay would land on its controls — it gets a reserved strip along the inner edge, which
+  is also what stays on screen once it folds.
+- **Locked achievements now read as locked.** A locked row was the same plate as an unlocked one
+  with a white title instead of gold — the two barely separated down a long list. Locked rows are
+  now a near-black plate (darker than the page behind them), a border that nearly vanishes, a muted
+  grey title and description, a heavily dimmed icon, and a grey rather than gold mini-game badge;
+  unlocked rows got a *lighter* plate so the split is structural rather than a title colour. Both
+  states are written explicitly in `AchievementButton._apply_row_palette()`, so a future change to
+  the shared menu-button fill cannot quietly close the gap.
+  - **The text is dimmed to the legibility floor and no further**, and the remaining contrast is
+    spent on the plate/border/icon instead. Dimming locked-state text past
+    `docs/TEXT_LEGIBILITY_AUDIT.md`'s 0.60 luminance floor is a defect that audit already found and
+    fixed once — its "alpha-dimmed information" class, plus the campaign and DataShard locked-name
+    greys it had to lift. A locked row is precisely the row whose text the player still needs to
+    read: it says how to unlock it. Recorded as a standing rule in the audit doc.
+- **New tools for auditing an export.** `tools/pck_contents.py` reads a `.pck`'s own file table —
+  weight by directory, weight attributed back to the source asset tree it came from, and
+  `--require` / `--forbid` globs that exit non-zero, so a wrong `exclude_filter` fails loudly instead
+  of silently. `tools/model_deps.gd` reports every 3D model's real external dependencies via
+  `ResourceLoader.get_dependencies()`, which is the only trustworthy answer for "may this texture be
+  stripped".
+- **Fixed:** the project icon pointed at `res://icon.svg`, which does not exist — every Windows and
+  Android export logged an invalid-icon error and shipped without one. It now points at
+  `res://assets/icon.svg`.
+- **Fixed:** `MainMenu` redirected to a product's boot scene from `_ready()`, where
+  `change_scene_to_file()` cannot free the scene the tree is still adding — the swap errored with
+  "Parent node is busy adding/removing children". It is deferred now.
+
 ### 0.5.1-Alpha — starter-deck picker, pillar chassis, Shadow rework (in testing)
 
 Build number bumped to **0.5.1-Alpha**. Not a release cut: `README.md` and `KNOWN_ISSUES.md` still

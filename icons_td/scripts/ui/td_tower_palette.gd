@@ -142,7 +142,7 @@ func _make_tower_button(card: CardDefinition) -> Button:
 	# Seeded with the base cost; update_state refreshes it to the live escalating next-tower price.
 	var cost: Label = Label.new()
 	cost.text = "⬡%d" % Constants.TD_TOWER_COST_BASE
-	cost.add_theme_font_size_override("font_size", 22)
+	cost.add_theme_font_size_override("font_size", UITouch.font_px(22))
 	cost.add_theme_color_override("font_color", Color("#9CE0FF"))
 	cost.add_theme_constant_override("outline_size", 7)
 	cost.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -167,7 +167,7 @@ func _make_name_label(card: CardDefinition) -> Label:
 	var l: Label = Label.new()
 	l.text = card.card_name
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", 14)
+	l.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	l.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
 	l.add_theme_constant_override("outline_size", 4)
 	l.add_theme_color_override("font_outline_color", Color.BLACK)

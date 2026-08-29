@@ -319,3 +319,18 @@ No Godot binary in this environment — verify by static review (diff each `addo
 leave via `GameLayerMgr.pop_layer`, never `queue_free` self) plus a human click-through (open each
 game from CyberGIRL → verify title colours, ProfileBar/MODS/dev-console, PLAY → stub → BACK, EXIT,
 persistence across relaunch).
+
+
+## End of match
+
+`IBMatchController._on_match_over()` builds the shared `MatchResultOverlay` (`shared/ui/`) —
+`VictoryScreenFrame`'s full-screen five-band screen, the same one Icons TCG, Icons TD and Empire
+Icon end on. `_result_opts()` fills the three columns: **POST GAME REVIEW** (stocks left, KOs
+landed, damage taken — player against opponent), **SPOILS OF WAR** (how many of the opponent's
+stocks were taken) and **REWARDS**, which is honest about banking nothing yet. Action bar is a
+single **RETURN TO MENU**: a stage is rebuilt from the menu, so there is no Retry.
+
+**Icon Arena has no end-of-match screen at all** — `IAMatchController` declares `_ended` /
+`_ended_won` but nothing ever sets them, so no result is ever shown. Wiring its deathmatch
+conclusion into the same overlay (kills/deaths per operative into the review column) is the
+outstanding piece of this unification.

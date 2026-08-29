@@ -157,6 +157,12 @@ const TOGGLE_WIDTH_FRACTION: float = 0.25
 ## means nothing is locked — every grid outside the shop shows plain tiles as before.
 var _locked_predicate: Callable = Callable()
 
+## Test that decides whether a card is in VIOLATION of a rule — listed and fully interactive, but
+## drawn with a red border. Distinct from _locked_predicate, which greys a card OUT of reach: a
+## flagged card is one the host is asking the player to act on. Used by the deck builder's Current
+## Deck grid. An invalid Callable (the default) flags nothing.
+var _violation_predicate: Callable = Callable()
+
 var _selected_card_id: StringName = &""        # selected card's id, to re-find it after re-sort/filter
 var _selection_active: bool = false            # when true the selection glows and accepts arrow keys
 var _pending_select_first: bool = false        # select the first card once the grid has any (deferred)
@@ -289,6 +295,24 @@ func set_locked_predicate(predicate: Callable) -> void:
 func _is_locked(card_def: CardDefinition) -> bool:
 	return _locked_predicate.is_valid() and bool(_locked_predicate.call(card_def))
 
+## Sets the test that decides whether a card is FLAGGED — see _violation_predicate. Safe to call
+## before the grid has any cards; the predicate is consulted per tile at bind time.
+func set_violation_predicate(predicate: Callable) -> void:
+	_violation_predicate = predicate
+	refresh_violations()
+
+## Whether `card_def` breaks a rule under the current predicate. False when no predicate is set.
+func _is_violation(card_def: CardDefinition) -> bool:
+	return _violation_predicate.is_valid() and bool(_violation_predicate.call(card_def))
+
+## Repaints the violation borders across the LIVE tiles, for a host whose predicate now answers
+## differently — the deck builder recomputes after every add and remove. Bounded by the viewport
+## window rather than the catalogue (the same shape as _apply_selection_visual), so it is far
+## cheaper than a full grid refresh and does not disturb scroll position or selection.
+func refresh_violations() -> void:
+	for slot: Variant in _bound:
+		_bound[slot].set_violation(_is_violation(_slots[int(slot)]))
+
 ## Public: re-run the current filters over the card list, for callers whose visibility predicate
 ## depends on state that changed since the last refresh — the shop calls it after a buy or sell,
 ## since owning a copy is itself an unlock (see DeckBuilderController._is_card_unlocked).
@@ -406,6 +430,16 @@ func get_filter_bar_container() -> Control:
 ## refreshes the highlight/grid. Safe to call before or after the pool is ready.
 func set_season_filter(season: int) -> void:
 	_set_season_filter(season)
+
+
+## Public: set the Source filter ("all" / "core" / "modded" / "mod:<mod_id>").
+##
+## The shop and deck builder open on **"core"** so a pack's cards are opt-in rather than mixed into
+## the catalogue unannounced — pressing Mods (or a specific pack) reveals them. The Card Editor's
+## own picker deliberately does NOT do this: loading a custom card back in to edit it is its whole
+## job, so it keeps the "all" default.
+func set_source_filter(source: String) -> void:
+	_set_source_filter(source)
 
 ## Reveals (true) or hides (false) seasons the profile has not unlocked yet — their cards AND their
 ## guild filter buttons. Player-facing grids leave this off so an unreached season is invisible; the
@@ -629,6 +663,7 @@ func _bind_tile(tile: HandCard, index: int) -> void:
 		_tile_slot[i] = index
 	tile.setup(TCGCardInstance.create_from_definition(card_def, true), -1)
 	tile.set_locked(_is_locked(card_def))
+	tile.set_violation(_is_violation(card_def))
 	tile.set_selected(_selection_active and card_def.id == _selected_card_id)
 	_position_tile(tile, index)
 	tile.visible = true
@@ -695,7 +730,7 @@ func _build_ui() -> void:
 
 	# Count label between filter bar and grid
 	_count_label = Label.new()
-	_count_label.add_theme_font_size_override("font_size", 14)
+	_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_count_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	add_child(_count_label)
 
@@ -964,6 +999,9 @@ func _make_label_button(text: String, font_size: int, font_color: Color, callbac
 	button.add_theme_color_override("font_color", font_color)
 	button.add_theme_color_override("font_hover_color", Color(0.95, 0.95, 0.98))
 	button.custom_minimum_size.x = 60
+	# Flat label-buttons have no stylebox padding to give them body; on touch, floor the height
+	# so the season / group toggles are tappable (identity on desktop: button_height(0) == 0).
+	button.custom_minimum_size.y = UITouch.button_height(0)
 	button.pressed.connect(callback)
 	return button
 
@@ -974,11 +1012,11 @@ func _add_filter_button(row: Container, text: String, callback: Callable) -> But
 	var button: Button = Button.new()
 	# Filter chips are labels, not prose — upper-cased so the whole filter column reads as one set.
 	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	# Equal width across the 4-column grid; clip long labels rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, 30)
+	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
 	button.pressed.connect(callback)
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -1003,11 +1041,11 @@ func _add_filter_button(row: Container, text: String, callback: Callable) -> But
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
 	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	# Equal width across the 4-column grid; clip rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, 30)
+	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
 	button.pressed.connect(func(): _set_rarity_filter(rarity))
 
 	var style: StyleBoxFlat = StyleBoxFlat.new()
@@ -1069,11 +1107,11 @@ func _add_guild_button(row: Container, text: String, guild: int, guild_color: Co
 	var guild_alt: Color = Constants.GUILD_ALT_COLORS.get(guild, guild_color)
 	var button: Button = Button.new()
 	button.text = text.to_upper()
-	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	# Equal width across the 3-column grid; clip long faction names rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, 30)
+	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
 	# Stashed so _highlight_guild_row can rebuild the style without re-deriving the
 	# faction colors, keeping the primary fill / alt border intact across highlights.
 	button.set_meta("fill_color", guild_color)
@@ -1110,11 +1148,11 @@ func _add_guild_button(row: Container, text: String, guild: int, guild_color: Co
 ## without re-deriving it, and append the ascending/descending arrow to the active button.
 func _add_sort_button(label: String, field: String, accent: Color) -> void:
 	var button: Button = Button.new()
-	button.add_theme_font_size_override("font_size", 12)
+	button.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	# Equal width across the 4-column grid; clip rather than stretch the column.
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.clip_text = true
-	button.custom_minimum_size = Vector2(0, 30)
+	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
 	button.set_meta("sort_field", field)
 	button.set_meta("sort_label", label.to_upper())
 	button.set_meta("accent", accent)

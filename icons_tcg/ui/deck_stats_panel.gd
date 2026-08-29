@@ -110,7 +110,7 @@ func _build_header() -> void:
 
 	var title := Label.new()
 	title.text = "Deck Stats"
-	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_font_size_override("font_size", UITouch.font_px(28))
 	title.add_theme_color_override("font_color", TITLE_GOLD)
 	row.add_child(title)
 
@@ -123,7 +123,7 @@ func _build_header() -> void:
 	row.add_child(caption_a)
 	_picker_a = ThemedDropdown.make(&"tcg_menu")
 	_picker_a.custom_minimum_size = Vector2(240, 0)
-	_picker_a.add_theme_font_size_override("font_size", 14)
+	_picker_a.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	_picker_a.item_selected.connect(func(_i: int) -> void: refresh())
 	row.add_child(_picker_a)
 
@@ -132,12 +132,12 @@ func _build_header() -> void:
 	row.add_child(caption_b)
 	_picker_b = ThemedDropdown.make(&"tcg_menu")
 	_picker_b.custom_minimum_size = Vector2(240, 0)
-	_picker_b.add_theme_font_size_override("font_size", 14)
+	_picker_b.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	_picker_b.item_selected.connect(func(_i: int) -> void: refresh())
 	row.add_child(_picker_b)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 12)
+	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	_status_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	add_child(_status_label)
 
@@ -151,7 +151,7 @@ func _make_picker_caption(text: String, accent: Color) -> Control:
 	box.add_child(chip)
 	var label := Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	label.add_theme_color_override("font_color", SOFT_LABEL)
 	box.add_child(label)
 	return box
@@ -330,7 +330,7 @@ func _build_pillar_section(row_a: Dictionary, row_b: Dictionary) -> void:
 	rose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rose.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	var legend := ChartLegend.new()
-	legend.set_items(series, {"vertical": false, "font_size": 14})
+	legend.set_items(series, {"vertical": false, "font_size": UITouch.font_px(18)})
 	legend.custom_minimum_size = Vector2(0, 24)
 	split.add_child(_chart_section("Deck Identity (pillars, scaled to the shipped Exotic decks)",
 		rose, legend))
@@ -393,7 +393,7 @@ func _pillar_table(values_a: Array[float], values_b: Array[float]) -> Control:
 
 		var name_label := Label.new()
 		name_label.text = "%s · %s" % [String(pillar["label"]), String(pillar["name"])]
-		name_label.add_theme_font_size_override("font_size", 13)
+		name_label.add_theme_font_size_override("font_size", UITouch.font_px(17))
 		name_label.add_theme_color_override("font_color", SOFT_LABEL)
 		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(name_label)
@@ -411,7 +411,7 @@ func _table_value(text: String, accent: Color) -> Label:
 	label.text = text
 	label.custom_minimum_size = Vector2(52, 0)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(17))
 	label.add_theme_color_override("font_color", accent)
 	return label
 
@@ -470,7 +470,7 @@ func _make_kpi_tile(kpi: Dictionary, row_a: Dictionary, row_b: Dictionary) -> Co
 
 	var cap := Label.new()
 	cap.text = String(kpi["caption"])
-	cap.add_theme_font_size_override("font_size", 14)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	cap.add_theme_color_override("font_color", SOFT_LABEL)
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(cap)
@@ -506,7 +506,7 @@ func _make_kpi_tile(kpi: Dictionary, row_a: Dictionary, row_b: Dictionary) -> Co
 
 	var sub_label := Label.new()
 	sub_label.text = String(kpi["sub"])
-	sub_label.add_theme_font_size_override("font_size", 12)
+	sub_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	sub_label.add_theme_color_override("font_color", Color(0.6, 0.6, 0.68))
 	sub_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -569,7 +569,7 @@ func _share_block(title: String, row_a: Dictionary, row_b: Dictionary, entries_f
 	var cap := Label.new()
 	cap.text = title
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_size_override("font_size", 16)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	cap.add_theme_color_override("font_color", SOFT_LABEL)
 	box.add_child(cap)
 
@@ -580,7 +580,7 @@ func _share_block(title: String, row_a: Dictionary, row_b: Dictionary, entries_f
 
 	var legend := ChartLegend.new()
 	legend.set_items(entries_a, {
-		"vertical": false, "font_size": 12, "swatch": 10, "show_values": false})
+		"vertical": false, "font_size": UITouch.font_px(16), "swatch": 12, "show_values": false})
 	legend.custom_minimum_size = Vector2(0, 20)
 	box.add_child(legend)
 	return box
@@ -616,7 +616,7 @@ func _build_offense_section(row_a: Dictionary, row_b: Dictionary) -> void:
 	var cap := Label.new()
 	cap.text = "Attack Damage by Element"
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_size_override("font_size", 16)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	cap.add_theme_color_override("font_color", SOFT_LABEL)
 	box.add_child(cap)
 
@@ -633,13 +633,13 @@ func _build_offense_section(row_a: Dictionary, row_b: Dictionary) -> void:
 	box.add_child(donuts)
 
 	var legend := ChartLegend.new()
-	legend.set_items(legend_source, {"vertical": false, "font_size": 12, "swatch": 10, "show_values": false})
+	legend.set_items(legend_source, {"vertical": false, "font_size": UITouch.font_px(16), "swatch": 12, "show_values": false})
 	legend.custom_minimum_size = Vector2(0, 20)
 	box.add_child(legend)
 
 	var melee := Label.new()
 	melee.text = _melee_share_line(row_a, row_b)
-	melee.add_theme_font_size_override("font_size", 12)
+	melee.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	melee.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	melee.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(melee)
@@ -656,7 +656,7 @@ func _element_donut(row: Dictionary, entries: Array, accent: Color, solo: bool) 
 		var name_label := Label.new()
 		name_label.text = _short_deck_name(row)
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.add_theme_font_size_override("font_size", 13)
+		name_label.add_theme_font_size_override("font_size", UITouch.font_px(17))
 		name_label.add_theme_color_override("font_color", accent)
 		column.add_child(name_label)
 
@@ -784,7 +784,7 @@ func _chart_section(title: String, body: Control, legend: Control) -> Control:
 	var cap := Label.new()
 	cap.text = title
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cap.add_theme_font_size_override("font_size", 16)
+	cap.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	cap.add_theme_color_override("font_color", SOFT_LABEL)
 	box.add_child(cap)
 	box.add_child(body)
@@ -794,6 +794,6 @@ func _chart_section(title: String, body: Control, legend: Control) -> Control:
 
 func _deck_legend(series: Array) -> Control:
 	var legend := ChartLegend.new()
-	legend.set_items(series, {"vertical": false, "font_size": 13})
+	legend.set_items(series, {"vertical": false, "font_size": UITouch.font_px(17)})
 	legend.custom_minimum_size = Vector2(0, 22)
 	return legend

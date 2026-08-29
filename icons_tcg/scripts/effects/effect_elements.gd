@@ -70,8 +70,12 @@ static func _multi_attack_proc_chance(attacker: TCGCardInstance, proc_chance: in
 static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var results: Dictionary = {}
 
-	# FIRE: burn damage SCALES WITH THE STACK — 5 pips deal 5, then one pip decays. Damage that gets
-	# past the shield lands for FLAME_HP_POOL_MULT: flame is the element that eats health.
+	# FIRE: burn damage SCALES WITH THE STACK — 5 pips deal 5, then one pip decays. Plain damage:
+	# the shield absorbs it like anything else. Flame is the element that eats HEALTH, but it says so
+	# by SUPPRESSING healing (one HP per pip per turn — see TCGCardInstance.heal_suppression_remaining)
+	# rather than by an old +50% multiplier against the HP pool. A damage affinity made a burn tick
+	# hit harder; heal suppression stops the burn being undone, which is what "eats health" should
+	# mean and what makes stacking fire against a healer worth doing.
 	#
 	# HIGH_HEAT HALVES the burn tick (floored). While burn was a flat 1 this same expression deleted
 	# it — int(1 * 0.5) is 0 — and that accidental immunity was the single reason Scrumptious Sizzle
@@ -89,8 +93,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 		if creature.has_keyword(&"HIGH_HEAT"):
 			burn_damage = int(burn_damage * Constants.RESIST_MULT_HIGH_HEAT)
 		if burn_damage > 0:
-			var result: Dictionary = creature.take_pool_weighted_damage(
-				burn_damage, 1.0, Constants.FLAME_HP_POOL_MULT)
+			var result: Dictionary = creature.take_damage(burn_damage)
 			results["fire"] = {
 				"stacks": fire_stacks,
 				"hp_lost": result["hp_lost"],
@@ -137,19 +140,20 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 			"frozen": true,
 		}
 
-	# STORM: THE SHIELD DEPLETER, scaling with the stack — 5 pips deal 5, then one pip decays. Shields
-	# absorb it at STORM_SHIELD_POOL_MULT, the exact mirror of flame's affinity for health.
+	# STORM: THE SHIELD DEPLETER, scaling with the stack — 5 pips deal 5, then one pip decays. Plain
+	# damage, absorbed by the shield like anything else. Storm's affinity for shields is the exact
+	# mirror of flame's for health, and it is stated the same way: by SUPPRESSING the pool's
+	# recharge (one point per pip — see TCGCardInstance.projected_shield), not by a damage
+	# multiplier against it. The tick grinds the buffer down; the suppression is what stops it
+	# coming straight back at the next upkeep.
 	#
 	# It used to flip a coin each tick between TRUE damage (bypassing shields, poison-style) and
-	# normal damage, which made it a hybrid of fire and poison with no job of its own — and once the
-	# shield affinity landed, half of every storm's ticks were ignoring the very pool the element is
-	# supposed to be good against. The coin flip is gone: storm always goes through the shield, and
-	# the two damage-over-time elements now have opposite, statable roles.
+	# normal damage, which made it a hybrid of fire and poison with no job of its own — and meant
+	# half of every storm's ticks skipped the very pool the element is supposed to be good against.
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
 		var storm_damage: int = ceili(storm_stacks * Constants.STORM_TICK_DAMAGE)
-		var storm_result: Dictionary = creature.take_pool_weighted_damage(
-			storm_damage, Constants.STORM_SHIELD_POOL_MULT, 1.0)
+		var storm_result: Dictionary = creature.take_damage(storm_damage)
 		results["storm"] = {
 			"stacks": storm_stacks,
 			"hp_lost": storm_result.get("hp_lost", 0),

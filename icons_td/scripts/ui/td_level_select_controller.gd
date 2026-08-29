@@ -21,6 +21,9 @@ func _ready() -> void:
 		"TOWER ROSTER",
 		[Constants.Season.S25])
 	_profile_bar.game_context = DevCheats.Game.ICONS_TD
+	# The bar's red ✕ is this screen's back control (the bottom BACK it replaced is gone) —
+	# see ExitButton.
+	_profile_bar.exit_action = func() -> void: back_requested.emit()
 	add_child(_profile_bar)
 
 func _build_ui() -> void:
@@ -67,13 +70,6 @@ func _build_ui() -> void:
 	_list.add_theme_constant_override("separation", 16)
 	scroll.add_child(_list)
 
-	var back_btn: Button = Button.new()
-	back_btn.text = "BACK"
-	MenuStyle.style_menu_button(back_btn, 28, 240, 64)
-	MenuStyle.style_back_button(back_btn)
-	back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	column.add_child(back_btn)
 
 	_populate()
 

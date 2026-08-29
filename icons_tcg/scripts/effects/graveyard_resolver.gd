@@ -53,7 +53,7 @@ static func can_conjure_from_graveyard(board_state: TCGBoardState, _is_player: b
 
 ## Returns true if the graveyard on the given side holds at least one creature that can be raised
 ## AND paid for. Icons are eligible now, not only Minions — raising is priced instead of restricted
-## (Minion = its spawn cost, Icon = RESURRECT_COST_ICON), so the limit is the point pool.
+## (its spawn cost minus one — Common free, Odd 1, Icon 2), so the limit is the point pool.
 ## sp_budget < 0 means "not spending points" (the battle sandbox).
 static func graveyard_has_conjurable_creature(
 	board_state: TCGBoardState, source_is_player: bool, sp_budget: int = -1

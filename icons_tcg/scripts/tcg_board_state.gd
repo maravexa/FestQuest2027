@@ -491,6 +491,11 @@ func refresh_all_auras(force: bool = false) -> void:
 			var old_effective: int = creature.get_effective_shield()
 			creature.update_aura_bonuses(self, is_player, pre)
 			creature.update_board_awareness(self, is_player)
+			# Board-derived and display-only, cached here for the same reason the aura bonuses are:
+			# the HP bar's regeneration dashes need a number that depends on the whole side (a
+			# MENDING singer, a busking neighbour), and a CardSlot only ever sees one instance.
+			creature.projected_upkeep_heal = TCGUpkeepResolver.project_upkeep_heal(
+				self, is_player, creature)
 			var new_effective: int = creature.get_effective_shield()
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)

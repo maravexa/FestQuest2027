@@ -558,7 +558,9 @@ func _show_player_post_game(result: String, stats: Dictionary) -> void:
 	if _post_game != null and is_instance_valid(_post_game):
 		_post_game.queue_free()
 	_post_game = PostGameController.new()
-	_post_game.z_index = 200
+	# Above the pause menu: the tree is not paused while that is open, so a relayed match end can
+	# land underneath it. See the same line in CardBattleController.
+	_post_game.z_index = PauseOverlay.OVERLAY_Z_INDEX + 100
 	_post_game.viewer_mode = true  # single BACK button; no Play Again / Change Guild / Proceed
 	_post_game.back_requested.connect(func() -> void: exit_requested.emit())
 	add_child(_post_game)

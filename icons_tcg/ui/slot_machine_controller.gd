@@ -116,7 +116,25 @@ const REVEAL_GAP: float = 0.5     # delay between each reel finalizing
 const CYCLE_INTERVAL: float = 0.06
 const BLUR_STRENGTH: float = 4.0
 
+## Theme context for the machine's own text, so a per-layer UITextStyle can override it.
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
 const REEL_SIZE: Vector2 = Vector2(120, 168)
+## Reel scale used by the full-screen post-game victory screen (see PostGameController).
+const REEL_SCALE_FULL: float = 1.7
+
+## The machine's full height at reel_scale 1.0, in canvas px: the reel row, the spin button, the
+## status line, and the two VBox gaps between them.
+##
+## Mirrors exactly what _apply_reel_scale() sizes, and exists so a host can fit the machine to a
+## known height budget INSTEAD OF discovering after layout that it did not fit. The post-game
+## screen clips its columns, so an overflow there is silent: the spin button simply is not drawn.
+static func natural_height() -> float:
+	var spin_h: float = float(UITouch.button_height(40))
+	return REEL_SIZE.y + 10.0 + spin_h + 10.0 + _STATUS_LINE_H
+
+## Height allowed for the status caption under the spin button at scale 1.0.
+const _STATUS_LINE_H: float = 24.0
 const _NEUTRAL_BORDER: Color = Color("#444466")
 const _WIN_BORDER: Color = Color("#FFD24A")
 
@@ -152,7 +170,19 @@ var _reels: Array[Dictionary] = []
 var _reel_spinning: Array[bool] = [false, false, false]
 
 var _spin_button: Button = null
+
+## Set FALSE by a host that already supplies the heading — the post-game screen's "SPOILS OF WAR"
+## column header would otherwise be printed twice. Read by _build_ui(), so it must be assigned
+## BEFORE the machine enters the tree.
+var show_header: bool = true
+## Uniform scale on the reel tiles, the spin button and this machine's own text. 1.0 is the
+## authored compact size; the full-screen victory screen runs its centre column at REEL_SCALE_FULL
+## so the reels fill the third of the screen they now own instead of floating in it.
+var reel_scale: float = 1.0
+
 var _status_label: Label = null
+var _header_label: Label = null
+var _reel_row: HBoxContainer = null
 var _cycle_timer: Timer = null
 var _blur_shader: Shader = null
 
@@ -167,30 +197,27 @@ func _ready() -> void:
 	_cycle_timer.start()
 
 func _build_ui() -> void:
-	add_theme_constant_override("separation", 10)
-
-	var header: Label = Label.new()
-	header.text = "Spoils of War — Slot Machine"
-	header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	header.add_theme_font_size_override("font_size", 16)
-	header.add_theme_color_override("font_color", Color("#FFD24A"))
-	add_child(header)
+	# Skipped when the host prints its own heading above the machine (the post-game screen's
+	# "SPOILS OF WAR" column header would otherwise be said twice).
+	if show_header:
+		_header_label = Label.new()
+		_header_label.text = "Spoils of War — Slot Machine"
+		_header_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		add_child(_header_label)
 
 	# Reel row.
-	var reel_row: HBoxContainer = HBoxContainer.new()
-	reel_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	reel_row.add_theme_constant_override("separation", 12)
-	add_child(reel_row)
+	_reel_row = HBoxContainer.new()
+	_reel_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	add_child(_reel_row)
 
 	for i: int in range(3):
 		var reel: Dictionary = _build_reel()
-		reel_row.add_child(reel["panel"])
+		_reel_row.add_child(reel["panel"])
 		_reels.append(reel)
 
 	# Spin button.
 	_spin_button = Button.new()
 	_spin_button.text = "Spin All"
-	_spin_button.custom_minimum_size = Vector2(160, 40)
 	_spin_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_spin_button.pressed.connect(_on_spin_all_pressed)
 	_style_spin_button()
@@ -198,13 +225,50 @@ func _build_ui() -> void:
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.add_theme_font_size_override("font_size", 12)
-	_status_label.add_theme_color_override("font_color", Color(0.8, 0.8, 0.85))
 	add_child(_status_label)
+
+	_apply_reel_scale()
+
+
+## Rescales the machine to a new tile scale. Safe to call at any time — it only resizes and
+## re-styles the nodes already built, so a mid-spin window resize does not disturb the reels'
+## contents. The post-game screen calls this whenever the window (and so its centre column) changes
+## width.
+func set_reel_scale(p_scale: float) -> void:
+	var next: float = maxf(p_scale, 0.5)
+	if is_equal_approx(next, reel_scale) and not _reels.is_empty():
+		return
+	reel_scale = next
+	_apply_reel_scale()
+
+
+## Pushes `reel_scale` onto every sized/styled node. Split out of _build_ui() so the same code
+## path serves the initial build and every later rescale.
+func _apply_reel_scale() -> void:
+	add_theme_constant_override("separation", roundi(10.0 * reel_scale))
+	if _reel_row != null:
+		_reel_row.add_theme_constant_override("separation", roundi(12.0 * reel_scale))
+	if _header_label != null:
+		UITextStandard.attach(_header_label, UITextStandard.Role.HEADER,
+			{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "scale": reel_scale})
+	for reel: Dictionary in _reels:
+		var panel: Control = reel["panel"]
+		panel.custom_minimum_size = REEL_SIZE * reel_scale
+		var name_label: Label = reel["name"]
+		name_label.offset_top = -22.0 * reel_scale
+		UITextStandard.attach(name_label, UITextStandard.Role.CAPTION,
+			{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": reel_scale})
+	if _spin_button != null:
+		_spin_button.custom_minimum_size = Vector2(160.0, UITouch.button_height(40)) * reel_scale
+		UITextStandard.attach(_spin_button, UITextStandard.Role.HEADER,
+			{"context": TEXT_CONTEXT, "keep_color": true, "scale": reel_scale})
+	if _status_label != null:
+		UITextStandard.attach(_status_label, UITextStandard.Role.CAPTION,
+			{"context": TEXT_CONTEXT, "scale": reel_scale})
 
 func _build_reel() -> Dictionary:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = REEL_SIZE
+	panel.custom_minimum_size = REEL_SIZE * reel_scale
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#0E0E16")
 	style.set_border_width_all(3)
@@ -236,12 +300,10 @@ func _build_reel() -> Dictionary:
 
 	var name_label: Label = Label.new()
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	name_label.offset_top = -22.0
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 12)
-	name_label.add_theme_color_override("font_color", Color.WHITE)
-	name_label.add_theme_constant_override("outline_size", 3)
-	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name_label.clip_text = true
+	# Size, caption font and vertical offset all come from _apply_reel_scale().
 	root.add_child(name_label)
 
 	return {"panel": panel, "bg": bg, "tex": tex, "mat": mat, "name": name_label, "style": style}

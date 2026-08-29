@@ -31,36 +31,33 @@ var _selector: BracketSelector = BracketSelector.new()
 @onready var _rounds_container: VBoxContainer = $MainVBox/DetailPanel/DetailVBox/RoundsScroll/RoundsContainer
 @onready var _begin_btn: Button = $MainVBox/DetailPanel/DetailVBox/BeginRoundButton
 @onready var _status_label: Label = $MainVBox/StatusLabel
-@onready var _back_btn: Button = $MainVBox/BackButton
-
-## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
 
 func _ready() -> void:
 	_begin_btn.pressed.connect(_on_begin_round_pressed)
-	_back_btn.pressed.connect(_on_back_pressed)
-	MenuStyle.style_menu_button(_back_btn, 20, 0, 44)
-	MenuStyle.style_exit_button(_back_btn)
-	# style_menu_button re-centers the button; keep the scene's full-width layout.
-	_back_btn.size_flags_horizontal = Control.SIZE_FILL
-	# Seed keyboard/controller focus so the bracket list is navigable without a mouse.
-	_back_btn.grab_focus.call_deferred()
+	# The unified top bar, same as every other mini-game screen; its red ✕ is this screen's back
+	# control (it replaced a full-width "< Back to Icons TCG" button along the bottom, then a
+	# floating ✕). The scene's column drops below the bar's band.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.exit_action = _on_back_pressed
+	add_child(profile_bar)
+	var vbox: Control = get_node_or_null("MainVBox")
+	if vbox != null:
+		vbox.offset_top = 150.0
+	_detail_panel.visible = false
+	# Populate with the default season filter; setup() will refresh if a filtered context arrives.
+	# These two lines used to sit at the BOTTOM OF _unhandled_input, so the list was built only
+	# after the player pressed Esc — i.e. never, since Esc also leaves the screen. It went unnoticed
+	# because this script had not compiled since BracketProgress's registry moved to TournamentMgr.
+	_populate_bracket_list()
 
-	_back_prompt = BackPrompt.attach(self, "Leave the bracket selector?",
-		"Press Esc again to return to Icons TCG.",
-		func() -> void: _on_back_pressed())
 
-
-## Esc / pad-B leaves the selector, behind a double-tap confirmation.
+## Esc / pad-B leaves the selector immediately.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	# Consumed before request(): confirming pops the layer, after which get_viewport() is null.
+	# Consumed before leaving: backing out pops the layer, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
-	_detail_panel.visible = false
-	# Populate with the default season filter; setup() will refresh if a filtered context arrives.
-	_populate_bracket_list()
+	_on_back_pressed()
 
 ## Called by GameLayerMgr immediately after add_child (after _ready has run).
 func setup(ctx: Dictionary) -> void:
@@ -90,6 +87,18 @@ func _populate_bracket_list() -> void:
 
 	for bracket: TournamentBracket in brackets:
 		_create_bracket_entry(bracket)
+
+	# Seed keyboard/controller focus on the first bracket so the list is navigable without a mouse.
+	# It used to sit on the BACK button at the bottom of the screen; that button is the floating ✕
+	# now, and the list is the thing a player actually walks.
+	_focus_first_bracket.call_deferred()
+
+## Focuses the first bracket row, if the list has one.
+func _focus_first_bracket() -> void:
+	for child: Node in _bracket_list.get_children():
+		if child is Button and not (child as Button).disabled:
+			(child as Button).grab_focus()
+			return
 
 func _create_bracket_entry(bracket: TournamentBracket) -> void:
 	var btn: Button = Button.new()

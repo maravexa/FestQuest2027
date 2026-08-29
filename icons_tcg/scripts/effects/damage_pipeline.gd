@@ -111,7 +111,7 @@ static func offense_modifiers(
 
 ## Target-side resistance chain, applied in pipeline order with step-wise
 ## int truncation: HIGH_HEAT → undead physical → RESIST (element-matched) →
-## RESIST_ALL → RESIST_MELEE (melee + ranged) → ANTIDOTE → temporary resist
+## RESIST_ALL → RESIST_MELEE (melee + ranged) → RESIST_SPELL → ANTIDOTE → temporary resist
 ## buff. Full immunities (poison vs ROTBORN/undead, FIRE_IMMUNE) must be
 ## handled by the caller BEFORE this — they pre-empt the pipeline entirely.
 ## Appends the commit path's keyword event strings to `events` and returns
@@ -190,6 +190,22 @@ static func defense_modifiers(
 			]})
 			resisted_total += dmg - mr_reduced
 			dmg = mr_reduced
+
+	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of any element. Where a MAGIC
+	# RESIST covers spells AND anything that happens to carry the MAGIC element (including melee and
+	# ranged blows — Baker Julie's Sweet Roll, Chef Ironhide's War Bark), this covers the attack TYPE
+	# and nothing else, which is what a ward printed "half spell damage" is supposed to mean.
+	if attack_type == Constants.AttackType.SPELL and dmg > 0:
+		var spell_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_SPELL")
+		if spell_resist_ability != null:
+			var sr_reduced: int = _reduce(dmg, 1.0 - spell_resist_ability.get_resist_fraction())
+			events.append({"keyword": "RESIST", "text": "RESIST: %s wards off the spell (%d%% reduction, %d → %d)!" % [
+				target.definition.card_name,
+				spell_resist_ability.get_resist_pct(),
+				dmg, sr_reduced,
+			]})
+			resisted_total += dmg - sr_reduced
+			dmg = sr_reduced
 
 	# DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie) — a duelist that PARRIES
 	# takes half damage from the melee blow it is parrying. Gated on both keywords: the reduction is

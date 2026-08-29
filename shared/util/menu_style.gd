@@ -5,8 +5,10 @@ class_name MenuStyle
 
 ## Applies the standard dark-panel button style used across CyberGIRL, TCG Main, and Guild Select.
 static func style_menu_button(button: Button, font_size: int = 22, min_width: int = 350, min_height: int = 50) -> void:
-	button.add_theme_font_size_override("font_size", font_size)
-	button.custom_minimum_size = Vector2(min_width, min_height)
+	# On touch devices the font is density-lifted and the height floored to a finger-sized
+	# target; desktop keeps the authored sizes (both UITouch helpers are identity there).
+	button.add_theme_font_size_override("font_size", UITouch.font_px(font_size))
+	button.custom_minimum_size = Vector2(min_width, UITouch.button_height(min_height))
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
 	var normal := StyleBoxFlat.new()

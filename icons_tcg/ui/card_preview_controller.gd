@@ -109,6 +109,8 @@ func _ready() -> void:
 	_build_preview_panel()
 	_apply_flank_widths()
 	hide_preview()
+	# Flipping the "?" toggle off mid-hover must also take down a preview already on screen.
+	MiniGameSettings.video_changed.connect(_on_video_setting_changed)
 	# A floating preview must never outlive the screen that owns it. The panel is top_level, so it
 	# is positioned in viewport space and draws at z 100 over everything — a host that merely HIDES
 	# itself (a menu going away without being freed, a layer pushed on top) would otherwise leave a
@@ -149,6 +151,12 @@ func _on_tree_exiting() -> void:
 ## strobe previews; a keyboard or controller press is a deliberate request for THIS card's detail and
 ## has no sweep to protect against, so the keyboard cursor asks for the panel straight away.
 func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is_hand_card: bool = false, board_state: TCGBoardState = null, is_player: bool = true, immediate: bool = false) -> void:
+	# Hover info can be switched off (the match top bar's "?" toggle / Settings -> Video ->
+	# Card Hover Info): on touch a tap is hover and click at once, and this panel can cover
+	# the squares the player is about to play. Deliberate views (show_card_floating, the
+	# static embed) are not gated.
+	if not hover_info_enabled():
+		return
 	_pending_card = card_instance
 	_pending_pos = hover_global_pos
 	_pending_is_hand = is_hand_card
@@ -159,6 +167,14 @@ func queue_preview(card_instance: TCGCardInstance, hover_global_pos: Vector2, is
 		_show_pending()
 	else:
 		_hover_timer = 0.0
+
+func _on_video_setting_changed(game: StringName, key: StringName) -> void:
+	if game == &"tcg" and key == &"hover_info" and not hover_info_enabled():
+		hide_preview()
+
+## Whether the hover-driven previews are enabled (Settings -> Video -> Card Hover Info).
+static func hover_info_enabled() -> bool:
+	return bool(MiniGameSettings.video_value(&"tcg", &"hover_info"))
 
 ## Hide the preview and cancel any pending hover timer.
 func hide_preview() -> void:

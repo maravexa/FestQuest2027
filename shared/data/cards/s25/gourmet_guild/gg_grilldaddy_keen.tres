@@ -7,18 +7,17 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Flamebroil"
-damage_modifier = 4
+damage_modifier = 5
 element = 0
 elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Smokescreen"
-description = "30% to dodge"
-keyword = &"DODGE"
+ability_name = "Hot Coals"
+description = "Melee attackers burn x1"
+keyword = &"ELEMENTAL_WARD"
 shield_modifier = 3
-keyword_value = 30
-dodge_chance = 0.3
+element = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -38,7 +37,7 @@ faction = 4
 hp = 10
 attack = 2
 defense = 1
-keywords = Array[StringName]([&"DODGE", &"HIGH_HEAT"])
+keywords = Array[StringName]([&"ELEMENTAL_WARD", &"HIGH_HEAT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

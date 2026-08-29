@@ -50,7 +50,7 @@ func _build_chrome() -> void:
 	add_child(bg)
 
 	_banner = Label.new()
-	_banner.add_theme_font_size_override("font_size", 15)
+	_banner.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	_banner.add_theme_color_override("font_color", Color("#FFD24A"))
 	_banner.position = Vector2(16, 8)
 	add_child(_banner)
@@ -73,7 +73,7 @@ func _build_chrome() -> void:
 	_match_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_match_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_match_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_match_label.add_theme_font_size_override("font_size", 18)
+	_match_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	panel.add_child(_match_label)
 
 # ---------------------------------------------------------------------------

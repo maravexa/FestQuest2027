@@ -67,7 +67,22 @@ func _make_profile_bar() -> ProfileBar:
 		"HERO DECK",
 		season_filter)
 	bar.game_context = DevCheats.Game.EMPIRE_ICON
+	# The red ✕ — the unified back control (see ExitButton). Routed through the same
+	# deepest-first walk Esc uses (handle_back), so ✕ / Esc / the EXIT menu item are one
+	# behaviour: the setup screen steps back to the title, the bare title pops the layer.
+	bar.exit_action = func() -> void:
+		if not handle_back():
+			_confirm_exit_game()
 	return bar
+
+## Asks before leaving the whole mini-game (the ✕ / Esc at the bare title). Menus inside it back
+## out instantly; only the three big exits prompt (game / match / editor).
+func _confirm_exit_game() -> void:
+	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
+	dialog.setup("Leave Empire Icon?", "Your roster and progress are already saved.", "Leave", "Stay")
+	dialog.confirmed.connect(func() -> void: GameLayerMgr.pop_layer())
+	add_child(dialog)
+	dialog.popup()
 
 
 # ---------------------------------------------------------------------------
@@ -150,12 +165,6 @@ func _build_setup_screen() -> void:
 	play.pressed.connect(_on_play_pressed)
 	buttons.add_child(play)
 
-	var back := Button.new()
-	back.text = "BACK"
-	MenuStyle.style_menu_button(back, 26, 240, 60)
-	MenuStyle.style_back_button(back)
-	back.pressed.connect(_show_main)
-	buttons.add_child(back)
 
 
 func _labeled_row(text: String, control: Control) -> HBoxContainer:
@@ -268,6 +277,9 @@ func _open_faction_editor() -> void:
 	host.primary_label = "FACTION EDITOR"
 	# A sibling tab for authoring each faction's research tree (per building + level).
 	host.extra_editors = [{"editor": EIResearchTreeEditor.new(), "label": "RESEARCH TREES"}]
+	# The unified top bar rides on the editor too (its ✕ = close); the host builds it
+	# from the same factory every other screen on this menu uses.
+	host.make_profile_bar = _make_profile_bar
 	_editor_instance = host
 	add_child(host)
 	host.closed.connect(_on_editor_closed)
@@ -367,7 +379,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	get_viewport().set_input_as_handled()
 	if not handle_back():
-		GameLayerMgr.pop_layer()
+		_confirm_exit_game()
 
 
 ## Esc/back hook from the CyberGIRL (and the standalone _unhandled_input above). Drills out the

@@ -25,35 +25,50 @@ of them.
 
 | Element | Proc Effect | Permanence | Decay |
 |---------|-------------|------------|-------|
-| **Fire** | `ceil(stacks x 0.5)` damage per upkeep. Shields absorb at face value; whatever reaches HP is multiplied by `FLAME_HP_POOL_MULT` (**+50%**) — flame is the element that eats health. HIGH_HEAT halves the tick again (floored) | Damage over time | -1/turn |
+| **Fire** | `stacks` damage per upkeep, plain — the shield absorbs it like anything else. AND each stack **blocks one HP of HEALING** for the turn (`TCGCardInstance.heal_suppression_remaining`) — flame is the element that eats health, and it says so by stopping the health coming back. HIGH_HEAT halves the tick (floored) | Damage over time + heal denial | -1/turn |
 | **Poison** | `stacks` TRUE damage per upkeep (a full point per stack), bypasses shields. UNDEAD immune; ROTBORN heals for the same amount instead | Damage over time | -1/turn |
 | **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
-| **Storm** | `ceil(stacks x 0.5)` damage per upkeep, **always through the shield**, which absorbs at `STORM_SHIELD_POOL_MULT` (**+50%**) — storm is the element that eats shields | Damage over time | -1/turn |
+| **Storm** | `stacks` damage per upkeep, plain — absorbed by the shield like anything else. AND each stack **blocks one point of shield RECHARGE** at the next upkeep (`TCGCardInstance.projected_shield`) — storm is the element that eats shields, and it says so by stopping the shield coming back | Damage over time + regen denial | -1/turn |
 | **Sanguine** | −1 max HP per upkeep while stacked, permanently. **Deliberately NOT scaled** with the stack: this is permanent max-HP loss with no way back, so a 5-stack draining 5/turn would delete a creature rather than bleed it. The count stays a countdown here | Permanent drain over time | -1/turn |
 | **Hex** | Each stack reduces effective damage by 1 | Passive debuff | -1/turn |
 | **Shred** | Each stack reduces effective shield by 1 | Passive debuff | -1/turn |
 
 Shred pip color: #555555 (grey).
 
-### Pool affinity — which pool an element is good against
+### Pool identity — which pool an element is good against
 
-Fire and Storm are both damage-over-time, and before this they were both simply "chip damage". The
-affinity multipliers give them opposite jobs: **flame eats health, storm eats shields.**
+Fire and Storm are both damage-over-time, and before this they were both simply "chip damage". They
+have opposite jobs: **flame eats health, storm eats shields.**
 
-The rule is applied in `TCGCardInstance.take_pool_weighted_damage()`: the tick is split against
-shield and HP **at face value first**, then each portion is multiplied by that pool's affinity and
-rounded UP (matching `DamagePipeline._reduce`). Splitting before multiplying is what keeps it
-explainable — the shield still stops the same *number of points* it always did, and the affinity only
-changes how much of that pool each stopped point removes:
+They used to say so with a DAMAGE multiplier — `FLAME_HP_POOL_MULT` / `STORM_SHIELD_POOL_MULT`, a
++50% against the pool each owned, applied by a `take_pool_weighted_damage()` that split the tick
+against shield and HP before multiplying. Both constants, that function and the whole affinity
+concept are **gone**. (They had already been tuned to 1.0 in the 0.5 reset, so removing them changes
+no number — see `docs/0.5_BALANCE_AUDIT.md`, which is history, not current rules.)
 
-| Tick | Target | Result |
+Each element now states its pool by **suppressing** it instead. Both ticks deal plain damage through
+`take_damage()`, and the identity lives in what the pool cannot do afterwards:
+
+| Element | Tick | Suppression |
 |---|---|---|
-| 5 burn | 0 shield, 30 HP | raw `ceil(5 x 0.5)` = 3 → **5 HP** (`ceil(3 x 1.5)`) |
-| 1 burn | 0 shield, 30 HP | raw `ceil(1 x 0.5)` = 1 → **2 HP** — a lone pip is never worthless |
-| 6 burn | 1 shield, 30 HP | raw 3 → 1 stopped by the shield, 2 through at `ceil(2 x 1.5)` = **3 HP** |
-| 4 storm | 20 shield | raw 2 → **3 shield** stripped (`ceil(2 x 1.5)`) |
-| 6 storm | 1 shield, 30 HP | raw 3 → 1 shield, then **2 HP** — storm has no HP affinity, only a shield one |
-| 3 poison | 10 shield, 30 HP | **3 HP**, shield untouched — full point per stack, bypasses shields |
+| **Storm** | `stacks` damage, shield absorbs first | −1 shield RECHARGE per pip at the next upkeep (`projected_shield`) |
+| **Fire** | `stacks` damage, shield absorbs first | −1 HP of HEALING per pip for the turn (`heal_suppression_remaining`) |
+
+That is a better statement of the same identity than a multiplier was. A damage affinity only made
+the tick bigger; suppression stops the damage being *undone*, which is what "eats shields" and "eats
+health" should mean — and it is what makes stacking storm on a braced defender, or fire on a healer,
+worth doing at all.
+
+Both suppressions are **once per turn, not per event**, so the board card's SHD/HP bars can forecast
+them exactly: each marks the cells that come back with a dash (see `docs/ICONS_AND_MINIONS.md` →
+"SIMPLE board cards"). Fire's is spent from a per-turn budget armed beside the shield reset, so
+several small heals in one turn are blocked by the same total a single large one would be — and the
+forecast, which subtracts the pips once from the summed upkeep heal, is what actually lands.
+
+Fire's suppression applies at `heal_up_to_max()`, the one door every heal in the game goes through
+(upkeep keywords, heal attacks, potions, lifesteal, soul reaper), so a burn cannot be healed around
+by picking a different source.
+
 
 **Storm no longer bypasses shields at all.** It used to flip a coin each tick between true damage
 (poison-style) and normal damage, which made it a hybrid of fire and poison with no job of its own —
@@ -297,8 +312,16 @@ return max(total, 0)                        # only these two may reach zero
 So a 1-turn stun takes one swing of a 2-speed body's two, and all of a 1-speed body's one. It used to
 be a boolean in `_is_combat_ready()` that switched attacking off wholesale — which meant a stun was
 worth *more* the faster the target was, the exact opposite of what a speed guild needs (see
-`docs/GUILD_IDENTITY.md` §3a). `is_stunned` and `is_frozen` are now display signals only;
-`combat_turns_remaining` is the single gate.
+`docs/GUILD_IDENTITY.md` §3a). `is_stunned` is now a display signal only; `combat_turns_remaining` is
+the gate for a stun.
+
+**`is_frozen` is NOT** — it is a hard gate in `_is_combat_ready()`, and the reason is the upkeep
+ordering. The flag is raised in step 5 below, and step 6 then decays a frost pip off the very
+creatures it was raised on. One pip is exactly what locks a 1-speed body, so leaving the freeze to
+the sub-turn count meant `prepare_for_combat()` re-derived a speed of 1 and the creature swung a full
+turn with FROZEN painted across it. Freeze is not a partial tax like a stun: it is only ever set when
+frost has taken *all* of a creature's speed, so the flag means "cannot act" and the count is not
+allowed to contradict it. Guarded by `godot --headless tools/verify_freeze_lock.tscn`.
 
 Consequences worth knowing when authoring:
 
@@ -311,6 +334,31 @@ Consequences worth knowing when authoring:
   effective speed, which already includes the tax.
 - **The LAUNCHER recoil goes through the same door** (`TCGMatchManager._apply_launch_recoil`), so
   firing spends the rest of the current turn as well as the next two.
+
+## Storm and the shield RECHARGE
+
+Every creature's shield resets to its effective maximum at the start of its controller's turn
+(`TCGCardInstance.reset_shields`). That reset is what made storm's grinding pointless against a
+braced defender: the tick chewed the buffer down and the next upkeep handed all of it back, so a
+storm deck could never get ahead.
+
+`reset_shields()` now assigns `projected_shield()`, which is:
+
+```
+max(current_shield, max(effective_shield + overshield - STORM stacks, 0))
+```
+
+so **one storm pip blocks one point of recharge**. Three pips on a 4-shield body bring it back to 1,
+not 4. Two clamps matter: it is floored at 0 (heavy storm stops the refill, it never drives the
+buffer negative), and it never drops below the shield already held — only damage takes shield away,
+so a defender storm has not actually hit keeps what it has.
+
+The board's SHIELD bar marks the cells that recharge with a dash each, reading the very same
+expression rather than a second guess at it (see `docs/ICONS_AND_MINIONS.md` → "SIMPLE board cards").
+
+**This is a real buff to storm**, and the largest single change to the element since the coin flip
+came out of its tick. Re-run `tools/tcg_sim/` before trusting any pre-existing sweep numbers against
+Mages Guild or Bards College storm decks — see `docs/0.5_BALANCE_AUDIT.md`.
 
 ## Proc Cadence (once per round, not once per game-turn)
 
@@ -327,7 +375,8 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 3. Sanguine procs (1 max HP drained while stacked)
 4. Storm procs (1 damage while stacked; 50% true damage / 50% normal damage absorbed by shields)
 5. Hex, Shred, and Frost: passive, no proc — they reduce effective attack / shield / speed in the
-   `get_effective_*` getters. (Frost additionally flags a creature frozen on the turn its speed hits 0.)
+   `get_effective_*` getters. (Frost additionally flags a creature frozen on the turn its speed hits
+   0 — and that flag, not the sub-turn count, is what stops it acting. See the note above.)
 6. All stacks decay by 1
 7. Remove dead creatures
 8. ACROBAT/GRACEFUL_TRANSITIONS: auto-switch to defense stance

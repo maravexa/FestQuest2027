@@ -79,10 +79,24 @@ var _preview: TDPreviewController = null
 ## wave's per-frame redraw doesn't re-rasterize the whole grid. See TDBoardLayer.
 var _board_layer: TDBoardLayer = null
 
+## Touch-only long-press tracker (the right-click stand-in — stance toggle / clear the armed
+## card); null on mouse-driven desktops. Same pattern as the TCG's CardSlot.
+var _long_press: UITouch.LongPressTracker = null
+## Where the current touch press landed, so the long-press acts on the cell under the FINGER.
+var _touch_press_pos: Vector2 = Vector2.ZERO
+
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_on_resized)
+	# Touchscreens have no right button, so press-and-hold stands in for it: hold a tower to flip
+	# its stance, hold with a card armed to disarm it. The tap itself commits on release. Selling
+	# (Shift+right-click) still has no touch path — flagged in docs/ANDROID_TOUCH_AUDIT.md.
+	if UITouch.is_touch_device():
+		_long_press = UITouch.LongPressTracker.new()
+		_long_press.on_long_press = func() -> void:
+			if engine != null:
+				_handle_right_click(engine.world_to_cell(_touch_press_pos), false)
 	# Static board first (drawn behind us via show_behind_parent), then the combat-feedback overlays,
 	# then the info popup last so the popup draws on top of the tracers/numbers (tree order; all are
 	# mouse-transparent so placement still reaches us).
@@ -215,16 +229,30 @@ func _gui_input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseMotion:
 		_hover_cell = engine.world_to_cell(event.position)
+		if _long_press != null:
+			_long_press.handle_motion((event as InputEventMouseMotion).global_position)
 		# refresh() (also called each frame) recomputes the hover target from the cursor; calling it
 		# here too makes the placement preview / popup respond immediately to the move.
 		_preview.refresh(self, engine, selected_card != null)
 		queue_redraw()
-	elif event is InputEventMouseButton and event.pressed:
-		var cell: Vector2i = engine.world_to_cell(event.position)
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			_handle_left_click(cell, event.position)
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			_handle_right_click(cell, event.shift_pressed)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and _long_press != null:
+			# Touch path: the tap commits on RELEASE, so a press-and-hold can become the
+			# right-click stand-in (stance toggle / disarm) instead of a click.
+			if mb.pressed:
+				_touch_press_pos = mb.position
+				_long_press.handle_press(mb.global_position)
+			elif not _long_press.handle_release():
+				_handle_left_click(engine.world_to_cell(mb.position), mb.position)
+			return
+		if not mb.pressed:
+			return
+		var cell: Vector2i = engine.world_to_cell(mb.position)
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			_handle_left_click(cell, mb.position)
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			_handle_right_click(cell, mb.shift_pressed)
 
 func _handle_left_click(cell: Vector2i, pos: Vector2) -> void:
 	if selected_card != null:

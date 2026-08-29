@@ -229,6 +229,13 @@ Battle music is started by the presenter and handed back to the menu loop by
   damage, and live status (Frozen / Shocked / element stacks). All fields
   come straight off the shared card model (TDTower derivation / TDEnemy's TCGCardInstance), and
   the popup never captures input (mouse_filter IGNORE) so it doesn't block placement.
+- **End of match** — `TDBattleController._show_overlay()` builds the shared `MatchResultOverlay`
+  (`shared/ui/`), which is `VictoryScreenFrame`'s full-screen five-band screen: the same layout
+  Icons TCG, Empire Icon and Icon Brawl end on. `_result_opts()` is where this layer's numbers go
+  into the three columns — **POST GAME REVIEW** (waves survived, enemies killed, base HP left,
+  towers standing, essence unspent), **SPOILS OF WAR** (the star row at display size, this layer's
+  trophy) and **REWARDS** (level cleared + stars banked). Icons TD is the one layer that keeps a
+  **RETRY** button beside CONTINUE.
 - `td_battle.tscn` / `TDBattleController` — the match HUD + the end-of-match overlay; reports
   `match_finished(level_id, won, stars)`. The play field sits **left of a right-side column** (an HBox
   splits them, so the column **pushes the map aside instead of overlapping it**, and stays responsive
@@ -331,6 +338,5 @@ Close button (the host owns the chrome) and fills the tab. Its **Save to Core** 
 - The grid/coordinate math still lives on `TDEngine` (it's woven into the engine's owned layout state
   and `TDField`'s spatial reads); a `TDGrid` extraction is a candidate once that coupling is worth
   unpicking. A typed `TDWaveDef` could replace the wave `Dictionary` entries inside `TDMapDef`.
-- `TDResultOverlay` is a candidate to promote to a shared end-of-match overlay across the mini-games.
 - Doubloon rewards on clear, achievements, richer enemy variety/abilities (auras, healers),
   tower upgrades, and a proper art pass.

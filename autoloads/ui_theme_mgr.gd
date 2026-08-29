@@ -38,6 +38,20 @@ const TCG_ONLY_CONTEXTS: Array[StringName] = [
 	&"tcg_menu", &"tcg_play", &"tcg_profile",
 ]
 
+## The subsets the Icons Mini build exposes, by branch: no title-screen or CyberGIRL contexts
+## (neither screen ships), and the 2D branch drops the 3D mini-games' contexts with the games.
+const ICONS_MINI_CONTEXTS: Array[StringName] = [
+	&"tcg_menu", &"tcg_play", &"tcg_profile",
+	&"td_menu", &"td_play", &"td_profile",
+	&"empire_menu", &"empire_play", &"empire_profile",
+	&"arena_menu", &"arena_play", &"arena_profile",
+	&"brawl_menu", &"brawl_play", &"brawl_profile",
+]
+const MINI_2D_CONTEXTS: Array[StringName] = [
+	&"tcg_menu", &"tcg_play", &"tcg_profile",
+	&"td_menu", &"td_play", &"td_profile",
+]
+
 ## Display names for the editor dropdown.
 const CONTEXT_NAMES: Dictionary = {
 	&"main_title": "Main Title",
@@ -179,7 +193,12 @@ func get_all_themes(context_id: StringName) -> Array[UITheme]:
 ## round-trips through the standalone (and back) without dropping the themes it can't edit.
 func get_context_ids() -> Array[StringName]:
 	var out: Array[StringName] = []
-	out.assign(TCG_ONLY_CONTEXTS if BuildProfile.is_tcg_only() else CONTEXTS)
+	if BuildProfile.is_tcg_only():
+		out.assign(TCG_ONLY_CONTEXTS)
+	elif BuildProfile.is_icons_mini():
+		out.assign(MINI_2D_CONTEXTS if BuildProfile.is_mini_2d() else ICONS_MINI_CONTEXTS)
+	else:
+		out.assign(CONTEXTS)
 	return out
 
 

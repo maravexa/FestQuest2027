@@ -30,10 +30,17 @@ extends EditorExportPlugin
 ## runtime classes (the same reason the Card Manifest plugin re-declares CardDatabase's paths).
 const TCG_ONLY_FEATURE: String = "tcg_only"
 
+## The Icons Mini tags, mirroring BuildProfile.ICONS_MINI_FEATURE / MINI_2D_FEATURE. The 2D branch
+## excludes ff27/assets exactly like the Icons TCG standalone, so it needs the same strip; the 3D
+## branch SHIPS the model rigs (Empire Icon / Arena / Brawl render cards as world objects) and must
+## keep model_scene intact.
+const ICONS_MINI_FEATURE: String = "icons_mini"
+const MINI_2D_FEATURE: String = "mini_2d"
+
 ## Bumped whenever the customization below changes what it emits. Godot keys its per-resource export
 ## cache on _get_customization_configuration_hash(), so a stale value would serve cached copies made
 ## by an older version of this plugin.
-const CUSTOMIZATION_VERSION: int = 1
+const CUSTOMIZATION_VERSION: int = 2
 
 ## True for the duration of an export that carries TCG_ONLY_FEATURE.
 var _stripping: bool = false
@@ -49,10 +56,12 @@ func _get_name() -> String:
 ## Whether this export wants resource customization at all. Returning false (every non-standalone
 ## preset) means Godot skips _customize_resource entirely, so the full build pays nothing.
 func _begin_customize_resources(_platform: EditorExportPlatform, features: PackedStringArray) -> bool:
-	_stripping = features.has(TCG_ONLY_FEATURE)
+	var mini_2d: bool = features.has(ICONS_MINI_FEATURE) and features.has(MINI_2D_FEATURE)
+	_stripping = features.has(TCG_ONLY_FEATURE) or mini_2d
 	_stripped_count = 0
 	if _stripping:
-		print("[TCGOnlyStrip] tcg_only export — clearing CardDefinition.model_scene")
+		print("[TCGOnlyStrip] %s export — clearing CardDefinition.model_scene"
+			% ("tcg_only" if features.has(TCG_ONLY_FEATURE) else "icons_mini 2D"))
 	return _stripping
 
 

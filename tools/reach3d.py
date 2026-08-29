@@ -55,7 +55,11 @@ threed = {p for p in code if THREE_D.search(code[p])}
 
 roots = [l.split('="*res://')[1].rstrip('"\n') for l in open('project.godot') if '="*res://' in l]
 roots += ['icons_tcg/scripts/tcg_main_controller.gd',
-          'addons/icons_and_minions/icons_and_minions_entry.gd']
+          'addons/icons_and_minions/icons_and_minions_entry.gd',
+          # Icons Mini 2D branch boot path: its title screen plus the second 2D game's entry
+          # (Icons TD). The 3D-game entries are load()ed only when is_game_available says so.
+          'icons_mini/scripts/mini_main_controller.gd',
+          'addons/icons_td/icons_td_entry.gd']
 
 seen, parent, queue = set(), {}, list(roots)
 while queue:

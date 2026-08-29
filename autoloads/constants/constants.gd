@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.5.1-Alpha"
+const BUILD_VERSION: String = "0.5.3-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##
@@ -245,8 +245,6 @@ const BURN_TICK_DAMAGE          = _TCG.BURN_TICK_DAMAGE
 const POISON_TICK_DAMAGE        = _TCG.POISON_TICK_DAMAGE
 const MULTI_ATTACK_PROC_MULT     = _TCG.MULTI_ATTACK_PROC_MULT
 const MULTI_ATTACK_PROC_THRESHOLD = _TCG.MULTI_ATTACK_PROC_THRESHOLD
-const FLAME_HP_POOL_MULT        = _TCG.FLAME_HP_POOL_MULT
-const STORM_SHIELD_POOL_MULT    = _TCG.STORM_SHIELD_POOL_MULT
 const TCG_OPENING_HAND_SIZE     = _TCG.TCG_OPENING_HAND_SIZE
 const TCG_MAX_TURNS             = _TCG.TCG_MAX_TURNS
 

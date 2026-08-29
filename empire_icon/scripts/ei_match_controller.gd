@@ -1052,10 +1052,54 @@ func _show_end_overlay(player_won: bool) -> void:
 	# from the menu), so it shows only the Return button.
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
-	overlay.setup(player_won, {"continue_label": "Return to Menu", "show_retry": false})
+	overlay.setup(player_won, _result_opts(player_won))
 	overlay.continue_requested.connect(
 		func() -> void: match_finished.emit(StringName(map.get("id", &"")), player_won))
 	_end_overlay = overlay
+
+
+## This match's numbers, laid into the shared end-of-match screen's three columns: what happened
+## (review), what the map was worth (spoils), and what the empire ended up holding (rewards). See
+## `shared/ui/match_result_overlay.gd`. A skirmish cannot be replayed from here — the map is rebuilt
+## from the menu — so the action bar is Return to Menu alone.
+func _result_opts(player_won: bool) -> Dictionary:
+	var player: int = _world.player_faction
+	var mine: int = _world.get_units(player).size()
+	var theirs: int = _world.get_enemy_units().size()
+	var my_buildings: int = 0
+	var their_buildings: int = 0
+	for b: EIBuilding in _world.get_all_buildings():
+		if b.faction == player:
+			my_buildings += 1
+		else:
+			their_buildings += 1
+
+	var economy: EIEconomy = _world.player_economy()
+	var stock: Array = []
+	for kind: int in [EILibrary.ResourceKind.FOOD, EILibrary.ResourceKind.WOOD,
+			EILibrary.ResourceKind.STONE, EILibrary.ResourceKind.METAL]:
+		stock.append("%s %d" % [EILibrary.RESOURCE_NAMES.get(kind, "?"), economy.get_amount(kind)])
+
+	return {
+		"context": EIWidgets.TEXT_CONTEXT,
+		"continue_label": "Return to Menu",
+		"show_retry": false,
+		"subtitle": "%s — %s" % [str(map.get("name", "Skirmish")),
+			"the map is yours" if player_won else "your empire has fallen"],
+		"review_headings": ["STAT", "YOU", "ENEMY"],
+		"review_rows": [
+			["Units Standing", str(mine), str(theirs)],
+			["Buildings Held", str(my_buildings), str(their_buildings)],
+			["Population", "%d / %d" % [economy.pop_used, economy.pop_cap], "—"],
+		],
+		"spoils_lines": [{
+			"text": "Every enemy command center razed." if player_won \
+				else "Your command center was razed.",
+			"color": MatchResultOverlay.WIN_COLOR if player_won else MatchResultOverlay.LOSE_COLOR,
+		}],
+		"reward_lines": stock,
+		"rewards_empty": "Nothing was left in the stores.",
+	}
 
 
 ## Esc/back hook from the CyberGIRL. A stray ESC must NOT drop the player out of the skirmish:

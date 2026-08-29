@@ -47,6 +47,3 @@ disabled = true
 text = ""
 horizontal_alignment = 1
 
-[node name="BackButton" type="Button" parent="MainVBox"]
-text = "< Back to Icons TCG"
-custom_minimum_size = Vector2(0, 44)

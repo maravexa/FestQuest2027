@@ -137,25 +137,12 @@ func _build_ui() -> void:
 	_page_area.add_child(log_page)
 	_pages.append(log_page)
 
-	# Back button: bottom-right of the screen, outside the panels. Red text + border.
-	var bottom_bar: HBoxContainer = HBoxContainer.new()
-	column.add_child(bottom_bar)
-
-	var pusher: Control = Control.new()
-	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_bar.add_child(pusher)
-
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	bottom_bar.add_child(back_btn)
-
 	# The same top bar carried by every title screen — but this one suppresses its own ">_"
 	# Dev Console button so the console can't recursively reopen itself.
 	var profile_bar: ProfileBar = ProfileBar.new()
 	profile_bar.show_dev_console_button = false
+	# The bar's red ✕ is this screen's back control (there is no bottom bar) — see ExitButton.
+	profile_bar.exit_action = func() -> void: back_requested.emit()
 	add_child(profile_bar)
 
 	# Size the pages to the viewport once it has a real size, and on every resize.

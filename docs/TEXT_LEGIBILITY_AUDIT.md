@@ -387,6 +387,15 @@ discrepancy was real. Both now collapse onto the one role table.
 - [x] **Palette semantics enforced.** `faint` and `disabled` are chrome (separators, borders,
       plates); text de-emphasis is `dim`. Swept across the save menu, save-slot cards, crafting
       hub, mods panel and the inventory filter buttons.
+- [x] **Locked/unlocked states carry their contrast on the PLATE, not the text.** The standing rule
+      for any "this is not yet earned / not yet available" row, set by `AchievementButton` and to be
+      followed by anything similar: dim the text only as far as the 0.60 luminance floor, then spend
+      the rest of the contrast where no floor applies — a plate darker than the page behind it, a
+      border that nearly vanishes, and a heavily `modulate`-dimmed icon. Locked achievement rows
+      read as though a translucent black scrim sits over them while their unlock instructions stay
+      readable. This is the direct lesson of defect class 6 above (`modulate.a = 0.4` over
+      caption-size text) and of the campaign / DataShard locked-name greys §5 had to lift: a locked
+      row is exactly the row whose text the player still has to read.
 
 Left deliberately: the stale `theme_override_font_sizes` still sitting in the CyberGIRL `.tscn`
 files. They are dead at runtime (the code attaches a role over them) and editing scene properties
@@ -428,6 +437,11 @@ as a documented `KNOWN_BROKEN` baseline so the gate is usable now while the debt
       different reds, with only TD dimming the match behind it. `td_result_overlay.gd` — which had
       carried a note proposing exactly this — is deleted. It takes `stars_text` as a **String**
       rather than a star count, so `shared/` does not reach into a mini-game for `TDFormat`.
+      **Since 0.5.2 it is content-only**: the layout moved to `VictoryScreenFrame`
+      (`shared/ui/victory_screen_frame.gd`), the full-screen five-band end-of-match screen that
+      Icons TCG's `PostGameController` also subclasses. Every size on that screen is a role with a
+      `base_size` override (96 px result word, 30 px column headers, 34 px action bar), and its
+      `text_context()` hook routes a layer's text through its own `*_play` theme context.
 - [x] **New `HoverInfoCard`** (`shared/ui/`), adopted by the Empire Icon match hover and the EI
       HUD's build-details card. `set_header()` is assignment-only and `set_body_text()` reuses one
       label, because a hover card refreshes every tick — a rebuild-per-call API would have churned

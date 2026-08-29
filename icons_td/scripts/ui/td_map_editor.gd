@@ -106,6 +106,11 @@ func _build_ui() -> void:
 	_wave_editor = TDWaveEditorPanel.new()
 	body.add_child(_wave_editor)
 
+	# Both sidebars fold to slim slices (see CollapsiblePanel) — together they pin 620 px of
+	# width, and the grid is what an editor session actually needs room for.
+	CollapsiblePanel.wrap(_tools, true)
+	CollapsiblePanel.wrap(_wave_editor, false)
+
 
 ## Builds the editor's outer container and returns the node the content VBox should be parented to.
 ## Embedded (inside the EditorTabHost tab) it's a plain full-rect panel; standalone it keeps the
@@ -149,7 +154,7 @@ func _build_top_bar() -> Control:
 
 	var title := Label.new()
 	title.text = "ICONS TD — MAP EDITOR"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	title.add_theme_color_override("font_color", Color("#3FE0B0"))
 	bar.add_child(title)
 

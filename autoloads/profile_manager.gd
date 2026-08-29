@@ -200,6 +200,19 @@ func achievement_picture_id(achievement_id: StringName) -> StringName:
 func is_achievement_picture(pic_id: StringName) -> bool:
 	return str(pic_id).begins_with(ACHIEVEMENT_PICTURE_PREFIX)
 
+
+## Rewrites an achievement picture id whose achievement has since been RENAMED
+## (AchievementMgr.LEGACY_IDS) — a picture stored as "achievement:sabrina" resolves to
+## "achievement:bewitched". Without this the wearer keeps a picture id that no roster entry matches,
+## so the picker stops highlighting it as worn and any re-crop override is orphaned. Card ids are
+## returned untouched.
+func _migrate_picture_id(pic_id: StringName) -> StringName:
+	if not is_achievement_picture(pic_id):
+		return pic_id
+	var old_id: StringName = StringName(str(pic_id).substr(ACHIEVEMENT_PICTURE_PREFIX.length()))
+	var new_id: StringName = _sibling("AchievementMgr").migrate_id(old_id)
+	return pic_id if new_id == old_id else achievement_picture_id(new_id)
+
 ## The raw source texture for a profile-picture id: the achievement photo for an "achievement:<id>"
 ## id, otherwise the card art for a card_id. Null when nothing resolves (no such card / no art).
 ## Pair with get_picture_focus() through ArtFocus.make_atlas to render the square the UI shows.
@@ -940,7 +953,7 @@ func get_marker_snapshot() -> Dictionary:
 ## failing: profiles predating banners get the default bronze, profiles predating the Colors tab
 ## get the default board with the override off.
 func _apply_marker_fields(data: Dictionary) -> void:
-	_profile_picture = StringName(str(data.get("picture", "")))
+	_profile_picture = _migrate_picture_id(StringName(str(data.get("picture", ""))))
 	_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
 	_forced_banners.clear()
 	for fid: Variant in data.get("forced_banners", []):

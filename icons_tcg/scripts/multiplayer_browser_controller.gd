@@ -33,10 +33,15 @@ var _host_btn: Button = null
 var _join_btn: Button = null
 var _spectate_btn: Button = null
 var _refresh_btn: Button = null
-var _back_btn: Button = null
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
+
+## Left action column / right content split, and the height of one action button.
+const ACTION_COLUMN_RATIO: float = 0.2
+const CONTENT_COLUMN_RATIO: float = 0.8
+const ACTION_BUTTON_HEIGHT: int = 72
+## Top margin that clears the ProfileBar (BAR_BOTTOM = 134).
+const TOP_BAR_CLEARANCE: int = 150
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -64,61 +69,46 @@ func _exit_tree() -> void:
 # UI construction (built in code; the .tscn is just the scripted root)
 # ---------------------------------------------------------------------------
 
+## The screen is a 20/80 split: every action button in a column down the left, the server list
+## filling the right. The old layout stacked title, subtitle, list and a centred row of five wide
+## buttons vertically — on a phone the button row alone ate the bottom of the screen and the list
+## it was meant to act on had nothing left. A column also lets each button be finger-sized without
+## competing for width with four others.
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 48)
-	margin.add_theme_constant_override("margin_top", 40)
+	# Clears the ProfileBar this screen now carries (ProfileBar.BAR_BOTTOM = 134), matching every
+	# other bar-carrying screen.
+	margin.add_theme_constant_override("margin_top", TOP_BAR_CLEARANCE)
 	margin.add_theme_constant_override("margin_right", 48)
 	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 18)
+	column.add_theme_constant_override("separation", 14)
 	margin.add_child(column)
 
+	# The subtitle that used to sit here ("Local network games on this subnet") is gone: it restated
+	# the "LAN" already in the title and cost a line of height to do it.
 	var title: Label = Label.new()
 	MenuStyle.style_heading(title, "MULTIPLAYER — LAN", 56)
 	column.add_child(title)
 
-	var subtitle: Label = Label.new()
-	subtitle.text = "Local network games on this subnet"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.add_theme_color_override("font_color", Color(0.7, 0.7, 0.78))
-	subtitle.add_theme_font_size_override("font_size", 20)
-	column.add_child(subtitle)
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 20)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(body)
 
-	# Column headers above the list, so the server rows read like a table.
-	var header: Label = Label.new()
-	header.text = "  SERVER" + " ".repeat(40) + "PLAYERS    STATUS"
-	header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-	header.add_theme_font_size_override("font_size", 16)
-	column.add_child(header)
-
-	_server_list = ItemList.new()
-	_server_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_server_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_server_list.allow_reselect = true
-	_server_list.add_theme_font_size_override("font_size", 20)
-	var list_bg: StyleBoxFlat = StyleBoxFlat.new()
-	list_bg.bg_color = Color(0.08, 0.08, 0.11, 0.95)
-	list_bg.border_color = Color(0.3, 0.3, 0.4, 0.8)
-	list_bg.set_border_width_all(1)
-	list_bg.set_corner_radius_all(6)
-	_server_list.add_theme_stylebox_override("panel", list_bg)
-	_server_list.item_selected.connect(_on_item_selected)
-	_server_list.item_activated.connect(_on_item_activated)
-	column.add_child(_server_list)
-
-	_status = Label.new()
-	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status.add_theme_color_override("font_color", Color(0.8, 0.78, 0.5))
-	_status.add_theme_font_size_override("font_size", 18)
-	column.add_child(_status)
-
-	var actions: HBoxContainer = HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 14)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_child(actions)
+	# --- Left 20%: the actions, stacked. ---
+	var actions: VBoxContainer = VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.size_flags_stretch_ratio = ACTION_COLUMN_RATIO
+	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(actions)
+	# The action column folds to a slim slice (see CollapsiblePanel), giving the list the width.
+	CollapsiblePanel.wrap(actions, true)
 
 	_host_btn = _make_button("HOST SERVER")
 	_host_btn.pressed.connect(_on_host_pressed)
@@ -128,7 +118,7 @@ func _build_ui() -> void:
 	_join_btn.pressed.connect(_on_join_pressed)
 	actions.add_child(_join_btn)
 
-	_spectate_btn = _make_button("JOIN AS SPECTATOR")
+	_spectate_btn = _make_button("SPECTATE")
 	_spectate_btn.pressed.connect(_on_spectate_pressed)
 	actions.add_child(_spectate_btn)
 
@@ -136,31 +126,74 @@ func _build_ui() -> void:
 	_refresh_btn.pressed.connect(_on_refresh_pressed)
 	actions.add_child(_refresh_btn)
 
-	_back_btn = _make_button("BACK")
-	MenuStyle.style_back_button(_back_btn)
-	_back_btn.pressed.connect(_on_back_pressed)
-	actions.add_child(_back_btn)
+	# --- Right 80%: the server list and its status line. BACK is the top bar's red ✕. ---
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 10)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_stretch_ratio = CONTENT_COLUMN_RATIO
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(content)
+
+	# Column headers above the list, so the server rows read like a table.
+	var header: Label = Label.new()
+	header.text = "  SERVER" + " ".repeat(40) + "PLAYERS    STATUS"
+	header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	content.add_child(header)
+
+	_server_list = ItemList.new()
+	_server_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_server_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_server_list.allow_reselect = true
+	_server_list.add_theme_font_size_override("font_size", UITouch.font_px(20))
+	# Finger-sized rows: an ItemList row is otherwise just the font's line height.
+	_server_list.fixed_icon_size = Vector2i.ZERO
+	_server_list.add_theme_constant_override("v_separation", UITouch.button_height(8))
+	var list_bg: StyleBoxFlat = StyleBoxFlat.new()
+	list_bg.bg_color = Color(0.08, 0.08, 0.11, 0.95)
+	list_bg.border_color = Color(0.3, 0.3, 0.4, 0.8)
+	list_bg.set_border_width_all(1)
+	list_bg.set_corner_radius_all(6)
+	_server_list.add_theme_stylebox_override("panel", list_bg)
+	_server_list.item_selected.connect(_on_item_selected)
+	_server_list.item_activated.connect(_on_item_activated)
+	content.add_child(_server_list)
+
+	_status = Label.new()
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.add_theme_color_override("font_color", Color(0.8, 0.78, 0.5))
+	_status.add_theme_font_size_override("font_size", UITouch.font_px(18))
+	content.add_child(_status)
+
+	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
+	# BACK button that used to sit in the action row.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.exit_action = _on_back_pressed
+	add_child(profile_bar)
+
 	# Seed keyboard/controller focus so the screen is navigable without a mouse.
-	_back_btn.grab_focus.call_deferred()
-
-	_back_prompt = BackPrompt.attach(self, "Leave the server browser?",
-		"Press Esc again to return to the main menu.",
-		func() -> void: _on_back_pressed())
+	_host_btn.grab_focus.call_deferred()
 
 
-## Esc / pad-B leaves the browser, behind a double-tap confirmation. Driven from this root node so
+
+## Esc / pad-B leaves the browser immediately. Driven from this root node so
 ## any overlay opened above gets the press first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
+	_on_back_pressed()
 
+## One action button, sized for the left column: full column width, taller and larger-typed than
+## the old row's, since a stacked column has the width to spend and a phone needs the height.
 func _make_button(text: String) -> Button:
 	var btn: Button = Button.new()
 	btn.text = text
-	MenuStyle.style_menu_button(btn, 20, 200, 56)
+	MenuStyle.style_menu_button(btn, 24, 0, ACTION_BUTTON_HEIGHT)
+	# style_menu_button centres its buttons; in a column they should fill it instead.
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.clip_text = true
 	return btn
 
 # ---------------------------------------------------------------------------

@@ -68,7 +68,7 @@ func _build_ui() -> void:
 	_message_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message_label.custom_minimum_size = Vector2(400, 0)
-	_message_label.add_theme_font_size_override("font_size", 16)
+	_message_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_message_label.add_theme_color_override("font_color", Color(0.9, 0.9, 0.92))
 	vbox.add_child(_message_label)
 

@@ -84,6 +84,8 @@ func _ready() -> void:
 	# Identical top bar to the profile screen, but it must NOT navigate anywhere from here.
 	var bar: ProfileBar = ProfileBar.new()
 	bar.navigation_enabled = false
+	# The bar's red ✕ is this screen's back control (there is no bottom bar) — see ExitButton.
+	bar.exit_action = func() -> void: back_requested.emit()
 	add_child(bar)
 
 ## Escape backs out exactly like the Back button, consuming the event so it does not bubble down to
@@ -148,16 +150,6 @@ func _build_ui() -> void:
 	_status_label.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	_status_label.custom_minimum_size = Vector2(0, 30)
 	root.add_child(_status_label)
-
-	var back_row: HBoxContainer = HBoxContainer.new()
-	back_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	root.add_child(back_row)
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	back_row.add_child(back_btn)
 
 func _build_action_column() -> Control:
 	var column: VBoxContainer = VBoxContainer.new()

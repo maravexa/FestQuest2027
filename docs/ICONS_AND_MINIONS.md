@@ -42,7 +42,7 @@ smaller number is already explained by the time it appears.
 
 **Resurrection costs spawn points too.** A GRAVE_ROB creature can now raise *any* creature, not
 just Minions: a Minion costs exactly what it costs to spawn, an Icon costs
-`Constants.RESURRECT_COST_ICON` (4). The resolver is handed the remaining budget and only considers
+its **spawn cost minus one** (Common free, Odd 1, Icon 2 — `TCGDeckMetrics.resurrect_cost`). The resolver is handed the remaining budget and only considers
 bodies the side can pay for, so raising can never overdraw. Resurrection *specials* are unchanged —
 they already pay their own card cost and are not charged twice.
 
@@ -892,9 +892,12 @@ silent mismatch would change real damage, untestable here.
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
 8d. RESIST: ×(1−resist_percent) when the hit falls inside the creature's resist. The base rule is an ELEMENT match (e.g. "Resist Storm"). On top of it, two elements also cover an ATTACK TYPE, because that is how players read them — **MAGIC also covers every SPELL-type attack, and PHYSICAL also covers every MELEE or RANGED attack**, whatever element the blow itself carries. So a Mage's "Barrier" blunts a fire *spell*, and a "50% Physical Resistance" blunts an arrow that happens to be on fire. The other eight elements stay strictly elemental (there is no attack type that means "frost"). The coverage rule is `DamagePipeline.resist_covers()`, and damage with no attack behind it — specials, splash previews, the IconsTD reuse — passes `-1` and matches on element alone.
 
-    This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE stays a separate, narrower keyword rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
+    This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE and RESIST_SPELL stay separate, narrower keywords rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
+
+    The width cuts BOTH ways, which is what RESIST_SPELL is for. A MAGIC resist covers every spell — but it also still catches anything carrying the MAGIC *element*, including weapon blows: Baker Julie's MELEE Sweet Roll and Chef Ironhide's RANGED War Bark are both MAGIC-element, so a ward printed "half spell damage" was quietly blunting swords. The three Novice Mages moved to RESIST_SPELL, which covers the attack TYPE and nothing else. Arch Mage Mara's Greater Ward deliberately stays an element-matched RESIST — that is the difference between an apprentice's robes and an arch mage's.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
+8d-quinquies. RESIST_SPELL (the Novice Mages' "Mage Robes" — "Half spell DMG"): ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries, and untyped damage (specials, splash previews, the IconsTD reuse, which pass `-1`) is not a spell attack and passes through. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
@@ -997,7 +1000,7 @@ See docs/AI_LOGIC.md for the full keyword list with synergy groups.
 
 Gear is the one deliberate carve-out. A piece of gear has exactly one ability slot (`gear_ability`),
 which is its whole printing rather than an ATTACK-stance half, and what sits there is overwhelmingly
-a *worn property*: `FIRE_IMMUNE` on the Grilldaddy Amulet, `ROTBORN` on the Rotborn Amulet, `RESIST_ALL` on
+a *worn property*: `FIRE_IMMUNE` on the Emberheart Amulet, `ROTBORN` on the Rotborn Amulet, `RESIST_ALL` on
 the Rainbow Corset, `ELEMENTAL_WARD` on the Scrap Shield. Reading that slot as the wearer's attack
 stance would switch every one of them off the moment its holder braced — the opposite of what armour
 is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind.
@@ -1050,7 +1053,7 @@ The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg
 ### Keyword Parameters (standardized argument)
 
 A keyword's single numeric argument lives in `CardAbility.keyword_value` — a **whole-number percentage
-0-100** for the chance/resist keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE). It is the
+0-100** for the chance/resist keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL). It is the
 canonical authoring field; `-1` means "unset", in which case the engine falls back to the legacy float
 fields (`dodge_chance` / `stun_chance` / `resist_percent`, 0.0-1.0) that older cards still use. Always
 read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_stun_pct()` /
@@ -1509,6 +1512,206 @@ a new profile's granted deck by convention as `common/<guild>.tres`. With `commo
 `<guild>_<archetype>.tres` files, `ProfileBar.STARTER_DECK_DIR` reads `s25_starter_decks/`
 instead — the same folder `GuildSelectController` already used, and the same deck contents a
 new profile was granted before.
+
+## Tutorial mode — Icons 101
+
+Five scripted teaching matches on the Campaign bounty board, each one lesson about one slice of
+the game. The content lives in ONE place — **`TutorialLevels`**
+(`icons_tcg/scripts/tutorial/tutorial_levels.gd`): per lesson, its poster identity (label, blurb,
+guild, fixed poster face), its trainer deck path, its AI constraints, and its full popup hint
+script (trigger + title + body + demo). Editing or adding a lesson is editing that registry (plus
+its deck `.tres`); nothing else needs to know.
+
+### The board page
+
+`CampaignMainController.SEASONS[0]` is the Tutorial page (`"tutorial": true`), sitting to the
+LEFT of "Season 25 - The Younger Scrolls". It is deliberately **not the landing page**:
+`_default_page_index()` opens the board on the first non-tutorial page, so the tutorial is one
+**Q** press away (the Q hint on the landing page is the affordance) and never in a returning
+player's way. `_fill_tutorial_tiers` fields one poster per lesson in the standard five-poster
+layout — guild-coloured (the guild the lesson teaches), title band + fixed deck-preview face +
+blurb, with a "LESSON N" / green "✓ COMPLETE" line where the bounty posters print rewards. Every
+lesson is always playable: no locks, no season gating beyond S25, no bounty track. Pressing a
+poster emits the ordinary `tier_selected` with the lesson id (`"tutorial_1"` … `"tutorial_5"`),
+multiplier 0.0 and the lesson's fixed deck; `TCGMainController._launch_tutorial` handles those
+ids ahead of the campaign flow.
+
+### The lessons
+
+| # | Poster | Guild | Teaches |
+|---|--------|-------|---------|
+| 1 | Basics | Imperial Legion | SP + spawning, attacking, striking the player square, **stances**, **gear** (armor/shield/amulet) and **potions** (trainer capped at 2 minion spawns/turn) |
+| 2 | Elements | Mages Guild | element stacks, waves of FIRE (Firestorm) → FROST (Blizzard) → STORM (Thunderstorm), **resistance vs immunity**, **healing / overheal / overshield** |
+| 3 | Speed & Bleed | Trashfighters | poison, Scraphopper burrows, the Deer Herd's HP-as-damage growth, SPD multi-attacks, counterdamage, **weapons** (attack type + element, ranged past parry), MOMENTUM, **spacing** |
+| 4 | Stun & Aura | Bards College | **the four shapes a SPECIAL comes in** (buff / single / splash / AoE), HEX, the stun scrolls (Ring Toss / Tangled Silks / Lullaby), the Icon Minstrels' VALOR/INSPIRE/MENDING auras |
+| 5 | Steal & Loot | Shadow Legion | sanguine bleed, undead rules, the gear-theft family, SHRED, DIRECT assassins, Assassinate, Blight Spores SP denial, Necromancy, **dodge** |
+
+**A lesson's trainer deck is what makes its hints reachable.** A hint whose trigger nothing in its
+own deck can raise is a hint the player never sees, and nothing at run time would ever say so — so
+the deck carries the cards the lesson needs (Basics holds Imperial gear and a potion; Elements holds
+Arcane Barrier for resistance and Heal Mage Misha for healing; Speed & Bleed holds Trashfighter
+weapons; Stun & Aura holds Fire Dance so all four special shapes appear). `verify_tutorial.tscn`
+checks that coupling statically per hint — see the regression gate below.
+
+### Scripted matches (the engine flags)
+
+A tutorial match is a real match with three additive `TCGMatchManager` knobs, all inert by
+default so every non-tutorial path — single-player, LAN, and the headless simulator — is
+byte-for-byte unchanged (verified: a seeded sim selftest is bit-identical around these edits):
+
+- **`scripted_opponent_deck`** — the trainer's deck is played in its **authored order** (loaded
+  reversed, because `draw_cards()` pops from the back) and keeps its opening hand (no AI
+  mulligan, which would shuffle returns back in). A tutorial deck therefore reads top-to-bottom
+  as its waves — fire block, then frost block, then storm block. Tutorial decks deliberately
+  ignore the standard deck limits (size/copies/Icons); `DeckDefinition.validate()` only gates the
+  player-facing builder, never an AI deck.
+- **`ai_max_spawns_per_turn`** — plan entries past the cap are skipped in `_run_ai_play_phase`
+  (opponent seat only). Basics sets 2; every other lesson is uncapped (-1).
+- **`action_gate` + `action_gate_released`** — an optional Callable awaited between AI actions
+  (`_await_action_gate()`, checked at the top of the play-action loop and the combat while-loop).
+  While a hint popup is up the gate holds, freezing the AI **between** actions — the current
+  action always resolves fully — without pausing the scene tree (SceneTreeTimers ignore pause,
+  so tree-pausing cannot stop an AI turn). Invalid Callable = no gate.
+
+The trainer's identity square is pinned to **`TutorialLevels.AI_HP` (20)** by
+`CardBattleController.setup_match` (the player keeps 100), and `battle.tutorial_level` must be
+assigned **before** `setup_match` — it decides the scripted-deck flags, which must exist before
+the decks are shuffled. `TCGMainController._start_battle` passes it via the match config's
+`"tutorial_level"` key.
+
+### Hints (TutorialDirector → TutorialPopup → TutorialDemoBoard)
+
+`TutorialDirector` (a per-battle Node, built only for tutorial matches) listens to the live match
+signals and fires each hint the FIRST time its trigger occurs — so an explainer always lands at
+the moment the mechanic actually appears, whatever exact line the AI plays. Trigger vocabulary
+(`when.type`): `match_start`, `player_ready_attack`, `enemy_board_empty`, `enemy_spawn`,
+`element_applied`, `special_played` (omit `cards` for the first special of any kind),
+`stance_change` (optional `side` / `stance` filters), `parry` (AI defender punishing the player's
+attacker only), `stun` (creature_stunned, or the listed stun specials — Lullaby stuns inside the
+resolver with no engine emission), `momentum`, `multi_attack` (an AI creature's second strike in
+one turn), `gear_equipped` (optional `gear` slot filter: `weapon` / `shield` / `armor` / `amulet` /
+`potion`), `splash`, `dodge`, `resisted`, `heal`.
+
+The last four are read off results rather than off dedicated signals — the damage pipeline reports
+`dodged` / `resisted` / `immune` / `healed` in the dictionary `attack_resolved` carries, and a
+healing SPECIAL reports `total_healed` on `special_played`, so those are the only honest places to
+watch. `resisted` deliberately covers IMMUNE as well: they are the same question asked twice, and
+firing separately would mean whichever landed first silenced the other.
+
+**Several hints may share one trigger.** `_fire_matching` queues every unfired match in script
+order, so a follow-up hint is hung off the same event as the hint it answers — Spacing rides the
+same MOMENTUM chain that fires the Momentum hint, and the player reads what just hit them, then the
+counter to it. Hints queue and show one at a time; the AI gate holds until the whole chain is read.
+
+`TutorialPopup` is the full-screen modal (same grammar as the battle's other popups: full-rect
+catcher, centred MenuStyle panel, Escape/backdrop/CONTINUE dismiss, z 150 — above the hand and
+hover preview, below the post-game screen). Body copy is coloured at render time by
+`CardTextMarkup` (element words, stat tokens) and `{MELEE}`/`{RANGED}`/`{SPELL}` expand to the
+card badges' attack-type glyphs on a light chip. Fonts run through `UITouch.font_px` at
+phone-readable bases.
+
+`TutorialDemoBoard` is the popup's looping demonstration: **ranks of five real `CardSlot`s** loaded
+with real `TCGCardInstance`s and driven through the hint's step list — attacks draw real `AttackArrowsOverlay` tracers (shape
+AUTO, so melee/ranged/spell keep their silhouettes) with `FloatingCombatText` numbers, and
+stacks/stance/stun/HP mutations repaint through `CardSlot.update_display`, so the demo IS the
+board's own rendering, looping like an animated gif. The instances belong to no match; when the
+steps run out the scenario rebuilds and loops. One ordering rule: the board must be **in the
+tree before it is populated** (a CardSlot builds its internals in `_ready`), which is why the
+popup parents it before calling `setup()`.
+
+It comes in **two shapes**, chosen by whether the scenario sets `enemy_face`:
+
+- **Two ranks** — enemy row over ally row (`"e0".."e4"` / `"a0".."a4"`). The default.
+- **Three ranks** — enemy BACK row over enemy FRONT row over ally row, which is the real board read
+  outward from the player: your line, their line, and behind it the backline you are trying to
+  reach. The enemy identity square sits in the **centre cell of the back rank**, exactly where the
+  real board puts it, and is a real `IdentitySquare` carrying the trainer's guild colours and
+  profile picture (`face_guild` / `face_profile` / `face_hp` / `face_max_hp` / `face_name`). Back-rank
+  slots are `"b0","b1","b3","b4"`; the square itself is addressed `"eface"`. This is what the "strike
+  the player" lesson is asking the player to look at, so it has to look like the thing — the old
+  shape hung a red "TRAINER" tile off the right-hand end of the enemy row, which is nowhere on the
+  real board.
+
+The `highlight` step paints a slot the way the live board does while the player is choosing:
+`kind: "selected"` is the pale-yellow ring a clicked attacker wears, `"valid_target"` the red ring on
+what it may hit, `"attackable"` the slot's own indicator. `kind: "none"` clears one slot and a
+`highlight` step with **no `at`** clears every slot at once — which is what lets a round-robin script
+hand the selection from one attacker to the next. The Basics attack demo uses exactly that: three
+separate attackers taking one swing each through a full click-cycle (pick up, aim, strike, put
+down), because one creature swinging three times with nothing between the blows read as "attacking
+is automatic".
+
+### The Help reader (HelpMenu)
+
+The hint script is also readable on demand, without waiting for a lesson to trigger it:
+**`HelpMenu`** (`icons_tcg/ui/help_menu.gd`) flattens `TutorialLevels` into one page per hint, in
+authored order, and renders each through the same pieces the live popup uses —
+`TutorialPopup.render_body` (now a public static, so element words, stat tokens and the
+`{MELEE}`/`{RANGED}`/`{SPELL}` glyphs are painted identically) over the hint's own looping
+`TutorialDemoBoard`. **It is a second READER over the registry, never a second copy of it**: add a
+hint to a lesson and it appears here with no other edit.
+
+Layout is a collapsible `CollapsiblePanel` table of contents on the left (every page as a row,
+grouped under its lesson), the page on the right, and a footer with ◀ PREV / ▶ NEXT, the position
+counter and BACK. LEFT and RIGHT arrow keys page the whole script — **clamped, not wrapped**, since
+this is an ordered course and silently looping the last page to the first would lose the reader
+their place. Every control takes `FOCUS_NONE` so Godot's focus walker cannot eat the arrows.
+
+**Escape is taken in `_input`, not `_unhandled_input`** — the same seam `MiniGameSettingsPopup`
+sits on, and for the same reason: the match screen underneath reads Escape in its own `_input`
+(`CardBattleController._handle_escape`), where an open pause menu is the first thing it closes, so a
+reader opened from that pause menu would otherwise dismiss the menu behind it instead of itself.
+`PauseOverlay` additionally ignores Escape while it is holding a reader open, which is what survives
+if that ordering ever shifts.
+
+Two entry points, needing different parenting:
+
+| From | How |
+|---|---|
+| Player Profile → **Settings**, between ABOUT and PROFILE MANAGER | plain `add_child`, exactly like `AboutScreen` |
+| The in-match pause menu, between **Settings** and **Quit** | `HelpMenu.open_for(host)` — onto the host's viewport at `HelpMenu.OVERLAY_Z_INDEX` (1000), above the pause menu's 500 |
+
+The pause menu offers Help only for a mini-game that HAS a reader: `PauseOverlay.HELP_MENU_PATHS`
+maps game id → script path (`tcg` only, so far), and a context with no entry hides the button rather
+than opening an empty screen. The path is referenced as a **string, not a class name**, for the same
+reason as `OBJECT_EDITOR_PATH` — that overlay is shared by five mini-game play screens and must not
+hard-depend on any one layer's code.
+
+**Regression gate**: `godot --headless tools/verify_help_menu.tscn`.
+
+### Completion, rewards, achievement
+
+A tutorial match sits outside the CAMPAIGN economy. It records **no campaign win and no campaign
+loss** either way — which is precisely what keeps **First Blood** (and every faction-win
+achievement) a campaign achievement rather than something a trainer hands out; it advances no
+bounty tier; a defeat is charged no loss penalty (forfeiting one is also the one forfeit that does
+NOT break the win streak); and the post-game **reels never spin** (`is_campaign_mode` stays false,
+and `_show_post_game` withholds the trainer's cards on top of that — either alone is one refactor
+away from paying a card for reading a tooltip). It still feeds the lifetime match stats.
+
+It does **pay**: a flat `TutorialLevels.COMPLETION_DOUBLOONS` (5) on a win, returned from
+`_award_match_doubloons` so the results screen shows it like any other purse, and advertised on the
+poster where a bounty prints its payout range. Flat rather than rolled-and-multiplied on purpose —
+a lesson is not a bounty, its trainer deck is a teaching script, and a payout that scaled with the
+beating you gave a tutorial would be the best doubloon rate in the game. Winning calls
+`StatsMgr.record_tutorial_completed(level_id)` (per-profile, serialized into `stats.json` and
+save slots, cleared by `reset_for_new_profile`); the posters read `is_tutorial_completed` and
+flip to ✓ live off `stats_changed`. Completing all five unlocks the **Icons 101** achievement —
+`AchievementMgr` compares `get_completed_tutorial_count()` against its local
+`TUTORIAL_LEVEL_COUNT` const (an autoload must not reference the `TutorialLevels` class_name —
+see that constant's comment — so the count is mirrored as a literal; keep the two in step).
+
+**Regression gate**: `godot --headless tools/verify_tutorial.tscn` — checks the registry (every
+deck/demo/trigger card id resolves, every trigger/step/gear-slot name known, **every demo step
+address exists in that scenario's shape**, and **every hint's trigger is raisable by its own
+lesson's trainer deck**), builds a popup for every hint and force-executes every demo step, drives
+the campaign board (tutorial page first, landing page second, five posters, correct `tier_selected`
+emission), runs Basics through the real battle scene (unshuffled hand order, 20 HP pin, gate
+hold/release, the 2-spawn cap across one full trainer turn), and drives the real reward path to
+prove a lesson pays its flat purse, charges nothing on a loss and moves no campaign counter. The
+economy section is the only one that writes: it snapshots and restores the live profile, so running
+the gate never quietly credits a dev's own save. Run it after touching TutorialLevels, the tutorial
+scripts, the trainer decks, or the campaign board.
 
 ## S26 Vampirates Named Roster
 
@@ -2909,27 +3112,62 @@ from a season they may not have unlocked through a door that was never meant to 
 `-1` means unscoped and keeps the old catalogue-wide behaviour for non-campaign callers (multiplayer,
 which shows no slot machine anyway).
 
-**The victory screen never resizes itself (DO NOT REGRESS).** A Campaign win reveals the *Spoils of
-War* slot machine plus a **Rewards** grid below it. That grid's footprint is claimed **up front**, by
-`PostGameController._reserve_rewards_space()`, before the first spin — so the screen opens at the size
-it will still be after the last card lands. It used to be an empty `HBoxContainer` that jumped from 0
-to 140 px the instant the first card was won, growing and re-centring the whole panel under the
-player's cursor mid-animation.
+**The victory screen is a full-screen five-band layout, shared with every other mini-game.**
+`PostGameController` is content only — the layout is `VictoryScreenFrame`
+(`shared/ui/victory_screen_frame.gd`), which Icons TD, Empire Icon and Icon Brawl also draw through
+`MatchResultOverlay`. It covers the whole viewport and is divided into a title band, a row of three
+columns, and an action bar:
 
-Two mechanisms hold it still, and both matter:
+```
+┌──────────────── VICTORY / DEFEAT · matchup line · tournament progress ────────────────┐
+│   POST GAME REVIEW    │       SPOILS OF WAR        │            REWARDS               │
+│   quick-stats table   │       slot machine         │   doubloons + won-card grid      │
+└──────────────────────────────── CONTINUE (green bar) ─────────────────────────────────┘
+```
 
-- The tiles live in an `HFlowContainer` (not an HBox), so a long win streak **wraps** onto a second
-  line instead of widening the panel. Columns are derived from `_SLOT_PANEL_MIN_SIZE.x` minus the
-  panel's content margins — the panel's *minimum* width, not its live width, so the reservation is
-  fixed before layout runs. A panel that ends up wider just wraps into fewer rows and leaves slack.
-- That flow container sits inside `_rewards_host`, a **plain `Control`** with the reserved
-  `custom_minimum_size.y`. Same trick as `CardSlot`'s hosts: a Control reports no minimum size for its
-  children, so a tile added mid-animation cannot push the panel taller.
+The three columns are **exact thirds**, and that is structural rather than incidental: each column
+panel sits inside a plain `Control` cell, which reports no minimum size for its child, so the
+`HBoxContainer` splits the row by stretch ratio alone. Parenting the panels straight into the HBox
+would hand the centre column extra width, because the slot machine's reel row is the widest content
+on the screen and an HBox pays every child's minimum size before distributing what is left.
 
-The reserved row count comes from `SlotMachineController.TIER_SPINS[tier]` — one card per spin, so the
-tier's spin count is the ceiling on cards won. At the largest tier (Tournament, 10 spins) that is two
-rows of six. If the tile size, tile gap, or a tier's spin count changes, the reservation follows
-automatically; only a much larger `TIER_SPINS` entry would need a fresh look at the panel height.
+The two art grids are then sized from the width a third actually is, recomputed on every window
+resize by `_refresh_layout_scale()`:
+
+- the slot reels, via `SlotMachineController.set_reel_scale()` — one uniform scale over the reel
+  tiles, the Spin All button, and the machine's own text, capped at `REEL_SCALE_FULL`;
+- the reward tiles, sized so exactly `_REWARD_COLUMNS` of them span the column with no slack (less
+  `_SCROLLBAR_ALLOWANCE`, so the last tile in a row keeps its border when the scrollbar appears).
+
+`_column_width()` reads `get_viewport_rect().size.x`. The **width** of that rect is the right source
+— under the project's `keep_height` stretch it genuinely tracks the window's aspect. Its *height* is
+the one that is pinned at 1080 and must never be scaled by (see `docs/TEXT_LEGIBILITY_AUDIT.md`);
+nothing on this screen scales by height.
+
+**The screen still never moves under the player's cursor** — the original reason the old centred
+panel reserved its rewards footprint up front (`_reserve_rewards_space()`, now deleted along with
+`_rewards_host` and the two panel-size constants). The bands are anchored to the viewport, so they
+cannot grow; the won-card grid is an `HFlowContainer` inside a `ScrollContainer`, so a long
+Tournament streak wraps and then scrolls instead of resizing anything.
+
+A match that pays **no spins** — a defeat, or any non-Campaign match — keeps all three columns and
+says why they are empty (`_slot_placeholder`, `_rewards_empty_label`) rather than collapsing the
+layout, so the screen has one shape everywhere. The doubloon settlement always renders in the
+Rewards column: `Doubloons won: +N` after a Campaign win, a gold `+N Doubloons` for a Quickplay win,
+or a red `-N Doubloons` for a Campaign loss penalty.
+
+Every size on the screen comes from a `UITextStandard` role, with `base_size` overrides where the
+full-screen scale calls for something larger than the role's authored px (the 96 px result word, the
+30 px column headers, the 34 px CONTINUE label). The **CONTINUE** bar is all-caps, green, spans the
+screen's full width, and is three times the old 36 px button height. `PostGameController` routes all
+of it through the `tcg_play` theme context via the frame's `text_context()` hook.
+
+**What belongs to the frame and what belongs here.** `VictoryScreenFrame` owns the bands, the
+column cells, `set_result()` / `set_subtitle()` / `set_note()`, the `make_stat_header()` /
+`make_stat_row()` / `make_body_line()` content helpers, `column_width()`, and `add_action()`.
+Subclasses supply content and override `_on_frame_resized()` when they size art to the column —
+which, on this screen, means the slot reels and the reward tiles. Adding a stat row here is a
+`make_stat_row()` call, never a layout change.
 
 ## Player Stats & Profile
 
@@ -3009,9 +3247,56 @@ the honest answer. Gear and Specials still get the empty-stat dot — the field 
 can never use.
 
 The pairs come from `TCGCardInstance.get_attack_in_stance()` / `get_shield_in_stance()` /
-`get_speed_in_stance()`, which swap `stance` across the read rather than re-deriving the stance-gated
-terms — a second copy of that logic would drift from the real one the moment a keyword is added.
-Live current shield is not lost: the board slot prints it under the creature.
+`get_speed_in_stance()` / `get_max_hp_in_stance()`, which swap `stance` across the read rather than
+re-deriving the stance-gated terms — a second copy of that logic would drift from the real one the
+moment a keyword is added. Live current shield is not lost: the board slot prints it under the
+creature.
+
+#### SIMPLE board cards: the HP / SHIELD segment bars
+
+The board card's SIMPLE display mode (`tcg` video setting `card_display` = 1) replaces the middle two
+of its four numbers with `StatSegmentBar`s — SHIELD on top, HP beneath, in the order damage is spent
+through them. Three quantities decide what a bar draws:
+
+| Input | Meaning |
+|---|---|
+| `total` | the stat's ceiling |
+| `regen` | how many EMPTY cells come back at the creature's next upkeep |
+| `scale_total` | how many segments the bar's FULL WIDTH represents |
+
+- **One segment is one width, in both bars.** `CardSlot` hands the pair a common `scale_total` (the
+  larger of the two segment counts), so a creature with 1 shield over 5 HP draws a shield bar a fifth
+  as long. Each bar used to spread its own segments across the whole width independently, which drew
+  one fat shield box exactly as wide as five thin HP boxes and made the two impossible to compare.
+- **Cells that regenerate carry a dash** — a small horizontal minus sign in the stat's own colour,
+  green on HP and blue on SHIELD, drawn inside the empty cell. It answers "how much of this do I get
+  back next turn" at a glance:
+  - **SHIELD** — the recharge, from `TCGCardInstance.projected_shield()`. That is the *exact*
+    expression `reset_shields()` assigns, so the dashes are the reset, not a second guess at it, and
+    **STORM pips block one cell each** (see `docs/ELEMENTAL_MATRIX.md` → "Storm and the shield
+    RECHARGE").
+  - **HP** — the upkeep heal, from `TCGUpkeepResolver.project_upkeep_heal()`, built from the same
+    helpers that pay MAX_HEAL / REGENERATE / FORAGE / SCAVENGER / MENDING out, and with **FIRE pips
+    blocking one HP each** (storm's mirror — see `docs/ELEMENTAL_MATRIX.md` → "Pool identity").
+    Board-derived (a MENDING singer moves it), so it is cached onto the instance by
+    `TCGBoardState.refresh_all_auras` alongside the aura bonuses — a `CardSlot` sees one instance and
+    cannot ask about the singer three squares away.
+  - The mark is **an annotation on an EMPTY cell**, so it is clamped to the hole it would fill and
+    can never exceed it. It was a coloured *border* around the whole cell, which at board scale read
+    as a second kind of filled cell — the exact confusion the mark exists to avoid.
+- Segment count is `max(current, total)`, so an overheal or a BONEHUNTER overshield grows the bar
+  rather than overflowing a full one.
+- The hover-damage flash is unchanged: the last `preview` FILLED segments pulse toward white, because
+  damage comes off the top of the bar.
+
+`CardSlot._compute_display_sig()` carries both projections, because neither is a stored stat that any
+other key covers — without them a bar would keep showing last turn's forecast. Guarded by
+`godot --headless tools/verify_card_slot_bars.tscn`.
+
+**Element pips sit ON the card art**, centred in it, as a child of the portrait panel. They used to
+hang off the bottom edge of the SLOT, straddling the border — outside the card, over the gap between
+squares, where on a packed board they read as belonging to the row rather than to any one creature.
+Parented to the art they also travel with the frame, which is re-fitted on every stance flip.
 
 **Catalogue tiles print what the card is printed with.** A fresh `TCGCardInstance` carries a stance,
 so its effective values already fold in a stance ability's modifier — a Recruit listed SHD 2 in the
@@ -3030,7 +3315,7 @@ these classes is genuinely nothing.
 
 ### Player Profile screen
 
-`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with six tabs: **Profile / Stats / Achievements / Gallery / Jukebox / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages and `ACHIEVEMENTS_TAB` gates the bottom-bar progress readout — so inserting a tab means renumbering both. The **Jukebox** tab (`JukeboxPanel`) is the audio counterpart of the Gallery: a browser of every clip in `AudioMgr`'s registry, auditionable, over a pluggable live visualiser — see `docs/AUDIO.md` → "The Jukebox". Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
+`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with six tabs: **Profile / Stats / Achievements / Gallery / Jukebox / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages — so inserting a tab means renumbering. The achievement-completion readout is no longer the host's business: it lives right-anchored on the Achievements tab's own filter row (`ProfileAchievementsPanel`), scoped to whichever mini-game filter is active. The **Jukebox** tab (`JukeboxPanel`) is the audio counterpart of the Gallery: a browser of every clip in `AudioMgr`'s registry, auditionable, over a pluggable live visualiser — see `docs/AUDIO.md` → "The Jukebox". Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
 
 - Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.

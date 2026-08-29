@@ -66,7 +66,7 @@ const NO_DURATION: int = -1
 ## row supersedes it, and printing both put "Half magic DMG" directly above the line explaining
 ## that it is not, in fact, only magic.
 const MITIGATION_KEYWORDS: Array[StringName] = [
-	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"ANTIDOTE", &"HIGH_HEAT", &"FIRE_IMMUNE",
+	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"ANTIDOTE", &"HIGH_HEAT", &"FIRE_IMMUNE",
 	&"DUELIST", &"COLORSHIFT",
 ]
 
@@ -271,6 +271,11 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 	if resist_melee != null:
 		_append_mitigation(creature, &"RESIST_MELEE",
 			"%d%% less damage from melee AND ranged attacks of any element" % resist_melee.get_resist_pct(), out)
+
+	var resist_spell: CardAbility = creature.find_ability_with_keyword(&"RESIST_SPELL")
+	if resist_spell != null:
+		_append_mitigation(creature, &"RESIST_SPELL",
+			"%d%% less damage from spell attacks of any element — and ONLY spells" % resist_spell.get_resist_pct(), out)
 
 	if creature.has_keyword(&"ANTIDOTE"):
 		var covered: Array[String] = []

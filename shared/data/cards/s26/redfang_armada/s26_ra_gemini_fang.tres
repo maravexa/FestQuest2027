@@ -14,8 +14,7 @@ zoom = 1.2
 script = ExtResource("2_ability")
 ability_name = "Twin Fang"
 description = "Strikes twice, low and fast."
-damage_modifier = 2
-speed_modifier = 1
+speed_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

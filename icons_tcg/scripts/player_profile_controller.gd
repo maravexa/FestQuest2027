@@ -37,7 +37,7 @@ func _achievements() -> Node:
 	return get_node("/root/AchievementMgr")
 
 ## The six tabs, left-to-right, paged with Q/E (wrapping at both ends). Index order is load-bearing:
-## _build_page maps these positions to pages and ACHIEVEMENTS_TAB gates the progress readout.
+## _build_page maps these positions to pages.
 const TABS: Array[String] = ["Profile", "Stats", "Achievements", "Gallery", "Jukebox", "Settings"]
 
 ## Horizontal travel of the slide when paging between tabs.
@@ -105,6 +105,16 @@ var _achievement_picker_grid: VirtualIconGrid = null
 ## re-framing means choosing a different window onto the whole image, so the whole image has to be
 ## on screen to choose from. It is one texture, fetched asynchronously, for the one selected picture.
 var _framing_panel: PanelContainer = null
+## The picture page's Preview / Crop tabs. The crop controls used to sit UNDER the preview, so the
+## page showed the same picture twice and neither half had room; they are two views of one thing, so
+## they share one frame and a pair of tabs. 0 = Preview, 1 = Crop.
+var _picture_tab: int = 0
+var _picture_tab_buttons: Array[Button] = []
+## Whether the current picture has croppable source art. When false the Crop tab is disabled and
+## the page falls back to Preview — a card portrait with no separate source cannot be re-framed.
+var _crop_available: bool = false
+## The preview half of the tabbed view (the framing panel is the other half).
+var _picture_preview_frame: PanelContainer = null
 var _framing_source_frame: AspectRatioContainer = null
 var _framing_source_rect: TextureRect = null
 var _framing_overlay: FocusFramingOverlay = null
@@ -155,10 +165,14 @@ const PREVIEW_PLAYER_GUILD := Constants.GuildFaction.IMPERIAL_LEGION
 const PREVIEW_OPP_GUILD := Constants.GuildFaction.SHADOW_LEGION
 
 ## Esc-to-back confirmation, driven manually from _unhandled_input (see its attach call).
-var _back_prompt: BackPrompt = null
 
 ## The Profile tab's bottom sub-tabs (Picture / Banners / Colors). The Profile page is split
 ## into these stacked sub-pages; only the active one shows.
+## The picture page's two views, left tab to right tab.
+const PICTURE_TABS: Array[String] = ["Preview", "Crop"]
+
+## Width of the Profile page's left sub-tab panel.
+const SUBTAB_PANEL_WIDTH: int = 190
 const PROFILE_SUBTABS: Array[String] = ["Picture", "Banners", "Colors"]
 
 ## Index of the active Profile sub-tab.
@@ -175,13 +189,6 @@ var _profile_subtab_buttons: Array[Button] = []
 ## achievement-progress readout shows only on the Achievements tab.
 var _profile_subtab_bar: Control = null
 
-## Far-left label on the shared bottom bar showing achievement completion. Only visible while
-## the Achievements tab is active; refreshed by _refresh_tab_buttons on every tab change.
-var _achievement_progress: Label = null
-
-## Index of the Achievements tab within TABS (used to gate the progress label's visibility).
-const ACHIEVEMENTS_TAB: int = 2
-
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
@@ -196,11 +203,6 @@ func _ready() -> void:
 	_profile().banner_changed.connect(_on_banner_changed)
 	# Keep the Colors controls + preview in sync if the colors change elsewhere (e.g. a profile reload).
 	_profile().board_colors_changed.connect(_on_board_colors_changed)
-	# Esc / pad-B backs out behind a double-tap confirmation. Driven manually (not self-handled) so
-	# _unhandled_input above can still offer the press to the active tab first.
-	_back_prompt = BackPrompt.attach(self, "Leave your profile?",
-		"Press Esc again to return to the menu.",
-		func() -> void: back_requested.emit())
 
 ## Pages the tabs left (Q) / right (E), wrapping around at both ends for endless scrolling.
 ## Esc backs out of the profile exactly like its Back button, consuming the event so it does not
@@ -213,14 +215,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		_change_tab(_wrap(_active_tab + 1), 1.0)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("ui_cancel"):
-		# Consume first: confirming the prompt below can free this screen, after which
-		# get_viewport() is null.
+		# Consume first: backing out can free this screen, after which get_viewport() is null.
 		get_viewport().set_input_as_handled()
 		# Give the active tab first refusal: the Gallery tab's full-size viewer swallows this Esc so
-		# it closes before the profile screen does. Every other tab declines and Esc backs out —
-		# through the same double-tap prompt every other menu uses.
+		# it closes before the profile screen does. Every other tab declines and Esc leaves.
 		if not _active_page_handles_back():
-			_back_prompt.request()
+			back_requested.emit()
 
 ## Offers Esc to the active tab page, for pages that open something of their own (today only the
 ## Gallery tab's image viewer). True means the page consumed it and this screen stays put.
@@ -270,30 +270,20 @@ func _build_ui() -> void:
 		_tab_area.add_child(page)
 		_tab_pages.append(page)
 
-	# Bottom bar shared by every tab: a far-left cluster (the achievement-progress readout, shown
-	# only on the Achievements tab, and the Profile sub-tab buttons, shown only on the Profile tab)
-	# and the Campaign-style Back button far right.
-	var bottom_bar: HBoxContainer = HBoxContainer.new()
-	bottom_bar.add_theme_constant_override("separation", 16)
-	column.add_child(bottom_bar)
-	_achievement_progress = Label.new()
-	_achievement_progress.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_achievement_progress.add_theme_font_size_override("font_size", 22)
-	_achievement_progress.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	bottom_bar.add_child(_achievement_progress)
-	# The Profile sub-tabs (Picture / Banners / Colors) sit on the bottom bar, anchored left beside
-	# the Back button, exactly like the achievement-progress readout. Built here (not on the Profile
-	# page) so they share the bottom bar; visibility is gated to the Profile tab by _refresh_tab_buttons.
-	_profile_subtab_bar = _build_profile_subtab_bar()
-	bottom_bar.add_child(_profile_subtab_bar)
-	var pusher: Control = Control.new()
-	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_bar.add_child(pusher)
-	bottom_bar.add_child(_make_back_button())
+	# There is no bottom bar any more. It used to carry Back plus two tab-specific clusters, and
+	# cost ~110 px of canvas height on the four tabs where Back was its only content. Back is the
+	# top bar's red ✕, and the Profile sub-tabs became that page's own left panel (see
+	# _build_profile_page). The achievement-progress readout briefly rode in the top bar's right
+	# slot on the way through; it now lives where it belongs — right-anchored on the Achievements
+	# tab's own filter row, inside ProfileAchievementsPanel.
 
 	# Identical top bar, but its profile row must NOT reopen this screen on top of itself.
 	var bar: ProfileBar = ProfileBar.new()
 	bar.navigation_enabled = false
+	bar.exit_action = func() -> void: back_requested.emit()
+	# This screen's own root handler owns Esc (it offers the press to the active tab first —
+	# the Gallery viewer closes before the profile does).
+	bar.escape_enabled = false
 	add_child(bar)
 
 	# Sync the Profile sub-tab selection now that its buttons exist, then colour the top tab bar.
@@ -329,7 +319,7 @@ func _make_hint(text: String, align: HorizontalAlignment) -> Control:
 	hint.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hint.horizontal_alignment = align
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 20)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	slot.add_child(hint)
 	return slot
@@ -343,6 +333,9 @@ func _make_tab_button(index: int) -> Button:
 	btn.add_theme_font_size_override("font_size", 32)
 	btn.add_theme_constant_override("outline_size", 3)
 	btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+	# Flat tab headers have only their glyphs as a hit area; on touch, floor the height so a
+	# short word ("Stats") is as tappable as a long one (identity on desktop).
+	btn.custom_minimum_size.y = UITouch.button_height(0)
 	var idx: int = index
 	btn.pressed.connect(func() -> void:
 		var dir: float = 1.0 if idx > _active_tab else -1.0
@@ -360,24 +353,6 @@ func _refresh_tab_buttons() -> void:
 		_tab_buttons[i].add_theme_color_override("font_hover_color",
 			HIGHLIGHT_GOLD if active else Color(0.85, 0.85, 0.9))
 		_tab_buttons[i].add_theme_color_override("font_pressed_color", color)
-	# The Profile sub-tab buttons live on the bottom bar; show them only while the Profile tab is up.
-	if _profile_subtab_bar != null:
-		_profile_subtab_bar.visible = (_active_tab == 0)
-	_refresh_achievement_progress()
-
-## Updates the far-left bottom-bar readout with the share of achievements unlocked, and shows it
-## only while the Achievements tab is active. Reads "Progress: N% (Unlocked / Total)", where N is
-## the percentage of the roster unlocked.
-func _refresh_achievement_progress() -> void:
-	if _achievement_progress == null:
-		return
-	_achievement_progress.visible = (_active_tab == ACHIEVEMENTS_TAB)
-	if not _achievement_progress.visible:
-		return
-	var total: int = _achievements().get_total_count()
-	var unlocked: int = _achievements().get_unlocked_count()
-	var percent: int = int(round(float(unlocked) / float(total) * 100.0)) if total > 0 else 0
-	_achievement_progress.text = "Progress: %d%% (%d / %d)" % [percent, unlocked, total]
 
 ## Builds the page for a tab index. Each page is a plain Control whose content fills it via
 ## anchors, so _layout_tab_pages can size/position it for the slide.
@@ -445,16 +420,25 @@ func _change_tab(target: int, dir: float) -> void:
 func _build_profile_page() -> Control:
 	var page: Control = Control.new()
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.set_anchors_preset(Control.PRESET_FULL_RECT)
-	column.add_theme_constant_override("separation", 18)
-	page.add_child(column)
+	# Left panel + content, rather than the content stacked over a row of sub-tabs. The sub-tabs
+	# used to live on the screen's shared bottom bar; moving them into a narrow column of their own
+	# gives the page back that horizontal strip of height, which is the scarce axis on a phone.
+	var row: HBoxContainer = HBoxContainer.new()
+	row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	row.add_theme_constant_override("separation", 18)
+	page.add_child(row)
+
+	_profile_subtab_bar = _build_profile_subtab_bar()
+	row.add_child(_profile_subtab_bar)
+	# The sub-tab column folds to a slim slice (see CollapsiblePanel); the active sub-page stays
+	# up, and the › slice brings the tabs back.
+	CollapsiblePanel.wrap(_profile_subtab_bar, true)
 
 	# Content area holds all three sub-pages stacked; only the active one is visible.
 	var content: Control = Control.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(content)
+	row.add_child(content)
 
 	_profile_subpages.clear()
 	_profile_subpages.append(_build_picture_subpage())
@@ -466,18 +450,20 @@ func _build_profile_page() -> Control:
 
 	return page
 
-## Builds the Profile sub-tab buttons (Picture / Banners / Colors). They are styled like menu
-## buttons — dark-grey fill, grey border, light-grey text — to read like the Back button beside
-## them, with the active sub-tab lit gold. The row lives on the shared bottom bar, anchored left.
+## Builds the Profile sub-tab buttons (Picture / Banners / Colors) as the Profile page's LEFT
+## PANEL — a narrow stacked column beside the sub-page content, with the active sub-tab lit gold.
+## They are styled like menu buttons (dark-grey fill, grey border, light-grey text).
 func _build_profile_subtab_bar() -> Control:
-	var bar: HBoxContainer = HBoxContainer.new()
+	var bar: VBoxContainer = VBoxContainer.new()
 	bar.add_theme_constant_override("separation", 12)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	_profile_subtab_buttons.clear()
 	for i: int in PROFILE_SUBTABS.size():
 		var btn: Button = Button.new()
 		btn.text = PROFILE_SUBTABS[i]
-		# Shared menu-button shape (grey fill + grey border), sized to match the Back button height.
-		MenuStyle.style_menu_button(btn, 22, 150, 50)
+		MenuStyle.style_menu_button(btn, 22, SUBTAB_PANEL_WIDTH, 50)
+		# Fill the panel's width so the three read as one column rather than three centred chips.
+		btn.size_flags_horizontal = Control.SIZE_FILL
 		btn.clip_text = true
 		btn.add_theme_constant_override("outline_size", 3)
 		btn.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -500,6 +486,38 @@ func _select_profile_subtab(index: int) -> void:
 		_profile_subtab_buttons[i].add_theme_color_override("font_hover_color",
 			HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
 		_profile_subtab_buttons[i].add_theme_color_override("font_pressed_color", color)
+
+## Shows one of the picture page's two views and lights its tab. Selecting Crop while no croppable
+## source exists is refused — the tab is disabled in that state, but the guard keeps the fallback
+## honest if it is ever driven from code.
+func _select_picture_tab(index: int) -> void:
+	if index == 1 and not _crop_available:
+		index = 0
+	_picture_tab = index
+	if _picture_preview_frame != null:
+		_picture_preview_frame.visible = (index == 0)
+	if _framing_panel != null:
+		_framing_panel.visible = (index == 1)
+	for i: int in _picture_tab_buttons.size():
+		var active: bool = (i == index)
+		var color: Color = HIGHLIGHT_GOLD if active else Color(0.78, 0.78, 0.82)
+		_picture_tab_buttons[i].add_theme_color_override("font_color", color)
+		_picture_tab_buttons[i].add_theme_color_override("font_hover_color",
+			HIGHLIGHT_GOLD if active else Color(0.92, 0.92, 0.96))
+		_picture_tab_buttons[i].add_theme_color_override("font_pressed_color", color)
+
+## Enables or disables the Crop tab, falling back to Preview when the current picture cannot be
+## re-framed. Called as each picture's source art resolves (or fails to).
+func _set_crop_available(available: bool) -> void:
+	_crop_available = available
+	if _picture_tab_buttons.size() > 1:
+		_picture_tab_buttons[1].disabled = not available
+		_picture_tab_buttons[1].tooltip_text = "" if available \
+			else "This picture has no separate source art to re-frame."
+	if not available and _picture_tab == 1:
+		_select_picture_tab(0)
+	else:
+		_select_picture_tab(_picture_tab)
 
 ## Colors sub-page: pick a custom Primary (fill) + Alt (accent) color for the player's side of the
 ## board, with a live preview, plus a checkbox to enable the override. With the override off, the
@@ -532,13 +550,13 @@ func _build_deck_color_subpage() -> Control:
 	var desc: Label = Label.new()
 	desc.text = "Pick the Primary (fill) and Alt (accent) colors for your side of the board in matches. With the override off, your side inherits the colors of the deck you're playing."
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.add_theme_font_size_override("font_size", 18)
+	desc.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	desc.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	left.add_child(desc)
 
 	_color_enable_check = CheckBox.new()
 	_color_enable_check.text = "Use my custom colors for my side of the board"
-	_color_enable_check.add_theme_font_size_override("font_size", 20)
+	_color_enable_check.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	_color_enable_check.toggled.connect(_on_color_override_toggled)
 	left.add_child(_color_enable_check)
 
@@ -553,7 +571,7 @@ func _build_deck_color_subpage() -> Control:
 	left.add_child(_make_color_row("Alt / Accent", _alt_picker, _alt_hex_label))
 
 	_color_status_label = Label.new()
-	_color_status_label.add_theme_font_size_override("font_size", 18)
+	_color_status_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	left.add_child(_color_status_label)
 
 	var spacer: Control = Control.new()
@@ -569,7 +587,7 @@ func _build_deck_color_subpage() -> Control:
 	var preview_caption: Label = Label.new()
 	preview_caption.text = "Live match preview"
 	preview_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	preview_caption.add_theme_font_size_override("font_size", 20)
+	preview_caption.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	preview_caption.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	right.add_child(preview_caption)
 
@@ -590,7 +608,7 @@ func _make_color_picker_button(initial: Color) -> ColorPickerButton:
 ## A fixed-width label that mirrors a picker's current color as a "#rrggbb" code.
 func _make_hex_label() -> Label:
 	var lbl: Label = Label.new()
-	lbl.add_theme_font_size_override("font_size", 18)
+	lbl.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	lbl.add_theme_color_override("font_color", Color(0.82, 0.82, 0.9))
 	lbl.custom_minimum_size = Vector2(96, 0)
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -604,7 +622,7 @@ func _make_color_row(label_text: String, picker: ColorPickerButton, hex_label: L
 	name_lbl.text = label_text
 	name_lbl.custom_minimum_size = Vector2(150, 0)
 	name_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	name_lbl.add_theme_font_size_override("font_size", 20)
+	name_lbl.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	name_lbl.add_theme_color_override("font_color", Color(0.85, 0.85, 0.92))
 	row.add_child(name_lbl)
 	row.add_child(picker)
@@ -804,20 +822,45 @@ func _build_picture_subpage() -> Control:
 	left.add_theme_constant_override("separation", 12)
 	hbox.add_child(left)
 
-	var frame: PanelContainer = PanelContainer.new()
-	frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_theme_stylebox_override("panel", _picture_frame_style())
-	left.add_child(frame)
+	# Preview | Crop tabs over one shared frame.
+	var tab_row: HBoxContainer = HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 8)
+	left.add_child(tab_row)
+	_picture_tab_buttons.clear()
+	for i: int in PICTURE_TABS.size():
+		var tab_btn: Button = Button.new()
+		tab_btn.text = PICTURE_TABS[i]
+		MenuStyle.style_menu_button(tab_btn, 20, 0, 44)
+		tab_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab_btn.clip_text = true
+		var idx: int = i
+		tab_btn.pressed.connect(func() -> void: _select_picture_tab(idx))
+		_picture_tab_buttons.append(tab_btn)
+		tab_row.add_child(tab_btn)
+
+	# Both views live full-rect in one host; the active tab decides which is visible.
+	var view_host: Control = Control.new()
+	view_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	view_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.add_child(view_host)
+
+	_picture_preview_frame = PanelContainer.new()
+	_picture_preview_frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_picture_preview_frame.add_theme_stylebox_override("panel", _picture_frame_style())
+	view_host.add_child(_picture_preview_frame)
 
 	_profile_pic_preview = TextureRect.new()
 	_profile_pic_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_profile_pic_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_pic_preview.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_profile_pic_preview.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	frame.add_child(_profile_pic_preview)
+	_picture_preview_frame.add_child(_profile_pic_preview)
 
-	left.add_child(_build_framing_controls())
+	var framing: Control = _build_framing_controls()
+	framing.set_anchors_preset(Control.PRESET_FULL_RECT)
+	view_host.add_child(framing)
+
+	_select_picture_tab(0)
 
 	# Right: the pickers.
 	var right: VBoxContainer = VBoxContainer.new()
@@ -887,7 +930,7 @@ func _build_card_picker_section(picker_col: VBoxContainer) -> void:
 	if items.is_empty():
 		var empty: Label = Label.new()
 		empty.text = "You haven't unlocked any cards with art yet."
-		empty.add_theme_font_size_override("font_size", 20)
+		empty.add_theme_font_size_override("font_size", UITouch.font_px(20))
 		empty.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 		picker_col.add_child(empty)
 		return
@@ -983,21 +1026,16 @@ func _on_picker_item_pressed(item: Dictionary) -> void:
 func _build_framing_controls() -> Control:
 	_framing_panel = PanelContainer.new()
 	_framing_panel.add_theme_stylebox_override("panel", _picture_frame_style())
+	# Visibility belongs to the tab selection now (see _select_picture_tab), not to this builder.
 	_framing_panel.visible = false
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 8)
 	_framing_panel.add_child(column)
 
-	var heading: Label = Label.new()
-	heading.text = "Crop Framing"
-	heading.add_theme_font_size_override("font_size", 22)
-	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	column.add_child(heading)
-
 	var hint: Label = Label.new()
 	hint.text = "Drag the picture to move the focal point, then zoom in."
-	hint.add_theme_font_size_override("font_size", 16)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	hint.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	column.add_child(hint)
 
@@ -1008,6 +1046,10 @@ func _build_framing_controls() -> Control:
 	_framing_source_frame.stretch_mode = AspectRatioContainer.STRETCH_FIT
 	_framing_source_frame.custom_minimum_size = Vector2(0, FRAMING_SOURCE_HEIGHT)
 	_framing_source_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# The Crop view owns the whole picture frame now (it is a tab, not a strip under the preview),
+	# so the source art takes the height instead of being pinned to FRAMING_SOURCE_HEIGHT — that
+	# constant is the floor now, not the size.
+	_framing_source_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_framing_source_frame)
 
 	_framing_source_rect = TextureRect.new()
@@ -1028,7 +1070,7 @@ func _build_framing_controls() -> Control:
 
 	var zoom_label: Label = Label.new()
 	zoom_label.text = "Zoom"
-	zoom_label.add_theme_font_size_override("font_size", 18)
+	zoom_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	zoom_label.add_theme_color_override("font_color", Color.WHITE)
 	zoom_row.add_child(zoom_label)
 
@@ -1046,7 +1088,7 @@ func _build_framing_controls() -> Control:
 	_framing_zoom_value.text = "1.00"
 	_framing_zoom_value.custom_minimum_size = Vector2(52, 0)
 	_framing_zoom_value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_framing_zoom_value.add_theme_font_size_override("font_size", 18)
+	_framing_zoom_value.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	_framing_zoom_value.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
 	zoom_row.add_child(_framing_zoom_value)
 
@@ -1070,13 +1112,13 @@ func _seed_framing_controls() -> void:
 	var pic_id: StringName = _profile().get_profile_picture()
 	_framing_pic_id = pic_id
 	if pic_id == &"":
-		_framing_panel.visible = false
+		_set_crop_available(false)
 		return
 	_profile().get_picture_source_texture_async(pic_id, func(source: Texture2D) -> void:
 		# The screen may have been closed, or another picture picked, while this loaded.
 		if not is_instance_valid(_framing_panel) or _framing_pic_id != pic_id:
 			return
-		_framing_panel.visible = source != null
+		_set_crop_available(source != null)
 		if source == null:
 			return
 		var sw: float = float(source.get_width())
@@ -1270,6 +1312,12 @@ func _build_settings_page() -> Control:
 	about_btn.pressed.connect(_open_about)
 	column.add_child(about_btn)
 
+	# Help: the whole Icons 101 hint script as a browsable reader, so the rules are reachable
+	# without replaying the lesson that happens to explain them.
+	var help_btn: Button = _make_setting_button("HELP")
+	help_btn.pressed.connect(_open_help)
+	column.add_child(help_btn)
+
 	# Profile Manager: the sub-menu owning every WHOLE-PROFILE action — switch between the profiles
 	# saved on this device, create one, export/import a portable copy, refresh from disk, delete.
 	# These used to be four loose buttons here (Refresh / Export / Import / Delete), which only made
@@ -1300,7 +1348,7 @@ func _make_setting_button(text: String) -> Button:
 func _add_under_development(button: Button) -> void:
 	var subtitle: Label = Label.new()
 	subtitle.text = "Under Development"
-	subtitle.add_theme_font_size_override("font_size", 20)
+	subtitle.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	subtitle.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 	subtitle.add_theme_constant_override("outline_size", 3)
 	subtitle.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
@@ -1324,6 +1372,14 @@ func _open_about() -> void:
 	about.game_context = game_context
 	about.back_requested.connect(about.queue_free)
 	add_child(about)
+
+## Opens the Help reader (every tutorial hint, in order) as a full-screen panel on top of this
+## screen. Same shape as _open_about: its BACK button / Escape emit back_requested, which frees the
+## overlay and returns to Settings.
+func _open_help() -> void:
+	var help: HelpMenu = HelpMenu.new()
+	help.back_requested.connect(help.queue_free)
+	add_child(help)
 
 ## Opens the Profile Manager sub-menu as a full-screen panel on top of this screen. Its Back button
 ## / Escape emit back_requested, which frees the overlay and returns to Settings; anything it does
@@ -1354,15 +1410,3 @@ func _rebuild_data_tabs() -> void:
 	# The Profile page was rebuilt, so re-apply the active sub-tab visibility on its fresh sub-pages.
 	_select_profile_subtab(_profile_subtab)
 	_layout_tab_pages()
-
-# ---------------------------------------------------------------------------
-# Back button (identical to the Campaign menu's)
-# ---------------------------------------------------------------------------
-
-func _make_back_button() -> Button:
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	return back_btn

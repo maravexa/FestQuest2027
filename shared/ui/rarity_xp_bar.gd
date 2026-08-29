@@ -32,7 +32,7 @@ func _init(show_level_label: bool = true, show_xp_label: bool = true, bar_height
 	if show_level_label:
 		_level_label = Label.new()
 		_level_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_level_label.add_theme_font_size_override("font_size", 14)
+		_level_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 		add_child(_level_label)
 
 	_bar = ProgressBar.new()
@@ -44,7 +44,7 @@ func _init(show_level_label: bool = true, show_xp_label: bool = true, bar_height
 	if show_xp_label:
 		_xp_label = Label.new()
 		_xp_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_xp_label.add_theme_font_size_override("font_size", 12)
+		_xp_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 		_xp_label.add_theme_color_override("font_color", Color(0.78, 0.80, 0.86))
 		add_child(_xp_label)
 

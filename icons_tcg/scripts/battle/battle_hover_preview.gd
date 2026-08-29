@@ -281,6 +281,11 @@ func _apply_hover_preview(arrows: Array[Dictionary], hits: Array[Dictionary], wa
 		# being applied — even when resistances/shields trim it to 0.
 		_bc._game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
 		_hover_highlight_overrides.append(creature)
+		# SIMPLE board cards additionally flash the exact segments the hit would take. Damage spends
+		# shield before HP, so the landed amount is split the same way the engine will split it — the
+		# player sees "two shield and one health", not just a number to subtract themselves.
+		if not is_heal:
+			_set_segment_preview(creature, int(hit["amount"]))
 		# Floating number — green "+N" for healing, the element's combat-text colour for damage.
 		# Mirrors the real damage/heal numbers so a hover reads exactly like the committed hit.
 		var amount: int = hit["amount"]
@@ -336,7 +341,25 @@ func _restore_hover_highlight_overrides() -> void:
 		if creature == null:
 			continue
 		_bc._game_board.highlight_valid_targets([creature], String(base_map.get(creature, "none")))
+		_set_segment_preview(creature, 0)
 	_hover_highlight_overrides.clear()
+
+
+## Paints (or clears, at amount 0) the per-segment damage flash on `creature`'s square. Splitting
+## shield-then-HP here rather than inside CardSlot keeps the slot a renderer: it is handed the two
+## numbers and only has to flash them.
+func _set_segment_preview(creature: TCGCardInstance, amount: int) -> void:
+	if _bc._game_board == null:
+		return
+	var slot_info: Dictionary = _bc._game_board.get_slot_for_card(creature)
+	if slot_info.is_empty():
+		return
+	var slots: Array[CardSlot] = slot_info["slots"]
+	var idx: int = slot_info["index"]
+	if idx < 0 or idx >= slots.size():
+		return
+	var shield_loss: int = mini(maxi(amount, 0), creature.current_shield)
+	slots[idx].set_damage_preview(shield_loss, maxi(amount, 0) - shield_loss)
 
 ## Resting highlight type each creature carries while `card_def` (a special) is being aimed,
 ## mirroring _highlight_special_targets_by_type (enemy foes red, ally/heal/buff friendlies green,
@@ -451,6 +474,11 @@ func _update_special_hover_preview(hovered: TCGCardInstance, card: TCGCardInstan
 					_bc._game_board.highlight_valid_targets([creature], "heal_living" if is_heal else "valid_target")
 					_hover_highlight_overrides.append(creature)
 					var amount: int = hit["amount"]
+					# Same segment flash the creature-attack hover paints: a SPECIAL that deals damage
+					# has to show which shield and health cells it takes, or Simple board cards go dark
+					# for exactly the effects that are hardest to read off a number.
+					if not is_heal:
+						_set_segment_preview(creature, amount)
 					if amount > 0:
 						if is_heal:
 							number_entries.append({"global_pos": to_pos, "text": "+%d" % amount, "color": Color("#44FF44")})

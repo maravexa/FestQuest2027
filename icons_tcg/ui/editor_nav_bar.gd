@@ -1,7 +1,14 @@
-## EditorNavBar — the shared bottom bar for the card-tooling screens (the Shop and Deck Builder tabs
-## of the deck builder scene, the Deck Editor, and the Card Editor).
+## EditorNavBar — the shared DEVELOPER nav cluster for the card-tooling screens (the Shop and Deck
+## Builder tabs of the deck builder scene, the Deck Editor, and the Card Editor).
 ##
-## It carries only the DEVELOPER views plus BACK. SHOP and DECK BUILDER used to sit here too, but
+## It used to be a full-width BOTTOM bar carrying these buttons plus BACK. On a phone that cost 60 px
+## of canvas height for a strip that is EMPTY on any build without DevTools on — so BACK became the
+## top bar's red ✕ (see ExitButton) and what is left leads its host's own action row: the deck
+## builder's deck-controls row (ahead of the Format toggle) and the card editor's top bar. It is
+## compact now, taking only the width its buttons need, and it deliberately does NOT live on the
+## ProfileBar — that bar is identity + navigation, not a home for tooling.
+##
+## It carries only the DEVELOPER views. SHOP and DECK BUILDER used to sit here too, but
 ## every one of these screens also mounts a ProfileBar whose SHOP and DECK buttons now navigate to
 ## exactly the same two places (ProfileBar.shop_button_action / deck_button_action) — two bars
 ## offering the same pair of destinations is one bar too many, so the bottom copies were dropped.
@@ -12,14 +19,12 @@
 ## the Mods submenu) and hidden again the moment it is toggled off. Both wear the shared DEV-TOOL
 ## badge — black fill, green border and text (`MenuStyle.style_dev_tool_button`) — the same treatment
 ## as the ProfileBar ">_" Dev Console button, so every developer entry point in the game reads as one
-## family and never as ordinary navigation. A solid-red BACK button is pinned to the right, carrying
-## a filled weight of its own so it reads as a real control on every screen this bar is hosted on
-## (Shop / Deck Builder tabs, Deck Editor, Card Editor).
+## family and never as ordinary navigation.
 ##
 ## The bar is purely a navigation surface. Pressing a button other than the current view emits
 ## `nav_requested(view)`; the host screen decides whether that means swapping a tab in place or
-## loading another scene. BACK emits `back_requested`. The current view's button reads as active
-## (full white) while the others are dimmed, and pressing it is a no-op.
+## loading another scene. The current view's button reads as active (full white) while the others
+## are dimmed, and pressing it is a no-op.
 class_name EditorNavBar
 extends HBoxContainer
 
@@ -27,8 +32,11 @@ extends HBoxContainer
 ## but are still emitted through it by hosts and used to set the active view.
 enum View { SHOP, DECK_BUILDER, DECK_EDITOR, CARD_EDITOR }
 
+## Height of one nav chip. Matches the other top-bar chips rather than the old bottom bar's 60 px
+## cell; UITouch floors it to a finger target on a touchscreen.
+const NAV_BUTTON_HEIGHT: int = 44
+
 signal nav_requested(view: int)
-signal back_requested
 
 ## The view the hosting screen currently shows.
 var _current_view: int = View.SHOP
@@ -55,8 +63,10 @@ func set_editor_views_allowed(allowed: bool) -> void:
 	_refresh_dev_visibility()
 
 func _ready() -> void:
-	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	custom_minimum_size.y = 60
+	# Compact: the cluster takes the width its buttons need and no more, because it now sits inside
+	# the top bar next to the profile row rather than spanning a bar of its own.
+	size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	add_theme_constant_override("separation", 12)
 	_build()
 	# The two editor buttons mirror the global DevTools toggles (set from the Mods submenu), so
@@ -71,44 +81,26 @@ func _build() -> void:
 	add_child(_make_nav_button("DECK EDITOR", View.DECK_EDITOR))
 	add_child(_make_nav_button("CARD EDITOR", View.CARD_EDITOR))
 
-	# A wider gap pushes BACK to the right while the nav buttons stay bottom-left.
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.size_flags_stretch_ratio = 2.0
-	add_child(spacer)
-
-	var back_btn: Button = _make_nav_button("BACK", -1)
-	# BACK reads as the leave action: SOLID red fill + white text, matching the solid-filled weight of
-	# the orange dev-tool buttons beside it. The old grey-fill/red-outline treatment read as a disabled
-	# or secondary control next to them, which is why it was easy to miss on the Shop / Deck tabs.
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	add_child(back_btn)
-
-	# One shared, responsive font size across the whole bar. Hidden buttons (size 0) are skipped
-	# by the fitter and pick up the shared size once they become visible and get a real width.
+	# One shared, responsive font size across the cluster. Hidden buttons (size 0) are skipped by the
+	# fitter and pick up the shared size once they become visible and get a real width.
 	MenuStyle.normalize_button_fonts([
-		_buttons[View.DECK_EDITOR], _buttons[View.CARD_EDITOR], back_btn], 28, 14)
+		_buttons[View.DECK_EDITOR], _buttons[View.CARD_EDITOR]], 28, 14)
 
-## A bottom-bar nav button: equal-width (expands to share the bar), full-height, clipped text.
-## Buttons carrying a real view register in _buttons and route their press through _on_nav_pressed;
-## the BACK button (view < 0) is wired by the caller instead.
+## One nav chip, sized to sit in the top bar beside the profile row: its own width, a finger-sized
+## height, clipped text. Registers in _buttons and routes its press through _on_nav_pressed.
 func _make_nav_button(text: String, view: int) -> Button:
 	var button: Button = Button.new()
 	button.text = text
-	MenuStyle.style_menu_button(button, 20, 0, 0)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	button.size_flags_stretch_ratio = 1.0
-	button.custom_minimum_size = Vector2.ZERO
+	MenuStyle.style_menu_button(button, 20, 0, NAV_BUTTON_HEIGHT)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	button.clip_text = true
-	if view >= 0:
-		# Every remaining nav button (DECK EDITOR / CARD EDITOR) is a developer tool, so all of them
-		# wear the shared dev-tool badge — black fill, green border and text, the same treatment as
-		# the ProfileBar ">_" Dev Console button. BACK (view < 0) keeps the red the caller applies.
-		MenuStyle.style_dev_tool_button(button)
-		button.pressed.connect(_on_nav_pressed.bind(view))
-		_buttons[view] = button
+	# Every nav button (DECK EDITOR / CARD EDITOR) is a developer tool, so both wear the shared
+	# dev-tool badge — black fill, green border and text, the same treatment as the ProfileBar ">_"
+	# Dev Console button.
+	MenuStyle.style_dev_tool_button(button)
+	button.pressed.connect(_on_nav_pressed.bind(view))
+	_buttons[view] = button
 	return button
 
 ## A nav button press requests that view — unless it is already the current one, which is a no-op.

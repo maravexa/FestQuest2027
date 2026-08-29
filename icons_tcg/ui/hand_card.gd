@@ -70,6 +70,24 @@ const STAT_SPD: int = 3
 const STAT_ORDER: Array[String] = ["hp", "dmg", "shd", "spd"]
 
 var _selected: bool = false
+
+## Deck-builder rule violation — see set_violation. Painted as a RED border, and it OUTRANKS the
+## selection glow: an illegal card has to stay obvious while the cursor is sitting on it.
+var _violation: bool = false
+
+## Border colour for a tile the deck builder has flagged as breaking a deck-building rule, and the
+## translucent wash laid over its face.
+##
+## The wash is not decoration. Imperial Legion's own guild accent is Color(1.0, 0.4, 0.4) — a coral
+## red — so a red BORDER alone is nearly the border an Imperial card wears when nothing is wrong,
+## and the S26 palette has more of the same. The wash is the part that cannot be mistaken for a
+## guild colour, and it survives the tile being small, selected, or scrolled past at speed.
+const VIOLATION_BORDER_COLOR: Color = Color("#E5484D")
+const VIOLATION_WASH_COLOR: Color = Color(0.90, 0.15, 0.18, 0.20)
+
+## Lazily built red wash — most tiles never need one. See _build_violation_wash.
+var _violation_wash: ColorRect = null
+
 var _guild_color: Color = Color.GRAY
 var _guild_accent: Color = Color.GRAY
 
@@ -114,6 +132,9 @@ var _def_mod_container: HBoxContainer = null
 var _gear_type_label: Label = null
 var _locked_label: Label = null
 
+## Touch-only long-press tracker (the right-click stand-in); null on mouse-driven desktops.
+var _long_press: UITouch.LongPressTracker = null
+
 func _ready() -> void:
 	_build_ui()
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -131,6 +152,12 @@ func _ready() -> void:
 	PanelButtonFocus.attach(self, _activate)
 	focus_entered.connect(_on_mouse_entered)
 	focus_exited.connect(_on_mouse_exited)
+	# Touchscreens have no right button, so press-and-hold stands in for it: the tracker fires
+	# the same right-click signal, and _on_gui_input defers the tap to the release so a
+	# long-press is never also a click. Null on mouse-driven desktops — that path is unchanged.
+	if UITouch.is_touch_device():
+		_long_press = UITouch.LongPressTracker.new()
+		_long_press.on_long_press = func() -> void: hand_card_right_clicked.emit(hand_index)
 	# The width the HOST asked for is the content scale's authority — and it is a HONEST width only
 	# because _content_host severs the minimum-size chain (see _build_ui), so the tile's own size
 	# follows what the host asked for instead of being clamped back up to the content's own minimum.
@@ -526,6 +553,9 @@ func setup(card: TCGCardInstance, index: int) -> void:
 	_base_style.bg_color = Color("#2A2A3E").lerp(guild_fill, 0.1)
 	_base_style.set_border_width_all(2)
 	_selected = false
+	_violation = false
+	if _violation_wash != null:
+		_violation_wash.visible = false
 
 	# Art panel: minimal tint overlay + guild accent border (cached per faction)
 	var faction_key: int = card.definition.faction
@@ -886,17 +916,64 @@ func set_selected(selected: bool) -> void:
 	if _selected == selected:
 		return
 	_selected = selected
-	if selected:
+	_apply_border()
+
+## Flags this tile as breaking a deck-building rule — a copy over its rarity cap, an off-guild card
+## in a mono-guild deck, a class over its slot cap, a card the player does not own enough of.
+##
+## Deliberately NOT a lock: the tile stays fully lit and fully interactive, because removing the
+## copy is exactly the action the player is being asked to take. Compare set_locked, which greys a
+## card OUT of reach.
+func set_violation(flagged: bool) -> void:
+	if _violation == flagged:
+		return
+	_violation = flagged
+	# The overlay is built on the first flag and reused after that — a tile that is never flagged
+	# never pays for one.
+	if flagged and _violation_wash == null:
+		_build_violation_wash()
+	if _violation_wash != null:
+		_violation_wash.visible = flagged
+	_apply_border()
+
+## Builds the red wash lazily. A mouse-transparent ColorRect over the whole face, parented to the
+## anchor-driven content host for the same reason the LOCKED banner is: a Container parent would
+## fit it to the card rect and ignore its anchors.
+##
+## A ColorRect rather than `modulate`, because modulate is already spoken for — _apply_tint owns it
+## for the locked and dimmed states, and a flagged card in a shop grid has to be able to be both.
+func _build_violation_wash() -> void:
+	_violation_wash = ColorRect.new()
+	_violation_wash.color = VIOLATION_WASH_COLOR
+	_violation_wash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_violation_wash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_content_host.add_child(_violation_wash)
+
+## Resolves the tile's border from both states at once. The violation wins the COLOUR — it is the
+## alarm, and it has to survive the cursor moving onto the card — while the selection still thickens
+## the border, so a selected illegal card reads as both at once rather than as neither.
+func _apply_border() -> void:
+	if _violation:
+		_base_style.border_color = VIOLATION_BORDER_COLOR
+	elif _selected:
 		_base_style.border_color = Color.GOLD
-		_base_style.set_border_width_all(3)
 	else:
 		_base_style.border_color = _guild_color
-		_base_style.set_border_width_all(2)
+	var width: int = 2
+	if _violation and _selected:
+		width = 5
+	elif _violation:
+		width = 4
+	elif _selected:
+		width = 3
+	_base_style.set_border_width_all(width)
 
 func _on_mouse_entered() -> void:
 	hand_card_hovered.emit(hand_index)
 
 func _on_mouse_exited() -> void:
+	if _long_press != null:
+		_long_press.cancel()
 	hand_card_hover_exited.emit()
 
 ## The tile's primary action, independent of what triggered it — the keyboard path (PanelButtonFocus,
@@ -905,8 +982,27 @@ func _activate() -> void:
 	hand_card_clicked.emit(hand_index)
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
+	if _long_press != null and event is InputEventMouseMotion:
+		_long_press.handle_motion((event as InputEventMouseMotion).global_position)
+		return
+	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and _long_press != null:
+			# Touch path: the tap commits on RELEASE, so a press-and-hold can become the
+			# right-click stand-in instead of a click. A double-tap still lands as
+			# double_click on its second press (Godot's touch emulation carries it through).
+			if mb.pressed:
+				if mb.double_click:
+					_long_press.cancel()
+					hand_card_double_clicked.emit(hand_index)
+				else:
+					_long_press.handle_press(mb.global_position)
+			elif not _long_press.handle_release():
+				hand_card_clicked.emit(hand_index)
+			accept_event()
+			return
+		if not mb.pressed:
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			# Godot delivers the second press of a double click as a separate event with
 			# double_click set; route it to its own signal so listeners (e.g. the deck

@@ -85,7 +85,7 @@ func _build_chrome() -> void:
 	add_child(_stack)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 13)
+	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	_status_label.add_theme_color_override("font_color", Color("#9AA4B2"))
 	_status_label.position = Vector2(16, 8)
 	add_child(_status_label)
@@ -122,7 +122,7 @@ func _build_match_screen() -> void:
 	panel.add_child(vb)
 	_match_label = Label.new()
 	_match_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_match_label.add_theme_font_size_override("font_size", 18)
+	_match_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	vb.add_child(_match_label)
 	var seam: Label = Label.new()
 	seam.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -147,7 +147,7 @@ func _build_post_screen() -> void:
 	panel.add_child(vb)
 	_post_label = Label.new()
 	_post_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_post_label.add_theme_font_size_override("font_size", 18)
+	_post_label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	vb.add_child(_post_label)
 	var pick_row: HBoxContainer = HBoxContainer.new()
 	pick_row.alignment = BoxContainer.ALIGNMENT_CENTER

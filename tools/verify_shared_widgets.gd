@@ -25,6 +25,28 @@ func _ready() -> void:
 	await get_tree().process_frame
 	_ck("extras are under Resume in order (A idx %d < B idx %d)" % [a.get_index(), b.get_index()],
 		a.get_index() < b.get_index())
+
+	# --- PauseOverlay: the developer entries live one level down, behind DEV TOOLS.
+	var dev_was: bool = DevTools.is_dev_tools_enabled()
+	DevTools.set_dev_tools_enabled(false)
+	po._apply_menu_mode()
+	_ck("Dev Settings is hidden while DEV TOOLS is off", not po._dev_btn.visible)
+	_ck("Theme is not on the main list", not po._theme_btn.visible)
+	_ck("3D Objects is not on the main list", not po._objects_btn.visible)
+	DevTools.set_dev_tools_enabled(true)
+	po._apply_menu_mode()
+	_ck("Dev Settings appears once DEV TOOLS is on", po._dev_btn.visible)
+	po._set_dev_menu(true)
+	_ck("the submenu shows Theme", po._theme_btn.visible)
+	_ck("the submenu shows Back", po._dev_back_btn.visible)
+	_ck("the submenu hides Resume", not po._resume_btn.visible)
+	_ck("the submenu hides Quit", not po._quit_btn.visible)
+	_ck("the submenu hides host extras", not a.visible and not b.visible)
+	po._set_dev_menu(false)
+	_ck("Back restores the main list", po._resume_btn.visible and po._quit_btn.visible
+		and a.visible and b.visible and not po._theme_btn.visible)
+	DevTools.set_dev_tools_enabled(dev_was)
+
 	var resumed := [false]
 	po.resumed.connect(func() -> void: resumed[0] = true)
 	po._on_resume()

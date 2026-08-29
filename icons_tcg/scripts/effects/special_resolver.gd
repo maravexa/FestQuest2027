@@ -49,10 +49,11 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# Pyrotechnics is the third instance of the banded-splash shape (Siege Volley, Ball Lightning),
 	# so it carries the same mirror. It was a 4-damage ALL_ENEMIES sweep with 3 burn until round 23.
 	&"bc_special_pyrotechnics": {"damage": 5, "element": Constants.ElementType.FIRE, "splash_full_radius": 1},
-	# Blight Spores (was Poison Cloud) deals NO instant damage — its payload is one poison pip plus
-	# the spawn-point tax. `stacks` is what makes that previewable: without it the entry would carry
-	# no number, read as "affects nothing", and the AI would refuse to cast the card.
-	&"sl_special_blight_spores": {"stacks": 1, "stack_element": Constants.ElementType.POISON},
+	# Blight Spores (was Poison Cloud) is a three-part card: 1 POISON damage, one poison pip, and
+	# the spawn-point tax. `stacks` alongside `damage` is what makes the pip half previewable — the
+	# mirror carries both numbers so the AI values the cast for its board effect as well as its
+	# chip, and the tracers show the pip rather than only the point of damage.
+	&"sl_special_blight_spores": {"damage": 1, "stacks": 1, "stack_element": Constants.ElementType.POISON},
 	# Forest Stampede scales with the caster's own board, so its number is not a constant. It is
 	# deliberately absent from this table — a fixed mirror would advertise the wrong damage on every
 	# board but one, and AIPlayScorer values it structurally instead (see _unpreviewable_board_value).
@@ -414,14 +415,16 @@ static func resolve_special(
 
 		# ── Shadow Legion ──────────────────────────────────────────────────
 		&"sl_special_blight_spores":
-			# A TEMPO card, not a damage card. No instant damage and a single poison pip — one pip
-			# ticks once for POISON_TICK_DAMAGE and is then decayed away, so the poison lasts
-			# exactly one round. Its real payload is the spawn-point tax: the same "opponent
-			# refreshes 1 fewer spawn point" effect Mushroom Spirit Taylor's Spore Blight ability
-			# broadcasts via DESPAWN, fired once instead of held as an aura. UNDEAD are
-			# poison-immune and ROTBORN transmutes it, so _aoe_damage's immunity guard correctly
-			# denies them the pip — the SP tax lands regardless, since it is a player-level effect.
-			_aoe_damage(enemies, Constants.ElementType.POISON, 0, 1, results)
+			# A tempo card that now also chips: it does THREE things — 1 POISON damage, 1 poison
+			# pip, and the spawn-point tax. The instant point of damage was added because the card
+			# read as "affects nothing" on the board the turn it landed; the pip ticks once for
+			# POISON_TICK_DAMAGE and is then decayed away, so the poison still lasts exactly one
+			# round. The SP tax is the same "opponent refreshes 1 fewer spawn point" effect
+			# Mushroom Spirit Taylor's Spore Blight ability broadcasts via DESPAWN, fired once
+			# instead of held as an aura. UNDEAD are poison-immune and ROTBORN transmutes it, so
+			# _aoe_damage's immunity guard denies them BOTH the damage and the pip — the SP tax
+			# lands regardless, since it is a player-level effect.
+			_aoe_damage(enemies, Constants.ElementType.POISON, 1, 1, results)
 			results["enemy_sp_penalty"] = Constants.DESPAWN_SP_PENALTY
 			results["special_effect"] = "blight_spores"
 

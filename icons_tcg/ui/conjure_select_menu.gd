@@ -58,7 +58,7 @@ func _build_layout() -> void:
 	_title_label = Label.new()
 	_title_label.text = "Conjure Minion — choose a creature to raise"
 	_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_title_label.add_theme_font_size_override("font_size", 15)
+	_title_label.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	_title_label.add_theme_color_override("font_color", Color(0.78, 0.55, 0.95))
 	_vbox.add_child(_title_label)
 
@@ -74,12 +74,16 @@ func _build_layout() -> void:
 	# so _selected_def is guaranteed non-null when either fires.
 	_necro_btn = Button.new()
 	_necro_btn.text = "↑ Necromancy (raise Undead)"
+	_necro_btn.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	_necro_btn.custom_minimum_size.y = UITouch.button_height(0)
 	_necro_btn.disabled = true
 	_necro_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, true))
 	_button_row.add_child(_necro_btn)
 
 	_regrow_btn = Button.new()
 	_regrow_btn.text = "↑ Regrowth (raise Living)"
+	_regrow_btn.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	_regrow_btn.custom_minimum_size.y = UITouch.button_height(0)
 	_regrow_btn.disabled = true
 	_regrow_btn.pressed.connect(func() -> void: resurrect_requested.emit(_selected_def, false))
 	_button_row.add_child(_regrow_btn)
@@ -87,7 +91,7 @@ func _build_layout() -> void:
 	_selected_label = Label.new()
 	_selected_label.text = "Select a card to resurrect"
 	_selected_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_selected_label.add_theme_font_size_override("font_size", 12)
+	_selected_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_selected_label.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 	_selected_label.visible = false
 	_vbox.add_child(_selected_label)

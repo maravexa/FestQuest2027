@@ -130,6 +130,8 @@ func _ready() -> void:
 	var bar: ProfileBar = ProfileBar.new()
 	bar.navigation_enabled = false
 	bar.game_context = game_context
+	# The bar's red ✕ is this screen's back control (there is no bottom bar) — see ExitButton.
+	bar.exit_action = func() -> void: back_requested.emit()
 	add_child(bar)
 
 ## Escape backs out exactly like the Back button, consuming the event so it does not bubble down to
@@ -185,13 +187,6 @@ func _build_ui() -> void:
 	content.add_child(_build_credits_panel())
 	content.add_child(_build_licenses_panel())
 
-	# Bottom bar: a Campaign-style Back button pinned far right.
-	var bottom_bar: HBoxContainer = HBoxContainer.new()
-	column.add_child(bottom_bar)
-	var pusher: Control = Control.new()
-	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_bar.add_child(pusher)
-	bottom_bar.add_child(_make_back_button())
 
 # ---------------------------------------------------------------------------
 # Build Details — game title + current build number
@@ -286,14 +281,14 @@ func _build_licenses_panel() -> Control:
 
 		var title: Label = Label.new()
 		title.text = str(notice["title"])
-		title.add_theme_font_size_override("font_size", 18)
+		title.add_theme_font_size_override("font_size", UITouch.font_px(18))
 		title.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(title)
 
 		var body: Label = Label.new()
 		body.text = str(notice["body"])
-		body.add_theme_font_size_override("font_size", 14)
+		body.add_theme_font_size_override("font_size", UITouch.font_px(14))
 		body.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(body)
@@ -472,7 +467,7 @@ func _make_role_label(role: String) -> Label:
 	lbl.text = role
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_font_size_override("font_size", 20)
+	lbl.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	lbl.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
 	return lbl
 
@@ -518,10 +513,3 @@ func _build_titled_panel(title_text: String) -> Dictionary:
 
 	return {"panel": panel, "content": content}
 
-func _make_back_button() -> Button:
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	return back_btn

@@ -13,7 +13,6 @@ focal_point = Vector2(0.49745136, 0.46707517)
 script = ExtResource("2_ability")
 ability_name = "Twin Strike"
 description = "Attack twice per turn"
-damage_modifier = 1
 speed_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]

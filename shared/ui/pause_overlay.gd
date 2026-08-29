@@ -1,10 +1,11 @@
 ## PauseOverlay — the shared in-game pause menu for every mini-game play screen.
 ##
-## A dimmed full-screen catcher behind a centered framed panel with Resume / Theme / Quit.
-## The host play screen shows it on ESC (and pauses its own gameplay), then reacts to the
-## `resumed` / `quit_requested` signals. The "Theme" button opens the Unified Theme Editor at
-## the host's play context, so players can restyle the screen they're on. Styled through
-## MenuStyle, so it picks up theming automatically once MenuStyle reads from UIThemeMgr.
+## A dimmed full-screen catcher behind a centered framed panel with Resume / Settings / Help / Quit,
+## plus a Dev Settings submenu holding the developer entries (Theme, 3D Objects) when DEV TOOLS is
+## on. The
+## host play screen shows it on ESC (and pauses its own gameplay), then reacts to the `resumed` /
+## `quit_requested` signals. Styled through MenuStyle, so it picks up theming automatically once
+## MenuStyle reads from UIThemeMgr.
 ##
 ## Drop-in usage:
 ##   var pause := PauseOverlay.new()
@@ -21,6 +22,23 @@ signal quit_requested
 ## The 3D Object Editor, referenced by path rather than by class name. See _on_objects().
 const OBJECT_EDITOR_PATH: String = "res://shared/ui/object_editor/object_editor.gd"
 
+## Help readers by mini-game id. Only the card game has one so far — its content is the Icons 101
+## hint script — and a context with no entry hides the button rather than opening an empty reader,
+## which is why this is a table and not a bool. Adding Icons TD's own help later is one line.
+##
+## Referenced by PATH, not by class name, for the same reason as OBJECT_EDITOR_PATH: this overlay is
+## shared by five mini-game play screens and must not hard-depend on any one layer's code.
+const HELP_MENU_PATHS: Dictionary = {
+	&"tcg": "res://icons_tcg/ui/help_menu.gd",
+}
+
+## Draw order for the whole overlay. Play screens raise their own furniture well above 0 — the Icons
+## TCG hand panel sits at z 10 and is anchored across the bottom of the screen — so an overlay left
+## at the default z was painted UNDER it and lost its lowest rows, Quit included. The pause menu is
+## modal: nothing a play screen owns may draw over it. It stays below ThemeEditor.OVERLAY_Z_INDEX and
+## the ObjectEditor's CanvasLayer, both of which open FROM here and must land on top of it.
+const OVERLAY_Z_INDEX: int = 500
+
 var _context: StringName = &""
 ## The mini-game id derived from the context prefix (e.g. "tcg_play" → "tcg"), used to scope the
 ## Settings popup to this game. &"" when the context isn't a managed mini-game (Settings is hidden).
@@ -30,14 +48,28 @@ var _vbox: VBoxContainer
 ## Number of host-supplied entries added through add_extra(), so successive extras keep the order
 ## they were added in rather than stacking in reverse.
 var _extra_count: int = 0
+## The host-supplied entries themselves, so the dev submenu can hide them along with the rest of the
+## main list. add_extra() hands back arbitrary Controls, not just Buttons, so they are tracked here
+## rather than being recognisable by type.
+var _extras: Array[Control] = []
 var _title_label: Label
 var _resume_btn: Button
 var _settings_btn: Button
+var _help_btn: Button
+var _dev_btn: Button
 var _theme_btn: Button
 var _objects_btn: Button
+var _dev_back_btn: Button
 var _quit_btn: Button
+## True while the Dev Settings submenu is showing instead of the main list.
+var _in_dev_menu: bool = false
+## Whether the host wants a Quit row at all (see setup()).
+var _show_quit: bool = true
 ## The per-game Settings popup while it is open (Controls / Audio / Video), else null.
 var _settings_popup: MiniGameSettingsPopup = null
+## The help reader while it is open, else null. Typed loosely because the reader lives in a layer
+## this shared overlay must not depend on — see HELP_MENU_PATHS.
+var _help_menu: Control = null
 
 
 func _init() -> void:
@@ -45,6 +77,7 @@ func _init() -> void:
 	# Keep running while the host has paused gameplay (get_tree().paused or a disabled subtree).
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_IGNORE  # the catcher below decides what to swallow
+	z_index = OVERLAY_Z_INDEX
 	_build_ui()
 
 
@@ -87,6 +120,20 @@ func _build_ui() -> void:
 	_settings_btn.pressed.connect(_on_settings)
 	_settings_btn.visible = false
 
+	# The rules reader: every tutorial hint, browsable without waiting for a lesson to trigger it.
+	# Hidden until setup() resolves a mini-game that has one (see HELP_MENU_PATHS).
+	_help_btn = _make_button(vbox, "Help")
+	_help_btn.pressed.connect(_on_help)
+	_help_btn.visible = false
+
+	# Everything below this point is a DEVELOPER entry, reached only through Dev Settings. Theme and
+	# 3D Objects are authoring tools, not player-facing options, and a player who opened the pause
+	# menu mid-match was being offered both between Resume and Quit. They now live one level down,
+	# behind a button that is itself hidden unless DEV TOOLS is enabled in Mods.
+	_dev_btn = _make_button(vbox, "Dev Settings")
+	_dev_btn.pressed.connect(_set_dev_menu.bind(true))
+	_dev_btn.visible = DevTools.is_dev_tools_enabled()
+
 	_theme_btn = _make_button(vbox, "Theme")
 	_theme_btn.pressed.connect(_on_theme)
 
@@ -98,11 +145,15 @@ func _build_ui() -> void:
 	# can only ever show nothing is worse than no button.
 	_objects_btn = _make_button(vbox, "3D Objects")
 	_objects_btn.pressed.connect(_on_objects)
-	_objects_btn.visible = BuildProfile.has_3d()
+
+	_dev_back_btn = _make_button(vbox, "Back")
+	_dev_back_btn.pressed.connect(_set_dev_menu.bind(false))
 
 	_quit_btn = _make_button(vbox, "Quit")
 	MenuStyle.style_exit_button(_quit_btn)
 	_quit_btn.pressed.connect(_on_quit)
+
+	_apply_menu_mode()
 
 
 func _make_button(parent: VBoxContainer, text: String) -> Button:
@@ -131,6 +182,8 @@ func add_extra(control: Control) -> Control:
 	_vbox.add_child(control)
 	_vbox.move_child(control, _resume_btn.get_index() + 1 + _extra_count)
 	_extra_count += 1
+	_extras.append(control)
+	_apply_menu_mode()
 	return control
 
 
@@ -139,11 +192,39 @@ func add_extra(control: Control) -> Control:
 func setup(context_id: StringName, quit_label: String = "Quit", show_quit: bool = true) -> void:
 	_context = context_id
 	_quit_btn.text = quit_label
-	_quit_btn.visible = show_quit
+	_show_quit = show_quit
 	# The context's prefix is the mini-game id ("tcg_play" → "tcg"). Show Settings only when that
 	# game actually has settings registered, so a context without a settings slice hides the button.
 	_game = StringName(str(context_id).get_slice("_", 0))
-	_settings_btn.visible = MiniGameSettings.has_game(_game)
+	# Every row's visibility is decided in one place, so setup() and the submenu swap can never
+	# disagree about which list is showing.
+	_apply_menu_mode()
+
+
+## Swaps the panel between the main list and the Dev Settings submenu. One panel, two sets of rows —
+## rather than a second modal over the first, which would stack two dimmers over the paused match.
+func _set_dev_menu(on: bool) -> void:
+	if _in_dev_menu == on:
+		return
+	_in_dev_menu = on
+	_apply_menu_mode()
+
+
+func _apply_menu_mode() -> void:
+	_title_label.text = "DEV SETTINGS" if _in_dev_menu else "PAUSED"
+	_resume_btn.visible = not _in_dev_menu
+	for extra: Control in _extras:
+		if is_instance_valid(extra):
+			extra.visible = not _in_dev_menu
+	_settings_btn.visible = not _in_dev_menu and MiniGameSettings.has_game(_game)
+	_help_btn.visible = not _in_dev_menu and HELP_MENU_PATHS.has(_game)
+	# Re-read the flag on every swap rather than only at build time, so toggling DEV TOOLS from the
+	# Mods menu behind this overlay is reflected without the player having to re-open the pause menu.
+	_dev_btn.visible = not _in_dev_menu and DevTools.is_dev_tools_enabled()
+	_theme_btn.visible = _in_dev_menu
+	_objects_btn.visible = _in_dev_menu and BuildProfile.has_3d()
+	_dev_back_btn.visible = _in_dev_menu
+	_quit_btn.visible = not _in_dev_menu and _show_quit
 
 
 func _on_resume() -> void:
@@ -162,6 +243,20 @@ func _on_settings() -> void:
 	add_child(popup)
 	popup.open(_game)
 	_settings_popup = popup
+
+
+## Opens this game's help reader over the paused match. Like the Theme and 3D Object editors it
+## floats on the host's viewport and runs while the tree is paused; this overlay stays underneath.
+func _on_help() -> void:
+	if _help_menu != null and is_instance_valid(_help_menu):
+		return
+	var path: String = str(HELP_MENU_PATHS.get(_game, ""))
+	if path.is_empty():
+		return
+	var reader: GDScript = load(path) as GDScript
+	if reader == null:
+		return
+	_help_menu = reader.open_for(self) as Control
 
 
 func _on_theme() -> void:
@@ -189,14 +284,22 @@ func _on_quit() -> void:
 	queue_free()
 
 
-## Escape resumes. accept_event() consumes it so a host's own Esc handler doesn't also fire.
+## Escape resumes — or, inside the Dev Settings submenu, backs out of it, so the key that opened the
+## pause menu unwinds it one level at a time instead of dropping straight back into the match.
+## accept_event() consumes it so a host's own Esc handler doesn't also fire.
 ## (Hosts additionally guard their Esc handler while an overlay is open — see the play
 ## controllers — which covers the _input phase that runs before this _unhandled_input.)
 func _unhandled_input(event: InputEvent) -> void:
-	# While the Settings popup is open it consumes Esc itself (in _input, before this runs), so this
-	# guard is just belt-and-braces: never resume out from under an open popup.
+	# While the Settings popup or the help reader is open it consumes Esc itself (in _input, before
+	# this runs), so these guards are belt-and-braces: never resume out from under an open popup.
 	if _settings_popup != null and is_instance_valid(_settings_popup):
 		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+	if _help_menu != null and is_instance_valid(_help_menu):
+		return
+	# ui_cancel rather than a raw KEY_ESCAPE, so a gamepad's B resumes exactly like Esc does.
+	if event.is_action_pressed(&"ui_cancel"):
 		accept_event()
+		if _in_dev_menu:
+			_set_dev_menu(false)
+			return
 		_on_resume()

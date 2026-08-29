@@ -2233,14 +2233,26 @@ func _on_edit_pick(index: int) -> void:
 
 ## Saves the working character as a shareable mod character (per-profile custom-content mod), then
 ## reloads the mod so it's live and selects it in the switcher.
+## Save Mod — asks which modpack to file the character under (the same ModpackPicker every editor
+## uses), then writes it there.
 func _on_save_mod() -> void:
 	if not _require_name():
 		return
-	var profile: Node = _profile()
-	if profile == null:
+	if _profile() == null:
 		_set_action_status("No active profile — can't save a mod character.", false)
 		return
-	var dir: String = profile.get_custom_cards_dir()
+	var picker := ModpackPicker.new()
+	picker.setup("Save Character to Modpack", "characters.json")
+	picker.chosen.connect(func(mod_id: String, dir: String) -> void:
+		picker.queue_free()
+		_save_mod_character_to(mod_id, dir))
+	picker.canceled.connect(func() -> void: picker.queue_free())
+	add_child(picker)
+	picker.popup()
+
+
+## Writes the working character into `dir` (a modpack directory) and hot-reloads that pack.
+func _save_mod_character_to(mod_id: String, dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 
 	var raw_id: String = _existing_mod_raw_id()
@@ -2249,15 +2261,14 @@ func _on_save_mod() -> void:
 	all_chars = all_chars.filter(func(c: Dictionary) -> bool: return c.get("id", "") != raw_id)
 	all_chars.append(entry)
 	_save_json_file(dir + "characters.json", all_chars)
-	_ensure_custom_manifest(dir)
+	_ensure_custom_manifest(dir, mod_id)
 
-	# Reload the custom mod so CharacterRegistry picks up the change (re-registers cards too).
+	# Reload the pack so CharacterRegistry picks up the change (re-registers cards too).
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
-		mod_loader.unregister_mod(CUSTOM_MOD_ID)
-		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
+		mod_loader.reload_mod(mod_id, dir)
 
-	_reselect_after_save(StringName("mod_%s_%s" % [CUSTOM_MOD_ID, raw_id]))
+	_reselect_after_save(StringName("mod_%s_%s" % [mod_id, raw_id]))
 	_set_action_status("Saved mod character '%s'." % _working_name.strip_edges(), true)
 
 
@@ -2323,8 +2334,7 @@ func _on_delete() -> void:
 
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
-		mod_loader.unregister_mod(CUSTOM_MOD_ID)
-		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
+		mod_loader.reload_mod(CUSTOM_MOD_ID, dir)
 
 	_entries = CharacterRoster.playable()
 	_select_character(0)
@@ -2437,18 +2447,19 @@ func _load_existing_custom_characters(dir: String) -> Array:
 	return json.data if json.data is Array else []
 
 
-## Writes a mod.json manifest for the custom-content mod when one doesn't exist yet (the Card Editor
-## maintains it otherwise — we don't clobber its card_count).
-func _ensure_custom_manifest(dir: String) -> void:
+## Writes a mod.json manifest when the pack has none — a pack created from the Mods menu already has
+## a correct one, and stamping over it would rename someone's pack on first save. Only
+## ModLoader.KNOWN_MANIFEST_KEYS are written: the old manifest carried `description` / `season`,
+## which are not in the schema and logged an "Unknown mod.json key" warning on every load.
+func _ensure_custom_manifest(dir: String, mod_id: String = CUSTOM_MOD_ID) -> void:
 	if FileAccess.file_exists(dir + "mod.json"):
 		return
 	_save_json_file(dir + "mod.json", {
-		"mod_id": CUSTOM_MOD_ID,
-		"name": "My Custom Content",
+		"mod_id": mod_id,
+		"name": "My Custom Content" if mod_id == CUSTOM_MOD_ID else mod_id,
 		"author": "Player",
 		"version": "1.0.0",
-		"description": "Custom cards & characters created in-game",
-		"season": "MOD",
+		"games": [],
 	})
 
 

@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Red Hot"
-damage_modifier = 2
+damage_modifier = 3
 element = 0
 elemental_chance = 33
 

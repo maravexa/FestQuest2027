@@ -29,10 +29,8 @@ var _status: Label = null
 var _ready_btn: Button = null
 var _start_btn: Button = null
 var _tournament_btn: Button = null
-var _back_btn: Button = null
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
 
 var _is_ready: bool = false
 
@@ -55,33 +53,94 @@ func _ready() -> void:
 # UI construction
 # ---------------------------------------------------------------------------
 
+## Same 20/80 split as the browser: actions down the left, the roster filling the right.
+## Left action column / right content split, and the height of one action button — the browser's
+## proportions, so the two multiplayer screens read as one.
+const ACTION_COLUMN_RATIO: float = 0.2
+const CONTENT_COLUMN_RATIO: float = 0.8
+const ACTION_BUTTON_HEIGHT: int = 72
+## Top margin that clears the ProfileBar (BAR_BOTTOM = 134).
+const TOP_BAR_CLEARANCE: int = 150
+
+## One action button, sized for the left column: full column width, finger-height, larger type.
+func _make_action_button(text: String) -> Button:
+	var btn: Button = Button.new()
+	btn.text = text
+	MenuStyle.style_menu_button(btn, 24, 0, ACTION_BUTTON_HEIGHT)
+	# style_menu_button centres its buttons; in a column they should fill it instead.
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.clip_text = true
+	return btn
+
 func _build_ui() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 64)
-	margin.add_theme_constant_override("margin_top", 48)
+	# Clears the ProfileBar this screen now carries (ProfileBar.BAR_BOTTOM = 134).
+	margin.add_theme_constant_override("margin_top", TOP_BAR_CLEARANCE)
 	margin.add_theme_constant_override("margin_right", 64)
-	margin.add_theme_constant_override("margin_bottom", 48)
+	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 18)
+	column.add_theme_constant_override("separation", 14)
 	margin.add_child(column)
 
 	_title = Label.new()
 	MenuStyle.style_heading(_title, "LOBBY", 52)
 	column.add_child(_title)
 
+	var body: HBoxContainer = HBoxContainer.new()
+	body.add_theme_constant_override("separation", 20)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(body)
+
+	# --- Left 20%: role, then the actions. LEAVE is the top bar's red ✕. ---
+	var actions: VBoxContainer = VBoxContainer.new()
+	actions.add_theme_constant_override("separation", 12)
+	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.size_flags_stretch_ratio = ACTION_COLUMN_RATIO
+	actions.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(actions)
+	# The action column folds to a slim slice (see CollapsiblePanel), giving the list the width.
+	CollapsiblePanel.wrap(actions, true)
+
+	# Not a subtitle: it carries live information ("You are the HOST") that appears nowhere else,
+	# so it moves into the action column rather than being dropped like the browser's was.
 	_role_label = Label.new()
 	_role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_role_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_role_label.add_theme_color_override("font_color", Color(0.7, 0.75, 0.85))
-	_role_label.add_theme_font_size_override("font_size", 22)
-	column.add_child(_role_label)
+	_role_label.add_theme_font_size_override("font_size", UITouch.font_px(22))
+	actions.add_child(_role_label)
+
+	_ready_btn = _make_action_button("READY")
+	_ready_btn.pressed.connect(_on_ready_pressed)
+	actions.add_child(_ready_btn)
+
+	_start_btn = _make_action_button("START MATCH")
+	_start_btn.pressed.connect(_on_start_pressed)
+	actions.add_child(_start_btn)
+
+	# Host-only: run the whole lobby as a LAN tournament instead of a single 1v1 match. Enabled as
+	# soon as at least one contestant is connected (the field is padded to 16 with Exotic bots).
+	_tournament_btn = _make_action_button("START TOURNAMENT")
+	_tournament_btn.pressed.connect(_on_tournament_pressed)
+	actions.add_child(_tournament_btn)
+
+	# --- Right 80%: the roster and its status line. ---
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 10)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_stretch_ratio = CONTENT_COLUMN_RATIO
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(content)
 
 	var players_header: Label = Label.new()
 	players_header.text = "PLAYERS"
 	players_header.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-	players_header.add_theme_font_size_override("font_size", 18)
-	column.add_child(players_header)
+	players_header.add_theme_font_size_override("font_size", UITouch.font_px(18))
+	content.add_child(players_header)
 
 	var roster_panel: PanelContainer = PanelContainer.new()
 	roster_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -95,66 +154,46 @@ func _build_ui() -> void:
 	roster_bg.content_margin_top = 12
 	roster_bg.content_margin_bottom = 12
 	roster_panel.add_theme_stylebox_override("panel", roster_bg)
-	column.add_child(roster_panel)
+	content.add_child(roster_panel)
+
+	# A tournament lobby seats up to MultiplayerSession.MAX_PEERS, which never fit in the fixed
+	# panel this used to be — the overflowing rows simply had nowhere to go.
+	var roster_scroll: ScrollContainer = ScrollContainer.new()
+	roster_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	roster_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	roster_panel.add_child(roster_scroll)
 
 	_roster_box = VBoxContainer.new()
+	_roster_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_roster_box.add_theme_constant_override("separation", 8)
-	roster_panel.add_child(_roster_box)
+	roster_scroll.add_child(_roster_box)
 
 	_status = Label.new()
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status.add_theme_color_override("font_color", Color(0.8, 0.78, 0.5))
-	_status.add_theme_font_size_override("font_size", 18)
-	column.add_child(_status)
+	_status.add_theme_font_size_override("font_size", UITouch.font_px(18))
+	content.add_child(_status)
 
-	var actions: HBoxContainer = HBoxContainer.new()
-	actions.add_theme_constant_override("separation", 16)
-	actions.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_child(actions)
+	# The same top bar every other menu carries — this screen never had one. Its red ✕ is the
+	# LEAVE button that used to sit in the action row.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.exit_action = _on_back_pressed
+	add_child(profile_bar)
 
-	_ready_btn = Button.new()
-	_ready_btn.text = "READY"
-	MenuStyle.style_menu_button(_ready_btn, 22, 240, 60)
-	_ready_btn.pressed.connect(_on_ready_pressed)
-	actions.add_child(_ready_btn)
-
-	_start_btn = Button.new()
-	_start_btn.text = "START MATCH"
-	MenuStyle.style_menu_button(_start_btn, 22, 240, 60)
-	_start_btn.pressed.connect(_on_start_pressed)
-	actions.add_child(_start_btn)
-
-	# Host-only: run the whole lobby as a LAN tournament instead of a single 1v1 match. Enabled as
-	# soon as at least one contestant is connected (the field is padded to 16 with Exotic bots).
-	_tournament_btn = Button.new()
-	_tournament_btn.text = "START TOURNAMENT"
-	MenuStyle.style_menu_button(_tournament_btn, 22, 300, 60)
-	_tournament_btn.pressed.connect(_on_tournament_pressed)
-	actions.add_child(_tournament_btn)
-
-	_back_btn = Button.new()
-	_back_btn.text = "LEAVE"
-	MenuStyle.style_menu_button(_back_btn, 22, 200, 60)
-	MenuStyle.style_back_button(_back_btn)
-	_back_btn.pressed.connect(_on_back_pressed)
-	actions.add_child(_back_btn)
 	# Seed keyboard/controller focus so the lobby is navigable without a mouse.
-	_back_btn.grab_focus.call_deferred()
+	_ready_btn.grab_focus.call_deferred()
 
 	# This back disconnects the LAN session, so an accidental press is especially costly.
-	_back_prompt = BackPrompt.attach(self, "Leave the lobby?",
-		"You'll disconnect from this session. Press Esc again to leave.",
-		func() -> void: _on_back_pressed())
 
 
-## Esc / pad-B leaves the lobby, behind a double-tap confirmation. Driven from this root node so
+## Esc / pad-B leaves the lobby immediately. Driven from this root node so
 ## any overlay opened above gets the press first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
+	_on_back_pressed()
 
 # ---------------------------------------------------------------------------
 # Role-driven layout
@@ -197,7 +236,7 @@ func _make_roster_row(entry: Dictionary) -> Control:
 	var suffix: String = "  (you)" if bool(entry.get("is_local", false)) else ""
 	name_label.text = String(entry.get("name", "Player")) + suffix
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	name_label.add_theme_font_size_override("font_size", 22)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(22))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	row.add_child(name_label)
 
@@ -205,7 +244,7 @@ func _make_roster_row(entry: Dictionary) -> Control:
 	var role_label: Label = Label.new()
 	role_label.text = MultiplayerSession.role_label(role_int)
 	role_label.custom_minimum_size = Vector2(140, 0)
-	role_label.add_theme_font_size_override("font_size", 20)
+	role_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	role_label.add_theme_color_override("font_color", _role_color(role_int))
 	row.add_child(role_label)
 
@@ -216,7 +255,7 @@ func _make_roster_row(entry: Dictionary) -> Control:
 	else:
 		ready_label.text = "Ready" if bool(entry.get("ready", false)) else "Not Ready"
 	ready_label.custom_minimum_size = Vector2(120, 0)
-	ready_label.add_theme_font_size_override("font_size", 20)
+	ready_label.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	ready_label.add_theme_color_override("font_color",
 		Color(0.4, 0.85, 0.4) if bool(entry.get("ready", false)) else Color(0.7, 0.7, 0.75))
 	row.add_child(ready_label)

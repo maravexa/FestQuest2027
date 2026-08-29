@@ -181,6 +181,13 @@ var _stuns_enemy: int = 0
 var _steals_self: int = 0
 var _steals_enemy: int = 0
 
+## Icons TCG tutorial lessons this profile has beaten, stored as a set: { level_id: true }
+## ("tutorial_1" … "tutorial_5" — the ids in TutorialLevels.LEVELS). Written by
+## record_tutorial_completed when a tutorial match is won; read by the Campaign board's
+## Tutorial page (completion checkmarks) and the "Icons 101" achievement. A repeat win of an
+## already-completed lesson changes nothing.
+var _completed_tutorials: Dictionary = {}
+
 # ---------------------------------------------------------------------------
 # Lifecycle
 # ---------------------------------------------------------------------------
@@ -234,6 +241,7 @@ func reset_for_new_profile() -> void:
 	_stuns_enemy = 0
 	_steals_self = 0
 	_steals_enemy = 0
+	_completed_tutorials.clear()
 	# Re-seed the shop-card unlock announcer for the fresh (empty) profile up front: adopt the
 	# always-unlocked Common rarity as the silent baseline (so it never pops a notification) while
 	# leaving the announcer SEEDED. That way the first rarity the player later unlocks — or a cheat
@@ -550,6 +558,29 @@ func get_steals_self() -> int:
 ## Gear steals performed by the opponent's creatures.
 func get_steals_enemy() -> int:
 	return _steals_enemy
+
+# ---------------------------------------------------------------------------
+# Icons TCG tutorial lessons (the Campaign board's Icons 101 page)
+# ---------------------------------------------------------------------------
+
+## Records a won tutorial lesson ("tutorial_1" … "tutorial_5"). Idempotent — replaying a beaten
+## lesson persists and announces nothing new. Fires stats_changed so the Campaign board's
+## Tutorial page can flip its completion mark without leaving the menu.
+func record_tutorial_completed(level_id: String) -> void:
+	if level_id == "" or bool(_completed_tutorials.get(level_id, false)):
+		return
+	_completed_tutorials[level_id] = true
+	_save_to_disk()
+	stats_changed.emit()
+
+## True when the given tutorial lesson has been beaten on this profile.
+func is_tutorial_completed(level_id: String) -> bool:
+	return bool(_completed_tutorials.get(level_id, false))
+
+## How many distinct tutorial lessons this profile has beaten. The "Icons 101" achievement
+## compares this against the size of the tutorial roster.
+func get_completed_tutorial_count() -> int:
+	return _completed_tutorials.size()
 
 # ---------------------------------------------------------------------------
 # Tier-unlock gating (consumed by the Campaign menu)
@@ -935,6 +966,7 @@ func serialize() -> Dictionary:
 		"stuns_enemy": _stuns_enemy,
 		"steals_self": _steals_self,
 		"steals_enemy": _steals_enemy,
+		"completed_tutorials": _completed_tutorials.keys(),
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -987,6 +1019,10 @@ func _load_from_data(data: Dictionary) -> void:
 	_stuns_enemy = int(data.get("stuns_enemy", 0))
 	_steals_self = int(data.get("steals_self", 0))
 	_steals_enemy = int(data.get("steals_enemy", 0))
+	# Same list→set shape as the unlock sets above. Absent on profiles that predate the tutorial.
+	_completed_tutorials.clear()
+	for tid: Variant in data.get("completed_tutorials", []):
+		_completed_tutorials[str(tid)] = true
 
 ## Reads a {string → int} dictionary, normalizing keys to String and values to int.
 func _read_string_keyed_ints(src: Dictionary) -> Dictionary:

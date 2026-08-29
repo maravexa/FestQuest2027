@@ -121,13 +121,13 @@ func _range(a: int, b: int) -> Vector2i:
 	return Vector2i(mini(a, b), maxi(a, b))
 
 ## Scans all three abilities for the defensive keywords (DODGE / RESIST family / BURROW) and folds them
-## into a single dodge %, resist fraction, and burrow flag. Element-gated RESIST and melee-only
-## RESIST_MELEE only apply to SOME incoming attacks, so they count at half weight; RESIST_ALL (any hit)
-## counts fully. Reads keyword_value through the CardAbility accessors, like the engine.
+## into a single dodge %, resist fraction, and burrow flag. Element-gated RESIST and the
+## attack-type-gated RESIST_MELEE / RESIST_SPELL only apply to SOME incoming attacks, so they count
+## at half weight; RESIST_ALL (any hit) counts fully. Reads keyword_value through the CardAbility accessors, like the engine.
 func _gather_defense_keywords(def: CardDefinition) -> void:
 	var resist_all: float = 0.0
 	var resist_elem: float = 0.0
-	var resist_melee: float = 0.0
+	var resist_typed: float = 0.0
 	for ability: CardAbility in [def.attack_ability, def.defense_ability, def.passive_ability]:
 		if ability == null or ability.keyword == &"":
 			continue
@@ -140,9 +140,11 @@ func _gather_defense_keywords(def: CardDefinition) -> void:
 				resist_all = maxf(resist_all, ability.get_resist_fraction())
 			&"RESIST":
 				resist_elem = maxf(resist_elem, ability.get_resist_fraction())
-			&"RESIST_MELEE":
-				resist_melee = maxf(resist_melee, ability.get_resist_fraction())
-	resist_frac = clampf(resist_all + 0.5 * resist_elem + 0.5 * resist_melee, 0.0, RESIST_CAP)
+			&"RESIST_MELEE", &"RESIST_SPELL":
+				# One bucket: the two attack-type resists cover disjoint halves of the attack space at
+				# the same half weight, and no card carries both.
+				resist_typed = maxf(resist_typed, ability.get_resist_fraction())
+	resist_frac = clampf(resist_all + 0.5 * resist_elem + 0.5 * resist_typed, 0.0, RESIST_CAP)
 
 ## Defense Rating = (defense-stance shield + dodge-avoided + burrow bonus) ÷ (1 − resist). Evasion is
 ## valued against REFERENCE_HIT rather than against shield, so a low-shield dodge/burrow wall scores as

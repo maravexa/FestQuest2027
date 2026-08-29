@@ -205,9 +205,9 @@ const DESPAWN_SP_PENALTY: int = 1
 ## would be worth double on an Odd minion and turn a 4-point turn into a 6-point one.
 const RECRUIT_DISCOUNT: int = 1
 
-## Spawn points to raise a dead creature from the graveyard. Minions cost what they cost to spawn;
-## an Icon costs RESURRECT_COST_ICON — one point ABOVE its own spawn cost, because raising one
-## skips both the summoning sickness it would have paid and the card draw it would have cost.
+## DEPRECATED — no longer read by anything. Resurrection is priced by TCGDeckMetrics.resurrect_cost,
+## which now charges a body's SPAWN COST MINUS ONE (Common free, Odd 1, Icon 2) instead of a flat
+## above-spawn price for Icons. Kept only so a save or mod referencing the name still resolves.
 const RESURRECT_COST_ICON: int = 4
 
 # ---------------------------------------------------------------------------
@@ -336,7 +336,10 @@ const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
 ## rediscovering. On the OLD pre-0.5 ruleset (docs/S25_EXOTIC_BALANCE_AUDIT.md §29, rounds 20-22) a
 ## full point per stack widened the guild band 16.5 -> 25.5 and the deck spread 21.3 -> 33.9: shield
 ## decks collapsed (Legion Bulwark 36.4) while resistance decks soared (Gourmet +6.0). Fire and Storm
-## were then dropped to half a point because they ALSO carry a pool affinity and so compounded twice.
+## were then dropped to half a point because they ALSO carried a pool DAMAGE affinity and so
+## compounded twice. Those affinities are gone entirely now — each element states its pool by
+## SUPPRESSING it (storm blocks shield recharge, fire blocks healing), not by hitting it harder — so
+## there is nothing left for the per-stack price to compound with.
 ##
 ## That measurement was taken against a ruleset the 0.5 reset has since replaced wholesale — one-phase
 ## turns, 4 spawn points, flat support costs, refill-to-7 hands. The half-point price is being retired
@@ -350,11 +353,13 @@ const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
 ## They are ceil()ed at the point of use, never floored: floor would make a single pip deal ZERO,
 ## which would make a lone elemental proc completely wasted.
 ## ---------------------------------------------------------------------------
-## STORM — per-stack tick, always applied THROUGH the shield at STORM_SHIELD_POOL_MULT. Storm is the
-## shield depleter; flame is the health burner. It used to flip a coin each tick between TRUE damage
+## STORM — per-stack tick, absorbed by the shield like any other damage. Storm is the shield
+## depleter and flame the health burner, but neither says so with a DAMAGE multiplier any more:
+## each says it by SUPPRESSING the pool it owns (TCGCardInstance.projected_shield for storm,
+## heal_suppression_remaining for fire). It used to flip a coin each tick between TRUE damage
 ## (bypassing shields, poison-style) and normal damage, which left it a hybrid of FIRE and POISON
-## with no job of its own — and meant half its ticks skipped the very pool it is meant to be good
-## against. (FROST is a passive -1 speed/stack debuff with no tick — see get_effective_speed.)
+## with no job of its own. (FROST is a passive -1 speed/stack debuff with no tick — see
+## get_effective_speed.)
 const STORM_TICK_DAMAGE: float = 1.0
 ## FIRE — burn tick damage per stack per END phase (HIGH_HEAT halves it again, floored — see EffectElements).
 const BURN_TICK_DAMAGE: float = 1.0
@@ -389,28 +394,6 @@ const MULTI_ATTACK_PROC_MULT: float = 0.5
 ## Attacks per turn at or below which a creature keeps its full printed proc chance.
 const MULTI_ATTACK_PROC_THRESHOLD: int = 1
 
-## ---------------------------------------------------------------------------
-## Element affinity — which POOL an element is good against
-##
-## Damage is split against shield and HP at face value first, then each portion is multiplied by the
-## element's affinity for that pool. The two damage-over-time elements have distinct jobs because of
-## WHERE they are routed, not because of a bonus on top:
-##
-##   FLAME eats HEALTH      — burn is routed at HP first.
-##   STORM eats SHIELDS     — storm is routed at the shield first.
-##
-## BOTH ARE 1.0: routing alone is the identity. They were 1.5 while a pip was worth half a point, so
-## a pip landing in its preferred pool paid 0.5 x 1.5 = 0.75. Once a pip became a full point that
-## same 1.5 made ONE pip deal ceil(1 x 1.5) = 2 — which contradicted the rule the pip price exists to
-## state. Poison never had an affinity to compound with, so the multipliers were also the whole
-## reason Fire and Storm had to be priced differently from it. At 1.0 the rule is literally true for
-## all three: one pip is one damage, and the elements differ only in which pool it eats.
-##
-## Rounded UP, matching the rest of the damage math (DamagePipeline._reduce), so an affinity never
-## silently rounds a small tick away to nothing.
-## ---------------------------------------------------------------------------
-const FLAME_HP_POOL_MULT: float = 1.0
-const STORM_SHIELD_POOL_MULT: float = 1.0
 ## Opening hand size dealt at match start. Tied to MAX_HAND_SIZE so the "hand is always full"
 ## rule holds from turn 1 rather than starting short and catching up on the first refill.
 const TCG_OPENING_HAND_SIZE: int = MAX_HAND_SIZE
@@ -482,6 +465,13 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"STUN", "group": &"MAGES_GUILD"},
 	{"id": &"RESIST", "group": &"MAGES_GUILD"},
 	{"id": &"RESIST_MELEE", "group": &"MAGES_GUILD"},
+	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of ANY element, where
+	# RESIST_MELEE halves melee and ranged ones. It exists because an element-matched MAGIC RESIST is
+	# NOT the same thing: resist_covers widens MAGIC to cover every spell, but it ALSO still catches
+	# MAGIC-element weapon blows (Baker Julie's melee Sweet Roll, Chef Ironhide's ranged War Bark),
+	# so a ward printed "half spell damage" was quietly blunting swords too. This keyword covers the
+	# attack type and nothing else.
+	{"id": &"RESIST_SPELL", "group": &"MAGES_GUILD"},
 	{"id": &"SPLASH", "group": &"MAGES_GUILD"},
 	{"id": &"ANTIDOTE", "group": &"MAGES_GUILD"},
 	{"id": &"CLEANSE", "group": &"MAGES_GUILD"},

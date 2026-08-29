@@ -43,7 +43,7 @@ const TABS: Array[Dictionary] = [
 ## fullscreen mean something everywhere, and without them the portable Icons TCG standalone (which
 ## never shows the overworld pause menu that hosts OverworldVideoPanel) shipped with no way at all
 ## to change display mode, despite VideoSettings already applying both at boot.
-const DISPLAY_KEYS: Array[StringName] = [&"resolution_index", &"fullscreen"]
+const DISPLAY_KEYS: Array[StringName] = [&"resolution_index", &"fullscreen", &"ui_scale"]
 
 var _game: StringName = &""
 var _active_tab: StringName = &"controls"
@@ -145,7 +145,7 @@ func _build_shell() -> void:
 
 	_status_label = Label.new()
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_status_label.add_theme_font_size_override("font_size", 13)
+	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	_status_label.add_theme_color_override("font_color", Color(1.0, 0.85, 0.5))
 	_status_label.custom_minimum_size = Vector2(0, 18)
 	outer.add_child(_status_label)
@@ -257,7 +257,7 @@ func _build_control_row(entry: Dictionary) -> HBoxContainer:
 
 	var name_label := Label.new()
 	name_label.text = str(entry["label"])
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
@@ -335,7 +335,7 @@ func _build_display_row(key: StringName) -> HBoxContainer:
 
 	var name_label := Label.new()
 	name_label.text = VideoSettings.label_for(key)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
@@ -358,7 +358,7 @@ func _build_video_row(key: StringName) -> HBoxContainer:
 
 	var name_label := Label.new()
 	name_label.text = MiniGameSettings.video_label(_game, key)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
@@ -465,14 +465,14 @@ func _make_hint(text: String) -> Label:
 	hint.text = text
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 	return hint
 
 func _make_category_header(text: String) -> Label:
 	var header := Label.new()
 	header.text = text.to_upper()
-	header.add_theme_font_size_override("font_size", 14)
+	header.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	header.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
 	return header
 

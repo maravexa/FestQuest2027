@@ -32,6 +32,9 @@ signal mod_error(mod_id: String, error: String)
 ## Emitted by set_mod_enabled after a mod is toggled on/off live — the DevTools pattern:
 ## consumers re-read through the registries (or is_mod_enabled) in their handler.
 signal mod_enabled_changed(mod_id: StringName, enabled: bool)
+## A pack was created or deleted, so open Mods screens should rebuild their list. Distinct from
+## mod_enabled_changed, which is about a pack that exists either way.
+signal mod_list_changed
 
 # ---------------------------------------------------------------------------
 # Enum conversion maps — reuses migration format
@@ -1225,6 +1228,166 @@ func _unregister_mod_content(mod_id: String) -> void:
 func unregister_mod(mod_id: String) -> void:
 	_unregister_mod_content(mod_id)
 	_loaded_mods = _loaded_mods.filter(func(m: Dictionary) -> bool: return m.mod_id != mod_id)
+
+
+## Re-reads ONE pack from disk after something wrote into it (an editor's Save Mod), and tells the
+## rest of the game.
+##
+## **The emit is the point.** Every editor used to do `unregister_mod()` + `_load_mod()` by hand —
+## reaching a private method from outside, and, more importantly, emitting NOTHING. So a card saved
+## into a pack was registered in CardDatabase but no open screen ever heard about it: the shop kept
+## its stale catalogue and never rebuilt its Source row, which is why a pack's filter button did not
+## appear until the game was restarted. `mods_loaded` is what CardBrowserController listens to, so
+## routing single-pack reloads through here makes a save show up immediately.
+##
+## `path` may be omitted for a pack already in the list; it is required for a pack being registered
+## for the first time (a fresh custom-content folder).
+func reload_mod(mod_id: String, path: String = "") -> void:
+	var resolved: String = path
+	if resolved == "":
+		var existing: Variant = _get_mod_by_id(mod_id)
+		resolved = str(existing.get("path", "")) if existing != null else ""
+	if resolved == "":
+		push_warning("ModLoader.reload_mod: no path known for '%s'" % mod_id)
+		return
+	var builtin: bool = false
+	var prior: Variant = _get_mod_by_id(mod_id)
+	if prior != null:
+		builtin = bool(prior.get("builtin", false))
+	unregister_mod(mod_id)
+	_load_mod(resolved, mod_id, builtin)
+	AssetCatalog.invalidate()
+	mods_loaded.emit()
+
+# ---------------------------------------------------------------------------
+# Authoring: create / delete a modpack
+# ---------------------------------------------------------------------------
+
+## Characters a mod_id may contain. Anything else in a player-typed name is folded away, because the
+## id becomes a DIRECTORY NAME and an id prefix on every content id the pack ships
+## (`mod_<mod_id>_<thing>`), so a stray slash or space would break both.
+const MOD_ID_ALLOWED: String = "abcdefghijklmnopqrstuvwxyz0123456789_"
+
+## Turns a display name into a legal, collision-free mod_id: lowercased, non-alphanumerics folded to
+## underscores, runs collapsed, trimmed. Returns "" when nothing legal survives (e.g. a name that was
+## only punctuation), which callers must treat as "reject this name".
+static func slugify_mod_id(display_name: String) -> String:
+	var out: String = ""
+	for ch: String in display_name.strip_edges().to_lower():
+		out += ch if MOD_ID_ALLOWED.contains(ch) else "_"
+	while out.contains("__"):
+		out = out.replace("__", "_")
+	return out.strip_edges().lstrip("_").rstrip("_")
+
+
+## Whether a pack with this id already exists on disk or in the loaded list.
+func mod_id_taken(mod_id: String) -> bool:
+	if mod_id == "" or mod_id == CUSTOM_MOD_ID:
+		return true
+	if _get_mod_by_id(mod_id) != null:
+		return true
+	return DirAccess.dir_exists_absolute(MODS_DIR + mod_id)
+
+
+## Creates an empty user modpack at user://mods/<mod_id>/ with a valid mod.json, loads it, and
+## reports it. Returns the mod_id on success or "" on failure (illegal or taken name, or the
+## directory/manifest could not be written).
+##
+## The manifest carries only KNOWN_MANIFEST_KEYS — the editors' older `_custom_cards` manifests
+## carry extras and log "Unknown mod.json key" on every load; a pack created here does not.
+## `games` is left empty, which means "targets every mini-game", so the pack shows on every Mods
+## screen until its author narrows it.
+func create_modpack(display_name: String) -> String:
+	var mod_id: String = slugify_mod_id(display_name)
+	if mod_id == "" or mod_id_taken(mod_id):
+		return ""
+	var path: String = MODS_DIR + mod_id + "/"
+	if DirAccess.make_dir_recursive_absolute(path) != OK:
+		push_warning("ModLoader: could not create modpack directory '%s'" % path)
+		return ""
+	DirAccess.make_dir_recursive_absolute(path + "art/")
+	var manifest: Dictionary = {
+		"mod_id": mod_id,
+		"name": display_name.strip_edges(),
+		"author": "Player",
+		"version": "1.0.0",
+		"games": [],
+	}
+	var file: FileAccess = FileAccess.open(path + "mod.json", FileAccess.WRITE)
+	if file == null:
+		push_warning("ModLoader: could not write mod.json for '%s'" % mod_id)
+		return ""
+	file.store_string(JSON.stringify(manifest, "\t"))
+	file.close()
+	_load_mod(path, mod_id, false)
+	AssetCatalog.invalidate()
+	mod_list_changed.emit()
+	return mod_id
+
+
+## Deletes a USER modpack: unregisters its content and removes its folder from disk. Refuses builtin
+## (res://) packs — those ship inside the binary and cannot be removed — and refuses the per-profile
+## custom-content pack, which the editors own and recreate. Returns true when the folder is gone.
+func delete_modpack(mod_id: String) -> bool:
+	var mod: Variant = _get_mod_by_id(mod_id)
+	if mod_id == CUSTOM_MOD_ID:
+		push_warning("ModLoader: refusing to delete the profile custom-content pack")
+		return false
+	if mod != null and bool(mod.get("builtin", false)):
+		push_warning("ModLoader: '%s' is a bundled pack and cannot be deleted" % mod_id)
+		return false
+	var path: String = String(mod.get("path", "")) if mod != null else MODS_DIR + mod_id + "/"
+	if not path.begins_with(MODS_DIR):
+		push_warning("ModLoader: '%s' lives outside %s; refusing to delete" % [mod_id, MODS_DIR])
+		return false
+	unregister_mod(mod_id)
+	_disabled_ids.erase(mod_id)
+	_save_mod_prefs()
+	if not _delete_dir_recursive(path):
+		push_warning("ModLoader: could not fully remove '%s'" % path)
+		return false
+	AssetCatalog.invalidate()
+	mod_list_changed.emit()
+	return true
+
+
+## Every user modpack that can be a SAVE TARGET, newest-listed-last: `{mod_id, name, path}`. Builtin
+## res:// packs are excluded — res:// is read-only in an exported build, so offering one as a save
+## destination would be offering a write that cannot happen.
+func get_writable_modpacks() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for mod: Dictionary in _loaded_mods:
+		if bool(mod.get("builtin", false)):
+			continue
+		if str(mod.get("mod_id", "")) == CUSTOM_MOD_ID:
+			continue
+		out.append({
+			"mod_id": str(mod.get("mod_id", "")),
+			"name": str(mod.get("name", mod.get("mod_id", "Mod"))),
+			"path": str(mod.get("path", "")),
+		})
+	return out
+
+
+## Removes `path` and everything under it. DirAccess has no recursive delete, so this walks the tree
+## depth-first; a failure at any level is reported rather than silently leaving a half-deleted pack.
+func _delete_dir_recursive(path: String) -> bool:
+	var dir: DirAccess = DirAccess.open(path)
+	if dir == null:
+		return not DirAccess.dir_exists_absolute(path)
+	dir.list_dir_begin()
+	var entry: String = dir.get_next()
+	var ok: bool = true
+	while entry != "":
+		if entry != "." and entry != "..":
+			var child: String = path.path_join(entry)
+			if dir.current_is_dir():
+				ok = _delete_dir_recursive(child + "/") and ok
+			else:
+				ok = DirAccess.remove_absolute(child) == OK and ok
+		entry = dir.get_next()
+	dir.list_dir_end()
+	return DirAccess.remove_absolute(path) == OK and ok
 
 # ---------------------------------------------------------------------------
 # Helpers

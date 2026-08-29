@@ -1,10 +1,16 @@
-## BuildProfile — which product this binary is. One project, two shipping builds:
+## BuildProfile — which product this binary is. One project, three shipping builds:
 ##
 ##   FestQuest 2027 — the full game: FQ meta layer, VR RPG overworlds, the CyberGIRL, and
 ##                    every mini-game (Icons TCG / TD / Empire Icon / Arena / Brawl).
 ##   Icons TCG      — a portable standalone of the Icons & Minions card game alone. Boots
 ##                    straight to the TCG title screen; no CyberGIRL, no overworld, no
 ##                    sibling mini-games, no shipped content packs, no Save-to-Core.
+##   Icons Mini     — the unified mini-games build: boots to the Icons Mini title screen
+##                    (icons_mini/scenes/mini_main.tscn), which lists every shipped mini-game
+##                    and launches each standalone. No CyberGIRL, no overworld layers. Two
+##                    branches, selected by a second tag: the 2D branch (`mini_2d`, Icons TCG +
+##                    Icons TD only, desktop presets on the disable_3d engine template) and the
+##                    3D branch (no extra tag, all five mini-games).
 ##
 ## The standalone is selected by the `tcg_only` CUSTOM FEATURE declared on its export presets
 ## (see export_presets.cfg → "Icons TCG — Linux/Windows"). Two things follow from that tag:
@@ -38,6 +44,24 @@ const TCG_ONLY_CLI_FLAG: String = "--tcg-only"
 ## Tri-state cache of the standalone check: -1 unresolved, 0 full build, 1 standalone.
 ## The answer cannot change within a process, so it is resolved once on first call.
 static var _tcg_only: int = -1
+
+## Custom feature tag declared by the Icons Mini export presets — the unified mini-games build.
+const ICONS_MINI_FEATURE: String = "icons_mini"
+
+## Command-line flag that forces Icons Mini behaviour in an editor run, mirroring --tcg-only.
+const ICONS_MINI_CLI_FLAG: String = "--icons-mini"
+
+## Custom feature tag the Icons Mini 2D presets declare ON TOP of ICONS_MINI_FEATURE: the 2D-only
+## branch, which ships just the 2D mini-games (Icons TCG + Icons TD) and — on desktop — exports on
+## the same disable_3d engine template the Icons TCG standalone uses.
+const MINI_2D_FEATURE: String = "mini_2d"
+
+## Command-line flag equivalent of MINI_2D_FEATURE for editor runs. Implies --icons-mini.
+const MINI_2D_CLI_FLAG: String = "--mini-2d"
+
+## Tri-state caches mirroring _tcg_only: -1 unresolved, 0 no, 1 yes.
+static var _icons_mini: int = -1
+static var _mini_2d: int = -1
 
 # ---------------------------------------------------------------------------
 # Shipped seasons
@@ -73,10 +97,29 @@ static func is_tcg_only() -> bool:
 	return _tcg_only == 1
 
 
-## True in the full FestQuest 2027 build — the inverse of is_tcg_only(), spelled out so call
-## sites can read in whichever direction is clearer.
+## True in the Icons Mini unified mini-games build (either branch); false in the full game and
+## in the Icons TCG standalone.
+static func is_icons_mini() -> bool:
+	if _icons_mini < 0:
+		var tagged: bool = OS.has_feature(ICONS_MINI_FEATURE)
+		var forced: bool = _has_flag(ICONS_MINI_CLI_FLAG) or _has_flag(MINI_2D_CLI_FLAG)
+		_icons_mini = 1 if (tagged or forced) else 0
+	return _icons_mini == 1
+
+
+## True in the Icons Mini 2D branch — the icons_mini build that ships only the 2D mini-games.
+## Always false outside is_icons_mini().
+static func is_mini_2d() -> bool:
+	if _mini_2d < 0:
+		var tagged: bool = OS.has_feature(MINI_2D_FEATURE) or _has_flag(MINI_2D_CLI_FLAG)
+		_mini_2d = 1 if (is_icons_mini() and tagged) else 0
+	return _mini_2d == 1
+
+
+## True in the full FestQuest 2027 build — i.e. in neither standalone product (Icons TCG,
+## Icons Mini), spelled out so call sites can read in whichever direction is clearer.
 static func is_full_build() -> bool:
-	return not is_tcg_only()
+	return not is_tcg_only() and not is_icons_mini()
 
 
 ## The season folder slugs this BINARY physically contains, in season order.
@@ -192,7 +235,58 @@ static func allow_save_to_core() -> bool:
 ## `load()` rather than a `preload()` or a bare class name. Grep for callers before adding a new
 ## 3D dependency to anything an autoload or the TCG boot path can reach.
 static func has_3d() -> bool:
+	if is_icons_mini():
+		# The 3D branch ships the stock engine (Empire Icon / Arena / Brawl render 3D matches);
+		# the 2D branch mirrors the Icons TCG standalone and its desktop presets use the
+		# disable_3d template.
+		return not is_mini_2d()
 	return is_full_build()
+
+
+## True when this binary is running inside a browser — the Web export.
+##
+## Unlike the product tags above this is not a custom feature: `web` is one of Godot's own platform
+## tags, so it is true for the web build of ANY product. It is here rather than at its call sites
+## for the same reason every other split is: so the whole "what does the browser not have" surface
+## stays greppable from one file.
+static func is_web() -> bool:
+	return OS.has_feature("web")
+
+
+## Whether LAN multiplayer is reachable from this build.
+##
+## The Icons TCG LAN flow is built on ENet plus a UDP broadcast for the server browser
+## (docs/MULTIPLAYER_LAN.md). A browser tab has neither: it cannot open a UDP socket, cannot accept
+## an inbound connection, and cannot see a local network at all. The flow would not fail with an
+## error, it would simply advertise nothing and find nothing — so the web build hides the entry
+## point rather than offering a menu item that can never succeed.
+static func has_lan_multiplayer() -> bool:
+	return not is_web()
+
+
+## Whether the program can end its own session.
+##
+## `SceneTree.quit()` in a browser stops the main loop and leaves a frozen canvas on screen — the
+## tab is still there, and nothing about it reads as "the game exited". So the web build drops the
+## EXIT item, the title screen's ✕ and the Esc-at-title confirmation, and lets the browser's own
+## tab controls be the way out.
+static func can_quit() -> bool:
+	return not is_web()
+
+
+## Whether this build offers the shared Mods screen at all — the UnifiedMods page that hosts the
+## content-pack list and the Dev Tools toggle.
+##
+## Distinct from allow_builtin_modpacks(), which answers "does res://mods/ load"; this answers
+## "is there a Mods menu item". False in the browser, where there is no filesystem for a player to
+## install a pack into and no reason to expose developer tooling on a public URL. With this and
+## has_lan_multiplayer() both false the Icons TCG title screen is CAMPAIGN + QUICKPLAY and nothing
+## else, which is the whole product on the web.
+##
+## It also decides whether the Mods screen's script is in the pack at all: TCGMainController reaches
+## UnifiedMods through UNIFIED_MODS_PATH rather than by name, so the web preset can exclude the file.
+static func has_mods_menu() -> bool:
+	return not is_web()
 
 
 ## Whether the content packs bundled under res://mods/ load. The standalone ships no default
@@ -200,6 +294,62 @@ static func has_3d() -> bool:
 ## under user://mods/ keep working in both builds.
 static func allow_builtin_modpacks() -> bool:
 	return is_full_build()
+
+
+# ---------------------------------------------------------------------------
+# Icons Mini 3D asset pruning
+# ---------------------------------------------------------------------------
+
+## Source paths the Icons Mini 3D branch deliberately does NOT ship, as Godot wildcard globs.
+##
+## Kept deliberately SMALL, because the obvious bigger prune is wrong. The 3D asset packs here ship
+## their textures as loose .png/.jpg beside each model, and it is tempting to read a model's imported
+## .scn, see no texture reference in it, and strip them all — that is what a first pass at this did,
+## and it produced a build whose card rigs died with "Can't load dependency" on the first boot.
+## A .scn is a COMPRESSED binary file: grepping its bytes proves nothing. Godot's own answer,
+## `ResourceLoader.get_dependencies()` (see tools/model_deps.gd), says 1047 MB of those textures ARE
+## referenced and only ~125 MB are dead — and 95 MB of that dead weight is inside ModularOutfitsFantasy,
+## which this list removes wholesale anyway. **Measure with tools/model_deps.gd before adding a glob.**
+##
+## So what is left here is only what nothing references at all:
+##   ModularOutfitsFantasy — the FF27 clothing pack. No .tres or .tscn anywhere references it;
+##                           OutfitRegistry finds it by a runtime directory scan, which simply comes
+##                           back empty. Its models and textures leave together (~531 MB).
+##   dungeon / props / building — overworld-only prop sets (~3 MB).
+##
+## What is deliberately KEPT, and why:
+##   ff27/assets/characters/**  — 100 S25 cards hard-reference the UE base rigs via model_scene, and
+##                                HumanoidAnimator loads the shared animation GLBs by path
+##   ff27/assets/creatures/**   — Fox.glb (one card)
+##   ff27/assets/terrain/**     — the 12 tree models Empire Icon names per biome, and their textures
+##   ff27/assets/gear/components/** — 211 weapon-component .tres hold hard ExtResource deps on these
+##   shared/3d/bodies, shared/data/outfits — the avatar pipeline behind the one card that sets
+##                                model_character_id (mg_arch_mage_mara)
+##
+## The REMAINING lever is real but needs a mechanism this list cannot express: most of the models in
+## terrain/ and characters/ are not reachable from any mini-game, yet Godot's exclude_filter cannot
+## state a whitelist (exclude is applied after include, so exclude always wins). Cutting those means
+## an export plugin that walks the reachable set and calls skip() on the rest — the same shape as
+## addons/tcg_only_strip. See docs/STANDALONE_TCG_BUILD.md → "Pruning the 3D branch".
+##
+## **This list and the "Icons Mini 3D" presets' exclude_filter must move together**, the same rule the
+## season tags and the strip plugin follow: this list is what the asset manifest prunes itself by, the
+## filter is what actually keeps the bytes out.
+const MINI_3D_STRIPPED_GLOBS: PackedStringArray = [
+	"res://ff27/assets/gear/ModularOutfitsFantasy/*",
+	"res://ff27/assets/dungeon/*",
+	"res://ff27/assets/props/*",
+	"res://ff27/assets/building/*",
+]
+
+
+## Whether [path] (a res:// source path) is stripped from the Icons Mini 3D branch. Used by
+## addons/asset_manifest so the injected catalogue never names a file the pack does not carry.
+static func is_mini_3d_stripped_path(path: String) -> bool:
+	for pattern: String in MINI_3D_STRIPPED_GLOBS:
+		if path.matchn(pattern):
+			return true
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -226,21 +376,47 @@ static func card_texture_cache_cap() -> int:
 # Capability predicates, continued
 # ---------------------------------------------------------------------------
 
-## Whether a mini-game is part of this build, keyed by the ids used across the profile UI
-## (AchievementMgr's GAME_* ids) and by PluginLoader (IMiniGame.get_game_id()). Both id
-## spellings for the card game — `icons_tcg` in the profile taxonomy, `icons_and_minions` as
-## the plugin id — resolve to the same game, and both are the only ones the standalone keeps.
+## Every id spelling in use for each mini-game, folded to one canonical id. The profile UI uses
+## AchievementMgr's GAME_* ids (icons_tcg, ...), PluginLoader uses IMiniGame.get_game_id()
+## (icons_and_minions, ...), and MiniGameSettings uses short keys (tcg, td, ...).
+const _GAME_ID_ALIASES: Dictionary = {
+	&"tcg": &"icons_tcg", &"icons_and_minions": &"icons_tcg",
+	&"td": &"icons_td",
+	&"empire": &"empire_icon",
+	&"arena": &"icon_arena",
+	&"brawl": &"icon_brawl",
+}
+
+## Canonical ids of all five mini-games (the Icons Mini 3D branch roster), and of the 2D-only
+## subset the mini_2d branch keeps.
+const ALL_MINI_GAMES: Array[StringName] = [
+	&"icons_tcg", &"icons_td", &"empire_icon", &"icon_arena", &"icon_brawl",
+]
+const MINI_2D_GAMES: Array[StringName] = [&"icons_tcg", &"icons_td"]
+
+
+## Whether a mini-game is part of this build, keyed by any of its id spellings (see
+## _GAME_ID_ALIASES). The Icons TCG standalone keeps only the card game; Icons Mini keeps the
+## 2D subset (mini_2d branch) or all five mini-games (3D branch); the full build keeps everything.
 static func is_game_available(game_id: StringName) -> bool:
 	if is_full_build():
 		return true
-	return game_id == &"icons_tcg" or game_id == &"icons_and_minions"
+	var canon: StringName = _GAME_ID_ALIASES.get(game_id, game_id)
+	if is_icons_mini():
+		return MINI_2D_GAMES.has(canon) if is_mini_2d() else ALL_MINI_GAMES.has(canon)
+	return canon == &"icons_tcg"
 
 # ---------------------------------------------------------------------------
 # Internal
 # ---------------------------------------------------------------------------
 
-## Whether --tcg-only was passed, on either side of the `--` separator, so the flag works both
-## as an editor run argument and as a user argument on an exported binary.
+## Whether [flag] was passed, on either side of the `--` separator, so product flags work both
+## as editor run arguments and as user arguments on an exported binary.
+static func _has_flag(flag: String) -> bool:
+	return OS.get_cmdline_args().has(flag) \
+		or OS.get_cmdline_user_args().has(flag)
+
+
+## Whether --tcg-only was passed. Kept as its own name for the call in is_tcg_only().
 static func _has_cli_flag() -> bool:
-	return OS.get_cmdline_args().has(TCG_ONLY_CLI_FLAG) \
-		or OS.get_cmdline_user_args().has(TCG_ONLY_CLI_FLAG)
+	return _has_flag(TCG_ONLY_CLI_FLAG)

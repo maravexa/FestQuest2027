@@ -26,6 +26,22 @@ var primary_label: String = "EDITOR"
 ## Empty (the default) reproduces the original two-tab behavior, so existing callers are unaffected.
 var extra_editors: Array = []
 
+## Set by the caller BEFORE add_child(): a factory returning the host game's configured ProfileBar
+## (every menu already has one — `_make_profile_bar`). When valid, the bar is mounted on top of the
+## editor exactly like every other mini-game screen carries it, its red ✕ becomes the close
+## control, and the tab bar drops its own ✕. Left invalid, the tab bar keeps a corner ✕ instead.
+var make_profile_bar: Callable = Callable()
+
+## Editor content scale. Dev tools are authored dense — 28 px spinboxes, 12 px captions — so the
+## panes render DOUBLED by default: the pane subtree is scaled up and laid out in a
+## correspondingly smaller logical space. The tab bar and ProfileBar stay 1:1 (they are already
+## sized chrome).
+const DEV_UI_SCALE: float = 2.0
+var content_scale: float = DEV_UI_SCALE
+
+## The scaled inner host every pane actually lives in (see content_scale).
+var _scale_host: Control = null
+
 var _content: Control = null
 var _card_editor: Control = null
 var _bar: HBoxContainer = null
@@ -56,6 +72,13 @@ func _build_ui() -> void:
 	root.add_theme_constant_override("separation", 0)
 	add_child(root)
 
+	# Clearance for the ProfileBar overlay (ProfileBar.BAR_BOTTOM = 134), matching the 150 every
+	# bar-carrying menu reserves. Only when a bar is actually mounted (see make_profile_bar).
+	if make_profile_bar.is_valid():
+		var bar_gap := Control.new()
+		bar_gap.custom_minimum_size = Vector2(0, 150)
+		root.add_child(bar_gap)
+
 	root.add_child(_build_tab_bar())
 
 	_content = Control.new()
@@ -63,6 +86,15 @@ func _build_ui() -> void:
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_content.clip_contents = true
 	root.add_child(_content)
+
+	# The panes live in a scaled inner host: rendered at content_scale, laid out in a
+	# correspondingly smaller logical rect (Godot's gui transforms input through the scale, so
+	# clicks land where they look like they land).
+	_scale_host = Control.new()
+	_scale_host.position = Vector2.ZERO
+	_content.add_child(_scale_host)
+	_content.resized.connect(_sync_scale_host)
+	_sync_scale_host.call_deferred()
 
 	# Primary editor (embedded), filling the content area. It can reach back into the host (e.g. the
 	# Faction Editor's "Edit in Card Editor →" jumps to the Card Editor tab instead of closing).
@@ -81,17 +113,23 @@ func _build_ui() -> void:
 		_card_editor = scene.instantiate()
 		_add_pane(_card_editor, "CARD EDITOR")
 
-	# Trailing chrome (spacer pushes the Close button to the far right of the tab bar).
+	# Trailing chrome (spacer keeps the tab buttons left even when no corner ✕ follows).
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_bar.add_child(spacer)
 
-	var close := Button.new()
-	close.text = "Close (Esc)"
-	MenuStyle.style_menu_button(close, 16, 0, 38)
-	MenuStyle.style_back_button(close)
-	close.pressed.connect(request_close)
-	_bar.add_child(close)
+	if make_profile_bar.is_valid():
+		# The same top bar every mini-game screen carries, mounted LAST so it draws over the
+		# backdrop. Its red ✕ is the close control (confirmed — see request_close).
+		var profile_bar: Control = make_profile_bar.call()
+		if profile_bar != null:
+			profile_bar.set("exit_action", request_close)
+			add_child(profile_bar)
+	else:
+		# No bar to host the ✕ — keep one at the tab bar's far right instead.
+		var close := ExitButton.make_square(44)
+		close.pressed.connect(request_close)
+		_bar.add_child(close)
 
 
 ## Embeds an editor into the content area (hidden), registers its tab button, and wires it back to the
@@ -99,7 +137,7 @@ func _build_ui() -> void:
 func _add_pane(editor: Control, label: String) -> void:
 	_embed(editor)
 	editor.visible = false
-	_content.add_child(editor)
+	_scale_host.add_child(editor)
 	if editor.has_method("set_tab_host"):
 		editor.set_tab_host(self)
 
@@ -165,7 +203,21 @@ func switch_to_card(card_id: StringName) -> void:
 		_card_editor.select_core_card(card_id)
 
 
-## Asks the host menu to close us (it owns the freeing + restoring its own UI). Reached from the Close
-## button and from the menu's handle_back() on Esc.
+## Fits the scaled pane host to the content rect: rendered at content_scale, laid out at 1/scale.
+func _sync_scale_host() -> void:
+	if _scale_host == null or _content == null:
+		return
+	var s: float = maxf(0.5, content_scale)
+	_scale_host.scale = Vector2(s, s)
+	_scale_host.size = _content.size / s
+
+
+## Asks to leave the editor — behind a confirmation, because an editor window can hold unsaved
+## work and this is one of the three exits that warrant a prompt (leave the game, forfeit a match,
+## close an editor). Reached from the ✕ and from the menu's handle_back() on Esc.
 func request_close() -> void:
-	closed.emit()
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Close the editor?", "Unsaved changes will be lost.", "Close", "Keep Editing")
+	dialog.confirmed.connect(func() -> void: closed.emit())
+	add_child(dialog)
+	dialog.popup()

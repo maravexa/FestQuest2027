@@ -26,11 +26,15 @@ func get_available_brackets() -> Array[TournamentBracket]:
 	return available
 
 ## Returns the existing BracketProgress for the given bracket_id, or creates a new one.
+##
+## The registry lives on TournamentMgr, not on BracketProgress: it used to be a set of statics on
+## the resource itself, and TournamentMgr took it over so SaveManager could iterate every bracket
+## from the cross-layer spine (see its class docs). This call site was left pointing at the old
+## `BracketProgress.get_progress` / `.create_for` statics, which is what broke the whole screen.
+## `get_or_create` is the two-step lookup-then-create in one call, and — unlike the old pair — the
+## instance it creates is REGISTERED, so a bracket first touched here is persisted with the save.
 func get_progress_for_bracket(bracket_id: StringName) -> BracketProgress:
-	var existing: BracketProgress = BracketProgress.get_progress(bracket_id)
-	if existing != null:
-		return existing
-	return BracketProgress.create_for(bracket_id)
+	return TournamentMgr.get_or_create(bracket_id)
 
 ## Returns true if the player meets the prerequisites to enter the given bracket.
 func is_bracket_unlocked(bracket: TournamentBracket) -> bool:

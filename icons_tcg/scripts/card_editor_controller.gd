@@ -132,9 +132,20 @@ var _selected_art_texture: Texture2D = null
 ## per-call from ProfileMgr via _custom_mod_path() / _custom_art_dir().
 const CUSTOM_MOD_ID := "_custom_cards"
 
+## Which modpack this session's Save Mod / Delete act on. Defaults to the profile's own custom pack
+## — what every save used to target unconditionally — and is repointed by the ModpackPicker the
+## Save Mod button now opens, so a follow-up save or delete stays with the pack the card went into.
+var _mod_target_id: String = CUSTOM_MOD_ID
+var _mod_target_dir: String = ""
+
 ## Active profile's custom-card mod directory (e.g. user://profiles/<id>/_custom_cards/).
 func _custom_mod_path() -> String:
 	return _profile().get_custom_cards_dir()
+
+
+## The directory Save Mod / Delete currently write to.
+func _mod_dir() -> String:
+	return _mod_target_dir if _mod_target_dir != "" else _custom_mod_path()
 
 ## Active profile's custom-card art directory.
 func _custom_art_dir() -> String:
@@ -275,7 +286,6 @@ func _build_layout() -> void:
 	# Two panels (left preview | right editor) fill the body; the action buttons + card picker that
 	# used to sit in a top strip now live inside the right editor panel (top bar + bottom bar).
 	_setup_main_content(root_vbox)
-	_setup_bottom_bar(root_vbox)
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. SHOP and
 	# DECK route through nav_requested — the same path the bottom nav bar's SHOP / DECK BUILDER
@@ -287,6 +297,8 @@ func _build_layout() -> void:
 		profile_bar.shop_navigation_enabled = false
 		profile_bar.shop_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.SHOP)
 		profile_bar.deck_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.DECK_BUILDER)
+		# The bar's red ✕ leaves the editor — what the bottom bar's BACK used to do.
+		profile_bar.exit_action = func() -> void: back_requested.emit()
 		add_child(profile_bar)
 
 ## Right-panel TOP bar: split into the green "Load card" button (left, opens the card-grid picker) and
@@ -296,6 +308,12 @@ func _setup_editor_top_bar(parent: VBoxContainer) -> void:
 	var row := HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_theme_constant_override("separation", 8)
+
+	# The developer DECK EDITOR / CARD EDITOR chips lead this row rather than sitting on the
+	# ProfileBar's banner — the bar is identity + navigation, not a home for tooling buttons.
+	_build_nav_bar()
+	if _nav_bar != null:
+		row.add_child(_nav_bar)
 
 	_load_card_btn = Button.new()
 	_load_card_btn.text = "Load card"
@@ -881,18 +899,17 @@ func _normalize_art_focus() -> void:
 	if f != null and f.focal_point == Vector2(0.5, 0.5) and is_equal_approx(f.zoom, 1.0):
 		_preview_definition.art_focus = null
 
-## Bottom bar: the shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to
-## another view bubbles up via nav_requested; BACK closes the whole card-tooling flow.
+## The shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to another view
+## bubbles up via nav_requested; leaving is the top bar's red ✕. Built here and handed to the top
+## bar's left slot — it used to be a 60 px bottom strip.
 ## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
 ## the SHOP / DECK BUILDER views the nav bar offers aren't reachable from a layer's editor screen.
-func _setup_bottom_bar(parent: VBoxContainer) -> void:
+func _build_nav_bar() -> void:
 	if embedded:
 		return
 	_nav_bar = EditorNavBar.new()
 	_nav_bar.set_current_view(EditorNavBar.View.CARD_EDITOR)
 	_nav_bar.nav_requested.connect(func(view: int) -> void: nav_requested.emit(view))
-	_nav_bar.back_requested.connect(func() -> void: back_requested.emit())
-	parent.add_child(_nav_bar)
 
 # ===========================================================================
 # Preview setup
@@ -1929,7 +1946,7 @@ func _update_keywords_display() -> void:
 ## Keywords whose single numeric argument is authored via CardAbility.keyword_value (a 0-100 percentage)
 ## — the parametric set the engine reads through the get_*_pct accessors. BURROW and the rest are
 ## flag-only; the CODE_ONLY REFLECT_MELEE_<N> family isn't offered in the dropdown.
-const PARAMETRIC_KEYWORDS: Array[StringName] = [&"DODGE", &"STUN", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE"]
+const PARAMETRIC_KEYWORDS: Array[StringName] = [&"DODGE", &"STUN", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL"]
 
 func _keyword_is_parametric(kw: StringName) -> bool:
 	return kw in PARAMETRIC_KEYWORDS
@@ -1961,7 +1978,7 @@ func _display_keyword_value(ability: CardAbility) -> int:
 	match ability.keyword:
 		&"DODGE": return ability.get_dodge_pct()
 		&"STUN": return ability.get_stun_pct()
-		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE": return ability.get_resist_pct()
+		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL": return ability.get_resist_pct()
 	return maxi(0, ability.keyword_value)
 
 # ===========================================================================
@@ -2167,13 +2184,29 @@ func _apply_identity_fields() -> void:
 # Save pipeline
 # ===========================================================================
 
+## Save Mod — asks which modpack to file the card under, then writes it there. Every editor that can
+## save a mod goes through this same ModpackPicker, so "where did that go?" has one answer and one
+## look. Picking is the only step that changed; the write itself is _save_mod_card_to().
 func _on_save_pressed() -> void:
 	if _name_input.text.strip_edges() == "":
 		_set_save_status("Enter a card name before saving.", false)
 		return
+	var picker := ModpackPicker.new()
+	picker.setup("Save Card to Modpack", "cards.json")
+	picker.chosen.connect(func(mod_id: String, dir: String) -> void:
+		picker.queue_free()
+		_mod_target_id = mod_id
+		_mod_target_dir = dir
+		_save_mod_card_to(mod_id, dir))
+	picker.canceled.connect(func() -> void: picker.queue_free())
+	add_child(picker)
+	picker.popup()
 
-	DirAccess.make_dir_recursive_absolute(_custom_mod_path())
-	DirAccess.make_dir_recursive_absolute(_custom_mod_path() + "art/")
+
+## Writes the working card into `dir` (a modpack directory) and hot-reloads that pack.
+func _save_mod_card_to(mod_id: String, dir: String) -> void:
+	DirAccess.make_dir_recursive_absolute(dir)
+	DirAccess.make_dir_recursive_absolute(dir + "art/")
 
 	# Generate card ID from name
 	var raw_id: String = _name_input.text.strip_edges().to_lower().replace(" ", "_")
@@ -2187,33 +2220,24 @@ func _on_save_pressed() -> void:
 	if _selected_art_texture:
 		var image: Image = _selected_art_texture.get_image()
 		if image:
-			image.save_png(_custom_mod_path() + "art/" + card_id + ".png")
+			image.save_png(dir + "art/" + card_id + ".png")
 
 	# Build card JSON and upsert into cards.json
 	_normalize_art_focus()
 	var card_json := CustomCardCodec.definition_to_json(_preview_definition, card_id)
-	var all_cards: Array = _load_existing_custom_cards()
+	var all_cards: Array = _load_existing_custom_cards(dir)
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != card_id)
 	all_cards.append(card_json)
-	_save_json_file(_custom_mod_path() + "cards.json", all_cards)
+	_save_json_file(dir + "cards.json", all_cards)
 
-	# Update mod.json manifest
-	var manifest := {
-		"mod_id": CUSTOM_MOD_ID,
-		"name": "My Custom Cards",
-		"author": "Player",
-		"version": "1.0.0",
-		"description": "Custom cards created in the Card Editor",
-		"card_count": all_cards.size(),
-		"season": "MOD",
-	}
-	_save_json_file(_custom_mod_path() + "mod.json", manifest)
+	_ensure_mod_manifest(dir, mod_id)
 
-	# Reload the custom mod so it's live in CardDatabase
+	# Reload the pack so the card is live in CardDatabase
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader:
-		mod_loader.unregister_mod(CUSTOM_MOD_ID)
-		mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
+		# reload_mod (not unregister + _load_mod) so the shop / deck builder hear about it and pick
+		# the new card up live — see ModLoader.reload_mod.
+		mod_loader.reload_mod(mod_id, dir)
 
 	_editing_card_id = card_id
 	# Refresh the picker grid so it reflects the new/updated custom card.
@@ -2227,8 +2251,25 @@ func _on_save_pressed() -> void:
 # File I/O helpers
 # ===========================================================================
 
-func _load_existing_custom_cards() -> Array:
-	var path := _custom_mod_path() + "cards.json"
+## Writes a mod.json only when the pack has none — a pack created from the Mods menu already has a
+## correct manifest, and stamping "My Custom Cards" over it would rename someone's pack on first
+## save. The keys written are exactly ModLoader.KNOWN_MANIFEST_KEYS: the old manifest here carried
+## `description` / `card_count` / `season`, which are not in the schema and logged an "Unknown
+## mod.json key" warning on every load.
+func _ensure_mod_manifest(dir: String, mod_id: String) -> void:
+	if FileAccess.file_exists(dir + "mod.json"):
+		return
+	_save_json_file(dir + "mod.json", {
+		"mod_id": mod_id,
+		"name": "My Custom Cards" if mod_id == CUSTOM_MOD_ID else mod_id,
+		"author": "Player",
+		"version": "1.0.0",
+		"games": [],
+	})
+
+
+func _load_existing_custom_cards(dir: String = "") -> Array:
+	var path := (dir if dir != "" else _mod_dir()) + "cards.json"
 	if not FileAccess.file_exists(path):
 		return []
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -2345,7 +2386,7 @@ func _load_card_for_editing(card_data: Dictionary) -> void:
 		_preview_definition.model_scene = null
 
 	# Load saved art
-	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
+	var art_path := _mod_dir() + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
 		var image := Image.new()
 		if image.load(art_path) == OK:
@@ -2606,33 +2647,25 @@ func _on_delete_pressed() -> void:
 	if _editing_card_id == "":
 		return
 
-	var all_cards := _load_existing_custom_cards()
+	# Targets whichever pack this session last saved into (_mod_dir), so deleting a card that was
+	# filed under a chosen pack removes it from THAT pack rather than looking for it in the profile's.
+	var dir: String = _mod_dir()
+	var all_cards := _load_existing_custom_cards(dir)
 	all_cards = all_cards.filter(func(c: Dictionary) -> bool: return c.get("id", "") != _editing_card_id)
-	_save_json_file(_custom_mod_path() + "cards.json", all_cards)
+	_save_json_file(dir + "cards.json", all_cards)
 
 	# Delete art file
-	var art_path := _custom_mod_path() + "art/" + _editing_card_id + ".png"
+	var art_path := dir + "art/" + _editing_card_id + ".png"
 	if FileAccess.file_exists(art_path):
 		DirAccess.remove_absolute(art_path)
-
-	# Update manifest
-	var manifest := {
-		"mod_id": CUSTOM_MOD_ID,
-		"name": "My Custom Cards",
-		"author": "Player",
-		"version": "1.0.0",
-		"description": "Custom cards created in the Card Editor",
-		"card_count": all_cards.size(),
-		"season": "MOD",
-	}
-	_save_json_file(_custom_mod_path() + "mod.json", manifest)
 
 	# Reload mod
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader:
-		mod_loader.unregister_mod(CUSTOM_MOD_ID)
 		if all_cards.size() > 0:
-			mod_loader._load_mod(_custom_mod_path(), CUSTOM_MOD_ID)
+			mod_loader.reload_mod(_mod_target_id, dir)
+		else:
+			mod_loader.unregister_mod(_mod_target_id)
 
 	_on_new_pressed()
 	# The custom-card set changed — rebuild the picker grid.

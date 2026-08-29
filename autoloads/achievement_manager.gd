@@ -35,6 +35,7 @@ const ACHIEVEMENT_ART_DIR: String = "res://assets/achievements/iconstcg/"
 ## `icon` names the achievement's bespoke photo inside ACHIEVEMENT_ART_DIR (see get_icon_texture);
 ## entries without one keep the placeholder icon and are not offered as profile pictures.
 const ROSTER: Array[Dictionary] = [
+	{"id": &"icons_101", "title": "Icons 101", "description": "Complete all five Tutorial lessons on the bounty board"},
 	{"id": &"first_blood", "title": "First Blood", "description": "Win a campaign game in any difficulty", "icon": "achievement_first_blood.png"},
 	{"id": &"you_cant_win_em_all", "title": "You Can't Win 'Em All", "description": "Lose a campaign match", "icon": "achievement_you_cant_win_em_all.png"},
 	{"id": &"oddball", "title": "Oddball", "description": "Unlock Season 25 Odd Bounties in Campaign mode", "icon": "achievement_oddball.png"},
@@ -43,7 +44,7 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"enter_the_arena", "title": "Enter the Arena", "description": "Unlock Season 25 Tournament Bounties in Campaign mode", "icon": "achievement_enter_the_arena.png"},
 	{"id": &"grand_champion", "title": "Grand Champion", "description": "Win a Season 25 Tournament Bounty in Campaign mode", "icon": "achievement_grand_champion.png"},
 	{"id": &"faction_beat_imperial_legion", "title": "Decimator", "description": "Win 10 Campaign matches against the Imperial Legion"},
-	{"id": &"faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild"},
+	{"id": &"faction_beat_mages_guild", "title": "Disenchanted", "description": "Win 10 Campaign matches against the Mages Guild", "icon": "achievement_disenchanted.png"},
 	{"id": &"faction_beat_trashfighters", "title": "Dumpster Diver", "description": "Win 10 Campaign matches against the Trashfighters"},
 	{"id": &"faction_beat_bards_college", "title": "Mic Drop", "description": "Win 10 Campaign matches against the Bard's College"},
 	{"id": &"faction_beat_gourmet_guild", "title": "Served Cold", "description": "Win 10 Campaign matches against the Gourmet Guild"},
@@ -51,13 +52,13 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"the_100", "title": "The 100", "description": "Win 100 Campaign games in any difficulty", "icon": "achievement_the_100.png"},
 	{"id": &"over_9000", "title": "Over 9000", "description": "Deal 9001 cumulative lifetime damage", "icon": "achievement_over_9000.png"},
 	{"id": &"the_doctor", "title": "The Doctor", "description": "Heal 1000 HP", "icon": "achievement_the_doctor.png"},
-	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns"},
+	{"id": &"what_a_stunner", "title": "What a Stunner", "description": "Inflict 100 turns worth of stuns", "icon": "achievement_what_a_stunner.png"},
 	{"id": &"burnanator", "title": "Burnanator", "description": "Inflict 1000 Burn pips", "icon": "achievement_burnanator.png"},
 	{"id": &"frosty", "title": "Frosty", "description": "Inflict 1000 Freeze pips", "icon": "achievement_frosty.png"},
 	{"id": &"sparky", "title": "Sparky", "description": "Inflict 1000 Shock pips", "icon": "achievement_sparky.png"},
 	{"id": &"aqua_tofana", "title": "Aqua Tofana", "description": "Inflict 1000 Poison pips", "icon": "achievement_aqua_tofana.png"},
-	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips"},
-	{"id": &"sabrina", "title": "Sabrina", "description": "Inflict 1000 Hex pips", "icon": "achievement_sabrina.png"},
+	{"id": &"shredder", "title": "Shredder", "description": "Inflict 1000 Shred pips", "icon": "achievement_shredder.png"},
+	{"id": &"bewitched", "title": "Bewitched", "description": "Inflict 1000 Hex pips", "icon": "achievement_bewitched.png"},
 	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
 	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards", "icon": "achievement_five_finger_discount.png"},
 	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks", "icon": "achievement_cant_touch_this.png"},
@@ -65,7 +66,7 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures", "icon": "achievement_bring_out_your_dead.png"},
 	{"id": &"cannon_fodder", "title": "Cannon Fodder", "description": "Slay 1000 Minions"},
 	{"id": &"jango_unchained", "title": "Jango Unchained", "description": "Slay 500 Icons", "icon": "achievement_jango_unchained.png"},
-	{"id": &"potion_master", "title": "Potion Master", "description": "Play 1000 potion cards"},
+	{"id": &"potion_master", "title": "Potion Master", "description": "Play 1000 potion cards", "icon": "achievement_potion_master.png"},
 	{"id": &"amulet_afficianado", "title": "Amulet Afficianado", "description": "Equip 1000 Amulet cards", "icon": "achievement_amulet_afficianado.png"},
 	{"id": &"like_a_glove", "title": "Like a Glove", "description": "Equip 1000 Armor cards", "icon": "achievement_like_a_glove.png"},
 	{"id": &"and_my_axe", "title": "And My Axe", "description": "Equip 1000 Weapon cards", "icon": "achievement_and_my_axe.png"},
@@ -75,6 +76,7 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"cards_rare", "title": "I Like My Cards Rare", "description": "Collect all Season 25 rare cards", "icon": "achievement_i_like_my_cards_rare.png"},
 	{"id": &"collector_exotica", "title": "Collector Exotica", "description": "Collect all Season 25 Exotic cards", "icon": "achievement_collector_exotica.png"},
 	{"id": &"card_collector", "title": "Card Collector", "description": "Unlock every Season 25 card", "icon": "achievement_card_collector.png"},
+	{"id": &"supersized", "title": "Supersized", "description": "Save your first XL Deck"},
 	# --- Other mini-games. Tagged with a "game" id so the Achievements tab can filter by mini-game and
 	# badge each row. Roster entries WITHOUT a "game" field default to GAME_ICONS_TCG (see game_for). ---
 	{"id": &"td_campaign_win", "title": "Tower Defender", "description": "Win a campaign match in Icons TD", "game": &"icons_td"},
@@ -110,6 +112,26 @@ const GAME_ORDER: Array[StringName] = [
 ## Mirrors ProfileMgr.FACTION_BANNER_WINS so the achievement and the faction banner unlock together.
 const FACTION_BEAT_WINS: int = 10
 
+## Tutorial lessons on the Campaign board's Icons 101 page. Mirrors TutorialLevels.LEVELS.size()
+## as a literal rather than referencing the class — global class_name identifiers are not reliably
+## registered when autoloads compile (see the UIThemeMgr/UITextStandard boot failures), so this
+## autoload keeps the count local. If a sixth lesson is ever added, update this AND the roster
+## description above.
+const TUTORIAL_LEVEL_COUNT: int = 5
+
+## Roster ids that have been RENAMED, mapped old → new. Two things on disk are keyed by an
+## achievement id and would silently break on a rename: this profile's unlocked set
+## (achievements.json) and a profile picture stored as "achievement:<id>" (ProfileMgr). Both read
+## through migrate_id(), so a renamed achievement keeps its unlock and keeps being wearable.
+##
+## Keep an entry here forever once added — it costs one dictionary lookup and it is the only thing
+## standing between a rename and a player losing an achievement they earned.
+const LEGACY_IDS: Dictionary = {
+	# 0.5.2: "Sabrina" became "Bewitched"; the old Sabrina photo moved to Disenchanted
+	# (faction_beat_mages_guild) and Bewitched got new art.
+	&"sabrina": &"bewitched",
+}
+
 ## Unlocked achievement ids, stored as a set: { id_string: true }.
 var _unlocked: Dictionary = {}
 
@@ -137,6 +159,11 @@ func _collection() -> Node:
 
 func _card_db() -> Node:
 	return get_node("/root/CardDatabase")
+
+## DeckMgr backs the "Supersized" achievement (a saved DeckXL deck). Registered well before this
+## autoload, so the /root/ lookup always resolves — same pattern as the managers above.
+func _decks() -> Node:
+	return get_node("/root/DeckMgr")
 
 # The per-mini-game save managers back the "win a campaign match" achievements. Each is registered
 # before this autoload, so the /root/ lookups always resolve (matching the StatsMgr access above).
@@ -190,7 +217,7 @@ func _scoped_roster() -> Array[Dictionary]:
 
 ## True when the achievement with the given id has been unlocked on this profile.
 func is_unlocked(id: StringName) -> bool:
-	return bool(_unlocked.get(str(id), false))
+	return bool(_unlocked.get(str(migrate_id(id)), false))
 
 ## Count of achievements unlocked on this profile. Counted against get_roster() rather than the
 ## raw unlock set so it stays the numerator of the same fraction get_total_count() denominates:
@@ -212,14 +239,19 @@ func get_total_count() -> int:
 
 ## True when an achievement with the given id exists in the roster.
 func has_achievement(id: StringName) -> bool:
-	return not _roster_entry(id).is_empty()
+	return not _roster_entry(migrate_id(id)).is_empty()
+
+## The current roster id for a possibly-renamed one (see LEGACY_IDS). Identity for every id that
+## has never been renamed, so it is safe to route any id read off disk through this.
+func migrate_id(id: StringName) -> StringName:
+	return LEGACY_IDS.get(id, id)
 
 ## True when the achievement has a bespoke photo on disk, WITHOUT loading it. The profile-picture
 ## picker builds its cell list from this and then loads each photo only as its cell scrolls into
 ## view — asking get_icon_texture() instead would load every badge in the roster to decide which
 ## ones to offer. Safe for unknown ids (returns false).
 func has_icon(id: StringName) -> bool:
-	var file: String = str(_roster_entry(id).get("icon", ""))
+	var file: String = str(_roster_entry(migrate_id(id)).get("icon", ""))
 	return file != "" and ResourceLoader.exists(ACHIEVEMENT_ART_DIR + file)
 
 ## The achievement's bespoke photo (assets/achievements/iconstcg/), or null when the achievement
@@ -227,7 +259,7 @@ func has_icon(id: StringName) -> bool:
 ## fall back to AchievementButton's placeholder icon on null; the profile-picture picker only offers
 ## achievements that return a texture here. Safe for unknown ids (returns null).
 func get_icon_texture(id: StringName) -> Texture2D:
-	var entry: Dictionary = _roster_entry(id)
+	var entry: Dictionary = _roster_entry(migrate_id(id))
 	var file: String = str(entry.get("icon", ""))
 	if file == "":
 		return null
@@ -240,7 +272,7 @@ func get_icon_texture(id: StringName) -> Texture2D:
 ## `game` field are original Icons & Minions achievements, so they default to GAME_ICONS_TCG.
 ## Safe for unknown ids (returns GAME_ICONS_TCG).
 func game_for(id: StringName) -> StringName:
-	return StringName(str(_roster_entry(id).get("game", GAME_ICONS_TCG)))
+	return StringName(str(_roster_entry(migrate_id(id)).get("game", GAME_ICONS_TCG)))
 
 ## Human-readable label for a mini-game id, used by the Achievements tab's filter tabs and the
 ## per-row badge. Unknown ids fall back to GAME_ICONS_TCG's label.
@@ -336,6 +368,8 @@ func check_all() -> void:
 ## falls through to the trailing `return false`.
 func _is_condition_met(id: StringName) -> bool:
 	match id:
+		&"icons_101":
+			return _stats().get_completed_tutorial_count() >= TUTORIAL_LEVEL_COUNT
 		&"oddball":
 			return _stats().is_tier_unlocked("odd")
 		&"rare_bird":
@@ -364,7 +398,7 @@ func _is_condition_met(id: StringName) -> bool:
 			return _element_inflicted(Constants.ElementType.POISON) >= 1000
 		&"shredder":
 			return _element_inflicted(Constants.ElementType.SHRED) >= 1000
-		&"sabrina":
+		&"bewitched":
 			return _element_inflicted(Constants.ElementType.HEX) >= 1000
 		&"the_doctor":
 			return _stats().get_total_healing() >= 1000
@@ -388,6 +422,12 @@ func _is_condition_met(id: StringName) -> bool:
 			return _enemy_slain_of_class(Constants.CardClass.MINION) >= 1000
 		&"jango_unchained":
 			return _enemy_slain_of_class(Constants.CardClass.ICON) >= 500
+		&"supersized":
+			# Derived from the saved XL list rather than a "have they ever saved one" flag: the
+			# roster's conditions are all evaluated against live state, and check_all() only ever
+			# ADDS to the unlocked set — so deleting the deck afterwards cannot take the
+			# achievement back.
+			return not _decks().get_all_xl_decks().is_empty()
 		&"potion_master":
 			return _gear_equipped_of_subclass("potion") >= 1000
 		&"amulet_afficianado":
@@ -499,5 +539,12 @@ func _load_from_disk() -> void:
 	file.close()
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed is Dictionary:
+		var renamed: bool = false
 		for id: Variant in (parsed as Dictionary).get("unlocked", []):
-			_unlocked[str(id)] = true
+			var current: StringName = migrate_id(StringName(str(id)))
+			renamed = renamed or str(current) != str(id)
+			_unlocked[str(current)] = true
+		# Write the migrated ids straight back, so the rename is paid once rather than on every
+		# boot for the rest of this profile's life.
+		if renamed:
+			_save_to_disk()

@@ -24,6 +24,15 @@ const SLIDER_MIN_WIDTH: int = 260
 ## button doesn't shift sideways as the value changes.
 const READOUT_WIDTH: int = 78
 
+## Size multiplier applied to every font / control size this panel builds. Set BEFORE add_child()
+## — consumed in _build. 1.0 is the embedded look (the MiniGameSettingsPopup Audio tab);
+## AudioSettingsPopup passes >1 so the full-screen mixer reads at full-screen size.
+var ui_scale: float = 1.0
+
+## An authored px size through the panel's scale and the touch density lift, in that order.
+func _px(authored: int) -> int:
+	return UITouch.font_px(roundi(float(authored) * ui_scale))
+
 ## channel → { slider: HSlider, readout: Label, mute: Button }.
 var _rows: Dictionary = {}
 
@@ -35,10 +44,14 @@ var _syncing: bool = false
 func _init() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	add_theme_constant_override("separation", 10)
+
+func _ready_separation() -> void:
+	add_theme_constant_override("separation", roundi(10.0 * ui_scale))
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 
 func _ready() -> void:
+	_ready_separation()
 	_build()
 	AudioMgr.mix_changed.connect(_on_mix_changed)
 
@@ -52,7 +65,7 @@ func _build() -> void:
 	hint.text = "Audio settings apply to the whole game, not just this screen."
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_font_size_override("font_size", _px(13))
 	hint.add_theme_color_override("font_color", Color(0.75, 0.75, 0.8))
 	add_child(hint)
 
@@ -68,9 +81,9 @@ func _build_row(channel: StringName) -> HBoxContainer:
 
 	var name_label := Label.new()
 	name_label.text = AudioMgr.channel_label(channel)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", _px(16))
 	name_label.add_theme_color_override("font_color", Color.WHITE)
-	name_label.custom_minimum_size = Vector2(160, 0)
+	name_label.custom_minimum_size = Vector2(roundi(160.0 * ui_scale), 0)
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(name_label)
 
@@ -78,7 +91,7 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.01
-	slider.custom_minimum_size = Vector2(SLIDER_MIN_WIDTH, 32)
+	slider.custom_minimum_size = Vector2(roundi(float(SLIDER_MIN_WIDTH) * ui_scale), UITouch.button_height(roundi(32.0 * ui_scale)))
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	slider.value_changed.connect(_on_slider_changed.bind(channel))
@@ -88,9 +101,9 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	row.add_child(slider)
 
 	var readout := Label.new()
-	readout.add_theme_font_size_override("font_size", 15)
+	readout.add_theme_font_size_override("font_size", _px(15))
 	readout.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
-	readout.custom_minimum_size = Vector2(READOUT_WIDTH, 0)
+	readout.custom_minimum_size = Vector2(roundi(float(READOUT_WIDTH) * ui_scale), 0)
 	readout.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(readout)
@@ -98,7 +111,7 @@ func _build_row(channel: StringName) -> HBoxContainer:
 	var mute := Button.new()
 	mute.toggle_mode = true
 	mute.clip_text = true
-	MenuStyle.style_menu_button(mute, 14, 96, 34)
+	MenuStyle.style_menu_button(mute, roundi(14.0 * ui_scale), roundi(96.0 * ui_scale), roundi(34.0 * ui_scale))
 	mute.size_flags_horizontal = Control.SIZE_SHRINK_END
 	# The global click hook would fire on every mute press; this button's own toggle sound is more
 	# informative, and playing it on unmute (when sound has just come back) is the useful half.

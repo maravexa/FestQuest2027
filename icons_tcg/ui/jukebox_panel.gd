@@ -3,6 +3,8 @@
 ## every sound the game can play, with a live visualisation of whatever is playing.
 ##
 ## Layout is a fixed 80 / 20 split: the visualiser stage on the left, the file browser on the right.
+## Both the browser and the control block beneath the stage fold away (CollapsiblePanel), so the
+## visualiser can be given the entire tab and then brought back without losing any panel state.
 ## The browser filters between MUSIC and EFFECTS and lists the registered clips grouped by folder;
 ## clicking one plays it.
 ##
@@ -117,9 +119,19 @@ const BUILTIN_VISUALIZERS: Array[Dictionary] = [
 ## register at load time without holding a reference to a live panel.
 static var _custom_visualizers: Array[Dictionary] = []
 
-## Height of one HOLD/FADE stepper row. Two of them stacked plus the separation has to stay under
-## the 40 px the pickers beside them use, or the whole footer row grows to match.
-const STEPPER_HEIGHT: int = 32
+## Height of every switch in the footer control grid, and of the browser column's action buttons.
+## Comfortably above UITouch's 48 px finger target and well above the 40/32 px these used to be,
+## but not the 80 px a one-control-per-row layout needed: the grid is THREE columns wide now, so
+## the same five switches cost two short rows instead of five tall ones. The visualiser stage is
+## the point of this screen and has to stay the biggest thing on it.
+const CONTROL_HEIGHT: int = 56
+## Widths inside one control cell. Fixed rather than content-sized so every cell's caption, arrows
+## and value line up column-to-column across the grid.
+const CAPTION_WIDTH: int = 88
+const ARROW_WIDTH: int = 50
+const CELL_MIN_WIDTH: int = 250
+## Floor for the visualiser stage, so a short window squeezes the controls rather than the art.
+const STAGE_MIN_HEIGHT: int = 220
 
 ## Palette cycling: how long a palette holds before the next one takes over, in seconds, and how long
 ## that handover takes. Both are player-set from the footer; these are the defaults and the bounds
@@ -193,6 +205,9 @@ var _menu_music_off: bool = false
 var _menu_music_button: Button = null
 
 ## The visualiser stage.
+## The fold wrapper around the now-playing line + control grid beneath the stage. Kept so the
+## panel can query/drive the fold (see set_controls_collapsed).
+var _controls_wrap: CollapsiblePanel = null
 var _stage: PanelContainer = null
 ## The stage's own stylebox, kept so the frame can be tinted with the palette without rebuilding it.
 var _stage_style: StyleBoxFlat = null
@@ -327,7 +342,13 @@ func _build_ui() -> void:
 	add_child(root)
 
 	root.add_child(_build_stage())
-	root.add_child(_build_browser())
+	var browser: Control = _build_browser()
+	root.add_child(browser)
+	# The browser folds to a slim slice (see CollapsiblePanel), giving the visualiser the full
+	# width; its filter / playing state lives on this controller and survives the fold. The control
+	# block below the stage folds the same way (downward), so the two together hand the visualiser
+	# the whole tab — the point of both folds.
+	CollapsiblePanel.wrap(browser, false)
 
 	_build_palettes()
 	_select_palette(0, false)
@@ -352,119 +373,107 @@ func _build_stage() -> Control:
 	_stage.add_theme_stylebox_override("panel", _stage_style)
 	_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# The stage is the only child of this column that expands, so it takes every pixel the
+	# now-playing line and the control grid do not — and never drops below STAGE_MIN_HEIGHT.
+	_stage.custom_minimum_size = Vector2(0, STAGE_MIN_HEIGHT)
 	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_stage)
 
+	# Now-playing line + every switch, as ONE block so they fold together: with the browser also
+	# folded (see _build_ui) the visualiser then has the entire tab. The stage is the column's only
+	# expanding child, so whatever this block gives up it takes.
+	var deck: VBoxContainer = VBoxContainer.new()
+	deck.add_theme_constant_override("separation", 10)
+	column.add_child(deck)
+
 	var footer: HBoxContainer = HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 12)
-	column.add_child(footer)
+	deck.add_child(footer)
 
 	_now_playing = Label.new()
 	_now_playing.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_now_playing.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_now_playing.clip_text = true
 	_now_playing.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_now_playing.add_theme_font_size_override("font_size", 20)
+	_now_playing.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	_now_playing.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
 	footer.add_child(_now_playing)
 
-	_visualizer_label = _build_picker(footer, "", func(step: int) -> void: _step_visualizer(step))
-
-	column.add_child(_build_palette_row())
+	deck.add_child(_build_control_grid())
+	_controls_wrap = CollapsiblePanel.wrap_edge(deck, CollapsiblePanel.Edge.BOTTOM)
 	return column
 
 
-## The second footer row: the cycle controls, then the palette selector — the same ◀ label ▶ picker
-## as the visualiser's, sitting directly under it so the two read as one pair of switches.
-func _build_palette_row() -> Control:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
+## The stage footer's control block: every switch the jukebox offers, in a THREE-COLUMN grid of
+## self-contained cells — caption ◀ value ▶ — so the five of them cost two short rows.
+##
+## It was one four-column grid with a row per switch plus a spanning cycle button, which lined up
+## nicely but stood ~450 px tall and ate the visualiser stage above it. Same alignment, a fifth of
+## the height: each cell is built identically, so the captions, arrows and values still land in the
+## same places across every column.
+func _build_control_grid() -> Control:
+	var grid: GridContainer = GridContainer.new()
+	grid.columns = 3
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.size_flags_vertical = Control.SIZE_SHRINK_END
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
 
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(spacer)
+	_visualizer_label = _add_control_cell(grid, "VISUALS", func(step: int) -> void: _step_visualizer(step))
+	_palette_label = _add_control_cell(grid, "PALETTE", func(step: int) -> void: _step_palette(step))
 
+	# The cycle toggle takes the third cell of the first row: it is the palette switch's companion
+	# (it rotates through them), so it belongs beside it rather than under everything.
 	_cycle_button = Button.new()
 	_cycle_button.tooltip_text = "Rotate through every unlocked palette"
-	_cycle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	MenuStyle.style_menu_button(_cycle_button, 15, 128, 40)
+	MenuStyle.style_menu_button(_cycle_button, 16, 0, CONTROL_HEIGHT)
+	_cycle_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_cycle_button.custom_minimum_size = Vector2(CELL_MIN_WIDTH, UITouch.button_height(CONTROL_HEIGHT))
+	_cycle_button.clip_text = true
 	_cycle_button.pressed.connect(func() -> void: set_cycle_enabled(not _cycle_enabled))
-	row.add_child(_cycle_button)
+	grid.add_child(_cycle_button)
 
-	# HOLD over FADE rather than beside it: side by side they made a run of four identical arrow
-	# buttons across the footer, and which pair belonged to which number was a guess. Stacked, each
-	# caption sits with its own controls and the pair reads as one block.
-	var durations: VBoxContainer = VBoxContainer.new()
-	durations.add_theme_constant_override("separation", 4)
-	row.add_child(durations)
-	_hold_label = _build_stepper(durations, "HOLD", func(step: int) -> void:
+	_hold_label = _add_control_cell(grid, "HOLD", func(step: int) -> void:
 		set_hold_seconds(_hold_seconds + float(step) * HOLD_STEP))
-	_fade_label = _build_stepper(durations, "FADE", func(step: int) -> void:
+	_fade_label = _add_control_cell(grid, "FADE", func(step: int) -> void:
 		set_fade_seconds(_fade_seconds + float(step) * FADE_STEP))
-
-	_palette_label = _build_picker(row, "PALETTE", func(step: int) -> void: _step_palette(step))
 
 	_refresh_cycle_button()
 	_refresh_duration_labels()
-	return row
+	return grid
 
 
-## The shared ◀ label ▶ picker. Returns the centre label so the caller can keep writing to it.
-func _build_picker(row: HBoxContainer, caption: String, step: Callable) -> Label:
-	if caption != "":
-		row.add_child(_make_caption(caption))
+## One grid cell: caption ◀ value ▶ on a single line. Returns the centre label so the caller can
+## keep writing the live value into it.
+func _add_control_cell(grid: GridContainer, caption: String, step: Callable) -> Label:
+	var cell: HBoxContainer = HBoxContainer.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.custom_minimum_size = Vector2(CELL_MIN_WIDTH, 0)
+	cell.add_theme_constant_override("separation", 6)
+	grid.add_child(cell)
 
-	var prev: Button = _make_small_button("◀", 44)
+	var cap: Label = _make_caption(caption)
+	cap.custom_minimum_size = Vector2(CAPTION_WIDTH, UITouch.button_height(CONTROL_HEIGHT))
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cell.add_child(cap)
+
+	var prev: Button = _make_small_button("◀", ARROW_WIDTH, CONTROL_HEIGHT)
 	prev.pressed.connect(func() -> void: step.call(-1))
-	row.add_child(prev)
+	cell.add_child(prev)
 
 	var label: Label = Label.new()
-	label.custom_minimum_size = Vector2(190, 0)
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.custom_minimum_size = Vector2(0, UITouch.button_height(CONTROL_HEIGHT))
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.clip_text = true
-	label.add_theme_font_size_override("font_size", 18)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	label.add_theme_color_override("font_color", TAB_IDLE_COLOR)
-	row.add_child(label)
+	cell.add_child(label)
 
-	var next: Button = _make_small_button("▶", 44)
+	var next: Button = _make_small_button("▶", ARROW_WIDTH, CONTROL_HEIGHT)
 	next.pressed.connect(func() -> void: step.call(1))
-	row.add_child(next)
-	return label
-
-
-## The picker's narrow cousin, for a numeric duration. Builds its own row inside `parent` so a caller
-## can stack several of them vertically. Returns the value label.
-func _build_stepper(parent: Container, caption: String, step: Callable) -> Label:
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	parent.add_child(row)
-
-	# A fixed caption width, so stacked steppers line their arrows up in a column instead of
-	# stepping sideways with the length of the word.
-	var label_caption: Label = _make_caption(caption)
-	label_caption.custom_minimum_size = Vector2(46, 0)
-	row.add_child(label_caption)
-
-	var minus: Button = _make_small_button("◀", 36, STEPPER_HEIGHT)
-	minus.pressed.connect(func() -> void: step.call(-1))
-	row.add_child(minus)
-
-	var label: Label = Label.new()
-	label.custom_minimum_size = Vector2(76, 0)
-	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.clip_text = true
-	label.add_theme_font_size_override("font_size", 16)
-	label.add_theme_color_override("font_color", MenuStyle.COIN_GOLD)
-	row.add_child(label)
-
-	var plus: Button = _make_small_button("▶", 36, STEPPER_HEIGHT)
-	plus.pressed.connect(func() -> void: step.call(1))
-	row.add_child(plus)
+	cell.add_child(next)
 	return label
 
 
@@ -474,7 +483,7 @@ func _make_caption(text: String) -> Label:
 	label.text = text
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	label.add_theme_font_size_override("font_size", 14)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
 	return label
 
@@ -496,7 +505,7 @@ func _build_browser() -> Control:
 		var btn: Button = Button.new()
 		btn.text = String(entry["label"])
 		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		MenuStyle.style_menu_button(btn, 16, 0, 40)
+		MenuStyle.style_menu_button(btn, 16, 0, CONTROL_HEIGHT)
 		var kind: String = String(entry["kind"])
 		btn.pressed.connect(func() -> void: _set_filter(kind))
 		_filter_buttons.append(btn)
@@ -517,7 +526,7 @@ func _build_browser() -> Control:
 	var stop: Button = Button.new()
 	stop.text = "STOP"
 	stop.tooltip_text = "Stop the auditioned clip"
-	MenuStyle.style_menu_button(stop, 16, 0, 40)
+	MenuStyle.style_menu_button(stop, 16, 0, CONTROL_HEIGHT)
 	stop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	stop.pressed.connect(stop_playback)
 	column.add_child(stop)
@@ -526,7 +535,7 @@ func _build_browser() -> Control:
 	# is playing, this silences what the rest of the game is playing under it.
 	_menu_music_button = Button.new()
 	_menu_music_button.tooltip_text = "Silence the game's ambient menu loop while you listen"
-	MenuStyle.style_menu_button(_menu_music_button, 16, 0, 40)
+	MenuStyle.style_menu_button(_menu_music_button, 16, 0, CONTROL_HEIGHT)
 	_menu_music_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_menu_music_button.pressed.connect(func() -> void: set_menu_music_enabled(_menu_music_off))
 	column.add_child(_menu_music_button)
@@ -535,15 +544,17 @@ func _build_browser() -> Control:
 	return column
 
 
-## A square-ish icon button for a selector or a stepper. Height is a parameter because the stacked
-## HOLD/FADE pair has to fit in the same row as a single-height picker: two 40 px steppers would set
-## the row height to 84 and stretch every button beside them to match.
-func _make_small_button(text: String, width: int, height: int = 40) -> Button:
+## An arrow button for one grid row. Width and height are parameters so a caller can match the
+## grid's columns; every footer control passes ARROW_WIDTH x CONTROL_HEIGHT.
+func _make_small_button(text: String, width: int, height: int = CONTROL_HEIGHT) -> Button:
 	var btn: Button = Button.new()
 	btn.text = text
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	MenuStyle.style_menu_button(btn, 18 if height >= 40 else 15, width, height)
-	btn.custom_minimum_size = Vector2(width, height)
+	# Touch floors both dimensions (a 36x32 stepper arrow is unusable under a finger); the
+	# stacked-pair layout concern above is a desktop-density concern, so desktop keeps the
+	# authored size.
+	btn.custom_minimum_size = Vector2(UITouch.min_target(float(width)), UITouch.button_height(height))
 	return btn
 
 
@@ -595,7 +606,7 @@ func _rebuild_list() -> void:
 func _make_group_header(group: String) -> Control:
 	var label: Label = Label.new()
 	label.text = String(GROUP_NAMES.get(group, group.capitalize())).to_upper()
-	label.add_theme_font_size_override("font_size", 15)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	label.add_theme_color_override("font_color", Color(0.62, 0.62, 0.7))
 	return label
 
@@ -993,6 +1004,19 @@ func _refresh_palette_label() -> void:
 	if _palette_label == null:
 		return
 	_palette_label.text = String(_palettes[_palette_index]["name"]) if _palette_index < _palettes.size() else ""
+
+
+## Folds the control block under the stage away (or back), the same fold its chevron drives. Public
+## so a host — or a future full-screen hotkey — can hand the visualiser the tab without reaching
+## into the wrapper.
+func set_controls_collapsed(value: bool) -> void:
+	if _controls_wrap != null:
+		_controls_wrap.set_collapsed(value)
+
+
+## True while the control block is folded away.
+func are_controls_collapsed() -> bool:
+	return _controls_wrap != null and _controls_wrap.is_collapsed()
 
 
 ## Starts or stops the rotation. Enabling it gives the current palette a full hold before the first

@@ -16,6 +16,21 @@ The popup's third tab, **Audio**, is the exception: it is global, owned by `Audi
 | `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The Audio tab's contents: the global master / music / sfx mixer rows. Owned by the audio system, not this one — see `docs/AUDIO.md`. |
 | `PauseOverlay` | `shared/ui/pause_overlay.gd` | The shared pause menu. Its **Settings** button opens the popup, scoped to the pause context's game. |
 
+The pause menu's rows are **Resume → (host extras) → Settings → Help → Dev Settings → Quit**.
+**Help** opens that mini-game's rules reader (`PauseOverlay.HELP_MENU_PATHS` maps game id → script
+path; only the card game has one, and a context with no entry hides the button rather than opening
+an empty screen — see `docs/ICONS_AND_MINIONS.md` → "The Help reader"). `Dev Settings`
+swaps the same panel for a submenu holding the two developer tools (Theme, 3D Objects) plus Back, and
+appears only while `DevTools.is_dev_tools_enabled()` — the Mods menu's DEV TOOLS toggle. Escape unwinds
+one level at a time: out of the submenu first, then out of the pause menu.
+
+The whole overlay draws at `PauseOverlay.OVERLAY_Z_INDEX` (500). That is not decoration: a play screen
+raises its own furniture — the Icons TCG hand panel is anchored across the bottom of the screen at
+z 10 — and at the default z the pause panel lost its lowest rows, Quit included, behind the cards.
+Anything that must beat it (`ThemeEditor.OVERLAY_Z_INDEX`, the post-game results screen) is expressed
+against that constant rather than as a literal. Guarded by
+`godot --headless tools/verify_battle_overlay_order.tscn`.
+
 ## Game identity
 
 A mini-game is identified by a short id: `tcg`, `td`, `empire`, `arena`, `brawl`. The pause menu

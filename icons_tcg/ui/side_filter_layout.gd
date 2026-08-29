@@ -40,3 +40,7 @@ static func install(root: VBoxContainer, browser: CardBrowserController, trailin
 			bar_parent.remove_child(bar)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		filter_scroll.add_child(bar)
+
+	# The filter column folds to a slim slice (see CollapsiblePanel); filter state lives on the
+	# browser, so the fold changes nothing but width.
+	CollapsiblePanel.wrap(filter_scroll, true)

@@ -123,9 +123,14 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
   Creator → `main_title`.
 - **CyberGIRL** (`cyber_girl/scripts/settings_panel.gd`, a clone of the Mods panel with a
   "Themes" row): Controls → Settings → Themes → `cybergirl`.
-- **Pause screens** via `shared/ui/pause_overlay.gd` (`PauseOverlay`, Resume / Theme / Quit):
+- **Pause screens** via `shared/ui/pause_overlay.gd` (`PauseOverlay`, Resume / Settings / Quit):
   Icons TCG and Icons TD adopt it on Escape; Empire Icon has a Theme button on
   its native pause menu. Each opens the editor at that game's `*_play` context.
+  **Theme now sits inside the pause menu's `Dev Settings` submenu** (alongside "3D Objects"), and
+  that submenu's button only appears when `DevTools.is_dev_tools_enabled()` — the theme editor is an
+  authoring tool, not a player-facing option, and it was being offered mid-match between Resume and
+  Quit. The editor opens at `ThemeEditor.OVERLAY_Z_INDEX`, above the pause menu it was launched from
+  and above whatever the play screen has raised (the Icons TCG hand panel sits at z 10).
 
 ## How to make a screen consume a theme (the Phase 3 pattern)
 1. Build UI, **storing references** to the themeable buttons/labels.

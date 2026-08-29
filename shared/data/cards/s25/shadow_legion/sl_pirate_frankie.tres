@@ -18,9 +18,9 @@ script = ExtResource("2_ability")
 ability_name = "Scurvy Rations"
 description = "Heals 1 HP at the start of every turn"
 keyword = &"REGENERATE"
-damage_modifier = 1
 shield_modifier = 1
 element = 6
+keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

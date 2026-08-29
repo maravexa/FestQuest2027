@@ -530,7 +530,7 @@ func flash_card(is_player: bool, card: TCGCardInstance) -> void:
 	var name_label: Label = Label.new()
 	name_label.text = card.definition.card_name
 	name_label.add_theme_color_override("font_color", Color.WHITE)
-	name_label.add_theme_font_size_override("font_size", 16)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	name_label.add_theme_constant_override("outline_size", 3)
 	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE

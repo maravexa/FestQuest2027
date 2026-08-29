@@ -90,6 +90,16 @@ var _portrait_hp_label: Label = null
 var _portrait_d_label: Label = null
 var _portrait_s_label: Label = null
 var _portrait_t_label: Label = null
+## SIMPLE mode row (see _build_simple_stats_row): DMG | [HP bar / SHIELD bar] | SPD.
+var _simple_row: HBoxContainer = null
+var _simple_d_label: Label = null
+var _simple_t_label: Label = null
+var _simple_hp_bar: StatSegmentBar = null
+var _simple_shd_bar: StatSegmentBar = null
+## Live hover-damage split for this square, as shield-then-HP. Both zero when no attack is being
+## previewed onto it. Only SIMPLE mode renders it — the classic numbers have nowhere to put it.
+var _preview_shield_loss: int = 0
+var _preview_hp_loss: int = 0
 # Art
 var _portrait_art_panel: PanelContainer = null
 var _portrait_art_rect: TextureRect = null
@@ -123,13 +133,15 @@ var _attack_indicator: Panel = null
 # ---------------------------------------------------------------------------
 
 var _pip_overlay: Control = null
-## One HBoxContainer per element that currently has stacks, stacked bottom-up. See _build_pip_overlay.
+## One HBoxContainer per element that currently has stacks, stacked and CENTRED on the card art.
+## See _build_pip_overlay.
 var _pip_column: VBoxContainer = null
 
 const _PIP_SCENE := preload("res://icons_tcg/ui/element_pip.tscn")
 
 ## Height of one element's pip row. ElementPip asks for PIP_SIZE + 2 px; this is that plus a hair of
-## breathing room so adjacent rows do not look like one blob.
+## breathing room so adjacent rows do not look like one blob. The column carries only the elements
+## actually stacked, so a creature under one element is one row tall and stays centred.
 const PIP_ROW_HEIGHT: float = 13.0
 
 # ---------------------------------------------------------------------------
@@ -139,6 +151,10 @@ const PIP_ROW_HEIGHT: float = 13.0
 var _base_style: StyleBoxFlat = null
 var _guild_accent: Color = Color.GRAY
 
+## Touch-only long-press tracker (the right-click stand-in — stance toggle in battle); null on
+## mouse-driven desktops.
+var _long_press: UITouch.LongPressTracker = null
+
 func _ready() -> void:
 	_build_ui()
 	clip_contents = true
@@ -146,6 +162,14 @@ func _ready() -> void:
 	gui_input.connect(_on_gui_input)
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
+	# Touchscreens have no right button, so press-and-hold stands in for it — in battle that is
+	# the stance toggle. The tap itself then commits on release (see _on_gui_input).
+	if UITouch.is_touch_device():
+		_long_press = UITouch.LongPressTracker.new()
+		_long_press.on_long_press = func() -> void: slot_right_clicked.emit(slot_index, is_front_row, is_player)
+	# Classic/Simple is a live setting: repaint this square when it changes rather than waiting for
+	# the card on it to do something.
+	MiniGameSettings.video_changed.connect(_on_video_setting_changed)
 	# The card frame is sized by its AspectRatioContainer (_frame_arc), which re-fits it to the
 	# slot's current square automatically on every layout pass — no manual re-fit on resize needed.
 	# _frame_host's width additionally drives the content scale so the card's text/icons always fit
@@ -207,10 +231,18 @@ func _apply_content_scale() -> void:
 func _update_font_sizes() -> void:
 	if _portrait_hp_label == null:
 		return
-	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label]:
+	for lbl: Label in [_portrait_hp_label, _portrait_d_label, _portrait_s_label, _portrait_t_label,
+			_simple_d_label, _simple_t_label]:
+		if lbl == null:
+			continue
 		lbl.add_theme_font_size_override("font_size", _scaled(26))
 		lbl.add_theme_constant_override("outline_size", _scaled(5))
 		lbl.add_theme_color_override("font_outline_color", Color.WHITE)
+	# The bars' internal gaps are authored px too, so they track the same scale.
+	for bar: StatSegmentBar in [_simple_hp_bar, _simple_shd_bar]:
+		if bar != null:
+			bar.px_scale = _content_scale
+			bar.queue_redraw()
 	# Gaps count toward the content's width just like the glyphs do, so they scale with it.
 	if _portrait_stance_row != null:
 		_portrait_stance_row.add_theme_constant_override("separation", _scaled(2))
@@ -224,7 +256,7 @@ func _update_font_sizes() -> void:
 		_portrait_fallback_name_label.add_theme_font_size_override("font_size", _scaled(12))
 		_portrait_fallback_name_label.add_theme_constant_override("outline_size", _scaled(3))
 	if _overlay_label != null:
-		_overlay_label.add_theme_font_size_override("font_size", _scaled(13))
+		_overlay_label.add_theme_font_size_override("font_size", _scaled(UITouch.font_px(13)))
 
 
 ## Sets the card frame's aspect ratio for a stance. The frame's AspectRatioContainer then fits it
@@ -364,6 +396,10 @@ func _build_portrait_layout() -> void:
 	_portrait_title_row.add_theme_constant_override("separation", 0)
 	_portrait_title_panel.add_child(_portrait_title_row)
 
+	# SIMPLE mode's replacement row, built alongside the four numbers and swapped by visibility.
+	# Both live in the tree at once so flipping the setting is a repaint, not a rebuild.
+	_build_simple_stats_row()
+
 	_portrait_hp_label = _make_stat_label()
 	_portrait_d_label = _make_stat_label()
 	_portrait_s_label = _make_stat_label()
@@ -467,7 +503,7 @@ func _build_overlays() -> void:
 	sleep_label.text = "ZZZ"
 	sleep_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sleep_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	sleep_label.add_theme_font_size_override("font_size", 14)
+	sleep_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	# Near-opaque: this label is the only signal the creature cannot act, and at the old 0.5
 	# alpha it was grey-on-grey over the sleep plate.
 	sleep_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.88, 0.95))
@@ -510,20 +546,18 @@ func _build_overlays() -> void:
 	add_child(_attack_indicator)
 
 func _build_pip_overlay() -> void:
-	# Pip overlay anchored to the bottom edge of the slot — pips straddle the border.
+	# Pip overlay laid over the CARD ART, centred in it.
 	#
-	# It is tall enough for EVERY stacking element to have its own row, because that is what the
-	# column below does: one row per element, not one row for all of them. The overlay is
-	# transparent and mouse-ignoring, so reserving the full height costs nothing on a creature
-	# carrying a single element — the column is bottom-aligned, so one row sits exactly where the
-	# single row used to.
+	# It used to hang off the bottom edge of the SLOT, straddling the border — which put the pips
+	# outside the card, over the gap between squares, where on a packed board they read as belonging
+	# to the row rather than to any one creature. Parented to the art panel they sit on the portrait
+	# they describe, and they travel with it: the frame is re-fitted on every stance flip, and a
+	# child of the art follows that for free where a slot-anchored overlay did not.
 	_pip_overlay = Control.new()
 	_pip_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pip_overlay.z_index = 1
-	_pip_overlay.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_pip_overlay.offset_top = -(PIP_ROW_HEIGHT * (Constants.STACKING_ELEMENTS.size() - 1) + 8.0)
-	_pip_overlay.offset_bottom = 8.0  # 8px below bottom border
-	add_child(_pip_overlay)
+	_pip_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_portrait_art_panel.add_child(_pip_overlay)
 
 	# One ROW PER ELEMENT, stacked bottom-up. Every stack used to go into a single row, which meant
 	# "3 red, 2 green, 1 purple" arrived as six touching circles the player had to count and sort by
@@ -531,7 +565,9 @@ func _build_pip_overlay() -> void:
 	# stack count — the two questions a player actually asks ("which elements am I under?" and "how
 	# many of each?") are both answered by looking, not counting.
 	_pip_column = VBoxContainer.new()
-	_pip_column.alignment = BoxContainer.ALIGNMENT_END  # grow upward from the slot border
+	# Centred in the art, growing symmetrically as elements are added, rather than stacking up from
+	# an edge. One element sits in the middle of the portrait; five still fit inside it.
+	_pip_column.alignment = BoxContainer.ALIGNMENT_CENTER
 	_pip_column.add_theme_constant_override("separation", 0)
 	_pip_column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pip_column.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -637,7 +673,37 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		"untargetable": card.is_untargetable(),
 		"weapon": card.equipped_weapon,
 		"stacks": card.element_stacks.duplicate(),
+		# The DERIVED maxima, not just the current values. SIMPLE mode sizes each bar's segment count
+		# from get_effective_max_hp() / get_effective_shield(), which fold in aura bonuses,
+		# bonus_shield, spellweave and the stance ability — terms no other key here covers. Without
+		# them, a modifier that raises a creature's ceiling WITHOUT moving its current value left the
+		# signature unchanged, update_display early-outed, and the bar kept the old cell count until
+		# something else happened to repaint it. That read as "the count is wrong after a stance
+		# switch", because a stance flip moves current_shield and so was often the thing that
+		# eventually corrected it.
+		"max_hp_eff": card.get_effective_max_hp(),
+		"shield_eff": card.get_effective_shield(),
+		# The two upkeep projections the bars mark with regeneration dashes. Both are derived state
+		# rather than stored stats — the heal one is board-wide (a MENDING singer three squares away
+		# moves it) — so neither is covered by any other key here, and without them a bar would keep
+		# showing last turn's forecast.
+		"regen_hp": card.projected_upkeep_heal,
+		"regen_shd": card.projected_shield(),
+		# Not a property of the card at all — but the signature is what decides whether this slot
+		# repaints, and flipping Classic/Simple has to repaint every square that is otherwise
+		# unchanged. Cheaper than invalidating all 18 slots from the settings signal.
+		"simple": simple_stats_enabled(),
 	}
+
+## Repaints when the board-card display mode flips under a live match.
+func _on_video_setting_changed(game: StringName, key: StringName) -> void:
+	if game != &"tcg" or key != &"card_display":
+		return
+	if _card == null:
+		return
+	_last_display_sig = {}  # force the early-out in update_display to miss
+	update_display(_card)
+
 
 func clear_display() -> void:
 	_card = null
@@ -720,6 +786,53 @@ func set_attackable(can_attack: bool) -> void:
 func _get_card_background_color() -> Color:
 	return _card_frame_style.bg_color
 
+## SIMPLE mode's stat row: DMG at the far left, SPD at the far right, and between them the HP and
+## SHIELD bars stacked vertically. The two numbers keep the outer quarters the classic row gives
+## them, so the eye finds damage and speed in the same place in either mode; only the middle half
+## changes from two numbers into two bars.
+func _build_simple_stats_row() -> void:
+	_simple_row = HBoxContainer.new()
+	_simple_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_simple_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_simple_row.add_theme_constant_override("separation", 0)
+	_simple_row.visible = false
+	_portrait_title_panel.add_child(_simple_row)
+
+	_simple_d_label = _make_stat_label()
+	_simple_row.add_child(_simple_d_label)
+
+	var bars := VBoxContainer.new()
+	bars.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Two of the row's four quarters, matching the two middle numbers it replaces.
+	bars.size_flags_stretch_ratio = 2.0
+	bars.add_theme_constant_override("separation", 1)
+	_simple_row.add_child(bars)
+
+	# SHIELD on TOP, HP beneath it — damage is spent top-down through the pair, so the bars are
+	# stacked in the order they are actually consumed.
+	_simple_shd_bar = StatSegmentBar.new()
+	_simple_shd_bar.fill_color = Constants.STAT_COLORS.shd
+	_simple_shd_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_simple_shd_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bars.add_child(_simple_shd_bar)
+
+	_simple_hp_bar = StatSegmentBar.new()
+	_simple_hp_bar.fill_color = Constants.STAT_COLORS.hp
+	_simple_hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_simple_hp_bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bars.add_child(_simple_hp_bar)
+
+	_simple_t_label = _make_stat_label()
+	_simple_row.add_child(_simple_t_label)
+
+
+## Whether the board draws cards in SIMPLE mode. Read live from the per-game video setting so the
+## pause menu's toggle applies without a match restart.
+static func simple_stats_enabled() -> bool:
+	return MiniGameSettings.video_index(&"tcg", &"card_display") == 1
+
+
 func _make_stat_label() -> Label:
 	var lbl: Label = Label.new()
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -735,6 +848,15 @@ func _update_stats_bar(
 	card_instance: TCGCardInstance,
 	hp_label: Label, d_label: Label, s_label: Label, t_label: Label
 ) -> void:
+	var simple: bool = simple_stats_enabled()
+	if _portrait_title_row != null:
+		_portrait_title_row.visible = not simple
+	if _simple_row != null:
+		_simple_row.visible = simple
+	if simple:
+		_update_simple_stats(card_instance)
+		return
+
 	_set_stat_label(hp_label, card_instance.current_hp, 0, Constants.STAT_COLORS.hp)
 	_set_stat_label(d_label, card_instance.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
 	_set_stat_label(s_label, card_instance.current_shield, 0, Constants.STAT_COLORS.shd)
@@ -742,6 +864,61 @@ func _update_stats_bar(
 	# StatDisplay maps them to 0 and they collapse to the stat circle like any other empty stat.
 	_set_stat_label(t_label, StatDisplay.speed_display_value(
 		card_instance.definition.card_class, card_instance.get_display_speed()), 0, Constants.STAT_COLORS.spd)
+
+
+## SIMPLE mode's half of _update_stats_bar. DMG and SPD reuse the classic number styling; HP and
+## SHIELD become segment counts. Each bar's segment total is the larger of the stat's current value
+## and its maximum, so an overhealed or overshielded creature grows its bar instead of pinning it
+## full.
+##
+## The two bars are handed a COMMON denominator (the larger of the two segment counts), which is what
+## makes one segment mean the same width in both: a creature with 1 shield over 5 HP draws a shield
+## bar a fifth as long, rather than one box stretched to the width of five.
+##
+## Each bar is also told how much of its empty run comes BACK at the next upkeep, which it marks with
+## a dash per cell (see StatSegmentBar). Both numbers come from the engine's own projections rather
+## than from arithmetic here — TCGCardInstance.projected_shield() is the very expression
+## reset_shields() assigns, and TCGUpkeepResolver.project_upkeep_heal() is built from the helpers
+## that pay the healing out — so what the card promises and what the turn delivers cannot drift.
+func _update_simple_stats(card_instance: TCGCardInstance) -> void:
+	_set_stat_label(_simple_d_label, card_instance.get_effective_attack(), 0, Constants.STAT_COLORS.dmg)
+	_set_stat_label(_simple_t_label, StatDisplay.speed_display_value(
+		card_instance.definition.card_class, card_instance.get_display_speed()), 0, Constants.STAT_COLORS.spd)
+	var hp_max: int = card_instance.get_effective_max_hp()
+	var shd_max: int = card_instance.get_effective_shield()
+	var span: int = maxi(
+		StatSegmentBar.segment_count(card_instance.current_hp, hp_max),
+		StatSegmentBar.segment_count(card_instance.current_shield, shd_max))
+	if _simple_hp_bar != null:
+		_simple_hp_bar.px_scale = _content_scale
+		_simple_hp_bar.set_scale_total(span)
+		_simple_hp_bar.set_values(card_instance.current_hp, hp_max,
+			card_instance.projected_upkeep_heal)
+		_simple_hp_bar.set_preview(_preview_hp_loss)
+	if _simple_shd_bar != null:
+		_simple_shd_bar.px_scale = _content_scale
+		_simple_shd_bar.set_scale_total(span)
+		_simple_shd_bar.set_values(card_instance.current_shield, shd_max,
+			card_instance.projected_shield() - card_instance.current_shield)
+		_simple_shd_bar.set_preview(_preview_shield_loss)
+
+
+## Flashes the segments an incoming hit would remove. Damage takes shield before HP, so the caller
+## splits the landed amount and this only has to paint it. Harmless in classic mode, which has no
+## segments to flash.
+func set_damage_preview(shield_loss: int, hp_loss: int) -> void:
+	if _preview_shield_loss == shield_loss and _preview_hp_loss == hp_loss:
+		return
+	_preview_shield_loss = maxi(0, shield_loss)
+	_preview_hp_loss = maxi(0, hp_loss)
+	if _simple_shd_bar != null:
+		_simple_shd_bar.set_preview(_preview_shield_loss)
+	if _simple_hp_bar != null:
+		_simple_hp_bar.set_preview(_preview_hp_loss)
+
+
+func clear_damage_preview() -> void:
+	set_damage_preview(0, 0)
 
 func _set_stat_label(label: Label, value: int, default_value: int, stat_color: Color) -> void:
 	if value == default_value:
@@ -1050,8 +1227,22 @@ func _animate_stance_switch(new_stance: Constants.Stance) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
+	if _long_press != null and event is InputEventMouseMotion:
+		_long_press.handle_motion((event as InputEventMouseMotion).global_position)
+		return
+	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT and _long_press != null:
+			# Touch path: the tap commits on RELEASE, so a press-and-hold can become the
+			# right-click stand-in (stance toggle) instead of a click.
+			if mb.pressed:
+				_long_press.handle_press(mb.global_position)
+			elif not _long_press.handle_release():
+				slot_clicked.emit(slot_index, is_front_row, is_player)
+			accept_event()
+			return
+		if not mb.pressed:
+			return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			slot_clicked.emit(slot_index, is_front_row, is_player)
 			accept_event()
@@ -1062,6 +1253,8 @@ func _on_mouse_entered() -> void:
 	slot_hovered.emit(slot_index, is_front_row, is_player)
 
 func _on_mouse_exited() -> void:
+	if _long_press != null:
+		_long_press.cancel()
 	slot_hover_exited.emit(slot_index, is_front_row, is_player)
 
 func _set_children_mouse_passthrough(node: Node) -> void:

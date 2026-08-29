@@ -238,6 +238,21 @@ var _cached_aura_keywords: Array[StringName] = []
 ## True if at least one other friendly creature exists. Used by BODY_DOUBLE.
 var _has_friendly_allies: bool = false
 
+## FIRE's suppression budget for THIS turn: HP of healing still to be blocked, refilled from the
+## creature's FIRE pips at the top of its controller's turn (TCGMatchManager DRAW step 2, beside
+## reset_shields — the two element suppressions are siblings and are armed together).
+##
+## A BUDGET rather than a per-heal tax, so several small heals in one turn are blocked by the same
+## total a single big one would be — and so the HP bar's forecast, which sums the upkeep's sources
+## and subtracts the pips once, is exactly what lands however the engine happens to split the payout.
+var heal_suppression_remaining: int = 0
+
+## HP this creature will regain at its next upkeep — DISPLAY-ONLY, and board-derived, so it is
+## refreshed by TCGBoardState.refresh_all_auras alongside the aura cache rather than computed on
+## read (a CardSlot sees one instance and cannot ask about the MENDING singer three squares away).
+## The authority is TCGUpkeepResolver.project_upkeep_heal; nothing in the engine reads this back.
+var projected_upkeep_heal: int = 0
+
 ## SPELLWEAVE — true while this creature's active-stance ability numbers are doubled for the
 ## current round. Rolled ONCE per turn by roll_spellweave(), called from the DRAW phase before
 ## shields reset, so every reader of it (both stat getters, the element-stack proc, CLEANSE) sees
@@ -345,12 +360,29 @@ func roll_spellweave() -> void:
 		return
 	spellweave_active = randi() % 100 < Constants.SPELLWEAVE_DOUBLE_CHANCE_PCT
 
-## Resets current_shield at the start of each turn: back up to the effective maximum, PLUS whatever
-## BONEHUNTER overshield has not been chewed through yet. The regular buffer refills exactly as it
-## always did; the bone armour is carried over at its eroded value rather than regenerated.
-## Accounts for base defense + gear bonuses + current stance modifier - shred stacks.
+## Resets current_shield at the start of each turn — to whatever projected_shield() says the buffer
+## comes back to. Split into the two so the board's SHIELD bar can mark the cells that are about to
+## refill using the exact number the reset will use, rather than a second guess at it.
 func reset_shields() -> void:
-	current_shield = get_effective_shield() + overshield
+	current_shield = projected_shield()
+
+
+## The shield this creature will hold after its next upkeep reset: the effective maximum, PLUS
+## whatever BONEHUNTER overshield has not been chewed through yet, MINUS one point per STORM pip —
+## and never less than the buffer it already has.
+##
+## STORM is the shield-breaker, and blocking the RECHARGE is where that identity actually bites. Its
+## tick already grinds the buffer down, but a shield that refills to full every upkeep regardless
+## meant the grinding reset each turn and a storm deck could never get ahead of a braced defender.
+## Three pips on a 4-shield body now means it comes back to 1, not 4.
+##
+## Floored at 0 and clamped up to `current_shield`: a creature holding more shield than the reset
+## would grant keeps it (only damage takes shield away), and heavy storm cannot drive the buffer
+## negative — it just stops the refill.
+func projected_shield() -> int:
+	var target: int = get_effective_shield() + overshield \
+		- element_stacks.get(Constants.ElementType.STORM, 0)
+	return maxi(current_shield, maxi(target, 0))
 
 ## Sets combat_turns_remaining from base speed as an initial estimate.
 ## The actual count is recalculated on the first attack once stance is committed.
@@ -585,6 +617,7 @@ func get_shield_in_stance(target_stance: int) -> int:
 	var value: int = get_effective_shield()
 	stance = saved
 	return value
+
 
 
 ## Speed the creature would have in `target_stance`, including that stance ability's speed_modifier
@@ -852,46 +885,6 @@ func take_damage(amount: int) -> Dictionary:
 		"killed": current_hp <= 0,
 		"overkill": overkill,
 		"total_damage": amount,
-	}
-
-## Applies damage that is BETTER AGAINST ONE POOL than the other — the element-affinity funnel.
-##
-## `amount` is split against shield and HP at face value first, then each portion is multiplied by
-## that pool's affinity and rounded UP. Splitting before multiplying is what keeps the rule
-## explainable: the shield still absorbs the same NUMBER OF TICKS it always did, the affinity only
-## changes how much of that pool each absorbed point removes. A storm tick of 4 into a 6-shield
-## strips 6 (4 x 1.5) instead of 4; a burn tick of 4 into an empty board takes 6 HP instead of 4.
-##
-## Multipliers of 1.0 make this identical to take_damage(), which is why that function stays the
-## entry point for everything without an affinity rather than being routed through here.
-##
-## Returns the same shape as take_damage().
-func take_pool_weighted_damage(amount: int, shield_mult: float, hp_mult: float) -> Dictionary:
-	# BODY_DOUBLE and the ward are checked by the same rules take_damage() uses — an element tick is
-	# still a damage source, so it must not skip either.
-	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
-		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
-	if amount <= 0:
-		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
-	amount = _apply_transmutation_ward(amount)
-	if amount <= 0:
-		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
-
-	# Face-value split first: how many points the shield stops, and how many get past it.
-	var raw_to_shield: int = mini(current_shield, amount)
-	var raw_to_hp: int = amount - raw_to_shield
-
-	var shield_damage: int = ceili(raw_to_shield * shield_mult)
-	var hp_damage: int = ceili(raw_to_hp * hp_mult)
-
-	var shield_absorbed: int = _absorb_shield(shield_damage)
-	var hp_lost: int = _lose_hp(hp_damage)
-	return {
-		"shield_absorbed": shield_absorbed,
-		"hp_lost": hp_lost,
-		"killed": current_hp <= 0,
-		"overkill": maxi(0, hp_damage - hp_lost),
-		"total_damage": shield_absorbed + hp_lost,
 	}
 
 ## Applies true damage bypassing shields (for poison).
@@ -1469,8 +1462,23 @@ func heal_up_to_max(amount: int) -> int:
 	if amount <= 0:
 		return 0
 	var healed: int = mini(amount, maxi(0, max_hp - current_hp))
+	# FIRE's half of the element pair: a burning creature's healing is suppressed, one HP per pip,
+	# spent from this turn's budget. Applied here because this is the ONE door every heal in the
+	# game goes through — upkeep keywords, heal attacks, potions, lifesteal, soul reaper — so a
+	# burn cannot be healed around by picking a different source.
+	if heal_suppression_remaining > 0 and healed > 0:
+		var blocked: int = mini(heal_suppression_remaining, healed)
+		heal_suppression_remaining -= blocked
+		healed -= blocked
 	current_hp += healed
 	return healed
+
+
+## Arms this turn's FIRE heal-suppression budget. The mirror of reset_shields(), called from the
+## same DRAW step: one refills the shield that storm has been holding down, the other refills the
+## allowance fire is about to spend against healing.
+func reset_heal_suppression() -> void:
+	heal_suppression_remaining = element_stacks.get(Constants.ElementType.FIRE, 0)
 
 ## Grants overheal: raises current_hp above max_hp without raising the printed maximum.
 ## The HP counterpart of add_overshield(); used by the cap-growth keywords (MAX_HEAL, AURA_FARM).
@@ -1631,15 +1639,24 @@ func can_attack() -> bool:
 	return _is_combat_ready()
 
 ## True when the creature meets every attack precondition EXCEPT for any stance-gated keyword:
-## it is awake, still has combat sub-turns, and is not stunned/frozen/turn-skipped. Shared by
-## can_attack() and can_surface_to_attack() so the two never drift.
+## it is awake, still has combat sub-turns, and is not frozen. Shared by can_attack() and
+## can_surface_to_attack() so the two never drift.
 func _is_combat_ready() -> bool:
-	# is_stunned / is_frozen are deliberately NOT tested here any more. Both are now DISPLAY signals
-	# for a status whose mechanical bite is a sub-turn tax inside get_effective_speed(), and
-	# combat_turns_remaining is derived from that — so a creature with turns left has genuinely
-	# earned them, stun or no stun, and a creature the tax has driven to zero already answers false
-	# on the count alone. Testing the flags as well is what made every stun an all-or-nothing lock
-	# regardless of speed.
+	# is_stunned is deliberately NOT tested here. A stun is a PARTIAL tax: its bite is a sub-turn
+	# deduction inside get_effective_speed(), and combat_turns_remaining is derived from that — so a
+	# creature with turns left has genuinely earned them, stun or no stun, and a creature the tax has
+	# driven to zero already answers false on the count alone. Testing the flag as well is what made
+	# every stun an all-or-nothing lock regardless of speed.
+	#
+	# is_frozen IS tested, because freeze is not a partial tax — it is only ever set when frost has
+	# driven effective speed to 0 (EffectElements.resolve_element_ticks), i.e. it MEANS "cannot act".
+	# Leaving it to the sub-turn count alone did not hold: the flag is raised at upkeep, and the very
+	# next step of the same END phase decays a frost pip off every creature it was just raised on.
+	# One pip is exactly what locks a 1-speed body, so by the time prepare_for_combat() derived the
+	# count, effective speed had climbed back to 1 and the creature swung a full turn with FROZEN
+	# painted across it. The flag is the authority on a total lock; the count cannot contradict it.
+	if is_frozen:
+		return false
 	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0)
 

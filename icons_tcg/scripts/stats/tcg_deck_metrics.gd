@@ -32,7 +32,7 @@ const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 
 ## Keywords whose presence answers an incoming attack. Reported as a per-deck coverage count.
 const DEFENSIVE_KEYWORDS: Array[StringName] = [
-	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"DODGE",
+	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"DODGE",
 	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"TRANSMUTATION_WARD", &"HIGH_HEAT",
 	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"MESMERIZE", &"BURROW",
 	&"UNTARGETABLE", &"STEALTH_100", &"COLORSHIFT",
@@ -454,16 +454,20 @@ static func recruit_discount_applies(card: CardDefinition) -> bool:
 		return false
 	return card.rarity == CoreEnums.Rarity.COMMON or card.rarity == CoreEnums.Rarity.ODD
 
-## Spawn points to raise `card` from the graveyard. A Minion costs exactly what it costs to spawn;
-## an Icon costs RESURRECT_COST_ICON regardless of rarity. Gear/Specials are not raisable and
-## return 0 — callers gate on card class before charging.
+## Spawn points to raise `card` from the graveyard: **its spawn cost minus one**, floored at zero.
+##
+## Raising a body is now cheaper than casting it, not dearer. Against the spawn ladder that lands on
+## a clean rarity read — a Common body comes back free (the same "costs nothing to use" tier as a
+## potion), an Odd body for 1, and a Rare/Exotic body — which is to say an Icon, at spawn cost 3 —
+## for 2. Conjure Minion, GRAVE_ROB and every resurrection special price through this one function,
+## so they all move together.
+##
+## Gear/Specials are not raisable and return 0 — callers gate on card class before charging.
 static func resurrect_cost(card: CardDefinition) -> int:
 	if card == null:
 		return 0
-	if card.card_class == TCGConst.CardClass.ICON:
-		return TCGConst.RESURRECT_COST_ICON
-	if card.card_class == TCGConst.CardClass.MINION:
-		return spawn_cost(card)
+	if card.card_class == TCGConst.CardClass.ICON or card.card_class == TCGConst.CardClass.MINION:
+		return maxi(0, spawn_cost(card) - 1)
 	return 0
 
 ## The card's full keyword set: its own keywords array plus the keyword named by each of its five

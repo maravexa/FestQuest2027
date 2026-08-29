@@ -497,9 +497,52 @@ func _on_match_over(player_won: bool) -> void:
 	_ended_won = player_won
 	var overlay := MatchResultOverlay.new()
 	add_child(overlay)
-	overlay.setup(player_won, {"continue_label": "Return to Menu", "show_retry": false})
+	overlay.setup(player_won, _result_opts(player_won))
 	overlay.continue_requested.connect(func() -> void: _emit_finished(player_won))
 	_end_overlay = overlay
+
+
+## This match's numbers, laid into the shared end-of-match screen's three columns: what happened
+## (review), what the stocks came to (spoils), and what the fight banked (rewards). See
+## `shared/ui/match_result_overlay.gd`. A stage is rebuilt from the menu, so there is no Retry.
+func _result_opts(player_won: bool) -> Dictionary:
+	var names: Array[String] = ["You", "Opponent"]
+	for i: int in range(mini(_fighters.size(), names.size())):
+		if i < _name_labels.size() and _name_labels[i] != null and _name_labels[i].text != "":
+			names[i] = _name_labels[i].text
+	var kos_dealt: int = START_STOCKS - _stock_of(1)
+	var kos_taken: int = START_STOCKS - _stock_of(0)
+	return {
+		"context": TEXT_CONTEXT,
+		"continue_label": "Return to Menu",
+		"show_retry": false,
+		"subtitle": "%s vs %s" % [names[0], names[1]],
+		"review_headings": ["STAT", "YOU", "OPPONENT"],
+		"review_rows": [
+			["Stocks Left", str(_stock_of(0)), str(_stock_of(1))],
+			["KOs Landed", str(kos_dealt), str(kos_taken)],
+			["Damage Taken", _percent_of(0), _percent_of(1)],
+		],
+		"spoils_lines": [{
+			"text": "%d of %d stocks taken." % [kos_dealt, START_STOCKS],
+			"color": MatchResultOverlay.WIN_COLOR if player_won else MatchResultOverlay.LOSE_COLOR,
+		}],
+		"rewards_empty": "Brawl matches bank no spoils yet.",
+	}
+
+
+func _stock_of(index: int) -> int:
+	return _stocks[index] if index < _stocks.size() else 0
+
+
+## A fighter's live damage percent as the HUD prints it, or "—" once the fighter is gone.
+func _percent_of(index: int) -> String:
+	if index >= _fighters.size():
+		return "—"
+	var f: IBFighter = _fighters[index]
+	if not is_instance_valid(f) or f.damage_model == null:
+		return "—"
+	return "%d%%" % roundi(f.damage_model.damage_percent)
 
 
 func _emit_finished(won: bool) -> void:

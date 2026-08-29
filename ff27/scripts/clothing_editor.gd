@@ -1141,11 +1141,10 @@ func _save_garment_core() -> void:
 
 
 func _save_garment_mod() -> void:
-	var profile: Node = _profile()
-	if profile == null:
-		_set_status("No active profile — can't save a mod variant.", false)
-		return
-	var dir: String = profile.get_custom_cards_dir()
+	_pick_modpack("Save Outfit to Modpack", "outfits.json", _save_garment_mod_to)
+
+
+func _save_garment_mod_to(mod_id: String, dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 
 	var raw_id: String = _sanitized_id()
@@ -1154,7 +1153,7 @@ func _save_garment_mod() -> void:
 	all_outfits = all_outfits.filter(func(o: Dictionary) -> bool: return o.get("id", "") != raw_id)
 	all_outfits.append(entry)
 	_save_json_file(dir + "outfits.json", all_outfits)
-	_reload_custom_mod(dir)
+	_reload_custom_mod(dir, mod_id)
 	_set_status("Saved mod variant '%s'." % _name.strip_edges(), true)
 
 
@@ -1193,11 +1192,10 @@ func _save_hair_core() -> void:
 
 
 func _save_hair_mod() -> void:
-	var profile: Node = _profile()
-	if profile == null:
-		_set_status("No active profile — can't save a mod variant.", false)
-		return
-	var dir: String = profile.get_custom_cards_dir()
+	_pick_modpack("Save Hair to Modpack", "cosmetics.json", _save_hair_mod_to)
+
+
+func _save_hair_mod_to(mod_id: String, dir: String) -> void:
 	DirAccess.make_dir_recursive_absolute(dir)
 
 	var raw_id: String = _sanitized_id()
@@ -1213,7 +1211,7 @@ func _save_hair_mod() -> void:
 	all_cosmetics = all_cosmetics.filter(func(o: Dictionary) -> bool: return o.get("id", "") != raw_id)
 	all_cosmetics.append(entry)
 	_save_json_file(dir + "cosmetics.json", all_cosmetics)
-	_reload_custom_mod(dir)
+	_reload_custom_mod(dir, mod_id)
 	_set_status("Saved mod hair variant '%s'." % _name.strip_edges(), true)
 
 
@@ -1264,12 +1262,28 @@ func _palette_finish() -> Dictionary:
 
 
 ## Rewrites the custom-content mod manifest if needed and hot-reloads it so a just-saved variant is live.
-func _reload_custom_mod(dir: String) -> void:
-	_ensure_custom_manifest(dir)
+func _reload_custom_mod(dir: String, mod_id: String = CUSTOM_MOD_ID) -> void:
+	_ensure_custom_manifest(dir, mod_id)
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null:
-		mod_loader.unregister_mod(CUSTOM_MOD_ID)
-		mod_loader._load_mod(dir, CUSTOM_MOD_ID)
+		mod_loader.reload_mod(mod_id, dir)
+
+
+## Opens the shared ModpackPicker and calls `on_chosen(mod_id, dir)` with the destination. Both mod
+## saves in this editor (garment, hair) route through it, so "where did that go?" has one answer and
+## one look across every editor in the game.
+func _pick_modpack(title: String, file_name: String, on_chosen: Callable) -> void:
+	if _profile() == null:
+		_set_status("No active profile — can't save a mod variant.", false)
+		return
+	var picker := ModpackPicker.new()
+	picker.setup(title, file_name)
+	picker.chosen.connect(func(mod_id: String, dir: String) -> void:
+		picker.queue_free()
+		on_chosen.call(mod_id, dir))
+	picker.canceled.connect(func() -> void: picker.queue_free())
+	add_child(picker)
+	picker.popup()
 
 
 ## A conforming outfits.json entry: OutfitDefinition fields + `conforming`/material_maps so ModLoader
@@ -1340,16 +1354,18 @@ func _load_json_array(path: String) -> Array:
 	return json.data if json.data is Array else []
 
 
-func _ensure_custom_manifest(dir: String) -> void:
+## Only when the pack has none — a pack created from the Mods menu already carries a correct
+## manifest. Writes only ModLoader.KNOWN_MANIFEST_KEYS; the old one carried `description` / `season`,
+## which are not in the schema and logged a warning on every load.
+func _ensure_custom_manifest(dir: String, mod_id: String = CUSTOM_MOD_ID) -> void:
 	if FileAccess.file_exists(dir + "mod.json"):
 		return
 	_save_json_file(dir + "mod.json", {
-		"mod_id": CUSTOM_MOD_ID,
-		"name": "My Custom Content",
+		"mod_id": mod_id,
+		"name": "My Custom Content" if mod_id == CUSTOM_MOD_ID else mod_id,
 		"author": "Player",
 		"version": "1.0.0",
-		"description": "Custom cards, characters & clothing created in-game",
-		"season": "MOD",
+		"games": [],
 	})
 
 

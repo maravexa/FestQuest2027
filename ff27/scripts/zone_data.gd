@@ -356,6 +356,12 @@ static func default_vegetation_at(x: float, z: float) -> float:
 static var _map_context_script: GDScript = null
 
 static func _map_context() -> Object:
+	# A disable_3d build can never parse this script — it names Node3D-derived classes — so the load
+	# is guaranteed to fail. Failing is already handled (null below), but Godot logs the whole parse
+	# failure to the console on the way, which on the web build meant 25 red errors in every player's
+	# devtools. Ask only when the answer can be yes. See BuildProfile.has_3d().
+	if not BuildProfile.has_3d():
+		return null
 	if _map_context_script == null:
 		_map_context_script = load("res://ff27/scripts/map_context.gd") as GDScript
 	if _map_context_script == null:

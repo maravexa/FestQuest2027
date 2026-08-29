@@ -27,7 +27,6 @@ const SKIP_DIRS: PackedStringArray = ["res://.godot", "res://build", "res://shar
 ##   tcg_test_match.gd          TCGCardInstance.from_definition() renamed create_from_definition()
 ##   veg_promotion_test.gd      API drift in the vegetation promotion test
 const KNOWN_BROKEN: PackedStringArray = [
-	"res://icons_tcg/scripts/bracket_selector.gd",
 	"res://plugin_api/character/demo/character_phase0_demo.gd",
 	"res://icons_tcg/scenes/tcg_test_match.gd",
 	"res://ff27/dev/veg_promotion_test.gd",

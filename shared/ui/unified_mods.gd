@@ -20,8 +20,17 @@ const TOGGLE_INDICATOR_MARGIN: int = 80
 const TOGGLE_INDICATOR_PADDING: int = 24
 const BUTTON_HEIGHT_RATIO: float = 0.115
 const BUTTON_MIN_HEIGHT: int = 48
+## CREATE takes the left half of the action row; EDIT and DELETE split the right half. Expressed as
+## stretch ratios so the split holds at any width.
+const CREATE_STRETCH: float = 2.0
+const HALF_STRETCH: float = 1.0
 
 var _dev_tools_indicator: Label = null
+var _create_btn: Button = null
+var _edit_btn: Button = null
+var _delete_btn: Button = null
+## The open modpack contents screen (EDIT), or null.
+var _editor_instance: Control = null
 var _mod_list: VBoxContainer = null
 var _sized_buttons: Array[Button] = []
 
@@ -119,16 +128,14 @@ func _build_ui() -> void:
 	# (the bundled example pack + any user-installed mods for this game).
 	var mod_buttons: Array[Button] = _build_mod_rows()
 
-	var back_btn: Button = _make_button("BACK")
-	MenuStyle.style_back_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	column.add_child(back_btn)
-
 	_sized_buttons = [dev_btn]
 	_sized_buttons.append_array(mod_buttons)
-	_sized_buttons.append(back_btn)
 	resized.connect(_apply_button_heights)
 	_apply_button_heights.call_deferred()
+
+	# Two FIXED actions beneath the scrolled list — they must stay reachable no matter how many
+	# packs are installed, which is exactly what the list scrolling underneath them buys.
+	column.add_child(_build_action_row())
 
 	MenuStyle.normalize_button_fonts(_sized_buttons, 120, 16, 0.85)
 	dev_btn.resized.connect(func() -> void: _sync_indicator_font(dev_btn, _dev_tools_indicator))
@@ -138,13 +145,193 @@ func _build_ui() -> void:
 	DevTools.deck_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	DevTools.card_editor_enabled_changed.connect(func(_v: bool) -> void: _refresh_states())
 	ModLoader.mod_enabled_changed.connect(func(_id: StringName, _on: bool) -> void: _refresh_states())
+	# Creating or deleting a pack changes the LIST, not just a row's state, so it rebuilds.
+	ModLoader.mod_list_changed.connect(_rebuild_mod_rows)
 	_refresh_states()
 
 	var bar := ProfileBar.new()
 	if _roster_configured:
 		bar.configure_roster(_roster_get, _roster_set, _roster_limit, _roster_title, _roster_seasons)
 	bar.game_context = game_context
+	# The bar's red ✕ is this screen's back control (the full-width bottom BACK it replaced was
+	# the last of the list buttons) — see ExitButton.
+	# With the contents screen open, back closes THAT first — otherwise inspecting a pack and
+	# pressing ✕ would drop the player out of Mods entirely.
+	bar.exit_action = func() -> void:
+		if _editor_instance != null:
+			_close_editor()
+		else:
+			back_requested.emit()
 	add_child(bar)
+
+
+## The fixed bottom actions: CREATE (green) on the left half, EDIT then DELETE (red) splitting the
+## right half. They live OUTSIDE the ScrollContainer deliberately — with many packs installed the
+## list scrolls, and the three actions that manage the list must not scroll away with it.
+##
+## All three join _sized_buttons, so they take the same height and font size as the mod rows above
+## and the row reads as part of the same menu rather than a separate toolbar.
+func _build_action_row() -> Control:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 16)
+
+	_create_btn = _make_action_button("CREATE", CREATE_STRETCH, _on_create_pressed)
+	MenuStyle.style_start_button(_create_btn)
+	row.add_child(_create_btn)
+
+	_edit_btn = _make_action_button("EDIT", HALF_STRETCH, _on_edit_pressed)
+	row.add_child(_edit_btn)
+
+	_delete_btn = _make_action_button("DELETE", HALF_STRETCH, _on_delete_pressed)
+	MenuStyle.style_exit_button(_delete_btn)
+	row.add_child(_delete_btn)
+
+	return row
+
+
+## One action button. Size flags are set AFTER MenuStyle, which writes size_flags_horizontal itself —
+## setting them first is silently overwritten and leaves the button at its text width.
+func _make_action_button(text: String, stretch: float, on_pressed: Callable) -> Button:
+	var btn := Button.new()
+	btn.text = text
+	MenuStyle.style_menu_button(btn, 20, 0, BUTTON_MIN_HEIGHT)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.size_flags_stretch_ratio = stretch
+	btn.clip_text = true
+	btn.pressed.connect(on_pressed)
+	_sized_buttons.append(btn)
+	return btn
+
+
+## Rebuilds just the pack rows, leaving the DEV TOOLS toggle at the top of the list in place.
+func _rebuild_mod_rows() -> void:
+	if _mod_list == null:
+		return
+	for entry: Array in _mod_indicators:
+		var indicator: Label = entry[1]
+		if is_instance_valid(indicator):
+			var btn: Node = indicator.get_parent()
+			if btn != null and is_instance_valid(btn):
+				_sized_buttons.erase(btn)
+				_mod_list.remove_child(btn)
+				btn.queue_free()
+	_mod_indicators.clear()
+	var fresh: Array[Button] = _build_mod_rows()
+	_sized_buttons.append_array(fresh)
+	MenuStyle.normalize_button_fonts(_sized_buttons, 120, 16, 0.85)
+	_apply_button_heights()
+	_refresh_states()
+
+
+## "Create New Modpack" — asks for a name, slugifies it into a mod_id, and writes an empty pack to
+## user://mods/. The validator runs ModLoader's own slug + collision rules live, so an illegal or
+## taken name is reported while typing rather than on submit.
+func _on_create_pressed() -> void:
+	var prompt := StyledPromptDialog.new()
+	prompt.setup("New Modpack", "Name your modpack. Content you save can then be filed under it.",
+		"Create", "My Modpack")
+	prompt.validator = func(text: String) -> String:
+		if text == "":
+			return "Enter a name."
+		var slug: String = ModLoader.slugify_mod_id(text)
+		if slug == "":
+			return "That name has no letters or numbers in it."
+		if ModLoader.mod_id_taken(slug):
+			return "A modpack called '%s' already exists." % slug
+		return ""
+	prompt.submitted.connect(func(text: String) -> void:
+		var created: String = ModLoader.create_modpack(text)
+		if created == "":
+			push_warning("UnifiedMods: could not create modpack '%s'" % text)
+		prompt.queue_free())
+	prompt.canceled.connect(func() -> void: prompt.queue_free())
+	add_child(prompt)
+	prompt.popup()
+
+
+## "Edit" — pick a pack, then open its contents (ModpackEditor). Read-only inspection today: it
+## opens the folder up section by section, with the pack's own cards in a real card grid.
+func _on_edit_pressed() -> void:
+	var picker := ModpackPicker.new()
+	picker.setup("Edit Which Modpack?")
+	picker.chosen.connect(func(mod_id: String, dir: String) -> void:
+		picker.queue_free()
+		_open_editor(mod_id, dir))
+	picker.canceled.connect(func() -> void: picker.queue_free())
+	add_child(picker)
+	picker.popup()
+
+
+func _open_editor(mod_id: String, dir: String) -> void:
+	if _editor_instance != null:
+		return
+	var editor := ModpackEditor.new()
+	editor.setup(mod_id, dir, _pack_display_name(mod_id))
+	editor.closed.connect(_close_editor)
+	_editor_instance = editor
+	add_child(editor)
+
+
+func _close_editor() -> void:
+	if _editor_instance != null:
+		_editor_instance.queue_free()
+		_editor_instance = null
+
+
+## The pack's display name for the editor's title. Falls back to the id for the profile pack (which
+## is not in the writable list) and for anything not currently loaded.
+func _pack_display_name(mod_id: String) -> String:
+	if mod_id == ModLoader.CUSTOM_MOD_ID:
+		return "My Custom Content"
+	for mod: Dictionary in ModLoader.get_loaded_mods():
+		if str(mod.get("mod_id", "")) == mod_id:
+			return str(mod.get("name", mod_id))
+	return mod_id
+
+
+## "Delete Modpack" — pick a user pack, confirm, remove it from disk. Bundled res:// packs and the
+## profile's own custom-content pack are never offered (ModLoader refuses both anyway).
+func _on_delete_pressed() -> void:
+	var packs: Array[Dictionary] = ModLoader.get_writable_modpacks()
+	if packs.is_empty():
+		var none := StyledConfirmDialog.new()
+		none.setup("No Modpacks", "There are no user modpacks to delete. Bundled packs cannot be removed.", "OK", "")
+		none.confirmed.connect(func() -> void: none.queue_free())
+		none.canceled.connect(func() -> void: none.queue_free())
+		add_child(none)
+		none.popup()
+		return
+	var picker := ModpackPicker.new()
+	picker.setup("Delete Which Modpack?")
+	picker.chosen.connect(func(mod_id: String, _dir: String) -> void:
+		picker.queue_free()
+		_confirm_delete(mod_id))
+	picker.canceled.connect(func() -> void: picker.queue_free())
+	add_child(picker)
+	picker.popup()
+
+
+## Second gate on a destructive, irreversible action: deleting a pack removes its folder from disk.
+func _confirm_delete(mod_id: String) -> void:
+	if mod_id == ModLoader.CUSTOM_MOD_ID:
+		var refuse := StyledConfirmDialog.new()
+		refuse.setup("Cannot Delete", "'My Custom Content' is your profile's own pack and cannot be deleted here.", "OK", "")
+		refuse.confirmed.connect(func() -> void: refuse.queue_free())
+		refuse.canceled.connect(func() -> void: refuse.queue_free())
+		add_child(refuse)
+		refuse.popup()
+		return
+	var dialog := StyledConfirmDialog.new()
+	dialog.setup("Delete Modpack?",
+		"'%s' and everything saved in it will be removed from disk. This cannot be undone." % mod_id,
+		"Delete", "Keep")
+	dialog.confirmed.connect(func() -> void:
+		ModLoader.delete_modpack(mod_id)
+		dialog.queue_free())
+	dialog.canceled.connect(func() -> void: dialog.queue_free())
+	add_child(dialog)
+	dialog.popup()
 
 
 ## Builds one live ON/OFF toggle row per content pack targeting this screen's mini-game, added to

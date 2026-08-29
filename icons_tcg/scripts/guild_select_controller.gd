@@ -120,11 +120,9 @@ var _starter_deck_cache: Dictionary = {}
 var _guild_exotic_cache: Dictionary = {}
 
 var _start_btn: Button = null
-var _back_btn: Button = null
 var _warning_label: Label = null
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
 
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
@@ -145,14 +143,14 @@ func _ready() -> void:
 	# variant — the buttons themselves carry no text.
 	MenuStyle.normalize_label_fonts(_name_labels, 20, 8)
 
-## Esc / pad-B leaves deck select, behind a double-tap confirmation. Driven from this root node so
+## Esc / pad-B leaves deck select immediately. Driven from this root node so
 ## any overlay opened above (the ProfileBar's profile / shop) gets the press first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
 		return
-	# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+	# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
-	_back_prompt.request()
+	back_requested.emit()
 
 ## Called by TCGMainController. season_filter must be set before add_child() for the UI
 ## to reflect the filter correctly; this method is kept for API compatibility but is
@@ -211,21 +209,21 @@ func _build_ui() -> void:
 	# ── Bottom row: warning + Start (green, centered) / Back (red, bottom-right) ──
 	_warning_label = Label.new()
 	_warning_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_warning_label.add_theme_font_size_override("font_size", 14)
+	_warning_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_warning_label.add_theme_color_override("font_color", Color("#CCCC22"))
 	_warning_label.visible = false
 	column.add_child(_warning_label)
 
 	# Action row: a left spacer and a right region of equal stretch keep START centered,
 	# while BACK is packed to the far right of that right region (the Campaign back position).
+	# START MATCH alone, centred. BACK used to sit at the far right of this row behind a pair of
+	# expanding spacers; it is the top bar's red ✕ now, so the row needs no scaffolding to centre
+	# its one remaining button.
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", 12)
 	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	column.add_child(btn_row)
-
-	var left_spacer := Control.new()
-	left_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn_row.add_child(left_spacer)
 
 	_start_btn = Button.new()
 	_start_btn.text = "START MATCH"
@@ -235,30 +233,16 @@ func _build_ui() -> void:
 	_start_btn.pressed.connect(_on_start_pressed)
 	btn_row.add_child(_start_btn)
 
-	var right_box := HBoxContainer.new()
-	right_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right_box.alignment = BoxContainer.ALIGNMENT_END
-	btn_row.add_child(right_box)
-
-	_back_btn = Button.new()
-	_back_btn.text = "BACK"
-	_back_btn.clip_text = true
-	MenuStyle.style_menu_button(_back_btn, 22, 220, 50)
-	MenuStyle.style_back_button(_back_btn)
-	_back_btn.pressed.connect(func() -> void: back_requested.emit())
-	right_box.add_child(_back_btn)
-
-	# One responsive, shared font size for the two action buttons so their caps scale with the
-	# bar across resolutions instead of clipping at a fixed size.
-	MenuStyle.normalize_button_fonts([_start_btn, _back_btn], 30, 12)
+	# A responsive font size so the cap scales with the bar across resolutions instead of clipping.
+	MenuStyle.normalize_button_fonts([_start_btn], 30, 12)
 
 	# Identical top bar (profile left, doubloons right) overlaid on top of the menu, exactly
-	# like the Campaign and Mods screens carry their own.
-	add_child(ProfileBar.new())
+	# like the Campaign and Mods screens carry their own. Its red ✕ is this screen's back
+	# control — see ExitButton.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.exit_action = func() -> void: back_requested.emit()
+	add_child(profile_bar)
 
-	_back_prompt = BackPrompt.attach(self, "Leave deck select?",
-		"Press Esc again to return to the main menu.",
-		func() -> void: back_requested.emit())
 
 
 ## Builds one half of the screen (player deck or AI deck selector).
@@ -305,7 +289,7 @@ func _build_selector_panel(heading: String, is_player: bool) -> Control:
 	var heading_lbl := Label.new()
 	heading_lbl.text = heading
 	heading_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading_lbl.add_theme_font_size_override("font_size", 18)
+	heading_lbl.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	heading_lbl.add_theme_constant_override("outline_size", 3)
 	heading_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
 	var heading_color := Color(0.55, 0.75, 1.0) if is_player else Color(1.0, 0.65, 0.55)
@@ -444,7 +428,7 @@ func _build_custom_section(row: HBoxContainer, is_player: bool) -> void:
 	dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	dropdown.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	dropdown.size_flags_stretch_ratio = float(maxi(GUILD_COLUMN_COUNT - 1, 1))
-	dropdown.add_theme_font_size_override("font_size", 16)
+	dropdown.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	dropdown.alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	var saved_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
@@ -755,7 +739,7 @@ func _make_name_label(text: String, color: Color, outline: Color = Color(0, 0, 0
 	label.add_theme_color_override("font_color", color)
 	label.add_theme_constant_override("outline_size", 3)
 	label.add_theme_color_override("font_outline_color", outline)
-	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	_name_labels.append(label)
 	return label
 

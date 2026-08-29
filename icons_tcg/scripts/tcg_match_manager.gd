@@ -143,6 +143,29 @@ var pending_sp_penalty: Dictionary = {true: 0, false: 0}
 ## does resolve a whole AI turn within one frame.
 var ai_action_delay: float = 0.0
 
+## TUTORIAL: play the OPPONENT's deck in its authored order instead of shuffling it, and keep its
+## opening hand as dealt (no AI mulligan — a mulligan re-shuffles returns into the deck). The deck
+## list is loaded REVERSED because draw_cards() pops from the back of the array, so the first card
+## in the DeckDefinition is the first card drawn — a tutorial deck reads top-to-bottom as its waves.
+## The player's own deck still shuffles normally. Default false: every shipped non-tutorial path is
+## byte-for-byte unchanged.
+var scripted_opponent_deck: bool = false
+
+## TUTORIAL: cap on how many creatures the opponent AI may SPAWN per turn (-1 = uncapped, the
+## default). Applied to the `false` (opponent) seat only, in _run_ai_play_phase — plan entries past
+## the cap are skipped, leaving the spawn points unspent. Basic Gameplay sets 2 so a first match
+## stays readable.
+var ai_max_spawns_per_turn: int = -1
+
+## TUTORIAL: optional external hold awaited between visible AI actions. While the Callable is valid
+## and returns true, the AI's play and combat loops park at _await_action_gate() until
+## action_gate_released fires — which is how a full-screen tutorial popup freezes the AI mid-turn
+## without pausing the scene tree (SceneTreeTimers ignore pause). The current action always resolves
+## fully first; the gate only holds the NEXT one. Invalid Callable (the default) = no gate, so every
+## existing path — single-player, LAN, and the headless simulator — is unchanged.
+var action_gate: Callable = Callable()
+signal action_gate_released
+
 ## LAN multiplayer: when true, the opponent (the `false` side) is a remote human, not the AI.
 ## Its PLAY and COMBAT phases pause for relayed, validated actions (apply_remote_*) instead of
 ## running the synchronous AIController. Default false, so single-player / AI matches are
@@ -236,7 +259,12 @@ func setup_match(
 	var opponent_cards: Array[TCGCardInstance] = _create_card_instances(opponent_deck, false)
 
 	player_cards.shuffle()
-	opponent_cards.shuffle()
+	if scripted_opponent_deck:
+		# Tutorial waves: keep the authored order. Reversed because draw_cards() pops from the
+		# BACK of the deck array — after this, DeckDefinition.card_ids[0] is the first card drawn.
+		opponent_cards.reverse()
+	else:
+		opponent_cards.shuffle()
 
 	for card: TCGCardInstance in player_cards:
 		board_state.player_deck.append(card)
@@ -302,9 +330,12 @@ func _run_mulligan() -> void:
 	# auto-keeps, so both sides keep their opening hands in multiplayer.)
 	if remote_opponent:
 		return
-	var ai_hand: Array[TCGCardInstance] = board_state.opponent_hand.duplicate()
-	var ai_kept: Array[int] = ai_controller.decide_mulligan(ai_hand)
-	_apply_mulligan(false, ai_hand, ai_kept)
+	# A scripted (tutorial) opponent keeps its opening hand as dealt: a mulligan would shuffle the
+	# returned cards back into the deck, destroying the authored wave order.
+	if not scripted_opponent_deck:
+		var ai_hand: Array[TCGCardInstance] = board_state.opponent_hand.duplicate()
+		var ai_kept: Array[int] = ai_controller.decide_mulligan(ai_hand)
+		_apply_mulligan(false, ai_hand, ai_kept)
 	# AI-vs-AI (tools/tcg_sim): the player seat has its own controller and must mulligan too. The
 	# mulligan is a real hand filter now, so running it on one seat only would bake a seat bias into
 	# every sweep — the exact asymmetry the simulator's mirror-balance check exists to catch.
@@ -458,9 +489,12 @@ func _execute_draw_phase() -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.roll_spellweave()
 
-	# 2. Reset shields
+	# 2. Reset shields, and arm this turn's FIRE heal-suppression budget. The two are siblings: STORM
+	# holds the shield reset down by one per pip, FIRE holds this turn's healing down by one per pip.
+	# Armed BEFORE step 4's healing keywords, which is what they are mostly there to tax.
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player_turn):
 		card.reset_shields()
+		card.reset_heal_suppression()
 		shield_reset.emit(card, card.current_shield)
 
 	# 3. Reset per-turn flags
@@ -869,17 +903,25 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	var actions: Array = await _decide_ai_play(hand, side)
 
+	# TUTORIAL: creatures actually placed this turn, checked against ai_max_spawns_per_turn.
+	var spawns_done: int = 0
 	for action: Dictionary in actions:
 		var action_type: String = action.get("type", "")
 		var card: TCGCardInstance = action.get("card")
 		if card == null:
 			continue
 
+		# TUTORIAL: park here while a tutorial popup is up. No-op when no gate is installed.
+		await _await_action_gate()
 		if ai_action_delay > 0.0 and is_inside_tree():
 			await get_tree().create_timer(ai_action_delay).timeout
 
 		match action_type:
 			"spawn":
+				# TUTORIAL spawn cap (opponent seat only): plan entries past the cap are skipped,
+				# leaving their spawn points unspent.
+				if ai_max_spawns_per_turn >= 0 and not side and spawns_done >= ai_max_spawns_per_turn:
+					continue
 				var cost: int = spawn_cost_for(card, side)
 				if cost > active_spawn_points:
 					continue
@@ -894,7 +936,9 @@ func _run_ai_play_phase(side: bool = false) -> void:
 				var idx: int = ai_hand.find(card)
 				if idx < 0:
 					continue
-				if not _do_spawn(card, ai_hand, idx, target_row, slot, side):
+				if _do_spawn(card, ai_hand, idx, target_row, slot, side):
+					spawns_done += 1
+				else:
 					# Historical quirk preserved exactly: the AI arm has always emitted
 					# creature_spawned even when placement failed. Fix in its own commit.
 					creature_spawned.emit(card, target_row, slot)
@@ -937,6 +981,13 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	# here as well: a second call advances the turn twice, which silently consumes the player's
 	# turn and hands the AI back-to-back turns until it wins.
 	_run_ai_combat(_get_ordered_attackers(side), side)
+
+## TUTORIAL: parks the calling AI loop while the action gate reports held. Loops rather than
+## awaiting once so a gate re-closed by a second queued popup keeps holding. Completes
+## synchronously when no gate is installed (the default), so non-tutorial matches never yield here.
+func _await_action_gate() -> void:
+	while action_gate.is_valid() and bool(action_gate.call()):
+		await action_gate_released
 
 ## Computes the AI's play-phase plan, off the main thread on JobSystem's reserved MINIGAME lane while
 ## a minigame layer is open (keeps the match UI/animations responsive while the AI scores its
@@ -1402,6 +1453,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 		# can_surface_to_attack() again and the loop would surface/dive forever.
 		var surfaced: bool = false
 		while attacker.can_act_in_combat():
+			# TUTORIAL: park between swings while a tutorial popup is up (no-op without a gate).
+			await _await_action_gate()
 			# Only a stance-gated BURROW is holding this creature back (can_surface_to_attack()).
 			if not attacker.can_attack():
 				if surfaced or not controller.should_surface_from_burrow(attacker):
@@ -2192,10 +2245,21 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# heals 3). Half of *max* rather than of the victim's HP, so the ability is a predictable
 		# sustain engine on a small body rather than a bounty that scales with what it killed.
 		# Like LIFESTEAL this bypasses the undead heal restriction — it is the reaper taking the
-		# soul, not a heal being cast on it — and it is capped at the reaper's missing HP.
+		# soul, not a heal being cast on it.
+		#
+		# It OVERHEALS: whatever the printed maximum refuses is granted as overheal rather than
+		# thrown away, so a reaper that is already full still banks the soul instead of reaping
+		# into a ceiling. That is the same eroding, un-healable body AURA_FARM's growth and an
+		# `overheals` forager's overflow are paid in (TCGCardInstance.add_overheal) — damage takes
+		# it back and healing cannot restore it, so the reaper is rewarded for chaining kills
+		# without gaining a permanently larger HP bar.
 		if attacker.is_alive() and attacker.has_keyword(&"SOUL_REAPER"):
 			var reap_amount: int = int(ceil(float(attacker.max_hp) * 0.5))
 			var reaped: int = attacker.heal_up_to_max(reap_amount)
+			if reaped < reap_amount:
+				var reap_src: Dictionary = EffectSource.describe_keyword_source(attacker, &"SOUL_REAPER")
+				attacker.add_overheal(reap_amount - reaped, str(reap_src["name"]), str(reap_src["kind"]))
+				reaped = reap_amount
 			if reaped > 0:
 				_record_healing(attacker, reaped)
 			soul_reaper_triggered.emit(attacker, reaped)

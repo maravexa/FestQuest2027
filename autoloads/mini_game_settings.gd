@@ -131,6 +131,18 @@ const VIDEO: Dictionary = {
 	# switches wired to nothing. A row belongs here only once something READS it — this one does.
 	&"tcg": [
 		{"key": &"animation_speed", "label": "Animation Speed", "type": "enum", "options": ["Instant", "Fast", "Slow"], "default": 1},
+		# Read by CardPreviewController.hover_info_enabled(): whether hovering (or, on touch,
+		# tapping) a card/creature pops the floating info preview. The match top bar's "?"
+		# toggle writes it; it exists because on a touchscreen a tap is hover and click at
+		# once, so the panel can cover the squares the player is about to play.
+		{"key": &"hover_info", "label": "Card Hover Info", "type": "toggle", "default": true},
+		# Classic prints four coloured numbers (HP/DMG/SHD/SPD) across the top of every board card;
+		# Simple keeps DMG and SPD as numbers at the outer edges and turns HP and SHIELD into stacked
+		# segment bars, so "how much is left, and what does this hit take" is a shape rather than
+		# arithmetic. Simple is the DEFAULT: the four numbers are the thing new players misread, and
+		# Classic stays one setting away for anyone who wants the exact figures back.
+		{"key": &"card_display", "label": "Board Card Stats", "type": "enum",
+			"options": ["Classic", "Simple"], "default": 1},
 	],
 	&"td": [
 		{"key": &"shadow_quality",  "label": "Shadow Quality",     "type": "enum",   "options": ["Off", "Low", "High"], "default": 0},
@@ -288,7 +300,7 @@ func _apply_binding(game: StringName, action: StringName) -> void:
 func get_games() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for entry: Dictionary in GAMES:
-		if BuildProfile.is_full_build() or entry["id"] == &"tcg":
+		if BuildProfile.is_game_available(entry["id"]):
 			out.append(entry.duplicate(true))
 	return out
 

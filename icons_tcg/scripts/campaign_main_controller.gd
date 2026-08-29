@@ -69,7 +69,6 @@ const BOARD_BORDER_COLOR: Color = Color(0.35, 0.35, 0.4)
 const SELECTION_COLOR: Color = Color.WHITE
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
-var _back_prompt: BackPrompt = null
 
 ## Muted gold used by the subtitle line's season label.
 const SUBTITLE_COLOR: Color = Color(0.82, 0.78, 0.55)
@@ -102,7 +101,12 @@ const HINT_SLOT_WIDTH: float = 150.0
 ## available_seasons(), which is what the board iterates. A const cannot call BuildProfile, and
 ## keeping the two axes separate is right anyway: the release flag is content-readiness and the
 ## build tag is packaging.
+## The Tutorial page sits FIRST (left of Season 25, one Q press away) but is never the landing
+## page — _default_page_index() opens the board on the first non-tutorial page, so returning
+## players are not greeted by lessons they finished months ago. Its posters are the five
+## TutorialLevels lessons rather than the rarity tiers; see _fill_tutorial_tiers.
 const SEASONS: Array[Dictionary] = [
+	{"label": "Icons 101 - Tutorial", "season": Constants.Season.S25, "available": true, "tutorial": true, "deck_root": "res://shared/data/decks/tutorial/"},
 	{"label": "Season 25 - The Younger Scrolls", "season": Constants.Season.S25, "available": true, "deck_root": "res://shared/data/decks/"},
 	{"label": "Season 25 XL - Double Decks", "season": Constants.Season.S25, "available": true, "xl": true, "deck_root": "res://shared/data/decks/xl/"},
 	{"label": "Season 26 - Vampirates", "season": Constants.Season.S26, "available": Constants.S26_RELEASED, "deck_root": "res://shared/data/decks/s26/"},
@@ -130,6 +134,21 @@ const XL_TIER_POOLS: Dictionary = {
 ## _storage_tier_id) and its opponent pools come from XL_TIER_POOLS instead of a per-tier folder.
 static func _is_xl_page(season_index: int) -> bool:
 	return bool(SEASONS[season_index].get("xl", false))
+
+## Whether a SEASONS page is the Tutorial (Icons 101) board. Its five posters are the
+## TutorialLevels lessons — fixed decks, always unlocked, no rewards, no bounty track — so every
+## tier-track question (_is_tier_unlocked, _storage_tier_id, TIER_PREREQS) is bypassed for it.
+static func _is_tutorial_page(season_index: int) -> bool:
+	return bool(SEASONS[season_index].get("tutorial", false))
+
+## Index into _visible_seasons of the page the board should open on: the first page that is NOT
+## the tutorial. The tutorial page is deliberately one Q press to the LEFT of the landing page —
+## discoverable, never in the way.
+func _default_page_index() -> int:
+	for i: int in _visible_seasons.size():
+		if not _is_tutorial_page(_visible_seasons[i]):
+			return i
+	return 0
 
 ## The tier id a page's tier is RECORDED under: the bare tier id everywhere except an XL page,
 ## which namespaces it ("common" -> "xl_common") so the XL board runs its own doubled win track
@@ -310,6 +329,9 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	# Decide which seasons get a page before anything builds one — _build_ui pages over this list.
 	_compute_visible_seasons()
+	# Land on the first non-tutorial page: the Tutorial board is reached by pressing Q, never
+	# arrived at (players who need it are told so by the Q hint; players who don't never see it).
+	_active_page = _default_page_index()
 	# Roll each bounty's opponent deck before building the posters so they can show the
 	# matching deck-preview art.
 	_roll_bounties()
@@ -320,11 +342,15 @@ func _ready() -> void:
 	_stats().stats_changed.connect(_populate_tiers)
 	# Size the season pages to the viewport once it has a real size, and on every resize.
 	_season_area.resized.connect(_layout_season_pages)
+	_season_area.resized.connect(_refresh_page_arrows)
 	_layout_season_pages.call_deferred()
 
 ## Pages the bounty board left (Q) / right (E) between seasons, mirroring the CyberGIRL
 ## triptych. Handled as unhandled input so menu buttons keep first dibs on the event.
 func _unhandled_input(event: InputEvent) -> void:
+	if _handle_swipe(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("cybergirl_tab_left"):
 		_change_season(_active_page - 1)
 		get_viewport().set_input_as_handled()
@@ -332,9 +358,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_change_season(_active_page + 1)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"ui_cancel"):
-		# Consumed before request(): confirming frees this screen, after which get_viewport() is null.
+		# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 		get_viewport().set_input_as_handled()
-		_back_prompt.request()
+		back_requested.emit()
 
 ## Fills _visible_seasons: every season that is playable now (`available`) plus any the profile has
 ## unlocked — intersected with the seasons this BINARY actually shipped. An unreleased season the
@@ -387,27 +413,17 @@ func _build_ui() -> void:
 		_season_area.add_child(page)
 		_season_pages.append(page)
 
-	# Back button: bottom-right of the screen, outside the bounty board. Shared red exit style.
-	var bottom_bar: HBoxContainer = HBoxContainer.new()
-	column.add_child(bottom_bar)
+	# Skinny paging arrows, one per side. Added LAST so they draw over the pages, and parented to
+	# the screen root rather than into `column` so they occupy the 48 px outer margin that was
+	# already dead space — the bounty posters keep every pixel they had.
+	_build_page_arrows()
 
-	var pusher: Control = Control.new()
-	pusher.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom_bar.add_child(pusher)
+	# Identical top bar (profile left, doubloons right) overlaid on top of the menu. Its red ✕ is
+	# this screen's back control — there is no bottom bar; see ExitButton.
+	var profile_bar: ProfileBar = ProfileBar.new()
+	profile_bar.exit_action = func() -> void: back_requested.emit()
+	add_child(profile_bar)
 
-	var back_btn: Button = Button.new()
-	back_btn.text = "Back"
-	MenuStyle.style_menu_button(back_btn, 22, 220, 50)
-	MenuStyle.style_exit_button(back_btn)
-	back_btn.pressed.connect(func() -> void: back_requested.emit())
-	bottom_bar.add_child(back_btn)
-
-	# Identical top bar (profile left, doubloons right) overlaid on top of the menu.
-	add_child(ProfileBar.new())
-
-	_back_prompt = BackPrompt.attach(self, "Leave the Bounty Board?",
-		"Press Esc again to return to the main menu.",
-		func() -> void: back_requested.emit())
 
 	# Select the first bounty on the opening page, so the board starts with a visible selection
 	# and the arrows / D-pad walk it immediately. Deferred: the posters must be in the tree first.
@@ -450,6 +466,8 @@ func _build_season_page(index: int, page_index: int) -> Control:
 	# Register every page's board (live S25/S26 and the "Coming Soon" S27 alike) so a stats change
 	# rebuilds them in place. _fill_tiers reads the season's availability and lock state per poster.
 	_live_boards[index] = tiers_box
+	# The paging arrows line up with this row, so any relayout of it has to move them too.
+	tiers_box.resized.connect(_refresh_page_arrows)
 	_fill_tiers(tiers_box, index)
 
 	return page
@@ -506,7 +524,7 @@ func _make_hint_slot(hint_text: String, show_hint: bool, align: HorizontalAlignm
 func _make_nav_hint(text: String) -> Label:
 	var hint: Label = Label.new()
 	hint.text = text
-	hint.add_theme_font_size_override("font_size", 18)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(18))
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return hint
@@ -535,6 +553,7 @@ func _change_season(target: int) -> void:
 	var incoming: Control = _season_pages[target]
 	_active_page = target
 	_season_sliding = true
+	_refresh_page_arrows()
 	# Carry the selection onto the incoming page — leaving it on the page that just slid away
 	# would show the white selection frame on a poster the player can no longer see.
 	_focus_first_poster(target)
@@ -597,6 +616,11 @@ func _fill_tiers(box: HBoxContainer, season_index: int) -> void:
 	for child: Node in box.get_children():
 		box.remove_child(child)
 		child.queue_free()
+
+	# The Tutorial page fields the five lessons instead of the five rarity tiers.
+	if _is_tutorial_page(season_index):
+		_fill_tutorial_tiers(box, season_index)
+		return
 
 	var title_labels: Array = []
 	var spins_entries: Array = []
@@ -753,6 +777,137 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 
 	return poster
 
+# ---------------------------------------------------------------------------
+# Tutorial page (Icons 101) — five lesson posters instead of the rarity tiers
+# ---------------------------------------------------------------------------
+
+## Green used by a completed lesson's "✓ COMPLETE" line, and the dim grey of a pending one.
+const TUTORIAL_DONE_COLOR: Color = Color("#22CC22")
+const TUTORIAL_PENDING_COLOR: Color = Color(0.62, 0.62, 0.68)
+
+## Fixed band heights for the lesson poster's foot: the wrapped what-it-teaches blurb and the
+## completion line beneath it (the completion band reuses WINS_LINE_HEIGHT so the tutorial
+## posters' feet align with the bounty posters' Wins line across a Q/E page).
+const TUTORIAL_BLURB_HEIGHT: int = 58
+const TUTORIAL_BLURB_FONT: int = 15
+
+## One poster per TutorialLevels lesson. Every lesson is always playable — the tutorial gates
+## nothing and pays nothing; its poster foot carries what the lesson teaches and whether this
+## profile has beaten it, in place of the bounty posters' reward lines.
+func _fill_tutorial_tiers(box: HBoxContainer, season_index: int) -> void:
+	var title_labels: Array = []
+	for i: int in TutorialLevels.LEVELS.size():
+		box.add_child(_build_tutorial_poster(TutorialLevels.LEVELS[i], i, season_index, title_labels))
+	# Same shared-title-size rule as the bounty posters: five labels, one normalized font.
+	MenuStyle.normalize_label_fonts(title_labels, TITLE_FONT_SIZE, 14)
+
+## Builds a single lesson poster: the same clickable full-height rectangle as a bounty poster,
+## themed in the guild colour of the guild the lesson teaches, with the lesson name up top, the
+## fixed trainer-deck face in the middle, and blurb + completion state pinned to the foot.
+func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: int, title_labels: Array) -> Button:
+	var level_id: String = str(level["id"])
+	var guild: Constants.GuildFaction = int(level.get("guild", Constants.GuildFaction.IMPERIAL_LEGION)) as Constants.GuildFaction
+	var color: Color = Constants.GUILD_FILL_COLORS.get(guild, Color.WHITE)
+	# The poster keeps the true guild colour on its border/fill, but TEXT in it is floored for
+	# legibility — Shadow Legion's near-black paints an unreadable title on a dark poster.
+	var title_color: Color = ColorUtil.readable_on_dark(color)
+	var completed: bool = _stats().is_tutorial_completed(level_id)
+
+	var poster: Button = Button.new()
+	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	poster.custom_minimum_size = Vector2(0, 300)
+	poster.clip_text = true
+	_style_poster(poster, color, true)
+
+	var opponent_deck: DeckDefinition = _tier_decks.get(_key(season_index, level_id), null)
+	var profile_card_id: StringName = _tier_card_ids.get(_key(season_index, level_id), &"")
+	poster.pressed.connect(func() -> void:
+		_active_match_season = season_index
+		# multiplier 0.0: a lesson's purse is the FLAT TutorialLevels.COMPLETION_DOUBLOONS, paid by
+		# the host's tutorial branch, which never reads this multiplier. A 0 keeps any generic
+		# reward math honest rather than quietly scaling something.
+		tier_selected.emit(level_id, 0.0, opponent_deck, profile_card_id, _season_of(season_index)))
+
+	var overlay: MarginContainer = MarginContainer.new()
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.add_theme_constant_override("margin_left", 14)
+	overlay.add_theme_constant_override("margin_right", 14)
+	overlay.add_theme_constant_override("margin_top", 16)
+	overlay.add_theme_constant_override("margin_bottom", 16)
+	overlay.clip_contents = true
+	_ignore_mouse(overlay)
+	poster.add_child(overlay)
+
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	_ignore_mouse(stack)
+	overlay.add_child(stack)
+
+	# Top: the lesson name, underlined — the same band the bounty posters give the tier name.
+	var title_box: PanelContainer = PanelContainer.new()
+	title_box.add_theme_stylebox_override("panel", _title_underline_style(Color.WHITE))
+	_ignore_mouse(title_box)
+	stack.add_child(title_box)
+
+	var name_label: Label = Label.new()
+	name_label.text = str(level.get("label", level_id)).to_upper()
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	name_label.clip_text = true
+	name_label.custom_minimum_size = Vector2(0, TITLE_BAND_HEIGHT)
+	name_label.add_theme_color_override("font_color", title_color)
+	name_label.add_theme_constant_override("outline_size", TITLE_OUTLINE_SIZE)
+	name_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	_ignore_mouse(name_label)
+	title_box.add_child(name_label)
+	title_labels.append(name_label)
+
+	# Middle: the fixed trainer-deck face (each lesson always previews the same card).
+	stack.add_child(_build_deck_preview(season_index, level_id, Color.WHITE, true))
+
+	var spacer: Control = Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_ignore_mouse(spacer)
+	stack.add_child(spacer)
+
+	# Foot: what the lesson teaches, then its completion state — the tutorial's stand-in for the
+	# bounty posters' reward lines.
+	var blurb: Label = Label.new()
+	blurb.text = str(level.get("blurb", ""))
+	blurb.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	blurb.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	blurb.clip_text = true
+	blurb.custom_minimum_size = Vector2(0, TUTORIAL_BLURB_HEIGHT)
+	blurb.add_theme_font_size_override("font_size", UITouch.font_px(TUTORIAL_BLURB_FONT))
+	blurb.add_theme_color_override("font_color", SUBTITLE_COLOR)
+	blurb.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
+	blurb.add_theme_color_override("font_outline_color", Color.BLACK)
+	_ignore_mouse(blurb)
+	stack.add_child(blurb)
+
+	# The purse, where a bounty poster carries its payout range. A lesson pays one flat number
+	# however hard the trainer fought, so there is no range to show — just the amount and its coin.
+	var purse: Control = _doubloon_amount(TutorialLevels.COMPLETION_DOUBLOONS)
+	purse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	stack.add_child(purse)
+
+	var status: Label = Label.new()
+	status.text = "✓ COMPLETE" if completed else "LESSON %d" % (lesson_index + 1)
+	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	status.clip_text = true
+	status.custom_minimum_size = Vector2(0, WINS_LINE_HEIGHT)
+	status.add_theme_font_size_override("font_size", WINS_FONT_SIZE)
+	status.add_theme_color_override("font_color", TUTORIAL_DONE_COLOR if completed else TUTORIAL_PENDING_COLOR)
+	status.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
+	status.add_theme_color_override("font_outline_color", Color.BLACK)
+	_ignore_mouse(status)
+	stack.add_child(status)
+
+	return poster
+
 ## Whether a tier on the given season's board is playable. EVERY season now runs the same per-tier
 ## win-based track (Common always open, each later tier gated by wins in the one before it) on its
 ## OWN counters — a later season's board used to flip all five posters together the moment the
@@ -818,7 +973,7 @@ func _build_status_bar(line1: String, line2: String, line1_color: Color) -> Cont
 	l2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l2.clip_text = true
 	l2.add_theme_color_override("font_color", SUBTITLE_COLOR)
-	l2.add_theme_font_size_override("font_size", 16)
+	l2.add_theme_font_size_override("font_size", UITouch.font_px(16))
 	_ignore_mouse(l2)
 	vb.add_child(l2)
 
@@ -1228,6 +1383,15 @@ func _roll_bounties() -> void:
 			continue
 		if not bool(SEASONS[season_index].get("available", false)):
 			continue
+		# The Tutorial page rolls nothing: each lesson's deck and poster face are FIXED by
+		# TutorialLevels. They are written into the same bounty maps so _build_deck_preview and
+		# the tier_selected emission read tutorials and bounties identically.
+		if _is_tutorial_page(season_index):
+			for level: Dictionary in TutorialLevels.LEVELS:
+				var level_id: String = str(level["id"])
+				_tier_decks[_key(season_index, level_id)] = load(str(level["deck_path"])) as DeckDefinition
+				_tier_card_ids[_key(season_index, level_id)] = level.get("profile_card_id", &"")
+			continue
 		for tier: Dictionary in TIERS:
 			var tier_id: String = tier["id"]
 			var deck: DeckDefinition = _pick_opponent_deck(season_index, tier_id)
@@ -1321,3 +1485,157 @@ func _tier_profile_filter(tier_id: String) -> Array:
 ## mouse so clicks fall through to the poster button beneath.
 func _ignore_mouse(control: Control) -> void:
 	control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+# ---------------------------------------------------------------------------
+# Paging arrows + swipe
+# ---------------------------------------------------------------------------
+
+## Width of a paging arrow. Deliberately narrow — it lives inside the screen's existing 48 px side
+## margin, so it costs the bounty board nothing. UITouch.min_target lifts it to the 48 px touch
+## floor on a phone, which still fits that margin exactly.
+const ARROW_WIDTH: float = 40.0
+## Fallback arrow height, as a fraction of the season area, used only before the poster row has
+## been laid out (first frame) or on a page that has no posters at all. Once the row has a real
+## rect the arrows copy it exactly — see _refresh_page_arrows().
+const ARROW_HEIGHT_RATIO: float = 0.55
+## A horizontal drag must travel at least this far (canvas px) before it counts as a page swipe,
+## and must stay within SWIPE_MAX_DRIFT vertically — otherwise a diagonal scroll of the board would
+## also flip the page.
+const SWIPE_MIN_DISTANCE: float = 90.0
+const SWIPE_MAX_DRIFT: float = 70.0
+
+## Full-rect pass-through Control the arrows are anchored inside. See _build_page_arrows().
+var _arrow_layer: Control = null
+var _arrow_left: Button = null
+var _arrow_right: Button = null
+## Origin of the touch/drag currently being measured, or null while no drag is in flight.
+var _swipe_from: Variant = null
+
+## Builds the two edge arrows. They are plain Buttons so they inherit focus, hover and the touch
+## target floor for free.
+func _build_page_arrows() -> void:
+	# The arrows CANNOT be parented straight to this screen: it is a PanelContainer, and a container
+	# force-arranges every child to its own rect, throwing away the anchors an edge-pinned button
+	# depends on. So they go inside a plain full-rect Control, which is the one child the container
+	# does stretch — and inside a non-container the anchors are honoured again.
+	_arrow_layer = Control.new()
+	# Pass clicks through everywhere except the buttons themselves, or the layer would eat every
+	# press meant for a bounty poster underneath it.
+	_arrow_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_arrow_layer)
+
+	_arrow_left = _make_page_arrow("◄", -1, true)
+	_arrow_right = _make_page_arrow("►", 1, false)
+	_arrow_layer.add_child(_arrow_left)
+	_arrow_layer.add_child(_arrow_right)
+	_refresh_page_arrows()
+
+func _make_page_arrow(glyph: String, step: int, on_left: bool) -> Button:
+	var btn: Button = Button.new()
+	btn.text = glyph
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(UITouch.min_target(ARROW_WIDTH), 0.0)
+	# Anchored to one edge and vertically centred, so the arrows track any window size without
+	# taking part in the column's layout at all.
+	btn.anchor_left = 0.0 if on_left else 1.0
+	btn.anchor_right = 0.0 if on_left else 1.0
+	btn.anchor_top = 0.5
+	btn.anchor_bottom = 0.5
+	btn.grow_horizontal = Control.GROW_DIRECTION_END if on_left else Control.GROW_DIRECTION_BEGIN
+	btn.grow_vertical = Control.GROW_DIRECTION_BOTH
+	var w: float = UITouch.min_target(ARROW_WIDTH)
+	btn.offset_left = 4.0 if on_left else -(w + 4.0)
+	btn.offset_right = (w + 4.0) if on_left else -4.0
+	btn.pressed.connect(func() -> void: _change_season(_active_page + step))
+	_style_page_arrow(btn)
+	return btn
+
+func _style_page_arrow(btn: Button) -> void:
+	var normal: StyleBoxFlat = StyleBoxFlat.new()
+	normal.bg_color = Color(0.09, 0.09, 0.14, 0.72)
+	normal.set_border_width_all(2)
+	normal.border_color = SUBTITLE_COLOR.darkened(0.4)
+	normal.set_corner_radius_all(6)
+	var hover: StyleBoxFlat = normal.duplicate()
+	hover.bg_color = Color(0.17, 0.17, 0.26, 0.92)
+	hover.border_color = SUBTITLE_COLOR
+	var pressed: StyleBoxFlat = normal.duplicate()
+	pressed.bg_color = Color(0.05, 0.05, 0.08, 0.95)
+	btn.add_theme_stylebox_override("normal", normal)
+	btn.add_theme_stylebox_override("hover", hover)
+	btn.add_theme_stylebox_override("pressed", pressed)
+	btn.add_theme_stylebox_override("disabled", normal)
+	btn.add_theme_font_size_override("font_size", UITouch.font_px(26))
+	btn.add_theme_color_override("font_color", SUBTITLE_COLOR)
+	btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	btn.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.15))
+
+## Height-tracks the arrows to the ACTIVE PAGE'S BOUNTY POSTER ROW — same top, same bottom, so a
+## paging arrow is exactly as tall as the bounty buttons it pages between and lines up with them
+## instead of floating at the screen's midpoint. Also hides each arrow at the end of the run,
+## mirroring what the Q/E hint labels already do on the subtitle line.
+##
+## The arrows are anchored at anchor_top = anchor_bottom = 0.5 inside _arrow_layer, so their offsets
+## are measured from that layer's vertical MIDPOINT; the row's rect therefore has to be converted
+## into the layer's space rather than used raw. Falls back to the old centred fraction of the season
+## area for the one frame before the row has been laid out, and re-runs once it has.
+func _refresh_page_arrows() -> void:
+	if _arrow_left == null or _arrow_right == null or _arrow_layer == null:
+		return
+	var mid: float = _arrow_layer.global_position.y + _arrow_layer.size.y * 0.5
+	var row: Control = _active_poster_row()
+	if row != null and row.size.y > 0.0:
+		var top: float = row.global_position.y
+		for btn: Button in [_arrow_left, _arrow_right]:
+			btn.offset_top = top - mid
+			btn.offset_bottom = (top + row.size.y) - mid
+	else:
+		var h: float = 220.0
+		if _season_area != null and _season_area.size.y > 0.0:
+			h = _season_area.size.y * ARROW_HEIGHT_RATIO
+		for btn: Button in [_arrow_left, _arrow_right]:
+			btn.offset_top = -h * 0.5
+			btn.offset_bottom = h * 0.5
+	# A single-page board shows no arrows at all, exactly as it shows no Q/E hints.
+	var multi: bool = _season_pages.size() > 1
+	_arrow_left.visible = multi
+	_arrow_right.visible = multi
+	_arrow_left.disabled = _active_page <= 0
+	_arrow_right.disabled = _active_page >= _season_pages.size() - 1
+
+## The live poster row (the tiers HBox) of the page currently on screen, or null if there isn't one
+## yet. Read out of _live_boards rather than cached, so it survives _populate_tiers() rebuilding the
+## posters on a stats change — the HBox itself is built once per page and outlives its children.
+func _active_poster_row() -> Control:
+	if _active_page < 0 or _active_page >= _visible_seasons.size():
+		return null
+	return _live_boards.get(_visible_seasons[_active_page], null) as Control
+
+## One-finger horizontal swipe across the board pages.
+##
+## Handled from _unhandled_input for the same reason Q/E is: a poster button that the finger landed
+## on gets first refusal, so tapping a bounty still selects it and only a real drag pages. Screen
+## drag events are what a touchscreen sends; a mouse never produces them, so this cannot fire on
+## desktop and does not need a platform test.
+func _handle_swipe(event: InputEvent) -> bool:
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		if touch.pressed:
+			_swipe_from = touch.position
+		else:
+			_swipe_from = null
+		return false
+	if event is InputEventScreenDrag and _swipe_from != null:
+		var drag := event as InputEventScreenDrag
+		var delta: Vector2 = drag.position - (_swipe_from as Vector2)
+		if absf(delta.y) > SWIPE_MAX_DRIFT:
+			_swipe_from = null  # a vertical gesture; stop measuring so it cannot later qualify
+			return false
+		if absf(delta.x) >= SWIPE_MIN_DISTANCE:
+			# Swiping LEFT (negative x) pulls the next page in from the right, matching the
+			# direction the page physically travels.
+			_change_season(_active_page + (1 if delta.x < 0.0 else -1))
+			_swipe_from = null
+			return true
+	return false

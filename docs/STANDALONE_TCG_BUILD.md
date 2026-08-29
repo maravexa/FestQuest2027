@@ -1,11 +1,13 @@
 # Standalone Icons TCG Build
 
-One project, two shipping products.
+One project, four shipping products.
 
 | Product | Boots into | Contains | Export presets |
 |---|---|---|---|
 | **FestQuest 2027** | `ff27/scenes/main_menu.tscn` | Everything: FQ meta layer, VR RPG overworlds, the CyberGIRL, all five mini-games | "Windows Desktop", "Linux", "macOS" |
-| **Icons TCG** | `icons_tcg/scenes/tcg_main.tscn` | The Icons & Minions card game alone | "Icons TCG — Linux", "Icons TCG — Windows" |
+| **Icons TCG** | `icons_tcg/scenes/tcg_main.tscn` | The Icons & Minions card game alone | "Icons TCG — Linux", "Icons TCG — Windows", "Icons TCG — Android" |
+| **Icons Mini** | `icons_mini/scenes/mini_main.tscn` | The unified mini-games build — see "The Icons Mini build" below | "Icons Mini 2D — Linux/Windows/Android", "Icons Mini 3D — Linux/Windows/Android" |
+| **Icons TCG (web)** | `icons_tcg/scenes/tcg_main.tscn` | The same card game, in a browser tab — see `docs/WEB_BUILD.md` | "Icons TCG — Web" |
 
 The standalone is meant to be released on its own now, and to be liftable into other projects
 later. Nothing in `icons_tcg/` references another layer's scenes, which is what makes this possible.
@@ -87,8 +89,12 @@ season the preset carries.
 ```ini
 custom_features="tcg_only,season_s25"             # Icons TCG micro build — S25 only
 custom_features="tcg_only,season_s25,season_s26"  # its next release
+custom_features="tcg_only,season_s25,lowres_art"  # the web build — same product, smaller art
 custom_features="season_s25,season_s26"           # full FestQuest — S25 + S26, S27 stripped
 ```
+
+`lowres_art` is a third, orthogonal axis: not which layers and not which seasons, but at what
+quality the art in this pack is encoded. Only the web preset declares it. See `docs/WEB_BUILD.md`.
 
 **No season tag at all means every season.** Nothing declares that today — all five presets name
 their seasons — but it is what keeps editor runs, `--script` tools and an untagged `--export-pack`
@@ -204,6 +210,24 @@ static func _map_context() -> Object:
 annotation: `var v: ModelTurntableViewer` is as fatal as instantiating one. Loosening the
 annotation to `Node`/`Object` is the other half of the pattern, and is what most of the fixes are.
 
+**Guard the `load()`, not the use.** A seam that loads unconditionally and checks the result for
+null is *correct* — the caller handles it — but it is not quiet. In a `disable_3d` build the script
+can never parse, and Godot logs the entire parse failure before returning null. Measured on the
+shipped standalone: 25 `Parse Error` lines per session from the `MapContext` / `WorldBuilder` chain
+alone. On desktop nobody reads stdout; in the browser build that is 25 red errors in every player's
+devtools, and it reads as a broken game. So the predicate goes **first**:
+
+```gdscript
+func _map_context() -> Object:
+	if not BuildProfile.has_3d():
+		return null              # never ask for a script this binary cannot parse
+	if _map_context_script == null:
+		_map_context_script = load(MAP_CONTEXT_PATH) as GDScript
+```
+
+Every seam in the table below now follows it, and a fresh boot of both the desktop standalone and
+the web build logs zero errors.
+
 The seams that exist today (each documented at its call site):
 
 | Seam | Reached from |
@@ -260,14 +284,201 @@ at all — no copies, no traversal, no cost.
 > excluding the models and the build just stays big; exclude the models without clearing
 > `model_scene` and the build stops loading cards.
 
+### The `.tres.remap` trap
+
+Nothing here is standalone-specific — it bites **every** exported build, and it is the single most
+common way a screen that works perfectly in the editor ships broken.
+
+A packed build does not contain `foo.tres`. It contains `foo.tres.remap`, a stub pointing at the
+binary `.res` under `res://.godot/exported/`. `ResourceLoader.load("…/foo.tres")` follows the remap
+and works unchanged — but a **directory scan does not**:
+
+```gdscript
+for file in dir.get_files():
+    if file.ends_with(".tres"):   # matches everything in the editor, NOTHING in an export
+```
+
+There is no error and no warning. The list is simply empty, and whatever the screen builds out of
+that list is empty with it. Godot's `--export-release` is silent about it, and
+`tools/verify_scripts_parse.tscn` cannot see it either — the code parses fine.
+
+**Use `ResourceLibrary.list_resource_paths()`** (`shared/util/resource_library.gd`). It matches both
+forms and trims the `.remap` suffix so the path can go straight to `load()`. Loaders that need the
+scan at *startup* (CardDatabase, the weapon registries) instead take the manifest route: an
+`OS.has_feature("editor")` branch, with an export plugin injecting a JSON path list into the PCK.
+
+> **0.5.0 shipped this bug.** `ProfileCreatorOverlay` — the first-run "name yourself and pick a
+> starter deck" prompt — scanned `shared/data/decks/common/` with a bare `.ends_with(".tres")`.
+> In the export every guild page came up with zero decks, so no deck was ever selected, so
+> `Start Playing` could never light up. The prompt is modal and uncancellable on first run: a new
+> player was trapped on a blank screen with no card art and no way forward. It also *looked* like
+> "the build has no card art", because that screen is the only one a new profile can reach.
+> Fixed by routing through `ResourceLibrary`, plus a guard that degrades to name-only rather than
+> trapping the player if the scan ever comes up empty again.
+
+## The Android build
+
+"Icons TCG — Android" is the same micro build (`tcg_only,season_s25`, identical
+`exclude_filter`) exported as an arm64 APK. Environment, preset details, the touch input model
+(long-press = right-click, tap-to-inspect previews, the `TouchTooltip` autoload, the
+`UITouch` size floors) and the open touch UX gaps all live in
+`docs/ANDROID_TOUCH_AUDIT.md` — read that before changing anything touch-gated. Two build
+notes that belong here:
+
+- The Android preset uses the **stock** export templates: the custom 3D-less engine template
+  is desktop-only, so the APK carries the full engine. The `.pck` content matches the other
+  micro-build presets.
+- Godot refuses any Android export without a valid `java_sdk_path` in Editor Settings, even
+  with gradle builds off (apksigner needs it). The SDK lives at `~/Android/Sdk`, the debug
+  keystore at `~/.local/share/godot/keystores/debug.keystore`.
+
+## The Icons Mini build
+
+The third product: every mini-game, no overworld, no CyberGIRL. It boots to its own title screen
+(`icons_mini/scenes/mini_main.tscn` / `MiniMainController`) — the shared ProfileBar on top (with
+the same first-run username + starter-deck prompt the TCG title uses), one **MINI GAMES** entry
+that opens the game list (each row tagged 2D/3D on the right), and MODS / EXIT at the bottom.
+Games launch via `GameLayerMgr.launch_standalone()`, so each layer's own Exit
+(`pop_layer()` on an empty stack) returns to the Icons Mini title; exiting the title exits the
+program.
+
+Two custom feature tags, mirroring `tcg_only`:
+
+| Tag | Meaning |
+|---|---|
+| `icons_mini` | the product. Boot-scene / window-title overrides in `project.godot` (`run/main_scene.icons_mini`), plus `BuildProfile.is_icons_mini()` |
+| `mini_2d` | the 2D branch, declared ON TOP of `icons_mini`. `BuildProfile.is_mini_2d()` |
+
+Two branches, six presets:
+
+| Branch | custom_features | Games | Engine template (desktop) | Output |
+|---|---|---|---|---|
+| **2D** | `icons_mini,mini_2d,season_s25` | Icons TCG + Icons TD | the `disable_3d` custom templates (`build/templates/`) | `build/iconsmini/IconsMini2D.*` |
+| **3D** | `icons_mini,season_s25` | all five mini-games | stock | `build/iconsmini/IconsMini3D.*` |
+
+What follows from the branch split:
+
+- `BuildProfile.is_game_available()` scopes the plugin roster, achievements, theme contexts and
+  settings tabs per branch (it now folds every id spelling — `tcg`/`icons_tcg`/`icons_and_minions`,
+  etc. — to one canonical id). `has_3d()` is true only on the 3D branch.
+- The **2D branch** uses the Icons TCG micro build's exact `exclude_filter` (no `ff27/assets`, no
+  3D bodies/outfits, no Empire Icon assets) and therefore needs the same `model_scene` strip:
+  `addons/tcg_only_strip` now also fires when an export carries `icons_mini` + `mini_2d`
+  (watch for `[TCGOnlyStrip] icons_mini 2D export — clearing CardDefinition.model_scene`).
+  `tools/reach3d.py` walks the 2D boot path too (mini_main + the Icons TD entry are roots).
+- The **3D branch** keeps every model the mini-games reach and strips the rest — see
+  "Pruning the 3D branch" below. It went from ~1.1 GB to a **296 MB** pack that way.
+- Both branches ship **S25 only** (`season_s25`), matching the micro build: same season excludes,
+  same 196-card manifest count to watch for in the export log.
+
+### Pruning the 3D branch
+
+The 3D branch started at a ~1.1 GB pack, effectively all of it `ff27/assets` (1141 MB imported) plus
+the avatar pipeline (`shared/data/outfits` 227 MB, `shared/3d/bodies` 68 MB). It now ships **637 MB**.
+
+**Read this before trying to cut it further, because the obvious prune is wrong.** Every 3D asset
+pack here (Quaternius terrain + characters, the UE "Universal Base Characters", MakeHuman bodies and
+outfits) ships its textures as loose `.png`/`.jpg` beside each model. Open a model's imported `.scn`,
+grep it for `res://` or `uid://`, and you will find nothing — which looks exactly like "the importer
+embedded the textures, so the loose ones are dead weight". A first pass at this shipped that
+conclusion and the build died on its first boot:
+
+```
+ERROR: No loader found for resource: res://…/T_Hair_2_BaseColor.png (expected type: Texture2D)
+ERROR: Can't load dependency: 'res://…/T_Hair_2_BaseColor.png'.
+ERROR: Failed loading resource: res://.godot/imported/Superhero_Female_FullBody.gltf-….scn
+```
+
+A `.scn` is a **compressed** binary file. Grepping its bytes proves nothing about its dependencies.
+Ask Godot instead — `ResourceLoader.get_dependencies()`, wrapped up as **`tools/model_deps.gd`**:
+
+```bash
+godot --headless --script tools/model_deps.gd
+```
+
+Its verdict on this project: **1047 MB of those textures are genuinely referenced and only ~125 MB
+are dead** — and 95 MB of that dead weight sits inside ModularOutfitsFantasy, which goes anyway.
+There is no big safe texture prune. Run this tool before adding anything to
+`BuildProfile.MINI_3D_STRIPPED_GLOBS`.
+
+So the list stays small, and holds only what nothing references at all:
+
+| Stripped | Why it is safe |
+|---|---|
+| `ff27/assets/gear/ModularOutfitsFantasy/*` (~531 MB) | the FF27 clothing pack. No `.tres` / `.tscn` anywhere references it — `OutfitRegistry` finds it by a runtime directory scan, which just comes back empty. Models and textures leave together |
+| `ff27/assets/{dungeon,props,building}/*` (~3 MB) | overworld-only prop sets |
+
+Everything else is kept because something reaches it: the UE rigs 100 cards name via `model_scene`,
+`Fox.glb`, the shared animation GLBs, the 12 trees `EILibrary` names per biome, the
+`gear/components` meshes 211 weapon `.tres` hold hard `ExtResource` deps on, and the avatar pipeline
+behind `mg_arch_mage_mara` (the one card that sets `model_character_id`, with no `model_scene` to
+fall back to).
+
+`addons/asset_manifest` prunes its injected catalogue by the same list, so the dev-tool asset
+browsers never advertise a file the pack lacks. Watch for `(Icons Mini 3D pruning applied)`.
+
+**The remaining lever needs a mechanism a filter cannot express.** Most models under `terrain/` and
+`characters/` are not reachable from any mini-game (Empire Icon names 12 of 89 trees; the cards use a
+handful of the 57 character rigs), and their textures are the bulk of what is left. Godot's
+`exclude_filter` cannot state a whitelist — include is applied first and exclude always wins — so
+cutting them means an export plugin that walks the reachable set and calls `skip()` on the rest, the
+same shape as `addons/tcg_only_strip`. A reachability closure measured at **~688 MB**, so the
+realistic prize is a few hundred MB, not another order of magnitude.
+
+### Verifying a pack by content
+
+An `exclude_filter` mistake is silent: Godot's `--export-release` says nothing when a filter strips a
+file something depends on, and nothing when a filter fails to match and ships weight you meant to
+drop. `tools/verify_scripts_parse.tscn` cannot see it either — the code parses fine.
+**`tools/pck_contents.py`** reads the pack's own file table:
+
+```bash
+godot --headless --export-pack "Icons Mini 3D — Linux" /tmp/mini3d.pck
+tools/pck_contents.py /tmp/mini3d.pck --sources      # weight attributed back to source asset trees
+tools/pck_contents.py /tmp/mini3d.pck \
+  --require 'ff27/assets/characters/*.import' 'ff27/assets/terrain/*.import' \
+  --forbid  'ff27/assets/gear/ModularOutfitsFantasy/*'
+```
+
+`--require` / `--forbid` exit non-zero, so they drop into a build script. Pack paths are stored
+**without** the `res://` prefix, and an imported asset ships as a small `<source>.import` stub beside
+its artifact under `.godot/imported/` — so require its `.import`, not the bare source.
+
+`--sources` exists because a raw listing attributes nearly everything to one opaque
+`.godot/imported` bucket; it reads the project's `.import` files to map each artifact back to the
+asset tree that produced it, which is the ledger a filter is actually judged by.
+
+**Content checks do not replace booting the pack.** The broken build above passed every static check
+and failed on the first frame, because loading a card loads its `model_scene`. Always finish with:
+
+```bash
+godot --headless --main-pack /tmp/mini3d.pck --quit-after 200   # expect zero ERROR lines
+```
+
+Testing from the editor: `--icons-mini` (3D branch behaviour) or `--mini-2d` (implies
+`--icons-mini`) — the Icons Mini equivalents of `--tcg-only`. `MainMenu._ready()` redirects to
+`mini_main.tscn` for those runs, same as the TCG redirect.
+
+Android: both Icons Mini APK presets use the stock templates and the same environment as the
+Icons TCG APK (`docs/ANDROID_TOUCH_AUDIT.md`). There is no release keystore on the dev machine,
+so APKs are exported **debug-signed** (`--export-debug`), matching how the Icons TCG APK is
+produced today; a release keystore in the preset (or the `GODOT_ANDROID_KEYSTORE_RELEASE_*`
+environment variables) upgrades that without other changes.
+
 ## Versioning
 
 `Constants.BUILD_VERSION` is the single source of truth for the build number and is what the
 Icons & Minions **About screen** shows in its "Build" row. Both products read the same constant.
 
-The version is *also* spelled out by hand in three `export_presets.cfg` output filenames (the
-FestQuest Linux preset and both Icons TCG presets). **Bump all four together** — nothing enforces
-it, so a stale filename is the failure mode to watch for.
+The version is *also* spelled out by hand in `export_presets.cfg`, in **ten output filenames** —
+the FestQuest Linux preset, all three Icons TCG presets, and all six Icons Mini presets — plus the
+three Android `version/name` fields. **Bump every one of them with `BUILD_VERSION`** — nothing
+enforces it, so a stale filename is the failure mode to watch for.
+
+Icons TCG spells it `IconsTCG_<version>.<ext>` (underscore); Icons Mini spells it
+`IconsMini{2D,3D}-<version>.<ext>` (hyphen). Both are versioned as of 0.5.3-Alpha — the Icons Mini
+outputs were unversioned before that, which made two builds of different vintage indistinguishable
+in `build/iconsmini/`.
 
 Three player-facing files carry the number too, and go with the same bump:
 
@@ -287,7 +498,31 @@ tools/build_no3d_templates.sh   # once per engine version — see "The custom en
 mkdir -p build/iconstcg   # Godot fails with "The given export path doesn't exist" otherwise
 godot --headless --export-release "Icons TCG — Linux"    # → build/iconstcg/IconsTCG_<version>.x86_64
 godot --headless --export-release "Icons TCG — Windows"  # → build/iconstcg/IconsTCG_<version>.exe
+
+tools/build_web_template.sh     # once per engine version — the WEB engine template
+tools/build_web.sh              # export + package for Cloudflare Pages (adds --deploy to publish)
 ```
+
+The web build has its own script because it is more than an export: it also assembles the deploy
+directory and checks the host's hard per-file size limit. See `docs/WEB_BUILD.md`.
+
+**The Android presets take `--export-debug`, not `--export-release`.** No release keystore exists
+for this project — only the debug one at `~/.local/share/godot/keystores/debug.keystore` — so a
+release export gets as far as "Signing release APK..." and then fails with *"Could not find release
+keystore, unable to export"*, having already written an unsigned, uninstallable `.apk` to the output
+path. The shipped alphas are all debug-signed (`CN=Android Debug`); `docs/ANDROID_TOUCH_AUDIT.md`
+has the environment details.
+
+```bash
+godot --headless --export-debug "Icons TCG — Android"       # → build/iconstcg/IconsTCG_<version>.apk
+godot --headless --export-debug "Icons Mini 2D — Android"
+godot --headless --export-debug "Icons Mini 3D — Android"
+```
+
+`build/` also carries a `.gdignore`, which the build scripts recreate because `build/` is
+git-ignored. Without it Godot imports the web export's own PNG launcher icons back into the project
+and ships them inside every other product's pack — 451 KiB of duplicate icons, measured. See
+`docs/TCG_MICRO_BUILD_AUDIT.md` → Finding 9.
 
 Godot does **not** create the export directory for you; it errors out instead.
 

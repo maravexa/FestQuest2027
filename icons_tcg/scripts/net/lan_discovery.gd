@@ -44,6 +44,8 @@ var _udp: PacketPeerUDP = null
 ## Advertise: the current beacon JSON string, rebuilt whenever info changes.
 var _beacon: String = ""
 var _broadcast_accum: float = 0.0
+## Advertise: every address each beacon tick is sent to. See _broadcast_targets().
+var _targets: PackedStringArray = PackedStringArray()
 
 ## Listen: address(String) -> { ...info, "_last_seen": float (msec) }.
 var _servers: Dictionary = {}
@@ -61,11 +63,38 @@ func start_advertising(info: Dictionary) -> void:
 	stop()
 	_udp = PacketPeerUDP.new()
 	_udp.set_broadcast_enabled(true)
-	_udp.set_dest_address("255.255.255.255", DISCOVERY_PORT)
+	_targets = _broadcast_targets()
 	_beacon = _build_beacon(info)
 	_broadcast_accum = BROADCAST_INTERVAL  # send one immediately on first frame
 	_mode = Mode.ADVERTISE
 	set_process(true)
+
+
+## Every address a beacon is sent to each tick: the limited broadcast 255.255.255.255 plus one
+## SUBNET-DIRECTED broadcast per local IPv4 interface (192.168.1.42/24 -> 192.168.1.255).
+##
+## The directed addresses are not redundant. Android's Wi-Fi stack drops inbound limited-broadcast
+## frames unless the receiving app holds a WifiManager.MulticastLock, which Godot does not expose —
+## so on a phone the 255.255.255.255 beacon frequently never reaches the browser even with
+## CHANGE_WIFI_MULTICAST_STATE granted. A directed broadcast is an ordinary unicast-looking frame
+## to the subnet and survives that filtering. Some consumer routers also drop 255.255.255.255
+## between wireless clients while forwarding directed broadcasts normally.
+##
+## The prefix is assumed /24 because that is what essentially every home LAN this ships onto uses,
+## and Godot exposes no netmask. A wrong guess costs one wasted packet per tick, never a failure:
+## the limited broadcast is always sent too, so this can only ADD reach.
+func _broadcast_targets() -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray(["255.255.255.255"])
+	for ip: String in IP.get_local_addresses():
+		if ip.contains(":") or ip.begins_with("127."):
+			continue  # IPv6 has no broadcast, and loopback reaches nobody
+		var parts: PackedStringArray = ip.split(".")
+		if parts.size() != 4:
+			continue
+		var directed: String = "%s.%s.%s.255" % [parts[0], parts[1], parts[2]]
+		if not out.has(directed):
+			out.append(directed)
+	return out
 
 ## Updates the advertised beacon in place (e.g. player count changed, match started)
 ## without tearing down the socket. No-op outside advertise mode.
@@ -94,9 +123,15 @@ func _build_beacon(info: Dictionary) -> String:
 func start_listening() -> int:
 	stop()
 	_udp = PacketPeerUDP.new()
+	# Broadcast must be enabled on the LISTENING socket too. Without it some platforms (Android
+	# among them) hand the socket a filter that drops inbound broadcast frames, so the browser binds
+	# cleanly and then simply never sees a beacon — the silent half of this bug, distinct from the
+	# bind failure below.
+	_udp.set_broadcast_enabled(true)
 	var err: int = _udp.bind(DISCOVERY_PORT, "*")
 	if err != OK:
-		push_warning("LanDiscovery: could not bind discovery port %d (err %d)" % [DISCOVERY_PORT, err])
+		push_warning("LanDiscovery: could not bind discovery port %d (%s). %s" % [
+			DISCOVERY_PORT, error_string(err), bind_failure_hint(err)])
 		_udp = null
 		return err
 	_servers.clear()
@@ -122,6 +157,7 @@ func stop() -> void:
 	_mode = Mode.IDLE
 	_beacon = ""
 	_broadcast_accum = 0.0
+	_targets = PackedStringArray()
 
 func _exit_tree() -> void:
 	stop()
@@ -138,8 +174,14 @@ func _process_advertise(delta: float) -> void:
 	if _broadcast_accum < BROADCAST_INTERVAL:
 		return
 	_broadcast_accum = 0.0
-	if _udp != null and not _beacon.is_empty():
-		_udp.put_packet(_beacon.to_utf8_buffer())
+	if _udp == null or _beacon.is_empty():
+		return
+	var payload: PackedByteArray = _beacon.to_utf8_buffer()
+	for target: String in _targets:
+		# set_dest_address is per-packet here rather than once at start: an Android device that
+		# roams between networks, or a laptop that joins a VPN, changes its interface list mid-host.
+		if _udp.set_dest_address(target, DISCOVERY_PORT) == OK:
+			_udp.put_packet(payload)
 
 func _process_listen() -> void:
 	if _udp == null:
@@ -205,3 +247,19 @@ func _server_list() -> Array:
 		e.erase("_last_seen")
 		out.append(e)
 	return out
+
+
+## A player-facing explanation for a discovery-port bind failure, so the browser can say something
+## more useful than an error number.
+##
+## On Android the overwhelmingly common cause is a MISSING android.permission.INTERNET: without it
+## every socket call fails at creation, which surfaces here as a bind error on a port that is
+## demonstrably free. That is a packaging fault, not a network one, and it is worth naming
+## explicitly — it is exactly what shipped in 0.5.2 and earlier (the APKs carried no permissions at
+## all; see docs/MULTIPLAYER_LAN.md -> "Android").
+static func bind_failure_hint(err: int) -> String:
+	if err == ERR_ALREADY_IN_USE:
+		return "Another copy of the game (or another app) is already browsing on this device."
+	if OS.get_name() == "Android":
+		return "On Android this usually means the build lacks the INTERNET permission."
+	return "Check that no firewall is holding the port."

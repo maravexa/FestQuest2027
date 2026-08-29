@@ -107,7 +107,7 @@ func _test_stance_keywords() -> void:
 	_ok("intrinsic read still stance-blind", mik.has_intrinsic_keyword(&"SPLASH"), true)
 	# Gear keywords are worn properties: never gated by the wearer's stance.
 	var wearer: Object = _make("il_royal_general_daniel")
-	var amulet: Object = _make("gg_grilldaddy_amulet")
+	var amulet: Object = _make("gg_emberheart_amulet")
 	wearer.equipped_amulet = amulet
 	wearer.stance = 0
 	_ok("gear FIRE_IMMUNE in ATTACK", wearer.has_keyword(&"FIRE_IMMUNE"), true)

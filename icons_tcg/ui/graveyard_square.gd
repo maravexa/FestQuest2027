@@ -41,7 +41,7 @@ func _build_ui() -> void:
 	# 12, not 9: `keep_height` pins the logical canvas at 1080 tall, so any shorter window scales
 	# every glyph by height/1080 — 9 became 6.4 physical px on the 1366x768 panels this ships to.
 	# 12 is the floor that survives that downscale (8.5 px); "GY (0)" is short enough to grow.
-	_header_label.add_theme_font_size_override("font_size", 12)
+	_header_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_header_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	vbox.add_child(_header_label)
 
@@ -54,7 +54,7 @@ func _build_ui() -> void:
 	_last_card_label.size_flags_stretch_ratio = 4.0  # 80% (4/5)
 	# See the header label above for why 9 was unreadable below 1080p. This one wraps and ellipsises,
 	# so the extra 3 px costs a card name a little more trimming rather than legibility.
-	_last_card_label.add_theme_font_size_override("font_size", 12)
+	_last_card_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
 	_last_card_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	_last_card_label.clip_text = true
 	_last_card_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS

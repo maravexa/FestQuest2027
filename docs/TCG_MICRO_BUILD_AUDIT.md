@@ -312,6 +312,115 @@ Nothing is lost for authoring. Custom features exist only in exported binaries, 
 present in the editor and in `--script` tools; only shipped builds drop it. Re-adding it is one tag
 plus one shorter `exclude_filter` per preset.
 
+## Addendum — second pruning pass, 0.5.3-Alpha (web build)
+
+Re-measured on 0.5.3-Alpha while adding the browser build (`docs/WEB_BUILD.md`). The original
+audit's central finding held up exactly: **the code is still noise and the art is still the build.**
+Two new levers were found, one of which applies to every product.
+
+### Finding 7 — the project icon shipped 3.5 MiB of raw SVG into every pack — **RESOLVED**
+
+Finding 6 above noted that `config/icon` pointed at a file that did not exist. It was later fixed by
+pointing it at `res://assets/icon.svg` — and that file is a **3.6 MiB** SVG which is really a
+1920×1920 PNG in a base64 wrapper.
+
+Godot force-exports the configured icon **as a raw file**, so it landed in the pack of all five
+products, on top of its own 130 KiB imported `.ctex`. At 3.5 MiB it was the third-largest item in
+the micro build, behind only the two art trees — for an app icon.
+
+Replaced with `assets/icon.png`, 512×512, 101 KiB; the SVG master moved to
+`shared/migrate/assets/icon_master.svg`, which every preset already excludes. Measured on the
+Icons TCG S25 pack: **39.21 → 36.23 MiB payload**, and the same ~3 MiB comes off Windows, Android
+and both Icons Mini branches.
+
+### Finding 8 — art quality can be set PER PRESET — **RESOLVED, and it is the whole web build**
+
+The original audit treated the art trees as a fixed cost, because Godot has no per-preset import
+settings and the `<id>.png` path convention rules out a second art tree. Both are true, and neither
+is the binding constraint: **`EditorExportPlugin._customize_resource()` is called for imported
+textures**, handing the plugin the `CompressedTexture2D` keyed by its SOURCE `.png` path, and Godot
+then rewrites that path's `.import` inside the pack to point at the replacement.
+
+Verified on 4.7.1 with a throwaway probe plugin: 5,579 customize calls on a micro-build export, 340
+of them textures. `addons/lowres_art/` is the production version — 768 px q0.90 → 512 px q0.80 for
+card and concept art, active only on exports carrying the `lowres_art` feature:
+
+| | | |
+|---|---:|---:|
+| 294 images re-encoded | 26.01 MiB | **9.35 MiB** |
+| Icons TCG pack, S25 | 36.23 MiB | **19.15 MiB** |
+
+Nothing on disk changes and the path convention is untouched, so this is available to any future
+preset that wants a different quality point — not just the web one.
+
+### Finding 9 — `res://build/` was being imported into every pack — **RESOLVED**
+
+Found by diffing packs before and after this work. `build/` had only ever held exported binaries,
+which Godot has no importer for. The web export writes **PNGs** there (the PWA launcher icons), and
+Godot promptly imported them and shipped 451 KiB of duplicate icon `.ctex` inside every product's
+pack. Fixed with a `build/.gdignore`; since `build/` is git-ignored, `tools/build_web.sh` and
+`tools/build_web_template.sh` recreate the file so a fresh clone cannot regress.
+
+The general lesson is the one Finding 5 already gestured at: `export_filter="all_resources"` means
+**anything droppable into the tree ships by default**, including a build directory's own output.
+
+### Finding 10 — an export plugin CANNOT prune GDScript — **WON'T FIX (needs a refactor)**
+
+Finding 4 sized the sibling-layer bytecode at ~2 MiB and proposed a `LayerBootstrap` autoload.
+`BuildProfile.MINI_3D_STRIPPED_GLOBS`' notes propose the general form: "an export plugin that walks
+the reachable set and calls `skip()` on the rest". Both were tried against the four mini-game layers
+the Icons TCG product cannot launch. Both fail, and the reasons are worth recording because they
+close off the obvious approaches for good.
+
+**`exclude_filter` breaks the boot.** Each layer registers a save-manager AUTOLOAD
+(`EmpireIconSaveManager`, `IconsTDSaveManager`, `IconArenaSaveManager`, `IconBrawlSaveManager`), and
+Godot instantiates every autoload regardless of feature tags. A directory-level exclusion produced
+four `Failed to instantiate an autoload, can't load from path` errors at boot — measured in a real
+web export, not predicted.
+
+**`_export_file()` is never called for `.gd`.** This is the new finding. `skip()` lives on that hook
+and there is no other per-file hook, but Godot compiles GDScript to `.gdc` in a **separate pass that
+bypasses export plugins entirely**. Instrumented on 4.7.1: across a full micro-build export the hook
+saw scenes, `.tres` resources and imported assets, and not one script — the plugin could skip 11
+`.tscn`/`.tres` files (0.01 MiB) and nothing else. So the `skip()`-the-unreachable-set idea works for
+models and scenes and **cannot** touch bytecode.
+
+**What the prize actually is, and what would unlock it.** 0.66 MiB of pack across `empire_icon`,
+`icons_td`, `icon_arena` and `icon_brawl` — smaller than Finding 4's ~2 MiB, because that figure
+included `ff27/`, most of which is genuinely reachable. `tools/pack_reach.py` (new, written for this)
+does the hard part of both remaining routes: it walks every reference kind — `preload`, `class_name`,
+`ExtResource`, and run-time `load()` path strings — separating **hard** edges (the engine resolves
+them for you) from **soft** ones (a `load()` some `BuildProfile` predicate can gate). It reports that
+the four save managers have **zero** hard dependencies on their own layers: 4 files, 15.7 KiB out of
+1,246 KiB.
+
+So the unlock is one of two small refactors, not a plugin:
+
+1. **Move those four scripts** out of their layer directories and repoint the four `[autoload]`
+   lines. `empire_icon/*` and friends then become a one-line `exclude_filter` entry.
+2. `LayerBootstrap` (Finding 4), which is the same idea generalised to every per-layer autoload.
+
+```bash
+tools/pack_reach.py . --product tcg              # what each product can and cannot drop
+tools/pack_reach.py . --product tcg --why <path> # the shortest chain that drags a file in
+```
+
+### What is still on the table
+
+Re-measured, ranked by what each takes off a **web download** (the desktop products pay the disk
+cost but not the wait):
+
+| Lever | Worth | Where it stands |
+|---|---:|---|
+| `lowres_art` at 448 px q0.75 instead of 512 q0.80 | −2.74 MiB | Available now; a quality decision, not a technical one |
+| Re-encode the two music tracks (96 kbps) | −0.72 MiB | Changes every product, not just web — the import is shared |
+| Sibling-layer bytecode | −0.66 MiB | Finding 10: needs one of two small refactors |
+| Dead data (Finding 5) | ~200 KiB | Unchanged |
+| Concept-art gallery | −3.7 MiB | Finding 2: product decision, settled — it ships |
+
+Finding 4's ~2 MiB figure should be read as 0.66 MiB for the four sibling layers plus `ff27/`, whose
+1.22 MiB is mostly genuinely reachable from autoloads rather than dead.
+
 ## Reproducing the measurements
 
 ```bash

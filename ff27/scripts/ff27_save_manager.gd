@@ -18,6 +18,12 @@ static var _world_builder_script: GDScript = null
 ## standalone Icons TCG, which has no overworld to save. Deferring to first use keeps the overworld
 ## behaviour identical and costs the card game nothing, because it never saves an FF27 world.
 func _world_builder() -> GDScript:
+	# A disable_3d build can never parse this script — it names Node3D-derived classes — so the load
+	# is guaranteed to fail. Failing is already handled (null below), but Godot logs the whole parse
+	# failure to the console on the way, which on the web build meant 25 red errors in every player's
+	# devtools. Ask only when the answer can be yes. See BuildProfile.has_3d().
+	if not BuildProfile.has_3d():
+		return null
 	if _world_builder_script == null:
 		_world_builder_script = load("res://ff27/scripts/world_builder.gd") as GDScript
 	return _world_builder_script
@@ -601,6 +607,10 @@ func _dropped_item_parent() -> Node:
 
 ## Respawns one saved dropped item ({item_id, pos}) under `parent`.
 func _spawn_dropped_item(parent: Node, entry: Dictionary) -> void:
+	# Same rule as _world_builder(): the dropped-item script is a Node3D, so in a disable_3d build
+	# the load can only fail loudly. There are no dropped items to respawn there either.
+	if not BuildProfile.has_3d():
+		return
 	var item_script: GDScript = load(WORLD_DROPPED_ITEM_PATH) as GDScript
 	if item_script == null:
 		return
@@ -628,7 +638,9 @@ func new_game() -> void:
 
 	# Reset the world seeds to their defaults and forget every buffered-plant modification so a new game
 	# regenerates the world identically to a fresh boot (seed-into-save must never drift the new-game world).
-	var world_builder: GDScript = load(WORLD_BUILDER_PATH) as GDScript
+	# Routed through the accessor rather than loaded again here, so the has_3d guard covers this
+	# call site too — a 3D-less build has no world seeds to reset.
+	var world_builder: GDScript = _world_builder()
 	if world_builder != null:
 		world_builder.pending_world_seed = world_builder.DEFAULT_WORLD_SEED
 		world_builder.pending_veg_seed = world_builder.DEFAULT_VEG_SEED
@@ -672,6 +684,12 @@ func new_game() -> void:
 ## The live MapContext, or null when no overworld map is loaded. Resolved by path at run time — see
 ## MAP_CONTEXT_PATH for why this is not simply `MapContext.instance`.
 func _map_context() -> Object:
+	# A disable_3d build can never parse this script — it names Node3D-derived classes — so the load
+	# is guaranteed to fail. Failing is already handled (null below), but Godot logs the whole parse
+	# failure to the console on the way, which on the web build meant 25 red errors in every player's
+	# devtools. Ask only when the answer can be yes. See BuildProfile.has_3d().
+	if not BuildProfile.has_3d():
+		return null
 	if _map_context_script == null:
 		_map_context_script = load(MAP_CONTEXT_PATH) as GDScript
 	if _map_context_script == null:

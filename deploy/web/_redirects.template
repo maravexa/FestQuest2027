@@ -1,0 +1,12 @@
+# Cloudflare Pages redirects for the Icons TCG web build.
+#
+# The build itself lives at /v/<version>/, which is what lets its files carry an immutable one-year
+# Cache-Control (see _headers). This is the one hop that is NOT cached: it sends every visitor at
+# the bare domain to whichever version this deployment shipped, so publishing a new build changes
+# where "/" lands without any player having to clear anything.
+#
+# The version placeholder below is filled in by tools/build_web.sh from Constants.BUILD_VERSION.
+# Edit this template, never the generated _redirects.
+/            /v/@VERSION@/index.html   302
+/play        /v/@VERSION@/index.html   302
+/latest/*    /v/@VERSION@/:splat       302

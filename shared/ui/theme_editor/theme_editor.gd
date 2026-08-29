@@ -15,6 +15,10 @@ extends Control
 
 signal closed
 
+## Draw order when opened over a live screen through open_for(). Above PauseOverlay.OVERLAY_Z_INDEX,
+## because the pause menu is where this editor is opened FROM and must not paint over it.
+const OVERLAY_Z_INDEX: int = 1000
+
 var _context: StringName = &"main_title"
 var _working: UITheme = null
 var _context_ids: Array[StringName] = []
@@ -94,8 +98,13 @@ func open(context_id: StringName) -> void:
 
 ## Convenience: instantiate the editor into `host`'s viewport (so it overlays the same
 ## screen, viewport-correct) and open it at `context_id`. Returns the editor instance.
+##
+## The editor goes in at OVERLAY_Z_INDEX because it is a sibling of the whole host screen, and a
+## play screen's own furniture is not at z 0 — the Icons TCG hand panel sits at z 10, which used to
+## paint the bottom of this editor away, and the pause menu that opens it now sits at 500.
 static func open_for(context_id: StringName, host: Node) -> ThemeEditor:
 	var editor: ThemeEditor = (load("res://shared/ui/theme_editor/theme_editor.tscn") as PackedScene).instantiate() as ThemeEditor
+	editor.z_index = OVERLAY_Z_INDEX
 	host.get_viewport().add_child(editor)
 	editor.open(context_id)
 	return editor

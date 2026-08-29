@@ -1,6 +1,6 @@
 ## CardBattleController — interaction orchestrator for Quickplay matches.
 ## Composes shared UI components (GameBoardController, HandAreaController,
-## CombatLogController, BottomBarController) and connects them to TCGMatchManager.
+## CombatLogController) and connects them to TCGMatchManager.
 ## Manages player interaction via a state machine.
 class_name CardBattleController
 extends Control
@@ -132,10 +132,17 @@ var tournament_total: int = 0          # total matches in the gauntlet (e.g. 5)
 ## into the bracket. When set, this is called as provider.call(result) -> Dictionary AFTER the
 ## reward provider and supplies the full tournament_info dict (active/won/is_final/champion/…).
 var tournament_info_provider: Callable = Callable()
+
+## TUTORIAL: the TutorialLevels.LEVELS entry this match is teaching, or {} (every normal match).
+## Must be assigned BEFORE setup_match() — it decides the match manager's scripted-deck flags,
+## which have to be in place before the decks are built. Set by TCGMainController._start_battle.
+var tutorial_level: Dictionary = {}
+## The tutorial hint driver for this match (null outside tutorial matches). Owns the full-screen
+## hint popups and the AI action gate; built in setup_match once the match manager exists.
+var _tutorial: TutorialDirector = null
 var _game_board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
-var _bottom_bar: BottomBarController = null
 var _post_game: PostGameController = null
 var _card_preview: CardPreviewController = null
 var _board_bg: BoardBackground = null
@@ -217,8 +224,13 @@ var sandbox_mode: bool:
 ## TCGMatchManager.ai_action_delay (every AI move) and the player's own sequential-attack pauses.
 const ANIM_SPEED_SECONDS: Array[float] = [0.0, 0.5, 1.0]
 const HAND_PANEL_HEIGHT_RATIO: float = 0.30  # 30% of viewport height
-const TOP_BAR_HEIGHT: float = 38.0   # margin_top(4) + combat log top bar(34)
-const BOTTOM_BAR_HEIGHT: float = 36.0
+## margin_top(4) + the combat log's touch-aware top bar (34 on desktop, finger-sized on touch).
+static func _top_bar_height() -> float:
+	return 4.0 + float(CombatLogController.control_height())
+## Height of the hand panel in its COLLAPSED state — which is the match's only bottom bar now.
+## The board reserves exactly this much at the foot of its column so the bar never covers a row.
+static func _hand_bar_height() -> float:
+	return HandAreaController.collapsed_height()
 
 ## Seconds the hand takes to slide in, out, or down to its half position. The hand used to appear
 ## and vanish by fading over 0.15s, which read as a pop; this is a travelled slide instead, so the
@@ -294,6 +306,7 @@ func _build_layout() -> void:
 	# Animation speed is the one setting players reach for mid-match, so it gets a one-press cycler on
 	# the top bar instead of living only in Settings → Video.
 	_combat_log.show_speed_button = true
+	_combat_log.show_info_button = UITouch.is_touch_device()
 	_combat_log.extra_command_help = ["  /sandbox               toggle in-match Sandbox tools (Dev Tools)"]
 	_combat_log.exit_requested.connect(_on_exit_requested)
 	_combat_log.command_submitted.connect(_on_dev_command)
@@ -312,18 +325,20 @@ func _build_layout() -> void:
 	_game_board.graveyard_clicked.connect(_graveyard_menus.on_graveyard_clicked)
 	vbox.add_child(_game_board)
 
-	# Bottom bar — always visible, fixed min 36px
-	_bottom_bar = BottomBarController.new()
-	_bottom_bar.size_flags_vertical = Control.SIZE_SHRINK_END
-	_bottom_bar.end_phase_pressed.connect(_on_end_phase_pressed)
-	_bottom_bar.hand_toggle_pressed.connect(_toggle_hand)
-	vbox.add_child(_bottom_bar)
+	# No bottom bar node any more — the collapsed hand panel IS the bar. The board still reserves
+	# its height at the foot of the column, so the bar overlays empty space rather than a card row.
+	var bar_reserve := Control.new()
+	bar_reserve.size_flags_vertical = Control.SIZE_SHRINK_END
+	bar_reserve.custom_minimum_size = Vector2(0, _hand_bar_height())
+	bar_reserve.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(bar_reserve)
 
 	# Attach the combat log expandable panel as an overlay on top of the board.
 	# Must be called after margin is added so we have the correct parent reference.
-	_combat_log.attach_overlay(self, TOP_BAR_HEIGHT)
+	_combat_log.attach_overlay(self, _top_bar_height())
 
-	# Hand overlay — anchored to bottom of viewport, above bottom bar.
+	# Hand overlay — anchored to the very bottom of the viewport. With the bottom bar gone the cards
+	# now border the screen edge directly, with no bar padding beneath them.
 	# Fully opaque gray panel that floats over the board (does not resize it).
 	var hand_panel_style: StyleBoxFlat = StyleBoxFlat.new()
 	hand_panel_style.bg_color = Color(0.133, 0.133, 0.133, 0.5)  # #222222 at 50%
@@ -332,7 +347,9 @@ func _build_layout() -> void:
 	hand_panel_style.corner_radius_top_left = 6
 	hand_panel_style.corner_radius_top_right = 6
 	hand_panel_style.content_margin_top = 2
-	hand_panel_style.content_margin_bottom = 2
+	# Zero, not 2: with the bottom bar gone the cards are meant to border the very bottom of the
+	# screen, so the panel keeps no padding beneath them.
+	hand_panel_style.content_margin_bottom = 0
 	hand_panel_style.content_margin_left = 4
 	hand_panel_style.content_margin_right = 4
 	_hand_panel = PanelContainer.new()
@@ -342,14 +359,17 @@ func _build_layout() -> void:
 	_hand_panel.anchor_bottom = 1.0
 	_hand_panel.offset_left = 0.0
 	_hand_panel.offset_right = 0.0
-	var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
-	_hand_panel.offset_top = -(BOTTOM_BAR_HEIGHT + hand_height)
-	_hand_panel.offset_bottom = -BOTTOM_BAR_HEIGHT
+	# Opens COLLAPSED — i.e. as the bottom bar — because _hand_expanded starts false. Sizing the
+	# panel to the full hand here instead would paint a bar's worth of content in a 30%-tall panel
+	# until the first phase change slid it.
+	_hand_panel.offset_top = -_hand_bar_height()
+	_hand_panel.offset_bottom = 0.0
 	# Hand sits above the board (element pips draw at z 1), attack arrows (5) and
 	# floating combat text (6) so nothing paints over the player's cards.
 	# Stays below the hover card preview (z 100), which must float over the hand.
 	_hand_panel.z_index = 10
-	_hand_panel.visible = false
+	# Always on screen: collapsed, this panel is the bottom bar.
+	_hand_panel.visible = true
 	_hand_panel.add_theme_stylebox_override("panel", hand_panel_style)
 	add_child(_hand_panel)
 
@@ -360,14 +380,22 @@ func _build_layout() -> void:
 	# The cursor holds a reference to a card TILE, and every hand rebuild frees and replaces them —
 	# re-point it once the new tiles exist rather than leaving it framing a freed node.
 	_hand_area.hand_rebuilt.connect(_on_hand_rebuilt)
+	# The hand owns END and its own show/hide controls now that there is no bottom bar.
+	_hand_area.end_phase_pressed.connect(_on_end_phase_pressed)
+	_hand_area.peek_requested.connect(func() -> void: _set_hand_peek(true))
+	_hand_area.collapse_requested.connect(func() -> void: set_hand_expanded(false))
+	_hand_area.expand_requested.connect(func() -> void: set_hand_expanded(true))
 	_hand_panel.add_child(_hand_area)
+	_hand_area.set_collapsed(not _hand_expanded)
 
 	# Post-game overlay (hidden by default). Sits above everything else — the
 	# board's element pips draw at z 1, the hand at 10, arrows (5), combat text
 	# (6) and the hover preview (100). The results screen is modal and must have
-	# nothing painted over it, so it takes the top z_index of all battle overlays.
+	# nothing painted over it, so it takes the top z_index of all battle overlays —
+	# expressed against the pause menu's own z rather than as a literal, because the
+	# tree is not paused while that menu is open and a match can therefore END underneath it.
 	_post_game = PostGameController.new()
-	_post_game.z_index = 200
+	_post_game.z_index = PauseOverlay.OVERLAY_Z_INDEX + 100
 	_post_game.visible = false
 	_post_game.back_requested.connect(_on_back_to_menu)
 	add_child(_post_game)
@@ -427,6 +455,13 @@ func setup_match(
 
 	match_manager = TCGMatchManager.new()
 	add_child(match_manager)
+	# TUTORIAL: the scripted-deck flags must be set BEFORE match_manager.setup_match() below —
+	# that call is what shuffles (or, scripted, reverses) the opponent's deck and would otherwise
+	# destroy the authored wave order. The AI HP override and the hint director follow after it,
+	# once the board state exists.
+	if not tutorial_level.is_empty():
+		match_manager.scripted_opponent_deck = true
+		match_manager.ai_max_spawns_per_turn = int(tutorial_level.get("ai_max_spawns_per_turn", -1))
 	# A remote (human) opponent gets no AI pacing delay — its actions arrive over the network
 	# and are applied as they come, so the host stays responsive between relayed inputs. A both-seats
 	# remote (tournament refereed) match is likewise driven entirely by relayed input.
@@ -446,6 +481,16 @@ func setup_match(
 		true: match_manager.board_state.get_deck(true).size(),
 		false: match_manager.board_state.get_deck(false).size(),
 	}
+	# TUTORIAL: pin the trainer AI's identity square to the lesson HP (20) so every lesson wraps
+	# up quickly, and stand up the hint director now that the match manager and board exist. The
+	# player keeps the normal 100 HP — the lessons are forgiving in exactly one direction.
+	if not tutorial_level.is_empty():
+		match_manager.board_state.opponent_hp = TutorialLevels.AI_HP
+		match_manager.board_state.opponent_max_hp = TutorialLevels.AI_HP
+		_tutorial = TutorialDirector.new()
+		add_child(_tutorial)
+		_tutorial.setup(self, tutorial_level)
+
 	# opponent_profile_card_id (when set, e.g. a Campaign bounty) pins the AI identity square to
 	# the exact card art the player saw on the poster; otherwise the board derives its own.
 	_game_board.setup(match_manager.board_state, player_guild, opponent_guild, player_deck, opponent_deck, opponent_profile_card_id)
@@ -519,10 +564,10 @@ func setup_viewer(
 	_game_board.set_side_identity(false, opponent_name, opponent_pic_id)
 
 	interaction_state = InteractionState.WAITING
-	_bottom_bar.set_end_phase_visible(false)
+	_hand_area.set_end_phase_visible(false)
 	if is_spectator:
-		# Spectators have no hand, so suppress the hand toggle entirely.
-		_bottom_bar.set_hand_toggle_visible(false)
+		# Spectators have no hand and no phase to end — collapse to the bar and leave it there.
+		set_hand_expanded(false)
 	_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal", "match")
 
 ## Applies one authoritative board snapshot (see net_match_bridge SNAPSHOT SCHEMA). Rebuilds the
@@ -777,7 +822,6 @@ func _run_queued_refresh_all() -> void:
 	if match_manager == null or match_manager.board_state == null or _game_board == null:
 		return
 	_game_board.refresh_full_board()
-	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
 	# Catches the spends that repaint through the engine signals rather than through
 	# _refresh_after_action — a Conjure Minion paying its resurrect cost out of combat, most
 	# notably. Idempotent: a no-op whenever the hand is already tucked away.
@@ -799,7 +843,6 @@ func _refresh_hand() -> void:
 	var phase: Constants.TurnPhase = match_manager.current_phase
 	var sp: int = match_manager.active_spawn_points
 	_hand_area.update_hand(match_manager.board_state.get_hand(true), phase, sp)
-	_bottom_bar.update_hand_count(match_manager.board_state.get_hand(true).size())
 
 func _refresh_after_action() -> void:
 	if match_manager == null or match_manager.board_state == null:
@@ -807,7 +850,6 @@ func _refresh_after_action() -> void:
 	_game_board.refresh_full_board()
 	var hand: Array[TCGCardInstance] = match_manager.board_state.get_hand(true)
 	_hand_area.update_hand(hand, match_manager.current_phase, match_manager.active_spawn_points)
-	_bottom_bar.update_hand_count(hand.size())
 	_refresh_attacker_highlights()
 	_autohide_hand_if_spent()
 
@@ -889,7 +931,7 @@ func _cancel_current_selection() -> void:
 			_clear_attack_arrows()
 			_arrow_preview_attackers.clear()
 			_attack_toggles.clear()
-			_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
+			_update_end_visibility(Constants.TurnPhase.COMBAT)
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
 			_paint_attacker_highlights(_get_player_attackers())
@@ -913,6 +955,9 @@ func _is_popup_open() -> bool:
 		return true
 	# Same for the Deck / Player info popups — modal, read-only, and dismissed with Escape.
 	if _info_popups.is_open():
+		return true
+	# A tutorial hint popup is modal too — the board behind it is frozen, so its hotkeys are as well.
+	if _tutorial != null and _tutorial.is_popup_open():
 		return true
 	# The quit/leave confirmation is an in-scene overlay (not a modal Window), so the hotkeys would
 	# otherwise still fire behind it — block them while it's up. (Escape is handled ahead of this.)
@@ -992,6 +1037,10 @@ func _handle_escape() -> bool:
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
 		_close_pause_overlay()
 		return true
+	# A tutorial hint popup: Escape means the same as its CONTINUE button.
+	if _tutorial != null and _tutorial.is_popup_open():
+		_tutorial.dismiss_current_popup()
+		return true
 	if _sandbox.debug_menu_open:
 		_sandbox.close_debug_menus()
 		return true
@@ -1059,7 +1108,13 @@ func is_hand_expanded() -> bool:
 ## Expand or collapse the hand without the caller having to know which way the toggle currently
 ## points — the arrow keys mean "up" and "down", not "the other one".
 func set_hand_expanded(expanded: bool) -> void:
-	if is_spectator or _hand_expanded == expanded:
+	if is_spectator:
+		return
+	if _hand_expanded == expanded:
+		# Already in the right mode — but a peek is still a half-drop, and "expand" has to mean
+		# "put it all the way back up" or the control does nothing while peeking.
+		if expanded and _hand_peeking:
+			_set_hand_peek(false)
 		return
 	_toggle_hand()
 
@@ -1170,7 +1225,7 @@ func _on_match_ended(result: String) -> void:
 	_arrow_preview_attackers.clear()
 	_attack_toggles.clear()
 	_combat_log.add_event("Match ended: %s" % result.to_upper(), "normal", "match")
-	_bottom_bar.set_end_phase_visible(false)
+	_hand_area.set_end_phase_visible(false)
 	_refresh_all()
 
 	# Pay out any match-end reward (Quickplay doubloons) now, while the match
@@ -1204,7 +1259,12 @@ func _on_match_ended(result: String) -> void:
 	# Card rewards (the slot machine) follow the same all-or-nothing rule as doubloons: only the
 	# final Tournament win opens the reels. A mid-gauntlet win (or any loss) shows no rewards, so
 	# the opponent's cards are withheld and the slot machine stays closed.
-	var show_rewards: bool = (not tournament_active) or (result == "victory" and is_final)
+	# A Tutorial lesson never spins the reels. It sits outside the economy entirely (its whole
+	# payout is the flat completion purse in TCGMainController._award_match_doubloons), and the
+	# trainer decks are teaching scripts — handing the player a random card off one would be a
+	# reward for reading a tooltip.
+	var show_rewards: bool = tutorial_level.is_empty() \
+		and ((not tournament_active) or (result == "victory" and is_final))
 	var reward_cards: Array = _collect_opponent_cards() if show_rewards else []
 
 	# Show post-game results. On a Campaign win the slot machine draws its reward
@@ -1258,7 +1318,7 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 	_clear_attack_arrows()
 	if not is_player:
 		interaction_state = InteractionState.WAITING
-		_bottom_bar.set_end_phase_visible(false)
+		_hand_area.set_end_phase_visible(false)
 		# Tuck the hand away for the opponent's turn. The hand panel covers the bottom 30% of the
 		# screen — including the player's own back (Icon) row — so leaving it up hides the half of
 		# the board the AI is about to act on. _on_play_phase_started slides it back out when the
@@ -1269,9 +1329,9 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 
 func _on_phase_changed(phase: Constants.TurnPhase) -> void:
 	_combat_log.set_turn_context(match_manager.current_turn, _phase_letter(phase))
-	_bottom_bar.update_phase(match_manager.current_turn, phase)
+	_update_end_visibility(phase)
 	if not match_manager.is_player_turn:
-		_bottom_bar.set_end_phase_visible(false)
+		_hand_area.set_end_phase_visible(false)
 	if phase == Constants.TurnPhase.COMBAT and _hand_expanded:
 		_toggle_hand()  # Auto-close hand when combat starts
 
@@ -1279,7 +1339,7 @@ func _on_play_phase_started(spawn_points: int) -> void:
 	interaction_state = InteractionState.PLAY_IDLE
 	_combat_log.add_event("Spawn points: %d" % spawn_points, "normal", "phase")
 	_refresh_hand()
-	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.PLAY)
+	_update_end_visibility(Constants.TurnPhase.PLAY)
 	_refresh_all()
 	# Combat is open for the whole phase now, so the selectable-attacker highlights are painted
 	# here rather than by the manager's old combat prompt. Nothing else paints them.
@@ -1418,7 +1478,7 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 	var attackers: Array[TCGCardInstance] = _get_player_attackers()
 	_paint_attacker_highlights(attackers)
 
-	_bottom_bar.update_phase(match_manager.current_turn, Constants.TurnPhase.COMBAT)
+	_update_end_visibility(Constants.TurnPhase.COMBAT)
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
 		_cname(creature), creature.combat_turns_remaining], "combat", "select")
 
@@ -1583,6 +1643,11 @@ func _select_hand_card(hand_index: int) -> void:
 			_nav.on_targeting_started()
 
 func _on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
+	# Touching the field drops the hand to a peek. The panel covers the bottom 30% of the board, so
+	# the moment attention moves to the squares the cards should get out of the way — without going
+	# away entirely, which would cost a re-open to play the next one. Hovering a card puts it back
+	# (see _on_hand_hovered).
+	_set_hand_peek(true)
 	# Sandbox: Ctrl+Click a slot to spawn into an empty one or edit the creature occupying it.
 	if _sandbox.sandbox_mode and Input.is_key_pressed(KEY_CTRL):
 		_sandbox.open_debug_menu_for_slot(slot_index, is_front_row, is_player)
@@ -2466,9 +2531,9 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance], preserve_toggles: b
 	_refresh_attack_selection_highlights()
 	_draw_attack_arrows()
 
-	# Show the END button — its caption is fixed (BottomBarController.END_BUTTON_TEXT), so entering
-	# the preview only has to make sure it is on screen.
-	_bottom_bar.set_end_phase_visible(true)
+	# Show the END button — its caption is fixed, so entering the preview only has to make sure it
+	# is on screen.
+	_hand_area.set_end_phase_visible(true)
 
 	var total_damage: int = 0
 	for attacker: TCGCardInstance in attackers:
@@ -2933,6 +2998,12 @@ func resume_after_graveyard_action(attacker: TCGCardInstance) -> void:
 # ---------------------------------------------------------------------------
 
 func _on_hand_hovered(hand_index: int) -> void:
+	# Reaching for the cards is the counterpart of clicking the field: a peek springs back to full
+	# height so the card under the cursor is whole. Only while nothing is mid-placement — during a
+	# target selection the half-drop is what makes the board readable, and undoing it would fight
+	# the very selection that asked for it.
+	if _hand_peeking and not has_pending_target_selection():
+		_set_hand_peek(false)
 	if is_viewer:
 		if hand_index >= 0 and hand_index < _viewer_hand_cards.size() and _card_preview != null:
 			_card_preview.queue_preview(_viewer_hand_cards[hand_index], _hand_area.get_card_global_position(hand_index), true)
@@ -3151,23 +3222,41 @@ func _toggle_hand() -> void:
 	_hand_expanded = not _hand_expanded
 	_hand_peeking = false
 	_slide_hand_to(0.0 if _hand_expanded else 1.0)
-	_bottom_bar.update_hand_toggle_text(_hand_expanded)
 
-## Slides the hand panel to `drop_ratio` of its own height below its resting place:
-## 0.0 = fully out, HAND_ICON_PEEK_RATIO = the Icon-selection peek, 1.0 = fully tucked away.
+## Moves the hand panel to one of its three resting shapes, expressed as `drop_ratio` — the share of
+## its own height it has slid below the screen:
+##   0.0                   fully out (EXPANDED): cards flush to the bottom edge
+##   HAND_ICON_PEEK_RATIO  the half-drop peek: the SP box's top half, and its number, stay on screen
+##   >= 1.0                COLLAPSED
 ##
-## Animates offset_top/offset_bottom together — a real translation rather than a fade — so the panel
-## keeps its size and the cards stay hit-testable the whole way. The panel is shown before the tween
-## and only hidden on arrival, otherwise the outbound slide would have nothing to look at.
+## **Collapsing is no longer a slide off-screen.** With the bottom bar gone, the collapsed hand IS
+## the bar: the panel shrinks in place to `_hand_bar_height()` and stays visible, showing "HAND" +
+## spawn points and a small END. So this animates a resize for that case and a translation for the
+## other two — offset_top and offset_bottom together either way, so the cards stay hit-testable the
+## whole way.
 func _slide_hand_to(drop_ratio: float) -> void:
 	if _hand_panel == null:
 		return
-	var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
-	var drop: float = hand_height * drop_ratio
-	var top: float = -(BOTTOM_BAR_HEIGHT + hand_height) + drop
-	var bottom: float = -BOTTOM_BAR_HEIGHT + drop
+	var collapsed: bool = drop_ratio >= 1.0
+	# Swap the contents up front rather than on arrival: the bar should already be painted while the
+	# panel is still travelling to bar height, otherwise the shrink shows a squashed card row.
+	if _hand_area != null:
+		_hand_area.set_collapsed(collapsed)
 
-	_hand_panel.custom_minimum_size.y = hand_height
+	var top: float
+	var bottom: float
+	if collapsed:
+		top = -_hand_bar_height()
+		bottom = 0.0
+	else:
+		var hand_height: float = get_viewport_rect().size.y * HAND_PANEL_HEIGHT_RATIO
+		var drop: float = hand_height * drop_ratio
+		top = -hand_height + drop
+		bottom = drop
+
+	# Must track the offsets: a minimum taller than the rect would force the panel back open and the
+	# collapsed bar could never be bar-height.
+	_hand_panel.custom_minimum_size.y = bottom - top
 	_hand_panel.visible = true
 	_hand_panel.modulate.a = 1.0
 
@@ -3178,21 +3267,23 @@ func _slide_hand_to(drop_ratio: float) -> void:
 	_hand_slide_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_hand_slide_tween.tween_property(_hand_panel, "offset_top", top, HAND_SLIDE_SECONDS)
 	_hand_slide_tween.tween_property(_hand_panel, "offset_bottom", bottom, HAND_SLIDE_SECONDS)
-	if drop_ratio >= 1.0:
-		_hand_slide_tween.chain().tween_callback(func() -> void:
-			# Re-check on arrival: the player may have re-opened the hand mid-slide.
-			if not _hand_expanded:
-				_hand_panel.visible = false
-				_hand_panel.custom_minimum_size.y = 0
-		)
 
-## Drops the hand to its peek position (or restores it) while an Icon is selected. No-op when the
-## hand is already closed — there is nothing to get out of the way of.
+## Drops the hand to its peek position (or restores it). No-op when the hand is already collapsed to
+## the bar — there is nothing to get out of the way of.
 func _set_hand_peek(peeking: bool) -> void:
 	if not _hand_expanded or _hand_peeking == peeking:
 		return
 	_hand_peeking = peeking
 	_slide_hand_to(HAND_ICON_PEEK_RATIO if peeking else 0.0)
+
+
+## The END-button rule, unchanged from the old bottom bar: offered only in a phase the player can
+## actually end. Lives here now that the hand panel owns the button.
+func _update_end_visibility(phase: Constants.TurnPhase) -> void:
+	if _hand_area == null:
+		return
+	_hand_area.set_end_phase_visible(
+		phase == Constants.TurnPhase.PLAY or phase == Constants.TurnPhase.COMBAT)
 
 # ---------------------------------------------------------------------------
 # Post-game actions

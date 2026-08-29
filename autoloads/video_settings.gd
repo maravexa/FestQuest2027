@@ -21,6 +21,17 @@ signal changed(key: StringName)
 const SETTINGS_DIR: String = "user://settings/"
 const SETTINGS_FILE: String = "user://settings/video.json"
 
+## UI scale steps. Index 0 is Auto (resolved from the device — see auto_ui_scale); the rest are
+## explicit multipliers applied to the window's `content_scale_factor`, which multiplies the whole
+## canvas_items canvas. A HIGHER factor means BIGGER UI and correspondingly FEWER logical pixels to
+## lay out in, which is the trade the player is making: a phone wants chunkier controls even at the
+## cost of fitting less on screen, a large desktop monitor can want the opposite.
+##
+## This spans the range the game actually ships to: a 6" Android phone at the low end (where the
+## 1080-tall reference canvas maps to a hand-sized screen) through to a 4K desktop panel.
+const UI_SCALE_LABELS: Array[String] = ["Auto", "75%", "90%", "100%", "115%", "130%", "150%", "175%", "200%"]
+const UI_SCALE_FACTORS: Array[float] = [0.0, 0.75, 0.9, 1.0, 1.15, 1.3, 1.5, 1.75, 2.0]
+
 ## Windowed-mode resolution presets (cycled by the "Resolution" row; ignored while fullscreen).
 const RESOLUTIONS: Array[Vector2i] = [
 	Vector2i(1280, 720),
@@ -126,6 +137,7 @@ const PRESETS: Array[Dictionary] = [
 const DEFAULTS: Dictionary = {
 	"resolution_index": 2,   # 1920×1080
 	"fullscreen": false,
+	"ui_scale": 0,           # Auto — resolved per device (see auto_ui_scale)
 	"render_distance": 2,
 	"preload_radius": 2,
 	"clouds": true,
@@ -143,7 +155,7 @@ const DEFAULTS: Dictionary = {
 
 ## The ordered key list the Video panel renders (so the UI order is defined here, once).
 const ORDER: Array[StringName] = [
-	&"resolution_index", &"fullscreen", &"render_distance", &"preload_radius",
+	&"resolution_index", &"fullscreen", &"ui_scale", &"render_distance", &"preload_radius",
 	&"worker_threads",
 	&"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog",
 	&"shadow_quality", &"object_shadows", &"terrain_density", &"water_quality",
@@ -154,6 +166,7 @@ const ORDER: Array[StringName] = [
 const LABELS: Dictionary = {
 	&"resolution_index": "Resolution",
 	&"fullscreen": "Fullscreen",
+	&"ui_scale": "UI Scale",
 	&"render_distance": "Render Distance",
 	&"preload_radius": "Chunk Preload",
 	&"clouds": "Clouds",
@@ -191,8 +204,11 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_seed_defaults()
 	_load_overrides()
-	# Window/resolution is the only setting with no per-scene consumer, so apply it straight away.
+	# Window/resolution and UI scale are the settings with no per-scene consumer, so they are
+	# applied straight away. UI scale waits a frame: the root Window has to exist before its
+	# content_scale_factor can be written.
 	_apply_window()
+	apply_ui_scale.call_deferred()
 
 
 # ---------------------------------------------------------------------------
@@ -331,6 +347,8 @@ func set_value(key: StringName, value: Variant) -> void:
 	_save()
 	if key == &"resolution_index" or key == &"fullscreen":
 		_apply_window()
+	elif key == &"ui_scale":
+		apply_ui_scale()
 	changed.emit(key)
 
 
@@ -353,6 +371,8 @@ func cycle(key: StringName) -> void:
 			set_value(key, (int(get_value(key)) + 1) % FELLING_LABELS.size())
 		&"worker_threads":
 			set_value(key, (int(get_value(key)) + 1) % WORKER_LABELS.size())
+		&"ui_scale":
+			set_value(key, (int(get_value(key)) + 1) % UI_SCALE_LABELS.size())
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			set_value(key, not bool(get_value(key)))
 
@@ -429,9 +449,53 @@ func display_value(key: StringName) -> String:
 			if idx == 0:
 				return "Auto (%d)" % worker_threads()
 			return WORKER_LABELS[idx]
+		&"ui_scale":
+			var ui_idx: int = clampi(int(get_value(key)), 0, UI_SCALE_LABELS.size() - 1)
+			if ui_idx == 0:
+				return "Auto (%d%%)" % roundi(auto_ui_scale() * 100.0)
+			return UI_SCALE_LABELS[ui_idx]
 		&"fullscreen", &"clouds", &"volumetric_clouds", &"weather", &"volumetric_fog", &"object_shadows", &"glow":
 			return "On" if bool(get_value(key)) else "Off"
 	return str(get_value(key))
+
+
+# ---------------------------------------------------------------------------
+# UI scale
+# ---------------------------------------------------------------------------
+
+## The scale actually in force: the chosen step, or auto_ui_scale() when the setting is Auto.
+func ui_scale() -> float:
+	var idx: int = clampi(int(get_value(&"ui_scale")), 0, UI_SCALE_FACTORS.size() - 1)
+	if idx == 0:
+		return auto_ui_scale()
+	return UI_SCALE_FACTORS[idx]
+
+## What Auto resolves to on this device.
+##
+## A desktop needs no correction: the canvas_items stretch is `keep_height` against a 1080-tall
+## reference, so a 1440p or 4K monitor already renders the UI at the same PROPORTION of the screen
+## it does at 1080p — only sharper. A phone is the case that breaks, because the same proportion of
+## a 6" screen is physically tiny, so Auto scales up with the panel's density.
+func auto_ui_scale() -> float:
+	if not DisplayServer.is_touchscreen_available():
+		return 1.0
+	var dpi: float = float(DisplayServer.screen_get_dpi())
+	if dpi >= 380.0:
+		return 1.5
+	if dpi >= 240.0:
+		return 1.3
+	return 1.15
+
+## Pushes the resolved scale onto the root window. `content_scale_factor` multiplies the whole
+## canvas, so this is the one write that resizes every control and every glyph at once.
+## Guarded for headless (no window) and for being called before the tree exists.
+func apply_ui_scale() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var win: Window = get_window()
+	if win == null:
+		return
+	win.content_scale_factor = ui_scale()
 
 
 # ---------------------------------------------------------------------------

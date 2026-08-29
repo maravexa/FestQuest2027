@@ -18,6 +18,7 @@ const MAIN_MENU_SCENE: String = "res://ff27/scenes/main_menu.tscn"
 
 ## The five mini-game layer entry scenes, launched standalone from the middle column.
 const TCG_MAIN_SCENE: String = "res://icons_tcg/scenes/tcg_main.tscn"
+const MINI_MAIN_SCENE: String = "res://icons_mini/scenes/mini_main.tscn"
 const TD_MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
 const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
 const BRAWL_MAIN_SCENE: String = "res://icon_brawl/scenes/ib_main.tscn"
@@ -53,12 +54,28 @@ func _ready() -> void:
 	# boots tcg_main.tscn directly); this redirect is what makes an EDITOR run with `--tcg-only`
 	# behave the same, since feature-tag overrides only exist in a real export.
 	if BuildProfile.is_tcg_only():
-		get_tree().change_scene_to_file(TCG_MAIN_SCENE)
+		_redirect_to(TCG_MAIN_SCENE)
+		return
+	# Same affordance for the Icons Mini build: an exported build boots mini_main.tscn via
+	# project.godot's `run/main_scene.icons_mini` override; this redirect makes an EDITOR run
+	# with `--icons-mini` (or `--mini-2d`) land on the same title screen.
+	if BuildProfile.is_icons_mini():
+		_redirect_to(MINI_MAIN_SCENE)
 		return
 	_build_ui()
 	# The title screen is where menu music starts. play_music() no-ops on the track already
 	# playing, so quitting a mini-game back to here rejoins the loop instead of restarting it.
 	AudioMgr.play_music(&"menu")
+
+
+## Swaps this title screen out for a product's own boot scene (see the redirects in _ready).
+##
+## DEFERRED, and it has to be: change_scene_to_file() frees the running scene, and during _ready()
+## the SceneTree is still mid-add_child of that very scene — so the immediate call fails with
+## "Parent node is busy adding/removing children" and the redirect silently does not happen until
+## the engine retries. Deferring runs the swap at idle, once the tree is settled.
+func _redirect_to(scene_path: String) -> void:
+	get_tree().change_scene_to_file.call_deferred(scene_path)
 
 
 ## Opens the global audio mixer over the title screen.

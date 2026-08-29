@@ -183,7 +183,7 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var name_label := Label.new()
 	name_label.text = String(pillar["label"])
-	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(int(12 * ui_scale)))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,7 +194,7 @@ func _make_cell(pillar: Dictionary) -> Control:
 
 	var value_label := Label.new()
 	value_label.text = "0"
-	value_label.add_theme_font_size_override("font_size", int(13 * ui_scale))
+	value_label.add_theme_font_size_override("font_size", UITouch.font_px(int(13 * ui_scale)))
 	value_label.add_theme_color_override("font_color", Color.WHITE)
 	value_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(value_label)
@@ -227,7 +227,7 @@ func _make_elements_cell() -> Control:
 
 	var name_label := Label.new()
 	name_label.text = "ELEMENTS"
-	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(int(12 * ui_scale)))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -238,7 +238,7 @@ func _make_elements_cell() -> Control:
 
 	_element_value = Label.new()
 	_element_value.text = "0"
-	_element_value.add_theme_font_size_override("font_size", int(13 * ui_scale))
+	_element_value.add_theme_font_size_override("font_size", UITouch.font_px(int(13 * ui_scale)))
 	_element_value.add_theme_color_override("font_color", Color.WHITE)
 	_element_value.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	header.add_child(_element_value)
@@ -288,7 +288,7 @@ func _make_minion_pillar_cell(entry: Dictionary, total: int) -> Control:
 
 	var name_label := Label.new()
 	name_label.text = String(entry["name"])
-	name_label.add_theme_font_size_override("font_size", int(12 * ui_scale))
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(int(12 * ui_scale)))
 	name_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -298,7 +298,7 @@ func _make_minion_pillar_cell(entry: Dictionary, total: int) -> Control:
 	var pct: int = int(round(100.0 * float(count) / float(maxi(total, 1))))
 	var value_label := Label.new()
 	value_label.text = "%d%%" % pct
-	value_label.add_theme_font_size_override("font_size", int(13 * ui_scale))
+	value_label.add_theme_font_size_override("font_size", UITouch.font_px(int(13 * ui_scale)))
 	# A pillar the deck does not run states its zero in the muted colour rather than in white, so a
 	# line of blanks never competes with the pillars that carry the deck.
 	value_label.add_theme_color_override("font_color",

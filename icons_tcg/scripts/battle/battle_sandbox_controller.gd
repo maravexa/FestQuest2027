@@ -62,6 +62,10 @@ func _suppress_rewards_for_sandbox() -> void:
 	_bc.is_campaign_mode = false
 	_bc.tournament_active = false
 
+## Draw order for the sandbox debug overlays. Matches the graveyard/conjure viewer's band: above the
+## hand panel (10) and the info popups (20), below the hover card preview (100).
+const MENU_Z_INDEX: int = 30
+
 ## Builds the debug overlays the first time sandbox is enabled (deferred so an ordinary match never
 ## pays the cost — the spawn / hand-add card browsers are themselves built lazily on first open).
 func _ensure_sandbox_menus() -> void:
@@ -74,12 +78,16 @@ func _ensure_sandbox_menus() -> void:
 	_debug_bg_catcher.visible = false
 	_debug_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	_debug_bg_catcher.gui_input.connect(_on_debug_bg_catcher_input)
+	# Above the hand panel (z 10), which is anchored across the bottom of the screen — at the default
+	# z the dimmer stopped at the top of the hand and each menu lost its lowest rows behind the cards.
+	_debug_bg_catcher.z_index = MENU_Z_INDEX
 	_bc.add_child(_debug_bg_catcher)
 
 	_debug_spawn_menu = DebugSpawnMenu.new()
 	_debug_spawn_menu.visible = false
 	_debug_spawn_menu.creature_spawn_requested.connect(_on_debug_spawn_requested)
 	_debug_spawn_menu.closed.connect(close_debug_menus)
+	_debug_spawn_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_spawn_menu)
 
 	_debug_creature_editor = DebugCreatureEditor.new()
@@ -87,12 +95,14 @@ func _ensure_sandbox_menus() -> void:
 	_debug_creature_editor.creature_edited.connect(_on_creature_edited)
 	_debug_creature_editor.creature_destroyed.connect(_on_creature_destroyed)
 	_debug_creature_editor.closed.connect(close_debug_menus)
+	_debug_creature_editor.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_creature_editor)
 
 	_debug_hand_add_menu = DebugHandAddMenu.new()
 	_debug_hand_add_menu.visible = false
 	_debug_hand_add_menu.card_to_hand_requested.connect(_on_debug_hand_add_requested)
 	_debug_hand_add_menu.closed.connect(close_debug_menus)
+	_debug_hand_add_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_hand_add_menu)
 
 	_debug_player_editor = DebugPlayerEditor.new()
@@ -100,6 +110,7 @@ func _ensure_sandbox_menus() -> void:
 	_debug_player_editor.player_edited.connect(_on_player_edited)
 	_debug_player_editor.profile_picture_chosen.connect(_on_player_profile_chosen)
 	_debug_player_editor.closed.connect(close_debug_menus)
+	_debug_player_editor.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_debug_player_editor)
 
 func open_debug_menu_for_slot(slot_index: int, is_front_row: bool, is_player: bool) -> void:

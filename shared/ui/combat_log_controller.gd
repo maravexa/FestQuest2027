@@ -76,6 +76,9 @@ var speed_setting_game: StringName = &"tcg"
 var speed_setting_key: StringName = &"animation_speed"
 ## The compact speed cycler left of the speaker; null unless show_speed_button was set.
 var _speed_btn: SpeedButton = null
+## Whether to show the "?" hover-info toggle (the battle enables it on touch devices only).
+var show_info_button: bool = false
+var _info_btn: Button = null
 var _exit_btn: Button = null
 
 ## Height every control on the top bar shares, and the side of the three SQUARE tiles at its right
@@ -90,6 +93,15 @@ var _exit_btn: Button = null
 const TOP_BAR_CONTROL_HEIGHT: int = 34
 ## The bar's own height: the controls plus the panel's 4 px content margin on each side.
 const TOP_BAR_HEIGHT: int = TOP_BAR_CONTROL_HEIGHT + 8
+
+## Touch-aware control height: on a touchscreen every control in the bar grows to a tappable
+## square (UITouch.MIN_TARGET_PX) and the bar grows with it; desktop keeps the authored 34.
+static func control_height() -> int:
+	return UITouch.button_height(TOP_BAR_CONTROL_HEIGHT)
+
+## The bar's touch-aware total height (controls + the panel's 4 px margins).
+static func bar_height() -> int:
+	return control_height() + 8
 var _log_panel: PanelContainer = null
 var _log_text: RichTextLabel = null
 ## Chat / command box pinned to the bottom of the expanded log panel — always present. Plain text
@@ -126,7 +138,7 @@ func _build_ui() -> void:
 	# TopBar — always visible thin bar
 	var top_bar_panel: PanelContainer = PanelContainer.new()
 	top_bar_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	top_bar_panel.custom_minimum_size = Vector2(0, TOP_BAR_HEIGHT)
+	top_bar_panel.custom_minimum_size = Vector2(0, bar_height())
 	var bar_style: StyleBoxFlat = StyleBoxFlat.new()
 	bar_style.bg_color = Color(0, 0, 0, 0.7)
 	bar_style.set_content_margin_all(4)
@@ -141,7 +153,7 @@ func _build_ui() -> void:
 	_toggle_btn = Button.new()
 	_toggle_btn.text = "▼ LOG"
 	_toggle_btn.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_toggle_btn.custom_minimum_size = Vector2(76, TOP_BAR_CONTROL_HEIGHT)
+	_toggle_btn.custom_minimum_size = Vector2(76, control_height())
 	_toggle_btn.pressed.connect(_toggle_log)
 	top_bar.add_child(_toggle_btn)
 
@@ -154,7 +166,7 @@ func _build_ui() -> void:
 	top_bar.add_child(_preview_label)
 
 	_filter_btn = ThemedDropdown.new()
-	_filter_btn.custom_minimum_size = Vector2(120, TOP_BAR_CONTROL_HEIGHT)
+	_filter_btn.custom_minimum_size = Vector2(120, control_height())
 	_filter_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	for f: String in FILTER_OPTIONS:
 		_filter_btn.add_item(f)
@@ -165,27 +177,44 @@ func _build_ui() -> void:
 	# controls, and grouping them keeps the bar's right end a single cluster of presentation toggles
 	# ahead of the Exit X.
 	if show_speed_button:
-		_speed_btn = SpeedButton.make_square(speed_setting_game, speed_setting_key, TOP_BAR_CONTROL_HEIGHT)
+		_speed_btn = SpeedButton.make_square(speed_setting_game, speed_setting_key, control_height())
 		_speed_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 		_speed_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		top_bar.add_child(_speed_btn)
+
+	# The "?" toggle — hover card-info previews on/off, persisted as Settings -> Video ->
+	# Card Hover Info (read by CardPreviewController). Enabled on touch devices only: there a
+	# tap is hover and click at once, so the preview panel can cover the squares the player is
+	# about to play, and this is the on-board escape hatch.
+	if show_info_button:
+		_info_btn = Button.new()
+		_info_btn.text = "?"
+		_info_btn.toggle_mode = true
+		_info_btn.button_pressed = bool(MiniGameSettings.video_value(&"tcg", &"hover_info"))
+		_info_btn.add_theme_font_size_override("font_size", UITouch.font_px(20))
+		_info_btn.custom_minimum_size = Vector2(control_height(), control_height())
+		_info_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
+		_info_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_info_btn.tooltip_text = "Card hover info on/off"
+		_info_btn.toggled.connect(func(on: bool) -> void: MiniGameSettings.set_video(&"tcg", &"hover_info", on))
+		top_bar.add_child(_info_btn)
 
 	# The audio button sits immediately left of the Exit X, so the mixer is reachable mid-match
 	# without going out to a menu. Same component (and same popup) as the ProfileBar's, in its
 	# compact form. Its popup parents to the tree root, not to this bar — the bar is a thin strip and
 	# a full-rect modal inside it would be squeezed to 34 px tall.
-	_sound_btn = SoundButton.make_square(TOP_BAR_CONTROL_HEIGHT)
+	_sound_btn = SoundButton.make_square(control_height())
 	_sound_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_sound_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	top_bar.add_child(_sound_btn)
 
 	_exit_btn = Button.new()
 	_exit_btn.text = "X"
-	MenuStyle.style_menu_button(_exit_btn, 16, TOP_BAR_CONTROL_HEIGHT, TOP_BAR_CONTROL_HEIGHT)
+	MenuStyle.style_menu_button(_exit_btn, 16, control_height(), control_height())
 	MenuStyle.style_exit_button(_exit_btn)
 	# style_menu_button sets its own minimum from the width/height it was given AND re-centres the
 	# button; pin the exact square back on and keep it at the bar's right end.
-	_exit_btn.custom_minimum_size = Vector2(TOP_BAR_CONTROL_HEIGHT, TOP_BAR_CONTROL_HEIGHT)
+	_exit_btn.custom_minimum_size = Vector2(control_height(), control_height())
 	_exit_btn.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_exit_btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# style_menu_button's padding (20 px sides, 8 px top/bottom) is sized for a full-screen menu
@@ -245,7 +274,7 @@ func _build_ui() -> void:
 	_command_input = LineEdit.new()
 	_command_input.placeholder_text = "Chat… or /help for dev commands"
 	_command_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_command_input.add_theme_font_size_override("font_size", 20)
+	_command_input.add_theme_font_size_override("font_size", UITouch.font_px(20))
 	_command_input.clear_button_enabled = true
 	_command_input.text_submitted.connect(_on_command_input_submitted)
 	log_vbox.add_child(_command_input)

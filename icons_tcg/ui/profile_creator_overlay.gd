@@ -110,6 +110,13 @@ var _page: int = 0
 var _page_decks: Array[String] = []
 var _selected_stem: String = ""
 
+## True when STARTER_DECK_DIR yielded nothing for ANY guild. That is a broken build, never a content
+## state — but this prompt is MODAL and uncancellable on first run, so a scan that comes up empty
+## must not be able to trap the player behind a confirm button that can never light up (which is
+## exactly what shipped in 0.5.0). When set, the screen degrades to name-only: the profile is created
+## with no starter deck and an empty collection, which is recoverable, rather than no profile at all.
+var _no_starter_decks: bool = false
+
 ## Nodes rebuilt as the carousel turns.
 var _faction_title: Label = null
 var _faction_panel: PanelContainer = null
@@ -134,8 +141,13 @@ func _init() -> void:
 
 func _ready() -> void:
 	_guilds = _s25_guilds()
+	_no_starter_decks = ResourceLibrary.list_resource_paths(STARTER_DECK_DIR).is_empty()
+	if _no_starter_decks:
+		push_error("ProfileCreatorOverlay: no starter decks under %s — the profile will be created with an empty collection." % STARTER_DECK_DIR)
 	_build_ui()
 	_show_page(0)
+	if _no_starter_decks:
+		_status.text = "No starter decks found in this build — you'll begin with an empty collection."
 	_name_edit.grab_focus()
 
 ## Escape cancels, but only when cancelling is allowed — at first run the key is swallowed so it
@@ -302,7 +314,7 @@ func _build_ui() -> void:
 	action_row.add_child(_name_edit)
 
 	_status = Label.new()
-	_status.add_theme_font_size_override("font_size", 17)
+	_status.add_theme_font_size_override("font_size", UITouch.font_px(17))
 	_status.add_theme_color_override("font_color", Color("#CCAA33"))
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -583,7 +595,7 @@ func _show_deck_stats(deck: DeckDefinition) -> void:
 
 	var hint := Label.new()
 	hint.text = "Click any card below to go back to the card view."
-	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_font_size_override("font_size", UITouch.font_px(13))
 	hint.add_theme_color_override("font_color", LABEL_COLOR)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats_column.add_child(hint)
@@ -604,7 +616,7 @@ func _show_deck_stats(deck: DeckDefinition) -> void:
 
 	var elem_head := Label.new()
 	elem_head.text = "Elements"
-	elem_head.add_theme_font_size_override("font_size", 17)
+	elem_head.add_theme_font_size_override("font_size", UITouch.font_px(17))
 	elem_head.add_theme_color_override("font_color", LABEL_COLOR)
 	_stats_column.add_child(elem_head)
 	for entry: Dictionary in TCGDeckMetrics.element_mix(analysis):
@@ -618,7 +630,7 @@ func _show_deck_stats(deck: DeckDefinition) -> void:
 
 	var pillar_head := Label.new()
 	pillar_head.text = "Minion pillars"
-	pillar_head.add_theme_font_size_override("font_size", 17)
+	pillar_head.add_theme_font_size_override("font_size", UITouch.font_px(17))
 	pillar_head.add_theme_color_override("font_color", LABEL_COLOR)
 	_stats_column.add_child(pillar_head)
 	var bars := MinionPillarBars.new()
@@ -643,14 +655,14 @@ func _make_stat_line(label_text: String, value_text: String, chip: Color) -> Con
 
 	var name_label := Label.new()
 	name_label.text = label_text
-	name_label.add_theme_font_size_override("font_size", 15)
+	name_label.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	name_label.add_theme_color_override("font_color", BODY_COLOR)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
 
 	var value_label := Label.new()
 	value_label.text = value_text
-	value_label.add_theme_font_size_override("font_size", 15)
+	value_label.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	value_label.add_theme_color_override("font_color", Color.WHITE)
 	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(value_label)
@@ -764,7 +776,7 @@ func _make_card_tile(def: CardDefinition, count: int) -> Control:
 	if count > 1:
 		var badge: Label = Label.new()
 		badge.text = "x%d" % count
-		badge.add_theme_font_size_override("font_size", 14)
+		badge.add_theme_font_size_override("font_size", UITouch.font_px(14))
 		badge.add_theme_color_override("font_color", Color.WHITE)
 		badge.add_theme_color_override("font_outline_color", Color.BLACK)
 		badge.add_theme_constant_override("outline_size", 4)
@@ -782,7 +794,8 @@ func _make_card_tile(def: CardDefinition, count: int) -> Control:
 ## Confirm stays disabled until both answers are in — the button is the only affordance that says
 ## "a deck is still unpicked", so it must track every edit to either field.
 func _refresh_confirm() -> void:
-	var ready: bool = not _name_edit.text.strip_edges().is_empty() and not _selected_stem.is_empty()
+	var deck_answered: bool = not _selected_stem.is_empty() or _no_starter_decks
+	var ready: bool = not _name_edit.text.strip_edges().is_empty() and deck_answered
 	_confirm.disabled = not ready
 	_style_confirm(ready)
 
@@ -805,7 +818,12 @@ func _on_confirm() -> void:
 		_status.text = "Enter a username first."
 		return
 	if _selected_stem.is_empty():
-		_status.text = "Pick a starting deck."
+		if not _no_starter_decks:
+			_status.text = "Pick a starting deck."
+			return
+		# Nothing to pick from — see _no_starter_decks. An empty path is a supported argument all the
+		# way down (CardCollectionMgr.reset_for_new_profile skips the grant), so the profile is real.
+		created.emit(uname, "")
 		return
 	created.emit(uname, "%s%s.tres" % [STARTER_DECK_DIR, _selected_stem])
 
@@ -820,15 +838,19 @@ func _s25_guilds() -> Array[int]:
 ## The three pillar-deck file stems for a guild, by the `<guild_key>_<deck>` naming convention the
 ## common tier already uses. Read off disk rather than hardcoded, so adding a fourth deck to a guild
 ## needs no change here.
+##
+## Routed through ResourceLibrary, NOT a bare `.ends_with(".tres")` scan. An exported build ships
+## text resources as `<name>.tres.remap` stubs, so the plain filter matched nothing in the packed
+## game: every guild page came up with no decks, nothing was ever selected, and _refresh_confirm's
+## "a deck is still unpicked" rule left Start Playing permanently disabled — a new player could not
+## get off this screen at all. The helper normalises both forms (see shared/util/resource_library.gd,
+## and the same fix already living in BracketSelector / CampaignMain / the deck-builder picker).
 func _decks_for_guild(guild: int) -> Array[String]:
 	var key: String = Constants.GuildFaction.keys()[guild].to_lower()
 	var stems: Array[String] = []
-	var dir: DirAccess = DirAccess.open(STARTER_DECK_DIR)
-	if dir == null:
-		push_warning("ProfileCreatorOverlay: cannot open %s" % STARTER_DECK_DIR)
-		return stems
-	for file: String in dir.get_files():
-		if file.ends_with(".tres") and file.begins_with(key + "_"):
+	for path: String in ResourceLibrary.list_resource_paths(STARTER_DECK_DIR):
+		var file: String = path.get_file()
+		if file.begins_with(key + "_"):
 			stems.append(file.trim_suffix(".tres"))
 	stems.sort()
 	return stems

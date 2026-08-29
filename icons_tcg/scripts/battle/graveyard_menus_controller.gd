@@ -17,6 +17,12 @@ var _conjure_source_is_player: bool = true  # which graveyard the pending conjur
 var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
 var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
 
+## Draw order for the modal graveyard / conjure viewer. Above the hand panel (10) and the Deck /
+## Player info popups (BattleInfoPopups.POPUP_Z_INDEX, 20), below the hover card preview (100) —
+## which is what renders this menu's own card hovers and so has to float over it.
+const MENU_Z_INDEX: int = 30
+
+
 func _init(bc: CardBattleController) -> void:
 	_bc = bc
 
@@ -30,6 +36,9 @@ func setup_conjure_menu() -> void:
 	_conjure_bg_catcher.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Clicking outside the menu is treated as "Back" — the attack is preserved.
 	_conjure_bg_catcher.gui_input.connect(_on_conjure_bg_catcher_input)
+	# Above the hand panel (z 10), which is anchored across the bottom of the screen: at the default
+	# z the dimmer stopped at the top of the hand and the menu's lowest row was painted away by it.
+	_conjure_bg_catcher.z_index = MENU_Z_INDEX
 	_bc.add_child(_conjure_bg_catcher)
 
 	_conjure_menu = ConjureSelectMenu.new()
@@ -42,6 +51,7 @@ func setup_conjure_menu() -> void:
 	# floating detail panel is positioned in viewport space and never clipped off-screen.
 	_conjure_menu.card_hovered.connect(_on_conjure_card_hovered)
 	_conjure_menu.card_hover_exited.connect(_on_conjure_card_hover_exited)
+	_conjure_menu.z_index = MENU_Z_INDEX + 1
 	_bc.add_child(_conjure_menu)
 
 ## True while the modal graveyard / conjure viewer is up (it blocks hotkeys behind it).

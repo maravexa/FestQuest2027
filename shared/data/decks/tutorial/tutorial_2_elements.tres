@@ -1,0 +1,8 @@
+[gd_resource type="Resource" script_class="DeckDefinition" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://shared/types/deck_definition.gd" id="1_deckdef"]
+
+[resource]
+script = ExtResource("1_deckdef")
+deck_name = "TUTORIAL - Elemental Damage"
+card_ids = Array[StringName]([&"mg_novice_flame_mage", &"mg_novice_flame_mage", &"mg_flame_elemental", &"mg_special_arcane_barrier", &"mg_special_firestorm", &"mg_novice_flame_mage", &"mg_flame_elemental", &"mg_heal_mage_misha", &"mg_novice_flame_mage", &"mg_flame_elemental", &"mg_special_firestorm", &"mg_novice_frost_mage", &"mg_novice_frost_mage", &"mg_frost_elemental", &"mg_special_blizzard", &"mg_novice_frost_mage", &"mg_frost_elemental", &"mg_heal_mage_misha", &"mg_novice_frost_mage", &"mg_frost_elemental", &"mg_special_blizzard", &"mg_novice_storm_mage", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_special_thunderstorm", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_special_arcane_barrier", &"mg_novice_storm_mage", &"mg_storm_elemental", &"mg_special_thunderstorm"])

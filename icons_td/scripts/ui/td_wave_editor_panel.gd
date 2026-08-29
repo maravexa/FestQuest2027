@@ -141,7 +141,7 @@ func _build_wave_entry(index: int) -> Control:
 
 	var head := Label.new()
 	head.text = "Wave %d" % (index + 1)
-	head.add_theme_font_size_override("font_size", 15)
+	head.add_theme_font_size_override("font_size", UITouch.font_px(15))
 	head.add_theme_color_override("font_color", Color("#E0C341"))
 	col.add_child(head)
 

@@ -1,233 +1,189 @@
-## PostGameController — post-match results overlay.
-## Shows victory/defeat, quick stats, and navigation buttons.
+## PostGameController — Icons TCG's end-of-match screen.
+##
+## Content only: the layout is VictoryScreenFrame's shared five-band screen (title band, three equal
+## body columns, action bar), which every mini-game layer now draws. See `shared/ui/
+## victory_screen_frame.gd` for why the columns are exact thirds and why nothing here scales by
+## viewport height.
+##
+## This layer's three columns are:
+##   POST GAME REVIEW — the match's quick stats as a STAT / YOU / OPPONENT table, values in each
+##                      side's guild colour.
+##   SPOILS OF WAR    — the Campaign slot machine, sized to the column and rescaled on resize.
+##   REWARDS          — the doubloon settlement, then the won-card grid.
+##
+## A match that pays no spins — a defeat, or any non-Campaign match — keeps all three columns and
+## says why they are empty, rather than collapsing the layout: the screen has one shape everywhere.
 class_name PostGameController
-extends Control
+extends VictoryScreenFrame
 
 signal back_requested
 
-var _title_label: Label = null
-var _subtitle_label: Label = null
-## Tournament progress line ("Tournament Progress: 3 / 5 matches won"). Hidden for every
-## non-Tournament match; populated by show_results() from the tournament_info dictionary.
-var _tournament_label: Label = null
-var _reward_label: Label = null
+## Theme context for every label here, so a committed tcg_play UITextStyle can retune the screen.
+const TEXT_CONTEXT: StringName = &"tcg_play"
+
+const _COLUMN_TITLES: PackedStringArray = ["POST GAME REVIEW", "SPOILS OF WAR", "REWARDS"]
+
+## Won-card tiles are laid out to fill the rewards column exactly this many across; the tile size is
+## derived from the column's real width so the grid has no slack on either edge.
+const _REWARD_COLUMNS: int = 4
+## Gap between reward tiles, on both axes.
+const _REWARD_TILE_GAP: int = 12
+## Aspect of a reward tile (matches the slot reel: 120 × 168).
+const _REWARD_TILE_ASPECT: float = 168.0 / 120.0
+## Width held back from the rewards grid for the ScrollContainer's own chrome — its vertical
+## scrollbar once the grid overflows, plus the few px it keeps regardless. Deliberately generous:
+## the alternative is the last tile in a row losing its right border the moment the bar appears,
+## and a little slack at the column edge costs nothing.
+const _SCROLLBAR_ALLOWANCE: float = 30.0
+## Clamp on the derived tile width, so a very narrow or very wide window still reads sensibly.
+const _REWARD_TILE_MIN_W: float = 84.0
+const _REWARD_TILE_MAX_W: float = 150.0
+## Fraction of the spoils column the no-spoils message may occupy before it wraps.
+const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
+## Floor on the slot machine's reel scale. Below this the reel art stops reading as cards, so a
+## window too small for even this gets a small machine that overflows rather than an unreadable
+## one — the honest failure, and one the player can fix by resizing.
+const _SLOT_MIN_SCALE: float = 0.55
+
+# Left column — post game review.
 var _stats_container: VBoxContainer = null
+
+# Centre column — Spoils of War.
+var _slot_machine: SlotMachineController = null
+## Shown in place of the machine when the match awards no spins (a defeat, or any non-Campaign
+## match) — the column keeps its third of the screen either way.
+var _slot_placeholder: Label = null
+
+# Right column — Rewards.
+var _rewards_doubloon_label: Label = null
+var _rewards_row: HFlowContainer = null
+## Shown while no cards have been won, so the column is never blank.
+var _rewards_empty_label: Label = null
+
 var _player_guild_color: Color = Color.WHITE
 var _opponent_guild_color: Color = Color.WHITE
+var _won_cards: Array[CardDefinition] = []
+## Reward tile footprint for the current window width. Recomputed by _on_frame_resized().
+var _reward_tile_size: Vector2 = Vector2(120, 168)
 
-# Panel reference so the overlay can grow when the slot machine is shown.
-var _panel: PanelContainer = null
-
-# Button row, repopulated per match by _configure_buttons() — a single "Continue" everywhere
-# (back_requested), or "Back to Menu" for a LAN player-client.
-var _btn_row: HBoxContainer = null
-
-## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the button row is a
-## single "Back to Menu" (wired to back_requested). Set before show_results().
+## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the action bar is a
+## single "BACK TO MENU" (wired to back_requested). Set before show_results().
 var viewer_mode: bool = false
 
-# Campaign-only post-victory slot machine + its rewards readout.
-var _slot_section: VBoxContainer = null
-var _slot_machine: SlotMachineController = null
-var _rewards_doubloon_label: Label = null
-## Fixed-size plain Control that reserves the rewards grid's footprint. See _reserve_rewards_space().
-var _rewards_host: Control = null
-var _rewards_row: HFlowContainer = null
-var _won_cards: Array[CardDefinition] = []
-
-## Won-card tile dimensions for the rewards readout. Mirrors the slot reel's
-## art + caption presentation so reward cards stay legible (rather than the
-## smushed full hand-card instance they used to render as).
-const _REWARD_TILE_SIZE: Vector2 = Vector2(100, 140)
-## Gap between reward tiles, on both axes.
-const _REWARD_TILE_GAP: int = 10
-## Panel minimum size with the slot machine up, and without it. The reserved rewards grid is
-## measured against the slot panel's WIDTH so its column count is deterministic and known before
-## the first spin — see _reserve_rewards_space().
-const _SLOT_PANEL_MIN_SIZE: Vector2 = Vector2(780, 660)
-const _COMPACT_PANEL_MIN_SIZE: Vector2 = Vector2(500, 350)
-## Content margin baked into the centre panel's stylebox, on every side.
-const _PANEL_CONTENT_MARGIN: float = 20.0
 
 func _ready() -> void:
-	_build_ui()
+	build_frame(_COLUMN_TITLES)
+	_build_review_column()
+	_build_spoils_column()
+	_build_rewards_column()
+	# Connects the window hook and runs the first _on_frame_resized().
+	super()
 
-func _build_ui() -> void:
-	anchor_right = 1.0
-	anchor_bottom = 1.0
-	mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# Semi-transparent background overlay
-	var overlay: PanelContainer = PanelContainer.new()
-	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	var overlay_style: StyleBoxFlat = StyleBoxFlat.new()
-	overlay_style.bg_color = Color(0, 0, 0, 0.7)
-	overlay.add_theme_stylebox_override("panel", overlay_style)
-	add_child(overlay)
+func text_context() -> StringName:
+	return TEXT_CONTEXT
 
-	# Center panel
-	var center: CenterContainer = CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	add_child(center)
 
-	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = _COMPACT_PANEL_MIN_SIZE
-	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
-	panel_style.bg_color = Color("#1A1A2E")
-	panel_style.set_border_width_all(2)
-	panel_style.border_color = Color("#444466")
-	panel_style.set_corner_radius_all(8)
-	panel_style.set_content_margin_all(_PANEL_CONTENT_MARGIN)
-	panel.add_theme_stylebox_override("panel", panel_style)
-	center.add_child(panel)
-	_panel = panel
+# ---------------------------------------------------------------------------
+# Column construction
+# ---------------------------------------------------------------------------
 
-	var vbox: VBoxContainer = VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 12)
-	panel.add_child(vbox)
+func _build_review_column() -> void:
+	var body: VBoxContainer = column_bodies[0]
+	make_stat_header(body, ["STAT", "YOU", "OPPONENT"])
+	body.add_child(HSeparator.new())
 
-	# Title row
-	var title_row: HBoxContainer = HBoxContainer.new()
-	title_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.add_child(title_row)
-
-	_title_label = Label.new()
-	_title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_title_label.add_theme_font_size_override("font_size", 24)
-	title_row.add_child(_title_label)
-
-	# Subtitle (guilds + turns)
-	_subtitle_label = Label.new()
-	_subtitle_label.add_theme_font_size_override("font_size", 13)
-	_subtitle_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
-	vbox.add_child(_subtitle_label)
-
-	# Tournament progress line — how many of the gauntlet's matches have been won so far.
-	# Hidden by default; show_results() reveals and colours it for Tournament matches only.
-	_tournament_label = Label.new()
-	_tournament_label.add_theme_font_size_override("font_size", 15)
-	_tournament_label.add_theme_constant_override("outline_size", 2)
-	_tournament_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_tournament_label.visible = false
-	vbox.add_child(_tournament_label)
-
-	# Doubloon delta for this match — a reward earned (gold) or a Campaign loss penalty
-	# charged (red). Hidden by default; show_results() reveals it when the match settled
-	# a non-zero doubloon change.
-	_reward_label = Label.new()
-	_reward_label.add_theme_font_size_override("font_size", 16)
-	_reward_label.add_theme_color_override("font_color", Color("#FFD24A"))
-	_reward_label.add_theme_constant_override("outline_size", 2)
-	_reward_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	_reward_label.visible = false
-	vbox.add_child(_reward_label)
-
-	# Separator
-	var sep: HSeparator = HSeparator.new()
-	vbox.add_child(sep)
-
-	# Stats header
-	var stats_title: Label = Label.new()
-	stats_title.text = "Quick Stats:"
-	stats_title.add_theme_font_size_override("font_size", 14)
-	stats_title.add_theme_color_override("font_color", Color.WHITE)
-	vbox.add_child(stats_title)
-
-	# Stats container
 	_stats_container = VBoxContainer.new()
-	_stats_container.add_theme_constant_override("separation", 4)
-	vbox.add_child(_stats_container)
+	_stats_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_stats_container.add_theme_constant_override("separation", 2)
+	body.add_child(_stats_container)
 
-	# Campaign-only slot machine + rewards (hidden unless a Campaign match is won).
-	_build_slot_section(vbox)
 
-	# Spacer
-	var spacer: Control = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	vbox.add_child(spacer)
+func _build_spoils_column() -> void:
+	var body: VBoxContainer = column_bodies[1]
 
-	# Button row — populated by _configure_buttons() in show_results() with a single "Continue"
-	# button (the host routes it back to the bracket / bounty board / menu as appropriate).
-	_btn_row = HBoxContainer.new()
-	_btn_row.add_theme_constant_override("separation", 12)
-	_btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	vbox.add_child(_btn_row)
+	# The machine sits vertically centred rather than pinned to the top — its height is fixed by the
+	# reel art, and a top-pinned machine left the column bottom-heavy.
+	var centre: CenterContainer = CenterContainer.new()
+	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(centre)
 
-## (Re)builds the post-game button row. Every mode now collapses to a single "Continue" button —
-## the Quickplay Play Again / Change Guild pair and the Tournament Next Match button were removed so
-## one control drives the exit everywhere. Continue always emits back_requested; the host routes it:
-## a Tournament match returns to the bracket overview (showing this match's result and the round it
-## just revealed), a Campaign match returns to the bounty board, and a Quickplay match returns to the
-## main menu. A LAN player-client keeps its own "Back to Menu" exit.
-func _configure_buttons(_is_campaign: bool, _tournament_info: Dictionary = {}) -> void:
-	for child: Node in _btn_row.get_children():
-		child.queue_free()
-
-	# LAN PLAYER-client: no local match to replay/reconfigure — a single "Back to Menu" exit.
-	if viewer_mode:
-		var menu_btn: Button = Button.new()
-		menu_btn.text = "Back to Menu"
-		menu_btn.custom_minimum_size = Vector2(160, 36)
-		MenuStyle.style_menu_button(menu_btn, 16, 160, 36)
-		MenuStyle.style_exit_button(menu_btn)
-		menu_btn.pressed.connect(func() -> void: back_requested.emit())
-		_btn_row.add_child(menu_btn)
-		return
-
-	var continue_btn: Button = Button.new()
-	continue_btn.text = "Continue"
-	continue_btn.custom_minimum_size = Vector2(160, 36)
-	continue_btn.pressed.connect(func() -> void: back_requested.emit())
-	_btn_row.add_child(continue_btn)
-
-## Builds the (initially hidden) slot machine + rewards block. Only revealed by
-## show_results() after a Campaign victory.
-func _build_slot_section(vbox: VBoxContainer) -> void:
-	_slot_section = VBoxContainer.new()
-	_slot_section.add_theme_constant_override("separation", 10)
-	_slot_section.visible = false
-	vbox.add_child(_slot_section)
-
-	_slot_section.add_child(HSeparator.new())
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 10)
+	centre.add_child(stack)
 
 	_slot_machine = SlotMachineController.new()
+	# The column header above already says SPOILS OF WAR — the machine must not repeat it.
+	_slot_machine.show_header = false
 	_slot_machine.card_won.connect(_on_slot_card_won)
 	_slot_machine.collectable_won.connect(_on_slot_collectable_won)
 	_slot_machine.jackpot_won.connect(_on_slot_jackpot_won)
-	_slot_section.add_child(_slot_machine)
+	_slot_machine.visible = false
+	stack.add_child(_slot_machine)
 
-	_slot_section.add_child(HSeparator.new())
+	# Width is set from the real column width by _on_frame_resized().
+	_slot_placeholder = make_body_line(stack, "", UITextStandard.Role.SUBTITLE,
+		Color(0, 0, 0, 0), EMPTY_LINE_PX, true)
 
-	var rewards_header: Label = Label.new()
-	rewards_header.text = "Rewards"
-	rewards_header.add_theme_font_size_override("font_size", 16)
-	rewards_header.add_theme_color_override("font_color", Color.WHITE)
-	_slot_section.add_child(rewards_header)
 
-	_rewards_doubloon_label = Label.new()
-	_rewards_doubloon_label.add_theme_font_size_override("font_size", 14)
-	_rewards_doubloon_label.add_theme_color_override("font_color", Color("#FFD24A"))
-	_slot_section.add_child(_rewards_doubloon_label)
+func _build_rewards_column() -> void:
+	var body: VBoxContainer = column_bodies[2]
+
+	_rewards_doubloon_label = make_body_line(body, "", UITextStandard.Role.SUBTITLE,
+		Color("#FFD24A"), BODY_LINE_PX)
+	_rewards_empty_label = make_body_line(body, "", UITextStandard.Role.CAPTION,
+		Color(0, 0, 0, 0), EMPTY_LINE_PX)
 
 	# Won cards render as compact slot-style tiles (art + small name caption), laid out
-	# left-to-right from the left edge and wrapping onto a second line.
-	#
-	# The grid lives inside a plain Control whose height is RESERVED up front for every card the
-	# tier can award (_reserve_rewards_space). Two things follow from that, and both are the point:
-	# a Control reports no minimum size for its children, so a tile landing mid-animation cannot
-	# push the victory panel taller; and wrapping means a long win streak cannot push it wider
-	# either. Before this the row was an empty HBox that jumped from 0 to 140 px the instant the
-	# first card was won, resizing and re-centring the whole screen under the player's cursor.
-	_rewards_host = Control.new()
-	_rewards_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_slot_section.add_child(_rewards_host)
+	# left-to-right and wrapping. The grid scrolls rather than resizing anything: the screen is
+	# full-bleed, so a long Tournament win streak can no longer push the layout around — it fills
+	# the column and then scrolls. (This is what retired the old centred panel's up-front footprint
+	# reservation; see docs/ICONS_AND_MINIONS.md.)
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	body.add_child(scroll)
 
-	# Default alignment is already BEGIN (left), which is what the tiles want.
 	_rewards_row = HFlowContainer.new()
-	_rewards_row.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_rewards_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_rewards_row.add_theme_constant_override("h_separation", _REWARD_TILE_GAP)
 	_rewards_row.add_theme_constant_override("v_separation", _REWARD_TILE_GAP)
-	_rewards_host.add_child(_rewards_row)
+	scroll.add_child(_rewards_row)
+
+
+## Sizes the two art-driven grids (slot reels, reward tiles) to the width a third actually is.
+func _on_frame_resized() -> void:
+	var usable: float = column_content_width()
+
+	if _slot_placeholder != null:
+		_slot_placeholder.custom_minimum_size.x = usable * _PLACEHOLDER_WIDTH_RATIO
+
+	if _slot_machine != null:
+		# Fit BOTH axes. Width alone was the old rule, and it is why the Spin button could vanish:
+		# the column panel clips, so whenever the column was shorter than the machine the bottom of
+		# the machine — the button — was simply cropped away with no warning. The binding axis is
+		# whichever is tighter.
+		var natural_w: float = SlotMachineController.REEL_SIZE.x * 3.0 + 24.0
+		var natural_h: float = SlotMachineController.natural_height()
+		var fit: float = minf(usable / natural_w, column_content_height() / natural_h)
+		_slot_machine.set_reel_scale(
+			clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL))
+
+	# Tiles are sized so exactly _REWARD_COLUMNS of them span the column with no slack.
+	var grid_w: float = usable - _SCROLLBAR_ALLOWANCE
+	var tile_w: float = clampf(
+		(grid_w - float(_REWARD_TILE_GAP) * float(_REWARD_COLUMNS - 1)) / float(_REWARD_COLUMNS),
+		_REWARD_TILE_MIN_W, _REWARD_TILE_MAX_W)
+	var next: Vector2 = Vector2(floorf(tile_w), floorf(tile_w * _REWARD_TILE_ASPECT))
+	if next != _reward_tile_size:
+		_reward_tile_size = next
+		_refresh_rewards_hand()
+
+
+# ---------------------------------------------------------------------------
+# Public entry point
+# ---------------------------------------------------------------------------
 
 func show_results(
 	result: String,
@@ -246,43 +202,20 @@ func show_results(
 	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
 	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
 
-	# Title
-	if result == "victory":
-		_title_label.text = "VICTORY"
-		_title_label.add_theme_color_override("font_color", Color("#22CC22"))
-	else:
-		_title_label.text = "DEFEAT"
-		_title_label.add_theme_color_override("font_color", Color("#CC2222"))
+	set_result(result == "victory")
 
-	# Subtitle
 	var p_name: String = Constants.GUILD_DISPLAY_NAMES.get(player_guild, "?")
 	var o_name: String = Constants.GUILD_DISPLAY_NAMES.get(opponent_guild, "?")
-	_subtitle_label.text = "%s vs %s — %d turns" % [p_name, o_name, turn_count]
+	set_subtitle("%s vs %s — %d turns" % [p_name, o_name, turn_count])
 
 	# Tournament progress: how many of the gauntlet's matches have been won so far. A win counts
 	# the match just played; an elimination counts only the matches won before this loss.
 	_refresh_tournament_progress(tournament_info)
 
-	# Doubloon delta for this match, settled the moment the match concluded. A positive value
-	# is a reward paid out (Quickplay win, or a Campaign win before the slot machine takes over
-	# the readout below); a negative value is a Campaign loss penalty deducted from the player's
-	# purse. Zero hides the line entirely.
-	if doubloons_won > 0:
-		_reward_label.text = "+%d Doubloons" % doubloons_won
-		_reward_label.add_theme_color_override("font_color", Color("#FFD24A"))
-		_reward_label.visible = true
-	elif doubloons_won < 0:
-		_reward_label.text = "-%d Doubloons" % absi(doubloons_won)
-		_reward_label.add_theme_color_override("font_color", Color("#FF6B6B"))
-		_reward_label.visible = true
-	else:
-		_reward_label.visible = false
-
-	# Clear old stats
 	for child: Node in _stats_container.get_children():
+		_stats_container.remove_child(child)
 		child.queue_free()
 
-	# Build stat rows
 	_add_stat_row("Total Damage Dealt",
 		str(p_match_stats.get("player_damage_dealt", 0)),
 		str(p_match_stats.get("opponent_damage_dealt", 0)))
@@ -302,28 +235,34 @@ func show_results(
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won,
 		campaign_season, tournament_info)
 
-	# Every mode collapses to a single "Continue" button; the host routes it back to the bracket
-	# (Tournament), the bounty board (Campaign), or the main menu (Quickplay).
-	_configure_buttons(is_campaign, tournament_info)
+	_configure_actions()
 
 	visible = true
 
-## Populates the Tournament progress line from the host's tournament_info, or hides it entirely
-## for a non-Tournament match. `match_number` is the 1-based match just played and `total` the
-## gauntlet length; a win counts that match toward the tally, a loss counts only the matches won
-## before it. The final win reads as "Complete", a loss as "Eliminated".
+
+## (Re)builds the action bar. Every mode collapses to a single oversized green bar — CONTINUE
+## everywhere, or BACK TO MENU for a LAN player-client, which has no local match to replay or
+## reconfigure. Both emit back_requested; the host routes it: a Tournament match returns to the
+## bracket overview, a Campaign match to the bounty board, a Quickplay match to the main menu.
+func _configure_actions() -> void:
+	clear_actions()
+	var btn: Button = add_action("Back to Menu" if viewer_mode else "Continue", true)
+	btn.pressed.connect(func() -> void: back_requested.emit())
+
+
+## Populates the Tournament progress line from the host's tournament_info, or hides it entirely for
+## a non-Tournament match. `match_number` is the 1-based match just played and `total` the gauntlet
+## length; a win counts that match toward the tally, a loss counts only the matches won before it.
+## The final win reads as "Complete", a loss as "Eliminated".
 func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
 	if not tournament_info.get("active", false):
-		_tournament_label.visible = false
+		set_note("")
 		return
 	# A double-elimination host supplies the exact line (and colour) — there's no single linear
 	# "X / Y won" tally that captures the winners/losers split, championship, or elimination.
 	var status_text: String = String(tournament_info.get("status_text", ""))
 	if not status_text.is_empty():
-		_tournament_label.text = status_text
-		_tournament_label.add_theme_color_override("font_color",
-			tournament_info.get("status_color", Color("#FFD24A")))
-		_tournament_label.visible = true
+		set_note(status_text, tournament_info.get("status_color", Color("#FFD24A")))
 		return
 	var match_number: int = int(tournament_info.get("match_number", 0))
 	var total: int = int(tournament_info.get("total", 0))
@@ -331,49 +270,24 @@ func _refresh_tournament_progress(tournament_info: Dictionary) -> void:
 	var is_final: bool = tournament_info.get("is_final", false)
 	var won_count: int = match_number if won else maxi(match_number - 1, 0)
 	if won and is_final:
-		_tournament_label.text = "TOURNAMENT COMPLETE — %d / %d matches won!" % [won_count, total]
-		_tournament_label.add_theme_color_override("font_color", Color("#22CC22"))
+		set_note("TOURNAMENT COMPLETE — %d / %d matches won!" % [won_count, total], WIN_COLOR)
 	elif won:
-		_tournament_label.text = "Tournament Progress: %d / %d matches won" % [won_count, total]
-		_tournament_label.add_theme_color_override("font_color", Color("#FFD24A"))
+		set_note("Tournament Progress: %d / %d matches won" % [won_count, total], Color("#FFD24A"))
 	else:
-		_tournament_label.text = "ELIMINATED — %d / %d matches won. No rewards." % [won_count, total]
-		_tournament_label.add_theme_color_override("font_color", Color("#FF6B6B"))
-	_tournament_label.visible = true
+		set_note("ELIMINATED — %d / %d matches won. No rewards." % [won_count, total], LOSE_COLOR)
+
 
 func _add_stat_row(label_text: String, player_val: String, opponent_val: String) -> void:
-	var hbox: HBoxContainer = HBoxContainer.new()
-	hbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_theme_constant_override("separation", 8)
-	_stats_container.add_child(hbox)
+	make_stat_row(_stats_container, [label_text, player_val, opponent_val],
+		[_player_guild_color, _opponent_guild_color] as Array[Color])
 
-	var stat_label: Label = Label.new()
-	stat_label.text = label_text + ":"
-	stat_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	stat_label.add_theme_font_size_override("font_size", 13)
-	stat_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
-	hbox.add_child(stat_label)
-
-	var p_label: Label = Label.new()
-	p_label.text = "Player: %s" % player_val
-	p_label.custom_minimum_size = Vector2(120, 0)
-	p_label.add_theme_font_size_override("font_size", 12)
-	p_label.add_theme_color_override("font_color", _player_guild_color)
-	hbox.add_child(p_label)
-
-	var o_label: Label = Label.new()
-	o_label.text = "Opponent: %s" % opponent_val
-	o_label.custom_minimum_size = Vector2(120, 0)
-	o_label.add_theme_font_size_override("font_size", 12)
-	o_label.add_theme_color_override("font_color", _opponent_guild_color)
-	hbox.add_child(o_label)
 
 # ---------------------------------------------------------------------------
 # Slot machine (Campaign victories only)
 # ---------------------------------------------------------------------------
 
-## Reveals and arms the slot machine after a Campaign win; otherwise keeps it
-## hidden and shrinks the panel back to its compact size.
+## Reveals and arms the slot machine after a Campaign win. Otherwise the centre column keeps its
+## third of the screen and explains why there is nothing to spin — the layout never collapses.
 func _setup_slot_machine(
 	result: String,
 	is_campaign: bool,
@@ -384,55 +298,57 @@ func _setup_slot_machine(
 	tournament_info: Dictionary = {}
 ) -> void:
 	_won_cards.clear()
+	_refresh_rewards_hand()
+
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
-	_slot_section.visible = show_slots
+	_slot_machine.visible = show_slots
+	_slot_placeholder.visible = not show_slots
+
 	if not show_slots:
-		_panel.custom_minimum_size = _COMPACT_PANEL_MIN_SIZE
+		# The doubloon delta for this match, settled the moment the match concluded: a reward paid
+		# out (Quickplay win) or a Campaign loss penalty charged.
+		if doubloons_won > 0:
+			_set_doubloon_line("+%d Doubloons" % doubloons_won, Color("#FFD24A"))
+		elif doubloons_won < 0:
+			_set_doubloon_line("-%d Doubloons" % absi(doubloons_won), LOSE_COLOR)
+		else:
+			_set_doubloon_line("No doubloons this match.", Color("#FFD24A"))
+		if result != "victory":
+			_slot_placeholder.text = "No spoils — the defeated leave the field empty-handed."
+		elif not is_campaign:
+			_slot_placeholder.text = "Spoils are drawn from a Campaign opponent's deck."
+		else:
+			_slot_placeholder.text = "This opponent's deck left no spoils to spin for."
+		_rewards_empty_label.text = "Cards are won on the Spoils of War reels."
 		return
 
-	# When the slot machine is up, the match doubloons are reported in the
-	# Rewards section rather than on the top reward line.
-	_reward_label.visible = false
-	_rewards_doubloon_label.text = "Doubloons won: +%d" % doubloons_won
-	# Claim the rewards grid's full footprint BEFORE the first spin, so the screen is already at the
-	# size it will still be after the last card lands.
-	_reserve_rewards_space(int(SlotMachineController.TIER_SPINS.get(campaign_tier, 1)))
-	_refresh_rewards_hand()
-	_panel.custom_minimum_size = _SLOT_PANEL_MIN_SIZE
+	_set_doubloon_line("Doubloons won: +%d" % doubloons_won, Color("#FFD24A"))
+	_rewards_empty_label.text = "Spin the reels to claim your spoils."
 	_slot_machine.configure(
 		opponent_cards, campaign_tier, campaign_season,
 		StringName(tournament_info.get("bounty_card_id", &"")),
 		bool(tournament_info.get("through_losers", false)))
 
-## Pins the rewards grid to the footprint of the most cards this tier can award — one card per
-## spin, so the tier's spin count IS the ceiling. Columns are derived from the slot panel's minimum
-## width rather than the panel's live width so the reservation is fixed before layout runs; a panel
-## that ends up wider just wraps into fewer rows and leaves slack, which costs nothing. At the
-## widest tier (Tournament, 10 spins) this is two rows.
-func _reserve_rewards_space(max_cards: int) -> void:
-	if _rewards_host == null:
-		return
-	var usable_w: float = _SLOT_PANEL_MIN_SIZE.x - _PANEL_CONTENT_MARGIN * 2.0
-	var stride: float = _REWARD_TILE_SIZE.x + float(_REWARD_TILE_GAP)
-	var columns: int = maxi(1, int((usable_w + float(_REWARD_TILE_GAP)) / stride))
-	var rows: int = maxi(1, ceili(float(max_cards) / float(columns)))
-	_rewards_host.custom_minimum_size.y = (
-		float(rows) * _REWARD_TILE_SIZE.y + float(rows - 1) * float(_REWARD_TILE_GAP)
-	)
 
-## A reel match landed — bank the card and refresh the rewards hand view.
+func _set_doubloon_line(text: String, color: Color) -> void:
+	_rewards_doubloon_label.text = text
+	UITextStandard.attach(_rewards_doubloon_label, UITextStandard.Role.SUBTITLE,
+		{"context": TEXT_CONTEXT, "color": color, "base_size": BODY_LINE_PX})
+
+
 ## A spin paid a collectable — the gallery art is already unlocked by the machine, so this only
 ## reports it. An empty path means every collectable was already owned.
 func _on_slot_collectable_won(art_path: String) -> void:
 	if art_path == "":
-		_rewards_doubloon_label.text += "    Collectable: all found!"
+		_rewards_doubloon_label.text += "\nCollectable: all found!"
 		return
-	_rewards_doubloon_label.text += "    Collectable unlocked: %s" % art_path.get_file().get_basename().capitalize()
+	_rewards_doubloon_label.text += "\nCollectable unlocked: %s" % \
+		art_path.get_file().get_basename().capitalize()
 
 
 ## A spin paid the jackpot — the doubloons are already credited by the machine.
 func _on_slot_jackpot_won(doubloons: int) -> void:
-	_rewards_doubloon_label.text += "    JACKPOT +%d doubloons!" % doubloons
+	_rewards_doubloon_label.text += "\nJACKPOT +%d doubloons!" % doubloons
 
 
 func _on_slot_card_won(card_def: CardDefinition) -> void:
@@ -443,25 +359,32 @@ func _on_slot_card_won(card_def: CardDefinition) -> void:
 	_won_cards.append(card_def)
 	_refresh_rewards_hand()
 
-## Rebuilds the rewards view from the cards won so far this screen. Each won card
-## is shown as a compact slot-style tile (card art + small name caption) rather
-## than a full hand-card instance, which rendered too smushed to read.
+
+## Rebuilds the rewards view from the cards won so far this screen. Each won card is shown as a
+## compact slot-style tile (card art + small name caption) rather than a full hand-card instance,
+## which rendered too smushed to read.
 func _refresh_rewards_hand() -> void:
+	if _rewards_row == null:
+		return
 	for child: Node in _rewards_row.get_children():
+		_rewards_row.remove_child(child)
 		child.queue_free()
 	for card_def: CardDefinition in _won_cards:
 		_rewards_row.add_child(_build_reward_tile(card_def))
+	if _rewards_empty_label != null:
+		_rewards_empty_label.visible = _won_cards.is_empty()
+
 
 ## Builds one won-card tile mirroring the slot machine reel's finalized look:
 ## card art filling the tile with a small name caption along the bottom.
 func _build_reward_tile(card: CardDefinition) -> Control:
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = _REWARD_TILE_SIZE
+	panel.custom_minimum_size = _reward_tile_size
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#0E0E16")
 	style.set_border_width_all(2)
 	# Border colored by the card's rarity (bronze/silver/gold/purple).
-	style.border_color = Constants.RARITY_COLORS.get(card.rarity, Color("#444466"))
+	style.border_color = Constants.RARITY_COLORS.get(card.rarity, PANEL_BORDER)
 	style.set_corner_radius_all(6)
 	panel.add_theme_stylebox_override("panel", style)
 
@@ -488,15 +411,17 @@ func _build_reward_tile(card: CardDefinition) -> Control:
 	tex.visible = texture != null
 	root.add_child(tex)
 
+	# Caption band tracks the tile, which is itself sized to the column — so it stays proportional
+	# instead of shrinking into a hairline as the tiles grow.
+	var tile_scale: float = _reward_tile_size.x / 120.0
 	var name_label: Label = Label.new()
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	name_label.offset_top = -22.0
+	name_label.offset_top = -24.0 * tile_scale
 	name_label.text = card.card_name
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	name_label.add_theme_font_size_override("font_size", 12)
-	name_label.add_theme_color_override("font_color", Color.WHITE)
-	name_label.add_theme_constant_override("outline_size", 3)
-	name_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	name_label.clip_text = true
+	UITextStandard.attach(name_label, UITextStandard.Role.CAPTION,
+		{"context": TEXT_CONTEXT, "color": Color.WHITE, "outlined": true, "scale": tile_scale})
 	root.add_child(name_label)
 
 	return panel

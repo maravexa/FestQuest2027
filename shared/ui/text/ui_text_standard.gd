@@ -62,6 +62,18 @@ const SCALE_MAX: float = 1.4
 ## Compensation lifts text only until it clears this, and never touches text already above it —
 ## which is why headings and display type are left at their authored size at every window height.
 const MIN_PHYSICAL_PX: float = 12.0
+## On a dense touch screen (a phone: 400+ dpi, held closer but far denser than any desktop
+## panel) 12 real pixels describes a glyph under a millimetre tall, so the floor rises with the
+## screen's dpi on touch devices: unchanged at or below HANDHELD_FLOOR_REF_DPI, up to
+## HANDHELD_FLOOR_MAX_FACTOR times on the densest phones. A mouse-driven desktop never hits
+## this path, and a ~96 dpi desktop touchscreen resolves to factor 1.
+const HANDHELD_FLOOR_REF_DPI: float = 230.0
+const HANDHELD_FLOOR_MAX_FACTOR: float = 2.0
+## Handheld growth cap: wider than the desktop SCALE_MAX because the phone lift is the point —
+## the surrounding controls are already grown to finger size by UITouch, so layouts have room.
+const HANDHELD_SCALE_MAX: float = 1.6
+## Cached once — a screen's density cannot change mid-run.
+static var _min_physical_px_cache: float = -1.0
 
 ## The standard outline recipe (P2 in the audit: 46 sites hand-rolled this with widths 2–16 and
 ## no relationship to font size). Outline width tracks the glyph size instead.
@@ -127,9 +139,25 @@ static func growth_for(authored_px: float, ctrl: Control) -> float:
 		return 1.0
 	var shrink: float = canvas_shrink(ctrl)
 	var physical: float = authored_px * shrink
-	if physical >= MIN_PHYSICAL_PX or shrink <= 0.0:
+	var floor_px: float = min_physical_px()
+	if physical >= floor_px or shrink <= 0.0:
 		return 1.0
-	return clampf(MIN_PHYSICAL_PX / physical, 1.0, SCALE_MAX)
+	var cap: float = HANDHELD_SCALE_MAX if floor_px > MIN_PHYSICAL_PX else SCALE_MAX
+	return clampf(floor_px / physical, 1.0, cap)
+
+
+## The density-aware physical-pixel floor: MIN_PHYSICAL_PX on desktop, dpi-scaled on touch
+## screens (see HANDHELD_FLOOR_REF_DPI). This is what makes body/caption text readable on a
+## 1080p phone, where the keep_height canvas maps 1:1 to very dense pixels.
+static func min_physical_px() -> float:
+	if _min_physical_px_cache < 0.0:
+		_min_physical_px_cache = MIN_PHYSICAL_PX
+		if DisplayServer.is_touchscreen_available():
+			var dpi: float = float(DisplayServer.screen_get_dpi())
+			if dpi > 0.0:
+				_min_physical_px_cache = MIN_PHYSICAL_PX \
+					* clampf(dpi / HANDHELD_FLOOR_REF_DPI, 1.0, HANDHELD_FLOOR_MAX_FACTOR)
+	return _min_physical_px_cache
 
 
 ## The growth multiplier a given role's text sees on this control's window. Companion widgets that

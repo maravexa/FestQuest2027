@@ -64,6 +64,10 @@ func _make_profile_bar() -> ProfileBar:
 		"TOWER ROSTER",
 		season_filter)
 	bar.game_context = DevCheats.Game.ICONS_TD
+	# The red ✕ — same action as the menu's EXIT item: leave Icons TD, behind a confirmation.
+	# Leaving the whole mini-game is one of the three exits that prompt (game / match / editor);
+	# every menu INSIDE it backs out instantly.
+	bar.exit_action = _confirm_exit_game
 	return bar
 
 func _setup_styling() -> void:
@@ -113,6 +117,9 @@ func _open_map_editor() -> void:
 	var host := EditorTabHost.new()
 	host.primary_editor = TDMapEditor.new()
 	host.primary_label = "MAP EDITOR"
+	# The unified top bar rides on the editor too (its ✕ = close); the host builds it
+	# from the same factory every other screen on this menu uses.
+	host.make_profile_bar = _make_profile_bar
 	_editor_instance = host
 	add_child(host)
 	host.closed.connect(_on_editor_closed)
@@ -162,6 +169,15 @@ func _on_quickplay_pressed() -> void:
 
 func _on_mods_pressed() -> void:
 	_show_mods()
+
+## Asks before leaving Icons TD, then leaves. Wired to the ✕, Esc at the bare title, and the
+## EXIT menu item — one action, one behaviour.
+func _confirm_exit_game() -> void:
+	var dialog: StyledConfirmDialog = StyledConfirmDialog.new()
+	dialog.setup("Leave Icons TD?", "Your roster and progress are already saved.", "Leave", "Stay")
+	dialog.confirmed.connect(_on_back_pressed)
+	add_child(dialog)
+	dialog.popup()
 
 func _on_back_pressed() -> void:
 	GameLayerMgr.pop_layer()

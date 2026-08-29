@@ -5,7 +5,6 @@ extends Control
 var _board: GameBoardController = null
 var _hand_area: HandAreaController = null
 var _combat_log: CombatLogController = null
-var _bottom_bar: BottomBarController = null
 var _board_state: TCGBoardState = null
 
 func _ready() -> void:
@@ -42,13 +41,10 @@ func _build_layout() -> void:
 	_board.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox.add_child(_board)
 
-	# Hand area
+	# Hand area. It carries the END control and the spawn-point readout itself now — there is no
+	# separate bottom bar any more.
 	_hand_area = HandAreaController.new()
 	vbox.add_child(_hand_area)
-
-	# Bottom bar
-	_bottom_bar = BottomBarController.new()
-	vbox.add_child(_bottom_bar)
 
 func _populate_test_data() -> void:
 	_board_state = TCGBoardState.new()
@@ -187,10 +183,6 @@ func _populate_test_data() -> void:
 		Constants.TurnPhase.PLAY,
 		Constants.SPAWN_POINTS_PER_TURN
 	)
-
-	# Bottom bar
-	_bottom_bar.update_phase(3, Constants.TurnPhase.PLAY)
-	_bottom_bar.update_hand_count(_board_state.player_hand.size())
 
 	# Combat log entries — syslog format: every line carries a `[<turn>:<phase>]` prefix plus a
 	# fine-grained action tag; set_turn_context drives the prefix.
