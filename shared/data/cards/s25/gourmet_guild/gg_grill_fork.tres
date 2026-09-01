@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "ForkGrill"
 description = "hits strip 1 SHD"
-keyword = &"ARMOR_BREAK"
+keyword = &"SHIELD_BREAK"
 damage_modifier = 1
 
 [resource]

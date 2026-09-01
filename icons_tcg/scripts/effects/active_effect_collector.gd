@@ -17,7 +17,7 @@
 ##     the gear card by EffectSource.describe_keyword_source.
 ##   - Nothing about element stacks except the pips themselves: the right-hand column's ELEMENTAL
 ##     PIPS row shows the coloured dots, and a PIPS row here says in words what each one is doing.
-##   - Permanent buffs (RESEARCH / Tutelage) and Overgrowth — these are baked straight into the
+##   - Permanent buffs (AMPLIFY / Tutelage) and Overgrowth — these are baked straight into the
 ##     base stats with no record kept, so they are unrecoverable by design.
 ##
 ## Turn units: `buffs`, the dodge buff and the resist buff all store DOUBLED game-turns (see
@@ -67,7 +67,7 @@ const NO_DURATION: int = -1
 ## that it is not, in fact, only magic.
 const MITIGATION_KEYWORDS: Array[StringName] = [
 	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"ANTIDOTE", &"HIGH_HEAT", &"FIRE_IMMUNE",
-	&"DUELIST", &"COLORSHIFT",
+	&"DUELIST", &"RESIST_LAST_ELEMENT",
 ]
 
 ## Maps TCGCardInstance stat keys to (display abbreviation, StatDisplay palette key).
@@ -126,9 +126,9 @@ static func _collect_living_type(creature: TCGCardInstance, out: Array[Dictionar
 				parts.append("ROTBORN turns POISON into healing")
 			else:
 				parts.append("immune to POISON damage and to poison stacks")
-			# TWILIGHT_WARD is the one thing that switches the heal backlash off.
-			if creature.has_keyword(&"TWILIGHT_WARD"):
-				parts.append("cannot be healed, but TWILIGHT_WARD stops healing hurting it")
+			# HEAL_IMMUNE is the one thing that switches the heal backlash off.
+			if creature.has_keyword(&"HEAL_IMMUNE"):
+				parts.append("cannot be healed, but HEAL_IMMUNE stops healing hurting it")
 			else:
 				parts.append("healing DAMAGES it")
 		Constants.LivingType.MECH:
@@ -319,11 +319,11 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 		_append_mitigation(creature, &"DUELIST", "%d%% less damage from a melee blow it parries" % [
 			roundi((1.0 - Constants.RESIST_MULT_DUELIST) * 100.0)], out)
 
-	if creature.has_keyword(&"COLORSHIFT"):
+	if creature.has_keyword(&"RESIST_LAST_ELEMENT"):
 		var last: String = "the last element that struck it"
 		if creature.colorshift_last_hit_element >= 0:
 			last = Constants.ElementType.keys()[creature.colorshift_last_hit_element]
-		_append_mitigation(creature, &"COLORSHIFT", "%d%% less repeated damage — currently %s" % [
+		_append_mitigation(creature, &"RESIST_LAST_ELEMENT", "%d%% less repeated damage — currently %s" % [
 			roundi((1.0 - Constants.RESIST_MULT_COLORSHIFT) * 100.0), last], out)
 
 	if creature.has_keyword(&"FIRE_IMMUNE"):
@@ -402,8 +402,8 @@ static func _untargetable_reason(creature: TCGCardInstance) -> String:
 		return "BURROW (flip to ATTACK stance to surface)"
 	if creature.has_keyword(&"UNTARGETABLE"):
 		return "UNTARGETABLE"
-	if creature.has_keyword(&"BODY_DOUBLE"):
-		return "BODY_DOUBLE, while any other friendly creature stands"
+	if creature.has_keyword(&"UNTARGETABLE_UNTIL_LAST"):
+		return "UNTARGETABLE_UNTIL_LAST, while any other friendly creature stands"
 	return "an active keyword"
 
 # ---------------------------------------------------------------------------
@@ -431,7 +431,7 @@ static func _collect_auras(creature: TCGCardInstance, board_state: TCGBoardState
 		out.append(_entry(CAT_AURA, str(entry["label"]), detail, NO_DURATION,
 			str(entry["source"]), str(entry["source_kind"])))
 
-	# Keywords granted by a friendly TENURE / MAGNUM_OPUS broadcast. The entries above already name
+	# Keywords granted by a friendly BROADCAST / MAGNUM_OPUS broadcast. The entries above already name
 	# a granted keyword when the Professor's ability carries one, so only list keywords here that no
 	# entry mentioned.
 	var described_text: String = "\n".join(described)
@@ -481,7 +481,7 @@ static func _collect_buffs(creature: TCGCardInstance, out: Array[Dictionary]) ->
 			creature.damage_resist_buff_source_kind
 		))
 
-## Kill-trigger accumulators (BLOODLUST / BONEHUNTER). These never expire and survive both
+## Kill-trigger accumulators (BLOODLUST / OVERSHIELD_ON_DEATH). These never expire and survive both
 ## aura recalculation and Mass Dispel, so they report NO_DURATION. The source names the ability
 ## that granted them (recorded by TCGCardInstance.add_kill_bonus), so a wolf that grew on kills
 ## reads "(Bloodlust : Self)".
@@ -492,7 +492,7 @@ static func _collect_permanent_bonuses(creature: TCGCardInstance, out: Array[Dic
 	if creature.bonus_shield > 0:
 		out.append(_entry(CAT_BONUS, "Kill bonus", StatDisplay.bbcode("shd", "+%d SHD" % creature.bonus_shield),
 			NO_DURATION, creature.bonus_shield_source, creature.bonus_shield_source_kind))
-	# BONEHUNTER bone armour. Reported separately from the kill bonus above because it behaves
+	# OVERSHIELD_ON_DEATH bone armour. Reported separately from the kill bonus above because it behaves
 	# differently and the player needs to see which one they are looking at: this number is a
 	# buffer that damage eats and only another corpse restores, not a permanent stat.
 	if creature.overshield > 0:
@@ -570,7 +570,7 @@ static func _collect_status(creature: TCGCardInstance, out: Array[Dictionary]) -
 		var turns: int = creature.lost_turn_count if creature.lost_turn_count > 0 else NO_DURATION
 		out.append(_entry(CAT_STATUS, "Stunned", "cannot attack", turns,
 			creature.stun_source, creature.stun_source_kind))
-	# MESMERIZE — the lock is invisible on the board (the creature simply finds it has one legal
+	# TAUNT_ON_HIT — the lock is invisible on the board (the creature simply finds it has one legal
 	# target), so it is stated here on the creature that is under it.
 	if creature.mesmerized_by != null and creature.mesmerized_by.is_alive():
 		out.append(_entry(CAT_STATUS, "Mesmerized",

@@ -1,6 +1,6 @@
 ## GraveyardMenusController — the conjure / recycle / graveyard-view menu layer of
 ## CardBattleController. Owns the modal card-pick overlay (a ConjureSelectMenu plus its
-## click-catcher) that serves four roles: Conjure Minion (GRAVE_ROB → board), Recycle / Re-use
+## click-catcher) that serves four roles: Conjure Minion (RAISE_DEAD → board), Recycle / Re-use
 ## (RECYCLE / REUSE → hand), the read-only graveyard inspector, and the sandbox resurrect viewer.
 ## The menu nodes are Controls living in CardBattleController's tree; this class only builds and
 ## manages them.
@@ -10,7 +10,7 @@ extends RefCounted
 var _bc: CardBattleController
 
 # Conjure Minion / Recycle select menu (overlay) — lets the player pick which graveyard card to
-# raise (GRAVE_ROB → board) or recycle (RECYCLE / REUSE → hand). The same modal is reused for both.
+# raise (RAISE_DEAD → board) or recycle (RECYCLE / REUSE → hand). The same modal is reused for both.
 var _conjure_menu: Control = null
 var _conjure_bg_catcher: ColorRect = null
 var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
@@ -73,7 +73,7 @@ func _on_conjure_card_hover_exited() -> void:
 	if _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
 
-## Graveyard click. If a GRAVE_ROB attacker is selected in combat, "attacking" either graveyard
+## Graveyard click. If a RAISE_DEAD attacker is selected in combat, "attacking" either graveyard
 ## (the player's own or the opponent's) opens the Conjure Minion select menu for whichever
 ## graveyard was clicked. Otherwise it opens the same popup in read-only VIEW mode so the player
 ## can inspect that graveyard's contents at any time.
@@ -87,7 +87,7 @@ func on_graveyard_clicked(is_player: bool) -> void:
 		return
 	if (_bc.interaction_state == CardBattleController.InteractionState.COMBAT_ATTACKER_SELECTED
 			and _bc.selected_attacker != null
-			and _bc.selected_attacker.has_intrinsic_keyword(&"GRAVE_ROB")
+			and _bc.selected_attacker.has_intrinsic_keyword(&"RAISE_DEAD")
 			and _bc.selected_attacker.can_attack()
 			and _bc.match_manager != null and _bc.match_manager.board_state != null
 			and GraveyardResolver.graveyard_has_conjurable_creature(_bc.match_manager.board_state, is_player, _bc.match_manager.active_spawn_points)):
@@ -234,7 +234,7 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 
 ## Maps a chosen CardDefinition back to a concrete CREATURE instance (Minion or Icon) still in the
 ## graveyard — the wider eligibility Regrowth's pick uses (a raise can bring back an Icon; the
-## GRAVE_ROB conjure below stays Minion-only).
+## RAISE_DEAD conjure below stays Minion-only).
 func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
 	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
 		if card.definition.id != card_def.id:

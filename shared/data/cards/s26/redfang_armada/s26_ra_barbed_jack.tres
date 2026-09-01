@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Barbed Jack"
 description = "+1 SHD. Melee attackers are bled once for closing."
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 damage_modifier = 0
 shield_modifier = 1
 speed_modifier = 0

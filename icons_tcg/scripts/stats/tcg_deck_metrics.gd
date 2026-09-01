@@ -33,42 +33,42 @@ const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 ## Keywords whose presence answers an incoming attack. Reported as a per-deck coverage count.
 const DEFENSIVE_KEYWORDS: Array[StringName] = [
 	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"DODGE",
-	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"TRANSMUTATION_WARD", &"HIGH_HEAT",
-	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"MESMERIZE", &"BURROW",
-	&"UNTARGETABLE", &"COLORSHIFT",
+	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"HEAL_ON_DMG", &"HIGH_HEAT",
+	&"REFLECT_MELEE", &"PIP_MELEE", &"UNTARGETABLE_UNTIL_LAST", &"TAUNT", &"TAUNT_ON_HIT", &"BURROW",
+	&"UNTARGETABLE", &"RESIST_LAST_ELEMENT",
 ]
 
 ## Keywords that add damage, reach, or extra swings.
 const OFFENSIVE_KEYWORDS: Array[StringName] = [
-	&"UNDEAD_BANE", &"BEAST_WHISPERER", &"BOUNTY_HUNTER", &"DIRECT", &"SPLASH",
+	&"UNDEAD_BANE", &"BEAST_BANE", &"BOUNTY_HUNTER", &"DIRECT", &"SPLASH",
 	&"MOMENTUM", &"LIFESTEAL", &"POISON_BLADES", &"BURN_ON_HIT", &"FURY",
-	&"BLOODLUST", &"BONEHUNTER", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
-	# DISABLE sits with LOOT and PICKPOCKET: it is gear denial on an attack. SCRAPHUNTER is
-	# BONEHUNTER's twin and is counted the same way — the accrued armour is what the metric reads.
-	&"DISABLE", &"SCRAPHUNTER",
+	&"BLOODLUST", &"OVERSHIELD_ON_DEATH", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
+	# DISABLE_GEAR sits with LOOT and PICKPOCKET: it is gear denial on an attack. OVERSHIELD_ON_GEAR_BREAK is
+	# OVERSHIELD_ON_DEATH's twin and is counted the same way — the accrued armour is what the metric reads.
+	&"DISABLE_GEAR", &"OVERSHIELD_ON_GEAR_BREAK",
 ]
 
-## The only uncapped, linear-in-current-HP scalers in the engine. VITALITY, BODYWEIGHT and
-## VITAL_GLUTEN turn HP into attack; HERDSTRIKE turns HP into extra combat sub-turns.
-## VITAL_GLUTEN belongs here for the same reason as the other two — it is the half-rate form of
-## BODYWEIGHT, and a deck of Bakers and Sliders is exactly as HP-scaled as the metric is meant to
+## The only uncapped, linear-in-current-HP scalers in the engine. ATTACK_PLUS_HP, ATTACK_EQUALS_HP and
+## ATTACK_EQUALS_HALF_HP turn HP into attack; HERDSTRIKE turns HP into extra combat sub-turns.
+## ATTACK_EQUALS_HALF_HP belongs here for the same reason as the other two — it is the half-rate form of
+## ATTACK_EQUALS_HP, and a deck of Bakers and Sliders is exactly as HP-scaled as the metric is meant to
 ## catch. It was missing while its only carriers were the Gourmet Bakers, so this metric under-read
 ## Forager's Table; the Sliders' move onto the keyword is what surfaced the gap.
 const HP_SCALER_KEYWORDS: Array[StringName] = [
-	&"VITALITY", &"HALF_VITALITY", &"BODYWEIGHT", &"VITAL_GLUTEN", &"HERDSTRIKE",
+	&"ATTACK_PLUS_HP", &"ATTACK_PLUS_HALF_HP", &"ATTACK_EQUALS_HP", &"ATTACK_EQUALS_HALF_HP", &"HERDSTRIKE",
 ]
 
-## HP/max-HP growth keywords. TRANSMUTATION_WARD is counted here too because it grows the same
+## HP/max-HP growth keywords. HEAL_ON_DMG is counted here too because it grows the same
 ## resource, but is paid out per incoming damage source rather than per turn.
 const SUSTAIN_KEYWORDS: Array[StringName] = [
-	&"TRANSMUTATION_WARD", &"MAX_HEAL", &"REGENERATE", &"FORAGE", &"SCAVENGER",
-	&"AURA_FARM", &"MENDING",
+	&"HEAL_ON_DMG", &"MAX_HEAL", &"REGENERATE", &"FORAGE", &"REGENERATE_ADJACENT",
+	&"OVERHEAL_PER_TURN", &"MENDING",
 ]
 
 ## Board-wide stat auras resolved by AuraCalculator.
 const AURA_KEYWORDS: Array[StringName] = [
 	&"VALOR", &"INSPIRE", &"COMPANION",
-	&"FORMATION", &"MAGIC_CIRCLE", &"ENERGY_SIPHON", &"COMMAND", &"FERAL_GUARDIAN",
+	&"FORMATION", &"ATTACK_PER_MAGE", &"ATTACK_PER_CASTER", &"FERAL_GUARDIAN",
 ]
 
 const ALL_ELEMENTS: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -111,7 +111,7 @@ const PILLARS: Array[Dictionary] = [
 		"tip": "Cards carrying board-wide stat auras\n(VALOR, INSPIRE, RALLY, FORMATION, ...)."},
 	{"key": "sustain", "label": "SUSTAIN", "name": "Sustain", "path": "keyword_tech_totals.sustain",
 		"color": Color("#2FAF8F"), "fmt": "int",
-		"tip": "Cards carrying HP-growth / healing keywords\n(REGENERATE, MENDING, AURA_FARM, ...)."},
+		"tip": "Cards carrying HP-growth / healing keywords\n(REGENERATE, MENDING, OVERHEAL_PER_TURN, ...)."},
 ]
 
 ## How the pillars are laid out in the compact deck-panel strip: the four stat pools plus AURA on
@@ -454,7 +454,7 @@ static func special_spawn_cost(rarity: int) -> int:
 ## Raising a body is now cheaper than casting it, not dearer. Against the spawn ladder that lands on
 ## a clean rarity read — a Common body comes back free (the same "costs nothing to use" tier as a
 ## potion), an Odd body for 1, and a Rare/Exotic body — which is to say an Icon, at spawn cost 3 —
-## for 2. Conjure Minion, GRAVE_ROB and every resurrection special price through this one function,
+## for 2. Conjure Minion, RAISE_DEAD and every resurrection special price through this one function,
 ## so they all move together.
 ##
 ## Gear/Specials are not raisable and return 0 — callers gate on card class before charging.
@@ -538,8 +538,8 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 		return 0.0
 	if element == CoreEnums.ElementType.HEAL:
 		if undead:
-			# Heal reverses into damage vs Undead: ceil(base * 1.5), or ×2 first vs CHEF_MASTERY.
-			return 0.0 if has_keyword(card, &"TWILIGHT_WARD") else 1.5
+			# Heal reverses into damage vs Undead: ceil(base * 1.5), or ×2 first vs DOUBLE_HEALING.
+			return 0.0 if has_keyword(card, &"HEAL_IMMUNE") else 1.5
 		return 0.0  # heals or no-ops; never damage
 
 	var f: float = 1.0

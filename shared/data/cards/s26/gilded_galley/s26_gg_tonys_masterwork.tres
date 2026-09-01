@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Tony's Masterwork"
-description = "+2 ATK. CHEF MASTERY: all healing the bearer receives is doubled."
-keyword = &"CHEF_MASTERY"
+description = "+2 ATK. DOUBLE HEALING: all healing the bearer receives is doubled."
+keyword = &"DOUBLE_HEALING"
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
@@ -30,7 +30,7 @@ hp = 0
 attack = 2
 defense = 0
 speed = 0
-keywords = Array[StringName]([&"CHEF_MASTERY"])
+keywords = Array[StringName]([&"DOUBLE_HEALING"])
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"s26_gg_tonys_masterwork"
 flavor_text = "The Admiral's own knife. He has offered it to three people and buried two."

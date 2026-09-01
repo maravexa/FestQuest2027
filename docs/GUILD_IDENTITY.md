@@ -69,12 +69,12 @@ HP is only one axis. A guild that is low on HP must be paid back somewhere speci
 
 | Guild | Pays in | Gets back | Never |
 |---|---|---|---|
-| **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, HIGH_HEAT fire resist, REGENERATE / FORAGE sustain, CHEF_MASTERY heal scaling | Burst. Gourmet wins long, not fast. |
-| **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / COMMAND / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
-| **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), GRACEFUL_TRANSITIONS stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
-| **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, DESPAWN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
-| **Trashfighters** | Below-average HP, no premium Icon body, and a hard **4 printed DMG ceiling** in ATTACK stance | TURNS. Speed and the things that spend it: element stacking off many small swings, HP→damage growth (HALF_VITALITY, VITALITY, BODYWEIGHT), STUN_MELEE / ELEMENTAL_WARD retaliation, TAKE_ROOT, HASTE, HERDSTRIKE swarm, RECYCLE / SCAVENGER | Static tanking, and **hitting hard**. A Trash body should be *becoming* strong, not starting strong — and it should win by swinging more often, never by swinging harder. |
-| **Mages** | Lowest HP in the game | Highest raw spell damage, the only real AoE (SPLASH / banded splash), element stacking, STUN, RESIST (element-gated), MAGIC_CIRCLE, ANTIDOTE / CLEANSE | Durable printed bodies. Their survivability must be **conditional** (shields, resists, stance abilities), never printed HP. |
+| **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, HIGH_HEAT fire resist, REGENERATE / FORAGE sustain, DOUBLE_HEALING heal scaling | Burst. Gourmet wins long, not fast. |
+| **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
+| **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), AUTO_BRACE stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
+| **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, SP_DRAIN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
+| **Trashfighters** | Below-average HP, no premium Icon body, and a hard **4 printed DMG ceiling** in ATTACK stance | TURNS. Speed and the things that spend it: element stacking off many small swings, HP→damage growth (ATTACK_PLUS_HALF_HP, ATTACK_PLUS_HP, ATTACK_EQUALS_HP), STUN_MELEE / PIP_MELEE retaliation, OVERHEAL_PER_UNSPENT_TURN, HASTE, HERDSTRIKE swarm, RECYCLE / REGENERATE_ADJACENT | Static tanking, and **hitting hard**. A Trash body should be *becoming* strong, not starting strong — and it should win by swinging more often, never by swinging harder. |
+| **Mages** | Lowest HP in the game | Highest raw spell damage, the only real AoE (SPLASH / banded splash), element stacking, STUN, RESIST (element-gated), ATTACK_PER_MAGE, ANTIDOTE / CLEANSE | Durable printed bodies. Their survivability must be **conditional** (shields, resists, stance abilities), never printed HP. |
 
 ### 3a. Trashfighters are the SPEED guild — what that commits the engine to
 
@@ -92,11 +92,11 @@ that a real identity rather than a flavour note:
   HP→damage family, never from a bigger printed number.
 
 The **HP-scalers are the named exception** to that ceiling: Earth Witch Kat, Oak Witch Hannah
-(VITALITY), Slippin Cyd, Sliding Christian (HALF_VITALITY) and the Deer Herd (BODYWEIGHT) all read
+(ATTACK_PLUS_HP), Slippin Cyd, Sliding Christian (ATTACK_PLUS_HALF_HP) and the Deer Herd (ATTACK_EQUALS_HP) all read
 above 4 live, because their damage IS their body and the ceiling constrains the *printed* stat.
 That is the Wild Growth identity and it is deliberate; see §6.
 
-`TAKE_ROOT` is the same currency spent defensively: a witch bracing in DEFENSE stance banks every
+`OVERHEAL_PER_UNSPENT_TURN` is the same currency spent defensively: a witch bracing in DEFENSE stance banks every
 sub-turn it did NOT spend as overheal at the end of the turn. Anything that taxes those turns shrinks
 the payout by exactly what it took, because the count was derived from an effective speed the tax had
 already reduced — so frost and beacons cut a witch's sustain as well as its output.
@@ -126,9 +126,9 @@ Named counters (design intent):
   Empress win by assembling a wide, mutually-buffing board; banded splash is the answer to a wide
   board, and Imperial has no elemental defence to blunt it.
 - **Bards RESIST_MELEE counters weapon-damage decks** (Imperial, Gourmet cleavers, Shadow cutlasses).
-- **Shadow tempo denial counters Trashfighters' growth curve** — DESPAWN and gear theft punish a
+- **Shadow tempo denial counters Trashfighters' growth curve** — SP_DRAIN and gear theft punish a
   deck whose bodies need time to become threats.
-- **Trashfighters' swarm + ELEMENTAL_WARD counters Mages** — 2 HP mage bodies die to chip damage,
+- **Trashfighters' swarm + PIP_MELEE counters Mages** — 2 HP mage bodies die to chip damage,
   and every melee swing into a warded Trash body pays an element stack back.
 
 That last three form the intended cycle: **Mages > Shadow > Trashfighters > Mages**, sitting
@@ -249,10 +249,10 @@ pair (both readouts iterate the arrays at any length).
 | Guild | Pillars | What the guild is for |
 |---|---|---|
 | **Redfang Armada** | Bleeder · Blitzer · Parasite | SANGUINE chip, HASTE speed, LIFESTEAL sustain. Undead throughout. |
-| **Crescent Academy** | Offense · Defense · Control | The TENURE aura sorted by what each Professor broadcasts. Undead throughout. |
-| **ScrapHaulers** | Salvager · Rustcutter · Scrapper | The gear-denial loop: Scrappers DISABLE, Salvagers grow on the debris (SCRAPHUNTER) and RECYCLE it back. |
+| **Crescent Academy** | Offense · Defense · Control | The BROADCAST aura sorted by what each Professor broadcasts. Undead throughout. |
+| **ScrapHaulers** | Salvager · Rustcutter · Scrapper | The gear-denial loop: Scrappers DISABLE_GEAR, Salvagers grow on the debris (OVERSHIELD_ON_GEAR_BREAK) and RECYCLE it back. |
 | **Motley Flotilla** | Flamesurf · Entertainer · Musician | Fire acrobatics, DODGE evasion, HEX stage-rig control. |
-| **Gilded Galleon** | Chef · Rum Runner · Baker | S25 Gourmet with a vampirate twist: CHEF_MASTERY heals, ANTIDOTE rum, VITAL_GLUTEN bread. |
+| **Gilded Galleon** | Chef · Rum Runner · Baker | S25 Gourmet with a vampirate twist: DOUBLE_HEALING heals, ANTIDOTE rum, ATTACK_EQUALS_HALF_HP bread. |
 | **Painted Sirens** | Tidecaller · Colorshifter · Bloodfin | Living brawlers, elemental control, and the undead sharks that drink to heal. |
 | **Black Banner** | Merc · Sea Witch · Pirate | BOUNTY_HUNTER contracts, HEX curses, and every flavour of theft. |
 
@@ -277,18 +277,18 @@ against, not a measured result.
 | Card | Guild | Band | Actual | Reason |
 |---|---|---|---|---|
 | Tidecaller line (Callie, Jemma, Neal, Ruby) | Painted Sirens | 5–9 | 2 | Glass-speed brawlers. HASTE + RESIST on a 2 HP body is the whole design; they are priced as a fast chip line, not as Icons that hold a slot. |
-| Big Daddy GHØT | Motley Flotilla | 3–7 | 10 | The headliner. The Flotilla's one genuinely big body, carrying VALOR + INSPIRE + GRACEFUL_TRANSITIONS for the whole guild. |
+| Big Daddy GHØT | Motley Flotilla | 3–7 | 10 | The headliner. The Flotilla's one genuinely big body, carrying VALOR + INSPIRE + AUTO_BRACE for the whole guild. |
 
 ### 7c. What each S26 guild pays in and gets back
 
 | Guild | Pays in | Gets back | Never |
 |---|---|---|---|
 | **Redfang** | Frail bodies, no elemental defence, no healing (undead) | SANGUINE max-HP drain, HASTE, LIFESTEAL, BLOODLUST kill-scaling | Fire. The two fire cannoneers were **deleted** in the wave — burn is not what the Armada does. |
-| **Crescent** | Almost no printed damage; every number is borrowed from an aura | TENURE broadcast + RESEARCH/STUDY amplification, permanent Tenure growth, potion-only gear as a deliberate gimmick | Weapons, shields, armour or amulets. **The Academy prints potions and nothing else** — a named exemption from the "≥1 of each gear type" rule. |
-| **ScrapHaulers** | The lowest damage ceiling in the season; its keywords are worth nothing against an ungeared board | DISABLE gear destruction, SCRAPHUNTER armour off every wreck, RECYCLE/REUSE graveyard reach, POISON + SHRED attrition | Burst. The Haulers win by removing what the other deck was built around. |
-| **Motley** | No extreme in any stat | DODGE stacking, GRACEFUL_TRANSITIONS stance freedom, HEX attack-sapping, fire AoE | Being best at anything — the Bards' inheritance. |
-| **Gilded** | Low speed, low reach | Highest HP band, CHEF_MASTERY doubled healing, HIGH_HEAT + ANTIDOTE resistance, VITAL_GLUTEN HP→damage | Tempo. The Galleon wins long. |
-| **Sirens** | A guild split across two living types, so its own heals skip a third of the board | COLORSHIFT/LURE element control, the tattoo gear set, six Bloodfins each stacking a different element | Consistency. Their edge is the matchup they shift into. |
+| **Crescent** | Almost no printed damage; every number is borrowed from an aura | BROADCAST broadcast + AMPLIFY/AMPLIFY_X2 amplification, permanent Tenure growth, potion-only gear as a deliberate gimmick | Weapons, shields, armour or amulets. **The Academy prints potions and nothing else** — a named exemption from the "≥1 of each gear type" rule. |
+| **ScrapHaulers** | The lowest damage ceiling in the season; its keywords are worth nothing against an ungeared board | DISABLE_GEAR gear destruction, OVERSHIELD_ON_GEAR_BREAK armour off every wreck, RECYCLE/REUSE graveyard reach, POISON + SHRED attrition | Burst. The Haulers win by removing what the other deck was built around. |
+| **Motley** | No extreme in any stat | DODGE stacking, AUTO_BRACE stance freedom, HEX attack-sapping, fire AoE | Being best at anything — the Bards' inheritance. |
+| **Gilded** | Low speed, low reach | Highest HP band, DOUBLE_HEALING doubled healing, HIGH_HEAT + ANTIDOTE resistance, ATTACK_EQUALS_HALF_HP HP→damage | Tempo. The Galleon wins long. |
+| **Sirens** | A guild split across two living types, so its own heals skip a third of the board | RESIST_LAST_ELEMENT/COPY_ELEMENT_ON_HIT element control, the tattoo gear set, six Bloodfins each stacking a different element | Consistency. Their edge is the matchup they shift into. |
 | **Black Banner** | No aura, no sustain engine | BOUNTY_HUNTER vs Icons, LOOT/PICKPOCKET/RECYCLE theft, HEX curses, PRESS GANG resurrection | Fair fights. |
 
 ### 7d. Blood is not a heal
@@ -297,7 +297,7 @@ Redfang and Crescent are **entirely undead**, and `can_heal()` is false for an u
 a "heal all friendly" Special resolves to nothing on the guild that prints it. The four vampire
 sustain Specials (Crimson Tithe, Drain the Prize, Blood Tithe, Transfusion) therefore resolve
 through `SpecialResolver._aoe_drain`, not `_aoe_heal`: a **drain** restores HP the way LIFESTEAL and
-SOUL_REAPER already do, bypassing the undead restriction, because that restriction exists to stop an
+HEAL_ON_KILL already do, bypassing the undead restriction, because that restriction exists to stop an
 undead being *healed* and taking blood is not being healed. Author any future undead-guild sustain
 the same way.
 

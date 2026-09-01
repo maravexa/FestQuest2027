@@ -31,7 +31,7 @@ const KIND_MAX_HEAL: StringName = &"max_heal"
 ## Returns {} for non-potions, for potions with no gear ability, and for pure stat-block potions
 ## (Stamina Potion, Murkwater Wine) whose whole effect is the static Stats section.
 ## Returned shape: {kind: StringName, amount: int} — `amount` is the base value BEFORE any
-## CHEF_MASTERY doubling, which depends on the holder and is resolved at application time.
+## DOUBLE_HEALING doubling, which depends on the holder and is resolved at application time.
 static func per_turn_effect(gear_def: CardDefinition) -> Dictionary:
 	if not TCGCardInstance.is_consumable_gear(gear_def):
 		return {}

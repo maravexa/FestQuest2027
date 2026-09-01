@@ -33,7 +33,7 @@ keyword_value = 50
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
 description = "+2 DMG per ally Mage Icon, +1 per Minion"
-keyword = &"MAGIC_CIRCLE"
+keyword = &"ATTACK_PER_MAGE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -46,7 +46,7 @@ faction = 1
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"SPLASH", &"RESIST_ALL", &"MAGIC_CIRCLE"])
+keywords = Array[StringName]([&"SPLASH", &"RESIST_ALL", &"ATTACK_PER_MAGE"])
 attack_ability = SubResource("Resource_qo4he")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

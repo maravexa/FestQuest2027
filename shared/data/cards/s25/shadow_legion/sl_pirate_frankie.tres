@@ -24,7 +24,7 @@ keyword_value = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Loot"
+ability_name = "Salvage"
 description = "Spend a turn to recycle graveyard gear"
 keyword = &"RECYCLE"
 

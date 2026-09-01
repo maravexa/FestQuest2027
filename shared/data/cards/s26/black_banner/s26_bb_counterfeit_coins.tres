@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Counterfeit Coins"
 description = "Melee attackers are hexed once for touching the purse."
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

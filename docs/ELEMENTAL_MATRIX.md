@@ -147,11 +147,11 @@ This is deliberately an ENGINE rule, not a value baked into the `.tres` files:
 | Facade re-export | `autoloads/constants/constants.gd` → `element_proc_chance_pct()` etc. |
 | Per-card resolution (one implementation, shared by engine and UI) | `CardDefinition.proc_chance_for()` / `proc_double_chance_for()` |
 | Combined with gear, read by the engine | `TCGCardInstance.get_active_proc()` |
-| The double-pip roll | `TCGMatchManager` attack resolution, step 10, beside SPELLWEAVE's doubling |
+| The double-pip roll | `TCGMatchManager` attack resolution, step 10, beside DOUBLE_ABILITY's doubling |
 
 The double roll is deliberately NOT made in `get_active_proc()`: that getter is a pure read of
 stored state like every other getter on the instance, so it reports `double_chance` and the
-resolution site rolls it. SPELLWEAVE's pip doubling is independent and multiplies with it — a
+resolution site rolls it. DOUBLE_ABILITY's pip doubling is independent and multiplies with it — a
 spellweaving Icon that wins both rolls applies four pips.
 
 **`elemental_chance` is now legacy for creatures.** It is still read for gear, for STUN abilities,
@@ -190,15 +190,15 @@ since 0.6.1 — a resist printed on the defense ability is live only while brace
   poison-element hit heals by the attack's effective damage; poison stacks DO accrue and heal
   the holder +1 HP per tick (stacks decay normally). Overrides the undead immunity, so an undead
   ROTBORN heals rather than ignoring poison.
-- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_WARD, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
+- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, PIP_MELEE, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
   - **Per-card scoping.** Fire/Poison/Frost is the *default* set (`Constants.ANTIDOTE_ELEMENTS`). A card may NARROW it by listing the elements on its ANTIDOTE ability's `elemental_resistances` — e.g. the Mages Guild alchemists (`mg_alchemist_alicia`, `mg_alchemist_cadence`) resist **Poison only**. `TCGCardInstance.get_antidote_elements()` / `resists_element_via_antidote()` own the scope and are read by BOTH the damage reduction (`DamagePipeline.defense_modifiers`) and the stack immunity, so the two can never disagree. Never test `has_keyword(&"ANTIDOTE")` against `ANTIDOTE_ELEMENTS` inline.
 
 ## Interaction with Keywords
 
 - UNDEAD_BANE: ceil(damage × 1.5) to undead. Stacks multiplicatively with resistance.
-- CHEF_MASTERY: doubles heal amount before undead multiplier.
+- DOUBLE_HEALING: doubles heal amount before undead multiplier.
 - LIFESTEAL: heals on HP damage. Bypasses undead heal restriction.
-- ELEMENTAL_WARD: applies 1 stack of the ward ability's element to a MELEE attacker. **No damage is
+- PIP_MELEE: applies 1 stack of the ward ability's element to a MELEE attacker. **No damage is
   reflected** — the payload is purely the status effect, and the stack lands **unconditionally
   (100%)** rather than being rolled against `elemental_chance`, which is no longer consulted here.
   Only the seven `STACKING_ELEMENTS` apply. Resolved at `TCGMatchManager._resolve_attack` step 14,
@@ -217,7 +217,7 @@ Shields are a separate HP pool. Damage hits shields first, then HP.
 - Shield aura bonuses (INSPIRATION, FORMATION) adjust current_shield immediately on board refresh
 - All damage absorption goes through the single `_absorb_shield()` chokepoint
 
-### Overshield — the one buffer that does NOT regenerate (BONEHUNTER)
+### Overshield — the one buffer that does NOT regenerate (OVERSHIELD_ON_DEATH)
 
 `TCGCardInstance.overshield` raises the shield CAP above `get_effective_shield()` **without raising
 the printed maximum**. It is the only shield in the game that damage removes *permanently*:
@@ -231,7 +231,7 @@ the printed maximum**. It is the only shield in the game that damage removes *pe
 
 Damage eats it FIRST, and that ordering is load-bearing: consumed last, the self-refilling regular
 buffer would shield it from ever being whittled — which is precisely the defect this replaced.
-Before 0.5 BONEHUNTER raised the MAX, so `reset_shields()` handed the entire accumulated stack back
+Before 0.5 OVERSHIELD_ON_DEATH raised the MAX, so `reset_shields()` handed the entire accumulated stack back
 every single turn and an unanswered Bonehunter grew without limit.
 
 Every site that caps `current_shield` at the effective maximum must cap at
@@ -239,7 +239,7 @@ Every site that caps `current_shield` at the effective maximum must cap at
 `TCGBoardState.refresh_all_auras()` do. A stance flip or a dying INSPIRE carrier claws back only
 what it granted, never bone armour. See `docs/0.5_BALANCE_AUDIT.md` round 36 for the measurement.
 
-### Overheal — the same contract for HP (MAX_HEAL, AURA_FARM)
+### Overheal — the same contract for HP (MAX_HEAL, OVERHEAL_PER_TURN)
 
 `TCGCardInstance.overheal` is the HP twin of the overshield, and follows the identical rule:
 **`max_hp` stays pinned at what the card was printed with** (plus gear and stat buffs, which are
@@ -250,7 +250,7 @@ identity rather than accrual), and the cap-growth keywords push `current_hp` ABO
 | counts toward `max_hp` | yes | **no — the printed maximum never grows** |
 | restored by healing | yes, up to `max_hp` | **no** |
 | eroded by damage | yes | **yes, and FIRST** |
-| granted by | — | MAX_HEAL, AURA_FARM |
+| granted by | — | MAX_HEAL, OVERHEAL_PER_TURN |
 
 In ordinary play this changes less than the shield version did, because nothing refills HP each
 turn — a raised maximum and an overheal look the same until something removes them. It exists so
@@ -275,10 +275,10 @@ counterpart to all of the accrual above: everything the board did to a creature 
 
 | | dispel |
 |---|---|
-| equipped gear (4 slots + potion) | **stripped and sent to the owner's GRAVEYARD**. Since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()` — the one gear-destruction chokepoint — so a dispel pays SCRAPHUNTER, emits `gear_disabled` and records the destroyed-gear stat exactly as the DISABLE keyword does. The potion still leaves via `expire_consumable()`, the only path that slot accepts. |
+| equipped gear (4 slots + potion) | **stripped and sent to the owner's GRAVEYARD**. Since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()` — the one gear-destruction chokepoint — so a dispel pays OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled` and records the destroyed-gear stat exactly as the DISABLE_GEAR keyword does. The potion still leaves via `expire_consumable()`, the only path that slot accepts. |
 | element stacks, stat buffs, dodge/damage-resist buffs | cleared |
-| stun, freeze, lost turns, LURE-stolen element | cleared |
-| BLOODLUST damage / BONEHUNTER shield accruals | cleared |
+| stun, freeze, lost turns, COPY_ELEMENT_ON_HIT-stolen element | cleared |
+| BLOODLUST damage / OVERSHIELD_ON_DEATH shield accruals | cleared |
 | DMG, SPD, DEF, max HP | **always reset to printed — up or down** |
 | HP and SHIELD | **clamped DOWN to the maximum if above it (overheal / bone armour); left alone if below** |
 
@@ -290,7 +290,7 @@ PICKPOCKET had its ownership flipped to the thief at steal time, and destroying 
 victim a card back.
 
 Deliberately untouched, because none of it is a board effect: stance (a dispel does not un-commit an
-attacker mid-combat), summoning sickness / `creature_state`, `turns_on_board` (TENURE progress),
+attacker mid-combat), summoning sickness / `creature_state`, `turns_on_board` (BROADCAST progress),
 ownership, and the living-type override. Aura bonuses are not cleared either — they are derived from
 the board on every refresh and would reappear immediately; a dispel removes what was *done to* the
 creature, not who is standing next to it.
@@ -406,5 +406,5 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
    0 — and that flag, not the sub-turn count, is what stops it acting. See the note above.)
 6. All stacks decay by 1
 7. Remove dead creatures
-8. ACROBAT/GRACEFUL_TRANSITIONS: auto-switch to defense stance
+8. ACROBAT/AUTO_BRACE: auto-switch to defense stance
 9. Temp buffs decrement, expired buffs removed

@@ -11,7 +11,7 @@
 ##      keyword is live": the ability slot a keyword is printed on decides when it is live, a slot
 ##      assignment beats the top-level index array, passives are always on, and equipped GEAR is
 ##      never stance-gated. This is the invariant that broke and let Mages splash in DEFENSE stance.
-##   3. DESPAWN + AURAS — Mushroom Spirit Taylor's Spore Blight taxes the opponent's spawn-point
+##   3. SP_DRAIN + AURAS — Mushroom Spirit Taylor's Spore Blight taxes the opponent's spawn-point
 ##      refresh only while she holds ATTACK stance, and an aura broadcaster switches off when it
 ##      braces.
 ##
@@ -89,10 +89,10 @@ func _test_stance_keywords() -> void:
 	# SPLASH on attack_ability + also in the top-level index array -> ATTACK only.
 	_ok("mg_fire_mage_mik SPLASH", _both("mg_fire_mage_mik", &"SPLASH"), [true, false])
 	_ok("mg_ice_mage_ram SPLASH", _both("mg_ice_mage_ram", &"SPLASH"), [true, false])
-	# COMMAND on attack ability, RECRUIT on defense ability, BODY_DOUBLE passive.
-	_ok("il_empress_rachel COMMAND", _both("il_empress_rachel", &"COMMAND"), [true, false])
-	_ok("il_empress_rachel RECRUIT", _both("il_empress_rachel", &"RECRUIT"), [false, true])
-	_ok("il_empress_rachel BODY_DOUBLE", _both("il_empress_rachel", &"BODY_DOUBLE"), [true, true])
+	# VALOR (was COMMAND) on the attack ability, SP_GAIN on the defense ability, UNTARGETABLE_UNTIL_LAST passive.
+	_ok("il_empress_rachel VALOR", _both("il_empress_rachel", &"VALOR"), [true, false])
+	_ok("il_empress_rachel SP_GAIN", _both("il_empress_rachel", &"SP_GAIN"), [false, true])
+	_ok("il_empress_rachel UNTARGETABLE_UNTIL_LAST", _both("il_empress_rachel", &"UNTARGETABLE_UNTIL_LAST"), [true, true])
 	# VALOR on an attack ability (minstrels) vs on a passive (S26 blacksmith).
 	_ok("bc_minstrel_austin VALOR", _both("bc_minstrel_austin", &"VALOR"), [true, false])
 	_ok("s26_ra_blacksmith_rio VALOR", _both("s26_ra_blacksmith_rio", &"VALOR"), [true, true])
@@ -127,13 +127,13 @@ func _test_stance_keywords() -> void:
 	# Activated actions stay stance-blind on purpose.
 	var michael: Object = _make("mg_conjurer_michael")
 	michael.stance = 0
-	_ok("mg_conjurer_michael GRAVE_ROB intrinsic in ATTACK",
-		michael.has_intrinsic_keyword(&"GRAVE_ROB"), true)
+	_ok("mg_conjurer_michael RAISE_DEAD intrinsic in ATTACK",
+		michael.has_intrinsic_keyword(&"RAISE_DEAD"), true)
 
-# --- 3. DESPAWN + aura stance gating in a live match -------------------------
+# --- 3. SP_DRAIN + aura stance gating in a live match -------------------------
 
 func _test_despawn() -> void:
-	print("\n=== DESPAWN + auras on a live board ===")
+	print("\n=== SP_DRAIN + auras on a live board ===")
 	var db: Node = root.get_node("CardDatabase")
 	var bs: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
 	var inst: GDScript = load("res://icons_tcg/scripts/tcg_card_instance.gd")
@@ -143,9 +143,9 @@ func _test_despawn() -> void:
 	# Taylor on the OPPONENT side (false), a plain body on the player side.
 	var taylor: Object = inst.create_from_definition(db.get_card(&"sl_mushroom_spirit_taylor"), false)
 	bs.get_front_row(false)[0] = taylor
-	_ok("Taylor carries DESPAWN in ATTACK", (func() -> bool:
+	_ok("Taylor carries SP_DRAIN in ATTACK", (func() -> bool:
 		taylor.stance = 0
-		return taylor.has_keyword(&"DESPAWN")).call(), true)
+		return taylor.has_keyword(&"SP_DRAIN")).call(), true)
 	taylor.stance = 0
 	_ok("despawn penalty vs player, Taylor in ATTACK", mm._despawn_penalty_against(true), 1)
 	taylor.stance = 1

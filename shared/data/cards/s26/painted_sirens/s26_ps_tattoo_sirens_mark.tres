@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Siren's Mark"
-description = "LURE: a successful defence copies the attacker's element onto both of the bearer's stances."
-keyword = &"LURE"
+description = "COPY ELEMENT ON HIT: a successful defence copies the attacker's element onto both of the bearer's stances."
+keyword = &"COPY_ELEMENT_ON_HIT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

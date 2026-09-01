@@ -15,8 +15,8 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Tenure"
-description = "TENURE: broadcasts this Professor's active-stance stat modifiers and keyword to every friendly creature. Doubles after 10 turns in play."
-keyword = &"TENURE"
+description = "BROADCAST: broadcasts this Professor's active-stance stat modifiers and keyword to every friendly creature. Doubles after 10 turns in play."
+keyword = &"BROADCAST"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -38,7 +38,7 @@ living_type = 1
 hp = 6
 defense = 2
 speed = 2
-keywords = Array[StringName]([&"TENURE"])
+keywords = Array[StringName]([&"BROADCAST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

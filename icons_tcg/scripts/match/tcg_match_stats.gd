@@ -243,7 +243,7 @@ func record_steal(thief: TCGCardInstance, count: int = 1) -> void:
 
 
 ## Records gear leaving play DESTROYED — the three ways a piece is wrecked rather than moved:
-## a DISABLE (keyword or "Scrap the Rig"), a DISPEL, and the gear still worn by a creature when it
+## a DISABLE_GEAR (keyword or "Scrap the Rig"), a DISPEL, and the gear still worn by a creature when it
 ## is slain. Steals are deliberately NOT counted here: the card survives, in someone else's hand.
 ##
 ## `owner_is_player` is the owner of the DESTROYED piece — the side that lost it — so credit goes to

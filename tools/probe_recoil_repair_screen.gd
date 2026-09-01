@@ -5,7 +5,7 @@
 ##   2. Imperial Trebuchet RECOIL — attacking stuns the Trebuchet for one turn; holding DEFENSE does
 ##      not. The rule was printed on the card for the whole 0.5 line with nothing implementing it.
 ##   3. Imperial Trebuchet REPAIR — +1 HP per upkeep while braced, through the shared HealEffMatrix's
-##      `repair` row, so it works on the MECH that Heal cannot touch. Replaces AURA_FARM, which paid
+##      `repair` row, so it works on the MECH that Heal cannot touch. Replaces OVERHEAL_PER_TURN, which paid
 ##      in overheal (growth above the cap) rather than restoring what the Trebuchet had lost.
 ##   4. AIBurrowPlanner.surfaced_speed sees SPEED KEYWORDS across a stance flip, not just the
 ##      authored speed_modifier field — the bug that left every Scraphopper underground once its
@@ -165,7 +165,7 @@ func _run_repair() -> void:
 	_check(treb.current_hp == before + 1, "braced, it restores 1 HP per upkeep",
 		"%d -> %d" % [before, treb.current_hp])
 	_check(treb.overheal == 0,
-		"and it RESTORES rather than growing overheal (the AURA_FARM behaviour it replaced)",
+		"and it RESTORES rather than growing overheal (the OVERHEAL_PER_TURN behaviour it replaced)",
 		"overheal=%d" % treb.overheal)
 
 	# Full HP: the tick is simply worth nothing. It must not bank overheal.

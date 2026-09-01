@@ -16,15 +16,15 @@ elemental_chance = 50
 [sub_resource type="Resource" id="CardAbility_def"]
 script = ExtResource("2_ability")
 ability_name = "Study"
-description = "STUDY: while in DEFENSE stance, doubles this Scholar's RESEARCH boost to friendly Professors. +1 Shield."
-keyword = &"STUDY"
+description = "AMPLIFY X2: while in DEFENSE stance, doubles this Scholar's AMPLIFY boost to friendly Professors. +1 Shield."
+keyword = &"AMPLIFY_X2"
 shield_modifier = 1
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Research"
-description = "RESEARCH: boosts friendly Professors' TENURE aura by +25% (doubled to +50% while Studying)."
-keyword = &"RESEARCH"
+description = "AMPLIFY: boosts friendly Professors' BROADCAST aura by +25% (doubled to +50% while Studying)."
+keyword = &"AMPLIFY"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,7 +40,7 @@ hp = 3
 attack = 1
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"STUDY", &"RESEARCH"])
+keywords = Array[StringName]([&"AMPLIFY_X2", &"AMPLIFY"])
 attack_ability = SubResource("CardAbility_atk")
 defense_ability = SubResource("CardAbility_def")
 passive_ability = SubResource("CardAbility_1")

@@ -240,7 +240,7 @@ func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
 	_record(&"special", card, null, &"", 0, -1, {"result": result})
 
 func _on_conjure_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
-	_record(&"conjure", attacker, null, &"GRAVE_ROB", 0, -1, {"result": result})
+	_record(&"conjure", attacker, null, &"RAISE_DEAD", 0, -1, {"result": result})
 
 func _on_recycle_resolved(attacker: TCGCardInstance, result: Dictionary) -> void:
 	_record(&"recycle", attacker, null, &"RECYCLE", 0, -1, {"result": result})
@@ -258,7 +258,7 @@ func _on_upkeep_resolved(creature: TCGCardInstance, keyword: StringName, healed:
 		{"healed": healed, "damaged": damaged, "overheal": overheal})
 
 func _on_take_root_banked(creature: TCGCardInstance, amount: int) -> void:
-	_record(&"take_root", creature, null, &"TAKE_ROOT", amount, -1, {})
+	_record(&"take_root", creature, null, &"OVERHEAL_PER_UNSPENT_TURN", amount, -1, {})
 
 func _on_burn_tick(creature: TCGCardInstance, stacks: int, result: Dictionary) -> void:
 	_record(&"burn", null, creature, &"", stacks, int(Constants.ElementType.FIRE), {"result": result})
@@ -276,7 +276,7 @@ func _on_deckout_damage(is_player: bool, damage: int) -> void:
 	_record(&"deckout", null, null, &"", damage, -1, {"is_player": is_player})
 
 func _on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
-	_record(&"despawn", null, null, &"DESPAWN", amount, -1, {"is_player": is_player, "remaining": remaining})
+	_record(&"despawn", null, null, &"SP_DRAIN", amount, -1, {"is_player": is_player, "remaining": remaining})
 
 # --- Previously-silent stat mutations (new signals) ---
 
@@ -284,19 +284,19 @@ func _on_bloodlust_triggered(creature: TCGCardInstance) -> void:
 	_record(&"bloodlust", creature, null, &"BLOODLUST", 1, -1, {})
 
 func _on_bonehunter_triggered(creature: TCGCardInstance) -> void:
-	_record(&"bonehunter", creature, null, &"BONEHUNTER", 1, -1, {})
+	_record(&"bonehunter", creature, null, &"OVERSHIELD_ON_DEATH", 1, -1, {})
 
 func _on_soul_reaper_triggered(creature: TCGCardInstance, healed: int) -> void:
-	_record(&"soul_reaper", creature, null, &"SOUL_REAPER", healed, -1, {})
+	_record(&"soul_reaper", creature, null, &"HEAL_ON_KILL", healed, -1, {})
 
 func _on_gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance) -> void:
 	_record(&"loot", attacker, victim, &"LOOT", 0, -1, {"gear": _name_of(gear), "gear_id": _id_of(gear)})
 
 func _on_gear_disabled(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance) -> void:
-	_record(&"disable", attacker, victim, &"DISABLE", 0, -1, {"gear": _name_of(gear), "gear_id": _id_of(gear)})
+	_record(&"disable", attacker, victim, &"DISABLE_GEAR", 0, -1, {"gear": _name_of(gear), "gear_id": _id_of(gear)})
 
 func _on_gear_pickpocketed(thief: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance) -> void:
 	_record(&"pickpocket", thief, victim, &"PICKPOCKET", 0, -1, {"gear": _name_of(gear), "gear_id": _id_of(gear)})
 
 func _on_scraphunter_triggered(creature: TCGCardInstance) -> void:
-	_record(&"scraphunter", creature, null, &"SCRAPHUNTER", 1, -1, {})
+	_record(&"scraphunter", creature, null, &"OVERSHIELD_ON_GEAR_BREAK", 1, -1, {})

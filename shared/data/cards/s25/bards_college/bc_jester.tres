@@ -22,7 +22,7 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
-keyword = &"GRACEFUL_TRANSITIONS"
+keyword = &"AUTO_BRACE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -38,7 +38,7 @@ faction = 3
 hp = 2
 attack = 2
 defense = 0
-keywords = Array[StringName]([&"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"AUTO_BRACE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

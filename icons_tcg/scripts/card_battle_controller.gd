@@ -883,7 +883,7 @@ func _connect_signals() -> void:
 	match_manager.creature_state_changed.connect(_results.on_creature_state_changed)
 	match_manager.creature_stance_changed.connect(_results.on_creature_stance_changed)
 
-	# Coverage additions (0.5.6): draws, upkeep payouts, TAKE_ROOT, status wear-off, the turn-clock
+	# Coverage additions (0.5.6): draws, upkeep payouts, OVERHEAL_PER_UNSPENT_TURN, status wear-off, the turn-clock
 	# timeout, and the four kill/death-trigger signals that used to render silently.
 	match_manager.cards_drawn.connect(_results.on_cards_drawn)
 	match_manager.upkeep_resolved.connect(_results.on_upkeep_resolved)
@@ -2334,8 +2334,8 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 			_execute_player_attack(creature)
 			return
 
-	# RESEARCH (Tutelage): clicking a friendly Icon with a Scholar selected empowers that Icon
-	# (force ATTACK stance so the RESEARCH attack ability resolves). Checked BEFORE the "switch
+	# AMPLIFY (Tutelage): clicking a friendly Icon with a Scholar selected empowers that Icon
+	# (force ATTACK stance so the AMPLIFY attack ability resolves). Checked BEFORE the "switch
 	# attacker" branch so the click directs research rather than selecting the Icon — mirroring HEAL.
 	if is_player and creature != null and creature.is_alive() \
 			and creature.definition.card_class == Constants.CardClass.ICON and not creature.is_untargetable() \
@@ -2669,7 +2669,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			else:
 				_game_board.highlight_valid_targets([ally], "heal_living")  # Green — heal restores HP
 
-	# RESEARCH (Tutelage): a Scholar may "attack" a friendly Icon to permanently empower it — paint
+	# AMPLIFY (Tutelage): a Scholar may "attack" a friendly Icon to permanently empower it — paint
 	# every eligible (awake, targetable) friendly Icon green so the player can direct the research.
 	if AttackerCapabilities.creature_has_research_ability(attacker):
 		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
@@ -2681,10 +2681,10 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 				continue
 			_game_board.highlight_valid_targets([ally], "heal_living")  # Green — beneficial
 
-	# Conjure Minion: a GRAVE_ROB attacker may "attack" EITHER graveyard to raise a minion.
+	# Conjure Minion: a RAISE_DEAD attacker may "attack" EITHER graveyard to raise a minion.
 	# Highlight each graveyard (undead-purple) that holds a conjurable minion — but only while
 	# there's an open minion slot to receive it, so a full board doesn't invite a wasted attack.
-	if attacker.has_intrinsic_keyword(&"GRAVE_ROB") and match_manager.board_state != null:
+	if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and match_manager.board_state != null:
 		var bs: TCGBoardState = match_manager.board_state
 		if GraveyardResolver.can_place_conjured_creature(bs, true, true, match_manager.active_spawn_points):
 			var can_own: bool = GraveyardResolver.graveyard_has_conjurable_creature(bs, true, match_manager.active_spawn_points)
@@ -3073,7 +3073,7 @@ func _check_arrow_preview_transition() -> void:
 			return
 
 	# Otherwise show the direct-attack arrow preview right away so the player sees the face-damage
-	# tracers. Creatures with a non-damage ability (HEAL / GRAVE_ROB / RECYCLE) are carried into the
+	# tracers. Creatures with a non-damage ability (HEAL / RAISE_DEAD / RECYCLE) are carried into the
 	# preview keeping their blue "has_ability" highlight and stay selectable — clicking one directs
 	# its heal / conjure / recycle (or sends it at the face) — so they no longer suppress the preview
 	# for the plain attackers beside them. Coming back from a suspended preview keeps the player's
@@ -3092,7 +3092,7 @@ func _research_stat_label(stat: String) -> String:
 			return "HP"
 	return stat.to_upper()
 
-## Canonical stat colour for a RESEARCH grant's internal stat key (floating "+N" token tint).
+## Canonical stat colour for a AMPLIFY grant's internal stat key (floating "+N" token tint).
 func _research_stat_color(stat: String) -> Color:
 	match stat:
 		"attack":

@@ -44,17 +44,17 @@ Run once at match start. Scans full deck to produce a profile:
 | momentum_chains | MOMENTUM + avg_damage ≥ 3 | Target weakest front-row for overkill |
 | formation_wall | FORMATION + minion_count ≥ 6 | Fill front row, defense stance |
 | aura_army | VALOR/INSPIRATION + minion_count ≥ 5 | Spawn aura Icon first |
-| growing_tank | TRANSMUTATION_WARD + FORAGE/REGENERATE | Protect ward creature |
+| growing_tank | HEAL_ON_DMG + FORAGE/REGENERATE | Protect ward creature |
 | vampire_sustain | LIFESTEAL | Target killable enemies for heal |
 | icon_sniper | DIRECT + STEALTH_100 | Bypass front row, snipe Icons |
 | pirate_loot | LOOT | Target geared enemies |
-| stance_dance | ACROBAT/GRACEFUL_TRANSITIONS | Always attack stance (auto-flip) |
-| freeze_lock | Frost > 30% + ELEMENTAL_WARD | Stack frost, deny turns |
+| stance_dance | ACROBAT/AUTO_BRACE | Always attack stance (auto-flip) |
+| freeze_lock | Frost > 30% + PIP_MELEE | Stack frost, deny turns |
 | stun_chain | Storm > 40% | Stack storm, shock/stun |
 | poison_immune | Poison > 30% + ROTBORN | Flood poison |
-| master_healer | CHEF_MASTERY + HEAL > 20% | Double healing output |
+| master_healer | DOUBLE_HEALING + HEAL > 20% | Double healing output |
 | companion_pair | COMPANION | Spawn partner Icon early |
-| body_double_anchor | BODY_DOUBLE | Spawn cheap minions as shields |
+| body_double_anchor | UNTARGETABLE_UNTIL_LAST | Spawn cheap minions as shields |
 
 ## Decision Scoring
 
@@ -139,7 +139,7 @@ Current features (all measured in 0.5 audit round 53):
   (`recommit_combat_turns_for_stance` makes the post-attack flip free, the same mechanism as the
   burrowers' attack-then-dive). The brace deliberately skips burrow carriers, expendables,
   untargetable bodies, and carriers whose ATTACK ability is a standing effect
-  (`AIThreatModel.ATTACK_STANCE_STANDING_KEYWORDS` — the broadcast auras and DESPAWN).
+  (`AIThreatModel.ATTACK_STANCE_STANDING_KEYWORDS` — the broadcast auras and SP_DRAIN).
 - **`mix` — move mixing.** `MIX_JITTER` (±0.6) of seeded score noise per play-phase action
   (applied after the MIN_ACTION_SCORE cut, so a rejected action is never resurrected), and
   `AIController._mix_target_pick`: combat targets the active rule scores within `MIX_TARGET_BAND`
@@ -164,8 +164,8 @@ the list (and flipping its default to `true`) is itself a balance change and nee
   match manager, so it cannot call that method; the modifier *tables* are never restated, only the
   order of the calls, so a rule change inside `DamagePipeline` reaches both). That makes the AI see
   the whole `defense_modifiers` chain (RESIST family, HIGH_HEAT, ANTIDOTE, immunities), its own
-  offensive multipliers (UNDEAD_BANE, BEAST_WHISPERER, BOUNTY_HUNTER, CHEF_MASTERY) and
-  TRANSMUTATION_WARD, none of which the raw `attack >= hp + shield` test could. Both branches are
+  offensive multipliers (UNDEAD_BANE, BEAST_BANE, BOUNTY_HUNTER, DOUBLE_HEALING) and
+  HEAL_ON_DMG, none of which the raw `attack >= hp + shield` test could. Both branches are
   then weighted by `1 - get_dodge_chance()`: an 80%-dodge target used to score identically to a
   naked one. Nothing is rolled — dodge is used as a weight, never sampled.
 
@@ -352,45 +352,45 @@ This list mirrors it in registry order and is only as fresh as its last regenera
 disagree, the registry wins. Ask `Constants.is_keyword_known(id)` / `Constants.keyword_status(id)`
 in code rather than matching against this text. 89 entries as of 0.6:
 
-FURY, ACROBAT, RALLY, LOOT, BODY_DOUBLE, DIRECT, BURN_ON_HIT, DODGE, TAUNT, MESMERIZE, MOMENTUM, UNTARGETABLE, RECRUIT, COMPANION, PACK_LEADER, FORMATION, BOUNTY_HUNTER, LAUNCHER, LAUNCHABLE, UNDEAD_BANE, BEAST_WHISPERER, COMMAND, INSPIRE, VALOR, PARRY, ENERGY_SIPHON, MAGIC_CIRCLE, STUN, RESIST, RESIST_MELEE, RESIST_SPELL, SPLASH, ANTIDOTE, CLEANSE, SPELLWEAVE, DISPEL, TRANSMUTATION_WARD, AURA_FARM, BLOODLUST, HERDSTRIKE, SCAVENGER, FORAGE, ROTBORN, MAX_HEAL, ELEMENTAL_WARD, VITALITY, BURROW, RESIST_ALL, VITAL_GLUTEN, HIGH_HEAT, REGENERATE, CHEF_MASTERY, FIRE_IMMUNE, GRACEFUL_TRANSITIONS, MENDING, POISON_BLADES, SOUL_REAPER, STEALTH_100, BONEHUNTER, LIFESTEAL, PICKPOCKET, DESPAWN, GRAVE_ROB, RECYCLE, REUSE, HASTE, RESEARCH, TENURE, STUDY, MAGNUM_OPUS, TWILIGHT_WARD, COLORSHIFT, LURE, DUELIST, BODYWEIGHT, HALF_VITALITY, FERAL_GUARDIAN, STUN_MELEE, TAKE_ROOT, FERAL_VENGEANCE, DISABLE, SCRAPHUNTER
+FURY, ACROBAT, RALLY, LOOT, UNTARGETABLE_UNTIL_LAST, DIRECT, BURN_ON_HIT, DODGE, TAUNT, TAUNT_ON_HIT, MOMENTUM, UNTARGETABLE, SP_GAIN, COMPANION, PACK_LEADER, FORMATION, BOUNTY_HUNTER, LAUNCHER, LAUNCHABLE, UNDEAD_BANE, BEAST_BANE, VALOR, INSPIRE, VALOR, PARRY, ATTACK_PER_CASTER, ATTACK_PER_MAGE, STUN, RESIST, RESIST_MELEE, RESIST_SPELL, SPLASH, ANTIDOTE, CLEANSE, DOUBLE_ABILITY, DISPEL, HEAL_ON_DMG, OVERHEAL_PER_TURN, BLOODLUST, HERDSTRIKE, REGENERATE_ADJACENT, FORAGE, ROTBORN, MAX_HEAL, PIP_MELEE, ATTACK_PLUS_HP, BURROW, RESIST_ALL, ATTACK_EQUALS_HALF_HP, HIGH_HEAT, REGENERATE, DOUBLE_HEALING, FIRE_IMMUNE, AUTO_BRACE, MENDING, POISON_BLADES, HEAL_ON_KILL, STEALTH_100, OVERSHIELD_ON_DEATH, LIFESTEAL, PICKPOCKET, SP_DRAIN, RAISE_DEAD, RECYCLE, REUSE, HASTE, AMPLIFY, BROADCAST, AMPLIFY_X2, MAGNUM_OPUS, HEAL_IMMUNE, RESIST_LAST_ELEMENT, COPY_ELEMENT_ON_HIT, DUELIST, ATTACK_EQUALS_HP, ATTACK_PLUS_HALF_HP, FERAL_GUARDIAN, STUN_MELEE, OVERHEAL_PER_UNSPENT_TURN, FERAL_VENGEANCE, DISABLE_GEAR, OVERSHIELD_ON_GEAR_BREAK
 
-- **CODE_ONLY** (honoured by the engine, not hand-authored on cards): RANGED, REFLECT_MELEE, REFLECT_MELEE_2, ARMOR_BREAK, AOE_HEAL.
+- **CODE_ONLY** (honoured by the engine, not hand-authored on cards): RANGED, REFLECT_MELEE, REFLECT_MELEE_2, SHIELD_BREAK, AOE_HEAL.
 - **DEPRECATED** (aliases kept for back-compat and mod validation; never author new cards with them): `LOOT!` → LOOT, INSPIRATION → INSPIRE.
 
 Names that appear in older notes and are **not** registered ids: `DODGE_50` (parameterized into
 `DODGE` — the chance is the ability's `keyword_value`), `ELEMENTAL_PARRY` (replaced by
-ELEMENTAL_WARD), `BONE_HUNTER` (the id is `BONEHUNTER`, no underscore), and `BONEY` (never existed).
+PIP_MELEE), `BONE_HUNTER` (the id is `OVERSHIELD_ON_DEATH`, no underscore), and `BONEY` (never existed).
 
 Registered but carried by **no shipped card** today — implemented and reachable by mods, so do not
 assume a deck can roll them: RALLY, PACK_LEADER, UNTARGETABLE, STEALTH_100, LAUNCHABLE, REUSE,
-RESIST_SPELL, ACROBAT (a GRACEFUL_TRANSITIONS alias), REFLECT_MELEE_2, AOE_HEAL, FERAL_GUARDIAN.
+RESIST_SPELL, ACROBAT (a AUTO_BRACE alias), REFLECT_MELEE_2, AOE_HEAL, FERAL_GUARDIAN.
 
 ### Parameterized keywords (read values off the carrying CardAbility)
-- **RESEARCH** (Crescent Academy / Tutelage) — on a Scholar's `attack_ability`. "Attacking" a friendly
+- **AMPLIFY** (Crescent Academy / Tutelage) — on a Scholar's `attack_ability`. "Attacking" a friendly
   Icon permanently empowers it instead of dealing damage; the grant is read from the ability's modifier
   fields (`damage_modifier` → +ATK, `shield_modifier` → +SHD, `speed_modifier` → +SPD, `health_modifier`
   → +HP) and applied via `TCGCardInstance.apply_permanent_buff` (never ticks down — accumulates all
-  match). See docs/ICONS_AND_MINIONS.md → "RESEARCH (Tutelage)".
+  match). See docs/ICONS_AND_MINIONS.md → "AMPLIFY (Tutelage)".
 - **REGENERATE** — heals `damage_modifier` HP per turn (default 1 if 0). Works on creature abilities (stance-aware) and equipped gear (e.g. Misha's Amulet = 3).
 - **ANTIDOTE** — resists Fire / Poison / Frost by default: 50% damage reduction on a direct hit AND full immunity to those stacks (no DoT or freeze ever accrues). Enforced in `apply_element_stack` (all stack sources) + combat pipeline step 8e. A card may narrow the resisted set via its ANTIDOTE ability's `elemental_resistances` (the Mages Guild alchemists resist Poison only); always ask `TCGCardInstance.resists_element_via_antidote(element)` rather than testing the keyword.
 - **CLEANSE** — uses the HEAL targeting mechanic (friend or foe). Instead of healing, strips `damage_modifier` negative element-token stacks from the target. Carry on an ability with `element = HEAL`.
 - **PICKPOCKET** — defense-stance reaction (Shadow Legion thieves). When the carrier is attacked while in DEFENSE stance, 50% chance to steal one random equipped gear from the attacker into its controller's hand (stat bonuses reversed via `strip_gear`). Carry on the `defense_ability`. Resolves in combat pipeline step 14b.
 - **RESIST** — elemental damage resistance: reduces incoming damage by `resist_percent` when the attack's element matches the ability's `element` (e.g. "Resist Storm"; a default-`element` PHYSICAL ability like "50% Physical Resistance" reduces any PHYSICAL hit, melee or ranged). Combat pipeline step 8d + `resolve_incoming_damage`.
-- **BODYWEIGHT** — while in ATTACK stance the carrier's **current HP replaces its printed attack** (`TCGCardInstance._bodyweight_base`), with gear/buff deltas still added on top; DEFENSE stance swings for the printed attack as normal. Distinct from VITALITY, which *adds* current HP — `get_effective_attack` skips the VITALITY term when both are present so HP is never counted twice. **Carried by the Trashfighter Deer Herd** (printed 1 attack / 2 HP, growing +1 HP per turn on its MAX_HEAL defense ability), which took the keyword over after the Sliders (Slippin Cyd / Sliding Christian) moved to HALF_VITALITY's additive half rate.
-- **VITAL_GLUTEN** — the same replacement at **half rate**: current HP / 2, rounded down, in ATTACK stance only. Carried by the Gourmet Bakers (Baker Elle, Baker Julie, Cheese Artisan Natalie).
-- **HALF_VITALITY** — the ADDITIVE half-rate form: **+ current HP / 2**, rounded down, on top of the printed attack, ATTACK stance only. Carried by the Trashfighter Sliders (Slippin Cyd / Sliding Christian) since the half-rate pass. Pairs with AURA_FARM (+1 max HP per turn), so two upkeeps grow the swing by 1. Skipped whenever the card also carries a replacement keyword, so HP is never counted twice; VITALITY wins over it on a card printing both.
+- **ATTACK_EQUALS_HP** — while in ATTACK stance the carrier's **current HP replaces its printed attack** (`TCGCardInstance._bodyweight_base`), with gear/buff deltas still added on top; DEFENSE stance swings for the printed attack as normal. Distinct from ATTACK_PLUS_HP, which *adds* current HP — `get_effective_attack` skips the ATTACK_PLUS_HP term when both are present so HP is never counted twice. **Carried by the Trashfighter Deer Herd** (printed 1 attack / 2 HP, growing +1 HP per turn on its MAX_HEAL defense ability), which took the keyword over after the Sliders (Slippin Cyd / Sliding Christian) moved to ATTACK_PLUS_HALF_HP's additive half rate.
+- **ATTACK_EQUALS_HALF_HP** — the same replacement at **half rate**: current HP / 2, rounded down, in ATTACK stance only. Carried by the Gourmet Bakers (Baker Elle, Baker Julie, Cheese Artisan Natalie).
+- **ATTACK_PLUS_HALF_HP** — the ADDITIVE half-rate form: **+ current HP / 2**, rounded down, on top of the printed attack, ATTACK stance only. Carried by the Trashfighter Sliders (Slippin Cyd / Sliding Christian) since the half-rate pass. Pairs with OVERHEAL_PER_TURN (+1 max HP per turn), so two upkeeps grow the swing by 1. Skipped whenever the card also carries a replacement keyword, so HP is never counted twice; ATTACK_PLUS_HP wins over it on a card printing both.
 - **FERAL_GUARDIAN** — an ADJACENCY aura giving **+2 SHD to each friendly creature in a neighbouring slot of the same row** (`AuraCalculator.FERAL_GUARDIAN_SHIELD`), regardless of subclass or card class — at most two receivers. Stance-aware (live only while the carrier guards); self-exclusion is structural, since nothing is adjacent to itself. Unlike every other aura it is NOT precomputed side-wide — adjacency is pairwise, so it is resolved per receiver. **It is also registered in `wants_adjacent_placement()`**, which makes the AI cluster it on spawn instead of applying the default spaced anti-splash rule; without that the aura mostly never fires (round 32). **Carried by no shipped card since the Trashfighter speed pass** (commit `7cd67123`) moved Mama Trash Cat to Scavenger/RECYCLE + a FERAL_VENGEANCE passive; the implementation and the placement hook are intentionally retained for mods and a future carrier.
 - **DUELIST** — the Imperial Legion's Duelist subclass (Blademaster Rio / Mercenary Charlie): the carrier takes **50% less damage from the melee attack it parries**. Requires `PARRY` alongside it — the reduction is the duel itself, so a duelist stripped of its parry, or hit by a ranged/spell attack or a special, takes full damage. Combat pipeline step 8d-quater (`DamagePipeline.defense_modifiers`, so the hover preview matches), and the PARRY reflect at step 13 is unchanged.
 - **RESIST_MELEE** — Tall Stage / DJ Booth ("Melee DMG halved"): reduces **melee** attacks of ANY element by `resist_percent`, and only melee — ranged/spell hits and specials/splash are unaffected. Kept separate from a physical-element RESIST so a melee-halve never wrongly reduces ranged physical damage. Combat pipeline step 8d-bis; `resolve_incoming_damage` honours it under its `is_melee` flag so the hover preview matches.
 - **Element `stack_count`** (CardAbility field, default 1) — number of stacks an on-hit proc applies. Arch Mage Mara / Fire Mage Mik / Ice Mage Ram set it to 2.
-- **GRAVE_ROB** (Conjure Minion) — a combat action: instead of attacking an enemy, the creature may "attack the opponent's graveyard" (highlighted purple; click it). Spends one combat turn to raise the strongest creature from the opponent's graveyard under your control as Undead — the same logic path as the Necromancy special (`GraveyardResolver.resolve_graveyard_attack`; the Grave Robbing SPECIAL stopped raising creatures in 0.5.10 — it steals graveyard GEAR to hand now). AI auto-conjures while the player's graveyard holds a raisable creature.
-- **RECYCLE** — a combat action mirroring GRAVE_ROB, but it returns a card from EITHER graveyard to the recycler's HAND (instead of raising a creature onto the board) and scopes to GEAR cards only — SPECIAL cards are not recyclable. Click a highlighted graveyard to spend one combat turn; gated by hand space (`GraveyardResolver.resolve_graveyard_recycle` / `can_receive_recycled_card`). Carried on a passive ability (the Trashfighter Recyclers) or a defense ability (Mages Guild's Enchanter Luke "Recharge"). AI recycles only when it has no enemy creature targets, preferring the player's graveyard.
-- **REUSE** — the stronger RECYCLE. Functions identically but recycles GEAR **and** SPECIAL cards. Carried on Recycler Julia's "Re-use" defense ability. A creature with REUSE always operates at the wider scope (keyword detection is stance-independent, matching GRAVE_ROB).
+- **RAISE_DEAD** (Conjure Minion) — a combat action: instead of attacking an enemy, the creature may "attack the opponent's graveyard" (highlighted purple; click it). Spends one combat turn to raise the strongest creature from the opponent's graveyard under your control as Undead — the same logic path as the Necromancy special (`GraveyardResolver.resolve_graveyard_attack`; the Grave Robbing SPECIAL stopped raising creatures in 0.5.10 — it steals graveyard GEAR to hand now). AI auto-conjures while the player's graveyard holds a raisable creature.
+- **RECYCLE** — a combat action mirroring RAISE_DEAD, but it returns a card from EITHER graveyard to the recycler's HAND (instead of raising a creature onto the board) and scopes to GEAR cards only — SPECIAL cards are not recyclable. Click a highlighted graveyard to spend one combat turn; gated by hand space (`GraveyardResolver.resolve_graveyard_recycle` / `can_receive_recycled_card`). Carried on a passive ability (the Trashfighter Recyclers) or a defense ability (Mages Guild's Enchanter Luke "Recharge"). AI recycles only when it has no enemy creature targets, preferring the player's graveyard.
+- **REUSE** — the stronger RECYCLE. Functions identically but recycles GEAR **and** SPECIAL cards. Carried on Recycler Julia's "Re-use" defense ability. A creature with REUSE always operates at the wider scope (keyword detection is stance-independent, matching RAISE_DEAD).
 - **UNTARGETABLE** — while active, nothing may be aimed at the carrier: no attacks, no single-target specials/splash, and no gear (friendly or hostile). The chokepoint is `TCGCardInstance._has_hard_untargetable()`, reached through `is_targetable_by(actor_side)` (the allegiance-aware form every targeting check should use) and its enemy's-view wrapper `is_untargetable()`. It is stance-gated via `has_active_stance_keyword(&"UNTARGETABLE")`, so a stance-ability carrier is only hidden in that stance. The special/gear request chokepoints (`request_play_special` / `request_equip_gear` — potions go through the latter too) and both the player UI highlights and AI play scorers drop untargetable creatures. The board renders an "UNTARGETABLE" grey overlay (same treatment as STUNNED). AoE / face specials still resolve over the side (they aren't aimed at a specific card).
   - **No shipped card carries this keyword.** It is registered and implemented, and mods can author it. Scraphopper is *not* an example: its Burrow defense ability carries `BURROW`, and `_has_hard_untargetable()` grants untargetability from a **separate BURROW branch** alongside the UNTARGETABLE one (same stance-gating, same DEFENSE-only result). Don't cite Scraphopper when reasoning about UNTARGETABLE itself.
   - **Sleeping Icons are untargetable too.** `is_untargetable()` also returns true for any **Icon** that isn't yet `AWAKE` — i.e. throughout its summoning sickness, which is now the single `SLEEPING` turn a Minion also serves (see `docs/ICONS_AND_MINIONS.md` → "Spawn Timing"). So an Icon can't be sniped (by attacks, specials, or gear) on the turn it lands; once `AWAKE` it becomes a valid target. **Minions stay targetable while sleeping.** This reuses every UNTARGETABLE enforcement seam above, so no separate plumbing is needed. Like other untargetable creatures, a sleeping Icon doesn't *block* — if it's the only defender, attacks route to the player's face.
 
-- **DESPAWN** — Mushroom Spirit Taylor's *Spore Blight* attack ability, and the only keyword that
+- **SP_DRAIN** — Mushroom Spirit Taylor's *Spore Blight* attack ability, and the only keyword that
   reaches across the board into the opponent's economy: while it is live, their DRAW phase refreshes
   `Constants.DESPAWN_SP_PENALTY` (1) fewer spawn points, per live carrier, floored at zero. Applied in
   `TCGMatchManager._despawn_penalty_against()` and announced on `despawn_applied`. Read with the
@@ -398,11 +398,11 @@ RESIST_SPELL, ACROBAT (a GRACEFUL_TRANSITIONS alias), REFLECT_MELEE_2, AOE_HEAL,
   that ends its turn braced in DEFENSE hands the point back. The AI does not yet reason about it
   (neither as a carrier choosing stance, nor as a victim planning around a smaller pool).
 
-### RECRUIT and the one-phase turn
+### SP_GAIN and the one-phase turn
 
 Two engine changes the scorers had to absorb:
 
-- **RECRUIT.** `TCGMatchManager.spawn_cost_for()` is the only price anything quotes, and
+- **SP_GAIN.** `TCGMatchManager.spawn_cost_for()` is the only price anything quotes, and
   `_fit_to_budget` applies the discount to the first eligible Common/Odd Minion in plan order. The
   AI's plan and the apply loop can therefore disagree about *which* minion gets discounted — the
   board moves between planning and execution — but never about the total, because both spend
@@ -427,7 +427,7 @@ Two consequences for the AI, neither of which it currently reasons about:
 
 - Every scorer that reads a keyword off a live creature now reads it **through the stance that
   creature is holding**, so e.g. a Mage's SPLASH stops being counted while it is braced.
-- The **activated actions** (`GRAVE_ROB` / `RECYCLE` / `REUSE` / `LAUNCHER` / `LAUNCHABLE`) are the
+- The **activated actions** (`RAISE_DEAD` / `RECYCLE` / `REUSE` / `LAUNCHER` / `LAUNCHABLE`) are the
   deliberate exception and stay stance-blind, on both the AI and the player paths, because the
   manager switches stance as part of resolving them. Nothing about AI conjure / recycle behaviour
   changed.

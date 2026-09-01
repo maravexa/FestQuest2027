@@ -1,4 +1,4 @@
-## GraveyardResolver — graveyard-sourced combat actions: GRAVE_ROB conjures
+## GraveyardResolver — graveyard-sourced combat actions: RAISE_DEAD conjures
 ## (raise a minion from a graveyard onto the board) and RECYCLE / REUSE
 ## (return a gear/special card from a graveyard to hand), plus the
 ## eligibility checks the combat UI and AI use to gate those actions.
@@ -8,7 +8,7 @@ class_name GraveyardResolver
 extends RefCounted
 
 
-## Resolves a "graveyard attack" — a GRAVE_ROB creature (e.g. Conjurer Michael's Conjure Minion)
+## Resolves a "graveyard attack" — a RAISE_DEAD creature (e.g. Conjurer Michael's Conjure Minion)
 ## spends a combat action to raise a minion from a chosen graveyard onto the caster's side as
 ## Undead. is_player is the side performing the conjure; source_is_player selects which graveyard
 ## to draw from (true = player's, false = opponent's). Either may be picked.
@@ -93,7 +93,7 @@ static func can_place_conjured_creature(
 
 ## Resolves a "graveyard recycle" — a RECYCLE / REUSE creature (e.g. Enchanter Luke's Recharge or a
 ## Recycler's passive ability) spends a combat action to pull a card out of a chosen graveyard and
-## return it to the recycler's HAND. Unlike GRAVE_ROB (which raises creatures onto the board), this
+## return it to the recycler's HAND. Unlike RAISE_DEAD (which raises creatures onto the board), this
 ## restores a card to hand to be replayed. is_player is the side performing the recycle;
 ## source_is_player selects which graveyard to draw from (true = player's, false = opponent's).
 ## include_special: REUSE pulls GEAR or SPECIAL; plain RECYCLE pulls GEAR only.

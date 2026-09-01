@@ -17,7 +17,7 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
 description = "Turns 1 DMG from every hit into +1 HP (max HP if already full)"
-keyword = &"TRANSMUTATION_WARD"
+keyword = &"HEAL_ON_DMG"
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -38,7 +38,7 @@ subclass = "Witch"
 faction = 12
 hp = 7
 defense = 2
-keywords = Array[StringName]([&"TRANSMUTATION_WARD"])
+keywords = Array[StringName]([&"HEAL_ON_DMG"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

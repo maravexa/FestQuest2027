@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cheese Wheel"
-description = "VITAL GLUTEN: DMG equals half current HP. 50% chance to STUN"
+description = "ATTACK EQUALS HALF HP: DMG equals half current HP. 50% chance to STUN"
 keyword = &"STUN"
 damage_modifier = 2
 keyword_value = 50
@@ -36,7 +36,7 @@ faction = 4
 hp = 9
 attack = 3
 defense = 1
-keywords = Array[StringName]([&"VITAL_GLUTEN", &"STUN", &"RESIST"])
+keywords = Array[StringName]([&"ATTACK_EQUALS_HALF_HP", &"STUN", &"RESIST"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

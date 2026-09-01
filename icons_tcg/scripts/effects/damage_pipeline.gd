@@ -1,6 +1,6 @@
 ## DamagePipeline — single source of truth for attack damage modifiers.
 ##
-## Offense: the attacker-side multipliers (UNDEAD_BANE / BEAST_WHISPERER /
+## Offense: the attacker-side multipliers (UNDEAD_BANE / BEAST_BANE /
 ## BOUNTY_HUNTER) that were previously duplicated between preview_attack and
 ## _resolve_attack.
 ## Defense: the target-side resistance chain that was previously implemented
@@ -64,15 +64,15 @@ static func _reduce(damage: int, mult: float) -> int:
 	return int(ceil(float(damage) * mult))
 
 
-## HEAL-element heal amount after CHEF_MASTERY (Healing Mastery), which doubles all healing this
+## HEAL-element heal amount after DOUBLE_HEALING (Healing Mastery), which doubles all healing this
 ## attacker does. Shared by the live heal path (_resolve_attack) and the hover preview
 ## (preview_attack) so the two can never drift.
 static func heal_amount(attacker: TCGCardInstance, base: int) -> int:
-	if attacker.has_keyword(&"CHEF_MASTERY"):
+	if attacker.has_keyword(&"DOUBLE_HEALING"):
 		return base * Constants.CHEF_MASTERY_HEAL_MULT
 	return base
 
-## HEAL element vs an UNDEAD target: a heal reverses into 150% true damage. CHEF_MASTERY doubles
+## HEAL element vs an UNDEAD target: a heal reverses into 150% true damage. DOUBLE_HEALING doubles
 ## the base FIRST, then the 1.5x is applied and rounded up — the operation order matters, so the
 ## formula lives in exactly one place. Shared by the live and preview paths.
 static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
@@ -80,7 +80,7 @@ static func heal_vs_undead_damage(attacker: TCGCardInstance, base: int) -> int:
 
 
 ## Attacker-side offensive modifiers, applied in pipeline order
-## (UNDEAD_BANE → BEAST_WHISPERER → BOUNTY_HUNTER). Appends the commit
+## (UNDEAD_BANE → BEAST_BANE → BOUNTY_HUNTER). Appends the commit
 ## path's keyword event strings to `events`.
 static func offense_modifiers(
 	attacker: TCGCardInstance,
@@ -95,10 +95,10 @@ static func offense_modifiers(
 		dmg = int(ceil(float(dmg) * Constants.DMG_MULT_UNDEAD_BANE))
 		events.append({"keyword": "UNDEAD_BANE", "text": "UNDEAD_BANE: %s deals 150%% damage to undead!" % attacker.definition.card_name})
 
-	# BEAST_WHISPERER — +50% damage to Beasts
-	if attacker.has_keyword(&"BEAST_WHISPERER") and target.definition.subclass.to_lower() == "beast":
+	# BEAST_BANE — +50% damage to Beasts
+	if attacker.has_keyword(&"BEAST_BANE") and target.definition.subclass.to_lower() == "beast":
 		dmg = int(ceil(float(dmg) * Constants.DMG_MULT_BEAST_WHISPERER))
-		events.append({"keyword": "BEAST_WHISPERER", "text": "BEAST_WHISPERER: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
+		events.append({"keyword": "BEAST_BANE", "text": "BEAST_BANE: %s deals 150%% damage to Beasts!" % attacker.definition.card_name})
 
 	# BOUNTY_HUNTER — +1 damage to Icons
 	if attacker.has_keyword(&"BOUNTY_HUNTER") and target.definition.card_class == Constants.CardClass.ICON:
@@ -248,13 +248,13 @@ static func defense_modifiers(
 		resisted_total += dmg - antidote_reduced
 		dmg = antidote_reduced
 
-	# COLORSHIFT (Painted Sirens) — 50% resistance to the LAST element that struck this creature.
+	# RESIST_LAST_ELEMENT (Painted Sirens) — 50% resistance to the LAST element that struck this creature.
 	# Reads the instance's recorded colorshift_last_hit_element (the commit path records it AFTER
 	# this runs, so the first hit of a new element lands full and only repeats are resisted). Read-
 	# only here, so the side-effect-free preview path shows the same reduction it will take.
-	if target.has_keyword(&"COLORSHIFT") and target.colorshift_last_hit_element == int(attack_element) and dmg > 0:
+	if target.has_keyword(&"RESIST_LAST_ELEMENT") and target.colorshift_last_hit_element == int(attack_element) and dmg > 0:
 		var cs_reduced: int = _reduce(dmg, Constants.RESIST_MULT_COLORSHIFT)
-		events.append({"keyword": "COLORSHIFT", "text": "COLORSHIFT: %s resists repeated %s damage (%d → %d)!" % [
+		events.append({"keyword": "RESIST_LAST_ELEMENT", "text": "RESIST_LAST_ELEMENT: %s resists repeated %s damage (%d → %d)!" % [
 			target.definition.card_name,
 			Constants.ElementType.keys()[attack_element],
 			dmg, cs_reduced,

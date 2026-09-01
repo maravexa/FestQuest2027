@@ -13,7 +13,7 @@ damage_modifier = 3
 script = ExtResource("2_ability")
 ability_name = "Hearty Constitution"
 description = "Healing effects are doubled"
-keyword = &"CHEF_MASTERY"
+keyword = &"DOUBLE_HEALING"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

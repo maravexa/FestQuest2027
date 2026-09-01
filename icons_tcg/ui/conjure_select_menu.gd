@@ -1,5 +1,5 @@
 ## ConjureSelectMenu — modal popup that lists the cards in a chosen graveyard. It has two modes:
-##   • RESURRECT — opened when a GRAVE_ROB attacker (e.g. Conjurer Michael) "attacks" a graveyard;
+##   • RESURRECT — opened when a RAISE_DEAD attacker (e.g. Conjurer Michael) "attacks" a graveyard;
 ##     lists only the conjurable minions and picking one resurrects it.
 ##   • VIEW — opened by simply clicking a graveyard at any other time; lists every card in it as a
 ##     read-only inspection view where clicking a card does nothing.

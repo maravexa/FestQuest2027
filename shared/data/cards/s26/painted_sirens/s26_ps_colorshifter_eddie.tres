@@ -7,8 +7,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
-description = "MESMERIZE: the last enemy this Siren hits can only attack her back."
-keyword = &"MESMERIZE"
+description = "TAUNT ON HIT: the last enemy this Siren hits can only attack her back."
+keyword = &"TAUNT_ON_HIT"
 damage_modifier = 2
 attack_type = 2
 element = 8
@@ -16,15 +16,15 @@ element = 8
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Colorshift"
-description = "COLORSHIFT: 50% resistance to the last element that struck this Siren."
-keyword = &"COLORSHIFT"
+description = "RESIST LAST ELEMENT: 50% resistance to the last element that struck this Siren."
+keyword = &"RESIST_LAST_ELEMENT"
 element = 4
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Lure"
-description = "LURE: on a successful DEF-stance hit, copy the target's active element — this Siren's attack and defense elements both become it."
-keyword = &"LURE"
+description = "COPY ELEMENT ON HIT: on a successful DEF-stance hit, copy the target's active element — this Siren's attack and defense elements both become it."
+keyword = &"COPY_ELEMENT_ON_HIT"
 shield_modifier = 1
 attack_type = 2
 element = 2
@@ -42,7 +42,7 @@ hp = 8
 attack = 2
 defense = 2
 speed = 2
-keywords = Array[StringName]([&"MESMERIZE", &"LURE", &"COLORSHIFT"])
+keywords = Array[StringName]([&"TAUNT_ON_HIT", &"COPY_ELEMENT_ON_HIT", &"RESIST_LAST_ELEMENT"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -241,7 +241,7 @@ func _register_card(res: Resource, source_path: String) -> bool:
 ## Add an entry whenever a shipped card id changes, and never remove one.
 const LEGACY_CARD_IDS: Dictionary = {
 	# This id has been renamed TWICE. It shipped as Mass Dispel, became Mass Reset, and in 0.6.0
-	# went back to Mass Dispel with a new effect (DISABLE every enemy's gear). Both historical
+	# went back to Mass Dispel with a new effect (DISABLE_GEAR every enemy's gear). Both historical
 	# spellings therefore have to resolve to the live card, so a save written under EITHER name keeps
 	# its copies — which is why the first entry is a self-referencing no-op rather than a deletion:
 	# the old `mass_dispel -> mass_reset` row would now point at a card that no longer exists.

@@ -59,16 +59,16 @@ static func can_attack_face(creature: TCGCardInstance) -> bool:
 	return creature != null and creature.is_alive() and not creature_attacks_with_heal(creature)
 
 
-## True if the creature carries a RESEARCH (Tutelage) ability — it can "attack" a friendly Icon to
+## True if the creature carries a AMPLIFY (Tutelage) ability — it can "attack" a friendly Icon to
 ## permanently empower it instead of dealing damage. Stance-independent, like creature_has_heal_ability,
-## but keyword-based: no gear grants RESEARCH, so it is read straight off the printed abilities.
+## but keyword-based: no gear grants AMPLIFY, so it is read straight off the printed abilities.
 static func creature_has_research_ability(creature: TCGCardInstance) -> bool:
 	if creature == null:
 		return false
 	var def: CardDefinition = creature.definition
 	for ability: Variant in [def.attack_ability, def.defense_ability, def.passive_ability]:
 		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == &"RESEARCH":
+		if ab != null and ab.keyword == &"AMPLIFY":
 			return true
 	return false
 
@@ -80,11 +80,11 @@ static func creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
 		return false
 	return creature_has_heal_ability(creature) \
 		or creature_has_research_ability(creature) \
-		or creature.has_intrinsic_keyword(&"GRAVE_ROB") \
+		or creature.has_intrinsic_keyword(&"RAISE_DEAD") \
 		or attacker_has_recycle(creature)
 
 
-## True if the attacker has a RESEARCH ability AND a friendly Icon it could empower is on the board
+## True if the attacker has a AMPLIFY ability AND a friendly Icon it could empower is on the board
 ## (awake / targetable). Used to decide whether clicking the Scholar directs research vs toggles attack.
 static func attacker_has_research_target(attacker: TCGCardInstance, board_state: TCGBoardState) -> bool:
 	if not creature_has_research_ability(attacker):
@@ -103,7 +103,7 @@ static func attacker_has_research_target(attacker: TCGCardInstance, board_state:
 
 
 ## True if the attacker has a useful combat action that does NOT require an enemy creature:
-## raising a creature via Conjure Minion (GRAVE_ROB), recycling from a graveyard, or healing an
+## raising a creature via Conjure Minion (RAISE_DEAD), recycling from a graveyard, or healing an
 ## injured ally (HEAL in either stance INCLUDING an equipped weapon's element — checked stance-
 ## independently, since the player can toggle stance to use the heal ability after selecting the
 ## creature; see creature_has_heal_ability).
@@ -111,7 +111,7 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 	if board_state == null:
 		return false
 	# Conjure Minion — raise from the opponent's graveyard.
-	if attacker.has_intrinsic_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(board_state, true):
+	if attacker.has_intrinsic_keyword(&"RAISE_DEAD") and GraveyardResolver.can_conjure_from_graveyard(board_state, true):
 		return true
 	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
 	if attacker_has_recycle(attacker) \
@@ -127,7 +127,7 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 				continue
 			if ally.current_hp < ally.max_hp:
 				return true
-	# Research (Tutelage) — relevant if this creature has a RESEARCH ability and a friendly Icon
+	# Research (Tutelage) — relevant if this creature has a AMPLIFY ability and a friendly Icon
 	# is available to empower.
 	if attacker_has_research_target(attacker, board_state):
 		return true
@@ -150,8 +150,8 @@ static func can_reburrow_after_acting(creature: TCGCardInstance) -> bool:
 ## The default attack toggle for a creature entering the arrow preview. Plain attackers default ON
 ## (their face tracers show immediately). A creature whose CURRENT attack is a heal defaults OFF —
 ## its heal is the point, and the direct-attack paths refuse to send a HEAL swing at the face
-## anyway — as does a Scholar (RESEARCH). Read live via creature_attacks_with_heal, so a healer
+## anyway — as does a Scholar (AMPLIFY). Read live via creature_attacks_with_heal, so a healer
 ## carrying a fire staff defaults ON (it really is a damage attacker now) and a fighter carrying a
-## heal staff defaults OFF. GRAVE_ROB / RECYCLE creatures keep a normal damage attack → ON.
+## heal staff defaults OFF. RAISE_DEAD / RECYCLE creatures keep a normal damage attack → ON.
 static func default_attack_toggle(creature: TCGCardInstance) -> bool:
 	return can_attack_face(creature) and not creature_has_research_ability(creature)

@@ -14,7 +14,7 @@ zoom = 1.4
 script = ExtResource("2_ability")
 ability_name = "Acorns!"
 description = "+1 DMG per current HP"
-keyword = &"VITALITY"
+keyword = &"ATTACK_PLUS_HP"
 attack_type = 2
 element = 4
 
@@ -22,7 +22,7 @@ element = 4
 script = ExtResource("2_ability")
 ability_name = "Oakflesh"
 description = "+1 HP per unspent turn, overhealing"
-keyword = &"TAKE_ROOT"
+keyword = &"OVERHEAL_PER_UNSPENT_TURN"
 shield_modifier = 2
 keyword_value = 1
 attack_type = 2
@@ -31,7 +31,7 @@ attack_type = 2
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
 description = "Turns 1 DMG from every hit into +1 HP"
-keyword = &"TRANSMUTATION_WARD"
+keyword = &"HEAL_ON_DMG"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -43,7 +43,7 @@ subclass = "Witch"
 faction = 2
 hp = 5
 defense = 2
-keywords = Array[StringName]([&"VITALITY", &"TAKE_ROOT", &"TRANSMUTATION_WARD"])
+keywords = Array[StringName]([&"ATTACK_PLUS_HP", &"OVERHEAL_PER_UNSPENT_TURN", &"HEAL_ON_DMG"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -201,7 +201,7 @@ static func should_surface_to_screen(attacker: TCGCardInstance, board_state: TCG
 
 ## `side`'s creatures that the ENEMY can currently legally attack. Empty means the enemy's next swing
 ## goes to the face. Asked through can_be_targeted_by so it answers the same question the targeting
-## code does — BURROW, UNTARGETABLE, STEALTH, BODY_DOUBLE and sleeping Icons all count as "not there".
+## code does — BURROW, UNTARGETABLE, STEALTH, UNTARGETABLE_UNTIL_LAST and sleeping Icons all count as "not there".
 ##
 ## `exclude` drops one creature from the count — the one deciding whether IT should be the screen.
 static func screen_targets(board_state: TCGBoardState, side: bool,
@@ -316,14 +316,14 @@ static func best_blocked_hand_value(
 
 ## Projected attack once the creature is in ATTACK stance. get_effective_attack() only folds
 ## in the attack ability's damage_modifier while the creature is actually in ATTACK stance,
-## so it is added here for a creature still sitting in DEFENSE. Mirrors the RESEARCH
+## so it is added here for a creature still sitting in DEFENSE. Mirrors the AMPLIFY
 ## exception in TCGCardInstance.get_effective_attack (a Scholar's modifier is a grant to an
 ## ally, not self-damage).
 static func surfaced_attack(creature: TCGCardInstance) -> int:
 	var total: int = creature.get_effective_attack()
 	if creature.stance != Constants.Stance.ATTACK:
 		var ability: CardAbility = creature.definition.attack_ability
-		if ability != null and ability.keyword != &"RESEARCH":
+		if ability != null and ability.keyword != &"AMPLIFY":
 			total += ability.damage_modifier
 	return maxi(total, 0)
 

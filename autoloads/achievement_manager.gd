@@ -415,7 +415,7 @@ func _is_condition_met(id: StringName) -> bool:
 			# steals_self = gear steals performed by the player's own creatures.
 			return _stats().get_steals_self() >= 100
 		&"trash_collector":
-			# gear_destroyed_self = pieces the player wrecked out of play: a DISABLE, a DISPEL, or
+			# gear_destroyed_self = pieces the player wrecked out of play: a DISABLE_GEAR, a DISPEL, or
 			# gear worn by a creature the player slew. Steals are NOT counted — the card survives.
 			return _stats().get_gear_destroyed_self() >= 1000
 		&"cant_touch_this":

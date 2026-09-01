@@ -7,7 +7,7 @@
 script = ExtResource("2_ability")
 ability_name = "Auto Sorter"
 description = "Recover 2 different Gear cards from any graveyard and add them to your hand"
-keyword = &"GRAVE_ROB"
+keyword = &"RAISE_DEAD"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

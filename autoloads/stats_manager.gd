@@ -189,7 +189,7 @@ var _steals_self: int = 0
 var _steals_enemy: int = 0
 
 ## Gear DESTROYED — wrecked out of the match rather than taken. Counts all three sources
-## (TCGMatchStats.record_gear_destroyed): a DISABLE, a DISPEL, and the gear a slain creature was
+## (TCGMatchStats.record_gear_destroyed): a DISABLE_GEAR, a DISPEL, and the gear a slain creature was
 ## still wearing. "self" is gear the player destroyed; "enemy" is gear the player lost.
 ## Distinct from _steals_* on purpose: a stolen piece is still a card someone can play.
 var _gear_destroyed_self: int = 0

@@ -6,8 +6,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Eighth Sea Compass"
-description = "GRACEFUL TRANSITIONS: the bearer auto switches to DEF stance at end of turn."
-keyword = &"GRACEFUL_TRANSITIONS"
+description = "AUTO BRACE: the bearer auto switches to DEF stance at end of turn."
+keyword = &"AUTO_BRACE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

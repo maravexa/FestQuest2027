@@ -25,14 +25,14 @@ stack_count = 1
 script = ExtResource("2_ability")
 ability_name = "Magic Circle"
 description = "+2 DMG per ally Mage Icon, +1 per Minion"
-keyword = &"MAGIC_CIRCLE"
+keyword = &"ATTACK_PER_MAGE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 attack_type = 2
 ability_name = "Frost Ward"
 description = "+4 DEF, melee attackers frozen x1"
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 shield_modifier = 4
 element = 2
 
@@ -46,7 +46,7 @@ subclass = "Mage"
 faction = 1
 hp = 6
 attack = 2
-keywords = Array[StringName]([&"SPLASH", &"ELEMENTAL_WARD", &"MAGIC_CIRCLE"])
+keywords = Array[StringName]([&"SPLASH", &"PIP_MELEE", &"ATTACK_PER_MAGE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

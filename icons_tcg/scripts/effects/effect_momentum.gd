@@ -8,13 +8,13 @@
 ## Chain rules:
 ## - Each hop: normal damage pipeline — the carried damage goes through the hop target's own
 ##   resistance chain (TCGCardInstance.resolve_incoming_damage: HIGH_HEAT, RESIST,
-##   RESIST_ALL, ANTIDOTE, COLORSHIFT, the full immunities) before shields absorb it, and the
+##   RESIST_ALL, ANTIDOTE, RESIST_LAST_ELEMENT, the full immunities) before shields absorb it, and the
 ##   overkill that travels onward is what SURVIVED that chain. Before the S25 Exotic balance pass
 ##   every hop called take_damage() raw and ignored all of it
 ##   (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
 ## - Respects: resistance, immunity, dodge, REFLECT, PARRY
 ## - Does NOT apply: element stacks, LIFESTEAL, physical stun
-## - TRANSMUTATION_WARD is applied by every hop, because it is a DEFENDER-side conversion
+## - HEAL_ON_DMG is applied by every hop, because it is a DEFENDER-side conversion
 ##   inside take_damage() rather than something the attacker re-applies: each hop is its own
 ##   damage source, and a ward that only paid out on the first one would be lying about
 ##   "every damage source".
@@ -257,8 +257,8 @@ static func _apply_hop(
 			"killed": false, "type": "creature",
 		}, "overkill": 0}
 
-	# COLORSHIFT records the element that struck, exactly as the primary attack path does.
-	if chain_target.has_keyword(&"COLORSHIFT"):
+	# RESIST_LAST_ELEMENT records the element that struck, exactly as the primary attack path does.
+	if chain_target.has_keyword(&"RESIST_LAST_ELEMENT"):
 		chain_target.colorshift_last_hit_element = int(element)
 
 	var result: Dictionary = chain_target.take_damage(final_damage)

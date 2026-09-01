@@ -17,8 +17,8 @@ extends Resource
 ##
 ## Off by default, so every already-authored healing ability keeps capping exactly as it did. Turned
 ## on, the surplus is granted through TCGCardInstance.add_overheal — body that sits above the printed
-## maximum, that damage erodes and that healing cannot put back (the same currency AURA_FARM's growth
-## and BONEHUNTER's bone armour are paid in). Read today by the FORAGE upkeep; it is deliberately a
+## maximum, that damage erodes and that healing cannot put back (the same currency OVERHEAL_PER_TURN's growth
+## and OVERSHIELD_ON_DEATH's bone armour are paid in). Read today by the FORAGE upkeep; it is deliberately a
 ## property of the ABILITY rather than of the keyword, so one guild's forager can overflow while
 ## another's still tops up to full.
 @export var overheals: bool = false
@@ -46,7 +46,7 @@ extends Resource
 @export_group("Keyword Parameter")
 ## The keyword's single numeric argument — a whole-number percentage 0-100 for the chance / resist
 ## keywords (DODGE, STUN, PARRY, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL, POISON_BLADES) and a
-## COUNT for the rest (CLEANSE tokens, REGENERATE / FORAGE HP, STUN_MELEE turns, TAKE_ROOT overheal).
+## COUNT for the rest (CLEANSE tokens, REGENERATE / FORAGE HP, STUN_MELEE turns, OVERHEAL_PER_UNSPENT_TURN overheal).
 ## -1 means "unset", which every accessor below resolves to that keyword's own default. Read it
 ## through the accessors, never inline, so the unit lives in exactly one place.
 ##
@@ -97,7 +97,7 @@ func get_cleanse_count() -> int:
 ## Prefer this over reading a stat field (damage_modifier / shield_modifier) for a keyword's
 ## argument. A value parked in a stat field does not just parameterise the keyword — it also changes
 ## what the creature hits or blocks for. That is the bug get_cleanse_count() exists to document, and
-## it is why TAKE_ROOT's HP-per-turn and STUN_MELEE's turn count live here.
+## it is why OVERHEAL_PER_UNSPENT_TURN's HP-per-turn and STUN_MELEE's turn count live here.
 func get_keyword_count(fallback: int) -> int:
 	return keyword_value if keyword_value >= 0 else fallback
 

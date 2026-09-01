@@ -26,7 +26,7 @@ element = 8
 script = ExtResource("2_ability")
 ability_name = "Transmutation Ward"
 description = "Turns 1 DMG from every hit into +1 HP (max HP if already full)"
-keyword = &"TRANSMUTATION_WARD"
+keyword = &"HEAL_ON_DMG"
 element = 8
 
 [resource]
@@ -43,7 +43,7 @@ hp = 6
 attack = 2
 defense = 2
 speed = 2
-keywords = Array[StringName]([&"DODGE", &"TRANSMUTATION_WARD"])
+keywords = Array[StringName]([&"DODGE", &"HEAL_ON_DMG"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -117,7 +117,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ── Season 26 ──
 	#
 	# Restored with the S26 pillar wave, which authors all 56 Special cards. A card is mirrored here
-	# only when its whole effect is ONE previewable number; the structural specials (steal, DISABLE,
+	# only when its whole effect is ONE previewable number; the structural specials (steal, DISABLE_GEAR,
 	# resurrect) and the stuns carry no number to show, and the vampire DRAINS (Crimson Tithe, Blood
 	# Tithe, Drain the Prize, Blood Price) are deliberately absent because they do two things at
 	# once — a mirror can hold the damage or the drain, and half a card is worse than none.
@@ -230,7 +230,7 @@ static func resolve_special(
 		_preview_coverage_checked = true
 		for problem: String in validate_preview_coverage():
 			push_warning("SpecialResolver preview drift: " + problem)
-	# UNTARGETABLE / BURROW (and STEALTH, BODY_DOUBLE, sleeping Icons, PORTAL) protect a creature
+	# UNTARGETABLE / BURROW (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons, PORTAL) protect a creature
 	# from being aimed at — that includes AoE specials and auto-targeted picks, not just single
 	# targets. Filter both sides to targetable creatures so no whole-side effect (damage, buff,
 	# heal, dispel, stun, auto-pick) ever reaches a creature the player couldn't aim at directly.
@@ -375,7 +375,7 @@ static func resolve_special(
 				_recall_creature(target, board_state, results)
 
 		&"mg_special_mass_dispel":
-			# MASS DISPEL (0.6.0) — the board-wide form of the DISABLE keyword: every piece of gear
+			# MASS DISPEL (0.6.0) — the board-wide form of the DISABLE_GEAR keyword: every piece of gear
 			# on every ENEMY creature is DESTROYED into its owner's graveyard. Nothing is taken,
 			# nothing is handed back, and no stats or effects are touched — this is pure equipment
 			# denial, not the old Mass Reset's respawn.
@@ -386,7 +386,7 @@ static func resolve_special(
 			# waiting to happen. `special_target_type` is ALL_ENEMIES and no target is read here.
 			#
 			# Reports through the SAME `disabled_gear_*` channel the single-target "Scrap the Rig"
-			# special uses, so TCGMatchManager._resolve_special_play pays SCRAPHUNTER once per piece,
+			# special uses, so TCGMatchManager._resolve_special_play pays OVERSHIELD_ON_GEAR_BREAK once per piece,
 			# emits gear_disabled for the log, and records the destroyed-gear stat — one destruction
 			# accounting path for the keyword and both specials.
 			#
@@ -507,7 +507,7 @@ static func resolve_special(
 			# read as "affects nothing" on the board the turn it landed; the pip ticks once for
 			# POISON_TICK_DAMAGE and is then decayed away, so the poison still lasts exactly one
 			# round. The SP tax is the same "opponent refreshes 1 fewer spawn point" effect
-			# Mushroom Spirit Taylor's Spore Blight ability broadcasts via DESPAWN, fired once
+			# Mushroom Spirit Taylor's Spore Blight ability broadcasts via SP_DRAIN, fired once
 			# instead of held as an aura. UNDEAD are poison-immune and ROTBORN transmutes it, so
 			# _aoe_damage's immunity guard denies them BOTH the damage and the pip — the SP tax
 			# lands regardless, since it is a player-level effect.
@@ -767,7 +767,7 @@ static func resolve_special(
 
 		&"s26_ca_special_tenure":
 			# Permanently grant a friendly creature +2 DMG and +2 HP (an instant Tutelage burst —
-			# uses the same permanent-buff path as a Scholar's RESEARCH).
+			# uses the same permanent-buff path as a Scholar's AMPLIFY).
 			if target:
 				target.apply_permanent_buff("attack", 2)
 				target.apply_permanent_buff("hp", 2)
@@ -827,7 +827,7 @@ static func resolve_special(
 				_single_damage(target, Constants.ElementType.SHRED, 5, 2, results)
 
 		&"s26_sh_special_scrap_the_rig":
-			# Scrapper ODD — the DISABLE special. Strips the target's gear into the GRAVEYARD on the
+			# Scrapper ODD — the DISABLE_GEAR special. Strips the target's gear into the GRAVEYARD on the
 			# same 100/50/10 ladder Plunder steals on; nothing reaches the caster's hand.
 			if target:
 				_disable_gear(target, board_state, results)
@@ -1055,7 +1055,7 @@ static func resolve_special(
 	return results
 
 
-# (Graveyard-sourced combat actions — GRAVE_ROB conjures and RECYCLE/REUSE —
+# (Graveyard-sourced combat actions — RAISE_DEAD conjures and RECYCLE/REUSE —
 # live in GraveyardResolver. The shared resurrection placement below is also
 # used by the resurrection specials, so it stays here.)
 
@@ -1646,11 +1646,11 @@ static func _single_damage(
 ## Crescent creatures are Undead, and _aoe_heal below skips any target whose can_heal() is false — so
 ## the "and the crew drinks" half of Crimson Tithe, Drain the Prize, Blood Tithe and the whole of
 ## Transfusion resolved to exactly nothing on the guilds that print them. This is the same exemption
-## LIFESTEAL and SOUL_REAPER already carry (TCGMatchManager step 11): the undead restriction exists
+## LIFESTEAL and HEAL_ON_KILL already carry (TCGMatchManager step 11): the undead restriction exists
 ## to stop HEALING an undead, and taking blood is not being healed.
 ##
 ## Deliberately a separate function rather than an `allow_undead` flag on _aoe_heal: the two are
-## different effects that happen to move the same number. A heal is refused by TWILIGHT_WARD and
+## different effects that happen to move the same number. A heal is refused by HEAL_IMMUNE and
 ## reversed by the HealEffMatrix; a drain is neither, and keeping them apart is what stops a future
 ## edit to one silently re-pricing the other. Still capped at max HP — a drain refills a body, it
 ## does not overfill one.
@@ -1750,7 +1750,7 @@ static func _get_adjacent_in_row(
 
 
 ## Filters a creature list down to those that may currently be aimed at, dropping any that are
-## untargetable (UNTARGETABLE / BURROW, STEALTH_100, BODY_DOUBLE, sleeping Icons, PORTAL). Used to
+## untargetable (UNTARGETABLE / BURROW, STEALTH_100, UNTARGETABLE_UNTIL_LAST, sleeping Icons, PORTAL). Used to
 ## keep AoE specials and auto-targeted picks from reaching protected creatures — the same rule the
 ## single-target and gear flows already enforce via can_be_targeted().
 static func _targetable_only(creatures: Array[TCGCardInstance], by_is_player: bool) -> Array[TCGCardInstance]:
@@ -1854,7 +1854,7 @@ static func _recall_creature(
 
 ## Resurrect a creature from a graveyard onto the board. Shared by the
 ## resurrection specials in resolve_special() and by
-## GraveyardResolver.resolve_graveyard_attack (GRAVE_ROB conjures).
+## GraveyardResolver.resolve_graveyard_attack (RAISE_DEAD conjures).
 ## source_is_player: whose graveyard to draw from.
 ## dest_is_player: whose board side to place on.
 ## make_undead: if true, overrides living_type to UNDEAD at runtime.
@@ -2033,14 +2033,14 @@ static func _rob_gear_from_either_graveyard(
 ## thief's graveyard), and appended to the thief's hand. The target creature and the list of
 ## stolen gear names are recorded on `results` so the UI can log each theft and float a
 ## "STEAL" indicator over the victim.
-## DISABLE's special form — the demolition twin of _steal_gear below. Same random walk over the four
+## DISABLE_GEAR's special form — the demolition twin of _steal_gear below. Same random walk over the four
 ## equipped slots and the same 100/50/10 ladder (Constants.GEAR_STEAL_CHANCES), but each piece is
 ## DESTROYED into the victim's graveyard instead of moved to the caster's hand.
 ##
 ## Three things _steal_gear has to do that this deliberately does not: flip gear ownership (nobody
 ## takes possession), consult the hand cap (nothing reaches a hand, so nothing can overflow it), and
 ## report a discard. What it does add is `disabled_gear_names`, which TCGMatchManager reads after the
-## cast to pay SCRAPHUNTER once per destroyed piece and to emit gear_disabled for the combat log —
+## cast to pay OVERSHIELD_ON_GEAR_BREAK once per destroyed piece and to emit gear_disabled for the combat log —
 ## the resolver is static and side-effect-scoped to the board, so the signals belong to the manager.
 static func _disable_gear(
 	target: TCGCardInstance,

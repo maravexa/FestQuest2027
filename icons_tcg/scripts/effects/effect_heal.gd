@@ -19,7 +19,7 @@ static func resolve(
 	if is_offensive and target.is_undead():
 		# Offensive healing against undead: 150% damage. Use the shared tuning constant (same value)
 		# rather than a bare literal. NOTE: this generic-effect path keeps int() truncation and does
-		# not apply CHEF_MASTERY — it is intentionally distinct from the attack path's
+		# not apply DOUBLE_HEALING — it is intentionally distinct from the attack path's
 		# DamagePipeline.heal_vs_undead_damage() (which doubles then ceils); do not merge them blindly.
 		var damage: int = int(float(base_power) * Constants.HEAL_VS_UNDEAD_MULT)
 		var result: Dictionary = target.take_damage(damage)

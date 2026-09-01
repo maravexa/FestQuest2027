@@ -49,29 +49,29 @@ var slain_counted: bool = false
 var element_stacks: Dictionary = {}
 
 # ---------------------------------------------------------------------------
-# Painted Sirens colour mechanics (COLORSHIFT / LURE)
+# Painted Sirens colour mechanics (RESIST_LAST_ELEMENT / COPY_ELEMENT_ON_HIT)
 # ---------------------------------------------------------------------------
 
-## COLORSHIFT (passive ability): the last element that landed an attack on this creature, or -1 when
+## RESIST_LAST_ELEMENT (passive ability): the last element that landed an attack on this creature, or -1 when
 ## none yet. DamagePipeline.defense_modifiers reads it to grant 50% resistance to a repeated
 ## element; TCGMatchManager records it on the commit path ONLY (never the side-effect-free preview),
 ## so the first hit of a new element lands full and only repeats are resisted. Plain int (a
 ## Constants.ElementType value) so -1 can mark "unset".
 var colorshift_last_hit_element: int = -1
 
-## MESMERIZE: the creature that has transfixed this one, or null. A mesmerized creature must spend
+## TAUNT_ON_HIT: the creature that has transfixed this one, or null. A mesmerized creature must spend
 ## its attacks on its mesmerizer for as long as that creature is still a legal target — the rule
 ## itself lives in TCGBoardState.get_valid_targets(), the single place every attacker (player, AI
 ## and preview alike) asks what it may hit, so nothing here reads this field.
 ##
-## Set by TCGMatchManager step 14c when a MESMERIZE carrier lands a hit, and cleared when the
+## Set by TCGMatchManager step 14c when a TAUNT_ON_HIT carrier lands a hit, and cleared when the
 ## mesmerizer dies, leaves the board, or fixates somebody else. A HARD reference: a creature that
 ## dies is moved to the graveyard rather than freed, and get_valid_targets re-validates the
 ## reference on every read, so a stale one is dropped rather than followed.
 var mesmerized_by: TCGCardInstance = null
 
-## LURE (defense ability): an element stolen from a target that overrides BOTH stance elements
-## (attack and defense) until the next LURE hit overwrites it. -1 = no steal active. Read at the top
+## COPY_ELEMENT_ON_HIT (defense ability): an element stolen from a target that overrides BOTH stance elements
+## (attack and defense) until the next COPY_ELEMENT_ON_HIT hit overwrites it. -1 = no steal active. Read at the top
 ## of get_element_for_stance so the stolen affinity survives stance flips and gear swaps.
 var lure_element_override: int = -1
 
@@ -136,9 +136,9 @@ var damage_resist_buff_source_kind: String = ""
 ## the printed set and the aura set.
 ##
 ## Before this existed a card could only get a keyword from its definition, its gear or a
-## TENURE-family aura, so every temporary keyword effect had to grow its own parallel system:
+## BROADCAST-family aura, so every temporary keyword effect had to grow its own parallel system:
 ## apply_dodge_buff() and apply_damage_resist_buff() are each a bespoke set of fields with their own
-## tick, dispel and display handling, and TWILIGHT_WARD had to ship as a broadcast aura purely
+## tick, dispel and display handling, and HEAL_IMMUNE had to ship as a broadcast aura purely
 ## because a targeted grant did not exist. Those two are the intended first customers of this
 ## channel, but they are deliberately NOT migrated yet — they carry a magnitude (a chance, a
 ## percentage) that this channel does not model, so folding them in is its own change.
@@ -195,7 +195,7 @@ var vengeance_speed: int = 0
 var vengeance_source: String = ""
 var vengeance_source_kind: String = ""
 
-## Permanent combat bonuses from kill triggers (BLOODLUST, BONEHUNTER).
+## Permanent combat bonuses from kill triggers (BLOODLUST, OVERSHIELD_ON_DEATH).
 ## Added to effective stats in get_effective_attack() / get_effective_shield().
 ## Persist through aura recalculation, stance changes, and shield resets.
 var bonus_attack: int = 0
@@ -208,7 +208,7 @@ var bonus_attack_source_kind: String = ""
 var bonus_shield_source: String = ""
 var bonus_shield_source_kind: String = ""
 
-## OVERSHIELD — bone armour (BONEHUNTER). The amount by which this creature's shield CAP is raised
+## OVERSHIELD — bone armour (OVERSHIELD_ON_DEATH). The amount by which this creature's shield CAP is raised
 ## above get_effective_shield(), and the thing that makes the keyword self-limiting.
 ##
 ## It is NOT part of get_effective_shield(): the card's printed maximum never grows. What it does is
@@ -233,7 +233,7 @@ var overshield_source: String = ""
 var overshield_source_kind: String = ""
 
 ## OVERHEAL — the HP mirror of `overshield`, and the same contract: the amount by which current_hp
-## is allowed to sit ABOVE max_hp, granted by the cap-growth keywords (MAX_HEAL, AURA_FARM).
+## is allowed to sit ABOVE max_hp, granted by the cap-growth keywords (MAX_HEAL, OVERHEAL_PER_TURN).
 ##
 ## max_hp itself stays pinned at what the card was printed with (plus gear and stat buffs, which are
 ## permanent identity rather than accrual). Overheal is eroded by damage and **never healed back**:
@@ -261,12 +261,12 @@ var overheal_source_kind: String = ""
 
 ## Cached aura stat bonuses from friendly sources. Updated by update_aura_bonuses().
 var _cached_aura_bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
-## Keywords granted to this creature by friendly TENURE auras (Crescent Academy Professors).
+## Keywords granted to this creature by friendly BROADCAST auras (Crescent Academy Professors).
 ## Recomputed every aura refresh; reported by has_keyword() but NOT has_intrinsic_keyword(), so a
 ## granted keyword can drive combat yet never feeds another aura (no recursion).
 var _cached_aura_keywords: Array[StringName] = []
 
-## True if at least one other friendly creature exists. Used by BODY_DOUBLE.
+## True if at least one other friendly creature exists. Used by UNTARGETABLE_UNTIL_LAST.
 var _has_friendly_allies: bool = false
 
 ## FIRE's suppression budget for THIS turn: HP of healing still to be blocked, refilled from the
@@ -284,7 +284,7 @@ var heal_suppression_remaining: int = 0
 ## The authority is TCGUpkeepResolver.project_upkeep_heal; nothing in the engine reads this back.
 var projected_upkeep_heal: int = 0
 
-## SPELLWEAVE — true while this creature's active-stance ability numbers are doubled for the
+## DOUBLE_ABILITY — true while this creature's active-stance ability numbers are doubled for the
 ## current round. Rolled ONCE per turn by roll_spellweave(), called from the DRAW phase before
 ## shields reset, so every reader of it (both stat getters, the element-stack proc, CLEANSE) sees
 ## one consistent answer for the whole round and none of them has to roll.
@@ -381,12 +381,12 @@ func reset_turn_flags() -> void:
 	gear_equipped_this_turn = false
 	consumable_used_this_turn = false
 
-## SPELLWEAVE — rolls this round's doubling for a carrier. Called from the DRAW phase BEFORE
+## DOUBLE_ABILITY — rolls this round's doubling for a carrier. Called from the DRAW phase BEFORE
 ## reset_shields(), so a successful weave is already reflected in the shield the creature resets to.
 ## A non-carrier is always cleared to false, so losing the keyword mid-match (e.g. a DISPEL that
 ## strips it, or a stolen gear that granted it) cannot leave a stale doubling latched on.
 func roll_spellweave() -> void:
-	if not has_keyword(&"SPELLWEAVE"):
+	if not has_keyword(&"DOUBLE_ABILITY"):
 		spellweave_active = false
 		return
 	spellweave_active = randi() % 100 < Constants.SPELLWEAVE_DOUBLE_CHANCE_PCT
@@ -399,7 +399,7 @@ func reset_shields() -> void:
 
 
 ## The shield this creature will hold after its next upkeep reset: the effective maximum, PLUS
-## whatever BONEHUNTER overshield has not been chewed through yet, MINUS one point per STORM pip —
+## whatever OVERSHIELD_ON_DEATH overshield has not been chewed through yet, MINUS one point per STORM pip —
 ## and never less than the buffer it already has.
 ##
 ## STORM is the shield-breaker, and blocking the RECHARGE is where that identity actually bites. Its
@@ -500,23 +500,23 @@ func switch_stance(new_stance: Constants.Stance) -> void:
 # Effective stats (include gear, stance, element stacks)
 # ---------------------------------------------------------------------------
 
-## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack + VITALITY (current_hp, ATTACK stance only). Floor at 0.
-## BODYWEIGHT (the Trashfighter Sliders) REPLACES the printed base attack with current HP in ATTACK
-## stance — see _bodyweight_base() — instead of adding to it the way VITALITY does.
+## Effective attack = base(+gear already applied) + attack_ability modifier (ATTACK stance only) - hex_stacks + aura bonuses + bonus_attack + ATTACK_PLUS_HP (current_hp, ATTACK stance only). Floor at 0.
+## ATTACK_EQUALS_HP (the Trashfighter Sliders) REPLACES the printed base attack with current HP in ATTACK
+## stance — see _bodyweight_base() — instead of adding to it the way ATTACK_PLUS_HP does.
 func get_effective_attack() -> int:
 	if net_display:
 		return net_attack
 	var total: int = _bodyweight_base()  # base already includes gear bonuses from _apply_gear_stat_bonuses
 	# Stance ability modifier — ONLY when in attack stance.
-	# RESEARCH (Tutelage) exception: on a Scholar's attack ability the damage_modifier is the
+	# AMPLIFY (Tutelage) exception: on a Scholar's attack ability the damage_modifier is the
 	# tutelage GRANT (how much of a stat the empowered ally gains), not bonus self-damage, so it is
 	# NOT added here — a Scholar attacking an enemy hits for its base attack only. See
 	# TCGMatchManager._resolve_research_attack.
 	if stance == Constants.Stance.ATTACK:
 		if definition != null and definition.attack_ability != null \
-				and definition.attack_ability.keyword != &"RESEARCH":
+				and definition.attack_ability.keyword != &"AMPLIFY":
 			total += definition.attack_ability.damage_modifier
-			# SPELLWEAVE: the ability modifier lands twice this round. Only the ability's own
+			# DOUBLE_ABILITY: the ability modifier lands twice this round. Only the ability's own
 			# number doubles — gear, auras and the printed base are untouched, so the keyword
 			# scales what the spell does rather than everything the caster is holding.
 			if spellweave_active:
@@ -538,58 +538,59 @@ func get_effective_attack() -> int:
 				total += consumable_ability.damage_modifier
 	# Hex stacks reduce attack
 	total -= element_stacks.get(Constants.ElementType.HEX, 0)
-	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, MAGIC_CIRCLE, ENERGY_SIPHON).
+	# Aura bonuses from friendly sources (VALOR, RALLY, COMPANION, ATTACK_PER_MAGE, ATTACK_PER_CASTER).
 	# These are passive damage buffs, independent of the stance ability, so they apply in BOTH
 	# stances — the base attack stat is also shown in defense stance; only the attack_ability
-	# damage modifier (above) is gated to ATTACK stance. COMMAND is the exception: it lives on
-	# the attack_ability, so AuraCalculator zeroes its contribution when not in ATTACK stance.
+	# damage modifier (above) is gated to ATTACK stance. A VALOR printed on an attack ability
+	# (Empress Rachel's) is stance-gated at the broadcaster, so AuraCalculator zeroes it when its
+	# carrier is not in ATTACK stance.
 	total += _cached_aura_bonuses.get("damage", 0)
 	# Permanent kill-trigger bonus (BLOODLUST)
 	total += bonus_attack
 	# The ADDITIVE half of the HP→damage family (ATTACK stance only; see _bodyweight_base for the
 	# replacing half and the full 2x2):
-	#   VITALITY      — +1 damage per current HP.
-	#   HALF_VITALITY — +1 damage per TWO current HP, rounded down (the Trashfighter Sliders).
-	# Both are skipped entirely under BODYWEIGHT or VITAL_GLUTEN, which have already spent current
+	#   ATTACK_PLUS_HP      — +1 damage per current HP.
+	#   ATTACK_PLUS_HALF_HP — +1 damage per TWO current HP, rounded down (the Trashfighter Sliders).
+	# Both are skipped entirely under ATTACK_EQUALS_HP or ATTACK_EQUALS_HALF_HP, which have already spent current
 	# HP as the BASE — a card carrying an adder alongside a replacer would otherwise count its HP
-	# twice. VITALITY wins over HALF_VITALITY on a card that somehow prints both, since it is the
-	# strictly larger term; this mirrors BODYWEIGHT winning over VITAL_GLUTEN below.
+	# twice. ATTACK_PLUS_HP wins over ATTACK_PLUS_HALF_HP on a card that somehow prints both, since it is the
+	# strictly larger term; this mirrors ATTACK_EQUALS_HP winning over ATTACK_EQUALS_HALF_HP below.
 	if stance == Constants.Stance.ATTACK \
-			and not has_keyword(&"BODYWEIGHT") and not has_keyword(&"VITAL_GLUTEN"):
-		if has_keyword(&"VITALITY"):
+			and not has_keyword(&"ATTACK_EQUALS_HP") and not has_keyword(&"ATTACK_EQUALS_HALF_HP"):
+		if has_keyword(&"ATTACK_PLUS_HP"):
 			total += current_hp
-		elif has_keyword(&"HALF_VITALITY"):
+		elif has_keyword(&"ATTACK_PLUS_HALF_HP"):
 			total += current_hp / 2  # integer division — rounds down, as the keyword specifies
 	return maxi(total, 0)
 
 ## The starting value of get_effective_attack(): normally `current_attack`, but two keywords REPLACE
 ## the PRINTED attack stat (definition.attack) with a function of current HP in ATTACK stance.
-## These are the REPLACING half of the HP→damage family; VITALITY and HALF_VITALITY are the ADDING
+## These are the REPLACING half of the HP→damage family; ATTACK_PLUS_HP and ATTACK_PLUS_HALF_HP are the ADDING
 ## half and are applied in get_effective_attack() above, which skips them whenever either keyword
 ## here is present so HP is never counted twice.
 ##
-##   BODYWEIGHT    (Deer Herd)            — printed attack becomes current HP.
-##   VITAL_GLUTEN  (Bakers)               — printed attack becomes current HP / 2, rounded DOWN.
+##   ATTACK_EQUALS_HP    (Deer Herd)            — printed attack becomes current HP.
+##   ATTACK_EQUALS_HALF_HP  (Bakers)               — printed attack becomes current HP / 2, rounded DOWN.
 ##
-## BODYWEIGHT's original carriers, the Trashfighter Sliders, moved to HALF_VITALITY's additive half
+## ATTACK_EQUALS_HP's original carriers, the Trashfighter Sliders, moved to ATTACK_PLUS_HALF_HP's additive half
 ## rate; the Trashfighter Deer Herd now carries it on its "Trample" attack ability, pairing the
 ## keyword with MAX_HEAL so the herd's per-turn growth IS its damage growth.
 ##
 ## Both preserve every runtime modifier already folded into current_attack — equipped gear,
-## temporary buffs, RESEARCH grants — as a delta on top, so a Baker still gets full value from a
-## weapon; only its own printed attack is displaced. BODYWEIGHT wins if a card somehow carries both,
+## temporary buffs, AMPLIFY grants — as a delta on top, so a Baker still gets full value from a
+## weapon; only its own printed attack is displaced. ATTACK_EQUALS_HP wins if a card somehow carries both,
 ## since it is the strictly larger term.
 ##
 ## DEFENSE stance is untouched: a Slider or a Baker in DEFENSE swings for its printed attack as
-## always (the Sliders' "Cannonball" relies on that). Contrast VITALITY, which ADDS current HP to the
+## always (the Sliders' "Cannonball" relies on that). Contrast ATTACK_PLUS_HP, which ADDS current HP to the
 ## base rather than replacing it, and therefore stacks with neither.
 func _bodyweight_base() -> int:
 	if stance != Constants.Stance.ATTACK:
 		return current_attack
 	var hp_base: int = -1
-	if has_keyword(&"BODYWEIGHT"):
+	if has_keyword(&"ATTACK_EQUALS_HP"):
 		hp_base = current_hp
-	elif has_keyword(&"VITAL_GLUTEN"):
+	elif has_keyword(&"ATTACK_EQUALS_HALF_HP"):
 		hp_base = current_hp / 2  # integer division — rounds down, as the keyword specifies
 	if hp_base < 0:
 		return current_attack
@@ -598,7 +599,7 @@ func _bodyweight_base() -> int:
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
 ## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
-## This is the value shields reset to at the start of each turn, BEFORE any BONEHUNTER overshield is
+## This is the value shields reset to at the start of each turn, BEFORE any OVERSHIELD_ON_DEATH overshield is
 ## added back on top — the bone armour deliberately does not raise this printed maximum.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
 func get_effective_shield() -> int:
@@ -609,17 +610,17 @@ func get_effective_shield() -> int:
 	if stance == Constants.Stance.DEFENSE:
 		if definition != null and definition.defense_ability != null:
 			total += definition.defense_ability.shield_modifier
-			# SPELLWEAVE — mirrors the attack-stance doubling in get_effective_attack().
+			# DOUBLE_ABILITY — mirrors the attack-stance doubling in get_effective_attack().
 			if spellweave_active:
 				total += definition.defense_ability.shield_modifier
-	# Shred stacks reduce shield. (ARMOR_BREAK used to be read HERE, doubling the SHRED penalty on
+	# Shred stacks reduce shield. (SHIELD_BREAK used to be read HERE, doubling the SHRED penalty on
 	# the creature CARRYING it — the Grill Fork's wearer paid for its own keyword and stripped
 	# nothing. It is an attacker's on-hit keyword now; see TCGMatchManager._resolve_attack.)
 	var shred_stacks: int = element_stacks.get(Constants.ElementType.SHRED, 0)
 	total -= shred_stacks
 	# Aura bonuses from friendly sources (INSPIRATION, FORMATION, etc.)
 	total += _cached_aura_bonuses.get("shield", 0)
-	# Permanent kill-trigger bonus (BONEHUNTER)
+	# Permanent kill-trigger bonus (OVERSHIELD_ON_DEATH)
 	total += bonus_shield
 	return maxi(total, 0)
 
@@ -628,7 +629,7 @@ func get_effective_shield() -> int:
 ## and blocks for in EACH stance so the player can weigh flipping it.
 ##
 ## Implemented by swapping `stance` across the read rather than re-deriving the stance-gated terms
-## (attack_ability.damage_modifier, VITALITY, defense_ability.shield_modifier) at the call site: a
+## (attack_ability.damage_modifier, ATTACK_PLUS_HP, defense_ability.shield_modifier) at the call site: a
 ## second copy of that logic would silently drift from the real one the moment a keyword is added.
 ## Safe because both getters are pure reads — they touch no state and cache nothing — and the swap
 ## is restored before returning, within one synchronous call.
@@ -695,7 +696,7 @@ func get_ability_for_stance(p_stance: Constants.Stance) -> CardAbility:
 ## engine asked the wielder instead — which is why Resonance Grenade's "100%" storm proc had never
 ## fired on a holder whose own ability rolls 0.
 ##
-## A LURE-stolen element has no ability behind it at all, so it falls through to the stance ability,
+## A COPY_ELEMENT_ON_HIT-stolen element has no ability behind it at all, so it falls through to the stance ability,
 ## as does every creature with no weapon.
 func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
 	if lure_element_override < 0 and p_stance == Constants.Stance.ATTACK and equipped_weapon != null:
@@ -729,7 +730,7 @@ func get_element_source_ability(p_stance: Constants.Stance) -> CardAbility:
 ##
 ## `double_chance` is REPORTED, not rolled: this is a pure read of stored state, like every other
 ## getter here, and the randomness belongs at the resolution site (TCGMatchManager step 10) beside
-## SPELLWEAVE's pip doubling.
+## DOUBLE_ABILITY's pip doubling.
 func get_active_proc() -> Dictionary:
 	var stance_ability: CardAbility = get_active_ability()
 	var element_ability: CardAbility = get_element_source_ability(stance)
@@ -786,7 +787,7 @@ func _standardized_proc_double_chance(ability: CardAbility) -> int:
 ## healer / a fire attacker right now?" must go through here so a gear swap or a stance flip is
 ## reflected immediately rather than reading the printed card.
 func get_element_for_stance(p_stance: Constants.Stance) -> Constants.ElementType:
-	# LURE: a stolen element overrides everything in BOTH stances — the siren's whole affinity
+	# COPY_ELEMENT_ON_HIT: a stolen element overrides everything in BOTH stances — the siren's whole affinity
 	# becomes what it last copied off a target. Highest precedence, above weapon and ability.
 	if lure_element_override >= 0:
 		return lure_element_override as Constants.ElementType
@@ -826,7 +827,7 @@ func can_heal_in_any_stance() -> bool:
 ## become ranged") and a weapon ability's own non-melee attack_type ("attacks are ranged" on the
 ## Imperial Bow and the knives) override the stance ability. That override is the whole point of the
 ## card — it is what takes the bearer out of every melee-only gate downstream: PARRY and
-## REFLECT_MELEE retaliation, ELEMENTAL_WARD, STUN_MELEE, RESIST_MELEE's melee half and MOMENTUM's
+## REFLECT_MELEE retaliation, PIP_MELEE, STUN_MELEE, RESIST_MELEE's melee half and MOMENTUM's
 ## melee chains all read this through TCGMatchManager._is_melee_attack().
 ##
 ## Only the weapon slot retypes. Other slots declare an attack_type as a CONDITION on the holder,
@@ -912,8 +913,8 @@ func get_effective_max_hp() -> int:
 ## Applies damage — shields absorb first, then HP.
 ## Returns {shield_absorbed: int, hp_lost: int, killed: bool, overkill: int, total_damage: int}.
 func take_damage(amount: int) -> Dictionary:
-	# BODY_DOUBLE: invulnerable while any other friendly creature exists
-	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+	# UNTARGETABLE_UNTIL_LAST: invulnerable while any other friendly creature exists
+	if has_keyword(&"UNTARGETABLE_UNTIL_LAST") and _has_friendly_allies:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
 	if amount <= 0:
 		return {"shield_absorbed": 0, "hp_lost": 0, "killed": false, "overkill": 0, "total_damage": 0}
@@ -948,7 +949,7 @@ func take_true_damage(amount: int) -> Dictionary:
 		"shield_absorbed": 0,
 	}
 
-## TRANSMUTATION_WARD — the witch turns part of every blow into her own growth: ONE point of every
+## HEAL_ON_DMG — the witch turns part of every blow into her own growth: ONE point of every
 ## incoming damage source becomes 1 HP instead of 1 damage. Returns the damage left to apply.
 ##
 ## It lives in the two damage funnels (take_damage / take_true_damage) rather than in the resistance
@@ -972,11 +973,11 @@ func _apply_transmutation_ward(amount: int) -> int:
 	return amount - converted
 
 
-## How much of `amount` this creature's TRANSMUTATION_WARD converts into HP — 1 point, or 0 when it
+## How much of `amount` this creature's HEAL_ON_DMG converts into HP — 1 point, or 0 when it
 ## has no ward, takes no damage, or is of a Living type that heals for nothing (Mech) or is harmed
 ## by healing (Undead). Pure: the hover preview calls it to show the reduced number.
 func transmutation_ward_conversion(amount: int) -> int:
-	if amount <= 0 or not has_keyword(&"TRANSMUTATION_WARD"):
+	if amount <= 0 or not has_keyword(&"HEAL_ON_DMG"):
 		return 0
 	if HealResolver.resolve_heal(1, get_effective_living_type()) <= 0:
 		return 0
@@ -1108,7 +1109,7 @@ func apply_buff(stat: String, amount: int, turns: int, source_name: String = "",
 	buffs.append(buff)
 	_apply_stat_modifier(stat, amount)
 
-## Applies a PERMANENT stat buff (RESEARCH / Tutelage). Unlike apply_buff this is never tracked in
+## Applies a PERMANENT stat buff (AMPLIFY / Tutelage). Unlike apply_buff this is never tracked in
 ## `buffs` and never ticked down — the increase persists for the rest of the match and ACCUMULATES as
 ## Scholars keep empowering the creature (the deck's "weak early, overpowered late" arc). It reuses
 ## _apply_stat_modifier so the stat plumbing matches temporary buffs exactly (defense syncs the
@@ -1217,7 +1218,7 @@ func get_stun_chance() -> float:
 ## are deleted, so no read can bypass the contract: whether a keyword is live is answered here and in
 ## has_printed_stance_keyword(), which agree by construction. The last bypasses removed were ANTIDOTE
 ## (get_antidote_elements) and TCGMatchManager's _find_keyword_ability forwarder, which fed
-## POISON_BLADES, ELEMENTAL_WARD, STUN_MELEE and the GRACEFUL_TRANSITIONS auto-brace.
+## POISON_BLADES, PIP_MELEE, STUN_MELEE and the AUTO_BRACE auto-brace.
 ##
 ## Authoring consequence worth knowing: a keyword only reads true in the stance whose slot prints it,
 ## so a keyword that must be read while ATTACKING cannot live on the defense slot. Put anything that
@@ -1405,7 +1406,7 @@ func clear_vengeance() -> void:
 ## shield on a creature that is about to stand in defense.
 ##
 ## What it deliberately does NOT touch: permanent progress and identity — max HP, gear and the
-## base_shield/current_attack bonuses baked in at equip time, BLOODLUST/BONEHUNTER kill bonuses,
+## base_shield/current_attack bonuses baked in at equip time, BLOODLUST/OVERSHIELD_ON_DEATH kill bonuses,
 ## ownership, and the living-type override (the raising special decides whether the creature comes
 ## back UNDEAD).
 func clear_combat_status() -> void:
@@ -1433,7 +1434,7 @@ func clear_combat_status() -> void:
 ## everything else is here. What happens:
 ##
 ##   • every transient effect the board put on it is cleared — temporary stat buffs, the dodge and
-##     damage-resist buffs, stun, freeze, lost turns, and a LURE-stolen element;
+##     damage-resist buffs, stun, freeze, lost turns, and a COPY_ELEMENT_ON_HIT-stolen element;
 ##   • **element stacks are NOT touched.** DISPEL is "everything but stacks"; stacks belong to
 ##     CLEANSE, which is the effect that subtracts them. That split is deliberate and is what keeps
 ##     the four removal effects distinct from one another:
@@ -1443,7 +1444,7 @@ func clear_combat_status() -> void:
 ##       MASS RESET — respawn a board: all of the above, gear to hand, and stats restored
 ##     It also removes the anti-synergy round 38 measured at −0.9 on the Mages Guild, where a
 ##     stacking guild's own removal spell wiped its own burn, frost and poison off the board.
-##   • the accrued kill-trigger bonuses (BLOODLUST damage, BONEHUNTER shield) are wiped;
+##   • the accrued kill-trigger bonuses (BLOODLUST damage, OVERSHIELD_ON_DEATH shield) are wiped;
 ##   • DMG, SPD, DEF and max HP are reset to the printed values — ALWAYS, up or down;
 ##   • HP and SHIELD are clamped DOWN to their maximum if they are above it, and otherwise left
 ##     exactly where they are. **Dispel never heals.** A creature at 2 of 6 HP stays at 2.
@@ -1454,7 +1455,7 @@ func clear_combat_status() -> void:
 ##
 ## Deliberately NOT touched, because none of it is a board effect: stance (a dispel does not
 ## un-commit an attacker mid-combat), summoning sickness / creature_state (it does not put an awake
-## Icon back to sleep), turns_on_board (TENURE progress), ownership, and the living-type override.
+## Icon back to sleep), turns_on_board (BROADCAST progress), ownership, and the living-type override.
 ## Aura bonuses are not cleared either — they are derived from the board every refresh, so they
 ## would simply reappear on the next one; a dispel removes what was DONE to the creature, not who
 ## is standing next to it.
@@ -1494,7 +1495,7 @@ func dispel_to_spawn_state() -> void:
 ## instantly respawned it", so it ends up exactly as it would if it had just been played:
 ##
 ##   • DISPEL's whole reset (gear already removed by the caller, buffs / stun / freeze / lost turns /
-##     LURE cleared, kill accruals wiped, DMG / SPD / DEF / max HP back to printed, over-stats gone);
+##     COPY_ELEMENT_ON_HIT cleared, kill accruals wiped, DMG / SPD / DEF / max HP back to printed, over-stats gone);
 ##   • element stacks cleared — a respawned body is a NEW body, so unlike a plain DISPEL nothing
 ##     carries over;
 ##   • HP and SHIELD restored to their printed maxima. This is the half that makes the effect a
@@ -1519,13 +1520,13 @@ func respawn_to_spawn_state() -> void:
 # Kill-trigger bonuses — with source attribution
 # ---------------------------------------------------------------------------
 
-## Adds a permanent kill-trigger bonus ("attack" for BLOODLUST, "shield" for BONEHUNTER) and records
+## Adds a permanent kill-trigger bonus ("attack" for BLOODLUST, "shield" for OVERSHIELD_ON_DEATH) and records
 ## what granted it, so the preview can show "(Bloodlust : Self)". Unknown stats are ignored.
 ## `source_name`/`source_kind` are display-only strings — resolve them with
 ## EffectSource.describe_keyword_source(), which is where the "which ability was that?" search lives
 ## (kept out of this class so TCGCardInstance never has to reference EffectSource).
 ## Takes `amount` out of the shield buffer and returns how much was actually absorbed, eroding the
-## BONEHUNTER overshield first. The ONE place current_shield is reduced by damage, so no damage path
+## OVERSHIELD_ON_DEATH overshield first. The ONE place current_shield is reduced by damage, so no damage path
 ## can absorb without also whittling the bone armour — the two damage entry points (take_damage and
 ## the multiplier-split path) both route through here.
 func _absorb_shield(amount: int) -> int:
@@ -1575,7 +1576,7 @@ func reset_heal_suppression() -> void:
 	heal_suppression_remaining = element_stacks.get(Constants.ElementType.FIRE, 0)
 
 ## Grants overheal: raises current_hp above max_hp without raising the printed maximum.
-## The HP counterpart of add_overshield(); used by the cap-growth keywords (MAX_HEAL, AURA_FARM).
+## The HP counterpart of add_overshield(); used by the cap-growth keywords (MAX_HEAL, OVERHEAL_PER_TURN).
 func add_overheal(amount: int, source_name: String = "", source_kind: String = "") -> void:
 	if amount <= 0:
 		return
@@ -1590,7 +1591,7 @@ func add_overheal(amount: int, source_name: String = "", source_kind: String = "
 func get_hp_cap() -> int:
 	return max_hp + overheal
 
-## Grants BONEHUNTER bone armour: raises the shield CAP and the buffer together, without touching the
+## Grants OVERSHIELD_ON_DEATH bone armour: raises the shield CAP and the buffer together, without touching the
 ## printed maximum. See the `overshield` declaration for why this is not add_kill_bonus("shield").
 func add_overshield(amount: int, source_name: String = "", source_kind: String = "") -> void:
 	if amount <= 0:
@@ -1636,8 +1637,8 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 		invalidate_printed_keywords()
 	return removed
 
-## DISABLE — the piece of the TARGET's gear this creature's controller has chosen to wreck on its
-## next connecting attack. Set by the UI when a human commits a swing with a DISABLE carrier and
+## DISABLE_GEAR — the piece of the TARGET's gear this creature's controller has chosen to wreck on its
+## next connecting attack. Set by the UI when a human commits a swing with a DISABLE_GEAR carrier and
 ## consumed (and cleared) by TCGMatchManager._resolve_disable, which falls back to its own
 ## best-piece policy whenever this is null or no longer equipped on the creature actually hit.
 ## Never serialized: it is a within-turn intent, not board state.
@@ -1719,7 +1720,7 @@ func apply_consumable_upkeep() -> Dictionary:
 				current_hp = mini(current_hp + effective, max_hp)
 				var restored: int = current_hp - before
 				# Since 0.5.10 the surplus OVERHEALS instead of being discarded: a Health Potion on
-				# a full-HP drinker still pays its tick, as the eroding buffer AURA_FARM and the
+				# a full-HP drinker still pays its tick, as the eroding buffer OVERHEAL_PER_TURN and the
 				# overflowing foragers already grant. Same add_overheal contract — damage erodes it,
 				# healing never refills it.
 				var over: int = effective - restored
@@ -1798,18 +1799,18 @@ func can_be_targeted() -> bool:
 ## The allegiance-aware form, and the one every targeting flow should call. Takes the ACTOR's side.
 ##
 ## Everything below UNTARGETABLE is one-sided or not, exactly as is_targetable_by() decides: a
-## spawning ICON is reachable by its own player and not by the opponent. STEALTH_100 and BODY_DOUBLE
+## spawning ICON is reachable by its own player and not by the opponent. STEALTH_100 and UNTARGETABLE_UNTIL_LAST
 ## stay two-sided — they describe a creature that is hard to SEE, which its own side never is.
 func can_be_targeted_by(by_is_player: bool) -> bool:
 	if creature_state == Constants.CreatureState.PORTAL:
 		return false
 	if not is_targetable_by(by_is_player):
 		return false
-	# STEALTH_100 / BODY_DOUBLE hide a creature from the enemy only; its controller can always aim
+	# STEALTH_100 / UNTARGETABLE_UNTIL_LAST hide a creature from the enemy only; its controller can always aim
 	# its own gear and buffs at it.
 	if by_is_player != owner_is_player:
-		# BODY_DOUBLE: untargetable while any other friendly creature exists
-		if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+		# UNTARGETABLE_UNTIL_LAST: untargetable while any other friendly creature exists
+		if has_keyword(&"UNTARGETABLE_UNTIL_LAST") and _has_friendly_allies:
 			return false
 	return true
 
@@ -1910,7 +1911,7 @@ func is_immune_to_poison() -> bool:
 	return is_undead() and not has_keyword(&"ROTBORN")
 
 ## THE keyword read. True when this keyword is LIVE on the card right now — printed on a slot whose
-## stance the creature is currently holding, or granted by a friendly TENURE aura.
+## stance the creature is currently holding, or granted by a friendly BROADCAST aura.
 ##
 ## Which slot a keyword is printed on is what decides when it is live:
 ##
@@ -1921,7 +1922,7 @@ func is_immune_to_poison() -> bool:
 ##   equipped GEAR    → always (gear has no stance — see _gear_grants)
 ##
 ## The top-level `keywords` array is authored as an INDEX, not a second grant: 110 of the shipped
-## cards list their ability's keyword there as well (Empress Rachel prints COMMAND on her attack
+## cards list their ability's keyword there as well (Empress Rachel prints VALOR on her attack
 ## ability and again in the array). Treating that copy as an always-on grant is what made every
 ## stance gate inert — Mages splashed in DEFENSE stance, PARRY countered in ATTACK stance, and the
 ## damage auras never switched off. So a slot assignment WINS over the bare index, and the index only
@@ -1963,7 +1964,7 @@ func grant_keyword(keyword: StringName, turns: int = 0) -> void:
 
 
 ## Removes a run-time grant. Never touches what the card has PRINTED — a creature that prints
-## TAUNT still taunts after this, which is why DISABLE and DISPEL cannot be built on it alone.
+## TAUNT still taunts after this, which is why DISABLE_GEAR and DISPEL cannot be built on it alone.
 func revoke_keyword(keyword: StringName) -> void:
 	temp_keywords.erase(keyword)
 
@@ -1974,12 +1975,12 @@ func has_granted_keyword(keyword: StringName) -> bool:
 	return temp_keywords.has(keyword)
 
 ## Stance-aware but aura-BLIND: the keyword as PRINTED on this card and its equipped gear, gated by
-## the stance it is holding, with no TENURE grant folded in.
+## the stance it is holding, with no BROADCAST grant folded in.
 ##
 ## This is the read AuraCalculator uses for a BROADCASTER. It needs both halves: aura-blind so a
 ## granted keyword can never feed another aura (no recursion / runaway stacking), and stance-aware so
 ## a damage aura printed on an attack ability actually switches off when its carrier braces. Reading
-## broadcasters stance-blind is what left VALOR and COMMAND permanently on.
+## broadcasters stance-blind is what left VALOR permanently on.
 func has_printed_stance_keyword(keyword: StringName) -> bool:
 	var kw_set: Variant = _printed_kw_cache[stance]
 	if kw_set == null:
@@ -2045,11 +2046,11 @@ func _build_printed_kw_set(p_stance: Constants.Stance) -> Dictionary:
 	return out
 
 ## Stance-BLIND: true if the keyword is printed anywhere on the card, its abilities or its gear,
-## whatever stance it is holding. Excludes TENURE-granted keywords by design (see has_keyword).
+## whatever stance it is holding. Excludes BROADCAST-granted keywords by design (see has_keyword).
 ##
 ## This is the "does the card do this at all" question. Combat must NOT use it — see has_keyword —
 ## but it is the right read for anything that describes a card rather than resolving it, and for the
-## activated actions (GRAVE_ROB / RECYCLE / REUSE / LAUNCHER) the player commits a stance to as part
+## activated actions (RAISE_DEAD / RECYCLE / REUSE / LAUNCHER) the player commits a stance to as part
 ## of using them.
 func has_intrinsic_keyword(keyword: StringName) -> bool:
 	if keyword in definition.keywords:
@@ -2063,7 +2064,7 @@ func has_intrinsic_keyword(keyword: StringName) -> bool:
 	# Gear is never stance-gated anyway, so the stance-aware path's gear scan is the same scan.
 	return _gear_grants(keyword)
 
-## Kept as the name the per-turn upkeep keywords (MAX_HEAL / FORAGE / SCAVENGER / AURA_FARM /
+## Kept as the name the per-turn upkeep keywords (MAX_HEAL / FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN /
 ## MENDING) and the BURROW / UNTARGETABLE checks call. It used to be the ONLY stance-aware read while
 ## has_keyword() was stance-blind; now that has_keyword() is the stance gate, the two are the same
 ## question and this forwards. Prefer has_keyword() in new code.
@@ -2088,7 +2089,7 @@ func _stance_slots_grant(def: CardDefinition, keyword: StringName) -> bool:
 ## Keywords from equipped gear. Deliberately NOT stance-gated: a piece of gear has exactly one
 ## ability slot (`gear_ability`), which is its whole printing rather than an ATTACK-stance half, and
 ## what sits there is overwhelmingly a worn property — FIRE_IMMUNE on Seth's Amulet, ROTBORN on the
-## Rotborn Amulet, RESIST_ALL on the Rainbow Corset, ELEMENTAL_WARD on the Scrap Shield. Treating
+## Rotborn Amulet, RESIST_ALL on the Rainbow Corset, PIP_MELEE on the Scrap Shield. Treating
 ## that slot as the wearer's attack stance would switch every one of them off the moment its holder
 ## braced, which is the opposite of what armour is for.
 func _gear_grants(keyword: StringName) -> bool:
@@ -2124,7 +2125,7 @@ func update_aura_bonuses(board_state: TCGBoardState, is_player: bool, pre: Dicti
 ## Updates board awareness flags (e.g., whether other friendly creatures exist).
 ## Call this every time board state changes, alongside update_aura_bonuses().
 func update_board_awareness(board_state: TCGBoardState, is_player: bool) -> void:
-	if not has_keyword(&"BODY_DOUBLE"):
+	if not has_keyword(&"UNTARGETABLE_UNTIL_LAST"):
 		return
 	_has_friendly_allies = false
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
@@ -2301,11 +2302,11 @@ func _apply_gear_stat_bonuses(gear_card: TCGCardInstance) -> void:
 	elif ga.keyword == &"MAX_HEAL" and ga.damage_modifier > 0:
 		resolve_max_heal(_chef_mastery_scaled(ga.damage_modifier))
 
-## CHEF_MASTERY (Healing Mastery) doubles healing this creature receives. Applied by the CALLER
+## DOUBLE_HEALING (Healing Mastery) doubles healing this creature receives. Applied by the CALLER
 ## before resolve_max_heal so each max-heal source keeps its own rule: the gear/potion variants
 ## double, the MAX_HEAL upkeep keyword never has.
 func _chef_mastery_scaled(amount: int) -> int:
-	return amount * Constants.CHEF_MASTERY_HEAL_MULT if has_keyword(&"CHEF_MASTERY") else amount
+	return amount * Constants.CHEF_MASTERY_HEAL_MULT if has_keyword(&"DOUBLE_HEALING") else amount
 
 ## Applies a "max heal" worth `potency` through the shared Living-type matrix (Invariant #1):
 ##   Living — heals up to `potency`, or raises max HP by it when already at full HP.
@@ -2328,7 +2329,7 @@ func resolve_max_heal(potency: int) -> Dictionary:
 		take_true_damage(-effective)
 		return {"healed": 0, "damaged": -effective, "max_hp_gained": 0}
 	# At (or above) the cap the growth becomes OVERHEAL rather than a bigger printed maximum — the
-	# same contract BONEHUNTER's bone armour follows. `max_hp_gained` keeps its name and meaning for
+	# same contract OVERSHIELD_ON_DEATH's bone armour follows. `max_hp_gained` keeps its name and meaning for
 	# every caller and the stats screen: it is still "cap growth, not healing".
 	if current_hp >= max_hp:
 		add_overheal(effective)

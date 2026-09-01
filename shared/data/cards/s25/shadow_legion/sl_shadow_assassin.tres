@@ -25,7 +25,7 @@ keyword_value = 30
 script = ExtResource("2_ability")
 ability_name = "Soul Reaper"
 description = "Heal half of max HP on each kill"
-keyword = &"SOUL_REAPER"
+keyword = &"HEAL_ON_KILL"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -37,7 +37,7 @@ faction = 5
 hp = 4
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"DIRECT", &"DODGE", &"SOUL_REAPER"])
+keywords = Array[StringName]([&"DIRECT", &"DODGE", &"HEAL_ON_KILL"])
 attack_ability = SubResource("Resource_swvte")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

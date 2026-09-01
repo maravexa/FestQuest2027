@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Reduce"
 description = "Scrap 1 GEAR on target"
-keyword = &"DISABLE"
+keyword = &"DISABLE_GEAR"
 damage_modifier = 2
 element = 9
 elemental_chance = 100
@@ -17,7 +17,7 @@ elemental_chance = 100
 script = ExtResource("2_ability")
 ability_name = "Re-Use"
 description = "+1 SHD whenever GEAR is destroyed"
-keyword = &"SCRAPHUNTER"
+keyword = &"OVERSHIELD_ON_GEAR_BREAK"
 shield_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -37,7 +37,7 @@ faction = 2
 hp = 7
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"DISABLE", &"SCRAPHUNTER", &"RECYCLE"])
+keywords = Array[StringName]([&"DISABLE_GEAR", &"OVERSHIELD_ON_GEAR_BREAK", &"RECYCLE"])
 attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

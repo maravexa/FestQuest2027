@@ -43,7 +43,7 @@ const PHRASES: Dictionary = {
 	&"RESIST_ALL":   {"unit": "pct",   "text": "Takes %s%% less damage from every source"},
 	&"REGENERATE":   {"unit": "count", "text": "Heals %s HP at the start of every turn"},
 	&"FORAGE":       {"unit": "count", "text": "+%s HP per turn"},
-	&"TAKE_ROOT":    {"unit": "count", "text": "+%s HP per unspent turn"},
+	&"OVERHEAL_PER_UNSPENT_TURN":    {"unit": "count", "text": "+%s HP per unspent turn"},
 	&"STUN_MELEE":   {"unit": "count", "text": "A melee attacker that connects is stunned for %s"},
 	&"CLEANSE":      {"unit": "count", "text": "Strips %s element token%s"},
 	# The pip is substituted in the match arm below, not by with_pips: POISON_BLADES always adds a

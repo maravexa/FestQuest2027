@@ -295,8 +295,8 @@ func move_to_graveyard(card: TCGCardInstance) -> void:
 ##
 ## The four permanent gear slots are NOT touched here (0.6.0). DISPEL's gear destruction now goes
 ## through `TCGMatchManager.destroy_gear()` like every other wreck in the game, so that one path pays
-## SCRAPHUNTER, emits `gear_disabled`, records the destroyed-gear stat and writes the log line —
-## a DISPEL, a Mass Dispel and the DISABLE keyword all destroy gear identically. This used to strip
+## OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled`, records the destroyed-gear stat and writes the log line —
+## a DISPEL, a Mass Dispel and the DISABLE_GEAR keyword all destroy gear identically. This used to strip
 ## and graveyard the four slots itself, which silently bypassed all four of those.
 ##
 ## The caller must therefore destroy the permanent gear BEFORE calling this (see the DISPEL arm of
@@ -425,17 +425,17 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 ## PORTAL creatures, sleeping Icons (untargetable until AWAKE), UNTARGETABLE creatures, and
 ## STEALTH_100 (first turn) creatures are invisible to targeting (see can_be_targeted()).
 ## TAUNT creatures must be targeted first if present.
-## Board awareness (BODY_DOUBLE etc.) is refreshed here so game logic and AI see correct state.
+## Board awareness (UNTARGETABLE_UNTIL_LAST etc.) is refreshed here so game logic and AI see correct state.
 func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> Array[TCGCardInstance]:
 	var defending_player: bool = not is_player_attacking
 
-	# Refresh board awareness for all defending creatures so BODY_DOUBLE and similar
+	# Refresh board awareness for all defending creatures so UNTARGETABLE_UNTIL_LAST and similar
 	# keyword checks in can_be_targeted() reflect the current board state, even when
 	# the UI board controller hasn't had a chance to push an update (e.g. AI targeting).
 	for card: TCGCardInstance in _creatures_for(defending_player):
 		card.update_board_awareness(self, defending_player)
 
-	# MESMERIZE — a transfixed attacker must spend its attack on the creature that mesmerized it.
+	# TAUNT_ON_HIT — a transfixed attacker must spend its attack on the creature that mesmerized it.
 	# Checked FIRST, ahead of both the front-row rule and DIRECT: the lock is on this one attacker
 	# rather than on the board, so it overrides the row ordering and DIRECT's freedom to reach past
 	# it alike. It is also re-validated here rather than trusted — the mesmerizer may have died,
@@ -468,7 +468,7 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 	# creature on the field. TAUNT still intercepts first.
 	#
 	# TAUNT here is the BOARD-WIDE screen ("Hold the Line": every enemy must come through this
-	# creature). The per-attacker fixation the Flowdancers and the Sirens apply is MESMERIZE, a
+	# creature). The per-attacker fixation the Flowdancers and the Sirens apply is TAUNT_ON_HIT, a
 	# separate keyword handled above — the two shared this one before, which made a Flowdancer that
 	# had hit nothing still wall off the whole board.
 	if has_direct:
@@ -587,8 +587,8 @@ func mark_auras_dirty() -> void:
 ##
 ## This is GAME STATE, not presentation. It used to live only in
 ## GameBoardController.reconcile_aura_shields(), i.e. in UI code — so a headless match never ran
-## it and every aura was inert: PACK_LEADER, MAGIC_CIRCLE, COMMAND, FORMATION, INSPIRE, VALOR,
-## COMPANION, TENURE, STUDY and MAGNUM_OPUS all silently did nothing in simulation, and the
+## it and every aura was inert: PACK_LEADER, ATTACK_PER_MAGE, VALOR, FORMATION, INSPIRE, VALOR,
+## COMPANION, BROADCAST, AMPLIFY_X2 and MAGNUM_OPUS all silently did nothing in simulation, and the
 ## 129,600-match balance sweep behind docs/S25_EXOTIC_BALANCE_AUDIT.md measured a different game
 ## from the one players play. It also meant a repaint mutated state.
 ##
@@ -620,7 +620,7 @@ func refresh_all_auras(force: bool = false) -> void:
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)
 			elif new_effective < old_effective:
-				# Cap includes the BONEHUNTER overshield: losing an aura must claw back the armour
+				# Cap includes the OVERSHIELD_ON_DEATH overshield: losing an aura must claw back the armour
 				# that aura granted, never the bone armour only damage is allowed to remove.
 				creature.current_shield = mini(creature.current_shield, new_effective + creature.overshield)
 

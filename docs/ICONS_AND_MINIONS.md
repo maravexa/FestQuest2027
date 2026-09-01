@@ -23,14 +23,14 @@ Spawn points reset to 4 each turn (`Constants.SPAWN_POINTS_PER_TURN`) and do not
 | **Gear** | 0 | 1 | 1 |
 | **Special** | 1 | 1 | 1 |
 
-**RECRUIT** (`Constants.RECRUIT_DISCOUNT`) knocks 1 point off **one Common-or-Odd Minion per turn,
+**SP_GAIN** (`Constants.RECRUIT_DISCOUNT`) knocks 1 point off **one Common-or-Odd Minion per turn,
 per side**, while a friendly carrier is alive — so a Common minion is free and an Odd one costs 1,
-making a RECRUIT turn play like 5 points. It does **not** stack: two carriers still grant one
+making a SP_GAIN turn play like 5 points. It does **not** stack: two carriers still grant one
 discount. Carried as the defense ability of **Empress Rachel** (Imperial Legion) and **Bonehunter
 Squatch** (Shadow Legion). `TCGMatchManager.spawn_cost_for()` is the only price any caller quotes,
 so a card can never be refused at one price and charged at another.
 
-**DESPAWN** (`Constants.DESPAWN_SP_PENALTY`) is RECRUIT's mirror image, pointed at the *other* side:
+**SP_DRAIN** (`Constants.DESPAWN_SP_PENALTY`) is SP_GAIN's mirror image, pointed at the *other* side:
 while an enemy carrier holds it live, your DRAW phase refreshes **one fewer** spawn point. Counted per
 live carrier (two carriers cost two points) and floored at zero. Carried as **Mushroom Spirit
 Taylor**'s attack ability *Spore Blight* (Shadow Legion), which is what makes it a stance decision
@@ -40,7 +40,7 @@ who ends their turn braced in DEFENSE hands the point back. Applied in
 `despawn_applied` signal, which the combat log prints *before* the "Spawn points: N" line so the
 smaller number is already explained by the time it appears.
 
-**Resurrection costs spawn points too.** A GRAVE_ROB creature can now raise *any* creature, not
+**Resurrection costs spawn points too.** A RAISE_DEAD creature can now raise *any* creature, not
 just Minions: a Minion costs exactly what it costs to spawn, an Icon costs
 its **spawn cost minus one** (Common free, Odd 1, Icon 2 — `TCGDeckMetrics.resurrect_cost`). The resolver is handed the remaining budget and only considers
 bodies the side can pay for, so raising can never overdraw. Resurrection *specials* are unchanged —
@@ -174,7 +174,7 @@ the last healing path in the TCG that bypassed the matrix entirely.
 `MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
 `TCGCardInstance.resolve_max_heal(potency)` is the single implementation. Since 0.5.10 the CREATURE
 carriers (the Beasts' Multiply — Deer Herd, Trashcat Litter) also BANK their unspent combat
-sub-turns at the end of their own turn (`TCGUpkeepResolver.bank_multiply_turns`, the TAKE_ROOT
+sub-turns at the end of their own turn (`TCGUpkeepResolver.bank_multiply_turns`, the OVERHEAL_PER_UNSPENT_TURN
 read) and collect +1 growth per banked turn at the next upkeep on top of the usual payout — a
 Beast that grazes multiplies faster than one that fights. Gear MAX_HEAL (Hearty Mead) neither
 banks nor collects:
@@ -187,16 +187,16 @@ banks nor collects:
 
 Two callers share it, each supplying its own potency: the **MAX_HEAL upkeep keyword** heals to full
 (`potency = missing HP`, floored at 1 so a creature already at full still has something to grow its
-cap with), while **gear and potions** heal a fixed amount. `CHEF_MASTERY` doubling is applied by the
+cap with), while **gear and potions** heal a fixed amount. `DOUBLE_HEALING` doubling is applied by the
 caller, not inside — the gear/potion variants double, the upkeep keyword never has.
 
 This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING, whose matrix
 multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy,
 or when a future undead card carries it.
 
-**Still raw, and deliberately out of scope**: `AURA_FARM` in
+**Still raw, and deliberately out of scope**: `OVERHEAL_PER_TURN` in
 `TCGUpkeepResolver` mutates HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
-rather than burning them). `FORAGE` / `SCAVENGER` / `MENDING` do use `HealResolver`, but pass the raw
+rather than burning them). `FORAGE` / `REGENERATE_ADJACENT` / `MENDING` do use `HealResolver`, but pass the raw
 `definition.living_type`, so a Necromancy override is ignored there — only the MAX_HEAL and potion
 paths use `get_effective_living_type()`.
 
@@ -397,7 +397,7 @@ total width recomputes from which are visible. The card column itself is sized t
     POISON damage and pips, and is DAMAGED by healing; MECH ignores healing entirely (only REPAIR
     restores it) and is immune to status. Read off `get_effective_living_type()`, so a creature
     raised Undead by Necromancy reports the undead rules rather than its printed ones. ROTBORN
-    and TWILIGHT_WARD amend the line they change. Living is the baseline and prints nothing.
+    and HEAL_IMMUNE amend the line they change. Living is the baseline and prints nothing.
   - **ABILITY** — the ability the creature's CURRENT stance has live, plus its passive, each tagged
     with why it is live (`(DEFENSE stance)` / `(passive)`). The *other* combat slot is deliberately
     absent: it is inert until the creature flips, and showing both would put two contradictory rows
@@ -409,7 +409,7 @@ total width recomputes from which are visible. The card column itself is sized t
   - **STAT** — live values that appear on no face of the card: the accumulated dodge chance from
     `get_dodge_chance()` (printed DODGE + gear + buffs, flagged when it hits the 80% cap), attacks
     left once the creature has committed, and untargetability *with the reason* (summoning /
-    BURROW / UNTARGETABLE / STEALTH_100 / BODY_DOUBLE).
+    BURROW / UNTARGETABLE / STEALTH_100 / UNTARGETABLE_UNTIL_LAST).
   - **PIPS** — what each element stack on the creature is actually DOING, in words. The gear side's
     ELEMENTAL PIPS row shows the coloured dots and the count; it cannot say that two fire pips are
     two damage a turn while two sanguine pips are still only one max HP a turn, or that a ROTBORN
@@ -417,7 +417,7 @@ total width recomputes from which are visible. The card column itself is sized t
     expression the END-phase tick uses (`EffectElements.resolve_element_ticks` /
     `resolve_poison_tick` and the `get_effective_*` getters), including the modifiers that change it
     — HIGH_HEAT halves burn (floored, so a small stack really does nothing), ROTBORN turns the
-    poison tick into healing, ARMOR_BREAK doubles what SHRED takes. Stacks decay by exactly one per
+    poison tick into healing, SHIELD_BREAK doubles what SHRED takes. Stacks decay by exactly one per
     round, so the stack count IS the rounds remaining and is what the duration bullet shows.
 
     | Element | Reads as | Effect |
@@ -433,7 +433,7 @@ total width recomputes from which are visible. The card column itself is sized t
   - **AURA / BUFF / BONUS / STATUS** — aura bonuses and aura-granted keywords (from
     `AuraCalculator`), temporary BUFFs from SPECIAL cards (named by the card that applied them — see
     `apply_buff`'s `source_name`), dodge and damage-resist buffs, permanent kill-trigger BONUSes
-    (BLOODLUST / BONEHUNTER), and STATUS (stunned / frozen).
+    (BLOODLUST / OVERSHIELD_ON_DEATH), and STATUS (stunned / frozen).
 
   Each row is a **bulleted list item**:
 
@@ -552,10 +552,10 @@ Every recorded modifier now carries a matching `*_source` / `*_source_kind` pair
 |--------|---------------------|-------------|
 | Stat buffs | each `buffs` entry's `source` / `source_kind` | `apply_buff(..., source_name, source_kind)` |
 | Dodge / damage-resist | `dodge_buff_source*`, `damage_resist_buff_source*` | `apply_dodge_buff` / `apply_damage_resist_buff` |
-| Kill bonuses | `bonus_attack_source*`, `bonus_shield_source*` | `add_kill_bonus()` from the BLOODLUST / BONEHUNTER triggers |
+| Kill bonuses | `bonus_attack_source*`, `bonus_shield_source*` | `add_kill_bonus()` from the BLOODLUST / OVERSHIELD_ON_DEATH triggers |
 | Stun | `stun_source*` | `apply_stun()` (specials, STUN + physical procs, LAUNCHER recoil), cleared by `clear_stun()` |
 | Freeze | `frozen_source*` | `apply_freeze()` (FROST stacks → `(Frost : Element)`, freeze procs), cleared by `clear_freeze()` |
-| Auras | `AuraCalculator.get_aura_entries()` | derived live from the board — ally broadcasts name the ally, self-referential auras (FORMATION, COMMAND, PACK LEADER…) name the keyword |
+| Auras | `AuraCalculator.get_aura_entries()` | derived live from the board — ally broadcasts name the ally, self-referential auras (FORMATION, VALOR, PACK LEADER…) name the keyword |
 
 `AuraCalculator.get_aura_entries()` is the structured form of the aura list
 (`{label, detail, context, source, source_kind}`); `get_aura_descriptions()` is now a thin wrapper
@@ -651,7 +651,7 @@ channel with the per-creature hover numbers, which are inactive in this state).
 
 During the COMBAT phase the player's selectable creatures are painted by `_paint_attacker_highlights`:
 **yellow** (`attackable`) for a plain attacker, **light-blue** (`has_ability`) for one with a
-non-damage combat action — a HEAL ability, GRAVE_ROB conjure/resurrect, or RECYCLE/REUSE
+non-damage combat action — a HEAL ability, RAISE_DEAD conjure/resurrect, or RECYCLE/REUSE
 (`_creature_has_nondamage_ability`).
 
 **Ability creatures no longer suppress the face-attack preview.** When no enemy creatures remain,
@@ -661,7 +661,7 @@ longer blocks them. Inside the preview the ability creatures keep their **light-
 highlight for the whole turn (`_refresh_attack_selection_highlights` paints any
 `_creature_has_nondamage_ability` creature blue regardless of its attack toggle). Healers default
 toggled **OFF** (their heal is the point, and no direct-attack path will send a heal at the face);
-GRAVE_ROB / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
+RAISE_DEAD / RECYCLE creatures keep a normal damage attack and default ON. Left-clicking an
 ability creature that has a real action available (`_attacker_has_ally_or_graveyard_action`) **selects**
 it so the player can direct the heal/conjure/recycle (or send it at the face), rather than just toggling
 its attack; clicking a plain attacker toggles its face attack as before. After the ability resolves the
@@ -888,12 +888,12 @@ silent mismatch would change real damage, untestable here.
 2. DODGE check (DODGE_50 or dodge_buff)
 3. Calculate effective_damage = get_effective_attack()
 4. UNDEAD_BANE: ×1.5 if target undead
-4b. BEAST_WHISPERER: ×1.5 if target subclass is Beast
+4b. BEAST_BANE: ×1.5 if target subclass is Beast
 5. BOUNTY_HUNTER: +1 if target is Icon
 6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
 7. POISON: ROTBORN transmutes the hit into healing (heals by the effective damage); other UNDEAD are immune (0 damage). Poison only affects the living.
-8b. HEAL vs living = healing (CHEF_MASTERY doubles)
-8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
+8b. HEAL vs living = healing (DOUBLE_HEALING doubles)
+8c. HEAL vs undead = ×1.5 true damage (DOUBLE_HEALING doubles base first)
 8d. RESIST: ×(1−resist_percent) when the hit falls inside the creature's resist. The base rule is an ELEMENT match (e.g. "Resist Storm"). On top of it, two elements also cover an ATTACK TYPE, because that is how players read them — **MAGIC also covers every SPELL-type attack, and PHYSICAL also covers every MELEE or RANGED attack**, whatever element the blow itself carries. So a Mage's "Barrier" blunts a fire *spell*, and a "50% Physical Resistance" blunts an arrow that happens to be on fire. The other eight elements stay strictly elemental (there is no attack type that means "frost"). The coverage rule is `DamagePipeline.resist_covers()`, and damage with no attack behind it — specials, splash previews, the IconsTD reuse — passes `-1` and matches on element alone.
 
     This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE and RESIST_SPELL stay separate, narrower keywords rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
@@ -906,16 +906,16 @@ silent mismatch would change real damage, untestable here.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
-10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE keyword uses, so a dispel pays SCRAPHUNTER, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a LURE-stolen element are cleared; the BLOODLUST/BONEHUNTER accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
+10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE_GEAR keyword uses, so a dispel pays OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a COPY_ELEMENT_ON_HIT-stolen element are cleared; the BLOODLUST/OVERSHIELD_ON_DEATH accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / AMPLIFY), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
-12. TRANSMUTATION_WARD: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
+12. HEAL_ON_DMG: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
-14. ELEMENTAL_WARD: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
+14. PIP_MELEE: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
 13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
 14b. PICKPOCKET: an **attacker** in DEFENSE stance has a 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand. The carrier is the attacker, not the defender — see "PICKPOCKET" below.
-14b-bis. DISABLE: an attacker destroys **one** piece of the target's gear, 100%, chosen by the attacker — see "DISABLE" below.
-14c. MESMERIZE: the **attacker's** reaction, not the defender's. A carrier that lands a hit transfixes that one creature onto itself — see "TAUNT vs MESMERIZE" below.
-15. Kill check → LOOT → graveyard → MOMENTUM chain (DISABLE already fired at 14b-bis, so a looter takes what the scrapper left)
+14b-bis. DISABLE_GEAR: an attacker destroys **one** piece of the target's gear, 100%, chosen by the attacker — see "DISABLE_GEAR" below.
+14c. TAUNT_ON_HIT: the **attacker's** reaction, not the defender's. A carrier that lands a hit transfixes that one creature onto itself — see "TAUNT vs TAUNT_ON_HIT" below.
+15. Kill check → LOOT → graveyard → MOMENTUM chain (DISABLE_GEAR already fired at 14b-bis, so a looter takes what the scrapper left)
 16. Decrement combat_turns_remaining
 
 ## The hand cap (MAX_HAND_SIZE)
@@ -945,7 +945,7 @@ special and, unlike stripped gear, it has somewhere else to be. A destination ha
 **refuses** the recall outright — checked before anything is stripped or removed from the board, so a
 refused recall leaves the board as it found it, and a full hand can never destroy a creature.
 
-## TAUNT vs MESMERIZE
+## TAUNT vs TAUNT_ON_HIT
 
 Two different designs shipped on the **same** `TAUNT` keyword, and the global implementation won —
 which is why a Flowdancer that had hit nothing still walled off the entire board.
@@ -953,9 +953,9 @@ which is why a Flowdancer that had hit nothing still walled off the entire board
 | Keyword | Carriers | Rule |
 |---|---|---|
 | `TAUNT` | "Hold the Line" — Pearlshield Warden, Reefwall Guardian, Ironhull Sentinel | **Board-wide screen.** While a living TAUNT creature is a legal target, every enemy attack must go through it. Filtered inside `TCGBoardState.get_valid_targets()` per side. |
-| `MESMERIZE` | "Mesmerize" — the Bards' Flowdancers + Harlequin Jo, and the Sirens (Muse Hannah, Colorshifter Eddie) | **Per-victim fixation.** Landing a hit locks that ONE creature into attacking the carrier back. Nothing is screened until a hit lands, and hitting a second creature releases the first. |
+| `TAUNT_ON_HIT` | "Mesmerize" — the Bards' Flowdancers + Harlequin Jo, and the Sirens (Muse Hannah, Colorshifter Eddie) | **Per-victim fixation.** Landing a hit locks that ONE creature into attacking the carrier back. Nothing is screened until a hit lands, and hitting a second creature releases the first. |
 
-MESMERIZE state lives on the **victim** (`TCGCardInstance.mesmerized_by`), set by pipeline step 14c
+TAUNT_ON_HIT state lives on the **victim** (`TCGCardInstance.mesmerized_by`), set by pipeline step 14c
 (`TCGMatchManager._apply_mesmerize`) and read in `get_valid_targets()`, which is the single place every
 attacker — player, AI and hover preview alike — asks what it may hit, so all three agree for free.
 
@@ -976,7 +976,7 @@ toward the board-wide TAUNT this was split out of.
 drives the attack/defense-cell glyph (`Constants.ATTACK_TYPE_ICON` → sword / bow / pentagram, loaded
 via `Constants.get_attack_type_icon`). A creature's live attack type is `get_active_attack_type()`
 (the active stance ability's type). Beyond the glyph and the melee-only pipeline hooks (PARRY /
-ELEMENTAL_WARD / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
+PIP_MELEE / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
 SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-damage potions**:
 
 - **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
@@ -1007,13 +1007,13 @@ See docs/AI_LOGIC.md for the full keyword list with synergy groups.
 Gear is the one deliberate carve-out. A piece of gear has exactly one ability slot (`gear_ability`),
 which is its whole printing rather than an ATTACK-stance half, and what sits there is overwhelmingly
 a *worn property*: `FIRE_IMMUNE` on the Emberheart Amulet, `ROTBORN` on the Rotborn Amulet, `RESIST_ALL` on
-the Rainbow Corset, `ELEMENTAL_WARD` on the Scrap Shield. Reading that slot as the wearer's attack
+the Rainbow Corset, `PIP_MELEE` on the Scrap Shield. Reading that slot as the wearer's attack
 stance would switch every one of them off the moment its holder braced — the opposite of what armour
 is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind.
 
 That last row is the subtle one. The top-level array is authored as an **INDEX**, not a second
 grant: **110 of the 363 shipped cards list their ability's keyword there as well** (Empress Rachel
-prints `COMMAND` on her attack ability *and* again in the array; Royal General Daniel prints `PARRY`
+prints `VALOR` on her attack ability *and* again in the array; Royal General Daniel prints `PARRY`
 on his passive ability and again in the array). Treating that copy as an always-on grant is what made
 every stance gate inert — Mages splashed in DEFENSE stance, PARRY countered in ATTACK stance, and the
 damage auras never switched off. So **a slot assignment WINS over the bare index**, and the index only
@@ -1051,33 +1051,33 @@ notions of "has": `has_keyword()` gated on stance while `find_ability_with_keywo
 blind finders — and `TCGMatchManager._find_keyword_ability`, a forwarder to them — are **deleted**.
 Every runtime read now goes through `find_active_ability_with_keyword()` / its `find_all_` variant,
 which apply exactly the table above: passive always, gear always, and only the combat slot that owns
-the current stance. The last bypasses closed were `ANTIDOTE`, `POISON_BLADES`, `ELEMENTAL_WARD`,
-`STUN_MELEE` and the `GRACEFUL_TRANSITIONS` auto-brace. Use the definition-level
+the current stance. The last bypasses closed were `ANTIDOTE`, `POISON_BLADES`, `PIP_MELEE`,
+`STUN_MELEE` and the `AUTO_BRACE` auto-brace. Use the definition-level
 `TCGDeckMetrics.find_ability()` when you mean "how is this card *authored*" — deck metrics, tooling
 and authoring assertions — and never to answer "is this live right now".
 
 **Authoring consequence.** A keyword reads true only in the stance whose slot prints it, so anything
 that must be read while the creature is ATTACKING cannot live on the defense slot. Put transition
 rules and standing immunities on the **passive** slot. `s26_mf_big_daddy_ghot` is the live casualty:
-its `GRACEFUL_TRANSITIONS` sits on `defense_ability`, and the auto-brace hook runs against attacking
+its `AUTO_BRACE` sits on `defense_ability`, and the auto-brace hook runs against attacking
 creatures, so it can no longer fire. Its passive slot is occupied by `VALOR`, so the fix is a design
 trade, not a mechanical one.
 
-**Activated actions are the deliberate exception and stay stance-BLIND**: `GRAVE_ROB`, `RECYCLE`,
+**Activated actions are the deliberate exception and stay stance-BLIND**: `RAISE_DEAD`, `RECYCLE`,
 `REUSE`, `LAUNCHER`, `LAUNCHABLE`. The player selects the creature, *then* picks the stance to act in,
 and `TCGMatchManager.request_conjure_minion` / `request_recycle_gear` call `switch_stance()` as part
 of resolving. Gating the eligibility check on the stance the creature happened to already be in would
 mean the board highlights an action and then refuses the click. Every one of those call sites reads
-`has_intrinsic_keyword()` on purpose — Conjurer Michael prints `GRAVE_ROB` on his *defense* ability
+`has_intrinsic_keyword()` on purpose — Conjurer Michael prints `RAISE_DEAD` on his *defense* ability
 and can still be sent at a graveyard from either stance.
 
 What this changed for live cards, most visible first: Mage `SPLASH` (attack ability → ATTACK only),
-Empress Rachel's `COMMAND` (ATTACK only) and `RECRUIT` (defense ability → DEFENSE only, same for
+Empress Rachel's `VALOR` (ATTACK only) and `SP_GAIN` (defense ability → DEFENSE only, same for
 Bonehunter Squatch), the two Bards minstrels' `VALOR` (ATTACK only), and every `PARRY` / `DODGE` /
-`RESIST` / `ELEMENTAL_WARD` / `STUDY` printed on a defense ability (DEFENSE only). Passive-slot
+`RESIST` / `PIP_MELEE` / `AMPLIFY_X2` printed on a defense ability (DEFENSE only). Passive-slot
 keywords are untouched: Royal General Daniel's and Royal Captain Tony's `INSPIRE` is on their passive
 ability and is **deliberately** on in both stances, as are the five S26 passive `VALOR` carriers,
-`BODY_DOUBLE`, `ROTBORN` and the Pirates' `RECYCLE`.
+`UNTARGETABLE_UNTIL_LAST`, `ROTBORN` and the Pirates' `RECYCLE`.
 
 **The parameterised reads were the last gap, and 0.6.1 closed it.** `has_keyword()` honoured the
 contract from the start, but the keywords whose *parameter* has to be fetched — a dodge percent, a
@@ -1111,7 +1111,7 @@ inflicted on it. Three properties are load-bearing:
 - It belongs on the **ATTACK slot**, which is what makes it a cost rather than a curse: a Trebuchet
   holding DEFENSE is repairing, not firing, and owes nothing.
 - It is charged for *having swung*, not for what the swing achieved. `TCGMatchManager._apply_recoil`
-  is therefore called near the **top** of `_resolve_attack`, below the RESEARCH interception (tutelage
+  is therefore called near the **top** of `_resolve_attack`, below the AMPLIFY interception (tutelage
   is a grant to an ally, not a shot) and above everything else — because the dodge, FIRE_IMMUNE,
   poison-immune, CLEANSE and heal-attack branches all return early, and a recoil charged at the bottom
   of the function would have been skipped by every one of them. A siege engine that misses still has
@@ -1130,7 +1130,7 @@ resolver was written. It restores a **MECH** and does nothing at all to a Living
 exact inverse of ordinary healing, and the only way to put HP back into a Trebuchet, which is immune
 to Heal in both directions.
 
-It replaced `AURA_FARM` on that card, and the difference is the point: AURA_FARM grants **overheal**,
+It replaced `OVERHEAL_PER_TURN` on that card, and the difference is the point: OVERHEAL_PER_TURN grants **overheal**,
 body *above* the printed maximum that damage erodes and healing cannot put back. On a damaged
 Trebuchet that grew a ceiling it had already fallen away from instead of restoring what it had lost.
 REPAIR restores and never exceeds `max_hp`; growth is a different keyword. Both live in
@@ -1150,7 +1150,7 @@ unit conversion lives in exactly one place. Mods can author either `keyword_valu
 ### Runtime keyword grants (`temp_keywords`)
 
 A keyword normally comes from one of three fixed places: the card definition, an equipped gear piece,
-or a TENURE-family aura. `TCGCardInstance.temp_keywords` is the fourth — a **run-time grant channel**
+or a BROADCAST-family aura. `TCGCardInstance.temp_keywords` is the fourth — a **run-time grant channel**
 for effects that hand a creature a keyword it does not print.
 
 ```gdscript
@@ -1170,12 +1170,12 @@ creature.has_granted_keyword(&"TAUNT")  # granted specifically, ignoring printed
   grants are OR-ed in at query time instead, so granting or expiring one needs no invalidation and
   cannot corrupt the cache.
 - `clear_all_buffs()` drops grants, so Mass Dispel and Feast of Champions strip them like any other
-  temporary effect. What a card **prints** is never touched — which is why DISABLE and DISPEL cannot
+  temporary effect. What a card **prints** is never touched — which is why DISABLE_GEAR and DISPEL cannot
   be built on this channel alone.
 - Nothing ships a grant yet. `apply_dodge_buff` / `apply_damage_resist_buff` are the intended first
   customers but are **not** migrated: each carries a magnitude (a chance, a percentage) that this
   channel does not model, so absorbing them is its own change. Before this existed, every temporary
-  keyword effect had to grow a parallel system — which is why TWILIGHT_WARD shipped as a broadcast
+  keyword effect had to grow a parallel system — which is why HEAL_IMMUNE shipped as a broadcast
   aura rather than a targeted grant.
 
 ## Element pips (board readout)
@@ -1203,11 +1203,11 @@ Recalculated every board refresh, never stored as buffs. AuraCalculator.get_aura
 **Every broadcaster check reads `has_printed_stance_keyword()`** — stance-aware and aura-blind. Which
 slot the keyword sits on therefore decides when the aura pays out (see "Stance decides when a keyword
 is live" above): a broadcast printed on an ATTACK ability switches off the moment its carrier braces.
-Reading broadcasters stance-blind is what left VALOR and COMMAND permanently applied.
+Reading broadcasters stance-blind is what left VALOR permanently applied.
 
 - VALOR: all allies +1 damage. On the two Bards minstrels it is an **attack** ability (ATTACK stance
   only); on the five S26 carriers and the Warlord's Standard gear it is a passive (always on).
-- COMMAND: all allies +1 damage — a second VALOR, and Empress Rachel's **attack** ability, so it pays
+- VALOR: all allies +1 damage — a second VALOR, and Empress Rachel's **attack** ability, so it pays
   out only while she is swinging. It used to be a self-buff scaling with the friendly MINION count,
   which paid the Empress twice for going wide (once in bodies, once in the aura).
 - INSPIRATION/INSPIRE: all allies +1 shield. On Royal General Daniel and Royal Captain Tony this is a
@@ -1216,7 +1216,7 @@ Reading broadcasters stance-blind is what left VALOR and COMMAND permanently app
 - RALLY: front-row minions +1 damage
 - COMPANION: specific pairs +2 damage
 - FORMATION: +1 shield per adjacent creature (max +2)
-- **TENURE** (Crescent Academy Professors' passive ability): a stance-aware, field-wide broadcast. A
+- **BROADCAST** (Crescent Academy Professors' passive ability): a stance-aware, field-wide broadcast. A
   tenured Professor projects its **active-stance ability's** stat modifiers (`damage`/`shield`/`speed`)
   AND that ability's keyword onto **every** friendly creature — attack modifiers while the Prof is in
   ATTACK stance, shield while in DEFENSE. The **stat** half doubles once the Prof has held the board
@@ -1228,27 +1228,27 @@ Reading broadcasters stance-blind is what left VALOR and COMMAND permanently app
   printed form**, so a granted keyword can never feed another aura (no recursion). Granted keywords
   still reach broadcast per-turn effects (REGENERATE/MENDING), since those read `has_keyword()`.
   Each Professor's *unique* element + attribute/keyword identity lives on their stance abilities (the
-  payload TENURE broadcasts).
+  payload BROADCAST broadcasts).
 
-## RESEARCH / STUDY (Crescent Academy) — Scholars amplify Professor auras
+## AMPLIFY / AMPLIFY_X2 (Crescent Academy) — Scholars amplify Professor auras
 
-The S26 **Crescent Academy** engine pairs **Professors** (Icons, the TENURE broadcasters — see Aura
+The S26 **Crescent Academy** engine pairs **Professors** (Icons, the BROADCAST broadcasters — see Aura
 System) with **Scholars** (Minions, the amplifiers). Each Scholar's three slots:
-- **Passive ability `Research` (`RESEARCH`)** — a passive that boosts friendly Professors' TENURE aura
+- **Passive ability `Research` (`AMPLIFY`)** — a passive that boosts friendly Professors' BROADCAST aura
   stats by **+25%** each. Computed in `AuraCalculator._research_multiplier` and applied multiplicatively
-  in the TENURE branch of `get_aura_bonuses` (stacks with the Professor's own 10-turn ×2).
-- **Defense ability `Study` (`STUDY`)** — while the Scholar holds **DEFENSE** stance (studying), it
-  **doubles** that Scholar's own RESEARCH share to **+50%**. So two studying Scholars = +100% (a ×2
-  aura on every Professor). `_research_multiplier` checks `stance == DEFENSE and has STUDY`.
+  in the BROADCAST branch of `get_aura_bonuses` (stacks with the Professor's own 10-turn ×2).
+- **Defense ability `Study` (`AMPLIFY_X2`)** — while the Scholar holds **DEFENSE** stance (studying), it
+  **doubles** that Scholar's own AMPLIFY share to **+50%**. So two studying Scholars = +100% (a ×2
+  aura on every Professor). `_research_multiplier` checks `stance == DEFENSE and has AMPLIFY_X2`.
 - **Attack ability** — a weak (dmg 1) elemental strike mapped to an existing Icons TCG move matching
   the Scholar's element (e.g. Fire → *Fired Ceramic Shot*, Hex → *Compound Interest*). Chip damage when
-  a Scholar has nothing better to do; the real value is the passive RESEARCH aura.
+  a Scholar has nothing better to do; the real value is the passive AMPLIFY aura.
 
-Both `RESEARCH` and `STUDY` use intrinsic keyword checks inside AuraCalculator, so they never interact
-with TENURE keyword-granting.
+Both `AMPLIFY` and `AMPLIFY_X2` use intrinsic keyword checks inside AuraCalculator, so they never interact
+with BROADCAST keyword-granting.
 
 **Professor identities (Phase 2, DONE).** Each of the 8 Professors has a unique **element** (their
-attack ability) plus a **base attribute** carried on their **defense ability** — the payload TENURE
+attack ability) plus a **base attribute** carried on their **defense ability** — the payload BROADCAST
 broadcasts while they hold their default DEFENSE stance (a Prof flipped to ATTACK broadcasts its attack
 damage instead). Attributes are `+1` at source because `_research_multiplier` × the 10-turn ×2 scale
 them up fast:
@@ -1264,20 +1264,20 @@ them up fast:
 | Mik | FROST | +1 Shield |
 | Zia | HEX | +1 DMG |
 
-Stat attributes (DMG/Shield/Speed) ride the TENURE stat channel; keyword attributes (POISON_BLADES,
+Stat attributes (DMG/Shield/Speed) ride the BROADCAST stat channel; keyword attributes (POISON_BLADES,
 REGENERATE) ride the keyword-grant channel. HEAL's "health" attribute is delivered as REGENERATE
 because the aura has no max-HP channel.
 
 **Headmistress Mara** is the capstone. Her three slots:
-- **Passive ability `Magnum Opus` (`MAGNUM_OPUS`)** — like RESEARCH it feeds `_research_multiplier`, but
+- **Passive ability `Magnum Opus` (`MAGNUM_OPUS`)** — like AMPLIFY it feeds `_research_multiplier`, but
   by **+10% per turn** she has held the board (`turns_on_board`, stacking — turn 10 ≈ +100%). It also
-  marks her as a keyword **broadcaster** (same `get_aura_keywords` path as TENURE): her active-stance
+  marks her as a keyword **broadcaster** (same `get_aura_keywords` path as BROADCAST): her active-stance
   ability keyword is granted to all friendly creatures.
 - **Attack ability `Sunwalker's Blend` (`HIGH_HEAT`)** — so in ATTACK stance she grants a **50% FIRE
   resistance aura** (HIGH_HEAT halves FIRE damage). HIGH_HEAT is `has_keyword`-driven, so the grant
   works through `_cached_aura_keywords`.
-- **Defense ability `Twilight Elixir` (`TWILIGHT_WARD`)** — so in DEFENSE stance she grants
-  TWILIGHT_WARD, which makes friendly **Undead immune to healing damage** (they take 0 from a
+- **Defense ability `Twilight Elixir` (`HEAL_IMMUNE`)** — so in DEFENSE stance she grants
+  HEAL_IMMUNE, which makes friendly **Undead immune to healing damage** (they take 0 from a
   heal-element hit instead of 150%, and still can't be healed). Read at the heal-vs-undead branch of
   `TCGMatchManager._resolve_attack` (live) and its preview mirror. Granted broadly; inert on non-Undead.
 
@@ -1286,26 +1286,26 @@ only the active-stance ability keyword broadcasts.
 
 ### Legacy Tutelage path (retained in code, unused by shipped cards)
 
-An earlier design put `RESEARCH` on a Scholar's **`attack_ability`**: the Scholar "attacked" a friendly
-Icon to permanently empower it (attack-to-buff). Shipped Scholars no longer carry RESEARCH on a stance
-ability, so this path is dormant — but the code remains and any future card putting RESEARCH on an
+An earlier design put `AMPLIFY` on a Scholar's **`attack_ability`**: the Scholar "attacked" a friendly
+Icon to permanently empower it (attack-to-buff). Shipped Scholars no longer carry AMPLIFY on a stance
+ability, so this path is dormant — but the code remains and any future card putting AMPLIFY on an
 attack/defense ability re-activates it (the interception keys on `get_active_ability().keyword`):
 
-- **Keyword:** `RESEARCH`, carried on a Scholar's `attack_ability`. The grant is read from that
+- **Keyword:** `AMPLIFY`, carried on a Scholar's `attack_ability`. The grant is read from that
   ability's modifier fields — `damage_modifier` → +ATK, `shield_modifier` → +SHD (defense),
   `speed_modifier` → +SPD, `health_modifier` → +HP (raises max HP). One Scholar may grant several
   stats at once (the Magic Scholar grants +1 to all four).
-- **Resolution:** `TCGMatchManager._resolve_attack` intercepts a RESEARCH attacker aimed at a
+- **Resolution:** `TCGMatchManager._resolve_attack` intercepts a AMPLIFY attacker aimed at a
   same-controller target before the damage pipeline (alongside the HEAL / CLEANSE friendly-target
   branches) and calls `_resolve_research_attack`, which applies each grant via
   `TCGCardInstance.apply_permanent_buff(stat, amount)`. Permanent buffs are NOT tracked in `buffs[]`
   and never tick down — they accumulate for the whole match, reusing `_apply_stat_modifier` (the same
-  stat plumbing as the BLOODLUST / BONEHUNTER `bonus_*` kill-trigger accumulators). No internal
+  stat plumbing as the BLOODLUST / OVERSHIELD_ON_DEATH `bonus_*` kill-trigger accumulators). No internal
   `combat_turns_remaining` decrement: the caller decrements once, like a normal attack.
-- **`get_effective_attack` exception:** a RESEARCH attack ability's `damage_modifier` is the tutelage
+- **`get_effective_attack` exception:** a AMPLIFY attack ability's `damage_modifier` is the tutelage
   GRANT, not bonus self-damage, so it is NOT added to the Scholar's own attack — a Scholar that
   attacks an enemy (no Icon to empower) hits for its base attack only.
-- **Targeting / UI:** RESEARCH Scholars surface exactly like HEAL healers — light-blue "has_ability"
+- **Targeting / UI:** AMPLIFY Scholars surface exactly like HEAL healers — light-blue "has_ability"
   highlight (`_creature_has_research_ability`), friendly Icons painted green, click an Icon to direct
   the research, hover shows the stat-coloured "+N" grant tokens (`_preview_research_buff`). The combat
   AI (`_run_ai_combat` → `_best_research_target`) empowers the biggest friendly Icon whenever one
@@ -1327,14 +1327,14 @@ one-subclass-one-passive-ability rule: every member carries the same passive abi
 |---|---|---|---|
 | **Soldier** | "Formation" (`FORMATION`) — +1 DEF per adjacent friendly | Recruit, Royal Guard, Skeleton Warrior | Legion, Legion, Skeleton |
 | **Slayer** | "Undead Bane" (`UNDEAD_BANE`) — ×1.5 damage to Undead | Vampire Hunter, Vampire Slayer | Merc |
-| **Bonehunter** | "Bonehunter" (`BONEHUNTER`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
+| **Bonehunter** | "Bonehunter" (`OVERSHIELD_ON_DEATH`) — +1 SHD per kill, permanent | Bonehunter Squatch, Giant Skeleton | (Squatch already), Skeleton |
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
-| **Beast Tamer** | "Beast Whisperer" (`BEAST_WHISPERER`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
+| **Beast Tamer** | "Beast Whisperer" (`BEAST_BANE`) — ×1.5 damage to Beast-subclass targets | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
 
 Three cards changed ability as part of the move, since a subclass carries one passive ability:
 
 - **Skeleton Warrior** — "Boney" (`DODGE` 10%) → "Formation" (`FORMATION`).
-- **Giant Skeleton** — "Boney" (`DODGE` 10%) → "Bonehunter" (`BONEHUNTER`), matching Squatch exactly.
+- **Giant Skeleton** — "Boney" (`DODGE` 10%) → "Bonehunter" (`OVERSHIELD_ON_DEATH`), matching Squatch exactly.
 - **Blademaster Rio / Mercenary Charlie** — "Bounty Hunter" (`BOUNTY_HUNTER`, +1 DMG to Icons) →
   "Duelist" (`DUELIST`). Both keep `PARRY`, which DUELIST requires.
 
@@ -1392,27 +1392,27 @@ buyable in the shop like any other Rare.
 
 **The Sliders (Slippin Cyd / Sliding Christian) ARE their HP now.** "Power Slide" traded its flat
 `damage_modifier = 5` for an HP-conversion keyword, and both cards dropped to **5 HP** (from 6). Every
-upkeep their "Aura Farm" passive ability (`AURA_FARM`, +1 max HP per turn, healing the new point too)
+upkeep their "Aura Farm" passive ability (`OVERHEAL_PER_TURN`, +1 max HP per turn, healing the new point too)
 grows the body, and therefore the swing — the class ability is the damage engine, not just a
 survivability perk. Chip damage cuts the swing straight back down, and the bigger hits feed bigger
 overkill into the `MOMENTUM` chain they already carry.
 
-**The Sliders carry `HALF_VITALITY` as of the Trashfighter half-rate pass.** They originally shipped
-with `BODYWEIGHT` (current HP *replacing* the printed attack), which put a fresh 5 HP Slider at a
+**The Sliders carry `ATTACK_PLUS_HALF_HP` as of the Trashfighter half-rate pass.** They originally shipped
+with `ATTACK_EQUALS_HP` (current HP *replacing* the printed attack), which put a fresh 5 HP Slider at a
 **5** swing and a grown 9 HP one at **9**. They now ADD half their current HP on top of the printed
 3, so a fresh Slider slides for **5** and a 9 HP one for **7** — the same opening number, a gentler
-curve, and every point of AURA_FARM growth is worth half a point of damage instead of a full one.
+curve, and every point of OVERHEAL_PER_TURN growth is worth half a point of damage instead of a full one.
 
-`BODYWEIGHT` moved rather than retired: the **Deer Herd** now carries it on its "Trample" attack
+`ATTACK_EQUALS_HP` moved rather than retired: the **Deer Herd** now carries it on its "Trample" attack
 ability. The herd is printed at 1 attack / 2 HP with `MAX_HEAL` (+1 HP per turn) on its DEFENSE
 ability, so it swings for its **current HP** in ATTACK stance and for the printed **1** in DEFENSE —
 and because `MAX_HEAL` is claimed by the defense slot, the growth only happens while it braces. Graze
 to grow, then trample. Its engine path in `_bodyweight_base()` is unchanged.
 
 **Why ADD rather than REPLACE.** The intermediate version of this pass gave the Sliders
-`VITAL_GLUTEN` (the Bakers' half-rate *replacement*), and that inverted the card: at printed 3, a
+`ATTACK_EQUALS_HALF_HP` (the Bakers' half-rate *replacement*), and that inverted the card: at printed 3, a
 fresh 5 HP Slider swung for **2** in ATTACK against **3** in DEFENSE, so Cannonball out-damaged
-Power Slide until AURA_FARM had grown the body to 8 HP. An additive keyword restores the intended
+Power Slide until OVERHEAL_PER_TURN had grown the body to 8 HP. An additive keyword restores the intended
 "DEFENSE stance does less damage" theme at every HP total, which is the whole reason the stance
 choice exists on this card.
 
@@ -1420,16 +1420,16 @@ The HP→damage family is a 2×2 over {full, half} × {replace, add}:
 
 | | REPLACES printed attack | ADDS to printed attack |
 |---|---|---|
-| **full HP** | `BODYWEIGHT` — the Deer Herd | `VITALITY` — Earth Witch Kat |
-| **half HP** (rounded down) | `VITAL_GLUTEN` — the Gourmet Bakers | `HALF_VITALITY` — the Sliders |
+| **full HP** | `ATTACK_EQUALS_HP` — the Deer Herd | `ATTACK_PLUS_HP` — Earth Witch Kat |
+| **half HP** (rounded down) | `ATTACK_EQUALS_HALF_HP` — the Gourmet Bakers | `ATTACK_PLUS_HALF_HP` — the Sliders |
 
 All four live in `TCGCardInstance.get_effective_attack`, are **ATTACK-stance only**, and are
 mutually exclusive by construction: the two replacements enter through `_bodyweight_base()`, which
 swaps `definition.attack` for its HP term while preserving every runtime delta already folded into
-`current_attack` (equipped gear, temporary buffs, RESEARCH grants) — so a Slider still gets full
+`current_attack` (equipped gear, temporary buffs, AMPLIFY grants) — so a Slider still gets full
 value out of a sword. The two adders are applied afterwards and are **skipped entirely** whenever a
-replacement is present, so HP is never counted twice; `VITALITY` wins over `HALF_VITALITY` on a card
-printing both, mirroring `BODYWEIGHT` winning over `VITAL_GLUTEN`.
+replacement is present, so HP is never counted twice; `ATTACK_PLUS_HP` wins over `ATTACK_PLUS_HALF_HP` on a card
+printing both, mirroring `ATTACK_EQUALS_HP` winning over `ATTACK_EQUALS_HALF_HP`.
 
 DEFENSE stance is deliberately untouched, which is what keeps the Sliders' **"Cannonball" swinging for
 3** — the printed attack — alongside its +2 shield. Only ATTACK stance reads the body as a weapon.
@@ -1446,7 +1446,7 @@ gear are exempt and keep their authored numbers. The full rule, the rationale an
 ### Beacon (`STUN_MELEE`) — the retaliation stun
 
 Ranger Matt's DEFENSE ability. A melee attacker that connects with the carrier is stunned,
-**unconditionally**, for `keyword_value` turns (default 1). It is the STUN twin of `ELEMENTAL_WARD`
+**unconditionally**, for `keyword_value` turns (default 1). It is the STUN twin of `PIP_MELEE`
 and shares its shape exactly: melee only, no roll, payload is the status and not damage, and it
 fires even if the defender died to the blow. Resolved in `TCGMatchManager._resolve_attack` step
 14a-bis, immediately after the ward and gated on `attacker.is_alive()` for the same reason — an
@@ -1462,12 +1462,12 @@ the slow, single-heavy-body control decks hard and barely troubles another speed
 asymmetry is the point; see `docs/GUILD_IDENTITY.md` §3a and `docs/ELEMENTAL_MATRIX.md` → "Stun is a
 SUB-TURN TAX".
 
-### Take Root (`TAKE_ROOT`) — unspent turns become body
+### Take Root (`OVERHEAL_PER_UNSPENT_TURN`) — unspent turns become body
 
 The Trashfighter Witches' DEFENSE ability ("Stoneflesh" / "Oakskin"). At the **end** of the carrier's
 own turn, while it is in DEFENSE stance, every combat sub-turn it did **not** spend becomes
-`keyword_value` (default 1) points of **overheal** — the same eroding, un-healable body `AURA_FARM`
-grows and `BONEHUNTER` pays its bone armour in (see `TCGCardInstance.overheal`).
+`keyword_value` (default 1) points of **overheal** — the same eroding, un-healable body `OVERHEAL_PER_TURN`
+grows and `OVERSHIELD_ON_DEATH` pays its bone armour in (see `TCGCardInstance.overheal`).
 
 So a 3-speed witch that braces without swinging banks 3; one that swung once banks 2. It is the
 guild's speed identity turned inward: turns are the currency in both directions, and bracing converts
@@ -1513,7 +1513,7 @@ There is **no subclass or card-class test**: she shields whoever is beside her, 
 `compute_broadcasts()` is side-wide — one total, minus the receiver's own share. Adjacency is a
 genuinely pairwise relation with no single total to subtract from, so Feral Guardian is resolved per
 receiver in `get_aura_bonuses_batched()` beside the other board-walking auras (COMPANION,
-MAGIC_CIRCLE, ENERGY_SIPHON). Self-exclusion is structural rather than bookkeeping: a creature is
+ATTACK_PER_MAGE, ATTACK_PER_CASTER). Self-exclusion is structural rather than bookkeeping: a creature is
 never adjacent to itself. It remains stance-aware (dead while she attacks) and corpse-guarded.
 
 **An adjacency keyword MUST be added to `wants_adjacent_placement()`.** That predicate is what tells
@@ -1529,7 +1529,7 @@ pushes Feral Pack out of the band; +2 is the shipped number.
 
 `Trashcat Litter` moved from the one-member `Trashcat` subclass to **Beast** in the r30 pass. That is
 now purely a taxonomy change as far as this aura is concerned — Feral Guardian no longer reads
-subclass at all — but it still matters elsewhere: subclass is read by `BEAST_WHISPERER`
+subclass at all — but it still matters elsewhere: subclass is read by `BEAST_BANE`
 (`DamagePipeline`), so the Litter is a legal bonus-damage target for that keyword.
 
 `MOMENTUM` moved off the attack ability's single `keyword` slot to make room, and is unaffected: it is
@@ -1592,19 +1592,19 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Bards College | **Magical Music** | Minstrel/DJ support — VALOR + INSPIRE auras behind RESIST_MELEE | DJ Ghot, DJ Trebor, Skydancer Rachel |
 | Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — HIGH_HEAT bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jerren |
 | Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
-| Gourmet Guild | **Forager's Table** | FORAGE sustain — CHEF_MASTERY doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
+| Gourmet Guild | **Forager's Table** | FORAGE sustain — DOUBLE_HEALING doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
-| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a BODY_DOUBLE Empress whose COMMAND aura feeds the board and whose RECRUIT discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
+| Imperial Legion | **Fury of the Empress** | COMPANION beasts around a UNTARGETABLE_UNTIL_LAST Empress whose VALOR aura feeds the board and whose SP_GAIN discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
 | Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |
 | Mages Guild | **Elemental Storm** | Fire/frost/storm splash burst — Elementals, staves, mass weather | Arch Mage Mara, Stormy Darkcloud, Spellweaver Jess |
 | Mages Guild | **Alchemical Chaos** | HEX, poison and DISPEL control behind ANTIDOTE and dodge | Spellweaver Jess, Luna Starpaw, Alchemist Cadence |
-| Mages Guild | **Arcane Academy** | Wards, heals and conjuring — MAGIC_CIRCLE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
+| Mages Guild | **Arcane Academy** | Wards, heals and conjuring — ATTACK_PER_MAGE damage off a resilient core | Arch Mage Mara, Alchemist Cadence, Luna Starpaw |
 | Shadow Legion | **Black Sails** | Pirates and thieves — PICKPOCKET, RECYCLE, outright gear theft | Pirate Frankie, Pirate Hudson, Gray Fox Cadi |
 | Shadow Legion | **Dark Shadows** | Assassins — DIRECT backstabs, POISON_BLADES stacks, 30% dodge | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
-| Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, BONEHUNTER stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
+| Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, OVERSHIELD_ON_DEATH stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
 | Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
-| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison ELEMENTAL_WARD armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
-| Trashfighters | **Wild Growth** | HP as ammunition — HALF_VITALITY sliders, witch VITALITY, BODYWEIGHT + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
+| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison PIP_MELEE armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
+| Trashfighters | **Wild Growth** | HP as ammunition — ATTACK_PLUS_HALF_HP sliders, witch ATTACK_PLUS_HP, ATTACK_EQUALS_HP + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
 
 Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
 five Exotic and five Rare Icons, so nine archetype slots cannot be disjoint; what is
@@ -1842,7 +1842,7 @@ economy section is the only one that writes: it snapshots and restores the live 
 the gate never quietly credits a dev's own save. Run it after touching TutorialLevels, the tutorial
 scripts, the trainer decks, or the campaign board.
 
-## S26 Pillars, DISABLE and SCRAPHUNTER (the S26 card wave)
+## S26 Pillars, DISABLE_GEAR and OVERSHIELD_ON_GEAR_BREAK (the S26 card wave)
 
 Authored 2026-08-30. The wave gave every S26 guild the same three-pillar shape S25 has, filled in
 the classes the season had never printed, and added the one genuinely new mechanic of the set.
@@ -1866,11 +1866,11 @@ any length and sort by rarity themselves, so the wider pillars cost nothing.
 |---|---|---|
 | Redfang Armada | Bleeder · Blitzer · Parasite | SANGUINE stacks · HASTE + FURY speed · LIFESTEAL + BLOODLUST |
 | Crescent Academy | Offense · Defense · Control | FIRE/STORM/FROST · PHYSICAL/MAGIC/SHD · POISON/HEX/SHRED/SANGUINE |
-| ScrapHaulers | Salvager · Rustcutter · Scrapper | RECYCLE + SCRAPHUNTER · POISON + SHRED · SHRED + DISABLE |
-| Motley Flotilla | Flamesurf · Entertainer · Musician | FIRE + GRACEFUL_TRANSITIONS · DODGE · HEX + INSPIRE |
-| Gilded Galleon | Chef · Rum Runner · Baker | CHEF_MASTERY + HIGH_HEAT · ANTIDOTE + FIRE + HASTE · VITAL_GLUTEN |
-| Painted Sirens | Tidecaller · Colorshifter · Bloodfin | HASTE + RESIST · COLORSHIFT + LURE · SANGUINE + LIFESTEAL (undead) |
-| Black Banner | Merc · Sea Witch · Pirate | BOUNTY_HUNTER · HEX + TRANSMUTATION_WARD · LOOT/PICKPOCKET/RECYCLE |
+| ScrapHaulers | Salvager · Rustcutter · Scrapper | RECYCLE + OVERSHIELD_ON_GEAR_BREAK · POISON + SHRED · SHRED + DISABLE_GEAR |
+| Motley Flotilla | Flamesurf · Entertainer · Musician | FIRE + AUTO_BRACE · DODGE · HEX + INSPIRE |
+| Gilded Galleon | Chef · Rum Runner · Baker | DOUBLE_HEALING + HIGH_HEAT · ANTIDOTE + FIRE + HASTE · ATTACK_EQUALS_HALF_HP |
+| Painted Sirens | Tidecaller · Colorshifter · Bloodfin | HASTE + RESIST · RESIST_LAST_ELEMENT + COPY_ELEMENT_ON_HIT · SANGUINE + LIFESTEAL (undead) |
+| Black Banner | Merc · Sea Witch · Pirate | BOUNTY_HUNTER · HEX + HEAL_ON_DMG · LOOT/PICKPOCKET/RECYCLE |
 
 Icons sort into the same pillars, but **pillar membership for an Icon is a design mapping, not a
 schema field** — `MINION_PILLARS` is the twenty-slot minion chassis and nothing else. What ties an
@@ -1893,19 +1893,19 @@ The `attacker.stance == DEFENSE` test is written explicitly rather than left to 
 keyword lookup, because two carriers are not stance-gated by their slot: Luna Starpaw carries it on
 her **passive**, and the Lockpick Set grants it as **gear** — both live in either stance.
 
-### DISABLE — destroy gear instead of stealing it
+### DISABLE_GEAR — destroy gear instead of stealing it
 
-**Changed in 0.6.0.** `DISABLE` is `LOOT`'s demolition twin in destination — where LOOT moves a
-victim's gear into the killer's HAND, DISABLE moves it into the victim's GRAVEYARD — but no longer
+**Changed in 0.6.0.** `DISABLE_GEAR` is `LOOT`'s demolition twin in destination — where LOOT moves a
+victim's gear into the killer's HAND, DISABLE_GEAR moves it into the victim's GRAVEYARD — but no longer
 in trigger. It fires **on every connecting hit**, destroys **exactly one** piece
 (`Constants.DISABLE_PIECES_PER_HIT`), at **100%**, and the **attacker chooses which**.
 
 That is deliberately not LOOT's shape. LOOT is a per-piece roll on a KILL, which makes it a bonus on
-an exchange you already won; DISABLE is the whole reason to swing, so it had to be something the
+an exchange you already won; DISABLE_GEAR is the whole reason to swing, so it had to be something the
 attacker can plan a turn around. `DISABLE_DESTROY_CHANCE` is retired.
 
 - **Creature keyword** — `TCGMatchManager._resolve_disable`, at step 14b-bis of `_resolve_attack`.
-  Running on the hit rather than the kill is also what keeps "DISABLE before LOOT" true: the piece is
+  Running on the hit rather than the kill is also what keeps "DISABLE_GEAR before LOOT" true: the piece is
   still equipped when a lethal hit reaches step 15, so the scrapper wrecks its one piece and a looter
   on the same body pockets whatever survived.
 - **Whose choice** — `TCGCardInstance.disable_gear_choice` is honoured when a human sets it before
@@ -1920,43 +1920,43 @@ attacker can plan a turn around. `DISABLE_DESTROY_CHANCE` is retired.
   flip gear ownership, consult the hand cap, and report a discard.
 
 Every destruction routes through `TCGMatchManager.destroy_gear()`, the single chokepoint, which
-strips the piece, graveyards it, emits `gear_disabled`, and pays SCRAPHUNTER. The special is the one
+strips the piece, graveyards it, emits `gear_disabled`, and pays OVERSHIELD_ON_GEAR_BREAK. The special is the one
 exception to the chokepoint: the resolver is static and cannot reach the signals, so it records
 `disabled_gear_names` (plus `disabled_gear_owners`, so the destroyed-gear stat can be attributed)
 and `_resolve_special_play` pays out and emits from there.
 
 `destroy_gear()` also records the **destroyed-gear stat** (`TCGMatchStats.gear_destroyed_*`), which
-counts all three ways a piece is wrecked — a DISABLE, a DISPEL, and gear worn by a slain creature —
+counts all three ways a piece is wrecked — a DISABLE_GEAR, a DISPEL, and gear worn by a slain creature —
 attributed to the side that LOST it. Steals are excluded: the card survives in someone's hand. It
 feeds the Player Profile's "Gear wrecked" row and the **Trash Collector** achievement (1000 pieces).
 
-### SCRAPHUNTER — BONEHUNTER, counting wrecks instead of corpses
+### OVERSHIELD_ON_GEAR_BREAK — OVERSHIELD_ON_DEATH, counting wrecks instead of corpses
 
-`SCRAPHUNTER` grants +1 **overshield** to every living carrier on the board each time a piece of
-gear is destroyed, whoever owned it and whoever broke it. It is `BONEHUNTER` with the trigger
+`OVERSHIELD_ON_GEAR_BREAK` grants +1 **overshield** to every living carrier on the board each time a piece of
+gear is destroyed, whoever owned it and whoever broke it. It is `OVERSHIELD_ON_DEATH` with the trigger
 swapped, and it uses the same `add_overshield` grant for the same reason (a raised maximum would be
 refilled every upkeep and grow without bound; an overshield erodes and is never regenerated).
 
 It is scoped to **destruction**, not to every gear that leaves play. Gear graveyarded because its
-holder died would fire this on any board wipe — that is BONEHUNTER's job, and it would pay a
+holder died would fire this on any board wipe — that is OVERSHIELD_ON_DEATH's job, and it would pay a
 Salvager twice for one death.
 
 Together the two keywords close the guild loop that is the whole point of the ScrapHaulers:
-**Scrappers DISABLE the rig → the wreckage lands in a graveyard → Salvagers grow armour off it
-(SCRAPHUNTER) and RECYCLE it back out.**
+**Scrappers DISABLE_GEAR the rig → the wreckage lands in a graveyard → Salvagers grow armour off it
+(OVERSHIELD_ON_GEAR_BREAK) and RECYCLE it back out.**
 
 ### Subclass moves the wave required
 
 The "one subclass = one class ability" rule means a pillar move IS a class-ability move:
 
 - **Scrap Capt. Julia / Maddi / Moose**: Salvager → **Scrapper**, class ability REUSE/RECYCLE →
-  **DISABLE**. The Scrapper pillar had no Icons at all before this.
+  **DISABLE_GEAR**. The Scrapper pillar had no Icons at all before this.
 - **Scrap Capt. Katie → Rust Capt. Katie** (`s26_sh_rust_capt_katie`): Salvager → **Rustcutter**,
   class ability → POISON_BLADES. Her poison decomposition run already pre-figured the pillar.
 - **Engineer Seth**: his class ability's text promised RECYCLE while its keyword was REGENERATE, so
   the Salvager line's graveyard reach never actually worked on him. RECYCLE is now the class
   ability; REGENERATE moved to the defense ability it was always describing.
-- **Prof. Mik**: FROST → **PHYSICAL**, HP 5 → 6, and she anchors the Defense pillar (her TENURE
+- **Prof. Mik**: FROST → **PHYSICAL**, HP 5 → 6, and she anchors the Defense pillar (her BROADCAST
   broadcast was already +1 SHD). Knock-on: **FROST loses its professor.** The Frost Scholar keeps
   the element alive at minion tier; a frost chair is open for the next character batch.
 - **Every Stinger → Bloodfin** (`s26_ps_bloodfin_*`, plus `s26_ps_venomtide_bloodfin` and
@@ -1987,7 +1987,7 @@ All 56 S26 Special cards exist, laid onto §4b's locked 4 ODD / 3 RARE / 1 EXOTI
 shared slots are one ODD utility and the guild's EXOTIC capstone, and each pillar takes one ODD
 (repeatable at 3 copies) and one RARE (singleton). Their `SPECIAL_PREVIEW` mirrors are restored —
 44 of the 56, since a card is mirrored only when its whole effect is ONE previewable number. The
-structural specials (steal, DISABLE, resurrect), the stuns, and the vampire drains are deliberately
+structural specials (steal, DISABLE_GEAR, resurrect), the stuns, and the vampire drains are deliberately
 unmirrored; a drain does two things at once and half a card is worse than none.
 
 ## S26 Vampirates Named Roster
@@ -2095,10 +2095,10 @@ the ATTACK ability (its element and its name) distinguishes one character from a
 |---|---|---|---|
 | Tidecaller | "Haste" (HASTE) + shared "Salt Scale" DEF (RESIST 50% MAGIC) | HASTE, RESIST | 2/2/1/2 |
 | Painter | flavor-only (each Painter's own role in the studio) + "+1 Shield to self" DEF | — | 3/3/1/3 or 6/2/2/2 |
-| Stinger | "Sting" (ELEMENTAL_WARD, POISON) + "Bell Fold" DEF (+1 Shield) | ELEMENTAL_WARD | 5/2/2/2 |
+| Stinger | "Sting" (PIP_MELEE, POISON) + "Bell Fold" DEF (+1 Shield) | PIP_MELEE | 5/2/2/2 |
 
 **Stinger** is the newest subclass — the Cove's bell-sirens, a contact strain that punishes whoever
-closes on them. Their passive ability puts `ELEMENTAL_WARD` (element POISON) on every Stinger, so a
+closes on them. Their passive ability puts `PIP_MELEE` (element POISON) on every Stinger, so a
 melee attacker takes a poison pip on the way in — one stack, unconditionally, with **no reflected
 damage** (`TCGMatchManager` step 14). It
 sits on the **class** ability rather than the defense ability deliberately: `has_keyword()` and
@@ -2146,7 +2146,7 @@ the S25 `mg_heal_mage_misha`: the same "Grand Healing" SPELL attack at `element`
 "Barrier" defense (+2 Shield, `RESIST` 50% vs magic). Two deliberate differences from the Mages Guild
 card: the RESIST amount is authored as `keyword_value = 50` (the canonical 0-100 field) rather than the
 deprecated `resist_percent` float, and her passive ability is a new one-member subclass, **Surgeon** —
-"Ship's Surgeon" (`REGENERATE`) — instead of MAGIC_CIRCLE, so the one-subclass-one-passive-ability rule
+"Ship's Surgeon" (`REGENERATE`) — instead of ATTACK_PER_MAGE, so the one-subclass-one-passive-ability rule
 holds without touching any existing Banner subclass. Being a HEAL-element attacker she never auto-swings
 at the face, heals Living allies for 2, and burns Undead for 150% (the `HealEffMatrix` path, not a
 per-card rule).
@@ -2328,7 +2328,7 @@ just died, captured in `_handle_creature_death` before the corpse leaves the boa
 The 0.5.6 audit closed every "the board changed and the log couldn't explain it" gap. Newly
 surfaced engine signals (all additive; the old signal set is untouched): `cards_drawn` (the
 DRAW-phase refill — "You draw 2 cards (deck: 18)"), `upkeep_resolved` (every MAX_HEAL / REGENERATE
-/ FORAGE / SCAVENGER / AURA_FARM / REPAIR / MENDING payout, with undead burn and overheal amounts —
+/ FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / REPAIR / MENDING payout, with undead burn and overheal amounts —
 `TCGUpkeepResolver` now returns an events array the manager re-emits), `take_root_banked`,
 `creature_status_cleared` (stun/freeze wear-off, so "why can it act again?" has an answer),
 `turn_time_expired` (the LAN clock). Special-card stuns — ten `SpecialResolver` `apply_stun` sites
@@ -2340,7 +2340,7 @@ kill/death triggers that had signals nothing rendered (`bloodlust_triggered`,
 `bonehunter_triggered`, `soul_reaper_triggered`, `gear_looted`) now log under Keywords, and
 `_on_special_played` prints a compact outcome tail ("Special: Chain Lightning · 3 targets ·
 7 dmg") instead of the bare card name. Deliberately still silent: mulligans (hidden information),
-`shield_reset` (per-creature-per-turn noise; the board shows it), and MESMERIZE release.
+`shield_reset` (per-creature-per-turn noise; the board shows it), and TAUNT_ON_HIT release.
 
 ## Structured Combat Events (match history, replay, mod debugging)
 
@@ -3850,8 +3850,8 @@ Per-match detail accumulates in the typed **`TCGMatchStats`** object (`icons_tcg
 - **Damage by element** — recorded next to the `player/opponent_damage_dealt` totals in `_resolve_attack` and `_resolve_splash_damage` via `stats.record_damage_dealt(attacker_is_player, element, dealt)`, keyed by the attack element. Attribution is by `attacker.controller_is_player`.
 - **Creatures slain** — `_handle_creature_death` → `_record_creature_slain`, attributed by `controller_is_player` (enemy = opponent-owned death = your kill; ally = your creature's death). Guarded by the `slain_counted` flag on `TCGCardInstance` so the many death paths (combat, splash, momentum, reflect, sacrifice, cleanup) never double-count; resurrection resets the flag.
 - **Elemental effects** — every element stack flows through the single `_emit_element_stack(target, element, count)` helper (which also emits `element_stack_applied` for the UI); attributed by `target.controller_is_player`.
-- **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/SCAVENGER, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
-- **Resurrections** — `_count_resurrections(results, player_resurrector)` counts creatures a resolver reports as `"resurrect"` (GRAVE_ROB conjure + resurrection specials), by class, for the player only.
+- **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/REGENERATE_ADJACENT, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
+- **Resurrections** — `_count_resurrections(results, player_resurrector)` counts creatures a resolver reports as `"resurrect"` (RAISE_DEAD conjure + resurrection specials), by class, for the player only.
 
 Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. A match in which the in-match Sandbox dev tool is engaged never flushes — `_suppress_rewards_for_sandbox` clears the battle's `reward_provider`, so the match-end payout/stat path is skipped.
 
@@ -3933,7 +3933,7 @@ through them. Three quantities decide what a bar draws:
     **STORM pips block one cell each** (see `docs/ELEMENTAL_MATRIX.md` → "Storm and the shield
     RECHARGE").
   - **HP** — the upkeep heal, from `TCGUpkeepResolver.project_upkeep_heal()`, built from the same
-    helpers that pay MAX_HEAL / REGENERATE / FORAGE / SCAVENGER / MENDING out, and with **FIRE pips
+    helpers that pay MAX_HEAL / REGENERATE / FORAGE / REGENERATE_ADJACENT / MENDING out, and with **FIRE pips
     blocking one HP each** (storm's mirror — see `docs/ELEMENTAL_MATRIX.md` → "Pool identity").
     Board-derived (a MENDING singer moves it), so it is cached onto the instance by
     `TCGBoardState.refresh_all_auras` alongside the aura bonuses — a `CardSlot` sees one instance and
@@ -3941,7 +3941,7 @@ through them. Three quantities decide what a bar draws:
   - The mark is **an annotation on an EMPTY cell**, so it is clamped to the hole it would fill and
     can never exceed it. It was a coloured *border* around the whole cell, which at board scale read
     as a second kind of filled cell — the exact confusion the mark exists to avoid.
-- Segment count is `max(current, total)`, so an overheal or a BONEHUNTER overshield grows the bar
+- Segment count is `max(current, total)`, so an overheal or a OVERSHIELD_ON_DEATH overshield grows the bar
   rather than overflowing a full one.
 - The hover-damage flash is unchanged: the last `preview` FILLED segments pulse toward white, because
   damage comes off the top of the bar.

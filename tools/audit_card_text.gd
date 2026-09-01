@@ -202,7 +202,7 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 	# the ability's own modifier, so the modifier field is correctly zero there. Only flat claims
 	# are comparable.
 	# The same goes for a number the text aims at SOMEONE ELSE or at a trigger: an aura's "+1 DMG to
-	# all allies" is a fixed keyword payout (AuraCalculator hard-codes VALOR/COMMAND/INSPIRE/RALLY at
+	# all allies" is a fixed keyword payout (AuraCalculator hard-codes VALOR/INSPIRE at
 	# 1 and COMPANION at 3), and "+1 SHD whenever a creature dies" is a per-trigger grant. Neither is
 	# the ability's own modifier field, which is what the carrier itself gets in that stance.
 	var is_rate_or_broadcast: bool = upper.find(" PER ") >= 0 or upper.find("EACH") >= 0 \
@@ -272,7 +272,6 @@ func _check_stat(def: CardDefinition, slot: String, ab: CardAbility, upper: Stri
 const KEYWORD_CONSTANTS: Dictionary = {
 	&"COMPANION":   {"stat": "DMG", "amount": 3},
 	&"VALOR":       {"stat": "DMG", "amount": 1},
-	&"COMMAND":     {"stat": "DMG", "amount": 1},
 	&"INSPIRE":     {"stat": "SHD", "amount": 1},
 	# Mirrors AuraCalculator.FERAL_GUARDIAN_SHIELD — keep the two in step.
 	&"FERAL_GUARDIAN": {"stat": "SHD", "amount": 2},

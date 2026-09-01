@@ -10,9 +10,9 @@
 ## creature has +1 DMG without reading back through the combat log.
 class_name EffectSource
 
-## Granted by the creature's own keyword or ability (BLOODLUST, FORMATION, COMMAND...).
+## Granted by the creature's own keyword or ability (BLOODLUST, FORMATION, VALOR...).
 const SELF: String = "Self"
-## Broadcast by a friendly creature on the board (VALOR, TENURE, COMPANION partner...).
+## Broadcast by a friendly creature on the board (VALOR, BROADCAST, COMPANION partner...).
 const ALLY: String = "Ally"
 ## Inflicted by the opposing side (a STUN proc, a debuff attack).
 const ENEMY: String = "Enemy"
@@ -29,7 +29,7 @@ const ELEMENT: String = "Element"
 static func format_kind(source_kind: String) -> String:
 	return "(%s)" % source_kind if source_kind != "" else ""
 
-## Human-readable form of a keyword id: &"BLOODLUST" -> "Bloodlust", &"MAGIC_CIRCLE" -> "Magic Circle".
+## Human-readable form of a keyword id: &"BLOODLUST" -> "Bloodlust", &"ATTACK_PER_MAGE" -> "Magic Circle".
 static func keyword_label(keyword: StringName) -> String:
 	return str(keyword).capitalize()
 
@@ -56,7 +56,7 @@ static func card_name(card: TCGCardInstance) -> String:
 ## cards carrying BLOODLUST name that ability things like "Arcane Bolt", which would tell the player
 ## nothing about the bonus they are looking at. An equipped gear card reports the gear's name as
 ## GEAR (there the card name IS the identifying thing), and a keyword present only through a
-## friendly TENURE / MAGNUM_OPUS broadcast reports as ALLY. Mirrors the search order of
+## friendly BROADCAST / MAGNUM_OPUS broadcast reports as ALLY. Mirrors the search order of
 ## TCGCardInstance.has_intrinsic_keyword() so the attribution names whatever actually granted it.
 static func describe_keyword_source(creature: TCGCardInstance, keyword: StringName) -> Dictionary:
 	var label: String = keyword_label(keyword)

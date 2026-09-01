@@ -14,21 +14,21 @@ zoom = 1.4
 script = ExtResource("2_ability")
 ability_name = "Command"
 description = "+1 DMG to all allies"
-keyword = &"COMMAND"
+keyword = &"VALOR"
 damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Recruit"
 description = "+1 SP per turn"
-keyword = &"RECRUIT"
+keyword = &"SP_GAIN"
 shield_modifier = 4
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Body Double"
 description = "Unattackable until she is last in play"
-keyword = &"BODY_DOUBLE"
+keyword = &"UNTARGETABLE_UNTIL_LAST"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -39,7 +39,7 @@ card_class = 0
 subclass = "Empress"
 hp = 6
 attack = 2
-keywords = Array[StringName]([&"COMMAND", &"RECRUIT", &"BODY_DOUBLE"])
+keywords = Array[StringName]([&"VALOR", &"SP_GAIN", &"UNTARGETABLE_UNTIL_LAST"])
 attack_ability = SubResource("Resource_qo4he")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

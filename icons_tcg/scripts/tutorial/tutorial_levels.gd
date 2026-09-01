@@ -333,7 +333,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t2_heal",
 				"when": {"type": "heal"},
 				"title": "HEALING, OVERHEAL & OVERSHIELD",
-				"body": "Healing just landed. Ordinary healing tops a creature back up to its printed maximum and [b]stops there[/b] — pouring 5 HP into a body that is 2 short is 3 HP wasted, so heal what is actually hurt.\nTwo effects break that ceiling, and neither is ordinary healing:\n• [b]OVERHEAL[/b] parks HP ABOVE the maximum. It never refills — once it is chewed through, it is gone.\n• [b]OVERSHIELD[/b] is the same trick on the shield bar (BONEHUNTER's bone armour). Normal shields reset to full every turn; the overshield on top of them does not, so it erodes hit by hit.\nRemember the living-type rule: HEAL is a damage type. It restores the LIVING, does nothing at all to MECH, and [b]burns UNDEAD[/b].",
+				"body": "Healing just landed. Ordinary healing tops a creature back up to its printed maximum and [b]stops there[/b] — pouring 5 HP into a body that is 2 short is 3 HP wasted, so heal what is actually hurt.\nTwo effects break that ceiling, and neither is ordinary healing:\n• [b]OVERHEAL[/b] parks HP ABOVE the maximum. It never refills — once it is chewed through, it is gone.\n• [b]OVERSHIELD[/b] is the same trick on the shield bar (OVERSHIELD_ON_DEATH's bone armour). Normal shields reset to full every turn; the overshield on top of them does not, so it erodes hit by hit.\nRemember the living-type rule: HEAL is a damage type. It restores the LIVING, does nothing at all to MECH, and [b]burns UNDEAD[/b].",
 				"demo": {
 					"caption": "Heal a wounded ally — up to the cap, and no further.",
 					"enemy": [],
@@ -669,7 +669,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t5_loot",
 				"when": {"type": "enemy_spawn", "cards": [&"sl_pirate_grunt", &"sl_pirate_corsair"]},
 				"title": "LOOTING & THEFT",
-				"body": "The pirates take what isn't nailed down. Gear you equip can be [b]stolen[/b]:\n• The Steal scroll rips gear straight off your creatures into the thief's hand.\n• PICKPOCKET thieves swing while braced and lift gear off whatever they hit.\n• DISABLE scrappers do not steal it — every hit wrecks a piece outright.\n• LOOT killers strip their victims' equipment on a kill, and pirates RECYCLE cards back out of the graveyards.\nEvery sword you hand out here is a sword they might swing back.",
+				"body": "The pirates take what isn't nailed down. Gear you equip can be [b]stolen[/b]:\n• The Steal scroll rips gear straight off your creatures into the thief's hand.\n• PICKPOCKET thieves swing while braced and lift gear off whatever they hit.\n• DISABLE GEAR scrappers do not steal it — every hit wrecks a piece outright.\n• LOOT killers strip their victims' equipment on a kill, and pirates RECYCLE cards back out of the graveyards.\nEvery sword you hand out here is a sword they might swing back.",
 				"demo": {
 					"caption": "Equipped gear is never safe near a pirate.",
 					"enemy": [{"slot": 2, "card": &"sl_pirate_corsair"}],

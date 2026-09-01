@@ -267,7 +267,7 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 				select_attacker(atk)
 
 ## A board click while this seat already has an attacker selected — mirrors the host's
-## _handle_combat_attacker_click, minus the niche verbs (LAUNCHER / GRAVE_ROB / RECYCLE / RESEARCH)
+## _handle_combat_attacker_click, minus the niche verbs (LAUNCHER / RAISE_DEAD / RECYCLE / AMPLIFY)
 ## that are not wired for a remote client (see docs/MULTIPLAYER_LAN.md → known limitations).
 func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	var clicked: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)

@@ -103,12 +103,12 @@ static func burst_is_live(burst: Dictionary) -> bool:
 
 
 ## Keywords whose value STANDS between turns while their carrier holds ATTACK stance: the
-## side-wide broadcast auras (AuraCalculator.compute_broadcasts) and the DESPAWN spawn-point tax.
+## side-wide broadcast auras (AuraCalculator.compute_broadcasts) and the SP_DRAIN spawn-point tax.
 ## has_printed_stance_keyword / has_keyword are stance-aware, so bracing such a carrier switches
 ## the effect off for the whole opponent turn — a trade the post-combat AoE brace must not make on
 ## its own (the standing value is a judgment call, not a shield count).
 const ATTACK_STANCE_STANDING_KEYWORDS: Array[StringName] = [
-	&"DESPAWN", &"VALOR", &"COMMAND", &"INSPIRE", &"TENURE", &"MAGNUM_OPUS",
+	&"SP_DRAIN", &"VALOR", &"INSPIRE", &"BROADCAST", &"MAGNUM_OPUS",
 ]
 
 

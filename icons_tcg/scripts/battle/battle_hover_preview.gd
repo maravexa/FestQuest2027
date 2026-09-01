@@ -158,7 +158,7 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 			and target != attacker and target.controller_is_player == attacker.controller_is_player:
 		# HEAL attackers may also target friendly creatures (mirrors the click handler).
 		is_valid = true
-	# RESEARCH (Tutelage) attackers may "attack" a friendly Icon to empower it — preview the buff
+	# AMPLIFY (Tutelage) attackers may "attack" a friendly Icon to empower it — preview the buff
 	# tokens (green) instead of a damage number and return early (mirrors the click/highlight handlers).
 	if not is_valid and _bc._creature_has_research_ability(attacker) \
 			and target != attacker and target.controller_is_player == attacker.controller_is_player \
@@ -583,7 +583,7 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 		var heal_kind: StringName = per_turn.get("kind", &"")
 		if heal_kind == PotionEffect.KIND_HEAL or heal_kind == PotionEffect.KIND_MAX_HEAL:
 			var heal_amt: int = int(per_turn["amount"]) * procs
-			if heal_kind == PotionEffect.KIND_MAX_HEAL and creature.has_keyword(&"CHEF_MASTERY"):
+			if heal_kind == PotionEffect.KIND_MAX_HEAL and creature.has_keyword(&"DOUBLE_HEALING"):
 				heal_amt *= Constants.CHEF_MASTERY_HEAL_MULT
 			var effective_heal: int = HealResolver.resolve_heal(heal_amt, creature.get_effective_living_type())
 			if effective_heal > 0:
@@ -624,7 +624,7 @@ func _gear_buff_list(gear_def: CardDefinition) -> Array:
 		list.append({"stat": "hp", "amount": hp_gain})
 	return list
 
-## The permanent stat grant a RESEARCH (Tutelage) Scholar's attack ability bestows on the Icon it
+## The permanent stat grant a AMPLIFY (Tutelage) Scholar's attack ability bestows on the Icon it
 ## empowers — each entry { stat, amount } for _buff_preview_segments; only non-zero stats listed.
 ## Mirrors TCGMatchManager._resolve_research_attack so the hover preview matches the committed result.
 func _research_buff_list(ability: CardAbility) -> Array:
@@ -641,7 +641,7 @@ func _research_buff_list(ability: CardAbility) -> Array:
 		list.append({"stat": "hp", "amount": ability.health_modifier})
 	return list
 
-## Hover preview for a RESEARCH "attack" on a friendly Icon: green tracer + green square + the
+## Hover preview for a AMPLIFY "attack" on a friendly Icon: green tracer + green square + the
 ## stat-coloured "+N" grant tokens (reusing _buff_preview_segments), matching the committed result.
 func _preview_research_buff(attacker: TCGCardInstance, target: TCGCardInstance) -> void:
 	var attacker_pos: Vector2 = _bc._game_board.get_card_global_center(attacker)

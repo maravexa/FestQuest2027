@@ -60,9 +60,9 @@ static func expected_damage(
 		healed["heals"] = true
 		return healed
 
-	# HEAL vs undead is 150% true damage, unless TWILIGHT_WARD makes them immune to it.
+	# HEAL vs undead is 150% true damage, unless HEAL_IMMUNE makes them immune to it.
 	if element == Constants.ElementType.HEAL and target.is_undead():
-		raw = 0 if target.has_keyword(&"TWILIGHT_WARD") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
+		raw = 0 if target.has_keyword(&"HEAL_IMMUNE") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
 
 	var attack_type: int = attacker.get_active_attack_type()
 	var is_melee: bool = attack_type == Constants.AttackType.MELEE
@@ -89,7 +89,7 @@ const DISPEL_PER_GEAR: float = 3.0
 ## Per point of overheal / overshield the reset clamps away. These are the eroding buffers the
 ## HP-growth and corpse-armour keywords accrue, and they are exactly what "above the maximum" means.
 const DISPEL_PER_OVER_POINT: float = 1.0
-## Per point of accrued bonus attack / shield reset to printed (BLOODLUST and BONEHUNTER stacks,
+## Per point of accrued bonus attack / shield reset to printed (BLOODLUST and OVERSHIELD_ON_DEATH stacks,
 ## stat buffs). Attack is worth more than shield for the same reason threat weights it double.
 const DISPEL_PER_BONUS_ATK: float = 0.8
 const DISPEL_PER_BONUS_SHD: float = 0.5

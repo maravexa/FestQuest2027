@@ -7,7 +7,7 @@
 ## `filled` segments are painted in the stat colour and the rest in a dim empty tone. Three things
 ## decide how many segments there are and how wide each one is:
 ##
-##   total       — the stat's ceiling. `current` above it (an overheal, a BONEHUNTER overshield)
+##   total       — the stat's ceiling. `current` above it (an overheal, a OVERSHIELD_ON_DEATH overshield)
 ##                 grows the bar rather than overflowing it.
 ##   regen       — how many of the EMPTY segments come back at the creature's next upkeep. Each is
 ##                 marked with a small dash in the stat colour, so a glance answers "how much of

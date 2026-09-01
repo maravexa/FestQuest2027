@@ -14,7 +14,7 @@ zoom = 1.1
 script = ExtResource("2_ability")
 ability_name = "Power Slide"
 description = "+DMG equal to half current HP. MOMENTUM."
-keyword = &"HALF_VITALITY"
+keyword = &"ATTACK_PLUS_HALF_HP"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -27,7 +27,7 @@ shield_modifier = 2
 script = ExtResource("2_ability")
 ability_name = "Aura Farm"
 description = "+1 max HP per turn"
-keyword = &"AURA_FARM"
+keyword = &"OVERHEAL_PER_TURN"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,7 +40,7 @@ faction = 2
 hp = 5
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"HALF_VITALITY", &"MOMENTUM", &"AURA_FARM"])
+keywords = Array[StringName]([&"ATTACK_PLUS_HALF_HP", &"MOMENTUM", &"OVERHEAL_PER_TURN"])
 attack_ability = SubResource("Resource_4cecb")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

@@ -46,8 +46,8 @@ var mix: bool = true
 ## Score combat targets by the damage the swing would ACTUALLY land, via AIEvaluator.expected_damage,
 ## instead of comparing raw `get_effective_attack()` against `hp + shield`. The raw comparison is
 ## blind to the whole DamagePipeline.defense_modifiers chain (RESIST family, HIGH_HEAT, ANTIDOTE,
-## immunities), to the attacker's own offensive multipliers (UNDEAD_BANE, BEAST_WHISPERER,
-## BOUNTY_HUNTER, CHEF_MASTERY), and to DODGE — an 80%-dodge target scored identically to a naked
+## immunities), to the attacker's own offensive multipliers (UNDEAD_BANE, BEAST_BANE,
+## BOUNTY_HUNTER, DOUBLE_HEALING), and to DODGE — an 80%-dodge target scored identically to a naked
 ## one. Targeting only: stance selection stays raw-stat based (that blindness is what makes
 ## PICKPOCKET unmeasurable, and it is a separate change).
 var preview_targeting: bool = false

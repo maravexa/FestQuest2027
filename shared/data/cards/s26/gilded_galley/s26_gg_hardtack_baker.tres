@@ -6,7 +6,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Hardtack Swing"
-description = "Melee PHYSICAL attack. VITAL GLUTEN sets the damage — half this creature's current HP."
+description = "Melee PHYSICAL attack. ATTACK EQUALS HALF HP sets the damage — half this creature's current HP."
 keyword = &""
 damage_modifier = 0
 shield_modifier = 0
@@ -32,8 +32,8 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Vital Gluten"
-description = "VITAL GLUTEN: in ATTACK stance this creature's damage is half its current HP instead of its printed attack."
-keyword = &"VITAL_GLUTEN"
+description = "ATTACK EQUALS HALF HP: in ATTACK stance this creature's damage is half its current HP instead of its printed attack."
+keyword = &"ATTACK_EQUALS_HALF_HP"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -56,7 +56,7 @@ hp = 4
 attack = 1
 defense = 1
 speed = 1
-keywords = Array[StringName]([&"VITAL_GLUTEN"])
+keywords = Array[StringName]([&"ATTACK_EQUALS_HALF_HP"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

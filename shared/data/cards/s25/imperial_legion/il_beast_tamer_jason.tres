@@ -22,7 +22,7 @@ damage_modifier = 3
 script = ExtResource("2_ability")
 ability_name = "Beast Whisperer"
 description = "Deal 50% more damage to Beasts"
-keyword = &"BEAST_WHISPERER"
+keyword = &"BEAST_BANE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -43,7 +43,7 @@ subclass = "Beast Tamer"
 hp = 7
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"BEAST_WHISPERER", &"RESIST", &"STUN"])
+keywords = Array[StringName]([&"BEAST_BANE", &"RESIST", &"STUN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

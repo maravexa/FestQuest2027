@@ -20,7 +20,7 @@ element = 0
 script = ExtResource("2_ability")
 ability_name = "CorsetFlame"
 description = "melee attackers burned x1"
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 element = 0
 
 [resource]

@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Frozen Candy"
 description = "DMG equals half current HP, 50% frost"
-keyword = &"VITAL_GLUTEN"
+keyword = &"ATTACK_EQUALS_HALF_HP"
 damage_modifier = 2
 element = 2
 elemental_chance = 50
@@ -17,7 +17,7 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Chef Mastery"
 description = "Healing effects are doubled"
-keyword = &"CHEF_MASTERY"
+keyword = &"DOUBLE_HEALING"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -35,7 +35,7 @@ subclass = "Baker"
 faction = 4
 hp = 10
 defense = 2
-keywords = Array[StringName]([&"VITAL_GLUTEN", &"CHEF_MASTERY"])
+keywords = Array[StringName]([&"ATTACK_EQUALS_HALF_HP", &"DOUBLE_HEALING"])
 attack = 2
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

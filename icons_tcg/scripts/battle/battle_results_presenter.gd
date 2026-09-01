@@ -58,7 +58,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		_bc._refresh_all()
 		return
 
-	# RESEARCH (Tutelage) result: attacker permanently empowered a friendly creature (no damage/heal).
+	# AMPLIFY (Tutelage) result: attacker permanently empowered a friendly creature (no damage/heal).
 	# Show a green tracer, log the grants, and float a stat-coloured "+N" token per buffed stat.
 	var research_buff: Array = result.get("research_buff", [])
 	if not research_buff.is_empty():
@@ -66,7 +66,7 @@ func on_attack_resolved(attacker: TCGCardInstance, target: TCGCardInstance, resu
 		var parts: PackedStringArray = []
 		for g: Dictionary in research_buff:
 			parts.append("+%d %s" % [int(g.get("amount", 0)), _bc._research_stat_label(String(g.get("stat", "")))])
-		_bc._combat_log.add_event("RESEARCH: %s empowers %s (%s)" % [_bc._cref(attacker), rname, ", ".join(parts)], "keywords", "research")
+		_bc._combat_log.add_event("AMPLIFY: %s empowers %s (%s)" % [_bc._cref(attacker), rname, ", ".join(parts)], "keywords", "research")
 		_bc._log_keyword_events(result)
 		if _bc._attack_arrows_overlay != null and target != null:
 			var rs_from: Vector2 = _bc._game_board.get_card_global_center(attacker)
@@ -413,12 +413,12 @@ func on_deckout(is_player: bool, damage: int) -> void:
 		_bc._floating_combat_text.spawn_text(pos, str(damage), Color.WHITE, 1.5)
 	_bc._refresh_all()
 
-## DESPAWN — the enemy's Spore Blight carriers shrank this side's spawn-point refresh. Logged at the
+## SP_DRAIN — the enemy's Spore Blight carriers shrank this side's spawn-point refresh. Logged at the
 ## top of the turn, before the "Spawn points: N" line, so the smaller number is already explained by
 ## the time the player reads it.
 func on_despawn_applied(is_player: bool, amount: int, remaining: int) -> void:
 	var who: String = "You" if is_player else "Opponent"
-	_bc._combat_log.add_event("DESPAWN: %s lose %d spawn point%s this turn (%d left)" % [
+	_bc._combat_log.add_event("SP_DRAIN: %s lose %d spawn point%s this turn (%d left)" % [
 		who, amount, "" if amount == 1 else "s", remaining], "keywords", "despawn")
 
 func on_direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType) -> void:
@@ -509,7 +509,7 @@ func _fire_delayed_tracer(from_creature: TCGCardInstance, to_creature: TCGCardIn
 
 # ---------------------------------------------------------------------------
 # Coverage additions (0.5.6) — the events the combat-log audit found missing:
-# hand refills, upkeep-keyword payouts, TAKE_ROOT, the turn-clock timeout, and
+# hand refills, upkeep-keyword payouts, OVERHEAL_PER_UNSPENT_TURN, the turn-clock timeout, and
 # the four kill/death-trigger signals nothing ever rendered.
 # ---------------------------------------------------------------------------
 
@@ -519,7 +519,7 @@ func on_cards_drawn(is_player: bool, count: int, deck_remaining: int) -> void:
 	_bc._combat_log.add_event("%s %d card%s (deck: %d)" % [
 		who, count, "" if count == 1 else "s", deck_remaining], "normal", "draw")
 
-## One upkeep-keyword payout (MAX_HEAL / REGENERATE / FORAGE / SCAVENGER / AURA_FARM / MENDING).
+## One upkeep-keyword payout (MAX_HEAL / REGENERATE / FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / MENDING).
 ## These were the one per-turn HP source the log could not explain before.
 func on_upkeep_resolved(creature: TCGCardInstance, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
 	var parts: PackedStringArray = []
@@ -542,9 +542,9 @@ func on_upkeep_resolved(creature: TCGCardInstance, keyword: StringName, healed: 
 				_bc._floating_combat_text.spawn_text(pos, str(damaged), Color("#000000"), 0.9)
 	_bc._refresh_all()
 
-## TAKE_ROOT banked unspent combat sub-turns as overheal at the end of the turn.
+## OVERHEAL_PER_UNSPENT_TURN banked unspent combat sub-turns as overheal at the end of the turn.
 func on_take_root_banked(creature: TCGCardInstance, amount: int) -> void:
-	_bc._combat_log.add_event("TAKE_ROOT: %s banks +%d overheal from unspent turns" % [
+	_bc._combat_log.add_event("OVERHEAL_PER_UNSPENT_TURN: %s banks +%d overheal from unspent turns" % [
 		_bc._cref(creature), amount], "upkeep", "upkeep")
 	_bc._refresh_all()
 
@@ -559,15 +559,15 @@ func on_bloodlust_triggered(creature: TCGCardInstance) -> void:
 		"keywords", "keyword")
 	_bc._refresh_all()
 
-## BONEHUNTER: +1 bone armour (overshield) to every carrier on any death.
+## OVERSHIELD_ON_DEATH: +1 bone armour (overshield) to every carrier on any death.
 func on_bonehunter_triggered(creature: TCGCardInstance) -> void:
-	_bc._combat_log.add_event("BONEHUNTER: %s picks the corpse for +1 bone armour" % _bc._cref(creature),
+	_bc._combat_log.add_event("OVERSHIELD_ON_DEATH: %s picks the corpse for +1 bone armour" % _bc._cref(creature),
 		"keywords", "keyword")
 	_bc._refresh_all()
 
-## SOUL_REAPER: the reaper restored half its own max HP after a kill.
+## HEAL_ON_KILL: the reaper restored half its own max HP after a kill.
 func on_soul_reaper_triggered(creature: TCGCardInstance, healed: int) -> void:
-	_bc._combat_log.add_event("SOUL_REAPER: %s reaps the soul for +%d HP" % [_bc._cref(creature), healed],
+	_bc._combat_log.add_event("HEAL_ON_KILL: %s reaps the soul for +%d HP" % [_bc._cref(creature), healed],
 		"keywords", "keyword")
 	if _bc._floating_combat_text != null and healed > 0:
 		var pos: Vector2 = _bc._game_board.get_card_global_center(creature)
@@ -581,21 +581,21 @@ func on_gear_looted(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TC
 		_bc._cref(attacker), _bc._cname(gear), _bc._cref(victim)], "keywords", "steal")
 	_bc._refresh_all()
 
-## DISABLE: gear WRECKED rather than taken. Reads deliberately differently from the LOOT line above,
+## DISABLE_GEAR: gear WRECKED rather than taken. Reads deliberately differently from the LOOT line above,
 ## because the two outcomes look identical on the board and only the log says which happened —
 ## nothing entered anyone's hand here. `attacker` is null when a special did the wrecking.
 func on_gear_disabled(attacker: TCGCardInstance, victim: TCGCardInstance, gear: TCGCardInstance) -> void:
 	var what: String = _bc._cname(gear) if gear != null else "a piece of gear"
 	var line: String = ""
 	if attacker != null:
-		line = "DISABLE: %s wrecks %s on %s" % [_bc._cref(attacker), what, _bc._cref(victim)]
+		line = "DISABLE_GEAR: %s wrecks %s on %s" % [_bc._cref(attacker), what, _bc._cref(victim)]
 	else:
-		line = "DISABLE: %s on %s is wrecked" % [what, _bc._cref(victim)]
+		line = "DISABLE_GEAR: %s on %s is wrecked" % [what, _bc._cref(victim)]
 	_bc._combat_log.add_event(line, "keywords", "steal")
 	_bc._refresh_all()
 
-## SCRAPHUNTER: +1 scrap armour (overshield) to every carrier when any gear is destroyed.
+## OVERSHIELD_ON_GEAR_BREAK: +1 scrap armour (overshield) to every carrier when any gear is destroyed.
 func on_scraphunter_triggered(creature: TCGCardInstance) -> void:
-	_bc._combat_log.add_event("SCRAPHUNTER: %s works the debris for +1 scrap armour" % _bc._cref(creature),
+	_bc._combat_log.add_event("OVERSHIELD_ON_GEAR_BREAK: %s works the debris for +1 scrap armour" % _bc._cref(creature),
 		"keywords", "keyword")
 	_bc._refresh_all()

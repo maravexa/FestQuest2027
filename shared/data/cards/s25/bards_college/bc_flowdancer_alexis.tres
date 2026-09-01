@@ -19,7 +19,7 @@ speed_modifier = 1
 script = ExtResource("2_ability")
 ability_name = "Mesmerize"
 description = "target is TAUNTED"
-keyword = &"MESMERIZE"
+keyword = &"TAUNT_ON_HIT"
 shield_modifier = 3
 attack_type = 2
 element = 4
@@ -28,7 +28,7 @@ element = 4
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
-keyword = &"GRACEFUL_TRANSITIONS"
+keyword = &"AUTO_BRACE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -41,7 +41,7 @@ faction = 3
 hp = 6
 attack = 3
 defense = 2
-keywords = Array[StringName]([&"MESMERIZE", &"GRACEFUL_TRANSITIONS"])
+keywords = Array[StringName]([&"TAUNT_ON_HIT", &"AUTO_BRACE"])
 attack_ability = SubResource("Resource_0ek65")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

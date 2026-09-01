@@ -23,7 +23,7 @@ shield_modifier = 1
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
 description = "+1 over SHD whenever any creature dies"
-keyword = &"BONEHUNTER"
+keyword = &"OVERSHIELD_ON_DEATH"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -35,7 +35,7 @@ faction = 5
 living_type = 1
 hp = 5
 attack = 2
-keywords = Array[StringName]([&"STUN", &"BONEHUNTER"])
+keywords = Array[StringName]([&"STUN", &"OVERSHIELD_ON_DEATH"])
 attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

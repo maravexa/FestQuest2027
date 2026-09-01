@@ -15,7 +15,7 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Hot Coals"
 description = "Melee attackers burn x1"
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 shield_modifier = 3
 element = 0
 
@@ -36,7 +36,7 @@ subclass = "Griller"
 faction = 4
 hp = 10
 attack = 2
-keywords = Array[StringName]([&"ELEMENTAL_WARD", &"HIGH_HEAT"])
+keywords = Array[StringName]([&"PIP_MELEE", &"HIGH_HEAT"])
 attack_ability = SubResource("Resource_fd8h2")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

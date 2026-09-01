@@ -22,7 +22,7 @@ elemental_resistances = Array[int]([0])
 script = ExtResource("2_ability")
 ability_name = "Hot Coals"
 description = "Melee attackers burn x1"
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 shield_modifier = 2
 element = 0
 

@@ -31,7 +31,7 @@ script = ExtResource("2_ability")
 attack_type = 2
 ability_name = "Spark Fur"
 description = "Melee attackers shocked x1"
-keyword = &"ELEMENTAL_WARD"
+keyword = &"PIP_MELEE"
 shield_modifier = 4
 element = 1
 
@@ -46,7 +46,7 @@ faction = 1
 hp = 5
 attack = 4
 defense = 2
-keywords = Array[StringName]([&"ELEMENTAL_WARD", &"COMPANION", &"STUN"])
+keywords = Array[StringName]([&"PIP_MELEE", &"COMPANION", &"STUN"])
 companion_partner_ids = Array[StringName]([&"mg_arch_mage_mara"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")

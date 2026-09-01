@@ -224,7 +224,7 @@ static func score_play_actions(
 	var actions: Array[Dictionary] = []
 	var f: AIFeatures = features if features != null else AIFeatures.all_on()
 
-	# RECRUIT no longer discounts a card (0.5.7) — it pays a point into the refresh, so it is already
+	# SP_GAIN no longer discounts a card (0.5.7) — it pays a point into the refresh, so it is already
 	# inside `spawn_points` by the time the plan is scored and needs no mirroring here.
 
 	# Incoming-AoE model (feature "aoe_threat"), computed once per plan: what the opponent's
@@ -341,7 +341,7 @@ static func _score_spawn(
 	mode: Constants.AIPersonalityMode
 ) -> Dictionary:
 	var cost: int = card.get_spawn_cost()
-	# One price now. RECRUIT stopped discounting cards in 0.5.7 and pays into the refresh instead,
+	# One price now. SP_GAIN stopped discounting cards in 0.5.7 and pays into the refresh instead,
 	# so `spawn_points` already carries its point and the gate is a plain comparison again.
 	if cost > spawn_points:
 		return {}

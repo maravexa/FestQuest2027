@@ -6,7 +6,7 @@
 ##   1. Mass Dispel — the id remap resolves (both historical spellings), it targets ALL_ENEMIES,
 ##      and casting it destroys every piece of enemy gear into the owner's graveyard.
 ##   2. DISPEL (Enchanter Luke / Spellweaver Jess) destroys gear through the SAME chokepoint the
-##      DISABLE keyword uses, so it pays SCRAPHUNTER and reports the wreck.
+##      DISABLE_GEAR keyword uses, so it pays OVERSHIELD_ON_GEAR_BREAK and reports the wreck.
 ##   3. The sweep trio are back to 2 pips.
 ##   4. ELEMENTAL SURGE — a cast raises the caster's same-element attacks by +1 for that turn only,
 ##      reaches creatures spawned after the cast, does NOT touch the other side, does not leak into
@@ -130,9 +130,9 @@ func _check_mass_dispel() -> void:
 
 
 func _check_dispel_chokepoint() -> void:
-	print("\n-- DISPEL destroys gear through the DISABLE chokepoint --")
+	print("\n-- DISPEL destroys gear through the DISABLE_GEAR chokepoint --")
 	# dispel_creature() must no longer touch the four permanent slots: the manager destroys those via
-	# destroy_gear(). If this regresses, gear would be wrecked WITHOUT paying SCRAPHUNTER.
+	# destroy_gear(). If this regresses, gear would be wrecked WITHOUT paying OVERSHIELD_ON_GEAR_BREAK.
 	var bs: TCGBoardState = _board([&"mg_novice_frost_mage"], &"mg_flame_staff")
 	var victim: TCGCardInstance = bs.opponent_front_row[0]
 	_ok("setup: victim holds 1 weapon", _gear_count(victim) == 1)

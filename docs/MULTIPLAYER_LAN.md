@@ -337,7 +337,7 @@ snapshot. (Reconnection of an *active player* mid-match is still out of scope â€
 ### Known limitations / next steps
 
 - Remote interaction covers spawn / equip / special / stance / end-turn / attack / direct / heal-ally.
-  Niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure, RECYCLE/REUSE, RESEARCH ally-empower) and
+  Niche combat verbs (LAUNCHER launch, RAISE_DEAD conjure, RECYCLE/REUSE, AMPLIFY ally-empower) and
   an interactive mulligan are **not** wired for the remote client yet (human seats auto-keep their
   opening hand in MP; a bot seat still AI-mulligans). A guest's creature with one of those verbs can
   still make its plain attacks.

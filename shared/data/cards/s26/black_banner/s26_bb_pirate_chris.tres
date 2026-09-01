@@ -12,7 +12,7 @@ damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Loot"
+ability_name = "Salvage"
 description = "Spend a turn to recycle a gear card from either graveyard back to your hand instead of attacking"
 keyword = &"RECYCLE"
 
