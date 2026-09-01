@@ -59,18 +59,16 @@ static func can_attack_face(creature: TCGCardInstance) -> bool:
 	return creature != null and creature.is_alive() and not creature_attacks_with_heal(creature)
 
 
-## True if the creature carries a AMPLIFY (Tutelage) ability — it can "attack" a friendly Icon to
-## permanently empower it instead of dealing damage. Stance-independent, like creature_has_heal_ability,
-## but keyword-based: no gear grants AMPLIFY, so it is read straight off the printed abilities.
+## True if the creature carries an EMPOWER_ICON (Tutelage) attack ability — it can "attack" a
+## friendly Icon to permanently empower it instead of dealing damage. Read off the ATTACK slot only,
+## because that is the only slot the engine resolves it from (TCGMatchManager keys on the active
+## ability); it used to scan all three slots for the Scholars' passive AMPLIFY and route them as
+## research attackers the engine could never resolve.
 static func creature_has_research_ability(creature: TCGCardInstance) -> bool:
-	if creature == null:
+	if creature == null or creature.definition == null:
 		return false
-	var def: CardDefinition = creature.definition
-	for ability: Variant in [def.attack_ability, def.defense_ability, def.passive_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == &"AMPLIFY":
-			return true
-	return false
+	var ab: CardAbility = creature.definition.attack_ability
+	return ab != null and ab.keyword == &"EMPOWER_ICON"
 
 
 ## True if the creature has any non-damage combat action available to it — the question that decides
@@ -134,12 +132,12 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 	return false
 
 
-## True when a creature that has already acted may still dive back into BURROW.
+## True when a creature that has already acted may still dive back into UNTARGETABLE.
 ##
 ## It does not reopen the exploit the post-attack lock exists to stop. Diving costs the creature
-## the rest of its combat: BURROW blocks attacking, so the moment it is back in DEFENSE it cannot
+## the rest of its combat: UNTARGETABLE blocks attacking, so the moment it is back in DEFENSE it cannot
 ## swing again with the sub-turn count it earned in ATTACK stance. A creature WITHOUT a stance-gated
-## BURROW would gain the defense ability's shield for free after swinging, so it stays locked.
+## UNTARGETABLE would gain the defense ability's shield for free after swinging, so it stays locked.
 ##
 ## can_release_burrow() is a pure question about the card definition — which ability the keyword is
 ## printed on — despite living beside the AI's risk math; the engine's own dive branch calls it too.

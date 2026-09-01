@@ -43,10 +43,10 @@ func _part_a_upkeep_and_notation() -> void:
 	var c: TCGCardInstance = TCGCardInstance.create_from_definition(forager, true)
 	c.creature_state = Constants.CreatureState.AWAKE
 	board.place_creature(c, Constants.BoardRow.FRONT, 2, true)
-	# FORAGE is stance-gated: make sure the carried ability is live in the stance we hold.
-	if not c.has_active_stance_keyword(&"FORAGE"):
+	# REGENERATE is stance-gated: make sure the carried ability is live in the stance we hold.
+	if not c.has_active_stance_keyword(&"REGENERATE"):
 		c.switch_stance(Constants.Stance.ATTACK if c.stance == Constants.Stance.DEFENSE else Constants.Stance.DEFENSE)
-	_check("A2 FORAGE active in some stance", c.has_active_stance_keyword(&"FORAGE"))
+	_check("A2 REGENERATE active in some stance", c.has_active_stance_keyword(&"REGENERATE"))
 	c.current_hp = maxi(1, c.max_hp - 3)
 
 	var events: Array = []
@@ -73,7 +73,7 @@ func _part_a_upkeep_and_notation() -> void:
 # ---------------------------------------------------------------------------
 
 func _part_b_full_match() -> void:
-	# Foragers vs a burn deck: the foragers get damaged and then FORAGE at their upkeep, so the
+	# Foragers vs a burn deck: the foragers get damaged and then REGENERATE at their upkeep, so the
 	# match reliably produces `upkeep` events for B5 (a deck that never takes chip damage heals 0
 	# and surfaces nothing — that pairing made this probe flaky).
 	var player_deck: DeckDefinition = load("res://shared/data/decks/exotic/gourmet_guild_foragers_table.tres")
@@ -148,7 +148,7 @@ func _part_b_full_match() -> void:
 	for want: String in ["match_start", "coin_flip", "turn_start", "draw", "spawn", "attack", "kill", "match_end"]:
 		_check("B5 kind '%s' present" % want, kinds.has(want))
 
-	# B5b — `upkeep` is CONTENT-dependent: it only fires when a FORAGE/MENDING/REGENERATE carrier
+	# B5b — `upkeep` is CONTENT-dependent: it only fires when a REGENERATE/MENDING/REGENERATE carrier
 	# actually has something to heal on its turn. It used to be asserted with the structural kinds
 	# above on the assumption that this matchup "reliably" produces one, and that assumption broke
 	# the first time an engine change shifted the seeded match's trajectory — a green gate turning
@@ -348,7 +348,7 @@ func _upkeep_wiring_records() -> bool:
 	if subject == null:
 		mm.queue_free()
 		return false
-	mm.upkeep_resolved.emit(subject, &"FORAGE", 2, 0, 0)
+	mm.upkeep_resolved.emit(subject, &"REGENERATE", 2, 0, 0)
 	var found: bool = false
 	for ev_v: Variant in rec.to_dicts():
 		if str((ev_v as Dictionary).get("kind", "")) == "upkeep":

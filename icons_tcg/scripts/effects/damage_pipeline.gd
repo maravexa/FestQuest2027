@@ -53,6 +53,23 @@ static func resist_covers(resist_element: Constants.ElementType, attack_element:
 		return attack_type == Constants.AttackType.MELEE or attack_type == Constants.AttackType.RANGED
 	return false
 
+## The elements one RESIST ability wards: its `elemental_resistances` when authored, else the
+## ability's own element. The list is what lets a resist sit on an ability that ATTACKS with a
+## different element — Headmistress Mara's SANGUINE strike broadcasts a FIRE ward — and it is
+## what the retired HIGH_HEAT keyword (a fixed 50% FIRE resist) became: RESIST @ FIRE.
+static func resist_elements(ability: CardAbility) -> Array[Constants.ElementType]:
+	if not ability.elemental_resistances.is_empty():
+		return ability.elemental_resistances
+	var own: Array[Constants.ElementType] = [ability.element]
+	return own
+
+## Does this RESIST ability cover the hit? See resist_covers for the element rule.
+static func ability_resists(ability: CardAbility, attack_element: Constants.ElementType, attack_type: int) -> bool:
+	for element: Constants.ElementType in resist_elements(ability):
+		if resist_covers(element, attack_element, attack_type):
+			return true
+	return false
+
 
 ## One step of the defensive chain: `damage` scaled by `mult`, rounded UP.
 ## The single place the defensive rounding rule lives — see the class comment.
@@ -109,7 +126,7 @@ static func offense_modifiers(
 
 
 ## Target-side resistance chain, applied in pipeline order with step-wise
-## int truncation: HIGH_HEAT → RESIST (element-matched) →
+## int truncation: RESIST (element-matched) →
 ## RESIST_ALL → RESIST_MELEE (melee + ranged) → RESIST_SPELL → ANTIDOTE → temporary resist
 ## buff. Full immunities (poison vs ROTBORN/undead, FIRE_IMMUNE) must be
 ## handled by the caller BEFORE this — they pre-empt the pipeline entirely.
@@ -125,13 +142,6 @@ static func defense_modifiers(
 ) -> Dictionary:
 	var dmg: int = damage
 	var resisted_total: int = 0
-
-	# HIGH_HEAT — target resists fire (50% damage, floored)
-	if target.has_keyword(&"HIGH_HEAT") and attack_element == Constants.ElementType.FIRE:
-		var before_high_heat: int = dmg
-		dmg = _reduce(dmg, Constants.RESIST_MULT_HIGH_HEAT)
-		resisted_total += before_high_heat - dmg
-		events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
 	# UNDEAD carries no innate physical resistance. Being undead means exactly one thing — the HEAL
 	# interaction inverts (see HEAL_VS_UNDEAD_MULT above) — and nothing else. The blanket 50% cut
@@ -153,7 +163,7 @@ static func defense_modifiers(
 	# one the "first" and the "first that covers" are the same ability or no ability at all.
 	var resist_ability: CardAbility = null
 	for candidate: CardAbility in target.find_all_active_abilities_with_keyword(&"RESIST"):
-		if resist_covers(candidate.element, attack_element, attack_type):
+		if ability_resists(candidate, attack_element, attack_type):
 			resist_ability = candidate
 			break
 	if resist_ability != null and dmg > 0:

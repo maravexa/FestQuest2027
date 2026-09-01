@@ -588,7 +588,7 @@ func mark_auras_dirty() -> void:
 ## This is GAME STATE, not presentation. It used to live only in
 ## GameBoardController.reconcile_aura_shields(), i.e. in UI code — so a headless match never ran
 ## it and every aura was inert: PACK_LEADER, ATTACK_PER_MAGE, VALOR, FORMATION, INSPIRE, VALOR,
-## COMPANION, BROADCAST, AMPLIFY_X2 and MAGNUM_OPUS all silently did nothing in simulation, and the
+## COMPANION, BROADCAST, AMPLIFY_X2 and BROADCAST all silently did nothing in simulation, and the
 ## 129,600-match balance sweep behind docs/S25_EXOTIC_BALANCE_AUDIT.md measured a different game
 ## from the one players play. It also meant a repaint mutated state.
 ##

@@ -13,8 +13,10 @@ zoom = 1.95
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Sunwalker's Blend"
-description = "SANGUINE strike. HIGH_HEAT aura: while she is in ATTACK stance, all friendly creatures take 50% less FIRE damage."
-keyword = &"HIGH_HEAT"
+description = "SANGUINE strike. RESIST aura: while she is in ATTACK stance, all friendly creatures take 50% less FIRE damage."
+keyword = &"RESIST"
+keyword_value = 50
+elemental_resistances = Array[int]([0])
 damage_modifier = 1
 element = 7
 elemental_chance = 100
@@ -22,8 +24,8 @@ elemental_chance = 100
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Magnum Opus"
-description = "MAGNUM_OPUS: boosts friendly Professors' BROADCAST aura by +10% for every turn she holds the board (stacking — turn 10 ≈ +100%), and broadcasts her active-stance keyword to allies."
-keyword = &"MAGNUM_OPUS"
+description = "BROADCAST: grants her active-stance ability's stat modifiers and keyword to every friendly creature (doubled after 10 turns). AMPLIFY PER TURN: friendly BROADCAST auras grow +10% for every turn she holds the board (turn 10 ≈ +100%)."
+keyword = &"BROADCAST"
 element = 7
 
 [sub_resource type="Resource" id="CardAbility_2"]
@@ -46,7 +48,7 @@ faction = 7
 living_type = 1
 hp = 8
 defense = 2
-keywords = Array[StringName]([&"HIGH_HEAT", &"HEAL_IMMUNE", &"MAGNUM_OPUS"])
+keywords = Array[StringName]([&"RESIST", &"HEAL_IMMUNE", &"BROADCAST", &"AMPLIFY_PER_TURN"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

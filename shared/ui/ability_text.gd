@@ -42,7 +42,6 @@ const PHRASES: Dictionary = {
 	&"RESIST_SPELL": {"unit": "pct",   "text": "Takes %s%% less damage from spells"},
 	&"RESIST_ALL":   {"unit": "pct",   "text": "Takes %s%% less damage from every source"},
 	&"REGENERATE":   {"unit": "count", "text": "Heals %s HP at the start of every turn"},
-	&"FORAGE":       {"unit": "count", "text": "+%s HP per turn"},
 	&"OVERHEAL_PER_UNSPENT_TURN":    {"unit": "count", "text": "+%s HP per unspent turn"},
 	&"STUN_MELEE":   {"unit": "count", "text": "A melee attacker that connects is stunned for %s"},
 	&"CLEANSE":      {"unit": "count", "text": "Strips %s element token%s"},

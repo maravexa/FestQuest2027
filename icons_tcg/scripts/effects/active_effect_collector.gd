@@ -66,7 +66,7 @@ const NO_DURATION: int = -1
 ## row supersedes it, and printing both put "Half magic DMG" directly above the line explaining
 ## that it is not, in fact, only magic.
 const MITIGATION_KEYWORDS: Array[StringName] = [
-	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"ANTIDOTE", &"HIGH_HEAT", &"FIRE_IMMUNE",
+	&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"ANTIDOTE", &"FIRE_IMMUNE",
 	&"DUELIST", &"RESIST_LAST_ELEMENT",
 ]
 
@@ -274,18 +274,16 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ##
 ## Each row states the real rule, so the panel is the authority even when the card text is not.
 static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
-	if creature.has_keyword(&"HIGH_HEAT"):
-		_append_mitigation(creature, &"HIGH_HEAT", "%d%% less FIRE damage (burn still applies)" % [
-			roundi((1.0 - Constants.RESIST_MULT_HIGH_HEAT) * 100.0)], out)
-
 	# One row per LIVE resist, not just the first: a creature can carry two (the Novice Mages ward
 	# MAGIC on their defense ability and their own element on their passive) and the pipeline applies
 	# whichever one covers the incoming hit, so showing only the first would hide half the card.
 	for resist: CardAbility in creature.find_all_active_abilities_with_keyword(&"RESIST"):
-		var elem: String = Constants.ElementType.keys()[resist.element]
-		var coverage: String = "%d%% less %s damage" % [resist.get_resist_pct(), elem]
+		var names: Array[String] = []
+		for element: Constants.ElementType in DamagePipeline.resist_elements(resist):
+			names.append(Constants.ElementType.keys()[element])
+		var coverage: String = "%d%% less %s damage (ticks too)" % [resist.get_resist_pct(), "/".join(names)]
 		# The one element that still widens to an attack type — see DamagePipeline.resist_covers.
-		if resist.element == Constants.ElementType.PHYSICAL:
+		if Constants.ElementType.PHYSICAL in DamagePipeline.resist_elements(resist):
 			coverage += ", and of EVERY melee or ranged attack whatever its element"
 		_append_mitigation(creature, &"RESIST", coverage, out, resist)
 
@@ -398,10 +396,8 @@ static func _collect_derived_stats(creature: TCGCardInstance, out: Array[Diction
 static func _untargetable_reason(creature: TCGCardInstance) -> String:
 	if creature.creature_state == Constants.CreatureState.PORTAL:
 		return "still in its portal"
-	if creature.has_keyword(&"BURROW"):
-		return "BURROW (flip to ATTACK stance to surface)"
 	if creature.has_keyword(&"UNTARGETABLE"):
-		return "UNTARGETABLE"
+		return "UNTARGETABLE (and cannot attack — flip stance to drop it)"
 	if creature.has_keyword(&"UNTARGETABLE_UNTIL_LAST"):
 		return "UNTARGETABLE_UNTIL_LAST, while any other friendly creature stands"
 	return "an active keyword"
@@ -431,7 +427,7 @@ static func _collect_auras(creature: TCGCardInstance, board_state: TCGBoardState
 		out.append(_entry(CAT_AURA, str(entry["label"]), detail, NO_DURATION,
 			str(entry["source"]), str(entry["source_kind"])))
 
-	# Keywords granted by a friendly BROADCAST / MAGNUM_OPUS broadcast. The entries above already name
+	# Keywords granted by a friendly BROADCAST / BROADCAST broadcast. The entries above already name
 	# a granted keyword when the Professor's ability carries one, so only list keywords here that no
 	# entry mentioned.
 	var described_text: String = "\n".join(described)
@@ -529,17 +525,18 @@ static func _collect_element_stacks(creature: TCGCardInstance, out: Array[Dictio
 			str(PIP_STATUS.get(element, Constants.ElementType.keys()[element])), EffectSource.ELEMENT))
 
 ## The live effect of `stacks` of `element` on this creature. Mirrors the tick math exactly,
-## including the modifiers that change it: HIGH_HEAT halves burn (floored, so a small stack really
-## does nothing), ROTBORN turns the poison tick into healing.
+## including the modifiers that change it: a FIRE RESIST reduces burn (floored, so a small stack
+## really does nothing), ROTBORN turns the poison tick into healing.
 static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementType, stacks: int) -> String:
 	match element:
 		Constants.ElementType.FIRE:
 			var burn: int = ceili(stacks * Constants.BURN_TICK_DAMAGE)
-			if creature.has_keyword(&"HIGH_HEAT"):
-				burn = int(burn * Constants.RESIST_MULT_HIGH_HEAT)
+			var fire_resist: float = creature.element_resist_fraction(Constants.ElementType.FIRE)
+			if fire_resist > 0.0:
+				burn = int(burn * (1.0 - fire_resist))
 				if burn <= 0:
-					return "HIGH_HEAT smothers a stack this small — no burn damage"
-				return "%s (halved by HIGH_HEAT)" % StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
+					return "its FIRE resist smothers a stack this small — no burn damage"
+				return "%s (reduced by its FIRE resist)" % StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
 			return StatDisplay.bbcode("dmg", "-%d DMG/turn" % burn)
 		Constants.ElementType.STORM:
 			return "%s, spent against shields first" % StatDisplay.bbcode(

@@ -44,7 +44,7 @@ Run once at match start. Scans full deck to produce a profile:
 | momentum_chains | MOMENTUM + avg_damage ≥ 3 | Target weakest front-row for overkill |
 | formation_wall | FORMATION + minion_count ≥ 6 | Fill front row, defense stance |
 | aura_army | VALOR/INSPIRATION + minion_count ≥ 5 | Spawn aura Icon first |
-| growing_tank | HEAL_ON_DMG + FORAGE/REGENERATE | Protect ward creature |
+| growing_tank | HEAL_ON_DMG + REGENERATE/REGENERATE | Protect ward creature |
 | vampire_sustain | LIFESTEAL | Target killable enemies for heal |
 | icon_sniper | DIRECT + STEALTH_100 | Bypass front row, snipe Icons |
 | pirate_loot | LOOT | Target geared enemies |
@@ -163,7 +163,7 @@ the list (and flipping its default to `true`) is itself a balance change and nee
   assembled from the same shared `DamagePipeline` primitives (the AI holds a `board_state`, not a
   match manager, so it cannot call that method; the modifier *tables* are never restated, only the
   order of the calls, so a rule change inside `DamagePipeline` reaches both). That makes the AI see
-  the whole `defense_modifiers` chain (RESIST family, HIGH_HEAT, ANTIDOTE, immunities), its own
+  the whole `defense_modifiers` chain (RESIST family, ANTIDOTE, immunities), its own
   offensive multipliers (UNDEAD_BANE, BEAST_BANE, BOUNTY_HUNTER, DOUBLE_HEALING) and
   HEAL_ON_DMG, none of which the raw `attack >= hp + shield` test could. Both branches are
   then weighted by `1 - get_dodge_chance()`: an 80%-dodge target used to score identically to a
@@ -200,7 +200,7 @@ else in hand for an unseen card of average deck quality, so shaping the opening 
 stronger play. Shipped content uses tier 2 (campaign / casual) and tier 3 (tournament leaders).
 
 Two smaller tier reads exist: `AIBurrowPlanner.should_surface` subtracts 2/1 at tiers 1/2 (reachable
-only by the two BURROW cards in the corpus), and `AIOpponentEstimator`'s query methods gate on
+only by the two UNTARGETABLE cards in the corpus), and `AIOpponentEstimator`'s query methods gate on
 tier ≥ 3 but have no consumer.
 
 ### Off-thread play-phase planning
@@ -235,7 +235,7 @@ creatures to free a board slot. `AIController` exposes it as `should_surface_fro
 
 **The bug it fixes.** Every creature spawns in DEFENSE stance, and a burrowed creature answers
 `false` to `can_attack()`. The AI combat loop gated on `can_attack()`, so a burrowed creature was
-never activated at all — an AI Trashfighters Scraphopper (BURROW on its `defense_ability`) stayed
+never activated at all — an AI Trashfighters Scraphopper (UNTARGETABLE on its `defense_ability`) stayed
 underground for the whole match: untargetable, but never attacking and never trading, while the
 player's board grew unopposed. The loop now gates on `can_act_in_combat()` and asks the planner.
 
@@ -284,7 +284,7 @@ Both are the same mistake: reading a card's *authored fields* where the engine r
 stance-aware state*. Anything added to `AIBurrowPlanner` should be checked against both.
 
 1. **Speed keywords are not `speed_modifier`.** `surfaced_speed` originally swapped only the
-   authored `speed_modifier` field across the stance flip. FURY (+1) and HERDSTRIKE (+current HP)
+   authored `speed_modifier` field across the stance flip. HERDSTRIKE (+current HP) — and FURY (+1), until it was retired for a plain speed_modifier —
    are *keywords* in an ability slot, equally stance-gated, and were invisible to it. When
    Scraphopper's attack slot moved from Fury (a modifier) to Herdstrike (a keyword), its projection
    silently fell from 2 swings to 1 — which switched on the `swings <= 1` retaliation penalty and
@@ -293,7 +293,7 @@ stance-aware state*. Anything added to `AIBurrowPlanner` should be checked again
 2. **`can_release_burrow` must mirror `_stance_slots_grant`'s precedence.** The engine's rule is
    that a keyword claimed by the ATTACK or DEFENSE slot is decided by the stance and the top-level
    `keywords` array is *not consulted*. `can_release_burrow` used to test that array first and bail
-   if BURROW appeared in it — so a card printing BURROW both in its array and on its defense slot (a
+   if UNTARGETABLE appeared in it — so a card printing UNTARGETABLE both in its array and on its defense slot (a
    redundant but legal authoring choice) was stance-gated as far as combat was concerned, while the
    planner called it unshakeable and refused to surface it for the entire match. This is the whole of
    the 30-point Trashfighters Fury collapse in the r061 sweep: one keyword added to a printed list.
@@ -352,9 +352,9 @@ This list mirrors it in registry order and is only as fresh as its last regenera
 disagree, the registry wins. Ask `Constants.is_keyword_known(id)` / `Constants.keyword_status(id)`
 in code rather than matching against this text. 89 entries as of 0.6:
 
-FURY, ACROBAT, RALLY, LOOT, UNTARGETABLE_UNTIL_LAST, DIRECT, BURN_ON_HIT, DODGE, TAUNT, TAUNT_ON_HIT, MOMENTUM, UNTARGETABLE, SP_GAIN, COMPANION, PACK_LEADER, FORMATION, BOUNTY_HUNTER, LAUNCHER, LAUNCHABLE, UNDEAD_BANE, BEAST_BANE, VALOR, INSPIRE, VALOR, PARRY, ATTACK_PER_CASTER, ATTACK_PER_MAGE, STUN, RESIST, RESIST_MELEE, RESIST_SPELL, SPLASH, ANTIDOTE, CLEANSE, DOUBLE_ABILITY, DISPEL, HEAL_ON_DMG, OVERHEAL_PER_TURN, BLOODLUST, HERDSTRIKE, REGENERATE_ADJACENT, FORAGE, ROTBORN, MAX_HEAL, PIP_MELEE, ATTACK_PLUS_HP, BURROW, RESIST_ALL, ATTACK_EQUALS_HALF_HP, HIGH_HEAT, REGENERATE, DOUBLE_HEALING, FIRE_IMMUNE, AUTO_BRACE, MENDING, POISON_BLADES, HEAL_ON_KILL, STEALTH_100, OVERSHIELD_ON_DEATH, LIFESTEAL, PICKPOCKET, SP_DRAIN, RAISE_DEAD, RECYCLE, REUSE, HASTE, AMPLIFY, BROADCAST, AMPLIFY_X2, MAGNUM_OPUS, HEAL_IMMUNE, RESIST_LAST_ELEMENT, COPY_ELEMENT_ON_HIT, DUELIST, ATTACK_EQUALS_HP, ATTACK_PLUS_HALF_HP, FERAL_GUARDIAN, STUN_MELEE, OVERHEAL_PER_UNSPENT_TURN, FERAL_VENGEANCE, DISABLE_GEAR, OVERSHIELD_ON_GEAR_BREAK
+FURY, ACROBAT, RALLY, LOOT, UNTARGETABLE_UNTIL_LAST, DIRECT, BURN_ON_HIT, DODGE, TAUNT, TAUNT_ON_HIT, MOMENTUM, UNTARGETABLE, SP_GAIN, COMPANION, PACK_LEADER, FORMATION, BOUNTY_HUNTER, LAUNCHER, LAUNCHABLE, UNDEAD_BANE, BEAST_BANE, VALOR, INSPIRE, VALOR, PARRY, ATTACK_PER_CASTER, ATTACK_PER_MAGE, STUN, RESIST, RESIST_MELEE, RESIST_SPELL, SPLASH, ANTIDOTE, CLEANSE, DOUBLE_ABILITY, DISPEL, HEAL_ON_DMG, OVERHEAL_PER_TURN, BLOODLUST, HERDSTRIKE, REGENERATE_ADJACENT, REGENERATE, ROTBORN, MAX_HEAL, PIP_MELEE, ATTACK_PLUS_HP, UNTARGETABLE, RESIST_ALL, ATTACK_EQUALS_HALF_HP, HIGH_HEAT, REGENERATE, DOUBLE_HEALING, FIRE_IMMUNE, AUTO_BRACE, MENDING, POISON_BLADES, HEAL_ON_KILL, STEALTH_100, OVERSHIELD_ON_DEATH, LIFESTEAL, PICKPOCKET, SP_DRAIN, RAISE_DEAD, RECYCLE, REUSE, HASTE, AMPLIFY, BROADCAST, AMPLIFY_X2, BROADCAST, HEAL_IMMUNE, RESIST_LAST_ELEMENT, COPY_ELEMENT_ON_HIT, DUELIST, ATTACK_EQUALS_HP, ATTACK_PLUS_HALF_HP, FERAL_GUARDIAN, STUN_MELEE, OVERHEAL_PER_UNSPENT_TURN, FERAL_VENGEANCE, DISABLE_GEAR, OVERSHIELD_ON_GEAR_BREAK
 
-- **CODE_ONLY** (honoured by the engine, not hand-authored on cards): RANGED, REFLECT_MELEE, REFLECT_MELEE_2, SHIELD_BREAK, AOE_HEAL.
+- **CODE_ONLY** (honoured by the engine, not hand-authored on cards): RANGED, PARRY, REFLECT_MELEE_2, SHIELD_BREAK, AOE_HEAL.
 - **DEPRECATED** (aliases kept for back-compat and mod validation; never author new cards with them): `LOOT!` → LOOT, INSPIRATION → INSPIRE.
 
 Names that appear in older notes and are **not** registered ids: `DODGE_50` (parameterized into
@@ -387,7 +387,7 @@ RESIST_SPELL, ACROBAT (a AUTO_BRACE alias), REFLECT_MELEE_2, AOE_HEAL, FERAL_GUA
 - **RECYCLE** — a combat action mirroring RAISE_DEAD, but it returns a card from EITHER graveyard to the recycler's HAND (instead of raising a creature onto the board) and scopes to GEAR cards only — SPECIAL cards are not recyclable. Click a highlighted graveyard to spend one combat turn; gated by hand space (`GraveyardResolver.resolve_graveyard_recycle` / `can_receive_recycled_card`). Carried on a passive ability (the Trashfighter Recyclers) or a defense ability (Mages Guild's Enchanter Luke "Recharge"). AI recycles only when it has no enemy creature targets, preferring the player's graveyard.
 - **REUSE** — the stronger RECYCLE. Functions identically but recycles GEAR **and** SPECIAL cards. Carried on Recycler Julia's "Re-use" defense ability. A creature with REUSE always operates at the wider scope (keyword detection is stance-independent, matching RAISE_DEAD).
 - **UNTARGETABLE** — while active, nothing may be aimed at the carrier: no attacks, no single-target specials/splash, and no gear (friendly or hostile). The chokepoint is `TCGCardInstance._has_hard_untargetable()`, reached through `is_targetable_by(actor_side)` (the allegiance-aware form every targeting check should use) and its enemy's-view wrapper `is_untargetable()`. It is stance-gated via `has_active_stance_keyword(&"UNTARGETABLE")`, so a stance-ability carrier is only hidden in that stance. The special/gear request chokepoints (`request_play_special` / `request_equip_gear` — potions go through the latter too) and both the player UI highlights and AI play scorers drop untargetable creatures. The board renders an "UNTARGETABLE" grey overlay (same treatment as STUNNED). AoE / face specials still resolve over the side (they aren't aimed at a specific card).
-  - **No shipped card carries this keyword.** It is registered and implemented, and mods can author it. Scraphopper is *not* an example: its Burrow defense ability carries `BURROW`, and `_has_hard_untargetable()` grants untargetability from a **separate BURROW branch** alongside the UNTARGETABLE one (same stance-gating, same DEFENSE-only result). Don't cite Scraphopper when reasoning about UNTARGETABLE itself.
+  - **No shipped card carries this keyword.** It is registered and implemented, and mods can author it. Scraphopper is *not* an example: its Burrow defense ability carries `UNTARGETABLE`, and `_has_hard_untargetable()` grants untargetability from a **separate UNTARGETABLE branch** alongside the UNTARGETABLE one (same stance-gating, same DEFENSE-only result). Don't cite Scraphopper when reasoning about UNTARGETABLE itself.
   - **Sleeping Icons are untargetable too.** `is_untargetable()` also returns true for any **Icon** that isn't yet `AWAKE` — i.e. throughout its summoning sickness, which is now the single `SLEEPING` turn a Minion also serves (see `docs/ICONS_AND_MINIONS.md` → "Spawn Timing"). So an Icon can't be sniped (by attacks, specials, or gear) on the turn it lands; once `AWAKE` it becomes a valid target. **Minions stay targetable while sleeping.** This reuses every UNTARGETABLE enforcement seam above, so no separate plumbing is needed. Like other untargetable creatures, a sleeping Icon doesn't *block* — if it's the only defender, attacks route to the player's face.
 
 - **SP_DRAIN** — Mushroom Spirit Taylor's *Spore Blight* attack ability, and the only keyword that

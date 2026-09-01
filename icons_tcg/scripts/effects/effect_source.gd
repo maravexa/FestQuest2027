@@ -56,7 +56,7 @@ static func card_name(card: TCGCardInstance) -> String:
 ## cards carrying BLOODLUST name that ability things like "Arcane Bolt", which would tell the player
 ## nothing about the bonus they are looking at. An equipped gear card reports the gear's name as
 ## GEAR (there the card name IS the identifying thing), and a keyword present only through a
-## friendly BROADCAST / MAGNUM_OPUS broadcast reports as ALLY. Mirrors the search order of
+## friendly BROADCAST / BROADCAST broadcast reports as ALLY. Mirrors the search order of
 ## TCGCardInstance.has_intrinsic_keyword() so the attribution names whatever actually granted it.
 static func describe_keyword_source(creature: TCGCardInstance, keyword: StringName) -> Dictionary:
 	var label: String = keyword_label(keyword)

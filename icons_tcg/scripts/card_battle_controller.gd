@@ -2279,7 +2279,7 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 	# can_act_in_combat() rather than can_attack(): a creature burrowed in DEFENSE stance answers
-	# false to can_attack() (BURROW blocks attacking) but true to can_surface_to_attack(), and
+	# false to can_attack() (UNTARGETABLE blocks attacking) but true to can_surface_to_attack(), and
 	# _get_player_attackers() already paints it as selectable so the player can surface it. Gating
 	# the click on can_attack() made that highlight a lie — the burrowed body could not be selected
 	# at all, so it could never be flipped back to ATTACK and stayed underground for the match.
@@ -2551,11 +2551,11 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		return
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 	# A burrowed creature returns false from can_attack() while it stays in DEFENSE stance
-	# (BURROW blocks attacking). Right-clicking is how the player toggles stance, so if we
+	# (UNTARGETABLE blocks attacking). Right-clicking is how the player toggles stance, so if we
 	# gated purely on can_attack() the burrowed creature could never be selected to switch
 	# back to ATTACK — locking it underground forever. Allow selection when the only thing
-	# stopping the attack is the stance-gated BURROW keyword; toggling to ATTACK releases it.
-	if creature == null or (not creature.can_attack() and not creature.has_active_stance_keyword(&"BURROW")):
+	# stopping the attack is the stance-gated UNTARGETABLE keyword; toggling to ATTACK releases it.
+	if creature == null or (not creature.can_attack() and not creature.has_active_stance_keyword(&"UNTARGETABLE")):
 		_is_processing_input = false
 		return
 

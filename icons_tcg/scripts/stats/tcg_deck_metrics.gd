@@ -33,15 +33,15 @@ const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 ## Keywords whose presence answers an incoming attack. Reported as a per-deck coverage count.
 const DEFENSIVE_KEYWORDS: Array[StringName] = [
 	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"DODGE",
-	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"HEAL_ON_DMG", &"HIGH_HEAT",
-	&"REFLECT_MELEE", &"PIP_MELEE", &"UNTARGETABLE_UNTIL_LAST", &"TAUNT", &"TAUNT_ON_HIT", &"BURROW",
-	&"UNTARGETABLE", &"RESIST_LAST_ELEMENT",
+	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"HEAL_ON_DMG",
+	&"PIP_MELEE", &"UNTARGETABLE_UNTIL_LAST", &"TAUNT", &"TAUNT_ON_HIT", &"UNTARGETABLE",
+	&"RESIST_LAST_ELEMENT",
 ]
 
 ## Keywords that add damage, reach, or extra swings.
 const OFFENSIVE_KEYWORDS: Array[StringName] = [
 	&"UNDEAD_BANE", &"BEAST_BANE", &"BOUNTY_HUNTER", &"DIRECT", &"SPLASH",
-	&"MOMENTUM", &"LIFESTEAL", &"POISON_BLADES", &"BURN_ON_HIT", &"FURY",
+	&"MOMENTUM", &"LIFESTEAL", &"POISON_BLADES", &"BURN_ON_HIT",
 	&"BLOODLUST", &"OVERSHIELD_ON_DEATH", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
 	# DISABLE_GEAR sits with LOOT and PICKPOCKET: it is gear denial on an attack. OVERSHIELD_ON_GEAR_BREAK is
 	# OVERSHIELD_ON_DEATH's twin and is counted the same way — the accrued armour is what the metric reads.
@@ -61,7 +61,7 @@ const HP_SCALER_KEYWORDS: Array[StringName] = [
 ## HP/max-HP growth keywords. HEAL_ON_DMG is counted here too because it grows the same
 ## resource, but is paid out per incoming damage source rather than per turn.
 const SUSTAIN_KEYWORDS: Array[StringName] = [
-	&"HEAL_ON_DMG", &"MAX_HEAL", &"REGENERATE", &"FORAGE", &"REGENERATE_ADJACENT",
+	&"HEAL_ON_DMG", &"MAX_HEAL", &"REGENERATE", &"REGENERATE_ADJACENT",
 	&"OVERHEAL_PER_TURN", &"MENDING",
 ]
 
@@ -102,7 +102,7 @@ const PILLARS: Array[Dictionary] = [
 		"tip": "Bodies landable on an average turn at %d spawn points.\nHigher = a wider, faster-deploying deck." % TCGConst.SPAWN_POINTS_PER_TURN},
 	{"key": "burst", "label": "BURST", "name": "Offense tech", "path": "keyword_tech_totals.offensive",
 		"color": Color("#E8763A"), "fmt": "int",
-		"tip": "Cards carrying offensive keywords\n(FURY, LIFESTEAL, SPLASH, STUN, ...)."},
+		"tip": "Cards carrying offensive keywords\n(MOMENTUM, LIFESTEAL, SPLASH, STUN, ...)."},
 	{"key": "guard", "label": "GUARD", "name": "Defense tech", "path": "keyword_tech_totals.defensive",
 		"color": Color("#4FC3F7"), "fmt": "int",
 		"tip": "Cards carrying defensive keywords\n(DODGE, RESIST family, PARRY, TAUNT, ...)."},
@@ -543,14 +543,15 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 		return 0.0  # heals or no-ops; never damage
 
 	var f: float = 1.0
-	if element == CoreEnums.ElementType.FIRE and has_keyword(card, &"HIGH_HEAT"):
-		f *= 0.5
 	if undead and element == CoreEnums.ElementType.PHYSICAL:
 		f *= 0.5
 	var resist: CardAbility = find_ability(card, &"RESIST")
-	# Element-matched: a RESIST naming MAGIC does nothing at all against a PHYSICAL hit.
-	if resist != null and resist.element == element:
-		f *= 1.0 - resist.get_resist_fraction()
+	# Element-matched: a RESIST naming MAGIC does nothing at all against a PHYSICAL hit. The wards
+	# are the ability's elemental_resistances when authored, else its own element.
+	if resist != null:
+		var wards: Array = resist.elemental_resistances if not resist.elemental_resistances.is_empty() else [resist.element]
+		if element in wards:
+			f *= 1.0 - resist.get_resist_fraction()
 	var resist_all: CardAbility = find_ability(card, &"RESIST_ALL")
 	if resist_all != null:
 		f *= 1.0 - resist_all.get_resist_fraction()

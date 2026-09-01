@@ -6,15 +6,16 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Galley Apron"
-description = "+1 SHD. HIGH HEAT: fire damage against the bearer is halved."
-keyword = &"HIGH_HEAT"
+description = "+1 SHD. RESIST: fire damage against the bearer is halved."
+keyword = &"RESIST"
+keyword_value = 50
 damage_modifier = 0
 shield_modifier = 1
 speed_modifier = 0
 attack_type = 0
 element = 0
 elemental_chance = 0
-elemental_resistances = Array[int]([])
+elemental_resistances = Array[int]([0])
 
 [resource]
 script = ExtResource("1_carddef")
@@ -30,7 +31,7 @@ hp = 0
 attack = 0
 defense = 1
 speed = 0
-keywords = Array[StringName]([&"HIGH_HEAT"])
+keywords = Array[StringName]([&"RESIST"])
 gear_ability = SubResource("CardAbility_1")
 creature_tag = &"s26_gg_galley_apron"
 flavor_text = "Scorched through in four places and still the safest thing aboard."

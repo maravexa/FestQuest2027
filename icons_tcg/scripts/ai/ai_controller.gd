@@ -143,7 +143,7 @@ func decide_combat_action(
 
 ## Chooses stance based on the active personality profile's stance rule.
 ##
-## Two overrides run before the rule. A creature that surfaced from a BURROW this activation
+## Two overrides run before the rule. A creature that surfaced from a UNTARGETABLE this activation
 ## must stay in ATTACK stance — sending it back to DEFENSE mid-activation would re-bury it
 ## while its attack still resolves, so it would swing from underground and hand back the
 ## untargetable shell for free. And an expendable creature (its row is full, a stronger card

@@ -27,7 +27,7 @@ signal coin_flip_resolved(player_goes_first: bool)
 signal creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int)
 signal creature_state_changed(card: TCGCardInstance, new_state: Constants.CreatureState)
 ## An engine-driven stance flip (as opposed to the player's own right-click toggle, which mutates
-## stance silently). Currently fired when the AI surfaces a BURROW creature to attack and when it
+## stance silently). Currently fired when the AI surfaces a UNTARGETABLE creature to attack and when it
 ## dives back under, so the board repaints the BURROWED overlay and viewers get a fresh snapshot.
 signal creature_stance_changed(card: TCGCardInstance, new_stance: Constants.Stance)
 signal creature_killed(card: TCGCardInstance)
@@ -98,7 +98,7 @@ signal scraphunter_triggered(creature: TCGCardInstance)
 ## DRAW-phase hand refill: `count` cards came off `is_player`'s deck (emitted only when count > 0),
 ## leaving `deck_remaining`. Opening hands and mulligan redraws are deliberately not surfaced.
 signal cards_drawn(is_player: bool, count: int, deck_remaining: int)
-## A per-turn upkeep keyword paid out during the DRAW phase (MAX_HEAL / REGENERATE / FORAGE /
+## A per-turn upkeep keyword paid out during the DRAW phase (MAX_HEAL / REGENERATE / REGENERATE /
 ## REGENERATE_ADJACENT / OVERHEAL_PER_TURN / MENDING): `healed` HP restored, `damaged` true damage (an undead under a
 ## heal aura), `overheal` banked above the cap. At most one of healed/damaged is non-zero per event.
 signal upkeep_resolved(creature: TCGCardInstance, keyword: StringName, healed: int, damaged: int, overheal: int)
@@ -428,7 +428,7 @@ func _begin_turn() -> void:
 
 	current_turn += 1
 	stats.total_turns = current_turn
-	# Per-turn safety net. BROADCAST and MAGNUM_OPUS scale with turns_on_board, so their aura output
+	# Per-turn safety net. BROADCAST and BROADCAST scale with turns_on_board, so their aura output
 	# changes at a turn boundary with no board mutation to hang a refresh off.
 	if board_state != null:
 		board_state.mark_auras_dirty()
@@ -1509,11 +1509,11 @@ func apply_remote_stance(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 	if attacker == null or not board_state.get_all_creatures(is_player_turn).has(attacker):
 		return false
 	# Mirror the local right-click gates rather than can_attack() alone: a burrowed creature answers
-	# false to can_attack() while DEFENSE-stance BURROW holds it down, yet the stance flip is exactly
+	# false to can_attack() while DEFENSE-stance UNTARGETABLE holds it down, yet the stance flip is exactly
 	# how it surfaces — gating on can_attack() locked a remote client's burrower underground forever
 	# (and blocked the sanctioned post-attack re-burrow). See CardBattleController's right-click
 	# handler + _toggle_stance for the local twins of these two checks.
-	if not attacker.can_attack() and not attacker.has_active_stance_keyword(&"BURROW"):
+	if not attacker.can_attack() and not attacker.has_active_stance_keyword(&"UNTARGETABLE"):
 		return false
 	if attacker.has_acted_this_combat() and attacker.combat_turns_remaining <= 0 \
 			and not (attacker.stance == Constants.Stance.ATTACK and AIBurrowPlanner.can_release_burrow(attacker)):
@@ -1643,7 +1643,7 @@ func _get_all_remaining_attackers() -> Array[TCGCardInstance]:
 
 ## Runs AI combat — fully automated, using ai_controller.decide_combat_action().
 ##
-## The loop gate is can_act_in_combat(), not can_attack(), so BURROW creatures are considered:
+## The loop gate is can_act_in_combat(), not can_attack(), so UNTARGETABLE creatures are considered:
 ## a burrowed creature answers false to can_attack() and used to be skipped outright, which is
 ## why an AI Scraphopper (spawned in DEFENSE stance like every creature) stayed underground for
 ## whole matches. It now surfaces when AIBurrowPlanner says the risk is worth it, and dives back
@@ -1661,7 +1661,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 		while attacker.can_act_in_combat():
 			# TUTORIAL: park between swings while a tutorial popup is up (no-op without a gate).
 			await _await_action_gate()
-			# Only a stance-gated BURROW is holding this creature back (can_surface_to_attack()).
+			# Only a stance-gated UNTARGETABLE is holding this creature back (can_surface_to_attack()).
 			if not attacker.can_attack():
 				if surfaced or not controller.should_surface_from_burrow(attacker):
 					break  # Stays underground this phase — untargetable, but contributes nothing.
@@ -1670,7 +1670,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				creature_stance_changed.emit(attacker, attacker.stance)
 				surfaced = true
 				if not attacker.can_attack():
-					break  # Surfacing didn't free it (non-stance BURROW) — never spin on it.
+					break  # Surfacing didn't free it (non-stance UNTARGETABLE) — never spin on it.
 				continue
 
 			# Attack, then dive: a surfaced creature that has already swung spends its remaining
@@ -1716,7 +1716,7 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 			# Icons toward their overpowered late game); with no Icon to empower it falls through to a
 			# normal attack below. Switch to ATTACK stance so the AMPLIFY attack ability is active.
 			var ai_research_ab: CardAbility = attacker.definition.attack_ability
-			if ai_research_ab != null and ai_research_ab.keyword == &"AMPLIFY":
+			if ai_research_ab != null and ai_research_ab.keyword == &"EMPOWER_ICON":
 				var research_target: TCGCardInstance = _best_research_target(attacker)
 				if research_target != null:
 					attacker.switch_stance(Constants.Stance.ATTACK)
@@ -2064,7 +2064,7 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	if element == Constants.ElementType.HEAL and target.is_undead():
 		raw = 0 if target.has_keyword(&"HEAL_IMMUNE") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
 
-	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, RESIST,
+	# Steps 6-8f: target resistances/immunities (RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
 	# Pass the attacker's melee-ness so a melee-type RESIST (Tall Stage) previews exactly as it lands.
 	var is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
@@ -2116,9 +2116,9 @@ static func _make_preview(
 	return preview
 
 ## Resolves a single attack from attacker to target following the keyword pipeline.
-## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER → HIGH_HEAT →
+## Pipeline: DODGE → base damage → UNDEAD_BANE → BOUNTY_HUNTER →
 ##   ROTBORN → undead phys resist → take_damage → elements → LIFESTEAL →
-##   REFLECT_MELEE → PIP_MELEE → kill/LOOT/momentum
+##   PARRY → PIP_MELEE → kill/LOOT/momentum
 ## bonus_damage is added at step 3 for LAUNCHER launch attacks (sacrifice HP contribution).
 func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_damage: int = 0) -> void:
 	# Every damage number below is computed from effective stats, so the aura caches must be current
@@ -2137,7 +2137,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# No internal combat_turns_remaining decrement — the caller (request_attack / _run_ai_combat)
 	# decrements once, matching the normal-attack turn economy.
 	var research_ability: CardAbility = attacker.get_active_ability()
-	if research_ability != null and research_ability.keyword == &"AMPLIFY" \
+	if research_ability != null and research_ability.keyword == &"EMPOWER_ICON" \
 			and target != attacker and target.controller_is_player == attacker.controller_is_player:
 		_resolve_research_attack(attacker, target, research_ability)
 		return
@@ -2172,7 +2172,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		+ board_state.get_element_attack_bonus(attacker.controller_is_player, int(attack_element))
 	var keyword_events: Array[Dictionary] = []
 	# Running total of damage prevented by the target's defensive resistances
-	# (HIGH_HEAT, RESIST, ANTIDOTE, resist buff). Surfaced in the
+	# (RESIST, ANTIDOTE, resist buff). Surfaced in the
 	# result so the UI can float "resist" text alongside the damage number.
 	var resisted_total: int = 0
 
@@ -2257,7 +2257,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			effective_damage = DamagePipeline.heal_vs_undead_damage(attacker, effective_damage)
 			keyword_events.append({"keyword": "HEAL_UNDEAD", "text": "HEAL vs UNDEAD: %s takes 150%% damage!" % target.definition.card_name})
 
-	# Steps 6 + 8 + 8d-8f: target-side resistance chain (HIGH_HEAT, undead
+	# Steps 6 + 8 + 8d-8f: target-side resistance chain (undead
 	# physical, RESIST, RESIST_ALL, RESIST_MELEE, ANTIDOTE, resist buff) —
 	# shared with previews/specials via DamagePipeline. The immunity early
 	# returns above pre-empt it entirely.
@@ -2338,8 +2338,13 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			_record_stun(target)
 			creature_stunned.emit(target)
 
-	# BURN_ON_HIT: apply 1 fire stack to target on hit (unconditional element stack)
-	if attacker.has_keyword(&"BURN_ON_HIT"):
+	# BURN_ON_HIT: apply 1 fire stack to target on hit. The chance is the ability's keyword_value,
+	# defaulting to 100 — every shipped carrier is unparameterised and stays guaranteed — and the
+	# roll only touches the RNG when a card actually authors a chance below 100 (POISON_BLADES'
+	# shape, so the two on-hit pips read alike).
+	var burn_on_hit: CardAbility = attacker.find_active_ability_with_keyword(&"BURN_ON_HIT")
+	var burn_pct: int = burn_on_hit.get_keyword_pct(100) if burn_on_hit != null else 100
+	if attacker.has_keyword(&"BURN_ON_HIT") and (burn_pct >= 100 or randi() % 100 < burn_pct):
 		target.apply_element_stack(Constants.ElementType.FIRE, 1)
 		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 		_emit_element_stack(target, Constants.ElementType.FIRE, fire_count)
@@ -2428,7 +2433,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 
 	var reflect_value: int = _get_reflect_value(target)
 
-	# Step 13: REFLECT_MELEE — triggers even if target died (simultaneous reaction to being hit)
+	# Step 13: PARRY — triggers even if target died (simultaneous reaction to being hit)
 	# NOTE: target.is_alive() intentionally NOT checked here — the reflect is a reaction to
 	# the blow landing, not to the target surviving. attacker.is_alive() checked to handle
 	# edge cases where the attacker was killed earlier in a multi-hit scenario.
@@ -2437,7 +2442,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		if reflect_value > 0:
 			var reflect_result: Dictionary = attacker.take_damage(reflect_value)
 			var shield_note: String = " (%d blocked by shield)" % reflect_result["shield_absorbed"] if reflect_result["shield_absorbed"] > 0 else ""
-			keyword_events.append({"keyword": "REFLECT_MELEE", "text": "PARRY: %s reflects %d damage to %s!%s" % [target.definition.card_name, reflect_value, attacker.definition.card_name, shield_note]})
+			keyword_events.append({"keyword": "PARRY", "text": "PARRY: %s reflects %d damage to %s!%s" % [target.definition.card_name, reflect_value, attacker.definition.card_name, shield_note]})
 			parry_resolved.emit(target, attacker, reflect_value, Constants.ElementType.PHYSICAL)
 			if reflect_result["killed"]:
 				_handle_creature_death(attacker)
@@ -2597,7 +2602,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## Resolves SPLASH damage to creatures adjacent to the primary target.
 ## Deals floor(effective_damage/2) to each alive adjacent creature in the same row, THEN puts that
 ## through the adjacent creature's own resistance chain (resolve_incoming_damage) — the splash is a
-## real hit of the attack's element, so HIGH_HEAT, RESIST, ANTIDOTE, RESIST_LAST_ELEMENT and
+## real hit of the attack's element, so RESIST, ANTIDOTE, RESIST_LAST_ELEMENT and
 ## the full immunities (poison vs undead, ROTBORN's transmute, FIRE_IMMUNE) all answer it exactly as
 ## they answer the primary blow. Before the S25 Exotic balance pass this called take_damage() raw and
 ## every one of those was bypassed (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).
@@ -2611,7 +2616,7 @@ func _resolve_splash_damage(attacker: TCGCardInstance, primary_target: TCGCardIn
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
-		# UNTARGETABLE / BURROW (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
+		# UNTARGETABLE / UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
 		# creature isn't caught by splash even though the primary target beside it was hit.
 		if not adj.can_be_targeted():
 			continue
@@ -2690,7 +2695,7 @@ func _resolve_splash_heal(attacker: TCGCardInstance, primary_target: TCGCardInst
 		return
 	var adjacents: Array[TCGCardInstance] = board_state.get_adjacent_creatures(primary_target)
 	for adj: TCGCardInstance in adjacents:
-		# UNTARGETABLE / BURROW (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
+		# UNTARGETABLE / UNTARGETABLE (and STEALTH, UNTARGETABLE_UNTIL_LAST, sleeping Icons): a protected adjacent
 		# creature isn't caught by splash, healing or otherwise.
 		if not adj.can_be_targeted():
 			continue
@@ -2886,13 +2891,22 @@ static func _ai_select_launch_target(candidates: Dictionary) -> TCGCardInstance:
 			worst = c
 	return worst
 
-## Returns the reflect damage value for a creature with REFLECT_MELEE or PARRY: its current
-## effective attack (stance + gear aware). The REFLECT_MELEE_<N> name-encoded family — a fixed
-## reflect parsed out of the keyword id — was retired in the 2026-09 audit with no carrier.
+## The damage a PARRY sends back at a melee attacker: the parrier's current effective attack
+## (stance + gear aware), or 0 when it has no live PARRY or its parry roll failed.
+##
+## The percentage is the carrying ability's keyword_value, defaulting to 100 — every shipped
+## parry counters every blow except Lucy Furr's "Underpaw" (25%), which printed its chance for two
+## minor versions while nothing rolled it. The roll only touches the RNG when a parry is actually
+## parameterised below 100, so the deterministic sweep stream is unchanged for every other card.
+## (PARRY, the gear spelling of an unparameterised PARRY, was folded in — 2026-09 audit.)
 func _get_reflect_value(creature: TCGCardInstance) -> int:
-	if creature.has_keyword(&"REFLECT_MELEE") or creature.has_keyword(&"PARRY"):
-		return creature.get_effective_attack()
-	return 0
+	if not creature.has_keyword(&"PARRY"):
+		return 0
+	var parry: CardAbility = creature.find_active_ability_with_keyword(&"PARRY")
+	var pct: int = parry.get_keyword_pct(100) if parry != null else 100
+	if pct < 100 and randi() % 100 >= pct:
+		return 0
+	return creature.get_effective_attack()
 
 ## Resolves PICKPOCKET — a DEFENSE-stance ATTACK trigger. A thief that swings while braced has a
 ## 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand.
@@ -3116,8 +3130,8 @@ func _resolve_research_attack(attacker: TCGCardInstance, target: TCGCardInstance
 		grants.append({"stat": "hp", "amount": ability.health_modifier})
 
 	var events: Array[Dictionary] = [{
-		"keyword": "AMPLIFY",
-		"text": "AMPLIFY: %s empowers %s" % [attacker.definition.card_name, target.definition.card_name],
+		"keyword": "EMPOWER_ICON",
+		"text": "EMPOWER_ICON: %s empowers %s" % [attacker.definition.card_name, target.definition.card_name],
 	}]
 	var research_result: Dictionary = {
 		"shield_absorbed": 0, "hp_lost": 0, "killed": false,

@@ -25,7 +25,7 @@ of them.
 
 | Element | Proc Effect | Permanence | Decay |
 |---------|-------------|------------|-------|
-| **Fire** | `stacks` damage per upkeep, plain — the shield absorbs it like anything else. AND each stack **blocks one HP of HEALING** for the turn (`TCGCardInstance.heal_suppression_remaining`) — flame is the element that eats health, and it says so by stopping the health coming back. HIGH_HEAT halves the tick (floored) | Damage over time + heal denial | -1/turn |
+| **Fire** | `stacks` damage per upkeep, plain — the shield absorbs it like anything else. AND each stack **blocks one HP of HEALING** for the turn (`TCGCardInstance.heal_suppression_remaining`) — flame is the element that eats health, and it says so by stopping the health coming back. a FIRE RESIST halves the tick (floored) | Damage over time + heal denial | -1/turn |
 | **Poison** | `stacks` TRUE damage per upkeep (a full point per stack), bypasses shields. UNDEAD immune; ROTBORN heals for the same amount instead | Damage over time | -1/turn |
 | **Frost** | −1 effective SPEED per stack (passive, in `get_effective_speed`, exactly like Hex/Shred). A creature frosted to 0 speed is flagged frozen and skips combat | Passive debuff | -1/turn |
 | **Storm** | `stacks` damage per upkeep, plain — absorbed by the shield like anything else. AND each stack **blocks one point of shield RECHARGE** at the next upkeep (`TCGCardInstance.projected_shield`) — storm is the element that eats shields, and it says so by stopping the shield coming back | Damage over time + regen denial | -1/turn |
@@ -76,12 +76,12 @@ and once the shield affinity landed, half of every storm's ticks were skipping t
 element is supposed to be good against. The coin flip is gone. `STORM_TRUE_DAMAGE_CHANCE_PCT` has
 been retired, and the combat log now names the pool the tick actually hit.
 
-**HIGH_HEAT halves the burn tick (floored).** While burn was a flat 1 this same expression *deleted*
+**A FIRE RESIST halves the burn tick (floored).** While burn was a flat 1 this same expression *deleted*
 it — `int(1 * 0.5)` is 0 — and that accidental immunity was the single reason Scrumptious Sizzle beat
 Elemental Storm (see `docs/S25_EXOTIC_BALANCE_AUDIT.md` §2, systemic finding 3). Now that burn scales,
-halving is a real halving: a 5-stack burns a HIGH_HEAT creature for 2 rather than 0. The FLOOR is
+halving is a real halving: a 5-stack burns a fire-warded creature for 2 rather than 0. The FLOOR is
 kept deliberately, so a single pip still does nothing to a creature that lives in the fire while a
-real stack gets through. `RESIST_MULT_HIGH_HEAT` is shared with the resistance pipeline, which
+real stack gets through. `RESIST_MULT_a FIRE RESIST` is shared with the resistance pipeline, which
 applies it to direct fire HITS; this is the burn TICK.
 
 The arithmetic is pinned by `tools/test_element_ticks.gd` (`godot --headless --script ...`), because
@@ -184,7 +184,7 @@ since 0.6.1 — a resist printed on the defense ability is live only while brace
 
 - UNDEAD + Physical: 50% damage
 - UNDEAD + Heal: 150% true damage
-- HIGH_HEAT + Fire: 50% damage (fire stacks still apply)
+- RESIST @ FIRE + Fire: 50% damage, ticks included (fire stacks still apply)
 - UNDEAD + Poison: fully immune (0 damage, no stacks, no procs) — poison only affects the living
 - ROTBORN + Poison: transmuted to healing. Never takes poison damage; instead heals. A direct
   poison-element hit heals by the attack's effective damage; poison stacks DO accrue and heal
@@ -202,7 +202,7 @@ since 0.6.1 — a resist printed on the defense ability is live only while brace
   reflected** — the payload is purely the status effect, and the stack lands **unconditionally
   (100%)** rather than being rolled against `elemental_chance`, which is no longer consulted here.
   Only the seven `STACKING_ELEMENTS` apply. Resolved at `TCGMatchManager._resolve_attack` step 14,
-  immediately after PARRY / REFLECT_MELEE (step 13), and it still fires when the ward's carrier died
+  immediately after PARRY (step 13), and it still fires when the ward's carrier died
   to the hit that triggered it. (Replaced ELEMENTAL_PARRY, which also dealt 1 guaranteed elemental
   damage and rolled its stack — see `docs/S25_EXOTIC_BALANCE_AUDIT.md` §18.1 for why the reflect went.)
 - PARRY: reflects get_effective_attack() damage to melee attacker (goes through shields via take_damage).
@@ -397,7 +397,7 @@ the same round. The `-1/turn` decay column therefore means "-1 per round" in pra
 
 ## Proc Resolution Order (END Phase — upkeep side only)
 
-1. Fire procs (1 damage while any fire stack remains; HIGH_HEAT halves)
+1. Fire procs (1 damage while any fire stack remains; a FIRE RESIST halves)
 2. Poison procs (1 true damage while stacked; UNDEAD immune & stacks cleared, ROTBORN heals +1)
 3. Sanguine procs (1 max HP drained while stacked)
 4. Storm procs (1 damage while stacked; 50% true damage / 50% normal damage absorbed by shields)

@@ -87,7 +87,7 @@ func _check_upkeep_order() -> void:
 	_completed.append("upkeep order")
 
 
-## can_surface_to_attack() shares _is_combat_ready(), so a frozen BURROW creature must not be able to
+## can_surface_to_attack() shares _is_combat_ready(), so a frozen UNTARGETABLE creature must not be able to
 ## flip stance and swing either — otherwise the freeze would have an exit the plain path does not.
 func _check_burrow_surface() -> void:
 	print("\n-- burrow cannot surface out of a freeze --")

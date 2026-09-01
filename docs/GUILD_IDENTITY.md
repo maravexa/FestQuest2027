@@ -19,7 +19,7 @@ This is a hard ceiling, not a band edge. It exists so the damage curve, the elem
 (1 pip = 1 damage) and the 50-turn limit all stay in a fixed relationship. A body above 10 HP
 re-prices every sweeper in the game.
 
-Runtime HP may exceed 10 via gear, buffs, FORAGE/REGENERATE/MAX_HEAL and `health_modifier`. The cap
+Runtime HP may exceed 10 via gear, buffs, REGENERATE/REGENERATE/MAX_HEAL and `health_modifier`. The cap
 governs the **printed `hp` field on `CardDefinition` only**.
 
 ## 2. HP bands by guild — Icons (S25)
@@ -69,7 +69,7 @@ HP is only one axis. A guild that is low on HP must be paid back somewhere speci
 
 | Guild | Pays in | Gets back | Never |
 |---|---|---|---|
-| **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, HIGH_HEAT fire resist, REGENERATE / FORAGE sustain, DOUBLE_HEALING heal scaling | Burst. Gourmet wins long, not fast. |
+| **Gourmet** | Low damage, low mobility, no elemental defence beyond fire | Highest HP, RESIST @ FIRE, REGENERATE sustain, DOUBLE_HEALING heal scaling | Burst. Gourmet wins long, not fast. |
 | **Imperial** | Almost no elemental interaction; nothing tricky | Highest SHD, FORMATION / VALOR / INSPIRE auras, PARRY + DUELIST melee exchange, UNDEAD_BANE | Splash / AoE. Imperial's answer to a board is a better board. |
 | **Bards** | No extreme in any single stat | RESIST_MELEE (halves any weapon blow, melee **and** ranged), AUTO_BRACE stance freedom, STUN + TAUNT tempo, fire-flavoured utility | Being best-in-class at anything. Their edge is flexibility. |
 | **Shadow** | Zero elemental defence; frail commons | DIRECT (reaches back-row Icons), poison + SHRED true damage, gear theft, SP_DRAIN / tempo denial, DODGE, RECYCLE | Damage on their sweepers. **Shadow's sweepers deal ZERO damage on purpose** — they are denial cards. |
@@ -121,7 +121,7 @@ and reads as an unplayable matchup rather than a meta.
 Named counters (design intent):
 
 - **Gourmet fire-resist decks counter Bards fire decks.** Scrumptious Sizzle / Iron Chef carry
-  HIGH_HEAT en masse; Bardic Flames' offence is FIRE. Flame Resist > Flame DMG.
+  fire RESIST en masse; Bardic Flames' offence is FIRE. Flame Resist > Flame DMG.
 - **Mages splash/AoE counters Imperial formation and aura decks.** Legion Bulwark and Fury of the
   Empress win by assembling a wide, mutually-buffing board; banded splash is the answer to a wide
   board, and Imperial has no elemental defence to blunt it.
@@ -287,7 +287,7 @@ against, not a measured result.
 | **Crescent** | Almost no printed damage; every number is borrowed from an aura | BROADCAST broadcast + AMPLIFY/AMPLIFY_X2 amplification, permanent Tenure growth, potion-only gear as a deliberate gimmick | Weapons, shields, armour or amulets. **The Academy prints potions and nothing else** — a named exemption from the "≥1 of each gear type" rule. |
 | **ScrapHaulers** | The lowest damage ceiling in the season; its keywords are worth nothing against an ungeared board | DISABLE_GEAR gear destruction, OVERSHIELD_ON_GEAR_BREAK armour off every wreck, RECYCLE/REUSE graveyard reach, POISON + SHRED attrition | Burst. The Haulers win by removing what the other deck was built around. |
 | **Motley** | No extreme in any stat | DODGE stacking, AUTO_BRACE stance freedom, HEX attack-sapping, fire AoE | Being best at anything — the Bards' inheritance. |
-| **Gilded** | Low speed, low reach | Highest HP band, DOUBLE_HEALING doubled healing, HIGH_HEAT + ANTIDOTE resistance, ATTACK_EQUALS_HALF_HP HP→damage | Tempo. The Galleon wins long. |
+| **Gilded** | Low speed, low reach | Highest HP band, DOUBLE_HEALING doubled healing, fire RESIST + ANTIDOTE resistance, ATTACK_EQUALS_HALF_HP HP→damage | Tempo. The Galleon wins long. |
 | **Sirens** | A guild split across two living types, so its own heals skip a third of the board | RESIST_LAST_ELEMENT/COPY_ELEMENT_ON_HIT element control, the tattoo gear set, six Bloodfins each stacking a different element | Consistency. Their edge is the matchup they shift into. |
 | **Black Banner** | No aura, no sustain engine | BOUNTY_HUNTER vs Icons, LOOT/PICKPOCKET/RECYCLE theft, HEX curses, PRESS GANG resurrection | Fair fights. |
 

@@ -4,7 +4,7 @@
 
 3-phase turns: DRAW → PLAY → END
 
-- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE/FORAGE, MAX_HEAL). Increment turns_on_board.
+- DRAW: Draw up to 3 cards (respecting 7 hand max). Reset shields. Advance creature states (SLEEPING→AWAKENING→ACTIVE). Trigger per-turn heals (REGENERATE/REGENERATE, MAX_HEAL). Increment turns_on_board.
 - PLAY: **everything happens here, in any order.** Spawn creatures, attack, equip gear, cast specials — repeatedly, until you end the turn. Multi-attack creatures (speed > 1) attack multiple times; ACROBAT creatures auto-flip to defense after attacking. Hand auto-opens. **No per-turn caps on gear or specials** — spawn points are the only limit.
   - Creatures are made combat-ready at the top of the phase, and a creature spawned mid-phase is prepared on arrival — which is what lets a **HASTE** body attack the turn it lands.
   - Running out of attackers does **not** end the turn; only ending it does. `TurnPhase.COMBAT` still exists in the enum for save/protocol compatibility but is never entered.
@@ -196,7 +196,7 @@ or when a future undead card carries it.
 
 **Still raw, and deliberately out of scope**: `OVERHEAL_PER_TURN` in
 `TCGUpkeepResolver` mutates HP directly, and `REGENERATE` gates on `can_heal()` (so it skips undead
-rather than burning them). `FORAGE` / `REGENERATE_ADJACENT` / `MENDING` do use `HealResolver`, but pass the raw
+rather than burning them). `REGENERATE` / `REGENERATE_ADJACENT` / `MENDING` do use `HealResolver`, but pass the raw
 `definition.living_type`, so a Necromancy override is ignored there — only the MAX_HEAL and potion
 paths use `get_effective_living_type()`.
 
@@ -409,14 +409,14 @@ total width recomputes from which are visible. The card column itself is sized t
   - **STAT** — live values that appear on no face of the card: the accumulated dodge chance from
     `get_dodge_chance()` (printed DODGE + gear + buffs, flagged when it hits the 80% cap), attacks
     left once the creature has committed, and untargetability *with the reason* (summoning /
-    BURROW / UNTARGETABLE / STEALTH_100 / UNTARGETABLE_UNTIL_LAST).
+    UNTARGETABLE / UNTARGETABLE_UNTIL_LAST).
   - **PIPS** — what each element stack on the creature is actually DOING, in words. The gear side's
     ELEMENTAL PIPS row shows the coloured dots and the count; it cannot say that two fire pips are
     two damage a turn while two sanguine pips are still only one max HP a turn, or that a ROTBORN
     creature is being *healed* by the poison on it. Every number is recomputed with the same
     expression the END-phase tick uses (`EffectElements.resolve_element_ticks` /
     `resolve_poison_tick` and the `get_effective_*` getters), including the modifiers that change it
-    — HIGH_HEAT halves burn (floored, so a small stack really does nothing), ROTBORN turns the
+    — a FIRE RESIST halves burn (floored, so a small stack really does nothing), ROTBORN turns the
     poison tick into healing, SHIELD_BREAK doubles what SHRED takes. Stacks decay by exactly one per
     round, so the stack count IS the rounds remaining and is what the duration bullet shows.
 
@@ -890,7 +890,7 @@ silent mismatch would change real damage, untestable here.
 4. UNDEAD_BANE: ×1.5 if target undead
 4b. BEAST_BANE: ×1.5 if target subclass is Beast
 5. BOUNTY_HUNTER: +1 if target is Icon
-6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
+6. *(retired step — HIGH_HEAT was folded into RESIST @ FIRE in the 2026-09 keyword audit; RESIST now also covers its element's tick damage)*
 7. POISON: ROTBORN transmutes the hit into healing (heals by the effective damage); other UNDEAD are immune (0 damage). Poison only affects the living.
 8b. HEAL vs living = healing (DOUBLE_HEALING doubles)
 8c. HEAL vs undead = ×1.5 true damage (DOUBLE_HEALING doubles base first)
@@ -909,7 +909,7 @@ silent mismatch would change real damage, untestable here.
 10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE_GEAR keyword uses, so a dispel pays OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a COPY_ELEMENT_ON_HIT-stolen element are cleared; the BLOODLUST/OVERSHIELD_ON_DEATH accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / AMPLIFY), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. HEAL_ON_DMG: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
-13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
+13. PARRY/PARRY: reflect creature's effective attack back (melee only, through shields)
 14. PIP_MELEE: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
 13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
 14b. PICKPOCKET: an **attacker** in DEFENSE stance has a 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand. The carrier is the attacker, not the defender — see "PICKPOCKET" below.
@@ -1025,13 +1025,13 @@ abilities stays live in either stance rather than being gated to whichever slot 
 
 **Anything that reasons about a keyword's stance-gating must mirror this precedence, not
 re-implement it.** The failure mode is quiet and expensive. `AIBurrowPlanner.can_release_burrow` —
-which answers "would standing up actually shed this creature's BURROW?" — checked the top-level array
-*first* and gave up if BURROW appeared there. By the table above that is exactly backwards: a slot
-claim means the array is never consulted. So a card printing BURROW on its defense slot **and** in
+which answers "would standing up actually shed this creature's UNTARGETABLE?" — checked the top-level array
+*first* and gave up if UNTARGETABLE appeared there. By the table above that is exactly backwards: a slot
+claim means the array is never consulted. So a card printing UNTARGETABLE on its defense slot **and** in
 its array is stance-gated to the engine and unshakeable to the planner, which then refuses to surface
 it for the entire match. One redundant array entry on `tf_scraphopper` cost Trashfighters Fury 30
 points of win rate in the r061 sweep before anyone looked at the planner. Same trap, different shape:
-`surfaced_speed` read the authored `speed_modifier` field and could not see FURY / HERDSTRIKE, which
+`surfaced_speed` read the authored `speed_modifier` field and could not see HERDSTRIKE (or FURY, since retired), which
 are stance-gated *keywords*. See docs/AI_LOGIC.md → "Two projection traps this code has now hit twice".
 
 Three reads, on `TCGCardInstance`, and picking the wrong one is how this regressed:
@@ -1269,12 +1269,12 @@ REGENERATE) ride the keyword-grant channel. HEAL's "health" attribute is deliver
 because the aura has no max-HP channel.
 
 **Headmistress Mara** is the capstone. Her three slots:
-- **Passive ability `Magnum Opus` (`MAGNUM_OPUS`)** — like AMPLIFY it feeds `_research_multiplier`, but
+- **Passive ability `Magnum Opus` (`BROADCAST`)** — like AMPLIFY it feeds `_research_multiplier`, but
   by **+10% per turn** she has held the board (`turns_on_board`, stacking — turn 10 ≈ +100%). It also
   marks her as a keyword **broadcaster** (same `get_aura_keywords` path as BROADCAST): her active-stance
   ability keyword is granted to all friendly creatures.
-- **Attack ability `Sunwalker's Blend` (`HIGH_HEAT`)** — so in ATTACK stance she grants a **50% FIRE
-  resistance aura** (HIGH_HEAT halves FIRE damage). HIGH_HEAT is `has_keyword`-driven, so the grant
+- **Attack ability `Sunwalker's Blend` (`RESIST` @ FIRE, 50)** — so in ATTACK stance she grants a **50% FIRE
+  resistance aura**. A broadcast RESIST travels with its granting ability (`TCGCardInstance._cached_aura_abilities`), so the grant
   works through `_cached_aura_keywords`.
 - **Defense ability `Twilight Elixir` (`HEAL_IMMUNE`)** — so in DEFENSE stance she grants
   HEAL_IMMUNE, which makes friendly **Undead immune to healing damage** (they take 0 from a
@@ -1590,9 +1590,9 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Bards College | **Bardic Flames** | Fire-dancer aggro — burn stacks off batons, knives and pyrotechnics | Firedancer Angie, Firedancer Michelena, DJ Trebor |
 | Bards College | **Showstoppers** | Crowd control — TAUNT, stun-lock, Lullaby | Skydancer Rachel, DJ Ghot, Firedancer Michelena |
 | Bards College | **Magical Music** | Minstrel/DJ support — VALOR + INSPIRE auras behind RESIST_MELEE | DJ Ghot, DJ Trebor, Skydancer Rachel |
-| Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — HIGH_HEAT bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jerren |
+| Gourmet Guild | **Scrumptious Sizzle** | Griller fire aggro — fire-resist bodies, spice bombs, kitchen fires | Grilldaddy Seth, Chef Morel, Forager Jerren |
 | Gourmet Guild | **Iron Chef** | Chef bulwark — cast-iron shields, PARRY counters, stat buffs | Cheese Artisan Natalie, Chef Morel, Grilldaddy Seth |
-| Gourmet Guild | **Forager's Table** | FORAGE sustain — DOUBLE_HEALING doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
+| Gourmet Guild | **Forager's Table** | REGENERATE sustain — DOUBLE_HEALING doubling every heal | Forager Jerren, Baker Julie, Cheese Artisan Natalie |
 | Imperial Legion | **Legion Bulwark** | FORMATION shield wall behind trebuchet siege fire | Royal General Daniel, Imperial Trebuchet, Empress Rachel |
 | Imperial Legion | **Fury of the Empress** | COMPANION beasts around a UNTARGETABLE_UNTIL_LAST Empress whose VALOR aura feeds the board and whose SP_GAIN discounts a minion each turn | Empress Rachel, Gem & Zozo, Lucy Furr |
 | Imperial Legion | **Blades for Hire** | DUELIST parry + BOUNTY_HUNTER / UNDEAD_BANE mercenaries hunting Icons | Royal General Daniel, Lucy Furr, Imperial Trebuchet |
@@ -1864,11 +1864,11 @@ any length and sort by rarity themselves, so the wider pillars cost nothing.
 
 | Guild | Pillars | Mechanic per pillar |
 |---|---|---|
-| Redfang Armada | Bleeder · Blitzer · Parasite | SANGUINE stacks · HASTE + FURY speed · LIFESTEAL + BLOODLUST |
+| Redfang Armada | Bleeder · Blitzer · Parasite | SANGUINE stacks · HASTE + speed · LIFESTEAL + BLOODLUST |
 | Crescent Academy | Offense · Defense · Control | FIRE/STORM/FROST · PHYSICAL/MAGIC/SHD · POISON/HEX/SHRED/SANGUINE |
 | ScrapHaulers | Salvager · Rustcutter · Scrapper | RECYCLE + OVERSHIELD_ON_GEAR_BREAK · POISON + SHRED · SHRED + DISABLE_GEAR |
 | Motley Flotilla | Flamesurf · Entertainer · Musician | FIRE + AUTO_BRACE · DODGE · HEX + INSPIRE |
-| Gilded Galleon | Chef · Rum Runner · Baker | DOUBLE_HEALING + HIGH_HEAT · ANTIDOTE + FIRE + HASTE · ATTACK_EQUALS_HALF_HP |
+| Gilded Galleon | Chef · Rum Runner · Baker | DOUBLE_HEALING + fire RESIST · ANTIDOTE + FIRE + HASTE · ATTACK_EQUALS_HALF_HP |
 | Painted Sirens | Tidecaller · Colorshifter · Bloodfin | HASTE + RESIST · RESIST_LAST_ELEMENT + COPY_ELEMENT_ON_HIT · SANGUINE + LIFESTEAL (undead) |
 | Black Banner | Merc · Sea Witch · Pirate | BOUNTY_HUNTER · HEX + HEAL_ON_DMG · LOOT/PICKPOCKET/RECYCLE |
 
@@ -2196,21 +2196,21 @@ unchanged):
   HP to a Living ally, no-ops on Mech, and burns Undead for 150% through the shared `HealEffMatrix`; as
   a HEAL-element creature he also stops auto-swinging at the enemy face. This replaces "Merciless
   Heckle" (STORM + `TAUNT`), so `TAUNT` left the flat `keywords` array with it.
-- **DEFENSE is now "Couch Locked"** — `BURROW`, replacing "Thick Skin" (+2 Shield). Authored exactly
+- **DEFENSE is now "Couch Locked"** — `UNTARGETABLE`, replacing "Thick Skin" (+2 Shield). Authored exactly
   like `tf_scraphopper`'s Burrow: the keyword sits on `defense_ability`, so it is stance-gated —
   untargetable while defending, and he surfaces by switching to ATTACK stance. No shield modifier,
   since an untargetable creature has nothing to shield against.
 
-That leaves his `keywords` array empty, which is correct: BURROW is stance-gated and he has no
+That leaves his `keywords` array empty, which is correct: UNTARGETABLE is stance-gated and he has no
 unconditional keyword left. Nothing outside his card file referenced the old id.
 
 > **Keeping it out of the flat array is a style choice, not a mechanical one — but it is the right
 > style choice.** `_stance_slots_grant` gives the ATTACK/DEFENSE slots *precedence*: once a slot
 > claims a keyword the stance decides, and the flat `keywords` array is not consulted at all. So
-> listing BURROW in both places is inert as far as combat goes. It is still worth avoiding, because
+> listing UNTARGETABLE in both places is inert as far as combat goes. It is still worth avoiding, because
 > the array is what a *reader* — human or code — checks when asking "does this card do this at all",
 > and code that checks it first gets the wrong answer. `AIBurrowPlanner.can_release_burrow` did
-> exactly that: it bailed on seeing BURROW in the flat array, decided the creature could never
+> exactly that: it bailed on seeing UNTARGETABLE in the flat array, decided the creature could never
 > surface, and left every copy underground for the whole match. That single redundant entry on
 > `tf_scraphopper` is the entire 30-point Trashfighters Fury collapse in the r061 sweep. Print a
 > stance-gated keyword on its slot and nowhere else.
@@ -2318,7 +2318,7 @@ Every log line, structured `CombatEvent` and replay names board positions throug
 
 Example lines: `[03:P] [spawn] You play Trash Cat → e2` ·
 `[07:P] [attack] Trash Cat e2 × Rotfang e3 · 3 Fire damage (1 blocked by shield, 2 to HP) ✕ KILLED!` ·
-`[09:D] [upkeep] FORAGE: Forager c2 +2 HP`. The battle controller's `_cref(card)` builds the
+`[09:D] [upkeep] REGENERATE: Forager c2 +2 HP`. The battle controller's `_cref(card)` builds the
 `name + square` reference (falling back to `TCGMatchManager.get_death_position()` for a card that
 just died, captured in `_handle_creature_death` before the corpse leaves the board);
 `_phase_letter` delegates to `TCGNotation.phase_letter` so the `[turn:phase]` codes cannot drift.
@@ -2328,7 +2328,7 @@ just died, captured in `_handle_creature_death` before the corpse leaves the boa
 The 0.5.6 audit closed every "the board changed and the log couldn't explain it" gap. Newly
 surfaced engine signals (all additive; the old signal set is untouched): `cards_drawn` (the
 DRAW-phase refill — "You draw 2 cards (deck: 18)"), `upkeep_resolved` (every MAX_HEAL / REGENERATE
-/ FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / REPAIR / MENDING payout, with undead burn and overheal amounts —
+/ REGENERATE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / REPAIR / MENDING payout, with undead burn and overheal amounts —
 `TCGUpkeepResolver` now returns an events array the manager re-emits), `take_root_banked`,
 `creature_status_cleared` (stun/freeze wear-off, so "why can it act again?" has an answer),
 `turn_time_expired` (the LAN clock). Special-card stuns — ten `SpecialResolver` `apply_stun` sites
@@ -2602,7 +2602,7 @@ the state predicate the SPAWNING plate is drawn from, and is true for both class
 `is_untargetable()` still exists and still means "hidden from the opponent" — it is defined in terms
 of `is_targetable_by()` and is for display code, not for gating a targeting decision.
 
-`UNTARGETABLE`, `BURROW` and an Icon still face-down in its portal are a different thing:
+`UNTARGETABLE`, `UNTARGETABLE` and an Icon still face-down in its portal are a different thing:
 `_has_hard_untargetable()` hides a creature from **everyone**, its own side included. Spawning does
 not stack with those — a burrowed creature is unreachable either way.
 
@@ -3733,7 +3733,7 @@ holder's own `custom_minimum_size` is the whole story the centring sees.
 
 `_column_width()` reads `get_viewport_rect().size.x`. The **width** of that rect is the right source
 — under the project's `keep_height` stretch it genuinely tracks the window's aspect. Its *height* is
-the one that is pinned at 1080 and must never be scaled by (see `docs/TEXT_LEGIBILITY_AUDIT.md`);
+the one that is pinned at 1080 and must never be scaled by (see `docs/systems/ui/text.md`);
 nothing on this screen scales by height.
 
 **The screen still never moves under the player's cursor** — the original reason the old centred
@@ -3850,7 +3850,7 @@ Per-match detail accumulates in the typed **`TCGMatchStats`** object (`icons_tcg
 - **Damage by element** — recorded next to the `player/opponent_damage_dealt` totals in `_resolve_attack` and `_resolve_splash_damage` via `stats.record_damage_dealt(attacker_is_player, element, dealt)`, keyed by the attack element. Attribution is by `attacker.controller_is_player`.
 - **Creatures slain** — `_handle_creature_death` → `_record_creature_slain`, attributed by `controller_is_player` (enemy = opponent-owned death = your kill; ally = your creature's death). Guarded by the `slain_counted` flag on `TCGCardInstance` so the many death paths (combat, splash, momentum, reflect, sacrifice, cleanup) never double-count; resurrection resets the flag.
 - **Elemental effects** — every element stack flows through the single `_emit_element_stack(target, element, count)` helper (which also emits `element_stack_applied` for the UI); attributed by `target.controller_is_player`.
-- **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, FORAGE/REGENERATE_ADJACENT, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
+- **Healing** — every HP-restore site routes through `_record_healing(card, amount)` (REGENERATE, REGENERATE_ADJACENT, MAX_HEAL, MENDING, LIFESTEAL, splash heal, HEAL-element attacks); only positive amounts on the player's creatures count.
 - **Resurrections** — `_count_resurrections(results, player_resurrector)` counts creatures a resolver reports as `"resurrect"` (RAISE_DEAD conjure + resurrection specials), by class, for the player only.
 
 Flush points: **Quickplay / Campaign** flush through `tcg_main_controller._award_match_doubloons` (the battle's `reward_provider`, invoked once at match end with the match manager) plus a forfeit-loss path in `_on_battle_finished`; **Tournament** rounds flush in `tournament_manager.on_match_ended`, and a tournament win is recorded in `_on_bracket_half_completed`. A match in which the in-match Sandbox dev tool is engaged never flushes — `_suppress_rewards_for_sandbox` clears the battle's `reward_provider`, so the match-end payout/stat path is skipped.
@@ -3933,7 +3933,7 @@ through them. Three quantities decide what a bar draws:
     **STORM pips block one cell each** (see `docs/ELEMENTAL_MATRIX.md` → "Storm and the shield
     RECHARGE").
   - **HP** — the upkeep heal, from `TCGUpkeepResolver.project_upkeep_heal()`, built from the same
-    helpers that pay MAX_HEAL / REGENERATE / FORAGE / REGENERATE_ADJACENT / MENDING out, and with **FIRE pips
+    helpers that pay MAX_HEAL / REGENERATE / REGENERATE_ADJACENT / MENDING out, and with **FIRE pips
     blocking one HP each** (storm's mirror — see `docs/ELEMENTAL_MATRIX.md` → "Pool identity").
     Board-derived (a MENDING singer moves it), so it is cached onto the instance by
     `TCGBoardState.refresh_all_auras` alongside the aura bonuses — a `CardSlot` sees one instance and

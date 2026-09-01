@@ -473,18 +473,18 @@ func on_creature_state_changed(card: TCGCardInstance, new_state: Constants.Creat
 	var state_label: String = state_names[new_state] if new_state < state_names.size() else "?"
 	_bc._combat_log.add_event("%s is now %s" % [_bc._cref(card), state_label], "normal", "state")
 
-## An engine-driven stance flip — currently the AI surfacing a BURROW creature to attack or
+## An engine-driven stance flip — currently the AI surfacing a UNTARGETABLE creature to attack or
 ## diving it back under. The board is repainted so the BURROWED overlay and the card's
 ## attack/defense orientation follow the flip immediately instead of waiting for the next
 ## attack result.
 func on_creature_stance_changed(card: TCGCardInstance, new_stance: Constants.Stance) -> void:
 	var name_text: String = _bc._cref(card)
-	var burrows: bool = card.has_keyword(&"BURROW")
+	var hides: bool = card.has_intrinsic_keyword(&"UNTARGETABLE")
 	var text: String = ""
 	if new_stance == Constants.Stance.ATTACK:
-		text = "%s surfaced from its burrow" % name_text if burrows else "%s switched to ATTACK stance" % name_text
+		text = "%s broke cover to attack" % name_text if hides else "%s switched to ATTACK stance" % name_text
 	else:
-		text = "%s burrowed back under" % name_text if burrows else "%s switched to DEFENSE stance" % name_text
+		text = "%s went untargetable" % name_text if hides else "%s switched to DEFENSE stance" % name_text
 	_bc._combat_log.add_event(text, "combat", "stance")
 	_bc._refresh_all()
 
@@ -519,7 +519,7 @@ func on_cards_drawn(is_player: bool, count: int, deck_remaining: int) -> void:
 	_bc._combat_log.add_event("%s %d card%s (deck: %d)" % [
 		who, count, "" if count == 1 else "s", deck_remaining], "normal", "draw")
 
-## One upkeep-keyword payout (MAX_HEAL / REGENERATE / FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / MENDING).
+## One upkeep-keyword payout (MAX_HEAL / REGENERATE / REGENERATE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN / MENDING).
 ## These were the one per-turn HP source the log could not explain before.
 func on_upkeep_resolved(creature: TCGCardInstance, keyword: StringName, healed: int, damaged: int, overheal: int) -> void:
 	var parts: PackedStringArray = []

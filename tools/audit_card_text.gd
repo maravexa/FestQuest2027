@@ -135,10 +135,10 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 	if text == "" and ab.keyword != &"":
 		_flag(def, slot, "NO_TEXT", "%s is printed with no description" % ab.keyword)
 
-	# --- DEAD_FIELD: elemental_resistances is only ever read for ANTIDOTE ----------------------
-	if not ab.elemental_resistances.is_empty() and ab.keyword != &"ANTIDOTE":
+	# --- DEAD_FIELD: elemental_resistances is read for ANTIDOTE and RESIST only -----------------
+	if not ab.elemental_resistances.is_empty() and ab.keyword != &"ANTIDOTE" and ab.keyword != &"RESIST":
 		_flag(def, slot, "DEAD_FIELD",
-			"elemental_resistances=%s authored on a %s ability — only ANTIDOTE reads that field, so it changes nothing" % [
+			"elemental_resistances=%s authored on a %s ability — only ANTIDOTE and RESIST read that field, so it changes nothing" % [
 				_elem_list(ab.elemental_resistances), ab.keyword if ab.keyword != &"" else &"(no keyword)"])
 
 	if text == "":
@@ -152,12 +152,22 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 	var named: Array[int] = _elements_named_in(upper)
 	var claimed_dmg: Array[int] = _damage_elements_named_in(upper)
 	if ab.keyword == &"RESIST":
-		# A RESIST's `element` IS its coverage, so any element the text names must be that one.
-		if not named.is_empty() and not (int(ab.element) in named):
+		# A RESIST's coverage is its elemental_resistances, else its `element`; every element the
+		# text names AS RESISTED must be covered. An element the text names as what the ability
+		# DEALS ("SANGUINE strike", "deals FIRE") is the attack half of a ward-on-an-attack ability
+		# (Headmistress Mara's Sunwalker's Blend) and is not a resistance claim.
+		var wards: Array = ab.elemental_resistances if not ab.elemental_resistances.is_empty() else [ab.element]
+		var uncovered: Array[int] = []
+		for e: int in named:
+			if e in claimed_dmg or _element_is_struck_with(upper, e):
+				continue
+			if not (e in wards):
+				uncovered.append(e)
+		if not uncovered.is_empty():
 			_flag(def, slot, "ELEM_MISMATCH",
-				"text promises resistance to %s but the RESIST is authored on %s — that is what the engine reduces" % [
-					_elem_list(named), _elem_name(ab.element)])
-	elif ab.keyword != &"ANTIDOTE" and ab.keyword != &"HIGH_HEAT":
+				"text promises resistance to %s but the RESIST wards %s — that is what the engine reduces" % [
+					_elem_list(uncovered), _elem_list(wards)])
+	elif ab.keyword != &"ANTIDOTE":
 		if not claimed_dmg.is_empty() and not (int(ab.element) in claimed_dmg):
 			_flag(def, slot, "ELEM_MISMATCH",
 				"text says it deals %s damage but the ability's element is %s" % [
@@ -184,9 +194,11 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 	# MAGIC no longer covers spells — that union was removed in the 0.6.1 ward split, and this tool
 	# kept flagging it for a full minor version afterwards: keyword semantics re-encoded by hand
 	# drift, which is why the registry now carries a `rule` per id.
-	if ab.keyword == &"RESIST" and int(ab.element) == int(core.ElementType.PHYSICAL):
-		_flag(def, slot, "WIDER_THAN_TEXT",
-			"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
+	if ab.keyword == &"RESIST":
+		var wards: Array = ab.elemental_resistances if not ab.elemental_resistances.is_empty() else [ab.element]
+		if int(core.ElementType.PHYSICAL) in wards:
+			_flag(def, slot, "WIDER_THAN_TEXT",
+				"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
 	if ab.keyword == &"RESIST_MELEE" and upper.find("RANGED") < 0:
 		_flag(def, slot, "WIDER_THAN_TEXT",
 			"RESIST_MELEE halves RANGED attacks as well as melee ones — the text mentions only melee")
@@ -245,7 +257,7 @@ func _check_percent(def: CardDefinition, slot: String, ab: CardAbility, upper: S
 			label = "stun"
 		_:
 			# Only the keywords above take a percentage parameter. A percentage in any other
-			# ability's text belongs to a mechanic with a FIXED rate (HIGH_HEAT's 50%, LIFESTEAL)
+			# ability's text belongs to a mechanic with a FIXED rate (DUELIST's 50%, LIFESTEAL)
 			# and comparing it against elemental_chance just manufactured false hits.
 			return
 	if actual < 0 or label == "":
@@ -345,6 +357,14 @@ func _damage_elements_named_in(upper: String) -> Array[int]:
 		if re.search(upper) != null:
 			out.append(i)
 	return out
+
+## True when the text names element `e` as the thing the ability attacks WITH ("SANGUINE strike",
+## "FIRE attack", "MELEE FIRE"), which is not a claim about what it resists.
+func _element_is_struck_with(upper: String, e: int) -> bool:
+	var key: String = _elem_name(e)
+	var re := RegEx.new()
+	re.compile("\\b%s\\s+(STRIKE|ATTACK|BOLT|BLOW|SWING|HIT)" % key)
+	return re.search(upper) != null
 
 func _elem_name(e: int) -> String:
 	return str(_elem_keys[e]) if e >= 0 and e < _elem_keys.size() else str(e)

@@ -10,9 +10,9 @@
 ##   * SANGUINE stays UNSCALED while fire/storm/poison scale — it is permanent max-HP loss.
 ##   * Decay stays exactly 1 per element per turn no matter how the damage scales.
 ##   * STORM never bypasses a shield — the old 50/50 true-damage branch is gone for good.
-##   * FIRE and STORM are priced at HALF a point per stack; POISON stays at a full point.
+##   * FIRE, STORM and POISON are each priced at a full point per stack (BURN/STORM/POISON_TICK_DAMAGE).
 ##   * Every tick is ceil()ed, never floored — a single pip must never deal zero.
-##   * HIGH_HEAT halves the burn tick again with a FLOOR, so a single pip still does nothing to it.
+##   * a FIRE RESIST halves the burn tick again with a FLOOR, so a single pip still does nothing to it.
 ##
 ## TWO harness traps this file has already fallen into, both documented in tools/tcg_sim/README.md:
 ##
@@ -73,7 +73,7 @@ func _process(_d: float) -> bool:
 	print("--- FIRE: half a point per stack, then +50% vs HP ---")
 	var c1: Object = _plain(db, 30, 0)
 	_check("test body has a real definition", c1.definition != null, true)
-	_check("test body does NOT carry HIGH_HEAT", c1.has_keyword(&"HIGH_HEAT"), false)
+	_check("test body does NOT resist FIRE", c1.element_resist_fraction(C.ElementType.FIRE), 0.0)
 	c1.element_stacks[C.ElementType.FIRE] = 5
 	var r1: Dictionary = EE.resolve_element_ticks(c1)
 	# ceil(5 * 0.5) = 3 raw, then the HP affinity: ceil(3 * 1.5) = 5.
@@ -84,16 +84,16 @@ func _process(_d: float) -> bool:
 	var c1b: Object = _plain(db, 30, 0)
 	c1b.element_stacks[C.ElementType.FIRE] = 1
 	var r1b: Dictionary = EE.resolve_element_ticks(c1b)
-	# ceil(1 * 0.5) = 1 raw, then ceil(1 * 1.5) = 2. A floor here would make a lone proc worthless.
-	_check("1 burn -> hp lost (not zero)", r1b["fire"]["hp_lost"], 2)
+	# ceil(1 * 1.0) = 1. A floor here would make a lone proc worthless.
+	_check("1 burn -> hp lost (not zero)", r1b["fire"]["hp_lost"], 1)
 
 	print("--- FIRE: shield eats face value, only the HP portion is amplified ---")
 	var c2: Object = _plain(db, 30, 1)
 	c2.element_stacks[C.ElementType.FIRE] = 6
 	var r2: Dictionary = EE.resolve_element_ticks(c2)
-	# ceil(6 * 0.5) = 3 raw; 1 stopped by the shield at face value, 2 through at ceil(2 * 1.5) = 3.
+	# 6 raw; 1 stopped by the shield at face value, 5 through to HP (no HP affinity any more).
 	_check("6 burn vs 1 shield -> shield absorbed", r2["fire"]["shield_absorbed"], 1)
-	_check("6 burn vs 1 shield -> hp lost", r2["fire"]["hp_lost"], 3)
+	_check("6 burn vs 1 shield -> hp lost", r2["fire"]["hp_lost"], 5)
 
 	print("--- STORM: always through the shield, +50% vs SHIELD ---")
 	# Deterministic now that the true-damage coin flip is gone. Looped anyway: if a random bypass
@@ -103,38 +103,38 @@ func _process(_d: float) -> bool:
 		var c: Object = _plain(db, 30, 20)
 		c.element_stacks[C.ElementType.STORM] = 4
 		var r: Dictionary = EE.resolve_element_ticks(c)
-		# ceil(4 * 0.5) = 2 raw, all stopped by the shield at ceil(2 * 1.5) = 3.
-		if r["storm"]["shield_absorbed"] != 3 or r["storm"]["hp_lost"] != 0:
+		# 4 raw, all stopped by the shield at face value.
+		if r["storm"]["shield_absorbed"] != 4 or r["storm"]["hp_lost"] != 0:
 			storm_ok = false
 			printerr("    iteration %d: %s" % [i, str(r["storm"])])
 			break
-	_check("4 storm vs 20 shield -> 3 shield, 0 HP, 20 runs", storm_ok, true)
+	_check("4 storm vs 20 shield -> 4 shield, 0 HP, 20 runs", storm_ok, true)
 
 	print("--- STORM: overflow past a small shield lands on HP at face value ---")
 	var c3: Object = _plain(db, 30, 1)
 	c3.element_stacks[C.ElementType.STORM] = 6
 	var r3: Dictionary = EE.resolve_element_ticks(c3)
-	# ceil(6 * 0.5) = 3 raw; 1 stopped by the shield, 2 spill to HP at face value (no HP affinity).
+	# 6 raw; 1 stopped by the shield, 5 spill to HP at face value (no HP affinity).
 	_check("6 storm vs 1 shield -> shield absorbed", r3["storm"]["shield_absorbed"], 1)
-	_check("6 storm vs 1 shield -> hp lost (no HP affinity)", r3["storm"]["hp_lost"], 2)
+	_check("6 storm vs 1 shield -> hp lost (no HP affinity)", r3["storm"]["hp_lost"], 5)
 
-	print("--- HIGH_HEAT: halves the burn tick, floored ---")
+	print("--- RESIST @ FIRE (was a FIRE RESIST): halves the burn tick, floored ---")
 	# gg_griller_apprentice prints High Heat on its PASSIVE ability, so it is live in both stances by design.
 	var hh: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.DEFENSE)
-	_check("griller carries HIGH_HEAT", hh.has_keyword(&"HIGH_HEAT"), true)
+	_check("griller resists FIRE at 50%", hh.element_resist_fraction(C.ElementType.FIRE), 0.5)
 	hh.element_stacks[C.ElementType.FIRE] = 5
 	var rhh: Dictionary = EE.resolve_element_ticks(hh)
-	# ceil(5 * 0.5) = 3 raw, HIGH_HEAT halves to int(1.5) = 1, then affinity ceil(1 * 1.5) = 2.
-	_check("5 burn on HIGH_HEAT -> hp lost (halved, then affinity)", rhh["fire"]["hp_lost"], 2)
+	# ceil(5 * 0.5) = 3 raw, a FIRE RESIST halves to int(1.5) = 1, then affinity ceil(1 * 1.5) = 2.
+	_check("5 burn on a FIRE RESIST -> hp lost (halved, then affinity)", rhh["fire"]["hp_lost"], 2)
 
 	var hh_atk: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.ATTACK)
-	_check("passive HIGH_HEAT stays on in attack stance", hh_atk.has_keyword(&"HIGH_HEAT"), true)
+	_check("passive FIRE resist stays on in attack stance", hh_atk.element_resist_fraction(C.ElementType.FIRE), 0.5)
 
 	var hh1: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.DEFENSE)
 	hh1.element_stacks[C.ElementType.FIRE] = 1
 	var rhh1: Dictionary = EE.resolve_element_ticks(hh1)
 	# int(1 * 0.5) floors to 0 — a single pip still does nothing to a creature that lives in the fire.
-	_check("1 burn on HIGH_HEAT -> hp lost (floored to 0)", rhh1["fire"]["hp_lost"], 0)
+	_check("1 burn on a FIRE RESIST -> hp lost (floored to 0)", rhh1["fire"]["hp_lost"], 0)
 
 	print("--- POISON: still a FULL point per stack, still bypasses shields ---")
 	var c4: Object = _plain(db, 30, 10)

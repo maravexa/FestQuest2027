@@ -45,7 +45,7 @@ var mix: bool = true
 ##
 ## Score combat targets by the damage the swing would ACTUALLY land, via AIEvaluator.expected_damage,
 ## instead of comparing raw `get_effective_attack()` against `hp + shield`. The raw comparison is
-## blind to the whole DamagePipeline.defense_modifiers chain (RESIST family, HIGH_HEAT, ANTIDOTE,
+## blind to the whole DamagePipeline.defense_modifiers chain (RESIST family, ANTIDOTE,
 ## immunities), to the attacker's own offensive multipliers (UNDEAD_BANE, BEAST_BANE,
 ## BOUNTY_HUNTER, DOUBLE_HEALING), and to DODGE — an 80%-dodge target scored identically to a naked
 ## one. Targeting only: stance selection stays raw-stat based (that blindness is what makes

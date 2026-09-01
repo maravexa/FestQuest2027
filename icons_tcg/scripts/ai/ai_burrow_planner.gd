@@ -1,4 +1,4 @@
-## AIBurrowPlanner — decides when the AI surfaces a BURROW creature to attack, when it dives
+## AIBurrowPlanner — decides when the AI surfaces a UNTARGETABLE creature to attack, when it dives
 ## back under, and which of its own creatures it is willing to trade away for board space.
 ## Split out of AIController so the risk math lives in one testable place and is shared by the
 ## combat loop (surfacing) and the stance chooser (expendable creatures swing all-out).
@@ -54,23 +54,23 @@ const SCREEN_BONUS: float = 9.0
 # Burrow state
 # ---------------------------------------------------------------------------
 
-## True when the creature is underground right now (BURROW active in its current stance).
+## True when the creature is underground right now (UNTARGETABLE active in its current stance).
 static func is_burrowed(creature: TCGCardInstance) -> bool:
-	return creature.has_active_stance_keyword(&"BURROW")
+	return creature.has_active_stance_keyword(&"UNTARGETABLE")
 
-## True when switching to ATTACK stance would actually lift this creature's BURROW.
+## True when switching to ATTACK stance would actually lift this creature's UNTARGETABLE.
 ##
 ## MIRRORS TCGCardInstance._stance_slots_grant EXACTLY, and must keep doing so. That resolver's rule
 ## is: if the ATTACK or DEFENSE slot claims a keyword, the STANCE decides and the top-level
 ## `keywords` array is not consulted at all; only when neither slot claims it do the passive slot and
 ## the printed array answer, and both of those are stance-blind.
 ##
-## So BURROW is releasable in exactly one shape — claimed by the defense slot and not by the attack
+## So UNTARGETABLE is releasable in exactly one shape — claimed by the defense slot and not by the attack
 ## slot. Everything else is either always-on (nothing to shed) or unaffected by standing up.
 ##
 ## The earlier version of this function tested the printed `keywords` array FIRST and bailed out if
-## BURROW appeared there. That reads as a reasonable safety check and is wrong, because the engine
-## does not consult the array once a slot has claimed the keyword. A card printing BURROW in its
+## UNTARGETABLE appeared there. That reads as a reasonable safety check and is wrong, because the engine
+## does not consult the array once a slot has claimed the keyword. A card printing UNTARGETABLE in its
 ## keywords array *and* on its defense slot — a redundant but entirely legal authoring choice — is
 ## stance-gated as far as combat is concerned, while this function called it unshakeable. The AI then
 ## refused to surface it, ever: `should_surface` returns false on the first line, the combat loop
@@ -82,9 +82,9 @@ static func can_release_burrow(creature: TCGCardInstance) -> bool:
 	if def == null:
 		return false
 	# Active in ATTACK stance too, so surfacing sheds nothing — never ask it to.
-	if def.attack_ability != null and def.attack_ability.keyword == &"BURROW":
+	if def.attack_ability != null and def.attack_ability.keyword == &"UNTARGETABLE":
 		return false
-	return def.defense_ability != null and def.defense_ability.keyword == &"BURROW"
+	return def.defense_ability != null and def.defense_ability.keyword == &"UNTARGETABLE"
 
 # ---------------------------------------------------------------------------
 # Surfacing
@@ -161,7 +161,7 @@ static func should_surface(
 ## True when this burrowed creature should stand up purely to BE HIT — a meat shield in front of the
 ## face and the Icons behind it.
 ##
-## The mechanic this exists to answer: BURROW makes a creature untargetable, and the front-row-first
+## The mechanic this exists to answer: UNTARGETABLE makes a creature untargetable, and the front-row-first
 ## targeting rule sends an attacker at the face only when it has NO legal creature target. A side
 ## whose whole board is underground has therefore made itself an empty board as far as the enemy is
 ## concerned — it takes the full incoming swing total to the face every turn while its creatures
@@ -201,7 +201,7 @@ static func should_surface_to_screen(attacker: TCGCardInstance, board_state: TCG
 
 ## `side`'s creatures that the ENEMY can currently legally attack. Empty means the enemy's next swing
 ## goes to the face. Asked through can_be_targeted_by so it answers the same question the targeting
-## code does — BURROW, UNTARGETABLE, STEALTH, UNTARGETABLE_UNTIL_LAST and sleeping Icons all count as "not there".
+## code does — UNTARGETABLE, UNTARGETABLE, STEALTH, UNTARGETABLE_UNTIL_LAST and sleeping Icons all count as "not there".
 ##
 ## `exclude` drops one creature from the count — the one deciding whether IT should be the screen.
 static func screen_targets(board_state: TCGBoardState, side: bool,
@@ -323,7 +323,7 @@ static func surfaced_attack(creature: TCGCardInstance) -> int:
 	var total: int = creature.get_effective_attack()
 	if creature.stance != Constants.Stance.ATTACK:
 		var ability: CardAbility = creature.definition.attack_ability
-		if ability != null and ability.keyword != &"AMPLIFY":
+		if ability != null and ability.keyword != &"EMPOWER_ICON":
 			total += ability.damage_modifier
 	return maxi(total, 0)
 
@@ -359,7 +359,7 @@ static func surfaced_speed(creature: TCGCardInstance) -> int:
 
 
 ## Sub-turns a slot's speed KEYWORD is worth to this creature, or 0 when the slot carries none.
-## Mirrors the FURY / HERDSTRIKE arms of TCGCardInstance.get_effective_speed — the two must agree,
+## Mirrors the HERDSTRIKE arm of TCGCardInstance.get_effective_speed — the two must agree,
 ## because this function exists to predict that one across a stance the creature is not in yet.
 ##
 ## Only the slot-borne case is answered. A speed keyword printed top-level (or on the passive slot)
@@ -369,8 +369,6 @@ static func _stance_speed_keyword_delta(creature: TCGCardInstance, ability: Card
 	if ability == null:
 		return 0
 	match ability.keyword:
-		&"FURY":
-			return 1
 		&"HERDSTRIKE":
 			return creature.current_hp
 		_:

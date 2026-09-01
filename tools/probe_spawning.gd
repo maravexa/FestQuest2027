@@ -37,7 +37,7 @@ func _ready() -> void:
 	# A hard-untargetable creature stays hidden from EVERYONE, its own side included.
 	var burrow: TCGCardInstance = TCGCardInstance.create_from_definition(minion_def, true)
 	burrow.creature_state = Constants.CreatureState.AWAKE
-	print("(BURROW/UNTARGETABLE keywords still hide from both sides — unchanged code path)")
+	print("(UNTARGETABLE/UNTARGETABLE keywords still hide from both sides — unchanged code path)")
 
 	# is_untargetable() keeps its meaning: the ENEMY's view. A spawning minion is NOT hidden.
 	var m: TCGCardInstance = TCGCardInstance.create_from_definition(minion_def, true)

@@ -292,7 +292,6 @@ const HEAL_VS_UNDEAD_MULT: float = 1.5
 ## DOUBLE_HEALING — heal amount multiplier (also doubles the reversed-heal base vs undead).
 const CHEF_MASTERY_HEAL_MULT: int = 2
 ## HIGH_HEAT — fraction of fire damage that still lands (50% resist, floored).
-const RESIST_MULT_HIGH_HEAT: float = 0.5
 ## ANTIDOTE — fraction of Fire/Poison/Frost damage that lands.
 const RESIST_MULT_ANTIDOTE: float = 0.5
 ## DUELIST — fraction of a MELEE hit that lands on a parrying duelist (needs PARRY too).
@@ -438,7 +437,6 @@ const TCG_MAX_TURNS: int = 50
 # ---------------------------------------------------------------------------
 const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Spec keywords
-	{"id": &"FURY", "group": &"SPEC"},
 	{"id": &"LOOT", "group": &"SPEC"},
 	{"id": &"UNTARGETABLE_UNTIL_LAST", "group": &"SPEC"},
 	{"id": &"DIRECT", "group": &"SPEC"},
@@ -451,6 +449,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# successful attacks" resolved as "every enemy must attack this Flowdancer, hit or not".
 	{"id": &"TAUNT_ON_HIT", "group": &"SPEC"},
 	{"id": &"MOMENTUM", "group": &"SPEC"},
+	# UNTARGETABLE — while live, nothing may target the carrier AND it cannot attack (the two halves
+	# of one contract: nothing untouchable gets to swing from behind its cover). Stance-gated by
+	# the slot it is printed on, so Scraphopper's defense-slot Burrow hides it only while braced.
+	# BURROW was the Trashfighter spelling of exactly this and was folded in (2026-09 audit).
 	{"id": &"UNTARGETABLE", "group": &"SPEC"},
 	# SP_GAIN — while a friendly carrier holds DEFENSE stance, the side's refresh gains
 	# RECRUIT_SP_BONUS at the start of its turn. Counted PER CARRIER: two carriers guarding pay two
@@ -542,12 +544,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BLOODLUST", "group": &"TRASHFIGHTERS"},
 	{"id": &"HERDSTRIKE", "group": &"TRASHFIGHTERS"},
 	{"id": &"REGENERATE_ADJACENT", "group": &"TRASHFIGHTERS"},
-	{"id": &"FORAGE", "group": &"TRASHFIGHTERS"},
 	{"id": &"ROTBORN", "group": &"TRASHFIGHTERS"},
 	{"id": &"MAX_HEAL", "group": &"TRASHFIGHTERS"},
 	{"id": &"PIP_MELEE", "group": &"TRASHFIGHTERS"},
 	{"id": &"ATTACK_PLUS_HP", "group": &"TRASHFIGHTERS"},
-	{"id": &"BURROW", "group": &"TRASHFIGHTERS"},
 	# RESIST_ALL — halves damage of every element from every source; the widest of the three ward
 	# functions. Carriers: mg_rainbow_corset "Armor" and s26_ps_tattoo_deep "The Deep" (gear/tattoo),
 	# plus the two "Arcane Barrier" healers retyped in 0.6.1 — mg_heal_mage_misha and s26_bb_dr_misha,
@@ -562,7 +562,6 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# half-rate pass. `group` is a free-form documentation tag with no engine behaviour — see the
 	# registry header — so a shared keyword needs no second entry.
 	{"id": &"ATTACK_EQUALS_HALF_HP", "group": &"GOURMET_GUILD"},
-	{"id": &"HIGH_HEAT", "group": &"GOURMET_GUILD"},
 	{"id": &"REGENERATE", "group": &"GOURMET_GUILD"},
 	{"id": &"DOUBLE_HEALING", "group": &"GOURMET_GUILD"},
 	{"id": &"FIRE_IMMUNE", "group": &"GOURMET_GUILD"},
@@ -611,6 +610,12 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# of raising a creature. (REUSE, the GEAR + SPECIAL variant, lost its last carrier when Recycler
 	# Julia moved to OVERSHIELD_ON_GEAR_BREAK and was retired in the 2026-09 audit; it aliases to RECYCLE.)
 	{"id": &"RECYCLE", "group": &"SPECIAL_EFFECT"},
+	# EMPOWER_ICON — the "Tutelage" attack: attacking a FRIENDLY Icon permanently adds this ability's
+	# stat modifiers to it instead of dealing damage (TCGMatchManager._resolve_research_attack). It
+	# used to share the RESEARCH id with the Scholars' passive aura amplifier (now AMPLIFY), which
+	# meant the attack half was unreachable — every carrier printed it on the passive slot — while
+	# the battle UI still routed Scholars as research attackers. Own id, ATTACK slot, no carrier yet.
+	{"id": &"EMPOWER_ICON", "group": &"CRESCENT_ACADEMY"},
 	# Gear-borne keywords. These were filed CODE_ONLY ("not hand-authored") long after shipped gear
 	# started authoring them — the Salvaged Harpoon (RANGED), the Trick Mirror (REFLECT_MELEE) and
 	# the Grill Fork (SHIELD_BREAK) all print one — so the status was wrong and the editor hid them.
@@ -618,7 +623,6 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# shield-eating element: every hit the carrier lands puts one SHRED pip on the target. (It used
 	# to double the SHRED penalty on the CARRIER's own shield, the inverse of its printed rule.)
 	{"id": &"RANGED", "group": &"CODE_ONLY"},
-	{"id": &"REFLECT_MELEE", "group": &"CODE_ONLY"},
 	{"id": &"SHIELD_BREAK", "group": &"CODE_ONLY"},
 	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
 	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
@@ -638,7 +642,11 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Mara as a keyword broadcaster: her active-stance ability keyword is granted to allies
 	# (AuraCalculator.get_aura_keywords) — HIGH_HEAT in ATTACK (Sunwalker's Blend), HEAL_IMMUNE in
 	# DEFENSE (Twilight Elixir).
-	{"id": &"MAGNUM_OPUS", "group": &"CRESCENT_ACADEMY"},
+	# AMPLIFY_PER_TURN — friendly BROADCAST auras grow +10% for every turn the carrier has held the
+	# board. Headmistress Mara's second passive rule: she carries BROADCAST on her passive slot and
+	# this in her keywords array (the array is the second passive slot — see has_keyword). Together
+	# they are what MAGNUM_OPUS used to bundle into one id.
+	{"id": &"AMPLIFY_PER_TURN", "group": &"CRESCENT_ACADEMY"},
 	# HEAL_IMMUNE — granted to friendly Undead by Mara's Twilight Elixir defense ability. An Undead
 	# with it takes NO damage from healing effects (it still cannot be healed). Read in the heal-vs-
 	# undead branch of TCGMatchManager (live + preview).
@@ -771,8 +779,16 @@ const KEYWORD_ALIASES: Dictionary = {
 	&"ACROBAT": &"AUTO_BRACE",
 	&"AOE_HEAL": &"SPLASH",           # the heal path already treated the two identically
 	&"REUSE": &"RECYCLE",             # loses the SPECIAL scope; no shipped card had it
-	&"REFLECT_MELEE_2": &"REFLECT_MELEE",  # the name-encoded parameter family is gone
+	&"REFLECT_MELEE_2": &"PARRY",          # the name-encoded parameter family is gone (REFLECT_MELEE itself folded into PARRY)
 	&"RALLY": &"VALOR",               # front-row-Minion-only VALOR; never authored
+	# 2026-09 audit merges — the same mechanic under two ids became one.
+	&"BURROW": &"UNTARGETABLE",
+	&"REFLECT_MELEE": &"PARRY",
+	&"FORAGE": &"REGENERATE",
+	&"MAGNUM_OPUS": &"BROADCAST",     # its amplify-per-turn half is AMPLIFY_PER_TURN, in the keywords array
+	# FURY (+1 speed: author speed_modifier) and HIGH_HEAT (a fixed FIRE resist: author RESIST with
+	# keyword_value 50 and elemental_resistances [FIRE]) were retired without an alias — mapping
+	# either silently would change what a mod card does. ModLoader warns and drops them.
 	# 2026-09 audit renames — the id now names the mechanic; the flavour lives in ability_name.
 	&"HALF_VITALITY": &"ATTACK_PLUS_HALF_HP",
 	&"VITALITY": &"ATTACK_PLUS_HP",

@@ -178,7 +178,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t1_stance",
 				"when": {"type": "stance_change"},
 				"title": "STANCES",
-				"body": "A creature just changed STANCE. Flip any of yours as often as you like — right-click it, or press and hold on a touchscreen.\n[b]ATTACK[/b] stands the card upright and turns on its attack ability — usually more DMG, sometimes +SPD.\n[b]DEFENSE[/b] lays it flat and turns on its defense ability — usually [b]+SHD[/b], sometimes a keyword like BURROW or PARRY.\nThe card face shows both: the stat pair on a card preview reads attack-stance / defense-stance, so you can see the trade before you take it. Shields refill every turn, so a body you are not swinging with should almost always be braced.",
+				"body": "A creature just changed STANCE. Flip any of yours as often as you like — right-click it, or press and hold on a touchscreen.\n[b]ATTACK[/b] stands the card upright and turns on its attack ability — usually more DMG, sometimes +SPD.\n[b]DEFENSE[/b] lays it flat and turns on its defense ability — usually [b]+SHD[/b], sometimes a keyword like UNTARGETABLE or PARRY.\nThe card face shows both: the stat pair on a card preview reads attack-stance / defense-stance, so you can see the trade before you take it. Shields refill every turn, so a body you are not swinging with should almost always be braced.",
 				"demo": {
 					"caption": "ATTACK stance: upright, hitting for its full DMG.",
 					"enemy": [{"slot": 2, "card": &"sl_pirate_grunt"}],

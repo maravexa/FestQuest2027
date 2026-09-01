@@ -56,7 +56,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 
 ## Precomputes the side-wide broadcast aura state ONCE for a whole refresh pass.
 ##
-## The broadcast half of every aura (VALOR, INSPIRE, BROADCAST stats, BROADCAST/MAGNUM_OPUS
+## The broadcast half of every aura (VALOR, INSPIRE, BROADCAST stats, BROADCAST/BROADCAST
 ## keyword grants) is identical for every receiver on the side except that a receiver never counts
 ## its OWN broadcast — so computing it per receiver made a full-board refresh O(creatures²) keyword
 ## scans. This computes the totals (and each broadcaster's own share, for that exclusion) once;
@@ -131,12 +131,12 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 
 		# Keyword grants (mirrors get_aura_keyword_entries' broadcaster filter, in board order so the
 		# receiver-side dedup keeps the same first-occurrence order).
-		if is_tenure or ally.has_printed_stance_keyword(&"MAGNUM_OPUS"):
+		if is_tenure:
 			var kab: CardAbility = ally.get_active_ability()
 			if kab != null:
 				var kw: StringName = kab.keyword
-				if kw != &"" and kw != &"BROADCAST" and kw != &"MAGNUM_OPUS":
-					kw_entries.append({"keyword": kw, "source": ally.definition.card_name, "ally": ally})
+				if kw != &"" and kw != &"BROADCAST":
+					kw_entries.append({"keyword": kw, "source": ally.definition.card_name, "ally": ally, "ability": kab})
 
 	return {
 		"allies": allies,
@@ -237,9 +237,9 @@ static func get_aura_bonuses_batched(
 
 	return bonuses
 
-## Keywords granted to `creature` by friendly aura broadcasters — creatures whose passive ability marks
-## them as one: BROADCAST Professors and Headmistress Mara (MAGNUM_OPUS). Each broadcasts its ACTIVE-STANCE
-## ability keyword to every friendly creature (Mara: MOMENTUM in ATTACK, HEAL_IMMUNE in DEFENSE).
+## Keywords granted to `creature` by friendly BROADCAST carriers — the Professors and Headmistress
+## Mara. Each broadcasts its ACTIVE-STANCE ability keyword to every friendly creature (Mara: a FIRE
+## RESIST in ATTACK, HEAL_IMMUNE in DEFENSE).
 ## De-duplicated; cached on the receiver and reported by has_keyword() but never by
 ## has_printed_stance_keyword() — which is the read every broadcaster check in this file uses — so a
 ## granted keyword drives combat without feeding another aura. The marker keywords are never
@@ -265,6 +265,28 @@ static func get_aura_keywords_batched(creature: TCGCardInstance, pre: Dictionary
 			granted.append(kw)
 	return granted
 
+## The granting ABILITIES behind get_aura_keywords(), one per keyword (first broadcaster in board
+## order wins, matching the id de-duplication). This is what lets a parameterised keyword travel:
+## a broadcast RESIST arrives with the element and percentage the Professor authored.
+static func get_aura_abilities(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> Array[CardAbility]:
+	var granted: Array[CardAbility] = []
+	for entry: Dictionary in get_aura_keyword_entries(creature, board_state, is_player):
+		granted.append(entry["ability"] as CardAbility)
+	return granted
+
+## The batched form of get_aura_abilities().
+static func get_aura_abilities_batched(creature: TCGCardInstance, pre: Dictionary) -> Array[CardAbility]:
+	var granted: Array[CardAbility] = []
+	var seen: Array[StringName] = []
+	for entry: Dictionary in pre["kw_entries"]:
+		if entry["ally"] == creature:
+			continue
+		var kw: StringName = entry["keyword"]
+		if kw not in seen:
+			seen.append(kw)
+			granted.append(entry["ability"] as CardAbility)
+	return granted
+
 ## The same granted keywords as get_aura_keywords(), each paired with the name of the ally
 ## broadcasting it: Array[Dictionary] of {keyword: StringName, source: String}. Used by
 ## ActiveEffectCollector so the preview can attribute a granted keyword to the Professor
@@ -276,21 +298,21 @@ static func get_aura_keyword_entries(creature: TCGCardInstance, board_state: TCG
 	for ally: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if ally == creature or not ally.is_alive():
 			continue
-		if not (ally.has_printed_stance_keyword(&"BROADCAST") or ally.has_printed_stance_keyword(&"MAGNUM_OPUS")):
+		if not ally.has_printed_stance_keyword(&"BROADCAST"):
 			continue
 		var tab: CardAbility = ally.get_active_ability()
 		if tab == null:
 			continue
 		var kw: StringName = tab.keyword
-		if kw != &"" and kw != &"BROADCAST" and kw != &"MAGNUM_OPUS" and kw not in seen:
+		if kw != &"" and kw != &"BROADCAST" and kw not in seen:
 			seen.append(kw)
-			entries.append({"keyword": kw, "source": ally.definition.card_name})
+			entries.append({"keyword": kw, "source": ally.definition.card_name, "ability": tab})
 	return entries
 
 ## Multiplier applied to Professor BROADCAST aura stats from friendly amplifiers (Crescent Academy):
 ## - each living AMPLIFY Scholar adds +25%; a Scholar STUDYING (DEFENSE stance + AMPLIFY_X2 defense
 ##   ability) doubles its own share to +50% (two studying Scholars = +100%, a x2 aura);
-## - Headmistress Mara's MAGNUM_OPUS adds +10% PER TURN she has held the board (turns_on_board),
+## - Headmistress Mara's AMPLIFY_PER_TURN adds +10% PER TURN she has held the board (turns_on_board),
 ##   stacking (turn 10 ≈ +100%).
 ## Returns 1.0 with no amplifiers. Uses intrinsic keyword checks (never aura-granted ones).
 static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
@@ -301,7 +323,7 @@ static func _research_multiplier(allies: Array[TCGCardInstance]) -> float:
 		if a.has_printed_stance_keyword(&"AMPLIFY"):
 			var studying: bool = a.stance == Constants.Stance.DEFENSE and a.has_printed_stance_keyword(&"AMPLIFY_X2")
 			frac += 0.25 * (2.0 if studying else 1.0)
-		if a.has_printed_stance_keyword(&"MAGNUM_OPUS"):
+		if a.has_printed_stance_keyword(&"AMPLIFY_PER_TURN"):
 			frac += 0.10 * a.turns_on_board
 	return 1.0 + frac
 

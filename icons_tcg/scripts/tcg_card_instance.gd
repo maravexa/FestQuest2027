@@ -265,6 +265,9 @@ var _cached_aura_bonuses: Dictionary = {"damage": 0, "shield": 0, "speed": 0}
 ## Recomputed every aura refresh; reported by has_keyword() but NOT has_intrinsic_keyword(), so a
 ## granted keyword can drive combat yet never feeds another aura (no recursion).
 var _cached_aura_keywords: Array[StringName] = []
+## The ABILITIES behind those grants (one per broadcasting ally, de-duplicated by keyword), so a
+## granted keyword can be read with its parameter and element — see find_active_ability_with_keyword.
+var _cached_aura_abilities: Array[CardAbility] = []
 
 ## True if at least one other friendly creature exists. Used by UNTARGETABLE_UNTIL_LAST.
 var _has_friendly_allies: bool = false
@@ -477,7 +480,7 @@ func get_display_speed() -> int:
 
 ## True once the creature has committed to an action this COMBAT phase (every action path
 ## calls commit_combat_turns() before resolving). Read by the AI combat loop to tell a
-## creature's first activation from a follow-up sub-turn — a surfaced BURROW creature dives
+## creature's first activation from a follow-up sub-turn — a surfaced UNTARGETABLE creature dives
 ## back under only AFTER it has landed a swing, never instead of one.
 func has_acted_this_combat() -> bool:
 	return _combat_turns_set
@@ -514,7 +517,7 @@ func get_effective_attack() -> int:
 	# TCGMatchManager._resolve_research_attack.
 	if stance == Constants.Stance.ATTACK:
 		if definition != null and definition.attack_ability != null \
-				and definition.attack_ability.keyword != &"AMPLIFY":
+				and definition.attack_ability.keyword != &"EMPOWER_ICON":
 			total += definition.attack_ability.damage_modifier
 			# DOUBLE_ABILITY: the ability modifier lands twice this round. Only the ability's own
 			# number doubles — gear, auras and the printed base are untouched, so the keyword
@@ -827,7 +830,7 @@ func can_heal_in_any_stance() -> bool:
 ## become ranged") and a weapon ability's own non-melee attack_type ("attacks are ranged" on the
 ## Imperial Bow and the knives) override the stance ability. That override is the whole point of the
 ## card — it is what takes the bearer out of every melee-only gate downstream: PARRY and
-## REFLECT_MELEE retaliation, PIP_MELEE, STUN_MELEE, RESIST_MELEE's melee half and MOMENTUM's
+## PARRY retaliation, PIP_MELEE, STUN_MELEE, RESIST_MELEE's melee half and MOMENTUM's
 ## melee chains all read this through TCGMatchManager._is_melee_attack().
 ##
 ## Only the weapon slot retypes. Other slots declare an attack_type as a CONDITION on the holder,
@@ -845,7 +848,7 @@ func get_active_attack_type() -> Constants.AttackType:
 		return ability.attack_type
 	return Constants.AttackType.MELEE
 
-## Effective speed = base + active-stance speed modifier + aura bonuses + FURY (+1)
+## Effective speed = base + active-stance speed modifier + aura bonuses
 ## + HERDSTRIKE (+current_hp), floored at 1, then - FROST stacks, floored at 0.
 ## FROST is a passive per-stack SPEED debuff — each frost pip removes one combat sub-turn,
 ## mirroring how HEX reduces effective attack and SHRED reduces effective shield. Only frost can
@@ -864,9 +867,6 @@ func get_effective_speed() -> int:
 			total += definition.defense_ability.speed_modifier
 	# Aura bonuses (speed auras from future keywords)
 	total += _cached_aura_bonuses.get("speed", 0)
-	# FURY: +1 combat turn
-	if has_keyword(&"FURY"):
-		total += 1
 	# HERDSTRIKE: +1 combat turn per current HP (evaluated at first-attack time)
 	if has_keyword(&"HERDSTRIKE"):
 		total += current_hp
@@ -986,7 +986,7 @@ func transmutation_ward_conversion(amount: int) -> int:
 
 ## Applies this creature's elemental resistances/immunities to an incoming raw
 ## damage value and returns {"damage": int, "immune": bool, optionally "heal": int}.
-## Mirrors the resistance steps of the direct-attack pipeline (HIGH_HEAT, undead
+## Mirrors the resistance steps of the direct-attack pipeline (undead
 ## physical, RESIST keyword, ANTIDOTE) plus full immunities (UNDEAD vs poison,
 ## FIRE_IMMUNE vs fire) so that special-card and SPLASH damage honour the same
 ## reductions as a normal attack. immune=true means the element is fully negated
@@ -1248,10 +1248,16 @@ func find_active_ability_with_keyword(keyword: StringName) -> CardAbility:
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and ab.keyword == keyword:
 				return ab
+	for granted: CardAbility in _cached_aura_abilities:
+		if granted.keyword == keyword:
+			return granted
 	return null
 
 ## EVERY live match, for the additive parameters (DODGE, STUN) and for RESIST's first-that-covers
-## scan. Same slot rules as the single-match finder above.
+## scan. Same slot rules as the single-match finder above, plus the abilities friendly BROADCAST
+## carriers are granting this creature (see _cached_aura_abilities) — which is what lets a
+## PARAMETERISED keyword be broadcast: Headmistress Mara's FIRE RESIST reaches her allies with its
+## element and percentage attached, not just its id.
 func find_all_active_abilities_with_keyword(keyword: StringName) -> Array[CardAbility]:
 	var found: Array[CardAbility] = []
 	_own_slots_for_stance(keyword, found)
@@ -1263,7 +1269,22 @@ func find_all_active_abilities_with_keyword(keyword: StringName) -> Array[CardAb
 			var ab: CardAbility = ability as CardAbility
 			if ab != null and ab.keyword == keyword:
 				found.append(ab)
+	for granted: CardAbility in _cached_aura_abilities:
+		if granted.keyword == keyword:
+			found.append(granted)
 	return found
+
+## The fraction (0.0-1.0) by which this creature's live RESIST reduces damage of `element` — the
+## first covering resist, exactly as DamagePipeline.defense_modifiers picks it, with no attack
+## type. Read by the END-phase ticks (EffectElements): a creature that resists an element resists
+## that element's burn / storm / poison ticks too, which is what "takes 50% less FIRE damage"
+## has to mean. (The retired HIGH_HEAT keyword halved burn ticks by itself; this is its rule
+## generalised to every element a RESIST can name.)
+func element_resist_fraction(element: Constants.ElementType) -> float:
+	for candidate: CardAbility in find_all_active_abilities_with_keyword(&"RESIST"):
+		if DamagePipeline.ability_resists(candidate, element, -1):
+			return candidate.get_resist_fraction()
+	return 0.0
 
 ## Applies a temporary dodge chance buff. Dodge stacks additively with the DODGE ability
 ## and other dodge buffs. Duration takes the longest of current vs new.
@@ -1742,10 +1763,10 @@ func apply_consumable_upkeep() -> Dictionary:
 func can_attack() -> bool:
 	if net_display:
 		return net_can_attack
-	# BURROW (e.g. Scraphopper's Burrow on the defense_ability): a burrowed creature cannot
+	# UNTARGETABLE (e.g. Scraphopper's Burrow on the defense_ability): a burrowed creature cannot
 	# attack while it stays in DEFENSE stance. Switching to ATTACK stance deactivates the
 	# stance-gated keyword and lets it surface and strike again.
-	if has_active_stance_keyword(&"BURROW"):
+	if has_active_stance_keyword(&"UNTARGETABLE"):
 		return false
 	return _is_combat_ready()
 
@@ -1771,7 +1792,7 @@ func _is_combat_ready() -> bool:
 	return (creature_state == Constants.CreatureState.AWAKE
 		and combat_turns_remaining > 0)
 
-## True when an active stance-gated BURROW is the ONLY thing keeping this creature from attacking,
+## True when an active stance-gated UNTARGETABLE is the ONLY thing keeping this creature from attacking,
 ## so toggling to ATTACK stance would surface it and let it strike this sub-turn (e.g. a Scraphopper
 ## burrowed in DEFENSE stance). Used so combat isn't skipped — and the creature stays highlighted as
 ## selectable — when the player can still release a burrow and re-engage.
@@ -1780,12 +1801,12 @@ func can_surface_to_attack() -> bool:
 		return net_can_surface
 	if can_attack():
 		return false
-	if not has_active_stance_keyword(&"BURROW"):
+	if not has_active_stance_keyword(&"UNTARGETABLE"):
 		return false
 	return _is_combat_ready()
 
 ## True when the creature has a combat action available this sub-turn: it can attack outright, or it
-## can shed a stance-gated BURROW to surface and attack. This is the gate combat-phase entry,
+## can shed a stance-gated UNTARGETABLE to surface and attack. This is the gate combat-phase entry,
 ## highlighting, and end-of-combat checks use so a board of only burrowed creatures still gets a
 ## combat phase (the player can surface them) instead of being skipped.
 func can_act_in_combat() -> bool:
@@ -1818,8 +1839,8 @@ func can_be_targeted_by(by_is_player: bool) -> bool:
 ## Three sources:
 ##  - the UNTARGETABLE keyword (stance-aware; a top-level or class UNTARGETABLE always applies,
 ##    an attack/defense-ability one only applies in its stance);
-##  - the BURROW keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability, so it
-##    only applies in DEFENSE stance — BURROW also blocks attacking, see can_attack()); and
+##  - the UNTARGETABLE keyword (stance-aware; e.g. Scraphopper's Burrow on the defense_ability, so it
+##    only applies in DEFENSE stance — UNTARGETABLE also blocks attacking, see can_attack()); and
 ##  - Icons during summoning sickness: an Icon is untargetable until it is AWAKE (one SLEEPING
 ##    turn, the same one-turn sickness a Minion serves), so opponents can't snipe it on the turn
 ##    it lands. Minions stay targetable while sleeping.
@@ -1851,12 +1872,11 @@ func is_spawn_protected() -> bool:
 ## Untargetable to EVERYONE, its own side included: the keywords that remove a creature from the
 ## board entirely, plus an Icon that has not stepped out of its portal yet.
 func _has_hard_untargetable() -> bool:
+	# Stance-aware: a creature printing it on its defense ability is hidden only while braced. The
+	# same read also blocks its own attacks (see can_attack) — the two halves of one contract, so
+	# a creature nothing can touch cannot swing from behind that cover. (BURROW, the Trashfighter
+	# spelling of exactly this, was folded into UNTARGETABLE in the 2026-09 audit.)
 	if has_active_stance_keyword(&"UNTARGETABLE"):
-		return true
-	# BURROW grants untargetability on top of blocking attacks (Scraphopper's Burrow). Like
-	# UNTARGETABLE it is stance-aware: a creature burrowed via its defense_ability is only
-	# untargetable while in DEFENSE stance.
-	if has_active_stance_keyword(&"BURROW"):
 		return true
 	# An Icon still face-down in its portal is not on the board yet — nothing reaches it.
 	return definition.card_class == Constants.CardClass.ICON \
@@ -2064,8 +2084,8 @@ func has_intrinsic_keyword(keyword: StringName) -> bool:
 	# Gear is never stance-gated anyway, so the stance-aware path's gear scan is the same scan.
 	return _gear_grants(keyword)
 
-## Kept as the name the per-turn upkeep keywords (MAX_HEAL / FORAGE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN /
-## MENDING) and the BURROW / UNTARGETABLE checks call. It used to be the ONLY stance-aware read while
+## Kept as the name the per-turn upkeep keywords (MAX_HEAL / REGENERATE / REGENERATE_ADJACENT / OVERHEAL_PER_TURN /
+## MENDING) and the UNTARGETABLE / UNTARGETABLE checks call. It used to be the ONLY stance-aware read while
 ## has_keyword() was stance-blind; now that has_keyword() is the stance gate, the two are the same
 ## question and this forwards. Prefer has_keyword() in new code.
 func has_active_stance_keyword(keyword: StringName) -> bool:
@@ -2117,10 +2137,14 @@ func _gear_grants(keyword: StringName) -> bool:
 func update_aura_bonuses(board_state: TCGBoardState, is_player: bool, pre: Dictionary = {}) -> void:
 	if pre.is_empty():
 		_cached_aura_bonuses = AuraCalculator.get_aura_bonuses(self, board_state, is_player)
-		_cached_aura_keywords = AuraCalculator.get_aura_keywords(self, board_state, is_player)
+		_cached_aura_abilities = AuraCalculator.get_aura_abilities(self, board_state, is_player)
 	else:
 		_cached_aura_bonuses = AuraCalculator.get_aura_bonuses_batched(self, board_state, is_player, pre)
-		_cached_aura_keywords = AuraCalculator.get_aura_keywords_batched(self, pre)
+		_cached_aura_abilities = AuraCalculator.get_aura_abilities_batched(self, pre)
+	_cached_aura_keywords = []
+	for granted: CardAbility in _cached_aura_abilities:
+		if granted.keyword not in _cached_aura_keywords:
+			_cached_aura_keywords.append(granted.keyword)
 
 ## Updates board awareness flags (e.g., whether other friendly creatures exist).
 ## Call this every time board state changes, alongside update_aura_bonuses().

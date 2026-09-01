@@ -15,7 +15,8 @@ elemental_chance = 50
 script = ExtResource("2_ability")
 ability_name = "Forage"
 description = "+2 HP per turn"
-keyword = &"FORAGE"
+keyword = &"REGENERATE"
+keyword_value = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

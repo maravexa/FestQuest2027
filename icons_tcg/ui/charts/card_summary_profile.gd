@@ -120,7 +120,7 @@ func _stance_stats(def: CardDefinition, ability: CardAbility, stance: int) -> Di
 func _range(a: int, b: int) -> Vector2i:
 	return Vector2i(mini(a, b), maxi(a, b))
 
-## Scans all three abilities for the defensive keywords (DODGE / RESIST family / BURROW) and folds them
+## Scans all three abilities for the defensive keywords (DODGE / RESIST family / UNTARGETABLE) and folds them
 ## into a single dodge %, resist fraction, and burrow flag. Element-gated RESIST and the
 ## attack-type-gated RESIST_MELEE / RESIST_SPELL only apply to SOME incoming attacks, so they count
 ## at half weight; RESIST_ALL (any hit) counts fully. Reads keyword_value through the CardAbility accessors, like the engine.
@@ -134,7 +134,7 @@ func _gather_defense_keywords(def: CardDefinition) -> void:
 		match ability.keyword:
 			&"DODGE":
 				dodge_pct = maxi(dodge_pct, ability.get_dodge_pct())
-			&"BURROW":
+			&"UNTARGETABLE":
 				has_burrow = true
 			&"RESIST_ALL":
 				resist_all = maxf(resist_all, ability.get_resist_fraction())

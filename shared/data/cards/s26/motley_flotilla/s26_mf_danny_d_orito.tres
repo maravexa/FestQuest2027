@@ -15,8 +15,8 @@ element = 6
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Couch Locked"
-description = "BURROW: sinks into the cushions while defending — untargetable and cannot attack (no attacks, specials, or gear can be used on it). Switch to attack stance to peel himself off."
-keyword = &"BURROW"
+description = "UNTARGETABLE: sinks into the cushions while defending — untargetable and cannot attack (no attacks, specials, or gear can be used on it). Switch to attack stance to peel himself off."
+keyword = &"UNTARGETABLE"
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

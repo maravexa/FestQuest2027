@@ -18,7 +18,7 @@ extends Resource
 ## Off by default, so every already-authored healing ability keeps capping exactly as it did. Turned
 ## on, the surplus is granted through TCGCardInstance.add_overheal — body that sits above the printed
 ## maximum, that damage erodes and that healing cannot put back (the same currency OVERHEAL_PER_TURN's growth
-## and OVERSHIELD_ON_DEATH's bone armour are paid in). Read today by the FORAGE upkeep; it is deliberately a
+## and OVERSHIELD_ON_DEATH's bone armour are paid in). Read today by the REGENERATE upkeep; it is deliberately a
 ## property of the ABILITY rather than of the keyword, so one guild's forager can overflow while
 ## another's still tops up to full.
 @export var overheals: bool = false
@@ -46,7 +46,7 @@ extends Resource
 @export_group("Keyword Parameter")
 ## The keyword's single numeric argument — a whole-number percentage 0-100 for the chance / resist
 ## keywords (DODGE, STUN, PARRY, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL, POISON_BLADES) and a
-## COUNT for the rest (CLEANSE tokens, REGENERATE / FORAGE HP, STUN_MELEE turns, OVERHEAL_PER_UNSPENT_TURN overheal).
+## COUNT for the rest (CLEANSE tokens, REGENERATE / REGENERATE HP, STUN_MELEE turns, OVERHEAL_PER_UNSPENT_TURN overheal).
 ## -1 means "unset", which every accessor below resolves to that keyword's own default. Read it
 ## through the accessors, never inline, so the unit lives in exactly one place.
 ##

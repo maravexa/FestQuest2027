@@ -15,7 +15,8 @@ elemental_chance = 33
 script = ExtResource("2_ability")
 ability_name = "High Heat"
 description = "Half FIRE DMG. Burn still applies."
-keyword = &"HIGH_HEAT"
+keyword = &"RESIST"
+keyword_value = 50
 elemental_resistances = Array[int]([0])
 
 [sub_resource type="Resource" id="CardAbility_2"]

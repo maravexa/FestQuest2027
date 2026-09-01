@@ -2263,7 +2263,7 @@ func _update_keywords_display() -> void:
 # ---------------------------------------------------------------------------
 
 ## Keywords whose single numeric argument is authored via CardAbility.keyword_value (a 0-100 percentage)
-## — the parametric set the engine reads through the get_*_pct accessors. BURROW and the rest are
+## — the parametric set the engine reads through the get_*_pct accessors. UNTARGETABLE and the rest are
 ## flag-only; the CODE_ONLY REFLECT_MELEE_<N> family isn't offered in the dropdown.
 const PARAMETRIC_KEYWORDS: Array[StringName] = [&"DODGE", &"STUN", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL"]
 

@@ -77,21 +77,24 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	# hit harder; heal suppression stops the burn being undone, which is what "eats health" should
 	# mean and what makes stacking fire against a healer worth doing.
 	#
-	# HIGH_HEAT HALVES the burn tick (floored). While burn was a flat 1 this same expression deleted
-	# it — int(1 * 0.5) is 0 — and that accidental immunity was the single reason Scrumptious Sizzle
-	# beat Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 3). Now that burn
-	# scales, halving is a real halving: a 5-stack burns a HIGH_HEAT creature for 2 instead of 0.
+	# A FIRE RESIST reduces the burn tick by its fraction (floored). While burn was a flat 1 this
+	# same expression deleted it — int(1 * 0.5) is 0 — and that accidental immunity was the single
+	# reason Scrumptious Sizzle beat Elemental Storm (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic
+	# finding 3). Now that burn scales, halving is a real halving: a 5-stack burns a fire-warded
+	# creature for 2 instead of 0.
 	#
 	# The FLOOR is kept deliberately — it is the one exception to the round-up rule the rest of the
-	# damage math follows (DamagePipeline._reduce), and it is what preserves the keyword's flavour at
-	# the bottom of the curve: a single pip still does nothing to a creature that lives in the fire,
-	# while a real stack now gets through. RESIST_MULT_HIGH_HEAT is shared with the resistance
-	# pipeline, which applies it to direct fire HITS; this is the burn TICK.
+	# damage math follows (DamagePipeline._reduce), and it is what preserves the flavour at the
+	# bottom of the curve: a single pip still does nothing to a creature that lives in the fire,
+	# while a real stack now gets through. The same rule covers every element a RESIST can name
+	# (storm and poison below): "takes 50% less FIRE damage" includes the burn. This used to be the
+	# retired HIGH_HEAT keyword's private rule; HIGH_HEAT is a RESIST @ FIRE now.
 	var fire_stacks: int = creature.element_stacks.get(Constants.ElementType.FIRE, 0)
 	if fire_stacks > 0:
 		var burn_damage: int = ceili(fire_stacks * Constants.BURN_TICK_DAMAGE)
-		if creature.has_keyword(&"HIGH_HEAT"):
-			burn_damage = int(burn_damage * Constants.RESIST_MULT_HIGH_HEAT)
+		var fire_resist: float = creature.element_resist_fraction(Constants.ElementType.FIRE)
+		if fire_resist > 0.0:
+			burn_damage = int(burn_damage * (1.0 - fire_resist))
 		if burn_damage > 0:
 			var result: Dictionary = creature.take_damage(burn_damage)
 			results["fire"] = {
@@ -99,7 +102,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 				"hp_lost": result["hp_lost"],
 				"shield_absorbed": result["shield_absorbed"],
 				"killed": result["killed"],
-				"high_heat_reduced": creature.has_keyword(&"HIGH_HEAT"),
+				"resist_reduced": fire_resist > 0.0,
 			}
 		else:
 			results["fire"] = {
@@ -107,7 +110,7 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 				"hp_lost": 0,
 				"shield_absorbed": 0,
 				"killed": false,
-				"high_heat_reduced": true,
+				"resist_reduced": true,
 			}
 
 	# SANGUINE: drains max_hp by 1 per tick. Deliberately NOT scaled with the stack like the three
@@ -153,6 +156,9 @@ static func resolve_element_ticks(creature: TCGCardInstance) -> Dictionary:
 	var storm_stacks: int = creature.element_stacks.get(Constants.ElementType.STORM, 0)
 	if storm_stacks > 0:
 		var storm_damage: int = ceili(storm_stacks * Constants.STORM_TICK_DAMAGE)
+		var storm_resist: float = creature.element_resist_fraction(Constants.ElementType.STORM)
+		if storm_resist > 0.0:
+			storm_damage = int(storm_damage * (1.0 - storm_resist))
 		var storm_result: Dictionary = creature.take_damage(storm_damage)
 		results["storm"] = {
 			"stacks": storm_stacks,
@@ -177,6 +183,9 @@ static func resolve_poison_tick(creature: TCGCardInstance) -> Dictionary:
 
 	# Poison SCALES WITH THE STACK like burn and storm — 5 pips deal 5 true damage, then one decays.
 	var poison_damage: int = ceili(poison_stacks * Constants.POISON_TICK_DAMAGE)
+	var poison_resist: float = creature.element_resist_fraction(Constants.ElementType.POISON)
+	if poison_resist > 0.0:
+		poison_damage = int(poison_damage * (1.0 - poison_resist))
 
 	# ROTBORN: transmute poison into healing — the tick damage becomes HP instead. It scales with the
 	# stack too, so the keyword stays worth exactly what the poison was worth.

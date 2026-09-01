@@ -1,5 +1,5 @@
 ## TCGUpkeepResolver — start-of-turn per-creature upkeep healing for the TCG
-## match engine: MAX_HEAL, REGENERATE, FORAGE, REGENERATE_ADJACENT,
+## match engine: MAX_HEAL, REGENERATE, REGENERATE_ADJACENT,
 ## OVERHEAL_PER_TURN, REPAIR, and the MENDING team-heal aura. Pure board mutation plus stats
 ## recording — it emits no signals, so the match manager calls it directly
 ## from the DRAW phase. Each payout is also appended to the caller's `events`
@@ -14,7 +14,7 @@ extends RefCounted
 
 
 ## The HP this creature will actually REGAIN at the start of its controller's next turn, from the
-## same keyword set run_healing_keywords() pays out: MAX_HEAL, REGENERATE, FORAGE / REGENERATE_ADJACENT, a
+## same keyword set run_healing_keywords() pays out: MAX_HEAL, REGENERATE, REGENERATE_ADJACENT, a
 ## neighbour's REGENERATE_ADJACENT spill, and the side's MENDING aura.
 ##
 ## Kept in this file, and built out of the same helpers the payout uses, so the projection and the
@@ -49,9 +49,7 @@ static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
 		var has_regen: bool = regen_ability != null or (&"REGENERATE" in card.definition.keywords)
 		if has_regen and card.can_heal():
 			raw += regenerate_amount(regen_ability)
-		if card.has_active_stance_keyword(&"FORAGE"):
-			raw += forage_amount(find_active_keyword_ability(card, &"FORAGE"))
-		elif card.has_active_stance_keyword(&"REGENERATE_ADJACENT"):
+		if card.has_active_stance_keyword(&"REGENERATE_ADJACENT"):
 			raw += 1
 
 	if board_state != null:
@@ -151,7 +149,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			var regen_heal: int = card.heal_up_to_max(regen_amount)
 			var regen_over: int = 0
 			# Overflow past the cap becomes overheal when the granting ability asks for it (the
-			# Enchanted Earth Corset), matching what `overheals` does on the FORAGE path below. Left
+			# Enchanted Earth Corset), matching what `overheals` does on the REGENERATE path below. Left
 			# off, a regenerator still tops up to full and stops, exactly as Misha's Amulet always has.
 			if regen_ability != null and regen_ability.overheals and regen_heal < regen_amount:
 				regen_over = regen_amount - regen_heal
@@ -163,26 +161,12 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 				stats.record_healing(card, regen_heal)
 			_log_event(events, card, &"REGENERATE", regen_heal - regen_over, 0, regen_over)
 
-		# Healing keywords — use HealResolver for type interaction (damages undead).
-		#
-		# FORAGE's amount is read from the carrying ability's damage_modifier, falling back to the
-		# historical 2 when it authors none. Every Gourmet forager leaves the field at 0 and so keeps
-		# healing 2; the Trashfighter Ranger authors a 1. `overheals` on the same ability decides
-		# whether the surplus stops at max HP or overflows into overheal — a property of the ability,
-		# not of the keyword, so one guild's forager can overflow while another's tops up.
-		var heal_amount: int = 0
-		var heal_ability: CardAbility = null
-		var heal_keyword: StringName = &"REGENERATE_ADJACENT"
-		if card.has_active_stance_keyword(&"FORAGE"):
-			heal_ability = find_active_keyword_ability(card, &"FORAGE")
-			heal_amount = forage_amount(heal_ability)
-			heal_keyword = &"FORAGE"
-		elif card.has_active_stance_keyword(&"REGENERATE_ADJACENT"):
-			heal_amount = 1
-
-		if heal_amount > 0:
-			killed_any = _apply_upkeep_heal(card, heal_amount, stats,
-				heal_ability != null and heal_ability.overheals, heal_keyword, events) or killed_any
+		# REGENERATE_ADJACENT's own +1, through HealResolver (Invariant #1: an undead carrier is
+		# burned). REGENERATE used to sit here too — a REGENERATE with a different default and the
+		# `overheals` flag, which the REGENERATE arm above honours just the same — and was folded
+		# into REGENERATE in the 2026-09 audit; its carriers author their amount as keyword_value.
+		if card.has_active_stance_keyword(&"REGENERATE_ADJACENT"):
+			killed_any = _apply_upkeep_heal(card, 1, stats, false, &"REGENERATE_ADJACENT", events) or killed_any
 
 		# REGENERATE_ADJACENT spills to the neighbours (the Common Bard's "Pan Handle"): the same +1 HP the
 		# carrier heals itself is also paid to each ALIVE creature directly beside it. Adjacency is
@@ -250,7 +234,7 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 
 
 ## Applies one upkeep heal to one creature through the shared Living-type matrix, capping at max HP
-## and recording the healing. Extracted so the REGENERATE_ADJACENT/FORAGE self-heal and the REGENERATE_ADJACENT
+## and recording the healing. Extracted so the REGENERATE_ADJACENT/REGENERATE self-heal and the REGENERATE_ADJACENT
 ## adjacency spill can never disagree about the undead interaction or the stats bookkeeping.
 ##
 ## Returns true when the heal KILLED the creature — an undead topped up by a friendly aura takes
@@ -282,19 +266,9 @@ static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMat
 	return false
 
 
-## The per-turn HP a FORAGE ability restores: its authored `keyword_value`, or the historical 2 when
-## the ability leaves it unset. Read from the keyword parameter rather than a stat field — a number
-## parked in damage_modifier would also change what the forager hits for (see
-## CardAbility.get_keyword_count).
-static func forage_amount(ability: CardAbility) -> int:
-	if ability == null:
-		return 2
-	return maxi(1, ability.get_keyword_count(2))
-
-
 ## The ACTIVE ability carrying `keyword` on this creature, stance-aware, or null. Generalised from
-## find_active_regenerate_ability so FORAGE (and any future parameterised upkeep keyword) can read
-## its own parameter without a second copy of the stance rules.
+## find_active_regenerate_ability so any parameterised upkeep keyword can read its own parameter
+## without a second copy of the stance rules.
 static func find_active_keyword_ability(card: TCGCardInstance, keyword: StringName) -> CardAbility:
 	var def: CardDefinition = card.definition
 	if def == null:
@@ -409,7 +383,7 @@ static func find_gear_regenerate_ability(gear_def: CardDefinition) -> CardAbilit
 static func regenerate_amount(ability: CardAbility) -> int:
 	if ability == null:
 		return 1
-	# keyword_value FIRST, damage_modifier as the legacy fallback — the same precedence FORAGE and
+	# keyword_value FIRST, damage_modifier as the legacy fallback — the same precedence REGENERATE and
 	# every other parameterised keyword uses. REGENERATE read damage_modifier alone, which parked a
 	# keyword parameter in a STAT field: harmless on a passive or gear slot, but on an ATTACK ability
 	# it would be a real damage buff, and it made the "one stat modifier per ability" canon
