@@ -1992,18 +1992,68 @@ func _handle_spawn_slot_click(slot_index: int, is_front_row: bool, is_player: bo
 		_combat_log.add_event("Cannot spawn there", "warning", "warn")
 		_cancel_current_selection()
 
-## True while a WHOLE-SIDE special is being aimed and `side_is_player`'s half of the board is a
-## side it accepts — the state in which a click anywhere on that half should fire the card instead
-## of being judged as a hit or a miss on a particular square.
+## True when a click ANYWHERE on `side_is_player`'s half of the board should fire a special of
+## `target_type`, rather than being judged as a hit or a miss on the particular square clicked.
+##
+## Deliberately WIDER than SpecialResolver.accepts_side_click. That predicate answers "does this
+## effect cover a whole side"; this one answers "is the whole side the button". A SELF_PLAYER buff
+## (Conscription, Shield Wall) has no board target at all — it pays into the caster's own side — so
+## demanding a precise hit on the identity square was the same friction the whole-side specials
+## already shed, with no rule behind it.
+##
+## ENEMY_PLAYER is deliberately NOT widened. It is face damage rather than a buff, and a click on an
+## enemy creature reading as "hit their face instead" is a surprise; the identity square stays its
+## one confirm target.
+##
+## Static so BattleViewerController relays a guest seat through the SAME predicate instead of
+## carrying its own copy — that mirror is exactly where this screen's rules have rotted before.
+static func side_click_fires_special(target_type: Constants.SpecialTarget, side_is_player: bool) -> bool:
+	if SpecialResolver.accepts_side_click(target_type, side_is_player):
+		return true
+	return side_is_player and SpecialResolver.targets_self_face(target_type)
+
+## True while a special is aimed and `side_is_player`'s half is a side whose every square fires it.
 ##
 ## Viewer seats are excluded: a LAN guest has no live match manager to resolve against and runs its
 ## own relay path (BattleViewerController), which mirrors this behaviour on its own side.
-func _is_aiming_whole_side_at(side_is_player: bool) -> bool:
+func _is_aiming_side_click_at(side_is_player: bool) -> bool:
 	return not is_viewer \
 		and interaction_state == InteractionState.PLAY_CHOOSING_TARGET \
 		and _selected_card != null \
 		and _selected_card.definition.card_class == Constants.CardClass.SPECIAL \
-		and SpecialResolver.accepts_side_click(_special_target_type, side_is_player)
+		and side_click_fires_special(_special_target_type, side_is_player)
+
+## Resolves a face-targeting special (SELF_PLAYER / ENEMY_PLAYER) with no board target.
+##
+## Extracted from _on_identity_clicked so the identity square and a click anywhere on the friendly
+## side run the SAME path — including Regrowth's picker, which would otherwise resolve blind from
+## one entry point and open the chooser from the other.
+func _confirm_face_special() -> void:
+	# Regrowth (0.5.10): the caster CHOOSES the creature to raise. Confirming opens the graveyard
+	# picker instead of resolving blind; the pick resolves the cast (see
+	# GraveyardMenusController.open_special_pick_menu), clicking away just closes it — the card is
+	# still selected, nothing spent.
+	if _selected_card.definition.id == &"tf_special_regrowth":
+		if not _graveyard_menus.open_special_pick_menu(selected_hand_index):
+			_combat_log.add_event("No creature in your graveyard to regrow", "warning", "warn")
+		return
+	if match_manager.request_play_special(selected_hand_index, null):
+		_cancel_current_selection()
+		_refresh_after_action()
+	else:
+		_combat_log.add_event("Cannot play that special", "warning", "warn")
+		_cancel_current_selection()
+
+## Fires the special being aimed from a click anywhere on `side_is_player`'s half of the board.
+##
+## A SELF_PLAYER buff resolves through the face path: it takes no board target, so unlike a
+## whole-side effect it fires on an EMPTY friendly board too — there is nothing for it to no-op
+## against. Everything else keeps the whole-side behaviour.
+func _fire_side_click_special(side_is_player: bool) -> bool:
+	if side_is_player and SpecialResolver.targets_self_face(_special_target_type):
+		_confirm_face_special()
+		return true
+	return _fire_whole_side_special(side_is_player)
 
 ## Casts the whole-side special currently being aimed at `side_is_player`'s half of the board.
 ##
@@ -2045,9 +2095,9 @@ func _on_board_background_clicked(side_is_player: bool) -> void:
 	if is_viewer:
 		_viewer.on_board_background_clicked(side_is_player)
 		return
-	if _is_aiming_whole_side_at(side_is_player):
+	if _is_aiming_side_click_at(side_is_player):
 		# A no-op on an empty side: the aim stays up rather than being cancelled by the miss.
-		_fire_whole_side_special(side_is_player)
+		_fire_side_click_special(side_is_player)
 		return
 	_cancel_current_selection()
 
@@ -2058,10 +2108,11 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 
 	if _selected_card.definition.card_class == Constants.CardClass.SPECIAL:
 		var tt: Constants.SpecialTarget = _special_target_type
-		# Whole-side specials fire from a click on ANY square of an accepted side — occupied, empty
-		# or holding an untargetable body — because the effect covers the side, not the square.
-		if SpecialResolver.accepts_side_click(tt, is_player):
-			_fire_whole_side_special(is_player)
+		# Side-click specials fire from a click on ANY square of an accepted side — occupied, empty
+		# or holding an untargetable body — because the effect covers the side (or the player behind
+		# it), not the square. See side_click_fires_special.
+		if side_click_fires_special(tt, is_player):
+			_fire_side_click_special(is_player)
 			return
 		var special_row: Array = match_manager.board_state.get_front_row(is_player) if is_front_row else match_manager.board_state.get_back_row(is_player)
 		if slot_index < 0 or slot_index >= special_row.size():
@@ -2184,14 +2235,19 @@ func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Con
 	if SpecialResolver.highlights_enemy_creatures(target_type):
 		var foes: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(false)
 		_game_board.highlight_valid_targets(foes if aoe else _targetable(foes), "valid_target")
-	if SpecialResolver.highlights_ally_creatures(target_type):
+	# A SELF_PLAYER buff now fires from anywhere on the friendly side, so its allies light up too —
+	# every one of them is a live confirm target, and highlighting only the identity square would
+	# say otherwise. They are never PICKED, so the untargetable filter does not apply.
+	var self_buff: bool = SpecialResolver.targets_self_face(target_type)
+	if SpecialResolver.highlights_ally_creatures(target_type) or self_buff:
 		var allies: Array[TCGCardInstance] = match_manager.board_state.get_all_creatures(true)
-		_game_board.highlight_valid_targets(allies if aoe else _targetable(allies), "heal_living")
-	# A whole-side special accepts a click anywhere on the side, so the EMPTY squares light up in the
+		_game_board.highlight_valid_targets(
+			allies if (aoe or self_buff) else _targetable(allies), "heal_living")
+	# A side-click special accepts a click anywhere on the side, so the EMPTY squares light up in the
 	# same colour as the creatures — otherwise the board says "aim at a body" while the rules say
 	# "aim at the side", and the player has to discover the difference by getting it wrong.
 	for side_is_player: bool in [false, true]:
-		if not SpecialResolver.accepts_side_click(target_type, side_is_player):
+		if not side_click_fires_special(target_type, side_is_player):
 			continue
 		var tone: String = "heal_living" if side_is_player else "valid_target"
 		_highlight_empty_slots(Constants.BoardRow.FRONT, side_is_player, tone)
@@ -3120,25 +3176,12 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(_special_target_type)) \
 			or (not p_is_player and SpecialResolver.targets_enemy_face(_special_target_type))
 		if face_ok:
-			# Regrowth (0.5.10): the caster CHOOSES the creature to raise. Confirming on the face
-			# opens the graveyard picker instead of resolving blind; the pick resolves the cast
-			# (see GraveyardMenusController.open_special_pick_menu), clicking away just closes it —
-			# the card is still selected, nothing spent.
-			if _selected_card.definition.id == &"tf_special_regrowth":
-				if not _graveyard_menus.open_special_pick_menu(selected_hand_index):
-					_combat_log.add_event("No creature in your graveyard to regrow", "warning", "warn")
-				return
-			if match_manager.request_play_special(selected_hand_index, null):
-				_cancel_current_selection()
-				_refresh_after_action()
-			else:
-				_combat_log.add_event("Cannot play that special", "warning", "warn")
-				_cancel_current_selection()
+			_confirm_face_special()
 			return
-		# An identity square is part of its side of the board, so a whole-side special aimed at that
-		# side fires from it too rather than doing nothing.
-		if _is_aiming_whole_side_at(p_is_player):
-			_fire_whole_side_special(p_is_player)
+		# An identity square is part of its side of the board, so a special that fires from any
+		# square of that side fires from it too rather than doing nothing.
+		if _is_aiming_side_click_at(p_is_player):
+			_fire_side_click_special(p_is_player)
 		return
 	if interaction_state == InteractionState.COMBAT_ATTACKER_SELECTED and not p_is_player:
 		if selected_attacker == null:

@@ -615,12 +615,14 @@ func _execute_draw_phase() -> void:
 	var sp_queue: Array = sp_bonus_upcoming.get(is_player_turn, [])
 	if not sp_queue.is_empty():
 		active_spawn_points += int(sp_queue.pop_front())
-	# 6c. RECRUIT — a friendly carrier holding DEFENSE stance pays a flat point into this refresh.
-	# Read once for the whole side, not per carrier: two RECRUIT bodies do not stack. Stance is
-	# judged HERE, at the start of the turn, so bracing after the refresh does not pay retroactively
-	# and un-bracing later in the turn does not claw the point back.
-	if AuraCalculator.side_has_recruit(board_state, is_player_turn):
-		active_spawn_points += Constants.RECRUIT_SP_BONUS
+	# 6c. RECRUIT — every friendly carrier holding DEFENSE stance pays a point into this refresh.
+	# Counted PER CARRIER, matching the DESPAWN tax three lines of intent above: an XL board with
+	# both Empress Rachel and Bonehunter Squatch guarding collects +2. Stance is judged HERE, at the
+	# start of the turn, so bracing after the refresh does not pay retroactively and un-bracing later
+	# in the turn does not claw the points back.
+	var recruits: int = AuraCalculator.count_recruit_carriers(board_state, is_player_turn)
+	if recruits > 0:
+		active_spawn_points += recruits * Constants.RECRUIT_SP_BONUS
 
 	# Auto-transition to PLAY phase
 	_execute_play_phase()

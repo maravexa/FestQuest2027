@@ -239,10 +239,11 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 				submit({"type": "equip", "hand_index": _bc._v_hand_index, "target_inst": gtarget.net_id})
 		CardBattleController.ViewerSel.HAND_SPECIAL:
 			var stt: Constants.SpecialTarget = aimed_special_target_type()
-			# Whole-side specials fire from ANY square of an accepted side, empty included —
-			# the guest seat mirrors the host's rule (see SpecialResolver.accepts_side_click).
-			if SpecialResolver.accepts_side_click(stt, is_player_side):
-				submit_whole_side_special(is_player_side)
+			# Side-click specials fire from ANY square of an accepted side, empty included — the
+			# guest seat calls the host's OWN predicate rather than carrying a copy, because this
+			# mirror is exactly where the screen's rules have rotted before.
+			if CardBattleController.side_click_fires_special(stt, is_player_side):
+				submit_side_click_special(is_player_side)
 				return
 			var starget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
 			if starget != null and _bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size():
@@ -356,19 +357,25 @@ func _display_name(card: TCGCardInstance) -> String:
 	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
 
 ## The target type of the special this seat is currently aiming, or SINGLE_ENEMY when it is not
-## aiming one (a value accepts_side_click() answers false for, so callers need no second guard).
+## aiming one (a value side_click_fires_special() answers false for, so callers need no second guard).
 func aimed_special_target_type() -> Constants.SpecialTarget:
 	if _bc._v_sel != CardBattleController.ViewerSel.HAND_SPECIAL \
 			or _bc._v_hand_index < 0 or _bc._v_hand_index >= _bc._viewer_hand_cards.size():
 		return Constants.SpecialTarget.SINGLE_ENEMY
 	return _bc._viewer_hand_cards[_bc._v_hand_index].definition.special_target_type
 
-## Relays a whole-side special aimed at one side of the board. AoE sends no target (-1) and the host
-## iterates the side; ALL_EITHER_SIDE sends any creature standing there, which is how the host reads
-## back WHICH side was picked. An empty side is left alone — the effect would do nothing, so the aim
-## stays up instead of spending the card.
-func submit_whole_side_special(side_is_player: bool) -> void:
+## Relays a special fired from any square of one side of the board. AoE sends no target (-1) and the
+## host iterates the side; ALL_EITHER_SIDE sends any creature standing there, which is how the host
+## reads back WHICH side was picked. A whole-side effect on an EMPTY side is left alone — it would do
+## nothing, so the aim stays up instead of spending the card — but a SELF_PLAYER buff still fires,
+## because it never needed a body.
+func submit_side_click_special(side_is_player: bool) -> void:
 	var stt: Constants.SpecialTarget = aimed_special_target_type()
+	# A SELF_PLAYER buff takes no board target at all, so it relays with -1 and fires on an empty
+	# friendly board too — mirroring the host's _fire_side_click_special.
+	if side_is_player and SpecialResolver.targets_self_face(stt):
+		submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": -1})
+		return
 	var occupants: Array[TCGCardInstance] = all_creatures(side_is_player)
 	if occupants.is_empty():
 		return
@@ -380,8 +387,8 @@ func submit_whole_side_special(side_is_player: bool) -> void:
 func on_board_background_clicked(side_is_player: bool) -> void:
 	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY:
 		return
-	if SpecialResolver.accepts_side_click(aimed_special_target_type(), side_is_player):
-		submit_whole_side_special(side_is_player)
+	if CardBattleController.side_click_fires_special(aimed_special_target_type(), side_is_player):
+		submit_side_click_special(side_is_player)
 
 func on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	# Right-click toggles an own creature's stance from the idle board OR mid-selection, exactly as

@@ -454,8 +454,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"MOMENTUM", "group": &"SPEC"},
 	{"id": &"UNTARGETABLE", "group": &"SPEC"},
 	# RECRUIT — while a friendly carrier holds DEFENSE stance, the side's refresh gains
-	# RECRUIT_SP_BONUS at the start of its turn. Once per turn per side, not per carrier: two RECRUIT
-	# bodies do not stack, so the keyword is a flat +1 SP of tempo rather than a scaling engine.
+	# RECRUIT_SP_BONUS at the start of its turn. Counted PER CARRIER: two carriers guarding pay two
+	# points, so an XL board running both is a real +2 SP engine rather than a flat point of tempo.
 	# Was a Minion spawn-cost discount until 0.5.7. Filed under SPEC rather than a guild because both carriers
 	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
 	{"id": &"RECRUIT", "group": &"SPEC"},
