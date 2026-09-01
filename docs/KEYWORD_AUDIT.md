@@ -1,15 +1,15 @@
 # Icons & Minions — Keyword Audit
 
 Two audits live in this file. **Part 1 (2026-09-01)** is the linguistic-debt audit: naming, dead
-entries, duplicates and missing keywords, with a remediation plan that is **awaiting review — nothing
-in it has been applied**. **Appendix A (2026-06-21)** is the earlier functional audit (does the engine
+entries, duplicates and missing keywords, with a remediation plan that was reviewed and **applied
+the same day** (see "Applied" under Part 1). **Appendix A (2026-06-21)** is the earlier functional audit (does the engine
 read the keyword at all?), which was completed and is kept for history.
 
 ---
 
 # Part 1 — 2026-09-01: linguistic debt
 
-**Status:** REPORT ONLY. No keyword, card or engine file was changed by this audit.
+**Status:** APPLIED on 2026-09-01 — see "Applied" below. The findings and plan are kept as written.
 **Registry audited:** `KEYWORD_REGISTRY` in `autoloads/constants/tcg_constants.gd` at commit
 `afb15867` **plus the two uncommitted entries in the working tree** (`RECOIL`, `REPAIR`) — 91 ids.
 **Data audited:** 487 shipped `CardDefinition` `.tres` files (S25 196, S26 249, S27 42), 487
@@ -18,6 +18,77 @@ keyword-bearing abilities, 409 top-level `keywords` arrays.
 every `.py` under `tools/`; every `docs/*.md`.
 **Tools run:** `godot --headless --script tools/audit_card_text.gd` (106 findings, 13 of them from a
 rule the tool itself has let drift — see finding 5).
+
+## Applied — 2026-09-01
+
+**Status:** APPLIED. The review answered the eight open decisions and every phase below was carried
+out on `main`, each behind its verification gates and a seeded `tcg_sim` sweep against the phase
+before it. The registry went from **91 ids to 77**, with **43 retired ids** kept in
+`Constants.KEYWORD_ALIASES` so mods and stale files load under the new names.
+
+### Decisions taken
+
+1. **Genre names are acceptable.** BLOODLUST, COMPANION, FORMATION, HERDSTRIKE, ROTBORN, UNDEAD_BANE,
+   BOUNTY_HUNTER, INSPIRE, VALOR, DUELIST, POISON_BLADES, PICKPOCKET, MENDING, FERAL_VENGEANCE,
+   FERAL_GUARDIAN stay; the ids that said nothing about their mechanic were renamed (the legend
+   below). BEAST_WHISPERER became BEAST_BANE to sit beside UNDEAD_BANE.
+2. **OVERSHIELD keeps its trigger suffix** — OVERSHIELD_ON_DEATH / OVERSHIELD_ON_GEAR_BREAK.
+3. **FERAL_GUARDIAN kept** (no carrier, AI placement hook retained).
+4. **SPLASH is the contained-radius keyword; AOE means all targets.** AOE_HEAL, which the engine had
+   implemented as a SPLASH synonym, was retired; an all-targets keyword would be a new id, added
+   with the first card that needs it.
+5. **ANTIDOTE, PARRY, LIFESTEAL, MOMENTUM, MAX_HEAL stay as genre vocabulary.**
+6. **The Tutelage attack got its own ATTACK-slot id, EMPOWER_ICON**; the Scholars' passive amplifier
+   is AMPLIFY.
+7. **HIGH_HEAT folded into RESIST @ FIRE**, which needed the two engine changes the report named:
+   RESIST reads `elemental_resistances` as its ward list and covers its element's tick damage, and
+   BROADCAST grants now travel with their granting ability so a parameterised keyword can be
+   broadcast (Headmistress Mara's fire ward reaches her allies with its element and percentage).
+8. **The long ids stay precise** (OVERHEAL_PER_UNSPENT_TURN, UNTARGETABLE_UNTIL_LAST, …).
+
+### Where the outcome differs from the plan
+
+- **The HP→attack family is four ids, not two parameterised ones**: ATTACK_PLUS_HP,
+  ATTACK_PLUS_HALF_HP, ATTACK_EQUALS_HP, ATTACK_EQUALS_HALF_HP. Cheese Artisan Natalie carries hers
+  only through the `keywords` array, which has no ability to hold a `keyword_value`, so the half
+  rate has to live in the id.
+- **`NAME_COLLISION` is a warning, not a failure**, in `tools/verify_keywords.gd`: a flavour name is
+  a readability defect, not an engine invariant. It reports zero today — the twelve RECYCLE
+  abilities named "Loot" are "Salvage".
+- **Two hand lists stay hand-maintained but gated**: `ActiveEffectCollector.MITIGATION_KEYWORDS`
+  (which rows the panel renders itself) and `AIThreatModel.ATTACK_STANCE_STANDING_KEYWORDS` are
+  rendering / AI judgement lists, so they are checked against the registry rather than derived
+  from it. The deck-metric buckets, the editor's parameter row, `AbilityText`'s units and the sim's
+  composition families **are** derived.
+- **PARRY now rolls the percentage its cards print.** Lucy Furr's "Underpaw" (25%) had printed a
+  chance nothing rolled; the roll touches the RNG only for a parry authored below 100.
+- **BURN_ON_HIT takes a percentage** like POISON_BLADES (default 100).
+- **Headmistress Mara broadcasts her active-stance stat modifiers** as the Professors do, not only
+  her keyword: BROADCAST is one mechanic. Printed on the card; S26 is unreleased.
+- **Four `tools/test_element_ticks.gd` expectations** still encoded the half-point-per-stack burn
+  formula the constants had left behind; they were pre-existing failures and were brought up to
+  the current constants in phase 3.
+- A concurrent documentation reorganisation was in flight while phases 3 and 4 landed; the moved
+  copies under `docs/games/` and `docs/systems/` received the same keyword updates as the tracked
+  originals.
+
+### Phases and sweeps
+
+| Phase | Commit | Seeded sweep (18×18, 400 games, seed 20250) |
+|---|---|---|
+| 0 hygiene | `3f4c6d97` | 14 cells moved, none above 0.5 pt, all in decks carrying the Grill Fork or Conjurer Michael (the two intended mechanical fixes) |
+| 1 aliases + removals | `225bf2e2` | bit-identical to phase 0 |
+| 2 renames | `b258fe9f` | bit-identical to phase 1 |
+| 3 consolidations | `0984e4c7` | 14 cells moved, all Elemental Storm matchups: its elementals' RESIST abilities now halve burn and storm ticks (the tick rule folded in with HIGH_HEAT). Largest: Elemental Storm vs Scrumptious Sizzle 50.9 → 61.6 (+10.7), vs Garden Grill +4.7, vs Forager's Table +4.0. A real balance shift for the 0.6 line to weigh — the rule is the printed one ("takes 50% less FIRE damage" now includes the burn), but the Mages elementals are its biggest beneficiaries |
+| 4 registry metadata | the phase 4 commit | bit-identical to phase 3 |
+
+### Legend — retired id → current id
+
+`LOOT!` → `LOOT`, `INSPIRATION` → `INSPIRE`, `ACROBAT` → `AUTO_BRACE`, `AOE_HEAL` → `SPLASH`, `REUSE` → `RECYCLE`, `REFLECT_MELEE_2` → `PARRY`, `RALLY` → `VALOR`, `BURROW` → `UNTARGETABLE`, `REFLECT_MELEE` → `PARRY`, `FORAGE` → `REGENERATE`, `MAGNUM_OPUS` → `BROADCAST`, `HALF_VITALITY` → `ATTACK_PLUS_HALF_HP`, `VITALITY` → `ATTACK_PLUS_HP`, `BODYWEIGHT` → `ATTACK_EQUALS_HP`, `VITAL_GLUTEN` → `ATTACK_EQUALS_HALF_HP`, `BODY_DOUBLE` → `UNTARGETABLE_UNTIL_LAST`, `MESMERIZE` → `TAUNT_ON_HIT`, `RECRUIT` → `SP_GAIN`, `DESPAWN` → `SP_DRAIN`, `BEAST_WHISPERER` → `BEAST_BANE`, `COMMAND` → `VALOR`, `ENERGY_SIPHON` → `ATTACK_PER_CASTER`, `MAGIC_CIRCLE` → `ATTACK_PER_MAGE`, `SPELLWEAVE` → `DOUBLE_ABILITY`, `TRANSMUTATION_WARD` → `HEAL_ON_DMG`, `AURA_FARM` → `OVERHEAL_PER_TURN`, `TAKE_ROOT` → `OVERHEAL_PER_UNSPENT_TURN`, `SCAVENGER` → `REGENERATE_ADJACENT`, `ELEMENTAL_WARD` → `PIP_MELEE`, `CHEF_MASTERY` → `DOUBLE_HEALING`, `GRACEFUL_TRANSITIONS` → `AUTO_BRACE`, `SOUL_REAPER` → `HEAL_ON_KILL`, `BONEHUNTER` → `OVERSHIELD_ON_DEATH`, `GRAVE_ROB` → `RAISE_DEAD`, `ARMOR_BREAK` → `SHIELD_BREAK`, `RESEARCH` → `AMPLIFY`, `TENURE` → `BROADCAST`, `STUDY` → `AMPLIFY_X2`, `TWILIGHT_WARD` → `HEAL_IMMUNE`, `COLORSHIFT` → `RESIST_LAST_ELEMENT`, `LURE` → `COPY_ELEMENT_ON_HIT`, `DISABLE` → `DISABLE_GEAR`, `SCRAPHUNTER` → `OVERSHIELD_ON_GEAR_BREAK`.
+
+FURY (author `speed_modifier`) and HIGH_HEAT (author RESIST with `keyword_value` 50 and
+`elemental_resistances` [FIRE]) were retired **without** an alias, since either mapping would
+silently change what a mod card does; ModLoader warns and drops them.
 
 ## Scope and method
 

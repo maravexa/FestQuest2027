@@ -415,63 +415,94 @@ const TCG_MAX_TURNS: int = 50
 # ---------------------------------------------------------------------------
 # Keyword Registry — the single source of truth for every keyword the game knows.
 #
-# Each entry is { id, status, group } (status/group optional, defaulting below).
-# The two public arrays the rest of the game consumes are DERIVED from this list
-# so they can never drift out of sync again:
-#   KEYWORDS      — authorable keywords (status AUTHORABLE). Card/sandbox editors.
-#   ALL_KEYWORDS  — every registered id (superset). Mod validation / card editor.
-# Use the helpers (is_keyword_known / is_keyword_authorable / keyword_status /
-# canonical_keyword) rather than testing membership directly — they also resolve
-# the retired ids in KEYWORD_ALIASES below.
+# Each entry is { id, status?, family, param, grantable, rule }. Everything the rest of the game
+# knows about a keyword is DERIVED from this list, so it cannot drift:
+#   KEYWORDS / ALL_KEYWORDS          — the authorable ids / every id (editors, mod validation)
+#   keywords_in_families()           — the deck-metric buckets (TCGDeckMetrics)
+#   keyword_param()                  — which ids take a keyword_value, and in what unit (the card
+#                                      editor's parameter row, AbilityText's phrasing)
+#   keyword_rule()                   — the one-line rule the AI_LOGIC master list prints
+#                                      (tools/print_keyword_registry.gd)
+# Use the helpers (is_keyword_known / is_keyword_authorable / keyword_status / canonical_keyword)
+# rather than testing membership directly — they also resolve the retired ids in KEYWORD_ALIASES.
 #
-# status:
-#   AUTHORABLE — shipped on cards and offered in the authoring dropdowns (default).
-#   CODE_ONLY  — honoured by the engine but not hand-authored. Valid for mods.
-# Retired ids are NOT registry entries: they live in KEYWORD_ALIASES and are mapped to
-# their replacement at the read boundary (CardDefinition.canonicalize_keywords), so
-# no combat read ever tests two spellings of one keyword.
-# group is a free-form tag (guild / season / category) for future editor grouping.
+# status:     AUTHORABLE (default) — shipped on cards and offered in the authoring dropdowns.
+#             CODE_ONLY            — honoured by the engine but not hand-authored. Valid for mods.
+# family:     the MECHANICAL family (one of KEYWORD_FAMILIES) — mitigation, targeting, support,
+#             offense, trigger, sustain, scaling, aura, gear, economy, action, tempo, attack type.
+#             This replaced the old guild `group`, which had drifted from the carriers.
+# param:      &"pct" (keyword_value is a 0-100 percentage), &"count" (a whole number of turns /
+#             HP / tokens) or &"none" (the keyword takes no argument).
+# grantable:  true when an aura or a run-time grant can carry the keyword by id alone — every
+#             parameterless keyword. A parameterised one travels only with its granting ABILITY
+#             (see TCGCardInstance._cached_aura_abilities).
+# rule:       the mechanic in one sentence, as the engine actually resolves it.
 #
-# The editor dropdowns rebuild from the derived arrays every session and store the
-# id, not the index, so entries may be removed or reordered freely.
+# Naming grammar (docs/ICONS_AND_MINIONS.md → "Keyword Reference"): the id names the ENGINE
+# MANIPULATION; flavour lives in ability_name. <EFFECT>_ON_HIT / _ON_KILL / _ON_DMG / _ON_DEATH
+# for triggers, <EFFECT>_MELEE for melee-attacker reactions, RESIST_<SCOPE> and <ELEMENT>_IMMUNE
+# for mitigation, AURA-style <STAT>_PER_<THING> for board scaling, <VERB>_GEAR for gear economy.
+# Add a keyword only WITH the card that carries it: the 2026-06 audit deleted 40 stubs that were
+# registered ahead of any card, and the 2026-09 audit removed twelve more with no carrier.
+#
+# Retired ids are NOT registry entries: they live in KEYWORD_ALIASES and are mapped to their
+# replacement at the read boundary (CardDefinition.canonicalize_keywords), so no combat read ever
+# tests two spellings of one keyword. The editor dropdowns rebuild from the derived arrays every
+# session and store the id, not the index, so entries may be removed or reordered freely.
 # ---------------------------------------------------------------------------
 const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Spec keywords
-	{"id": &"LOOT", "group": &"SPEC"},
-	{"id": &"UNTARGETABLE_UNTIL_LAST", "group": &"SPEC"},
-	{"id": &"DIRECT", "group": &"SPEC"},
-	{"id": &"BURN_ON_HIT", "group": &"SPEC"},
-	{"id": &"DODGE", "group": &"SPEC"},
-	{"id": &"TAUNT", "group": &"SPEC"},
+	{"id": &"LOOT", "family": &"GEAR", "param": &"none", "grantable": true,
+		"rule": "On a kill, 50% per equipped piece to take the victim's gear into hand."},
+	{"id": &"UNTARGETABLE_UNTIL_LAST", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "Cannot be targeted or damaged while any other friendly creature is on the board."},
+	{"id": &"DIRECT", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "May attack any enemy creature, bypassing the front rank (TAUNT still binds)."},
+	{"id": &"BURN_ON_HIT", "family": &"OFFENSE", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance (default 100) each hit adds 1 FIRE pip."},
+	{"id": &"DODGE", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance an incoming attack misses entirely."},
+	{"id": &"TAUNT", "family": &"TARGETING", "param": &"none", "grantable": true,
+		"rule": "Enemies must attack the carrier before any other creature."},
 	# TAUNT_ON_HIT — TAUNT's per-victim twin: instead of screening the whole board, the carrier locks
 	# the ONE creature it last landed a hit on into attacking it back. Split out of TAUNT because
 	# the two designs shipped on the same keyword, so the Flowdancers' "target is taunted on
 	# successful attacks" resolved as "every enemy must attack this Flowdancer, hit or not".
-	{"id": &"TAUNT_ON_HIT", "group": &"SPEC"},
-	{"id": &"MOMENTUM", "group": &"SPEC"},
+	{"id": &"TAUNT_ON_HIT", "family": &"TARGETING", "param": &"none", "grantable": true,
+		"rule": "The enemy this creature last hit may only attack this creature back."},
+	{"id": &"MOMENTUM", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Overkill damage from a kill chains into the next creature along the row."},
 	# UNTARGETABLE — while live, nothing may target the carrier AND it cannot attack (the two halves
 	# of one contract: nothing untouchable gets to swing from behind its cover). Stance-gated by
 	# the slot it is printed on, so Scraphopper's defense-slot Burrow hides it only while braced.
 	# BURROW was the Trashfighter spelling of exactly this and was folded in (2026-09 audit).
-	{"id": &"UNTARGETABLE", "group": &"SPEC"},
+	{"id": &"UNTARGETABLE", "family": &"TARGETING", "param": &"none", "grantable": true,
+		"rule": "While live, nothing may target the carrier and it cannot attack (stance-gated by its slot)."},
 	# SP_GAIN — while a friendly carrier holds DEFENSE stance, the side's refresh gains
 	# RECRUIT_SP_BONUS at the start of its turn. Counted PER CARRIER: two carriers guarding pay two
 	# points, so an XL board running both is a real +2 SP engine rather than a flat point of tempo.
 	# Was a Minion spawn-cost discount until 0.5.7. Filed under SPEC rather than a guild because both carriers
 	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
-	{"id": &"SP_GAIN", "group": &"SPEC"},
+	{"id": &"SP_GAIN", "family": &"ECONOMY", "param": &"none", "grantable": true,
+		"rule": "Its side refreshes +1 spawn point per turn per carrier."},
 	# Imperial Legion
-	{"id": &"COMPANION", "group": &"IMPERIAL_LEGION"},
-	{"id": &"FORMATION", "group": &"IMPERIAL_LEGION"},
-	{"id": &"BOUNTY_HUNTER", "group": &"IMPERIAL_LEGION"},
-	{"id": &"LAUNCHER", "group": &"IMPERIAL_LEGION"},
-	{"id": &"LAUNCHABLE", "group": &"IMPERIAL_LEGION"},
+	{"id": &"COMPANION", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "+3 damage while a named partner (companion_partner_ids) is on the board."},
+	{"id": &"FORMATION", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "+1 shield per adjacent friendly creature (max +2)."},
+	{"id": &"BOUNTY_HUNTER", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Deals +1 damage to Icons."},
+	{"id": &"LAUNCHER", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "May fire a friendly creature as a projectile, adding its HP as damage (two-turn cost); the projectile dies unless LAUNCHABLE."},
+	{"id": &"LAUNCHABLE", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Survives being fired by a LAUNCHER."},
 	# RECOIL — the carrier stuns ITSELF for one turn after it attacks. A firing cost, not a status
 	# inflicted on it, so it is never tallied in the "Stuns" stats rows (see _apply_recoil). Belongs
 	# on the ATTACK slot: the whole point is that it is paid only by a creature that chose to swing,
 	# and a creature holding DEFENSE has not. The Imperial Trebuchet's Projectile printed this rule
 	# in its description for the whole 0.5 line with nothing implementing it.
-	{"id": &"RECOIL", "group": &"IMPERIAL_LEGION"},
+	{"id": &"RECOIL", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "The carrier stuns itself for one turn after attacking."},
 	# REPAIR — +1 HP per upkeep, resolved through the SHARED HealEffMatrix's `repair` row rather than
 	# its `heal` row (Architecture Invariant #1), so it restores a MECH and does nothing at all to a
 	# Living or Undead body. This is the first TCG consumer of `HealResolver`'s `is_repair` path,
@@ -481,25 +512,36 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# OVERHEAL — body above the printed maximum that damage erodes and healing cannot put back — so
 	# on a damaged Trebuchet it grew a ceiling it had already fallen away from instead of restoring
 	# what it lost. Repair restores; growth is a different keyword.
-	{"id": &"REPAIR", "group": &"IMPERIAL_LEGION"},
-	{"id": &"UNDEAD_BANE", "group": &"IMPERIAL_LEGION"},
-	{"id": &"BEAST_BANE", "group": &"IMPERIAL_LEGION"},
-	{"id": &"INSPIRE", "group": &"IMPERIAL_LEGION"},
-	{"id": &"VALOR", "group": &"IMPERIAL_LEGION"},
-	{"id": &"PARRY", "group": &"IMPERIAL_LEGION"},
+	{"id": &"REPAIR", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "Restores 1 HP at the start of every turn through the repair row (Mech only)."},
+	{"id": &"UNDEAD_BANE", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Deals +50% damage to Undead."},
+	{"id": &"BEAST_BANE", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Deals +50% damage to the Beast subclass."},
+	{"id": &"INSPIRE", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Every friendly creature gets +1 shield while the carrier is live."},
+	{"id": &"VALOR", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Every friendly creature gets +1 damage while the carrier is live."},
+	{"id": &"PARRY", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance (default 100) a melee attacker that connects takes the carrier's effective attack back."},
 	# Mages Guild
-	{"id": &"ATTACK_PER_CASTER", "group": &"MAGES_GUILD"},
-	{"id": &"ATTACK_PER_MAGE", "group": &"MAGES_GUILD"},
-	{"id": &"STUN", "group": &"MAGES_GUILD"},
+	{"id": &"ATTACK_PER_CASTER", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "+1 damage per casting Icon on the field (either side), +0.5 per casting Minion, rounded down."},
+	{"id": &"ATTACK_PER_MAGE", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "+2 damage per other friendly Mage Icon and +1 per Mage Minion."},
+	{"id": &"STUN", "family": &"OFFENSE", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance the creature it hits loses a turn."},
 	# RESIST @ element E — halves damage whose ELEMENT is E. Strictly elemental since the 0.6.1 ward
 	# split (see RESIST_SPELL below) with ONE exception left standing: a PHYSICAL resist still also
 	# covers every MELEE/RANGED blow whatever element it carries. That is the same shape of over-reach
 	# the MAGIC arm had, but it was not part of the ward split, it is what RESIST_MELEE's ranged
 	# coverage is balanced against, and retyping it is its own design decision — analysis in
-	# docs/0.6_BALANCE_AUDIT.md. A creature may carry more than one RESIST; defense_modifiers applies
+	# docs/games/icons-tcg/balance/0.6.md. A creature may carry more than one RESIST; defense_modifiers applies
 	# the first that COVERS the hit, never two.
-	{"id": &"RESIST", "group": &"MAGES_GUILD"},
-	{"id": &"RESIST_MELEE", "group": &"MAGES_GUILD"},
+	{"id": &"RESIST", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage of the ability's element (or the elements in elemental_resistances), incl. that element's tick damage; PHYSICAL also covers every melee/ranged attack."},
+	{"id": &"RESIST_MELEE", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage from melee and ranged attacks of any element."},
 	# RESIST_SPELL — halves SPELL-type attacks of ANY element, and ONLY spells. The mirror of
 	# RESIST_MELEE (which halves melee and ranged), and since 0.6.1 the ONLY keyword that reads the
 	# attack type as "spell".
@@ -524,35 +566,51 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# first-COVERING-resist rule in defense_modifiers keeps reachable. The Painted Sirens "Salt Scale"
 	# line, s26_mf_acoustic_dampener (STORM) and s26_ra_sunshield_salve (FIRE) are genuine element
 	# resists and were left alone.
-	{"id": &"RESIST_SPELL", "group": &"MAGES_GUILD"},
-	{"id": &"SPLASH", "group": &"MAGES_GUILD"},
-	{"id": &"ANTIDOTE", "group": &"MAGES_GUILD"},
-	{"id": &"CLEANSE", "group": &"MAGES_GUILD"},
+	{"id": &"RESIST_SPELL", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage from spell attacks of any element."},
+	{"id": &"SPLASH", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Half the damage (or heal) also lands on the target's neighbours."},
+	{"id": &"ANTIDOTE", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "Takes 50% less fire/poison/frost damage (elemental_resistances narrows the set) and never accrues their pips."},
+	{"id": &"CLEANSE", "family": &"SUPPORT", "param": &"count", "grantable": false,
+		"rule": "Instead of damage, strips keyword_value element pips (default 1) from the target, friend or foe."},
 	# DOUBLE_ABILITY (Spellweaver Jess) — once per turn, at the start of her controller's DRAW phase,
 	# the carrier rolls SPELLWEAVE_DOUBLE_CHANCE_PCT. On a hit, her ACTIVE-STANCE ability's numbers
 	# all double for that round: attack damage_modifier, defense shield_modifier, the element stacks
 	# her proc applies, and a CLEANSE ability's token count. Rolled once per turn rather than per
 	# cast so every stat getter stays a pure read of stored state — see TCGCardInstance.spellweave_active.
-	{"id": &"DOUBLE_ABILITY", "group": &"MAGES_GUILD"},
+	{"id": &"DOUBLE_ABILITY", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "50% each turn that the active ability's numbers are doubled for the round."},
 	# Single-target Mass Dispel, carried on an attack ability (Enchanter Luke's "Dispel"): the hit
 	# lands normally, then strips the target's temporary stat buffs and dodge buff. Aura/keyword
 	# bonuses and equipped gear are untouched, exactly as the Mass Dispel special leaves them.
-	{"id": &"DISPEL", "group": &"MAGES_GUILD"},
+	{"id": &"DISPEL", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "A hit resets the target to its spawn conditions: gear destroyed, buffs, pips and overheal cleared."},
 	# Trashfighters
-	{"id": &"HEAL_ON_DMG", "group": &"TRASHFIGHTERS"},
-	{"id": &"OVERHEAL_PER_TURN", "group": &"TRASHFIGHTERS"},
-	{"id": &"BLOODLUST", "group": &"TRASHFIGHTERS"},
-	{"id": &"HERDSTRIKE", "group": &"TRASHFIGHTERS"},
-	{"id": &"REGENERATE_ADJACENT", "group": &"TRASHFIGHTERS"},
-	{"id": &"ROTBORN", "group": &"TRASHFIGHTERS"},
-	{"id": &"MAX_HEAL", "group": &"TRASHFIGHTERS"},
-	{"id": &"PIP_MELEE", "group": &"TRASHFIGHTERS"},
-	{"id": &"ATTACK_PLUS_HP", "group": &"TRASHFIGHTERS"},
+	{"id": &"HEAL_ON_DMG", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "One point of every damage instance becomes +1 HP, or +1 max HP when already full."},
+	{"id": &"OVERHEAL_PER_TURN", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "+1 overheal at the start of every turn."},
+	{"id": &"BLOODLUST", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "+1 permanent attack each time it kills."},
+	{"id": &"HERDSTRIKE", "family": &"SCALING", "param": &"none", "grantable": true,
+		"rule": "+1 speed per point of current HP."},
+	{"id": &"REGENERATE_ADJACENT", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "Heals 1 HP at the start of every turn, to itself and each adjacent ally."},
+	{"id": &"ROTBORN", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "Immune to poison damage; poison pips heal it instead."},
+	{"id": &"MAX_HEAL", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "Heals to full at the start of every turn; +1 max HP when already full, plus one more per unspent combat turn."},
+	{"id": &"PIP_MELEE", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "A melee attacker that connects takes 1 pip of the ability's element."},
+	{"id": &"ATTACK_PLUS_HP", "family": &"SCALING", "param": &"none", "grantable": true,
+		"rule": "ATTACK stance: adds its current HP to its attack."},
 	# RESIST_ALL — halves damage of every element from every source; the widest of the three ward
 	# functions. Carriers: mg_rainbow_corset "Armor" and s26_ps_tattoo_deep "The Deep" (gear/tattoo),
 	# plus the two "Arcane Barrier" healers retyped in 0.6.1 — mg_heal_mage_misha and s26_bb_dr_misha,
 	# both previously RESIST @ MAGIC named "Barrier".
-	{"id": &"RESIST_ALL", "group": &"TRASHFIGHTERS"},
+	{"id": &"RESIST_ALL", "family": &"MITIGATION", "param": &"pct", "grantable": false,
+		"rule": "Takes keyword_value% less damage from every source."},
 	# Gourmet Guild
 	# ATTACK_EQUALS_HALF_HP — the HP→damage conversion: printed attack is REPLACED by current HP / 2 rounded
 	# down, in ATTACK stance only (TCGCardInstance._bodyweight_base). Half the rate of ATTACK_EQUALS_HP
@@ -561,26 +619,36 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# at 4 base), but it is NOT guild-exclusive: the Trashfighter Sliders carry it too since the
 	# half-rate pass. `group` is a free-form documentation tag with no engine behaviour — see the
 	# registry header — so a shared keyword needs no second entry.
-	{"id": &"ATTACK_EQUALS_HALF_HP", "group": &"GOURMET_GUILD"},
-	{"id": &"REGENERATE", "group": &"GOURMET_GUILD"},
-	{"id": &"DOUBLE_HEALING", "group": &"GOURMET_GUILD"},
-	{"id": &"FIRE_IMMUNE", "group": &"GOURMET_GUILD"},
+	{"id": &"ATTACK_EQUALS_HALF_HP", "family": &"SCALING", "param": &"none", "grantable": true,
+		"rule": "ATTACK stance: its printed attack becomes half its current HP (rounded down)."},
+	{"id": &"REGENERATE", "family": &"SUSTAIN", "param": &"count", "grantable": false,
+		"rule": "Heals keyword_value HP (default 1) at the start of every turn; overheals if the ability says so."},
+	{"id": &"DOUBLE_HEALING", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "All healing this creature deals and receives is doubled."},
+	{"id": &"FIRE_IMMUNE", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "Takes no FIRE damage and no burn pips."},
 	# Bards College
-	{"id": &"AUTO_BRACE", "group": &"BARDS_COLLEGE"},
-	{"id": &"MENDING", "group": &"BARDS_COLLEGE"},
+	{"id": &"AUTO_BRACE", "family": &"TEMPO", "param": &"none", "grantable": true,
+		"rule": "Switches to DEFENSE stance at the end of its own turn."},
+	{"id": &"MENDING", "family": &"SUSTAIN", "param": &"none", "grantable": true,
+		"rule": "Every friendly creature heals 1 HP at the start of the turn, per carrier."},
 	# Shadow Legion
-	{"id": &"POISON_BLADES", "group": &"SHADOW_LEGION"},
+	{"id": &"POISON_BLADES", "family": &"OFFENSE", "param": &"pct", "grantable": false,
+		"rule": "keyword_value% chance (default 100) each hit adds 1 POISON pip."},
 	# HEAL_ON_KILL — on killing a creature, the attacker restores half its own MAX HP (rounded up).
 	# Scoped to the attacker's own attack kill, exactly like BLOODLUST and OVERSHIELD_ON_DEATH beside it, and
 	# like LIFESTEAL it bypasses the undead heal restriction: this is the reaper taking the soul, not
 	# a heal being cast on it.
-	{"id": &"HEAL_ON_KILL", "group": &"SHADOW_LEGION"},
+	{"id": &"HEAL_ON_KILL", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "Restores half its max HP each time it kills (surplus becomes overheal)."},
 	# OVERSHIELD_ON_DEATH — +1 permanent shield to the carrier every time ANY creature on the board dies,
 	# friendly or foe, whatever killed it. Resolved in TCGMatchManager._handle_creature_death, the
 	# single chokepoint every death routes through, so splash / momentum / specials / ticks all feed
 	# it. Deliberately NOT an attack-kill trigger like BLOODLUST beside it.
-	{"id": &"OVERSHIELD_ON_DEATH", "group": &"SHADOW_LEGION"},
-	{"id": &"LIFESTEAL", "group": &"SHADOW_LEGION"},
+	{"id": &"OVERSHIELD_ON_DEATH", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "+1 overshield whenever any creature dies."},
+	{"id": &"LIFESTEAL", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Restores 1 HP whenever it deals HP damage (works on Undead carriers)."},
 	# PICKPOCKET — an ATTACK trigger gated on DEFENSE stance. A thief that swings while braced has a
 	# PICKPOCKET_STEAL_CHANCE (50%) shot at lifting one random equipped gear off the creature it hit,
 	# into its controller's hand. Resolved in TCGMatchManager._resolve_pickpocket.
@@ -591,7 +659,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# carrier most reliably when it was already losing the exchange. Attacking from DEFENSE keeps the
 	# cost (the swing lands at the defensive ability's lower numbers) while handing the thief the
 	# decision, which is what a thief is.
-	{"id": &"PICKPOCKET", "group": &"SHADOW_LEGION"},
+	{"id": &"PICKPOCKET", "family": &"GEAR", "param": &"none", "grantable": true,
+		"rule": "Attacking while braced: 50% to steal one gear from the creature it hits into hand."},
 	# SP_DRAIN (Mushroom Spirit Taylor's "Spore Blight") — a spawn-point tax on the OTHER side. While a
 	# carrier's SP_DRAIN is live, the enemy's next DRAW phase refreshes to DESPAWN_SP_PENALTY fewer
 	# spawn points. Counted per live carrier, so two carriers take two points.
@@ -599,44 +668,54 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# It is read with the stance-aware keyword check, which is the whole point of the card: Taylor
 	# only taxes while she is holding ATTACK stance, so ending a turn braced in DEFENSE gives the
 	# spawn points back. That makes it a real stance decision rather than a passive drain.
-	{"id": &"SP_DRAIN", "group": &"SHADOW_LEGION"},
+	{"id": &"SP_DRAIN", "family": &"ECONOMY", "param": &"none", "grantable": true,
+		"rule": "The enemy side refreshes 1 fewer spawn point per turn per carrier."},
 	# Special effect keywords. Specials are dispatched by card id (SpecialResolver.resolve_special),
 	# never by keyword, so a keyword that only labels a SPECIAL card does nothing at runtime. The
 	# inert SPECIAL_EFFECT labels (CHAIN_DAMAGE / AOE_MAX_HP / AOE_CLEANSE_HEAL / STUN_AND_HEAL /
 	# EXECUTE / SACRIFICE_DAMAGE / MASS_DISPEL) were removed in the keyword audit cleanup. RAISE_DEAD
 	# is a real creature-action keyword (read via has_keyword).
-	{"id": &"RAISE_DEAD", "group": &"SPECIAL_EFFECT"},
+	{"id": &"RAISE_DEAD", "family": &"ACTION", "param": &"none", "grantable": true,
+		"rule": "Spend a combat turn to raise the strongest creature from a graveyard under your control, as Undead."},
 	# Graveyard recycle — like RAISE_DEAD but returns a GEAR card from either graveyard to hand instead
 	# of raising a creature. (REUSE, the GEAR + SPECIAL variant, lost its last carrier when Recycler
 	# Julia moved to OVERSHIELD_ON_GEAR_BREAK and was retired in the 2026-09 audit; it aliases to RECYCLE.)
-	{"id": &"RECYCLE", "group": &"SPECIAL_EFFECT"},
+	{"id": &"RECYCLE", "family": &"ACTION", "param": &"none", "grantable": true,
+		"rule": "Spend a combat turn to return a GEAR card from either graveyard to hand."},
 	# EMPOWER_ICON — the "Tutelage" attack: attacking a FRIENDLY Icon permanently adds this ability's
 	# stat modifiers to it instead of dealing damage (TCGMatchManager._resolve_research_attack). It
 	# used to share the RESEARCH id with the Scholars' passive aura amplifier (now AMPLIFY), which
 	# meant the attack half was unreachable — every carrier printed it on the passive slot — while
 	# the battle UI still routed Scholars as research attackers. Own id, ATTACK slot, no carrier yet.
-	{"id": &"EMPOWER_ICON", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"EMPOWER_ICON", "family": &"ACTION", "param": &"none", "grantable": true,
+		"rule": "Attacking a friendly Icon permanently adds this ability's stat modifiers to it instead of dealing damage."},
 	# Gear-borne keywords. These were filed CODE_ONLY ("not hand-authored") long after shipped gear
 	# started authoring them — the Salvaged Harpoon (RANGED), the Trick Mirror (REFLECT_MELEE) and
 	# the Grill Fork (SHIELD_BREAK) all print one — so the status was wrong and the editor hid them.
 	# RANGED makes the wearer's attacks ranged. SHIELD_BREAK is BURN_ON_HIT's shape with the
 	# shield-eating element: every hit the carrier lands puts one SHRED pip on the target. (It used
 	# to double the SHRED penalty on the CARRIER's own shield, the inverse of its printed rule.)
-	{"id": &"RANGED", "group": &"CODE_ONLY"},
-	{"id": &"SHIELD_BREAK", "group": &"CODE_ONLY"},
+	{"id": &"RANGED", "family": &"ATTACK_TYPE", "param": &"none", "grantable": true,
+		"rule": "The wearer's attacks become ranged."},
+	{"id": &"SHIELD_BREAK", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "Every hit adds 1 SHRED pip to the target (-1 shield per pip)."},
 	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
 	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
 	# removed in the keyword audit cleanup.
-	{"id": &"HASTE", "group": &"REDFANG_ARMADA"},
+	{"id": &"HASTE", "family": &"TEMPO", "param": &"none", "grantable": true,
+		"rule": "May attack the turn it is spawned."},
 	# S26 — Crescent Academy
-	{"id": &"AMPLIFY", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"AMPLIFY", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Friendly BROADCAST auras are +25% stronger per carrier."},
 	# BROADCAST — a Professor's passive ability. Broadcasts the Professor's ACTIVE-STANCE ability's stat
 	# modifiers + keyword to every friendly creature as an aura (AuraCalculator); the stat portion
 	# doubles once the Professor has held the board TENURE_DOUBLE_TURNS (10) turns. Engine-implemented.
-	{"id": &"BROADCAST", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"BROADCAST", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Grants the carrier's active-stance stat modifiers and keyword to every friendly creature; the stats double after 10 turns on the board."},
 	# AMPLIFY_X2 — a Scholar's defense ability. While the Scholar is in DEFENSE stance (studying), it
 	# DOUBLES that Scholar's AMPLIFY contribution to friendly Professor BROADCAST auras (AuraCalculator).
-	{"id": &"AMPLIFY_X2", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"AMPLIFY_X2", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "While braced, this creature's AMPLIFY counts double."},
 	# MAGNUM_OPUS — Headmistress Mara's passive ability. Like AMPLIFY it amplifies friendly Professor
 	# BROADCAST auras, but by +10% PER TURN on the board (stacking with turns_on_board). It also marks
 	# Mara as a keyword broadcaster: her active-stance ability keyword is granted to allies
@@ -646,17 +725,21 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# board. Headmistress Mara's second passive rule: she carries BROADCAST on her passive slot and
 	# this in her keywords array (the array is the second passive slot — see has_keyword). Together
 	# they are what MAGNUM_OPUS used to bundle into one id.
-	{"id": &"AMPLIFY_PER_TURN", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"AMPLIFY_PER_TURN", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Friendly BROADCAST auras are +10% stronger for every turn the carrier has held the board."},
 	# HEAL_IMMUNE — granted to friendly Undead by Mara's Twilight Elixir defense ability. An Undead
 	# with it takes NO damage from healing effects (it still cannot be healed). Read in the heal-vs-
 	# undead branch of TCGMatchManager (live + preview).
-	{"id": &"HEAL_IMMUNE", "group": &"CRESCENT_ACADEMY"},
+	{"id": &"HEAL_IMMUNE", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "An Undead carrier takes no damage from healing (it still cannot be healed)."},
 	# S26 — Painted Sirens: RESIST_LAST_ELEMENT (passive ability) grants 50% resistance to the last element
 	# that struck this creature; COPY_ELEMENT_ON_HIT (defense ability) copies the target's active-stance element
 	# onto BOTH of this creature's stance elements on a successful hit. Both are engine-implemented
 	# (TCGCardInstance + DamagePipeline + TCGMatchManager._resolve_attack).
-	{"id": &"RESIST_LAST_ELEMENT", "group": &"PAINTED_SIRENS"},
-	{"id": &"COPY_ELEMENT_ON_HIT", "group": &"PAINTED_SIRENS"},
+	{"id": &"RESIST_LAST_ELEMENT", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "Takes 50% less damage from the last element that struck it."},
+	{"id": &"COPY_ELEMENT_ON_HIT", "family": &"OFFENSE", "param": &"none", "grantable": true,
+		"rule": "A successful DEFENSE-stance hit copies the target's active element onto both of the carrier's stances."},
 	# S26 — Painted Sirens (NOTE_A..NOTE_I + CHARM), Motley Flotilla (VANISH, PERFORMER, STAGEHAND),
 	# ScrapHaulers (SALVAGE, RETROFIT, ELEMENTAL_SCRAPPER), Gilded Galley (DEVOUR) and Black Banner
 	# (STEAL_GEAR, STEAL_STATS, STEAL_ABILITY) were keyword stubs for unfinished S26-guild mechanics.
@@ -669,7 +752,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# takes 50% less damage from the melee attack it parries; engine-implemented in
 	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
 	# the editor dropdowns are index-parallel over the derived arrays (see the header note).
-	{"id": &"DUELIST", "group": &"IMPERIAL_LEGION"},
+	{"id": &"DUELIST", "family": &"MITIGATION", "param": &"none", "grantable": true,
+		"rule": "Takes 50% less damage from a melee blow it PARRIES; needs PARRY."},
 	# S25 — ATTACK_EQUALS_HP replaces the carrier's PRINTED attack with its current HP while in ATTACK
 	# stance (gear and buff deltas still apply on top); DEFENSE stance is unaffected. Distinct from
 	# ATTACK_PLUS_HP, which adds current HP to the base instead of displacing it — TCGCardInstance skips
@@ -678,7 +762,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Christian), moved to ATTACK_EQUALS_HALF_HP's half rate in the Trashfighter half-rate pass. It stays
 	# registered and authorable — this array is index-parallel with the editor dropdowns, so entries
 	# are appended and never removed — and _bodyweight_base() still implements it for mods.
-	{"id": &"ATTACK_EQUALS_HP", "group": &"TRASHFIGHTERS"},
+	{"id": &"ATTACK_EQUALS_HP", "family": &"SCALING", "param": &"none", "grantable": true,
+		"rule": "ATTACK stance: its printed attack becomes its current HP."},
 	# S25 — the Trashfighter Sliders' "Power Slide", after the half-rate pass. ATTACK_PLUS_HALF_HP ADDS
 	# current HP / 2 (rounded down) to the carrier's attack in ATTACK stance, on top of the printed
 	# stat. It completes the HP→damage family, which is a 2x2 over {full, half} x {replace, add}:
@@ -692,7 +777,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# stance choice until OVERHEAL_PER_TURN had grown it to 8 HP. Adding puts it at 5 vs 3 from turn one.
 	# Like ATTACK_PLUS_HP it is ATTACK-stance only, and TCGCardInstance counts HP exactly once when a card
 	# carries more than one member of the family.
-	{"id": &"ATTACK_PLUS_HALF_HP", "group": &"TRASHFIGHTERS"},
+	{"id": &"ATTACK_PLUS_HALF_HP", "family": &"SCALING", "param": &"none", "grantable": true,
+		"rule": "ATTACK stance: adds half its current HP (rounded down) to its attack."},
 	# An ADJACENCY aura: each friendly creature in a neighbouring slot of the SAME ROW gets
 	# AuraCalculator.FERAL_GUARDIAN_SHIELD (+2), whatever its subclass or card class — at most two
 	# receivers. Stance-aware like every other aura there, so it is live only while its carrier
@@ -705,7 +791,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# defense and a FERAL_VENGEANCE passive instead. The keyword and its whole implementation are
 	# deliberately kept: they are correct, mod-reachable, and the obvious home for a future carrier.
 	# Verify against card data before citing a carrier for it.
-	{"id": &"FERAL_GUARDIAN", "group": &"TRASHFIGHTERS"},
+	{"id": &"FERAL_GUARDIAN", "family": &"AURA", "param": &"none", "grantable": true,
+		"rule": "Each adjacent friendly creature gets +2 shield."},
 	# S25 — Ranger Matt's "Beacon" defense ability. The STUN twin of PIP_MELEE: a melee
 	# attacker that connects with the carrier is stunned, unconditionally, for the number of turns in
 	# the ability's keyword_value (CardAbility.get_keyword_count, default 1). No damage is reflected — the payload is purely the
@@ -715,7 +802,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# (TCGCardInstance.get_effective_speed): a beacon costs a 1-speed attacker its whole combat and a
 	# 3-speed attacker one swing of three, which is the shape the Trashfighters' speed identity needs
 	# — fast decks pay a proportional price, slow ones pay everything.
-	{"id": &"STUN_MELEE", "group": &"TRASHFIGHTERS"},
+	{"id": &"STUN_MELEE", "family": &"MITIGATION", "param": &"count", "grantable": false,
+		"rule": "A melee attacker that connects is stunned for keyword_value turns (default 1)."},
 	# S25 — the Trashfighter Witches' defense ability ("Stoneflesh" / "Oakskin"). At the END of the
 	# carrier's turn, while it is in DEFENSE stance, every combat sub-turn it did NOT spend becomes
 	# max(1, keyword_value) points of OVERHEAL — body that damage erodes and healing cannot put
@@ -726,7 +814,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# staying power, and anything that taxes its turns (frost, a stun, a beacon) shrinks the payout
 	# by exactly the number of turns it took. Resolved in TCGMatchManager END phase step 4b, which
 	# runs before lost_turn_count is decremented so the tax is still visible in the count.
-	{"id": &"OVERHEAL_PER_UNSPENT_TURN", "group": &"TRASHFIGHTERS"},
+	{"id": &"OVERHEAL_PER_UNSPENT_TURN", "family": &"SUSTAIN", "param": &"count", "grantable": false,
+		"rule": "At the end of its turn while braced, +keyword_value overheal (default 1) per unspent combat turn."},
 	# S25 — Mama Trash Cat's "Feral Vengeance" passive. Each time a friendly creature dies, every
 	# living carrier on THAT side banks one combat sub-turn, paid out at the top of its next turn and
 	# spent at the end of it. Eight minions swept off the board hand a surviving cat +8 SPD for one
@@ -740,7 +829,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	#
 	# This is the guild's answer to a board wipe, and the reason the Trashfighter damage ceiling is
 	# survivable: a control deck that clears the field pays for it in the one body it left standing.
-	{"id": &"FERAL_VENGEANCE", "group": &"TRASHFIGHTERS"},
+	{"id": &"FERAL_VENGEANCE", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "+1 speed next turn for every friendly creature slain."},
 	# S26 ScrapHaulers + S25 Trashfighters (Recycler Julia). DISABLE_GEAR is LOOT's demolition twin: where
 	# LOOT moves a victim's gear into the killer's HAND, DISABLE_GEAR moves it into the victim's
 	# GRAVEYARD. The scrapper is not a thief — it wrecks the rig.
@@ -755,7 +845,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# The single-target special form ("Scrap the Rig") is a different card and keeps its own
 	# 100/50/10 ladder through SpecialResolver._disable_gear — a Special pays spawn points for
 	# reach across a whole rig, where the keyword pays a creature's turn for one piece.
-	{"id": &"DISABLE_GEAR", "group": &"SCRAPHAULERS"},
+	{"id": &"DISABLE_GEAR", "family": &"GEAR", "param": &"none", "grantable": true,
+		"rule": "Every hit destroys one piece of the target's gear, the attacker's choice."},
 	# S26 — ScrapHaulers. OVERSHIELD_ON_DEATH's twin, counting WRECKS instead of corpses: +1 overshield to
 	# every living carrier each time a piece of gear is DESTROYED anywhere on the board, whoever
 	# owned it and whoever broke it. It is the other half of the guild loop — Scrappers DISABLE_GEAR the
@@ -764,7 +855,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Scoped deliberately to DESTRUCTION (TCGMatchManager.destroy_gear), not to every gear that
 	# leaves play: gear graveyarded because its holder died would fire this on any board wipe, which
 	# is OVERSHIELD_ON_DEATH's job and would pay a Salvager twice for one death.
-	{"id": &"OVERSHIELD_ON_GEAR_BREAK", "group": &"SCRAPHAULERS"},
+	{"id": &"OVERSHIELD_ON_GEAR_BREAK", "family": &"TRIGGER", "param": &"none", "grantable": true,
+		"rule": "+1 overshield whenever any gear on the board is destroyed."},
 ]
 
 ## Retired ids → the canonical id that replaced them. Consulted at the READ boundary only —
@@ -855,6 +947,58 @@ static func is_keyword_known(kw: StringName) -> bool:
 ## True if this keyword is meant to be hand-authored on cards (status AUTHORABLE).
 static func is_keyword_authorable(kw: StringName) -> bool:
 	return kw in KEYWORDS
+
+## The mechanical families a registry entry may belong to, in the order the master list prints.
+const KEYWORD_FAMILIES: Array[StringName] = [
+	&"MITIGATION", &"TARGETING", &"SUPPORT", &"OFFENSE", &"TRIGGER", &"SUSTAIN", &"SCALING",
+	&"AURA", &"GEAR", &"ECONOMY", &"ACTION", &"TEMPO", &"ATTACK_TYPE",
+]
+
+## The registry entry for `kw`, or an empty Dictionary when it is not a registered id.
+static func keyword_entry(kw: StringName) -> Dictionary:
+	for entry: Dictionary in KEYWORD_REGISTRY:
+		if entry["id"] == kw:
+			return entry
+	return {}
+
+## The keyword's mechanical family (one of KEYWORD_FAMILIES), or &"" when unknown.
+static func keyword_family(kw: StringName) -> StringName:
+	return keyword_entry(kw).get("family", &"")
+
+## &"pct", &"count" or &"none" — how keyword_value is read for this keyword (&"" when unknown).
+static func keyword_param(kw: StringName) -> StringName:
+	return keyword_entry(kw).get("param", &"")
+
+## True when the keyword takes a keyword_value at all.
+static func keyword_is_parametric(kw: StringName) -> bool:
+	var param: StringName = keyword_param(kw)
+	return param == &"pct" or param == &"count"
+
+## True when an aura / run-time grant can carry the keyword by id alone.
+static func is_keyword_grantable(kw: StringName) -> bool:
+	return bool(keyword_entry(kw).get("grantable", false))
+
+## The one-sentence rule the registry records for the keyword ("" when unknown).
+static func keyword_rule(kw: StringName) -> String:
+	return str(keyword_entry(kw).get("rule", ""))
+
+## Every registered id whose family is in `families`, in registry order. The deck-metric buckets
+## are built from this so a new keyword lands in a bucket the moment it is registered.
+static func keywords_in_families(families: Array[StringName]) -> Array[StringName]:
+	var out: Array[StringName] = []
+	for entry: Dictionary in KEYWORD_REGISTRY:
+		if entry.get("family", &"") in families:
+			out.append(entry["id"])
+	return out
+
+## The ids that take a keyword_value (the card editor's parameter row).
+static func parametric_keywords() -> Array[StringName]:
+	var out: Array[StringName] = []
+	for entry: Dictionary in KEYWORD_REGISTRY:
+		var param: StringName = entry.get("param", &"none")
+		if param == &"pct" or param == &"count":
+			out.append(entry["id"])
+	return out
 
 ## Returns the registry status of a keyword (AUTHORABLE / CODE_ONLY), DEPRECATED for a retired
 ## alias, or &"" if unknown.

@@ -2262,20 +2262,19 @@ func _update_keywords_display() -> void:
 # Keyword parameter (the percentage a parametric keyword takes — keyword_value)
 # ---------------------------------------------------------------------------
 
-## Keywords whose single numeric argument is authored via CardAbility.keyword_value (a 0-100 percentage)
-## — the parametric set the engine reads through the get_*_pct accessors. UNTARGETABLE and the rest are
-## flag-only; the CODE_ONLY REFLECT_MELEE_<N> family isn't offered in the dropdown.
-const PARAMETRIC_KEYWORDS: Array[StringName] = [&"DODGE", &"STUN", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL"]
+## Keywords whose single numeric argument is authored via CardAbility.keyword_value — derived from
+## the registry's `param` field, so the row appears for every keyword that reads one (percentages
+## for DODGE / STUN / PARRY / the RESIST family / the on-hit pips, counts for CLEANSE / REGENERATE /
+## STUN_MELEE / OVERHEAL_PER_UNSPENT_TURN) and never for a flag-only keyword.
+static var PARAMETRIC_KEYWORDS: Array[StringName] = Constants.parametric_keywords()
 
 func _keyword_is_parametric(kw: StringName) -> bool:
-	return kw in PARAMETRIC_KEYWORDS
+	return Constants.keyword_is_parametric(kw)
 
 ## Names what the parameter controls, for the row's label.
 func _keyword_param_label(kw: StringName) -> String:
-	match kw:
-		&"DODGE": return "Dodge %:"
-		&"STUN": return "Stun %:"
-		_: return "Resist %:"
+	var label: String = str(kw).capitalize()
+	return "%s %s:" % [label, "%" if Constants.keyword_param(kw) == &"pct" else "count"]
 
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
 ## a percentage, and (re)labels it. `data` is an _atk_data / _def_data / _passive_data dict.
@@ -2289,15 +2288,10 @@ func _update_keyword_param_row(data: Dictionary) -> void:
 	if parametric and data.has("kw_value_label") and data["kw_value_label"] != null:
 		(data["kw_value_label"] as Label).text = _keyword_param_label(kw)
 
-## The 0-100 value to seed the keyword-parameter spin when loading an ability: the standardized
-## keyword_value if set, else derived from the matching legacy float via the CardAbility accessors.
+## The value to seed the keyword-parameter spin when loading an ability (0 when unset).
 func _display_keyword_value(ability: CardAbility) -> int:
 	if ability == null:
 		return 0
-	match ability.keyword:
-		&"DODGE": return ability.get_dodge_pct()
-		&"STUN": return ability.get_stun_pct()
-		&"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL": return ability.get_resist_pct()
 	return maxi(0, ability.keyword_value)
 
 # ===========================================================================

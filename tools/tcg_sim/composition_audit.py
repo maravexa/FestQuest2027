@@ -102,15 +102,19 @@ def classify_special(c):
         return "offense_single"
     return "other"
 
-OFFENSE_KW = {"BLOODLUST","MOMENTUM","DIRECT","SPLASH","LIFESTEAL","POISON_BLADES",
-              "BURN_ON_HIT","UNDEAD_BANE","BOUNTY_HUNTER","STUN","OVERSHIELD_ON_DEATH","HERDSTRIKE",
-              "ATTACK_PLUS_HP","ATTACK_PLUS_HALF_HP","ATTACK_EQUALS_HP","ATTACK_EQUALS_HALF_HP","LAUNCHER"}
-DEFENSE_KW = {"RESIST","RESIST_ALL","RESIST_MELEE","DODGE","PARRY","ANTIDOTE","CLEANSE",
-              "FIRE_IMMUNE","HEAL_ON_DMG","PIP_MELEE","TAUNT",
-              "PARRY","DUELIST"}
-UTILITY_KW = {"REGENERATE","REGENERATE","MAX_HEAL","REGENERATE_ADJACENT","OVERHEAL_PER_TURN","MENDING","LOOT",
-              "PICKPOCKET","VALOR","INSPIRE","SP_GAIN",
-              "ATTACK_PER_MAGE","ATTACK_PER_CASTER","RAISE_DEAD","RECYCLE","FERAL_GUARDIAN"}
+def _registry_families():
+    """{family: {ids}} parsed from Constants.KEYWORD_REGISTRY, so these buckets follow the registry."""
+    import re, os
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "autoloads", "constants", "tcg_constants.gd")).read()
+    fam = {}
+    for kid, family in re.findall(r'\{"id": &"([A-Z_0-9]+)"(?:, "status": &"[A-Z_]+")?, "family": &"([A-Z_]+)"', src):
+        fam.setdefault(family, set()).add(kid)
+    return fam
+_FAM = _registry_families()
+OFFENSE_KW = _FAM.get("OFFENSE", set()) | _FAM.get("TRIGGER", set()) | _FAM.get("SCALING", set())
+DEFENSE_KW = _FAM.get("MITIGATION", set()) | _FAM.get("TARGETING", set()) | _FAM.get("SUPPORT", set())
+UTILITY_KW = (_FAM.get("SUSTAIN", set()) | _FAM.get("AURA", set()) | _FAM.get("GEAR", set())
+              | _FAM.get("ECONOMY", set()) | _FAM.get("ACTION", set()))
 
 def classify_gear(c):
     kws = set(c["keywords"]) | set(c["ability_kw"])

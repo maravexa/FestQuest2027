@@ -188,6 +188,29 @@ func is_keyword_known(kw: StringName) -> bool:
 func canonical_keyword(kw: StringName) -> StringName:
 	return _TCG.canonical_keyword(kw)
 
+const KEYWORD_FAMILIES          = _TCG.KEYWORD_FAMILIES
+
+func keyword_family(kw: StringName) -> StringName:
+	return _TCG.keyword_family(kw)
+
+func keyword_param(kw: StringName) -> StringName:
+	return _TCG.keyword_param(kw)
+
+func keyword_is_parametric(kw: StringName) -> bool:
+	return _TCG.keyword_is_parametric(kw)
+
+func is_keyword_grantable(kw: StringName) -> bool:
+	return _TCG.is_keyword_grantable(kw)
+
+func keyword_rule(kw: StringName) -> String:
+	return _TCG.keyword_rule(kw)
+
+func keywords_in_families(families: Array[StringName]) -> Array[StringName]:
+	return _TCG.keywords_in_families(families)
+
+func parametric_keywords() -> Array[StringName]:
+	return _TCG.parametric_keywords()
+
 func is_keyword_authorable(kw: StringName) -> bool:
 	return _TCG.is_keyword_authorable(kw)
 
@@ -206,7 +229,7 @@ func element_pip_noun(element: int) -> String:
 # ---------------------------------------------------------------------------
 # Element proc standard (re-exported from tcg_constants.gd) — how often an attack carrying a status
 # element applies that element's stack, derived from card class + rarity rather than authored per
-# card. See tcg_constants.gd for the table and the rationale, docs/ELEMENTAL_MATRIX.md for the
+# card. See tcg_constants.gd for the table and the rationale, docs/systems/combat/elements.md for the
 # player-facing rule, and TCGCardInstance.get_active_proc() for the one place it is applied.
 # ---------------------------------------------------------------------------
 const PROC_STANDARD_ELEMENTS        = _TCG.PROC_STANDARD_ELEMENTS

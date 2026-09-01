@@ -8,14 +8,11 @@
 ##      "Silk Climb" reads "20% chance to DODGE" without anyone authoring that sentence. An authored
 ##      description always wins — see `describe()`.
 ##
-## WHY A PHRASE MAP LIVES HERE. Constants.KEYWORD_REGISTRY carries only `id`, `group` and `status`;
-## its rules prose is in source comments, which are not machine-readable. So the phrasing had to be
-## written, and a second table that can drift from the registry is exactly the hazard this project
-## keeps getting bitten by. Two things keep the drift small: PHRASES is keyed by the same StringName
-## ids the registry uses (an id typo produces no sentence rather than a wrong one), and every number
-## is read through the CardAbility accessor that owns that keyword's UNIT — get_dodge_pct(),
-## get_resist_pct(), get_cleanse_count() and friends, which their own header calls "the single source
-## of truth for the parameter's unit". Nothing here re-derives a percentage or a count by hand.
+## WHY A PHRASE MAP LIVES HERE. The registry's `rule` is a rules sentence for the master list, not
+## card-face copy ("20% chance to DODGE" is what a card says). So the phrasing is written here, keyed
+## by the same StringName ids the registry uses (an id typo produces no sentence rather than a wrong
+## one), and the number's UNIT comes from the registry's `param` — nothing here re-derives a
+## percentage or a count by hand.
 class_name AbilityText
 
 ## The pip glyph. U+25CF is in the packaged symbol-font subsets (tools/build_symbol_fonts.py), which
@@ -28,26 +25,26 @@ const PIP_GLYPH: String = "●"
 ## data untouched while the card face shows the same dots the board does.
 const STACK_SHORTHAND: String = "\\s+[xX](\\d+)\\b"
 
-## Keyword -> {"unit": how to read keyword_value, "text": phrase with %s for the number}.
-## `unit` selects the CardAbility accessor, so this table never does unit arithmetic itself:
-##   "pct"   -> a 0-100 percentage      "count" -> a whole number of turns / HP / stacks
-## A keyword absent from this table produces no sentence at all, which is the correct outcome for
-## the ones with no natural one-liner (TAUNT, DIRECT, BURN_ON_HIT...) — better silence than a stub.
+## Keyword -> {"text": phrase with %s for the number}. The UNIT of the number (a 0-100 percentage
+## or a whole count) is not stated here: it is the registry's `param` for the keyword
+## (Constants.keyword_param), so this table can never disagree with the engine about what the
+## number means. A keyword absent from this table produces no sentence at all, which is the correct
+## outcome for the ones with no natural one-liner (TAUNT, DIRECT...) — better silence than a stub.
 const PHRASES: Dictionary = {
-	&"DODGE":        {"unit": "pct",   "text": "%s%% chance to DODGE"},
-	&"STUN":         {"unit": "pct",   "text": "%s%% chance to STUN"},
-	&"PARRY":        {"unit": "pct",   "text": "%s%% chance to counter melee attackers"},
-	&"RESIST":       {"unit": "pct",   "text": "Takes %s%% less %s damage"},
-	&"RESIST_MELEE": {"unit": "pct",   "text": "Takes %s%% less damage from melee and ranged attacks"},
-	&"RESIST_SPELL": {"unit": "pct",   "text": "Takes %s%% less damage from spells"},
-	&"RESIST_ALL":   {"unit": "pct",   "text": "Takes %s%% less damage from every source"},
-	&"REGENERATE":   {"unit": "count", "text": "Heals %s HP at the start of every turn"},
-	&"OVERHEAL_PER_UNSPENT_TURN":    {"unit": "count", "text": "+%s HP per unspent turn"},
-	&"STUN_MELEE":   {"unit": "count", "text": "A melee attacker that connects is stunned for %s"},
-	&"CLEANSE":      {"unit": "count", "text": "Strips %s element token%s"},
+	&"DODGE":        {"text": "%s%% chance to DODGE"},
+	&"STUN":         {"text": "%s%% chance to STUN"},
+	&"PARRY":        {"text": "%s%% chance to counter melee attackers"},
+	&"RESIST":       {"text": "Takes %s%% less %s damage"},
+	&"RESIST_MELEE": {"text": "Takes %s%% less damage from melee and ranged attacks"},
+	&"RESIST_SPELL": {"text": "Takes %s%% less damage from spells"},
+	&"RESIST_ALL":   {"text": "Takes %s%% less damage from every source"},
+	&"REGENERATE":   {"text": "Heals %s HP at the start of every turn"},
+	&"OVERHEAL_PER_UNSPENT_TURN":    {"text": "+%s HP per unspent turn"},
+	&"STUN_MELEE":   {"text": "A melee attacker that connects is stunned for %s"},
+	&"CLEANSE":      {"text": "Strips %s element token%s"},
 	# The pip is substituted in the match arm below, not by with_pips: POISON_BLADES always adds a
 	# POISON pip, whatever element the carrying ability itself deals. Prof. Katie's is element 3.
-	&"POISON_BLADES": {"unit": "count", "text": "Successful attacks +%s"},
+	&"POISON_BLADES": {"text": "Successful attacks +%s"},
 }
 
 
@@ -90,7 +87,7 @@ static func auto_description(ability: CardAbility) -> String:
 	if ability == null or not PHRASES.has(ability.keyword):
 		return ""
 	var spec: Dictionary = PHRASES[ability.keyword]
-	var value: int = _parameter(ability, String(spec["unit"]))
+	var value: int = _parameter(ability, String(Constants.keyword_param(ability.keyword)))
 	if value <= 0:
 		return ""
 	var template: String = String(spec["text"])

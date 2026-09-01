@@ -906,7 +906,7 @@ silent mismatch would change real damage, untestable here.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
-10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE_GEAR keyword uses, so a dispel pays OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a COPY_ELEMENT_ON_HIT-stolen element are cleared; the BLOODLUST/OVERSHIELD_ON_DEATH accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / AMPLIFY), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
+10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE_GEAR keyword uses, so a dispel pays OVERSHIELD_ON_GEAR_BREAK, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a COPY_ELEMENT_ON_HIT-stolen element are cleared; the BLOODLUST/OVERSHIELD_ON_DEATH accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / AMPLIFY), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/systems/combat/elements.md` → "DISPEL — reset to spawn conditions".
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. HEAL_ON_DMG: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/PARRY: reflect creature's effective attack back (melee only, through shields)
@@ -991,6 +991,50 @@ SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-d
 ## Keyword Reference
 
 See docs/AI_LOGIC.md for the full keyword list with synergy groups.
+
+### Naming grammar (2026-09 audit)
+
+**The keyword id names the ENGINE MANIPULATION; flavour lives in `ability_name`.** Every carrier
+already has a flavour name ("Burrow", "Aura Farm", "Tenure"), and that is what the card face prints;
+the id is what the engine, the Active Effects panel, the combat log, the deck metrics and the editor
+show, where "what does it do" is the whole question. An `ability_name` may be anything except
+another registered keyword's id (`tools/verify_keywords.gd` warns). Genre vocabulary a TCG player
+recognises (DODGE, STUN, TAUNT, PARRY, LIFESTEAL, BLOODLUST, COMPANION…) is acceptable; a pun or
+in-joke that says nothing about the mechanic is not.
+
+| Shape | Meaning | Examples |
+|---|---|---|
+| `<STATE>` | a standing property | UNTARGETABLE, HASTE, DIRECT, TAUNT, RANGED |
+| `RESIST` / `RESIST_<SCOPE>` | parameterised mitigation, `keyword_value` is the percent; RESIST wards its `elemental_resistances` (else the ability's element) and covers that element's ticks | RESIST, RESIST_MELEE, RESIST_SPELL, RESIST_ALL, RESIST_LAST_ELEMENT |
+| `<ELEMENT>_IMMUNE` | fixed, parameterless immunity — grantable by id alone | FIRE_IMMUNE, HEAL_IMMUNE |
+| `<EFFECT>_ON_HIT` / `_ON_KILL` / `_ON_DMG` | when the carrier lands a hit / kills / takes damage | BURN_ON_HIT, TAUNT_ON_HIT, COPY_ELEMENT_ON_HIT, HEAL_ON_KILL, HEAL_ON_DMG |
+| `_ON_DEATH` / `_ON_ALLY_DEATH` / `_ON_GEAR_BREAK` | board-wide triggers | OVERSHIELD_ON_DEATH, OVERSHIELD_ON_GEAR_BREAK |
+| `<EFFECT>_MELEE` | applied to melee attackers that connect with the carrier | PARRY, STUN_MELEE, PIP_MELEE |
+| `_PER_TURN` / `_PER_UNSPENT_TURN` | upkeep growth | OVERHEAL_PER_TURN, OVERHEAL_PER_UNSPENT_TURN |
+| `<STAT>_PER_<THING>` / `_WITH_<THING>` / `ATTACK_PLUS_HP` … | self-scaling by board state | ATTACK_PER_MAGE, ATTACK_PER_CASTER, ATTACK_PLUS_HP, ATTACK_EQUALS_HALF_HP |
+| `AURA`-style broadcasts | paid to every friendly creature | VALOR, INSPIRE, MENDING, BROADCAST, AMPLIFY, AMPLIFY_X2, AMPLIFY_PER_TURN |
+| `BONUS_VS_…` / `…_BANE` | offensive multiplier by target class | UNDEAD_BANE, BEAST_BANE, BOUNTY_HUNTER |
+| `<VERB>_GEAR` | gear economy | DISABLE_GEAR, PICKPOCKET, LOOT |
+| `SP_GAIN` / `SP_DRAIN` | the spawn-point ledger | — |
+
+Two engine facts constrain the grammar. **A keyword has exactly one numeric argument**
+(`CardAbility.keyword_value`; the registry's `param` says whether it is a percentage or a count) and
+one element. **A run-time grant carries an id, and a broadcast carries the granting ability**: any
+parameterless keyword can be granted by id (`grant_keyword`), while a parameterised one reaches
+allies only through BROADCAST, which hands the receiver the Professor's ability
+(`TCGCardInstance._cached_aura_abilities`).
+
+The registry (`Constants.KEYWORD_REGISTRY`) carries `family`, `param`, `grantable` and a one-line
+`rule` per id; the deck-metric buckets, the editor's parameter row, `AbilityText`'s units, the sim's
+composition families and the `docs/AI_LOGIC.md` master list (`tools/print_keyword_registry.gd`) are
+derived from it. **Add a keyword only with the card that carries it** — the 2026-06 audit deleted 40
+stubs registered ahead of any card, the 2026-09 audit twelve more. Rename one by adding the old id
+to `Constants.KEYWORD_ALIASES`; the alias is mapped at load and never removed.
+
+**The top-level `keywords` array is the second passive slot.** An id there that no ability slot
+claims is an always-on grant (see the table below), and S26 uses it deliberately (Headmistress
+Mara's AMPLIFY_PER_TURN beside her BROADCAST passive, the pirates' LOOT beside RECYCLE). Such a grant
+must be named somewhere on the card — `tools/verify_keywords.gd` fails otherwise.
 
 ### Stance decides when a keyword is live (DO NOT REGRESS)
 
@@ -1088,7 +1132,7 @@ of `DamagePipeline.defense_modifiers`) the table above was aspirational: a creat
 its defense ability really did dodge while attacking, across 63 shipped cards. Those six now go
 through `find_active_ability_with_keyword` / `find_all_active_abilities_with_keyword`, and
 `ActiveEffectCollector` reads the same finders so the Active Effects panel cannot promise a resist the
-engine has switched off. Measurement and adoption rationale: `docs/0.6_BALANCE_AUDIT.md` §6b.
+engine has switched off. Measurement and adoption rationale: `docs/games/icons-tcg/balance/0.6.md` §6b.
 
 Two reads deliberately stay stance-BLIND and are **not** covered by the table above: ANTIDOTE
 (`resists_element_via_antidote`) and `TCGMatchManager._find_keyword_ability`. Changing either is a
@@ -1193,7 +1237,7 @@ counting. An element with no stacks gets no row at all.
 `CardSlot._pip_column` is a bottom-aligned `VBoxContainer`; the overlay reserves height for every
 stacking element, which costs nothing because it is transparent and mouse-ignoring, and a creature
 carrying a single element renders exactly where the old single row did. Pip magnitude now matters as
-well as pip colour — see `docs/ELEMENTAL_MATRIX.md`, where every stacking element scales its effect
+well as pip colour — see `docs/systems/combat/elements.md`, where every stacking element scales its effect
 with its stack count.
 
 ## Aura System
@@ -1441,7 +1485,7 @@ rarity (Common Minion 50%, Odd+ Minion 100%, Icon 100% with a 50% roll to double
 in engine for every guild, faction and season. When authoring a card, set `element` and leave
 `elemental_chance` alone; set `stack_count` if it should apply more than one pip. STUN abilities and
 gear are exempt and keep their authored numbers. The full rule, the rationale and the file map are in
-`docs/ELEMENTAL_MATRIX.md` → "THE ELEMENT PROC STANDARD".
+`docs/systems/combat/elements.md` → "THE ELEMENT PROC STANDARD".
 
 ### Beacon (`STUN_MELEE`) — the retaliation stun
 
@@ -1459,7 +1503,7 @@ Beacon does what the card text always implied.
 The keyword only became worth printing once stun stopped being an on/off lock. As a sub-turn tax it
 costs a 1-speed attacker its entire combat and a 3-speed attacker one swing of three — so it taxes
 the slow, single-heavy-body control decks hard and barely troubles another speed deck. That
-asymmetry is the point; see `docs/GUILD_IDENTITY.md` §3a and `docs/ELEMENTAL_MATRIX.md` → "Stun is a
+asymmetry is the point; see `docs/GUILD_IDENTITY.md` §3a and `docs/systems/combat/elements.md` → "Stun is a
 SUB-TURN TAX".
 
 ### Take Root (`OVERHEAL_PER_UNSPENT_TURN`) — unspent turns become body
@@ -2471,7 +2515,7 @@ Battle music starts on `match_started` and is handed back to the menu loop by
 `CardBattleController._exit_tree()`, which also covers the exits that never produce a match result.
 
 Full signal-to-sound table, the shield-break derivation, and the reason `shield_reset` is *not* a
-shield break: **`docs/AUDIO.md`**.
+shield break: **`docs/systems/audio.md`**.
 
 ## Card Art Skins
 
@@ -3448,7 +3492,7 @@ between one visible move and the next. It is the single pacing knob for both sid
 watched) and the player's own sequential face-attack volley in `_resolve_sequential_attacks`. Seconds
 live in `CardBattleController.ANIM_SPEED_SECONDS`; the option labels live in `MiniGameSettings.VIDEO["tcg"]`.
 The match follows `video_changed` while running, so changing it from the pause menu re-paces the next
-move. LAN matches and `tools/tcg_sim/` always run at zero. See `docs/MINIGAME_SETTINGS.md`.
+move. LAN matches and `tools/tcg_sim/` always run at zero. See `docs/systems/settings.md`.
 
 It is also **one press away on the top bar**: a `SpeedButton` sits beside the mixer speaker and
 cycles `>` Slow → `>>` Fast → `>>>` Instant, because pacing is a thing you change mid-match and a
@@ -3470,7 +3514,7 @@ are guarded against firing when popups are open or text inputs are focused.
 The four named actions are the rebindable `tcg_*` rows in `MiniGameSettings`; `_input` matches the
 **actions**, not raw keycodes, which is what makes the Settings popup's Controls tab live. Direction
 rides the built-in `ui_*` actions instead, so a controller's d-pad and stick come along for free —
-see `docs/MINIGAME_SETTINGS.md` → "The Icons & Minions row set".
+see `docs/systems/settings.md` → "The Icons & Minions row set".
 
 ESCAPE is handled by `_handle_escape()` in priority order (so it works even while an overlay menu is open): (1) a quit confirmation dialog is up → let it handle its own Escape; (2) a sandbox debug menu is open → close it; (3) the graveyard / conjure viewer is open → close it (**every game mode**, not just sandbox); (4) the Deck / Player info popup is open → close it; (5) an in-progress selection exists (a card, attacker, …) → cancel it; (6) otherwise, in the normal game with nothing to dismiss → mirror the X / exit button (the quit confirmation dialog).
 
@@ -3793,7 +3837,7 @@ custom-drawn `Control` reports no minimum size of its own, so a chart with no he
 to nothing — and they are *built while their tab is hidden*, where the width is zero, which is why
 `_resize_review_charts()` runs from `_on_tab_changed()` as well as on every window resize (deferred,
 so it lands after the container sort the visibility flip queues; the same trap that made the
-multiplayer hand render as slivers — see `docs/MULTIPLAYER_LAN.md`). But height derived from width
+multiplayer hand render as slivers — see `docs/games/icons-tcg/networking.md`). But height derived from width
 *alone* made every chart taller than the viewport on a wide window, so the review became a scroll
 through one chart at a time. So each entry in `_review_charts` carries an aspect, a floor and a
 width_ratio, and the result is clamped to `_CHART_MAX_HEIGHT_RATIO` (44%) of the body's own height —
@@ -3930,11 +3974,11 @@ through them. Three quantities decide what a bar draws:
   back next turn" at a glance:
   - **SHIELD** — the recharge, from `TCGCardInstance.projected_shield()`. That is the *exact*
     expression `reset_shields()` assigns, so the dashes are the reset, not a second guess at it, and
-    **STORM pips block one cell each** (see `docs/ELEMENTAL_MATRIX.md` → "Storm and the shield
+    **STORM pips block one cell each** (see `docs/systems/combat/elements.md` → "Storm and the shield
     RECHARGE").
   - **HP** — the upkeep heal, from `TCGUpkeepResolver.project_upkeep_heal()`, built from the same
     helpers that pay MAX_HEAL / REGENERATE / REGENERATE_ADJACENT / MENDING out, and with **FIRE pips
-    blocking one HP each** (storm's mirror — see `docs/ELEMENTAL_MATRIX.md` → "Pool identity").
+    blocking one HP each** (storm's mirror — see `docs/systems/combat/elements.md` → "Pool identity").
     Board-derived (a MENDING singer moves it), so it is cached onto the instance by
     `TCGBoardState.refresh_all_auras` alongside the aura bonuses — a `CardSlot` sees one instance and
     cannot ask about the singer three squares away.
@@ -3972,7 +4016,7 @@ these classes is genuinely nothing.
 
 ### Player Profile screen
 
-`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with six tabs: **Profile / Stats / Achievements / Gallery / Jukebox / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages — so inserting a tab means renumbering. The achievement-completion readout is no longer the host's business: it lives right-anchored on the Achievements tab's own filter row (`ProfileAchievementsPanel`), scoped to whichever mini-game filter is active. The **Jukebox** tab (`JukeboxPanel`) is the audio counterpart of the Gallery: a browser of every clip in `AudioMgr`'s registry, auditionable, over a pluggable live visualiser — see `docs/AUDIO.md` → "The Jukebox". Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
+`PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with six tabs: **Profile / Stats / Achievements / Gallery / Jukebox / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages — so inserting a tab means renumbering. The achievement-completion readout is no longer the host's business: it lives right-anchored on the Achievements tab's own filter row (`ProfileAchievementsPanel`), scoped to whichever mini-game filter is active. The **Jukebox** tab (`JukeboxPanel`) is the audio counterpart of the Gallery: a browser of every clip in `AudioMgr`'s registry, auditionable, over a pluggable live visualiser — see `docs/systems/audio.md` → "The Jukebox". Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
 
 - **First: Match History** (`MatchHistoryPanel`) — recorded matches with per-match summaries and the WATCH REPLAY entry point into fullscreen spectator playback. It leads the tab because it is the only section about matches actually played rather than lifetime totals, and the only one with something to *do*; it used to sit at the very bottom behind five sections of aggregates. **Paginated at `PAGE_SIZE` (10)** so leading the tab cannot push the aggregates a screen down — a pager (‹ PREV · "Page 1 / 4 · 37 matches" · NEXT ›) appears only when there is more than one page, the page index is re-clamped on every rebuild (so a shrinking history from a profile switch can never strand a blank page), and paging collapses any expanded row rather than re-opening a different match's detail under the same index. See "Match History & Replays".
 - Then the lifetime aggregates. Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).

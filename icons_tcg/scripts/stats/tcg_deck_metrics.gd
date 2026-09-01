@@ -26,50 +26,28 @@ const CoreEnums := preload("res://autoloads/constants/core_enums.gd")
 const TCGConst := preload("res://autoloads/constants/tcg_constants.gd")
 
 # ---------------------------------------------------------------------------
-# Keyword tech buckets (moved verbatim from tools/tcg_sim/deck_stats.gd, which
-# now reads them from here — edit these lists in ONE place only)
+# Keyword tech buckets — DERIVED from the registry's `family` field (Constants.KEYWORD_REGISTRY),
+# so a keyword joins the right bucket the moment it is registered. tools/tcg_sim/deck_stats.gd reads
+# these; the family assignments themselves live in one place, the registry.
 # ---------------------------------------------------------------------------
 
-## Keywords whose presence answers an incoming attack. Reported as a per-deck coverage count.
-const DEFENSIVE_KEYWORDS: Array[StringName] = [
-	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"DODGE",
-	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"HEAL_ON_DMG",
-	&"PIP_MELEE", &"UNTARGETABLE_UNTIL_LAST", &"TAUNT", &"TAUNT_ON_HIT", &"UNTARGETABLE",
-	&"RESIST_LAST_ELEMENT",
-]
+## Keywords whose presence answers an incoming attack (mitigation, targeting and support).
+static var DEFENSIVE_KEYWORDS: Array[StringName] = TCGConst.keywords_in_families([&"MITIGATION", &"TARGETING", &"SUPPORT"])
 
-## Keywords that add damage, reach, or extra swings.
-const OFFENSIVE_KEYWORDS: Array[StringName] = [
-	&"UNDEAD_BANE", &"BEAST_BANE", &"BOUNTY_HUNTER", &"DIRECT", &"SPLASH",
-	&"MOMENTUM", &"LIFESTEAL", &"POISON_BLADES", &"BURN_ON_HIT",
-	&"BLOODLUST", &"OVERSHIELD_ON_DEATH", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
-	# DISABLE_GEAR sits with LOOT and PICKPOCKET: it is gear denial on an attack. OVERSHIELD_ON_GEAR_BREAK is
-	# OVERSHIELD_ON_DEATH's twin and is counted the same way — the accrued armour is what the metric reads.
-	&"DISABLE_GEAR", &"OVERSHIELD_ON_GEAR_BREAK",
-]
+## Keywords that add damage, reach, extra swings, or pay out on a kill / a wreck (offense, triggers
+## and the gear trio: LOOT / PICKPOCKET / DISABLE_GEAR are gear denial on an attack).
+static var OFFENSIVE_KEYWORDS: Array[StringName] = TCGConst.keywords_in_families([&"OFFENSE", &"TRIGGER", &"GEAR"])
 
-## The only uncapped, linear-in-current-HP scalers in the engine. ATTACK_PLUS_HP, ATTACK_EQUALS_HP and
-## ATTACK_EQUALS_HALF_HP turn HP into attack; HERDSTRIKE turns HP into extra combat sub-turns.
-## ATTACK_EQUALS_HALF_HP belongs here for the same reason as the other two — it is the half-rate form of
-## ATTACK_EQUALS_HP, and a deck of Bakers and Sliders is exactly as HP-scaled as the metric is meant to
-## catch. It was missing while its only carriers were the Gourmet Bakers, so this metric under-read
-## Forager's Table; the Sliders' move onto the keyword is what surfaced the gap.
-const HP_SCALER_KEYWORDS: Array[StringName] = [
-	&"ATTACK_PLUS_HP", &"ATTACK_PLUS_HALF_HP", &"ATTACK_EQUALS_HP", &"ATTACK_EQUALS_HALF_HP", &"HERDSTRIKE",
-]
+## The uncapped, linear-in-current-HP scalers: the ATTACK_*_HP family turns HP into attack,
+## HERDSTRIKE turns HP into extra combat sub-turns.
+static var HP_SCALER_KEYWORDS: Array[StringName] = TCGConst.keywords_in_families([&"SCALING"])
 
-## HP/max-HP growth keywords. HEAL_ON_DMG is counted here too because it grows the same
-## resource, but is paid out per incoming damage source rather than per turn.
-const SUSTAIN_KEYWORDS: Array[StringName] = [
-	&"HEAL_ON_DMG", &"MAX_HEAL", &"REGENERATE", &"REGENERATE_ADJACENT",
-	&"OVERHEAL_PER_TURN", &"MENDING",
-]
+## HP / max-HP growth and restoration keywords (HEAL_ON_DMG is counted here: it grows the same
+## resource, paid per incoming damage source rather than per turn).
+static var SUSTAIN_KEYWORDS: Array[StringName] = TCGConst.keywords_in_families([&"SUSTAIN"])
 
-## Board-wide stat auras resolved by AuraCalculator.
-const AURA_KEYWORDS: Array[StringName] = [
-	&"VALOR", &"INSPIRE", &"COMPANION",
-	&"FORMATION", &"ATTACK_PER_MAGE", &"ATTACK_PER_CASTER", &"FERAL_GUARDIAN",
-]
+## Board-wide stat auras and their amplifiers, resolved by AuraCalculator.
+static var AURA_KEYWORDS: Array[StringName] = TCGConst.keywords_in_families([&"AURA"])
 
 const ALL_ELEMENTS: Array[int] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 
