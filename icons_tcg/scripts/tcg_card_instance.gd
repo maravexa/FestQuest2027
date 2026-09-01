@@ -598,7 +598,6 @@ func _bodyweight_base() -> int:
 
 ## Effective shield = the maximum/reset value: base_shield (defense + gear bonuses) +
 ## defense_ability modifier (DEFENSE stance only) - shred_stacks + bonus_shield. Floor at 0.
-## ARMOR_BREAK doubles the SHRED stack reduction on this creature.
 ## This is the value shields reset to at the start of each turn, BEFORE any BONEHUNTER overshield is
 ## added back on top — the bone armour deliberately does not raise this printed maximum.
 ## Use current_shield to read the actual remaining buffer (depletes as damage is taken).
@@ -613,12 +612,11 @@ func get_effective_shield() -> int:
 			# SPELLWEAVE — mirrors the attack-stance doubling in get_effective_attack().
 			if spellweave_active:
 				total += definition.defense_ability.shield_modifier
-	# Shred stacks reduce shield
+	# Shred stacks reduce shield. (ARMOR_BREAK used to be read HERE, doubling the SHRED penalty on
+	# the creature CARRYING it — the Grill Fork's wearer paid for its own keyword and stripped
+	# nothing. It is an attacker's on-hit keyword now; see TCGMatchManager._resolve_attack.)
 	var shred_stacks: int = element_stacks.get(Constants.ElementType.SHRED, 0)
 	total -= shred_stacks
-	# ARMOR_BREAK: additional shield reduction per SHRED stack (doubles SHRED effect)
-	if has_keyword(&"ARMOR_BREAK"):
-		total -= shred_stacks
 	# Aura bonuses from friendly sources (INSPIRATION, FORMATION, etc.)
 	total += _cached_aura_bonuses.get("shield", 0)
 	# Permanent kill-trigger bonus (BONEHUNTER)

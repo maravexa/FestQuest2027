@@ -21,7 +21,6 @@ ability_name = "Cast Iron Block"
 description = "Resist 50% Physical DMG"
 shield_modifier = 3
 elemental_resistances = Array[int]([5])
-resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

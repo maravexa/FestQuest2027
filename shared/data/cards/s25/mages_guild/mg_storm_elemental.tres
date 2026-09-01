@@ -14,20 +14,20 @@ zoom = 1.1
 script = ExtResource("2_ability")
 ability_name = "Lightning Bolt"
 keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 4
 attack_type = 2
 element = 1
 elemental_chance = 50
-stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
 description = "Half STORM DMG"
 keyword = &"RESIST"
+keyword_value = 50
 element = 1
 elemental_resistances = Array[int]([1])
-resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

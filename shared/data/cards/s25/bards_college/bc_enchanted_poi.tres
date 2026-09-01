@@ -21,8 +21,8 @@ script = ExtResource("2_ability")
 ability_name = "ShieldEnchantedPoi"
 description = ""
 keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 1
-stun_chance = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

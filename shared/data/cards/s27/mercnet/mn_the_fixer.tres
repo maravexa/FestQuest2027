@@ -21,7 +21,6 @@ elemental_resistances = Array[int]([])
 script = ExtResource("2_ability")
 ability_name = "Grey Market Access"
 description = "On play, look at top 3 cards of your deck, keep 1, discard 2"
-keyword = &"LOOT"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

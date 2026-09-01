@@ -17,7 +17,7 @@ script = ExtResource("2_ability")
 ability_name = "Aged Reserve"
 description = "Half physical DMG"
 keyword = &"RESIST"
-resist_percent = 0.5
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

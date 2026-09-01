@@ -1132,12 +1132,15 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	# Unified projectile VFX (cosmetic). Shape may be a name ("BALL") or a raw int; default Auto (0).
 	ability.projectile_shape = _parse_projectile_shape(json_ability.get("projectile_shape", 0))
 	ability.vfx_scale = float(json_ability.get("vfx_scale", 1.0))
-	# Standardized keyword parameter (0-100). Preferred over the legacy float fields, which are
-	# still read for back-compat. -1 leaves it unset so the engine falls back to the floats.
-	ability.keyword_value = json_ability.get("keyword_value", -1)
-	ability.resist_percent = json_ability.get("resist_percent", 0.0)
-	ability.stun_chance = json_ability.get("stun_chance", 0.0)
-	ability.dodge_chance = json_ability.get("dodge_chance", 0.0)
+	# Standardized keyword parameter (0-100 / a count). The legacy 0.0-1.0 float keys are still
+	# accepted from mod JSON and folded into keyword_value here — CardAbility no longer has fields
+	# for them — so a mod authored before the parameter existed keeps its numbers.
+	ability.keyword_value = int(json_ability.get("keyword_value", -1))
+	if ability.keyword_value < 0:
+		for legacy_key: String in ["dodge_chance", "stun_chance", "resist_percent"]:
+			if json_ability.has(legacy_key):
+				ability.keyword_value = int(round(float(json_ability[legacy_key]) * 100.0))
+				break
 
 	var resists: Array = json_ability.get("elemental_resistances", [])
 	ability.elemental_resistances = []

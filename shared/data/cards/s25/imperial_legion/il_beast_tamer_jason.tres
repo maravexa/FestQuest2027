@@ -15,8 +15,8 @@ script = ExtResource("2_ability")
 ability_name = "Imperial Whip"
 description = ""
 keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 3
-stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

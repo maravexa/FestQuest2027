@@ -13,19 +13,19 @@ focal_point = Vector2(0.36338484, 0.47287834)
 script = ExtResource("2_ability")
 ability_name = "Firebolt"
 keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 4
 attack_type = 2
 element = 0
-stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
 description = "Half FIRE DMG"
 keyword = &"RESIST"
+keyword_value = 50
 element = 0
 elemental_resistances = Array[int]([0])
-resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

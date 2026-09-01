@@ -139,14 +139,18 @@ func _check_novice_ward() -> void:
 		_ok("%s: an untyped hit in its own element is still covered" % card_id,
 			_hit(mage, own, 10, -1) == 5)
 
-	# The control: Mara keeps the element-matched RESIST, so the two wards stay distinguishable.
+	# The control: Mara's Greater Ward was retyped to RESIST_SPELL in the 0.6.1 ward split, so the
+	# two wards stay distinguishable — hers reads the attack TYPE, the Novices' read the element.
 	var mara: TCGCardInstance = _spawn(&"mg_arch_mage_mara")
 	if mara != null:
 		mara.stance = Constants.Stance.DEFENSE
-		_ok("Mara's Greater Ward is still the element-matched RESIST", mara.has_keyword(&"RESIST"))
-		_ok("...so it still halves a MAGIC-element melee blow (10 -> %d)"
+		_ok("Mara's Greater Ward is the spell ward (RESIST_SPELL)", mara.has_keyword(&"RESIST_SPELL"))
+		_ok("...so a MAGIC-element MELEE blow lands in full (10 -> %d)"
 				% _hit(mara, Constants.ElementType.MAGIC, 10, Constants.AttackType.MELEE),
-			_hit(mara, Constants.ElementType.MAGIC, 10, Constants.AttackType.MELEE) == 5)
+			_hit(mara, Constants.ElementType.MAGIC, 10, Constants.AttackType.MELEE) == 10)
+		_ok("...and a FIRE spell is halved (10 -> %d)"
+				% _hit(mara, Constants.ElementType.FIRE, 10, Constants.AttackType.SPELL),
+			_hit(mara, Constants.ElementType.FIRE, 10, Constants.AttackType.SPELL) == 5)
 	_completed.append("novice ward")
 
 

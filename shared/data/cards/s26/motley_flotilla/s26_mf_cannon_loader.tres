@@ -32,7 +32,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
-description = "GRACEFUL TRANSITIONS: changing stance costs this creature nothing."
+description = "GRACEFUL TRANSITIONS: auto switch to DEF stance at end of turn."
 keyword = &"GRACEFUL_TRANSITIONS"
 damage_modifier = 0
 shield_modifier = 0

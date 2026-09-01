@@ -13,20 +13,20 @@ focal_point = Vector2(0.5412808, 0.4922222)
 script = ExtResource("2_ability")
 ability_name = "Ice Spike"
 keyword = &"STUN"
+keyword_value = 50
 damage_modifier = 4
 attack_type = 2
 element = 2
 elemental_chance = 50
-stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Elemental Attunement"
 description = "Half FROST DMG"
 keyword = &"RESIST"
+keyword_value = 50
 element = 2
 elemental_resistances = Array[int]([2])
-resist_percent = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

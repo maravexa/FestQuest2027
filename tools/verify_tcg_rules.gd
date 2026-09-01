@@ -97,18 +97,23 @@ func _test_stance_keywords() -> void:
 	_ok("bc_minstrel_austin VALOR", _both("bc_minstrel_austin", &"VALOR"), [true, false])
 	_ok("s26_ra_blacksmith_rio VALOR", _both("s26_ra_blacksmith_rio", &"VALOR"), [true, true])
 	# PARRY on a defense ability + top-level index -> DEFENSE only.
-	_ok("il_royal_general_daniel PARRY", _both("il_royal_general_daniel", &"PARRY"), [false, true])
-	# INSPIRE on the PASSIVE slot stays always-on (the answered design decision).
-	_ok("il_royal_general_daniel INSPIRE", _both("il_royal_general_daniel", &"INSPIRE"), [true, true])
-	_ok("il_royal_captain_tony INSPIRE", _both("il_royal_captain_tony", &"INSPIRE"), [true, true])
+	_ok("il_royal_guard PARRY", _both("il_royal_guard", &"PARRY"), [false, true])
+	# The Royal General / Royal Captain slot swap: PARRY moved to the PASSIVE slot (always on),
+	# INSPIRE to the DEFENSE ability (live only while they brace).
+	_ok("il_royal_general_daniel PARRY", _both("il_royal_general_daniel", &"PARRY"), [true, true])
+	_ok("il_royal_general_daniel INSPIRE", _both("il_royal_general_daniel", &"INSPIRE"), [false, true])
+	_ok("il_royal_captain_tony INSPIRE", _both("il_royal_captain_tony", &"INSPIRE"), [false, true])
 	# The stance-blind read must still see everything, in either stance.
 	var mik: Object = _make("mg_fire_mage_mik")
 	mik.stance = 1
 	_ok("intrinsic read still stance-blind", mik.has_intrinsic_keyword(&"SPLASH"), true)
 	# Gear keywords are worn properties: never gated by the wearer's stance.
-	var wearer: Object = _make("il_royal_general_daniel")
+	var wearer: Object = _make("il_royal_guard")
 	var amulet: Object = _make("gg_emberheart_amulet")
 	wearer.equipped_amulet = amulet
+	# Assigning the slot directly bypasses equip_gear(), which is what normally drops the per-stance
+	# printed-keyword cache; do it by hand or the DEFENSE set built at creation stays stale.
+	wearer.invalidate_printed_keywords()
 	wearer.stance = 0
 	_ok("gear FIRE_IMMUNE in ATTACK", wearer.has_keyword(&"FIRE_IMMUNE"), true)
 	wearer.stance = 1

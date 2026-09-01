@@ -17,7 +17,6 @@ description = ""
 keyword = &"STUN"
 damage_modifier = 3
 keyword_value = 50
-stun_chance = 0.5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

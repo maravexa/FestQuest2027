@@ -15,15 +15,22 @@
 ##   UNDOC_TYPE      an intrinsic Living-type rule applies that no text on the card mentions
 ##   KEYWORD_CONSTANT a number the text quotes for a keyword whose payout the engine hard-codes
 ##   NO_TEXT         a mechanical keyword is printed with no description at all
+##   INDEX_UNPRINTED a keyword granted only through the top-level `keywords` array (an always-on
+##                   grant no ability slot claims) that no text on the card names
+##   NAME_COLLISION  an ability named after a DIFFERENT registered keyword ("Loot" on a RECYCLE
+##                   ability) — the flavour name is allowed to differ from the id, but it may not
+##                   be another id
 extends SceneTree
 
 const CONSTS_PATH := "res://autoloads/constants/core_enums.gd"
+const TCG_CONSTS_PATH := "res://autoloads/constants/tcg_constants.gd"
 
 var _frames: int = 0
 var _season_filter: String = ""
 var _findings: Array[Dictionary] = []
 var _elem_keys: Array = []
 var _antidote_default: Array = []
+var _registry: Array = []
 
 func _initialize() -> void:
 	for arg: String in OS.get_cmdline_user_args():
@@ -47,6 +54,8 @@ func _run() -> void:
 	var core: GDScript = load(CONSTS_PATH)
 	_elem_keys = core.ElementType.keys()
 	_antidote_default = core.ANTIDOTE_ELEMENTS
+	var tcg: GDScript = load(TCG_CONSTS_PATH)
+	_registry = tcg.KEYWORD_REGISTRY
 
 	var cards: Array = db.get_all_cards()
 	var scanned: int = 0
@@ -73,7 +82,50 @@ func _audit_card(def: CardDefinition, core: GDScript) -> void:
 		if ab == null:
 			continue
 		_audit_ability(def, str(slot["name"]), ab, core)
+		_audit_name_collision(def, str(slot["name"]), ab)
+	if def.gear_ability != null:
+		_audit_name_collision(def, "GEAR", def.gear_ability)
+	_audit_index_only(def)
 	_audit_living_type(def, core)
+
+## Keywords in the top-level `keywords` array that no ability slot claims are always-on grants
+## (docs/ICONS_AND_MINIONS.md → "Stance decides when a keyword is live"). S26 uses the array as a
+## second passive slot on purpose; the convention is that such a grant must be PRINTED somewhere on
+## the card, or the player has no way to learn the creature carries it.
+func _audit_index_only(def: CardDefinition) -> void:
+	var slot_kws: Array[StringName] = []
+	for ability: Variant in [def.attack_ability, def.defense_ability, def.passive_ability, def.gear_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword != &"":
+			slot_kws.append(ab.keyword)
+	var all_text: String = _all_text(def).to_upper()
+	for kw: StringName in def.keywords:
+		if kw in slot_kws:
+			continue
+		var token: String = str(kw)
+		if all_text.find(token) < 0 and all_text.find(token.replace("_", " ")) < 0:
+			_flag(def, "INDEX", "INDEX_UNPRINTED",
+				"%s is granted only through the keywords array and nothing on the card names it" % kw)
+
+## An ability's flavour name may differ from its keyword — that is the whole point of the split —
+## but it must not BE another registered keyword, or the card reads as carrying a mechanic it does
+## not have (twelve RECYCLE abilities were named "Loot").
+func _audit_name_collision(def: CardDefinition, slot: String, ab: CardAbility) -> void:
+	if ab.ability_name == "":
+		return
+	var normalised: String = ""
+	for ch: String in ab.ability_name.to_upper():
+		normalised += ch if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") else "_"
+	while normalised.find("__") >= 0:
+		normalised = normalised.replace("__", "_")
+	normalised = normalised.strip_edges().trim_prefix("_").trim_suffix("_")
+	var own: String = str(ab.keyword)
+	for entry: Dictionary in _registry:
+		var id: String = str(entry["id"])
+		if id == normalised and id != own:
+			_flag(def, slot, "NAME_COLLISION",
+				"ability is named \"%s\" but its keyword is %s — the name is the id of a different keyword" % [
+					ab.ability_name, own if own != "" else "(none)"])
 
 func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GDScript) -> void:
 	var text: String = ab.description.strip_edges()
@@ -128,13 +180,13 @@ func _audit_ability(def: CardDefinition, slot: String, ab: CardAbility, core: GD
 						_elem_list(named), _elem_list(extra)])
 
 	# --- WIDER_THAN_TEXT: RESIST's attack-type widening --------------------------------------
-	if ab.keyword == &"RESIST":
-		if int(ab.element) == int(core.ElementType.MAGIC):
-			_flag(def, slot, "WIDER_THAN_TEXT",
-				"a MAGIC resist also covers EVERY spell-type attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
-		elif int(ab.element) == int(core.ElementType.PHYSICAL):
-			_flag(def, slot, "WIDER_THAN_TEXT",
-				"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
+	# PHYSICAL is the ONE element that still widens to attack types (DamagePipeline.resist_covers).
+	# MAGIC no longer covers spells — that union was removed in the 0.6.1 ward split, and this tool
+	# kept flagging it for a full minor version afterwards: keyword semantics re-encoded by hand
+	# drift, which is why the registry now carries a `rule` per id.
+	if ab.keyword == &"RESIST" and int(ab.element) == int(core.ElementType.PHYSICAL):
+		_flag(def, slot, "WIDER_THAN_TEXT",
+			"a PHYSICAL resist also covers EVERY melee and ranged attack whatever its element (DamagePipeline.resist_covers) — the text reads as element-only")
 	if ab.keyword == &"RESIST_MELEE" and upper.find("RANGED") < 0:
 		_flag(def, slot, "WIDER_THAN_TEXT",
 			"RESIST_MELEE halves RANGED attacks as well as melee ones — the text mentions only melee")

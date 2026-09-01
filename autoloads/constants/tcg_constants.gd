@@ -615,14 +615,17 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
 	{"id": &"RECYCLE", "group": &"SPECIAL_EFFECT"},
 	{"id": &"REUSE", "group": &"SPECIAL_EFFECT"},
-	# Code-only keywords — honoured by combat logic, not offered in authoring dropdowns.
-	# RANGED / REFLECT_MELEE are the original pair; ARMOR_BREAK / AOE_HEAL were honoured by the
-	# engine yet missing from the old lists (so mod cards using them failed validation). The
-	# parametric REFLECT_MELEE_<N> family is accepted by is_keyword_known() at runtime.
-	{"id": &"RANGED", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
-	{"id": &"REFLECT_MELEE", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
+	# Gear-borne keywords. These were filed CODE_ONLY ("not hand-authored") long after shipped gear
+	# started authoring them — the Salvaged Harpoon (RANGED), the Trick Mirror (REFLECT_MELEE) and
+	# the Grill Fork (ARMOR_BREAK) all print one — so the status was wrong and the editor hid them.
+	# RANGED makes the wearer's attacks ranged. ARMOR_BREAK is BURN_ON_HIT's shape with the
+	# shield-eating element: every hit the carrier lands puts one SHRED pip on the target. (It used
+	# to double the SHRED penalty on the CARRIER's own shield, the inverse of its printed rule.)
+	{"id": &"RANGED", "group": &"CODE_ONLY"},
+	{"id": &"REFLECT_MELEE", "group": &"CODE_ONLY"},
+	# The parametric REFLECT_MELEE_<N> family is accepted by is_keyword_known() at runtime.
 	{"id": &"REFLECT_MELEE_2", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
-	{"id": &"ARMOR_BREAK", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
+	{"id": &"ARMOR_BREAK", "group": &"CODE_ONLY"},
 	{"id": &"AOE_HEAL", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
 	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
 	# combat still treats it as a LOOT alias, kept for mod validation only.
@@ -643,7 +646,8 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# MAGNUM_OPUS — Headmistress Mara's passive ability. Like RESEARCH it amplifies friendly Professor
 	# TENURE auras, but by +10% PER TURN on the board (stacking with turns_on_board). It also marks
 	# Mara as a keyword broadcaster: her active-stance ability keyword is granted to allies
-	# (AuraCalculator.get_aura_keywords) — MOMENTUM in ATTACK, TWILIGHT_WARD in DEFENSE.
+	# (AuraCalculator.get_aura_keywords) — HIGH_HEAT in ATTACK (Sunwalker's Blend), TWILIGHT_WARD in
+	# DEFENSE (Twilight Elixir).
 	{"id": &"MAGNUM_OPUS", "group": &"CRESCENT_ACADEMY"},
 	# TWILIGHT_WARD — granted to friendly Undead by Mara's Twilight Elixir defense ability. An Undead
 	# with it takes NO damage from healing effects (it still cannot be healed). Read in the heal-vs-

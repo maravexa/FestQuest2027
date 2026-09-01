@@ -13,7 +13,7 @@ script = ExtResource("2_ability")
 ability_name = "Armor"
 description = "50% resist to all elements"
 keyword = &"RESIST_ALL"
-resist_percent = 0.5
+keyword_value = 50
 
 [resource]
 script = ExtResource("1_carddef")

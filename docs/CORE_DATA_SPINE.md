@@ -57,7 +57,7 @@ Fields: ability_name, description, keyword (StringName), element, attack_type, d
 Runtime instance of a card on the board. Created from CardDefinition. Has: current_hp, max_hp, current_attack, current_defense, current_speed, current_shield, stance, creature_state, element_stacks (Dictionary), equipped gear slots (weapon, shield_gear, armor, amulet), combat_turns_remaining, turns_on_board, _cached_aura_bonuses, _has_friendly_allies.
 
 Key methods:
-- has_keyword(keyword: StringName) — checks definition.keywords AND all ability keywords
+- has_keyword(keyword: StringName) — the STANCE-AWARE keyword read: an attack-ability keyword is live only in ATTACK stance, a defense-ability one only in DEFENSE, passives / gear / the top-level `keywords` array always (the array only when no ability slot claims the id). Aura-granted keywords are folded in. See docs/ICONS_AND_MINIONS.md → "Stance decides when a keyword is live"
 - get_effective_attack() / get_effective_shield() / get_effective_speed() — base + gear + stance + auras + buffs - debuffs
 - take_damage(amount) — shields absorb first, returns {shield_absorbed, hp_lost, killed, overkill}
 - take_true_damage(amount) — bypasses shields (poison)
@@ -112,6 +112,6 @@ Base viewport: 1920×1080. Stretch mode: canvas_items + keep_height. All font si
 5. Never use resource_name, resource_path as field names
 6. Compatibility renderer (OpenGL 3.3)
 7. All UI authored for 1080p base
-8. has_keyword() checks ALL keyword locations (top-level array + all three ability keywords)
+8. has_keyword() is stance-aware (docs/ICONS_AND_MINIONS.md → "Stance decides when a keyword is live"); has_intrinsic_keyword() is the stance-blind "printed anywhere" read
 9. No child ever sets custom_minimum_size in response to a resized signal
 10. Effective stat methods read cached aura bonuses, recalculated during board refresh

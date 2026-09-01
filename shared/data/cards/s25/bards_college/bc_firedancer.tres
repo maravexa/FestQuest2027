@@ -28,8 +28,8 @@ script = ExtResource("2_ability")
 ability_name = "Smokescreen"
 description = ""
 keyword = &"DODGE"
+keyword_value = 30
 shield_modifier = 2
-dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")

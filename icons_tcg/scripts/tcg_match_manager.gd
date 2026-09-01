@@ -2342,6 +2342,18 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var fire_count: int = target.element_stacks.get(Constants.ElementType.FIRE, 0)
 		_emit_element_stack(target, Constants.ElementType.FIRE, fire_count)
 
+	# ARMOR_BREAK: every hit strips shield — one SHRED pip on the target, unconditional, exactly
+	# BURN_ON_HIT's shape with the shield-eating element. The Grill Fork prints "hits strip 1 SHD",
+	# and this is the first time the engine has done that: the keyword used to be read on the
+	# DEFENDING side, doubling the SHRED penalty on whichever creature carried it, so the fork's
+	# own wearer lost double shield and its victims lost nothing.
+	if attacker.has_keyword(&"ARMOR_BREAK"):
+		target.apply_element_stack(Constants.ElementType.SHRED, 1)
+		var shred_count: int = target.element_stacks.get(Constants.ElementType.SHRED, 0)
+		_emit_element_stack(target, Constants.ElementType.SHRED, shred_count)
+		keyword_events.append({"keyword": "ARMOR_BREAK", "text": "ARMOR_BREAK: %s strips %s's shield!" % [
+			attacker.definition.card_name, target.definition.card_name]})
+
 	# POISON_BLADES: apply 1 poison stack to target on hit. apply_element_stack() self-guards
 	# undead immunity (no stack accrues); ROTBORN still stacks and heals from it on tick. Only
 	# surface the pip to the UI when a stack was actually applied.

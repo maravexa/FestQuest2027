@@ -8,7 +8,6 @@
 script = ExtResource("2_ability")
 ability_name = "Vendor, Not Vassal"
 description = "Cannot be targeted by enemy Special cards"
-keyword = &"RESIST"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0
@@ -16,7 +15,6 @@ attack_type = 0
 element = 6
 elemental_chance = 0
 elemental_resistances = Array[int]([])
-resist_percent = 1.0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")

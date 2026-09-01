@@ -24,7 +24,6 @@ ability_name = "Vanish"
 description = ""
 keyword = &"DODGE"
 keyword_value = 30
-dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")

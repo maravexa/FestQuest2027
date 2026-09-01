@@ -20,7 +20,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Undead Bane"
-description = "+1 DMG to Icons, +50% DMG to UNDEAD"
+description = "+50% DMG to UNDEAD"
 keyword = &"UNDEAD_BANE"
 
 [sub_resource type="Resource" id="CardAbility_2"]

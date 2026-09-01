@@ -18,7 +18,6 @@ description = ""
 keyword = &"DODGE"
 shield_modifier = 2
 keyword_value = 30
-dodge_chance = 0.3
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

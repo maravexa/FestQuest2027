@@ -25,7 +25,7 @@ element = 4
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Ship's Surgeon"
-description = "REGENERATE: heals 1 HP each turn — a heal, so it does not mend Undead allies."
+description = "REGENERATE: heals 1 HP each turn — a heal, so it does not mend Undead allies. BOUNTY HUNTER: +1 DMG against Icons."
 keyword = &"REGENERATE"
 element = 6
 

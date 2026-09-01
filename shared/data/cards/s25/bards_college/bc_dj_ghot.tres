@@ -31,7 +31,6 @@ ability_name = "DJ Booth"
 description = "Half melee and ranged DMG"
 keyword = &"RESIST_MELEE"
 keyword_value = 50
-resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")

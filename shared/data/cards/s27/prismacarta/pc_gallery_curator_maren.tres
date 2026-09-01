@@ -8,7 +8,7 @@
 script = ExtResource("2_ability")
 ability_name = "Conservation Lab"
 description = "Return 1 Gear card from your graveyard to your hand"
-keyword = &"GRAVE_ROB"
+keyword = &"RECYCLE"
 damage_modifier = 0
 shield_modifier = 0
 speed_modifier = 0

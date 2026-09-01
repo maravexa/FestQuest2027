@@ -532,7 +532,7 @@ static func _collect_element_stacks(creature: TCGCardInstance, out: Array[Dictio
 
 ## The live effect of `stacks` of `element` on this creature. Mirrors the tick math exactly,
 ## including the modifiers that change it: HIGH_HEAT halves burn (floored, so a small stack really
-## does nothing), ROTBORN turns the poison tick into healing, ARMOR_BREAK doubles what SHRED takes.
+## does nothing), ROTBORN turns the poison tick into healing.
 static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementType, stacks: int) -> String:
 	match element:
 		Constants.ElementType.FIRE:
@@ -562,8 +562,6 @@ static func _pip_detail(creature: TCGCardInstance, element: Constants.ElementTyp
 		Constants.ElementType.HEX:
 			return StatDisplay.bbcode("dmg", "-%d DMG" % stacks)
 		Constants.ElementType.SHRED:
-			if creature.has_keyword(&"ARMOR_BREAK"):
-				return "%s (ARMOR_BREAK doubles it)" % StatDisplay.bbcode("shd", "-%d SHD" % (stacks * 2))
 			return StatDisplay.bbcode("shd", "-%d SHD" % stacks)
 	return ""
 

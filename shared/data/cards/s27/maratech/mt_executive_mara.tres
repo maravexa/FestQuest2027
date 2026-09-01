@@ -27,7 +27,6 @@ element = 1
 script = ExtResource("2_ability")
 ability_name = "Classified Prototype"
 description = "On play, draw 1 card"
-keyword = &"LOOT"
 element = 1
 
 [resource]
@@ -41,7 +40,7 @@ subclass = "Executive"
 faction = 14
 hp = 11
 attack = 5
-keywords = Array[StringName]([&"LOOT", &"BODY_DOUBLE"])
+keywords = Array[StringName]([&"BODY_DOUBLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

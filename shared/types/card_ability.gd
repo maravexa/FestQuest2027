@@ -44,36 +44,33 @@ extends Resource
 @export var vfx_scale: float = 1.0
 
 @export_group("Keyword Parameter")
-## The standardized single keyword argument — a whole-number percentage 0-100 for chance/resist
-## keywords (DODGE, STUN, RESIST, RESIST_ALL, RESIST_MELEE). This is the canonical way to
-## parameterize a keyword going forward; -1 means "unset", in which case the engine falls back to
-## the legacy float fields below. Read it through the get_*_pct() / get_resist_fraction() helpers,
-## never inline, so the unit lives in exactly one place.
+## The keyword's single numeric argument — a whole-number percentage 0-100 for the chance / resist
+## keywords (DODGE, STUN, PARRY, RESIST, RESIST_ALL, RESIST_MELEE, RESIST_SPELL, POISON_BLADES) and a
+## COUNT for the rest (CLEANSE tokens, REGENERATE / FORAGE HP, STUN_MELEE turns, TAKE_ROOT overheal).
+## -1 means "unset", which every accessor below resolves to that keyword's own default. Read it
+## through the accessors, never inline, so the unit lives in exactly one place.
+##
+## The legacy float fields (dodge_chance / stun_chance / resist_percent, 0.0-1.0) are GONE: every
+## shipped card was migrated to keyword_value in the 0.6.3 keyword audit, and ModLoader folds the
+## old JSON keys into keyword_value at load so external mods keep working.
 @export var keyword_value: int = -1
-
-## Legacy keyword-parameter floats (0.0-1.0). Kept so already-authored cards keep working; new
-## cards/mods should set keyword_value (0-100) instead. The accessor methods below prefer
-## keyword_value when it is set (>= 0) and fall back to these otherwise.
-@export var resist_percent: float = 0.0  ## DEPRECATED — use keyword_value (0-100). RESIST reduction fraction (0.5 = 50%).
-@export var stun_chance: float = 0.0  ## DEPRECATED — use keyword_value (0-100). STUN probability (0.5 = 50%).
-@export var dodge_chance: float = 0.0  ## DEPRECATED — use keyword_value (0-100). DODGE probability (0.5 = 50%).
 
 # ---------------------------------------------------------------------------
 # Keyword-parameter accessors — the single source of truth for the parameter's unit.
-# Each prefers the standardized keyword_value (0-100) and falls back to its legacy float field.
 # ---------------------------------------------------------------------------
 
-## Dodge chance as a whole-number percentage (0-100).
+## Dodge chance as a whole-number percentage (0-100). Unset reads as 0: an unparameterised DODGE
+## never dodges, which is what the retired dodge_chance float defaulted to.
 func get_dodge_pct() -> int:
-	return keyword_value if keyword_value >= 0 else roundi(dodge_chance * 100.0)
+	return maxi(keyword_value, 0)
 
-## Stun chance as a whole-number percentage (0-100).
+## Stun chance as a whole-number percentage (0-100). Unset reads as 0.
 func get_stun_pct() -> int:
-	return keyword_value if keyword_value >= 0 else roundi(stun_chance * 100.0)
+	return maxi(keyword_value, 0)
 
-## Resist reduction as a whole-number percentage (0-100).
+## Resist reduction as a whole-number percentage (0-100). Unset reads as 0.
 func get_resist_pct() -> int:
-	return keyword_value if keyword_value >= 0 else roundi(resist_percent * 100.0)
+	return maxi(keyword_value, 0)
 
 ## The keyword parameter as a percentage for a keyword with NO legacy float field of its own —
 ## `fallback` is what an unset keyword_value means for that keyword. Used by POISON_BLADES, whose

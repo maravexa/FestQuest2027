@@ -21,15 +21,15 @@ element = 4
 script = ExtResource("2_ability")
 ability_name = "Royal Blessing"
 description = "+1 SHD to all allies"
-keyword = &"INSPIRATION"
+keyword = &"INSPIRE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pixie Dust"
 description = ""
 keyword = &"DODGE"
+keyword_value = 30
 attack_type = 2
-dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")
@@ -41,7 +41,7 @@ subclass = "Fairy"
 hp = 7
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"DODGE", &"INSPIRATION"])
+keywords = Array[StringName]([&"DODGE", &"INSPIRE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

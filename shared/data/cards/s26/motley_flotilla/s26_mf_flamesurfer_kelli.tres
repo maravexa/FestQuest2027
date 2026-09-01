@@ -26,7 +26,6 @@ description = "DODGE: 30% chance to dodge an incoming attack. +1 Shield in DEF."
 keyword = &"DODGE"
 shield_modifier = 1
 keyword_value = 30
-dodge_chance = 0.3
 
 [resource]
 script = ExtResource("1_carddef")
