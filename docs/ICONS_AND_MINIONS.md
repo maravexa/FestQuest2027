@@ -1014,7 +1014,7 @@ is for — so `TCGCardInstance._gear_grants()` scans gear stance-blind.
 That last row is the subtle one. The top-level array is authored as an **INDEX**, not a second
 grant: **110 of the 363 shipped cards list their ability's keyword there as well** (Empress Rachel
 prints `COMMAND` on her attack ability *and* again in the array; Royal General Daniel prints `PARRY`
-on his defense ability and again in the array). Treating that copy as an always-on grant is what made
+on his passive ability and again in the array). Treating that copy as an always-on grant is what made
 every stance gate inert — Mages splashed in DEFENSE stance, PARRY countered in ATTACK stance, and the
 damage auras never switched off. So **a slot assignment WINS over the bare index**, and the index only
 grants on its own when no slot claims the keyword. Keep authoring the index — nothing needs a `.tres`
@@ -1022,6 +1022,17 @@ edit — it simply no longer overrides the slot.
 
 Both stance slots are tested **before** either decides, so a card printing the same keyword on both
 abilities stays live in either stance rather than being gated to whichever slot was checked first.
+
+**Anything that reasons about a keyword's stance-gating must mirror this precedence, not
+re-implement it.** The failure mode is quiet and expensive. `AIBurrowPlanner.can_release_burrow` —
+which answers "would standing up actually shed this creature's BURROW?" — checked the top-level array
+*first* and gave up if BURROW appeared there. By the table above that is exactly backwards: a slot
+claim means the array is never consulted. So a card printing BURROW on its defense slot **and** in
+its array is stance-gated to the engine and unshakeable to the planner, which then refuses to surface
+it for the entire match. One redundant array entry on `tf_scraphopper` cost Trashfighters Fury 30
+points of win rate in the r061 sweep before anyone looked at the planner. Same trap, different shape:
+`surfaced_speed` read the authored `speed_modifier` field and could not see FURY / HERDSTRIKE, which
+are stance-gated *keywords*. See docs/AI_LOGIC.md → "Two projection traps this code has now hit twice".
 
 Three reads, on `TCGCardInstance`, and picking the wrong one is how this regressed:
 
@@ -1088,6 +1099,42 @@ The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg
 (superset) arrays are **derived** from it so they can't drift. Validate with
 `Constants.is_keyword_known()` (also accepts the parametric `REFLECT_MELEE_<N>` family), not raw
 `in ALL_KEYWORDS` tests.
+
+### RECOIL and REPAIR (0.6.2, Imperial Legion)
+
+Two keywords added for the Imperial Trebuchet, which had been printing both rules on its card face
+with nothing behind either of them.
+
+**`RECOIL` — the carrier stuns ITSELF for one turn after it attacks.** A firing cost, not a status
+inflicted on it. Three properties are load-bearing:
+
+- It belongs on the **ATTACK slot**, which is what makes it a cost rather than a curse: a Trebuchet
+  holding DEFENSE is repairing, not firing, and owes nothing.
+- It is charged for *having swung*, not for what the swing achieved. `TCGMatchManager._apply_recoil`
+  is therefore called near the **top** of `_resolve_attack`, below the RESEARCH interception (tutelage
+  is a grant to an ally, not a shot) and above everything else — because the dodge, FIRE_IMMUNE,
+  poison-immune, CLEANSE and heal-attack branches all return early, and a recoil charged at the bottom
+  of the function would have been skipped by every one of them. A siege engine that misses still has
+  to be winched back. `_resolve_direct_player_damage` charges it too: the undefended-face path never
+  enters the damage pipeline at all.
+- Like the LAUNCHER recoil it emits `creature_stunned` but is **not** tallied by `_record_stun` — the
+  stats table's "Stuns" rows count stuns an *opposing* effect inflicted.
+
+The Trebuchet carries LAUNCHER as well, and LAUNCHER's own firing cost is two turns *total*. So
+`_apply_launch_recoil` charges `2 − (1 if the launcher also has RECOIL)`; otherwise the one card in the
+game holding both would pay three turns, which is neither keyword's printed rule.
+
+**`REPAIR` — +1 HP per upkeep, restored through the `repair` row of the shared `HealEffMatrix`.** This
+is the first TCG consumer of `HealResolver`'s `is_repair` path, which had existed unused since the
+resolver was written. It restores a **MECH** and does nothing at all to a Living or Undead body — the
+exact inverse of ordinary healing, and the only way to put HP back into a Trebuchet, which is immune
+to Heal in both directions.
+
+It replaced `AURA_FARM` on that card, and the difference is the point: AURA_FARM grants **overheal**,
+body *above* the printed maximum that damage erodes and healing cannot put back. On a damaged
+Trebuchet that grew a ceiling it had already fallen away from instead of restoring what it had lost.
+REPAIR restores and never exceeds `max_hp`; growth is a different keyword. Both live in
+`TCGUpkeepResolver.run_healing_keywords`, stance-gated like every other upkeep keyword.
 
 ### Keyword Parameters (standardized argument)
 
@@ -2150,14 +2197,23 @@ unchanged):
   a HEAL-element creature he also stops auto-swinging at the enemy face. This replaces "Merciless
   Heckle" (STORM + `TAUNT`), so `TAUNT` left the flat `keywords` array with it.
 - **DEFENSE is now "Couch Locked"** — `BURROW`, replacing "Thick Skin" (+2 Shield). Authored exactly
-  like `tf_scraphopper`'s Burrow: the keyword sits on `defense_ability` **only** and is deliberately
-  *not* in the flat `keywords` array, because `has_active_stance_keyword()` reads the flat array as
-  unconditional. Listed there, BURROW would block him from ever attacking; on the defense ability it is
-  stance-gated — untargetable while defending, and he surfaces by switching to ATTACK stance. No shield
-  modifier, since an untargetable creature has nothing to shield against.
+  like `tf_scraphopper`'s Burrow: the keyword sits on `defense_ability`, so it is stance-gated —
+  untargetable while defending, and he surfaces by switching to ATTACK stance. No shield modifier,
+  since an untargetable creature has nothing to shield against.
 
 That leaves his `keywords` array empty, which is correct: BURROW is stance-gated and he has no
 unconditional keyword left. Nothing outside his card file referenced the old id.
+
+> **Keeping it out of the flat array is a style choice, not a mechanical one — but it is the right
+> style choice.** `_stance_slots_grant` gives the ATTACK/DEFENSE slots *precedence*: once a slot
+> claims a keyword the stance decides, and the flat `keywords` array is not consulted at all. So
+> listing BURROW in both places is inert as far as combat goes. It is still worth avoiding, because
+> the array is what a *reader* — human or code — checks when asking "does this card do this at all",
+> and code that checks it first gets the wrong answer. `AIBurrowPlanner.can_release_burrow` did
+> exactly that: it bailed on seeing BURROW in the flat array, decided the creature could never
+> surface, and left every copy underground for the whole match. That single redundant entry on
+> `tf_scraphopper` is the entire 30-point Trashfighters Fury collapse in the r061 sweep. Print a
+> stance-gated keyword on its slot and nowhere else.
 
 ## Sandbox Mode
 
@@ -2272,14 +2328,14 @@ just died, captured in `_handle_creature_death` before the corpse leaves the boa
 The 0.5.6 audit closed every "the board changed and the log couldn't explain it" gap. Newly
 surfaced engine signals (all additive; the old signal set is untouched): `cards_drawn` (the
 DRAW-phase refill — "You draw 2 cards (deck: 18)"), `upkeep_resolved` (every MAX_HEAL / REGENERATE
-/ FORAGE / SCAVENGER / AURA_FARM / MENDING payout, with undead burn and overheal amounts —
+/ FORAGE / SCAVENGER / AURA_FARM / REPAIR / MENDING payout, with undead burn and overheal amounts —
 `TCGUpkeepResolver` now returns an events array the manager re-emits), `take_root_banked`,
 `creature_status_cleared` (stun/freeze wear-off, so "why can it act again?" has an answer),
 `turn_time_expired` (the LAN clock). Special-card stuns — ten `SpecialResolver` `apply_stun` sites
 that never fired `creature_stunned` — are caught by bracketing the resolve with a
 `lost_turn_count` scan in `_resolve_special_play` (no per-site instrumentation, cannot double-fire
-attack-path stuns); the LAUNCHER recoil emits `creature_stunned` too (surfaced but deliberately
-NOT tallied into the stats table, which counts stuns inflicted by an opposing effect). The four
+attack-path stuns); the LAUNCHER and RECOIL firing costs emit `creature_stunned` too (surfaced but
+deliberately NOT tallied into the stats table, which counts stuns inflicted by an opposing effect). The four
 kill/death triggers that had signals nothing rendered (`bloodlust_triggered`,
 `bonehunter_triggered`, `soul_reaper_triggered`, `gear_looted`) now log under Keywords, and
 `_on_special_played` prints a compact outcome tail ("Special: Chain Lightning · 3 targets ·
@@ -3619,11 +3675,61 @@ resize by `_refresh_layout_scale()`:
   screen suppresses — overstating the machine's height by a whole touch-floored button and
   under-scaling the reels to match. It now takes `with_spin_button`, which must mirror the host's
   `show_spin_button`. The machine fills ~97% of its tab's height at every window size the probe
-  covers;
-- the reward tiles, sized so a whole number of them spans the body with no slack (less
-  `_SCROLLBAR_ALLOWANCE`, so the last tile in a row keeps its border when the scrollbar appears).
-  The column count is **derived** from `_REWARD_TILE_TARGET_W`, not fixed: tabbed mode hands this
-  body the full screen width, where a hardcoded four columns left the grid stranded in the middle.
+  covers. `natural_height()` also does **not** count the spins caption, because the caption no
+  longer sits under the reels — see "The spins caption" below;
+- the reward tiles, sized by solving for the column count rather than deriving it from a target
+  width — see "The rewards grid never scrolls" below.
+
+#### The spins caption
+
+`(SPINS: N)` rides in a **fixed-width gutter to the LEFT of the reels** (`STATUS_COLUMN_W`), with an
+equal empty spacer on the right so the reels stay centred on the machine. Every reading is the same
+short parenthesised token: `(SPINS: 3)`, `(SPINS: 0)`, `(SPINS: —)` before the machine is
+configured, `(NO SPOILS)` when the defeated deck had nothing to pay.
+
+Both of those — the position and the fixed vocabulary — exist for one reason. The caption used to be
+a **sentence under the reels** whose length changed as its state changed ("Spins remaining: 3" →
+"Out of spins." → "The defeated deck left no spoils to spin for."). A label whose wrapped height can
+change re-reports the machine's minimum height; the host re-fits the machine to that new height; and
+so the machine visibly resized *while the player was watching it spin*. Beside the reels the caption
+is shorter than they are tall, so nothing it ever says can move anything — which is what makes
+`natural_height()` a constant for the life of a match. `natural_width()` is its counterpart and is
+what the host fits against, since the two gutters are now part of the machine's footprint.
+
+#### The rewards grid never scrolls
+
+**Every prize the screen has paid is on screen at once.** That makes the tile size a *two-axis*
+solve, not a width fit: `_recompute_reward_tile_size()` tries every column count from 1 to
+`_REWARD_COLUMNS_MAX` and takes the one whose tile is largest while `ceil(n / columns)` rows still
+fit the grid's height. Deriving the column count from width alone (what it used to do) was wrong in
+both directions at once — a single prize claimed a whole-column tile *taller than the body*, and
+twelve prizes at nine columns needed two rows where a tenth column would have fitted them in one.
+The `ScrollContainer` that used to absorb both is gone; the `HFlowContainer` sits directly in the
+tab body.
+
+`_rewards_grid_box()` measures what the grid actually has: the body, less the siblings stacked above
+it (the doubloon line, and the empty caption while it shows). It reads each sibling's **minimum**
+height and never its laid-out `size` — it runs mid-relayout, where `size` still holds the previous
+pass's numbers, and the one control whose height genuinely swings is the grid itself. Feeding that
+back in is what made the first prize of a match measure a 76 px box and draw a 54 px thumbnail. For
+the same reason `_refresh_rewards_hand()` retires the empty caption *before* it measures, not after.
+
+#### Opening a prize
+
+A prize tile is a button (mouse, touch and — via `PanelButtonFocus` — keyboard/pad) that stands up a
+full-screen dimmed overlay: the real `CardDetailCreaturePanel` for a won card, a full-size viewer for
+won gallery art. The overlay is parented to the **screen**, not the tab body, and set `top_level` —
+a `Container` would lay a `FULL_RECT` child into its own content rect and squeeze the preview into
+the column.
+
+The card panel goes inside a **plain `Control` holder** sized to MTG portrait aspect against the
+viewport, with the panel anchored `FULL_RECT` inside it. That holder is load-bearing.
+`CardDetailCreaturePanel` is authored to be *given* a rect — every other caller anchors it into one —
+and reports a combined minimum size of its own measured at **512 × 2143**, from its wrapping ability
+cells. Handed straight to the centring container, that minimum propagated out through the overlay,
+which grew to 1920 × 2143 and put most of the card below the bottom of the window: clicking a prize
+looked like it did nothing. A plain `Control` does not propagate its children's minimums, so the
+holder's own `custom_minimum_size` is the whole story the centring sees.
 
 `_column_width()` reads `get_viewport_rect().size.x`. The **width** of that rect is the right source
 — under the project's `keep_height` stretch it genuinely tracks the window's aspect. Its *height* is
@@ -3633,8 +3739,8 @@ nothing on this screen scales by height.
 **The screen still never moves under the player's cursor** — the original reason the old centred
 panel reserved its rewards footprint up front (`_reserve_rewards_space()`, now deleted along with
 `_rewards_host` and the two panel-size constants). The bands are anchored to the viewport, so they
-cannot grow; the won-card grid is an `HFlowContainer` inside a `ScrollContainer`, so a long
-Tournament streak wraps and then scrolls instead of resizing anything.
+cannot grow; the won-card grid re-solves its tile size instead, so a long Tournament streak wraps
+into smaller tiles rather than resizing anything or scrolling.
 
 A match that pays **no spins** — a defeat, or any non-Campaign match — keeps all three tabs and
 says why they are empty (`_slot_placeholder`, `_rewards_empty_label`) rather than collapsing the

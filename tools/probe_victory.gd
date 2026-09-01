@@ -230,7 +230,7 @@ static func _section_titles(column: Node) -> Array[String]:
 
 ## Direct check of the two-axis fit rule at budgets headless cannot produce by resizing a window.
 static func check_fit_math() -> void:
-	var nat_w: float = SlotMachineController.REEL_SIZE.x * 3.0 + 24.0
+	var nat_w: float = SlotMachineController.natural_width()
 	var nat_h: float = SlotMachineController.natural_height()
 	print("\nFITMATH natural_w=%.0f natural_h=%.0f" % [nat_w, nat_h])
 	for budget: float in [900.0, 658.0, 420.0, 300.0, 220.0, 160.0]:

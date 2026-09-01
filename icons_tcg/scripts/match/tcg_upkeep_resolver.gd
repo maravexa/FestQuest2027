@@ -1,6 +1,6 @@
 ## TCGUpkeepResolver — start-of-turn per-creature upkeep healing for the TCG
 ## match engine: MAX_HEAL, REGENERATE, FORAGE, SCAVENGER,
-## AURA_FARM, and the MENDING team-heal aura. Pure board mutation plus stats
+## AURA_FARM, REPAIR, and the MENDING team-heal aura. Pure board mutation plus stats
 ## recording — it emits no signals, so the match manager calls it directly
 ## from the DRAW phase. Each payout is also appended to the caller's `events`
 ## array ({creature, keyword, healed, damaged, overheal}) so the manager can
@@ -205,6 +205,22 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		if card.has_active_stance_keyword(&"AURA_FARM"):
 			card.add_overheal(1, "Aura Farm", "SELF")
 			_log_event(events, card, &"AURA_FARM", 0, 0, 1)
+
+		# REPAIR: +1 HP per turn, restored up to the printed maximum. Routed through the SHARED
+		# matrix's `repair` row (Architecture Invariant #1) rather than its `heal` row, which is the
+		# whole point of the keyword — a MECH is immune to Heal in both directions, so the Imperial
+		# Trebuchet cannot be topped up by anything else on the board, and REPAIR does nothing to a
+		# Living or Undead carrier if one is ever printed with it.
+		#
+		# Unlike AURA_FARM above this is a RESTORE, not growth: it never puts a body above its
+		# maximum, so a full-HP Trebuchet's tick is simply worth nothing rather than banking overheal.
+		if card.has_active_stance_keyword(&"REPAIR"):
+			var repaired: int = HealResolver.resolve_heal(1, card.definition.living_type, true)
+			if repaired > 0:
+				var restored: int = card.heal_up_to_max(repaired)
+				if restored > 0:
+					stats.record_healing(card, restored)
+					_log_event(events, card, &"REPAIR", restored, 0, 0)
 
 	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
 	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING

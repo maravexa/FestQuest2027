@@ -10,7 +10,7 @@ script = ExtResource("1_81p8c")
 focal_point = Vector2(0.50131863, 0.32199568)
 zoom = 1.05
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_n2gbj"]
 script = ExtResource("2_ability")
 ability_name = "Blood Bite"
 description = "LIFESTEAL 1 HP. 50% for 1 sanguine."
@@ -43,9 +43,9 @@ subclass = "Beast"
 faction = 2
 hp = 5
 attack = 2
-defense = 3
+defense = 2
 keywords = Array[StringName]([&"LIFESTEAL", &"ELEMENTAL_WARD", &"BLOODLUST"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_n2gbj")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_armored_wolf"

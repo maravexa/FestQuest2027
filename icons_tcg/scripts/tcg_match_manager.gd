@@ -2140,6 +2140,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		_resolve_research_attack(attacker, target, research_ability)
 		return
 
+	# Step 1c: RECOIL — the attacker's own firing cost, charged for HAVING SWUNG rather than for what
+	# the swing achieved. Placed here, immediately below the RESEARCH interception (tutelage is a
+	# grant to an ally, not a shot) and ABOVE every other branch, because those branches return early:
+	# a dodged shot, a shot into a FIRE_IMMUNE body, a cleanse and a heal-attack would each have
+	# skipped a recoil charged at the bottom of this function. A siege engine that misses still has to
+	# be winched back.
+	_apply_recoil(attacker)
+
 	# Step 2: DODGE check — parameterized DODGE ability chance + buff, capped at
 	# Constants.MAX_DODGE_CHANCE_PCT inside get_dodge_chance().
 	var dodge_chance: float = target.get_dodge_chance()
@@ -2700,11 +2708,36 @@ func _resolve_direct_player_damage(attacker: TCGCardInstance, target_is_player: 
 	var element: Constants.ElementType = attacker.get_active_element()
 	board_state.damage_player(target_is_player, effective_attack)
 	direct_damage_dealt.emit(attacker, target_is_player, effective_attack, element)
+	# A swing at an undefended face is still a swing, so it costs the same recoil as one at a
+	# creature. Hooked here as well as in _resolve_attack because the face path never goes through
+	# the damage pipeline — a Trebuchet that only ever shot at the player would otherwise have fired
+	# for free, which is exactly the board state its 9 damage is most dangerous on.
+	_apply_recoil(attacker)
 	return effective_attack
 
 # ---------------------------------------------------------------------------
 # Keyword helpers
 # ---------------------------------------------------------------------------
+
+## RECOIL — the attacker stuns ITSELF for one turn as the cost of having swung. Called at the end of
+## both attack resolvers (creature target and undefended face), so a carrier pays it once per swing
+## however the swing was aimed.
+##
+## Stance-gated by has_keyword(), which is the point of printing it on the ATTACK slot: a Trebuchet
+## holding DEFENSE is repairing, not firing, and owes nothing.
+##
+## Deliberately NOT run through _record_stun: the stats table's "Stuns" rows count stuns an OPPOSING
+## effect inflicted, and this is a self-paid firing cost — the same distinction _apply_launch_recoil
+## already makes. The signal still fires so the stun overlay and the combat log explain why a
+## creature that just attacked cannot act.
+func _apply_recoil(attacker: TCGCardInstance) -> void:
+	if attacker == null or not attacker.is_alive():
+		return
+	if not attacker.has_keyword(&"RECOIL"):
+		return
+	var source: Dictionary = EffectSource.describe_keyword_source(attacker, &"RECOIL")
+	attacker.apply_stun(str(source["name"]), str(source["kind"]), 1)
+	creature_stunned.emit(attacker)
 
 ## Returns true if the attacker's attack is melee (not RANGED or SPELL).
 func _is_melee_attack(attacker: TCGCardInstance) -> bool:
@@ -2759,11 +2792,18 @@ func _execute_launch_attack(launcher: TCGCardInstance, sacrifice: TCGCardInstanc
 ## Shared by the player and AI launch paths so the two can never disagree on the cost.
 func _apply_launch_recoil(launcher: TCGCardInstance) -> void:
 	var source: Dictionary = EffectSource.describe_keyword_source(launcher, &"LAUNCHER")
+	# LAUNCHER's firing cost is TWO turns, total. A launcher that also carries RECOIL (the Imperial
+	# Trebuchet carries both) has already paid one of them inside the attack it just resolved, so
+	# only the difference is charged here — otherwise the two costs stacked to three turns on the one
+	# card in the game that has both, which is neither keyword's printed rule.
+	var owed: int = 2 - (1 if launcher.has_keyword(&"RECOIL") else 0)
+	if owed <= 0:
+		return
 	# Routed through apply_stun rather than poking lost_turn_count directly, so the recoil spends the
 	# rest of THIS turn's sub-turns too. Under the sub-turn model the raw counter only taxes future
 	# turns (prepare_for_combat re-derives from it), which would have let a multi-speed launcher fire
 	# and then keep swinging on the very turn it recoiled.
-	launcher.apply_stun(str(source["name"]), str(source["kind"]), 2)
+	launcher.apply_stun(str(source["name"]), str(source["kind"]), owed)
 	# Surfaced so the recoil shows in the log / on the stun overlay like any other stun. NOT tallied
 	# via _record_stun: the stats table's "Stuns" rows count stuns inflicted by an opposing effect,
 	# and this is a self-paid firing cost.

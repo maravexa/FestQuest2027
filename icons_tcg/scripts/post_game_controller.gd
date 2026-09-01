@@ -35,29 +35,28 @@ const TAB_REVIEW: int = 0
 const TAB_SPOILS: int = 1
 const TAB_REWARDS: int = 2
 
-## Target width one won-card tile aims for; the row count is derived from how many of these fit the
-## body's real width (tabbed mode gives it the whole screen, where a fixed 4 columns left the grid
-## stranded in the middle). Clamped by _REWARD_TILE_MIN_W / _MAX_W below.
-const _REWARD_TILE_TARGET_W: float = 140.0
-## Bounds on that derived column count.
-const _REWARD_COLUMNS_MIN: int = 3
-const _REWARD_COLUMNS_MAX: int = 9
+## Most columns the grid will use, however many prizes there are. Past this the tiles are postage
+## stamps and a second row reads better than a twelfth column.
+const _REWARD_COLUMNS_MAX: int = 10
 ## Gap between reward tiles, on both axes.
 const _REWARD_TILE_GAP: int = 12
 ## Aspect of a reward tile (matches the slot reel: 120 × 168).
 const _REWARD_TILE_ASPECT: float = 168.0 / 120.0
-## Width held back from the rewards grid for the ScrollContainer's own chrome — its vertical
-## scrollbar once the grid overflows, plus the few px it keeps regardless. Deliberately generous:
-## the alternative is the last tile in a row losing its right border the moment the bar appears,
-## and a little slack at the column edge costs nothing.
-const _SCROLLBAR_ALLOWANCE: float = 30.0
-## Clamp on the derived tile width, so a very narrow or very wide window still reads sensibly.
-const _REWARD_TILE_MIN_W: float = 84.0
+## Slack held back from the grid's measured box on each axis, so a rounding error of a pixel or two
+## cannot be what pushes the last row out of view.
+const _REWARD_GRID_SLACK: float = 4.0
+## Hard floor on a tile. Reached only with an implausible number of prizes in a tiny window; below
+## it the art stops reading at all, so the grid clips rather than shrinking further.
+const _REWARD_TILE_MIN_W: float = 48.0
 ## Raised from 150 in 0.6.1: the grid now grows its tiles to fill the column (see _on_frame_resized),
 ## and a 150 px ceiling put that back to a thumbnail the moment there were only one or two prizes.
 ## 420 is about a third of a 1080p column — big enough to read the art as art, short of a tile so
 ## tall it needs scrolling on its own.
 const _REWARD_TILE_MAX_W: float = 420.0
+## Prize preview: standard MTG portrait card aspect (2.5" × 3.5"), matching CardPreviewController.
+const _PREVIEW_CARD_ASPECT: float = 5.0 / 7.0
+## Share of the window a previewed prize fills, so the dimmed ground still frames it.
+const _PREVIEW_SCREEN_RATIO: float = 0.86
 ## Fraction of the spoils column the no-spoils message may occupy before it wraps.
 const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
 ## Floor on the slot machine's reel scale. Below this the reel art stops reading as cards, so a
@@ -251,21 +250,17 @@ func _build_rewards_column() -> void:
 		Color(0, 0, 0, 0), EMPTY_LINE_PX)
 
 	# Won cards render as compact slot-style tiles (art + small name caption), laid out
-	# left-to-right and wrapping. The grid scrolls rather than resizing anything: the screen is
-	# full-bleed, so a long Tournament win streak can no longer push the layout around — it fills
-	# the column and then scrolls. (This is what retired the old centred panel's up-front footprint
-	# reservation; see docs/ICONS_AND_MINIONS.md.)
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	body.add_child(scroll)
-
+	# left-to-right and wrapping. THE GRID DOES NOT SCROLL. Every prize this screen has paid is on
+	# screen at once, because the tile size is solved against both axes of the box the grid actually
+	# has (see _recompute_reward_tile_size) rather than against its width alone. The old
+	# ScrollContainer was the symptom of solving for width only: one prize produced a tile taller
+	# than the body, and a dozen produced two rows where one fitted.
 	_rewards_row = HFlowContainer.new()
 	_rewards_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_rewards_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_rewards_row.add_theme_constant_override("h_separation", _REWARD_TILE_GAP)
 	_rewards_row.add_theme_constant_override("v_separation", _REWARD_TILE_GAP)
-	scroll.add_child(_rewards_row)
+	body.add_child(_rewards_row)
 
 
 ## Sizes the two art-driven grids (slot reels, reward tiles) to the width a third actually is.
@@ -285,7 +280,7 @@ func _on_frame_resized() -> void:
 		# own (the action bar spins). Counting a button that is not there overstated the machine's
 		# height by a whole touch-floored button, under-scaled the reels, and left the band of empty
 		# felt under them that this fit exists to avoid.
-		var natural_w: float = SlotMachineController.REEL_SIZE.x * 3.0 + 24.0
+		var natural_w: float = SlotMachineController.natural_width()
 		var natural_h: float = SlotMachineController.natural_height(false)
 		var fit: float = minf(usable / natural_w, column_content_height() / natural_h)
 		_slot_machine.set_reel_scale(
@@ -302,30 +297,67 @@ func _on_frame_resized() -> void:
 	_resize_review_charts(usable)
 
 
-## Derives the reward tile footprint from the column width AND the number of prizes. Returns true
-## when it changed, so a caller can decide whether a relayout is owed.
+## Derives the reward tile footprint from the box the grid has AND the number of prizes. Returns
+## true when it changed, so a caller can decide whether a relayout is owed.
 ##
 ## Split out of _on_frame_resized because the answer moves for two independent reasons — the window
 ## resizing, and a spin paying another prize — and only one of those is a resize.
+##
+## **The grid must never scroll**: every prize is on screen at once. That makes this a two-axis fit,
+## not a width fit. Picking a column count from width alone (what this used to do) is wrong in both
+## directions at once — one prize claimed a whole-column tile taller than the body, and a dozen
+## prizes at nine columns needed two rows where a tenth column would have fitted them in one. So the
+## column count is SOLVED FOR: try every count, and take the one whose resulting tile is largest
+## while its row stack still fits the height.
 func _recompute_reward_tile_size() -> bool:
-	var grid_w: float = column_content_width() - _SCROLLBAR_ALLOWANCE
-	if grid_w <= 0.0:
+	var grid: Vector2 = _rewards_grid_box()
+	if grid.x <= 0.0 or grid.y <= 0.0:
 		return false
-	var fits: int = int(floorf(grid_w / _REWARD_TILE_TARGET_W))
 	var have: int = maxi(_reward_entries.size(), 1)
-	var columns: int = clampi(mini(fits, have), 1, _REWARD_COLUMNS_MAX)
-	var tile_w: float = clampf(
-		(grid_w - float(_REWARD_TILE_GAP) * float(columns - 1)) / float(columns),
-		_REWARD_TILE_MIN_W, _REWARD_TILE_MAX_W)
-	# Cap on HEIGHT too: a tall tile in a short body would need the grid to scroll to show one prize.
-	var body_h: float = column_content_height()
-	if body_h > 0.0 and tile_w * _REWARD_TILE_ASPECT > body_h:
-		tile_w = maxf(body_h / _REWARD_TILE_ASPECT, _REWARD_TILE_MIN_W)
+	var gap: float = float(_REWARD_TILE_GAP)
+	var best_w: float = 0.0
+	for columns: int in range(1, mini(have, _REWARD_COLUMNS_MAX) + 1):
+		var rows: int = int(ceilf(float(have) / float(columns)))
+		var by_width: float = (grid.x - gap * float(columns - 1)) / float(columns)
+		var by_height: float = ((grid.y - gap * float(rows - 1)) / float(rows)) / _REWARD_TILE_ASPECT
+		best_w = maxf(best_w, minf(by_width, by_height))
+	# The floor is a hard clip, not a target: a tile below it has stopped being readable art, so the
+	# grid gives up and overflows rather than shrinking further. The ceiling is the usual one.
+	var tile_w: float = clampf(best_w, _REWARD_TILE_MIN_W, _REWARD_TILE_MAX_W)
 	var next: Vector2 = Vector2(floorf(tile_w), floorf(tile_w * _REWARD_TILE_ASPECT))
 	if next == _reward_tile_size:
 		return false
 	_reward_tile_size = next
 	return true
+
+
+## The box the grid actually gets: the Rewards body minus everything stacked above it (the doubloon
+## settlement line, and the empty-state caption while it shows), minus the VBox separations between
+## them, minus a couple of pixels of slack.
+##
+## Measured off the real siblings rather than assumed, because the doubloon line's height follows a
+## responsive font and the empty caption comes and goes with the first prize won.
+##
+## Deliberately reads each sibling's MINIMUM height, never its laid-out `size`. This runs from
+## _refresh_rewards_hand, i.e. mid-relayout, where `size` still holds the previous pass's numbers —
+## and the one sibling whose height genuinely swings is the grid itself, which would then feed its
+## own stale height back in. (That is exactly what happened: the first prize of a match measured a
+## box 76 px tall and drew a 54 px tile.) Every sibling here is one short unwrapped line, so its
+## minimum IS its height.
+func _rewards_grid_box() -> Vector2:
+	var w: float = column_content_width() - _REWARD_GRID_SLACK
+	var h: float = column_content_height() - _REWARD_GRID_SLACK
+	if _rewards_row != null and is_instance_valid(_rewards_row):
+		var body: Node = _rewards_row.get_parent()
+		var separation: float = 8.0
+		if body is VBoxContainer:
+			separation = float((body as VBoxContainer).get_theme_constant(&"separation"))
+		for child: Node in body.get_children():
+			var sibling: Control = child as Control
+			if sibling == null or sibling == _rewards_row or not sibling.visible:
+				continue
+			h -= sibling.get_combined_minimum_size().y + separation
+	return Vector2(w, h)
 
 
 ## Gives every review chart a height derived from the width it actually has, BOUNDED BY THE WINDOW.
@@ -977,13 +1009,16 @@ func _refresh_rewards_hand() -> void:
 	for child: Node in _rewards_row.get_children():
 		_rewards_row.remove_child(child)
 		child.queue_free()
+	# Retired BEFORE the box is measured, not after: the empty caption is one of the siblings
+	# _rewards_grid_box() subtracts, so hiding it afterwards meant the first prize of every match was
+	# sized against a column that still had room reserved for a message it had just replaced.
+	if _rewards_empty_label != null:
+		_rewards_empty_label.visible = _reward_entries.is_empty()
 	# Tile size depends on how many prizes there are, so re-derive it before laying them out —
 	# winning a card changes the answer just as much as resizing the window does.
 	_recompute_reward_tile_size()
 	for i: int in _reward_entries.size():
 		_rewards_row.add_child(_build_reward_tile(_reward_entries[i], i))
-	if _rewards_empty_label != null:
-		_rewards_empty_label.visible = _reward_entries.is_empty()
 
 
 ## Builds one prize tile — a won CARD or a won piece of gallery ART — sized to `_reward_tile_size`
@@ -1120,11 +1155,27 @@ func _on_reward_tile_pressed(index: int) -> void:
 	add_child(overlay)
 	_reward_preview = overlay
 
+	var vp: Vector2 = get_viewport_rect().size
 	if is_card:
 		var card: CardDefinition = entry.get("card") as CardDefinition
+		# THE HOLDER IS LOAD-BEARING. CardDetailCreaturePanel is authored to be given a rect (every
+		# other caller anchors it into one) and reports a combined minimum size of its own that is
+		# far taller than any screen — measured at 512 × 2143 from its wrapping ability cells. Handed
+		# straight to the CenterContainer, that minimum propagated all the way out through the
+		# overlay, which grew to 1920 × 2143 and put most of the card below the bottom of the window:
+		# clicking a prize appeared to do nothing. A PLAIN Control does not propagate its children's
+		# minimums, so the holder's own custom_minimum_size is the whole story the centring sees, and
+		# the panel is laid into it by anchors.
+		var holder: Control = Control.new()
+		holder.custom_minimum_size = _preview_card_size(vp)
+		holder.clip_contents = true
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		centre.add_child(holder)
+
 		var detail: CardDetailCreaturePanel = CardDetailCreaturePanel.new()
+		detail.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		centre.add_child(detail)
+		holder.add_child(detail)
 		if card != null:
 			detail.update_card(TCGCardInstance.create_from_definition(card, true))
 			detail.apply_guild_style(card.faction)
@@ -1136,9 +1187,21 @@ func _on_reward_tile_pressed(index: int) -> void:
 		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# Fills the screen's short axis, leaving a margin so the dimmed ground still reads as an
 		# overlay rather than a scene change.
-		var vp: Vector2 = get_viewport_rect().size
 		art.custom_minimum_size = Vector2(vp.x * 0.8, vp.y * 0.8)
 		centre.add_child(art)
+
+
+## The rect a card prize is previewed at: standard MTG portrait aspect (the same 5:7 the in-match
+## CardPreviewController uses), as tall as the window allows with a margin left for the dimmed
+## ground, and narrowed if a very short/wide window would push it off the sides.
+func _preview_card_size(viewport: Vector2) -> Vector2:
+	var height: float = maxf(viewport.y * _PREVIEW_SCREEN_RATIO, 200.0)
+	var width: float = height * _PREVIEW_CARD_ASPECT
+	var max_w: float = viewport.x * _PREVIEW_SCREEN_RATIO
+	if width > max_w:
+		width = max_w
+		height = width / _PREVIEW_CARD_ASPECT
+	return Vector2(floorf(width), floorf(height))
 
 
 ## Escape closes an open prize preview, and consumes the press so it does not also reach the frame's

@@ -466,6 +466,22 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"BOUNTY_HUNTER", "group": &"IMPERIAL_LEGION"},
 	{"id": &"LAUNCHER", "group": &"IMPERIAL_LEGION"},
 	{"id": &"LAUNCHABLE", "group": &"IMPERIAL_LEGION"},
+	# RECOIL — the carrier stuns ITSELF for one turn after it attacks. A firing cost, not a status
+	# inflicted on it, so it is never tallied in the "Stuns" stats rows (see _apply_recoil). Belongs
+	# on the ATTACK slot: the whole point is that it is paid only by a creature that chose to swing,
+	# and a creature holding DEFENSE has not. The Imperial Trebuchet's Projectile printed this rule
+	# in its description for the whole 0.5 line with nothing implementing it.
+	{"id": &"RECOIL", "group": &"IMPERIAL_LEGION"},
+	# REPAIR — +1 HP per upkeep, resolved through the SHARED HealEffMatrix's `repair` row rather than
+	# its `heal` row (Architecture Invariant #1), so it restores a MECH and does nothing at all to a
+	# Living or Undead body. This is the first TCG consumer of `HealResolver`'s `is_repair` path,
+	# which existed unused since the resolver was written.
+	#
+	# NOT AURA_FARM, which is what the Trebuchet's "Repair" ability used to carry. AURA_FARM grants
+	# OVERHEAL — body above the printed maximum that damage erodes and healing cannot put back — so
+	# on a damaged Trebuchet it grew a ceiling it had already fallen away from instead of restoring
+	# what it lost. Repair restores; growth is a different keyword.
+	{"id": &"REPAIR", "group": &"IMPERIAL_LEGION"},
 	{"id": &"UNDEAD_BANE", "group": &"IMPERIAL_LEGION"},
 	{"id": &"BEAST_WHISPERER", "group": &"IMPERIAL_LEGION"},
 	{"id": &"COMMAND", "group": &"IMPERIAL_LEGION"},

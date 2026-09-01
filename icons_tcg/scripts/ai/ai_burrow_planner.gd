@@ -36,6 +36,20 @@ const RISK_WEIGHT: float = 0.5
 ## writes it off as a sacrifice.
 const EXPENDABLE_MARGIN: float = 0.9
 
+## Surfacing to SCREEN — the defensive half of the decision (see should_surface_to_screen).
+##
+## Untargetability protects the creature; it does not protect the side. A board where every body is
+## burrowed presents the enemy with no legal creature targets at all, so the front-row-first rule
+## sends every enemy swing straight at the face. Below a health fraction this bad, a burrowed body is
+## worth more standing in the way than it is worth alive.
+const SCREEN_HP_FRACTION: float = 0.45
+## …or, regardless of fraction, once the face would not survive this many more turns of the incoming
+## board. Two, so the AI stands up on the turn BEFORE lethal rather than the turn of it.
+const SCREEN_LETHAL_TURNS: int = 2
+## Score added when screening is warranted. Larger than LETHAL_RISK_PENALTY on purpose: losing the
+## creature is the accepted price, so the risk term must not be able to talk the AI back underground.
+const SCREEN_BONUS: float = 9.0
+
 # ---------------------------------------------------------------------------
 # Burrow state
 # ---------------------------------------------------------------------------
@@ -46,18 +60,28 @@ static func is_burrowed(creature: TCGCardInstance) -> bool:
 
 ## True when switching to ATTACK stance would actually lift this creature's BURROW.
 ##
-## BURROW carried top-level, on the passive ability, or on the attack ability stays active in
-## ATTACK stance, so such a creature can never surface — asking it to would spin the combat
-## loop without it ever landing a hit. Only a BURROW on the defense_ability (Scraphopper's
-## "Burrow", the shipped case) is stance-gated and can be shed.
+## MIRRORS TCGCardInstance._stance_slots_grant EXACTLY, and must keep doing so. That resolver's rule
+## is: if the ATTACK or DEFENSE slot claims a keyword, the STANCE decides and the top-level
+## `keywords` array is not consulted at all; only when neither slot claims it do the passive slot and
+## the printed array answer, and both of those are stance-blind.
+##
+## So BURROW is releasable in exactly one shape — claimed by the defense slot and not by the attack
+## slot. Everything else is either always-on (nothing to shed) or unaffected by standing up.
+##
+## The earlier version of this function tested the printed `keywords` array FIRST and bailed out if
+## BURROW appeared there. That reads as a reasonable safety check and is wrong, because the engine
+## does not consult the array once a slot has claimed the keyword. A card printing BURROW in its
+## keywords array *and* on its defense slot — a redundant but entirely legal authoring choice — is
+## stance-gated as far as combat is concerned, while this function called it unshakeable. The AI then
+## refused to surface it, ever: `should_surface` returns false on the first line, the combat loop
+## breaks out of the activation, and the creature spends the whole match underground contributing
+## nothing. That is the whole of the 30-point Trashfighters Fury collapse in the r061 sweep — one
+## keyword added to a printed list, and a planner that read the list before the slots.
 static func can_release_burrow(creature: TCGCardInstance) -> bool:
 	var def: CardDefinition = creature.definition
 	if def == null:
 		return false
-	if &"BURROW" in def.keywords:
-		return false
-	if def.passive_ability != null and def.passive_ability.keyword == &"BURROW":
-		return false
+	# Active in ATTACK stance too, so surfacing sheds nothing — never ask it to.
 	if def.attack_ability != null and def.attack_ability.keyword == &"BURROW":
 		return false
 	return def.defense_ability != null and def.defense_ability.keyword == &"BURROW"
@@ -87,6 +111,12 @@ static func should_surface(
 	# holding a slot hostage, so it swings regardless of how the trade goes — dying is the
 	# point, and it adds damage on the way out.
 	if is_expendable(attacker, board_state, mode):
+		return true
+
+	# Screening short-circuits the risk math for the opposite reason sacrifice does: the creature is
+	# not coming up to deal damage, it is coming up to BE a target. Checked before the offensive
+	# scoring because none of those terms describe what it is being asked to do.
+	if should_surface_to_screen(attacker, board_state):
 		return true
 
 	var score: float = AIPersonalityProfile.for_mode(mode).surface_bias
@@ -128,6 +158,79 @@ static func should_surface(
 		return false
 	return (rng.randf() if rng != null else randf()) < SURFACE_MAYBE_CHANCE
 
+## True when this burrowed creature should stand up purely to BE HIT — a meat shield in front of the
+## face and the Icons behind it.
+##
+## The mechanic this exists to answer: BURROW makes a creature untargetable, and the front-row-first
+## targeting rule sends an attacker at the face only when it has NO legal creature target. A side
+## whose whole board is underground has therefore made itself an empty board as far as the enemy is
+## concerned — it takes the full incoming swing total to the face every turn while its creatures
+## watch, untouched and untouchable. That is a losing use of untargetability, and it is exactly the
+## behaviour reported from live play: a full row of Scraphoppers hiding while the player is chipped
+## out from under them.
+##
+## Two triggers, either sufficient:
+##   • the face is already below SCREEN_HP_FRACTION of its maximum;
+##   • the incoming board would end the match within SCREEN_LETHAL_TURNS at its current output.
+##
+## Both are gated on there being nothing else to hit — a side that still has a targetable body up is
+## already screening with it, and there is no reason to spend a second one.
+static func should_surface_to_screen(attacker: TCGCardInstance, board_state: TCGBoardState) -> bool:
+	if board_state == null:
+		return false
+	var side: bool = attacker.controller_is_player
+	# Is anyone OTHER THAN THIS CREATURE standing in the way? If so the enemy already has a target
+	# and there is no reason to spend a second body.
+	#
+	# The exclusion is what makes this function answer correctly in both directions. Asked while
+	# burrowed it changes nothing (a burrowed creature is not a target anyway). Asked by a creature
+	# that has ALREADY surfaced — which is how should_reburrow uses it — it is the difference between
+	# "is anything screening?" (trivially yes: me) and the question actually being asked, "if I dive
+	# back under, is anything left?"
+	if not screen_targets(board_state, side, attacker).is_empty():
+		return false
+	var incoming: int = incoming_face_damage(board_state, side)
+	if incoming <= 0:
+		return false            # Nothing on the board can reach the face — stay hidden.
+	var hp: int = board_state.get_hp(side)
+	var max_hp: int = maxi(board_state.get_max_hp(side), 1)
+	if float(hp) / float(max_hp) <= SCREEN_HP_FRACTION:
+		return true
+	return hp <= incoming * SCREEN_LETHAL_TURNS
+
+
+## `side`'s creatures that the ENEMY can currently legally attack. Empty means the enemy's next swing
+## goes to the face. Asked through can_be_targeted_by so it answers the same question the targeting
+## code does — BURROW, UNTARGETABLE, STEALTH, BODY_DOUBLE and sleeping Icons all count as "not there".
+##
+## `exclude` drops one creature from the count — the one deciding whether IT should be the screen.
+static func screen_targets(board_state: TCGBoardState, side: bool,
+		exclude: TCGCardInstance = null) -> Array[TCGCardInstance]:
+	var out: Array[TCGCardInstance] = []
+	for creature: TCGCardInstance in board_state.get_all_creatures(side):
+		if creature == exclude or not creature.is_alive():
+			continue
+		if creature.creature_state == Constants.CreatureState.PORTAL:
+			continue
+		if creature.can_be_targeted_by(not side):
+			out.append(creature)
+	return out
+
+
+## Total damage the enemy board would put into `side`'s face next turn if nothing blocked it: every
+## live enemy's ATTACK-stance output, times the swings it would get. The opponent is free to flip
+## stance before swinging, so the ATTACK-stance projection is the honest one to plan against.
+static func incoming_face_damage(board_state: TCGBoardState, side: bool) -> int:
+	var total: int = 0
+	for enemy: TCGCardInstance in board_state.get_all_creatures(not side):
+		if not enemy.is_alive():
+			continue
+		if enemy.creature_state == Constants.CreatureState.PORTAL:
+			continue
+		total += surfaced_attack(enemy) * maxi(1, surfaced_speed(enemy))
+	return total
+
+
 ## Decides whether a surfaced creature spends its REMAINING combat sub-turns diving back
 ## under instead of swinging again. Called after each swing, only while sub-turns are left.
 ##
@@ -144,6 +247,11 @@ static func should_reburrow(
 	if not can_release_burrow(attacker):
 		return false
 	if is_expendable(attacker, board_state, mode):
+		return false
+	# Screening: it came up to be a target and diving would undo that on the same turn. Re-asked
+	# rather than remembered, because the swings it just took may have cleared the board that made
+	# screening necessary — in which case it dives as usual.
+	if should_surface_to_screen(attacker, board_state):
 		return false
 	# Undefended player: keep swinging at the face. Whatever the player spawns in reply lands
 	# asleep, so there is little to hide from next turn anyway.
@@ -219,19 +327,54 @@ static func surfaced_attack(creature: TCGCardInstance) -> int:
 			total += ability.damage_modifier
 	return maxi(total, 0)
 
-## Projected combat sub-turns once the creature is in ATTACK stance: swap the defense
-## ability's speed modifier for the attack ability's (Scraphopper's Fury is +1, taking it from
-## one swing to two). An estimate only — the frost/floor clamping inside get_effective_speed
-## is applied before this adjustment, which is close enough for scoring.
+## Projected combat sub-turns once the creature is in ATTACK stance: swap the defense ability's
+## contribution for the attack ability's. An estimate only — the frost/floor clamping inside
+## get_effective_speed is applied before this adjustment, which is close enough for scoring.
+##
+## Two things move across a stance flip, and reading only the first was a real bug. The authored
+## `speed_modifier` field is the obvious one. The other is the SPEED KEYWORDS, which are stance-gated
+## exactly like every other slot keyword: FURY (+1) and HERDSTRIKE (+current HP) sit in an ability
+## slot, so a creature whose attack slot carries one is slower in DEFENSE than it will be the moment
+## it stands up — and this function is asked the question precisely while it is still crouched.
+##
+## Scraphopper is the case that caught it. Its attack slot carried Fury (+1 as an authored modifier)
+## and was projected at 2 swings; when that slot was re-tuned to Herdstrike (+1 per HP, a keyword) the
+## projection silently fell to 1 — which flipped `should_surface`'s `swings <= 1` branch on, charged
+## the full retaliation penalty against every surfacing decision, and left the whole deck underground
+## for the match. The card had in fact become FASTER surfaced, not slower.
 static func surfaced_speed(creature: TCGCardInstance) -> int:
 	var total: int = creature.get_effective_speed()
-	if creature.stance != Constants.Stance.ATTACK:
-		var def: CardDefinition = creature.definition
-		if def.attack_ability != null:
-			total += def.attack_ability.speed_modifier
-		if def.defense_ability != null:
-			total -= def.defense_ability.speed_modifier
+	if creature.stance == Constants.Stance.ATTACK:
+		return maxi(total, 0)
+	var def: CardDefinition = creature.definition
+	if def == null:
+		return maxi(total, 0)
+	if def.attack_ability != null:
+		total += def.attack_ability.speed_modifier
+	if def.defense_ability != null:
+		total -= def.defense_ability.speed_modifier
+	total += _stance_speed_keyword_delta(creature, def.attack_ability)
+	total -= _stance_speed_keyword_delta(creature, def.defense_ability)
 	return maxi(total, 0)
+
+
+## Sub-turns a slot's speed KEYWORD is worth to this creature, or 0 when the slot carries none.
+## Mirrors the FURY / HERDSTRIKE arms of TCGCardInstance.get_effective_speed — the two must agree,
+## because this function exists to predict that one across a stance the creature is not in yet.
+##
+## Only the slot-borne case is answered. A speed keyword printed top-level (or on the passive slot)
+## is stance-blind, so it is already inside get_effective_speed's answer and adding it again here
+## would double-count it.
+static func _stance_speed_keyword_delta(creature: TCGCardInstance, ability: CardAbility) -> int:
+	if ability == null:
+		return 0
+	match ability.keyword:
+		&"FURY":
+			return 1
+		&"HERDSTRIKE":
+			return creature.current_hp
+		_:
+			return 0
 
 ## Projected effective HP once the creature is above ground: current HP plus the shield it would
 ## still be carrying. A defense ability's shield_modifier is shed on the way up (switch_stance

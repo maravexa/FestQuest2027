@@ -243,6 +243,7 @@ player's board grew unopposed. The loop now gates on `can_act_in_combat()` and a
 
 | Signal | Effect |
 |---|---|
+| **Screening is warranted** (`should_surface_to_screen`, below) | surfaces unconditionally |
 | A swing would kill a valid target outright | +5 |
 | Enemy board is empty (free face damage) | +5 |
 | Projected board damage (ATTACK-stance attack × swings) | ×0.75 |
@@ -262,15 +263,50 @@ single-swing burrower has no spare sub-turn and pays the full penalty. In practi
 turn, CONTROL and COUNTERSTEAL land in the coin-flip band, DEFENSIVE flips at 1.5 and surfaces
 outright whenever a kill is available. Stat
 projection accounts for the stance swap the creature hasn't made yet: `surfaced_attack` /
-`surfaced_speed` add the attack ability's modifiers (Scraphopper's Fury is +1 speed, so it swings
-twice above ground), and `surfaced_toughness` subtracts the defense ability's shield_modifier,
-since that shell is shed on the way up.
+`surfaced_speed` add the attack ability's modifiers, and `surfaced_toughness` subtracts the defense
+ability's shield_modifier, since that shell is shed on the way up.
+
+**Screening — surfacing to BE HIT** (`should_surface_to_screen`, 0.6.2). Untargetability protects
+the *creature*; it does not protect the *side*. The front-row-first rule sends an attacker at the
+face only when it has no legal creature target, so a side whose whole board is burrowed has made
+itself an empty board as far as the enemy is concerned, and eats the full incoming swing total to
+the face every turn while its creatures watch, untouched. Below `SCREEN_HP_FRACTION` (0.45) of face
+maximum, or once the incoming board would finish the match within `SCREEN_LETHAL_TURNS` (2), the
+burrowers stand up and block. Two guards keep it from over-spending: it fires only when
+`screen_targets()` finds nothing else already targetable (asked with the deciding creature
+**excluded**, which is what lets `should_reburrow` reuse the same function to ask "if I dive, is
+anything left?"), and only when there is live incoming damage at all. A screening creature also does
+not re-burrow while it is still the only screen.
+
+### Two projection traps this code has now hit twice
+
+Both are the same mistake: reading a card's *authored fields* where the engine reads its *resolved,
+stance-aware state*. Anything added to `AIBurrowPlanner` should be checked against both.
+
+1. **Speed keywords are not `speed_modifier`.** `surfaced_speed` originally swapped only the
+   authored `speed_modifier` field across the stance flip. FURY (+1) and HERDSTRIKE (+current HP)
+   are *keywords* in an ability slot, equally stance-gated, and were invisible to it. When
+   Scraphopper's attack slot moved from Fury (a modifier) to Herdstrike (a keyword), its projection
+   silently fell from 2 swings to 1 — which switched on the `swings <= 1` retaliation penalty and
+   kept it underground, even though the card had in fact become *faster* surfaced.
+   `_stance_speed_keyword_delta` now mirrors `get_effective_speed`'s arms.
+2. **`can_release_burrow` must mirror `_stance_slots_grant`'s precedence.** The engine's rule is
+   that a keyword claimed by the ATTACK or DEFENSE slot is decided by the stance and the top-level
+   `keywords` array is *not consulted*. `can_release_burrow` used to test that array first and bail
+   if BURROW appeared in it — so a card printing BURROW both in its array and on its defense slot (a
+   redundant but legal authoring choice) was stance-gated as far as combat was concerned, while the
+   planner called it unshakeable and refused to surface it for the entire match. This is the whole of
+   the 30-point Trashfighters Fury collapse in the r061 sweep: one keyword added to a printed list.
+
+Both are covered by `tools/probe_recoil_repair_screen.tscn`, which checks the projection against the
+engine's own answer rather than against a constant.
 
 **Attack, then dive** (`should_reburrow`, checked after each swing while sub-turns remain): the
 safe default is one swing, then spend the remaining sub-turn(s) going back under, so the
-untargetable shell is up again before the player's turn. Three cases keep it above ground: a swing
+untargetable shell is up again before the player's turn. Four cases keep it above ground: a swing
 that kills something outright (a dead attacker can't retaliate), an undefended player (anything
-spawned in reply lands asleep, so there is little to hide from), and sacrifice mode below. This
+spawned in reply lands asleep, so there is little to hide from), screening above, and sacrifice mode
+below. This
 check is **not** gated on having surfaced this phase — a creature left standing in ATTACK stance
 from an earlier turn dives too, otherwise its first surfacing would strand it above ground forever.
 A single-swing burrower can't both attack and re-burrow; spending a sub-turn is the cost of coming up.

@@ -14,6 +14,8 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 | `composition_audit.py` | Classifies every S25 gear and Special into a category (multi-target / splash / tempo / friendly-buff; offense / defense / utility gear) by reading `SpecialResolver` and the card `.tres` files, then counts them per deck. This is the *what is in the decks* half of a balance question. |
 | `mine_cards.py` | Within-matchup card-impact mining over the `--match-log` corpus: per card, win rate when it was actually PLAYED vs when it was not, matchup held fixed (draw variance as the instrument — the complement of `outlier_cards.py`'s list diffing). `--pairs` mines co-play synergy surplus (combos worth more together than apart). Pointers, not verdicts: survivorship inflates every lift (compare against the report's median) and an AI-misplayed card mines low regardless of its ceiling. |
 | `outlier_cards.py` | Attributes lopsided matchups to the cards that actually DIFFER between the two decks. This is the *which card is doing it* half. |
+| `build_tune_report_data.py` | Folds a BEFORE/AFTER pair of merged sweeps (same seed + tier) into one blob for the tune-report page: per-guild and per-deck win rates with their deltas, per-guild internal spread, and the moved-cell census. `--leak-decks` names the decks the change actually touched, so cells that CANNOT have been moved by it are reported separately as the run's noise floor instead of reading as signal. |
+| `report_template.html` | The tune-report page — guild table, then a diverging deck-win-rate chart against the pre-change ghost, then the authored changes-and-suggestions section. Carries no hand-typed numbers: `build_report_html.py --raw --narrative <prose>.json` injects the measured blob at `__DATA__`, so re-running the pipeline re-sources the whole document. |
 
 Output lands in `tools/tcg_sim/out/` (git-ignored).
 
@@ -40,6 +42,45 @@ done; wait
 # 4. Merge and summarise
 python3 tools/tcg_sim/merge_results.py
 ```
+
+### The tune report (before/after HTML)
+
+Answering "what did this change do" needs TWO sweeps at the same seed and tier — one on the tree
+before the change, one after — because determinism makes an unchanged cell bit-identical and that is
+what turns the comparison into a census rather than an estimate. Stash the edit, sweep, restore it,
+sweep again:
+
+```bash
+# BEFORE — with the change reverted (keep a copy of the edited files first, and verify
+# `git diff` comes back byte-identical after you restore them)
+... sweep into out/<round>_base/ ... && python3 tools/tcg_sim/merge_results.py \
+    --glob 'tools/tcg_sim/out/<round>_base/results_*.json' \
+    --out tools/tcg_sim/out/<round>_base/merged.json
+
+# AFTER — same seed, same tier, change reapplied → out/<round>/merged.json
+
+python3 tools/tcg_sim/build_tune_report_data.py \
+    --base tools/tcg_sim/out/<round>_base/merged.json \
+    --after tools/tcg_sim/out/<round>/merged.json \
+    --leak-decks "EXOTIC - Deck A,EXOTIC - Deck B" \
+    --title "What this round changed" \
+    --out tools/tcg_sim/out/<round>/tune_report.json
+
+python3 tools/tcg_sim/build_report_html.py --raw \
+    --template tools/tcg_sim/report_template.html \
+    --data tools/tcg_sim/out/<round>/tune_report.json \
+    --narrative tools/tcg_sim/out/<round>/narrative.json \
+    --out <somewhere>/report.html
+```
+
+`--leak-decks` is what keeps the report honest. Name the decks the change actually touched, and any
+moved cell with none of them on either side is reported as `moved.leak` — the run's noise floor —
+rather than as an effect. It is never empty in practice: per-pair seeding holds *approximately*, not
+exactly, and the r061 round measured 46 such cells at up to 1.3 points. Read that number first and
+discount anything smaller.
+
+`narrative.json` carries the authored prose only (`sub`, `notes`, `changes`, `findings`); every
+figure on the page comes from the measured blob, so re-running the pipeline re-sources the document.
 
 A match costs roughly **39 ms** sweep-average (measured 2026-08-16 after two optimization
 passes — it was ~197 ms at round 24), so the full 324-ordered-pair × 400-game sweep

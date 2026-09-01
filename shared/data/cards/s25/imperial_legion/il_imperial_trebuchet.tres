@@ -3,30 +3,33 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_mawk7"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_csr2t"]
 script = ExtResource("1_mawk7")
 focal_point = Vector2(0.47553664, 0.4922222)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_4cecb"]
 script = ExtResource("2_ability")
 ability_name = "Projectile"
-description = "Switch to DEF stance after attack"
-damage_modifier = 8
+description = "Stunned 1 turn after attack"
+keyword = &"RECOIL"
+damage_modifier = 9
 attack_type = 1
 element = 0
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Repair"
+description = "Restore 1 HP/turn (MECH)"
+keyword = &"REPAIR"
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Launcher"
-description = "DIRECT. Launch an ally, add its HP as DMG."
+description = "DIRECT
+Sacrifice an ally to add its HP as DMG."
 keyword = &"LAUNCHER"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Reload"
-description = "Stunned for 1 turn after attack"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -35,14 +38,16 @@ card_name = "Imperial Trebuchet"
 rarity = 3
 card_class = 0
 subclass = "Siege Weapon"
-hp = 5
+living_type = 2
+hp = 7
 attack = 0
-keywords = Array[StringName]([&"LAUNCHER"])
-attack_ability = SubResource("CardAbility_1")
+defense = 0
+keywords = Array[StringName]([&"REPAIR", &"RECOIL", &"LAUNCHER"])
+attack_ability = SubResource("Resource_4cecb")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"il_imperial_trebuchet"
 art_focus = SubResource("Resource_csr2t")
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "Lucy's favorite toy"
 original_csv_id = "11"
-model_scene = ExtResource("3_superhero_model")
