@@ -27,7 +27,9 @@ enum Role { NONE, HOST, PLAYER, SPECTATOR }
 const GAME_PORT: int = 9510
 
 ## Bumped when the lobby/handshake wire format changes; mismatched peers are rejected.
-const PROTOCOL_VERSION: int = 1
+## v2: the lobby DECK SELECT flow added _rpc_update_deck (0.5.7) — an older host has no such
+## method, so a v1 peer must be refused rather than erroring the moment a deck is re-picked.
+const PROTOCOL_VERSION: int = 2
 
 ## Capacity. A 1v1 match needs only host + player + a few spectators, but a LAN TOURNAMENT seats
 ## the leader (host) plus up to 32 contestants, so the cap is sized for the larger field.
@@ -209,6 +211,22 @@ func set_ready(ready: bool) -> void:
 	else:
 		_rpc_set_ready.rpc_id(1, ready)
 
+## Repoints the LOCAL peer's registered deck mid-lobby (the lobby's DECK SELECT popup). The host
+## edits its own roster entry directly; a client relays the change so the host's authoritative
+## entry — the one _build_match_config and the tournament entrant builder actually read — follows
+## the pick. The local handshake payload is updated too, so a later reconnect re-registers with
+## the same deck. The roster wire format is untouched (decks never ride the roster broadcast).
+func set_local_deck(deck_ids: Array, guild: int) -> void:
+	_local_deck_ids = deck_ids.duplicate()
+	_local_guild = guild
+	if role == Role.HOST:
+		if _peers.has(1):
+			var entry: Dictionary = _peers[1]
+			entry["deck_ids"] = _local_deck_ids.duplicate()
+			entry["guild"] = guild
+	elif multiplayer.has_multiplayer_peer():
+		_rpc_update_deck.rpc_id(1, _local_deck_ids, guild)
+
 ## Host-only: begins the match. Validates that the PLAYER slot is filled, builds the shared
 ## match config, broadcasts it to all clients, and emits `match_starting` locally so the host
 ## transitions too. No-op (with a warning) for non-hosts or with no opponent present.
@@ -356,6 +374,22 @@ func _rpc_set_ready(ready: bool) -> void:
 	if _peers.has(sender):
 		(_peers[sender] as Dictionary)["ready"] = ready
 		_broadcast_lobby()
+
+## Client -> Host. A lobby peer picked a different saved deck (DECK SELECT); update the roster
+## entry the match config / tournament entrants are built from. Role and ready state stay
+## untouched — this deliberately does NOT re-run _rpc_register's seat logic, because a re-register
+## from the seated PLAYER would demote them to SPECTATOR (their own presence already fills the
+## seat has_player_slot_filled() checks). No roster broadcast: decks never ride the roster.
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_update_deck(deck_ids: Array, guild: int) -> void:
+	if role != Role.HOST:
+		return
+	var sender: int = multiplayer.get_remote_sender_id()
+	if not _peers.has(sender):
+		return
+	var entry: Dictionary = _peers[sender]
+	entry["deck_ids"] = deck_ids.duplicate()
+	entry["guild"] = guild
 
 ## Host -> Clients. The canonical roster, rebuilt and pushed on every change.
 @rpc("authority", "call_remote", "reliable")
@@ -540,6 +574,34 @@ func clear_active_players() -> void:
 # ---------------------------------------------------------------------------
 # Static helpers
 # ---------------------------------------------------------------------------
+
+## A DeckDefinition's card ids as the wire-friendly Array of Strings the handshake carries.
+## Shared by the browser (host/join time) and the lobby's DECK SELECT so the two derive the
+## payload identically.
+static func deck_ids_of(deck: DeckDefinition) -> Array:
+	var ids: Array = []
+	if deck == null:
+		return ids
+	for cid: StringName in deck.card_ids:
+		ids.append(String(cid))
+	return ids
+
+## The deck's representative guild (its most common card faction), for board theming/identity.
+static func deck_guild_of(deck: DeckDefinition) -> int:
+	var counts: Dictionary = {}
+	if deck != null:
+		for cid: StringName in deck.card_ids:
+			var card: CardDefinition = CardDatabase.get_card(cid)
+			if card == null:
+				continue
+			counts[card.faction] = int(counts.get(card.faction, 0)) + 1
+	var best: int = Constants.GuildFaction.IMPERIAL_LEGION
+	var best_count: int = -1
+	for guild: int in counts:
+		if counts[guild] > best_count:
+			best_count = counts[guild]
+			best = guild
+	return best
 
 ## Human-readable label for a Role value (UI).
 static func role_label(r: int) -> String:

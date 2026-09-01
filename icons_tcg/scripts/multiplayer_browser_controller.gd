@@ -340,27 +340,14 @@ func _active_deck() -> DeckDefinition:
 	var all_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
 	return all_decks[0] if not all_decks.is_empty() else null
 
+## Wire payload derivations live on MultiplayerSession now, shared with the lobby's DECK SELECT
+## popup so a deck picked mid-lobby produces exactly the payload hosting/joining with it would.
 func _deck_ids(deck: DeckDefinition) -> Array:
-	var ids: Array = []
-	for cid: StringName in deck.card_ids:
-		ids.append(String(cid))
-	return ids
+	return MultiplayerSession.deck_ids_of(deck)
 
 ## The deck's representative guild (its most common card faction), for board theming/identity.
 func _deck_guild(deck: DeckDefinition) -> int:
-	var counts: Dictionary = {}
-	for cid: StringName in deck.card_ids:
-		var card: CardDefinition = CardDatabase.get_card(cid)
-		if card == null:
-			continue
-		counts[card.faction] = int(counts.get(card.faction, 0)) + 1
-	var best: int = Constants.GuildFaction.IMPERIAL_LEGION
-	var best_count: int = -1
-	for guild: int in counts:
-		if counts[guild] > best_count:
-			best_count = counts[guild]
-			best = guild
-	return best
+	return MultiplayerSession.deck_guild_of(deck)
 
 func _player_name() -> String:
 	var profile: Node = get_node_or_null("/root/ProfileMgr")

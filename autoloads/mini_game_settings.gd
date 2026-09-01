@@ -40,6 +40,31 @@ const SETTINGS_DIR: String = "user://settings/minigame/"
 ## Keycode sentinel meaning "no key bound" (Godot's KEY_NONE is 0).
 const UNBOUND: int = 0
 
+## Sentinel meaning "this control declares no fixed gamepad button". Not a JoyButton value.
+const NO_JOY: int = -1
+
+## Display names for the JoyButton constants a control may declare, in the Xbox-style lettering
+## Godot's own JoyButton constants are named after. Only buttons CONTROLS can carry need an entry:
+## an unmapped value renders as no hint at all rather than as a raw integer, so adding a `joy` the
+## table below doesn't know about degrades to silence instead of showing the player "Pad 11".
+const JOY_BUTTON_LABELS: Dictionary = {
+	JOY_BUTTON_A: "A",
+	JOY_BUTTON_B: "B",
+	JOY_BUTTON_X: "X",
+	JOY_BUTTON_Y: "Y",
+	JOY_BUTTON_BACK: "Back",
+	JOY_BUTTON_GUIDE: "Guide",
+	JOY_BUTTON_START: "Start",
+	JOY_BUTTON_LEFT_STICK: "L3",
+	JOY_BUTTON_RIGHT_STICK: "R3",
+	JOY_BUTTON_LEFT_SHOULDER: "LB",
+	JOY_BUTTON_RIGHT_SHOULDER: "RB",
+	JOY_BUTTON_DPAD_UP: "D-Pad Up",
+	JOY_BUTTON_DPAD_DOWN: "D-Pad Down",
+	JOY_BUTTON_DPAD_LEFT: "D-Pad Left",
+	JOY_BUTTON_DPAD_RIGHT: "D-Pad Right",
+}
+
 ## The mini-games this manager serves, in display order. `id` is the short game key used by every
 ## public call and matched against the pause-menu context's prefix (e.g. "tcg_play" → "tcg").
 const GAMES: Array[Dictionary] = [
@@ -72,8 +97,29 @@ const CONTROLS: Dictionary = {
 		# any square on the board. L3 on a pad — a "free look" binding by convention, and clear of the
 		# face buttons confirm and cancel use.
 		{"action": &"tcg_freeform",           "label": "Freeform Navigation","category": "Battle", "default": KEY_F,     "joy": JOY_BUTTON_LEFT_STICK},
+		# Stance is the board's OTHER verb, and until this row existed it had no keyboard or pad path
+		# at all: flipping a creature between ATTACK and DEFENSE was reachable only by right-click
+		# (or a touch long-press), which left the whole DEFEND / PICKPOCKET counterplay cycle
+		# unplayable for anyone not on a mouse. X is the free face button — A confirms, Y expands the
+		# log, B is the global ui_cancel.
+		{"action": &"tcg_stance",             "label": "Toggle Stance",      "category": "Battle", "default": KEY_R,     "joy": JOY_BUTTON_X},
 		{"action": &"tcg_toggle_combat_log",  "label": "Expand Combat Log",  "category": "Battle", "default": KEY_TAB,   "joy": JOY_BUTTON_Y},
 		{"action": &"tcg_end_phase",          "label": "End Phase",          "category": "Battle", "default": KEY_ENTER, "joy": JOY_BUTTON_START},
+		# Deck Builder rows. Both were keyboard-only behaviours that a controller could not perform at
+		# all, so each carries a `joy` default; the two screens never coexist, so sharing TAB / Y with
+		# the battle's combat-log row above is not a live conflict (only one of the two controllers is
+		# ever in the tree to read them).
+		#
+		# Swap Grids moved off a raw `event is InputEventKey` test onto a real action. That test was
+		# the reason a pad could not move the cursor into the deck grid — and since removing a copy is
+		# done by activating a card IN the deck grid, a controller could not remove a card from a deck
+		# at all.
+		{"action": &"tcg_deck_swap_grid",     "label": "Swap Catalogue / Deck", "category": "Deck Builder", "default": KEY_TAB, "joy": JOY_BUTTON_Y},
+		# Focus Toolbar hands the screen to Godot's own focus walk. The grid cursor consumes the arrows
+		# and ENTER, so without a way to switch panes the Save button, the deck-name field, the
+		# FILTERS / CONTROLS chips, the filter checkboxes and the Shop tab's skin scroller were
+		# unreachable by keyboard or pad. ui_cancel (Esc / pad B) returns to the grid.
+		{"action": &"tcg_deck_focus_chrome",  "label": "Focus Toolbar",         "category": "Deck Builder", "default": KEY_Q,   "joy": JOY_BUTTON_X},
 	],
 	&"td": [
 		{"action": &"td_start_wave",   "label": "Start / Skip Wave",  "category": "Battle", "default": KEY_SPACE},
@@ -343,6 +389,35 @@ static func keycode_label(keycode: int) -> String:
 	if keycode == UNBOUND:
 		return "Unbound"
 	return OS.get_keycode_string(keycode as Key)
+
+## The fixed gamepad button `action` carries in `game`, or NO_JOY when the control declares none.
+##
+## This side of a binding is NOT rebindable: _apply_binding re-adds it after every keyboard rebind
+## so the action stays pad-reachable regardless of what the player does to the key. It is read here
+## purely so the Controls tab can SHOW the button — otherwise a pad player has no way to discover
+## which button runs an action. (Widening the rebind store to arbitrary InputEvents, which is what
+## rebinding this side would need, is the deferred work described on CONTROLS.)
+func get_joy_button(game: StringName, action: StringName) -> int:
+	for spec: Dictionary in _controls_for(game):
+		if spec.get("action") == action and spec.has("joy"):
+			return int(spec["joy"])
+	return NO_JOY
+
+## Human-readable label for `action`'s fixed gamepad button ("" when it has none).
+func get_joy_label(game: StringName, action: StringName) -> String:
+	return joy_button_label(get_joy_button(game, action))
+
+## Human-readable label for a JoyButton constant ("" for NO_JOY and any unmapped button).
+static func joy_button_label(button: int) -> String:
+	return str(JOY_BUTTON_LABELS.get(button, ""))
+
+## True when any control in `game` declares a fixed gamepad button, i.e. whether a pad hint column
+## is worth mentioning to the player at all. Most non-TCG tables carry no `joy` entries today.
+func has_joy_bindings(game: StringName) -> bool:
+	for spec: Dictionary in _controls_for(game):
+		if spec.has("joy"):
+			return true
+	return false
 
 ## The action within `game` (other than `except`) that currently holds `keycode`, or &"" when none.
 ## Scoped to one game so a key used in another mini-game is never treated as a conflict here.

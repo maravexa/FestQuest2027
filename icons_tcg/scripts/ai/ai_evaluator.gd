@@ -19,6 +19,70 @@ static func calculate_threat_score(
 		+ float(creature.current_hp + creature.current_shield) * hp_weight
 
 
+## What `attacker` swinging at `target` would ACTUALLY land, for target scoring behind the
+## `preview_targeting` feature. Returns {"damage": int, "kills": bool, "dodge": float, "heals": bool}.
+##
+## ⚠ MIRROR of TCGMatchManager.preview_attack()'s deterministic chain — keep the two in step. The AI
+## cannot call that method (it holds a board_state, not a match manager, and the manager does not
+## hand itself to the seat), so this assembles the SAME shared primitives in the same order:
+## DamagePipeline.offense_modifiers → the HEAL branches → resolve_incoming_damage (which is itself
+## DamagePipeline.defense_modifiers) → transmutation_ward_conversion → pool math. The modifier TABLES
+## are never restated here — only the order of the calls — so a rule change inside DamagePipeline
+## reaches this automatically; what would drift is a new BRANCH added to preview_attack.
+##
+## Every call is verified side-effect-free: DamagePipeline is pure static maths,
+## resolve_incoming_damage returns a Dictionary without touching the instance, and
+## transmutation_ward_conversion only reports what a ward WOULD eat. No RNG is drawn — DODGE is
+## returned as a probability for the caller to weight, never rolled.
+static func expected_damage(
+	attacker: TCGCardInstance,
+	target: TCGCardInstance,
+	board_state: TCGBoardState
+) -> Dictionary:
+	var element: Constants.ElementType = attacker.get_active_element()
+	var raw: int = attacker.get_effective_attack() \
+		+ board_state.get_element_attack_bonus(attacker.controller_is_player, int(element))
+
+	var scratch_events: Array[Dictionary] = []
+	raw = DamagePipeline.offense_modifiers(attacker, target, raw, scratch_events)
+
+	var miss: Dictionary = {"damage": 0, "kills": false, "dodge": 0.0, "heals": false}
+
+	# A CLEANSE rides the HEAL element to borrow its targeting but strips stacks instead of hitting.
+	var ability: CardAbility = attacker.get_active_ability()
+	if ability != null and ability.keyword == &"CLEANSE":
+		return miss
+
+	# HEAL into a living body is not an attack at all; the AI steers those with its own heal
+	# targeting, so as a COMBAT target this scores as landing nothing.
+	if element == Constants.ElementType.HEAL and not target.is_undead():
+		var healed: Dictionary = miss.duplicate()
+		healed["heals"] = true
+		return healed
+
+	# HEAL vs undead is 150% true damage, unless TWILIGHT_WARD makes them immune to it.
+	if element == Constants.ElementType.HEAL and target.is_undead():
+		raw = 0 if target.has_keyword(&"TWILIGHT_WARD") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
+
+	var attack_type: int = attacker.get_active_attack_type()
+	var is_melee: bool = attack_type == Constants.AttackType.MELEE
+	var resolved: Dictionary = target.resolve_incoming_damage(element, raw, is_melee, attack_type)
+
+	# ROTBORN transmuting poison into healing, and outright immunities, both land nothing.
+	if int(resolved.get("heal", 0)) > 0 or bool(resolved.get("immune", false)):
+		return miss
+
+	var final_dmg: int = int(resolved.get("damage", 0))
+	final_dmg = maxi(0, final_dmg - target.transmutation_ward_conversion(final_dmg))
+	var pool: int = target.current_shield + target.current_hp
+	return {
+		"damage": final_dmg,
+		"kills": pool > 0 and final_dmg >= pool,
+		"dodge": target.get_dodge_chance(),
+		"heals": false,
+	}
+
+
 ## Per gear card a dispel would destroy. The heaviest term by design: gear is a CARD, drawn and paid
 ## for, and the reset sends it to its owner's graveyard rather than back to hand.
 const DISPEL_PER_GEAR: float = 3.0

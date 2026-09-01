@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Firewater Splash"
+description = "Ranged FIRE attack."
+keyword = &""
+damage_modifier = 1
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 1
+element = 0
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Overproof Constitution"
+description = "ANTIDOTE: +1 Shield, and fire, poison and frost damage against this creature is halved while it braces."
+keyword = &"ANTIDOTE"
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Running the Blockade"
+description = "HASTE: can attack the same turn it is spawned."
+keyword = &"HASTE"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_gg_rum_runner"
+card_name = "Rum Runner"
+season = 1
+rarity = 0
+card_class = 1
+subclass = "Rum Runner"
+faction = 11
+living_type = 0
+hp = 4
+attack = 2
+defense = 1
+speed = 2
+keywords = Array[StringName]([&"HASTE"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_gg_rum_runner"
+flavor_text = "Fast boat, bad cargo, worse ideas."

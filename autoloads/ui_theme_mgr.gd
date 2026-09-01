@@ -116,6 +116,10 @@ var _active: Dictionary = {}
 
 
 func _ready() -> void:
+	# Before anything draws: extend the default UI font with the symbol faces that carry this
+	# project's arrows, ● pips, ★, ✓ and ✕. Open Sans has none of them, and only DESKTOP quietly
+	# borrows them from a system font — a browser tab renders hex boxes instead. See UISymbolFont.
+	UISymbolFont.install()
 	_load_all_themes()
 	_load_active_selection()
 	# Bridge: drive the legacy CyberGIRL theme manager from the unified "cybergirl" context so

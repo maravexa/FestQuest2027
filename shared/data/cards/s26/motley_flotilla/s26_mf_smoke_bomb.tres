@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Smoke Bomb"
+description = "DODGE: the bearer gains a 20% chance to dodge, for 2 rounds."
+keyword = &"DODGE"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+keyword_value = 20
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_mf_smoke_bomb"
+card_name = "Smoke Bomb"
+season = 1
+rarity = 0
+card_class = 2
+subclass = "Potion"
+faction = 9
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"s26_mf_smoke_bomb"
+flavor_text = "The oldest trick on the Flotilla and still nobody catches it."

@@ -156,7 +156,7 @@
    "bc_special_pyrotechnics": 1,
    "mg_special_recall": 1,
    "gg_special_kitchen_fire": 1,
-   "mg_special_mass_reset": 1,
+   "mg_special_mass_dispel": 1,
    "tf_special_rusted_chains": 6,
    "mg_special_firestorm": 6,
    "il_special_fire_bomb": 6,

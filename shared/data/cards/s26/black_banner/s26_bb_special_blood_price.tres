@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = ""
+description = "4 SANGUINE damage to 1 enemy. Every friendly creature heals 2 HP."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 7
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_bb_special_blood_price"
+card_name = "Blood Price"
+season = 1
+rarity = 1
+card_class = 3
+subclass = "Scroll"
+faction = 12
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+special_ability = SubResource("CardAbility_1")
+creature_tag = &"s26_bb_special_blood_price"
+special_target_type = 0
+flavor_text = "The company always gets paid. The form varies."

@@ -21,7 +21,7 @@ dodge_chance = 0.3
 [sub_resource type="Resource" id="CardAbility_defense"]
 script = ExtResource("2_ability")
 ability_name = "Pickpocket"
-description = "50% to steal the attacker's gear"
+description = "Attacking while braced: 50% to lift a gear off the creature you hit."
 keyword = &"PICKPOCKET"
 shield_modifier = 1
 

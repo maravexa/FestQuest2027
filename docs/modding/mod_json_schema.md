@@ -8,12 +8,40 @@ For the *conceptual* overview (scan roots, the `mod_` id prefix, per-game conten
 `docs/CORE_DATA_SPINE.md` → "Modding Pipeline". For hands-on outfit/head/tattoo authoring see the sibling
 guides in this folder.
 
+**Mods are ORANGE in the UI.** Every route into mod content wears one badge —
+`MenuStyle.style_mod_button()` (black fill, `MOD_ORANGE` border and text): the **MODS** button on all
+five title screens (Icons & Minions, IconsTD, Empire Icon, Icon Arena, Icon Brawl), the **MODS**
+heading on the Mods screen itself, the Card Editor's **Save Mod**, and the card catalogue's **Mods** /
+per-pack Source filter chips. It is the exact shape of the dev-tool green badge
+(`style_dev_tool_button`) in a second palette, so "developer tool" and "mod content" read as one family.
+The badge is theme-proof: `style_mod_button` marks the button with `MenuStyle.SEMANTIC_COLOR_META` and
+`apply_button_theme` skips marked buttons, so a UITheme change cannot repaint it away. (The CyberGIRL's
+own Mods panel is the one exception — it follows the active CyberDeck colour scheme by design.)
+
+The Source **chips** take the colour in their BORDER and TEXT only and keep the filter row's shared dark
+grey fill: they sit among the Type / Rarity / Guild chips, and a coloured fill would break that row's
+contrast and grouping. Their lit state lightens the grey (`NEUTRAL_FILL_META`) rather than repainting it.
+
+**Which packs get a Source chip.** Only packs that (a) are enabled, (b) contribute at least one card to
+this catalogue, and (c) name `icons_and_minions` in their `games` list — or name no games at all, which
+the loader reads as "every game". Cards are the shared currency between layers, so an IconsTD or Empire
+Icon pack can legitimately ship an Icon or two; without the `games` test both shipped example packs
+advertised themselves in the Icons & Minions catalogue.
+
+**Mod cards are sold in the Shop.** The catalogue lists them beside the shipped cards (no Core-only or
+season pin), and a pack enabled while the shop is open brings its cards in live. A modded card carries
+`Season.MOD`, which has no bounty board — so it is treated as **unlocked by installation**: its rarity
+still sets its price, but no campaign tier can gate it.
+
 ## Where mods live
 
 `ModLoader` scans two roots at startup, in order:
 
 1. `res://mods/` — read-only packs bundled in the repo (flagged `builtin`, can never be disabled). The repo
-   ships one starter pack per mini-game: `example_im`, `example_td`, `example_ei`.
+   ships a starter pack for the mini-games that have one: `example_td` (IconsTD) and `example_ei`
+   (Empire Icon). The Icons & Minions pack (`example_im`) was retired — the two remaining packs
+   cover the same pipeline, and the in-game Card Editor's **Save Mod** writes real Icons & Minions
+   mod content, which is a better worked example than a stub.
 2. `user://mods/` — user-installed packs (enable/disable moves them to/from `user://mods/_disabled/`).
 
 A mod is a **folder** containing a `mod.json` manifest plus any of the optional per-content JSON files and

@@ -84,6 +84,24 @@ func handle_select() -> bool:
 		return _confirm_hand()
 	return _confirm_board()
 
+## The stance press — flips the focused creature between ATTACK and DEFENSE. Dispatches the same
+## controller handler a right-click (and a touch long-press) lands on, so the stance rules — which
+## states allow a flip, the burrow exemption, the arrow-preview re-check — stay in one place.
+##
+## Only ever meaningful on one of the player's own occupied squares; the handler itself rejects
+## anything else, but a press that cannot flip anything is left unconsumed rather than swallowed.
+func handle_stance() -> bool:
+	if not _board_ready():
+		return false
+	# Same rule the direction and confirm keys follow: the first press only summons the cursor.
+	if zone == Zone.NONE:
+		_engage()
+		return true
+	if _cell.is_empty() or str(_cell["kind"]) != "slot" or not bool(_cell["is_player"]):
+		return false
+	_bc._on_board_slot_right_clicked(_cell["slot_index"], _cell["is_front_row"], _cell["is_player"])
+	return true
+
 ## The freeform toggle. Entering parks the cursor on the board (keeping the square it was already on
 ## when it had one); leaving hands it back to whatever the current selection wants.
 func handle_freeform_toggle() -> bool:
@@ -150,14 +168,19 @@ func is_engaged() -> bool:
 
 ## Where the cursor appears on the first press: on the hand when there is a hand to act with,
 ## otherwise on the board.
+##
+## The hint names the D-PAD rather than "controller" because the left stick does not drive this
+## cursor — see CardBattleController._direction_of for why.
 func _engage() -> void:
 	if _hand_is_actionable():
 		_return_to_hand()
-		_bc.log_hint("Keyboard: ←/→ pick a card, ↑/↓ raise and lower the hand, %s selects, %s frees the cursor." % [
-			_key_label(&"tcg_select"), _key_label(&"tcg_freeform")])
+		_bc.log_hint("Arrows / d-pad: ←/→ pick a card, ↑/↓ raise and lower the hand, %s selects, %s flips stance, %s frees the cursor." % [
+			_key_label(&"tcg_select"), _key_label(&"tcg_stance"), _key_label(&"tcg_freeform")])
 		return
 	zone = Zone.BOARD
 	_focus_cell(_default_board_cell())
+	_bc.log_hint("Arrows / d-pad move the cursor, %s flips stance, %s frees the cursor." % [
+		_key_label(&"tcg_stance"), _key_label(&"tcg_freeform")])
 
 ## Re-points the cursor after the interaction state changed underneath it: onto the live target set
 ## when one exists, back to the hand when it does not.

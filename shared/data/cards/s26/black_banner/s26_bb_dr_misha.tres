@@ -14,9 +14,9 @@ element = 6
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Barrier"
-description = "+2 Shield to self. RESIST: takes 50% less magic damage."
-keyword = &"RESIST"
+ability_name = "Arcane Barrier"
+description = "+2 Shield to self. RESIST ALL: takes 50% less damage from every element and every source."
+keyword = &"RESIST_ALL"
 keyword_value = 50
 shield_modifier = 2
 attack_type = 2
@@ -43,7 +43,7 @@ hp = 6
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"RESIST", &"REGENERATE"])
+keywords = Array[StringName]([&"RESIST_ALL", &"REGENERATE", &"BOUNTY_HUNTER"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

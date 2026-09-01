@@ -162,7 +162,7 @@ func _ready() -> void:
 	# because _content_host severs the minimum-size chain (see _build_ui), so the tile's own size
 	# follows what the host asked for instead of being clamped back up to the content's own minimum.
 	resized.connect(_sync_content_scale)
-	ResponsiveUI.make_children_mouse_passthrough(self)
+	PanelButtonFocus.make_children_mouse_passthrough(self)
 	_update_font_sizes()
 
 ## Scales an authored pixel size (font size, outline, icon side, margin) by the current content

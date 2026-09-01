@@ -139,15 +139,23 @@ func _check_pillar_strip() -> void:
 	_ok("no line exceeds 5 pillars", int(rainbow["widest"]) <= 5, str(rainbow))
 	_ok("rainbow deck shows 6 faction colours", int(rainbow["colors"]) == 6, str(rainbow))
 
-	# Widest case: every guild's every pillar (18) — 4 lines of <= 5.
+	# Widest case: every guild's every pillar, wrapped 5 to a line. The expected counts are DERIVED
+	# from Constants.MINION_PILLARS rather than written out, because the table grows with each
+	# season — it was 18 pillars while only S25 was authored and is 39 with S26's seven guilds. A
+	# hardcoded 18 turned this into a test that failed on new content instead of on a real defect.
 	var spec: Array = []
+	var pillar_count: int = 0
 	for faction: int in Constants.MINION_PILLARS:
 		for pillar_name: Variant in Constants.MINION_PILLARS[faction]:
 			spec.append([String(Constants.MINION_PILLARS[faction][pillar_name][0]), 2])
+			pillar_count += 1
+	var expected_lines: int = int(ceil(float(pillar_count) / 5.0))
 	var all_pillars: Dictionary = _strip_shape(_ids(spec))
-	_ok("18-pillar deck shows 18 cells", int(all_pillars["cells"]) == 18, str(all_pillars))
-	_ok("18-pillar deck wraps onto 4 lines", int(all_pillars["lines"]) == 4, str(all_pillars))
-	_ok("18-pillar deck keeps <= 5 per line", int(all_pillars["widest"]) <= 5, str(all_pillars))
+	_ok("every-pillar deck shows %d cells" % pillar_count,
+		int(all_pillars["cells"]) == pillar_count, str(all_pillars))
+	_ok("every-pillar deck wraps onto %d lines" % expected_lines,
+		int(all_pillars["lines"]) == expected_lines, str(all_pillars))
+	_ok("every-pillar deck keeps <= 5 per line", int(all_pillars["widest"]) <= 5, str(all_pillars))
 
 	# Empty deck still reads as a strip.
 	var empty: Dictionary = _strip_shape([])

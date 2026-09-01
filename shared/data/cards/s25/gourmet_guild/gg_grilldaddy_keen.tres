@@ -4,10 +4,10 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_fd8h2"]
 script = ExtResource("2_ability")
-ability_name = "Flamebroil"
-damage_modifier = 5
+ability_name = "Flaming Fork"
+damage_modifier = 3
 element = 0
 elemental_chance = 50
 
@@ -36,9 +36,8 @@ subclass = "Griller"
 faction = 4
 hp = 10
 attack = 2
-defense = 1
 keywords = Array[StringName]([&"ELEMENTAL_WARD", &"HIGH_HEAT"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_fd8h2")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"gg_grilldaddy_keen"

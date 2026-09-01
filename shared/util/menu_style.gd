@@ -115,6 +115,41 @@ static func style_dev_tool_button(button: Button) -> void:
 	button.add_theme_color_override("font_pressed_color", DEV_TOOL_GREEN.darkened(0.15))
 
 
+## MODS orange — the game's one "this is modded content" signal, the sibling of DEV_TOOL_GREEN.
+## Every route into mod content wears it: the MODS button on all five title screens, the card
+## browser's Mods / per-pack Source filters, and the Card Editor's Save Mod (which writes one).
+const MOD_ORANGE: Color = Color("#FF9A3C")
+const MOD_ORANGE_BRIGHT: Color = Color("#FFC078")
+
+## Marker meta set on a button whose colour carries MEANING (mod orange today) rather than taste.
+## apply_button_theme refuses to repaint such a button, so a screen can hand its whole button list
+## to the themer without stripping the semantic ones out first.
+const SEMANTIC_COLOR_META: StringName = &"menu_style_semantic_color"
+
+
+## Styles a MOD button: BLACK fill, orange border, orange text — the exact shape of
+## style_dev_tool_button in the mod palette, so "developer tool" (green) and "mod content" (orange)
+## read as two members of one family rather than two inventions.
+##
+## Builds on the shared menu-button shape — call style_menu_button first.
+static func style_mod_button(button: Button) -> void:
+	# The badge is THEME-PROOF: every title screen re-styles its menu buttons from the active UITheme
+	# on theme_changed, which would repaint the orange away seconds after it was applied. Semantic
+	# colour is not decoration, so the button is marked and apply_button_theme skips it — the same
+	# outcome the screens get for EXIT by hand-excluding it from their theme list, without each of
+	# the five having to remember.
+	button.set_meta(SEMANTIC_COLOR_META, true)
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		var style: StyleBoxFlat = (button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+		style.bg_color = Color.BLACK
+		style.border_color = MOD_ORANGE_BRIGHT if state == "hover" else MOD_ORANGE
+		style.set_border_width_all(3)
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", MOD_ORANGE)
+	button.add_theme_color_override("font_hover_color", MOD_ORANGE_BRIGHT)
+	button.add_theme_color_override("font_pressed_color", MOD_ORANGE.darkened(0.15))
+
+
 ## Styles a "back" button. Back/close/leave IS the "exit this menu" action, so it uses the
 ## exact same red-background white-text treatment as style_exit_button — one shared pattern
 ## for every button that leaves the current screen. Builds on the shared menu-button shape
@@ -553,12 +588,17 @@ static func apply_popup_panel(panel: Control, border_color: Color = POPUP_BORDER
 ## and the standard's size-proportional outline instead of the flat 3 px this used to stamp on
 ## everything from a 22 px sub-heading to a 72 px title. Every existing caller keeps its size
 ## argument and its white-on-outline look.
-static func style_heading(label: Label, text: String, font_size: int = 36) -> void:
+## `color` goes through UITextStandard rather than a theme override applied afterwards: attach()
+## owns the label's colour and re-applies it on every resize, so an override set after this call is
+## silently reverted the first time the window changes size. Defaults to white, which is what every
+## existing caller was getting.
+static func style_heading(label: Label, text: String, font_size: int = 36,
+		color: Color = Color.WHITE) -> void:
 	label.text = text
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	UITextStandard.attach(label, UITextStandard.Role.DISPLAY, {
 		"base_size": font_size,
-		"color": Color.WHITE,
+		"color": color,
 	})
 
 
@@ -718,6 +758,10 @@ static func _fit_richtext(rich_obj: Variant, plain_text: String, max_size: int, 
 ## size (so it composes with normalize_button_fonts and the button's build-time geometry). Call
 ## from a screen's _apply_theme(). Mirrors style_menu_button's stylebox/colour treatment.
 static func apply_button_theme(button: Button, t: UITheme) -> void:
+	# A semantically-coloured button (the orange MODS badge) keeps its colour through every theme
+	# change — see SEMANTIC_COLOR_META.
+	if button.has_meta(SEMANTIC_COLOR_META):
+		return
 	button.add_theme_stylebox_override("normal", themed_box(t, t.bg_cell, t.border_normal))
 	var hover: StyleBoxFlat = themed_box(t, t.bg_hover, t.border_normal.lightened(0.25))
 	button.add_theme_stylebox_override("hover", hover)

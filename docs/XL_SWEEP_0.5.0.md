@@ -1,6 +1,9 @@
 # XL Sweep 0.5.0 — DeckXL balance baseline
 
-**Status: measurement record for the DeckXL mode's launch pools. Run 2026-08-22 on 0.5.1-Alpha.**
+**Status: measurement record for the DeckXL mode's launch pools. Run 2026-08-22 on 0.5.1-Alpha —
+with the PRE-round-53 AI. The meta ranking below (aura_stampede #1, tf_bruiser in 8 of the top
+10, permafrost_lock #85) did NOT survive the volley-aware AI: see `docs/XL_SWEEP_0.5.9.md` for
+the current picture and the inversion analysis. This file stays as the old-AI reference point.**
 
 DeckXL doubles every deck limit (80 cards, COMMON/ODD copy caps ×2) while RARE/EXOTIC stay at
 1 copy per unique card. This document is the first empirical pass over the five emergent XL

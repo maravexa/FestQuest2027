@@ -8,8 +8,11 @@
 ##   - Enforced thumbnail icons: any item icon (e.g. a living-type / attack-type glyph, or a portrait)
 ##     is capped to a thumbnail on both the face and the list, so a full-resolution texture never
 ##     renders huge inside the dropdown.
-##   - Responsive sizing: font size, padding and icon cap scale with the viewport height so the control
-##     reads correctly across resolutions, re-fitting on window resize.
+##   - Short-window compensation: the face/list font (and the padding that wraps it) is lifted through
+##     UITextStandard.growth_for when the keep_height canvas would shrink it below the physical floor,
+##     re-fitting on window resize. It is 1.0 at the 1080 reference and above, so the authored look is
+##     unchanged there. This used to be a viewport-height ratio, which under keep_height is constantly
+##     1080 and therefore inert — see docs/TEXT_LEGIBILITY_AUDIT.md, which names this file as the trap.
 ##
 ## Theming: the look comes from the active theme's &"dropdown" UITextStyle (popup/face fill + border +
 ## hover-border + corner radius + text colour + outline + font size) plus the theme's dropdown_icon_max
@@ -76,13 +79,10 @@ var _custom_panel: PanelContainer = null
 var _custom_rows: VBoxContainer = null
 var _custom_popup_open: bool = false
 
-## Design resolution height the responsive scale is measured against (matches the project's 1080p base).
-const REFERENCE_VIEWPORT_HEIGHT: float = 1080.0
 const BASE_FONT_SIZE: int = 18
-const MIN_FONT_SIZE: int = 11
+## Matches UITextStandard's 12px logical floor — the dropdown is player-facing text like any other.
+const MIN_FONT_SIZE: int = 12
 const MAX_FONT_SIZE: int = 42
-const SCALE_MIN: float = 0.6
-const SCALE_MAX: float = 2.2
 
 
 ## Convenience factory: a new ThemedDropdown already bound to a theme context. Lets a call site swap
@@ -97,18 +97,20 @@ static func make(context: StringName = &"") -> ThemedDropdown:
 func _ready() -> void:
 	if not UIThemeMgr.theme_changed.is_connected(_on_theme_changed):
 		UIThemeMgr.theme_changed.connect(_on_theme_changed)
-	var vp: Viewport = get_viewport()
-	if vp != null and not vp.size_changed.is_connected(_on_viewport_resized):
-		vp.size_changed.connect(_on_viewport_resized)
+	# The WINDOW, not the viewport: growth_for measures the real window height, because under
+	# keep_height the viewport's own height never moves. Same signal UIText/UITextStandard use.
+	var win: Window = get_window()
+	if win != null and not win.size_changed.is_connected(_on_window_resized):
+		win.size_changed.connect(_on_window_resized)
 	_apply_dropdown_theme()
 
 
 func _exit_tree() -> void:
 	if UIThemeMgr.theme_changed.is_connected(_on_theme_changed):
 		UIThemeMgr.theme_changed.disconnect(_on_theme_changed)
-	var vp: Viewport = get_viewport()
-	if vp != null and vp.size_changed.is_connected(_on_viewport_resized):
-		vp.size_changed.disconnect(_on_viewport_resized)
+	var win: Window = get_window()
+	if win != null and win.size_changed.is_connected(_on_window_resized):
+		win.size_changed.disconnect(_on_window_resized)
 
 
 func _on_theme_changed(context_id: StringName) -> void:
@@ -116,19 +118,8 @@ func _on_theme_changed(context_id: StringName) -> void:
 		_apply_dropdown_theme()
 
 
-func _on_viewport_resized() -> void:
+func _on_window_resized() -> void:
 	_apply_dropdown_theme()
-
-
-## Viewport-relative scale so font / padding / icon cap track the resolution (clamped to a sane band).
-func _viewport_scale() -> float:
-	var vp: Viewport = get_viewport()
-	if vp == null:
-		return 1.0
-	var h: float = vp.get_visible_rect().size.y
-	if h <= 0.0:
-		return 1.0
-	return clampf(h / REFERENCE_VIEWPORT_HEIGHT, SCALE_MIN, SCALE_MAX)
 
 
 ## Repaints the face + popup from the active theme's &"dropdown" style and the icon-cap token. Safe to
@@ -140,9 +131,11 @@ func _apply_dropdown_theme() -> void:
 	var ds: UITextStyle = UIThemeMgr.get_text_style(theme_context, &"dropdown")
 	if ds == null:
 		ds = UITextStyle.new()
-	var scale: float = _viewport_scale()
-	var font_size: int = ds.font_size if ds.font_size > 0 else BASE_FONT_SIZE
-	font_size = UITouch.font_px(clampi(int(round(float(font_size) * scale)), MIN_FONT_SIZE, MAX_FONT_SIZE))
+	var base_fs: int = ds.font_size if ds.font_size > 0 else BASE_FONT_SIZE
+	# 1.0 at/above the 1080 reference; only a short window lifts it, and only far enough to clear
+	# the physical floor. Padding rides the same factor so a lifted glyph keeps its breathing room.
+	var scale: float = UITextStandard.growth_for(float(base_fs), self)
+	var font_size: int = UITouch.font_px(clampi(int(round(float(base_fs) * scale)), MIN_FONT_SIZE, MAX_FONT_SIZE))
 	var radius: int = ds.corner_radius
 	var border_w: int = ds.border_width
 	var pad_h: int = maxi(6, int(round(8.0 * scale)))

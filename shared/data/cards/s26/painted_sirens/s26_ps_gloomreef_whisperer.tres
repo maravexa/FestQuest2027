@@ -32,9 +32,11 @@ elemental_resistances = Array[int]([])
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Poison Blades"
-description = "POISON_BLADES: every hit adds an extra poison pip."
-keyword = &"POISON_BLADES"
+ability_name = "Bloodfin"
+description = "LIFESTEAL: restores 1 HP whenever this creature deals damage — the only way a Bloodfin heals."
+keyword = &"LIFESTEAL"
+element = 7
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"s26_ps_gloomreef_whisperer"
@@ -42,14 +44,14 @@ card_name = "Gloomreef Whisperer"
 season = 1
 rarity = 0
 card_class = 1
-subclass = "Venomsinger"
+subclass = "Bloodfin"
 faction = 8
-living_type = 0
+living_type = 1
 hp = 2
 attack = 2
 defense = 1
 speed = 2
-keywords = Array[StringName]([&"POISON_BLADES"])
+keywords = Array[StringName]([&"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

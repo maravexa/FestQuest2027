@@ -503,6 +503,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	# Art-theme choices belong to the profile that made them; without this the outgoing profile's
 	# per-card themes would be inherited and then written into the new profile's variants file.
 	_sibling("CardSkinMgr").reset_for_new_profile()
+	_sibling("MatchHistoryMgr").reset_for_new_profile()
 
 	# The collection now holds the starter deck, so give the new profile a portrait straight away
 	# (a random owned card) rather than an empty slot, then persist it. Seed the banner announcer
@@ -670,6 +671,7 @@ func delete_profile(profile_id: String) -> bool:
 	_sibling("DeckMgr").reload_for_profile()
 	_sibling("CardCollectionMgr").reset_for_new_profile("")
 	_sibling("CardSkinMgr").reset_for_new_profile()
+	_sibling("MatchHistoryMgr").reset_for_new_profile()
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
@@ -717,6 +719,7 @@ func _resync_managers() -> void:
 	_sibling("StatsMgr").reload_from_disk()
 	_sibling("AchievementMgr").reload_from_disk()
 	_sibling("CardSkinMgr").reload_from_disk()
+	_sibling("MatchHistoryMgr").reload_from_disk()
 	# Custom cards live inside the profile directory, so they belong to the profile too.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):

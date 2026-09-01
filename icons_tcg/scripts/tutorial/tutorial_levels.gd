@@ -178,14 +178,14 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t1_stance",
 				"when": {"type": "stance_change"},
 				"title": "STANCES",
-				"body": "A creature just changed STANCE. Right-click any of yours to flip it, as often as you like.\n[b]ATTACK[/b] stands the card upright and turns on its attack ability — usually more DMG, sometimes +SPD.\n[b]DEFENSE[/b] lays it flat and turns on its defense ability — usually [b]+SHD[/b], sometimes a keyword like BURROW or PARRY.\nThe card face shows both: the stat pair on a card preview reads attack-stance / defense-stance, so you can see the trade before you take it. Shields refill every turn, so a body you are not swinging with should almost always be braced.",
+				"body": "A creature just changed STANCE. Flip any of yours as often as you like — right-click it, or press and hold on a touchscreen.\n[b]ATTACK[/b] stands the card upright and turns on its attack ability — usually more DMG, sometimes +SPD.\n[b]DEFENSE[/b] lays it flat and turns on its defense ability — usually [b]+SHD[/b], sometimes a keyword like BURROW or PARRY.\nThe card face shows both: the stat pair on a card preview reads attack-stance / defense-stance, so you can see the trade before you take it. Shields refill every turn, so a body you are not swinging with should almost always be braced.",
 				"demo": {
 					"caption": "ATTACK stance: upright, hitting for its full DMG.",
 					"enemy": [{"slot": 2, "card": &"sl_pirate_grunt"}],
 					"ally": [{"slot": 2, "card": &"il_huntress", "stance": Constants.Stance.ATTACK}],
 					"steps": [
 						{"do": "attack", "from": "a2", "to": "e2", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.RANGED, "t": 1.3},
-						{"do": "caption", "text": "Right-click: it braces instead.", "t": 0.9},
+						{"do": "caption", "text": "{STANCE}: it braces instead.", "t": 0.9},
 						{"do": "stance", "at": "a2", "stance": Constants.Stance.DEFENSE, "t": 0.9},
 						{"do": "shield", "at": "a2", "delta": 1, "float": "+1 SHD", "color": "#4488FF", "t": 1.3},
 						{"do": "attack", "from": "e2", "to": "a2", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.2},
@@ -449,7 +449,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t3_weapon",
 				"when": {"type": "gear_equipped", "gear": ["weapon"]},
 				"title": "GEAR: WEAPONS",
-				"body": "A WEAPON does more than add DMG — it can rewrite [b]how[/b] its holder attacks. Equipping one can change the creature's:\n• [b]ATTACK TYPE[/b] — {MELEE} melee, {RANGED} ranged or {SPELL} spell.\n• [b]ELEMENT[/b] — a flame staff makes its wielder's hits FIRE, a frost staff FROST, poison knives POISON.\nThat is the answer to a defender you cannot safely touch. Melee retaliation — PARRY, the Armored Wolf's jagged armour, PICKPOCKET — only ever punishes {MELEE} attackers. Hand the same creature an [b]Imperial Bow[/b] and its swing becomes {RANGED}: the damage still lands, and nothing comes back.\nThe same lever answers resistance: a creature stonewalled by one element just needs a different staff.",
+				"body": "A WEAPON does more than add DMG — it can rewrite [b]how[/b] its holder attacks. Equipping one can change the creature's:\n• [b]ATTACK TYPE[/b] — {MELEE} melee, {RANGED} ranged or {SPELL} spell.\n• [b]ELEMENT[/b] — a flame staff makes its wielder's hits FIRE, a frost staff FROST, poison knives POISON.\nThat is the answer to a defender you cannot safely touch. Melee retaliation — PARRY, the Armored Wolf's jagged armour, a Beacon's stun — only ever punishes {MELEE} attackers. Hand the same creature an [b]Imperial Bow[/b] and its swing becomes {RANGED}: the damage still lands, and nothing comes back.\nThe same lever answers resistance: a creature stonewalled by one element just needs a different staff.",
 				"demo": {
 					"caption": "Melee into jagged armor — and it bites back.",
 					"enemy": [{"slot": 2, "card": &"tf_armored_wolf", "stance": Constants.Stance.DEFENSE}],
@@ -669,7 +669,7 @@ const LEVELS: Array[Dictionary] = [
 				"id": "t5_loot",
 				"when": {"type": "enemy_spawn", "cards": [&"sl_pirate_grunt", &"sl_pirate_corsair"]},
 				"title": "LOOTING & THEFT",
-				"body": "The pirates take what isn't nailed down. Gear you equip can be [b]stolen[/b]:\n• The Steal scroll rips gear straight off your creatures into the thief's hand.\n• PICKPOCKET defenders lift gear from anyone who strikes them in melee.\n• LOOT killers strip their victims' equipment on a kill, and pirates RECYCLE cards back out of the graveyards.\nEvery sword you hand out here is a sword they might swing back.",
+				"body": "The pirates take what isn't nailed down. Gear you equip can be [b]stolen[/b]:\n• The Steal scroll rips gear straight off your creatures into the thief's hand.\n• PICKPOCKET thieves swing while braced and lift gear off whatever they hit.\n• DISABLE scrappers do not steal it — every hit wrecks a piece outright.\n• LOOT killers strip their victims' equipment on a kill, and pirates RECYCLE cards back out of the graveyards.\nEvery sword you hand out here is a sword they might swing back.",
 				"demo": {
 					"caption": "Equipped gear is never safe near a pirate.",
 					"enemy": [{"slot": 2, "card": &"sl_pirate_corsair"}],
@@ -804,3 +804,20 @@ static func is_tutorial_tier(tier_id: String) -> bool:
 ## autoload cannot safely reference this class — see that constant's comment).
 static func level_count() -> int:
 	return LEVELS.size()
+
+## The gesture that flips a creature's stance, named for the device actually in the player's
+## hands: a mouse right-clicks, a touchscreen presses and holds (CardSlot maps a long press onto
+## the same slot_right_clicked signal). Keyboard and controller reach the same action through a
+## rebindable control, so this is the place to add a key-label branch when the copy should name
+## that binding instead — every string goes through resolve_input_verbs() below, so the wording
+## changes here and nowhere else.
+static func stance_verb() -> String:
+	return "Press and hold" if UITouch.is_touch_device() else "Right-click"
+
+## Substitutes the input-verb placeholders in authored demo copy. Kept separate from
+## TutorialPopup.render_body's damage-type tokens because these captions are rendered live on the
+## demo board, on the device the player is holding — hint BODIES name every gesture outright
+## instead, since HelpMenu replays those same strings into a reader where device-conditional
+## wording would be wrong for the reader's other devices.
+static func resolve_input_verbs(text: String) -> String:
+	return text.replace("{STANCE}", stance_verb())

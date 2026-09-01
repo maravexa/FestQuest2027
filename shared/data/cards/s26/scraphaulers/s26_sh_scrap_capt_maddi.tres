@@ -12,9 +12,10 @@ damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "Salvage"
-description = "RECYCLE: attack either graveyard to return a GEAR card to hand."
-keyword = &"RECYCLE"
+ability_name = "Strip the Rig"
+description = "DISABLE: every hit wrecks one piece of the target's gear, your pick — destroyed, not taken."
+keyword = &"DISABLE"
+element = 5
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -29,12 +30,12 @@ card_name = "Scrap Capt. Maddi"
 season = 1
 rarity = 3
 card_class = 0
-subclass = "Salvager"
+subclass = "Scrapper"
 faction = 10
 hp = 6
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"RECYCLE"])
+keywords = Array[StringName]([&"DISABLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

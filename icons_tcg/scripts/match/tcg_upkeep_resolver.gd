@@ -2,7 +2,10 @@
 ## match engine: MAX_HEAL, REGENERATE, FORAGE, SCAVENGER,
 ## AURA_FARM, and the MENDING team-heal aura. Pure board mutation plus stats
 ## recording — it emits no signals, so the match manager calls it directly
-## from the DRAW phase.
+## from the DRAW phase. Each payout is also appended to the caller's `events`
+## array ({creature, keyword, healed, damaged, overheal}) so the manager can
+## surface upkeep to the combat log / event recorder, which used to be the one
+## per-turn HP source the log could not explain.
 ## (The END-phase element/poison ticks stay in TCGMatchManager: their math
 ## already lives in EffectElements and the manager's loops are pure
 ## signal-emission bookkeeping whose interleaving must not change.)
@@ -78,8 +81,27 @@ static func project_upkeep_heal(board_state: TCGBoardState, is_player: bool,
 	return maxi(capped - card.element_stacks.get(Constants.ElementType.FIRE, 0), 0)
 
 
+## One upkeep payout, in the shape the match manager's upkeep_resolved signal re-emits.
+static func _log_event(events: Array, card: TCGCardInstance, keyword: StringName,
+		healed: int, damaged: int, overheal: int) -> void:
+	if healed == 0 and damaged == 0 and overheal == 0:
+		return
+	events.append({
+		"creature": card, "keyword": keyword,
+		"healed": healed, "damaged": damaged, "overheal": overheal,
+	})
+
+
 ## Processes per-turn healing keywords for the side whose turn is starting.
-static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, stats: TCGMatchStats) -> void:
+## `events` (optional) collects one entry per payout — see _log_event.
+##
+## Returns true when any of those payouts killed its recipient. Healing kills undead (the shared
+## Living-type matrix turns a heal into damage for them), so a friendly MENDING/SCAVENGER aura can
+## drop an undead ally to 0 during the DRAW phase. The caller MUST sweep the dead when this is true;
+## see the death sweep in TCGMatchManager._execute_draw_phase.
+static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, stats: TCGMatchStats,
+		events: Array = []) -> bool:
+	var killed_any: bool = false
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.PORTAL:
 			continue
@@ -98,9 +120,25 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		# today: all MAX_HEAL carriers are LIVING, for whom the matrix multiplier is 1.0.
 		# CHEF_MASTERY is deliberately NOT applied here — the keyword has never doubled.
 		if card.has_active_stance_keyword(&"MAX_HEAL"):
+			# The Multiply bank (0.5.10): every combat sub-turn the carrier did NOT spend last turn
+			# (banked at that turn's end — see bank_multiply_turns) grows the herd by one more,
+			# landing as overheal on top of the ordinary payout. Consumed here whatever happens, so
+			# a bank can never roll over; withheld from an undead carrier the max-heal just burned.
+			var banked: int = card.multiply_banked
+			card.multiply_banked = 0
 			var max_heal: Dictionary = card.resolve_max_heal(maxi(card.max_hp - card.current_hp, 1))
+			var banked_over: int = 0
+			if banked > 0 and int(max_heal["damaged"]) == 0:
+				card.add_overheal(banked, "Multiply", EffectSource.SELF)
+				banked_over = banked
 			if int(max_heal["healed"]) > 0:
 				stats.record_healing(card, int(max_heal["healed"]))
+			_log_event(events, card, &"MAX_HEAL",
+				int(max_heal["healed"]), int(max_heal["damaged"]),
+				int(max_heal["max_hp_gained"]) + banked_over)
+			# An undead carrier is burned by its own max-heal, and that burn can finish it.
+			if int(max_heal["damaged"]) > 0 and not card.is_alive():
+				killed_any = true
 			continue
 
 		# REGENERATE: heal N HP per turn, where N is the carrying ability's damage_modifier
@@ -111,16 +149,19 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		if has_regen and card.can_heal():
 			var regen_amount: int = regenerate_amount(regen_ability)
 			var regen_heal: int = card.heal_up_to_max(regen_amount)
+			var regen_over: int = 0
 			# Overflow past the cap becomes overheal when the granting ability asks for it (the
 			# Enchanted Earth Corset), matching what `overheals` does on the FORAGE path below. Left
 			# off, a regenerator still tops up to full and stops, exactly as Misha's Amulet always has.
 			if regen_ability != null and regen_ability.overheals and regen_heal < regen_amount:
-				card.add_overheal(regen_amount - regen_heal,
+				regen_over = regen_amount - regen_heal
+				card.add_overheal(regen_over,
 					regen_ability.ability_name if regen_ability.ability_name != "" else "Regenerate",
 					EffectSource.GEAR)
 				regen_heal = regen_amount
 			if regen_heal > 0:
 				stats.record_healing(card, regen_heal)
+			_log_event(events, card, &"REGENERATE", regen_heal - regen_over, 0, regen_over)
 
 		# Healing keywords — use HealResolver for type interaction (damages undead).
 		#
@@ -131,15 +172,17 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 		# not of the keyword, so one guild's forager can overflow while another's tops up.
 		var heal_amount: int = 0
 		var heal_ability: CardAbility = null
+		var heal_keyword: StringName = &"SCAVENGER"
 		if card.has_active_stance_keyword(&"FORAGE"):
 			heal_ability = find_active_keyword_ability(card, &"FORAGE")
 			heal_amount = forage_amount(heal_ability)
+			heal_keyword = &"FORAGE"
 		elif card.has_active_stance_keyword(&"SCAVENGER"):
 			heal_amount = 1
 
 		if heal_amount > 0:
-			_apply_upkeep_heal(card, heal_amount, stats,
-				heal_ability != null and heal_ability.overheals)
+			killed_any = _apply_upkeep_heal(card, heal_amount, stats,
+				heal_ability != null and heal_ability.overheals, heal_keyword, events) or killed_any
 
 		# SCAVENGER spills to the neighbours (the Common Bard's "Pan Handle"): the same +1 HP the
 		# carrier heals itself is also paid to each ALIVE creature directly beside it. Adjacency is
@@ -154,13 +197,14 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 			for neighbour: TCGCardInstance in board_state.get_adjacent_creatures(card):
 				if neighbour.creature_state == Constants.CreatureState.PORTAL:
 					continue
-				_apply_upkeep_heal(neighbour, 1, stats)
+				killed_any = _apply_upkeep_heal(neighbour, 1, stats, false, &"SCAVENGER", events) or killed_any
 
 		# AURA_FARM: +1 HP of cap growth per turn. Granted as OVERHEAL rather than a bigger printed
 		# maximum (see TCGCardInstance.overheal) — it still adds a point of body every upkeep, but
 		# damage erodes it and healing does not put it back.
 		if card.has_active_stance_keyword(&"AURA_FARM"):
 			card.add_overheal(1, "Aura Farm", "SELF")
+			_log_event(events, card, &"AURA_FARM", 0, 0, 1)
 
 	# MENDING — team heal aura (e.g. Minstrel Libby's Healing Melody). Each friendly
 	# creature with an ACTIVE MENDING ability (stance-gated, so a defense-ability MENDING
@@ -179,30 +223,47 @@ static func run_healing_keywords(board_state: TCGBoardState, is_player: bool, st
 				continue
 			var mend_effective: int = HealResolver.resolve_heal(mending_sources, card.definition.living_type)
 			if mend_effective > 0:
-				stats.record_healing(card, card.heal_up_to_max(mend_effective))
+				var mended: int = card.heal_up_to_max(mend_effective)
+				stats.record_healing(card, mended)
+				_log_event(events, card, &"MENDING", mended, 0, 0)
 			elif mend_effective < 0:
-				card.take_true_damage(-mend_effective)
+				var mend_burn: Dictionary = card.take_true_damage(-mend_effective)
+				killed_any = bool(mend_burn.get("killed", false)) or killed_any
+				_log_event(events, card, &"MENDING", 0, -mend_effective, 0)
+	return killed_any
 
 
 ## Applies one upkeep heal to one creature through the shared Living-type matrix, capping at max HP
 ## and recording the healing. Extracted so the SCAVENGER/FORAGE self-heal and the SCAVENGER
 ## adjacency spill can never disagree about the undead interaction or the stats bookkeeping.
+##
+## Returns true when the heal KILLED the creature — an undead topped up by a friendly aura takes
+## the heal as damage through the matrix, and that can drop it to 0. The caller has to know, because
+## upkeep runs in the DRAW phase where nothing else sweeps the dead (see TCGMatchManager
+## _execute_draw_phase): a corpse left in its slot still holds a spawn slot, still answers
+## can_be_targeted_by(), and is still prepared for combat at the top of PLAY.
 static func _apply_upkeep_heal(card: TCGCardInstance, amount: int, stats: TCGMatchStats,
-		overheals: bool = false) -> void:
+		overheals: bool = false, keyword: StringName = &"", events: Array = []) -> bool:
 	if amount <= 0:
-		return
+		return false
 	var effective: int = HealResolver.resolve_heal(amount, card.definition.living_type)
 	if effective > 0:
 		var restored: int = card.heal_up_to_max(effective)
+		var over: int = 0
 		# Overflow: whatever the cap refused becomes overheal rather than being thrown away, so a
 		# forager at full HP keeps growing instead of ticking against a ceiling. Granted through
 		# add_overheal so it is the same eroding, un-healable body AURA_FARM pays in.
 		if overheals and restored < effective:
-			card.add_overheal(effective - restored, "Forage", EffectSource.SELF)
+			over = effective - restored
+			card.add_overheal(over, "Forage", EffectSource.SELF)
 			restored = effective
 		stats.record_healing(card, restored)
+		_log_event(events, card, keyword, restored - over, 0, over)
 	elif effective < 0:
-		card.take_true_damage(-effective)
+		var burn: Dictionary = card.take_true_damage(-effective)
+		_log_event(events, card, keyword, 0, -effective, 0)
+		return bool(burn.get("killed", false))
+	return false
 
 
 ## The per-turn HP a FORAGE ability restores: its authored `keyword_value`, or the historical 2 when
@@ -250,7 +311,8 @@ static func find_active_keyword_ability(card: TCGCardInstance, keyword: StringNa
 ##
 ## DEFENSE stance only, via has_active_stance_keyword: the witch has to actually be bracing.
 ## Overheal rather than healing, so the growth erodes under damage and cannot be topped back up.
-static func run_take_root(board_state: TCGBoardState, is_player: bool) -> void:
+## `events` (optional) collects one {creature, keyword, healed, damaged, overheal} entry per payout.
+static func run_take_root(board_state: TCGBoardState, is_player: bool, events: Array = []) -> void:
 	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
 		if card.creature_state == Constants.CreatureState.PORTAL or not card.is_alive():
 			continue
@@ -264,6 +326,29 @@ static func run_take_root(board_state: TCGBoardState, is_player: bool) -> void:
 		card.add_overheal(per_turn * unspent,
 			ability.ability_name if (ability != null and ability.ability_name != "") else "Take Root",
 			EffectSource.SELF)
+		_log_event(events, card, &"TAKE_ROOT", 0, 0, per_turn * unspent)
+
+
+## Multiply banking (0.5.10) — the Beasts' MAX_HEAL growth rewards a turn spent grazing: at the END
+## of the carrier's own turn, every combat sub-turn it did not spend is banked, and the next upkeep
+## pays the bank out as extra growth on top of the ordinary +1 (see the MAX_HEAL arm above). A Deer
+## Herd at 3 speed that never swung banks 3 (+4 total next upkeep); one that swung twice banks its
+## leftover 1 (+2); one that spent everything banks 0 (+1, the historical rate).
+##
+## Same end-of-turn `combat_turns_remaining` read as TAKE_ROOT — a never-activated creature still
+## holds its full derived count — and the same stance gate: the growth ability must be ACTIVE when
+## the turn ends (both shipped carriers print Multiply on the defense slot, so a Beast left in
+## ATTACK stance banks nothing). Scoped to creatures whose own DEFINITION carries MAX_HEAL: gear
+## with the keyword (Hearty Mead is a consumable with its own tick) neither banks nor collects.
+static func bank_multiply_turns(board_state: TCGBoardState, is_player: bool) -> void:
+	for card: TCGCardInstance in board_state.get_all_creatures(is_player):
+		if card.creature_state == Constants.CreatureState.PORTAL or not card.is_alive():
+			continue
+		if card.definition == null or not (&"MAX_HEAL" in card.definition.keywords):
+			continue
+		if not card.has_active_stance_keyword(&"MAX_HEAL"):
+			continue
+		card.multiply_banked = maxi(card.combat_turns_remaining, 0)
 
 
 ## Finds the active REGENERATE ability for a creature, so its heal amount can be read.

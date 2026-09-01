@@ -62,6 +62,26 @@ Per-file provenance, including the original filename each clip was derived from,
 
 ---
 
+## UI symbol fonts — SIL Open Font License 1.1
+
+`assets/fonts/fq_symbols_math.ttf`, `fq_symbols_misc.ttf` and `fq_symbols_extra.ttf` are **subsets**
+of Noto Sans Math, Noto Sans Symbols 2 and Noto Sans Symbols, built by `tools/build_symbol_fonts.py`
+and holding only the 49 glyphs this UI draws that the engine's default typeface does not contain —
+arrows, geometric shapes, ★, ♥, ✓, ✕ and a handful of monochrome pictographs.
+
+- Copyright © The Noto Project Authors — <https://github.com/notofonts>
+- Licensed under the SIL Open Font License, Version 1.1 — <https://scripts.sil.org/OFL>
+- Full licence text ships in the repository at `assets/fonts/LICENSE`
+
+Unlike the audio above, this is a licence **condition** rather than a courtesy: OFL 1.1 requires the
+notice to travel with the font. Because `export_filter="all_resources"` drops `.md` and plain
+`LICENSE` files from the pack, the player-facing copy lives in the About screen's
+"Licenses & Attribution" panel (`icons_tcg/ui/about_screen.gd` → `LICENSE_NOTICES`) — keep the two
+in step.
+
+The subsets are renamed ("FestQuest Symbols …") so a shipped file is not passed off as stock Noto.
+OFL permits this; Noto declares no Reserved Font Name, so it is politeness rather than obligation.
+
 ## Character assets (full FestQuest build only)
 
 CC0 community assets from the [MakeHuman community](http://www.makehumancommunity.org/), credited

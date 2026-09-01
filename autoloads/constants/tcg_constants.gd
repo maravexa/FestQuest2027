@@ -95,7 +95,7 @@ enum Stance {
 
 enum CreatureState {
 	PORTAL   = 0,  # Untargetable; card face-down. Creature hasn't stepped through yet (Icons only).
-	SLEEPING = 1,  # Summoning sickness; face-up, cannot target. Minions are targetable; sleeping Icons are NOT (untargetable until AWAKE — see TCGCardInstance.is_untargetable()).
+	SLEEPING = 1,  # SPAWNING: played this turn, face-up, cannot act. ICONS are also out of the ENEMY's reach while spawning (their own side can still gear/heal them); MINIONS stay targetable, so a fresh front-rank body is still a shield — see TCGCardInstance.is_spawn_protected().
 	AWAKE    = 2,  # Fully active; can target and be targeted.
 }
 
@@ -107,7 +107,7 @@ enum BoardRow {
 enum TurnPhase {
 	DRAW   = 0,
 	PLAY   = 1,
-	COMBAT = 2,
+	COMBAT = 2,  # COMPAT ONLY — never entered. The 0.5 one-phase turn is DRAW → PLAY → END, with combat resolved INSIDE the play phase (TCGMatchManager writes only the other three). Kept so saved matches and replays recorded against the old four-phase turn keep their stored value meanings.
 	END    = 3,
 }
 
@@ -300,7 +300,8 @@ const RESIST_MULT_COLORSHIFT: float = 0.5
 const SPLASH_FRACTION: float = 0.5
 ## SPLASH — chance to apply 1 element stack to each adjacent target.
 const SPLASH_STACK_CHANCE: float = 0.5
-## PICKPOCKET — chance to steal one random equipped gear from the attacker.
+## PICKPOCKET — chance that a thief attacking from DEFENSE stance lifts one random equipped gear
+## off the creature it hit.
 const PICKPOCKET_STEAL_CHANCE: float = 0.5
 ## LOOT — per-gear chance to steal each equipped gear on kill.
 const LOOT_STEAL_CHANCE: float = 0.5
@@ -315,8 +316,16 @@ const PHYSICAL_STUN_CHANCE_PCT: int = 10
 const MAX_DODGE_CHANCE_PCT: int = 80
 ## SPELLWEAVE — per-turn chance that the carrier's active-stance ability numbers double (0–100).
 const SPELLWEAVE_DOUBLE_CHANCE_PCT: int = 50
-## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear.
+## STEAL_GEAR specials — steal chance for the 1st/2nd/3rd equipped gear. The DISABLE special
+## ("Scrap the Rig") rides this same ladder: destroying a piece is priced identically to taking it,
+## since the victim loses it either way and only the destination differs.
 const GEAR_STEAL_CHANCES: Array[float] = [1.0, 0.5, 0.1]
+## DISABLE — how many pieces of the target's gear a connecting scrapper destroys. There is no
+## chance constant beside it on purpose: the keyword is 100% on every hit (see
+## TCGMatchManager._resolve_disable), because a rolled wreck of a random piece read as noise the
+## player could neither plan around nor watch for. One guaranteed piece, chosen by the attacker, is
+## a decision on both sides of the board — which is what the S26 ScrapHauler identity is built on.
+const DISABLE_PIECES_PER_HIT: int = 1
 ## ---------------------------------------------------------------------------
 ## Element ticks
 ##
@@ -463,14 +472,39 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"ENERGY_SIPHON", "group": &"MAGES_GUILD"},
 	{"id": &"MAGIC_CIRCLE", "group": &"MAGES_GUILD"},
 	{"id": &"STUN", "group": &"MAGES_GUILD"},
+	# RESIST @ element E — halves damage whose ELEMENT is E. Strictly elemental since the 0.6.1 ward
+	# split (see RESIST_SPELL below) with ONE exception left standing: a PHYSICAL resist still also
+	# covers every MELEE/RANGED blow whatever element it carries. That is the same shape of over-reach
+	# the MAGIC arm had, but it was not part of the ward split, it is what RESIST_MELEE's ranged
+	# coverage is balanced against, and retyping it is its own design decision — analysis in
+	# docs/0.6_BALANCE_AUDIT.md. A creature may carry more than one RESIST; defense_modifiers applies
+	# the first that COVERS the hit, never two.
 	{"id": &"RESIST", "group": &"MAGES_GUILD"},
 	{"id": &"RESIST_MELEE", "group": &"MAGES_GUILD"},
-	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of ANY element, where
-	# RESIST_MELEE halves melee and ranged ones. It exists because an element-matched MAGIC RESIST is
-	# NOT the same thing: resist_covers widens MAGIC to cover every spell, but it ALSO still catches
-	# MAGIC-element weapon blows (Baker Julie's melee Sweet Roll, Chef Ironhide's ranged War Bark),
-	# so a ward printed "half spell damage" was quietly blunting swords too. This keyword covers the
-	# attack type and nothing else.
+	# RESIST_SPELL — halves SPELL-type attacks of ANY element, and ONLY spells. The mirror of
+	# RESIST_MELEE (which halves melee and ranged), and since 0.6.1 the ONLY keyword that reads the
+	# attack type as "spell".
+	#
+	# 0.6.1 THE WARD SPLIT. The three ward functions used to overlap: resist_covers made a MAGIC
+	# RESIST the UNION of "element is MAGIC" OR "attack_type is SPELL", and no printed card text named
+	# both halves, so every MAGIC ward over-delivered in both directions at once — it halved the 49
+	# named MAGIC-element MELEE/RANGED abilities in the data (37 of them S26: most Painted Sirens
+	# painters swing RANGED MAGIC and the Crescent Academy professors melee it, which is what let a
+	# "ward" blunt a paintbrush), AND it halved the ~45 non-MAGIC spells (Firebolt, Stormbolt,
+	# Briarnap, the HEX subs) that no card claimed to stop. The MAGIC arm of resist_covers is gone.
+	# The three functions are now separate and each says what it does:
+	#   * RESIST @ element E  — the E element, and nothing else. (PHYSICAL still also covers
+	#     MELEE/RANGED; that arm was left alone deliberately — see the note on RESIST below.)
+	#   * RESIST_SPELL        — the SPELL attack type, any element.
+	#   * RESIST_ALL          — everything.
+	#
+	# ADOPTION: carried by mg_arch_mage_mara "Greater Ward" ("+6 SHD. Half SPELL DMG."), retyped from
+	# RESIST in the same change. The Novice Wards (mg_novice_frost/flame/storm_mage) deliberately
+	# stayed RESIST @ MAGIC — their printed "Half MAGIC DMG" became literally true once the union was
+	# split, and each also carries a second element-scoped RESIST ("Elemental Attunement") that the
+	# first-COVERING-resist rule in defense_modifiers keeps reachable. The Painted Sirens "Salt Scale"
+	# line, s26_mf_acoustic_dampener (STORM) and s26_ra_sunshield_salve (FIRE) are genuine element
+	# resists and were left alone.
 	{"id": &"RESIST_SPELL", "group": &"MAGES_GUILD"},
 	{"id": &"SPLASH", "group": &"MAGES_GUILD"},
 	{"id": &"ANTIDOTE", "group": &"MAGES_GUILD"},
@@ -497,6 +531,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"ELEMENTAL_WARD", "group": &"TRASHFIGHTERS"},
 	{"id": &"VITALITY", "group": &"TRASHFIGHTERS"},
 	{"id": &"BURROW", "group": &"TRASHFIGHTERS"},
+	# RESIST_ALL — halves damage of every element from every source; the widest of the three ward
+	# functions. Carriers: mg_rainbow_corset "Armor" and s26_ps_tattoo_deep "The Deep" (gear/tattoo),
+	# plus the two "Arcane Barrier" healers retyped in 0.6.1 — mg_heal_mage_misha and s26_bb_dr_misha,
+	# both previously RESIST @ MAGIC named "Barrier".
 	{"id": &"RESIST_ALL", "group": &"TRASHFIGHTERS"},
 	# Gourmet Guild
 	# VITAL_GLUTEN — the HP→damage conversion: printed attack is REPLACED by current HP / 2 rounded
@@ -528,6 +566,16 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# it. Deliberately NOT an attack-kill trigger like BLOODLUST beside it.
 	{"id": &"BONEHUNTER", "group": &"SHADOW_LEGION"},
 	{"id": &"LIFESTEAL", "group": &"SHADOW_LEGION"},
+	# PICKPOCKET — an ATTACK trigger gated on DEFENSE stance. A thief that swings while braced has a
+	# PICKPOCKET_STEAL_CHANCE (50%) shot at lifting one random equipped gear off the creature it hit,
+	# into its controller's hand. Resolved in TCGMatchManager._resolve_pickpocket.
+	#
+	# It used to be the mirror image — a reaction that robbed whoever struck a braced thief — and
+	# that shape never paid: a reaction is worth only what the OPPONENT elects to walk into, so a
+	# board of bandits the enemy simply declined to attack did nothing, and the keyword rewarded its
+	# carrier most reliably when it was already losing the exchange. Attacking from DEFENSE keeps the
+	# cost (the swing lands at the defensive ability's lower numbers) while handing the thief the
+	# decision, which is what a thief is.
 	{"id": &"PICKPOCKET", "group": &"SHADOW_LEGION"},
 	# DESPAWN (Mushroom Spirit Taylor's "Spore Blight") — a spawn-point tax on the OTHER side. While a
 	# carrier's DESPAWN is live, the enemy's next DRAW phase refreshes to DESPAWN_SP_PENALTY fewer
@@ -624,12 +672,18 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Like VITALITY it is ATTACK-stance only, and TCGCardInstance counts HP exactly once when a card
 	# carries more than one member of the family.
 	{"id": &"HALF_VITALITY", "group": &"TRASHFIGHTERS"},
-	# S25 — Mama Trash Cat's "Feral Guardian" defense ability. An ADJACENCY aura: each friendly
-	# creature in a neighbouring slot of the SAME ROW gets AuraCalculator.FERAL_GUARDIAN_SHIELD (+2),
-	# whatever its subclass or card class — at most two receivers. Stance-aware like every other aura
-	# there, so it is live only while Mama is guarding. It is the one aura NOT precomputed side-wide
-	# (adjacency is pairwise), and it must stay listed in AuraCalculator.wants_adjacent_placement()
-	# or the AI spawns its carrier spaced and the aura never finds a neighbour to pay.
+	# An ADJACENCY aura: each friendly creature in a neighbouring slot of the SAME ROW gets
+	# AuraCalculator.FERAL_GUARDIAN_SHIELD (+2), whatever its subclass or card class — at most two
+	# receivers. Stance-aware like every other aura there, so it is live only while its carrier
+	# guards. It is the one aura NOT precomputed side-wide (adjacency is pairwise), and it must stay
+	# listed in AuraCalculator.wants_adjacent_placement() or the AI spawns its carrier spaced and the
+	# aura never finds a neighbour to pay.
+	#
+	# NO SHIPPED CARD CARRIES THIS TODAY. It was Mama Trash Cat's "Feral Guardian" defense ability
+	# until the Trashfighter speed-identity pass (commit 7cd67123) gave her Scavenger/RECYCLE on
+	# defense and a FERAL_VENGEANCE passive instead. The keyword and its whole implementation are
+	# deliberately kept: they are correct, mod-reachable, and the obvious home for a future carrier.
+	# Verify against card data before citing a carrier for it.
 	{"id": &"FERAL_GUARDIAN", "group": &"TRASHFIGHTERS"},
 	# S25 — Ranger Matt's "Beacon" defense ability. The STUN twin of ELEMENTAL_WARD: a melee
 	# attacker that connects with the carrier is stunned, unconditionally, for the number of turns in
@@ -666,6 +720,30 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# This is the guild's answer to a board wipe, and the reason the Trashfighter damage ceiling is
 	# survivable: a control deck that clears the field pays for it in the one body it left standing.
 	{"id": &"FERAL_VENGEANCE", "group": &"TRASHFIGHTERS"},
+	# S26 ScrapHaulers + S25 Trashfighters (Recycler Julia). DISABLE is LOOT's demolition twin: where
+	# LOOT moves a victim's gear into the killer's HAND, DISABLE moves it into the victim's
+	# GRAVEYARD. The scrapper is not a thief — it wrecks the rig.
+	#
+	# ON HIT, 100%, ONE PIECE, THE ATTACKER'S CHOICE. It is deliberately NOT LOOT's shape: LOOT is a
+	# per-piece roll on a KILL, which makes it a bonus on an exchange you already won. DISABLE is the
+	# whole point of swinging, so it had to be something the attacker can plan a turn around —
+	# guaranteed, and aimed. Every carrier in every season resolves through the one path
+	# (TCGMatchManager._resolve_disable, picking via _pick_disable_gear when nobody chose); there is
+	# no per-card variant.
+	#
+	# The single-target special form ("Scrap the Rig") is a different card and keeps its own
+	# 100/50/10 ladder through SpecialResolver._disable_gear — a Special pays spawn points for
+	# reach across a whole rig, where the keyword pays a creature's turn for one piece.
+	{"id": &"DISABLE", "group": &"SCRAPHAULERS"},
+	# S26 — ScrapHaulers. BONEHUNTER's twin, counting WRECKS instead of corpses: +1 overshield to
+	# every living carrier each time a piece of gear is DESTROYED anywhere on the board, whoever
+	# owned it and whoever broke it. It is the other half of the guild loop — Scrappers DISABLE the
+	# rig, Salvagers grow armour off the debris and RECYCLE it back out of the graveyard.
+	#
+	# Scoped deliberately to DESTRUCTION (TCGMatchManager.destroy_gear), not to every gear that
+	# leaves play: gear graveyarded because its holder died would fire this on any board wipe, which
+	# is BONEHUNTER's job and would pay a Salvager twice for one death.
+	{"id": &"SCRAPHUNTER", "group": &"SCRAPHAULERS"},
 ]
 
 ## Authorable keywords (status AUTHORABLE) — offered in the card / sandbox editor dropdowns.

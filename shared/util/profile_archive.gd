@@ -83,6 +83,16 @@ static func export_archive(dest_path: String, profile_id: String = "") -> Dictio
 	var profile_dir: String = profile.dir_for_id(target_id)
 	var files: Array[String] = []
 	_collect_files(profile_dir, "", files)
+	# Match history stays home: the replay blobs are bulky viewing data, and the history index
+	# would advertise replays the target machine does not have. The same spirit as leaving
+	# keybinds/video/themes out of the archive (those live outside the profile dir; this is the
+	# one per-profile store that opts out) — see MatchHistoryMgr. (A loop, not Array.filter():
+	# filter() returns an UNTYPED Array, which cannot be assigned back to files.)
+	var kept: Array[String] = []
+	for rel: String in files:
+		if rel != "match_history.json" and not rel.begins_with("match_history/"):
+			kept.append(rel)
+	files = kept
 
 	var packer: ZIPPacker = ZIPPacker.new()
 	var err: Error = packer.open(dest_path)

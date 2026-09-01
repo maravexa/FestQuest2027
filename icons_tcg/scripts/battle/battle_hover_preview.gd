@@ -537,7 +537,8 @@ func _update_gear_hover_preview(creature: TCGCardInstance) -> void:
 	if _bc._attack_arrows_overlay == null or _bc._selected_card == null or creature == null:
 		return
 	# can_equip_gear is per-category (permanent gear vs potion) — mirrors _highlight_equip_targets.
-	if not creature.is_alive() or not creature.can_equip_gear(_bc._selected_card) or creature.is_untargetable():
+	if not creature.is_alive() or not creature.can_equip_gear(_bc._selected_card) \
+			or not creature.is_targetable_by(true):
 		return
 	var gear_def: CardDefinition = _bc._selected_card.definition
 	var ga: CardAbility = gear_def.get_gear_ability()

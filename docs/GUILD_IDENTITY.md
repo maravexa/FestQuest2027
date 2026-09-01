@@ -2,11 +2,11 @@
 
 **Status: authoritative for card AUTHORING and BALANCE LEVERS. Written 2026-08-18.**
 
-This document is the **design constraint** that balance tuning works inside. `docs/0.5_BALANCE_AUDIT.md`
+This document is the **design constraint** that balance tuning works inside. `docs/0.6_BALANCE_AUDIT.md`
 owns the *measurement* (win rates, sweeps, lever pricing); this file owns the *shape* every guild is
 allowed to have. When a lever would move a guild outside its band, the lever is wrong, not the band.
 
-Read alongside `docs/0.5_BALANCE_AUDIT.md` (method + round log) and `docs/ELEMENTAL_MATRIX.md`
+Read alongside `docs/0.6_BALANCE_AUDIT.md` (method + round log; the 0.5 doc is a frozen archive) and `docs/ELEMENTAL_MATRIX.md`
 (element rules).
 
 ---
@@ -230,10 +230,78 @@ Consequences worth knowing before authoring:
 | Card | Guild | Band | Actual | Reason |
 |---|---|---|---|---|
 | Imperial Trebuchet | Imperial Legion | 7–9 | 5 | Siege engine, not a legionnaire: 0 printed attack, LAUNCHER-only. Its identity is "fragile artillery". **MEASURED 2026-08-18** (round 17): raising it 5→7 HP made both decks that run it *worse* (Legion Bulwark −1.4, Blades for Hire −1.2) while the Imperial deck that doesn't run it gained — a 0-attack body that survives longer holds a board slot and soaks targeting without contributing damage. Exemption kept on evidence, not on flavour. |
+| Huntress | Imperial Legion | COMMON 3–4 | 2 | **Designer-specified nerf, 2026-08-30 (audit round 55).** The ranged Merc skirmisher is priced under the legion line: her value is the Sharpshooter reach + BOUNTY_HUNTER Icon damage, not the body. She was 2 HP until round 8's guild-wide chassis buff; this returns her while the rest of the commons keep the r8/r9 line. |
 
-## 7. Other seasons
+## 7. Season 26 — the Vampirates
 
-The bands above are **S25 only**. S26 (Redfang Armada / Crescent Academy / Painted Sirens / Motley
-Flotilla) and S27 have no authored bands yet — but **§1's 10 HP cap is universal and is currently
-violated**: S26 has 1 body over the cap and S27 has 5 (see the audit round log). Authoring bands for
-S26/S27 is follow-up work; bringing those six cards under 10 is not optional.
+Authored with the S26 pillar wave (2026-08-30). **§1's 10 HP cap now holds across S26** — Chef
+Admiral Tony was the season's one violation at 11 and was brought to 10. S27 still has 5 bodies over
+the cap and no bands; that remains follow-up work.
+
+### 7a. The three-pillar rule extends unchanged
+
+Every S26 guild is built from **three pillars**, and its shipped Icons are what each pillar is read
+*from* — the pillars were derived from the roster, not imposed on it. The wave authors exactly one
+COMMON + one ODD minion per pillar as the starting chassis; Redfang, Crescent and the Sirens carry
+wider benches they shipped with, so `Constants.MINION_PILLARS` allows a pillar to hold more than one
+pair (both readouts iterate the arrays at any length).
+
+| Guild | Pillars | What the guild is for |
+|---|---|---|
+| **Redfang Armada** | Bleeder · Blitzer · Parasite | SANGUINE chip, HASTE speed, LIFESTEAL sustain. Undead throughout. |
+| **Crescent Academy** | Offense · Defense · Control | The TENURE aura sorted by what each Professor broadcasts. Undead throughout. |
+| **ScrapHaulers** | Salvager · Rustcutter · Scrapper | The gear-denial loop: Scrappers DISABLE, Salvagers grow on the debris (SCRAPHUNTER) and RECYCLE it back. |
+| **Motley Flotilla** | Flamesurf · Entertainer · Musician | Fire acrobatics, DODGE evasion, HEX stage-rig control. |
+| **Gilded Galleon** | Chef · Rum Runner · Baker | S25 Gourmet with a vampirate twist: CHEF_MASTERY heals, ANTIDOTE rum, VITAL_GLUTEN bread. |
+| **Painted Sirens** | Tidecaller · Colorshifter · Bloodfin | Living brawlers, elemental control, and the undead sharks that drink to heal. |
+| **Black Banner** | Merc · Sea Witch · Pirate | BOUNTY_HUNTER contracts, HEX curses, and every flavour of theft. |
+
+### 7b. Provisional HP bands (S26)
+
+Read off the shipped Icons rather than invented, and the wave's minion statlines are derived from
+them by §2's 45% / 65% rule. **Provisional**: these are the shape the first S26 sweep will be judged
+against, not a measured result.
+
+| Guild | Icon HP band | COMMON HP | ODD HP | S25 analogue |
+|---|---|---|---|---|
+| Gilded Galleon | 6–10 | 4 | 5–6 | Gourmet — tankiest, the body IS the plan |
+| Crescent Academy | 5–8 | 3 | 4 | Mages, but aura-tanky rather than frail |
+| ScrapHaulers | 4–8 | 3 | 4 | Imperial — industrial shields |
+| Painted Sirens | 2–9 | 2 | 3–4 | Shadow — widest band in the season |
+| Black Banner | 5–9 | 2–3 | 4 | Shadow — bag of tricks |
+| Redfang Armada | 4–6 | 2 | 3 | Trashfighters — speed bought with HP |
+| Motley Flotilla | 3–10 | 2 | 3–4 | Bards — flexible middle |
+
+**Named S26 exemptions** (the §5.5 rule: outside a band and not listed here is a defect):
+
+| Card | Guild | Band | Actual | Reason |
+|---|---|---|---|---|
+| Tidecaller line (Callie, Jemma, Neal, Ruby) | Painted Sirens | 5–9 | 2 | Glass-speed brawlers. HASTE + RESIST on a 2 HP body is the whole design; they are priced as a fast chip line, not as Icons that hold a slot. |
+| Big Daddy GHØT | Motley Flotilla | 3–7 | 10 | The headliner. The Flotilla's one genuinely big body, carrying VALOR + INSPIRE + GRACEFUL_TRANSITIONS for the whole guild. |
+
+### 7c. What each S26 guild pays in and gets back
+
+| Guild | Pays in | Gets back | Never |
+|---|---|---|---|
+| **Redfang** | Frail bodies, no elemental defence, no healing (undead) | SANGUINE max-HP drain, HASTE, LIFESTEAL, BLOODLUST kill-scaling | Fire. The two fire cannoneers were **deleted** in the wave — burn is not what the Armada does. |
+| **Crescent** | Almost no printed damage; every number is borrowed from an aura | TENURE broadcast + RESEARCH/STUDY amplification, permanent Tenure growth, potion-only gear as a deliberate gimmick | Weapons, shields, armour or amulets. **The Academy prints potions and nothing else** — a named exemption from the "≥1 of each gear type" rule. |
+| **ScrapHaulers** | The lowest damage ceiling in the season; its keywords are worth nothing against an ungeared board | DISABLE gear destruction, SCRAPHUNTER armour off every wreck, RECYCLE/REUSE graveyard reach, POISON + SHRED attrition | Burst. The Haulers win by removing what the other deck was built around. |
+| **Motley** | No extreme in any stat | DODGE stacking, GRACEFUL_TRANSITIONS stance freedom, HEX attack-sapping, fire AoE | Being best at anything — the Bards' inheritance. |
+| **Gilded** | Low speed, low reach | Highest HP band, CHEF_MASTERY doubled healing, HIGH_HEAT + ANTIDOTE resistance, VITAL_GLUTEN HP→damage | Tempo. The Galleon wins long. |
+| **Sirens** | A guild split across two living types, so its own heals skip a third of the board | COLORSHIFT/LURE element control, the tattoo gear set, six Bloodfins each stacking a different element | Consistency. Their edge is the matchup they shift into. |
+| **Black Banner** | No aura, no sustain engine | BOUNTY_HUNTER vs Icons, LOOT/PICKPOCKET/RECYCLE theft, HEX curses, PRESS GANG resurrection | Fair fights. |
+
+### 7d. Blood is not a heal
+
+Redfang and Crescent are **entirely undead**, and `can_heal()` is false for an undead creature — so
+a "heal all friendly" Special resolves to nothing on the guild that prints it. The four vampire
+sustain Specials (Crimson Tithe, Drain the Prize, Blood Tithe, Transfusion) therefore resolve
+through `SpecialResolver._aoe_drain`, not `_aoe_heal`: a **drain** restores HP the way LIFESTEAL and
+SOUL_REAPER already do, bypassing the undead restriction, because that restriction exists to stop an
+undead being *healed* and taking blood is not being healed. Author any future undead-guild sustain
+the same way.
+
+## 8. Other seasons
+
+S27 has no authored bands, and **5 S27 bodies are over §1's universal 10 HP cap** (see the audit
+round log). Bringing them under 10 is not optional.

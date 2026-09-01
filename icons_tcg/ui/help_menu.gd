@@ -128,18 +128,16 @@ func _build_ui() -> void:
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 32)
 	margin.add_theme_constant_override("margin_right", 32)
-	margin.add_theme_constant_override("margin_top", 24)
+	# No top margin and no heading: this screen is reached from a menu entry that already said
+	# "Help", so a 44 px title repeating the word cost a band of vertical space that the hint pages
+	# — which are long and scroll — are better off having. The content starts at the top edge.
+	margin.add_theme_constant_override("margin_top", 12)
 	margin.add_theme_constant_override("margin_bottom", 24)
 	add_child(margin)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.add_theme_constant_override("separation", 16)
 	margin.add_child(column)
-
-	var heading: Label = Label.new()
-	MenuStyle.style_heading(heading, "Help", 44)
-	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	column.add_child(heading)
 
 	var body_row: HBoxContainer = HBoxContainer.new()
 	body_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -73,10 +73,10 @@ const SELECTION_COLOR: Color = Color.WHITE
 ## Muted gold used by the subtitle line's season label.
 const SUBTITLE_COLOR: Color = Color(0.82, 0.78, 0.55)
 
-## Fixed width reserved at each end of the subtitle line for the Q/E paging hints. Keeping
-## both ends the same width — whether or not a hint is shown — keeps the season label dead-
-## centre on every page.
-const HINT_SLOT_WIDTH: float = 150.0
+## Height of the header line that carries the BOUNTY BOARD title and the season caption. Fixed, so
+## neither half can resize the other and paging cannot move the title.
+const HEADER_LINE_HEIGHT: float = 96.0
+
 
 ## The seasons the bounty board can show, paged left/right with Q/E like the CyberGIRL triptych.
 ## S25 is live. S26 is live only once Constants.S26_RELEASED flips true — until then it behaves
@@ -325,6 +325,13 @@ var _active_page: int = 0
 ## True while a season slide tween is running, to swallow further Q/E until it settles.
 var _season_sliding: bool = false
 
+## True while a coalesced poster rebuild is already queued for this frame (see _populate_tiers).
+var _populate_queued: bool = false
+
+## True when a stats change arrived while this screen was hidden behind a match, so the posters are
+## stale and must be rebuilt the next time the board is actually shown.
+var _populate_stale: bool = false
+
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	# Decide which seasons get a page before anything builds one — _build_ui pages over this list.
@@ -340,6 +347,8 @@ func _ready() -> void:
 	# 10 Exotic wins); rebuild the posters so the menu reflects it immediately, even while
 	# this screen is hidden behind a match.
 	_stats().stats_changed.connect(_populate_tiers)
+	# ...but coalesced, and deferred entirely while hidden — see _populate_tiers.
+	visibility_changed.connect(_on_visibility_changed)
 	# Size the season pages to the viewport once it has a real size, and on every resize.
 	_season_area.resized.connect(_layout_season_pages)
 	_season_area.resized.connect(_refresh_page_arrows)
@@ -393,9 +402,7 @@ func _build_ui() -> void:
 	column.add_theme_constant_override("separation", 20)
 	margin.add_child(column)
 
-	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "BOUNTY BOARD", 72)
-	column.add_child(title)
+	column.add_child(_build_header_line())
 
 	# Season pages live in a clipped viewport so a paged-in board slides in from the side
 	# without spilling over the title or back button. It is a plain Control (not a
@@ -425,6 +432,8 @@ func _build_ui() -> void:
 	add_child(profile_bar)
 
 
+	_refresh_season_caption()
+
 	# Select the first bounty on the opening page, so the board starts with a visible selection
 	# and the arrows / D-pad walk it immediately. Deferred: the posters must be in the tree first.
 	_focus_first_poster.bind(_active_page).call_deferred()
@@ -441,11 +450,11 @@ func _build_season_page(index: int, page_index: int) -> Control:
 	var info: Dictionary = SEASONS[index]
 
 	var page: VBoxContainer = VBoxContainer.new()
-	# Name the container after its season (Season25 / Season26 / Season27) — the subtitle
-	# line and bounty board for that season live together under it.
+	# Name the container after its season (Season25 / Season26 / Season27). The season CAPTION used
+	# to live here, which is why paging slid it off the screen with the board; it now sits in the
+	# header line above, outside the clipped page viewport, and only its text changes on a page turn.
 	page.name = "Season%s" % str(info["label"]).replace("Season ", "")
 	page.add_theme_constant_override("separation", 20)
-	page.add_child(_build_subtitle_line(info["label"], page_index))
 
 	var board: PanelContainer = PanelContainer.new()
 	board.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -472,29 +481,57 @@ func _build_season_page(index: int, page_index: int) -> Control:
 
 	return page
 
-## Builds a season's subtitle line: the season label centred, framed by "◄ Q" / "E ►" paging hints
-## at the far ends. Equal-width hint slots keep the label centred whether or not a hint is shown
-## (no left hint on the first page, no right hint on the last).
+## The screen's one header line: the BOUNTY BOARD title centred in the LEFT half, the active
+## season centred in the RIGHT half.
 ##
-## The caption used to read "Bounty Board | Season NN". The screen's own title now says BOUNTY
-## BOARD, so repeating it once per page said nothing — the season is the only thing that varies
-## between pages, and it is what the paging hints are paging through.
-##
-## `page_index` counts VISIBLE pages, so with only one season unlocked neither hint appears at all.
-func _build_subtitle_line(season_label: String, page_index: int) -> Control:
+## The two halves are a fixed 50/50 split — equal stretch ratios on two plain Controls that carry no
+## minimum width of their own, with each label anchored inside its half and clipped. That is what
+## makes the requirement "paging must not move the title" hold: the halves cannot resize, so a long
+## season name has nowhere to push. Putting both labels in one HBox and letting them size to their
+## text would have shifted the title every time the caption changed length.
+func _build_header_line() -> Control:
 	var line: HBoxContainer = HBoxContainer.new()
 	line.add_theme_constant_override("separation", 0)
+	line.custom_minimum_size = Vector2(0, HEADER_LINE_HEIGHT)
 
-	# Left end: pages back (Q), shown except on the first page.
-	line.add_child(_make_hint_slot("◄ Q", page_index > 0, HORIZONTAL_ALIGNMENT_LEFT))
+	var title: Label = Label.new()
+	# Gold, not the heading default's white — it matches the season caption beside it and the
+	# doubloon amounts the whole board is about. Passed to style_heading rather than overridden
+	# afterwards: UITextStandard owns the colour and re-applies it on every resize.
+	MenuStyle.style_heading(title, "BOUNTY BOARD", 72, MenuStyle.COIN_GOLD)
+	title.clip_text = true
+	line.add_child(_header_half(title))
 
-	# Centre: the season, filling the space between the two hint slots so it sits dead-centre.
-	line.add_child(_make_subtitle_label(season_label, HORIZONTAL_ALIGNMENT_CENTER))
-
-	# Right end: pages on (E), shown except on the last page.
-	line.add_child(_make_hint_slot("E ►", page_index < _visible_seasons.size() - 1, HORIZONTAL_ALIGNMENT_RIGHT))
-
+	_season_caption = _make_subtitle_label("", HORIZONTAL_ALIGNMENT_CENTER)
+	_season_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_season_caption.clip_text = true
+	line.add_child(_header_half(_season_caption))
 	return line
+
+
+## One half of the header line: a plain Control with no minimum size of its own, holding `label`
+## stretched across it. The Control is what fixes the 50/50 split — a Label placed directly in the
+## HBox would report its text width as a minimum and steal space from the other half.
+func _header_half(label: Label) -> Control:
+	var half: Control = Control.new()
+	half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	half.size_flags_stretch_ratio = 1.0
+	half.custom_minimum_size = Vector2(0, HEADER_LINE_HEIGHT)
+	label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	half.add_child(label)
+	return half
+
+
+## Repaints the header's season caption for the page now on screen. Called on every page change —
+## the caption is the only part of the header that a page turn touches.
+func _refresh_season_caption() -> void:
+	if _season_caption == null:
+		return
+	if _active_page < 0 or _active_page >= _visible_seasons.size():
+		_season_caption.text = ""
+		return
+	_season_caption.text = str(SEASONS[_visible_seasons[_active_page]]["label"])
+
 
 ## The subtitle caption: a gold label that expands to fill the space between the paging hints.
 func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
@@ -506,19 +543,6 @@ func _make_subtitle_label(text: String, align: HorizontalAlignment) -> Label:
 	label.add_theme_font_size_override("font_size", 32)
 	label.add_theme_color_override("font_color", SUBTITLE_COLOR)
 	return label
-
-## The centred divider between the two caption halves: a thick vertical gold rule.
-## A fixed-width end slot holding a dim Q/E paging hint, aligned to its outer edge. The slot
-## keeps its width even when the hint is hidden so the season label stays centred.
-func _make_hint_slot(hint_text: String, show_hint: bool, align: HorizontalAlignment) -> Control:
-	var slot: Control = Control.new()
-	slot.custom_minimum_size = Vector2(HINT_SLOT_WIDTH, 0)
-	var hint: Label = _make_nav_hint(hint_text)
-	hint.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hint.horizontal_alignment = align
-	hint.visible = show_hint
-	slot.add_child(hint)
-	return slot
 
 ## A small dim hint label for the Q/E season-paging affordance.
 func _make_nav_hint(text: String) -> Label:
@@ -553,6 +577,7 @@ func _change_season(target: int) -> void:
 	var incoming: Control = _season_pages[target]
 	_active_page = target
 	_season_sliding = true
+	_refresh_season_caption()
 	_refresh_page_arrows()
 	# Carry the selection onto the incoming page — leaving it on the page that just slid away
 	# would show the white selection frame on a poster the player can no longer see.
@@ -603,11 +628,44 @@ func _make_board_style() -> StyleBoxFlat:
 	style.set_corner_radius_all(10)
 	return style
 
-## (Re)builds every registered season's poster row. Called on stats changes so a met S25
-## prerequisite or the S26 cheat unlock flips a locked poster to playable without leaving the menu.
+## Requests a rebuild of every registered season's poster row, so a met S25 prerequisite or the S26
+## cheat unlock flips a locked poster to playable without leaving the menu.
+##
+## The request is coalesced, and skipped outright while the board is hidden. Both matter at the end
+## of a match: this screen stays in the tree behind the battle (TCGMainController only clears
+## `visible`), Godot delivers stats_changed regardless of visibility, and the award path records
+## three or four stats in the same frame. Rebuilding every poster on every season page — each one
+## 30-60 nodes carrying card art, reward lines and a deck preview, followed by a font-normalise pass
+## — three or four times over, for a screen nobody is looking at, was pure cost in exactly the frame
+## that was already tearing down a board and raising the results screen.
 func _populate_tiers() -> void:
+	if not is_visible_in_tree():
+		# Nothing to draw for: remember the posters are stale and rebuild when next shown.
+		_populate_stale = true
+		return
+	if _populate_queued:
+		return
+	_populate_queued = true
+	# Deferred, not skipped: Godot flushes the deferred queue before drawing, so the rebuild still
+	# lands in THIS frame — just once, after the whole signal burst has settled.
+	_run_queued_populate_tiers.call_deferred()
+
+## The coalesced body of _populate_tiers(). Re-checks its guard: this screen can be freed between
+## the request and the flush.
+func _run_queued_populate_tiers() -> void:
+	_populate_queued = false
+	_populate_stale = false
+	if _live_boards.is_empty():
+		return
 	for season_index: int in _live_boards:
 		_fill_tiers(_live_boards[season_index], season_index)
+
+## Rebuilds the posters when the board comes back into view carrying changes that arrived while it
+## was hidden. A board shown with nothing pending does no work.
+func _on_visibility_changed() -> void:
+	if not _populate_stale or not is_visible_in_tree():
+		return
+	_populate_tiers()
 
 ## (Re)builds one poster per tier into the given season's row. The poster reads its own lock state
 ## from the season: S25 follows the win-based track (Common always open), S26 is all-or-nothing on
@@ -757,15 +815,25 @@ func _build_poster(tier: Dictionary, season_index: int, title_labels: Array = []
 	if season_available:
 		stack.add_child(_build_deck_preview(season_index, tier_id, text_color, unlocked))
 
-	# Expanding spacer pins whatever follows to the foot of the poster.
-	var spacer: Control = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_ignore_mouse(spacer)
-	stack.add_child(spacer)
-
-	# Bottom: the reward lines, anchored to the foot of the poster.
+	# The reward lines take ALL the space the card art leaves and centre themselves in it, rather
+	# than being pushed to the poster's foot by a spacer. The board grew a whole row taller when the
+	# season caption moved up into the header line, and a foot-pinned rewards block turned that
+	# straight into a gap between the art and the numbers.
+	#
+	# Cross-poster alignment survives: every poster gets the same title band and the same square art,
+	# so they all have the same leftover height and their reward lines still land on one line.
 	if season_available:
-		stack.add_child(_build_rewards(tier_id, multiplier, text_color, spins_entries, wins_labels))
+		var rewards: Control = _build_rewards(tier_id, multiplier, text_color, spins_entries, wins_labels)
+		rewards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		(rewards as VBoxContainer).alignment = BoxContainer.ALIGNMENT_CENTER
+		stack.add_child(rewards)
+	else:
+		# No rewards to show on an unreleased season, but the stack still needs something to eat the
+		# leftover height or the title and art would stretch to fill it.
+		var spacer: Control = Control.new()
+		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_ignore_mouse(spacer)
+		stack.add_child(spacer)
 
 	# Status band: a translucent black bar across the centre 20% of the poster carrying the
 	# state line and (for a locked tier) its unlock requirement. Layered over the content so it
@@ -866,10 +934,14 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	# Middle: the fixed trainer-deck face (each lesson always previews the same card).
 	stack.add_child(_build_deck_preview(season_index, level_id, Color.WHITE, true))
 
-	var spacer: Control = Control.new()
-	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_ignore_mouse(spacer)
-	stack.add_child(spacer)
+	# The lesson's foot block gets the same treatment as a bounty poster's rewards: it expands into
+	# the space the art leaves and centres in it, so the two pages read the same across a Q/E turn.
+	var foot: VBoxContainer = VBoxContainer.new()
+	foot.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	foot.add_theme_constant_override("separation", 4)
+	_ignore_mouse(foot)
+	stack.add_child(foot)
 
 	# Foot: what the lesson teaches, then its completion state — the tutorial's stand-in for the
 	# bounty posters' reward lines.
@@ -885,13 +957,13 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	blurb.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
 	blurb.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(blurb)
-	stack.add_child(blurb)
+	foot.add_child(blurb)
 
 	# The purse, where a bounty poster carries its payout range. A lesson pays one flat number
 	# however hard the trainer fought, so there is no range to show — just the amount and its coin.
 	var purse: Control = _doubloon_amount(TutorialLevels.COMPLETION_DOUBLOONS)
 	purse.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	stack.add_child(purse)
+	foot.add_child(purse)
 
 	var status: Label = Label.new()
 	status.text = "✓ COMPLETE" if completed else "LESSON %d" % (lesson_index + 1)
@@ -904,7 +976,7 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	status.add_theme_constant_override("outline_size", REWARD_OUTLINE_SIZE)
 	status.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(status)
-	stack.add_child(status)
+	foot.add_child(status)
 
 	return poster
 
@@ -1499,11 +1571,24 @@ const ARROW_WIDTH: float = 40.0
 ## been laid out (first frame) or on a page that has no posters at all. Once the row has a real
 ## rect the arrows copy it exactly — see _refresh_page_arrows().
 const ARROW_HEIGHT_RATIO: float = 0.55
+## Height of the key-hint band under a paging arrow's glyph, and how far below the button's centre
+## it starts. The arrow glyph is centred in a button as tall as a bounty poster, so anchoring the
+## hint to the button's FOOT put it hundreds of pixels away from the thing it labels and left it
+## hard to read; it sits just under the glyph instead. GLYPH_DROP clears the glyph's descender at
+## ARROW_FONT_PX.
+const ARROW_HINT_BAND: float = 22.0
+const ARROW_HINT_GLYPH_DROP: float = 15.0
+## Font size of the arrow glyph itself, so the hint's offset stays correct if this is retuned.
+const ARROW_FONT_PX: int = 26
 ## A horizontal drag must travel at least this far (canvas px) before it counts as a page swipe,
 ## and must stay within SWIPE_MAX_DRIFT vertically — otherwise a diagonal scroll of the board would
 ## also flip the page.
 const SWIPE_MIN_DISTANCE: float = 90.0
 const SWIPE_MAX_DRIFT: float = 70.0
+
+## The header's season caption — the right half of the header line. Its TEXT changes on a page turn;
+## nothing about its geometry does. See _build_header_line().
+var _season_caption: Label = null
 
 ## Full-rect pass-through Control the arrows are anchored inside. See _build_page_arrows().
 var _arrow_layer: Control = null
@@ -1525,13 +1610,13 @@ func _build_page_arrows() -> void:
 	_arrow_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_arrow_layer)
 
-	_arrow_left = _make_page_arrow("◄", -1, true)
-	_arrow_right = _make_page_arrow("►", 1, false)
+	_arrow_left = _make_page_arrow("◄", -1, true, "Q")
+	_arrow_right = _make_page_arrow("►", 1, false, "E")
 	_arrow_layer.add_child(_arrow_left)
 	_arrow_layer.add_child(_arrow_right)
 	_refresh_page_arrows()
 
-func _make_page_arrow(glyph: String, step: int, on_left: bool) -> Button:
+func _make_page_arrow(glyph: String, step: int, on_left: bool, key_hint: String) -> Button:
 	var btn: Button = Button.new()
 	btn.text = glyph
 	btn.focus_mode = Control.FOCUS_NONE
@@ -1549,6 +1634,24 @@ func _make_page_arrow(glyph: String, step: int, on_left: bool) -> Button:
 	btn.offset_right = (w + 4.0) if on_left else -4.0
 	btn.pressed.connect(func() -> void: _change_season(_active_page + step))
 	_style_page_arrow(btn)
+
+	# The keyboard shortcut, on the control it triggers. It used to sit at the far ends of the
+	# subtitle line — the same information, half a screen away from the button it described, and
+	# printed twice per page. A child Label rather than a newline in btn.text so the hint can be
+	# smaller and dimmer than the arrow, which one Button font size could not do.
+	var hint: Label = _make_nav_hint(key_hint)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Anchored to the button's vertical CENTRE — where the glyph is — and dropped just below it,
+	# rather than to the button's bottom edge, which on a poster-height button is far off the glyph.
+	hint.anchor_left = 0.0
+	hint.anchor_right = 1.0
+	hint.anchor_top = 0.5
+	hint.anchor_bottom = 0.5
+	hint.offset_top = ARROW_HINT_GLYPH_DROP
+	hint.offset_bottom = ARROW_HINT_GLYPH_DROP + ARROW_HINT_BAND
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(hint)
 	return btn
 
 func _style_page_arrow(btn: Button) -> void:
@@ -1566,7 +1669,7 @@ func _style_page_arrow(btn: Button) -> void:
 	btn.add_theme_stylebox_override("hover", hover)
 	btn.add_theme_stylebox_override("pressed", pressed)
 	btn.add_theme_stylebox_override("disabled", normal)
-	btn.add_theme_font_size_override("font_size", UITouch.font_px(26))
+	btn.add_theme_font_size_override("font_size", UITouch.font_px(ARROW_FONT_PX))
 	btn.add_theme_color_override("font_color", SUBTITLE_COLOR)
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.15))

@@ -2,11 +2,13 @@
 ## Attached to icons_tcg/scenes/card_editor.tscn.
 ##
 ## Built on the Deck Editor's scaffold so the two developer tools share a chrome: the ProfileBar
-## overlay on top, a controls row (card picker + name + the save / reload / clear / new / delete
-## actions), three columns, and the shared EditorNavBar at the bottom. The columns map to:
-##   - Left  (~20%): the card-art selector (Core / My Art tabs, art grid, import).
-##   - Center (~40%): the big card-detail preview, filling the whole panel.
-##   - Right (~40%): the editor form — every stat / identity / ability input.
+## overlay on top, then three columns —
+##   - Left (fixed ~190 px): the CONTROLS column. Every button on the screen, one per line at one
+##     size and one font size: the DECK EDITOR / CARD EDITOR nav chips, Load card, Summary, and the
+##     six card actions (Save to Core / Save Mod / Reload / + New / Clear All / Delete), with the
+##     save-status line beneath. See _setup_controls_panel.
+##   - Center: the big card-detail preview at a 5:7 aspect, as wide as its full height implies.
+##   - Right (the remainder): the editor form — every stat / identity / ability input.
 ## All form changes update the live preview in real time.
 class_name CardEditorController
 extends PanelContainer
@@ -30,7 +32,7 @@ const TOP_BAR_CLEARANCE: float = 150.0
 var _preview_definition: CardDefinition
 var _preview_instance: TCGCardInstance
 
-# -- Right-panel top bar (Load card) --
+# -- Controls column: the card picker / summary switches --
 var _load_card_btn: Button            # green "Load card" — opens the card-grid picker popup
 
 # -- Load-card picker popup: the reusable CardPickerPopup (a filtered card grid like the shop / deck
@@ -41,9 +43,9 @@ var _card_picker: CardPickerPopup = null
 var _picker_mode: String = "load"
 
 # -- Summary panel (the card stat-overview + 1-vs-1 comparison) --
-## The Summary button (top bar) swaps the dynamic panel to the SUMMARY edit mode; the panel itself is a
+## The Summary button (controls column) swaps the dynamic panel to the SUMMARY edit mode; the panel itself is a
 ## CardSummaryPanel in embedded mode, built into _edit_host alongside the other mode panels (not a popup).
-var _summary_btn: Button                          # right side of the split top bar — shows the summary
+var _summary_btn: Button                          # controls column — shows the summary
 var _summary_panel: CardSummaryPanel = null
 
 ## Transient overlay (the asset fullscreen box) lives on this CanvasLayer so it draws ABOVE the card
@@ -62,7 +64,7 @@ var _fullscreen_overlay: FullscreenReparentOverlay = null
 var _active_region: StringName = &""
 var _highlight_suppress: int = 0
 
-# -- Right-panel bottom action bar (the former top-bar actions) --
+# -- Controls column: the card actions (save / reload / clear / new / delete) --
 var _save_core_btn: Button
 var _save_btn: Button
 var _reload_button: Button
@@ -74,7 +76,7 @@ var _save_status_label: Label
 # -- Two-panel layout --
 var _main_content: HBoxContainer        # left preview panel | right editor panel
 var _preview_host: AspectRatioContainer # left — full-height card-detail preview at the card aspect
-var _editor_panel: VBoxContainer        # right — top bar / live edit container / action bar
+var _editor_panel: VBoxContainer        # right — the live edit container (buttons live in the controls column)
 var _edit_host: Control                 # right — the swappable "live edit container"
 # -- ASSETS panel (the 2D/3D static selector) --
 var _mode_assets: VBoxContainer         # row 1: [2D crop framing | 3D object] · row 2: the asset grid
@@ -284,7 +286,7 @@ func _build_layout() -> void:
 	frame.add_child(root_vbox)
 
 	# Two panels (left preview | right editor) fill the body; the action buttons + card picker that
-	# used to sit in a top strip now live inside the right editor panel (top bar + bottom bar).
+	# used to sit in a top strip now live in the far-left controls column (_setup_controls_panel).
 	_setup_main_content(root_vbox)
 
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. SHOP and
@@ -301,53 +303,89 @@ func _build_layout() -> void:
 		profile_bar.exit_action = func() -> void: back_requested.emit()
 		add_child(profile_bar)
 
-## Right-panel TOP bar: split into the green "Load card" button (left, opens the card-grid picker) and
-## the gold "Summary" button (right, opens the stat-overview / comparison panel). The right panel's
-## contents are still switched by clicking a region on the card preview, not from here.
-func _setup_editor_top_bar(parent: VBoxContainer) -> void:
-	var row := HBoxContainer.new()
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 8)
+## Width of the standalone CONTROLS column. Wide enough for "Save to Core" at the shared font size
+## and no wider — every pixel here comes off the editor form to its right.
+const CONTROLS_PANEL_WIDTH: int = 190
+## One control button's height. Every button in the column is this tall, so the panel reads as one
+## stack of equals rather than a pile of differently-weighted actions.
+const CONTROL_BUTTON_HEIGHT: int = 40
 
-	# The developer DECK EDITOR / CARD EDITOR chips lead this row rather than sitting on the
-	# ProfileBar's banner — the bar is identity + navigation, not a home for tooling buttons.
+## The far-LEFT controls column: every button this screen has, in one vertical stack — the two
+## developer nav chips (DECK EDITOR / CARD EDITOR), the two panel switches (Load card / Summary),
+## and the six card actions (Save to Core, Save Mod, Reload, Clear All, + New, Delete), with the
+## transient save-status line beneath them.
+##
+## They used to be split across two bars inside the editor panel: the nav chips shared the top row
+## with Load card and Summary (three unrelated jobs in one strip), and the actions sat in a
+## wrapping FlowContainer along the bottom, re-flowing into one, two or three ragged lines as the
+## window changed. Collecting them here gives the screen a single place to look for "what can I
+## press", and gives the form its full height back.
+##
+## Every button is the same width (the column's) and the same height, and one shared font size is
+## fitted across the whole set (normalize_button_fonts picks the size the tightest label allows), so
+## the only thing distinguishing them is their COLOUR — which each keeps: green dev badges, green
+## Load card, gold Summary, green Save to Core, ORANGE Save Mod (it writes mod content — see
+## MenuStyle.style_mod_button), red Clear All / Delete.
+func _setup_controls_panel(parent: HBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.custom_minimum_size = Vector2(CONTROLS_PANEL_WIDTH, 0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.1, 0.1, 0.14, 0.6)
+	style.border_color = Color(0.3, 0.3, 0.4, 0.6)
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(6)
+	panel.add_theme_stylebox_override("panel", style)
+	parent.add_child(panel)
+
+	# Scrolls vertically (never horizontally) so a short window shows fewer buttons rather than
+	# shrinking them or spilling them off the panel.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_child(scroll)
+
+	var col := VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 6)
+	scroll.add_child(col)
+
+	var header := Label.new()
+	header.text = "Controls"
+	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	header.add_theme_color_override("font_color", Color.WHITE)
+	col.add_child(header)
+
+	# The developer DECK EDITOR / CARD EDITOR chips lead the column. The nav bar is an HBox by
+	# nature; here it is one chip per line, so it is laid out vertically instead.
+	# Embedded in the EditorTabHost the nav chips are not built at all (that shell owns navigation),
+	# so the group — and the rule under it — is skipped rather than leaving a stray leading divider.
 	_build_nav_bar()
 	if _nav_bar != null:
-		row.add_child(_nav_bar)
+		_nav_bar.set_vertical_layout(CONTROL_BUTTON_HEIGHT)
+		col.add_child(_nav_bar)
+		col.add_child(_make_separator())
 
 	_load_card_btn = Button.new()
 	_load_card_btn.text = "Load card"
-	MenuStyle.style_menu_button(_load_card_btn, 16, 0, 40)
-	# style_menu_button sets SHRINK_CENTER + min size; set EXPAND_FILL after so the button fills its half.
-	_load_card_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_control_button(_load_card_btn)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_load_card_btn.add_theme_color_override(state, Color("#3FBF3F"))
-	row.add_child(_load_card_btn)
+	col.add_child(_load_card_btn)
 
 	_summary_btn = Button.new()
 	_summary_btn.text = "Summary"
 	_summary_btn.tooltip_text = "Stat overview — damage / defense potential, stance profile, and card comparison."
-	MenuStyle.style_menu_button(_summary_btn, 16, 0, 40)
-	_summary_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_style_control_button(_summary_btn)
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		_summary_btn.add_theme_color_override(state, Color("#FFC23B"))
-	row.add_child(_summary_btn)
+	col.add_child(_summary_btn)
 
-	parent.add_child(row)
-
-## Right-panel BOTTOM bar: every former top-strip action (Save to Core, Save Mod, Reload, Clear All,
-## + New, Delete) in a wrapping button bar, with the transient save-status line beneath it.
-func _setup_action_bar(parent: VBoxContainer) -> void:
-	var bar := VBoxContainer.new()
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_theme_constant_override("separation", 6)
-
-	# A FlowContainer so the six actions wrap onto a second line when the panel is narrow rather than
-	# clipping off its right edge.
-	var actions := FlowContainer.new()
-	actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	actions.add_theme_constant_override("h_separation", 8)
-	actions.add_theme_constant_override("v_separation", 6)
+	col.add_child(_make_separator())
 
 	# Save to Core writes the card back to the shipped .tres — green = commits to disk. Save Mod saves
 	# a per-profile custom card. The button is built either way (its handler and the loaded-core-card
@@ -355,59 +393,82 @@ func _setup_action_bar(parent: VBoxContainer) -> void:
 	# res:// — the portable Icons TCG standalone, where Save Mod is the only save path.
 	_save_core_btn = Button.new()
 	_save_core_btn.text = "Save to Core"
-	MenuStyle.style_menu_button(_save_core_btn, 15, 0, 40)
+	_style_control_button(_save_core_btn)
 	MenuStyle.apply_button_palette(_save_core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
 	if not BuildProfile.allow_save_to_core():
 		_save_core_btn.visible = false
 		_save_core_btn.disabled = true
-	actions.add_child(_save_core_btn)
+	col.add_child(_save_core_btn)
 
 	_save_btn = Button.new()
 	_save_btn.text = "Save Mod"
-	MenuStyle.style_menu_button(_save_btn, 15, 0, 40)
-	actions.add_child(_save_btn)
+	_style_control_button(_save_btn)
+	# Save Mod WRITES mod content, so it wears the shared mod badge — the same orange as the MODS
+	# button on every title screen and the catalogue's Mods filter.
+	MenuStyle.style_mod_button(_save_btn)
+	col.add_child(_save_btn)
 
 	_reload_button = Button.new()
 	_reload_button.text = "Reload"
 	_reload_button.tooltip_text = "Reload the loaded card from disk, discarding unsaved edits."
-	MenuStyle.style_menu_button(_reload_button, 15, 0, 40)
-	actions.add_child(_reload_button)
-
-	_clear_button = Button.new()
-	_clear_button.text = "Clear All"
-	MenuStyle.style_menu_button(_clear_button, 15, 0, 40)
-	# Clear All blanks every field — color it red so it reads as destructive.
-	MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
-	actions.add_child(_clear_button)
+	_style_control_button(_reload_button)
+	col.add_child(_reload_button)
 
 	_new_btn = Button.new()
 	_new_btn.text = "+ New"
-	MenuStyle.style_menu_button(_new_btn, 15, 0, 40)
-	actions.add_child(_new_btn)
+	_style_control_button(_new_btn)
+	col.add_child(_new_btn)
+
+	col.add_child(_make_separator())
+
+	_clear_button = Button.new()
+	_clear_button.text = "Clear All"
+	_style_control_button(_clear_button)
+	# Clear All blanks every field — color it red so it reads as destructive.
+	MenuStyle.apply_button_palette(_clear_button, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	col.add_child(_clear_button)
 
 	_delete_btn = Button.new()
 	_delete_btn.text = "Delete"
-	MenuStyle.style_menu_button(_delete_btn, 15, 0, 40)
+	_style_control_button(_delete_btn)
 	# Delete removes the custom card — color it red so it reads as destructive.
 	MenuStyle.apply_button_palette(_delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
-	actions.add_child(_delete_btn)
+	col.add_child(_delete_btn)
 
-	bar.add_child(actions)
-
-	# Transient save feedback below the actions.
+	# Transient save feedback under the actions it reports on.
 	_save_status_label = Label.new()
 	_save_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_save_status_label.add_theme_font_size_override("font_size", 12)
 	_save_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_save_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bar.add_child(_save_status_label)
+	col.add_child(_save_status_label)
 
-	parent.add_child(bar)
+	# ONE font size across the whole column, fitted to the tightest label ("Save to Core"), so the
+	# stack reads as a set of equals. The nav chips join the same fit — they are the same size of
+	# button doing the same size of job.
+	var fitted: Array = [_load_card_btn, _summary_btn, _save_core_btn, _save_btn,
+		_reload_button, _new_btn, _clear_button, _delete_btn]
+	if _nav_bar != null:
+		fitted.append_array(_nav_bar.get_buttons())
+	MenuStyle.normalize_button_fonts(fitted, 16, 10)
+
+## One control button's shared geometry: full column width, the shared height, clipped text. Colour
+## is applied by the caller afterwards (a palette or font overrides), so this never fights it.
+func _style_control_button(button: Button) -> void:
+	MenuStyle.style_menu_button(button, 15, 0, CONTROL_BUTTON_HEIGHT)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.clip_text = true
+
+## A thin rule between control groups (navigation / panel switches / actions).
+func _make_separator() -> HSeparator:
+	var sep := HSeparator.new()
+	sep.add_theme_constant_override("separation", 8)
+	return sep
 
 ## The body: a left preview panel and a right editor panel. The LEFT panel is the full card-detail
 ## preview — it fills the body's full height and is only as wide as a 5:7 card needs at that height
-## (the row's remaining width goes to the editor). The RIGHT panel stacks the top bar (Load card +
-## Card3D), the swappable live edit container, and the bottom action bar.
+## (the row's remaining width goes to the editor). The RIGHT panel is the swappable live edit
+## container alone — every button on the screen lives in the far-left controls column.
 func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
 	_main_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -415,7 +476,11 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content.add_theme_constant_override("separation", 12)
 	parent.add_child(_main_content)
 
-	# LEFT — the card-detail preview at the standard 5:7 portrait aspect. SHRINK horizontally so it
+	# FAR LEFT — the controls column (every button on the screen). Fixed width, so the space it takes
+	# comes off the editor form on the right rather than off the card preview beside it.
+	_setup_controls_panel(_main_content)
+
+	# MIDDLE — the card-detail preview at the standard 5:7 portrait aspect. SHRINK horizontally so it
 	# takes only the width its full height implies (set in _resize_preview_host); the editor panel
 	# claims the remainder. The CardDetailCreaturePanel is added into it by _setup_previews().
 	_preview_host = AspectRatioContainer.new()
@@ -426,7 +491,7 @@ func _setup_main_content(parent: VBoxContainer) -> void:
 	_preview_host.resized.connect(_resize_preview_host)
 	_main_content.add_child(_preview_host)
 
-	# RIGHT — the editor panel (top bar / live edit container / action bar).
+	# RIGHT — the editor panel (the swappable live edit container).
 	_setup_editor_panel(_main_content)
 
 ## Keeps the left preview panel exactly as wide as a 5:7 card at the current body height, so it grabs
@@ -448,10 +513,10 @@ func _setup_editor_panel(parent: HBoxContainer) -> void:
 	_editor_panel.add_theme_constant_override("separation", 8)
 	parent.add_child(_editor_panel)
 
-	_setup_editor_top_bar(_editor_panel)
-
 	# The live edit container: a plain Control the mode panels each anchor full-rect inside (one
-	# visible at a time). clip_contents keeps a tall panel from spilling over the action bar.
+	# visible at a time). It is the panel's ONLY child now — the top bar (nav chips + Load card +
+	# Summary) and the bottom action bar both moved into the left controls column, so the form has
+	# the panel's full height. clip_contents keeps a tall panel from spilling out of it.
 	_edit_host = Control.new()
 	_edit_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_edit_host.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -459,8 +524,6 @@ func _setup_editor_panel(parent: HBoxContainer) -> void:
 	# Re-fit every registered form font whenever the container's width changes (responsive text).
 	_edit_host.resized.connect(_apply_responsive_fonts)
 	_editor_panel.add_child(_edit_host)
-
-	_setup_action_bar(_editor_panel)
 
 ## ASSETS panel — the static 2D/3D selector that replaced the old card-click mode switching. Row 1 is
 ## two side-by-side selectable boxes: the Crop Framing editor (labelled "2D") on the left and the 3D
@@ -900,8 +963,8 @@ func _normalize_art_focus() -> void:
 		_preview_definition.art_focus = null
 
 ## The shared EditorNavBar, marking CARD EDITOR as the active view. Navigation to another view
-## bubbles up via nav_requested; leaving is the top bar's red ✕. Built here and handed to the top
-## bar's left slot — it used to be a 60 px bottom strip.
+## bubbles up via nav_requested; leaving is the ProfileBar's red ✕. Built here and handed to the
+## controls column, one chip per line — it used to be a 60 px bottom strip.
 ## Skipped when embedded in the EditorTabHost — that shell owns navigation (its tab bar + Close), and
 ## the SHOP / DECK BUILDER views the nav bar offers aren't reachable from a layer's editor screen.
 func _build_nav_bar() -> void:

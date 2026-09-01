@@ -120,18 +120,28 @@ const BLUR_STRENGTH: float = 4.0
 const TEXT_CONTEXT: StringName = &"tcg_play"
 
 const REEL_SIZE: Vector2 = Vector2(120, 168)
-## Reel scale used by the full-screen post-game victory screen (see PostGameController).
-const REEL_SCALE_FULL: float = 1.7
+## Ceiling on the reel scale for the full-screen post-game victory screen (see PostGameController,
+## which fits BOTH axes and clamps to this). Raised from 1.7 when the post-game screen went tabbed:
+## the machine then owned the whole width instead of a third of it, and a cap tuned for a third left
+## the reels floating in a screen of empty felt. The real bound is the two-axis fit — height binds
+## first on any ordinary window — so this only stops a very tall window inflating the reels past the
+## point where the art holds up.
+const REEL_SCALE_FULL: float = 3.2
 
-## The machine's full height at reel_scale 1.0, in canvas px: the reel row, the spin button, the
-## status line, and the two VBox gaps between them.
+## The machine's full height at reel_scale 1.0, in canvas px: the reel row, the status line, the
+## VBox gaps between them, and — unless `with_spin_button` says otherwise — the spin button.
 ##
 ## Mirrors exactly what _apply_reel_scale() sizes, and exists so a host can fit the machine to a
 ## known height budget INSTEAD OF discovering after layout that it did not fit. The post-game
-## screen clips its columns, so an overflow there is silent: the spin button simply is not drawn.
-static func natural_height() -> float:
-	var spin_h: float = float(UITouch.button_height(40))
-	return REEL_SIZE.y + 10.0 + spin_h + 10.0 + _STATUS_LINE_H
+## screen clips its body, so an overflow there is silent.
+##
+## `with_spin_button` must match the host's `show_spin_button`. A host that drives the spin from its
+## own control (the post-game action bar) leaves no button here, and counting one anyway overstates
+## the machine's height by a whole touch-floored button — which under-scales the reels and leaves
+## exactly the band of empty felt the caller was trying to fill.
+static func natural_height(with_spin_button: bool = true) -> float:
+	var spin_h: float = float(UITouch.button_height(40)) + 10.0 if with_spin_button else 0.0
+	return REEL_SIZE.y + 10.0 + spin_h + _STATUS_LINE_H
 
 ## Height allowed for the status caption under the spin button at scale 1.0.
 const _STATUS_LINE_H: float = 24.0
@@ -143,9 +153,15 @@ const _WIN_BORDER: Color = Color("#FFD24A")
 ## poster advertises both by the same colours with no word attached
 ## (CampaignMainController.COLLECTABLE_COLOR / JACKPOT_COLOR) — keep the two pairs in step.
 const COLLECTABLE_BORDER: Color = Color.WHITE
+
+## Tile background behind the collectable-win face. Concept art is portrait against a landscape reel
+## and is centre-crop-covered (STRETCH_KEEP_ASPECT_COVERED), so this is only ever seen for the frame
+## or two before the texture resolves.
+const CONCEPT_FALLBACK_BG: Color = Color("#1A1A26")
 const JACKPOT_BORDER: Color = Color("#C0392B")
 
-# Cards from the defeated AI deck — the only source for reel images and rewards.
+# Cards from the defeated AI deck — the only source for reel images and rewards. Gallery art appears
+# on the reels for exactly one outcome: a collectable win, which lands the piece it just unlocked.
 var _pool: Array[CardDefinition] = []
 
 ## The bounty season this payout is scoped to (a Constants.Season), or -1 for unscoped. Set by
@@ -154,6 +170,9 @@ var _season: int = -1
 var _tier: int = Constants.Rarity.COMMON
 var _spins_remaining: int = 0
 var _spinning: bool = false
+## True once configure() has run. Until then the pool and the spin count are both meaningless, and
+## the caption says so rather than reporting a zero it does not actually know yet.
+var _configured: bool = false
 
 ## Armed for a Tournament win: the first spin is forced to land a random Exotic Icon (the reward
 ## that unlocks that Icon in the shop). Consumed after the first spin so later spins roll normally.
@@ -175,6 +194,12 @@ var _spin_button: Button = null
 ## column header would otherwise be printed twice. Read by _build_ui(), so it must be assigned
 ## BEFORE the machine enters the tree.
 var show_header: bool = true
+## Set FALSE by a host that drives the spin from its OWN control — the post-game screen's action
+## bar is a single button that reads SPIN ALL until the spins are gone and CONTINUE after, so a
+## second spin button inside the machine is both redundant and skippable (pressing Continue past
+## unspent spins was the accident this removed). Read by _build_ui(): assign BEFORE entering the
+## tree. The host then drives the machine through spin_all() / has_spins_remaining().
+var show_spin_button: bool = true
 ## Uniform scale on the reel tiles, the spin button and this machine's own text. 1.0 is the
 ## authored compact size; the full-screen victory screen runs its centre column at REEL_SCALE_FULL
 ## so the reels fill the third of the screen they now own instead of floating in it.
@@ -215,11 +240,13 @@ func _build_ui() -> void:
 		_reel_row.add_child(reel["panel"])
 		_reels.append(reel)
 
-	# Spin button.
+	# Spin button. Built even when hidden: _apply_reel_scale, configure() and the spin loop all
+	# style/label it, and letting them run against a null would fork every one of those paths.
 	_spin_button = Button.new()
 	_spin_button.text = "Spin All"
 	_spin_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_spin_button.pressed.connect(_on_spin_all_pressed)
+	_spin_button.visible = show_spin_button
 	_style_spin_button()
 	add_child(_spin_button)
 
@@ -228,6 +255,11 @@ func _build_ui() -> void:
 	add_child(_status_label)
 
 	_apply_reel_scale()
+	# Paint the caption immediately. configure() also calls _update_status(), but a host is free to
+	# configure the machine BEFORE it enters the tree — at which point _status_label does not exist
+	# yet and that call is lost, leaving the line blank until the first spin repainted it. Running it
+	# here means the count is on screen from the first frame however the host orders its calls.
+	_update_status()
 
 
 ## Rescales the machine to a new tile scale. Safe to call at any time — it only resizes and
@@ -328,6 +360,7 @@ func configure(
 	# catalogue-wide behaviour.
 	_season = season
 	_bounty_card_id = bounty_card_id
+	_configured = true
 	_pool.clear()
 	for c: Variant in opponent_cards:
 		var card: CardDefinition = c as CardDefinition
@@ -359,6 +392,21 @@ func configure(
 # Spin loop
 # ---------------------------------------------------------------------------
 
+## True while this machine still owes the player at least one spin it can actually run. The
+## post-game action bar reads it to decide whether its one button says SPIN ALL or CONTINUE.
+func has_spins_remaining() -> bool:
+	return _spins_remaining > 0 and not _pool.is_empty()
+
+## True while a spin sequence is mid-flight (the reels are moving).
+func is_spinning() -> bool:
+	return _spinning
+
+## Runs every remaining spin — the public form of the internal button's handler, for a host driving
+## the machine from its own control (see show_spin_button). `finished` fires when the last spin has
+## resolved.
+func spin_all() -> void:
+	_on_spin_all_pressed()
+
 func _on_spin_all_pressed() -> void:
 	if _spinning or _spins_remaining <= 0 or _pool.is_empty():
 		return
@@ -383,27 +431,44 @@ func _do_spin() -> void:
 		forced_def = _bounty_icon_def()
 	var win_chance: float = float(TIER_WIN_CHANCE.get(_tier, DEFAULT_WIN_CHANCE))
 	var win: bool = forced_def != null or randf() < win_chance
-	var reel_defs: Array[CardDefinition] = [null, null, null]
+	# A "face" is either a CardDefinition (a won card, revealed with its rarity border) or a
+	# concept-art path String (everything else, revealed with the white gallery border).
+	var reel_faces: Array = [null, null, null]
 	var win_def: CardDefinition = null
+	## The gallery piece a collectable payout will unlock, CHOSEN BEFORE THE SPIN so the reels can
+	## reveal the actual prize instead of three unrelated pieces. It is only unlocked after the
+	## reveal, below — picking and awarding are deliberately separate so a spin that is never watched
+	## to the end cannot bank an unlock.
+	var won_art: String = ""
+	## True when the settle is a win whose face IS the prize, so the reels caption it — exactly what
+	## a card win does with the card's name.
+	var caption_faces: bool = false
 	# Resolved once here so the reels can SHOW what was won: a card outcome lands the card on all
-	# three reels as before, while a collectable / jackpot dresses the reels with pool art and is
-	# announced through its own signal after the reveal.
+	# three reels, a collectable lands the gallery piece it is about to unlock, and only a jackpot
+	# (which pays doubloons, and so has no image) still dresses the reels with random art.
 	var outcome: Dictionary = {"kind": "card"} if forced_def != null else _roll_outcome()
 	if win:
 		match String(outcome["kind"]):
 			"collectable":
-				reel_defs = _losing_reel_defs()  # no card art to show for a gallery unlock
+				won_art = _pick_collectable()
+				if won_art == "":
+					# Every collectable is already owned. Still a win — it pays "all found!" — but
+					# there is no specific piece to land, so the reels dress as usual.
+					reel_faces = _losing_reel_faces()
+				else:
+					reel_faces = [won_art, won_art, won_art]
+					caption_faces = true
 			"jackpot":
-				reel_defs = _losing_reel_defs()
+				reel_faces = _losing_reel_faces()
 			_:
 				win_def = forced_def if forced_def != null else _pick_card_of_rarity(int(outcome.get("rarity", TIER_OWN_RARITY.get(_tier, 0))))
 				if win_def == null:
 					win = false  # empty pool — nothing to pay out, treat as a miss
-					reel_defs = _losing_reel_defs()
+					reel_faces = _losing_reel_faces()
 				else:
-					reel_defs = [win_def, win_def, win_def]
+					reel_faces = [win_def, win_def, win_def]
 	else:
-		reel_defs = _losing_reel_defs()
+		reel_faces = _losing_reel_faces()
 
 	# Start all reels spinning (blurred + cycling).
 	for i: int in range(3):
@@ -414,7 +479,7 @@ func _do_spin() -> void:
 
 	# Finalize left → right with a gap between each.
 	for i: int in range(3):
-		_finalize_reel(i, reel_defs[i])
+		_finalize_reel(i, reel_faces[i], caption_faces)
 		if i < 2:
 			await _wait(REVEAL_GAP)
 
@@ -422,9 +487,11 @@ func _do_spin() -> void:
 		return
 	match String(outcome["kind"]):
 		"collectable":
-			var art_path: String = _award_collectable()
+			# The reels already revealed this piece; banking it is what makes it the player's.
+			if won_art != "":
+				StatsMgr.unlock_collectable(won_art)
 			await _flash_outcome(COLLECTABLE_BORDER)
-			collectable_won.emit(art_path)
+			collectable_won.emit(won_art)
 		"jackpot":
 			CurrencyMgr.add_doubloons(JACKPOT_DOUBLOONS)
 			await _flash_outcome(JACKPOT_BORDER)
@@ -434,18 +501,24 @@ func _do_spin() -> void:
 				await _flash_win(win_def)
 				card_won.emit(win_def)
 
-func _finalize_reel(index: int, card: CardDefinition) -> void:
+## Settles one reel on its face: a CardDefinition (a won card) or a concept-art path (everything
+## else). Untyped on purpose — see the comment on reel_faces in _do_spin().
+func _finalize_reel(index: int, face: Variant, caption: bool = false) -> void:
 	_reel_spinning[index] = false
 	_set_blur(index, false)
-	_set_reel_card(index, card, false, true)
+	if face is CardDefinition:
+		_set_reel_card(index, face as CardDefinition, false, true)
+	else:
+		_set_reel_face(index, face, false, caption)
 
-## Picks three reel cards for a losing spin, avoiding an accidental 3-way match.
-func _losing_reel_defs() -> Array[CardDefinition]:
+## Picks three faces for a spin that pays no card — a loss, a gallery unlock or a jackpot — avoiding
+## an accidental 3-way match, which would read as a win the player did not earn.
+func _losing_reel_faces() -> Array:
 	var a: CardDefinition = _random_pool_card()
 	var b: CardDefinition = _random_pool_card()
 	var c: CardDefinition = _random_pool_card()
-	# If the pool has variety, make sure they are not all identical (which would
-	# read as a win the player didn't earn).
+	# If the pool has variety, make sure they are not all identical (which would read as a win the
+	# player didn't earn).
 	if _distinct_pool_count() > 1:
 		var guard: int = 0
 		while b == a and guard < 16:
@@ -455,8 +528,7 @@ func _losing_reel_defs() -> Array[CardDefinition]:
 		while (c == a and c == b) and guard < 16:
 			c = _random_pool_card()
 			guard += 1
-	var defs: Array[CardDefinition] = [a, b, c]
-	return defs
+	return [a, b, c]
 
 # ---------------------------------------------------------------------------
 # Reel rendering
@@ -494,6 +566,35 @@ func _set_reel_card(index: int, card: CardDefinition, blurred: bool, show_name: 
 func _set_blur(index: int, blurred: bool) -> void:
 	var mat: ShaderMaterial = _reels[index]["mat"]
 	mat.set_shader_parameter("blur_amount", BLUR_STRENGTH if blurred else 0.0)
+
+## Draws the ONE non-card face this machine has: the gallery piece a collectable win just unlocked,
+## under the white border that means "gallery art" everywhere else in the game (COLLECTABLE_BORDER,
+## and the Campaign poster's matching swatch).
+##
+## Reached only from _finalize_reel on a collectable payout. The reels idle, spin, lose and pay
+## jackpots on CARD art from the defeated deck — concept art on the reels means you won that piece,
+## and nothing else. A CardDefinition passed here is handed straight back to _set_reel_card, so the
+## dispatch in _finalize_reel stays a one-liner.
+func _set_reel_face(index: int, face: Variant, blurred: bool, caption: bool = false) -> void:
+	if face is CardDefinition:
+		_set_reel_card(index, face as CardDefinition, blurred, false)
+		return
+	if index < 0 or index >= _reels.size():
+		return
+	var reel: Dictionary = _reels[index]
+	var tex: TextureRect = reel["tex"]
+	var path: String = String(face)
+	var texture: Texture2D = null
+	if path != "":
+		texture = load(path) as Texture2D
+	tex.texture = texture
+	tex.visible = texture != null
+	(reel["bg"] as ColorRect).color = CONCEPT_FALLBACK_BG
+	# Named, the way a card win names the card — this face IS the prize.
+	(reel["name"] as Label).text = ConceptArtLibrary.title_for(path) if (caption and path != "") else ""
+	_set_reel_border(index, _NEUTRAL_BORDER if blurred else COLLECTABLE_BORDER)
+	_set_blur(index, blurred)
+
 
 func _set_reel_border(index: int, color: Color) -> void:
 	var style: StyleBoxFlat = _reels[index]["style"]
@@ -559,13 +660,13 @@ func _roll_outcome() -> Dictionary:
 ## Unlocks one still-locked collectable (a gallery art item) and returns its `res://` path, or ""
 ## when the player already owns every one. Picks uniformly from what is still locked so a full
 ## gallery is reached in a predictable number of wins rather than an ever-worsening duplicate grind.
-func _award_collectable() -> String:
+## Chooses a gallery piece this spin could unlock, WITHOUT unlocking it — the caller reveals it on
+## the reels first and banks it afterwards (see _do_spin). Empty when every collectable is owned.
+func _pick_collectable() -> String:
 	var locked: PackedStringArray = StatsMgr.locked_collectables()
 	if locked.is_empty():
 		return ""
-	var path: String = locked[randi() % locked.size()]
-	StatsMgr.unlock_collectable(path)
-	return path
+	return locked[randi() % locked.size()]
 
 ## Returns a card of the requested rarity from the defeated deck. If the deck has
 ## none of that rarity, the reward still comes from the deck (any card), so the
@@ -650,7 +751,16 @@ func _fallback_color(card: CardDefinition) -> Color:
 # Helpers
 # ---------------------------------------------------------------------------
 
+## Repaints the caption under the reels. Safe before the UI exists — _build_ui() calls it again the
+## moment the label does, so a configure() that lands early is picked up rather than lost.
 func _update_status() -> void:
+	if _status_label == null:
+		return
+	if not _configured:
+		# Configured is what fills the pool and the spin count; before that there is nothing true to
+		# say about either, and claiming "Out of spins" would be a lie the player sees first.
+		_status_label.text = "Spoils pending…"
+		return
 	if _pool.is_empty():
 		_status_label.text = "The defeated deck left no spoils to spin for."
 		return

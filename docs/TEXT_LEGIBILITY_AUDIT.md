@@ -263,6 +263,69 @@ folds the remainder into a "+N more" line rather than growing.
 **General rule:** never let content minimums drive a container whose size you compute yourself.
 Insert a plain `Control` to break the propagation.
 
+## 4c. Symbol glyphs — why the web build shipped hex boxes
+
+A separate legibility failure from everything above, and one that only appears on one platform.
+
+**The mechanism.** The engine's default theme font is Open Sans SemiBold. It contains **none** of
+the geometric or arrow glyphs this UI is built out of — measured: **57 of the 74 non-ASCII
+characters** used in user-facing strings were missing, from the Campaign board's `◄ ►` paging arrows
+to the card slot's `●` pips, the deck builder's `▲ ▼` sort carets and every `✓` and `✕`.
+
+That is invisible on desktop, because when a glyph is missing Godot's TextServer quietly borrows it
+from a **system** font — DejaVu on Linux, Segoe UI Symbol on Windows. A browser tab has no system
+fonts, so the same glyph renders as Godot's `.notdef`: a box with the codepoint printed inside it.
+The web build shipped with those boxes on nearly every screen. The same failure is possible on a
+stripped-down Windows or Android install, which is why the fix is not web-gated.
+
+**The fix.** Ship the glyphs. `assets/fonts/` holds three Noto subsets (SIL OFL 1.1) carrying only
+the 49 glyphs the default face lacks — **14.7 KiB in the pack** — and `shared/ui/text/ui_symbol_font.gd`
+installs them as a fallback **chain** on `ThemeDB.fallback_font` from `UIThemeMgr._ready()`, before
+any screen is built. A chain of three rather than one merged file: merging faces with different
+`unitsPerEm` misaligns their glyphs, while Godot's fallback list is free to extend.
+
+Coverage went **17/74 → 66/72**. The six still missing (`✨ 🌀 🌐 🌱 🎲 💾`) are colour emoji with no
+monochrome Noto equivalent, and all six appear solely in overworld and editor dev tools that only
+the full desktop build ships — where the system fallback exists anyway.
+
+### The trap inside the fix
+
+Adding those fallbacks the obvious way **broke every menu in the game**, and the symptom pointed
+nowhere near the cause: menus appeared zoomed into the centre with the top bar off screen, on every
+build, which reads as a window-scale or stretch-mode fault.
+
+`Font.fallbacks` is not a free addition. TextServer resolves ascent and descent across the **whole
+chain**, taking the maximum — so a fallback face with taller vertical metrics makes every Label in
+the game taller. Noto Sans Symbols' are 47% taller than Open Sans':
+
+| | ascent @24 | descent @24 | line height @24 | Label min height |
+|---|---:|---:|---:|---:|
+| Open Sans SemiBold alone | 26 | 8 | **34** | **34** |
+| with the raw Noto subsets | 36 | 16 | **50** | **50** |
+
+Every container's minimum size grew with it until a root column no longer fitted 1080 px and
+overflowed. `tools/build_symbol_fonts.py` therefore re-stamps each subset's `hhea` and `OS/2`
+metrics with the base font's exact em fractions (2189 / −600 over 2048 unitsPerEm) before saving.
+Glyph outlines are untouched: vertical metrics describe the **line box**, not the drawing.
+
+**Any future fallback must be metric-neutral.** `tools/probe_font_metrics.tscn` compares the chain
+against the bare font across 12 sizes and fails if a single pixel moves;
+`tools/probe_menu_fit.tscn` asserts the title screen still fits its viewport with the top bar
+reachable. Run both after touching `assets/fonts/`.
+
+**The rule this adds.** Before using a new non-ASCII glyph in user-facing text, check it renders:
+
+```bash
+godot --headless tools/probe_font_coverage.tscn    # lists what the font chain cannot draw
+tools/build_symbol_fonts.py                        # re-subset after adding one
+```
+
+Two of the glyphs found by that scan were simply the wrong character rather than a missing one —
+`＋` and `－` (U+FF0B / U+FF0D) are **fullwidth** forms meant for CJK text, used as decorative
+bullets in the profile creator and the shipyard menu. They were replaced with `+` and `−`, which
+Open Sans has. Prefer a character the base font already carries; reach for the fallback only when
+the shape genuinely is not there.
+
 ## 5. Enforcement
 
 - **`tools/check_text_standard.py`** (`--strict` for CI): flags literal font sizes < 12 and
@@ -273,6 +336,23 @@ Insert a plain `Control` to break the propagation.
   `add_theme_font_size_override` with a literal int needs a reason (a widget with its own
   scaling system — `card_slot`/`hand_card` `_scaled()`, `CardDetailCreaturePanel._scale_fonts`,
   chart canvases — or a dev tool).
+- **Computed sizes** (added when the checker learned to read `maxi(N, …)` expressions): a size the
+  code *computes* can sit under the floor even when no literal does, so the checker now reports the
+  worst case. Three were found on the first run, and they resolve three different ways — the useful
+  precedents:
+  - `game_board_controller._on_timer_resized` — the LAN turn-clock square. `maxi(8, …)` was a guard
+    for the frame's first un-laid-out pass, never a rendered size (the square tracks the board slot,
+    so it resolves to ~20-40px). **Raised to the 12px floor**: nothing visible changes and the
+    transient state can no longer paint sub-legible text. *A defensive floor should be the standard's
+    floor.*
+  - `CardDetailCreaturePanel._inline_font_size` — the inline stat editor. This is an editing
+    affordance laid OVER the card, not part of its composition, so the `_scale_fonts` exemption does
+    not cover it: it now takes `growth_for()` compensation. *The exemption is for composition, not
+    for everything inside a composed widget.*
+  - `CardDetailCreaturePanel`'s season chip — `maxi(7, …)` inside a SQUARE badge matched to the
+    living badge. "MOD" at 12px is ~24px wide against a 21px square on a small preview, so the floor
+    would overflow the badge it labels. **Allow-tagged** with that reason. *Sub-floor is acceptable
+    when geometry makes the floor impossible — but say why, on the line.*
 - **`tools/verify_text_standard.tscn`** (`godot --headless tools/verify_text_standard.tscn`) —
   76 runtime assertions: the role table's floors and contrast, the outline recipe, `ensure_legible`
   against the audit's actual offenders, that `attach()` stamps what `size_for()` computes, that the

@@ -27,6 +27,11 @@ var _mod_textures: Dictionary = {}  # StringName → ImageTexture
 ## mod_id (String) → true for every mod the player has toggled OFF (mirrors MOD_PREFS_PATH).
 var _disabled_ids: Dictionary = {}
 
+## Set by the --no-mods command-line switch: nothing is scanned or registered for the whole
+## session. Read it rather than inferring "no mods" from an empty list, which is also what a
+## machine with none installed looks like.
+var mods_disabled: bool = false
+
 signal mods_loaded
 signal mod_error(mod_id: String, error: String)
 ## Emitted by set_mod_enabled after a mod is toggled on/off live — the DevTools pattern:
@@ -105,6 +110,12 @@ const EI_RESOURCE_MAP := {
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
+	# Headless balance tooling shares the developer's real user:// profile, so without this a sweep
+	# silently measures whatever mods and Card Editor cards happen to be installed on that machine —
+	# and a seeded A/B diff cannot see it, because both runs load the same wrong cards.
+	if OS.get_cmdline_user_args().has("--no-mods"):
+		mods_disabled = true
+		return
 	_ensure_dirs_exist()
 	_load_mod_prefs()
 	load_all_mods()
@@ -119,6 +130,8 @@ func _ensure_dirs_exist() -> void:
 # ---------------------------------------------------------------------------
 
 func load_all_mods() -> void:
+	if mods_disabled:
+		return
 	_loaded_mods.clear()
 	_mod_textures.clear()
 
@@ -162,6 +175,8 @@ func _scan_mods_dir(base: String, builtin: bool) -> void:
 ## Unregisters any previously-loaded custom cards first. No-op (just clears) when no
 ## profile is active. Called at startup and by ProfileMgr on profile create/delete.
 func reload_profile_custom_cards() -> void:
+	if mods_disabled:
+		return
 	unregister_mod(CUSTOM_MOD_ID)
 	var profile_mgr: Node = get_node_or_null("/root/ProfileMgr")
 	if profile_mgr == null or not profile_mgr.has_profile():

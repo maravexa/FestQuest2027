@@ -16,6 +16,9 @@ var _conjure_bg_catcher: ColorRect = null
 var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
 var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
 var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
+## >= 0 while the open menu is a SPECIAL's own graveyard pick (Regrowth): the hand index of the
+## special being cast; the chosen creature resolves the cast as its aux choice. -1 otherwise.
+var _special_pick_hand_index: int = -1
 
 ## Draw order for the modal graveyard / conjure viewer. Above the hand panel (10) and the Deck /
 ## Player info popups (BattleInfoPopups.POPUP_Z_INDEX, 20), below the hover card preview (100) —
@@ -127,6 +130,25 @@ func _open_conjure_select_menu(source_is_player: bool) -> void:
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_graveyard(minion_defs, source_is_player)
 
+## Opens the graveyard picker for a SPECIAL that chooses its own graveyard creature (Regrowth,
+## 0.5.10): lists every creature in the PLAYER's graveyard; the pick casts the selected hand card
+## with that exact instance as the resolver's aux choice. Returns false (nothing opens) on an
+## empty-of-creatures graveyard so the caller can tell the player instead of showing a bare menu.
+func open_special_pick_menu(hand_index: int) -> bool:
+	var creature_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(true):
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON:
+			creature_defs.append(card.definition)
+	if creature_defs.is_empty():
+		return false
+	_conjure_source_is_player = true
+	_graveyard_action_is_recycle = false
+	_special_pick_hand_index = hand_index
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_graveyard(creature_defs, true)
+	return true
+
 ## Opens the modal graveyard menu in RECYCLE mode, populated with only the recyclable cards in the
 ## clicked graveyard (GEAR for RECYCLE; GEAR + SPECIAL for the stronger REUSE).
 func _open_recycle_select_menu(source_is_player: bool) -> void:
@@ -168,6 +190,7 @@ func open_sandbox_menu(card_defs: Array[CardDefinition], is_player: bool) -> voi
 
 func close_conjure_menu() -> void:
 	_conjure_bg_catcher.visible = false
+	_special_pick_hand_index = -1
 	if _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
 	if _conjure_menu != null:
@@ -183,7 +206,21 @@ func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
 ## The player picked a graveyard card. Resolve a conjure (raise a minion) or a recycle (return a
 ## card to hand) with that exact instance, depending on which mode the menu was opened in.
 func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
+	# A special's own graveyard pick (Regrowth): the chosen creature resolves the pending cast.
+	# Captured before close_conjure_menu() resets the index.
+	var special_hand_index: int = _special_pick_hand_index
 	close_conjure_menu()
+	if special_hand_index >= 0:
+		var to_raise: TCGCardInstance = _find_graveyard_creature_instance(true, card_def)
+		if to_raise == null:
+			return  # graveyard changed out from under us — card still selected, nothing spent
+		if _bc.match_manager.request_play_special(special_hand_index, null, to_raise):
+			_bc._cancel_current_selection()
+			_bc._refresh_after_action()
+		else:
+			_bc._combat_log.add_event("Cannot play that special", "warning", "warn")
+			_bc._cancel_current_selection()
+		return
 	if _graveyard_action_is_recycle:
 		var to_recycle: TCGCardInstance = _find_graveyard_card_instance(_conjure_source_is_player, card_def, _recycle_include_special)
 		if to_recycle == null:
@@ -194,6 +231,18 @@ func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
 	if chosen == null:
 		return  # graveyard changed out from under us — keep selection, no turn spent
 	_execute_player_conjure(_conjure_source_is_player, chosen)
+
+## Maps a chosen CardDefinition back to a concrete CREATURE instance (Minion or Icon) still in the
+## graveyard — the wider eligibility Regrowth's pick uses (a raise can bring back an Icon; the
+## GRAVE_ROB conjure below stays Minion-only).
+func _find_graveyard_creature_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:
+	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
+		if card.definition.id != card_def.id:
+			continue
+		var cc: Constants.CardClass = card.definition.card_class
+		if cc == Constants.CardClass.MINION or cc == Constants.CardClass.ICON:
+			return card
+	return null
 
 ## Maps a chosen CardDefinition back to a concrete minion instance still in the graveyard.
 func _find_graveyard_minion_instance(source_is_player: bool, card_def: CardDefinition) -> TCGCardInstance:

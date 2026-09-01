@@ -139,6 +139,27 @@ func set_open_research(cb: Callable) -> void:
 
 
 # ---------------------------------------------------------------------------
+# Text (the shared legibility standard)
+# ---------------------------------------------------------------------------
+
+## Routes one command-bar label through the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md),
+## keeping the bar's authored size as the role's `base_size` so the HUD's hierarchy is unchanged.
+## What it gains is the short-window compensation these raw overrides never had — a 12px cost line
+## is 8.5 PHYSICAL px on a 1366x768 panel — and the `empire_play` theme hook.
+##
+## `outlined` mirrors what the site already did rather than what the role prefers: the bar's text
+## sits on opaque strips and panels, and only the pieces that float over live terrain (the hotkey
+## badges) were outlined by hand. Those move to the standard's size-proportional recipe.
+## `keep_color` is for Buttons, whose per-state colours must not collapse into one font_color.
+static func _std_hud(ctrl: Control, role: UITextStandard.Role, base_px: int,
+		outlined: bool, keep_color: bool = false) -> void:
+	UITextStandard.attach(ctrl, role, {
+		"base_size": base_px, "outlined": outlined, "keep_color": keep_color,
+		"context": EIWidgets.TEXT_CONTEXT,
+	})
+
+
+# ---------------------------------------------------------------------------
 # Build (the bottom command bar) — built into the HUD root
 # ---------------------------------------------------------------------------
 
@@ -220,7 +241,7 @@ func _add_btn_name_strip(content: Control) -> Label:
 	name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	name_label.clip_text = true
-	name_label.add_theme_font_size_override("font_size", 13)
+	_std_hud(name_label, UITextStandard.Role.CAPTION, 13, false)
 	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(name_label)
 	return name_label
@@ -258,9 +279,9 @@ func _make_building_btn_content(b: Button) -> Dictionary:
 	cost_label.fit_content = false
 	cost_label.scroll_active = false
 	cost_label.autowrap_mode = TextServer.AUTOWRAP_OFF
-	cost_label.add_theme_font_size_override("normal_font_size", 12)
-	cost_label.add_theme_constant_override("outline_size", 3)
-	cost_label.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+	UITextStandard.attach(cost_label, UITextStandard.Role.CAPTION, {
+		"base_size": 12, "keep_color": true, "outlined": true, "context": EIWidgets.TEXT_CONTEXT,
+	})
 	cost_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost_label.anchor_left = BUILD_COST_LEFT_ANCHOR
 	cost_label.anchor_right = 1.0
@@ -348,6 +369,10 @@ func _make_building_cell(spec: Dictionary) -> Control:
 	_add_hotkey_badge(b, spec["badge"], true)
 	b.mouse_entered.connect(_show_build_detail.bind(def, b))
 	b.mouse_exited.connect(_hide_build_detail)
+	# Touch has no hover, so the details above are unreachable by finger; TouchTooltip serves this on
+	# press-and-hold. Desktop keeps the richer hover card and gets no native tooltip competing with it.
+	if UITouch.is_touch_device():
+		b.tooltip_text = _build_tooltip_text(def)
 	_build_entries.append({"def": def, "button": b, "icon": icon, "name_label": name_lbl})
 	return b
 
@@ -360,7 +385,9 @@ func _make_idle_cell(badge: String) -> Control:
 	_idle_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_idle_btn.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_idle_btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	_idle_btn.add_theme_font_size_override("font_size", 14)
+	UITextStandard.attach(_idle_btn, UITextStandard.Role.HEADER, {
+		"base_size": 14, "keep_color": true, "outlined": false, "context": EIWidgets.TEXT_CONTEXT,
+	})
 	_idle_btn.clip_text = true
 	_idle_btn.pressed.connect(_idle_pressed)
 	_add_hotkey_badge(_idle_btn, badge, true)
@@ -372,10 +399,10 @@ func _make_idle_cell(badge: String) -> Control:
 func _add_hotkey_badge(btn: Button, text: String, top_right: bool = false, font_size: int = 12) -> void:
 	var badge := Label.new()
 	badge.text = text
-	badge.add_theme_font_size_override("font_size", font_size)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.96, 0.7))
-	badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
-	badge.add_theme_constant_override("outline_size", 4)
+	UITextStandard.attach(badge, UITextStandard.Role.STAT, {
+		"base_size": font_size, "color": Color(1.0, 0.96, 0.7), "outlined": true,
+		"context": EIWidgets.TEXT_CONTEXT,
+	})
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if top_right:
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -481,8 +508,10 @@ func _build_resource_table() -> Control:
 func _make_res_cell(text: String, color: Color, value: bool) -> Label:
 	var l := Label.new()
 	l.text = text
-	l.add_theme_font_size_override("font_size", RES_FONT_SIZE)
-	l.add_theme_color_override("font_color", color)
+	UITextStandard.attach(l, UITextStandard.Role.STAT, {
+		"base_size": RES_FONT_SIZE, "color": color, "outlined": false,
+		"context": EIWidgets.TEXT_CONTEXT,
+	})
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -567,7 +596,7 @@ func _make_button_overlay_title(btn: Button) -> Label:
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	t.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	t.clip_text = true
-	t.add_theme_font_size_override("font_size", 15)
+	_std_hud(t, UITextStandard.Role.HEADER, 15, false, true)
 	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	t.anchor_left = 0.0
 	t.anchor_right = 1.0
@@ -629,8 +658,10 @@ func _build_profile_pic() -> Control:
 	_profile_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_profile_name_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_profile_name_label.clip_text = true
-	_profile_name_label.add_theme_font_size_override("font_size", 14)
-	_profile_name_label.add_theme_color_override("font_color", Color.WHITE)
+	UITextStandard.attach(_profile_name_label, UITextStandard.Role.CAPTION, {
+		"base_size": 14, "color": Color.WHITE, "outlined": false,
+		"context": EIWidgets.TEXT_CONTEXT,
+	})
 	_profile_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	strip.add_child(_profile_name_label)
 	return panel
@@ -896,6 +927,36 @@ func _hide_build_detail() -> void:
 ## a lingering hover popup doesn't sit over the map.
 func hide_build_detail() -> void:
 	_hide_build_detail()
+
+
+## The same information the hover card carries, flattened to plain text for `tooltip_text` — which is
+## what makes it reachable on a touchscreen, where `mouse_entered` never fires and the hover card is
+## therefore unreachable. The global TouchTooltip autoload serves any Control with tooltip_text on
+## press-and-hold, so this needs no per-button wiring.
+##
+## Set on touch devices ONLY (docs/TEXT_LEGIBILITY_AUDIT.md's gating rule): a mouse already gets the
+## richer hover card, and adding tooltip_text there would pop Godot's native tooltip on top of it.
+func _build_tooltip_text(def: EIBuildingDef) -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append(EILibrary.display_name_for(def, world.player_faction))
+	lines.append(_building_role_text(def))
+	lines.append("Cost: %s" % _plain_cost(def.cost))
+	for line: String in _building_detail_lines(def):
+		lines.append(line)
+	return "\n".join(lines)
+
+
+## Plain "60 Food, 20 Metal" (no BBCode) in the same stable resource order EIWidgets.cost_markup uses.
+## Affordability is deliberately not encoded — a tooltip is read once, and the live green/red cost
+## label under the button remains the affordability readout.
+func _plain_cost(cost: Dictionary) -> String:
+	if cost == null or cost.is_empty():
+		return "Free"
+	var parts: PackedStringArray = PackedStringArray()
+	for res: int in EILibrary.ALL_RESOURCES:
+		if cost.has(res):
+			parts.append("%d %s" % [int(cost[res]), EILibrary.RESOURCE_NAMES.get(res, "?")])
+	return ", ".join(parts)
 
 
 ## One-line role summary for a building's details popup.

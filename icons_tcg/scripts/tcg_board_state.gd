@@ -37,6 +37,43 @@ var opponent_max_hp: int = Constants.PLAYER_MAX_HP  ## Identity-square max HP (e
 var opponent_shield: int = 0
 
 # ---------------------------------------------------------------------------
+# Elemental surge (the Mages Guild sweep trio)
+# ---------------------------------------------------------------------------
+
+## ELEMENTAL SURGE — a flat, per-side, per-ELEMENT attack bonus that lasts only the turn it is
+## granted. `{side: bool -> {ElementType(int) -> bonus}}`.
+##
+## Blizzard / Firestorm / Thunderstorm each grant +1 to their own element, so a Blizzard makes every
+## FROST attack the casting side makes that turn hit for one more — the Novice Frost Mage's attack
+## stance, both of a Frost Elemental's, both of Ice Mage Ram's, and anyone swinging a frost staff.
+## It keys on the RESOLVED attack element, so gear that overrides a creature's element moves it into
+## (or out of) the surge automatically, with no per-card list to maintain.
+##
+## Deliberately NOT a creature buff: the trio buffs an ELEMENT, not a set of bodies, so a creature
+## spawned after the cast is covered and a creature that changes element mid-turn stops being. Both
+## are properties a per-creature buff could not express.
+##
+## Cleared for a side at the end of that side's own turn (TCGMatchManager._execute_end_phase).
+var element_attack_bonus: Dictionary = {true: {}, false: {}}
+
+
+## Adds `amount` to `side`'s bonus for `element` this turn. Stacks — two Blizzards in one turn are
+## +2 FROST, which is the whole point of holding a second copy.
+func add_element_attack_bonus(side: bool, element: int, amount: int) -> void:
+	var by_element: Dictionary = element_attack_bonus[side]
+	by_element[element] = int(by_element.get(element, 0)) + amount
+
+
+## `side`'s current flat bonus for attacks resolving as `element`. 0 when no surge is live.
+func get_element_attack_bonus(side: bool, element: int) -> int:
+	return int((element_attack_bonus[side] as Dictionary).get(element, 0))
+
+
+## Drops every surge `side` is holding — called when that side's turn ends.
+func clear_element_attack_bonus(side: bool) -> void:
+	(element_attack_bonus[side] as Dictionary).clear()
+
+# ---------------------------------------------------------------------------
 # Initialization
 # ---------------------------------------------------------------------------
 
@@ -54,11 +91,26 @@ func _init() -> void:
 # Row accessors
 # ---------------------------------------------------------------------------
 
-func get_front_row(is_player: bool) -> Array:
+## Internal row access. Does NOT invalidate the creature cache, because everything inside this
+## class either only reads the row or invalidates explicitly at the point it writes. Every call
+## site in here uses these two; the public pair below is for outside callers.
+func _front(is_player: bool) -> Array:
 	return player_front_row if is_player else opponent_front_row
 
-func get_back_row(is_player: bool) -> Array:
+func _back(is_player: bool) -> Array:
 	return player_back_row if is_player else opponent_back_row
+
+## Hands out a LIVE reference to the row. Callers can and do write through it — the rules and
+## AoE-targeting verifiers seed boards with `get_front_row(false)[0] = card` — and a write that way
+## cannot notify us, so asking for the reference conservatively drops the creature cache. Reads pay
+## one rebuild for this; correctness is not negotiable against a cache that exists to save a walk.
+func get_front_row(is_player: bool) -> Array:
+	invalidate_creature_cache()
+	return _front(is_player)
+
+func get_back_row(is_player: bool) -> Array:
+	invalidate_creature_cache()
+	return _back(is_player)
 
 func get_hand(is_player: bool) -> Array[TCGCardInstance]:
 	return player_hand if is_player else opponent_hand
@@ -112,7 +164,7 @@ func damage_player(is_player: bool, amount: int) -> int:
 
 ## Returns indices of occupied slots in the front row.
 func get_occupied_front_slots(is_player: bool) -> Array[int]:
-	var row: Array = get_front_row(is_player)
+	var row: Array = _front(is_player)
 	var result: Array[int] = []
 	for i: int in range(row.size()):
 		if row[i] != null:
@@ -121,7 +173,7 @@ func get_occupied_front_slots(is_player: bool) -> Array[int]:
 
 ## Returns indices of occupied slots in the back row.
 func get_occupied_back_slots(is_player: bool) -> Array[int]:
-	var row: Array = get_back_row(is_player)
+	var row: Array = _back(is_player)
 	var result: Array[int] = []
 	for i: int in range(row.size()):
 		if row[i] != null:
@@ -130,7 +182,7 @@ func get_occupied_back_slots(is_player: bool) -> Array[int]:
 
 ## Returns the first empty slot index in the given row, or -1 if full.
 func get_first_empty_slot(is_player: bool, row: Constants.BoardRow) -> int:
-	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	var slots: Array = _front(is_player) if row == Constants.BoardRow.FRONT else _back(is_player)
 	for i: int in range(slots.size()):
 		if slots[i] == null:
 			return i
@@ -141,7 +193,7 @@ func get_first_empty_slot(is_player: bool, row: Constants.BoardRow) -> int:
 ## landing between two so the bonus is maximised. Otherwise spread out — fill every-other
 ## slot first (avoiding splash-damage clusters) before backfilling the gaps.
 func get_spawn_slot(is_player: bool, row: Constants.BoardRow, prefer_adjacent: bool) -> int:
-	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	var slots: Array = _front(is_player) if row == Constants.BoardRow.FRONT else _back(is_player)
 	var size: int = slots.size()
 
 	var empty: Array[int] = []
@@ -211,7 +263,7 @@ static func _nearest_empty_to(slots: Array, target: int) -> int:
 
 ## Places a creature in the specified row and slot. Returns true on success.
 func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, is_player: bool) -> bool:
-	var slots: Array = get_front_row(is_player) if row == Constants.BoardRow.FRONT else get_back_row(is_player)
+	var slots: Array = _front(is_player) if row == Constants.BoardRow.FRONT else _back(is_player)
 	if slot < 0 or slot >= slots.size():
 		push_warning("TCGBoardState.place_creature: slot %d out of range for row %d" % [slot, row])
 		return false
@@ -219,6 +271,7 @@ func place_creature(card: TCGCardInstance, row: Constants.BoardRow, slot: int, i
 		push_warning("TCGBoardState.place_creature: slot %d already occupied" % slot)
 		return false
 	slots[slot] = card
+	invalidate_creature_cache()
 	return true
 
 ## Finds and removes a card from any row on either side, setting its slot to null.
@@ -227,6 +280,7 @@ func remove_from_board(card: TCGCardInstance) -> void:
 		for i: int in range(row.size()):
 			if row[i] == card:
 				row[i] = null
+				invalidate_creature_cache()
 				return
 
 ## Removes from board and adds to the card's owner's graveyard.
@@ -237,8 +291,20 @@ func move_to_graveyard(card: TCGCardInstance) -> void:
 	else:
 		opponent_graveyard.append(card)
 
-## DISPEL — resets `target` to its spawn conditions and destroys everything it was holding.
-## Returns the display names of the gear that was destroyed, for the combat log.
+## DISPEL — resets `target` to its spawn conditions and destroys the POTION it was holding.
+##
+## The four permanent gear slots are NOT touched here (0.6.0). DISPEL's gear destruction now goes
+## through `TCGMatchManager.destroy_gear()` like every other wreck in the game, so that one path pays
+## SCRAPHUNTER, emits `gear_disabled`, records the destroyed-gear stat and writes the log line —
+## a DISPEL, a Mass Dispel and the DISABLE keyword all destroy gear identically. This used to strip
+## and graveyard the four slots itself, which silently bypassed all four of those.
+##
+## The caller must therefore destroy the permanent gear BEFORE calling this (see the DISPEL arm of
+## TCGMatchManager._resolve_attack). The potion stays here because it is not reachable through
+## strip_gear at all — expire_consumable is the only path that slot accepts.
+##
+## Returns the destroyed potion in a one-element array (empty when none), keeping the caller's
+## "everything this dispel destroyed" list one concatenation rather than a special case.
 ##
 ## Lives here because the two callers — Enchanter Luke's single-target DISPEL in TCGMatchManager and
 ## the Mages Guild's MASS DISPEL special in SpecialResolver — must do exactly the same thing, and
@@ -253,25 +319,23 @@ func move_to_graveyard(card: TCGCardInstance) -> void:
 ## creature still holds them; the potion leaves through expire_consumable(), the only path that slot
 ## accepts. dispel_to_spawn_state() then hard-resets the stats, which documents what it does and does
 ## not touch.
-func dispel_creature(target: TCGCardInstance) -> Array[String]:
-	var destroyed: Array[String] = []
+func dispel_creature(target: TCGCardInstance) -> Array[TCGCardInstance]:
+	var destroyed: Array[TCGCardInstance] = []
 	if target == null:
 		return destroyed
-	for slot: Variant in [target.equipped_weapon, target.equipped_shield_gear,
-			target.equipped_armor, target.equipped_amulet]:
-		var gear_card: TCGCardInstance = slot as TCGCardInstance
-		if gear_card == null or not target.strip_gear(gear_card):
-			continue
-		move_to_graveyard(gear_card)
-		destroyed.append(gear_card.definition.card_name)
 	var spent_potion: TCGCardInstance = target.expire_consumable()
 	if spent_potion != null:
 		move_to_graveyard(spent_potion)
-		destroyed.append(spent_potion.definition.card_name)
+		destroyed.append(spent_potion)
 	target.dispel_to_spawn_state()
 	return destroyed
 
 ## MASS RESET — respawns `target` in place and hands its gear BACK, rather than destroying it.
+##
+## NO SHIPPED CALLER since 0.6.0: Mass Reset became Mass Dispel and now destroys gear instead of
+## returning it, so nothing in the game reaches this any more. Kept because it is a complete,
+## correct board operation and the exact counterpart to dispel_creature() below — the pair documents
+## the two things "unmake a creature" can mean. Delete it if a second release goes by without a user.
 ##
 ## The difference from dispel_creature() is entirely in where the gear goes: a dispel sends all five
 ## slots to the owner's graveyard, a reset returns them to the owner's HAND so they can be replayed.
@@ -324,11 +388,11 @@ static func has_dispellable_state(target: TCGCardInstance) -> bool:
 ## Returns {row: Constants.BoardRow, slot: int, is_player: bool} or empty dict if not found.
 func find_card_position(card: TCGCardInstance) -> Dictionary:
 	for is_player: bool in [true, false]:
-		var front: Array = get_front_row(is_player)
+		var front: Array = _front(is_player)
 		for i: int in range(front.size()):
 			if front[i] == card:
 				return {"row": Constants.BoardRow.FRONT, "slot": i, "is_player": is_player}
-		var back: Array = get_back_row(is_player)
+		var back: Array = _back(is_player)
 		for i: int in range(back.size()):
 			if back[i] == card:
 				return {"row": Constants.BoardRow.BACK, "slot": i, "is_player": is_player}
@@ -340,7 +404,7 @@ func get_adjacent_creatures(card: TCGCardInstance) -> Array[TCGCardInstance]:
 	var pos: Dictionary = find_card_position(card)
 	if pos.is_empty():
 		return []
-	var row: Array = get_front_row(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else get_back_row(pos["is_player"])
+	var row: Array = _front(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else _back(pos["is_player"])
 	var result: Array[TCGCardInstance] = []
 	for offset: int in [-1, 1]:
 		var adj_slot: int = pos["slot"] + offset
@@ -368,7 +432,7 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 	# Refresh board awareness for all defending creatures so BODY_DOUBLE and similar
 	# keyword checks in can_be_targeted() reflect the current board state, even when
 	# the UI board controller hasn't had a chance to push an update (e.g. AI targeting).
-	for card: TCGCardInstance in get_all_creatures(defending_player):
+	for card: TCGCardInstance in _creatures_for(defending_player):
 		card.update_board_awareness(self, defending_player)
 
 	# MESMERIZE — a transfixed attacker must spend its attack on the creature that mesmerized it.
@@ -380,15 +444,15 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 	if attacker.mesmerized_by != null:
 		var mesmerizer: TCGCardInstance = attacker.mesmerized_by
 		if mesmerizer.is_alive() and mesmerizer.can_be_targeted() \
-				and get_all_creatures(defending_player).has(mesmerizer):
+				and _creatures_for(defending_player).has(mesmerizer):
 			var transfixed: Array[TCGCardInstance] = [mesmerizer]
 			return transfixed
 		attacker.mesmerized_by = null
 
 	var has_direct: bool = attacker.has_keyword(&"DIRECT")
 
-	var front: Array = get_front_row(defending_player)
-	var back: Array = get_back_row(defending_player)
+	var front: Array = _front(defending_player)
+	var back: Array = _back(defending_player)
 
 	var front_targets: Array[TCGCardInstance] = []
 	for card in front:
@@ -419,7 +483,7 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 		# Check the raw rows for any alive creature (including SLEEPING Icons) to block HP damage.
 		if all_targets.is_empty():
 			var any_alive: bool = false
-			for card: TCGCardInstance in get_all_creatures(defending_player):
+			for card: TCGCardInstance in _creatures_for(defending_player):
 				if card.is_alive():
 					any_alive = true
 					break
@@ -446,6 +510,61 @@ func get_valid_targets(attacker: TCGCardInstance, is_player_attacking: bool) -> 
 ## True when something has changed that could alter an aura since the last refresh_all_auras().
 ## Starts true so the first refresh always runs. See mark_auras_dirty().
 var _auras_dirty: bool = true
+
+## Whether refresh_all_auras() also recomputes projected_upkeep_heal. That value is display-only
+## (the HP bar's regeneration dashes) but costs an adjacency scan plus a full-side MENDING walk
+## per creature per refresh, so headless callers that never draw a HP bar clear this. Leave it on
+## anywhere a CardSlot can see the board.
+var compute_display_projections: bool = true
+
+## Cached occupant lists, one per side, rebuilt lazily by _creatures_for().
+##
+## get_all_creatures() is called ~107 places, several of them per swing (get_valid_targets, and
+## _cleanup_dead_creatures walks BOTH sides after every single swing), and each call used to walk
+## all FRONT+BACK slots doing null checks and typed appends. The list only changes when a creature
+## enters or leaves a slot, which is rare next to how often it is read.
+##
+## The cache is the CONTENTS only — get_all_creatures() still returns a private duplicate, because
+## callers mutate what they are handed (AIPlayScorer builds its candidate list as
+## `get_all_creatures(enemy)` then append_array(own side), and CardBattleController does the same),
+## and handing those a shared array would append one side's board onto the other inside the cache.
+## A bulk duplicate of a handful of entries is cheaper than re-walking every slot.
+var _creatures_player: Array[TCGCardInstance] = []
+var _creatures_opponent: Array[TCGCardInstance] = []
+var _creatures_player_valid: bool = false
+var _creatures_opponent_valid: bool = false
+
+
+## Drops both cached occupant lists. Called at every point a creature enters, leaves or changes
+## slot, and defensively whenever a live row reference is handed out (see get_front_row()).
+func invalidate_creature_cache() -> void:
+	_creatures_player_valid = false
+	_creatures_opponent_valid = false
+
+
+## The SHARED cached occupant list for a side — internal callers only, never handed outward.
+func _creatures_for(is_player: bool) -> Array[TCGCardInstance]:
+	if is_player:
+		if not _creatures_player_valid:
+			_creatures_player = _build_creature_list(true)
+			_creatures_player_valid = true
+		return _creatures_player
+	if not _creatures_opponent_valid:
+		_creatures_opponent = _build_creature_list(false)
+		_creatures_opponent_valid = true
+	return _creatures_opponent
+
+
+## Walks both rows front-first, left to right — the iteration order every caller has always seen.
+func _build_creature_list(is_player: bool) -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for card in _front(is_player):
+		if card != null:
+			result.append(card)
+	for card in _back(is_player):
+		if card != null:
+			result.append(card)
+	return result
 
 
 ## Flags the aura caches as stale. Cheap — the actual recompute is deferred to the next
@@ -487,15 +606,16 @@ func refresh_all_auras(force: bool = false) -> void:
 	for is_player: bool in [true, false]:
 		# One side-wide broadcast walk per side, applied per receiver — not one walk per receiver.
 		var pre: Dictionary = AuraCalculator.compute_broadcasts(self, is_player)
-		for creature: TCGCardInstance in get_all_creatures(is_player):
+		for creature: TCGCardInstance in _creatures_for(is_player):
 			var old_effective: int = creature.get_effective_shield()
 			creature.update_aura_bonuses(self, is_player, pre)
 			creature.update_board_awareness(self, is_player)
 			# Board-derived and display-only, cached here for the same reason the aura bonuses are:
 			# the HP bar's regeneration dashes need a number that depends on the whole side (a
 			# MENDING singer, a busking neighbour), and a CardSlot only ever sees one instance.
-			creature.projected_upkeep_heal = TCGUpkeepResolver.project_upkeep_heal(
-				self, is_player, creature)
+			if compute_display_projections:
+				creature.projected_upkeep_heal = TCGUpkeepResolver.project_upkeep_heal(
+					self, is_player, creature)
 			var new_effective: int = creature.get_effective_shield()
 			if new_effective > old_effective:
 				creature.current_shield += (new_effective - old_effective)
@@ -505,20 +625,15 @@ func refresh_all_auras(force: bool = false) -> void:
 				creature.current_shield = mini(creature.current_shield, new_effective + creature.overshield)
 
 
+## Returns a PRIVATE list of the non-null creatures on a side, front row first then back, each row
+## left to right. The copy is deliberate: callers append to what they get back.
 func get_all_creatures(is_player: bool) -> Array[TCGCardInstance]:
-	var result: Array[TCGCardInstance] = []
-	for card in get_front_row(is_player):
-		if card != null:
-			result.append(card)
-	for card in get_back_row(is_player):
-		if card != null:
-			result.append(card)
-	return result
+	return _creatures_for(is_player).duplicate()
 
 ## Returns a Vector3i counting [Living, Undead, Mech] on the given side's board.
 func get_board_type_vector(is_player: bool) -> Vector3i:
 	var vec: Vector3i = Vector3i.ZERO
-	for card: TCGCardInstance in get_all_creatures(is_player):
+	for card: TCGCardInstance in _creatures_for(is_player):
 		match card.definition.living_type:
 			Constants.LivingType.LIVING:
 				vec.x += 1
@@ -530,14 +645,7 @@ func get_board_type_vector(is_player: bool) -> Vector3i:
 
 ## Returns the count of non-null creatures on a side's board.
 func get_creature_count(is_player: bool) -> int:
-	var count: int = 0
-	for card in get_front_row(is_player):
-		if card != null:
-			count += 1
-	for card in get_back_row(is_player):
-		if card != null:
-			count += 1
-	return count
+	return _creatures_for(is_player).size()
 
 # ---------------------------------------------------------------------------
 # Drawing
@@ -613,14 +721,14 @@ func add_to_hand(card: TCGCardInstance, is_player: bool) -> bool:
 ## Returns total attack power on a side's board.
 func get_total_board_attack(is_player: bool) -> int:
 	var total: int = 0
-	for card: TCGCardInstance in get_all_creatures(is_player):
+	for card: TCGCardInstance in _creatures_for(is_player):
 		total += card.get_effective_attack()
 	return total
 
 ## Returns total HP on a side's board.
 func get_total_board_hp(is_player: bool) -> int:
 	var total: int = 0
-	for card: TCGCardInstance in get_all_creatures(is_player):
+	for card: TCGCardInstance in _creatures_for(is_player):
 		total += card.current_hp
 	return total
 
@@ -634,8 +742,11 @@ func transfer_control(card: TCGCardInstance) -> void:
 	if pos.is_empty():
 		return
 	# Remove from current position
-	var current_row: Array = get_front_row(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else get_back_row(pos["is_player"])
+	var current_row: Array = _front(pos["is_player"]) if pos["row"] == Constants.BoardRow.FRONT else _back(pos["is_player"])
 	current_row[pos["slot"]] = null
+	# The slot is nulled directly here rather than through remove_from_board(), so the cache drop
+	# has to be explicit. place_creature() below invalidates again, which is harmless.
+	invalidate_creature_cache()
 	# Flip controller
 	card.controller_is_player = not card.controller_is_player
 	# Place on new side — try same row type first
@@ -658,7 +769,7 @@ func transfer_control(card: TCGCardInstance) -> void:
 ## Returns the sum of all element stacks on creatures of a side.
 func get_total_element_stacks(is_player: bool) -> Dictionary:
 	var totals: Dictionary = {}
-	for card: TCGCardInstance in get_all_creatures(is_player):
+	for card: TCGCardInstance in _creatures_for(is_player):
 		for element: Constants.ElementType in card.element_stacks:
 			totals[element] = totals.get(element, 0) + card.element_stacks[element]
 	return totals
@@ -674,10 +785,10 @@ func get_total_element_stacks(is_player: bool) -> Dictionary:
 ## TCGCardInstance and returning its stable per-match net id (the host assigns these).
 func build_side_view(is_player: bool, reveal_hand: bool, id_provider: Callable) -> Dictionary:
 	var front_views: Array = []
-	for card: Variant in get_front_row(is_player):
+	for card: Variant in _front(is_player):
 		front_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
 	var back_views: Array = []
-	for card: Variant in get_back_row(is_player):
+	for card: Variant in _back(is_player):
 		back_views.append(_card_view_or_null(card as TCGCardInstance, id_provider))
 	var graveyard_views: Array = []
 	for card: TCGCardInstance in get_graveyard(is_player):
@@ -713,8 +824,8 @@ func apply_display_side(is_player: bool, side: Dictionary) -> void:
 	else:
 		opponent_shield = int(side.get("shield", 0))
 
-	_fill_display_row(get_front_row(is_player), side.get("front", []), is_player)
-	_fill_display_row(get_back_row(is_player), side.get("back", []), is_player)
+	_fill_display_row(_front(is_player), side.get("front", []), is_player)
+	_fill_display_row(_back(is_player), side.get("back", []), is_player)
 
 	var graveyard: Array[TCGCardInstance] = get_graveyard(is_player)
 	graveyard.clear()
@@ -736,3 +847,5 @@ func _fill_display_row(row: Array, views: Array, is_player: bool) -> void:
 			row[i] = TCGCardInstance.from_net_view(views[i] as Dictionary, is_player)
 		else:
 			row[i] = null
+	# The viewer rebuilds whole rows from a snapshot, so every occupant can change at once.
+	invalidate_creature_cache()

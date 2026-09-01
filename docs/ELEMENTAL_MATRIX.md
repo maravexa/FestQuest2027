@@ -161,6 +161,27 @@ adopting the standard cost.
 
 ## Resistances & Immunities
 
+**The three ward functions are separate, and each covers exactly one thing** (0.6.1 — before that a
+MAGIC `RESIST` was the union of the first two, so a ward printed "Half MAGIC DMG" also halved a FIRE
+spell, and also blunted the MAGIC-element *weapon* swings most Painted Sirens and Crescent Academy
+cards make; neither half was printed on any card):
+
+| Keyword | Covers | Carrier example |
+|---|---|---|
+| `RESIST` @ element E | damage whose **element** is E — and nothing else | Novice Ward (MAGIC), Elemental Attunement (FROST/FIRE/STORM) |
+| `RESIST_SPELL` | the **SPELL attack type**, any element | Greater Ward (Arch Mage Mara) |
+| `RESIST_ALL` | **everything** | Arcane Barrier (both Mishas), Rainbow Corset, The Deep |
+
+The **one** surviving widening is `PHYSICAL`: a physical resist still also covers every MELEE/RANGED
+blow whatever element it carries. That is the same shape of over-reach the MAGIC arm had, kept
+deliberately — it is what `RESIST_MELEE`'s ranged coverage is balanced against. `RESIST_MELEE` covers
+melee **and** ranged of any element. Coverage lives in one function, `DamagePipeline.resist_covers()`.
+
+A creature may carry more than one `RESIST` (the Novice Mages ward MAGIC on their defense ability and
+their own element on their passive); `defense_modifiers` applies the **first that covers** the hit,
+never two, so two 50% resists can never compound to 75%. All of the resist family is **stance-gated**
+since 0.6.1 — a resist printed on the defense ability is live only while braced.
+
 - UNDEAD + Physical: 50% damage
 - UNDEAD + Heal: 150% true damage
 - HIGH_HEAT + Fire: 50% damage (fire stacks still apply)
@@ -169,7 +190,7 @@ adopting the standard cost.
   poison-element hit heals by the attack's effective damage; poison stacks DO accrue and heal
   the holder +1 HP per tick (stacks decay normally). Overrides the undead immunity, so an undead
   ROTBORN heals rather than ignoring poison.
-- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_PARRY, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
+- ANTIDOTE + Fire/Poison/Frost: 50% damage reduction AND no stacks (enforced in `apply_element_stack`, so every source — procs, BURN_ON_HIT, POISON_BLADES, ELEMENTAL_WARD, SPLASH, specials — is blocked). Storm/Hex/Shred/Sanguine are unaffected.
   - **Per-card scoping.** Fire/Poison/Frost is the *default* set (`Constants.ANTIDOTE_ELEMENTS`). A card may NARROW it by listing the elements on its ANTIDOTE ability's `elemental_resistances` — e.g. the Mages Guild alchemists (`mg_alchemist_alicia`, `mg_alchemist_cadence`) resist **Poison only**. `TCGCardInstance.get_antidote_elements()` / `resists_element_via_antidote()` own the scope and are read by BOTH the damage reduction (`DamagePipeline.defense_modifiers`) and the stack immunity, so the two can never disagree. Never test `has_keyword(&"ANTIDOTE")` against `ANTIDOTE_ELEMENTS` inline.
 
 ## Interaction with Keywords
@@ -177,7 +198,13 @@ adopting the standard cost.
 - UNDEAD_BANE: ceil(damage × 1.5) to undead. Stacks multiplicatively with resistance.
 - CHEF_MASTERY: doubles heal amount before undead multiplier.
 - LIFESTEAL: heals on HP damage. Bypasses undead heal restriction.
-- ELEMENTAL_PARRY: applies 1 stack of defense_ability.element to melee attacker + 1 elemental damage.
+- ELEMENTAL_WARD: applies 1 stack of the ward ability's element to a MELEE attacker. **No damage is
+  reflected** — the payload is purely the status effect, and the stack lands **unconditionally
+  (100%)** rather than being rolled against `elemental_chance`, which is no longer consulted here.
+  Only the seven `STACKING_ELEMENTS` apply. Resolved at `TCGMatchManager._resolve_attack` step 14,
+  immediately after PARRY / REFLECT_MELEE (step 13), and it still fires when the ward's carrier died
+  to the hit that triggered it. (Replaced ELEMENTAL_PARRY, which also dealt 1 guaranteed elemental
+  damage and rolled its stack — see `docs/S25_EXOTIC_BALANCE_AUDIT.md` §18.1 for why the reflect went.)
 - PARRY: reflects get_effective_attack() damage to melee attacker (goes through shields via take_damage).
 
 ## Shield Mechanics
@@ -248,7 +275,7 @@ counterpart to all of the accrual above: everything the board did to a creature 
 
 | | dispel |
 |---|---|
-| equipped gear (4 slots + potion) | **stripped and sent to the owner's GRAVEYARD** |
+| equipped gear (4 slots + potion) | **stripped and sent to the owner's GRAVEYARD**. Since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()` — the one gear-destruction chokepoint — so a dispel pays SCRAPHUNTER, emits `gear_disabled` and records the destroyed-gear stat exactly as the DISABLE keyword does. The potion still leaves via `expire_consumable()`, the only path that slot accepts. |
 | element stacks, stat buffs, dodge/damage-resist buffs | cleared |
 | stun, freeze, lost turns, LURE-stolen element | cleared |
 | BLOODLUST damage / BONEHUNTER shield accruals | cleared |

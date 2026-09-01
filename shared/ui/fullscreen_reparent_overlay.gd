@@ -21,7 +21,14 @@ var _home_vflags: int = 0
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# set_anchors_AND_OFFSETS_preset, never set_anchors_preset: in Godot 4 the latter defaults to
+	# `keep_offsets = true`, so calling it from _ready() — by which point the node is already in the
+	# tree — PINS the offsets to whatever preserves the node's current rect. That rect is 0x0 (it has
+	# never been laid out), so full-rect anchors were paired with offsets of -viewport_width /
+	# -viewport_height and the overlay stayed 0x0 forever, collapsing the "enlarged" panel to its
+	# minimum size in the top-left corner — on top of the host's profile bar. Guarded by
+	# tools/probe_editor_fullscreen.tscn.
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	visible = false
 	_build()

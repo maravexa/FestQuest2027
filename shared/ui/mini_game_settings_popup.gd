@@ -186,6 +186,19 @@ func open(game: StringName) -> void:
 	_title_label.text = ("%s — Settings" % game_label) if game_label != "" else "Settings"
 	_select_tab(&"controls")
 	visible = true
+	# Seed keyboard / controller focus on the tab list. Without a focus owner Godot's directional
+	# walk has nowhere to start, and ui_focus_next has no default pad binding — so the popup opened
+	# reachable only by mouse. Deferred so it lands after the tab rebuild above.
+	_focus_first_tab.call_deferred()
+
+
+## Focuses the first tab button, so the arrows / d-pad have somewhere to walk from.
+func _focus_first_tab() -> void:
+	for id: StringName in _tab_buttons:
+		var btn: Button = _tab_buttons[id] as Button
+		if btn != null and btn.is_inside_tree() and btn.visible:
+			btn.grab_focus()
+			return
 
 
 func _close() -> void:
@@ -227,7 +240,10 @@ func _select_tab(tab: StringName) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_controls_tab() -> void:
-	var hint := _make_hint("Click a key, then press the new key. Esc cancels.")
+	var hint_text: String = "Click a key, then press the new key. Esc cancels."
+	if MiniGameSettings.has_joy_bindings(_game):
+		hint_text += " Controller buttons are fixed and cannot be rebound."
+	var hint := _make_hint(hint_text)
 	_content_host.add_child(hint)
 
 	var scroll := ScrollContainer.new()
@@ -261,6 +277,21 @@ func _build_control_row(entry: Dictionary) -> HBoxContainer:
 	name_label.add_theme_color_override("font_color", Color.WHITE)
 	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(name_label)
+
+	# The controller button, when the control declares one, shown as a plain non-interactive hint to
+	# the left of the editable key. It is deliberately not a Button: clicking it can do nothing,
+	# because this side of the binding is fixed (see MiniGameSettings.get_joy_button). Controls with
+	# no `joy` add no child at all, so their row closes up instead of leaving a hole where the hint
+	# would sit — most of the TD / Empire / Arena / Brawl tables are in that case.
+	var joy_label: String = MiniGameSettings.get_joy_label(_game, action)
+	if not joy_label.is_empty():
+		var pad_hint := Label.new()
+		pad_hint.text = "Pad %s" % joy_label
+		pad_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		pad_hint.tooltip_text = "Controller button (fixed — only the key can be rebound)"
+		pad_hint.size_flags_horizontal = Control.SIZE_SHRINK_END
+		UITextStandard.attach(pad_hint, UITextStandard.Role.CAPTION, {"base_size": 13})
+		row.add_child(pad_hint)
 
 	var key_button := Button.new()
 	key_button.text = MiniGameSettings.get_key_label(_game, action)

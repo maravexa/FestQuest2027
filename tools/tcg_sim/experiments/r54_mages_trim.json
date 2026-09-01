@@ -1,0 +1,94 @@
+{
+  "name": "r54_mages_trim",
+  "seed": 20250,
+  "games": 400,
+  "shards": 16,
+  "decks": "res://shared/data/decks/exotic/",
+  "run_baseline": false,
+  "variants": [
+    {
+      "name": "elem_atk2",
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_flame_elemental.tres",
+         "find": "attack = 3", "replace": "attack = 2", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_frost_elemental.tres",
+         "find": "attack = 3", "replace": "attack = 2", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_storm_elemental.tres",
+         "find": "attack = 3", "replace": "attack = 2", "expect_count": 1}
+      ],
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"]
+    },
+    {
+      "name": "novice_shd0",
+      "patches": [
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_flame_mage.tres",
+         "find": "defense = 1", "replace": "defense = 0", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_frost_mage.tres",
+         "find": "defense = 1", "replace": "defense = 0", "expect_count": 1},
+        {"file": "shared/data/cards/s25/mages_guild/mg_novice_storm_mage.tres",
+         "find": "defense = 1", "replace": "defense = 0", "expect_count": 1}
+      ],
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"]
+    },
+    {
+      "name": "trio_dmg1",
+      "patches": [
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "_aoe_damage(enemies, Constants.ElementType.FROST, 2, 2, results)",
+         "replace": "_aoe_damage(enemies, Constants.ElementType.FROST, 1, 2, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "\t\t&\"mg_special_firestorm\":\n\t\t\t# See the Blizzard arm: the trio carry no bonus roll.\n\t\t\t_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)",
+         "replace": "\t\t&\"mg_special_firestorm\":\n\t\t\t# See the Blizzard arm: the trio carry no bonus roll.\n\t\t\t_aoe_damage(enemies, Constants.ElementType.FIRE, 1, 2, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "_aoe_damage(enemies, Constants.ElementType.STORM, 2, 2, results)",
+         "replace": "_aoe_damage(enemies, Constants.ElementType.STORM, 1, 2, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_blizzard\": {\"damage\": 2, \"element\": Constants.ElementType.FROST, \"stacks\": 2},",
+         "replace": "&\"mg_special_blizzard\": {\"damage\": 1, \"element\": Constants.ElementType.FROST, \"stacks\": 2},", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_firestorm\": {\"damage\": 2, \"element\": Constants.ElementType.FIRE, \"stacks\": 2},",
+         "replace": "&\"mg_special_firestorm\": {\"damage\": 1, \"element\": Constants.ElementType.FIRE, \"stacks\": 2},", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_thunderstorm\": {\"damage\": 2, \"element\": Constants.ElementType.STORM, \"stacks\": 2},",
+         "replace": "&\"mg_special_thunderstorm\": {\"damage\": 1, \"element\": Constants.ElementType.STORM, \"stacks\": 2},", "expect_count": 1}
+      ],
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"]
+    },
+    {
+      "name": "trio_stacks1",
+      "patches": [
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "_aoe_damage(enemies, Constants.ElementType.FROST, 2, 2, results)",
+         "replace": "_aoe_damage(enemies, Constants.ElementType.FROST, 2, 1, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "\t\t&\"mg_special_firestorm\":\n\t\t\t# See the Blizzard arm: the trio carry no bonus roll.\n\t\t\t_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)",
+         "replace": "\t\t&\"mg_special_firestorm\":\n\t\t\t# See the Blizzard arm: the trio carry no bonus roll.\n\t\t\t_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 1, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "_aoe_damage(enemies, Constants.ElementType.STORM, 2, 2, results)",
+         "replace": "_aoe_damage(enemies, Constants.ElementType.STORM, 2, 1, results)", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_blizzard\": {\"damage\": 2, \"element\": Constants.ElementType.FROST, \"stacks\": 2},",
+         "replace": "&\"mg_special_blizzard\": {\"damage\": 2, \"element\": Constants.ElementType.FROST, \"stacks\": 1},", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_firestorm\": {\"damage\": 2, \"element\": Constants.ElementType.FIRE, \"stacks\": 2},",
+         "replace": "&\"mg_special_firestorm\": {\"damage\": 2, \"element\": Constants.ElementType.FIRE, \"stacks\": 1},", "expect_count": 1},
+        {"file": "icons_tcg/scripts/effects/special_resolver.gd",
+         "find": "&\"mg_special_thunderstorm\": {\"damage\": 2, \"element\": Constants.ElementType.STORM, \"stacks\": 2},",
+         "replace": "&\"mg_special_thunderstorm\": {\"damage\": 2, \"element\": Constants.ElementType.STORM, \"stacks\": 1},", "expect_count": 1}
+      ],
+      "filter_decks": ["mages_guild_alchemical_chaos", "mages_guild_arcane_academy", "mages_guild_elemental_storm"]
+    },
+    {
+      "name": "healthpoison_swap",
+      "patches": [
+        {"file": "shared/data/decks/exotic/shadow_legion_dark_shadows.tres",
+         "find": "&\"sl_health_poison\"", "replace": "&\"sl_ring_of_shadows\"", "expect_count": 1},
+        {"file": "shared/data/decks/exotic/shadow_legion_death_and_taxes.tres",
+         "find": "&\"sl_health_poison\"", "replace": "&\"sl_pirate_cutlass\"", "expect_count": 1},
+        {"file": "shared/data/decks/exotic/shadow_legion_black_sails.tres",
+         "find": "&\"sl_health_poison\"", "replace": "&\"sl_shadow_cloak\"", "expect_count": 1}
+      ],
+      "filter_decks": ["shadow_legion_dark_shadows", "shadow_legion_death_and_taxes", "shadow_legion_black_sails"]
+    }
+  ]
+}

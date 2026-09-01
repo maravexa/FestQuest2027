@@ -43,6 +43,9 @@ const OFFENSIVE_KEYWORDS: Array[StringName] = [
 	&"UNDEAD_BANE", &"BEAST_WHISPERER", &"BOUNTY_HUNTER", &"DIRECT", &"SPLASH",
 	&"MOMENTUM", &"LIFESTEAL", &"POISON_BLADES", &"BURN_ON_HIT", &"FURY",
 	&"BLOODLUST", &"BONEHUNTER", &"STUN", &"LAUNCHER", &"PICKPOCKET", &"LOOT",
+	# DISABLE sits with LOOT and PICKPOCKET: it is gear denial on an attack. SCRAPHUNTER is
+	# BONEHUNTER's twin and is counted the same way — the accrued armour is what the metric reads.
+	&"DISABLE", &"SCRAPHUNTER",
 ]
 
 ## The only uncapped, linear-in-current-HP scalers in the engine. VITALITY, BODYWEIGHT and
@@ -573,8 +576,10 @@ static func survival_fraction(card: CardDefinition, element: int, is_melee: bool
 			f *= 0.5
 	return f
 
-## Finds the first ability on this card whose keyword matches, mirroring
-## TCGCardInstance.find_ability_with_keyword's search over the card's own abilities.
+## Finds the first ability on this card whose keyword matches. Definition-level and deliberately
+## stance-BLIND: deck metrics rate a card as printed, before it is ever on a board in a stance.
+## The runtime counterpart is TCGCardInstance.find_active_ability_with_keyword, which is stance-aware
+## — do not use this to answer "is this keyword live right now".
 static func find_ability(card: CardDefinition, keyword: StringName) -> CardAbility:
 	for ab: CardAbility in [card.attack_ability, card.defense_ability, card.passive_ability,
 			card.gear_ability, card.special_ability]:

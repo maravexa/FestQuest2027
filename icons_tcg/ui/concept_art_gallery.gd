@@ -355,6 +355,10 @@ func _build_tile(index: int) -> Control:
 	if unlocked:
 		tile.mouse_entered.connect(func() -> void: box.border_color = TILE_BORDER_HOVER)
 		tile.mouse_exited.connect(func() -> void: box.border_color = TILE_BORDER)
+		# Opening a piece was mouse-only. Only UNLOCKED tiles become focusable: a locked one swallows
+		# its own click (see _on_tile_gui_input), so letting the focus walk stop on it would offer the
+		# player a button that does nothing — the same rule the campaign board's locked posters follow.
+		PanelButtonFocus.attach(tile, func() -> void: _open_viewer(index))
 	return tile
 
 

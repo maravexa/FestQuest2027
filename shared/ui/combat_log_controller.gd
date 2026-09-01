@@ -116,10 +116,11 @@ const EVENT_COLORS: Dictionary = {
 	"error": "#CC2222",
 	"warning": "#CCCC22",
 	"keywords": "#88FF88",
+	"upkeep": "#55C9A6",
 	"chat": "#9AD8FF",
 }
 
-const FILTER_OPTIONS: Array[String] = ["All", "Combat", "Elements", "Specials", "Errors", "Keywords"]
+const FILTER_OPTIONS: Array[String] = ["All", "Combat", "Elements", "Upkeep", "Specials", "Errors", "Keywords"]
 const LOG_PANEL_HEIGHT_RATIO: float = 0.50  # 50% of viewport height
 
 func _ready() -> void:
@@ -298,12 +299,29 @@ func attach_overlay(parent: Control, top_offset: float) -> void:
 	var log_height: float = parent.get_viewport_rect().size.y * LOG_PANEL_HEIGHT_RATIO
 	_log_panel.offset_bottom = top_offset + log_height
 
+## When valid, every appended line is also forwarded as sink.call(prefix, text, event_type, action)
+## — the match-replay recorder sets this to capture the rendered log verbatim (BBCode included), so
+## a replayed match can show the exact lines the live match showed. Never fires for lines injected
+## by playback itself (add_event_prerendered), so a replay cannot re-record its own output.
+var event_sink: Callable = Callable()
+
 ## Appends one line to the log. [text] may carry BBCode (faction-coloured creature names,
 ## element chips); it is rendered as-is in the expanded rich log and stripped for the preview
 ## bar. [action] is the fine-grained syslog action tag (e.g. "spawn", "attack", "burn") shown
 ## as `[action]` after the turn/phase prefix; pass "" to omit it.
 func add_event(text: String, event_type: String = "normal", action: String = "") -> void:
 	var prefix: String = _format_prefix(action)
+	_all_events.append({prefix = prefix, text = text, type = event_type})
+	_preview_label.text = "%s %s" % [prefix, _strip_bbcode(text)]
+	if _is_expanded and _passes_filter(event_type):
+		_append_event_line(prefix, text, event_type)
+	if event_sink.is_valid():
+		event_sink.call(prefix, text, event_type, action)
+
+## Appends a line whose syslog prefix was captured when it was first logged (replay playback):
+## renders exactly as recorded rather than restamping with this log's current turn context.
+## Deliberately does NOT feed event_sink — see its doc above.
+func add_event_prerendered(prefix: String, text: String, event_type: String = "normal") -> void:
 	_all_events.append({prefix = prefix, text = text, type = event_type})
 	_preview_label.text = "%s %s" % [prefix, _strip_bbcode(text)]
 	if _is_expanded and _passes_filter(event_type):
@@ -412,9 +430,11 @@ func _passes_filter(event_type: String) -> bool:
 		"All":
 			return true
 		"Combat":
-			return event_type not in ["elements", "specials", "keywords"]
+			return event_type not in ["elements", "specials", "keywords", "upkeep"]
 		"Elements":
 			return event_type == "elements"
+		"Upkeep":
+			return event_type == "upkeep"
 		"Specials":
 			return event_type == "specials"
 		"Errors":

@@ -548,8 +548,8 @@ func _rebuild_detail(stem: String) -> void:
 
 	# Pro and con carry their colour on the TEXT, not just the glyph: the pair is the fastest read on
 	# the panel and green/red says which is which before a word is parsed.
-	_detail_column.add_child(_make_point("＋", String(blurb_data.get("pro", "")), PRO_COLOR))
-	_detail_column.add_child(_make_point("－", String(blurb_data.get("con", "")), CON_COLOR))
+	_detail_column.add_child(_make_point("+", String(blurb_data.get("pro", "")), PRO_COLOR))
+	_detail_column.add_child(_make_point("−", String(blurb_data.get("con", "")), CON_COLOR))
 
 	# No separate pillar chart here any more — the deck-stats strip's third row carries the same
 	# three pillars, on a faction plate, right under the title. Two readouts of one thing was one
@@ -595,8 +595,8 @@ func _show_deck_stats(deck: DeckDefinition) -> void:
 
 	var hint := Label.new()
 	hint.text = "Click any card below to go back to the card view."
-	hint.add_theme_font_size_override("font_size", UITouch.font_px(13))
-	hint.add_theme_color_override("font_color", LABEL_COLOR)
+	UITextStandard.attach(hint, UITextStandard.Role.CAPTION,
+		{"base_size": 13, "color": LABEL_COLOR})
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_stats_column.add_child(hint)
 

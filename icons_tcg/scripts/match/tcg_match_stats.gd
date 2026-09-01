@@ -46,11 +46,61 @@ var stuns_self: int = 0
 var stuns_enemy: int = 0
 var steals_self: int = 0
 var steals_enemy: int = 0
+# Gear DESTROYED (wrecked out of play, not stolen), split the same way: "self" is gear the player
+# destroyed, "enemy" is gear the player lost. See record_gear_destroyed for the three sources.
+var gear_destroyed_self: int = 0
+var gear_destroyed_enemy: int = 0
+
+# Per-turn board samples, one entry per turn plus a final end-of-match sample — the time series the
+# post-game review charts ("how much board did each side actually hold?"). Each entry is
+# { "turn": int, "atk": int, "hp": int, "shield": int, "count": int, "face_hp": int }.
+#
+# Kept as TWO side-prefixed arrays rather than one array of two-sided rows so the LAN client's
+# player_/opponent_ key swap (multiplayer_battle_view_controller._flip_stats_for_player) reorients
+# them for free — a prefix flip cannot reach inside an array of dictionaries.
+var player_board_timeline: Array = []
+var opponent_board_timeline: Array = []
 
 
 # ---------------------------------------------------------------------------
 # Recording
 # ---------------------------------------------------------------------------
+
+## Samples both sides' board totals for the timeline. Called at the top of every turn (before the
+## draw resolves, so the entry reads as "what stood at the start of turn N") and once more when the
+## match ends. Effective stats, not printed ones: gear and auras are part of what a side actually
+## fielded, and effective is what the card faces showed the player.
+func record_board_sample(turn: int, board_state: TCGBoardState) -> void:
+	if board_state == null:
+		return
+	player_board_timeline.append(_side_sample(turn, board_state, true))
+	opponent_board_timeline.append(_side_sample(turn, board_state, false))
+
+
+static func _side_sample(turn: int, board_state: TCGBoardState, side: bool) -> Dictionary:
+	var atk: int = 0
+	var hp: int = 0
+	var shield: int = 0
+	var count: int = 0
+	# Stance occupancy — how many of the side's bodies stand in ATTACK stance at the sample point.
+	# The audit's §4 reporting list called for this counter twice (two rounds of stance hypotheses
+	# died for want of it); it is also what lets the flow analytics tell a punished overextension
+	# (a wipe landing on an ATTACK-stance board) from an ordinary trade.
+	var atk_stance: int = 0
+	for creature: TCGCardInstance in board_state.get_all_creatures(side):
+		if creature == null or not creature.is_alive():
+			continue
+		atk += creature.get_effective_attack()
+		hp += creature.current_hp
+		shield += creature.current_shield
+		count += 1
+		if creature.stance == Constants.Stance.ATTACK:
+			atk_stance += 1
+	return {
+		"turn": turn, "atk": atk, "hp": hp, "shield": shield, "count": count,
+		"atk_stance": atk_stance,
+		"face_hp": maxi(board_state.player_hp if side else board_state.opponent_hp, 0),
+	}
 
 ## Records landed damage: side total plus the per-element bucket.
 func record_damage_dealt(attacker_is_player: bool, element: Constants.ElementType, dealt: int) -> void:
@@ -192,6 +242,25 @@ func record_steal(thief: TCGCardInstance, count: int = 1) -> void:
 		steals_enemy += count
 
 
+## Records gear leaving play DESTROYED — the three ways a piece is wrecked rather than moved:
+## a DISABLE (keyword or "Scrap the Rig"), a DISPEL, and the gear still worn by a creature when it
+## is slain. Steals are deliberately NOT counted here: the card survives, in someone else's hand.
+##
+## `owner_is_player` is the owner of the DESTROYED piece — the side that lost it — so credit goes to
+## the other side. Attributing by owner rather than by killer is what lets one counter serve all
+## three sources: a death has no single "destroyer" to name (a poison tick, a splash, an upkeep) and
+## a dispel's caster is not always the piece's opposite number, but the loser is unambiguous in
+## every case. Ownership is the LIVE field, so a piece PICKPOCKET flipped mid-match and then wrecked
+## counts against whoever held it at the end, which is the side that actually lost value.
+func record_gear_destroyed(owner_is_player: bool, count: int = 1) -> void:
+	if count <= 0:
+		return
+	if owner_is_player:
+		gear_destroyed_enemy += count
+	else:
+		gear_destroyed_self += count
+
+
 # ---------------------------------------------------------------------------
 # Export
 # ---------------------------------------------------------------------------
@@ -230,6 +299,10 @@ func to_dict() -> Dictionary:
 		"stuns_enemy": stuns_enemy,
 		"steals_self": steals_self,
 		"steals_enemy": steals_enemy,
+		"gear_destroyed_self": gear_destroyed_self,
+		"gear_destroyed_enemy": gear_destroyed_enemy,
+		"player_board_timeline": player_board_timeline,
+		"opponent_board_timeline": opponent_board_timeline,
 	}
 
 

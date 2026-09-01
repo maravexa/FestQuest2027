@@ -112,6 +112,9 @@ func _build_main_menu() -> void:
 	_main_buttons.append(play_btn)
 
 	var mods_btn := _menu_button("MODS")
+	# MODS wears the shared orange mod badge (MenuStyle.style_mod_button) — every route into
+	# mod content is orange the way every developer tool is green.
+	MenuStyle.style_mod_button(mods_btn)
 	mods_btn.pressed.connect(_show_mods)
 	column.add_child(mods_btn)
 	_main_buttons.append(mods_btn)

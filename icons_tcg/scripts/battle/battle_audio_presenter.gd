@@ -21,8 +21,12 @@
 ## phasing copies of it.
 ##
 ## Connected in CardBattleController._connect_signals and built once in _ready — single-player /
-## host path only, matching BattleResultsPresenter (a spectator renders from snapshots and never
-## connects these signals, so a viewer stays silent by construction).
+## host path only, matching BattleResultsPresenter (a viewer renders from snapshots and never
+## connects these signals). A LAN guest/spectator instead makes its noise from what the snapshots
+## carry — battle music from setup_viewer, the turn chime + card plays + element hits + the
+## conclude sting from the viewer seam (BattleViewerController.play_sfx / play_element_sfx and
+## MultiplayerBattleViewController._play_conclude_sting) — so both paths speak the same sound
+## language without a live engine.
 class_name BattleAudioPresenter
 extends RefCounted
 

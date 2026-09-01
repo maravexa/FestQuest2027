@@ -410,7 +410,7 @@ func _make_stat_step_button(glyph: String, accent: Color, fs: int) -> Button:
 	var b: Button = Button.new()
 	b.text = glyph
 	b.focus_mode = Control.FOCUS_CLICK
-	b.add_theme_font_size_override("font_size", maxi(11, fs))
+	b.add_theme_font_size_override("font_size", maxi(12, fs))
 	for col: String in ["font_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(col, accent)
 	b.add_theme_color_override("font_hover_color", accent.lightened(0.3))
@@ -449,8 +449,14 @@ func cancel_inline_edit() -> void:
 	_close_inline_editor(false)
 
 ## The inline editor font size, proportional to card height (shared by the styling + the size floor).
+##
+## Unlike the card's own composition text (_scale_fonts), this is an EDITING affordance laid over the
+## card rather than part of it, so it takes the standard's short-window compensation: the panel and
+## the canvas both shrink on a 1366x768 screen, which compounded to put the textbox under the
+## physical floor at exactly the sizes where a mistyped stat is hardest to notice.
 func _inline_font_size() -> int:
-	return maxi(11, int(size.y * 0.03))
+	var authored: float = maxf(12.0, size.y * 0.03)
+	return roundi(authored * UITextStandard.growth_for(authored, self))
 
 ## Golden-bordered, dark styling for the inline stat textbox (the caller overrides font_color so the
 ## stat keeps its own colour). Applied to every relevant theme slot; unused slots are simply ignored.
@@ -910,7 +916,12 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 		if _season_badge_bg:
 			_season_badge_bg.custom_minimum_size = Vector2(season_w, lt_box)
 		if _season_label:
-			_season_label.add_theme_font_size_override("font_size", maxi(7, int(float(name_size) * 0.46)))
+			# Sub-floor by geometric necessity, not by oversight: the chip is a SQUARE matched to the
+			# living badge (side = lt_box), and the text has to fit inside it. "MOD" at the 12px floor is
+			# ~24px wide against a 21px square on a small preview, so the floor would overflow the badge
+			# it labels. Identifying micro-text inside fixed card composition — the same class as
+			# card_slot's _scaled() sizes, which docs/TEXT_LEGIBILITY_AUDIT.md exempts by name.
+			_season_label.add_theme_font_size_override("font_size", maxi(7, int(float(name_size) * 0.46)))  # text-standard: allow
 		if _season_spacer:
 			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)
 

@@ -7,12 +7,14 @@
 ## No class_name: an autoload's singleton name and a global class_name must not collide.
 ## Reference it everywhere as the autoload global `IconsSaveManager`.
 ##
-## STATUS: the two state stores below are correct but not yet fed — nothing calls record_match()
-## or set_sandbox_state() today, so the payload is currently always empty. The schema is
-## nonetheless pinned here rather than left to be invented at wiring time: the 0.4.2 alpha ships
-## this key into every player's save file, and a field's shape is far cheaper to get right before
-## saves exist in the wild than to migrate afterwards. Wire record_match() alongside the existing
-## StatsMgr.record_match_result(won) calls when match history gets a consumer.
+## STATUS: the match-history store below was superseded before it was ever fed. The shipped Match
+## History feature (0.5.6 — Player Profile → Stats → Match History, with replays) lives in the
+## MatchHistoryMgr autoload instead, PROFILE-scoped and immediate rather than save-slot-scoped:
+## history is a chronicle of matches actually played, so loading an older save slot must not
+## un-play them, and the replay blobs have no business inside a save file. This store's schema is
+## kept (0.4.2 saves already carry the key) but deliberately stays unfed — do NOT wire
+## record_match() without first deciding it should diverge from MatchHistoryMgr.
+## set_sandbox_state() is likewise still unfed.
 extends Node
 
 ## Payload schema version. Absent in a payload written before this constant existed, which is

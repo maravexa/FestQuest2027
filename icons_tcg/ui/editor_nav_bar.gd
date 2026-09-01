@@ -44,11 +44,32 @@ var _current_view: int = View.SHOP
 ## view (int) -> Button, for restyling the active/inactive state and toggling dev-tool visibility.
 var _buttons: Dictionary = {}
 
+## > 0 once set_vertical_layout() has been called: the per-chip height of the one-per-line stack.
+var _vertical_height: int = 0
+## The internal VBox the chips are re-homed into in vertical layout (null while horizontal).
+var _vbox: VBoxContainer = null
+
 ## When false the DECK EDITOR / CARD EDITOR buttons are never shown, regardless of the DevTools
 ## toggles. The Deck Editor and Card Editor edit the shipped Icons & Minions content (TCG decks /
 ## cards), which is meaningless from a mini-game's roster builder — so a bar hosted there (roster
 ## mode) hides them, leaving the bar as BACK alone.
 var _allow_editor_views: bool = true
+
+## Lays the chips out one per line at `button_height`, filling the host's width, instead of the
+## default compact horizontal cluster. Used by the editors' left CONTROLS columns, where the bar is
+## one group inside a vertical stack of same-sized buttons rather than a strip in a top bar.
+##
+## An HBoxContainer cannot stack vertically, so the bar re-parents its chips into an internal VBox
+## and keeps itself out of the way (shrink-to-fit, no separation of its own). Call before or after
+## _ready — the chips are re-homed either way.
+func set_vertical_layout(button_height: int = NAV_BUTTON_HEIGHT) -> void:
+	_vertical_height = button_height
+	_apply_vertical_layout()
+
+## Every nav chip, so a host that fits one shared font size across its whole button column can
+## include these in the fit (see CardEditorController._setup_controls_panel).
+func get_buttons() -> Array:
+	return _buttons.values()
 
 ## Sets the active view, dimming the others. Safe to call before the bar enters the tree (the
 ## buttons aren't built until _ready, so this just records the value until then).
@@ -83,8 +104,38 @@ func _build() -> void:
 
 	# One shared, responsive font size across the cluster. Hidden buttons (size 0) are skipped by the
 	# fitter and pick up the shared size once they become visible and get a real width.
-	MenuStyle.normalize_button_fonts([
-		_buttons[View.DECK_EDITOR], _buttons[View.CARD_EDITOR]], 28, 14)
+	#
+	# SKIPPED in vertical layout: there the chips are two buttons in a host's column of same-sized
+	# controls, and that host fits ONE size across the whole column (get_buttons() exists for exactly
+	# that). Two fitters on the same buttons is a race — both re-run on `resized`, and whichever
+	# lands last wins, so the chips would settle a point or two off every other button in the column.
+	if _vertical_height <= 0:
+		MenuStyle.normalize_button_fonts([
+			_buttons[View.DECK_EDITOR], _buttons[View.CARD_EDITOR]], 28, 14)
+	# A vertical layout requested before the chips existed is applied now that they do.
+	_apply_vertical_layout()
+
+## Moves the chips into a one-per-line VBox at the requested height (no-op until both the chips and
+## a requested height exist, so the call order of set_vertical_layout / _ready does not matter).
+func _apply_vertical_layout() -> void:
+	if _vertical_height <= 0 or _buttons.is_empty():
+		return
+	if _vbox == null:
+		_vbox = VBoxContainer.new()
+		_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_vbox.add_theme_constant_override("separation", 6)
+		add_child(_vbox)
+	# The bar itself stops being a cluster: it fills its host's width and holds only the VBox.
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	add_theme_constant_override("separation", 0)
+	for view: int in _buttons:
+		var btn: Button = _buttons[view]
+		if btn.get_parent() != _vbox:
+			btn.reparent(_vbox, false)
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		btn.custom_minimum_size = Vector2(0, UITouch.button_height(_vertical_height))
 
 ## One nav chip, sized to sit in the top bar beside the profile row: its own width, a finger-sized
 ## height, clipped text. Registers in _buttons and routes its press through _on_nav_pressed.

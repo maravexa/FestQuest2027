@@ -128,6 +128,31 @@ var damage_resist_buff_source: String = ""
 var damage_resist_buff_source_kind: String = ""
 
 # ---------------------------------------------------------------------------
+# Runtime keyword grants
+# ---------------------------------------------------------------------------
+
+## Keywords granted to this creature at RUN TIME, `{StringName -> int ticks remaining}`, where
+## PERMANENT_KEYWORD_GRANT means "until something revokes it". Folded into has_keyword() on top of
+## the printed set and the aura set.
+##
+## Before this existed a card could only get a keyword from its definition, its gear or a
+## TENURE-family aura, so every temporary keyword effect had to grow its own parallel system:
+## apply_dodge_buff() and apply_damage_resist_buff() are each a bespoke set of fields with their own
+## tick, dispel and display handling, and TWILIGHT_WARD had to ship as a broadcast aura purely
+## because a targeted grant did not exist. Those two are the intended first customers of this
+## channel, but they are deliberately NOT migrated yet — they carry a magnitude (a chance, a
+## percentage) that this channel does not model, so folding them in is its own change.
+##
+## Deliberately kept OUT of the per-stance printed-keyword cache: that cache means exactly "printed
+## on the card and its gear", is keyed by stance, and is invalidated only by gear mutations. Grants
+## are OR-ed in at query time instead, so granting or expiring one needs no invalidation and can
+## never corrupt the cache.
+var temp_keywords: Dictionary = {}
+
+## Duration meaning "never expires on its own" in temp_keywords.
+const PERMANENT_KEYWORD_GRANT: int = -1
+
+# ---------------------------------------------------------------------------
 # Buffs & status
 # ---------------------------------------------------------------------------
 
@@ -220,6 +245,12 @@ var overshield_source_kind: String = ""
 ## "reduce HP to the maximum if it is above it" is a well-defined operation, which is what DISPEL
 ## needs (see dispel_to_spawn_state).
 var overheal: int = 0
+
+## Multiply banking (the Beasts' MAX_HEAL growth): combat sub-turns left unspent at the end of the
+## carrier's own turn, banked by TCGUpkeepResolver.bank_multiply_turns and paid out (then zeroed) as
+## extra growth at the next upkeep. Transient accrual, never serialized — a corpse or recalled card
+## does not carry it (see clear_combat_status).
+var multiply_banked: int = 0
 ## Display name + EffectSource kind of what granted the overheal. Display-only.
 var overheal_source: String = ""
 var overheal_source_kind: String = ""
@@ -792,7 +823,24 @@ func can_heal_in_any_stance() -> bool:
 		or get_element_for_stance(Constants.Stance.DEFENSE) == Constants.ElementType.HEAL
 
 ## Returns the attack type the creature uses given its current stance.
+##
+## An equipped WEAPON retypes its bearer's swing: both the RANGED keyword ("the bearer's attacks
+## become ranged") and a weapon ability's own non-melee attack_type ("attacks are ranged" on the
+## Imperial Bow and the knives) override the stance ability. That override is the whole point of the
+## card — it is what takes the bearer out of every melee-only gate downstream: PARRY and
+## REFLECT_MELEE retaliation, ELEMENTAL_WARD, STUN_MELEE, RESIST_MELEE's melee half and MOMENTUM's
+## melee chains all read this through TCGMatchManager._is_melee_attack().
+##
+## Only the weapon slot retypes. Other slots declare an attack_type as a CONDITION on the holder,
+## not a grant — the Magic Potion's SPELL is "pay out while the bearer casts", and letting it retype
+## would make it satisfy its own condition (see get_effective_attack).
 func get_active_attack_type() -> Constants.AttackType:
+	if has_keyword(&"RANGED"):
+		return Constants.AttackType.RANGED
+	if equipped_weapon != null and equipped_weapon.definition != null:
+		var weapon_ability: CardAbility = equipped_weapon.definition.get_gear_ability()
+		if weapon_ability != null and weapon_ability.attack_type != Constants.AttackType.MELEE:
+			return weapon_ability.attack_type
 	var ability: CardAbility = get_active_ability()
 	if ability != null:
 		return ability.attack_type
@@ -984,12 +1032,17 @@ func resolve_incoming_damage(attack_element: Constants.ElementType, raw_damage: 
 ## NARROW that set by listing the elements it resists on the ANTIDOTE ability's `elemental_resistances`
 ## — e.g. the Mages Guild alchemists' "Antidote" resists Poison only. Data-driven so a mod/card can
 ## scope the keyword without a second keyword id, and so gear granting ANTIDOTE is honoured too
-## (find_ability_with_keyword searches abilities AND equipped gear).
+## (find_active_ability_with_keyword searches live abilities AND equipped gear).
+##
+## The lookup is stance-aware like every other keyword read since 0.6.2. It always agreed with the
+## has_keyword() guard above it in practice — that guard is stance-aware too, so a defense-slot
+## ANTIDOTE already returned empty while attacking — but reading the parameter through a blind
+## finder meant two different notions of "has" sat one line apart. Now there is one.
 func get_antidote_elements() -> Array[Constants.ElementType]:
 	var empty: Array[Constants.ElementType] = []
 	if not has_keyword(&"ANTIDOTE"):
 		return empty
-	var ability: CardAbility = find_ability_with_keyword(&"ANTIDOTE")
+	var ability: CardAbility = find_active_ability_with_keyword(&"ANTIDOTE")
 	if ability != null and not ability.elemental_resistances.is_empty():
 		return ability.elemental_resistances
 	return Constants.ANTIDOTE_ELEMENTS
@@ -1098,6 +1151,23 @@ func tick_buffs() -> void:
 			damage_resist_buff_source = ""
 			damage_resist_buff_source_kind = ""
 
+	# Tick timed keyword grants. Permanent grants (PERMANENT_KEYWORD_GRANT) are skipped, so they
+	# survive until something revokes them. Collected first because erasing while iterating a
+	# Dictionary's keys is not safe.
+	if not temp_keywords.is_empty():
+		var expired_keywords: Array[StringName] = []
+		for kw: StringName in temp_keywords:
+			var remaining: int = int(temp_keywords[kw])
+			if remaining == PERMANENT_KEYWORD_GRANT:
+				continue
+			remaining -= 1
+			if remaining <= 0:
+				expired_keywords.append(kw)
+			else:
+				temp_keywords[kw] = remaining
+		for kw: StringName in expired_keywords:
+			temp_keywords.erase(kw)
+
 ## Total chance (0.0–1.0) to dodge an incoming attack. DODGE is fully ADDITIVE and stacks from
 ## every source at once: each printed DODGE ability on the card, each equipped gear granting DODGE
 ## (a Ring of Shadows on a Shadow Assassin is 30% + 30%, not 30%), and every active temporary dodge
@@ -1106,11 +1176,11 @@ func tick_buffs() -> void:
 ## creature is not a ceiling, it is a hole. This is the ONLY place the cap is applied; both
 ## consumers (TCGMatchManager step 2 and EffectMomentum._check_dodge) read it through here.
 ##
-## Note this deliberately does NOT go through find_ability_with_keyword, which returns the FIRST
-## matching ability and would silently drop every DODGE source after it.
+## Note this deliberately uses the find_ALL variant: the single-match finder returns the FIRST live
+## ability and would silently drop every DODGE source after it.
 func get_dodge_chance() -> float:
 	var chance: float = 0.0
-	for dodge_ability: CardAbility in find_all_abilities_with_keyword(&"DODGE"):
+	for dodge_ability: CardAbility in find_all_active_abilities_with_keyword(&"DODGE"):
 		chance += float(dodge_ability.get_dodge_pct()) / 100.0
 	if dodge_buff_active:
 		chance += dodge_buff_chance
@@ -1121,7 +1191,7 @@ func get_dodge_chance() -> float:
 ## gear granting it. A Light Whip is "+50% chance to stun", not "50% chance to stun" — hung on a
 ## body that already stuns at 50% it reaches 100%, and on a body with none it is the whole 50%.
 ##
-## It used to read through find_ability_with_keyword, which returns only the FIRST match: a stunning
+## It used to read through the single-match finder, which returns only the FIRST match: a stunning
 ## creature that picked up a stunning weapon got the creature's number and the gear did nothing,
 ## which made every stun-granting weapon a dead slot on exactly the creatures that wanted it.
 ##
@@ -1130,22 +1200,50 @@ func get_dodge_chance() -> float:
 ## one — whereas a guaranteed dodge is unhittable.
 func get_stun_chance() -> float:
 	var chance: float = 0.0
-	for stun_ability: CardAbility in find_all_abilities_with_keyword(&"STUN"):
+	for stun_ability: CardAbility in find_all_active_abilities_with_keyword(&"STUN"):
 		chance += float(stun_ability.get_stun_pct()) / 100.0
 	return clampf(chance, 0.0, 1.0)
 
-## Returns the CardAbility carrying the given keyword, checking this creature's
-## attack/defense/passive abilities first, then each equipped gear slot. Null if absent.
-## Only the FIRST match — for a keyword whose value stacks across sources use
-## find_all_abilities_with_keyword instead.
-func find_ability_with_keyword(keyword: StringName) -> CardAbility:
-	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == keyword:
-			return ab
+## This creature's OWN ability slots carrying `keyword`, filtered to the slots that are live in its
+## current stance: the passive slot always, plus whichever of attack/defense matches `stance`.
+##
+## Gear is deliberately NOT filtered, and neither is the passive slot. Both are always live: gear has
+## no stance (a worn RESIST_ALL corset must not switch off when its wearer braces) and a passive is
+## the card's standing identity. Only the two combat slots are conditional, and only ever on the
+## stance that owns them.
+##
+## Mirrors the semantics TCGUpkeepResolver.find_active_keyword_ability already proves out for the
+## upkeep keywords.
+##
+## SINCE 0.6.2 THIS IS THE ONLY KEYWORD-LOOKUP PATH. The stance-blind finders that used to sit above
+## are deleted, so no read can bypass the contract: whether a keyword is live is answered here and in
+## has_printed_stance_keyword(), which agree by construction. The last bypasses removed were ANTIDOTE
+## (get_antidote_elements) and TCGMatchManager's _find_keyword_ability forwarder, which fed
+## POISON_BLADES, ELEMENTAL_WARD, STUN_MELEE and the GRACEFUL_TRANSITIONS auto-brace.
+##
+## Authoring consequence worth knowing: a keyword only reads true in the stance whose slot prints it,
+## so a keyword that must be read while ATTACKING cannot live on the defense slot. Put anything that
+## has to be always-on — transition rules, standing immunities — on the passive slot.
+func _own_slots_for_stance(keyword: StringName, out: Array[CardAbility]) -> void:
+	if definition == null:
+		return
+	if definition.passive_ability != null and definition.passive_ability.keyword == keyword:
+		out.append(definition.passive_ability)
+	var stance_slot: CardAbility = definition.attack_ability if stance == Constants.Stance.ATTACK \
+		else definition.defense_ability
+	if stance_slot != null and stance_slot.keyword == keyword:
+		out.append(stance_slot)
+
+## The FIRST live match, own slots first then gear, in that relative order. Use the find_all variant
+## for parameters that must add up across sources.
+func find_active_ability_with_keyword(keyword: StringName) -> CardAbility:
+	var own: Array[CardAbility] = []
+	_own_slots_for_stance(keyword, own)
+	if not own.is_empty():
+		return own[0]
 	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
+		if gear_card == null or gear_card.definition == null:
 			continue
 		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.passive_ability]:
 			var ab: CardAbility = ability as CardAbility
@@ -1153,20 +1251,14 @@ func find_ability_with_keyword(keyword: StringName) -> CardAbility:
 				return ab
 	return null
 
-## EVERY CardAbility carrying `keyword`, across this creature's own abilities and all four gear
-## slots, in the same search order as find_ability_with_keyword. For keywords whose parameter is
-## meant to add up from multiple sources — today DODGE. Resist-family keywords deliberately keep
-## using find_ability_with_keyword: they are multiplicative steps in DamagePipeline and summing
-## them would let two 50% resists reach 100% immunity.
-func find_all_abilities_with_keyword(keyword: StringName) -> Array[CardAbility]:
+## EVERY live match, for the additive parameters (DODGE, STUN) and for RESIST's first-that-covers
+## scan. Same slot rules as the single-match finder above.
+func find_all_active_abilities_with_keyword(keyword: StringName) -> Array[CardAbility]:
 	var found: Array[CardAbility] = []
-	for ability: Variant in [definition.attack_ability, definition.defense_ability, definition.passive_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == keyword:
-			found.append(ab)
+	_own_slots_for_stance(keyword, found)
 	for gear: Variant in [equipped_weapon, equipped_shield_gear, equipped_armor, equipped_amulet]:
 		var gear_card: TCGCardInstance = gear as TCGCardInstance
-		if gear_card == null:
+		if gear_card == null or gear_card.definition == null:
 			continue
 		for ability: Variant in [gear_card.definition.get_gear_ability(), gear_card.definition.defense_ability, gear_card.definition.passive_ability]:
 			var ab: CardAbility = ability as CardAbility
@@ -1223,6 +1315,9 @@ func clear_all_buffs() -> void:
 	damage_resist_buff_turns = 0
 	damage_resist_buff_source = ""
 	damage_resist_buff_source_kind = ""
+	# Run-time keyword grants are temporary effects too, so a Mass Dispel strips them with the rest.
+	# What the card PRINTS is untouched, here as everywhere.
+	temp_keywords.clear()
 
 # ---------------------------------------------------------------------------
 # Status (stun / freeze) — with source attribution
@@ -1321,6 +1416,7 @@ func clear_combat_status() -> void:
 	clear_stun()
 	clear_freeze()
 	lost_turn_count = 0
+	multiply_banked = 0
 	# Accrual buffers go too: bone armour and overheal are things this body picked up in play, not
 	# identity, and a corpse must not carry them back onto the board. Cleared BEFORE reset_shields(),
 	# which now hands back `effective + overshield`.
@@ -1542,6 +1638,13 @@ func strip_gear(gear_card: TCGCardInstance) -> bool:
 		invalidate_printed_keywords()
 	return removed
 
+## DISABLE — the piece of the TARGET's gear this creature's controller has chosen to wreck on its
+## next connecting attack. Set by the UI when a human commits a swing with a DISABLE carrier and
+## consumed (and cleared) by TCGMatchManager._resolve_disable, which falls back to its own
+## best-piece policy whenever this is null or no longer equipped on the creature actually hit.
+## Never serialized: it is a within-turn intent, not board state.
+var disable_gear_choice: TCGCardInstance = null
+
 ## Removes the equipped potion and reverses its stat bonuses, returning the removed card
 ## (or null when no potion is equipped). The CALLER is responsible for graveyarding it.
 ## Potions are deliberately not reachable through strip_gear() — that path is for the four
@@ -1610,13 +1713,22 @@ func apply_consumable_upkeep() -> Dictionary:
 		PotionEffect.KIND_HEAL:
 			# Invariant #1: all healing goes through the shared matrix, so a heal potion damages an
 			# undead holder and does nothing to a Mech. get_effective_living_type() (not
-			# definition.living_type) so a Necromancy/Grave-Robbing override is honoured — note the
-			# upkeep resolver's healing keywords still read the raw definition type.
+			# definition.living_type) so a Necromancy override is honoured — note the upkeep
+			# resolver's healing keywords still read the raw definition type.
 			var effective: int = HealResolver.resolve_heal(amount, get_effective_living_type())
 			if effective > 0:
 				var before: int = current_hp
 				current_hp = mini(current_hp + effective, max_hp)
-				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": current_hp - before, "damaged": 0}
+				var restored: int = current_hp - before
+				# Since 0.5.10 the surplus OVERHEALS instead of being discarded: a Health Potion on
+				# a full-HP drinker still pays its tick, as the eroding buffer AURA_FARM and the
+				# overflowing foragers already grant. Same add_overheal contract — damage erodes it,
+				# healing never refills it.
+				var over: int = effective - restored
+				if over > 0:
+					add_overheal(over, "Health Potion", EffectSource.GEAR)
+				return {"kind": PotionEffect.KIND_HEAL, "amount": amount,
+					"healed": restored, "damaged": 0, "overheal": over}
 			if effective < 0:
 				take_true_damage(-effective)
 				return {"kind": PotionEffect.KIND_HEAL, "amount": amount, "healed": 0, "damaged": -effective}
@@ -1682,18 +1794,28 @@ func can_act_in_combat() -> bool:
 
 ## Returns true if this creature can be targeted by attacks, specials, or gear.
 func can_be_targeted() -> bool:
+	return can_be_targeted_by(not owner_is_player)
+
+
+## The allegiance-aware form, and the one every targeting flow should call. Takes the ACTOR's side.
+##
+## Everything below UNTARGETABLE is one-sided or not, exactly as is_targetable_by() decides: a
+## spawning ICON is reachable by its own player and not by the opponent. STEALTH_100 and BODY_DOUBLE
+## stay two-sided — they describe a creature that is hard to SEE, which its own side never is.
+func can_be_targeted_by(by_is_player: bool) -> bool:
 	if creature_state == Constants.CreatureState.PORTAL:
 		return false
-	# UNTARGETABLE / BURROW / sleeping Icons: nothing may be aimed at this creature while it is
-	# untargetable (e.g. a Scraphopper burrowed in DEFENSE stance). See is_untargetable().
-	if is_untargetable():
+	if not is_targetable_by(by_is_player):
 		return false
-	# STEALTH_100: untargetable on first turn after spawning
-	if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
-		return false
-	# BODY_DOUBLE: untargetable while any other friendly creature exists
-	if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
-		return false
+	# STEALTH_100 / BODY_DOUBLE hide a creature from the enemy only; its controller can always aim
+	# its own gear and buffs at it.
+	if by_is_player != owner_is_player:
+		# STEALTH_100: untargetable on first turn after spawning
+		if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
+			return false
+		# BODY_DOUBLE: untargetable while any other friendly creature exists
+		if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
+			return false
 	return true
 
 ## Returns true while this creature cannot be targeted by attacks, specials, or gear.
@@ -1706,6 +1828,33 @@ func can_be_targeted() -> bool:
 ##    turn, the same one-turn sickness a Minion serves), so opponents can't snipe it on the turn
 ##    it lands. Minions stay targetable while sleeping.
 func is_untargetable() -> bool:
+	return not is_targetable_by(not owner_is_player)
+
+
+## True while this creature is SPAWNING — the turn it was played, before it may act. True for both
+## card classes: it is what the SPAWNING plate on the card is drawn from, and being unable to act is
+## the half of the state that has never depended on class.
+func is_spawning() -> bool:
+	return creature_state == Constants.CreatureState.SLEEPING
+
+
+## True while this creature is spawning AND that spawn hides it from the enemy — ICONS only.
+##
+## An Icon is the deck's centrepiece and costs a turn of tempo to land, so it gets the turn it needs
+## to arrive: it cannot be attacked or hit by a hostile special, but its own side can gear, heal and
+## buff it immediately. That asymmetry is the point — summoning sickness restricts what the Icon can
+## DO, it is not a wall its own player has to wait out.
+##
+## MINIONS are deliberately excluded. A front-rank minion played this turn is still a meat shield,
+## and taking that away would have removed the cheapest answer in the game to an incoming swing.
+## They spawn, they show the plate, they cannot act — and they can be hit exactly as before.
+func is_spawn_protected() -> bool:
+	return is_spawning() and definition.card_class == Constants.CardClass.ICON
+
+
+## Untargetable to EVERYONE, its own side included: the keywords that remove a creature from the
+## board entirely, plus an Icon that has not stepped out of its portal yet.
+func _has_hard_untargetable() -> bool:
 	if has_active_stance_keyword(&"UNTARGETABLE"):
 		return true
 	# BURROW grants untargetability on top of blocking attacks (Scraphopper's Burrow). Like
@@ -1713,9 +1862,23 @@ func is_untargetable() -> bool:
 	# untargetable while in DEFENSE stance.
 	if has_active_stance_keyword(&"BURROW"):
 		return true
-	if definition.card_class == Constants.CardClass.ICON and creature_state != Constants.CreatureState.AWAKE:
-		return true
-	return false
+	# An Icon still face-down in its portal is not on the board yet — nothing reaches it.
+	return definition.card_class == Constants.CardClass.ICON \
+		and creature_state == Constants.CreatureState.PORTAL
+
+
+## Whether the side named by [by_is_player] may aim at this creature right now — an attack, a
+## special, a piece of gear, a heal.
+##
+## Pass the ACTOR's side, not the target's. This is the allegiance-aware form and the one every
+## targeting check should use; is_untargetable() is the enemy's view of the same question, kept for
+## display code and for callers that genuinely mean "hidden from the opponent".
+func is_targetable_by(by_is_player: bool) -> bool:
+	if _has_hard_untargetable():
+		return false
+	if is_spawn_protected():
+		return by_is_player == owner_is_player
+	return true
 
 ## Returns true if the card still has positive HP.
 func is_alive() -> bool:
@@ -1778,7 +1941,42 @@ func is_immune_to_poison() -> bool:
 func has_keyword(keyword: StringName) -> bool:
 	if has_printed_stance_keyword(keyword):
 		return true
+	# is_empty() before has(): this is one of the hottest reads in the engine, and the dictionary is
+	# empty on every creature that has never been granted anything — which today is all of them.
+	# Hashing the StringName for a guaranteed miss measured ~2.5% of sweep time.
+	if not temp_keywords.is_empty() and temp_keywords.has(keyword):
+		return true
 	return keyword in _cached_aura_keywords
+
+
+## Grants `keyword` at run time for `turns` of this creature's turns, or permanently when `turns`
+## is left at 0. Re-granting keeps the LONGER of the two durations, and a permanent grant is never
+## downgraded to a timed one — the same "strongest wins" rule apply_dodge_buff() uses.
+##
+## Duration is stored in ticks, and tick_buffs() runs once per side turn, so a turn is two ticks —
+## matching the `turns * 2` convention the dodge and resist buffs already use.
+func grant_keyword(keyword: StringName, turns: int = 0) -> void:
+	if keyword == &"":
+		return
+	if turns <= 0:
+		temp_keywords[keyword] = PERMANENT_KEYWORD_GRANT
+		return
+	var existing: int = int(temp_keywords.get(keyword, 0))
+	if existing == PERMANENT_KEYWORD_GRANT:
+		return
+	temp_keywords[keyword] = maxi(existing, turns * 2)
+
+
+## Removes a run-time grant. Never touches what the card has PRINTED — a creature that prints
+## TAUNT still taunts after this, which is why DISABLE and DISPEL cannot be built on it alone.
+func revoke_keyword(keyword: StringName) -> void:
+	temp_keywords.erase(keyword)
+
+
+## True when `keyword` is currently GRANTED at run time, ignoring what is printed or aura-fed.
+## For the ordinary "does this creature have the keyword" question use has_keyword().
+func has_granted_keyword(keyword: StringName) -> bool:
+	return temp_keywords.has(keyword)
 
 ## Stance-aware but aura-BLIND: the keyword as PRINTED on this card and its equipped gear, gated by
 ## the stance it is holding, with no TENURE grant folded in.

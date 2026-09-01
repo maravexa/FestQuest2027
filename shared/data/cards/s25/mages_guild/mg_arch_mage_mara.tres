@@ -29,14 +29,12 @@ keyword = &"ENERGY_SIPHON"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Greater Ward"
-description = "Half magic DMG"
-keyword = &"RESIST"
+description = "+6 SHD. Half SPELL DMG."
+keyword = &"RESIST_SPELL"
 shield_modifier = 6
 attack_type = 2
 element = 4
-elemental_resistances = Array[int]([4])
 keyword_value = 50
-resist_percent = 0.5
 
 [resource]
 script = ExtResource("1_carddef")
@@ -48,7 +46,7 @@ subclass = "Arch Mage"
 faction = 1
 hp = 6
 attack = 2
-keywords = Array[StringName]([&"SPLASH", &"RESIST", &"ENERGY_SIPHON"])
+keywords = Array[StringName]([&"SPLASH", &"RESIST_SPELL", &"ENERGY_SIPHON"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

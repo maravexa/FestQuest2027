@@ -13,7 +13,7 @@ damage_modifier = 2
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Quick Hands"
-description = "+1 Shield to self. PICKPOCKET: while defending, 50% chance to strip a piece of gear off the attacker."
+description = "+1 Shield to self. PICKPOCKET: attacking while braced, 50% to strip a gear off the creature you hit."
 keyword = &"PICKPOCKET"
 shield_modifier = 1
 

@@ -18,8 +18,8 @@ keyword = &"HASTE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Parry"
-description = "Counter Melee Attacks"
+ability_name = "Boarding Hook"
+description = "PICKPOCKET: attacking while braced, 50% to rip a gear off the creature you hit."
 keyword = &"PICKPOCKET"
 shield_modifier = 2
 

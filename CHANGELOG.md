@@ -8,6 +8,617 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+### Mages Guild wave — Mass Dispel returns, elemental surge, Novice overhaul
+
+- **Mass Reset is Mass Dispel again**, and it does what its name says: it **DISABLEs every piece of
+  gear on every enemy**, destroyed into the owner's graveyard rather than handed back. It no longer
+  picks a side — the respawn behaviour that made "reset my own board" a real play is gone, and
+  wrecking your own gear never is. The card id is remapped back, and **both historical spellings
+  still resolve**, so no save or player-built deck loses its copies.
+- **DISPEL now destroys gear the same way DISABLE does.** Enchanter Luke's and Spellweaver Jess's
+  gear destruction routes through the single `destroy_gear()` chokepoint, so it pays SCRAPHUNTER,
+  emits `gear_disabled`, records the destroyed-gear stat and writes the combat-log line. It
+  previously stripped and graveyarded gear itself and silently bypassed all four.
+- **The sweep trio apply 2 pips again.** Blizzard, Firestorm and Thunderstorm were cut to 1 pip in
+  the previous balance round; that overshot and left them too weak.
+- **New: ELEMENTAL SURGE.** Each sweep scroll now also grants the casting side **+1 damage on every
+  attack in its element for the rest of that turn**. A Blizzard buffs the Novice Frost Mage's attack
+  stance, both of a Frost Elemental's and Ice Mage Ram's stances, and anyone swinging a frost staff.
+  It buffs the **element**, not a list of bodies — so a creature spawned after the cast is covered, a
+  creature handed a different staff stops being, and two scrolls in a turn stack to +2. It expires at
+  the end of the caster's own turn.
+- **Novice Mages overhauled.** Their ward is now a real ward: **Novice Ward grants 50% MAGIC
+  resistance**, and the passive becomes **Elemental Attunement** — 50% resistance to their own
+  element, the same passive the Elementals carry. Frost resists frost, flame resists fire, storm
+  resists storm. The two never compound: MAGIC is disjoint from the three elemental affinities, and
+  the damage pipeline now applies **exactly one** resist step (the first that covers the hit) rather
+  than the first resist it finds — which also stops a second resist ability being silently shadowed.
+- **Ball Lightning hits harder and wider**: **6** to the target, **4** to each neighbour, **2** to the
+  pair beyond — five cells, three damage bands (was 5 / 5 / 2).
+- Verified end to end by `tools/probe_r2_mages.tscn` (43 checks against the live engine, not the card
+  files). Balance measurement: `docs/0.6_BALANCE_AUDIT.md` round 2.
+
+### Gear-warfare pass — PICKPOCKET and DISABLE reworked, destroyed-gear tracking
+
+- **PICKPOCKET is now an attack trigger, not a reaction.** A thief that **attacks while in DEFENSE
+  stance** has a 50% chance to lift one equipped gear off the creature it hit. It used to rob
+  whoever struck a braced thief — a shape that paid out only when the opponent chose to walk into
+  it, so a bandit board the enemy declined to attack did nothing at all, and the keyword rewarded
+  its carrier most reliably when it was already losing the exchange. The cost is still real: a swing
+  from DEFENSE lands at the defensive ability's lower numbers. All seven carriers across both
+  seasons move together — Gray Fox Cadi, Bandit Chris / Morel / Neal, Luna Starpaw, and S26's
+  Cutpurse, Pirate Mikey, Pirate Chris, Blood Capt. Cyd and the Lockpick Set.
+- **DISABLE is now 100% on every hit, one piece, the attacker's choice.** It was a 50%-per-slot roll
+  on a kill, which made it a bonus on an exchange you had already won. Now a connecting scrapper
+  always takes exactly one piece apart, and picks which — a decision on both sides of the board,
+  which is what the ScrapHauler identity is built on. All six carriers in both seasons behave
+  identically; there is no per-card variant. A human picks through
+  `TCGCardInstance.disable_gear_choice`; the AI, the simulator and multiplayer fall through to a
+  fixed best-piece policy, so every path wrecks the piece the card text promises.
+  `DISABLE_DESTROY_CHANCE` is retired. The "Scrap the Rig" **Special** is unchanged and keeps its
+  own 100/50/10 ladder — a Special pays spawn points for reach across a whole rig, the keyword pays
+  a creature's turn for one piece.
+- **Recycler Julia reworked** (S25 Trashfighters). Her ATK "Reduce" keeps its Shred ×2 and gains
+  **DISABLE**; her DEF "Re-use" becomes **SCRAPHUNTER** (+1 SHD whenever gear is wrecked into either
+  graveyard). She is now the S25 half of the ScrapHauler loop — wreck gear in ATTACK, grow armour off
+  the wreckage in DEFENSE. Stats unchanged at 7 HP / 2 ATK / 2 DEF.
+- **Destroyed gear is tracked.** New `gear_destroyed_self` / `gear_destroyed_enemy` counters cover
+  all three ways a piece is wrecked — a DISABLE, a DISPEL, and gear worn by a slain creature —
+  attributed to the side that lost it. Steals are deliberately excluded: the card survives in
+  someone's hand. Shown on the Player Profile stats panel as "Gear wrecked".
+- **New achievement: Trash Collector** — destroy 1000 gear cards.
+- **New `gear_pickpocketed` signal + `pickpocket` combat event.** PICKPOCKET emitted nothing before,
+  and the steal counters pool it with the Steal specials, so no telemetry could separate a bandit's
+  work from a scroll's. DISABLE already had its event; the thief's twin now does too.
+- **Balance:** measured win-rate-neutral across the whole S25 Exotic tier — every deck inside ±0.3
+  points against the immediately preceding sweep, largest single matchup move 1.5 points. See
+  `docs/0.6_BALANCE_AUDIT.md` §4.0, which also records why that is *not* evidence the PICKPOCKET
+  rework is balanced (the AI is stance-blind, so it fires 21 times in 44,173 attacks).
+
+### Season 26 card wave — pillars, DISABLE, and 126 new cards
+
+- **Every S26 guild has three pillars now.** `Constants.MINION_PILLARS` covers all thirteen
+  authored guilds (S25's 18 pillars + S26's 21), so the deck builder's pillar strip and the minion
+  pillar bars stop reading "No pillar data" on every S26 deck. A pillar may hold more than one
+  COMMON/ODD pair — Redfang, Crescent and the Sirens shipped wider benches than the one-pair-per-
+  pillar standard the wave authors, and both readouts iterate the arrays at any length.
+- **126 new cards.** 27 minions (one COMMON + one ODD per pillar wherever a pillar had none),
+  **all 56 Specials** — S26 had zero Special cards while `SpecialResolver` already implemented all
+  53 of their effects — and 43 gear so every guild prints at least one Weapon, Shield, Armor,
+  Amulet and Potion. Crescent Academy is the named exception and prints potions only; that is its
+  gimmick.
+- **Every S26 deck was broken and is now whole.** The 42 deck files referenced a 251-card universe
+  of which 126 ids had no card file, so all but one silently dropped cards at load — Black Banner's
+  Common deck resolved 2 of 40. All 42 are reseeded onto the S25 deck shape (5 Icons + 8 Gear +
+  7 Specials + 20 Minions) and the tier ladder: a COMMON-tier deck is two pure pillars, an EXOTIC
+  deck blends all three. Every deck is 40 cards, every id resolves, no copy cap is exceeded.
+- **New keyword: DISABLE.** LOOT's demolition twin — on an attack kill, each equipped gear on the
+  victim is DESTROYED into their graveyard rather than taken, at the same 50% per piece. A
+  single-target Special form ("Scrap the Rig") destroys on the same 100/50/10 ladder the Steal
+  specials use. It runs before LOOT on a carrier of both, because LOOT clears every slot on its way
+  out.
+- **New keyword: SCRAPHUNTER.** BONEHUNTER counting wrecks instead of corpses: +1 overshield to
+  every living carrier each time gear is destroyed anywhere on the board. Scoped to destruction
+  specifically, so a board wipe does not pay a Salvager twice for one death. Together the two close
+  the ScrapHauler loop — Scrappers wreck the rig, Salvagers grow armour off the debris and RECYCLE
+  it back out of the graveyard.
+- **Fixed: the vampire guilds could not drink their own blood.** Redfang and Crescent are entirely
+  undead, and `_aoe_heal` skips any target whose `can_heal()` is false — so the "and the crew
+  drinks" half of Crimson Tithe and Drain the Prize, the same half of Blood Tithe, and the whole of
+  Transfusion resolved to nothing on the guilds that print them. They now resolve through a new
+  `_aoe_drain`, which restores HP the way LIFESTEAL and SOUL_REAPER already do.
+- **Fixed: Chef Admiral Tony was printed at 11 HP**, the season's one violation of the universal
+  10 HP cap. Now 10.
+- **Fixed: Silver Breaker was a RARE minion.** Minions exist at COMMON and ODD only — and the card
+  is gone anyway (below).
+- **Fixed: Engineer Seth's class ability promised RECYCLE and carried REGENERATE**, so the Salvager
+  line's graveyard reach never worked on him. RECYCLE is the class ability now; REGENERATE moved to
+  the defense ability its text was already describing.
+- **Every Stinger is a Bloodfin.** `s26_ps_stinger_*` → `s26_ps_bloodfin_*`, subclass Stinger →
+  Bloodfin, and the whole line is now **UNDEAD** with LIFESTEAL as its class ability — the only way
+  a Bloodfin heals — while the shared Bell Fold defence bleeds melee attackers in SANGUINE. Each
+  keeps its own attack element, so the six-element spread survives. Venomtide Stinger and Gloomreef
+  Whisperer join them; the old id typo `s26_ps_venomtide_singer` is corrected to
+  `s26_ps_venomtide_bloodfin`.
+- **The Scrap Captains are Scrappers.** Julia, Maddi and Moose trade REUSE/RECYCLE for DISABLE as
+  their class ability, giving the Scrapper pillar its Icons. **Scrap Capt. Katie is now Rust Capt.
+  Katie** (`s26_sh_rust_capt_katie`, subclass Rustcutter, POISON_BLADES).
+- **Prof. Mik does physical damage** and anchors the Defense pillar (HP 5 → 6). Her TENURE
+  broadcast was already +1 SHD. Knock-on: **FROST has no professor** until the next character batch
+  authors one; the Frost Scholar keeps the element alive at minion tier.
+- **Two Redfang cards retired.** Deck Burner and Silver Breaker were fire minions in a guild whose
+  identity is blood and speed. Their card faces — art, stat line, abilities and flavour — are
+  rendered into `assets/concept_art/s26/retired_cards/`, so they show up as a "Retired Cards"
+  section on the gallery's Season 26 tab rather than being lost.
+- Redfang's "Sunscreen Salve" is **"Sunshield Salve"**, clearing a name collision with Crescent
+  Academy's potion of the same name. Dr Misha and Lenore Blackwing gain BOUNTY_HUNTER so the whole
+  Black Banner Merc company hunts Icons for pay. Ironhull Sentinel gains LIFESTEAL. Final Exam
+  re-elements MAGIC → FIRE. The Flotilla's two redundant slacker buffs and the Sirens' duplicate
+  ward make way for their pillars' own Specials.
+- **Fixed: `tools/verify_deckxl.tscn` failed on new content rather than on a defect.** Its widest
+  pillar-strip check hardcoded "18 pillars, 4 lines" from the S25-only table; it now derives both
+  from `Constants.MINION_PILLARS`.
+- **S26 has authored guild bands.** `docs/GUILD_IDENTITY.md` §7 gains the pillar table, provisional
+  HP bands read off the shipped Icons, the pays-in/gets-back table, the two named band exemptions
+  (the 2 HP Tidecaller line, the 10 HP Big Daddy GHØT), and the blood-is-not-a-heal rule.
+
+### 0.5.11-Alpha — editor CONTROLS columns, mod orange, fullscreen preview fix
+
+- **Both card-tooling screens have a CONTROLS column now.** The Card Editor's buttons were split
+  across two bars — the DECK EDITOR / CARD EDITOR chips shared the top row with Load card and
+  Summary (three unrelated jobs in one strip) while the six card actions sat in a wrapping bar
+  along the bottom that re-flowed into one, two or three ragged lines as the window changed. They
+  are now one fixed-width column on the far LEFT (left of the card preview; the form panel gives up
+  the width), every button the same size at one shared font size, each keeping its own colour:
+  green dev chips, green Load card, gold Summary, green Save to Core, **orange** Save Mod, red
+  Clear All / Delete. The editor form gets the whole right panel's height back.
+- **The Deck Builder's left column is tabbed: FILTERS | CONTROLS.** The full-width control strip
+  above the grids is gone — it cost every tab a band of height for controls only one tab could use.
+  Its contents (format toggle, deck name, saved-deck dropdown, Save, Set Active, Deck Stats, Clear
+  All; and the Deck Editor's picker / name / Save-to-.tres / Reload / Clear) moved into the second
+  page of the filter column that was already there.
+- **The Deck Editor tab has navigation again.** The DECK EDITOR / CARD EDITOR chips used to be
+  built inside the Deck *Builder*'s control row — which the Deck Editor tab hides — so the one tab
+  a developer is most likely to jump to the Card Editor from showed no navigation at all. They now
+  sit above both rows and are visible on every tab.
+- **Mods are orange.** New `MenuStyle.style_mod_button` (black fill, orange border and text — the
+  exact shape of the dev-tool green badge, in the mod palette) on the MODS button of all five title
+  screens, on the Card Editor's Save Mod, and on the catalogue's Mods / per-pack Source filters
+  (tinting the border makes their lit/dimmed states follow for free). The badge is theme-proof: a
+  new `SEMANTIC_COLOR_META` marker makes `apply_button_theme` skip buttons whose colour carries
+  meaning, so a theme change can no longer repaint it away.
+- **Fixed: the Card Editor's 2D / 3D fullscreen button opened a 0×0 panel in the top-left corner**
+  (over the profile bar) instead of covering the screen. `FullscreenReparentOverlay` called
+  `set_anchors_preset()` from `_ready()`, and in Godot 4 that defaults to `keep_offsets = true` —
+  so it pinned offsets to preserve the node's not-yet-laid-out 0×0 rect, permanently cancelling its
+  own full-rect anchors. Now uses `set_anchors_and_offsets_preset`.
+- **Removed the "Example Pack — Icons & Minions" mod** (`mods/example_im/`). The IconsTD and Empire
+  Icon starter packs cover the same pipeline, and the Card Editor's Save Mod writes real Icons &
+  Minions mod content.
+- **The Shop sells mod cards.** The catalogue used to open pinned to Core-only *and* to Season 25,
+  and a modded card carries `Season.MOD` — so installed packs were filtered out twice over. Both
+  defaults are lifted (the browser's own gate still hides seasons the profile has not unlocked),
+  mod cards are unlocked by having the pack installed (`Season.MOD` has no bounty board, so the
+  rarity-tier gate would have locked every non-Common modded card forever — rarity still prices
+  them), and a pack enabled while the screen is open brings its cards in live.
+- **Fixed: the season filter looked dead.** `_set_season_filter` was the one filter setter that
+  never lit its control — the grid narrowed correctly underneath but nothing on screen changed, and
+  in the Shop (which opened pinned to S25) clicking "S25:" genuinely did nothing. Season titles now
+  light like every other filter, and the "Guilds" header carries the no-filter state.
+- **Source filters list only packs for THIS game.** The two shipped example packs declare
+  `icons_td` / `empire_icon` but each carry one Icon, so both advertised themselves as truncated
+  "EXAMPLE P…" chips in the Icons & Minions catalogue. A pack's `games` list is now honoured (an
+  empty list still means "all games", as the loader documents).
+- The **MODS** heading on the Mods screen is orange, and the mod-orange Source chips keep the filter
+  row's dark grey fill for contrast — the orange lives in their border and text, and their
+  lit state lightens the grey instead of repainting it.
+- **The CONTROLS tab hides when its page is empty** — the Shop tab with the DevTools editor toggles
+  off — and the column falls back to FILTERS rather than offering a blank panel.
+- New gates: `tools/probe_editor_controls.tscn` (both columns build, buttons are uniform, the nav
+  chips survive a tab switch, mod cards reach the shop, the season titles report themselves, the
+  CONTROLS tab auto-hides) and `tools/probe_editor_fullscreen.tscn` (the overlay covers the
+  viewport and the enlarged panel actually grows).
+
+### 0.5.10-Alpha — designer balance wave: graveyard specials reworked, SP economy cards, Beast banking
+
+- **Necromancy digs anywhere**: raises the most valuable creature from EITHER graveyard (was
+  enemy-only) under your control as UNDEAD — your own fallen Icon is now a legal (if morbid) target.
+- **Grave Robbing is finally a robbery**: no longer a second Necromancy — it steals the best piece
+  of GEAR from either graveyard into your hand (highest rarity, then stats), re-homed to the
+  caster like a live steal. Robbing with a full hand works: the card's own slot is discounted.
+- **Blood Ritual picks both halves**: the sacrifice AND the enemy the true damage lands on — a
+  two-step aim in the UI (ally first, then the board switches to enemies), the trebuchet's
+  launcher pattern as a special. The AI picks the pair jointly (guaranteed kills first).
+- **Regrowth is a choice**: casting it opens your graveyard and you pick the exact creature to
+  raise (Icons included) instead of the automatic value-pick. LAN peers on the old message shape
+  fall back to the auto-pick for both cards.
+- **Spawn-point economy specials** (new `sp_bonus_upcoming` book, the credit twin of the Blight
+  Spores tax): **War Drums** keeps its +1/+1/+1 for 2 turns and now also grants **+1 SP for 2
+  turns**; **Conscription** is reworked into pure economy — **+2 SP for 2 turns**, no minion buff.
+  Both pay their first turn into the current pool immediately.
+- **The elemental sweep trio stacks 1 pip** (Blizzard / Firestorm / Thunderstorm, was 2) — damage
+  unchanged.
+- **Mage Robes nerfed**: the novices' spell ward drops 50% → **25% spell-damage resist**.
+- **Multiply banks grazing turns** (Deer Herd / Trashcat Litter): every combat sub-turn the Beast
+  does NOT spend, while ending braced, pays +1 extra growth at its next upkeep on top of the
+  usual +1 — a herd that fights all turn grows at the old rate, one that grazes multiplies.
+- **Health Potion overheals**: the tick's surplus past max HP lands as overheal instead of being
+  discarded. **Stamina Potion (and any speed gear) grants its swing immediately**: equipping it
+  on a creature that already spent its combat turns re-derives the remainder, so a spent attacker
+  gets the extra attack it just paid for.
+- **Huntress 3 → 2 HP** (named band exemption, `GUILD_IDENTITY.md` §6 — the Merc skirmisher is
+  priced under the legion line); **Minor Vampire 2 → 3 HP**.
+- All mechanics functionally verified by `tools/probe_r55.gd` (30 checks); measured in audit
+  round 55.
+
+### 0.5.9-Alpha — AI volley planning + threat awareness, per-seat AI A/B, game-flow analytics
+
+- **The AI understands AoE volleys now — in both directions.** Specials cost 1 SP against the
+  4-point pool, so a deck holding sweepers can fire up to four whole-board AoEs in one turn
+  (Elemental Storm's Blizzard + Firestorm + Thunderstorm); the scorer used to price each sweeper
+  alone, against the pre-cast board. Three new behaviors, all feature-flagged (see below):
+  - *Kill-counting AoE valuation* (`aoe_combo`): a sweeper is scored for the bodies it FINISHES
+    (through shields), not just the damage it sprays — and a board left in ATTACK stance, with no
+    defense-ability shield up, previews as exactly the wipe target it is. The banded splash
+    scrolls (Siege Volley / Ball Lightning / Pyrotechnics) aim for kills the same way.
+  - *Joint volley planning* (`aoe_combo`, `AIPlayScorer._plan_aoe_volley`): the plan's sweepers
+    are replayed against a simulated, dwindling enemy pool — a volley that jointly wipes 3+
+    bodies fires TOGETHER as an alpha strike, and a sweeper whose marginal effect is overkill is
+    held instead of burned on corpses.
+  - *Incoming-volley awareness* (`aoe_threat`, new `AIThreatModel`): the AI counts the opponent's
+    unspent sweepers (deck-list knowledge — deck+hand by card id, never draw order), stops
+    overextending spawns into a live multi-AoE burst, and after its attacks BRACES exposed
+    ATTACK-stance bodies back to DEFENSE when the modeled volley would kill them (the post-attack
+    flip is free via `recommit_combat_turns_for_stance` — the burrowers' attack-then-dive pattern,
+    generalized).
+- **The AI sometimes takes the path less traveled** (`mix`): seeded score jitter among play-phase
+  actions plus near-tie combat-target mixing, so near-equal lines vary between games while a move
+  the scorer judged bad is never played. Distinct from the difficulty tiers' degrade lever, which
+  deliberately misplays.
+- **AI features are per-seat switchable** (`AIFeatures`, `AIPersonality.ai_features`) because a
+  symmetric AI improvement is invisible to the balance sweep (0.5 audit round 5). The simulator
+  gained `--features-p1/--features-p2` and `--tier-p1/--tier-p2`: a new-vs-old AI sweep now
+  measures AI strength directly (`analyze_flow.py --ab`). `none` reproduces the pre-feature AI
+  exactly; the shipped game runs everything on.
+- **Game-flow analytics.** Every sim sweep records per-pair flow aggregates — when the winner
+  stopped trailing (steamroll onset), lead changes, comebacks, first blood, multi-special volley
+  turns, wipe turns and their victims' stance, ATTACK-stance occupancy — reported by the new
+  `tools/tcg_sim/analyze_flow.py`. Board timeline samples now carry stance occupancy
+  (`TCGMatchStats`), the counter two rounds of stance hypotheses died for want of.
+- **A match corpus for future learning AIs**: `--match-log=` writes per-match JSONL (flow +
+  compact per-turn timelines + the cards each side actually played), `--events-out=
+  --events-sample=K` dumps full structured CombatEvent streams; `mine_cards.py` does
+  within-matchup played-vs-not card lift and co-play combo mining. Offline mining needs no Godot.
+- **Measured** (audit round 53 + `docs/XL_SWEEP_0.5.9.md`): the new AI beats the old **54.1%**
+  overall / **56.2%** in same-deck mirrors on the standard pool, **55.8% / 58.6%** on XL, and
+  improves EVERY deck — `aoe_threat` carries nearly all of it (and the edge holds at tier 3:
+  54.5%). Symmetric adoption re-sorts both pools toward Mages/element control (the XL meta
+  inverts: permafrost_lock #85 → #4, aura_stampede #1 → #21) — the speed/aura XL "brokenness
+  class" was partly AI blindness.
+- **Balance answer** (audit round 54): the Mages **elemental minions' ATK 3 → 2**, picked from
+  five experiment-measured levers as the only one that breaks no named counter. Standard pool
+  back inside every reset gate on the new AI (Mages 53.0, guild band 6.70, 14/18 decks in band,
+  best spread since the pillar reseed). Measured null: the trim does not reach XL — that
+  dominance is pip/copy-density-driven and needs its own (mode-scoped) answer. Bonus negative
+  result: swapping Health Poison out of the Shadow decks made them *worse* — the mining flag on
+  it was the documented survivorship confound, and the card stays.
+
+### 0.5.8-Alpha — Post-game screen rework, Android shop scale fix
+
+- **The victory screen is tabbed.** Its three columns became three tabs cycled with **Q / E** (the
+  canonical `cybergirl_tab_left/right` actions, so the pad shoulders work too), with **SPOILS OF
+  WAR** opening by default — it is the only tab with an action still owed. `VictoryScreenFrame`
+  gained the mode (`build_frame(..., tabbed = true)`); the other layers keep their side-by-side
+  columns, and `column_bodies` is filled identically either way so no subclass branches on it.
+- **One button does both jobs.** The separate Spin All button (inside the machine) and Continue (in
+  the action bar) are now a single oversized bar reading **SPIN ALL** while spins remain and
+  **CONTINUE** once they are spent. Pressing SPIN ALL jumps to the Spoils tab first, parks on
+  SPINNING… and releases on the machine's `finished`. Previously the button that ENDS the screen sat
+  next to unspent spins and got pressed by accident, silently forfeiting the rewards; there is now
+  no way to leave without having spun.
+- **The matchup line colours each faction by its guild** (BBCode through a new `subtitle_rich` on
+  the frame), lifting accents that are too dark to read on the backdrop — Redfang Armada's is pure
+  black — with the same luminance rule the combat log uses for creature names. The turn count is off
+  that line and now opens the review table, where a match statistic belongs.
+- **POST GAME REVIEW is a real match record**, laid out as **numbers left (70%) / pictures right
+  (30%)**, each column scrolling on its own — reading a table and reading a chart are different
+  jobs, and interleaving them meant a full-width chart shoved the next table a screen down. Its rule
+  is "everything this match folds into the profile's lifetime stats is shown for the match itself,
+  in the same buckets": on the left, the headline table plus elemental effects, creatures slain by
+  class and by rarity, resurrections, healing/resisted, the dodge–stun–steal ledger and gear worn;
+  on the right, damage-by-element **donuts** per side, small **horizontal bar charts** (kills by
+  rarity, effects inflicted) and the **board-over-time line charts** (player health, board attack,
+  board health, creature count). Charts reuse the existing shared chart family
+  (`icons_tcg/ui/charts/`) — one measure per chart rather than a shared axis that would flatten the
+  smaller series, and every chart carries a legend so identity never rests on colour alone. New:
+  `TCGMatchStats.record_board_sample()` samples both sides' board totals each turn (plus a closing
+  sample) as two side-prefixed arrays, so the LAN client's `player_`/`opponent_` key swap reorients
+  them for free.
+- **No chart can outgrow the window it is read in.** Chart height is derived from width, but now
+  clamped to 44% of the review body's own height, so at least two are always partly visible instead
+  of the review being a scroll through one oversized chart at a time. The donuts size **both** axes
+  and shrink-centre: a ring draws against the smaller axis, so a width-filling box drew the same
+  ring with dead space either side and swallowed hover input across it.
+- **The Spoils of War reels fill their tab** (~97% of its height, up from floating in a band of
+  empty felt). Two causes: `REEL_SCALE_FULL` was tuned for a third of the screen while the tabbed
+  body hands the machine the whole width (1.7 → 3.2), and `SlotMachineController.natural_height()`
+  counted a spin button this screen suppresses — overstating the machine's height by a whole
+  touch-floored button and under-scaling the reels to match. It now takes `with_spin_button`.
+- **The shop opens at the right scale on Android.** The deck-builder/shop screen builds
+  synchronously in `_ready()`, before any layout pass, so the card grid's first size measurement
+  finds a zero-width container and bails — leaving tiles at their authored 240 px default. The only
+  correction was the scroll container's `resized` signal, which on Android (surface size settles
+  after startup) never delivered a usable one, so the shop stayed mis-scaled until a card click
+  forced a scroll + rebind. The measurement now retries from `_process` until it lands against a
+  real width. Gated by the new `tools/probe_shop_scale.tscn`, whose central case severs the
+  `resized` signal to reproduce the Android failure mode exactly.
+- **Replays no longer open into a dead screen.** `ReplayPlaybackScreen` is hosted as a child of
+  `PlayerProfileController`, which is a `PanelContainer` — and a Container lays every child into its
+  own content rect. That squeezed the full-screen match view into the profile panel's inset area
+  (measured: 1269 px wide, with the battle's bottom-anchored hand panel stranded at y=82 instead of
+  y=756), so the board and controls rendered nowhere near where they belonged and Escape's pause
+  overlay opened inside that same squeezed box — a screen that looks frozen and has nothing you can
+  usefully hit. The screen is now `top_level`, which exempts it from container sorting and resolves
+  its anchors against the viewport, so it fills the screen wherever it is parented.
+- **Escape in a replay offers to leave** rather than opening a PAUSED menu (Resume / Settings /
+  Help / Quit) over a match that already ended. Live LAN viewers still get the pause overlay.
+- **Match History leads the Stats tab and pages at 10.** It was at the very bottom behind five
+  sections of lifetime aggregates, despite being the only section about matches actually played and
+  the only one with something to do (Watch Replay). Pagination is what makes leading the tab safe:
+  a pager appears only for multi-page histories, the page index re-clamps on every rebuild (a
+  profile switch can no longer strand a blank page), and paging collapses any expanded row instead
+  of re-opening a different match's detail under the same index.
+- New gate `tools/probe_replay_screen.tscn` (31 checks): plays a real recorded match through the
+  real screen via a new `record_override` — so nothing is written into the player's own match
+  history — and asserts the playback loop terminates and consumes the record, that a step stays
+  inside a frame budget (measured: 6.5 ms mean, 11.7 ms worst over 277 snapshots), that the screen
+  fills the viewport *despite its Container host*, that the control bar is wholly on screen and
+  bottom-anchored, and the Match History ordering / page-size / clamp behaviour.
+- **Replay playback controls moved into the hand panel.** Restart / play-pause / speed / progress
+  were a fixed bar floating over the board — permanently covering the match they were controlling.
+  A watcher holds no cards, so the new `ReplayControlBar` takes the player-hand slot instead
+  (`CardBattleController.mount_hand_panel()`), inheriting the panel's slide: **▼ HIDE** tucks the
+  controls away to watch the board uncovered, **▲ REPLAY** brings them back. Expanded is
+  card-shaped controls in the `AdminControlBar` aesthetic (the same trick the tournament leader's
+  strip plays); collapsed is a slim bar that keeps play/pause and the progress line, since hiding
+  the controls shouldn't cost the ability to pause what you're watching. The mount seam is generic,
+  not replay-specific, and `set_hand_expanded()`'s spectator guard now yields when something is
+  mounted — a spectator has no *hand* to open, but it does have this. 14 new checks in
+  `tools/probe_match_replay.tscn`.
+- `tools/probe_victory.tscn` was rewritten from a printout into a pass/fail gate: **246 checks**
+  across six window sizes (including a phone aspect) covering the tabs and their default, Q/E
+  cycling, the SPIN ALL → CONTINUE transition, the coloured subtitle, the 70/30 split, every review
+  section landing in the right column, the slot machine filling its tab without clipping, and every
+  chart receiving a real width and height once its tab is shown while never exceeding the body.
+
+### 0.5.7-Alpha — LAN multiplayer parity + lobby DECK SELECT
+
+- **Lobby DECK SELECT.** The multiplayer lobby's left action column (host and joiners alike) ends
+  with a **DECK SELECT** button opening a small framed popup of the profile's saved decks
+  (name · representative guild · card count, current pick marked). Picking one re-registers this
+  session's deck with the host mid-lobby — the match config and tournament seating follow the
+  pick — via the new `MultiplayerSession.set_local_deck()` / `_rpc_update_deck` seam. The pick is
+  lobby-scoped (DeckMgr's global active deck is untouched), the button is not role-gated
+  (tournament contestants hold SPECTATOR in the lobby yet play with their registered deck), and
+  `PROTOCOL_VERSION` bumped to 2 so mixed 0.5.6/0.5.7 peers refuse cleanly at register instead of
+  erroring on first use.
+
+**LAN multiplayer parity pass — the guest plays the same game the host does.**
+The one-phase turn rework (PLAY absorbed COMBAT) had landed on the engine and the local UI but
+never on the LAN viewer layer, which still gated everything combat behind a `COMBAT` phase the
+engine no longer enters. This pass re-audits every seat against single-player and closes the gaps:
+
+- **The guest can attack again.** Attacker selection, target clicks, direct face attacks,
+  stance right-clicks and the burrow hints now live in the PLAY phase on the viewer exactly as
+  they do locally (they were dead code behind the removed phase). Selecting a creature keeps its
+  CURRENT stance instead of force-resetting to ATTACK, a multi-speed attacker stays selected
+  between swings (the host's auto re-select, mirrored via snapshot preservation), and a healer's
+  allies highlight green/red and can be healed — `apply_remote_attack` now accepts the same
+  friendly heal target `request_attack` always did, and `apply_remote_stance` uses the local
+  right-click gates so a burrowed creature can actually be surfaced over the wire.
+- **End Turn asks first, and spends what it can.** The guest's END relays `skip_combat` — whose
+  host-side application performs the same undefended-face auto-swing the local End Turn does —
+  and is guarded by the identical "You still have N creatures / spawn points" confirmation
+  dialog. The auto-end after a final attack (nothing left to spend) mirrors the host's
+  `_end_turn_or_return_to_idle` and never fires off a mere card play.
+- **Multiplayer matches sound like matches.** Viewers (guest, spectator, replays) start the
+  battle music in `setup_viewer` — they used to sit on the menu loop for the whole game — and
+  now make the core sounds from what the snapshots already carry: the turn chime, card plays
+  (own submits + relayed flashes), element-keyed hit/heal sounds replayed off the damage
+  tracers, and the seat-relative victory/defeat sting on conclude. The tournament referee's
+  self-view stays muted (its hidden engine already sounds).
+- **Hand cards render full-size at every turn start.** MP turn starts arrive via RPC delivery,
+  which runs before the frame's layout pass — the hand rebuild then measured the still-collapsed
+  panel and produced an unreadable row of slivers until the next action (host and guest alike).
+  Card tiles are now floored at the panel's deterministic expanded height.
+- Hand auto-open/auto-close/auto-hide for the guest follows the single-player rules (open once
+  at your PLAY start unless despawned to 0 SP, close when the turn passes, tuck away when the
+  last point is spent) and no longer fights manual toggling mid-turn; Escape for a viewer walks
+  the same ladder as the host (cancel selection → pause menu).
+- **The hand's auto-peek works in multiplayer.** `has_pending_target_selection()` — the "is a card
+  waiting for a square?" predicate that both holds the half-drop peek and pins the keyboard cursor
+  to the board — read `interaction_state`, which a viewer parks at `WAITING` for the whole match
+  (the guest runs the `_v_sel` machine instead). So it always answered "nothing is being aimed":
+  picking a card never peeked at all, and the peek a board click *did* set sprang back to full
+  height on the first hover toward the cards, mid-aim, over the very row being aimed at (the hand
+  panel covers the back/Icon row outright). The predicate is now viewer-aware, the guest's
+  hand-select runs the same peek + cursor-handoff tail the host does, and viewer cancels/commits
+  end the peek through a new `cancel_selection()` — kept distinct from the `clear_selection()`
+  snapshot ingestion uses, so an incoming snapshot can never yank the hand around mid-aim.
+- Engine tidy-ups: `apply_remote_skip_combat` clears `awaiting_remote_play` like its end-play
+  twin, and the MP turn-clock phase check lost a duplicated condition.
+- Still open (documented in `docs/MULTIPLAYER_LAN.md`): full combat-log lines are not relayed to
+  viewers (tracers only — the lines are host-perspective and need per-seat rewriting), and the
+  niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure, RECYCLE/REUSE, RESEARCH) remain
+  host-side only.
+
+### 0.5.6-Alpha — Chess-style combat log, match history + replays
+
+- **The combat log speaks in board coordinates now.** Every line names squares through the new
+  `TCGNotation` standard (`icons_tcg/scripts/match/tcg_notation.gd`): ranks 1–4 from Player 1's
+  table edge (1 = P1 back, 2 = P1 front, 3 = P2 front, 4 = P2 back), files `a–i` / `a–d` from P1's
+  left, faces `P1`/`P2`. A card on a square is "Trash Cat e2" — the square is what tells two copies
+  apart, like a chess log. Lines read `You play Trash Cat → e2`,
+  `Trash Cat e2 × Rotfang e3 · 3 Fire damage ✕ KILLED!`; all four glyphs (`→ × ✕ ·`) are covered
+  by the shipped symbol fonts, so the web build renders them.
+- **The log coverage audit is closed.** Events that used to happen silently are now surfaced and
+  logged: per-turn **upkeep healing** (MAX_HEAL / REGENERATE / FORAGE / SCAVENGER / AURA_FARM /
+  MENDING — with undead burn and overheal called out), TAKE_ROOT banking, the DRAW-phase hand
+  refill ("You draw 2 cards (deck: 18)"), stun/freeze **wear-off**, the LAN turn-clock timeout,
+  LAUNCHER recoil stuns, **special-card stuns** (ten resolver sites that never fired
+  `creature_stunned`), kill squares (captured before the corpse leaves the board), and the four
+  kill/death triggers nothing ever rendered (BLOODLUST / BONEHUNTER / SOUL_REAPER / LOOT). Specials
+  log a compact outcome tail ("Special: Chain Lightning · 3 targets · 7 dmg"). The filter dropdown
+  gains an **Upkeep** category, and the momentum/splash/parry presentation delays now scale with
+  the Animation Speed setting instead of a hardcoded 0.3 s.
+- **Match history + replays** (Player Profile → Stats → **Match History**, at the very bottom).
+  Every real match — quickplay, campaign, tournament legs, LAN host side; not tutorial lessons or
+  sandbox-touched matches — is recorded by `MatchReplayRecorder` riding the exact LAN spectate
+  seam: one spectator-perspective board snapshot per action, the damage tracers and card flashes,
+  and every combat-log line verbatim. The new **`MatchHistoryMgr`** autoload stores it per profile
+  (`match_history.json` index + gzipped `match_history/<id>.replay` blobs, capped at 40 matches,
+  excluded from `.iconsprofile` exports and deliberately not save-slot serialized — loading an old
+  save must not un-play real matches). The history list shows result / opponent / mode / turns /
+  score / date; expanding a row shows the match's summary stats and **▶ WATCH REPLAY**, which opens
+  a fullscreen spectator playback (`ReplayPlaybackScreen`): the real battle scene fed the recorded
+  snapshots, with working restart / play–pause / **×0.5–×4 speed** controls (speed also shortens
+  tracer lifetimes so fast replays stay readable) and the original log replaying in lockstep.
+- **Structured combat events grew up.** `CombatEvent` now carries `seq`, `t_ms`, both sides and
+  TCGNotation squares; `CombatEventRecorder` covers every engine signal (the stance/consumable/
+  despawn gaps included) and finally has consumers — the history summary and the replay record.
+  Verified end-to-end by the new `tools/probe_match_replay.tscn` (a full seeded AI-vs-AI match
+  through the real battle controller: event coverage, snapshot rebuilds, log capture, gzip
+  round-trip).
+
+### 0.5.5-Alpha — SPAWNING replaces summoning sickness
+
+- **A creature played this turn is now SPAWNING.** For both classes that means it cannot act. What
+  differs is who can reach it:
+
+  | spawning… | enemy | controller |
+  |---|---|---|
+  | **ICON** | **cannot target it** | gear, potions, heals — yes |
+  | **MINION** | can target it, as before | gear, potions, heals — yes |
+
+  An Icon costs a turn of tempo to land, so it gets the turn it needs to arrive and is guaranteed to
+  swing at least once. A minion is deliberately NOT protected — a fresh front-rank body is still a
+  meat shield, and taking that away would remove the cheapest answer in the game to an incoming
+  swing.
+
+  Either way **gear goes on the moment the creature lands**, which fixes the asymmetry where a fresh
+  MINION could be equipped and a fresh ICON could not: `can_equip_gear` never checked state, so the
+  only thing blocking it was the targeting rule that hid a sleeping Icon from its own side too.
+
+  The plumbing is a new allegiance-aware predicate, `TCGCardInstance.is_targetable_by(by_is_player)`,
+  which takes the ACTOR's side rather than asking a yes/no question with no one asking it. 18 call
+  sites moved onto it across the battle controller, the match manager, the AI play scorer and the
+  hover preview. `is_untargetable()` keeps its old meaning — the enemy's view — for display code,
+  and is now defined in terms of the new predicate rather than duplicating it.
+
+  `UNTARGETABLE`, `BURROW` and an Icon still face-down in its portal are unchanged: those hide a
+  creature from **everyone**, its own side included, and are split out as `_has_hard_untargetable()`.
+- **The overlay reads "SPAWNING"**, on the same plate `BURROWED` uses, instead of
+  "STUNNED (1 turn)". That text named the wrong mechanic: a stun is something the opponent does to
+  you, summoning sickness is not, and as of this release the two behave differently. The Active
+  Effects panel gained a matching row explaining that your own gear and specials still reach it.
+- **Fixed: a spawning Icon was unreachable by its OWN side's specials.** A regression from the
+  change above, caught by re-reading the resolver rather than by a test. `can_be_targeted()` — and
+  through it `SpecialResolver._targetable_only()`, which filters BOTH sides — was still asking the
+  enemy's question, so the caster's own friendly buff, heal or dispel array had its spawning Icon
+  filtered out of it. `can_be_targeted_by(by_is_player)` now takes the actor's side like
+  `is_targetable_by()`, and both of the resolver's arrays are filtered with the CASTER's side.
+  `STEALTH_100` and `BODY_DOUBLE` became one-sided with it: they describe a creature that is hard to
+  SEE, which its own side never is.
+- **Stun stacking: already correct, verified rather than changed.** Both halves of it were measured
+  with `tools/probe_stun_stack.tscn`: stun DURATION accumulates (a 3-turn Lullaby followed by a
+  2-turn Rusted Chains leaves `lost_turn_count = 5`, and three 1-turn procs leave 3), and stun
+  CHANCE has been additive across every source since the `find_all_abilities_with_keyword` fix — a
+  Light Whip is "+50%", so on a body that already stuns at 50% it reaches 100%. No override path
+  exists; nothing needed changing for Bards to stack stuns.
+
+### 0.5.4-Alpha — symbol glyphs, menu-scale fix, campaign board layout, in-match credits
+
+- **Fixed: every desktop menu was zoomed in with the top bar off screen** — a regression from the
+  symbol-font fallbacks above, and worth writing down because the cause is nowhere near the symptom.
+  `Font.fallbacks` is not a free addition: TextServer resolves ascent and descent across the WHOLE
+  chain, taking the maximum. Noto Sans Symbols' metrics are **47% taller** than Open Sans', so every
+  Label in the game silently grew with them — 34 px to 50 px at font size 24 — which inflated every
+  container's minimum size until a root column no longer fitted 1080 px and overflowed. It looked
+  like a broken window-scale setting and was nothing of the kind.
+
+  `tools/build_symbol_fonts.py` now re-stamps each subset with the base font's exact em fractions
+  (Open Sans SemiBold's 2189/-600 over 2048 unitsPerEm) before saving. Glyph outlines are untouched —
+  vertical metrics describe the line box, not the drawing. `tools/probe_font_metrics.tscn` compares
+  the chain against the bare font across 12 sizes and fails if a single pixel moves;
+  `tools/probe_menu_fit.tscn` asserts the title screen fits its viewport with the top bar reachable.
+- **The Help screen lost its "Help" heading**, and its content now starts at the top of the screen.
+  The 44 px title repeated the menu entry that opened it, at the cost of a band the hint pages —
+  which are long and scroll — are better off having.
+- **The Help screen's demo previews no longer resize when a card flips stance.** A `CardSlot`'s frame
+  is portrait in ATTACK and landscape in DEFENSE, and its content scale follows the frame's width, so
+  the same card renders ~40% larger in DEFENSE. On the live board that is correct and deliberate; in
+  a static preview showing one card in both stances to explain the difference, it reads as the
+  preview rescaling itself. New opt-in `CardSlot.stance_locked_scale` measures the portrait width in
+  both stances; the demo board sets it and the live board does not. Measured: content scale 0.810 in
+  both stances, previously a ~40% jump.
+- **The Campaign board's Q / E hints moved onto the paging arrows**, directly under each arrow's
+  glyph. They used to sit at the far ends of the subtitle line — the same information, half a screen
+  from the button it described. Anchored to the button's vertical centre rather than its bottom
+  edge: these buttons are as tall as a bounty poster, so a foot-anchored hint ended up hundreds of
+  pixels from the glyph and was hard to read.
+- **The bounty posters' reward lines expand and centre** instead of being pinned to the poster's
+  foot. When the season caption moved up into the header the board gained a whole row (poster height
+  625 → 732 px at 1080p), and a foot-pinned rewards block turned that straight into a gap between the
+  card art and the numbers. The block now takes all the space the art leaves and centres its content
+  in it — measured: a 246 px box holding 114 px of content, slack 66 px above and 66 px below.
+  Cross-poster alignment survives because every poster has the same title band and the same square
+  art, so they all have the same leftover height. The tutorial page's lesson posters got the same
+  treatment, so the two pages still read the same across a Q/E turn.
+- **BOUNTY BOARD is gold**, matching the season caption beside it and the doubloon amounts the whole
+  board is about.
+- **The Campaign header is now one line, split in half.** BOUNTY BOARD is centred in the left half
+  and the season caption in the right, on a fixed 50/50 split of two plain Controls that carry no
+  minimum width of their own. That split is what makes **paging leave the title completely alone** —
+  the halves cannot resize, so a longer season name has nowhere to push. The caption also moved OUT
+  of the season page and into the header, so a page turn changes its text instead of sliding it off
+  screen with the board; the board gets the freed row back (poster height 625 → 732 px at 1080p).
+  Verified by `tools/probe_campaign.tscn`: both labels centre in their half to **0.0 px**, and the
+  title's rect is byte-identical across a page turn.
+- **The match's red ✕ now opens the pause menu** instead of jumping straight to the quit prompt.
+  Resume, Settings, Help and Credits are all reachable from there, and Quit still routes through the
+  same confirmation, so the campaign defeat warning and the spectator prompt are unchanged. The one
+  exception is the post-game screen, where the match is already resolved and ✕ still means "done".
+  Previously the only thing the most obvious button on the screen could do was leave.
+- **Fixed: the credits panel opened BEHIND the pause menu, and Esc did not close it.** Two separate
+  causes. It was at `z_index` 200 against `PauseOverlay.OVERLAY_Z_INDEX` 500 — anything opened FROM
+  the pause menu has to sit above it, which is why HelpMenu and ThemeEditor both use 1000. And it
+  had no `PROCESS_MODE_ALWAYS`, so while the tree was paused it never processed input at all: Esc
+  was never delivered and the ✕ could not be clicked. PauseOverlay also gained a guard so Esc
+  closing the credits panel cannot resume the match underneath it, matching what it already did for
+  the Settings popup and the help reader.
+- **The in-match pause menu has a Credits entry** (Icons TCG only, gated exactly like Help), opening
+  the credits roll on its own: no ProfileBar, no About heading, no Version or Licenses panels. A
+  ProfileBar mid-match would offer DECK and SHOP chips that navigate away from a game in progress.
+  New `AboutScreen.open_credits_for()` + `credits_only`, loaded by path so the shared pause overlay
+  keeps no dependency on a card-game class. `tools/probe_pause_credits.tscn` asserts it builds with
+  zero ProfileBars and does not stack on a second press.
+- **Restored `export/android/java_sdk_path`** in the editor settings. A `--editor --quit` pass
+  cleared it, after which every Android export failed at "A valid Java SDK path is required" — fast
+  enough to look like a successful no-op in a build log.
+- **Fixed: the web build drew hex boxes instead of arrows, circles and check marks.** The engine's
+  default typeface (Open Sans SemiBold) contains **none** of them — measured, 57 of the 74 non-ASCII
+  characters in user-facing strings were missing. Desktop hides this by borrowing the glyph from a
+  **system** font; a browser tab has no system fonts, so it rendered Godot's `.notdef` box instead.
+  `assets/fonts/` now ships three Noto subsets (SIL OFL 1.1) carrying only the 49 glyphs the default
+  face lacks — **14.7 KiB in the pack** — installed as a fallback chain on `ThemeDB.fallback_font` by
+  the new `shared/ui/text/ui_symbol_font.gd`. Coverage 17/74 → 66/72; the six stragglers are colour
+  emoji used only in overworld dev tools the web build does not ship. Not web-gated: a stripped-down
+  Windows or Android install can fail the same way. Check a new glyph with
+  `tools/probe_font_coverage.tscn`; re-subset with `tools/build_symbol_fonts.py`.
+- **`＋` and `－` were the wrong character**, not a missing one — fullwidth CJK forms used as
+  decorative bullets in the profile creator and the shipyard menu. Replaced with `+` and `−`.
+- **The Spoils of War reels reveal the gallery piece you won.** They still idle, blur, lose and pay
+  jackpots on card art from the defeated deck — but a collectable win now lands the piece it just
+  unlocked on all three reels, under the white border that means "gallery art" everywhere else in
+  the game, captioned with its title. Previously a gallery win flashed white over three unrelated
+  creatures and never showed you what you got.
+
+  | Settle | Face | Border | Caption |
+  |---|---|---|---|
+  | primed, spinning | random card from the defeated deck | neutral | none |
+  | losing settle | three different cards | rarity | card name |
+  | collectable win | the piece being unlocked | white | its title |
+  | jackpot win | three different cards | red flash | card name |
+  | card win | the won card's art | rarity | card name |
+
+  The rule is that **concept art on a reel means you won that piece, and nothing else.** Picking and
+  awarding are now separate: `_pick_collectable()` chooses a still-locked piece with no side effect
+  so the reels can reveal it, and `StatsMgr.unlock_collectable()` runs only after the reveal — which
+  also stops a spin that is never watched to the end from banking an unlock. With everything already
+  owned the spin still pays "all found!" and the reels settle on cards.
+  `tools/probe_slot_faces.tscn` drives every reveal path and asserts the face kind, border and
+  caption on each reel.
+
 ### 0.5.3-Alpha — Icons TCG in the browser, aggressive art pruning, campaign arrow alignment
 
 - **Icons TCG now ships a fourth product: a browser build**, hosted on Cloudflare Pages. New

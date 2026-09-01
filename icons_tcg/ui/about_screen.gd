@@ -20,6 +20,15 @@ extends PanelContainer
 ## connects this to free the overlay and return to the Settings tab underneath.
 signal back_requested
 
+## Build only the credits roll, with no ProfileBar and no About heading — see open_credits_for().
+## Must be set BEFORE the screen enters the tree, since _ready() builds off it.
+var credits_only: bool = false
+
+## Draw order when floated over a live match by open_credits_for(). It opens FROM the pause menu, so
+## it has to land ABOVE PauseOverlay.OVERLAY_Z_INDEX (500) — the same 1000 HelpMenu and ThemeEditor
+## use for exactly that reason. At 200 it drew behind the menu that opened it.
+const CREDITS_OVERLAY_Z_INDEX: int = 1000
+
 ## Gold shared with the rest of the profile screens for section titles and accents.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
 
@@ -121,9 +130,35 @@ const CREDITS: Array[Dictionary] = [
 	]},
 ]
 
+## Opens JUST the credits roll over `host`'s viewport — no ProfileBar, no About heading, no Version
+## or Licenses panels. Used by the in-match pause menu, where the full About screen would be wrong:
+## a ProfileBar mid-match offers DECK and SHOP chips that navigate away from a game in progress, and
+## the player asked for the credits, not for the screen that contains them.
+##
+## Mirrors HelpMenu.open_for: returns the instance, which frees itself when backed out of.
+## `game_context` is deliberately not set: it exists to give the ProfileBar the host layer's Theme
+## Editor identity, and this mode builds no ProfileBar.
+static func open_credits_for(host: Node) -> AboutScreen:
+	var screen: AboutScreen = AboutScreen.new()
+	screen.credits_only = true
+	screen.z_index = CREDITS_OVERLAY_Z_INDEX
+	# The host that opens this has paused the scene tree, so without ALWAYS the screen never
+	# processes: Esc would not close it and the ✕ would not click. Same as HelpMenu.
+	screen.process_mode = Node.PROCESS_MODE_ALWAYS
+	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.back_requested.connect(screen.queue_free)
+	host.get_viewport().add_child(screen)
+	return screen
+
+
 func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	_build_ui()
+	if credits_only:
+		# No ProfileBar in this mode — but there still has to be a way out for a player who is not
+		# going to guess at Esc, so the same red ✕ every other screen uses is floated in the corner.
+		ExitButton.make_floating(self, func() -> void: back_requested.emit())
+		return
 	# Identical top bar to the profile screen, but it must NOT navigate anywhere from here. It gets
 	# the same layer identity this screen was opened with, so the bar picks up the host layer's Theme
 	# Editor context instead of always painting itself as the card game's.
@@ -151,12 +186,13 @@ func _unhandled_input(event: InputEvent) -> void:
 # ---------------------------------------------------------------------------
 
 func _build_ui() -> void:
-	# Outer margins frame the screen; the top margin clears the ProfileBar overlay.
+	# Outer margins frame the screen; the top margin clears the ProfileBar overlay — which
+	# credits_only does not have, so it reclaims that band.
 	var margin: MarginContainer = MarginContainer.new()
 	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 48)
 	margin.add_theme_constant_override("margin_right", 48)
-	margin.add_theme_constant_override("margin_top", 150)
+	margin.add_theme_constant_override("margin_top", 40 if credits_only else 150)
 	margin.add_theme_constant_override("margin_bottom", 40)
 	add_child(margin)
 
@@ -164,11 +200,13 @@ func _build_ui() -> void:
 	column.add_theme_constant_override("separation", 20)
 	margin.add_child(column)
 
-	# Centred screen heading.
-	var heading: Label = Label.new()
-	MenuStyle.style_heading(heading, "About", 44)
-	heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
-	column.add_child(heading)
+	# Centred screen heading. credits_only skips it: that mode is reached from a button that already
+	# said "Credits", and the panel it builds carries its own title.
+	if not credits_only:
+		var heading: Label = Label.new()
+		MenuStyle.style_heading(heading, "About", 44)
+		heading.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+		column.add_child(heading)
 
 	# The three sections scroll together — credits run past one screenful. Horizontal scrolling is
 	# disabled so the inner column is stretched to the screen width (no side spill).
@@ -183,9 +221,11 @@ func _build_ui() -> void:
 	content.add_theme_constant_override("separation", 24)
 	scroll.add_child(content)
 
-	content.add_child(_build_build_details_panel())
+	if not credits_only:
+		content.add_child(_build_build_details_panel())
 	content.add_child(_build_credits_panel())
-	content.add_child(_build_licenses_panel())
+	if not credits_only:
+		content.add_child(_build_licenses_panel())
 
 
 # ---------------------------------------------------------------------------
@@ -263,6 +303,15 @@ const LICENSE_NOTICES: Array[Dictionary] = [
 		"Additional effects:  rubberduck, Bart Kelsey, LEGIT Audio, IgnasD, faxcorp, Kistol, qubodup\n" +
 		"Sourced from OpenGameArt.org and kenney.nl. Per-file provenance is recorded in\n" +
 		"assets/audio/LICENSES.md in the project repository."},
+	# The one third-party item here with a real licence CONDITION rather than a courtesy: OFL 1.1
+	# requires the notice to travel with the font, and .md/LICENSE files never reach a player because
+	# export_filter="all_resources" drops them. So this panel is where it has to be.
+	{"title": "UI symbol fonts — Noto, SIL Open Font License 1.1", "body":
+		"Copyright (c) The Noto Project Authors (github.com/notofonts).\n" +
+		"assets/fonts/fq_symbols_*.ttf are subsets of Noto Sans Math, Noto Sans Symbols and Noto\n" +
+		"Sans Symbols 2, carrying only the arrows, geometric shapes and check marks this UI draws\n" +
+		"that the default typeface lacks. Licensed under the SIL Open Font License, Version 1.1 —\n" +
+		"full text at scripts.sil.org/OFL and in assets/fonts/LICENSE in the project repository."},
 	{"title": "Character assets", "body":
 		"CC0 community assets from the MakeHuman community (makehumancommunity.org), credited\n" +
 		"per-asset in shared/data/CREDITS_makehuman.json. Not used by this standalone build."},
@@ -288,8 +337,8 @@ func _build_licenses_panel() -> Control:
 
 		var body: Label = Label.new()
 		body.text = str(notice["body"])
-		body.add_theme_font_size_override("font_size", UITouch.font_px(14))
-		body.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
+		UITextStandard.attach(body, UITextStandard.Role.BODY,
+			{"base_size": 14, "color": Color(0.78, 0.78, 0.84)})
 		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		box.add_child(body)
 

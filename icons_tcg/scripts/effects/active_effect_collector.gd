@@ -241,41 +241,48 @@ static func _restates(text: String, stat_parts: Array[String]) -> bool:
 ## Every damage-reduction currently live on the creature, stated with the coverage the ENGINE
 ## actually applies rather than the coverage its card text implies.
 ##
-## This exists because the two disagree on shipped cards: DamagePipeline.resist_covers() widens a
-## MAGIC resist to every SPELL attack and a PHYSICAL resist to every MELEE/RANGED one whatever
-## element the blow carries, and RESIST_MELEE covers ranged as well — so a Novice Mage printed
-## "Half magic DMG" halves an incoming poison spell, with nothing on the card to explain it. Each
-## row below describes the real rule, so the panel is the authority even when the card text is not.
+## Two rules make the panel differ from a naive read of the card face, and both are deliberate:
+##
+##   • Coverage. DamagePipeline.resist_covers() still widens a PHYSICAL resist to every MELEE/RANGED
+##     blow whatever element it carries, and RESIST_MELEE covers ranged as well. (A MAGIC resist no
+##     longer widens to spells — 0.6.1 split the ward functions apart, so "Half MAGIC DMG" now means
+##     exactly that and RESIST_SPELL is the keyword that reads the attack type.)
+##   • Stance. Since 0.6.1 the resist family is read through the STANCE-AWARE finders, matching the
+##     contract in docs/ICONS_AND_MINIONS.md: a resist printed on the defense ability is live only
+##     while braced. This function must use the same finders the pipeline does, or the panel would
+##     promise a reduction the engine has already switched off.
+##
+## Each row states the real rule, so the panel is the authority even when the card text is not.
 static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary]) -> void:
 	if creature.has_keyword(&"HIGH_HEAT"):
 		_append_mitigation(creature, &"HIGH_HEAT", "%d%% less FIRE damage (burn still applies)" % [
 			roundi((1.0 - Constants.RESIST_MULT_HIGH_HEAT) * 100.0)], out)
 
-	var resist: CardAbility = creature.find_ability_with_keyword(&"RESIST")
-	if resist != null:
+	# One row per LIVE resist, not just the first: a creature can carry two (the Novice Mages ward
+	# MAGIC on their defense ability and their own element on their passive) and the pipeline applies
+	# whichever one covers the incoming hit, so showing only the first would hide half the card.
+	for resist: CardAbility in creature.find_all_active_abilities_with_keyword(&"RESIST"):
 		var elem: String = Constants.ElementType.keys()[resist.element]
 		var coverage: String = "%d%% less %s damage" % [resist.get_resist_pct(), elem]
-		# The two widened elements — see DamagePipeline.resist_covers.
-		if resist.element == Constants.ElementType.MAGIC:
-			coverage += ", and of EVERY spell-type attack whatever its element"
-		elif resist.element == Constants.ElementType.PHYSICAL:
+		# The one element that still widens to an attack type — see DamagePipeline.resist_covers.
+		if resist.element == Constants.ElementType.PHYSICAL:
 			coverage += ", and of EVERY melee or ranged attack whatever its element"
-		_append_mitigation(creature, &"RESIST", coverage, out)
+		_append_mitigation(creature, &"RESIST", coverage, out, resist)
 
-	var resist_all: CardAbility = creature.find_ability_with_keyword(&"RESIST_ALL")
+	var resist_all: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_ALL")
 	if resist_all != null:
 		_append_mitigation(creature, &"RESIST_ALL",
-			"%d%% less damage of any element from any source" % resist_all.get_resist_pct(), out)
+			"%d%% less damage of any element from any source" % resist_all.get_resist_pct(), out, resist_all)
 
-	var resist_melee: CardAbility = creature.find_ability_with_keyword(&"RESIST_MELEE")
+	var resist_melee: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_MELEE")
 	if resist_melee != null:
 		_append_mitigation(creature, &"RESIST_MELEE",
-			"%d%% less damage from melee AND ranged attacks of any element" % resist_melee.get_resist_pct(), out)
+			"%d%% less damage from melee AND ranged attacks of any element" % resist_melee.get_resist_pct(), out, resist_melee)
 
-	var resist_spell: CardAbility = creature.find_ability_with_keyword(&"RESIST_SPELL")
+	var resist_spell: CardAbility = creature.find_active_ability_with_keyword(&"RESIST_SPELL")
 	if resist_spell != null:
 		_append_mitigation(creature, &"RESIST_SPELL",
-			"%d%% less damage from spell attacks of any element — and ONLY spells" % resist_spell.get_resist_pct(), out)
+			"%d%% less damage from spell attacks of any element — and ONLY spells" % resist_spell.get_resist_pct(), out, resist_spell)
 
 	if creature.has_keyword(&"ANTIDOTE"):
 		var covered: Array[String] = []
@@ -304,15 +311,22 @@ static func _collect_mitigation(creature: TCGCardInstance, out: Array[Dictionary
 
 ## One mitigation row, attributed through EffectSource.describe_keyword_source so a resist worn as
 ## gear names the gear rather than the keyword.
-static func _append_mitigation(creature: TCGCardInstance, keyword: StringName, detail: String, out: Array[Dictionary]) -> void:
+static func _append_mitigation(creature: TCGCardInstance, keyword: StringName, detail: String,
+		out: Array[Dictionary], carrier_hint: CardAbility = null) -> void:
 	var src: Dictionary = EffectSource.describe_keyword_source(creature, keyword)
 	var name: String = str(src["name"])
 	# describe_keyword_source falls back to the KEYWORD ("Resist") for a creature's own ability,
 	# which is deliberate where the ability names are uninformative — but a resist ability is always
 	# named for the thing it is ("Elemental Attunement", "Mage Robes"), and that name is what the
 	# player sees on the card face. Prefer it when the creature prints one.
+	#
+	# `carrier_hint` is the exact ability the caller already resolved. Passing it matters where a
+	# creature carries two of the same keyword: re-deriving would name whichever slot the search
+	# order happened to reach first, so both Novice Mage rows would claim the same ability's name.
 	if str(src["kind"]) == EffectSource.SELF:
-		var carrier: CardAbility = creature.find_ability_with_keyword(keyword)
+		var carrier: CardAbility = carrier_hint
+		if carrier == null:
+			carrier = creature.find_active_ability_with_keyword(keyword)
 		if carrier != null and carrier.ability_name != "":
 			name = carrier.ability_name
 	out.append(_entry(CAT_DEFENSE, name, detail, NO_DURATION, name, str(src["kind"])))
@@ -340,17 +354,30 @@ static func _collect_derived_stats(creature: TCGCardInstance, out: Array[Diction
 			StatDisplay.bbcode("spd", "%d this turn" % creature.combat_turns_remaining),
 			NO_DURATION, "", ""))
 
-	if creature.is_untargetable():
+	# A spawning ICON is out of the ENEMY's reach but still its controller's to gear, heal and buff,
+	# so it gets its own row rather than the blanket "untargetable" one — which would have told the
+	# player the opposite of what they can do. A spawning MINION is only unable to ACT: it can still
+	# be hit, which is what makes a fresh front-rank body a meat shield.
+	if creature.is_spawn_protected():
+		out.append(_entry(CAT_STAT, "Spawning",
+			"played this turn: cannot act, and cannot be attacked or targeted by the enemy. Your own gear, potions and specials still reach it.",
+			NO_DURATION, "", ""))
+	elif creature.is_spawning():
+		out.append(_entry(CAT_STAT, "Spawning",
+			"played this turn: cannot act until your next turn. It can still be attacked — a fresh front-rank minion is a shield.",
+			NO_DURATION, "", ""))
+	elif creature.is_untargetable():
 		out.append(_entry(CAT_STAT, "Untargetable",
 			"cannot be attacked, healed, or targeted by gear or a special — %s" % _untargetable_reason(creature),
 			NO_DURATION, "", ""))
 
 ## Which of the several untargetable sources is actually in force, so the row explains itself rather
-## than leaving the player to guess whether it is the keyword, the burrow or summoning sickness.
-## Ordered to match TCGCardInstance.is_untargetable()'s own precedence.
+## than leaving the player to guess whether it is the keyword or the burrow. Summoning sickness is
+## NOT among them any more — it has its own row above, because it is one-sided.
+## Ordered to match TCGCardInstance._has_hard_untargetable()'s own precedence.
 static func _untargetable_reason(creature: TCGCardInstance) -> String:
-	if creature.creature_state != Constants.CreatureState.AWAKE:
-		return "still summoning"
+	if creature.creature_state == Constants.CreatureState.PORTAL:
+		return "still in its portal"
 	if creature.has_keyword(&"BURROW"):
 		return "BURROW (flip to ATTACK stance to surface)"
 	if creature.has_keyword(&"UNTARGETABLE"):

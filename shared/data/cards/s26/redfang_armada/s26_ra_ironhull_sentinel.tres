@@ -6,14 +6,14 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Iron Fist"
-description = "Melee PHYSICAL attack."
-keyword = &""
+ability_name = "Barbed Hull"
+description = "Melee SANGUINE attack. LIFESTEAL: restores 1 HP whenever it deals damage."
+keyword = &"LIFESTEAL"
 damage_modifier = 2
 shield_modifier = 0
 speed_modifier = 0
 attack_type = 0
-element = 5
+element = 7
 elemental_chance = 0
 elemental_resistances = Array[int]([])
 
@@ -57,7 +57,7 @@ hp = 4
 attack = 2
 defense = 2
 speed = 1
-keywords = Array[StringName]([&"TAUNT"])
+keywords = Array[StringName]([&"TAUNT", &"LIFESTEAL"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

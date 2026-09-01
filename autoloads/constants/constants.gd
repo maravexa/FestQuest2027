@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.5.3-Alpha"
+const BUILD_VERSION: String = "0.5.7-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##
@@ -240,6 +240,7 @@ const PHYSICAL_STUN_CHANCE_PCT  = _TCG.PHYSICAL_STUN_CHANCE_PCT
 const MAX_DODGE_CHANCE_PCT      = _TCG.MAX_DODGE_CHANCE_PCT
 const SPELLWEAVE_DOUBLE_CHANCE_PCT = _TCG.SPELLWEAVE_DOUBLE_CHANCE_PCT
 const GEAR_STEAL_CHANCES        = _TCG.GEAR_STEAL_CHANCES
+const DISABLE_PIECES_PER_HIT    = _TCG.DISABLE_PIECES_PER_HIT
 const STORM_TICK_DAMAGE         = _TCG.STORM_TICK_DAMAGE
 const BURN_TICK_DAMAGE          = _TCG.BURN_TICK_DAMAGE
 const POISON_TICK_DAMAGE        = _TCG.POISON_TICK_DAMAGE

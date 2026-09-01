@@ -17,7 +17,8 @@ Five autoloads load **before** Constants (in order): JobSystem, SignalBus, Plugi
 - SaveManager — multi-slot save/load to user://saves/
 - ModLoader — scans res://mods/ + user://mods/, loads custom cards and art
 
-(ResponsiveUI is **not** an autoload — it's a plain util at `shared/util/responsive_ui.gd`; Godot stretch mode handles scaling.)
+(There is **no** autoload for UI scaling: Godot's stretch mode handles resolution, and text size is a
+role decision owned by `UITextStandard` — see `docs/TEXT_LEGIBILITY_AUDIT.md`.)
 
 ## Key Constants
 

@@ -139,8 +139,9 @@ static func shipped_deck_dirs() -> Array:
 const TOP_BAR_CLEARANCE: float = 150.0
 
 # UI references
-var _top_controls: VBoxContainer = null
-var _deck_controls_row: HBoxContainer = null
+# (_top_controls is gone: the full-width strip it wrapped was retired when the two control rows
+# moved into the left column's CONTROLS page — see _setup_top_panel.)
+var _deck_controls_row: VBoxContainer = null
 var _main_content: HBoxContainer = null
 var _left_col: VBoxContainer = null
 var _right_col: VBoxContainer = null
@@ -218,7 +219,7 @@ var _save_button: Button = null
 var _status_label: Label = null
 # Deck Editor tab's controls row (in the top panel, mutually exclusive with the Deck Builder
 # controls row): a shipped-deck picker, a deck-name field, and Save-to-.tres / Reload / Clear.
-var _editor_controls_row: HBoxContainer = null
+var _editor_controls_row: VBoxContainer = null
 var _deck_picker: OptionButton = null
 var _editor_deck_name_edit: LineEdit = null
 var _editor_save_button: Button = null
@@ -254,6 +255,10 @@ var _active_tab: Tab = Tab.DECK_BUILDER
 # Deck Builder tab: which of the two grids the selection cursor (glow + arrow keys) drives.
 # Inventory by default; TAB swaps to the deck grid and back. The Shop tab has only one grid.
 var _active_grid_is_deck: bool = false
+## True while the screen has handed the arrows to Godot's own focus walk so the chrome (Save, the
+## deck-name field, the side-page chips, the filter checkboxes, the skin scroller) can be reached
+## without a mouse. _input owns the arrows and ENTER for the grid cursor, so the two are exclusive.
+var _chrome_focus: bool = false
 var _selected_card_def: CardDefinition = null
 var _deck_card_ids: Array[StringName] = []
 ## Deck names backing the saved-decks dropdown, parallel to its items (dropdown index 0
@@ -343,6 +348,27 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.is_pressed():
 		_dismiss_preview_on_outside_click()
 
+	# CHROME mode hands the screen back to Godot's own focus walk. Everything below this point
+	# consumes the arrows and ENTER for the grid cursor, which is precisely why the Save button, the
+	# deck-name field, the FILTERS / CONTROLS chips, the filter checkboxes and the Shop tab's skin
+	# scroller had no keyboard or pad path at all: the focus traversal that would reach them never
+	# ran. Returning early WITHOUT consuming is the whole fix — TAB then walks the chrome natively.
+	if _chrome_focus:
+		if event.is_action_pressed(&"ui_cancel"):
+			get_viewport().set_input_as_handled()
+			_set_chrome_focus(false)
+			return
+		# Switching tabs from inside the pane can hide whatever held focus, and a focus walk with no
+		# owner goes nowhere — which would leave the player in a pane that neither responds nor shows
+		# where it is. Re-seed onto the new tab's chrome, or drop back to the grid if it has none.
+		if get_viewport().gui_get_focus_owner() == null:
+			var reseed: Control = _first_chrome_control()
+			if reseed != null:
+				reseed.grab_focus()
+			else:
+				_set_chrome_focus(false)
+		return
+
 	var is_key: bool = event is InputEventKey
 	# Pad navigation reads the D-pad (button) events only: analog-stick motion events repeat far
 	# too fast for a grid cursor.
@@ -350,15 +376,37 @@ func _input(event: InputEvent) -> void:
 		return
 	if not event.is_pressed():
 		return
+	var key: InputEventKey = event as InputEventKey  # null for joypad events
+
+	# Ctrl+S saves the tab being edited. The Save button greys itself but stays pressable
+	# (_update_save_gate), so this calls the same handler the button does and lets it produce its own
+	# validation status rather than second-guessing the gate here.
+	#
+	# Deliberately ahead of the text-field guard below: Ctrl+S is not one of LineEdit's own shortcuts,
+	# and the moment a player most wants to save is the one right after typing the deck's name.
+	if key != null and key.ctrl_pressed and key.keycode == KEY_S and not key.echo:
+		if _save_active_tab():
+			get_viewport().set_input_as_handled()
+		return
+
 	var focus_owner: Control = get_viewport().gui_get_focus_owner()
 	if focus_owner is LineEdit or focus_owner is TextEdit or focus_owner is OptionButton:
 		return
-	var key: InputEventKey = event as InputEventKey  # null for joypad events
 
-	# TAB: swap the active grid on the editing tabs (Deck Builder / Deck Editor each have a
-	# catalogue grid and a deck grid). The Shop has a single grid and Deck Stats has none, so
-	# TAB does nothing there.
-	if is_key and key.keycode == KEY_TAB and not key.echo:
+	# Hand the screen to the chrome (Esc / pad B comes back). See _set_chrome_focus.
+	if event.is_action_pressed(&"tcg_deck_focus_chrome"):
+		if _set_chrome_focus(true):
+			get_viewport().set_input_as_handled()
+		return
+
+	# Swap the active grid on the editing tabs (Deck Builder / Deck Editor each have a catalogue grid
+	# and a deck grid). The Shop has a single grid and Deck Stats has none, so this does nothing
+	# there.
+	#
+	# Action-matched rather than gated on `event is InputEventKey`, which is what it used to be: that
+	# test locked a controller out of the deck grid, and since a copy is removed by activating a card
+	# INSIDE that grid, a pad could not remove a card from a deck at all.
+	if event.is_action_pressed(&"tcg_deck_swap_grid"):
 		if _active_tab != Tab.SHOP and _active_tab != Tab.DECK_STATS:
 			_set_active_grid(not _active_grid_is_deck)
 			get_viewport().set_input_as_handled()
@@ -454,6 +502,74 @@ func _set_active_grid(use_deck: bool) -> void:
 	if deck_grid != null:
 		deck_grid.set_selection_active(use_deck)
 
+## Moves the screen between its two focus panes and returns true when the mode actually changed
+## (so the caller only marks the event handled when something happened).
+##
+## GRID pane: _input drives the card cursor and consumes the arrows / ENTER.
+## CHROME pane: _input steps aside and Godot's focus walk drives the Save button, the deck-name
+## field, the FILTERS / CONTROLS chips, the filter checkboxes and the Shop tab's skin scroller —
+## none of which had any keyboard or pad path while the cursor was swallowing those keys.
+##
+## Entering focuses the tab's most useful control so the pane is never entered "empty" (a focus walk
+## with no focus owner does nothing at all); leaving drops focus so the next arrow press goes back to
+## the cursor rather than to whichever chrome control still held it.
+func _set_chrome_focus(enable: bool) -> bool:
+	if _chrome_focus == enable:
+		return false
+	if enable:
+		var target: Control = _first_chrome_control()
+		if target == null:
+			return false
+		_chrome_focus = true
+		# Direct rather than deferred: _first_chrome_control only returns something already visible in
+		# the tree, so there is no reason to leave a frame in which the pane is active with nothing
+		# focused (the state the re-seed guard in _input exists to recover from).
+		target.grab_focus()
+		return true
+	_chrome_focus = false
+	var focus_owner: Control = get_viewport().gui_get_focus_owner()
+	if focus_owner != null:
+		focus_owner.release_focus()
+	return true
+
+## The control the CHROME pane starts on: the current tab's Save button when it has one, else the
+## deck-name field, else the side-page chips (the Shop and Deck Stats tabs have no save path).
+## Anything hidden or unfocusable is skipped, so a tab that shows none of them refuses to enter the
+## pane rather than trapping the player in an empty one.
+func _first_chrome_control() -> Control:
+	var candidates: Array[Control] = []
+	if _active_tab == Tab.DECK_EDITOR:
+		candidates.append(_editor_save_button)
+		candidates.append(_editor_deck_name_edit)
+	else:
+		candidates.append(_save_button)
+		candidates.append(_deck_name_edit)
+	candidates.append(_skin_prev_button)
+	candidates.append(_filters_tab_btn)
+	candidates.append(_controls_tab_btn)
+	for candidate: Control in candidates:
+		if candidate == null or not is_instance_valid(candidate):
+			continue
+		if candidate.is_visible_in_tree() and candidate.focus_mode != Control.FOCUS_NONE:
+			return candidate
+	return null
+
+## Runs the active tab's Save, mirroring what its button does. The Shop and Deck Stats tabs have
+## nothing to save, so Ctrl+S is a no-op there and the event stays unhandled.
+func _save_active_tab() -> bool:
+	if _active_tab == Tab.DECK_EDITOR:
+		if _editor_save_button != null and is_instance_valid(_editor_save_button) \
+				and _editor_save_button.is_visible_in_tree():
+			_on_editor_save_pressed()
+			return true
+		return false
+	if _active_tab == Tab.DECK_BUILDER:
+		if _save_button != null and is_instance_valid(_save_button) \
+				and _save_button.is_visible_in_tree():
+			_on_save_pressed()
+			return true
+	return false
+
 # ---------------------------------------------------------------------------
 # UI construction
 # ---------------------------------------------------------------------------
@@ -473,7 +589,10 @@ func _build_ui() -> void:
 	root_vbox.add_theme_constant_override("separation", 8)
 	frame.add_child(root_vbox)
 
-	_setup_top_panel(root_vbox)
+	# The controls are BUILT first (the main content's grid refresh reaches for Clear All while it
+	# assembles) and MOUNTED afterwards, once the left column that hosts them exists — see
+	# _setup_top_panel / _mount_controls.
+	_setup_top_panel()
 	_setup_main_content(root_vbox)
 	# The Deck Stats tab's full-width analytics panel, a sibling of the three-column layout —
 	# shown alone (columns hidden) while that tab is active. Not built in roster mode (a mini-game
@@ -508,25 +627,84 @@ func _build_ui() -> void:
 	# Editor, otherwise Deck Builder).
 	_set_active_tab(start_tab)
 
-## Full-width strip above the grids holding the two mutually-exclusive deck-controls rows (the Deck
-## Builder's and the Deck Editor's; one is shown per tab, neither on Shop). The card filter bar
-## lives in the right-hand filter column, not here.
-func _setup_top_panel(parent: VBoxContainer) -> void:
-	_top_controls = VBoxContainer.new()
-	_top_controls.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_top_controls.add_theme_constant_override("separation", 6)
+## The two mutually-exclusive deck-controls stacks (the Deck Builder's and the Deck Editor's; one is
+## shown per tab, neither on Shop), built into the left column's CONTROLS page.
+##
+## They used to sit in a full-width strip ABOVE the grids, which cost every tab a band of height for
+## controls only one tab could use, and left the Deck Editor's picker / name field / actions spread
+## across the top of the screen away from everything they act on. The left column already existed for
+## the filters and had room to spare, so it took a second page and these moved into it — see
+## _setup_filter_column.
+## Builds them UNPARENTED. The main content that follows assembles the grids, and its refresh pass
+## reads these buttons (Clear All's enabled state) while it does — so they have to exist first, and
+## the left column that hosts them does not exist yet. _mount_controls hangs them once it does.
+func _setup_top_panel() -> void:
+	# The developer DECK EDITOR / CARD EDITOR chips lead the CONTROLS page, ABOVE both rows rather
+	# than inside one of them. They used to be built into the Deck Builder's row — which the Deck
+	# Editor tab hides — so the Deck Editor, the one tab a developer is most likely to want to jump
+	# to the Card Editor from, showed no navigation at all. Mounted here they are on every tab.
+	if not roster_mode:
+		_build_nav_bar()
+		if _nav_bar != null:
+			_nav_bar.set_vertical_layout(CONTROL_BUTTON_HEIGHT)
 
-	_setup_deck_controls_row(_top_controls)
+	_setup_deck_controls_row()
 	# The Deck Editor is a TCG-content developer tool — never built in a mini-game's roster builder.
 	if not roster_mode:
-		_setup_editor_controls_row(_top_controls)
+		_setup_editor_controls_row()
 
-	parent.add_child(_top_controls)
+## Hangs the pre-built controls in the left column's CONTROLS page, in reading order: navigation,
+## then whichever deck row the active tab shows. Called by _setup_filter_column, the moment that
+## page exists.
+func _mount_controls() -> void:
+	if _controls_host == null:
+		return
+	if _nav_bar != null:
+		_controls_host.add_child(_nav_bar)
+		_controls_host.add_child(_make_controls_separator())
+	for row: VBoxContainer in [_deck_controls_row, _editor_controls_row]:
+		if row != null:
+			_controls_host.add_child(row)
 
-## The deck-name field, saved-deck dropdown, Save, Set Active, and Clear All controls — all
-## the deck-management actions, kept in the top panel. Shown only on the Deck Builder tab.
-func _setup_deck_controls_row(parent: VBoxContainer) -> void:
-	_deck_controls_row = HBoxContainer.new()
+## Height every control in the left column's CONTROLS page is built at, so the page reads as one
+## stack of equals (matching the Card Editor's controls column).
+const CONTROL_BUTTON_HEIGHT: int = 40
+
+## A thin rule between control groups in the CONTROLS page.
+func _make_controls_separator() -> HSeparator:
+	var sep: HSeparator = HSeparator.new()
+	sep.add_theme_constant_override("separation", 8)
+	return sep
+
+## Lays a control row out for the narrow CONTROLS column: every child spans the full width at the
+## shared height, and one shared font size is fitted across the row's buttons.
+##
+## The rows were authored as horizontal strips whose buttons were SHRINK_CENTER (style_menu_button's
+## default) — dropped into a vertical stack that leaves each one centred at its own text width, so a
+## column of them reads as ragged bookmarks rather than a set of controls. This normalises them
+## instead of re-authoring each button's flags at every call site.
+func _normalize_controls_row(row: VBoxContainer) -> void:
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", 6)
+	var buttons: Array = []
+	for child: Node in row.get_children():
+		var control: Control = child as Control
+		if control == null:
+			continue
+		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var button: Button = control as Button
+		if button != null:
+			button.custom_minimum_size = Vector2(0, UITouch.button_height(CONTROL_BUTTON_HEIGHT))
+			button.clip_text = true
+			buttons.append(button)
+	if not buttons.is_empty():
+		MenuStyle.normalize_button_fonts(buttons, 15, 10)
+
+## The deck-name field, saved-deck dropdown, Save, Set Active, and Clear All controls — all the
+## deck-management actions, stacked in the left column's CONTROLS page. Shown only on the Deck
+## Builder tab.
+func _setup_deck_controls_row() -> void:
+	_deck_controls_row = VBoxContainer.new()
 	_deck_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_deck_controls_row.add_theme_constant_override("separation", 8)
 
@@ -555,19 +733,10 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 		_clear_button.pressed.connect(_on_clear_pressed)
 		_deck_controls_row.add_child(_clear_button)
 
-		parent.add_child(_deck_controls_row)
+		_normalize_controls_row(_deck_controls_row)
 		return
 
-	# The developer DECK EDITOR / CARD EDITOR chips lead the row. They belong with the deck
-	# ACTIONS, not on the profile banner: the ProfileBar is identity + navigation (who you are,
-	# doubloons, SHOP / DECK), and parking tooling buttons across the banner read as though they
-	# were part of it.
-	_build_nav_bar()
-	if _nav_bar != null:
-		_deck_controls_row.add_child(_nav_bar)
-
-	# Standard/XL format toggle — first of the deck controls proper, so the row reads
-	# "<tooling> | <format>: name / decks / actions".
+	# Standard/XL format toggle leads the row.
 	# Flipping it swaps the saved-deck list (DeckMgr's standard vs XL store) and doubles/halves
 	# every builder limit; the working card list is kept so nothing is lost by a stray click.
 	_xl_toggle_button = Button.new()
@@ -589,8 +758,9 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 
 	# Saved-deck dropdown: selecting an entry loads that deck into the editor.
 	_saved_decks_dropdown = ThemedDropdown.make(&"tcg_menu")
+	# No font_size override here: ThemedDropdown.manage_font_size is true, so the component sizes
+	# its own face responsively on _ready() and would overwrite one anyway.
 	_saved_decks_dropdown.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_saved_decks_dropdown.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_saved_decks_dropdown.item_selected.connect(_on_saved_deck_chosen)
 	_deck_controls_row.add_child(_saved_decks_dropdown)
 
@@ -622,11 +792,22 @@ func _setup_deck_controls_row(parent: VBoxContainer) -> void:
 	_clear_button.pressed.connect(_on_clear_pressed)
 	_deck_controls_row.add_child(_clear_button)
 
-	parent.add_child(_deck_controls_row)
+	_normalize_controls_row(_deck_controls_row)
 
 ## The edge columns' collapse wrappers (see CollapsiblePanel). Stretch-ratio writes go to THESE.
 var _filter_wrap: CollapsiblePanel = null
 var _right_wrap: CollapsiblePanel = null
+
+## The left column's two pages (see _setup_filter_column): the catalogue FILTERS it has always
+## carried, and the CONTROLS page the deck / editor action rows moved into.
+enum SidePage { FILTERS, CONTROLS }
+var _side_page: int = SidePage.FILTERS
+var _filters_tab_btn: Button = null
+var _controls_tab_btn: Button = null
+var _filters_page: ScrollContainer = null
+var _controls_page: ScrollContainer = null
+## The VBox inside the CONTROLS page that the two control rows are parented into.
+var _controls_host: VBoxContainer = null
 
 func _setup_main_content(parent: VBoxContainer) -> void:
 	_main_content = HBoxContainer.new()
@@ -669,8 +850,8 @@ func _setup_left_column() -> void:
 
 	_inventory_count_label = Label.new()
 	_inventory_count_label.text = "(0 cards)"
-	_inventory_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
-	_inventory_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	UITextStandard.attach(_inventory_count_label, UITextStandard.Role.CAPTION,
+		{"base_size": 14, "color": Color(0.7, 0.7, 0.8)})
 	_inventory_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_inventory_count_label)
 
@@ -678,8 +859,7 @@ func _setup_left_column() -> void:
 
 	_inventory_hint_label = Label.new()
 	_inventory_hint_label.text = "Double-click a card to add it."
-	_inventory_hint_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
-	_inventory_hint_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	UITextStandard.attach(_inventory_hint_label, UITextStandard.Role.CAPTION)
 	_left_col.add_child(_inventory_hint_label)
 
 	var browser_scene: PackedScene = preload("res://icons_tcg/ui/card_browser.tscn")
@@ -702,12 +882,23 @@ func _setup_left_column() -> void:
 	_inventory_browser.set_count_label_visible(false)
 	_inventory_browser.grid_refreshed.connect(_on_inventory_grid_refreshed)
 	_left_col.add_child(_inventory_browser)
-	# Default to S25 only — user can broaden via the filter bar.
-	_inventory_browser.set_season_filter(Constants.Season.S25)
-	# ...and to CORE only, so modpack cards are opt-in: the Mods button (or a specific pack's button)
-	# brings them in. Without this the catalogue opened on "all" and quietly mixed every installed
-	# pack's cards in with the shipped ones.
-	_inventory_browser.set_source_filter("core")
+	# No season pin: the shelf carries everything the player has actually reached. The browser's own
+	# season gate (_season_visible → StatsMgr.is_season_unlocked) already keeps a locked season and
+	# its filter chips invisible, so "all" here means "all UNLOCKED", not "all authored".
+	#
+	# It used to default to S25, which — beyond narrowing the shop for no stated reason — silently
+	# excluded every MOD card: a modded card carries Season.MOD, so an S25 pin filtered the whole
+	# installed catalogue back out of the shop the source filter had just let in.
+	_inventory_browser.set_season_filter(-1)
+	# ...and to ALL SOURCES, so an installed pack's cards are on the shelf beside the shipped ones:
+	# the Shop sells modded cards, and a pack enabled while the screen is open brings its cards in
+	# live (the browser re-reads its catalogue on ModLoader.mod_enabled_changed). The Source chips —
+	# CORE, the orange MODS, and one per pack — are how a player narrows back down.
+	#
+	# This deliberately reverses the earlier "core only, mods are opt-in" default: a pack whose cards
+	# cannot be bought is a pack that does nothing, and hiding them behind a filter most players
+	# never press is what made installed content look broken.
+	_inventory_browser.set_source_filter("all")
 
 ## Keeps the inventory/catalogue panel's count readout (beside the title) in sync with the
 ## number of cards currently visible in the grid.
@@ -796,11 +987,19 @@ func _setup_filter_column() -> void:
 	col.add_theme_constant_override("separation", 6)
 	_filter_col.add_child(col)
 
-	var header: Label = Label.new()
-	header.text = "Filters"
-	header.add_theme_font_size_override("font_size", UITouch.font_px(16))
-	header.add_theme_color_override("font_color", Color.WHITE)
-	col.add_child(header)
+	# The column carries TWO pages now — FILTERS (the catalogue's filter bar) and CONTROLS (every
+	# deck action, moved out of the old full-width strip above the grids) — switched by a two-button
+	# tab row. One narrow column, two jobs: the filters were already here, and the controls had
+	# nowhere else to go that did not cost the grids their height.
+	var tabs: HBoxContainer = HBoxContainer.new()
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.add_theme_constant_override("separation", 4)
+	col.add_child(tabs)
+
+	_filters_tab_btn = _make_side_tab_button("FILTERS", tabs)
+	_filters_tab_btn.pressed.connect(func() -> void: _set_side_page(SidePage.FILTERS))
+	_controls_tab_btn = _make_side_tab_button("CONTROLS", tabs)
+	_controls_tab_btn.pressed.connect(func() -> void: _set_side_page(SidePage.CONTROLS))
 
 	# The filter bar (reparented in _relocate_filter_bar) wraps its rows to this column's width
 	# and scrolls vertically only — horizontal scrolling is disabled so the rows are forced to
@@ -812,6 +1011,123 @@ func _setup_filter_column() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.name = "FilterScroll"
 	col.add_child(scroll)
+	_filters_page = scroll
+
+	# CONTROLS page — same scrolling rules; the deck / editor control rows are parented in by
+	# _setup_top_panel, which builds them exactly as before (only their container changed).
+	var controls_scroll: ScrollContainer = ScrollContainer.new()
+	controls_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	controls_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	controls_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	controls_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	controls_scroll.visible = false
+	col.add_child(controls_scroll)
+	_controls_page = controls_scroll
+
+	_controls_host = VBoxContainer.new()
+	_controls_host.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_controls_host.add_theme_constant_override("separation", 6)
+	controls_scroll.add_child(_controls_host)
+	_mount_controls()
+	_refresh_side_tabs()
+	_refresh_controls_tab_visibility()
+	# The nav chips appear / vanish with the DevTools toggles while this screen is open, which can
+	# empty (or refill) the CONTROLS page — so the tab's visibility has to follow them.
+	DevTools.deck_editor_enabled_changed.connect(
+		func(_v: bool) -> void: _refresh_controls_tab_visibility.call_deferred())
+	DevTools.card_editor_enabled_changed.connect(
+		func(_v: bool) -> void: _refresh_controls_tab_visibility.call_deferred())
+
+## One page-tab chip for the left column's FILTERS / CONTROLS switch: equal width, compact, and
+## repainted by _refresh_side_tabs to show which page is open.
+func _make_side_tab_button(text: String, parent: HBoxContainer) -> Button:
+	var button: Button = Button.new()
+	button.text = text
+	# keep_color: _refresh_side_tabs repaints the active tab, and a Button's per-state colours must
+	# not be flattened into one font_color.
+	UITextStandard.attach(button, UITextStandard.Role.HEADER,
+		{"base_size": 13, "keep_color": true})
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(0, UITouch.button_height(30))
+	button.clip_text = true
+	# Focusable so the CHROME pane can reach the page switch (see _set_chrome_focus). It is safe for
+	# these to hold focus while the GRID pane is active: _input intercepts the arrows and ENTER ahead
+	# of the focused control, so a chip that was clicked never steals the cursor's keys.
+	button.focus_mode = Control.FOCUS_ALL
+	parent.add_child(button)
+	return button
+
+## Switches the left column between its two pages.
+func _set_side_page(page: int) -> void:
+	_side_page = page
+	if _filters_page != null:
+		_filters_page.visible = page == SidePage.FILTERS
+	if _controls_page != null:
+		_controls_page.visible = page == SidePage.CONTROLS
+	_refresh_side_tabs()
+
+## Shows the CONTROLS tab only when that page actually has something in it.
+##
+## On the SHOP tab neither control row is shown, and the DECK EDITOR / CARD EDITOR chips are hidden
+## unless their DevTools toggles are on — so with dev tools off the page is empty, and a tab leading
+## to a blank panel is worse than no tab. When it disappears while open, the column falls back to
+## FILTERS so the player is never left staring at nothing.
+##
+## Called on every tab change and whenever a DevTools toggle flips (the chips can appear or vanish
+## under a screen that is already open).
+func _refresh_controls_tab_visibility() -> void:
+	if _controls_tab_btn == null or _controls_host == null:
+		return
+	var has_content: bool = false
+	for child: Node in _controls_host.get_children():
+		if _has_visible_content(child as Control):
+			has_content = true
+			break
+	_controls_tab_btn.visible = has_content
+	# The tab row is pointless with one tab left; hide the FILTERS chip too so the column just shows
+	# its filters, exactly as it did before it was paged.
+	if _filters_tab_btn != null:
+		_filters_tab_btn.visible = has_content
+	if not has_content and _side_page == SidePage.CONTROLS:
+		_set_side_page(SidePage.FILTERS)
+
+## Whether `control` puts anything on screen: it must be visible, and — if it is a container — hold
+## something that is itself visible content.
+##
+## The recursion is the point. The EditorNavBar hides its two chips INDIVIDUALLY (each follows its
+## own DevTools toggle) while the bar itself stays visible, so a shallow "is this child visible"
+## test counts an empty bar as content and the CONTROLS tab never hides. Separators are chrome — a
+## page of dividers is still an empty page.
+func _has_visible_content(control: Control) -> bool:
+	if control == null or not control.visible or control is HSeparator:
+		return false
+	if control.get_child_count() == 0:
+		return true
+	for child: Node in control.get_children():
+		if _has_visible_content(child as Control):
+			return true
+	return false
+
+## Paints the open page's tab lit (white text on a lifted fill) and the other dimmed.
+func _refresh_side_tabs() -> void:
+	for entry: Array in [[_filters_tab_btn, SidePage.FILTERS], [_controls_tab_btn, SidePage.CONTROLS]]:
+		var button: Button = entry[0]
+		if button == null:
+			continue
+		var active: bool = _side_page == int(entry[1])
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = Color(0.22, 0.22, 0.3, 0.95) if active else Color(0.12, 0.12, 0.16, 0.9)
+		style.border_color = Color(0.55, 0.55, 0.7, 0.9) if active else Color(0.3, 0.3, 0.4, 0.6)
+		style.set_border_width_all(2 if active else 1)
+		style.set_corner_radius_all(4)
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+		button.add_theme_stylebox_override("normal", style)
+		var hover: StyleBoxFlat = style.duplicate()
+		hover.bg_color = style.bg_color.lightened(0.1)
+		button.add_theme_stylebox_override("hover", hover)
+		button.add_theme_color_override("font_color",
+			Color.WHITE if active else Color(0.65, 0.65, 0.75))
 
 ## Deck Builder tab's right panel: a live grid of the cards in the current deck. Double-click
 ## a card here to remove a copy.
@@ -834,8 +1150,10 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 
 	_deck_count_label = Label.new()
 	_deck_count_label.text = ("(0/%d Icons)" % roster_limit) if roster_mode else ("(0/%d)" % _deck_size_limit())
-	_deck_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_deck_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	# keep_color: _refresh_deck_count recolours this at/over the cap.
+	UITextStandard.attach(_deck_count_label, UITextStandard.Role.CAPTION,
+		{"base_size": 14, "keep_color": true})
 	_deck_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_deck_count_label)
 
@@ -852,8 +1170,7 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	var hint: Label = Label.new()
 	hint.text = "Double-click an Icon to remove it from your roster." if roster_mode \
 		else "Double-click a card to remove it."
-	hint.add_theme_font_size_override("font_size", UITouch.font_px(12))
-	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
 	_deck_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters
@@ -879,7 +1196,9 @@ func _setup_deck_section(parent: VBoxContainer) -> void:
 	_deck_grid_browser.set_target_columns(4)
 
 	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
+	# keep_color: status messages carry their own success/error colour.
+	UITextStandard.attach(_status_label, UITextStandard.Role.CAPTION,
+		{"base_size": 12, "keep_color": true})
 	_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.custom_minimum_size.y = 26
@@ -986,7 +1305,9 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	_shop_section.add_child(button_row)
 
 	_shop_status_label = Label.new()
-	_shop_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
+	# keep_color: status messages carry their own success/error colour.
+	UITextStandard.attach(_shop_status_label, UITextStandard.Role.CAPTION,
+		{"base_size": 12, "keep_color": true})
 	_shop_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_shop_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_shop_status_label.custom_minimum_size.y = 26
@@ -1218,6 +1539,8 @@ func _set_active_tab(tab: Tab) -> void:
 		_deck_controls_row.visible = is_builder
 	if _editor_controls_row != null:
 		_editor_controls_row.visible = is_editor
+	# The CONTROLS page can be empty on this tab (SHOP with dev tools off) — hide its tab if so.
+	_refresh_controls_tab_visibility()
 	# Deck Builder / Deck Editor: 20/40/40. Shop: 20/50/30 (a wider catalogue beside Buy/Sell).
 	# The edge columns' ratios live on their collapse wrappers (see CollapsiblePanel.wrap).
 	_left_col.size_flags_stretch_ratio = 5.0 if is_shop else 2.0
@@ -1567,8 +1890,10 @@ func _flag_class_overflow(card_class: Constants.CardClass, limit: int) -> void:
 ## One segment of the Current Deck header's class readout, styled to match the size count.
 func _make_deck_class_label(header: HBoxContainer) -> Label:
 	var label: Label = Label.new()
-	label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	label.add_theme_color_override("font_color", DECK_COUNT_NEUTRAL)
+	# keep_color: the class readout is retinted at/over the per-class cap.
+	UITextStandard.attach(label, UITextStandard.Role.CAPTION,
+		{"base_size": 14, "keep_color": true})
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(label)
 	return label
@@ -2001,6 +2326,12 @@ func _is_card_unlocked(card_def: CardDefinition) -> bool:
 		return true
 	if StatsMgr.is_card_unlock_purchased(card_def.id):
 		return true
+	# MOD cards are unlocked by INSTALLING the pack — there is no campaign track behind them. The
+	# rarity gate below reads the card's own season's bounty counters, and Season.MOD has no board,
+	# so every modded card above Common would have been listed in the shop and permanently
+	# unbuyable. Their rarity still sets the price; it just cannot lock them.
+	if card_def.season == Constants.Season.MOD:
+		return true
 	if card_def.rarity == Constants.Rarity.EXOTIC and card_def.card_class == Constants.CardClass.ICON:
 		return false
 	# The tier is read on the CARD'S OWN season: every season runs its own bounty track, so an S26
@@ -2238,17 +2569,18 @@ func _on_back_pressed() -> void:
 # ownership, copy, or composition caps, and the full cross-season catalogue on the left.
 # ---------------------------------------------------------------------------
 
-## Deck Editor tab's controls (in the top panel, shown only while this tab is active): a deck picker
-## grouped by source directory, a deck-name field, and the Save-to-.tres / Reload / Clear actions.
-func _setup_editor_controls_row(parent: VBoxContainer) -> void:
-	_editor_controls_row = HBoxContainer.new()
+## Deck Editor tab's controls (in the left column's CONTROLS page, shown only while this tab is
+## active): a deck picker grouped by source directory, a deck-name field, and the Save-to-.tres /
+## Reload / Clear actions.
+func _setup_editor_controls_row() -> void:
+	_editor_controls_row = VBoxContainer.new()
 	_editor_controls_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_editor_controls_row.add_theme_constant_override("separation", 8)
 
 	# Deck picker: choosing an entry loads that shipped deck's .tres into the editor.
 	_deck_picker = ThemedDropdown.make(&"tcg_menu")
+	# Same as the saved-deck dropdown: ThemedDropdown owns its own responsive font size.
 	_deck_picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_deck_picker.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_deck_picker.item_selected.connect(_on_editor_deck_chosen)
 	_editor_controls_row.add_child(_deck_picker)
 
@@ -2292,7 +2624,7 @@ func _setup_editor_controls_row(parent: VBoxContainer) -> void:
 	stats_button.pressed.connect(_on_deck_stats_pressed)
 	_editor_controls_row.add_child(stats_button)
 
-	parent.add_child(_editor_controls_row)
+	_normalize_controls_row(_editor_controls_row)
 
 	# Populate the picker with every shipped deck; nothing loads until the developer picks one.
 	_refresh_editor_deck_picker()
@@ -2318,8 +2650,10 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	_editor_count_label = Label.new()
 	_editor_count_label.text = "(0 cards)"
-	_editor_count_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_editor_count_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.8))
+	# keep_color: the editor count is recoloured when the custom-card cap is reached.
+	UITextStandard.attach(_editor_count_label, UITextStandard.Role.CAPTION,
+		{"base_size": 14, "keep_color": true})
 	_editor_count_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(_editor_count_label)
 
@@ -2327,8 +2661,7 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 
 	var hint: Label = Label.new()
 	hint.text = "Double-click a card to remove it. Right-click to preview."
-	hint.add_theme_font_size_override("font_size", UITouch.font_px(12))
-	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	UITextStandard.attach(hint, UITextStandard.Role.CAPTION)
 	_editor_section.add_child(hint)
 
 	# The deck grid: a card browser seeded with just the deck's cards (set before it enters the tree
@@ -2351,7 +2684,9 @@ func _setup_editor_section(parent: VBoxContainer) -> void:
 	_editor_grid_browser.set_target_columns(4)
 
 	_editor_status_label = Label.new()
-	_editor_status_label.add_theme_font_size_override("font_size", UITouch.font_px(12))
+	# keep_color: status messages carry their own success/error colour.
+	UITextStandard.attach(_editor_status_label, UITextStandard.Role.CAPTION,
+		{"base_size": 12, "keep_color": true})
 	_editor_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_editor_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_editor_status_label.custom_minimum_size.y = 26

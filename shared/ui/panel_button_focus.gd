@@ -18,6 +18,9 @@
 ## It is deliberately an overlay child rather than a stylebox swap: the host's panel stylebox is
 ## already carrying brand + hover state and is rebuilt by its owner on every hover, so a focus ring
 ## painted into it would be erased by the next mouse move.
+##
+## `make_children_mouse_passthrough()` solves the MOUSE half of the same problem and so lives here
+## too: a composite panel only receives its own clicks while its children decline them.
 class_name PanelButtonFocus
 extends Control
 
@@ -49,6 +52,21 @@ static func attach(host: Control, on_activate: Callable) -> PanelButtonFocus:
 	host.focus_mode = Control.FOCUS_ALL
 	host.add_child(ring)
 	return ring
+
+
+## Recursively sets every child Control under `root` (the root itself excepted) to
+## MOUSE_FILTER_IGNORE, so the root is the sole receiver of the mouse events over its own rect.
+## Call in _ready() on a composite tile whose whole face should click as one button.
+static func make_children_mouse_passthrough(root: Control) -> void:
+	if root == null or not is_instance_valid(root):
+		return
+	_passthrough_node(root, root)
+
+static func _passthrough_node(node: Node, root: Control) -> void:
+	for child: Node in node.get_children():
+		if child is Control and child != root:
+			(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_passthrough_node(child, root)
 
 
 func _init() -> void:

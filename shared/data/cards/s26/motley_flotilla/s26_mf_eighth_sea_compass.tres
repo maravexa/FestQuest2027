@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Eighth Sea Compass"
+description = "GRACEFUL TRANSITIONS: changing stance costs the bearer nothing."
+keyword = &"GRACEFUL_TRANSITIONS"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_mf_eighth_sea_compass"
+card_name = "Eighth Sea Compass"
+season = 1
+rarity = 2
+card_class = 2
+subclass = "Amulet"
+faction = 9
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"s26_mf_eighth_sea_compass"
+flavor_text = "Points at wherever the party is. It has never once been wrong."

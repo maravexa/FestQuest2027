@@ -96,6 +96,10 @@ def run_sweep(out_dir: str, spec: dict, filter_decks: list, log_prefix: str) -> 
     for i in range(shards):
         args = [
             "godot", "--headless", "--script", SIM, "--",
+            # A sweep must measure the shipped catalogue, never whatever mods and Card Editor
+            # cards happen to be installed on this machine (headless shares the real user://
+            # profile). A seeded diff cannot catch that: both runs load the same wrong cards.
+            "--no-mods",
             f"--decks={spec.get('decks', 'res://shared/data/decks/exotic/')}",
             f"--games={spec.get('games', 400)}",
             f"--seed={spec.get('seed', 20250)}",

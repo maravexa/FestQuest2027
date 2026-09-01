@@ -26,7 +26,7 @@ static func make_label(text: String) -> Label:
 static func make_button(text: String) -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(150, 30)
+	b.custom_minimum_size = Vector2(150, UITouch.button_height(30))
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	return b
 
@@ -37,7 +37,7 @@ static func make_button(text: String) -> Button:
 static func make_progress_button(text: String, progress_getter: Callable, source: Object = null) -> EIProgressButton:
 	var b := EIProgressButton.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(150, 30)
+	b.custom_minimum_size = Vector2(150, UITouch.button_height(30))
 	b.mouse_filter = Control.MOUSE_FILTER_STOP
 	b.progress_source = progress_getter
 	b.source_node = source

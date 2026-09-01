@@ -1,18 +1,26 @@
 ## PostGameController — Icons TCG's end-of-match screen.
 ##
-## Content only: the layout is VictoryScreenFrame's shared five-band screen (title band, three equal
-## body columns, action bar), which every mini-game layer now draws. See `shared/ui/
-## victory_screen_frame.gd` for why the columns are exact thirds and why nothing here scales by
-## viewport height.
+## Content only: the layout is VictoryScreenFrame's shared five-band screen (title band, body, action
+## bar), which every mini-game layer draws. This layer runs the frame in TABBED mode — one full-width
+## body with a tab strip, cycled with Q / E (`cybergirl_tab_left/right`, so the pad shoulders work
+## too) — because its review outgrew a third of the screen once the charts landed. See
+## `shared/ui/victory_screen_frame.gd`.
 ##
-## This layer's three columns are:
-##   POST GAME REVIEW — the match's quick stats as a STAT / YOU / OPPONENT table, values in each
-##                      side's guild colour.
-##   SPOILS OF WAR    — the Campaign slot machine, sized to the column and rescaled on resize.
+## The three tabs, in strip order:
+##   POST GAME REVIEW — the full match record: the STAT / YOU / OPPONENT table, a damage-by-element
+##                      donut per side, board-over-time line charts, and every counter this match
+##                      folds into the profile's lifetime stats.
+##   SPOILS OF WAR    — the Campaign slot machine (the DEFAULT tab: it is the one thing on this
+##                      screen with an action still owed).
 ##   REWARDS          — the doubloon settlement, then the won-card grid.
 ##
-## A match that pays no spins — a defeat, or any non-Campaign match — keeps all three columns and
-## says why they are empty, rather than collapsing the layout: the screen has one shape everywhere.
+## The action bar is ONE button doing both jobs: it reads SPIN ALL while the machine still owes
+## spins (pressing it jumps to the Spoils tab and spins), and CONTINUE once they are spent. The
+## machine's own spin button is suppressed (`show_spin_button = false`) — two buttons meant Continue
+## sat next to unspent spins and got pressed by accident.
+##
+## A match that pays no spins — a defeat, or any non-Campaign match — keeps all three tabs and says
+## why they are empty, rather than collapsing the layout: the screen has one shape everywhere.
 class_name PostGameController
 extends VictoryScreenFrame
 
@@ -22,10 +30,18 @@ signal back_requested
 const TEXT_CONTEXT: StringName = &"tcg_play"
 
 const _COLUMN_TITLES: PackedStringArray = ["POST GAME REVIEW", "SPOILS OF WAR", "REWARDS"]
+## Tab indices into _COLUMN_TITLES.
+const TAB_REVIEW: int = 0
+const TAB_SPOILS: int = 1
+const TAB_REWARDS: int = 2
 
-## Won-card tiles are laid out to fill the rewards column exactly this many across; the tile size is
-## derived from the column's real width so the grid has no slack on either edge.
-const _REWARD_COLUMNS: int = 4
+## Target width one won-card tile aims for; the row count is derived from how many of these fit the
+## body's real width (tabbed mode gives it the whole screen, where a fixed 4 columns left the grid
+## stranded in the middle). Clamped by _REWARD_TILE_MIN_W / _MAX_W below.
+const _REWARD_TILE_TARGET_W: float = 140.0
+## Bounds on that derived column count.
+const _REWARD_COLUMNS_MIN: int = 3
+const _REWARD_COLUMNS_MAX: int = 9
 ## Gap between reward tiles, on both axes.
 const _REWARD_TILE_GAP: int = 12
 ## Aspect of a reward tile (matches the slot reel: 120 × 168).
@@ -37,7 +53,11 @@ const _REWARD_TILE_ASPECT: float = 168.0 / 120.0
 const _SCROLLBAR_ALLOWANCE: float = 30.0
 ## Clamp on the derived tile width, so a very narrow or very wide window still reads sensibly.
 const _REWARD_TILE_MIN_W: float = 84.0
-const _REWARD_TILE_MAX_W: float = 150.0
+## Raised from 150 in 0.6.1: the grid now grows its tiles to fill the column (see _on_frame_resized),
+## and a 150 px ceiling put that back to a thumbnail the moment there were only one or two prizes.
+## 420 is about a third of a 1080p column — big enough to read the art as art, short of a tile so
+## tall it needs scrolling on its own.
+const _REWARD_TILE_MAX_W: float = 420.0
 ## Fraction of the spoils column the no-spoils message may occupy before it wraps.
 const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
 ## Floor on the slot machine's reel scale. Below this the reel art stops reading as cards, so a
@@ -45,8 +65,38 @@ const _PLACEHOLDER_WIDTH_RATIO: float = 0.85
 ## one — the honest failure, and one the player can fix by resizing.
 const _SLOT_MIN_SCALE: float = 0.55
 
-# Left column — post game review.
+# --- Review tab -------------------------------------------------------------
+## The review is split into two independently scrolling columns: the numbers on the left, every
+## chart on the right. Reading a table and reading a chart are different jobs, and interleaving them
+## meant a full-width chart shoved the next table a screen down.
+const _REVIEW_TABLE_RATIO: float = 0.7
+const _REVIEW_VISUAL_RATIO: float = 0.3
+
+## Left column (70%): the headline table and every detail table.
+var _review_tables: VBoxContainer = null
+## The headline STAT / YOU / OPPONENT table, inside that column.
 var _stats_container: VBoxContainer = null
+## The detail tables under it — their own container so a rebuild drops exactly them and leaves the
+## headline table's fixed furniture (header row, separator) alone.
+var _table_sections: VBoxContainer = null
+## Right column (30%): the donuts, the small bar charts, the board-over-time lines.
+var _review_visuals: VBoxContainer = null
+## Charts held for resizing when the tab is revealed (they are built while hidden, where a Control
+## has no width to size against). Each entry:
+##   { "node": Control, "aspect": float, "floor": float, "width_ratio": float }
+## Height follows the node's real width, bounded by _CHART_MAX_HEIGHT_RATIO.
+var _review_charts: Array = []
+## Floor heights: a line chart, and a donut's ring box.
+const _CHART_HEIGHT: float = 150.0
+const _DONUT_SIDE: float = 170.0
+## **The cap that keeps a chart inside the window.** No single chart may be taller than this share
+## of the body's own height, so two are always at least partly on screen together and none of them
+## can grow past the viewport it is being read in. Without it a wide window made every chart taller
+## than the screen (height followed width unbounded), which is exactly what made the review
+## unreadable — you scrolled through one chart at a time with no idea how many were left.
+const _CHART_MAX_HEIGHT_RATIO: float = 0.44
+## Absolute floor for that cap, so a very short window still draws a chart rather than a sliver.
+const _CHART_MIN_HEIGHT: float = 110.0
 
 # Centre column — Spoils of War.
 var _slot_machine: SlotMachineController = null
@@ -63,21 +113,42 @@ var _rewards_empty_label: Label = null
 var _player_guild_color: Color = Color.WHITE
 var _opponent_guild_color: Color = Color.WHITE
 var _won_cards: Array[CardDefinition] = []
+## Every prize this screen has paid, in the order it was won, as the tile grid renders them:
+##   {"kind": "card", "card": CardDefinition} | {"kind": "art", "path": String}
+## One list rather than two so a tile's grid index IS its entry index, which is what lets the click
+## handler open the right preview without the tile carrying the payload itself.
+var _reward_entries: Array[Dictionary] = []
 ## Reward tile footprint for the current window width. Recomputed by _on_frame_resized().
 var _reward_tile_size: Vector2 = Vector2(120, 168)
+## The full-screen prize preview, while one is open (see _on_reward_tile_pressed).
+var _reward_preview: Control = null
 
 ## LAN PLAYER-client view: there is no local match to replay or reconfigure, so the action bar is a
 ## single "BACK TO MENU" (wired to back_requested). Set before show_results().
 var viewer_mode: bool = false
 
+## The one action-bar button (SPIN ALL → CONTINUE), kept so its label and enabled state can follow
+## the machine's spin count without rebuilding the bar.
+var _action_btn: Button = null
+
 
 func _ready() -> void:
-	build_frame(_COLUMN_TITLES)
+	# Tabbed: this screen's review outgrew a third of the screen. SPOILS OF WAR opens because it is
+	# the only tab with an action still owed.
+	build_frame(_COLUMN_TITLES, [], true)
+	set_active_tab(TAB_SPOILS)
 	_build_review_column()
 	_build_spoils_column()
 	_build_rewards_column()
 	# Connects the window hook and runs the first _on_frame_resized().
 	super()
+
+
+## A revealed tab's body has just been given a real size for the first time — re-run the size-
+## derived layout so the charts and reward tiles are measured against a width that exists. Deferred
+## so it lands after the container sort that the visibility flip queues, not before it.
+func _on_tab_changed(_index: int) -> void:
+	_on_frame_resized.call_deferred()
 
 
 func text_context() -> StringName:
@@ -88,19 +159,59 @@ func text_context() -> StringName:
 # Column construction
 # ---------------------------------------------------------------------------
 
+## The review tab: numbers left (70%), pictures right (30%), each scrolling on its own. Both
+## columns are rebuilt per match by _build_review(); this only builds the shell.
 func _build_review_column() -> void:
-	var body: VBoxContainer = column_bodies[0]
-	make_stat_header(body, ["STAT", "YOU", "OPPONENT"])
-	body.add_child(HSeparator.new())
+	var body: VBoxContainer = column_bodies[TAB_REVIEW]
 
+	var split: HBoxContainer = HBoxContainer.new()
+	split.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	split.add_theme_constant_override("separation", 18)
+	body.add_child(split)
+
+	_review_tables = _add_review_column(split, _REVIEW_TABLE_RATIO, 10)
+	_review_visuals = _add_review_column(split, _REVIEW_VISUAL_RATIO, 12)
+
+	# The headline table keeps its own container so show_results can rebuild just the rows.
+	make_stat_header(_review_tables, ["STAT", "YOU", "OPPONENT"])
+	_review_tables.add_child(HSeparator.new())
 	_stats_container = VBoxContainer.new()
-	_stats_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_stats_container.add_theme_constant_override("separation", 2)
-	body.add_child(_stats_container)
+	_review_tables.add_child(_stats_container)
+
+	_table_sections = VBoxContainer.new()
+	_table_sections.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_table_sections.add_theme_constant_override("separation", 14)
+	_review_tables.add_child(_table_sections)
+
+
+## One scrolling review column at the given stretch ratio. The ScrollContainer sits in a plain
+## Control cell for the same reason the frame's columns do: a Control reports no minimum size for
+## its child, so the HBox splits the row by stretch ratio alone instead of paying the widest
+## content first — which a chart, having no minimum size at all, would lose anyway.
+func _add_review_column(split: HBoxContainer, ratio: float, separation: int) -> VBoxContainer:
+	var cell: Control = Control.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cell.size_flags_stretch_ratio = ratio
+	split.add_child(cell)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	cell.add_child(scroll)
+
+	var column: VBoxContainer = VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	column.add_theme_constant_override("separation", separation)
+	scroll.add_child(column)
+	return column
 
 
 func _build_spoils_column() -> void:
-	var body: VBoxContainer = column_bodies[1]
+	var body: VBoxContainer = column_bodies[TAB_SPOILS]
 
 	# The machine sits vertically centred rather than pinned to the top — its height is fixed by the
 	# reel art, and a top-pinned machine left the column bottom-heavy.
@@ -113,11 +224,16 @@ func _build_spoils_column() -> void:
 	centre.add_child(stack)
 
 	_slot_machine = SlotMachineController.new()
-	# The column header above already says SPOILS OF WAR — the machine must not repeat it.
+	# The tab above already says SPOILS OF WAR — the machine must not repeat it.
 	_slot_machine.show_header = false
+	# The action bar owns the spin (see _configure_actions), so the machine's own button is
+	# suppressed. Both flags are read in its _ready, so they must be set before it enters the tree.
+	_slot_machine.show_spin_button = false
 	_slot_machine.card_won.connect(_on_slot_card_won)
 	_slot_machine.collectable_won.connect(_on_slot_collectable_won)
 	_slot_machine.jackpot_won.connect(_on_slot_jackpot_won)
+	# Every spin resolved: the one button stops saying SPIN ALL and becomes the way out.
+	_slot_machine.finished.connect(_refresh_action_button)
 	_slot_machine.visible = false
 	stack.add_child(_slot_machine)
 
@@ -127,7 +243,7 @@ func _build_spoils_column() -> void:
 
 
 func _build_rewards_column() -> void:
-	var body: VBoxContainer = column_bodies[2]
+	var body: VBoxContainer = column_bodies[TAB_REWARDS]
 
 	_rewards_doubloon_label = make_body_line(body, "", UITextStandard.Role.SUBTITLE,
 		Color("#FFD24A"), BODY_LINE_PX)
@@ -160,25 +276,88 @@ func _on_frame_resized() -> void:
 		_slot_placeholder.custom_minimum_size.x = usable * _PLACEHOLDER_WIDTH_RATIO
 
 	if _slot_machine != null:
-		# Fit BOTH axes. Width alone was the old rule, and it is why the Spin button could vanish:
-		# the column panel clips, so whenever the column was shorter than the machine the bottom of
-		# the machine — the button — was simply cropped away with no warning. The binding axis is
-		# whichever is tighter.
+		# Fit BOTH axes, and FILL what is fitted. Width alone was the old rule, and it is why the
+		# Spin button could vanish: the body clips, so whenever it was shorter than the machine the
+		# bottom of the machine was cropped away with no warning. The binding axis is whichever is
+		# tighter — which, on any ordinary window, is height.
+		#
+		# natural_height is asked WITHOUT a spin button because this screen suppresses the machine's
+		# own (the action bar spins). Counting a button that is not there overstated the machine's
+		# height by a whole touch-floored button, under-scaled the reels, and left the band of empty
+		# felt under them that this fit exists to avoid.
 		var natural_w: float = SlotMachineController.REEL_SIZE.x * 3.0 + 24.0
-		var natural_h: float = SlotMachineController.natural_height()
+		var natural_h: float = SlotMachineController.natural_height(false)
 		var fit: float = minf(usable / natural_w, column_content_height() / natural_h)
 		_slot_machine.set_reel_scale(
 			clampf(fit, _SLOT_MIN_SCALE, SlotMachineController.REEL_SCALE_FULL))
 
-	# Tiles are sized so exactly _REWARD_COLUMNS of them span the column with no slack.
-	var grid_w: float = usable - _SCROLLBAR_ALLOWANCE
-	var tile_w: float = clampf(
-		(grid_w - float(_REWARD_TILE_GAP) * float(_REWARD_COLUMNS - 1)) / float(_REWARD_COLUMNS),
-		_REWARD_TILE_MIN_W, _REWARD_TILE_MAX_W)
-	var next: Vector2 = Vector2(floorf(tile_w), floorf(tile_w * _REWARD_TILE_ASPECT))
-	if next != _reward_tile_size:
-		_reward_tile_size = next
+	# Tiles are sized so a whole number of them spans the body with no slack. The column count is
+	# derived (not fixed) because tabbed mode hands this body the full screen width — and it is
+	# capped by HOW MANY PRIZES THERE ARE, so a single won card fills the column instead of sitting
+	# as one small thumbnail in an otherwise empty third of the screen. Art is the reward; showing it
+	# small was throwing away the thing the player just played for.
+	if _recompute_reward_tile_size():
 		_refresh_rewards_hand()
+
+	_resize_review_charts(usable)
+
+
+## Derives the reward tile footprint from the column width AND the number of prizes. Returns true
+## when it changed, so a caller can decide whether a relayout is owed.
+##
+## Split out of _on_frame_resized because the answer moves for two independent reasons — the window
+## resizing, and a spin paying another prize — and only one of those is a resize.
+func _recompute_reward_tile_size() -> bool:
+	var grid_w: float = column_content_width() - _SCROLLBAR_ALLOWANCE
+	if grid_w <= 0.0:
+		return false
+	var fits: int = int(floorf(grid_w / _REWARD_TILE_TARGET_W))
+	var have: int = maxi(_reward_entries.size(), 1)
+	var columns: int = clampi(mini(fits, have), 1, _REWARD_COLUMNS_MAX)
+	var tile_w: float = clampf(
+		(grid_w - float(_REWARD_TILE_GAP) * float(columns - 1)) / float(columns),
+		_REWARD_TILE_MIN_W, _REWARD_TILE_MAX_W)
+	# Cap on HEIGHT too: a tall tile in a short body would need the grid to scroll to show one prize.
+	var body_h: float = column_content_height()
+	if body_h > 0.0 and tile_w * _REWARD_TILE_ASPECT > body_h:
+		tile_w = maxf(body_h / _REWARD_TILE_ASPECT, _REWARD_TILE_MIN_W)
+	var next: Vector2 = Vector2(floorf(tile_w), floorf(tile_w * _REWARD_TILE_ASPECT))
+	if next == _reward_tile_size:
+		return false
+	_reward_tile_size = next
+	return true
+
+
+## Gives every review chart a height derived from the width it actually has, BOUNDED BY THE WINDOW.
+##
+## Two things force this. A custom-drawn Control reports no minimum size of its own, so without a
+## height set here each chart collapses to nothing inside the scrolling column — and they are built
+## while the tab is hidden, where the width is zero, which is why this also runs from
+## _on_tab_changed. But height must also be CAPPED: derived from width alone, a wide window made
+## every chart taller than the viewport it is read in, so the review became a scroll through one
+## chart at a time. The cap is a share of the body's own height, so a chart is always bounded by the
+## screen showing it.
+func _resize_review_charts(usable: float) -> void:
+	var cap: float = maxf(_CHART_MIN_HEIGHT, column_content_height() * _CHART_MAX_HEIGHT_RATIO)
+	for entry: Dictionary in _review_charts:
+		var node: Control = entry.get("node") as Control
+		if node == null or not is_instance_valid(node):
+			continue
+		var width: float = node.size.x
+		if width <= 1.0:
+			# Not laid out yet (hidden tab): fall back to the share of the body this chart claims.
+			width = usable * float(entry.get("width_ratio", 1.0))
+		var want: float = width * float(entry.get("aspect", 0.0))
+		# The floor yields to the cap on a short window — a chart that cannot fit is drawn small
+		# rather than drawn past the edge.
+		var floor_h: float = minf(float(entry.get("floor", _CHART_HEIGHT)), cap)
+		var height: float = clampf(want, floor_h, cap)
+		if bool(entry.get("square", false)):
+			# Both axes, so the box is the ring rather than a letterbox around it. Stable under
+			# repeat calls: once sized, the node's own width IS the height this derives.
+			node.custom_minimum_size = Vector2(height, height)
+		else:
+			node.custom_minimum_size.y = height
 
 
 # ---------------------------------------------------------------------------
@@ -199,38 +378,21 @@ func show_results(
 	tournament_info: Dictionary = {},
 	campaign_season: int = -1
 ) -> void:
-	_player_guild_color = Constants.GUILD_ALT_COLORS.get(player_guild, Color.WHITE)
-	_opponent_guild_color = Constants.GUILD_ALT_COLORS.get(opponent_guild, Color.WHITE)
+	_player_guild_color = _faction_ink(player_guild)
+	_opponent_guild_color = _faction_ink(opponent_guild)
 
 	set_result(result == "victory")
 
-	var p_name: String = Constants.GUILD_DISPLAY_NAMES.get(player_guild, "?")
-	var o_name: String = Constants.GUILD_DISPLAY_NAMES.get(opponent_guild, "?")
-	set_subtitle("%s vs %s — %d turns" % [p_name, o_name, turn_count])
+	# Faction vs faction, each name in its own guild's ink. The turn count used to ride along here;
+	# it is a match statistic, so it now opens the review table instead.
+	set_subtitle_rich("[center]%s  [color=#8A8FA3]vs[/color]  %s[/center]" % [
+		_faction_bbcode(player_guild), _faction_bbcode(opponent_guild)])
 
 	# Tournament progress: how many of the gauntlet's matches have been won so far. A win counts
 	# the match just played; an elimination counts only the matches won before this loss.
 	_refresh_tournament_progress(tournament_info)
 
-	for child: Node in _stats_container.get_children():
-		_stats_container.remove_child(child)
-		child.queue_free()
-
-	_add_stat_row("Total Damage Dealt",
-		str(p_match_stats.get("player_damage_dealt", 0)),
-		str(p_match_stats.get("opponent_damage_dealt", 0)))
-	_add_stat_row("Creatures Spawned",
-		str(p_match_stats.get("player_creatures_spawned", 0)),
-		str(p_match_stats.get("opponent_creatures_spawned", 0)))
-	_add_stat_row("Specials Used",
-		str(p_match_stats.get("player_specials_used", 0)),
-		str(p_match_stats.get("opponent_specials_used", 0)))
-	_add_stat_row("Cards Remaining",
-		str(board_state.player_deck.size()),
-		str(board_state.opponent_deck.size()))
-	_add_stat_row("Final HP",
-		str(maxi(board_state.player_hp, 0)),
-		str(maxi(board_state.opponent_hp, 0)))
+	_build_review(turn_count, board_state, p_match_stats)
 
 	_setup_slot_machine(result, is_campaign, campaign_tier, opponent_cards, doubloons_won,
 		campaign_season, tournament_info)
@@ -240,14 +402,438 @@ func show_results(
 	visible = true
 
 
-## (Re)builds the action bar. Every mode collapses to a single oversized green bar — CONTINUE
-## everywhere, or BACK TO MENU for a LAN player-client, which has no local match to replay or
-## reconfigure. Both emit back_requested; the host routes it: a Tournament match returns to the
-## bracket overview, a Campaign match to the bounty board, a Quickplay match to the main menu.
+# ---------------------------------------------------------------------------
+# Faction ink
+# ---------------------------------------------------------------------------
+
+## A guild's accent colour, lifted to clear the dark backdrop when the printed accent is too dark to
+## read (Redfang Armada's is pure black, MercNet's near it). Mirrors the rule the combat log applies
+## to creature names (CombatLogController.fmt_creature) so a faction reads the same everywhere.
+func _faction_ink(guild: Constants.GuildFaction) -> Color:
+	var col: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
+	if col.get_luminance() < 0.25:
+		col = col.lightened(0.5)
+	return col
+
+
+## `[color=…]Faction Name[/color]` for the rich subtitle.
+func _faction_bbcode(guild: Constants.GuildFaction) -> String:
+	return "[color=#%s]%s[/color]" % [
+		_faction_ink(guild).to_html(false),
+		String(Constants.GUILD_DISPLAY_NAMES.get(guild, "?"))]
+
+
+# ---------------------------------------------------------------------------
+# POST GAME REVIEW
+# ---------------------------------------------------------------------------
+
+## Rebuilds the whole review tab: the headline table, then a section per family of counters. The
+## rule for what belongs here is the one the player would expect — **everything this match folds
+## into the profile's lifetime stats** (StatsMgr.record_match_stats) is shown for the match itself,
+## in the same buckets, so the two screens can never tell different stories.
+func _build_review(turn_count: int, board_state: TCGBoardState, s: Dictionary) -> void:
+	_clear_children(_stats_container)
+	_clear_review_columns()
+	_review_charts.clear()
+
+	# Turns leads the table — it was the subtitle's tail before, which made a match statistic look
+	# like part of the screen's heading.
+	_add_stat_row("Turns", str(turn_count), "—")
+	_add_stat_row("Total Damage Dealt",
+		str(s.get("player_damage_dealt", 0)), str(s.get("opponent_damage_dealt", 0)))
+	_add_stat_row("Creatures Spawned",
+		str(s.get("player_creatures_spawned", 0)), str(s.get("opponent_creatures_spawned", 0)))
+	_add_stat_row("Specials Used",
+		str(s.get("player_specials_used", 0)), str(s.get("opponent_specials_used", 0)))
+	# board_state is optional: a LAN client rebuilds one from its last snapshot, and the headless
+	# probe passes none at all. Both still get the rest of the review, which comes from the stats.
+	if board_state != null:
+		_add_stat_row("Cards Remaining",
+			str(board_state.player_deck.size()), str(board_state.opponent_deck.size()))
+		_add_stat_row("Final HP",
+			str(maxi(board_state.player_hp, 0)), str(maxi(board_state.opponent_hp, 0)))
+
+	# Right column: the pictures. Left column: the numbers.
+	_add_damage_donuts(s)
+	_add_small_bar_charts(s)
+	_add_board_timeline_charts(s)
+	_add_element_effect_section(s)
+	_add_slain_sections(s)
+	_add_detail_section(s)
+
+
+## Drops every per-match section from both review columns. The headline table (its header row,
+## separator and _stats_container) is fixed furniture and survives; only the sections below it and
+## the whole visuals column are rebuilt.
+func _clear_review_columns() -> void:
+	_clear_children(_table_sections)
+	_clear_children(_review_visuals)
+
+
+## Two donuts — your damage by element and theirs — each with a legend naming every slice and its
+## total. The legend is not decoration: element hues are the game's own fixed identity colours
+## (Constants.ELEMENT_COLORS, the same ones the pips and damage numbers wear), so a slice is never
+## identified by colour alone. DonutChart's own hover readout prints a slice's value in the hole.
+func _add_damage_donuts(s: Dictionary) -> void:
+	var mine: Dictionary = s.get("player_damage_by_element", {})
+	var theirs: Dictionary = s.get("opponent_damage_by_element", {})
+	if _sum_values(mine) <= 0 and _sum_values(theirs) <= 0:
+		return
+	_add_section_title(_review_visuals, "DAMAGE BY ELEMENT")
+	# Stacked, not side by side: this column is 30% of the screen, and two rings sharing that width
+	# leave each too small to read a slice off — and their legends narrower still.
+	_review_visuals.add_child(_build_donut_cell("You", mine, _player_guild_color))
+	_review_visuals.add_child(_build_donut_cell("Opponent", theirs, _opponent_guild_color))
+
+
+## One donut column: caption, ring, legend.
+func _build_donut_cell(caption: String, by_element: Dictionary, ink: Color) -> Control:
+	var col: VBoxContainer = VBoxContainer.new()
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_theme_constant_override("separation", 6)
+
+	var head: Label = Label.new()
+	head.text = caption
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	UITextStandard.attach(head, UITextStandard.Role.SECTION,
+		{"context": TEXT_CONTEXT, "color": ink, "base_size": STAT_HEAD_PX})
+	col.add_child(head)
+
+	var entries: Array = _element_entries(by_element)
+	var total: int = _sum_values(by_element)
+
+	var donut: DonutChart = DonutChart.new()
+	# SQUARE and centred, not width-filling. A ring is drawn against the SMALLER axis, so a box
+	# stretched to the column's full width would draw the same ring with dead space either side of
+	# it — and, worse, would swallow hover input across that empty band. _resize_review_charts sizes
+	# both axes for anything flagged "square".
+	donut.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	donut.custom_minimum_size = Vector2(_DONUT_SIDE, _DONUT_SIDE)
+	donut.set_data(entries, {"center_text": str(total), "center_color": ink})
+	col.add_child(donut)
+	_review_charts.append({
+		"node": donut, "aspect": 1.0, "floor": _DONUT_SIDE,
+		"width_ratio": _REVIEW_VISUAL_RATIO, "square": true})
+
+	if entries.is_empty():
+		make_body_line(col, "No damage dealt.", UITextStandard.Role.CAPTION,
+			Color(0, 0, 0, 0), EMPTY_LINE_PX, true)
+	else:
+		var legend: ChartLegend = ChartLegend.new()
+		legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		legend.set_items(entries, {"vertical": true, "font_size": 15})
+		col.add_child(legend)
+	return col
+
+
+## The compact visuals under the donuts: a horizontal bar per named thing on one measure. Horizontal
+## is the right form for this column — the rows stack down a narrow width instead of crowding, and
+## the labels stay upright (see HBarChart's own note).
+func _add_small_bar_charts(s: Dictionary) -> void:
+	var killed: Dictionary = s.get("enemy_slain_by_rarity", {})
+	if _sum_values(killed) > 0:
+		var entries: Array = []
+		for rarity: int in _union_keys(killed, {}):
+			entries.append({
+				"label": _rarity_name(rarity),
+				"value": float(int(killed[rarity])),
+				"color": Constants.RARITY_COLORS.get(rarity, Color(0.7, 0.7, 0.7)),
+			})
+		_add_bar_chart("KILLS BY RARITY", entries)
+
+	var inflicted: Dictionary = s.get("elements_inflicted", {})
+	if _sum_values(inflicted) > 0:
+		var entries: Array = []
+		for element: int in _union_keys(inflicted, {}):
+			entries.append({
+				"label": _element_name(element),
+				"value": float(int(inflicted[element])),
+				"color": Constants.ELEMENT_COLORS.get(element, Color(0.6, 0.6, 0.6)),
+			})
+		_add_bar_chart("EFFECTS INFLICTED", entries)
+
+
+## One titled horizontal bar chart. Its height comes from the ROW COUNT rather than from its width
+## (aspect 0): a four-row chart in a tall box would just be four bars adrift in empty space.
+func _add_bar_chart(title: String, entries: Array) -> void:
+	_add_section_title(_review_visuals, title)
+	var chart: HBarChart = HBarChart.new()
+	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var rows_h: float = float(entries.size()) * (HBarChart.MAX_BAR_THICKNESS + HBarChart.ROW_GAP) + 12.0
+	chart.custom_minimum_size = Vector2(0, rows_h)
+	chart.set_data(entries, {"label_width": 78.0})
+	_review_visuals.add_child(chart)
+	_review_charts.append({
+		"node": chart, "aspect": 0.0, "floor": rows_h, "width_ratio": _REVIEW_VISUAL_RATIO})
+
+
+## The board-over-time charts. Deliberately one chart PER MEASURE rather than one chart with two
+## y-scales: total attack and total HP live on different scales, and overlaying them on a shared
+## axis would make the smaller series look flat regardless of what it did.
+func _add_board_timeline_charts(s: Dictionary) -> void:
+	var mine: Array = s.get("player_board_timeline", [])
+	var theirs: Array = s.get("opponent_board_timeline", [])
+	# One sample is a point, not a trend — a match decided on turn 1 gets no charts.
+	if mine.size() < 2 or theirs.size() < 2:
+		return
+	_add_section_title(_review_visuals, "BOARD OVER TIME")
+	var labels: Array = _turn_labels(mine)
+	for spec: Array in [
+		["Player Health", "face_hp"],
+		["Board Attack", "atk"],
+		["Board Health", "hp"],
+		["Creatures on Board", "count"],
+	]:
+		_add_line_chart(String(spec[0]), StringName(spec[1]), mine, theirs, labels)
+
+
+## One titled two-series line chart (you vs opponent) over the per-turn samples.
+func _add_line_chart(title: String, key: StringName, mine: Array, theirs: Array,
+		labels: Array) -> void:
+	var head: Label = Label.new()
+	head.text = title
+	UITextStandard.attach(head, UITextStandard.Role.SECTION,
+		{"context": TEXT_CONTEXT, "base_size": STAT_HEAD_PX})
+	_review_visuals.add_child(head)
+
+	var chart: LineChart = LineChart.new()
+	chart.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chart.custom_minimum_size = Vector2(0, _CHART_HEIGHT)
+	chart.set_series([
+		{"label": "You", "color": _player_guild_color, "points": _series_points(mine, key)},
+		{"label": "Opponent", "color": _opponent_guild_color, "points": _series_points(theirs, key)},
+	], {"x_labels": labels, "show_points": labels.size() <= 20})
+	_review_visuals.add_child(chart)
+	_review_charts.append({
+		"node": chart, "aspect": 0.5, "floor": _CHART_HEIGHT, "width_ratio": _REVIEW_VISUAL_RATIO})
+
+	# Two series always get a legend — identity must never rest on colour alone.
+	var legend: ChartLegend = ChartLegend.new()
+	legend.set_items([
+		{"label": "You", "color": _player_guild_color},
+		{"label": "Opponent", "color": _opponent_guild_color},
+	], {"vertical": false, "font_size": 15})
+	_review_visuals.add_child(legend)
+
+
+## Elemental effects landed on the enemy vs suffered, by element.
+func _add_element_effect_section(s: Dictionary) -> void:
+	var inflicted: Dictionary = s.get("elements_inflicted", {})
+	var taken: Dictionary = s.get("elements_taken", {})
+	if _sum_values(inflicted) <= 0 and _sum_values(taken) <= 0:
+		return
+	_add_section_title(_table_sections, "ELEMENTAL EFFECTS")
+	make_stat_header(_table_sections, ["ELEMENT", "INFLICTED", "SUFFERED"])
+	for element: int in _union_keys(inflicted, taken):
+		make_stat_row(_table_sections,
+			[_element_name(element), str(int(inflicted.get(element, 0))), str(int(taken.get(element, 0)))],
+			[_player_guild_color, _opponent_guild_color] as Array[Color])
+
+
+## Creatures killed vs lost, bucketed by class and by rarity — the same split the profile keeps.
+func _add_slain_sections(s: Dictionary) -> void:
+	var killed_class: Dictionary = s.get("enemy_slain_by_class", {})
+	var lost_class: Dictionary = s.get("ally_slain_by_class", {})
+	if _sum_values(killed_class) > 0 or _sum_values(lost_class) > 0:
+		_add_section_title(_table_sections, "CREATURES SLAIN — BY CLASS")
+		make_stat_header(_table_sections, ["CLASS", "YOU KILLED", "YOU LOST"])
+		for card_class: int in _union_keys(killed_class, lost_class):
+			make_stat_row(_table_sections,
+				[_class_name(card_class), str(int(killed_class.get(card_class, 0))),
+					str(int(lost_class.get(card_class, 0)))],
+				[_player_guild_color, _opponent_guild_color] as Array[Color])
+
+	var killed_rarity: Dictionary = s.get("enemy_slain_by_rarity", {})
+	var lost_rarity: Dictionary = s.get("ally_slain_by_rarity", {})
+	if _sum_values(killed_rarity) > 0 or _sum_values(lost_rarity) > 0:
+		_add_section_title(_table_sections, "CREATURES SLAIN — BY RARITY")
+		make_stat_header(_table_sections, ["RARITY", "YOU KILLED", "YOU LOST"])
+		for rarity: int in _union_keys(killed_rarity, lost_rarity):
+			make_stat_row(_table_sections,
+				[_rarity_name(rarity), str(int(killed_rarity.get(rarity, 0))),
+					str(int(lost_rarity.get(rarity, 0)))],
+				[Constants.RARITY_COLORS.get(rarity, Color.WHITE), _opponent_guild_color] as Array[Color])
+
+	var raised_own: Dictionary = s.get("ally_resurrected_by_class", {})
+	var raised_enemy: Dictionary = s.get("enemy_resurrected_by_class", {})
+	if _sum_values(raised_own) > 0 or _sum_values(raised_enemy) > 0:
+		_add_section_title(_table_sections, "RAISED FROM THE GRAVE")
+		make_stat_header(_table_sections, ["CLASS", "YOURS", "THEIRS"])
+		for card_class: int in _union_keys(raised_own, raised_enemy):
+			make_stat_row(_table_sections,
+				[_class_name(card_class), str(int(raised_own.get(card_class, 0))),
+					str(int(raised_enemy.get(card_class, 0)))],
+				[_player_guild_color, _opponent_guild_color] as Array[Color])
+
+
+## The remaining lifetime-stat counters: mitigation, the dodge/stun/steal ledger, and gear worn.
+func _add_detail_section(s: Dictionary) -> void:
+	_add_section_title(_table_sections, "COMBAT DETAIL")
+	make_stat_header(_table_sections, ["STAT", "YOU", "OPPONENT"])
+	make_stat_row(_table_sections,
+		["HP Healed", str(int(s.get("player_healing", 0))), "—"],
+		[_player_guild_color, _opponent_guild_color] as Array[Color])
+	make_stat_row(_table_sections,
+		["Damage Resisted", str(int(s.get("player_damage_resisted", 0))), "—"],
+		[_player_guild_color, _opponent_guild_color] as Array[Color])
+	# _self is the player's own side, _enemy the opponent's — the suffixes the stats dict uses.
+	for spec: Array in [["Dodges", "dodges"], ["Stuns Inflicted", "stuns"], ["Gear Stolen", "steals"]]:
+		make_stat_row(_table_sections,
+			[String(spec[0]), str(int(s.get("%s_self" % spec[1], 0))),
+				str(int(s.get("%s_enemy" % spec[1], 0)))],
+			[_player_guild_color, _opponent_guild_color] as Array[Color])
+
+	var gear: Dictionary = s.get("gear_equipped_by_subclass", {})
+	if not gear.is_empty():
+		_add_section_title(_table_sections, "GEAR EQUIPPED")
+		var keys: Array = gear.keys()
+		keys.sort()
+		for key: Variant in keys:
+			make_stat_row(_table_sections,
+				[String(key).capitalize(), str(int(gear[key])), "—"],
+				[_player_guild_color, _opponent_guild_color] as Array[Color])
+
+
+# --- Review helpers ---------------------------------------------------------
+
+func _add_section_title(parent: Node, text: String) -> void:
+	var lbl: Label = Label.new()
+	lbl.text = text
+	UITextStandard.attach(lbl, UITextStandard.Role.SECTION,
+		{"context": TEXT_CONTEXT, "color": Color("#FFD24A"), "base_size": COLUMN_HEADER_PX})
+	parent.add_child(lbl)
+	parent.add_child(HSeparator.new())
+
+
+## Donut/legend entries for a {ElementType(int) → amount} bucket, biggest slice first so the ring
+## reads in magnitude order rather than enum order.
+func _element_entries(by_element: Dictionary) -> Array:
+	var entries: Array = []
+	for key: Variant in by_element:
+		var amount: int = int(by_element[key])
+		if amount <= 0:
+			continue
+		entries.append({
+			"label": _element_name(int(key)),
+			"value": float(amount),
+			"color": Constants.ELEMENT_COLORS.get(int(key), Color(0.6, 0.6, 0.6)),
+		})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return float(a["value"]) > float(b["value"]))
+	return entries
+
+
+## One series' y-values pulled out of the per-turn samples.
+func _series_points(samples: Array, key: StringName) -> Array:
+	var points: Array = []
+	for sample: Variant in samples:
+		points.append(float(int((sample as Dictionary).get(key, 0))))
+	return points
+
+
+## Sparse x labels — one every few turns, so a long match's axis is readable instead of a smear.
+func _turn_labels(samples: Array) -> Array:
+	var step: int = maxi(1, int(ceilf(float(samples.size()) / 8.0)))
+	var labels: Array = []
+	for i: int in range(samples.size()):
+		labels.append(str(int((samples[i] as Dictionary).get("turn", i))) if i % step == 0 else "")
+	return labels
+
+
+func _clear_children(node: Node) -> void:
+	if node == null:
+		return
+	for child: Node in node.get_children():
+		node.remove_child(child)
+		child.queue_free()
+
+
+static func _sum_values(bucket: Dictionary) -> int:
+	var total: int = 0
+	for key: Variant in bucket:
+		total += int(bucket[key])
+	return total
+
+
+## The sorted union of two int-keyed buckets, so a table lists every row either side touched.
+static func _union_keys(a: Dictionary, b: Dictionary) -> Array:
+	var keys: Dictionary = {}
+	for key: Variant in a:
+		keys[int(key)] = true
+	for key: Variant in b:
+		keys[int(key)] = true
+	var out: Array = keys.keys()
+	out.sort()
+	return out
+
+
+static func _enum_name(keys: Array, value: int) -> String:
+	if value >= 0 and value < keys.size():
+		return String(keys[value]).capitalize()
+	return "?"
+
+
+static func _element_name(element: int) -> String:
+	return _enum_name(Constants.ElementType.keys(), element)
+
+
+static func _class_name(card_class: int) -> String:
+	return _enum_name(Constants.CardClass.keys(), card_class)
+
+
+static func _rarity_name(rarity: int) -> String:
+	return _enum_name(Constants.Rarity.keys(), rarity)
+
+
+## (Re)builds the action bar: ONE oversized green bar doing both jobs.
+##
+## It reads **SPIN ALL** while the machine still owes spins and **CONTINUE** once they are spent
+## (or BACK TO MENU for a LAN player-client, which has no local match to replay). The two used to be
+## separate controls — a Spin button inside the machine and a Continue in the bar — which meant the
+## button that ENDS the screen sat next to unspent spins and got pressed by accident, silently
+## forfeiting the rewards. There is now no way to leave without first having spun.
+##
+## Continue emits back_requested; the host routes it: a Tournament match returns to the bracket
+## overview, a Campaign match to the bounty board, a Quickplay match to the main menu.
 func _configure_actions() -> void:
 	clear_actions()
-	var btn: Button = add_action("Back to Menu" if viewer_mode else "Continue", true)
-	btn.pressed.connect(func() -> void: back_requested.emit())
+	_action_btn = add_action("Continue", true)
+	_action_btn.pressed.connect(_on_action_pressed)
+	_refresh_action_button()
+
+
+## True while the one button should offer a spin rather than an exit.
+func _spins_pending() -> bool:
+	return not viewer_mode and _slot_machine != null and _slot_machine.visible \
+		and _slot_machine.has_spins_remaining()
+
+
+func _refresh_action_button() -> void:
+	if _action_btn == null or not is_instance_valid(_action_btn):
+		return
+	if _slot_machine != null and _slot_machine.is_spinning():
+		_action_btn.text = "SPINNING…"
+		_action_btn.disabled = true
+		return
+	_action_btn.disabled = false
+	if _spins_pending():
+		_action_btn.text = "SPIN ALL"
+	else:
+		_action_btn.text = "BACK TO MENU" if viewer_mode else "CONTINUE"
+
+
+func _on_action_pressed() -> void:
+	if _spins_pending():
+		# Show what the button is about to do: spinning while the Rewards or Review tab is up would
+		# rattle reels the player cannot see.
+		set_active_tab(TAB_SPOILS)
+		# spin_all() is async — it returns at its first await with _spinning already latched, so the
+		# refresh below reads the machine as busy and parks the button on SPINNING…. The machine's
+		# `finished` signal releases it (see _build_spoils_column).
+		_slot_machine.spin_all()
+		_refresh_action_button()
+		return
+	back_requested.emit()
 
 
 ## Populates the Tournament progress line from the host's tournament_info, or hides it entirely for
@@ -298,7 +884,16 @@ func _setup_slot_machine(
 	tournament_info: Dictionary = {}
 ) -> void:
 	_won_cards.clear()
+	_reward_entries.clear()
+	_close_reward_preview()
+	set_tab_marker(TAB_REWARDS, false)
 	_refresh_rewards_hand()
+
+	# A win always puts something in the Rewards tab (at minimum the doubloon payout), so mark it
+	# now rather than waiting for the first prize — the marker says "there is something here", and
+	# on a win there already is. Every later prize re-marks it through the same call.
+	if result == "victory":
+		_mark_rewards_tab()
 
 	var show_slots: bool = is_campaign and result == "victory" and not opponent_cards.is_empty()
 	_slot_machine.visible = show_slots
@@ -344,6 +939,11 @@ func _on_slot_collectable_won(art_path: String) -> void:
 		return
 	_rewards_doubloon_label.text += "\nCollectable unlocked: %s" % \
 		art_path.get_file().get_basename().capitalize()
+	# Gallery art is a prize like any other, so it gets a tile beside the cards rather than only a
+	# line of text — it is the one reward the player could otherwise win without ever seeing.
+	_reward_entries.append({"kind": "art", "path": art_path})
+	_mark_rewards_tab()
+	_refresh_rewards_hand()
 
 
 ## A spin paid the jackpot — the doubloons are already credited by the machine.
@@ -357,7 +957,15 @@ func _on_slot_card_won(card_def: CardDefinition) -> void:
 	# All card acquisition flows through CardCollectionMgr.add_card().
 	CardCollectionMgr.add_card(card_def.id, "tcg_reward")
 	_won_cards.append(card_def)
+	_reward_entries.append({"kind": "card", "card": card_def})
+	_mark_rewards_tab()
 	_refresh_rewards_hand()
+
+
+## Raises the gold ring on the REWARDS tab. The frame ignores it while that tab is already open and
+## clears it the first time the tab is shown, so this only ever has to say "there is something here".
+func _mark_rewards_tab() -> void:
+	set_tab_marker(TAB_REWARDS, true)
 
 
 ## Rebuilds the rewards view from the cards won so far this screen. Each won card is shown as a
@@ -369,42 +977,66 @@ func _refresh_rewards_hand() -> void:
 	for child: Node in _rewards_row.get_children():
 		_rewards_row.remove_child(child)
 		child.queue_free()
-	for card_def: CardDefinition in _won_cards:
-		_rewards_row.add_child(_build_reward_tile(card_def))
+	# Tile size depends on how many prizes there are, so re-derive it before laying them out —
+	# winning a card changes the answer just as much as resizing the window does.
+	_recompute_reward_tile_size()
+	for i: int in _reward_entries.size():
+		_rewards_row.add_child(_build_reward_tile(_reward_entries[i], i))
 	if _rewards_empty_label != null:
-		_rewards_empty_label.visible = _won_cards.is_empty()
+		_rewards_empty_label.visible = _reward_entries.is_empty()
 
 
-## Builds one won-card tile mirroring the slot machine reel's finalized look:
-## card art filling the tile with a small name caption along the bottom.
-func _build_reward_tile(card: CardDefinition) -> Control:
+## Builds one prize tile — a won CARD or a won piece of gallery ART — sized to `_reward_tile_size`
+## and clickable into the matching preview.
+##
+## Both kinds render the same way on purpose: art filling the tile with a caption along the bottom.
+## A prize is a picture, and the grid's job is to show it as large as the column allows.
+func _build_reward_tile(entry: Dictionary, index: int) -> Control:
+	var is_card: bool = String(entry.get("kind", "card")) == "card"
+	var card: CardDefinition = entry.get("card") as CardDefinition
+	var art_path: String = String(entry.get("path", ""))
+
 	var panel: PanelContainer = PanelContainer.new()
 	panel.custom_minimum_size = _reward_tile_size
+	var accent: Color = Constants.RARITY_COLORS.get(card.rarity, PANEL_BORDER) if is_card and card != null \
+		else Color("#FFD24A")  # collectables wear the gallery's gold rather than a rarity
 	var style: StyleBoxFlat = StyleBoxFlat.new()
 	style.bg_color = Color("#0E0E16")
 	style.set_border_width_all(2)
-	# Border colored by the card's rarity (bronze/silver/gold/purple).
-	style.border_color = Constants.RARITY_COLORS.get(card.rarity, PANEL_BORDER)
+	style.border_color = accent
 	style.set_corner_radius_all(6)
 	panel.add_theme_stylebox_override("panel", style)
 
-	# Non-container root so the layered children can use anchors freely.
+	# A prize is a button now: clicking it opens the detail view. MOUSE_FILTER_STOP plus the
+	# touch-floor minimum keeps it pressable on a phone as well as clickable with a mouse.
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	panel.tooltip_text = "View %s" % (card.card_name if is_card and card != null
+		else art_path.get_file().get_basename().capitalize())
+	panel.gui_input.connect(_on_reward_tile_input.bind(index))
+	# ...and a button for the keyboard and the pad too. _on_reward_tile_input reads only the mouse and
+	# a touch release, so inspecting a prize was impossible for a player who had just finished the
+	# match on a controller — on the one screen every match ends at.
+	PanelButtonFocus.attach(panel, _on_reward_tile_pressed.bind(index))
+
 	var root: Control = Control.new()
 	root.clip_contents = true
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_child(root)
 
-	var texture: Texture2D = CardDatabase.get_card_texture(card.id)
-
 	var bg: ColorRect = ColorRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# Tint with the card's rarity color so art-less cards still read as distinct.
-	bg.color = Constants.RARITY_COLORS.get(card.rarity, Color("#222233")).darkened(0.45)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bg.color = accent.darkened(0.55) if not is_card else \
+		Constants.RARITY_COLORS.get(card.rarity, Color("#222233")).darkened(0.45)
 	root.add_child(bg)
 
+	var texture: Texture2D = _reward_texture(entry)
 	var tex: TextureRect = TextureRect.new()
 	tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	tex.texture = texture
@@ -416,8 +1048,10 @@ func _build_reward_tile(card: CardDefinition) -> Control:
 	var tile_scale: float = _reward_tile_size.x / 120.0
 	var name_label: Label = Label.new()
 	name_label.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_label.offset_top = -24.0 * tile_scale
-	name_label.text = card.card_name
+	name_label.text = card.card_name if is_card and card != null \
+		else art_path.get_file().get_basename().capitalize()
 	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_label.clip_text = true
 	UITextStandard.attach(name_label, UITextStandard.Role.CAPTION,
@@ -425,3 +1059,101 @@ func _build_reward_tile(card: CardDefinition) -> Control:
 	root.add_child(name_label)
 
 	return panel
+
+
+## The image a prize tile shows: the card's art, or the gallery art itself.
+func _reward_texture(entry: Dictionary) -> Texture2D:
+	if String(entry.get("kind", "card")) == "card":
+		var card: CardDefinition = entry.get("card") as CardDefinition
+		return CardDatabase.get_card_texture(card.id) if card != null else null
+	var path: String = String(entry.get("path", ""))
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	return load(path) as Texture2D
+
+
+## A tile was pressed — left click, or a touch release inside it.
+func _on_reward_tile_input(event: InputEvent, index: int) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_on_reward_tile_pressed(index)
+	elif event is InputEventScreenTouch:
+		var st: InputEventScreenTouch = event
+		if st.pressed:
+			_on_reward_tile_pressed(index)
+
+
+## Opens the full detail for one prize: the real CardDetailCreaturePanel for a card, a full-size
+## viewer for gallery art. Both are the same overlay — one thing on a dimmed ground, dismissed by
+## clicking anywhere or pressing Escape — so the two prize kinds behave identically.
+func _on_reward_tile_pressed(index: int) -> void:
+	if index < 0 or index >= _reward_entries.size():
+		return
+	_close_reward_preview()
+	var entry: Dictionary = _reward_entries[index]
+	var is_card: bool = String(entry.get("kind", "card")) == "card"
+
+	var overlay: PanelContainer = PanelContainer.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# The overlay is parented to the SCREEN, not the tab body — a Container would lay a FULL_RECT
+	# child into its own content rect and the preview would be squeezed into the column.
+	overlay.top_level = true
+	var dim: StyleBoxFlat = StyleBoxFlat.new()
+	dim.bg_color = Color(0, 0, 0, 0.82)
+	overlay.add_theme_stylebox_override("panel", dim)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.gui_input.connect(func(e: InputEvent) -> void:
+		var clicked: bool = (e is InputEventMouseButton and (e as InputEventMouseButton).pressed) \
+			or (e is InputEventScreenTouch and (e as InputEventScreenTouch).pressed)
+		if clicked:
+			_close_reward_preview())
+
+	var centre: CenterContainer = CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	centre.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(centre)
+
+	# IN THE TREE BEFORE THE CONTENTS ARE FILLED IN. CardDetailCreaturePanel builds its labels in
+	# _ready(), which only runs once the node is actually in the scene tree — populating it while the
+	# overlay was still detached assigned text to nulls and threw.
+	add_child(overlay)
+	_reward_preview = overlay
+
+	if is_card:
+		var card: CardDefinition = entry.get("card") as CardDefinition
+		var detail: CardDetailCreaturePanel = CardDetailCreaturePanel.new()
+		detail.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		centre.add_child(detail)
+		if card != null:
+			detail.update_card(TCGCardInstance.create_from_definition(card, true))
+			detail.apply_guild_style(card.faction)
+	else:
+		var art: TextureRect = TextureRect.new()
+		art.texture = _reward_texture(entry)
+		art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
+		art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Fills the screen's short axis, leaving a margin so the dimmed ground still reads as an
+		# overlay rather than a scene change.
+		var vp: Vector2 = get_viewport_rect().size
+		art.custom_minimum_size = Vector2(vp.x * 0.8, vp.y * 0.8)
+		centre.add_child(art)
+
+
+## Escape closes an open prize preview, and consumes the press so it does not also reach the frame's
+## tab cycling or the battle's leave-confirmation behind this screen.
+func _unhandled_input(event: InputEvent) -> void:
+	if _reward_preview != null and is_instance_valid(_reward_preview) \
+			and event.is_action_pressed(&"ui_cancel"):
+		_close_reward_preview()
+		get_viewport().set_input_as_handled()
+		return
+	super(event)
+
+
+## Dismisses the prize preview if one is open. Safe to call when none is.
+func _close_reward_preview() -> void:
+	if _reward_preview != null and is_instance_valid(_reward_preview):
+		_reward_preview.queue_free()
+	_reward_preview = null

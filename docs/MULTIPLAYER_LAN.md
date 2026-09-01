@@ -82,10 +82,22 @@ CyberGIRL layer manager.
 
 ### Deck handshake
 
-Per the design decision, each side uses their own saved **active deck**
-(`DeckMgr.get_active_deck()`) — no in-flow deck picker. The joining player's deck card-ids and
-representative guild ride along in the register RPC; the host assembles the match config (both
-decks, a shared `seed`, board theme) and broadcasts it on START.
+Each side enters the flow with their saved **active deck** (`DeckMgr.get_active_deck()`): the
+card-ids and representative guild ride along in the register RPC, and the host assembles the match
+config (both decks, a shared `seed`, board theme) and broadcasts it on START.
+
+**DECK SELECT (0.5.7).** The lobby's left action column ends with a **DECK SELECT** button (every
+peer gets it — a tournament contestant sits in the lobby as a SPECTATOR yet plays with the deck it
+registered, so the picker is not role-gated). It opens a small framed popup listing the profile's
+saved decks (name · representative guild · card count, current pick marked); choosing one calls
+`MultiplayerSession.set_local_deck()`, which updates the local handshake payload and — on a client
+— relays `_rpc_update_deck` so the host's authoritative roster entry follows. The pick is
+**lobby-scoped**: it retargets this session only and never touches DeckMgr's global active deck.
+The relay deliberately does not re-run `_rpc_register` (a re-register from the seated PLAYER would
+demote them, since their own presence already fills the seat). The payload derivations
+(`deck_ids_of` / `deck_guild_of`) are statics on `MultiplayerSession`, shared with the browser so
+a deck picked mid-lobby produces exactly the payload joining with it would. Adding the RPC bumped
+`PROTOCOL_VERSION` to **2** — a v1 peer is refused at register rather than erroring on first use.
 
 ### Same-machine limitation
 
@@ -107,6 +119,21 @@ The four pieces, as built:
    methods. Each `apply_remote_*` guards on turn + phase + the awaiting flag and re-validates
    legality (hand index, spawn cost, valid targets, can-attack) — illegal input is rejected. The
    single-player / AI path is untouched (the flags default off).
+
+   **Where this block lives, and why it stays there.** The `apply_remote_*` / `referee_*` methods
+   are the engine's *authoritative input surface*, not network code: the transport seam is
+   `net_match_bridge.gd`, which resolves wire ids to instances and then calls them. Extracting them
+   into a separate `TCGRemoteMatchAdapter` was evaluated in the 0.6 refactor audit (item BP-2) and
+   **rejected**. The measured block is ~200 lines — not the ~630 the audit first estimated, which
+   over-counted by ~430 lines of local/AI combat helpers that sat under the same section banner by
+   accident of ordering (that banner is now corrected in the source). Those 200 lines call ~10
+   private manager verbs (`_do_spawn`, `_do_equip`, `_resolve_special_play`, `_resolve_attack`,
+   `_execute_end_phase`, `_end_match`, …) and mutate `awaiting_remote_*` directly, so an adapter
+   would be a facade over the manager's internals rather than an independent seam — it would move a
+   network peer's input validation away from the state it validates against, add a
+   bridge → forwarder → adapter → private-verb hop, and buy ~5% off one file. It is also the one
+   path no headless gate covers (the sim never drives the remote surface), so a silent
+   transcription slip there would surface as a live desync rather than a failing test.
 2. **Per-recipient snapshots.** `TCGCardInstance.to_net_view` / `from_net_view` and
    `TCGBoardState.build_side_view` / `apply_display_side` (all additive) produce the
    Variant-safe snapshot in `net_match_bridge.gd`. After each state-changing engine signal the
@@ -141,6 +168,39 @@ that controller:
   relays spawn / equip / special / end-play / attack / direct / skip up to the host via
   `viewer_action_submitter` (→ `NetMatchBridge.submit_action`). The single-player path is untouched
   (`is_viewer` defaults false).
+- **Shared UI predicates must be viewer-aware.** `CardBattleController.interaction_state` is parked
+  at `WAITING` for a viewer's whole match (the guest runs the `_v_sel` machine instead), so anything
+  derived from it silently reports the idle answer on a guest seat. `has_pending_target_selection()`
+  — which holds the hand's half-drop peek and pins the keyboard cursor to the board while a card is
+  waiting for a square — branches on `is_viewer` for exactly this reason. The viewer's selection
+  teardown is likewise split in two: `cancel_selection()` is the player backing out or committing
+  (ends the peek, returns the cursor, repaints idle highlights), while `clear_selection()` drops
+  state only and is what snapshot ingestion calls, so a snapshot landing mid-aim never yanks the
+  hand around.
+- **The viewer follows the engine's ONE-PHASE turn** (DRAW → PLAY → END; combat runs inside PLAY —
+  the separate COMBAT phase no longer exists). Every guest verb gates on PLAY: an attacker is
+  picked straight off the idle board exactly as the host's `PLAY_IDLE` click does, selection keeps
+  the creature's CURRENT stance (right-click flips it, relayed live), a multi-speed attacker stays
+  selected between swings via the snapshot preservation path, and a HEAL-element attacker heals a
+  clicked ally (`apply_remote_attack` accepts the friendly target, matching `request_attack`).
+- **End Turn parity.** The guest's END always relays `skip_combat`: its host-side application
+  (`apply_remote_skip_combat`) first spends remaining attacks on an UNDEFENDED face — the same
+  auto-swing the local End Turn performs — then ends the turn. Before relaying, the guest gets the
+  identical "You still have …" confirmation the host gets (`_confirm_end_turn` with a viewer
+  commit), with face-spendable attackers excluded from the warning since the relayed end spends
+  rather than wastes them. After a final attack that leaves nothing to spend, the viewer auto-ends
+  the turn once (mirroring the host's `_end_turn_or_return_to_idle`), never off a mere card play.
+
+**Viewer audio.** No engine (and thus no `BattleAudioPresenter`) runs on a viewer, so the viewer
+seam makes its own noise from what it already receives: `setup_viewer` starts the battle music
+(restored to the menu loop by `_exit_tree`, as on the host), the turn chime fires when a snapshot
+advances the turn counter, `card_play` fires on the guest's own submits and on relayed flashes,
+element-keyed hit/heal sounds replay off the damage tracers (each carries `dmg` + `el`; AudioMgr's
+repeat guard folds splash batches exactly as it does live), and the multiplayer view controller
+plays the seat-relative victory/defeat sting on conclude. The tournament referee's self-fed
+spectator view sets `viewer_audio_muted` — its process already hears the match through the hidden
+authoritative engine's presenter, and would otherwise sound everything twice. Replay playback rides
+the same viewer seam and inherits the same music + sounds.
 
 **Identity profiles.** Both squares show usernames + avatars in MP. The avatar card-id rides along
 in the lobby handshake (`MultiplayerSession` register RPC → match config `host_pic`/`client_pic`);
@@ -186,6 +246,13 @@ own turn (`request_skip_combat` path) and the remote client's turn (`apply_remot
 through the same targeting phase with the same affected-creature hover tracers (see
 `docs/ICONS_AND_MINIONS.md` → *Special Targeting*). The client relays the chosen target inst (or
 `-1` for AoE / face specials) and the host resolves it through `apply_remote_special`.
+
+**Known seam (0.5.10): the two-pick specials degrade gracefully over the wire.** Blood Ritual's
+chosen damage target and Regrowth's chosen graveyard creature travel as an OPTIONAL third
+argument to `apply_remote_special`; the guest relay does not send it yet, so a guest casting
+either card gets the host's automatic pick (Blood Ritual: strongest enemy; Regrowth: most
+valuable creature) — exactly the pre-0.5.10 behaviour, never a desync. Wiring the aux pick into
+the relay (and the viewer's targeting flow) is follow-up work.
 
 ## LAN Tournament
 
@@ -269,14 +336,20 @@ snapshot. (Reconnection of an *active player* mid-match is still out of scope �
 
 ### Known limitations / next steps
 
-- **No Godot binary in this environment**, so every file was hand-reviewed for syntax, types,
-  signal signatures, and tab indentation, but the live flow has **not been run**. Expect the
-  client interaction layer (selection/targeting UX) to need runtime polish.
-- Remote interaction covers spawn / equip / special / end-play / attack / direct / skip. Niche combat
-  verbs (LAUNCHER launch, GRAVE_ROB conjure) and an interactive mulligan are **not** wired for the
-  remote client yet (human seats auto-keep their opening hand in MP; a bot seat still AI-mulligans).
+- Remote interaction covers spawn / equip / special / stance / end-turn / attack / direct / heal-ally.
+  Niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure, RECYCLE/REUSE, RESEARCH ally-empower) and
+  an interactive mulligan are **not** wired for the remote client yet (human seats auto-keep their
+  opening hand in MP; a bot seat still AI-mulligans). A guest's creature with one of those verbs can
+  still make its plain attacks.
 - Snapshots are full board states; the `log` field carries combat **damage tracers** (replayed as
-  flash arrows on viewers), but board state itself is still re-rendered wholesale each update.
+  flash arrows + element sounds on viewers), but board state itself is still re-rendered wholesale
+  each update.
+- **Combat-log LINES are not relayed** — a viewer's log holds only its local hints (join line,
+  selection hints, turn prefixes), not the host's rendered play-by-play. The capture seam exists
+  (`CombatLogController.event_sink`, already used by `MatchReplayRecorder`), but the rendered lines
+  are host-perspective ("You play…", host-oriented TCGNotation squares), so relaying them raw would
+  read wrong on the mirrored guest seat; doing this properly needs per-seat pronoun/square mapping
+  or a structured-event log renderer on the viewer.
 - A dropped **active player** (not spectator) does not yet rejoin mid-match — their seat is left
   idle until the leader's turn clock force-ends it / the referee ends the match.
 

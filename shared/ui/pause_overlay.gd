@@ -32,6 +32,12 @@ const HELP_MENU_PATHS: Dictionary = {
 	&"tcg": "res://icons_tcg/ui/help_menu.gd",
 }
 
+## Per-game credits screen, resolved by PATH for the same reason HELP_MENU_PATHS is: this overlay is
+## shared by five mini-games and must not name a class that lives in one of them.
+const CREDITS_SCREEN_PATHS: Dictionary = {
+	&"tcg": "res://icons_tcg/ui/about_screen.gd",
+}
+
 ## Draw order for the whole overlay. Play screens raise their own furniture well above 0 — the Icons
 ## TCG hand panel sits at z 10 and is anchored across the bottom of the screen — so an overlay left
 ## at the default z was painted UNDER it and lost its lowest rows, Quit included. The pause menu is
@@ -56,6 +62,7 @@ var _title_label: Label
 var _resume_btn: Button
 var _settings_btn: Button
 var _help_btn: Button
+var _credits_btn: Button
 var _dev_btn: Button
 var _theme_btn: Button
 var _objects_btn: Button
@@ -67,6 +74,8 @@ var _in_dev_menu: bool = false
 var _show_quit: bool = true
 ## The per-game Settings popup while it is open (Controls / Audio / Video), else null.
 var _settings_popup: MiniGameSettingsPopup = null
+## The credits panel while it is open, else null — so a second press cannot stack two of them.
+var _credits_screen: Control = null
 ## The help reader while it is open, else null. Typed loosely because the reader lives in a layer
 ## this shared overlay must not depend on — see HELP_MENU_PATHS.
 var _help_menu: Control = null
@@ -79,6 +88,26 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE  # the catcher below decides what to swallow
 	z_index = OVERLAY_Z_INDEX
 	_build_ui()
+
+
+func _ready() -> void:
+	# Seed keyboard / controller focus. Godot's directional focus walk only moves from an existing
+	# focus owner, and ui_focus_next has no default gamepad binding — so an overlay that opens with
+	# nothing focused leaves a pad player able to press exactly one thing: B (ui_cancel, Resume).
+	# Deferred so it lands after the first layout pass, matching StyledConfirmDialog.popup().
+	_focus_first_entry.call_deferred()
+
+
+## Puts focus on the first visible entry of whichever list is showing — Resume on the main menu,
+## Back on the Dev Settings submenu.
+func _focus_first_entry() -> void:
+	if not is_inside_tree():
+		return
+	for child: Node in _vbox.get_children():
+		var btn: Button = child as Button
+		if btn != null and btn.visible and btn.focus_mode != Control.FOCUS_NONE:
+			btn.grab_focus()
+			return
 
 
 func _build_ui() -> void:
@@ -125,6 +154,14 @@ func _build_ui() -> void:
 	_help_btn = _make_button(vbox, "Help")
 	_help_btn.pressed.connect(_on_help)
 	_help_btn.visible = false
+
+	# The credits roll on its own — no ProfileBar, no About heading, no Version or Licenses panels.
+	# Same gating as Help: shown only for a game that has a credits screen to show (see
+	# CREDITS_SCREEN_PATHS). A ProfileBar mid-match would offer DECK and SHOP chips that navigate
+	# away from a game in progress, which is why this opens the panel rather than the About screen.
+	_credits_btn = _make_button(vbox, "Credits")
+	_credits_btn.pressed.connect(_on_credits)
+	_credits_btn.visible = false
 
 	# Everything below this point is a DEVELOPER entry, reached only through Dev Settings. Theme and
 	# 3D Objects are authoring tools, not player-facing options, and a player who opened the pause
@@ -218,6 +255,7 @@ func _apply_menu_mode() -> void:
 			extra.visible = not _in_dev_menu
 	_settings_btn.visible = not _in_dev_menu and MiniGameSettings.has_game(_game)
 	_help_btn.visible = not _in_dev_menu and HELP_MENU_PATHS.has(_game)
+	_credits_btn.visible = not _in_dev_menu and CREDITS_SCREEN_PATHS.has(_game)
 	# Re-read the flag on every swap rather than only at build time, so toggling DEV TOOLS from the
 	# Mods menu behind this overlay is reflected without the player having to re-open the pause menu.
 	_dev_btn.visible = not _in_dev_menu and DevTools.is_dev_tools_enabled()
@@ -225,6 +263,14 @@ func _apply_menu_mode() -> void:
 	_objects_btn.visible = _in_dev_menu and BuildProfile.has_3d()
 	_dev_back_btn.visible = _in_dev_menu
 	_quit_btn.visible = not _in_dev_menu and _show_quit
+	# Swapping lists hides whatever was focused (Resume ↔ Back), and a hidden focus owner strands a
+	# controller exactly as an unfocused overlay does. Hand focus to the new list's first entry.
+	# (Skipped before the overlay is in the tree — the documented usage calls setup() first, and
+	# _ready() seeds the initial focus.)
+	if is_inside_tree():
+		var focused: Control = get_viewport().gui_get_focus_owner()
+		if focused == null or not focused.visible:
+			_focus_first_entry.call_deferred()
 
 
 func _on_resume() -> void:
@@ -259,6 +305,17 @@ func _on_help() -> void:
 	_help_menu = reader.open_for(self) as Control
 
 
+## Opens the credits panel alone over the paused match. Loaded by path (never named) so this shared
+## overlay carries no dependency on the card game's screens — the same rule _on_help follows.
+func _on_credits() -> void:
+	if _credits_screen != null and is_instance_valid(_credits_screen):
+		return
+	var script: GDScript = load(str(CREDITS_SCREEN_PATHS.get(_game, ""))) as GDScript
+	if script == null:
+		return
+	_credits_screen = script.open_credits_for(self) as Control
+
+
 func _on_theme() -> void:
 	ThemeEditor.open_for(_context, self)
 
@@ -290,11 +347,13 @@ func _on_quit() -> void:
 ## (Hosts additionally guard their Esc handler while an overlay is open — see the play
 ## controllers — which covers the _input phase that runs before this _unhandled_input.)
 func _unhandled_input(event: InputEvent) -> void:
-	# While the Settings popup or the help reader is open it consumes Esc itself (in _input, before
-	# this runs), so these guards are belt-and-braces: never resume out from under an open popup.
+	# While the Settings popup, the help reader or the credits panel is open it consumes Esc
+	# itself, so these guards are belt-and-braces: never resume out from under an open overlay.
 	if _settings_popup != null and is_instance_valid(_settings_popup):
 		return
 	if _help_menu != null and is_instance_valid(_help_menu):
+		return
+	if _credits_screen != null and is_instance_valid(_credits_screen):
 		return
 	# ui_cancel rather than a raw KEY_ESCAPE, so a gamepad's B resumes exactly like Esc does.
 	if event.is_action_pressed(&"ui_cancel"):

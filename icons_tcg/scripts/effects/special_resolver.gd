@@ -4,6 +4,11 @@
 class_name SpecialResolver
 extends RefCounted
 
+## ELEMENTAL SURGE — flat damage the Mages sweep trio adds to the casting side's attacks in the
+## matching element for the rest of the turn. One point: the trio's own damage is 2, so a surge that
+## paid more than a swing would make the scroll worth casting for the buff alone on an empty board.
+const SURGE_BONUS: int = 1
+
 
 ## Preview-only numeric profiles for special cards. Each entry mirrors the damage / heal value
 ## baked into the matching arm of resolve_special()'s per-card dispatch, so get_special_preview()
@@ -73,7 +78,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ── Single-target TRUE damage (ignores shields/resistances) ──
 	&"sl_special_assassinate": {"damage": 6, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
 	# Ball Lightning is Siege Volley in storm — same banded core, so the same mirror shape.
-	&"mg_special_ball_lightning": {"damage": 5, "element": Constants.ElementType.STORM, "splash_full_radius": 1},
+	&"mg_special_ball_lightning": {"damage": 6, "element": Constants.ElementType.STORM, "splash_full_radius": 1},
 	# ── Flat splash (SPLASH_ENEMY, no decay): 2 to the target and to each neighbour. `splash_damage`
 	#    suppresses the usual halving. Ring Toss also stuns the primary for 1 turn; the mirror carries
 	#    the numbers only, like every other entry whose secondary effect does not change them.
@@ -90,7 +95,8 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# `turns: 0` means PERMANENT (Overgrowth writes max_hp directly and is never ticked down).
 	# Read it through buff_duration(); do not index the key inline.
 	&"il_special_fortify": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 3},
-	&"il_special_conscription": {"buffs": [{"stat": "attack", "amount": 2}], "minions_only": true, "turns": 2},
+	# Conscription has no mirror entry any more: since the 0.5.10 rework it is pure spawn-point
+	# economy (+2 SP for 2 turns, SELF_PLAYER) with no per-creature number to preview.
 	&"il_special_rally_the_banner": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "turns": 2},
 	&"il_special_shield_wall": {"buffs": [{"stat": "defense", "amount": 3}], "turns": 2},
 	&"mg_special_arcane_barrier": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 2},
@@ -108,11 +114,64 @@ const SPECIAL_PREVIEW: Dictionary = {
 	# ALL_ENEMIES (the resolver heals the FRIENDLY side), because a preview number attached to the
 	# wrong side is worse than none. The card now declares ALL_ALLIES, so the mirror entry is live.
 	&"gg_special_feast_of_champions": {"heal_to_full": true, "turns": 1},
-	# NOTE: Season 26 had 46 entries here. Its Minion/Gear/Special cards were removed pending
-	# reauthoring, so the mirrors were dropped with them (they would otherwise fail
-	# validate_preview_coverage every debug run). The resolve_special() arms for those cards are
-	# deliberately KEPT below — re-adding a card under the same id restores its behaviour, and
-	# only its hover number needs re-mirroring here.
+	# ── Season 26 ──
+	#
+	# Restored with the S26 pillar wave, which authors all 56 Special cards. A card is mirrored here
+	# only when its whole effect is ONE previewable number; the structural specials (steal, DISABLE,
+	# resurrect) and the stuns carry no number to show, and the vampire DRAINS (Crimson Tithe, Blood
+	# Tithe, Drain the Prize, Blood Price) are deliberately absent because they do two things at
+	# once — a mirror can hold the damage or the drain, and half a card is worse than none.
+	# Redfang Armada
+	&"s26_ra_special_boarding_broadside": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"s26_ra_special_wrath_of_rachel": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_ra_special_powder_keg": {"damage": 4, "element": Constants.ElementType.FIRE, "stacks": 2},
+	&"s26_ra_special_no_survivors": {"damage": 5, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	&"s26_ra_special_feeding_frenzy": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "speed", "amount": 1}], "turns": 2},
+	&"s26_ra_special_bloodlust": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 2},
+	# Crescent Academy
+	&"s26_ca_special_final_exam": {"damage": 3, "element": Constants.ElementType.FIRE},
+	&"s26_ca_special_transfusion": {"heal": 4},
+	&"s26_ca_special_matriculation": {"buffs": [{"stat": "attack", "amount": 1}], "turns": 1},
+	&"s26_ca_special_accelerated_curriculum": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 1},
+	&"s26_ca_special_clockwork_bulwark": {"buffs": [{"stat": "defense", "amount": 2}], "turns": 1},
+	&"s26_ca_special_tenure": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "hp", "amount": 2}], "turns": 0},
+	&"s26_ca_special_headmistress_decree": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}], "turns": 2},
+	# ScrapHaulers
+	&"s26_sh_special_rust_bath": {"damage": 2, "element": Constants.ElementType.POISON, "stacks": 1},
+	&"s26_sh_special_torch_through": {"damage": 5, "element": Constants.ElementType.SHRED, "stacks": 2},
+	&"s26_sh_special_demolition_order": {"damage": 3, "element": Constants.ElementType.SHRED},
+	&"s26_sh_special_foam_blanket": {"buffs": [{"stat": "resist", "amount": 50, "is_percent": true}], "turns": 1},
+	&"s26_sh_special_dry_dock": {"buffs": [{"stat": "defense", "amount": 2}], "turns": 2},
+	# Motley Flotilla
+	&"s26_mf_special_fire_set_finale": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_mf_special_heckle": {"damage": 2, "element": Constants.ElementType.HEX, "stacks": 2},
+	&"s26_mf_special_feedback_wall": {"damage": 2, "element": Constants.ElementType.HEX, "stacks": 1},
+	&"s26_mf_special_hammock_nap": {"heal": 3},
+	&"s26_mf_special_limelight_flare": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 1},
+	&"s26_mf_special_drift_away": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}], "turns": 1},
+	# Gilded Galleon
+	&"s26_gg_special_galley_fire": {"damage": 3, "element": Constants.ElementType.FIRE, "stacks": 2},
+	&"s26_gg_special_raiding_party": {"damage": 4, "element": Constants.ElementType.FIRE},
+	&"s26_gg_special_flambe": {"damage": 4, "element": Constants.ElementType.FIRE, "stacks": 2},
+	&"s26_gg_special_hearty_broth": {"heal": 3},
+	&"s26_gg_special_second_helping": {"heal": 4},
+	&"s26_gg_special_grand_feast": {"heal_to_full": true, "turns": 1},
+	&"s26_gg_special_spiced_rations": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 2},
+	&"s26_gg_special_mise_en_place": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 2}], "turns": 2},
+	# Painted Sirens
+	&"s26_ps_special_sirens_verse": {"damage": 3, "element": Constants.ElementType.MAGIC},
+	&"s26_ps_special_crashing_wave": {"damage": 4, "element": Constants.ElementType.FROST, "stacks": 1},
+	&"s26_ps_special_chorus_of_the_deep": {"damage": 4, "element": Constants.ElementType.STORM, "stacks": 1},
+	&"s26_ps_special_red_tide": {"damage": 4, "element": Constants.ElementType.SANGUINE},
+	&"s26_ps_special_tidal_mend": {"heal": 3},
+	&"s26_ps_special_inked_empowerment": {"buffs": [{"stat": "attack", "amount": 2}], "turns": 2},
+	&"s26_ps_special_hannahs_aria": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}, {"stat": "speed", "amount": 1}], "turns": 2},
+	# Black Banner
+	&"s26_bb_special_cutlass_volley": {"damage": 3, "element": Constants.ElementType.PHYSICAL},
+	&"s26_bb_special_marked_for_death": {"damage": 4, "element": Constants.ElementType.PHYSICAL, "true_damage": true},
+	&"s26_bb_special_dead_mans_chest": {"damage": 2, "element": Constants.ElementType.HEX, "stacks": 1},
+	&"s26_bb_special_no_quarter": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "speed", "amount": 1}], "turns": 2},
+	&"s26_bb_special_smoke_and_mirrors": {"buffs": [{"stat": "dodge", "amount": 70, "is_percent": true}], "turns": 1},
 }
 
 ## How many turns this special's buff lasts, from the SPECIAL_PREVIEW mirror.
@@ -151,11 +210,19 @@ static func validate_preview_coverage() -> PackedStringArray:
 
 ## Resolve a special card's effect.
 ## Returns a Dictionary with: targets_hit, total_damage, total_healed, special_effect, splash_pattern
+##
+## `aux` is the OPTIONAL second pick a few specials take on top of `target`; null always falls back
+## to the card's automatic pick, so every legacy caller (and a LAN peer that never sends one)
+## resolves exactly as before:
+##   • Blood Ritual — `target` is the sacrificed ally, `aux` the enemy the true damage lands on
+##     (auto: the strongest enemy);
+##   • Regrowth — `aux` is the exact graveyard creature to raise (auto: the most valuable).
 static func resolve_special(
 	card: TCGCardInstance,
 	target: TCGCardInstance,
 	board_state: TCGBoardState,
-	is_player: bool
+	is_player: bool,
+	aux: TCGCardInstance = null
 ) -> Dictionary:
 	var card_def := card.definition
 	# Dev-only, once per session: flag any SPECIAL_PREVIEW mirror entry that has drifted from the cards.
@@ -167,8 +234,10 @@ static func resolve_special(
 	# from being aimed at — that includes AoE specials and auto-targeted picks, not just single
 	# targets. Filter both sides to targetable creatures so no whole-side effect (damage, buff,
 	# heal, dispel, stun, auto-pick) ever reaches a creature the player couldn't aim at directly.
-	var friendly: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player))
-	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player))
+	# Both filters take the CASTER's side: what a special may reach depends on who is casting it, so
+	# a friendly buff still lands on the caster's own spawning Icon while an enemy special cannot.
+	var friendly: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player), is_player)
+	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player), is_player)
 
 	var results: Dictionary = {
 		"targets_hit": [] as Array[Dictionary],
@@ -214,12 +283,14 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"il_special_conscription":
-			# All friendly MINIONS +2 ATK for 2 turns
-			for creature: TCGCardInstance in friendly:
-				if creature.definition.card_class == Constants.CardClass.MINION:
-					creature.apply_buff("attack", 2, 2, card_def.card_name, EffectSource.SPECIAL)
-					results["targets_hit"].append({"creature": creature})
-			results["special_effect"] = "buff"
+			# Reworked in 0.5.10: pure war economy. The levy grants the CASTER +2 spawn points for
+			# 2 turns — +2 into the current pool immediately, +2 on the next refresh — and no longer
+			# buffs anybody (the old +2 ATK to allied Minions is gone with the rework). The manager's
+			# _resolve_special_play applies both halves off these keys, exactly as Blight Spores'
+			# enemy_sp_penalty is applied there.
+			results["ally_sp_bonus"] = 2
+			results["ally_sp_bonus_turns"] = 2
+			results["special_effect"] = "sp_bonus"
 
 		&"il_special_rally_the_banner":
 			# All friendly +2 DMG +2 SHD for 2 turns (raised from 1 turn in round 5 of the S25
@@ -241,10 +312,16 @@ static func resolve_special(
 
 		# ── Mages Guild ────────────────────────────────────────────────────
 		&"mg_special_blizzard":
-			# The elemental sweep trio are pure and identical bar their element: flat damage plus two
-			# stacks, no bonus roll. Each used to end on a 50% roll for a third pip (a stun, on
-			# Thunderstorm) — removed so the three read and price as one card in three colours.
+			# The elemental sweep trio are pure and identical bar their element: flat damage, two
+			# stacks, and an ELEMENTAL SURGE — +1 to every attack the casting side makes in that
+			# element for the rest of the turn (see TCGBoardState.element_attack_bonus).
+			#
+			# The surge is what makes the trio a MAGES card rather than a generic sweeper: cast on
+			# an empty board it is 2 damage to nobody, but cast into a board of same-element mages
+			# and elementals it is a whole-team damage step. It buffs an element, not a list of
+			# bodies, so a frost staff on any creature is enough to be included.
 			_aoe_damage(enemies, Constants.ElementType.FROST, 2, 2, results)
+			_elemental_surge(board_state, is_player, Constants.ElementType.FROST, results)
 
 		&"mg_special_ball_lightning":
 			# Siege Volley in storm: the SAME _banded_splash — same damage, same guaranteed core
@@ -252,16 +329,19 @@ static func resolve_special(
 			# the primary, 2 to each neighbour, radius 1); the guild's big single-target-plus-splash
 			# scroll is now one shape shared by two guilds rather than two near-misses.
 			if target:
-				_banded_splash(target, board_state, is_player, Constants.ElementType.STORM, 5, results)
+				_banded_splash(target, board_state, is_player, Constants.ElementType.STORM, 6, results,
+					[6, 4, 2])
 			results["special_effect"] = "siege_volley"
 
 		&"mg_special_firestorm":
-			# See the Blizzard arm: the trio carry no bonus roll.
+			# See the Blizzard arm — same card in fire.
 			_aoe_damage(enemies, Constants.ElementType.FIRE, 2, 2, results)
+			_elemental_surge(board_state, is_player, Constants.ElementType.FIRE, results)
 
 		&"mg_special_thunderstorm":
-			# See the Blizzard arm. This arm is where the trio lost the most: its roll was a STUN.
+			# See the Blizzard arm — same card in storm.
 			_aoe_damage(enemies, Constants.ElementType.STORM, 2, 2, results)
+			_elemental_surge(board_state, is_player, Constants.ElementType.STORM, results)
 
 		&"mg_special_arcane_barrier":
 			# All friendly gain 50% resistance to all damage types for 2 turns
@@ -294,37 +374,40 @@ static func resolve_special(
 			if target:
 				_recall_creature(target, board_state, results)
 
-		&"mg_special_mass_reset":
-			# MASS RESET — a whole side RESPAWNED. Not a mass dispel: every creature on the chosen
-			# board ends up exactly as if it had been recalled and immediately replayed —
+		&"mg_special_mass_dispel":
+			# MASS DISPEL (0.6.0) — the board-wide form of the DISABLE keyword: every piece of gear
+			# on every ENEMY creature is DESTROYED into its owner's graveyard. Nothing is taken,
+			# nothing is handed back, and no stats or effects are touched — this is pure equipment
+			# denial, not the old Mass Reset's respawn.
 			#
-			#   • all five gear slots go back to their OWNER'S HAND (graveyard only on overflow),
-			#     where a DISPEL would have destroyed them;
-			#   • every transient effect goes, element stacks included — a respawned body is a new
-			#     body, so unlike a plain DISPEL nothing carries over;
-			#   • stats return to printed and over-stats vanish, but HP and SHIELD are RESTORED
-			#     rather than clamped down. That is the half that makes this a recovery play;
-			#   • summoning sickness is reimposed. A reset board cannot act on the turn it reforms,
-			#     and that is the whole price of the card.
+			# ENEMIES ONLY. It used to pick a side through ALL_EITHER_SIDE (defensively it cleaned a
+			# poisoned friendly board), and that half is gone with the reset behaviour — wrecking
+			# your own gear is never the play, so offering the choice would only be a misclick
+			# waiting to happen. `special_target_type` is ALL_ENEMIES and no target is read here.
 			#
-			# The CLICKED creature names the side, as before. On your own board it is a mass
-			# recovery — heal, cleanse, and your gear back in hand to replay — bought with a turn of
-			# tempo. On theirs it strips the buffs, over-stats and gear off an assembled board and
-			# puts it to sleep, but hands their gear back to them and HEALS them on the way out.
+			# Reports through the SAME `disabled_gear_*` channel the single-target "Scrap the Rig"
+			# special uses, so TCGMatchManager._resolve_special_play pays SCRAPHUNTER once per piece,
+			# emits gear_disabled for the log, and records the destroyed-gear stat — one destruction
+			# accounting path for the keyword and both specials.
 			#
 			# Costs no EXTRA spawn points: it is a SPECIAL, and its cost was paid to play the card.
-			var reset_side: Array[TCGCardInstance] = friendly if (target != null and friendly.has(target)) else enemies
-			var reset_returned: Array[String] = []
-			var reset_discarded: Array[String] = []
-			for victim: TCGCardInstance in reset_side:
-				var moved: Dictionary = board_state.reset_creature(victim)
-				reset_returned.append_array(moved["returned"])
-				reset_discarded.append_array(moved["discarded"])
+			results["disabled_gear_names"] = [] as Array[String]
+			results["disabled_gear_owners"] = [] as Array[bool]
+			results["disabled_gear_victims"] = [] as Array[TCGCardInstance]
+			for victim: TCGCardInstance in enemies:
+				if not victim.is_alive():
+					continue
 				results["targets_hit"].append({"creature": victim})
-			results["reset_gear_names"] = reset_returned
-			results["discarded_gear_names"] = reset_discarded
-			results["dispelled_own_side"] = target != null and friendly.has(target)
-			results["special_effect"] = "mass_reset"
+				for slot: Variant in [victim.equipped_weapon, victim.equipped_shield_gear,
+						victim.equipped_armor, victim.equipped_amulet]:
+					var wrecked: TCGCardInstance = slot as TCGCardInstance
+					if wrecked == null or not victim.strip_gear(wrecked):
+						continue
+					board_state.move_to_graveyard(wrecked)
+					results["disabled_gear_names"].append(wrecked.definition.card_name)
+					results["disabled_gear_owners"].append(wrecked.owner_is_player)
+					results["disabled_gear_victims"].append(victim)
+			results["special_effect"] = "disable"
 
 		# ── Bards College ──────────────────────────────────────────────────
 		&"bc_special_fire_dance":
@@ -346,12 +429,16 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"bc_special_war_drums":
-			# All friendly +1 ATK +1 DEF +1 max HP for 2 turns (raised from 1 in round 6)
+			# All friendly +1 ATK +1 DEF +1 max HP for 2 turns (raised from 1 in round 6) — and,
+			# since 0.5.10, the drums also carry the march: +1 spawn point for 2 turns (+1 into the
+			# current pool now, +1 on the next refresh), applied by _resolve_special_play.
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("defense", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				creature.apply_buff("hp", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
+			results["ally_sp_bonus"] = 1
+			results["ally_sp_bonus_turns"] = 2
 			results["special_effect"] = "buff"
 
 		&"bc_special_showstopper":
@@ -478,6 +565,8 @@ static func resolve_special(
 
 		&"sl_special_blood_ritual":
 			# Sacrifice friendly creature (target) → deal its current HP as true damage to one enemy.
+			# The enemy is the caster's own pick (`aux`, the launcher-style second selection); with no
+			# valid pick it falls back to the historical auto-target, the highest-value enemy.
 			if target and target.is_alive():
 				var sacrifice_hp: int = target.current_hp
 				target.current_hp = 0
@@ -488,30 +577,35 @@ static func resolve_special(
 						"overkill": 0, "total_damage": sacrifice_hp,
 					},
 				})
-				# Auto-target the highest-value enemy for the true damage
-				var strongest: TCGCardInstance = null
-				var best_val: int = -1
-				for enemy: TCGCardInstance in enemies:
-					if enemy.is_alive():
-						var val: int = enemy.get_effective_attack() + enemy.current_hp
-						if val > best_val:
-							best_val = val
-							strongest = enemy
-				if strongest:
-					var td: Dictionary = strongest.take_true_damage(sacrifice_hp)
+				var ritual_target: TCGCardInstance = null
+				if aux != null and aux.is_alive() and enemies.has(aux):
+					ritual_target = aux
+				else:
+					# Auto-target the highest-value enemy for the true damage
+					var best_val: int = -1
+					for enemy: TCGCardInstance in enemies:
+						if enemy.is_alive():
+							var val: int = enemy.get_effective_attack() + enemy.current_hp
+							if val > best_val:
+								best_val = val
+								ritual_target = enemy
+				if ritual_target:
+					var td: Dictionary = ritual_target.take_true_damage(sacrifice_hp)
 					results["targets_hit"].append({
-						"creature": strongest, "damage": sacrifice_hp, "result": td,
+						"creature": ritual_target, "damage": sacrifice_hp, "result": td,
 					})
 					results["total_damage"] = sacrifice_hp
 			results["special_effect"] = "blood_ritual"
 
 		&"sl_special_necromancy":
-			# Raise most-valuable creature from enemy graveyard as UNDEAD on caster's side
-			resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+			# Raise the most valuable creature from EITHER graveyard as UNDEAD on the caster's side
+			# (was enemy-graveyard-only until 0.5.10 — the necromancer digs wherever the bodies are).
+			_resurrect_best_of_either(is_player, board_state, results)
 
 		&"sl_special_grave_robbing":
-			# Same mechanic as Necromancy — steal from opponent graveyard, raise as undead
-			resurrect_from_graveyard(not is_player, is_player, true, board_state, results)
+			# Reworked in 0.5.10: no longer a second Necromancy. The robber STEALS a piece of GEAR
+			# from either graveyard into the caster's hand — the literal reading of the card's name.
+			_rob_gear_from_either_graveyard(card, is_player, board_state, results)
 
 		# ── Trashfighters ──────────────────────────────────────────────────
 		&"tf_special_forest_stampede":
@@ -577,8 +671,11 @@ static func resolve_special(
 			results["special_effect"] = "buff"
 
 		&"tf_special_regrowth":
-			# Return most-valuable creature from OWN graveyard in Awakening state (alive, not undead)
-			resurrect_from_graveyard(is_player, is_player, false, board_state, results)
+			# Return a creature from the OWN graveyard in Awakening state (alive, not undead). The
+			# caster picks the exact body (`aux`, chosen through the graveyard menu); a null pick —
+			# the AI, a LAN peer on the old message shape — falls back to the most valuable.
+			resurrect_from_graveyard(is_player, is_player, false, board_state, results,
+				false, false, aux)
 
 		# ── Gourmet Guild ──────────────────────────────────────────────────
 		&"gg_special_kitchen_fire":
@@ -635,18 +732,20 @@ static func resolve_special(
 
 		# ── Crescent Academy ───────────────────────────────────────────────
 		&"s26_ca_special_final_exam":
-			# 3 MAGIC damage to all enemies (unresisted element, no pips).
-			_aoe_damage(enemies, Constants.ElementType.MAGIC, 3, 0, results)
+			# Trial by fire — 3 FIRE to all enemies. The Offense pillar's RARE sweeper.
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 3, 0, results)
 
 		&"s26_ca_special_blood_tithe":
-			# 4 SANGUINE damage to one enemy, then heal all friendly 2 HP (the vampire tithe).
+			# 4 SANGUINE damage to one enemy, then the faculty drinks 2 HP. A DRAIN rather than a
+			# heal: every Crescent creature is Undead and could not be healed by its own tithe.
 			if target:
 				_single_damage(target, Constants.ElementType.SANGUINE, 4, 0, results)
-			_aoe_heal(friendly, 2, false, false, results)
+			_aoe_drain(friendly, 2, results)
 
 		&"s26_ca_special_transfusion":
-			# Heal all friendly 4 HP.
-			_aoe_heal(friendly, 4, false, false, results)
+			# The Academy transfuses its own: 4 HP back to every friendly creature, undead included.
+			# A drain rather than a heal, for the reason above — see _aoe_drain.
+			_aoe_drain(friendly, 4, results)
 
 		&"s26_ca_special_matriculation":
 			# All friendly +1 DMG for 1 turn.
@@ -718,22 +817,34 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"s26_mf_special_cant_be_bothered":
-			# All friendly 50% damage resistance for 1 turn
+		# ── ScrapHaulers ───────────────────────────────────────────────────
+		&"s26_sh_special_rust_bath":
+			# Rustcutter ODD — the hold floods with brine: 2 POISON to all enemies, 50% to rot each
+			# one further. Replaces the fire-brigade Bucket Brigade, which belonged to an older
+			# concept of the guild; re-cut under a fresh id rather than renamed in place.
+			_aoe_damage_with_proc(enemies, Constants.ElementType.POISON, 2, 1, 50, "poison", results, card_def.card_name)
+
+		&"s26_sh_special_torch_through":
+			# Rustcutter RARE — the cutting torch walks a seam open: 5 SHRED + 2 shred pips.
+			if target:
+				_single_damage(target, Constants.ElementType.SHRED, 5, 2, results)
+
+		&"s26_sh_special_scrap_the_rig":
+			# Scrapper ODD — the DISABLE special. Strips the target's gear into the GRAVEYARD on the
+			# same 100/50/10 ladder Plunder steals on; nothing reaches the caster's hand.
+			if target:
+				_disable_gear(target, board_state, results)
+
+		&"s26_sh_special_demolition_order":
+			# Scrapper RARE — 3 SHRED to all enemies. Cut every rig on the line at once.
+			_aoe_damage(enemies, Constants.ElementType.SHRED, 3, 0, results)
+
+		&"s26_sh_special_dry_dock":
+			# Salvager RARE — the whole haul goes in for refit: all friendly +2 SHD for 2 turns.
 			for creature: TCGCardInstance in friendly:
-				creature.apply_damage_resist_buff(0.5, 1, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
-
-		# ── ScrapHaulers ───────────────────────────────────────────────────
-		&"s26_sh_special_bucket_brigade":
-			# The fire brigade douses the line: 2 FROST to all enemies, 50% chance to freeze each.
-			_aoe_damage_with_proc(enemies, Constants.ElementType.FROST, 2, 1, 50, "freeze", results, card_def.card_name)
-
-		&"s26_sh_special_backdraft":
-			# Crack a sealed hold: 5 FIRE damage + 2 fire pips to one enemy.
-			if target:
-				_single_damage(target, Constants.ElementType.FIRE, 5, 2, results)
 
 		&"s26_sh_special_foam_blanket":
 			# Protective foam — all friendly gain 50% resistance to all damage types for 1 turn.
@@ -742,19 +853,20 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"s26_mf_special_limelight_loaf":
-			# All friendly +2 ATK for 1 turn
+		&"s26_mf_special_limelight_flare":
+			# Flamesurf ODD — limelight is burning lime. All friendly +2 ATK for 1 turn.
 			for creature: TCGCardInstance in friendly:
 				creature.apply_buff("attack", 2, 1, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
-		&"s26_mf_special_encore_maybe":
-			# All friendly +1 combat turn for 1 turn (speed feeds combat_turns_remaining)
-			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("speed", 1, 1, card_def.card_name, EffectSource.SPECIAL)
-				results["targets_hit"].append({"creature": creature})
-			results["special_effect"] = "buff"
+		&"s26_mf_special_fire_set_finale":
+			# Flamesurf RARE — the set closes on a wall of flame: 4 FIRE to all enemies.
+			_aoe_damage(enemies, Constants.ElementType.FIRE, 4, 0, results)
+
+		&"s26_mf_special_feedback_wall":
+			# Musician RARE — the rig screams back: 2 HEX + 1 hex pip to all enemies.
+			_aoe_damage(enemies, Constants.ElementType.HEX, 2, 1, results)
 		&"s26_sh_special_salvage_the_wreck":
 			# Return most-valuable creature from OWN graveyard in Awakening state (alive, not undead).
 			resurrect_from_graveyard(is_player, is_player, false, board_state, results)
@@ -818,9 +930,11 @@ static func resolve_special(
 			_aoe_damage(enemies, Constants.ElementType.PHYSICAL, 3, 0, results)
 
 		&"s26_ra_special_crimson_tithe":
+			# 3 SANGUINE to one enemy, then the Armada drinks 2. Drain, not heal — the whole guild
+			# is Undead (see _aoe_drain).
 			if target:
 				_single_damage(target, Constants.ElementType.SANGUINE, 3, 0, results)
-			_aoe_heal(friendly, 2, false, false, results)
+			_aoe_drain(friendly, 2, results)
 
 		&"s26_ra_special_bloodlust":
 			for creature: TCGCardInstance in friendly:
@@ -840,9 +954,10 @@ static func resolve_special(
 				_single_damage(target, Constants.ElementType.FIRE, 4, 2, results)
 
 		&"s26_ra_special_drain_the_prize":
+			# The prize is bled dry and the crew shares it: 5 SANGUINE single, 3 HP drained back.
 			if target:
 				_single_damage(target, Constants.ElementType.SANGUINE, 5, 0, results)
-			_aoe_heal(friendly, 3, false, false, results)
+			_aoe_drain(friendly, 3, results)
 
 		&"s26_ra_special_wrath_of_rachel":
 			_aoe_damage(enemies, Constants.ElementType.SANGUINE, 4, 0, results)
@@ -912,11 +1027,9 @@ static func resolve_special(
 				results["targets_hit"].append({"creature": target})
 			results["special_effect"] = "stun"
 
-		&"s26_ps_special_resonant_ward":
-			for creature: TCGCardInstance in friendly:
-				creature.apply_buff("defense", 2, 2, card_def.card_name, EffectSource.SPECIAL)
-				results["targets_hit"].append({"creature": creature})
-			results["special_effect"] = "buff"
+		&"s26_ps_special_red_tide":
+			# Bloodfin RARE — the water goes red: 4 SANGUINE to all enemies.
+			_aoe_damage(enemies, Constants.ElementType.SANGUINE, 4, 0, results)
 
 		&"s26_ps_special_crashing_wave":
 			if target:
@@ -1085,8 +1198,8 @@ static func get_targeting_preview(
 	var out: Array[Dictionary] = []
 	# Mirror resolve_special: untargetable creatures are not part of any whole-side or splash set,
 	# so their tracers never draw.
-	var allies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player))
-	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player))
+	var allies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(is_player), is_player)
+	var enemies: Array[TCGCardInstance] = _targetable_only(board_state.get_all_creatures(not is_player), is_player)
 	match card_def.special_target_type:
 		Constants.SpecialTarget.ALL_ENEMIES:
 			for c: TCGCardInstance in enemies:
@@ -1247,23 +1360,31 @@ static func get_special_preview(
 
 ## Returns true if this special card draws from a graveyard as its source.
 ## is_player: the side playing the card (false = AI).
-## The source graveyard differs per card: steal specials read the opponent's
-## graveyard; regrowth reads the caster's own graveyard.
+## The source graveyard differs per card: Press Gang reads the opponent's graveyard; Regrowth and
+## Salvage the Wreck read the caster's own; Necromancy (creatures) and Grave Robbing (GEAR) read
+## EITHER graveyard since 0.5.10.
 static func graveyard_has_valid_source(card_def: CardDefinition, board_state: TCGBoardState, is_player: bool) -> bool:
-	var steal_ids: Array[StringName] = [&"sl_special_necromancy", &"sl_special_grave_robbing", &"s26_bb_special_press_gang"]
-	var own_ids: Array[StringName] = [&"tf_special_regrowth", &"s26_sh_special_salvage_the_wreck"]
-	var source_is_player: bool
-	if card_def.id in steal_ids:
-		source_is_player = not is_player  # steal from opponent
-	elif card_def.id in own_ids:
-		source_is_player = is_player      # return from own graveyard
+	# Grave Robbing wants a piece of GEAR, anywhere in either pile.
+	if card_def.id == &"sl_special_grave_robbing":
+		for side: bool in [true, false]:
+			for card: TCGCardInstance in board_state.get_graveyard(side):
+				if card.definition.card_class == Constants.CardClass.GEAR:
+					return true
+		return false
+	var sides: Array[bool]
+	if card_def.id == &"sl_special_necromancy":
+		sides = [true, false]                # either graveyard
+	elif card_def.id == &"s26_bb_special_press_gang":
+		sides = [not is_player]              # steal from opponent
+	elif card_def.id in [&"tf_special_regrowth", &"s26_sh_special_salvage_the_wreck"]:
+		sides = [is_player]                  # return from own graveyard
 	else:
 		return true  # not a graveyard-source card — no constraint
-	var graveyard: Array[TCGCardInstance] = board_state.get_graveyard(source_is_player)
-	for card: TCGCardInstance in graveyard:
-		var cc: Constants.CardClass = card.definition.card_class
-		if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
-			return true
+	for side: bool in sides:
+		for card: TCGCardInstance in board_state.get_graveyard(side):
+			var cc: Constants.CardClass = card.definition.card_class
+			if cc != Constants.CardClass.SPECIAL and cc != Constants.CardClass.GEAR:
+				return true
 	return false
 
 
@@ -1450,19 +1571,27 @@ static func _aoe_damage_with_proc(
 ## Both callers pass through here rather than each spelling the band out: the two cards are defined as
 ## the same shape in two elements, and a copy would let them drift apart silently. `splash_full_radius`
 ## in SPECIAL_PREVIEW is the AI-facing mirror of this core width — keep the two in step.
+##
+## `falloff` overrides the two-band default with an explicit damage PER DISTANCE — index 0 is the
+## aimed creature, 1 its neighbours, 2 the pair beyond. Ball Lightning uses [6, 4, 2] (0.6.0): a
+## three-step taper across the same five cells, where Siege Volley keeps the flat-core-then-half
+## shape. Passing it does not widen the footprint — the band is always radius 2.
 static func _banded_splash(
 	target: TCGCardInstance,
 	board_state: TCGBoardState,
 	is_player: bool,
 	element: Constants.ElementType,
 	damage: int,
-	results: Dictionary
+	results: Dictionary,
+	falloff: Array[int] = []
 ) -> void:
 	var band: Array[Dictionary] = _get_row_band(target, board_state, not is_player, 2)
 	for entry: Dictionary in band:
 		var creature: TCGCardInstance = entry["creature"]
 		var in_core: bool = int(entry["distance"]) <= 1
-		var dmg: int = damage if in_core else int(damage * Constants.SPLASH_FRACTION)
+		var dist: int = int(entry["distance"])
+		var dmg: int = falloff[mini(dist, falloff.size() - 1)] if not falloff.is_empty() \
+			else (damage if in_core else int(damage * Constants.SPLASH_FRACTION))
 		var proc_pct: int = 100 if in_core else 50
 		var dr: Dictionary = _apply_resisted_damage(creature, element, dmg)
 		if not dr["immune"] and randi() % 100 < proc_pct:
@@ -1477,6 +1606,22 @@ static func _banded_splash(
 				"damage": dr["damage"], "result": dr["result"],
 			})
 		results["total_damage"] += dr["damage"]
+
+
+## ELEMENTAL SURGE — the sweep trio's second half. Grants the CASTING side +1 damage on every attack
+## resolving as `element` for the rest of this turn, and reports it so the combat log can name it.
+##
+## Lives on the board rather than on creatures deliberately: it buffs the ELEMENT. A body spawned
+## after the cast is covered, a body handed a different-element staff stops being, and neither is
+## expressible as a per-creature buff. See TCGBoardState.element_attack_bonus.
+static func _elemental_surge(
+	board_state: TCGBoardState,
+	is_player: bool,
+	element: Constants.ElementType,
+	results: Dictionary
+) -> void:
+	board_state.add_element_attack_bonus(is_player, int(element), SURGE_BONUS)
+	results["elemental_surge"] = {"element": int(element), "amount": SURGE_BONUS}
 
 
 ## Single-target damage with optional element stacks.
@@ -1498,6 +1643,36 @@ static func _single_damage(
 
 
 ## AoE heal. Skips undead (can_heal() = false). Optionally clears element stacks.
+## BLOOD DRAIN — restores `amount` HP to every living target, INCLUDING undead ones.
+##
+## The vampirate guilds pay for their own sustain in blood, and blood is not a heal. Redfang and
+## Crescent creatures are Undead, and _aoe_heal below skips any target whose can_heal() is false — so
+## the "and the crew drinks" half of Crimson Tithe, Drain the Prize, Blood Tithe and the whole of
+## Transfusion resolved to exactly nothing on the guilds that print them. This is the same exemption
+## LIFESTEAL and SOUL_REAPER already carry (TCGMatchManager step 11): the undead restriction exists
+## to stop HEALING an undead, and taking blood is not being healed.
+##
+## Deliberately a separate function rather than an `allow_undead` flag on _aoe_heal: the two are
+## different effects that happen to move the same number. A heal is refused by TWILIGHT_WARD and
+## reversed by the HealEffMatrix; a drain is neither, and keeping them apart is what stops a future
+## edit to one silently re-pricing the other. Still capped at max HP — a drain refills a body, it
+## does not overfill one.
+static func _aoe_drain(
+	targets: Array[TCGCardInstance],
+	amount: int,
+	results: Dictionary
+) -> void:
+	for target: TCGCardInstance in targets:
+		if not target.is_alive():
+			continue
+		var actual: int = mini(amount, target.max_hp - target.current_hp)
+		if actual > 0:
+			target.current_hp += actual
+		results["targets_hit"].append({"creature": target, "healed": actual})
+		results["total_healed"] += actual
+	results["special_effect"] = "drain"
+
+
 static func _aoe_heal(
 	targets: Array[TCGCardInstance],
 	amount: int,
@@ -1581,10 +1756,10 @@ static func _get_adjacent_in_row(
 ## untargetable (UNTARGETABLE / BURROW, STEALTH_100, BODY_DOUBLE, sleeping Icons, PORTAL). Used to
 ## keep AoE specials and auto-targeted picks from reaching protected creatures — the same rule the
 ## single-target and gear flows already enforce via can_be_targeted().
-static func _targetable_only(creatures: Array[TCGCardInstance]) -> Array[TCGCardInstance]:
+static func _targetable_only(creatures: Array[TCGCardInstance], by_is_player: bool) -> Array[TCGCardInstance]:
 	var out: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in creatures:
-		if c != null and c.can_be_targeted():
+		if c != null and c.can_be_targeted_by(by_is_player):
 			out.append(c)
 	return out
 
@@ -1780,12 +1955,139 @@ static func resurrect_from_graveyard(
 		DebugLog.match_event("[MATCH] resurrect — no empty board slot for '%s'" % best.definition.card_name)
 
 
+## Necromancy since 0.5.10: the raise draws from EITHER graveyard. Finds the most valuable
+## creature (printed atk + hp + def, the same value-pick resurrect_from_graveyard uses) across
+## both piles, then routes through the shared resurrect with that body's own graveyard as the
+## source — so placement, the fresh-body reset, the UNDEAD override and the no_space handling all
+## stay in the one implementation. An empty pair of graveyards reports "no_target" exactly as the
+## single-source raise does.
+static func _resurrect_best_of_either(
+	dest_is_player: bool,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	var best: TCGCardInstance = null
+	var best_side: bool = dest_is_player
+	var best_value: int = -1
+	for source_side: bool in [not dest_is_player, dest_is_player]:
+		for card: TCGCardInstance in board_state.get_graveyard(source_side):
+			var cc: Constants.CardClass = card.definition.card_class
+			if cc == Constants.CardClass.SPECIAL or cc == Constants.CardClass.GEAR:
+				continue
+			var val: int = card.definition.attack + card.definition.hp + card.definition.defense
+			if val > best_value:
+				best_value = val
+				best = card
+				best_side = source_side
+	if best == null:
+		results["special_effect"] = "no_target"
+		return
+	resurrect_from_graveyard(best_side, dest_is_player, true, board_state, results, false, false, best)
+
+
+## Grave Robbing since 0.5.10: steals the best piece of GEAR from either graveyard into the
+## caster's hand. "Best" is highest rarity, then highest summed stats — the robber goes for the
+## shiniest thing in the pile. The stolen card is re-homed to the caster (owner + controller
+## flipped, exactly as _steal_gear re-homes a live steal) so it plays from hand and graveyards
+## back to the caster's side. A full hand refuses the rob outright ("no_space") BEFORE anything
+## moves — but the being-cast special (`robbing_card`) still sits in that hand at resolve time and
+## is graveyarded right after, so its own slot is discounted: robbing from a 7-card hand that
+## includes the robbery works, exactly as the player expects. Two empty-of-gear graveyards report
+## "no_target"; in both failure cases the caller sees the special resolve to nothing.
+static func _rob_gear_from_either_graveyard(
+	robbing_card: TCGCardInstance,
+	is_player: bool,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	var best: TCGCardInstance = null
+	var best_side: bool = is_player
+	var best_rank: int = -1
+	for source_side: bool in [not is_player, is_player]:
+		for card: TCGCardInstance in board_state.get_graveyard(source_side):
+			if card.definition.card_class != Constants.CardClass.GEAR:
+				continue
+			var rank: int = int(card.definition.rarity) * 100 \
+				+ card.definition.attack + card.definition.hp + card.definition.defense + card.definition.speed
+			if rank > best_rank:
+				best_rank = rank
+				best = card
+				best_side = source_side
+	if best == null:
+		results["special_effect"] = "no_target"
+		return
+	var hand: Array[TCGCardInstance] = board_state.get_hand(is_player)
+	var effective_size: int = hand.size() - (1 if hand.has(robbing_card) else 0)
+	if effective_size >= Constants.MAX_HAND_SIZE:
+		results["special_effect"] = "no_space"
+		return
+	board_state.get_graveyard(best_side).erase(best)
+	best.owner_is_player = is_player
+	best.controller_is_player = is_player
+	board_state.get_hand(is_player).append(best)
+	results["targets_hit"].append({"creature": best})
+	results["stolen_gear_names"] = [best.definition.card_name] as Array[String]
+	results["special_effect"] = "grave_rob_gear"
+
+
 ## Steal gear from target in random order: 1st piece always, 2nd 50%, 3rd 10%.
 ## Stolen gear is stripped from the target (reversing its stat bonuses), re-homed to the
 ## thief (owner + controller flipped so it lives in the thief's hand and later routes to the
 ## thief's graveyard), and appended to the thief's hand. The target creature and the list of
 ## stolen gear names are recorded on `results` so the UI can log each theft and float a
 ## "STEAL" indicator over the victim.
+## DISABLE's special form — the demolition twin of _steal_gear below. Same random walk over the four
+## equipped slots and the same 100/50/10 ladder (Constants.GEAR_STEAL_CHANCES), but each piece is
+## DESTROYED into the victim's graveyard instead of moved to the caster's hand.
+##
+## Three things _steal_gear has to do that this deliberately does not: flip gear ownership (nobody
+## takes possession), consult the hand cap (nothing reaches a hand, so nothing can overflow it), and
+## report a discard. What it does add is `disabled_gear_names`, which TCGMatchManager reads after the
+## cast to pay SCRAPHUNTER once per destroyed piece and to emit gear_disabled for the combat log —
+## the resolver is static and side-effect-scoped to the board, so the signals belong to the manager.
+static func _disable_gear(
+	target: TCGCardInstance,
+	board_state: TCGBoardState,
+	results: Dictionary
+) -> void:
+	results["special_effect"] = "disable"
+	results["disable_target"] = target
+	results["disabled_gear_names"] = [] as Array[String]
+	# Parallel to disabled_gear_names, one entry per wrecked piece: who OWNED it. The resolver is
+	# static and cannot reach TCGMatchStats, so the manager pays the destroyed-gear stat after the
+	# cast (see _apply_special_results) and needs the owner of each piece — which is not always the
+	# dispelled creature's side, since PICKPOCKET can flip ownership mid-match.
+	results["disabled_gear_owners"] = [] as Array[bool]
+
+	var all_gear: Array[TCGCardInstance] = []
+	if target.equipped_weapon:
+		all_gear.append(target.equipped_weapon)
+	if target.equipped_shield_gear:
+		all_gear.append(target.equipped_shield_gear)
+	if target.equipped_armor:
+		all_gear.append(target.equipped_armor)
+	if target.equipped_amulet:
+		all_gear.append(target.equipped_amulet)
+	all_gear.shuffle()
+
+	if all_gear.is_empty():
+		return
+
+	var destroy_chances: Array[float] = Constants.GEAR_STEAL_CHANCES
+
+	for i: int in range(mini(all_gear.size(), destroy_chances.size())):
+		if randf() < destroy_chances[i]:
+			var gear_card: TCGCardInstance = all_gear[i]
+			if target.strip_gear(gear_card):
+				board_state.move_to_graveyard(gear_card)
+				results["disabled_gear_names"].append(gear_card.definition.card_name)
+				results["disabled_gear_owners"].append(gear_card.owner_is_player)
+				results["targets_hit"].append({
+					"creature": target,
+					"disabled_gear": gear_card.definition.card_name,
+				})
+
+
 static func _steal_gear(
 	target: TCGCardInstance,
 	is_player: bool,

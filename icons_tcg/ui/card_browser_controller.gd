@@ -29,7 +29,16 @@ signal filters_changed
 ## Emitted when the SYNC toggle is pressed, carrying its new state.
 signal filter_sync_toggled(enabled: bool)
 
+## Set on a filter chip whose colour lives in its BORDER (the mod-orange Source chips): carries the
+## row's shared grey fill so _set_filter_button_active can light it without repainting the grey away.
+const NEUTRAL_FILL_META: StringName = &"filter_neutral_fill"
+
 var _filter_source: String = "all"  # "all", "core", "modded", or "mod:<mod_id>" (a specific pack)
+
+## season (Constants.Season) -> its "S2x:" title button, and the "Guilds" master header above them.
+## Both carry the ACTIVE state for the season filter — see _highlight_season_titles.
+var _season_titles: Dictionary = {}
+var _guild_header: Button = null
 ## The Source filter's button options, in row order: "core", "modded", then one "mod:<id>" per loaded
 ## content pack. Used to map a filter value back to its button index for highlighting.
 var _source_options: Array[String] = ["core", "modded"]
@@ -54,6 +63,10 @@ var _visibility_predicate: Callable = Callable()
 # When > 0, cards are sized so this many fit across the grid's current width (recomputed on
 # resize) instead of using the fixed _card_size. Lets the deck builder fit N cards per panel.
 var _target_columns: int = 0
+## False until _recompute_card_size has measured against a real (laid-out) grid width. While it is
+## false _process keeps retrying, so the tile size cannot be left at its authored default by a
+## viewport that settles after the synchronous build (the Android shop-scale bug).
+var _card_size_settled: bool = false
 
 # When overridden, the grid is built from exactly these CardDefinitions instead of the full
 # CardDatabase catalogue. Lets callers (e.g. the Conjure menu, the deck builder's deck grid)
@@ -388,16 +401,33 @@ func set_target_columns(columns: int) -> void:
 	_target_columns = columns
 	if _card_grid_scroll != null and not _card_grid_scroll.resized.is_connected(_recompute_card_size):
 		_card_grid_scroll.resized.connect(_recompute_card_size)
+	# Unsettled until a measurement against a REAL width lands — see _recompute_card_size.
+	_card_size_settled = false
 	_recompute_card_size()
+	if not _card_size_settled:
+		set_process(true)
 
 ## Recomputes _card_size from the grid width so _target_columns cards fit across, and applies it
 ## to the pool. No-op when not in target-columns mode or before the grid has been laid out.
+##
+## The host builds this whole screen synchronously inside `_ready()` — before any layout pass — so
+## the first call here always finds a zero-width scroll container and bails, leaving _card_size at
+## its authored 240×340 default. Correction used to rest ENTIRELY on the scroll container's
+## `resized` firing later, which is a single-shot promise with two hysteresis latches behind it
+## (the is_equal_approx below, and HandCard's own content-scale epsilon). On Android, where the
+## surface size settles on its own schedule after startup, that promise was not kept: the shop
+## opened with 240 px tiles scaled for a 240 px slot and only corrected once a card click forced a
+## scroll + rebind. So the measurement is also RETRIED from _process until it lands (see
+## _card_size_settled), which costs one comparison per frame for the frame or two before layout.
 func _recompute_card_size() -> void:
 	if _target_columns <= 0 or _card_grid_scroll == null or _card_grid == null:
 		return
 	var avail: float = _card_grid_scroll.size.x
 	if avail < MIN_LAYOUT_WIDTH:
-		return  # not laid out yet — the resized signal will call us again
+		return  # not laid out yet — the resized signal and the _process retry will call us again
+	# A real width: whatever it produces is the settled answer, including "the size is already
+	# right" below. Set BEFORE the early return so an unchanged size still ends the retry loop.
+	_card_size_settled = true
 	var scrollbar: float = 16.0  # leave room for the vertical scrollbar
 	var usable: float = avail - scrollbar - TILE_H_SEPARATION * float(_target_columns - 1)
 	var card_w: float = floorf(usable / float(_target_columns))
@@ -716,9 +746,13 @@ func _on_scroll_changed(_value: float) -> void:
 ## Only ever runs while a bind is outstanding — _update_window turns processing back off the moment
 ## the window is complete, so an idle grid costs nothing per frame.
 func _process(_delta: float) -> void:
+	# Tile size first: it decides the slot geometry _update_window binds tiles into, so measuring it
+	# in the same tick avoids binding a row at the old size and re-binding it in the next.
+	if not _card_size_settled and _target_columns > 0:
+		_recompute_card_size()
 	if _window_dirty:
 		_update_window()
-	else:
+	elif _card_size_settled or _target_columns <= 0:
 		set_process(false)
 
 # ---------------------------------------------------------------------------
@@ -884,11 +918,11 @@ func _setup_filter_bar() -> void:
 
 	# "Guilds" section header — styled to match the deck builder's "Filters" header, and doubles
 	# as the master "all seasons, all factions" toggle.
-	var guild_header: Button = _make_label_button("Guilds", 16, Color.WHITE, func():
+	_guild_header = _make_label_button("Guilds", 16, Color.WHITE, func():
 		_set_season_filter(-1)
 		_set_guild_filter(-1)
 	)
-	right_col.add_child(guild_header)
+	right_col.add_child(_guild_header)
 
 	# One section per season: the season title on its own line, then a grid of guild buttons
 	# three across below it. Buttons follow Constants.GUILD_LOAD_ORDER, the same order cards
@@ -908,6 +942,7 @@ func _setup_filter_bar() -> void:
 	_highlight_guild_row(_guild_row_s25, -1)
 	_highlight_guild_row(_guild_row_s26, -1)
 	_highlight_guild_row(_guild_row_s27, -1)
+	_highlight_season_titles()
 	_highlight_active_sort()
 	_set_filter_button_active(_group_toggle, _grouped)
 	_set_filter_button_active(_unlocked_toggle, _unlocked_only)
@@ -942,16 +977,30 @@ func _rebuild_source_buttons() -> void:
 		child.queue_free()
 	_source_options = ["core", "modded"]
 	_add_filter_button(_source_row, "Core", func(): _set_source_filter("core"))
-	_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded"))
+	# Mods — and every individual pack below it — wear the shared mod ORANGE, the same signal the
+	# MODS button on every title screen carries. Tinting the BORDER (not just the text) is what makes
+	# the lit/dimmed states follow suit for free: _set_filter_button_active derives both fills from
+	# the button's own border colour, exactly as the rarity chips rely on.
+	_tint_filter_button(_add_filter_button(_source_row, "Mods", func(): _set_source_filter("modded")),
+		MenuStyle.MOD_ORANGE)
 	for mod: Dictionary in ModLoader.get_loaded_mods():
 		var mid: String = str(mod.get("mod_id", ""))
 		if mid == "" or mid == ModLoader.CUSTOM_MOD_ID:
 			continue
 		if not bool(mod.get("enabled", true)) or int(mod.get("card_count", 0)) <= 0:
 			continue
+		# …and it has to be a pack for THIS game. A manifest's `games` list is the pack's own
+		# statement of what it is for, and the two shipped example packs declare `icons_td` /
+		# `empire_icon` while still carrying one Icon apiece (Icons are the shared currency between
+		# the layers) — so the card_count test alone let both advertise themselves in the Icons &
+		# Minions catalogue as "EXAMPLE P…" chips nobody here can use. An EMPTY or absent list still
+		# passes: the loader documents that as "applies to all games".
+		if not _mod_targets_this_game(mod):
+			continue
 		var pack_name: String = str(mod.get("name", mid))
 		var value: String = "mod:" + mid
-		_add_filter_button(_source_row, pack_name, func(): _set_source_filter(value))
+		_tint_filter_button(_add_filter_button(_source_row, pack_name, func(): _set_source_filter(value)),
+			MenuStyle.MOD_ORANGE)
 		_source_options.append(value)
 
 	# A filter still pointing at a pack that just went away would empty the grid with no lit button
@@ -1038,6 +1087,43 @@ func _add_filter_button(row: Container, text: String, callback: Callable) -> But
 	row.add_child(button)
 	return button
 
+## True when this loaded mod declares Icons & Minions among its target games — or declares none at
+## all, which the loader treats as "applies to every game".
+func _mod_targets_this_game(mod: Dictionary) -> bool:
+	var games: Variant = mod.get("games", [])
+	if not (games is Array) or (games as Array).is_empty():
+		return true
+	for game: Variant in games as Array:
+		if String(game) == "icons_and_minions":
+			return true
+	return false
+
+
+## Recolours a filter chip's BORDER and TEXT to a semantic colour (mod orange today), keeping the
+## shared dark-grey fill every other chip wears.
+##
+## Border-and-text only, deliberately: the Source row sits among the Type / Rarity / Guild rows, and
+## a chip with a coloured FILL stops reading as part of that set — the grey is what gives the label
+## its contrast and what makes the row scan as one group. The lit/dimmed states are the reason this
+## needs its own bookkeeping: _set_filter_button_active derives both fills from the button's own
+## border colour, which for a tinted chip would repaint the grey away the first time the row is
+## highlighted. NEUTRAL_FILL_META carries the grey forward so that helper can honour it.
+func _tint_filter_button(button: Button, color: Color) -> void:
+	if button == null:
+		return
+	var base: StyleBoxFlat = button.get_theme_stylebox("normal") as StyleBoxFlat
+	if base != null:
+		button.set_meta(NEUTRAL_FILL_META, base.bg_color)
+	for state: String in ["normal", "hover"]:
+		var state_box: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
+		if state_box == null:
+			continue
+		var style: StyleBoxFlat = state_box.duplicate()
+		style.border_color = color
+		button.add_theme_stylebox_override(state, style)
+	button.add_theme_color_override("font_color", color)
+
+
 func _add_rarity_button(row: GridContainer, text: String, rarity: int, rarity_color: Color) -> void:
 	var button: Button = Button.new()
 	button.text = text.to_upper()
@@ -1078,11 +1164,14 @@ func _add_guild_filter_section(parent: VBoxContainer, season_label: String, seas
 	section.add_theme_constant_override("separation", 4)
 	parent.add_child(section)
 
-	# The "S2x" title doubles as a toggle for all factions in that season — on its own line.
-	section.add_child(_make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
+	# The "S2x" title doubles as a toggle for all factions in that season — on its own line. Kept in
+	# _season_titles so _set_season_filter can light the active one (see there).
+	var season_title: Button = _make_label_button(season_label, 13, Color(0.7, 0.7, 0.7), func():
 		_set_season_filter(season)
 		_set_guild_filter(-1)
-	))
+	)
+	_season_titles[season] = season_title
+	section.add_child(season_title)
 
 	# Guild buttons: three across, equal width, on the line below the season title.
 	var grid: GridContainer = GridContainer.new()
@@ -1195,7 +1284,14 @@ func _set_filter_button_active(button: Button, active: bool) -> void:
 	if base_style == null:
 		return
 	var style: StyleBoxFlat = base_style.duplicate()
-	style.bg_color = style.border_color.lerp(Color.BLACK, 0.3 if active else 0.7)
+	if button.has_meta(NEUTRAL_FILL_META):
+		# A semantically-bordered chip (the mod-orange Source chips) keeps the row's shared grey fill
+		# — its colour is carried by the border and the text. Lit is that grey lightened; the border
+		# thickening below still marks the selection.
+		var neutral: Color = button.get_meta(NEUTRAL_FILL_META)
+		style.bg_color = neutral.lightened(0.22) if active else neutral
+	else:
+		style.bg_color = style.border_color.lerp(Color.BLACK, 0.3 if active else 0.7)
 	style.set_border_width_all(2 if active else 1)
 	button.add_theme_stylebox_override("normal", style)
 
@@ -1262,9 +1358,24 @@ func _set_source_filter(source: String) -> void:
 	_set_filter_title_active(_source_title, source == "all")
 	_refresh_card_grid()
 
+## Sets the season filter and — the part that was missing — SHOWS which season is now active.
+##
+## Every other filter setter lights its own control (_set_type_filter, _set_rarity_filter,
+## _set_source_filter, _set_guild_filter all call a highlight helper); this one changed the filter
+## silently. Clicking a season title visibly did nothing, and in the SHOP — which opens pinned to
+## S25 — clicking "S25:" genuinely did nothing at all, so the control read as broken. The grid was
+## always filtering correctly underneath.
 func _set_season_filter(season: int) -> void:
 	_filter_season = season
+	_highlight_season_titles()
 	_refresh_card_grid()
+
+## Lights the active season's title (white) and dims the others; with no season filter (-1) they all
+## dim and the "Guilds" master header carries the active state instead.
+func _highlight_season_titles() -> void:
+	for season: int in _season_titles:
+		_set_filter_title_active(_season_titles[season], season == _filter_season)
+	_set_filter_title_active(_guild_header, _filter_season < 0 and _filter_guild < 0)
 
 func _set_type_filter(type: int) -> void:
 	_filter_type = type
@@ -1292,6 +1403,9 @@ func _set_filter_title_active(title: Button, active: bool) -> void:
 func _set_guild_filter(guild: int) -> void:
 	_filter_guild = guild
 	_highlight_guild_rows()
+	# A guild button also pins its season (see _add_guild_button), so the season titles have to
+	# follow the pick rather than going stale beside a lit guild chip.
+	_highlight_season_titles()
 	_refresh_card_grid()
 
 func _highlight_guild_rows() -> void:

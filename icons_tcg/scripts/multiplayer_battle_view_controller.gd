@@ -501,6 +501,10 @@ func _setup_viewer() -> void:
 
 	_viewer_battle = CardBattleController.new()
 	_viewer_battle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# The referee's self-fed spectator view must stay silent: its process already hears the match
+	# through the hidden authoritative engine's BattleAudioPresenter, and replaying the relayed
+	# events would sound everything twice. Every other viewer makes its own noise.
+	_viewer_battle.viewer_audio_muted = referee
 	# A seated player's input is relayed up to the host; spectators (and the referee) leave this unset.
 	if _my_seat != -1:
 		_viewer_battle.viewer_action_submitter = Callable(bridge, "submit_action") if bridge != null else Callable()
@@ -538,19 +542,33 @@ func _on_match_concluded(result: String, stats: Dictionary) -> void:
 		var my_seat: int = _perspective_seat(my_id)
 		var seat_a_won: bool = result == "victory"
 		if my_seat == 1:
+			_play_conclude_sting(seat_a_won)
 			_show_result_overlay("VICTORY" if seat_a_won else "DEFEAT")
 		elif my_seat == 0:
+			_play_conclude_sting(not seat_a_won)
 			_show_result_overlay("VICTORY" if not seat_a_won else "DEFEAT")
 		else:
+			_play_conclude_sting(true)
 			var winner: String = String(config.get("host_name", "Seat A")) if seat_a_won else String(config.get("client_name", "Seat B"))
 			_show_result_overlay("%s WINS" % winner)
 		return
 	if role == MultiplayerSession.Role.PLAYER:
 		# The 1v1 PLAYER-client gets the full host-style VICTORY/DEFEAT post-game screen.
+		_play_conclude_sting(result != "victory")  # host-perspective result — flipped to this seat
 		_show_player_post_game(result, stats)
 	else:
 		# Spectator keeps the lightweight overlay.
+		_play_conclude_sting(true)
 		_show_result_overlay("HOST WINS" if result == "victory" else "OPPONENT WINS")
+
+## The end-of-match stinger the host hears from BattleAudioPresenter.on_match_ended — a viewer's
+## engine never runs, so it fires here off the relayed conclusion instead. Seat players hear their
+## own seat's verdict; a neutral watcher gets the victory sting (a match ending is a win for
+## SOMEONE — a defeat jingle would read as the spectator having lost something).
+func _play_conclude_sting(won: bool) -> void:
+	if _viewer_battle == null or _viewer_battle.viewer_audio_muted:
+		return
+	AudioMgr.play_sfx(&"victory" if won else &"defeat")
 
 ## Builds the PLAYER-client's full post-game screen (the same PostGameController the host uses),
 ## seat-relative: the host-perspective `result` and `stats` are flipped to the client's side.
@@ -633,6 +651,10 @@ func _show_result_overlay(text: String) -> void:
 	MenuStyle.style_exit_button(back_btn)
 	back_btn.pressed.connect(func() -> void: exit_requested.emit())
 	col.add_child(back_btn)
+	# The overlay's only action, and a spectator's only way out. Seed focus so a keyboard or
+	# controller can press it: Godot's directional walk needs an existing focus owner, and this
+	# overlay covers the whole screen with nothing else to tab to.
+	back_btn.grab_focus.call_deferred()
 
 func _on_server_disconnected() -> void:
 	exit_requested.emit()

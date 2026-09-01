@@ -38,6 +38,12 @@ const MISSING_ART_FLUSH_DELAY: float = 1.0
 
 var _cards: Dictionary = {}  # StringName → CardDefinition
 
+## Memoised results of the get_card() miss path: requested id → the CardDefinition a key-type
+## mismatch resolved to, or null for a genuine miss. Both the O(cards) mismatch scan and the
+## warning then happen once per id instead of once per lookup. Cleared whenever _cards changes
+## (a mod registering a card can turn a remembered miss into a hit).
+var _missing_id_resolutions: Dictionary = {}
+
 ## Resident card textures, keyed by card id (base art) or "skin|card_id" (a skin), in
 ## LEAST-RECENTLY-USED FIRST order. Godot Dictionaries preserve insertion order, so recency is
 ## maintained by erasing and re-inserting on every hit, and eviction takes the first key.
@@ -231,7 +237,12 @@ func _register_card(res: Resource, source_path: String) -> bool:
 ##
 ## Add an entry whenever a shipped card id changes, and never remove one.
 const LEGACY_CARD_IDS: Dictionary = {
-	&"mg_special_mass_dispel": &"mg_special_mass_reset",  # renamed when Mass Dispel became Mass Reset
+	# This id has been renamed TWICE. It shipped as Mass Dispel, became Mass Reset, and in 0.6.0
+	# went back to Mass Dispel with a new effect (DISABLE every enemy's gear). Both historical
+	# spellings therefore have to resolve to the live card, so a save written under EITHER name keeps
+	# its copies — which is why the first entry is a self-referencing no-op rather than a deletion:
+	# the old `mass_dispel -> mass_reset` row would now point at a card that no longer exists.
+	&"mg_special_mass_reset": &"mg_special_mass_dispel",
 	&"sl_assassin": &"sl_minor_vampire",  # Assassin retired; its slot is the Minor Vampire
 }
 
@@ -239,13 +250,20 @@ func get_card(id: StringName) -> CardDefinition:
 	if id not in _cards and LEGACY_CARD_IDS.has(id):
 		return _cards.get(LEGACY_CARD_IDS[id], null)
 	if id not in _cards:
+		# The miss path resolves ONCE per id and is then memoised. A stale deck or save naming a
+		# removed card asks for it on every hand and board refresh, so leaving this unguarded meant an
+		# O(cards) key walk plus a backtrace per lookup — the shape that drowned a sweep in 30k lines.
+		if _missing_id_resolutions.has(id):
+			return _missing_id_resolutions[id]
 		# Check for String vs StringName key type mismatch before reporting not-found.
 		var id_str := str(id)
 		for key in _cards.keys():
 			if str(key) == id_str:
 				push_warning("CardDatabase: key type mismatch — searched StringName '%s' but stored as type %d '%s'" % [id, typeof(key), key])
+				_missing_id_resolutions[id] = _cards[key]
 				return _cards[key]
 		push_warning("CardDatabase: card id '%s' not found. Total cards: %d" % [id, _cards.size()])
+		_missing_id_resolutions[id] = null
 		return null
 	return _cards[id]
 
@@ -276,8 +294,17 @@ func query(
 
 ## Registers a single mod card into the database. The card's id should follow
 ## the convention "mod_{mod_id}_{card_name}" so unregister_mod_cards can remove it.
+##
+## A mod may never REPLACE a shipped card. The mod_ prefix is only a naming convention, so before
+## this guard a colliding id silently swapped a shipped definition for the rest of the session —
+## invisible to a seeded balance diff, because both runs then measure the same wrong card.
 func register_mod_card(card_def: CardDefinition) -> void:
+	var existing: CardDefinition = _cards.get(card_def.id, null)
+	if existing != null and not str(card_def.id).begins_with("mod_"):
+		push_warning("CardDatabase: mod card '%s' refused — that id belongs to a shipped card. Mod card ids must start with 'mod_'." % card_def.id)
+		return
 	_cards[card_def.id] = card_def
+	_missing_id_resolutions.clear()
 
 ## Removes all cards whose id starts with "mod_{mod_id}_".
 func unregister_mod_cards(mod_id: String) -> void:
@@ -288,6 +315,8 @@ func unregister_mod_cards(mod_id: String) -> void:
 			to_remove.append(key)
 	for key: StringName in to_remove:
 		_cards.erase(key)
+	if not to_remove.is_empty():
+		_missing_id_resolutions.clear()
 
 ## Returns the exotic card associated with a specific Icon character.
 func get_exotic_for_character(char_id: StringName) -> CardDefinition:

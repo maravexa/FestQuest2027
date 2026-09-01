@@ -155,7 +155,7 @@ func _build_left_panel() -> Control:
 	_fleet_list.item_selected.connect(_on_fleet_selected)
 	col.add_child(_fleet_list)
 	var buy_new := Button.new()
-	buy_new.text = "＋ Buy New Ship"
+	buy_new.text = "+ Buy New Ship"
 	MenuStyle.style_menu_button(buy_new, 16, 200, 36)
 	buy_new.pressed.connect(_enter_buy_mode)
 	col.add_child(buy_new)

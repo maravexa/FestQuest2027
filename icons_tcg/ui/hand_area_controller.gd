@@ -41,9 +41,12 @@ const END_COLOR: Color = Color("#E5484D")
 
 ## Width of the two flanking boxes. They are equal by construction — see the class note.
 ##
-## Sized to what the SP box's "SPAWN PTS" caption needs and no more. At 150 the END box was two
-## thirds empty around a one-glyph-wide column of letters, and both boxes together took 300px out of
-## the row that the cards then had to overflow.
+## Sized to what these boxes need and no more. At 150 the END box was two thirds empty around a
+## one-glyph-wide column of letters, and both boxes together took 300px out of the row that the cards
+## then had to overflow. The width is NOT retuned for the caption now reading "SP" rather than
+## "SPAWN PTS": the two boxes are equal by construction (see the class note), so shrinking this to
+## fit the shorter caption would shrink the END box with it, and END is the one that still needs the
+## room. The caption is centred, so the spare width costs nothing visually.
 const SIDE_BOX_WIDTH: float = 104.0
 ## Separation between the SP box, the card strip and the END box.
 const ROOT_SEPARATION: float = 10.0
@@ -187,7 +190,7 @@ func _build_sp_box() -> Control:
 	sp_col.add_child(_sp_value_label)
 
 	_sp_caption_label = Label.new()
-	_sp_caption_label.text = "SPAWN PTS"
+	_sp_caption_label.text = "SP"
 	_sp_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sp_caption_label.add_theme_font_size_override("font_size", UITouch.font_px(14))
 	_sp_caption_label.add_theme_color_override("font_color", Color(0.78, 0.78, 0.84))
@@ -418,10 +421,20 @@ func update_hand(hand: Array[TCGCardInstance], current_phase: Constants.TurnPhas
 	# top and none at the bottom (the cards border the screen edge). While collapsed the panel is only
 	# bar-high, so the tiles are sized against the height the panel WILL have when it expands —
 	# otherwise a hand dealt behind the bar comes back as a row of slivers.
+	#
+	# The live rect is not trusted below that expanded height either. A multiplayer turn start is
+	# driven by RPC delivery, which the SceneTree polls BEFORE this frame's process_frame signal —
+	# so the await above resumes in the SAME frame it parked, before the deferred layout pass has
+	# applied the panel's freshly-set expanded minimum. The panel is still bar-high at that instant
+	# even though _mode already says EXPANDED, and every card in the just-opened hand came back as
+	# an unreadable sliver at the start of each LAN turn (host and guest alike). The expanded height
+	# is deterministic — the panel always opens to 30% of the viewport (CardBattleController's
+	# HAND_PANEL_HEIGHT_RATIO) — so it is the floor; a settled, larger rect still wins.
 	const CARD_ASPECT_RATIO: float = 5.0 / 7.0  # width / height (standard card)
+	var expanded_height: float = get_viewport_rect().size.y * 0.30 - 4.0
 	var available_height: float = size.y - 2.0
-	if _mode == Mode.COLLAPSED or available_height <= 10.0:
-		available_height = get_viewport_rect().size.y * 0.30 - 4.0
+	if _mode == Mode.COLLAPSED or available_height < expanded_height:
+		available_height = expanded_height
 	var card_height: float = available_height
 	var card_width: float = card_height * CARD_ASPECT_RATIO
 

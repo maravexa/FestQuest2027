@@ -1,0 +1,298 @@
+## probe_editor_controls — headless gate for the Card Editor / Deck Builder CONTROLS columns.
+##
+## Run: `godot --headless tools/probe_editor_controls.tscn`
+##
+## Both editors moved every button out of their top strips into a left CONTROLS column (the Card
+## Editor's is a column of its own; the Deck Builder's is the second page of the existing filter
+## column). Three things are worth a gate, because none of them is visible to the parse check:
+##
+##   1. The columns actually BUILD and are populated — a screen assembled entirely in code can lose
+##      a whole panel to a silently-skipped branch.
+##   2. The buttons are UNIFORM. "Same size, same text size, colours preserved" is the whole point of
+##      the move, and it is exactly the property that rots the next time a button is added.
+##   3. The DECK EDITOR / CARD EDITOR nav chips are reachable from EVERY deck-builder tab. They used
+##      to be built inside the Deck Builder's control row, which the Deck Editor tab hides — so the
+##      Deck Editor showed no navigation at all. That regression is invisible unless a test switches
+##      tabs and looks.
+extends Node
+
+var _failures: int = 0
+var _checks: int = 0
+
+
+func _ready() -> void:
+	_run.call_deferred()
+
+
+func _check(ok: bool, label: String, detail: String = "") -> void:
+	_checks += 1
+	if not ok:
+		_failures += 1
+	print("%s  %s%s" % ["PASS" if ok else "FAIL", label, ("  — " + detail) if detail != "" else ""])
+
+
+## Every Button in `node`'s subtree that is visible in the tree.
+func _buttons_in(node: Node, out: Array) -> Array:
+	for child: Node in node.get_children():
+		var button: Button = child as Button
+		if button != null:
+			out.append(button)
+		_buttons_in(child, out)
+	return out
+
+
+func _run() -> void:
+	print("--- probe_editor_controls ---")
+	DevTools.set_card_editor_enabled(true)
+	DevTools.set_deck_editor_enabled(true)
+	await _probe_card_editor()
+	await _probe_deck_builder()
+	await _probe_shop_filters()
+	await _probe_controls_tab_autohide()
+	print("--- probe_editor_controls: %d/%d passed ---" % [_checks - _failures, _checks])
+	get_tree().quit(1 if _failures > 0 else 0)
+
+
+## The SHOP's catalogue filters: mod cards are on the shelf, the Source row lists only packs that
+## target THIS game, the Mods chip keeps the row's grey fill, and the season titles report which
+## season is filtered (the feedback whose absence read as "the season filter isn't working").
+func _probe_shop_filters() -> void:
+	var builder: Control = load("res://icons_tcg/scenes/deck_builder.tscn").instantiate()
+	get_tree().root.add_child(builder)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	builder._set_active_tab(builder.Tab.SHOP)
+	await get_tree().process_frame
+	var browser: Control = builder._inventory_browser
+
+	# --- mod cards are sellable -------------------------------------------------------------
+	var mod_cards: int = 0
+	for card: CardDefinition in CardDatabase.get_all_cards():
+		if card.season == Constants.Season.MOD:
+			mod_cards += 1
+	_check(browser._filter_source == "all", "the shop opens on ALL sources, not core-only",
+		browser._filter_source)
+	if mod_cards > 0:
+		var listed: int = 0
+		for card: CardDefinition in browser._visible_cards:
+			if card.season == Constants.Season.MOD:
+				listed += 1
+		_check(listed > 0, "mod cards are listed in the shop", "%d of %d in the DB" % [listed, mod_cards])
+		# …and buyable: their rarity prices them, but no campaign tier can lock them (Season.MOD has
+		# no bounty board, so the tier gate would have locked every non-Common modded card forever).
+		var all_unlocked: bool = true
+		for card: CardDefinition in browser._visible_cards:
+			if card.season == Constants.Season.MOD and not builder._is_card_unlocked(card):
+				all_unlocked = false
+		_check(all_unlocked, "listed mod cards are unlocked (installing the pack IS the unlock)")
+
+	# --- the Source row lists only packs for THIS game ---------------------------------------
+	var foreign: Array = []
+	for option: String in browser._source_options:
+		if not option.begins_with("mod:"):
+			continue
+		var mid: String = option.substr(4)
+		for mod: Dictionary in ModLoader.get_loaded_mods():
+			if str(mod.get("mod_id", "")) != mid:
+				continue
+			var games: Variant = mod.get("games", [])
+			if games is Array and not (games as Array).is_empty() \
+					and not (games as Array).has("icons_and_minions"):
+				foreign.append(mid)
+	_check(foreign.is_empty(), "no other-game packs in the Source filters", str(foreign))
+
+	# --- the Mods chip keeps the row's grey fill ---------------------------------------------
+	var mods_chip: Button = null
+	for child: Node in browser._source_row.get_children():
+		var button: Button = child as Button
+		if button != null and button.text == "MODS":
+			mods_chip = button
+	_check(mods_chip != null, "the Source row has a MODS chip")
+	if mods_chip != null:
+		_check(mods_chip.get_theme_color("font_color").is_equal_approx(MenuStyle.MOD_ORANGE),
+			"the MODS chip's text is mod orange")
+		var box: StyleBoxFlat = mods_chip.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(box != null and box.border_color.is_equal_approx(MenuStyle.MOD_ORANGE),
+			"the MODS chip's border is mod orange")
+		# Grey, not orange: r/g/b close together and dark — the contrast the row shares.
+		var fill: Color = box.bg_color
+		_check(absf(fill.r - fill.b) < 0.12 and fill.r < 0.4,
+			"the MODS chip keeps the row's dark grey fill", str(fill))
+		# …and still keeps it once the row is highlighted (the lit state is derived from the fill,
+		# not from the border, for a semantically-bordered chip).
+		browser._set_source_filter("modded")
+		await get_tree().process_frame
+		var lit: StyleBoxFlat = mods_chip.get_theme_stylebox("normal") as StyleBoxFlat
+		_check(lit != null and absf(lit.bg_color.r - lit.bg_color.b) < 0.14 and lit.bg_color.r < 0.55,
+			"the MODS chip stays grey when selected", str(lit.bg_color if lit != null else Color.BLACK))
+
+	# --- the season filter reports itself ------------------------------------------------------
+	browser._set_season_filter(-1)
+	await get_tree().process_frame
+	var s25_title: Button = browser._season_titles.get(Constants.Season.S25)
+	_check(s25_title != null, "the season titles are tracked for highlighting")
+	if s25_title != null:
+		var dim: Color = s25_title.get_theme_color("font_color")
+		browser._set_season_filter(Constants.Season.S25)
+		await get_tree().process_frame
+		var lit_color: Color = s25_title.get_theme_color("font_color")
+		_check(not lit_color.is_equal_approx(dim) and lit_color.is_equal_approx(Color.WHITE),
+			"picking a season lights its title", "%s -> %s" % [str(dim), str(lit_color)])
+		# And the filter really is applied — the grid narrows to that season.
+		var off_season: int = 0
+		for card: CardDefinition in browser._visible_cards:
+			if card.season != Constants.Season.S25:
+				off_season += 1
+		_check(off_season == 0, "the season filter actually filters the grid",
+			"%d off-season cards visible" % off_season)
+	builder.queue_free()
+	await get_tree().process_frame
+
+
+## The CONTROLS tab hides itself when its page has nothing to show — the SHOP tab with the DevTools
+## editor toggles off, where neither control row applies and the nav chips are hidden.
+func _probe_controls_tab_autohide() -> void:
+	DevTools.set_card_editor_enabled(false)
+	DevTools.set_deck_editor_enabled(false)
+	var builder: Control = load("res://icons_tcg/scenes/deck_builder.tscn").instantiate()
+	get_tree().root.add_child(builder)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	builder._set_active_tab(builder.Tab.SHOP)
+	await get_tree().process_frame
+	_check(not builder._controls_tab_btn.visible,
+		"SHOP with dev tools off hides the CONTROLS tab")
+	_check(builder._side_page == builder.SidePage.FILTERS,
+		"…and the column falls back to FILTERS")
+
+	builder._set_active_tab(builder.Tab.DECK_BUILDER)
+	await get_tree().process_frame
+	_check(builder._controls_tab_btn.visible,
+		"the Deck Builder tab shows the CONTROLS tab (its deck controls live there)")
+	builder.queue_free()
+	await get_tree().process_frame
+	DevTools.set_card_editor_enabled(true)
+	DevTools.set_deck_editor_enabled(true)
+
+
+func _probe_card_editor() -> void:
+	var editor: Control = load("res://icons_tcg/scenes/card_editor.tscn").instantiate()
+	get_tree().root.add_child(editor)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	# The controls column is the FIRST child of the body row, left of the card preview.
+	var body: HBoxContainer = editor._main_content
+	_check(body != null and body.get_child_count() >= 3,
+		"card editor body has controls | preview | form",
+		"children %d" % (body.get_child_count() if body != null else -1))
+	if body == null or body.get_child_count() < 3:
+		editor.queue_free()
+		return
+	var controls: Control = body.get_child(0) as Control
+	_check(controls is PanelContainer, "controls column is the leftmost panel")
+	_check(body.get_child(1) == editor._preview_host, "card preview sits second, right of the controls")
+
+	# Every action lives in the column now — nothing left behind in the editor panel.
+	var named: Dictionary = {
+		"Load card": editor._load_card_btn, "Summary": editor._summary_btn,
+		"Save to Core": editor._save_core_btn, "Save Mod": editor._save_btn,
+		"Reload": editor._reload_button, "Clear All": editor._clear_button,
+		"+ New": editor._new_btn, "Delete": editor._delete_btn,
+	}
+	for label: String in named:
+		var button: Button = named[label]
+		_check(button != null and controls.is_ancestor_of(button),
+			"'%s' is in the controls column" % label)
+	_check(editor._nav_bar != null and controls.is_ancestor_of(editor._nav_bar),
+		"the DECK EDITOR / CARD EDITOR chips are in the controls column")
+	_check(editor._editor_panel != null and editor._editor_panel.get_child_count() == 1,
+		"the editor panel is the form alone (top/action bars gone)",
+		"children %d" % (editor._editor_panel.get_child_count() if editor._editor_panel != null else -1))
+
+	# Uniformity: one width, one height, one font size across every visible control button.
+	var buttons: Array = []
+	for button: Variant in _buttons_in(controls, []):
+		var b: Button = button as Button
+		if b != null and b.visible and b.size.x > 0.0:
+			buttons.append(b)
+	_check(buttons.size() >= 8, "controls column holds the full button set", "found %d" % buttons.size())
+	var widths: Dictionary = {}
+	var heights: Dictionary = {}
+	var fonts: Dictionary = {}
+	for b: Variant in buttons:
+		var button: Button = b as Button
+		widths[roundi(button.size.x)] = true
+		heights[roundi(button.size.y)] = true
+		fonts[button.get_theme_font_size("font_size")] = true
+	_check(widths.size() == 1, "every control button is the same width", str(widths.keys()))
+	_check(heights.size() == 1, "every control button is the same height", str(heights.keys()))
+	_check(fonts.size() == 1, "every control button shares one font size", str(fonts.keys()))
+
+	# Colours are PRESERVED, not flattened: Save Mod wears mod orange, Clear All / Delete stay red,
+	# and the nav chips stay dev-tool green.
+	_check(editor._save_btn.get_theme_color("font_color").is_equal_approx(MenuStyle.MOD_ORANGE),
+		"Save Mod wears the mod orange badge")
+	var clear_bg: StyleBoxFlat = editor._clear_button.get_theme_stylebox("normal") as StyleBoxFlat
+	_check(clear_bg != null and clear_bg.bg_color.r > clear_bg.bg_color.g * 1.5,
+		"Clear All keeps its destructive red")
+	editor.queue_free()
+	await get_tree().process_frame
+
+
+func _probe_deck_builder() -> void:
+	var builder: Control = load("res://icons_tcg/scenes/deck_builder.tscn").instantiate()
+	get_tree().root.add_child(builder)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_check(builder._filters_page != null and builder._controls_page != null,
+		"left column has both a FILTERS and a CONTROLS page")
+	_check(builder._filters_tab_btn != null and builder._controls_tab_btn != null,
+		"left column has its two page tabs")
+	if builder._controls_page == null:
+		builder.queue_free()
+		return
+
+	# FILTERS opens first (the catalogue is what the screen is for); CONTROLS is one click away.
+	_check(builder._filters_page.visible and not builder._controls_page.visible,
+		"the column opens on FILTERS")
+	builder._set_side_page(builder.SidePage.CONTROLS)
+	await get_tree().process_frame
+	_check(builder._controls_page.visible and not builder._filters_page.visible,
+		"the CONTROLS tab switches pages")
+
+	# The moved rows, and the nav chips that are now above BOTH of them.
+	_check(builder._deck_controls_row != null
+			and builder._controls_page.is_ancestor_of(builder._deck_controls_row),
+		"the Deck Builder controls moved into the CONTROLS page")
+	_check(builder._editor_controls_row != null
+			and builder._controls_page.is_ancestor_of(builder._editor_controls_row),
+		"the Deck Editor controls moved into the CONTROLS page")
+	_check(builder._nav_bar != null and builder._controls_page.is_ancestor_of(builder._nav_bar),
+		"the DECK EDITOR / CARD EDITOR chips are in the CONTROLS page")
+
+	# THE REGRESSION: the chips must survive a switch to the Deck Editor tab, which hides the Deck
+	# Builder's control row they used to live inside.
+	builder._set_active_tab(builder.Tab.DECK_EDITOR)
+	await get_tree().process_frame
+	_check(not builder._deck_controls_row.visible, "Deck Editor tab hides the builder's controls")
+	_check(builder._editor_controls_row.visible, "Deck Editor tab shows the editor's controls")
+	_check(builder._nav_bar != null and builder._nav_bar.is_visible_in_tree(),
+		"the nav chips stay visible on the Deck Editor tab")
+	var chips: Array = builder._nav_bar.get_buttons()
+	var chips_shown: int = 0
+	for chip: Variant in chips:
+		if (chip as Button).is_visible_in_tree():
+			chips_shown += 1
+	_check(chips_shown == 2, "both DECK EDITOR and CARD EDITOR chips are shown",
+		"shown %d of %d" % [chips_shown, chips.size()])
+
+	# And back on the Deck Builder tab the builder's own row returns.
+	builder._set_active_tab(builder.Tab.DECK_BUILDER)
+	await get_tree().process_frame
+	_check(builder._deck_controls_row.visible and not builder._editor_controls_row.visible,
+		"Deck Builder tab swaps the rows back")
+	builder.queue_free()
+	await get_tree().process_frame

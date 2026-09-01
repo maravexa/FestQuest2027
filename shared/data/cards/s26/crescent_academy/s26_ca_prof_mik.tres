@@ -6,10 +6,10 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Frost Lecture"
-description = "FROST damage."
+ability_name = "Practical Demonstration"
+description = "Melee PHYSICAL attack."
 damage_modifier = 1
-element = 2
+element = 5
 elemental_chance = 50
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -21,9 +21,9 @@ keyword = &"TENURE"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Faculty Ward"
-description = "Tenure broadcasts this Professor's FROST discipline: +1 Shield to every ally while she holds DEFENSE stance."
+description = "+1 Shield to self. TENURE broadcasts it to the whole faculty."
 shield_modifier = 1
-element = 2
+element = 5
 
 [resource]
 script = ExtResource("1_carddef")
@@ -35,7 +35,7 @@ card_class = 0
 subclass = "Professor"
 faction = 7
 living_type = 1
-hp = 5
+hp = 6
 defense = 2
 keywords = Array[StringName]([&"TENURE"])
 attack_ability = SubResource("CardAbility_1")

@@ -25,33 +25,32 @@ extends RefCounted
 
 ## Does a RESIST authored for `resist_element` cover this hit?
 ##
-## Matching the element is the base rule and always applies. On top of it, two of the ten elements
-## also cover an ATTACK TYPE, because that is how a player reads them: "Magic Resistance" is
-## expected to blunt a spell whatever flavour it is thrown in, and "Physical Resistance" is expected
-## to blunt a sword or an arrow whether or not the blade happens to be on fire.
+## Matching the element is the base rule. ONE element also covers an attack TYPE:
 ##
-##   • MAGIC    also covers every SPELL-type attack
 ##   • PHYSICAL also covers every MELEE or RANGED attack
 ##
-## The other eight elements stay strictly elemental — a Frost resist is about frost, and there is no
-## attack type that means "frost". Damage with no attack type behind it (specials, the splash
-## preview, the tower-defense reuse) passes -1 and matches on element alone.
+## Every other element — MAGIC included since 0.6.1 — stays strictly elemental. A Frost resist is
+## about frost; a MAGIC resist is about the MAGIC element and nothing else. Damage with no attack
+## type behind it (specials, the splash preview, the tower-defense reuse) passes -1 and matches on
+## element alone.
 ##
-## This widens PHYSICAL and MAGIC resists considerably: between them the two attack types cover
-## every creature attack in the game, so these two resists went from "sometimes relevant" to
-## "always relevant against half the board". That is the intent — see the note in
-## docs/ICONS_AND_MINIONS.md — and it is why RESIST_MELEE below had to grow to cover ranged as well:
-## at equal percentages a melee-only resist was strictly dominated by a physical one.
+## MAGIC used to cover every SPELL-type attack as well, so a ward printed "Half MAGIC DMG" also
+## halved a FIRE spell with nothing on the card to explain it — and, read the other way, a "magic
+## ward" blunted the MAGIC-element WEAPON swings that most Painted Sirens and Crescent Academy cards
+## make. Neither half was printed anywhere. The three ward functions are now separate and each says
+## what it does: RESIST is elemental, RESIST_SPELL is the attack type, RESIST_ALL is everything.
+##
+## PHYSICAL deliberately keeps its widening. It is the same shape of over-reach, but it was not part
+## of the 0.6.1 ward split and retyping it is its own design decision — see the analysis recorded in
+## docs/0.6_BALANCE_AUDIT.md. It is also what RESIST_MELEE's ranged coverage below is balanced
+## against: at equal percentages a melee-only resist would otherwise be strictly dominated.
 static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
 	if resist_element == attack_element:
 		return true
 	if attack_type < 0:
 		return false
-	match resist_element:
-		Constants.ElementType.MAGIC:
-			return attack_type == Constants.AttackType.SPELL
-		Constants.ElementType.PHYSICAL:
-			return attack_type == Constants.AttackType.MELEE or attack_type == Constants.AttackType.RANGED
+	if resist_element == Constants.ElementType.PHYSICAL:
+		return attack_type == Constants.AttackType.MELEE or attack_type == Constants.AttackType.RANGED
 	return false
 
 
@@ -141,10 +140,24 @@ static func defense_modifiers(
 		resisted_total += before_undead_phys - dmg
 
 	# RESIST — reduce incoming damage when the hit falls inside the creature's resist (see
-	# resist_covers: the authored element, plus the attack TYPE that element reads as for MAGIC and
-	# PHYSICAL). Works for RESIST from creature abilities and from equipped gear.
-	var resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST")
-	if resist_ability != null and dmg > 0 and resist_covers(resist_ability.element, attack_element, attack_type):
+	# resist_covers: the authored element, plus MELEE/RANGED for a PHYSICAL resist). Works for RESIST
+	# from creature abilities and from equipped gear, and is live only in the stance that prints it.
+	#
+	# EXACTLY ONE step, and it is the first RESIST ability that actually COVERS this hit — not simply
+	# the first RESIST ability on the card. A creature may now carry more than one (0.6.1: the Novice
+	# Mages ward MAGIC on their defense ability and their own element on their passive), and reading
+	# only the first would let whichever slot won the search order shadow the other, silently
+	# switching off half the card. Taking the first COVERING one keeps every resist reachable while
+	# still applying a single multiplicative step — two 50% resists must never compound to 75%.
+	#
+	# A no-op for every card that shipped before this: no card carried two RESIST abilities, and with
+	# one the "first" and the "first that covers" are the same ability or no ability at all.
+	var resist_ability: CardAbility = null
+	for candidate: CardAbility in target.find_all_active_abilities_with_keyword(&"RESIST"):
+		if resist_covers(candidate.element, attack_element, attack_type):
+			resist_ability = candidate
+			break
+	if resist_ability != null and dmg > 0:
 		var reduced: int = _reduce(dmg, 1.0 - resist_ability.get_resist_fraction())
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %s damage (%d%% reduction, %d → %d)!" % [
 			target.definition.card_name,
@@ -157,7 +170,7 @@ static func defense_modifiers(
 
 	# RESIST_ALL — flat all-element damage reduction (e.g. Enchanted Earth Corset's "50% damage
 	# resist"). Unlike the element-gated RESIST above, this reduces incoming damage of ANY element.
-	var resist_all_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_ALL")
+	var resist_all_ability: CardAbility = target.find_active_ability_with_keyword(&"RESIST_ALL")
 	if resist_all_ability != null and dmg > 0:
 		var ra_reduced: int = _reduce(dmg, 1.0 - resist_all_ability.get_resist_fraction())
 		events.append({"keyword": "RESIST", "text": "RESIST: %s resists %d%% of all damage (%d → %d)!" % [
@@ -180,7 +193,7 @@ static func defense_modifiers(
 	# element off a weapon, a PHYSICAL RESIST takes the physical element off anything including
 	# spells.
 	if (is_melee or attack_type == Constants.AttackType.RANGED) and dmg > 0:
-		var melee_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_MELEE")
+		var melee_resist_ability: CardAbility = target.find_active_ability_with_keyword(&"RESIST_MELEE")
 		if melee_resist_ability != null:
 			var mr_reduced: int = _reduce(dmg, 1.0 - melee_resist_ability.get_resist_fraction())
 			events.append({"keyword": "RESIST", "text": "RESIST: %s resists the weapon blow (%d%% reduction, %d → %d)!" % [
@@ -191,12 +204,12 @@ static func defense_modifiers(
 			resisted_total += dmg - mr_reduced
 			dmg = mr_reduced
 
-	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of any element. Where a MAGIC
-	# RESIST covers spells AND anything that happens to carry the MAGIC element (including melee and
-	# ranged blows — Baker Julie's Sweet Roll, Chef Ironhide's War Bark), this covers the attack TYPE
-	# and nothing else, which is what a ward printed "half spell damage" is supposed to mean.
+	# RESIST_SPELL — the mirror of RESIST_MELEE: halve SPELL attacks of any element, and ONLY spells.
+	# Since 0.6.1 this is the only keyword that reads the attack type as "spell": a MAGIC RESIST is
+	# strictly elemental again, so the two no longer overlap. Arch Mage Mara's Greater Ward is the
+	# shipped carrier — a ward printed "half spell damage" now means exactly that.
 	if attack_type == Constants.AttackType.SPELL and dmg > 0:
-		var spell_resist_ability: CardAbility = target.find_ability_with_keyword(&"RESIST_SPELL")
+		var spell_resist_ability: CardAbility = target.find_active_ability_with_keyword(&"RESIST_SPELL")
 		if spell_resist_ability != null:
 			var sr_reduced: int = _reduce(dmg, 1.0 - spell_resist_ability.get_resist_fraction())
 			events.append({"keyword": "RESIST", "text": "RESIST: %s wards off the spell (%d%% reduction, %d → %d)!" % [

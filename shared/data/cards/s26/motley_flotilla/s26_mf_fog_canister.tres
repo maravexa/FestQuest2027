@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fog Canister"
+description = "DODGE: the bearer gains a 30% chance to dodge, for 2 rounds."
+keyword = &"DODGE"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+keyword_value = 30
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_mf_fog_canister"
+card_name = "Fog Canister"
+season = 1
+rarity = 1
+card_class = 2
+subclass = "Potion"
+faction = 9
+living_type = 0
+hp = 0
+attack = 0
+defense = 0
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"s26_mf_fog_canister"
+flavor_text = "Stage fog, ship's fog. The Flotilla stopped distinguishing."

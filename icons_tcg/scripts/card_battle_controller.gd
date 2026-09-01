@@ -36,6 +36,9 @@ var _attack_toggles: Dictionary = {}  ## TCGCardInstance → bool (true = attack
 var _arrow_preview_suspended: bool = false
 var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is launching
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
+## Blood Ritual's two-step aim (0.5.10): the ally clicked as the sacrifice, held while the player
+## picks the enemy the true damage lands on. Null outside that half-completed aim.
+var _ritual_sacrifice: TCGCardInstance = null
 var _is_processing_input: bool = false
 var _special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES  ## Target type of the special being aimed while in PLAY_CHOOSING_TARGET
 
@@ -82,9 +85,21 @@ var _v_your_turn: bool = false
 var _v_active_is_player: bool = false
 var _v_phase: Constants.TurnPhase = Constants.TurnPhase.DRAW
 var _v_turn: int = 0
-## Guards the viewer's combat auto-end so a single `skip_combat` is relayed per combat turn rather
+## The guest seat's spawn points, restamped from each snapshot (spectators' snapshots carry none).
+## Read by the viewer's End Turn confirmation and the hand auto-open/auto-hide parity rules.
+var _v_spawn_points: int = 0
+## True while the guest's most recent relayed action was an attack ("attack" / "direct"). The
+## viewer's auto-end mirror only fires off the back of a resolved attack — exactly as the host's
+## _end_turn_or_return_to_idle does — never off a mere card play. Reset at each turn boundary.
+var _v_last_action_combat: bool = false
+## Guards the viewer's combat auto-end so a single `skip_combat` is relayed per turn rather
 ## than re-fired on every snapshot while the host's response is in flight. Reset on turn/phase change.
 var _v_combat_autoend_sent: bool = false
+## Silences the viewer-path sounds (turn chime, card plays, tracer hits) for a viewer whose process
+## ALREADY hears the match through a live engine — the tournament referee's self-fed spectator view
+## runs beside the authoritative (hidden) engine board, whose BattleAudioPresenter is the one making
+## noise; without this every event would sound twice. Set by MultiplayerBattleViewController.
+var viewer_audio_muted: bool = false
 ## Display-only hand instances rebuilt from the latest snapshot (index == host hand index).
 var _viewer_hand_cards: Array[TCGCardInstance] = []
 ## Seconds left on the multiplayer turn clock (-1 = no clock). Viewers tick it down locally
@@ -151,6 +166,10 @@ var _floating_combat_text: FloatingCombatText = null
 
 # Hand panel (overlay)
 var _hand_panel: PanelContainer = null
+## What currently occupies the hand panel. Normally `_hand_area` — the player's cards — but a host
+## with no hand to show can mount its own strip in the same slot (see mount_hand_panel), which is
+## how the replay screen gets its playback controls to hide and show like a hand.
+var _hand_occupant: Control = null
 var _hand_expanded: bool = false
 ## True while the hand is dropped to its half position because an Icon is selected.
 var _hand_peeking: bool = false
@@ -168,6 +187,28 @@ var _remote_paced: bool = false
 ## board_state's shuffled instance decks and never consults these.
 var _deck_defs: Dictionary = {}
 var _starting_deck_size: Dictionary = {}
+
+## Match-history replay recorder (null in viewer mode and tutorial lessons). Built in setup_match;
+## its finished record is handed to MatchHistoryMgr by _save_match_history.
+var _replay_recorder: MatchReplayRecorder = null
+## Guards _save_match_history so a match lands in history exactly once (match_ended followed by the
+## post-game exit, or a forfeit re-confirmed, must not write twice).
+var _history_saved: bool = false
+## Latched true the first time the in-match Sandbox dev tool is engaged this match. A
+## sandbox-touched match is a lab bench, not a result — excluded from match history exactly as
+## TCGMainController excludes it from rewards/stats.
+var _sandbox_engaged: bool = false
+## Display names painted onto the identity squares (LAN host), captured for the history header.
+## Empty outside LAN; _history_player_name / _history_opponent_name supply the fallbacks.
+var _player_display_name: String = ""
+var _opponent_display_name: String = ""
+## The board theme setup_match applied, stored so a replay can rebuild the same felt.
+var _board_theme: String = "cyber"
+
+## REPLAY PLAYBACK: scales the lifetime of tracers replayed from recorded snapshots
+## (BattleViewerController.replay_tracers), so a 4× replay isn't buried under 2-second arrows.
+## 1.0 (the default) leaves live LAN spectating byte-identical.
+var viewer_tracer_scale: float = 1.0
 
 # ---------------------------------------------------------------------------
 # Sub-controllers (RefCounted helpers managing nodes that live in this tree)
@@ -215,6 +256,9 @@ var sandbox_mode: bool:
 	set(value):
 		if _sandbox != null:
 			_sandbox.sandbox_mode = value
+		# Latched, never cleared: toggling the tools back off does not un-tamper the match.
+		if value:
+			_sandbox_engaged = true
 
 ## Seconds of pause between one visible move and the next, indexed by the Settings popup's
 ## "Animation Speed" option (MiniGameSettings VIDEO["tcg"]["animation_speed"]): Instant / Fast / Slow.
@@ -236,6 +280,15 @@ static func _hand_bar_height() -> float:
 ## and vanish by fading over 0.15s, which read as a pop; this is a travelled slide instead, so the
 ## eye can follow where the cards went.
 const HAND_SLIDE_SECONDS: float = 0.5
+
+## How many distinct card textures the match-start warm may request (see _warm_deck_art).
+##
+## The shared cache holds BuildProfile.card_texture_cache_cap() (96) and evicts least-recently-used,
+## and the live match needs room on top of the decks for the board, both hands and the preview — so
+## the warm deliberately stops short of the cap. Two STANDARD decks (40 a side) fit inside this
+## budget comfortably; only a pair of near-all-distinct XL decks could reach it, and there the warm
+## simply stops rather than evicting its own earliest entries to no benefit.
+const ART_WARM_BUDGET: int = 72
 ## Fraction of its own height the hand drops to while an Icon is selected. The hand panel covers the
 ## back (Icon) row, so picking an Icon used to mean toggling the hand shut with spacebar just to see
 ## where to put it. At half height the Icon row is uncovered while the cards stay reachable.
@@ -308,7 +361,7 @@ func _build_layout() -> void:
 	_combat_log.show_speed_button = true
 	_combat_log.show_info_button = UITouch.is_touch_device()
 	_combat_log.extra_command_help = ["  /sandbox               toggle in-match Sandbox tools (Dev Tools)"]
-	_combat_log.exit_requested.connect(_on_exit_requested)
+	_combat_log.exit_requested.connect(_on_exit_button_pressed)
 	_combat_log.command_submitted.connect(_on_dev_command)
 	vbox.add_child(_combat_log)
 
@@ -387,6 +440,7 @@ func _build_layout() -> void:
 	_hand_area.expand_requested.connect(func() -> void: set_hand_expanded(true))
 	_hand_panel.add_child(_hand_area)
 	_hand_area.set_collapsed(not _hand_expanded)
+	_hand_occupant = _hand_area
 
 	# Post-game overlay (hidden by default). Sits above everything else — the
 	# board's element pips draw at z 1, the hand at 10, arrows (5), combat text
@@ -477,6 +531,7 @@ func setup_match(
 	# Kept for the in-match Deck / Player info popups: the decks each side brought and the size each
 	# draw pile started at (read now, before start_match deals the opening hands out of them).
 	_deck_defs = {true: player_deck, false: opponent_deck}
+	_warm_deck_art(player_deck, opponent_deck)
 	_starting_deck_size = {
 		true: match_manager.board_state.get_deck(true).size(),
 		false: match_manager.board_state.get_deck(false).size(),
@@ -495,6 +550,16 @@ func setup_match(
 	# the exact card art the player saw on the poster; otherwise the board derives its own.
 	_game_board.setup(match_manager.board_state, player_guild, opponent_guild, player_deck, opponent_deck, opponent_profile_card_id)
 	_force_all_containers_transparent()
+
+	# Match-history replay recorder: rides the same engine signals the LAN snapshot seam uses,
+	# capturing spectator-view snapshots plus the rendered combat log for the profile's Match
+	# History (Player Profile → Stats). A tutorial lesson is a teaching script, not a match —
+	# skipped here exactly as it sits outside the reward economy.
+	_history_saved = false
+	_sandbox_engaged = false
+	if tutorial_level.is_empty():
+		_replay_recorder = MatchReplayRecorder.new()
+		_replay_recorder.setup(self)
 
 	call_deferred("_start_match")
 
@@ -526,6 +591,9 @@ func _on_minigame_video_changed(game: StringName, key: StringName) -> void:
 ## opponent square shows the joined player's account rather than the deck's faction face. Safe to
 ## call any time after setup_match (the board + squares already exist).
 func set_identity_profiles(player_name: String, player_pic_id: StringName, opponent_name: String, opponent_pic_id: StringName) -> void:
+	# Remembered for the match-history header, so a LAN match lists the real usernames.
+	_player_display_name = player_name
+	_opponent_display_name = opponent_name
 	if _game_board == null:
 		return
 	_game_board.set_side_identity(true, player_name, player_pic_id)
@@ -533,6 +601,12 @@ func set_identity_profiles(player_name: String, player_pic_id: StringName, oppon
 
 # ---------------------------------------------------------------------------
 # Viewer mode setup + snapshot rendering (LAN guest / spectator)
+#
+# SCOPE: the viewer surface ENDS at the turn-clock readout below. _apply_board_theme,
+# _force_all_containers_transparent and _connect_signals sit under this banner by accident of
+# ordering, not because they are viewer code — _connect_signals in particular is the GLOBAL
+# match-manager signal wiring for the whole controller (phase flow, play, combat, elements).
+# Anyone sizing this section for extraction should count to the turn-clock, not to the next banner.
 # ---------------------------------------------------------------------------
 
 ## Stands up this controller as a read-only viewer of a remote match: the full battle chrome
@@ -568,7 +642,31 @@ func setup_viewer(
 	if is_spectator:
 		# Spectators have no hand and no phase to end — collapse to the bar and leave it there.
 		set_hand_expanded(false)
-	_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal", "match")
+	if not replay_mode:
+		_combat_log.add_event("Spectating LAN match" if is_spectator else "Joined LAN match", "normal", "match")
+
+	# Battle music. The engine path starts it from BattleAudioPresenter.on_match_started, but no
+	# engine runs here — without this a guest/spectator (and a replay) sat through the whole match
+	# on the menu loop the previous screen left playing. play_music no-ops when the track is already
+	# up (the referee's hidden engine starts it too), and _exit_tree hands the menu track back on
+	# the way out exactly as it does for the engine path.
+	AudioMgr.play_music(&"battle", 0.8)
+
+## REPLAY PLAYBACK: true when this viewer renders a recorded match rather than a live LAN one.
+## Set by ReplayPlaybackScreen BEFORE setup_viewer. Only presentation branches read it (the LAN
+## join line above, the quit-prompt copy).
+var replay_mode: bool = false
+
+## REPLAY PLAYBACK: appends one recorded combat-log line, keeping the prefix captured when the
+## line was first logged live (so a replayed log is byte-identical to the original).
+func viewer_log_line(prefix: String, text: String, event_type: String) -> void:
+	if _combat_log != null:
+		_combat_log.add_event_prerendered(prefix, text, event_type)
+
+## REPLAY PLAYBACK: wipes the viewer's combat log (a restart replays the lines from the top).
+func viewer_clear_log() -> void:
+	if _combat_log != null:
+		_combat_log.clear()
 
 ## Applies one authoritative board snapshot (see net_match_bridge SNAPSHOT SCHEMA). Rebuilds the
 ## board, refreshes the guest's hand, flashes any just-played card, and resyncs the turn clock.
@@ -591,45 +689,60 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 	# signals fire on this path), so their UI-hint lines read `[<turn>:<phase>]` like the host's.
 	_combat_log.set_turn_context(_v_turn, _phase_letter(_v_phase))
 	_v_your_turn = bool(snapshot.get("your_turn", false))
-	# A new turn or phase clears the once-per-combat auto-end guard (Issue 3).
-	if _v_turn != prev_turn or _v_phase != prev_phase:
+	_v_spawn_points = int(snapshot.get("spawn_points", 0))
+	var turn_boundary: bool = _v_turn != prev_turn or _v_phase != prev_phase
+	# A new turn or phase clears the once-per-turn auto-end guard and the attack-recency latch.
+	if turn_boundary:
 		_v_combat_autoend_sent = false
+		_v_last_action_combat = false
+	# The turn chime the host hears off turn_started — a viewer's turn boundary is the snapshot
+	# that advances the turn counter.
+	if _v_turn != prev_turn:
+		_viewer.play_sfx(&"turn_start")
 	_v_active_is_player = bool(snapshot.get("active_is_player", false))
 	_mp_turn_seconds_left = float(snapshot.get("turn_seconds_left", -1.0))
 	_update_timer_label()
 
 	# A fresh authoritative state normally invalidates any in-progress selection. Preserve an
-	# in-progress attacker selection across the update, though, so a stance toggle (which round-trips
-	# through the host and returns as a new snapshot) doesn't drop the guest's selected attacker
-	# mid-planning. Only restore it while it is still the guest's combat turn and the attacker is
-	# still on the board and able to act.
+	# in-progress attacker selection across the update, though, so a stance toggle or a resolved
+	# swing (both round-trip through the host and return as a new snapshot) doesn't drop the guest's
+	# selected attacker mid-planning — the host likewise re-selects a multi-speed attacker between
+	# its swings. Only restore it while it is still the guest's turn and the attacker is still on
+	# the board and able to act. (The one-phase turn plays combat inside PLAY.)
 	var prev_sel: ViewerSel = _v_sel
 	var prev_attacker_inst: int = _v_attacker_inst
 	_viewer.clear_selection()
 	if (not is_spectator and prev_sel == ViewerSel.ATTACKER and prev_attacker_inst != 0
-			and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT):
+			and _v_your_turn and _v_phase == Constants.TurnPhase.PLAY):
 		var atk: TCGCardInstance = _viewer.find_creature_by_net_id(true, prev_attacker_inst)
 		if atk != null and atk.can_attack():
 			_v_sel = ViewerSel.ATTACKER
 			_v_attacker_inst = prev_attacker_inst
 			_v_stance = atk.stance
-			_game_board.highlight_valid_targets([atk], "selected")
-			_game_board.highlight_valid_targets(_viewer.all_creatures(false), "valid_target")
+			_viewer.highlight_attacker_selection(atk)
 
-	# Combat-turn assistance for the interactive guest (never the spectator) when no attacker is
-	# mid-selection: auto-end the phase if nothing is left to do (mirrors single-player's auto-skip
-	# in _check_arrow_preview_transition), otherwise paint the attackable creatures yellow (mirrors
-	# the host's _on_combat_action_needed).
-	if not is_spectator and _v_your_turn and _v_phase == Constants.TurnPhase.COMBAT and _v_sel != ViewerSel.ATTACKER:
+	# Turn assistance for the interactive guest (never the spectator) when no attacker is
+	# mid-selection: auto-end the turn when the last relayed attack left nothing to do (mirrors
+	# single-player's _end_turn_or_return_to_idle), otherwise paint the selectable attackers
+	# (yellow plain / light-blue ability — the same _paint_attacker_highlights the host uses).
+	if not is_spectator and _v_your_turn and _v_phase == Constants.TurnPhase.PLAY and _v_sel != ViewerSel.ATTACKER:
 		if not _viewer.maybe_autoend_combat():
-			_game_board.highlight_valid_targets(_viewer.get_attackers(), "attackable")
+			_paint_attacker_highlights(_viewer.get_selectable_attackers())
 
 	if not is_spectator:
-		_viewer.rebuild_hand(you.get("hand", []), int(snapshot.get("spawn_points", 0)))
-		# Auto-open the hand on the guest's play phase, close it otherwise (mirrors single-player).
-		if _v_your_turn and _v_phase == Constants.TurnPhase.PLAY and not _hand_expanded:
+		_viewer.rebuild_hand(you.get("hand", []), _v_spawn_points)
+		# Hand slide parity with single-player: auto-open once at the start of the guest's own
+		# turn (skipped when a full despawn left nothing to spend — _on_play_phase_started's rule),
+		# auto-close once when the turn passes back, and tuck the hand away the moment the last
+		# spawn point is spent (_autohide_hand_if_spent's rule). The first two act only on a turn
+		# boundary so mid-turn snapshots never fight the guest's own manual toggling.
+		if turn_boundary and _v_your_turn and _v_phase == Constants.TurnPhase.PLAY \
+				and not _hand_expanded and _v_spawn_points > 0:
 			_toggle_hand()
-		elif (not _v_your_turn or _v_phase == Constants.TurnPhase.COMBAT) and _hand_expanded:
+		elif turn_boundary and not _v_your_turn and _hand_expanded:
+			_toggle_hand()
+		elif _v_your_turn and _v_phase == Constants.TurnPhase.PLAY \
+				and _v_spawn_points <= 0 and _hand_expanded:
 			_toggle_hand()
 
 	var flash: Dictionary = snapshot.get("flash", {})
@@ -648,7 +761,9 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## map the fractions back onto their own (possibly vertically mirrored) board. No-op unless the LAN
 ## host enabled relaying.
 func _on_flash_arrow_added(from_global: Vector2, to_global: Vector2, damage: int, element: Constants.ElementType, attack_type: int) -> void:
-	if not emit_net_tracers or _game_board == null:
+	# Fires for the LAN host (emit_net_tracers) AND whenever a replay recorder is listening — the
+	# recorder consumes the same board-relative tracer events the LAN viewers do.
+	if (not emit_net_tracers and _replay_recorder == null) or _game_board == null:
 		return
 	var rect: Rect2 = _game_board.get_global_rect()
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
@@ -695,6 +810,7 @@ func _process(delta: float) -> void:
 		_update_timer_label()
 
 func _apply_board_theme(board_theme: String) -> void:
+	_board_theme = board_theme
 	if _board_bg == null:
 		return
 	match board_theme:
@@ -719,6 +835,9 @@ func _make_transparent_recursive(node: Node) -> void:
 			(child as PanelContainer).add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 		_make_transparent_recursive(child)
 
+## Wires EVERY match-manager signal for the whole controller — phase flow, play phase, combat,
+## elements, direct damage. Despite sitting under the viewer banner above, none of this is
+## viewer-specific.
 func _connect_signals() -> void:
 	# Phase flow
 	match_manager.phase_changed.connect(_on_phase_changed)
@@ -767,6 +886,20 @@ func _connect_signals() -> void:
 	match_manager.creature_state_changed.connect(_results.on_creature_state_changed)
 	match_manager.creature_stance_changed.connect(_results.on_creature_stance_changed)
 
+	# Coverage additions (0.5.6): draws, upkeep payouts, TAKE_ROOT, status wear-off, the turn-clock
+	# timeout, and the four kill/death-trigger signals that used to render silently.
+	match_manager.cards_drawn.connect(_results.on_cards_drawn)
+	match_manager.upkeep_resolved.connect(_results.on_upkeep_resolved)
+	match_manager.take_root_banked.connect(_results.on_take_root_banked)
+	match_manager.creature_status_cleared.connect(_results.on_creature_status_cleared)
+	match_manager.turn_time_expired.connect(_results.on_turn_time_expired)
+	match_manager.bloodlust_triggered.connect(_results.on_bloodlust_triggered)
+	match_manager.bonehunter_triggered.connect(_results.on_bonehunter_triggered)
+	match_manager.soul_reaper_triggered.connect(_results.on_soul_reaper_triggered)
+	match_manager.gear_looted.connect(_results.on_gear_looted)
+	match_manager.gear_disabled.connect(_results.on_gear_disabled)
+	match_manager.scraphunter_triggered.connect(_results.on_scraphunter_triggered)
+
 	# Audio. A separate presenter over the same signals — see BattleAudioPresenter for why the
 	# sound rules live in one file rather than being scattered through the handlers above.
 	match_manager.match_started.connect(_audio.on_match_started)
@@ -814,6 +947,38 @@ func _refresh_all() -> void:
 	# lands in THIS frame. Nothing stale is ever presented — it just happens once, after the whole
 	# signal cascade has settled, instead of once per signal.
 	_run_queued_refresh_all.call_deferred()
+
+## Kicks both decklists through the threaded texture loader at match setup, so the art is resident
+## before a card ever reaches a board slot.
+##
+## Board art resolves through the SYNCHRONOUS getter — card_slot's repaint and the AI-play flash —
+## and a cache miss there falls through to a main-thread load() of a 756x512 lossy image, a few
+## milliseconds each on the integrated-GPU target. The player's own cards are warmed for free by the
+## hand tiles, which already load async, so the misses that actually land in play are the OPPONENT's:
+## every first-time AI spawn pays one, several times a match. Warming here spends those loads on the
+## ResourceLoader's background thread during the mulligan and coin flip instead.
+##
+## Fire-and-forget by design: the callback drops the texture, because the point is the shared cache
+## it fills on the way, not the result. Cards with no art cost one probe and are then negative-cached.
+func _warm_deck_art(player_deck: DeckDefinition, opponent_deck: DeckDefinition) -> void:
+	# No tree means no threaded loader to defer to (and the headless sim never builds this screen).
+	if not is_inside_tree():
+		return
+	var warmed: Dictionary = {}
+	# One shared sink for every request: the cache the loader fills on the way is the whole point,
+	# so the delivered texture is deliberately dropped.
+	var discard: Callable = func(_tex: Texture2D) -> void: pass
+	# Opponent first: its art is the art that is actually missing when a spawn lands.
+	for deck: DeckDefinition in [opponent_deck, player_deck]:
+		if deck == null:
+			continue
+		for card_id: StringName in deck.card_ids:
+			if card_id == &"" or warmed.has(card_id):
+				continue
+			if warmed.size() >= ART_WARM_BUDGET:
+				return
+			warmed[card_id] = true
+			CardDatabase.get_active_card_texture_async(card_id, discard)
 
 ## The coalesced body of _refresh_all(). Re-checks the same guards: a match can be torn down between
 ## the request and the flush.
@@ -907,6 +1072,7 @@ func _cancel_current_selection() -> void:
 		InteractionState.PLAY_CHOOSING_TARGET:
 			selected_hand_index = -1
 			_selected_card = null
+			_ritual_sacrifice = null
 			_hand_area.deselect_all()
 			_game_board.clear_all_highlights()
 			interaction_state = InteractionState.PLAY_IDLE
@@ -931,7 +1097,7 @@ func _cancel_current_selection() -> void:
 			_clear_attack_arrows()
 			_arrow_preview_attackers.clear()
 			_attack_toggles.clear()
-			_update_end_visibility(Constants.TurnPhase.COMBAT)
+			_set_end_button_visible(true)
 			interaction_state = InteractionState.COMBAT_IDLE
 			_game_board.clear_all_highlights()
 			_paint_attacker_highlights(_get_player_attackers())
@@ -1014,6 +1180,12 @@ func _input(event: InputEvent) -> void:
 		if _nav.handle_select():
 			get_viewport().set_input_as_handled()
 		return
+	# The keyboard / pad equivalent of a right-click on a square: the cursor's focused creature flips
+	# stance through the very handler the mouse uses.
+	if event.is_action_pressed(&"tcg_stance"):
+		if _nav.handle_stance():
+			get_viewport().set_input_as_handled()
+		return
 
 	if event.is_action_pressed(&"tcg_toggle_combat_log"):
 		_combat_log.toggle_expanded()
@@ -1051,7 +1223,21 @@ func _handle_escape() -> bool:
 		_info_popups.close()
 		return true
 	if is_viewer:
-		_viewer.clear_selection()
+		# Mirrors the host's ladder: cancel an in-progress selection first (which also ends the peek
+		# that selection asked for and repaints the idle attacker highlights a local-only cancel
+		# would otherwise leave dark).
+		if _v_sel != ViewerSel.NONE:
+			_viewer.cancel_selection()
+			return true
+		# A REPLAY has no match to pause and no settings worth reaching mid-playback, so Escape means
+		# the one thing it can mean: stop watching. It goes straight to the leave confirmation rather
+		# than a PAUSED menu offering Resume / Settings / Help / Quit for a match that already ended.
+		if replay_mode:
+			_show_viewer_quit_confirmation()
+			return true
+		# A LIVE LAN guest/spectator does get the pause overlay — settings and help are worth
+		# reaching from a match that is still going.
+		_show_pause_overlay()
 		return true
 	if _has_active_selection():
 		_cancel_current_selection()
@@ -1083,8 +1269,15 @@ func _has_active_selection() -> bool:
 # ---------------------------------------------------------------------------
 
 ## The screen-space direction a press asks for, or ZERO when it is not a direction at all. Reads the
-## built-in ui_* actions, so a controller's d-pad and left stick come along for free with the arrow
-## keys and stay consistent with the rest of the game's menus.
+## built-in ui_* actions, so a controller's D-PAD comes along for free with the arrow keys and stays
+## consistent with the rest of the game's menus.
+##
+## The left stick deliberately does NOT: _input above admits only key and joypad-BUTTON presses, so
+## InputEventJoypadMotion never reaches these checks. A stick held off-centre streams motion events
+## every frame, which on a square-to-square cursor reads as a jammed key — the deck builder's grid
+## hit the same wall and drew the same line (see its _input). Giving the stick a real step cadence
+## means a repeat clock this edge-driven path doesn't have; until then the d-pad is the pad's cursor,
+## and the engage hint says so.
 func _direction_of(event: InputEvent) -> Vector2i:
 	if event.is_action_pressed(&"ui_up"):
 		return Vector2i(0, -1)
@@ -1105,10 +1298,46 @@ func hand_card_control(index: int) -> Control:
 func is_hand_expanded() -> bool:
 	return _hand_expanded
 
+## Puts a host's own control strip in the hand panel, in place of the player's cards.
+##
+## The panel's slide, its collapsed bar height, and the board's reservation of that height are all
+## machinery a watcher wants and a hand of cards is only one possible tenant of. Mounting here — as
+## the replay screen does with its playback controls — inherits the lot: the same press that tucks a
+## hand away tucks the controls away, and the board underneath becomes watchable. The alternative,
+## and what the replay screen did before, is a fixed bar floating over the match it is controlling.
+##
+## `content` should expose `set_collapsed(bool)` (called on every slide, so it can swap to a slim-bar
+## layout) and may emit `expand_requested` / `collapse_requested` / `peek_requested`, which are wired
+## to the same handlers HandAreaController's own controls use.
+func mount_hand_panel(content: Control) -> void:
+	if _hand_panel == null or content == null:
+		return
+	if _hand_area != null:
+		_hand_area.visible = false
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_hand_panel.add_child(content)
+	_hand_occupant = content
+	for sig: StringName in [&"expand_requested", &"collapse_requested", &"peek_requested"]:
+		if not content.has_signal(sig):
+			continue
+		match sig:
+			&"expand_requested":
+				content.connect(sig, func() -> void: set_hand_expanded(true))
+			&"collapse_requested":
+				content.connect(sig, func() -> void: set_hand_expanded(false))
+			&"peek_requested":
+				content.connect(sig, func() -> void: _set_hand_peek(true))
+	if content.has_method("set_collapsed"):
+		content.set_collapsed(not _hand_expanded)
+
+
 ## Expand or collapse the hand without the caller having to know which way the toggle currently
 ## points — the arrow keys mean "up" and "down", not "the other one".
 func set_hand_expanded(expanded: bool) -> void:
-	if is_spectator:
+	# A spectator has no hand to show — unless a host has mounted something else in the slot, which
+	# is exactly the thing it wants to be able to hide and show.
+	if is_spectator and _hand_occupant == _hand_area:
 		return
 	if _hand_expanded == expanded:
 		# Already in the right mode — but a peek is still a half-drop, and "expand" has to mean
@@ -1119,8 +1348,19 @@ func set_hand_expanded(expanded: bool) -> void:
 	_toggle_hand()
 
 ## True while a card is picked up and waiting for a slot or a target — the state in which the cursor
-## should be pinned to the board rather than walking the hand.
+## should be pinned to the board rather than walking the hand, and the hand must stay peeked so the
+## squares being aimed at are visible.
+##
+## Viewer mode answers from its OWN selection state. `interaction_state` is parked at WAITING for the
+## whole of a viewer's match (the guest runs the `_v_sel` machine instead), so reading it there
+## reported "nothing is being aimed" no matter what the guest had picked up — which is what made the
+## peek misbehave in multiplayer: a board click peeked, then the first hover back toward the cards
+## sprang the hand to full height mid-aim, over the very row being aimed at. An ATTACKER selection is
+## deliberately excluded, exactly as the host's COMBAT_ATTACKER_SELECTED is: this is the
+## card-in-hand-waiting-for-a-square state, not "something is selected".
 func has_pending_target_selection() -> bool:
+	if is_viewer:
+		return _v_sel in [ViewerSel.HAND_CREATURE, ViewerSel.HAND_GEAR, ViewerSel.HAND_SPECIAL]
 	return interaction_state in [InteractionState.PLAY_CHOOSING_SLOT,
 		InteractionState.PLAY_CHOOSING_TARGET]
 
@@ -1172,17 +1412,9 @@ func log_hint(text: String) -> void:
 # ---------------------------------------------------------------------------
 
 ## Single-letter phase code (D/P/C/E) for the syslog `[<turn>:<phase>]` prefix.
+## Delegates to TCGNotation so the letters cannot drift from the documented standard.
 func _phase_letter(phase: Constants.TurnPhase) -> String:
-	match phase:
-		Constants.TurnPhase.DRAW:
-			return "D"
-		Constants.TurnPhase.PLAY:
-			return "P"
-		Constants.TurnPhase.COMBAT:
-			return "C"
-		Constants.TurnPhase.END:
-			return "E"
-	return "?"
+	return TCGNotation.phase_letter(int(phase))
 
 ## Faction-coloured creature/card name for a live instance (BBCode for the log).
 func _cname(card: TCGCardInstance) -> String:
@@ -1199,6 +1431,29 @@ func _cdef(def: CardDefinition) -> String:
 ## Element chip (element-coloured background + contrasting label) for the log.
 func _celem(element: Constants.ElementType) -> String:
 	return CombatLogController.fmt_element(element)
+
+## The TCGNotation square a creature stands on ("e2"), or "" when it is off-board. A creature that
+## just died resolves through the manager's death-position capture, so the log can still name the
+## square a corpse fell on. Empty in viewer mode (no local engine).
+func _square_of(card: TCGCardInstance) -> String:
+	if card == null or match_manager == null or match_manager.board_state == null:
+		return ""
+	var sq: String = TCGNotation.square_of(match_manager.board_state, card)
+	if not sq.is_empty():
+		return sq
+	var death_pos: Dictionary = match_manager.get_death_position(card)
+	if death_pos.is_empty():
+		return ""
+	return TCGNotation.square_for(bool(death_pos.get("is_player", false)),
+		death_pos.get("row", Constants.BoardRow.FRONT), int(death_pos.get("slot", -1)))
+
+## Faction-coloured name PLUS its square ("Trash Cat e2") — the canonical way a log line names a
+## card on the board (the square is what tells two copies apart; see TCGNotation). Falls back to
+## the bare coloured name for a card with no square (hand, gear, specials).
+func _cref(card: TCGCardInstance) -> String:
+	var base: String = _cname(card)
+	var sq: String = _square_of(card)
+	return base if sq.is_empty() else "%s %s" % [base, sq]
 
 # ---------------------------------------------------------------------------
 # Match manager signal handlers
@@ -1234,7 +1489,22 @@ func _on_match_ended(result: String) -> void:
 	# (returning 0 until the final match is won), so this honours the all-or-nothing rule.
 	var doubloons_won: int = 0
 	if reward_provider.is_valid():
+		# The provider records three or four stats back to back (match detail stats, win/loss, then
+		# the campaign tier or tournament outcome), and each one used to be its own full
+		# JSON.stringify-and-write of the whole profile — several synchronous disk writes in the one
+		# frame that also tears down the board and raises the results screen. Batching collapses them
+		# into a single write.
+		#
+		# Wrapped HERE rather than inside the provider deliberately: the provider has seven return
+		# points across two nested functions, so a begin/end pair inside it would leak a suspended
+		# batch on most of them. This call is straight-line — nothing between begin and end can
+		# return — so the batch always closes.
+		var stats: Node = get_node_or_null("/root/StatsMgr")
+		if stats != null:
+			stats.begin_batch()
 		doubloons_won = reward_provider.call(result, match_manager)
+		if stats != null:
+			stats.end_batch()
 
 	# Tournament context for the post-game screen: the progress line and the "Next Match" button
 	# key off this. is_final marks the point where the player can no longer continue (the last
@@ -1284,6 +1554,10 @@ func _on_match_ended(result: String) -> void:
 		campaign_season
 	)
 
+	# Write the finished match into the profile's Match History. Deferred so the trailing signal
+	# cascade (the final log lines, the recorder's last snapshot flush) is captured first.
+	_save_match_history.call_deferred(result)
+
 ## Reconstructs the defeated AI's full deck (every card it held in any zone) as a
 ## flat list of CardDefinitions for the slot machine to draw rewards from.
 func _collect_opponent_cards() -> Array:
@@ -1329,17 +1603,15 @@ func _on_turn_started(turn_num: int, is_player: bool) -> void:
 
 func _on_phase_changed(phase: Constants.TurnPhase) -> void:
 	_combat_log.set_turn_context(match_manager.current_turn, _phase_letter(phase))
-	_update_end_visibility(phase)
+	_set_end_button_visible(phase == Constants.TurnPhase.PLAY)
 	if not match_manager.is_player_turn:
 		_hand_area.set_end_phase_visible(false)
-	if phase == Constants.TurnPhase.COMBAT and _hand_expanded:
-		_toggle_hand()  # Auto-close hand when combat starts
 
 func _on_play_phase_started(spawn_points: int) -> void:
 	interaction_state = InteractionState.PLAY_IDLE
 	_combat_log.add_event("Spawn points: %d" % spawn_points, "normal", "phase")
 	_refresh_hand()
-	_update_end_visibility(Constants.TurnPhase.PLAY)
+	_set_end_button_visible(true)
 	_refresh_all()
 	# Combat is open for the whole phase now, so the selectable-attacker highlights are painted
 	# here rather than by the manager's old combat prompt. Nothing else paints them.
@@ -1356,16 +1628,17 @@ func _on_play_phase_started(spawn_points: int) -> void:
 	_arm_undefended_face_preview()
 
 func _on_creature_spawned(card: TCGCardInstance, row: Constants.BoardRow, slot: int) -> void:
-	var side: String = "You" if card.owner_is_player else "Opponent"
-	var row_name: String = "front" if row == Constants.BoardRow.FRONT else "back"
-	_combat_log.add_event("%s spawned %s in %s row slot %d" % [
-		side, _cname(card), row_name, slot + 1], "combat", "spawn")
+	# Chess-style play line: `You play Trash Cat → e2` (see TCGNotation for the square standard).
+	var side: String = "You play" if card.owner_is_player else "Opponent plays"
+	_combat_log.add_event("%s %s %s %s" % [
+		side, _cname(card), TCGNotation.ARROW,
+		TCGNotation.square_for(card.owner_is_player, row, slot)], "combat", "spawn")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
 	_refresh_all()
 
 func _on_gear_equipped(creature: TCGCardInstance, gear: TCGCardInstance) -> void:
-	_combat_log.add_event("%s equipped %s" % [_cname(creature), _cname(gear)], "combat", "equip")
+	_combat_log.add_event("%s %s %s equipped" % [_cname(gear), TCGNotation.ARROW, _cref(creature)], "combat", "equip")
 	if not gear.owner_is_player:
 		_game_board.flash_opponent_card(gear)
 	_refresh_all()
@@ -1390,12 +1663,31 @@ func _on_consumable_healed(creature: TCGCardInstance, healed: int, damaged: int)
 	_refresh_all()
 
 func _on_special_played(card: TCGCardInstance, result: Dictionary) -> void:
-	_combat_log.add_event("Special played: %s" % _cname(card), "specials", "special")
+	# One line, with a compact outcome tail so a special's effect is visible in the log rather than
+	# just its name (the audit's gap 6): `Special: Chain Lightning · 3 targets · 7 dmg`. Damage hits
+	# still get their own per-target lines via the manager's attack_resolved re-emissions.
+	var bits: PackedStringArray = []
+	var hit_count: int = (result.get("targets_hit", []) as Array).size()
+	if hit_count > 0:
+		bits.append("%d target%s" % [hit_count, "" if hit_count == 1 else "s"])
+	var total_dmg: int = int(result.get("total_damage", 0))
+	if total_dmg > 0:
+		bits.append("%d dmg" % total_dmg)
+	var total_healed: int = int(result.get("total_healed", 0))
+	if total_healed > 0:
+		bits.append("+%d HP" % total_healed)
+	var effect: String = String(result.get("special_effect", ""))
+	if effect != "" and effect != "steal" and effect != "recall":
+		bits.append(effect.replace("_", " "))
+	var tail: String = ""
+	if not bits.is_empty():
+		tail = " %s %s" % [TCGNotation.SEP, (" %s " % TCGNotation.SEP).join(bits)]
+	_combat_log.add_event("Special: %s%s" % [_cname(card), tail], "specials", "special")
 	if not card.owner_is_player:
 		_game_board.flash_opponent_card(card)
-	if result.get("special_effect", "") == "steal":
+	if effect == "steal":
 		_log_steal_result(card, result)
-	elif result.get("special_effect", "") == "recall":
+	elif effect == "recall":
 		_log_recall_result(result)
 	_refresh_all()
 
@@ -1478,7 +1770,7 @@ func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[T
 	var attackers: Array[TCGCardInstance] = _get_player_attackers()
 	_paint_attacker_highlights(attackers)
 
-	_update_end_visibility(Constants.TurnPhase.COMBAT)
+	_set_end_button_visible(true)
 	_combat_log.add_event("Combat — select %s to attack (SPD:%d)" % [
 		_cname(creature), creature.combat_turns_remaining], "combat", "select")
 
@@ -1530,6 +1822,15 @@ func _spawn_steal_text(global_pos: Vector2) -> void:
 
 # ---------------------------------------------------------------------------
 # PLAY phase player interactions
+#
+# EXTRACTION EVALUATED AND DECLINED (audit item BP-1). This block and the COMBAT block below were
+# proposed as sub-controllers. They are not separable: measured across the file, every member var
+# either block touches is ALSO touched by the rest of the controller — neither has a single field
+# of its own. The InteractionState machine, _selected_card, selected_hand_index, _special_target_type
+# and _arrow_preview_suspended are shared three ways with the refresh helpers, the input handler and
+# the keyboard-nav surface, so an extracted class would reach back through the controller for every
+# operation: a facade, not a seam. BattleViewerController already shows that end state with 114
+# `_bc._` reach-throughs. What DID come out was the stateless rule cluster — see AttackerCapabilities.
 # ---------------------------------------------------------------------------
 
 func _on_hand_card_clicked(hand_index: int) -> void:
@@ -1772,6 +2073,30 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		var clicked: TCGCardInstance = special_row[slot_index] as TCGCardInstance
 		if clicked == null:
 			return  # Empty slot — don't cancel, let the player try another target
+		# Blood Ritual (0.5.10) is a TWO-step aim — the launcher's sacrifice-then-target pattern as
+		# a special. First click: the ally to sacrifice (held, the aim switches to the enemy board).
+		# Second click: the enemy the sacrifice's HP lands on as true damage. Escape cancels both.
+		if _selected_card.definition.id == &"sl_special_blood_ritual":
+			if _ritual_sacrifice == null:
+				if not is_player or not clicked.is_targetable_by(true):
+					return  # The sacrifice must be one of the player's own targetable bodies.
+				_ritual_sacrifice = clicked
+				_game_board.clear_all_highlights()
+				var ritual_enemies: Array[TCGCardInstance] = \
+					_targetable(match_manager.board_state.get_all_creatures(false))
+				_game_board.highlight_valid_targets(ritual_enemies, "valid_target")
+				_combat_log.add_event("Blood Ritual: %s offered — choose the enemy the blood strikes"
+					% _cname(clicked), "keywords", "special")
+				return
+			if is_player or not clicked.is_targetable_by(true):
+				return  # The strike must land on a targetable enemy — keep aiming.
+			if match_manager.request_play_special(selected_hand_index, _ritual_sacrifice, clicked):
+				_cancel_current_selection()
+				_refresh_after_action()
+			else:
+				_combat_log.add_event("Cannot play that special", "warning", "warn")
+				_cancel_current_selection()
+			return
 		# The clicked creature must sit on a side this special accepts.
 		var side_ok: bool = (is_player and SpecialResolver.highlights_ally_creatures(tt)) \
 			or (not is_player and SpecialResolver.highlights_enemy_creatures(tt))
@@ -1779,7 +2104,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			return  # Wrong side clicked — let the player try again
 		# UNTARGETABLE (e.g. Burrow): a single-target special can't be aimed here — let the
 		# player pick another square. AoE specials ignore the specific creature, so allow them.
-		if not SpecialResolver.is_aoe(tt) and clicked.is_untargetable():
+		if not SpecialResolver.is_aoe(tt) and not clicked.is_targetable_by(true):
 			return
 		# AoE specials hit a whole side — the specific creature is irrelevant, so resolve with no
 		# explicit target (the resolver iterates the side). Single / splash pass the clicked creature.
@@ -1800,7 +2125,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 			var enemy_row: Array = match_manager.board_state.get_front_row(false) if is_front_row else match_manager.board_state.get_back_row(false)
 			if slot_index >= 0 and slot_index < enemy_row.size():
 				var enemy_target: TCGCardInstance = enemy_row[slot_index] as TCGCardInstance
-				if enemy_target != null and enemy_target.is_untargetable():
+				if enemy_target != null and not enemy_target.is_targetable_by(true):
 					return  # UNTARGETABLE (e.g. Burrow) — let the player pick another square
 				if enemy_target != null:
 					var ok: bool = match_manager.request_equip_gear(selected_hand_index, enemy_target)
@@ -1825,7 +2150,7 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		_cancel_current_selection()
 		return
 	# UNTARGETABLE (e.g. Burrow): can't equip gear onto it — let the player pick another square.
-	if creature.is_untargetable():
+	if not creature.is_targetable_by(true):
 		return
 
 	if _selected_card.definition.card_class == Constants.CardClass.GEAR:
@@ -1870,7 +2195,7 @@ func _highlight_equip_targets(gear_card: TCGCardInstance) -> void:
 		# and vice versa. Must mirror equip_gear's own gate or the highlight lies.
 		if not c.can_equip_gear(gear_card):
 			continue
-		if c.is_untargetable():
+		if not c.is_targetable_by(true):
 			continue  # UNTARGETABLE (e.g. Burrow) — can't equip gear onto it
 		valid.append(c)
 	_game_board.highlight_valid_targets(valid, "gear_valid")
@@ -1909,12 +2234,16 @@ func _highlight_special_targets_by_type(_card: TCGCardInstance, target_type: Con
 func _targetable(creatures: Array[TCGCardInstance]) -> Array[TCGCardInstance]:
 	var out: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in creatures:
-		if not c.is_untargetable():
+		if c.is_targetable_by(true):
 			out.append(c)
 	return out
 
 # ---------------------------------------------------------------------------
 # COMBAT phase player interactions
+#
+# Shares the InteractionState machine with the PLAY block above and with the rest of the controller;
+# see the extraction note there before proposing this as a sub-controller. The pure "what can this
+# attacker do?" predicates that used to live here now sit in AttackerCapabilities.
 # ---------------------------------------------------------------------------
 
 func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
@@ -1982,7 +2311,7 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 	# attacker" branch so the click directs research rather than selecting the Icon — mirroring HEAL.
 	if is_player and creature != null and creature.is_alive() \
 			and creature.definition.card_class == Constants.CardClass.ICON and not creature.is_untargetable() \
-			and _creature_has_research_ability(selected_attacker):
+			and AttackerCapabilities.creature_has_research_ability(selected_attacker):
 		selected_attacker.switch_stance(Constants.Stance.ATTACK)
 		_execute_player_attack(creature)
 		return
@@ -2061,24 +2390,20 @@ func _get_player_attackers() -> Array[TCGCardInstance]:
 			result.append(creature)
 	return result
 
-## True if the creature can do something in combat beyond a plain damage attack — heal an ally,
-## conjure/resurrect from a graveyard (GRAVE_ROB), or recycle a card (RECYCLE / REUSE). These are the
-## actions that hold up the auto-attack-the-face transition when no enemy creatures remain, so the
-## UI flags them light-blue ("has_ability") rather than the yellow "attackable" of a plain attacker.
-## Capability-based (reads the creature's abilities/keywords), so the colour is stable regardless of
-## whether a valid heal/conjure target currently exists.
-func _creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
-	if creature == null:
-		return false
-	return _creature_has_heal_ability(creature) \
-		or _creature_has_research_ability(creature) \
-		or creature.has_intrinsic_keyword(&"GRAVE_ROB") \
-		or _attacker_has_recycle(creature)
+## Compatibility delegates: BattleHoverPreview and GraveyardMenusController ask these through `_bc`,
+## so the names stay on the controller even though the rules themselves now live in
+## AttackerCapabilities. Call the helper directly from new code — these exist only so those two
+## sub-controllers did not have to change alongside the extraction.
+func _creature_has_research_ability(creature: TCGCardInstance) -> bool:
+	return AttackerCapabilities.creature_has_research_ability(creature)
+
+func _attacker_has_recycle(attacker: TCGCardInstance) -> bool:
+	return AttackerCapabilities.attacker_has_recycle(attacker)
 
 ## Highlight type for a selectable player attacker: light-blue "has_ability" when it has a non-damage
 ## combat action, otherwise yellow "attackable".
 func _attacker_highlight_type(creature: TCGCardInstance) -> String:
-	return "has_ability" if _creature_has_nondamage_ability(creature) else "attackable"
+	return "has_ability" if AttackerCapabilities.creature_has_nondamage_ability(creature) else "attackable"
 
 ## Paints each selectable player attacker with the right colour (light-blue for ability creatures,
 ## yellow for plain attackers). Replaces the old single-colour highlight_valid_targets(..., "attackable").
@@ -2094,6 +2419,24 @@ func _get_creature_at(slot_index: int, is_front_row: bool, is_player: bool) -> T
 		row = match_manager.board_state.get_front_row(is_player)
 	else:
 		row = match_manager.board_state.get_back_row(is_player)
+	if slot_index < 0 or slot_index >= row.size():
+		return null
+	return row[slot_index] as TCGCardInstance
+
+## Viewer-side counterpart to _get_creature_at, and NOT interchangeable with it: setup_viewer never
+## assigns match_manager, so a spectator, a LAN guest or a replay watcher has no engine board to read.
+## The authoritative board for those is the display-only state the snapshot stream rebuilds wholesale,
+## which is the same source the special-aim tracer beside this reads.
+## Argument order intentionally mirrors the hover caller (is_player first), unlike _get_creature_at.
+func _viewer_creature_at(is_player: bool, is_front_row: bool, slot_index: int) -> TCGCardInstance:
+	var board: TCGBoardState = _game_board.board_state
+	if board == null:
+		return null
+	var row: Array
+	if is_front_row:
+		row = board.get_front_row(is_player)
+	else:
+		row = board.get_back_row(is_player)
 	if slot_index < 0 or slot_index >= row.size():
 		return null
 	return row[slot_index] as TCGCardInstance
@@ -2165,7 +2508,7 @@ func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player
 		# The flip may have changed WHAT this creature attacks with (its stance ability's element, and
 		# whether an equipped weapon's element applies at all). Re-check face eligibility so a creature
 		# that just became a healer drops out of the face preview in the same frame.
-		if not _can_attack_face(preview_creature):
+		if not AttackerCapabilities.can_attack_face(preview_creature):
 			_attack_toggles[preview_creature] = false
 		_game_board.refresh_full_board()
 		_game_board.clear_all_highlights()
@@ -2232,25 +2575,6 @@ func _deferred_stance_refresh(creature: TCGCardInstance) -> void:
 	_highlight_attacker_and_targets(creature)
 	_is_processing_input = false
 
-## True when `creature` may still flip stance even though it has already swung this COMBAT phase.
-##
-## The one sanctioned case is the RE-BURROW: a creature whose defense_ability carries BURROW
-## (Scraphopper) surfaces into ATTACK, lands its hit, then spends what is left of its sub-turns
-## going back underground before the opponent's turn. That is the entire point of a multi-attack
-## burrower, and the AI has always been allowed to do it (TCGMatchManager._run_ai_combat's
-## "attack, then dive" branch) — the player's right-click was the only side of the board it was
-## locked out of.
-##
-## It does not reopen the exploit the post-attack lock exists to stop. Diving costs the creature
-## the rest of its combat: BURROW blocks attacking, so the moment it is back in DEFENSE it cannot
-## swing again with the sub-turn count it earned in ATTACK stance. A creature WITHOUT a stance-gated
-## BURROW would gain the defense ability's shield for free after swinging, so it stays locked.
-##
-## can_release_burrow() is a pure question about the card definition — which ability the keyword is
-## printed on — despite living beside the AI's risk math; the engine's own dive branch calls it too.
-func _can_reburrow_after_acting(creature: TCGCardInstance) -> bool:
-	return creature.stance == Constants.Stance.ATTACK and AIBurrowPlanner.can_release_burrow(creature)
-
 func _toggle_stance(creature: TCGCardInstance) -> void:
 	# Stance is free to flip WHILE THE CREATURE STILL HAS SWINGS LEFT — including after it has
 	# already attacked, so a body can trade its last sub-turn for a brace before the opponent's turn.
@@ -2260,9 +2584,9 @@ func _toggle_stance(creature: TCGCardInstance) -> void:
 	# attack, then always flip", which is exactly what the old blanket lock existed to stop. So the
 	# gate moved from "has it acted" to "has it anything left to spend", and the cost of flipping is
 	# paid in sub-turns by recommit_combat_turns_for_stance() below rather than by refusing outright.
-	# The re-burrow keeps its own exemption for the exhausted case — see _can_reburrow_after_acting.
+	# The re-burrow keeps its own exemption for the exhausted case — see AttackerCapabilities.can_reburrow_after_acting.
 	if creature.has_acted_this_combat() and creature.combat_turns_remaining <= 0 \
-			and not _can_reburrow_after_acting(creature):
+			and not AttackerCapabilities.can_reburrow_after_acting(creature):
 		_combat_log.add_event(
 			"%s has no attacks left — stance is locked for this turn" % _cname(creature),
 			"warning", "stance")
@@ -2277,7 +2601,7 @@ func _toggle_stance(creature: TCGCardInstance) -> void:
 	# swing, when nothing is committed yet and prepare_for_combat's estimate still stands.
 	creature.recommit_combat_turns_for_stance()
 	var stance_name: String = "ATTACK" if creature.stance == Constants.Stance.ATTACK else "DEFENSE"
-	_combat_log.add_event("%s switched to %s stance" % [_cname(creature), stance_name], "combat", "stance")
+	_combat_log.add_event("%s switched to %s stance" % [_cref(creature), stance_name], "combat", "stance")
 	# switch_stance fires no engine signal, so on the LAN host this is the only hook that tells the
 	# battle-view controller to push a fresh snapshot — otherwise the orientation flip stays invisible
 	# to guests/spectators until the next state-changing engine event. No-op in single-player.
@@ -2319,13 +2643,13 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 
 	# RESEARCH (Tutelage): a Scholar may "attack" a friendly Icon to permanently empower it — paint
 	# every eligible (awake, targetable) friendly Icon green so the player can direct the research.
-	if _creature_has_research_ability(attacker):
+	if AttackerCapabilities.creature_has_research_ability(attacker):
 		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
 			if ally == attacker or not ally.is_alive():
 				continue
 			if ally.definition.card_class != Constants.CardClass.ICON:
 				continue
-			if ally.is_untargetable():
+			if not ally.is_targetable_by(true):
 				continue
 			_game_board.highlight_valid_targets([ally], "heal_living")  # Green — beneficial
 
@@ -2347,7 +2671,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	# Recycle / Re-use: a RECYCLE (gear) or REUSE (gear + special) attacker may "attack" EITHER
 	# graveyard to return a card to hand. Highlight each graveyard holding a recyclable card — but
 	# only while there's hand space to receive it, so a full hand doesn't invite a wasted attack.
-	if _attacker_has_recycle(attacker) and match_manager.board_state != null:
+	if AttackerCapabilities.attacker_has_recycle(attacker) and match_manager.board_state != null:
 		var rbs: TCGBoardState = match_manager.board_state
 		var inc_special: bool = attacker.has_intrinsic_keyword(&"REUSE")
 		if GraveyardResolver.can_receive_recycled_card(rbs, true):
@@ -2448,7 +2772,8 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 	# hiding their previews here made a click on a healer look like it had cancelled the attack.
 	# Cancelling the detour restores the preview verbatim (see _cancel_current_selection); directing
 	# the ability hands off to _check_arrow_preview_transition as before.
-	if _creature_has_nondamage_ability(creature) and _attacker_has_ally_or_graveyard_action(creature):
+	if AttackerCapabilities.creature_has_nondamage_ability(creature) \
+			and AttackerCapabilities.attacker_has_ally_or_graveyard_action(creature, match_manager.board_state):
 		_arrow_preview_suspended = true
 		_game_board.clear_all_highlights()
 		_select_attacker(creature)
@@ -2457,7 +2782,7 @@ func _handle_attack_selection_click(slot_index: int, is_front_row: bool, is_play
 	# Plain attacker (or an ability creature with no action available) — toggle ON/OFF. A creature
 	# whose live swing is a heal can never be aimed at the face, so it stays OFF and says why
 	# instead of silently accepting a toggle the resolve step would drop anyway.
-	if not _can_attack_face(creature):
+	if not AttackerCapabilities.can_attack_face(creature):
 		_attack_toggles[creature] = false
 		_combat_log.add_event("%s attacks with %s — a heal can't be sent at the opponent; right-click to change stance" % [
 			_cname(creature), _celem(creature.get_active_element())], "combat", "stance")
@@ -2485,7 +2810,7 @@ func _refresh_attack_selection_highlights() -> void:
 	for creature: TCGCardInstance in _attack_toggles.keys():
 		if not creature.is_alive():
 			continue
-		if _creature_has_nondamage_ability(creature):
+		if AttackerCapabilities.creature_has_nondamage_ability(creature):
 			_game_board.highlight_valid_targets([creature], "has_ability")
 		elif _attack_toggles[creature]:
 			_game_board.highlight_valid_targets([creature], "attackable")
@@ -2502,15 +2827,6 @@ func _get_remaining_attackers() -> Array[TCGCardInstance]:
 			result.append(creature)
 	return result
 
-## The default attack toggle for a creature entering the arrow preview. Plain attackers default ON
-## (their face tracers show immediately). A creature whose CURRENT attack is a heal defaults OFF —
-## its heal is the point, and the direct-attack paths refuse to send a HEAL swing at the face
-## anyway — as does a Scholar (RESEARCH). Read live via _creature_attacks_with_heal, so a healer
-## carrying a fire staff defaults ON (it really is a damage attacker now) and a fighter carrying a
-## heal staff defaults OFF. GRAVE_ROB / RECYCLE creatures keep a normal damage attack → ON.
-func _default_attack_toggle(creature: TCGCardInstance) -> bool:
-	return _can_attack_face(creature) and not _creature_has_research_ability(creature)
-
 ## Enters (or re-enters) the end-of-combat face-tracer preview. `preserve_toggles` keeps the ON/OFF
 ## choices the player already made for creatures that are still in the preview — used when returning
 ## from an ability detour so the detour never silently rewrites the player's attack plan.
@@ -2525,7 +2841,7 @@ func _enter_arrow_preview(attackers: Array[TCGCardInstance], preserve_toggles: b
 	for creature: TCGCardInstance in attackers:
 		if creature.is_alive():
 			_attack_toggles[creature] = bool(previous[creature]) if previous.has(creature) \
-				else _default_attack_toggle(creature)
+				else AttackerCapabilities.default_attack_toggle(creature)
 
 	_game_board.clear_all_highlights()
 	_refresh_attack_selection_highlights()
@@ -2568,7 +2884,7 @@ func _draw_attack_arrows() -> void:
 			continue
 		# A HEAL-element swing can't be sent at the face, so it never gets a tracer (or a share of
 		# the summed face damage) however its toggle happens to be set.
-		if not _can_attack_face(attacker):
+		if not AttackerCapabilities.can_attack_face(attacker):
 			continue
 		# Only draw arrows for creatures toggled ON
 		if not _attack_toggles.get(attacker, false):
@@ -2665,7 +2981,7 @@ func _arm_undefended_face_preview() -> bool:
 	# tracer-less state the player has to click out of. Stay idle instead.
 	var any_face_attacker: bool = false
 	for attacker: TCGCardInstance in remaining:
-		if _default_attack_toggle(attacker):
+		if AttackerCapabilities.default_attack_toggle(attacker):
 			any_face_attacker = true
 			break
 	if not any_face_attacker:
@@ -2679,7 +2995,7 @@ func _arm_undefended_face_preview() -> bool:
 func _has_toggled_face_attacker() -> bool:
 	for creature: Variant in _attack_toggles:
 		var card: TCGCardInstance = creature as TCGCardInstance
-		if card != null and _attack_toggles[card] and _can_attack_face(card):
+		if card != null and _attack_toggles[card] and AttackerCapabilities.can_attack_face(card):
 			return true
 	return false
 
@@ -2736,103 +3052,6 @@ func _check_arrow_preview_transition() -> void:
 	# ON/OFF toggles; a fresh entry starts from the defaults.
 	_enter_arrow_preview(remaining_attackers, _arrow_preview_suspended)
 
-## True if the attacker has a useful combat action that does NOT require an enemy creature:
-## raising a creature via Conjure Minion (GRAVE_ROB), recycling from a graveyard, or healing an
-## injured ally (HEAL in either stance INCLUDING an equipped weapon's element — checked stance-
-## independently, since the player can toggle stance to use the heal ability after selecting the
-## creature; see _creature_has_heal_ability).
-func _attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance) -> bool:
-	if match_manager == null or match_manager.board_state == null:
-		return false
-	# Conjure Minion — raise from the opponent's graveyard.
-	if attacker.has_intrinsic_keyword(&"GRAVE_ROB") and GraveyardResolver.can_conjure_from_graveyard(match_manager.board_state, true):
-		return true
-	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
-	if _attacker_has_recycle(attacker) \
-			and GraveyardResolver.can_recycle_from_graveyard(match_manager.board_state, attacker.has_intrinsic_keyword(&"REUSE")) \
-			and GraveyardResolver.can_receive_recycled_card(match_manager.board_state, true):
-		return true
-	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
-	if _creature_has_heal_ability(attacker):
-		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
-			if ally == attacker or not ally.is_alive():
-				continue
-			if ally.definition.living_type == Constants.LivingType.MECH:
-				continue
-			if ally.current_hp < ally.max_hp:
-				return true
-	# Research (Tutelage) — relevant if this creature has a RESEARCH ability and a friendly Icon
-	# is available to empower.
-	if _attacker_has_research_target(attacker):
-		return true
-	return false
-
-## True if the attacker carries a graveyard-recycle keyword: RECYCLE (gear only) or the stronger
-## REUSE (gear + special). Both let the creature "attack" a graveyard to return a card to hand.
-func _attacker_has_recycle(attacker: TCGCardInstance) -> bool:
-	return attacker.has_intrinsic_keyword(&"RECYCLE") or attacker.has_intrinsic_keyword(&"REUSE")
-
-## True if the creature would attack with the HEAL element in EITHER stance right now — the
-## "is this a healer?" capability question (highlight colour, click routing), asked stance-
-## independently because the player can right-click to flip into the healing stance.
-##
-## Live and gear-aware: it resolves through TCGCardInstance.get_element_for_stance, so equipping a
-## fire staff (or any weapon with a non-PHYSICAL element) STOPS a healer reading as a healer, and
-## equipping a heal staff MAKES a plain fighter read as one — both from the moment the gear lands,
-## with no cached state to go stale. It deliberately does NOT look at the passive ability: a passive
-## ability is never what a creature attacks with, so a HEAL-element one could never be directed at
-## an ally and only ever produced a dead-end blue highlight.
-func _creature_has_heal_ability(creature: TCGCardInstance) -> bool:
-	return creature != null and creature.can_heal_in_any_stance()
-
-## True if the creature's attack in its CURRENT stance is a heal (gear-aware). This is the live
-## question — "if this creature swings right now, does it heal?" — and it is what the direct-attack
-## paths use to keep healers off the opponent's face (see TCGMatchManager._auto_attack_undefended_player
-## and the End-Phase forfeit path), so the arrow preview's default toggle reads it too.
-func _creature_attacks_with_heal(creature: TCGCardInstance) -> bool:
-	return creature != null and creature.attacks_with_heal()
-
-## True when the creature may commit its attack to the OPPONENT'S FACE. A HEAL-element swing never
-## can: healing a player square is meaningless, and every other direct-attack path already refuses it
-## (TCGMatchManager._auto_attack_undefended_player and the End-Phase forfeit path both drop
-## get_active_element() == HEAL). Routing the arrow preview, the toggle, and the sequential resolve
-## through this one predicate is what keeps them from disagreeing — and because it reads the LIVE
-## element, swapping a fire staff onto a healer (now a face attacker) or a heal staff onto a fighter
-## (no longer one) takes effect at once, as does a stance flip mid-preview.
-func _can_attack_face(creature: TCGCardInstance) -> bool:
-	return creature != null and creature.is_alive() and not _creature_attacks_with_heal(creature)
-
-## True if the creature carries a RESEARCH (Tutelage) ability — it can "attack" a friendly Icon to
-## permanently empower it instead of dealing damage. Stance-independent, like _creature_has_heal_ability,
-## but keyword-based: no gear grants RESEARCH, so it is read straight off the printed abilities.
-func _creature_has_research_ability(creature: TCGCardInstance) -> bool:
-	if creature == null:
-		return false
-	var def: CardDefinition = creature.definition
-	for ability: Variant in [def.attack_ability, def.defense_ability, def.passive_ability]:
-		var ab: CardAbility = ability as CardAbility
-		if ab != null and ab.keyword == &"RESEARCH":
-			return true
-	return false
-
-## True if the attacker has a RESEARCH ability AND a friendly Icon it could empower is on the board
-## (awake / targetable). Used to decide whether clicking the Scholar directs research vs toggles attack.
-func _attacker_has_research_target(attacker: TCGCardInstance) -> bool:
-	if not _creature_has_research_ability(attacker):
-		return false
-	if match_manager == null or match_manager.board_state == null:
-		return false
-	for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
-		if ally == attacker or not ally.is_alive():
-			continue
-		if ally.definition.card_class != Constants.CardClass.ICON:
-			continue
-		if ally.is_untargetable():
-			continue
-		return true
-	return false
-
-## Short stat label for a RESEARCH grant's internal stat key (used in the combat-log line).
 func _research_stat_label(stat: String) -> String:
 	match stat:
 		"attack":
@@ -2864,17 +3083,17 @@ func _resolve_sequential_attacks() -> void:
 	_clear_attack_arrows()
 	_game_board.clear_all_highlights()
 
-	# Collect selected attackers in board order (front L→R, back L→R). _can_attack_face is the same
+	# Collect selected attackers in board order (front L→R, back L→R). AttackerCapabilities.can_attack_face is the same
 	# gate the preview drew its tracers with, so what resolves here is exactly what the player saw —
 	# a HEAL-element swing is never committed to the opponent's face.
 	var attackers: Array[TCGCardInstance] = []
 	var front: Array = match_manager.board_state.get_front_row(true)
 	for card in front:
-		if card != null and _attack_toggles.get(card, false) and _can_attack_face(card):
+		if card != null and _attack_toggles.get(card, false) and AttackerCapabilities.can_attack_face(card):
 			attackers.append(card)
 	var back: Array = match_manager.board_state.get_back_row(true)
 	for card in back:
-		if card != null and _attack_toggles.get(card, false) and _can_attack_face(card):
+		if card != null and _attack_toggles.get(card, false) and AttackerCapabilities.can_attack_face(card):
 			attackers.append(card)
 
 	_attack_toggles.clear()
@@ -2929,6 +3148,14 @@ func _on_identity_clicked(p_is_player: bool) -> void:
 		var face_ok: bool = (p_is_player and SpecialResolver.targets_self_face(_special_target_type)) \
 			or (not p_is_player and SpecialResolver.targets_enemy_face(_special_target_type))
 		if face_ok:
+			# Regrowth (0.5.10): the caster CHOOSES the creature to raise. Confirming on the face
+			# opens the graveyard picker instead of resolving blind; the pick resolves the cast
+			# (see GraveyardMenusController.open_special_pick_menu), clicking away just closes it —
+			# the card is still selected, nothing spent.
+			if _selected_card.definition.id == &"tf_special_regrowth":
+				if not _graveyard_menus.open_special_pick_menu(selected_hand_index):
+					_combat_log.add_event("No creature in your graveyard to regrow", "warning", "warn")
+				return
 			if match_manager.request_play_special(selected_hand_index, null):
 				_cancel_current_selection()
 				_refresh_after_action()
@@ -3071,7 +3298,11 @@ func _end_turn_or_return_to_idle() -> void:
 ## gold-framed popup — rather than the native ConfirmationDialog, so it carries the same chrome as
 ## every other confirmation. Built on demand and freed on either answer so no dialog state outlives
 ## the match.
-func _confirm_end_turn(unused: String) -> void:
+##
+## `commit` is what a YES runs: the local engine hand-off by default, or the viewer's relayed
+## hand-off (BattleViewerController.commit_end_turn) — so a LAN guest gets the exact same guard,
+## wording and chrome the host gets.
+func _confirm_end_turn(unused: String, commit: Callable = Callable()) -> void:
 	var dialog := StyledConfirmDialog.new()
 	dialog.setup("End Turn?",
 		"You still have %s.\n\nEnd the turn anyway?" % unused,
@@ -3082,7 +3313,7 @@ func _confirm_end_turn(unused: String) -> void:
 	# has to be readable over whatever it interrupts.
 	dialog.z_index = 4096
 	dialog.move_to_front()
-	dialog.confirmed.connect(_commit_end_turn)
+	dialog.confirmed.connect(commit if commit.is_valid() else _commit_end_turn)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	dialog.popup()
@@ -3128,12 +3359,12 @@ func _on_end_phase_pressed() -> void:
 				has_creature_targets = true
 				break
 		if not has_creature_targets:
-			# HEAL-element attackers are excluded by the shared _can_attack_face gate.
+			# HEAL-element attackers are excluded by the shared AttackerCapabilities.can_attack_face gate.
 			_cancel_current_selection()
 			_attack_toggles.clear()
 			var any_face_attacker: bool = false
 			for creature: TCGCardInstance in remaining:
-				if _can_attack_face(creature):
+				if AttackerCapabilities.can_attack_face(creature):
 					_attack_toggles[creature] = true
 					any_face_attacker = true
 			if any_face_attacker:
@@ -3151,6 +3382,21 @@ func _on_end_phase_pressed() -> void:
 		_confirm_end_turn(unused)
 		return
 	_commit_end_turn()
+
+## The red ✕ on the combat log. It opens the PAUSE MENU rather than jumping straight to the quit
+## prompt: from there Resume, Settings, Help and Credits are all reachable, and Quit still routes
+## through _on_exit_requested() below, so the campaign defeat warning and the spectator confirmation
+## are unchanged. Previously the only thing the ✕ could do was leave, which made the one obvious
+## button on the screen the most destructive one.
+##
+## The exception is the post-game screen: the match is already resolved, there is nothing to pause,
+## and ✕ there means "done, take me back".
+func _on_exit_button_pressed() -> void:
+	if _post_game != null and _post_game.visible:
+		_on_exit_requested()
+		return
+	_show_pause_overlay()
+
 
 func _on_exit_requested() -> void:
 	# A viewer (guest / spectator) has no local match to forfeit, but still confirms before leaving
@@ -3171,9 +3417,15 @@ func _on_exit_requested() -> void:
 func _show_viewer_quit_confirmation() -> void:
 	if _quit_confirm == null:
 		_quit_confirm = StyledConfirmDialog.new()
-		var msg: String = "Are you sure you want to stop spectating and leave the match?" if is_spectator \
-			else "Are you sure you want to leave the current match?\nLeaving forfeits the game."
-		_quit_confirm.setup("Leave Match", msg, "Leave", "Keep Watching" if is_spectator else "Keep Playing")
+		var msg: String
+		if replay_mode:
+			msg = "Stop watching this replay?"
+		elif is_spectator:
+			msg = "Are you sure you want to stop spectating and leave the match?"
+		else:
+			msg = "Are you sure you want to leave the current match?\nLeaving forfeits the game."
+		var title: String = "Leave Replay" if replay_mode else "Leave Match"
+		_quit_confirm.setup(title, msg, "Leave", "Keep Watching" if is_spectator else "Keep Playing")
 		# Stay interactive even if a parent layer pauses the scene tree.
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
 		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("exit", "back"))
@@ -3193,7 +3445,12 @@ func _show_quit_confirmation() -> void:
 		_quit_confirm.process_mode = Node.PROCESS_MODE_ALWAYS
 		# "forfeit" (not "exit") so the host can score abandoning an in-progress match as a
 		# loss — distinct from exiting the post-game screen of an already-resolved match.
-		_quit_confirm.confirmed.connect(func() -> void: match_finished.emit("forfeit", "back"))
+		# The forfeit is a real result — chess logs record resignations — so it lands in match
+		# history too, saved before the emit tears the battle down.
+		_quit_confirm.confirmed.connect(func() -> void:
+			_save_match_history("forfeit")
+			match_finished.emit("forfeit", "back")
+		)
 		add_child(_quit_confirm)
 	_quit_confirm.popup()
 
@@ -3240,8 +3497,11 @@ func _slide_hand_to(drop_ratio: float) -> void:
 	var collapsed: bool = drop_ratio >= 1.0
 	# Swap the contents up front rather than on arrival: the bar should already be painted while the
 	# panel is still travelling to bar height, otherwise the shrink shows a squashed card row.
-	if _hand_area != null:
-		_hand_area.set_collapsed(collapsed)
+	# Addressed through the OCCUPANT, so a mounted replacement (the replay controls) switches to its
+	# own slim-bar layout on the same slide the hand would have.
+	if _hand_occupant != null and is_instance_valid(_hand_occupant) \
+			and _hand_occupant.has_method("set_collapsed"):
+		_hand_occupant.set_collapsed(collapsed)
 
 	var top: float
 	var bottom: float
@@ -3277,13 +3537,16 @@ func _set_hand_peek(peeking: bool) -> void:
 	_slide_hand_to(HAND_ICON_PEEK_RATIO if peeking else 0.0)
 
 
-## The END-button rule, unchanged from the old bottom bar: offered only in a phase the player can
-## actually end. Lives here now that the hand panel owns the button.
-func _update_end_visibility(phase: Constants.TurnPhase) -> void:
+## The END-button rule, unchanged from the old bottom bar: offered only when the player has a phase
+## they can actually end. Lives here now that the hand panel owns the button.
+##
+## Takes a plain bool rather than the phase it used to: with the one-phase turn there is exactly one
+## endable phase (PLAY), so callers that knew the button belonged on-screen were passing a fabricated
+## TurnPhase.COMBAT purely to satisfy an OR-arm the match can never enter.
+func _set_end_button_visible(visible_now: bool) -> void:
 	if _hand_area == null:
 		return
-	_hand_area.set_end_phase_visible(
-		phase == Constants.TurnPhase.PLAY or phase == Constants.TurnPhase.COMBAT)
+	_hand_area.set_end_phase_visible(visible_now)
 
 # ---------------------------------------------------------------------------
 # Post-game actions
@@ -3291,6 +3554,78 @@ func _update_end_visibility(phase: Constants.TurnPhase) -> void:
 
 func _on_back_to_menu() -> void:
 	match_finished.emit("done", "back")
+
+# ---------------------------------------------------------------------------
+# Match history (Player Profile → Stats → Match History)
+# ---------------------------------------------------------------------------
+
+## Finalizes the replay recorder and hands the finished record to MatchHistoryMgr. Exactly once
+## per match (_history_saved); never for a sandbox-touched match (the same exclusion rewards use),
+## and inert when no recorder ran (viewer mode, tutorial lessons).
+func _save_match_history(result: String) -> void:
+	if _history_saved or _replay_recorder == null:
+		return
+	_history_saved = true
+	if _sandbox_engaged:
+		return
+	var record: Dictionary = _replay_recorder.finalize(result, _build_history_header(result))
+	# /root lookup, matching how every profile-cluster manager is reached (see ProfileStatsPanel).
+	var history: Node = get_node_or_null("/root/MatchHistoryMgr")
+	if history != null:
+		history.record_match(record)
+
+## The header describing this match for the history list + replay playback. The full per-match
+## stats snapshot rides along so the summary pane never has to load the replay blob.
+func _build_history_header(result: String) -> Dictionary:
+	var header: Dictionary = {
+		"result": result,
+		"mode": _history_mode(),
+		"player_name": _history_player_name(),
+		"opponent_name": _history_opponent_name(),
+		"player_guild": int(_player_guild),
+		"opponent_guild": int(_opponent_guild),
+		"player_deck": deck_def_for(true).deck_name if deck_def_for(true) != null else "",
+		"opponent_deck": deck_def_for(false).deck_name if deck_def_for(false) != null else "",
+		"board_theme": _board_theme,
+		"turns": match_manager.current_turn if match_manager != null else 0,
+		"campaign_tier": campaign_tier if is_campaign_mode else -1,
+		"campaign_season": campaign_season,
+		"stats": match_manager.get_match_stats() if match_manager != null else {},
+	}
+	if match_manager != null and match_manager.board_state != null:
+		header["player_hp"] = match_manager.board_state.player_hp
+		header["opponent_hp"] = match_manager.board_state.opponent_hp
+	if tournament_active:
+		header["tournament_match"] = tournament_match_number
+		header["tournament_total"] = tournament_total
+	return header
+
+func _history_mode() -> String:
+	if _remote_paced:
+		return "lan"
+	if tournament_active:
+		return "tournament"
+	if is_campaign_mode:
+		return "campaign"
+	return "quickplay"
+
+func _history_player_name() -> String:
+	if not _player_display_name.is_empty():
+		return _player_display_name
+	var prof: Node = get_node_or_null("/root/ProfileMgr")
+	if prof != null and prof.has_method("get_username"):
+		var username: String = str(prof.get_username())
+		if not username.is_empty():
+			return username
+	return "You"
+
+func _history_opponent_name() -> String:
+	if not _opponent_display_name.is_empty():
+		return _opponent_display_name
+	var deck: DeckDefinition = deck_def_for(false)
+	if deck != null and not deck.deck_name.is_empty():
+		return deck.deck_name
+	return str(Constants.GUILD_DISPLAY_NAMES.get(_opponent_guild, "Opponent"))
 
 # ---------------------------------------------------------------------------
 # Sandbox dev mode — command dispatch (the tools themselves live in BattleSandboxController)
@@ -3306,5 +3641,8 @@ func _on_dev_command(command: String) -> void:
 	match first:
 		"sandbox":
 			_sandbox.toggle_sandbox_mode()
+			# Latch for match history (this path bypasses the sandbox_mode property setter).
+			if _sandbox.sandbox_mode:
+				_sandbox_engaged = true
 		_:
 			_combat_log.add_event("unknown command \"/%s\". Type /help for the list." % command, "warning", "dev")

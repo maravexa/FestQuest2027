@@ -1,6 +1,9 @@
 ## AIController — main AI entry point for the Icons TCG engine.
 ## Reads an AIPersonality resource and delegates to sub-systems.
-## Two decision points per turn: PLAY phase and COMBAT phase.
+## Two decision points per turn — decide_play_phase (spawning, gear, specials) and then
+## decide_combat_action (the swings) — but BOTH run inside the PLAY phase. There is no separate
+## COMBAT phase: the 0.5 one-phase turn is DRAW → PLAY → END, and TCGMatchManager reaches the
+## combat pass from _run_ai_play_phase, not from a phase boundary.
 class_name AIController
 extends RefCounted
 
@@ -30,6 +33,10 @@ var opponent_estimator: AIOpponentEstimator = AIOpponentEstimator.new()
 ## the host's LAN match is reproducible from the shared config seed.
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 
+## Parsed per-seat feature switchboard (see AIFeatures). All-on in every shipped path; the balance
+## simulator sets it per seat through AIPersonality.ai_features for asymmetric A/B sweeps.
+var features: AIFeatures = AIFeatures.all_on()
+
 # ---------------------------------------------------------------------------
 # Setup
 # ---------------------------------------------------------------------------
@@ -48,6 +55,7 @@ func setup(
 	side = p_side
 	current_mode = personality.mode
 	turns_since_flip = 0
+	features = AIFeatures.parse(personality.ai_features)
 	opponent_estimator = AIOpponentEstimator.new()
 	rng = RandomNumberGenerator.new()
 	# A seeded match derives one stream per seat, so the two seats never share draws and an
@@ -95,7 +103,7 @@ func decide_play_phase(
 	_check_personality_flip()
 	return AIPlayScorer.score_play_actions(
 		board_state, hand, spawn_points, specials_played,
-		current_mode, personality.difficulty_tier, side, rng
+		current_mode, personality.difficulty_tier, side, rng, features
 	)
 
 # ---------------------------------------------------------------------------
@@ -184,16 +192,56 @@ func _choose_target(
 		return dispel_target
 
 	var profile: AIPersonalityProfile = AIPersonalityProfile.for_mode(current_mode)
+	var rule_pick: TCGCardInstance
 	match profile.target_rule:
 		AIPersonalityProfile.TargetRule.LOWEST_HP:
 			# Target lowest HP for guaranteed kills
-			return _find_lowest_hp_target(targets)
+			rule_pick = _find_lowest_hp_target(targets)
 		AIPersonalityProfile.TargetRule.EFFICIENT_TRADE:
 			# Target for efficient trades — prefer wounded targets
-			return _find_most_efficient_target(attacker, targets)
+			rule_pick = _find_most_efficient_target(attacker, targets)
 		_:
 			# Target highest threat
-			return _find_highest_threat_target(targets)
+			rule_pick = _find_highest_threat_target(targets)
+	# Move mixing (feature "mix"): among targets the rule scores as NEAR-EQUAL, pick one at random
+	# from the seat's own RNG instead of always the leftmost-best. Combat targeting was fully
+	# deterministic, which made every AI line predictable — but the band is tight (see
+	# MIX_TARGET_BAND), so a genuinely better target is never traded away.
+	if features.mix and targets.size() > 1:
+		return _mix_target_pick(attacker, targets, profile.target_rule, rule_pick)
+	return rule_pick
+
+## Score the rule's near-ties and pick uniformly among them. The per-target scores mirror the
+## _find_* helpers above EXACTLY — this function must never invent a preference of its own, only
+## blur the rule's own ranking inside MIX_TARGET_BAND of its best.
+const MIX_TARGET_BAND: float = 1.0
+
+func _mix_target_pick(
+	attacker: TCGCardInstance,
+	targets: Array[TCGCardInstance],
+	rule: AIPersonalityProfile.TargetRule,
+	rule_pick: TCGCardInstance
+) -> TCGCardInstance:
+	var scores: Array[float] = []
+	var best_score: float = -INF
+	for t: TCGCardInstance in targets:
+		var s: float
+		match rule:
+			AIPersonalityProfile.TargetRule.LOWEST_HP:
+				s = -float(t.current_hp + t.current_shield)
+			AIPersonalityProfile.TargetRule.EFFICIENT_TRADE:
+				s = _efficient_trade_score(attacker, t)
+			_:
+				s = AIEvaluator.calculate_threat_score(t)
+		scores.append(s)
+		best_score = maxf(best_score, s)
+	var band: Array[TCGCardInstance] = []
+	for i: int in range(targets.size()):
+		if scores[i] >= best_score - MIX_TARGET_BAND:
+			band.append(targets[i])
+	if band.size() <= 1:
+		return rule_pick
+	return band[rng.randi() % band.size()]
 
 ## The target a DISPEL carrier should aim at, or null to fall through to the profile's own rule.
 ##
@@ -250,16 +298,35 @@ func _find_highest_threat_target(targets: Array[TCGCardInstance]) -> TCGCardInst
 			best = t
 	return best
 
+## The EFFICIENT_TRADE score for one target. SINGLE SOURCE OF TRUTH: _find_most_efficient_target
+## ranks by it and _mix_target_pick blurs that same ranking, so the two can no longer disagree —
+## previously each carried its own copy of the formula and the mirror held only by convention.
+##
+## Feature-gated (`preview_targeting`, default off). Switched off this is the original arithmetic
+## exactly, down to the constants and the order of operations, so no code path and no RNG draw
+## differs — the contract every AIFeatures flag is held to.
+##
+## Switched on, "can I kill it" is answered by what the swing would actually land (see
+## AIEvaluator.expected_damage) rather than by raw attack vs raw effective HP, and both branches are
+## weighted by the odds of connecting: a target that dodges four swings in five is worth a fifth of
+## the same body standing still. Nothing is rolled here — the dodge chance is used as a weight.
+func _efficient_trade_score(attacker: TCGCardInstance, t: TCGCardInstance) -> float:
+	if not features.preview_targeting:
+		if attacker.get_effective_attack() >= t.current_hp + t.current_shield:
+			return 10.0 + float(t.get_effective_attack())
+		return float(attacker.get_effective_attack()) - float(t.current_shield) * 0.5
+
+	var expected: Dictionary = AIEvaluator.expected_damage(attacker, t, board_state)
+	var connects: float = 1.0 - float(expected["dodge"])
+	if bool(expected["kills"]):
+		return (10.0 + float(t.get_effective_attack())) * connects
+	return float(int(expected["damage"])) * connects - float(t.current_shield) * 0.5
+
 func _find_most_efficient_target(attacker: TCGCardInstance, targets: Array[TCGCardInstance]) -> TCGCardInstance:
 	var best: TCGCardInstance = targets[0]
 	var best_score: float = -999.0
 	for t: TCGCardInstance in targets:
-		var can_kill: bool = attacker.get_effective_attack() >= t.current_hp + t.current_shield
-		var score: float = 0.0
-		if can_kill:
-			score = 10.0 + float(t.get_effective_attack())
-		else:
-			score = float(attacker.get_effective_attack()) - float(t.current_shield) * 0.5
+		var score: float = _efficient_trade_score(attacker, t)
 		if score > best_score:
 			best_score = score
 			best = t

@@ -7,7 +7,8 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Reduce"
-description = "Shreds x2"
+description = "Shreds x2. DISABLE: wrecks one piece of the target's gear, your pick."
+keyword = &"DISABLE"
 damage_modifier = 2
 element = 9
 elemental_chance = 100
@@ -15,9 +16,9 @@ stack_count = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Re-use"
-description = "+1 SHD. Recycle graveyard gear/special."
-keyword = &"REUSE"
+ability_name = "Scraphunter"
+description = "SCRAPHUNTER: +1 SHD whenever gear is wrecked into either graveyard."
+keyword = &"SCRAPHUNTER"
 shield_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
@@ -37,7 +38,7 @@ faction = 2
 hp = 7
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"REUSE", &"RECYCLE"])
+keywords = Array[StringName]([&"DISABLE", &"SCRAPHUNTER", &"RECYCLE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

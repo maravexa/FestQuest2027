@@ -1,0 +1,50 @@
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Venom Song"
+description = "POISON damage + apply 1 poison pip + target's next ability costs +1."
+damage_modifier = 2
+attack_type = 1
+element = 3
+elemental_chance = 100
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Bloodfin"
+description = "LIFESTEAL: restores 1 HP whenever this creature deals damage — the only way a Bloodfin heals."
+keyword = &"LIFESTEAL"
+element = 7
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Tide Poison"
+description = "Apply 1 poison pip to a random enemy."
+damage_modifier = 1
+attack_type = 1
+element = 3
+elemental_chance = 100
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ps_venomtide_bloodfin"
+card_name = "Venomtide Bloodfin"
+season = 1
+rarity = 1
+subclass = "Bloodfin"
+faction = 8
+hp = 3
+attack = 3
+speed = 3
+keywords = Array[StringName]([&"LIFESTEAL"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_ps_venomtide_bloodfin"
+model_scene = ExtResource("3_superhero_model")
+flavor_text = "She sings in a key that makes your blood curdle."
+living_type = 1

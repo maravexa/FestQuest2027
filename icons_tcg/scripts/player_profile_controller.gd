@@ -359,7 +359,11 @@ func _refresh_tab_buttons() -> void:
 func _build_page(index: int) -> Control:
 	match index:
 		1:
-			return ProfileStatsPanel.new()
+			var stats_page: ProfileStatsPanel = ProfileStatsPanel.new()
+			# Match History's WATCH REPLAY: the fullscreen playback overlay is hosted here, in the
+			# same shape as the About / Help overlays below.
+			stats_page.replay_requested.connect(_open_replay)
+			return stats_page
 		2:
 			return ProfileAchievementsPanel.new()
 		3:
@@ -1372,6 +1376,15 @@ func _open_about() -> void:
 	about.game_context = game_context
 	about.back_requested.connect(about.queue_free)
 	add_child(about)
+
+## Opens the fullscreen replay playback of one recorded match (Stats tab → Match History → WATCH
+## REPLAY) on top of this screen. Same shape as _open_about: leaving the replay (the battle bar's
+## ✕ → Leave, or Escape) emits back_requested, which frees the overlay and returns to the Stats tab.
+func _open_replay(entry_id: String) -> void:
+	var replay: ReplayPlaybackScreen = ReplayPlaybackScreen.new()
+	replay.entry_id = entry_id
+	replay.back_requested.connect(replay.queue_free)
+	add_child(replay)
 
 ## Opens the Help reader (every tutorial hint, in order) as a full-screen panel on top of this
 ## screen. Same shape as _open_about: its BACK button / Escape emit back_requested, which frees the

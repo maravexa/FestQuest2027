@@ -30,6 +30,13 @@ const STATS_FILE: String = "stats.json"
 ## Used by check_shop_card_unlocks, once per (season, tier).
 const SHOP_CARD_TIERS: Array[String] = ["common", "odd", "rare", "exotic"]
 
+## Nesting depth of open save batches (see begin_batch). While > 0 every _save_to_disk() records
+## that a write is owed instead of performing one; end_batch() pays the debt exactly once.
+var _batch_depth: int = 0
+## True when a _save_to_disk() was suppressed by an open batch, so end_batch knows a write is owed.
+## A batch that records nothing writes nothing.
+var _batch_dirty: bool = false
+
 ## Shop-card tiers already announced via shop_cards_unlocked this run, stored as a set keyed by the
 ## season-scoped tier key (_tier_key), so S25's Rares and S26's Rares announce independently.
 ## In-memory only: each launch the first check_shop_card_unlocks seeds it from the already-unlocked
@@ -181,6 +188,13 @@ var _stuns_enemy: int = 0
 var _steals_self: int = 0
 var _steals_enemy: int = 0
 
+## Gear DESTROYED — wrecked out of the match rather than taken. Counts all three sources
+## (TCGMatchStats.record_gear_destroyed): a DISABLE, a DISPEL, and the gear a slain creature was
+## still wearing. "self" is gear the player destroyed; "enemy" is gear the player lost.
+## Distinct from _steals_* on purpose: a stolen piece is still a card someone can play.
+var _gear_destroyed_self: int = 0
+var _gear_destroyed_enemy: int = 0
+
 ## Icons TCG tutorial lessons this profile has beaten, stored as a set: { level_id: true }
 ## ("tutorial_1" … "tutorial_5" — the ids in TutorialLevels.LEVELS). Written by
 ## record_tutorial_completed when a tutorial match is won; read by the Campaign board's
@@ -241,6 +255,8 @@ func reset_for_new_profile() -> void:
 	_stuns_enemy = 0
 	_steals_self = 0
 	_steals_enemy = 0
+	_gear_destroyed_self = 0
+	_gear_destroyed_enemy = 0
 	_completed_tutorials.clear()
 	# Re-seed the shop-card unlock announcer for the fresh (empty) profile up front: adopt the
 	# always-unlocked Common rarity as the silent baseline (so it never pops a notification) while
@@ -373,6 +389,8 @@ func record_match_stats(match_stats: Dictionary) -> void:
 	_stuns_enemy += int(match_stats.get("stuns_enemy", 0))
 	_steals_self += int(match_stats.get("steals_self", 0))
 	_steals_enemy += int(match_stats.get("steals_enemy", 0))
+	_gear_destroyed_self += int(match_stats.get("gear_destroyed_self", 0))
+	_gear_destroyed_enemy += int(match_stats.get("gear_destroyed_enemy", 0))
 	_save_to_disk()
 	stats_changed.emit()
 
@@ -558,6 +576,14 @@ func get_steals_self() -> int:
 ## Gear steals performed by the opponent's creatures.
 func get_steals_enemy() -> int:
 	return _steals_enemy
+
+## Pieces of gear the player has destroyed — the "Trash Collector" achievement's counter.
+func get_gear_destroyed_self() -> int:
+	return _gear_destroyed_self
+
+## Pieces of the player's own gear destroyed by the opponent.
+func get_gear_destroyed_enemy() -> int:
+	return _gear_destroyed_enemy
 
 # ---------------------------------------------------------------------------
 # Icons TCG tutorial lessons (the Campaign board's Icons 101 page)
@@ -966,6 +992,8 @@ func serialize() -> Dictionary:
 		"stuns_enemy": _stuns_enemy,
 		"steals_self": _steals_self,
 		"steals_enemy": _steals_enemy,
+		"gear_destroyed_self": _gear_destroyed_self,
+		"gear_destroyed_enemy": _gear_destroyed_enemy,
 		"completed_tutorials": _completed_tutorials.keys(),
 	}
 
@@ -1019,6 +1047,10 @@ func _load_from_data(data: Dictionary) -> void:
 	_stuns_enemy = int(data.get("stuns_enemy", 0))
 	_steals_self = int(data.get("steals_self", 0))
 	_steals_enemy = int(data.get("steals_enemy", 0))
+	# Absent on profiles saved before 0.6.0 — they start the counter at zero rather than
+	# back-filling, since no earlier save recorded what it would need.
+	_gear_destroyed_self = int(data.get("gear_destroyed_self", 0))
+	_gear_destroyed_enemy = int(data.get("gear_destroyed_enemy", 0))
 	# Same list→set shape as the unlock sets above. Absent on profiles that predate the tutorial.
 	_completed_tutorials.clear()
 	for tid: Variant in data.get("completed_tutorials", []):
@@ -1042,7 +1074,39 @@ func _read_int_keyed_ints(src: Dictionary) -> Dictionary:
 # Standalone disk persistence (per-profile, independent of save slots)
 # ---------------------------------------------------------------------------
 
+## Opens a save batch: until the matching end_batch(), the record_* calls still mutate state and
+## still emit stats_changed, but their disk writes collapse into one write at the end.
+##
+## The motivating case is the end of a match, where the award path calls record_match_stats,
+## record_match_result and record_campaign_win/record_tournament_won back to back — four full
+## JSON.stringify-and-write passes in a single frame, behind the results screen, on a machine whose
+## budget is an integrated GPU.
+##
+## Mirrors CardCollectionMgr's _suspend_autosave, with a depth counter because the award paths nest
+## (the tournament award runs inside the match award). Self-healing: a leaked batch is flushed by the
+## next begin_batch rather than suppressing writes for the rest of the session.
+func begin_batch() -> void:
+	if _batch_depth <= 0 and _batch_dirty:
+		# A previous batch never closed. Pay its debt now so the leak costs one delayed write
+		# rather than every write from here on.
+		_batch_depth = 0
+		_batch_dirty = false
+		_save_to_disk()
+	_batch_depth += 1
+
+## Closes a save batch opened by begin_batch, performing the single owed write once the outermost
+## batch closes. Safe to over-call: the depth floors at zero.
+func end_batch() -> void:
+	_batch_depth = maxi(_batch_depth - 1, 0)
+	if _batch_depth > 0 or not _batch_dirty:
+		return
+	_batch_dirty = false
+	_save_to_disk()
+
 func _save_to_disk() -> void:
+	if _batch_depth > 0:
+		_batch_dirty = true
+		return
 	if not _profile().has_profile():
 		return
 	var path: String = _profile().get_profile_path(STATS_FILE)

@@ -178,6 +178,9 @@ func _empty_rank() -> HBoxContainer:
 
 func _make_slot(index: int, is_ally: bool, addr: String) -> CardSlot:
 	var slot: CardSlot = CardSlot.new()
+	# A demo shows the SAME card in both stances to explain the difference between them, so its
+	# content must not resize when the stance flips — see CardSlot.stance_locked_scale.
+	slot.stance_locked_scale = true
 	slot.slot_index = index
 	slot.is_front_row = not addr.begins_with("b")
 	slot.is_player = is_ally
@@ -256,7 +259,7 @@ func _populate() -> void:
 	_cards.clear()
 	_face_hp = int(_demo.get("face_hp", _face_max_hp))
 	_configure_face()
-	_caption.text = str(_demo.get("caption", ""))
+	_caption.text = TutorialLevels.resolve_input_verbs(str(_demo.get("caption", "")))
 	for entry: Dictionary in _demo.get("enemy", []):
 		_place_entry(entry, "e%d")
 	for entry: Dictionary in _demo.get("enemy_back", []):
@@ -407,7 +410,7 @@ func _execute_step(step: Dictionary) -> void:
 		"float":
 			_float_step_text(step, at)
 		"caption":
-			_caption.text = str(step.get("text", ""))
+			_caption.text = TutorialLevels.resolve_input_verbs(str(step.get("text", "")))
 		"highlight":
 			_step_highlight(step, at)
 		"wait":
@@ -457,16 +460,23 @@ func _step_attack(step: Dictionary) -> void:
 
 	var inst: TCGCardInstance = _cards.get(to, null)
 	if inst != null and dmg > 0:
-		if is_heal_hit and inst.current_living_type != Constants.LivingType.UNDEAD:
-			inst.current_hp = mini(inst.current_hp + dmg, inst.max_hp)
-			_float_at(to, "+%d" % dmg, color)
-		else:
-			var absorbed: int = mini(inst.current_shield, dmg)
+		# HEAL beats resolve through the shared matrix (Key Invariant #1) rather than a local
+		# "not undead" test, so the lesson demonstrates the same rule the live engine applies:
+		# Living is healed, Undead is damaged, and Mech is untouched. Read `current_living_type`
+		# directly — the demo overrides that field without setting the instance's override flag,
+		# so get_effective_living_type() would report the definition's type and miss the undead beat.
+		var resolved: int = HealResolver.resolve_heal(dmg, inst.current_living_type) if is_heal_hit else -dmg
+		if resolved > 0:
+			inst.current_hp = mini(inst.current_hp + resolved, inst.max_hp)
+			_float_at(to, "+%d" % resolved, color)
+		elif resolved < 0:
+			var incoming: int = -resolved
+			var absorbed: int = mini(inst.current_shield, incoming)
 			# True-damage-style beats (poison, assassinate) are authored against unshielded or
 			# already-shredded targets, so the plain shield-first order reads correctly here.
 			inst.current_shield -= absorbed
-			inst.current_hp = maxi(inst.current_hp - (dmg - absorbed), 0)
-			_float_at(to, "-%d" % dmg, color)
+			inst.current_hp = maxi(inst.current_hp - (incoming - absorbed), 0)
+			_float_at(to, "-%d" % incoming, color)
 		_refresh(to)
 	elif dmg > 0:
 		_float_at(to, "-%d" % dmg, color)

@@ -6,11 +6,13 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 | File | What it does |
 |------|--------------|
 | `deck_stats.gd` | Static analysis. Resolves a folder of `DeckDefinition` decks through the real `CardDatabase` and emits every extractable per-deck metric plus cross-deck ranks and z-scores. The per-deck formulas (and the keyword-tech bucket lists) live in the shared in-game engine `icons_tcg/scripts/stats/tcg_deck_metrics.gd` (`TCGDeckMetrics`) — the same class the deck builder's pillar strip, Deck Stats tab, and card summary compute from — so edit formulas THERE, and the audit + live UI stay in lockstep. |
-| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry. |
+| `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry — and, per pair, a `flow` block of game-flow aggregates (decisive turn, lead changes, comebacks, AoE volley/wipe counters, ATTACK-stance occupancy) derived from the per-turn board timeline. Seats are configurable independently: `--tier-p1/--tier-p2` and `--features-p1/--features-p2` (AIFeatures — `all`, `none`, or a comma list), which is what makes asymmetric AI A/B sweeps possible. `--match-log=` writes a per-match JSONL corpus (flow + compact timelines); `--events-out= --events-sample=K` dumps full structured `CombatEvent` streams for the first K games of each pair (the deep-mining dataset). |
 | `merge_results.py` | Folds the sharded sim output into seat-combined matchups, per-deck and per-faction win rates with Wilson intervals. |
+| `analyze_flow.py` | The game-flow report over a sweep's `flow` blocks: per-deck steamroll/comeback/collapse profiles, volley usage, stance occupancy, matchup texture (earliest-decided and grindiest cells), wipe-victim stance. `--ab` reads an asymmetric sweep as a candidate-vs-baseline AI comparison (P1 = candidate): overall + mirror head-to-head strength with CIs, per-deck deltas, and behavioral deltas (did the candidate actually volley/brace more). |
 | `run_experiment.py` | Hypothesis runner: sweeps a baseline plus N variants in one session. Each variant is a set of guarded find/replace patches (constants, keyword code, card `.tres`, deck lists) applied to the tree, swept at the shared seed, and ALWAYS restored. `experiments/example_experiment.json` is the spec template. |
 | `compare_experiments.py` | The per-variant delta report: exact moved-cell attribution (unmoved cells are bit-identical), per-deck deltas with two-proportion z-tests, guild rollups, band/spread/SD headlines, largest cell swings. |
 | `composition_audit.py` | Classifies every S25 gear and Special into a category (multi-target / splash / tempo / friendly-buff; offense / defense / utility gear) by reading `SpecialResolver` and the card `.tres` files, then counts them per deck. This is the *what is in the decks* half of a balance question. |
+| `mine_cards.py` | Within-matchup card-impact mining over the `--match-log` corpus: per card, win rate when it was actually PLAYED vs when it was not, matchup held fixed (draw variance as the instrument — the complement of `outlier_cards.py`'s list diffing). `--pairs` mines co-play synergy surplus (combos worth more together than apart). Pointers, not verdicts: survivorship inflates every lift (compare against the report's median) and an AI-misplayed card mines low regardless of its ceiling. |
 | `outlier_cards.py` | Attributes lopsided matchups to the cards that actually DIFFER between the two decks. This is the *which card is doing it* half. |
 
 Output lands in `tools/tcg_sim/out/` (git-ignored).
@@ -31,7 +33,7 @@ godot --headless --script tools/tcg_sim/sim_matches.gd -- \
 # 3. Full 18x18 sweep, 16 parallel shards (write each round into its own out/ subdirectory)
 for i in $(seq 0 15); do
   godot --headless --script tools/tcg_sim/sim_matches.gd -- \
-      --games=400 --seed=20250 --shard=$i --shards=16 \
+      --no-mods --games=400 --seed=20250 --shard=$i --shards=16 \
       --out=res://tools/tcg_sim/out/results_$i.json &
 done; wait
 
@@ -66,6 +68,19 @@ godot --headless --script tools/tcg_sim/sim_matches.gd -- --games=2 --shard=0 --
 
 Silence means it compiled. The fix in a shared type is to `preload()` the constants script directly
 rather than reaching through the autoload — see the note at the top of `shared/types/card_definition.gd`.
+
+### Always sweep with `--no-mods`
+
+`ModLoader` loads `res://mods/`, `user://mods/` **and the active profile's Card Editor cards** at
+startup, and a headless run shares the developer's real `user://` profile — so an unflagged sweep
+measures whatever that machine happens to have installed. `--no-mods` disables the loader for the
+session; `run_experiment.py` passes it on every shard automatically.
+
+**A seeded diff cannot catch this.** Baseline and variant load the same wrong catalogue, so the
+contamination cancels out of the comparison and every cell still looks bit-identical. The sim now
+prints a `WARNING — N mod(s) are loaded` line to stderr when it starts without the flag; treat that
+line as invalidating the run. (`CardDatabase.register_mod_card` additionally refuses to overwrite a
+shipped card id, so a colliding mod can no longer silently replace a real card.)
 
 ## Determinism & subsets (the basis of all attribution)
 
@@ -180,11 +195,56 @@ matches to the opponent seat, so timeouts are excluded from the numerator and re
 `difficulty_tier = 2`, the same as `TCGMainController._build_campaign_config()`, so results
 describe the opponents players actually face.
 
+## Measuring the AI itself (asymmetric sweeps)
+
+A symmetric AI improvement is invisible to the standard sweep — both seats get smarter at once and
+every deck delta cancels (docs/0.5_BALANCE_AUDIT.md round 5). The per-seat switches close that gap:
+
+```bash
+# New AI (all features) vs the pre-feature baseline, full grid. The P1 seat win rate IS the new
+# AI's strength; mirror cells are the same deck head-to-head, candidate vs baseline.
+for i in $(seq 0 15); do
+  godot --headless --script tools/tcg_sim/sim_matches.gd -- \
+      --games=400 --seed=20250 --shard=$i --shards=16 \
+      --features-p1=all --features-p2=none \
+      --out=res://tools/tcg_sim/out/ab/results_$i.json &
+done; wait
+python3 tools/tcg_sim/analyze_flow.py tools/tcg_sim/out/ab --ab
+```
+
+`AIPersonality.ai_features` (default `["all"]`) is what carries the flags; the named features live
+in `icons_tcg/scripts/ai/ai_features.gd` (`aoe_combo`, `aoe_threat`, `mix`). `--features-pN=none`
+reproduces the pre-feature AI exactly — every feature is gated so that, switched off, no code path
+and no RNG draw differs. Per-seat `--tier-p1/--tier-p2` works the same way for execution-quality
+asymmetry (the §6 R8-4 instrument).
+
+**Baselines are per-binary.** Compare feature configurations only within the same code state; a
+sweep from an older tree is not cell-comparable once any engine file moved (re-run the baseline —
+it is 6 minutes).
+
+## Game-flow telemetry and the match corpus
+
+Every sweep now records per pair a `flow` block (aggregated over the pair's decided games):
+decisive point (when the winner stopped trailing, as a fraction of match length), lead changes,
+comebacks (won from a 2+ body deficit), first blood, multi-special volley turns, wipe turns
+(2+ specials cast and 3+ enemy deaths in one turn — follow-up combat included), the wipe victims'
+ATTACK-stance fraction (were they overextended?), and mean ATTACK-stance occupancy.
+`analyze_flow.py` renders the report; the raw sums live in the shard JSONs for anything deeper.
+
+For per-match granularity, `--match-log=res://.../matches.jsonl` writes one line per match (flow
+features + compact `[atk, hp, shield, count, atk_stance, face_hp]` per-turn timelines per side),
+sharded as `matches.s<N>.jsonl`. `--events-out= --events-sample=K` additionally dumps the full
+structured CombatEvent stream (TCGNotation squares, per-event payloads) for the first K games of
+every pair. These are the training/mining corpora: combo mining, learned evaluation weights, and
+any future learning bot can consume them offline without touching Godot.
+
 ## Known limitations
 
 - **Opponent-deck estimation is inert.** `AIController.record_opponent_play()` is only called from
   `request_spawn` (the UI path), so in AI-vs-AI neither estimator is fed. It is symmetric, and only
   affects difficulty tier 3+, but a tier-3/4 sweep would not be measuring that subsystem.
+  (`AIThreatModel` — the `aoe_threat` feature — does NOT depend on that feed: it reads deck + hand
+  + graveyard off the board state directly, so it is fully live in AI-vs-AI at every tier.)
 - **Split personalities are untested.** Personalities are generated with
   `is_split_personality = false`, matching Campaign, so `AIPersonalityFSM` never flips. Its
   `BoardCondition.evaluate()` has not been reviewed for side-awareness.

@@ -177,6 +177,11 @@ func _show_with_defs(defs: Array[CardDefinition]) -> void:
 	size = custom_minimum_size
 	position = (vp_size - size) * 0.5
 	visible = true
+	# Seed keyboard / controller focus. This menu is modal — CardBattleController._input returns
+	# early while it is open — so focus is the only way into it, and Godot's directional walk needs
+	# an owner before it will move anywhere. Back is the anchor: present in every mode, and the one
+	# action that always applies. (Escape / ui_cancel still closes the menu from anywhere.)
+	_back_btn.grab_focus.call_deferred()
 
 func _ensure_browser() -> void:
 	if _card_browser != null:

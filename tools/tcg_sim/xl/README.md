@@ -1,7 +1,9 @@
 # tools/tcg_sim/xl — DeckXL deck generation + sweep analysis
 
 Python tooling that generated and analyzed the 183 XL decks under `shared/data/decks/xl/`.
-Findings: `docs/XL_SWEEP_0.5.0.md`. Rainbow synergy evidence: `docs/XL_RAINBOW_SYNERGY_AUDIT.md`.
+Findings: `docs/XL_SWEEP_0.5.9.md` (current, round-53 AI) and `docs/XL_SWEEP_0.5.0.md` (the
+pre-r53-AI reference — its meta ranking inverted under the volley-aware AI). Rainbow synergy
+evidence: `docs/XL_RAINBOW_SYNERGY_AUDIT.md`.
 
 Run order (all deterministic):
 

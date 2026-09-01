@@ -3,8 +3,15 @@
 ## snapshots (CardBattleController.apply_snapshot), and the guest's inputs are relayed up through
 ## viewer_action_submitter rather than mutating the board locally. This sub-controller owns the
 ## lightweight viewer interaction handlers (hand / board / identity clicks, the relayed-action
-## submit, combat auto-end, and the display-only board queries) that the controller's interactive
-## handlers branch to while is_viewer.
+## submit, the End Turn confirm, combat auto-end, and the display-only board queries) that the
+## controller's interactive handlers branch to while is_viewer.
+##
+## The turn model mirrors the engine's ONE-PHASE turn (DRAW → PLAY → END; combat runs inside PLAY —
+## see TCGMatchManager._execute_play_phase): every interactive verb here gates on PLAY, and an
+## attacker is picked straight from the idle board exactly as the host's PLAY_IDLE click does. The
+## guest's End Turn always relays `skip_combat`, whose host-side application spends remaining
+## attacks on an undefended face before ending the turn — the same auto-swing the local End Turn
+## performs — and is guarded by the same "you still have X" confirmation.
 ##
 ## State stays on CardBattleController (the _v_* selection vars, _viewer_hand_cards, and the ViewerSel
 ## enum) because the snapshot ingestion (apply_snapshot) and the hover-preview layer also read it; this
@@ -17,6 +24,24 @@ var _bc: CardBattleController
 
 func _init(bc: CardBattleController) -> void:
 	_bc = bc
+
+# ---------------------------------------------------------------------------
+# Viewer-side audio (the engine's BattleAudioPresenter never runs on a viewer)
+# ---------------------------------------------------------------------------
+
+## Plays a registered SFX unless this viewer's audio is muted (the tournament referee's self-fed
+## spectator view — its process already hears the match through the live engine's presenter, so
+## replaying the relayed events would sound everything twice).
+func play_sfx(sfx_id: StringName, pitch_variation: float = 0.0) -> void:
+	if _bc.viewer_audio_muted:
+		return
+	AudioMgr.play_sfx(sfx_id, pitch_variation)
+
+## Element-hit counterpart of play_sfx, same mute rule.
+func play_element_sfx(element: int) -> void:
+	if _bc.viewer_audio_muted:
+		return
+	AudioMgr.play_element_sfx(element, BattleAudioPresenter.HIT_PITCH_VARIATION)
 
 ## VIEWER: replays the host's recorded tracers as flash arrows on this board. Endpoints arrive as
 ## board-relative fractions (already vertically flipped per-recipient by the host when the viewer's
@@ -41,8 +66,17 @@ func replay_tracers(events: Array) -> void:
 		# "at" is the damage type driving the tracer silhouette; a peer that doesn't send it (older
 		# build) falls back to -1 = the classic arrow.
 		var attack_type: int = int(ev.get("at", -1))
-		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, int(ev.get("dmg", 0)), element,
-			Vector2.ZERO, 1.0, ProjectileShape.Kind.BOLT, 1.0, attack_type)
+		var dmg: int = int(ev.get("dmg", 0))
+		# viewer_tracer_scale is 1.0 for live LAN; replay playback shortens tracer lifetimes with
+		# its speed control so a fast replay isn't buried under stale arrows.
+		_bc._attack_arrows_overlay.add_flash_arrow(from_global, to_global, dmg, element,
+			Vector2.ZERO, _bc.viewer_tracer_scale, ProjectileShape.Kind.BOLT, 1.0, attack_type)
+		# Every tracer is a landed hit / heal (a dodge draws no arrow on the host either), so it is
+		# also the viewer's element-hit sound — the same element-keyed noise the host's
+		# BattleAudioPresenter makes off attack_resolved. AudioMgr's repeat guard folds a splash
+		# batch replayed in one frame into a single impact, exactly as it does live.
+		if dmg > 0:
+			play_element_sfx(int(element))
 
 ## Rebuilds the guest's hand strip from the snapshot's revealed hand views.
 func rebuild_hand(hand_views: Array, spawn_points: int) -> void:
@@ -64,6 +98,9 @@ func flash(flash_data: Dictionary) -> void:
 	inst.definition = def
 	inst.net_display = true
 	_bc._game_board.flash_card(bool(flash_data.get("is_player", false)), inst)
+	# A relayed play is the viewer's card-hits-the-table moment — the same sound the host's
+	# BattleAudioPresenter makes off creature_spawned / gear_equipped / special_played.
+	play_sfx(&"card_play", 0.05)
 
 ## Refreshes the END control on the hand panel — which is the whole bottom bar now. A spectator
 ## never gets one, and a guest only on their own turn in a phase they could end.
@@ -71,9 +108,15 @@ func update_bottom_bar() -> void:
 	if _bc.is_spectator:
 		_bc._hand_area.set_end_phase_visible(false)
 		return
-	var can_act: bool = _bc._v_your_turn and (_bc._v_phase == Constants.TurnPhase.PLAY or _bc._v_phase == Constants.TurnPhase.COMBAT)
+	# PLAY is the only endable phase the host ever relays — combat resolves inside it since the
+	# one-phase turn, so there is no COMBAT phase for a guest to be sitting in.
+	var can_act: bool = _bc._v_your_turn and _bc._v_phase == Constants.TurnPhase.PLAY
 	_bc._hand_area.set_end_phase_visible(can_act)
 
+## Drops the selection STATE only. This is the primitive snapshot ingestion uses to invalidate a
+## selection the host's new board may have outdated, so it deliberately leaves the hand panel and
+## the keyboard cursor alone — a snapshot arriving mid-aim must not yank the hand around.
+## Player-driven backing out goes through cancel_selection() instead.
 func clear_selection() -> void:
 	_bc._v_sel = CardBattleController.ViewerSel.NONE
 	_bc._v_hand_index = -1
@@ -84,11 +127,46 @@ func clear_selection() -> void:
 		_bc._game_board.clear_all_highlights()
 	_bc._hover.clear_hover_damage_preview()
 
+## The viewer's twin of the host's _cancel_current_selection: the player backed out of (or
+## committed) a selection, so the half-drop peek the selection asked for ends with it and the
+## keyboard cursor goes back to the hand. Idle attacker highlights are repainted for the same
+## reason the host repaints them — a purely local cancel produces no snapshot to redraw from.
+func cancel_selection() -> void:
+	clear_selection()
+	_bc._set_hand_peek(false)
+	if _bc._nav != null:
+		_bc._nav.on_selection_ended()
+	repaint_idle_highlights()
+
+## Repaints the idle-board attacker highlights (yellow plain / light-blue ability, via the shared
+## _paint_attacker_highlights) after a local deselect — a purely local action produces no snapshot,
+## so without this the selectable-attacker markers stayed dark until the next host update.
+func repaint_idle_highlights() -> void:
+	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY:
+		return
+	if _bc._v_sel != CardBattleController.ViewerSel.NONE or _bc._game_board == null:
+		return
+	_bc._paint_attacker_highlights(get_selectable_attackers())
+
 func submit(action: Dictionary) -> void:
 	if _bc.viewer_action_submitter.is_valid():
 		_bc.viewer_action_submitter.call(action)
-	# The board only changes when the host's next snapshot arrives — never simulate locally.
-	clear_selection()
+	var action_type: String = String(action.get("type", ""))
+	# Local click feedback for the guest's own plays: the host's card_play sound fires off engine
+	# signals that never reach a viewer, and the guest's own plays are (correctly) never flashed
+	# back at them — so the sound happens here, at the click, where single-player also lands it.
+	if action_type == "spawn" or action_type == "equip" or action_type == "special":
+		play_sfx(&"card_play", 0.05)
+	# The auto-end mirror (maybe_autoend_combat) only fires off the back of a resolved attack,
+	# exactly as the host's _end_turn_or_return_to_idle does.
+	_bc._v_last_action_combat = action_type == "attack" or action_type == "direct"
+	# An attack keeps its selection: the snapshot that answers re-anchors it while the attacker can
+	# still swing (apply_snapshot's preservation path), mirroring the host's automatic re-select
+	# between a multi-speed creature's swings. Every other verb ends the selection — and with it the
+	# peek the aim asked for, exactly as the host's post-play _cancel_current_selection does. The
+	# board only changes when the host's next snapshot arrives; never simulate locally.
+	if not _bc._v_last_action_combat:
+		cancel_selection()
 	update_bottom_bar()
 
 ## The display-only creature at a board position, read from the snapshot-built board state.
@@ -107,9 +185,12 @@ func on_hand_card_clicked(hand_index: int) -> void:
 		return
 	# Clicking the selected card again cancels.
 	if hand_index == _bc._v_hand_index:
-		clear_selection()
+		cancel_selection()
 		update_bottom_bar()
 		return
+	# Reaching for the hand drops any attacker selection first (one free-form phase, matching the
+	# host's COMBAT_* → hand-click fall-through).
+	_bc._v_attacker_inst = 0
 	_bc._v_hand_index = hand_index
 	_bc._hand_area.select_card(hand_index)
 	_bc._game_board.clear_all_highlights()
@@ -136,53 +217,143 @@ func on_hand_card_clicked(hand_index: int) -> void:
 		_:
 			_bc._v_sel = CardBattleController.ViewerSel.NONE
 
+	# A card now waiting for a square drops the hand to half height and hands the keyboard cursor to
+	# the board — the tail of the host's _select_hand_card, which the guest seat never ran. The hand
+	# panel covers the back (Icon) row outright, so without this a guest aiming an Icon was placing
+	# it into a row hidden behind their own cards.
+	if _bc.has_pending_target_selection():
+		_bc._set_hand_peek(true)
+		if _bc._nav != null:
+			_bc._nav.on_targeting_started()
+
 func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	if _bc.is_spectator or not _bc._v_your_turn:
+	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY:
 		return
-	if _bc._v_phase == Constants.TurnPhase.PLAY:
-		match _bc._v_sel:
-			CardBattleController.ViewerSel.HAND_CREATURE:
-				if is_player_side and creature_at(true, is_front_row, slot_index) == null:
-					submit({"type": "spawn", "hand_index": _bc._v_hand_index, "slot": slot_index})
-			CardBattleController.ViewerSel.HAND_GEAR:
-				var gtarget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
-				if gtarget != null:
-					submit({"type": "equip", "hand_index": _bc._v_hand_index, "target_inst": gtarget.net_id})
-			CardBattleController.ViewerSel.HAND_SPECIAL:
-				var stt: Constants.SpecialTarget = aimed_special_target_type()
-				# Whole-side specials fire from ANY square of an accepted side, empty included —
-				# the guest seat mirrors the host's rule (see SpecialResolver.accepts_side_click).
-				if SpecialResolver.accepts_side_click(stt, is_player_side):
-					submit_whole_side_special(is_player_side)
-					return
-				var starget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
-				if starget != null and _bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size():
-					var v_side_ok: bool = (is_player_side and SpecialResolver.highlights_ally_creatures(stt)) \
-						or (not is_player_side and SpecialResolver.highlights_enemy_creatures(stt))
-					if v_side_ok:
-						# AoE specials hit the whole side — send no target (-1); the host resolver
-						# iterates the side. Single / splash send the clicked creature's inst id.
-						var inst_id: int = -1 if SpecialResolver.is_aoe(stt) else starget.net_id
-						submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": inst_id})
-			_:
-				pass
-	elif _bc._v_phase == Constants.TurnPhase.COMBAT:
-		if _bc._v_sel == CardBattleController.ViewerSel.ATTACKER:
+	match _bc._v_sel:
+		CardBattleController.ViewerSel.HAND_CREATURE:
+			if is_player_side and creature_at(true, is_front_row, slot_index) == null:
+				submit({"type": "spawn", "hand_index": _bc._v_hand_index, "slot": slot_index})
+		CardBattleController.ViewerSel.HAND_GEAR:
+			var gtarget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
+			if gtarget != null:
+				submit({"type": "equip", "hand_index": _bc._v_hand_index, "target_inst": gtarget.net_id})
+		CardBattleController.ViewerSel.HAND_SPECIAL:
+			var stt: Constants.SpecialTarget = aimed_special_target_type()
+			# Whole-side specials fire from ANY square of an accepted side, empty included —
+			# the guest seat mirrors the host's rule (see SpecialResolver.accepts_side_click).
+			if SpecialResolver.accepts_side_click(stt, is_player_side):
+				submit_whole_side_special(is_player_side)
+				return
+			var starget: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
+			if starget != null and _bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size():
+				var v_side_ok: bool = (is_player_side and SpecialResolver.highlights_ally_creatures(stt)) \
+					or (not is_player_side and SpecialResolver.highlights_enemy_creatures(stt))
+				if v_side_ok:
+					# AoE specials hit the whole side — send no target (-1); the host resolver
+					# iterates the side. Single / splash send the clicked creature's inst id.
+					var inst_id: int = -1 if SpecialResolver.is_aoe(stt) else starget.net_id
+					submit({"type": "special", "hand_index": _bc._v_hand_index, "target_inst": inst_id})
+		CardBattleController.ViewerSel.ATTACKER:
+			_handle_attacker_state_click(slot_index, is_front_row, is_player_side)
+		_:
+			# Idle board click during the one-phase turn: pick an ATTACKER, exactly as the host's
+			# PLAY_IDLE click does (_handle_combat_idle_click). can_act_in_combat() so a burrowed
+			# creature is still selectable — right-click surfaces it.
 			if not is_player_side:
-				var tgt: TCGCardInstance = creature_at(false, is_front_row, slot_index)
-				if tgt != null:
-					submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst, "stance": int(_bc._v_stance), "target_inst": tgt.net_id})
-			return
-		if is_player_side:
+				return
 			var atk: TCGCardInstance = creature_at(true, is_front_row, slot_index)
-			if atk != null and atk.can_attack():
-				_bc._v_attacker_inst = atk.net_id
-				_bc._v_sel = CardBattleController.ViewerSel.ATTACKER
-				_bc._v_stance = Constants.Stance.ATTACK
-				_bc._game_board.clear_all_highlights()
-				_bc._game_board.highlight_valid_targets([atk], "selected")
-				_bc._game_board.highlight_valid_targets(all_creatures(false), "valid_target")
-				_bc._combat_log.add_event("Selected attacker — click an enemy (or the enemy face) to attack; right-click to toggle stance", "combat", "select")
+			if atk != null and atk.can_act_in_combat():
+				select_attacker(atk)
+
+## A board click while this seat already has an attacker selected — mirrors the host's
+## _handle_combat_attacker_click, minus the niche verbs (LAUNCHER / GRAVE_ROB / RECYCLE / RESEARCH)
+## that are not wired for a remote client (see docs/MULTIPLAYER_LAN.md → known limitations).
+func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
+	var clicked: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
+	var selected: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)
+	if is_player_side:
+		if clicked == null:
+			cancel_selection()
+			return
+		# Clicking the selected attacker again deselects it (no attack consumed).
+		if clicked.net_id == _bc._v_attacker_inst:
+			cancel_selection()
+			return
+		# HEAL: clicking a living ally with a healer selected directs the heal at them rather than
+		# switching the selection — checked first, exactly as the host does. A burrowed healer
+		# cannot act from underground, so the detour needs the attacker actually able to swing.
+		if selected != null and selected.can_attack() and clicked.is_alive() \
+				and selected.get_element_for_stance(_bc._v_stance) == Constants.ElementType.HEAL:
+			submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
+				"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+			return
+		# Clicking a different selectable creature hands the selection over.
+		if clicked.can_act_in_combat():
+			select_attacker(clicked)
+			return
+		cancel_selection()
+		return
+	# Enemy side: relay the attack. The host validates target legality (front-row-first, burrow,
+	# taunt…) and a rejected swing simply re-syncs on the next snapshot, selection preserved.
+	if clicked != null:
+		submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
+			"stance": int(_bc._v_stance), "target_inst": clicked.net_id})
+		return
+	# An empty enemy square is a click away — cancel, as the host's handler does.
+	cancel_selection()
+
+## Selects a board creature as this seat's attacker and paints the same selection the host shows:
+## the gold ring, red enemy targets (green/red allies for a healer), or the burrowed-selection hint.
+func select_attacker(atk: TCGCardInstance) -> void:
+	_bc._v_hand_index = -1
+	_bc._hand_area.deselect_all()
+	_bc._v_attacker_inst = atk.net_id
+	_bc._v_sel = CardBattleController.ViewerSel.ATTACKER
+	# The attack is sent with the creature's CURRENT stance (the host's _select_attacker never
+	# forces one); right-click flips it before committing.
+	_bc._v_stance = atk.stance
+	_bc._game_board.clear_all_highlights()
+	highlight_attacker_selection(atk)
+	if not atk.can_attack():
+		_bc._combat_log.add_event(
+			"Selected %s — burrowed; right-click to surface into ATTACK stance" % _display_name(atk),
+			"combat", "select")
+		return
+	if all_creatures(false).is_empty():
+		_bc._combat_log.add_event("No enemy creatures — attack will hit opponent directly", "combat", "target")
+	_bc._combat_log.add_event("Selected %s — right-click to toggle stance, left-click target to attack" % _display_name(atk), "combat", "select")
+
+## Paints the selection ring + target highlights for `atk`. Shared by select_attacker and
+## apply_snapshot's selection-preservation path so the two cannot drift.
+func highlight_attacker_selection(atk: TCGCardInstance) -> void:
+	if _bc._game_board == null:
+		return
+	_bc._game_board.highlight_valid_targets([atk], "selected")
+	# A burrowed selection shows the ring alone — painting targets would promise attacks the
+	# engine refuses from underground (mirrors the host's _select_attacker).
+	if not atk.can_attack():
+		return
+	_bc._game_board.highlight_valid_targets(all_creatures(false), "valid_target")
+	# HEAL: allies are targets too — green for the living, red for undead the heal would burn
+	# (the host's _highlight_attacker_and_targets heal branch).
+	if atk.get_element_for_stance(_bc._v_stance) == Constants.ElementType.HEAL:
+		for ally: TCGCardInstance in all_creatures(true):
+			if ally == atk or ally == null or not ally.is_alive():
+				continue
+			if ally.is_undead():
+				_bc._game_board.highlight_valid_targets([ally], "valid_target")
+			else:
+				_bc._game_board.highlight_valid_targets([ally], "heal_living")
+	# No enemy creatures: light the enemy face red so the direct attack is discoverable.
+	if all_creatures(false).is_empty():
+		_bc._game_board.highlight_identity(false, "valid_target")
+
+## Faction-coloured card name for the viewer's local hint lines (the display board has no squares
+## resolvable through the local engine, so the name stands alone).
+func _display_name(card: TCGCardInstance) -> String:
+	if card == null or card.definition == null:
+		return "unknown"
+	return CombatLogController.fmt_creature(card.definition.card_name, card.definition.faction)
 
 ## The target type of the special this seat is currently aiming, or SINGLE_ENEMY when it is not
 ## aiming one (a value accepts_side_click() answers false for, so callers need no second guard).
@@ -213,13 +384,26 @@ func on_board_background_clicked(side_is_player: bool) -> void:
 		submit_whole_side_special(side_is_player)
 
 func on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
-	# Right-click an own creature while an attacker is selected to flip the stance the attack is
-	# sent with (matching single-player's right-click-to-toggle-stance).
-	if _bc.is_spectator or _bc._v_sel != CardBattleController.ViewerSel.ATTACKER or not is_player_side:
+	# Right-click toggles an own creature's stance from the idle board OR mid-selection, exactly as
+	# the host's handler does — the old gate (only the already-selected attacker) swallowed every
+	# right-click at the start of a turn. A right-click on a different creature selects it first,
+	# then toggles, mirroring the host's hand-off branch.
+	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY or not is_player_side:
+		return
+	# Mid-aim of a hand card the right-click stays swallowed (the host gates the same way).
+	if _bc._v_sel != CardBattleController.ViewerSel.NONE \
+			and _bc._v_sel != CardBattleController.ViewerSel.ATTACKER:
 		return
 	var creature: TCGCardInstance = creature_at(true, is_front_row, slot_index)
-	if creature == null or creature.net_id != _bc._v_attacker_inst:
+	if creature == null:
 		return
+	# The host's right-click gate: a creature out of swings stays locked, EXCEPT a burrowed one —
+	# the flip is the only way back out from underground. The host re-validates authoritatively
+	# (apply_remote_stance mirrors these same checks).
+	if not creature.can_attack() and not creature.can_surface_to_attack():
+		return
+	if creature.net_id != _bc._v_attacker_inst:
+		select_attacker(creature)
 	_bc._v_stance = Constants.Stance.DEFENSE if _bc._v_stance == Constants.Stance.ATTACK else Constants.Stance.ATTACK
 	_bc._combat_log.add_event("Attack stance: %s" % Constants.Stance.keys()[_bc._v_stance], "combat", "stance")
 	# Relay the toggle so the host flips the authoritative creature's stance now (matching the host's
@@ -245,15 +429,73 @@ func on_identity_clicked(p_is_player: bool) -> void:
 	# Clicking the enemy face with an attacker selected is a direct attack.
 	if _bc._v_sel != CardBattleController.ViewerSel.ATTACKER or p_is_player:
 		return
+	# Blockers bar the face (front-row-first rule) — say so instead of relaying a swing the host
+	# would reject, matching the host's own warning. The display board answers get_valid_targets
+	# from the same snapshot the highlights were painted from.
+	var selected: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)
+	if selected != null and _bc._game_board != null and _bc._game_board.board_state != null \
+			and not _bc._game_board.board_state.get_valid_targets(selected, true).is_empty():
+		_bc._combat_log.add_event("Can't attack player directly while creatures are in play", "warning", "warn")
+		return
 	submit({"type": "direct", "attacker_inst": _bc._v_attacker_inst})
 
 func on_end_phase_pressed() -> void:
-	if _bc.is_spectator or not _bc._v_your_turn:
+	if _bc.is_spectator or not _bc._v_your_turn or _bc._v_phase != Constants.TurnPhase.PLAY:
 		return
-	if _bc._v_phase == Constants.TurnPhase.PLAY:
-		submit({"type": "end_play"})
-	elif _bc._v_phase == Constants.TurnPhase.COMBAT:
-		submit({"type": "skip_combat"})
+	# One way to end a turn, with the same guard the host's End Turn has: confirm what is being
+	# thrown away, then hand over. Attacks that the relayed end will SPEND (the undefended-face
+	# auto-swing) are not in the summary — see unused_turn_summary.
+	var unused: String = unused_turn_summary()
+	if unused != "":
+		_bc._confirm_end_turn(unused, Callable(self, "commit_end_turn"))
+		return
+	commit_end_turn()
+
+## The relayed turn hand-off. Always `skip_combat`: its host-side application
+## (TCGMatchManager.apply_remote_skip_combat) first spends the side's remaining attacks on an
+## UNDEFENDED face — the auto-swing the host's own End Turn performs — and then ends the same
+## one-phase turn. With no attackers left it degenerates to exactly apply_remote_end_play.
+func commit_end_turn() -> void:
+	submit({"type": "skip_combat"})
+
+## Viewer mirror of the host's _unused_turn_summary(): what ending the turn right now would throw
+## away, or "" when nothing is left. Attackers facing an EMPTY enemy board are not counted when
+## they can reach the face — the relayed End Turn spends those on the undefended face rather than
+## wasting them (healers abstain from the face, so they still count).
+func unused_turn_summary() -> String:
+	var attackers: Array[TCGCardInstance] = get_attackers()
+	var attacks: int = 0
+	var enemy_board_empty: bool = all_creatures(false).is_empty()
+	for atk: TCGCardInstance in attackers:
+		if enemy_board_empty and atk.is_alive() and not atk.attacks_with_heal():
+			continue  # spent on the face by the relayed end, not thrown away
+		attacks += 1
+	var points: int = _bc._v_spawn_points
+	var affordable: int = 0
+	for card: TCGCardInstance in _bc._viewer_hand_cards:
+		if card.get_spawn_cost() <= points:
+			affordable += 1
+	var parts: Array[String] = []
+	if attacks > 0:
+		parts.append("%d creature%s can still attack" % [attacks, "" if attacks == 1 else "s"])
+	if points > 0 and affordable > 0:
+		parts.append("%d spawn point%s left (%d card%s you can still play)" % [
+			points, "" if points == 1 else "s", affordable, "" if affordable == 1 else "s"])
+	return " and ".join(parts)
+
+## True while the turn still has SOMETHING to spend — an attack, or a spawn point with a card in
+## hand it can pay for. The viewer twin of the host's _turn_has_actions_left (attackers count in
+## full here — a face-capable attacker is still an action).
+func turn_has_actions_left() -> bool:
+	if not get_attackers().is_empty():
+		return true
+	var points: int = _bc._v_spawn_points
+	if points <= 0:
+		return false
+	for card: TCGCardInstance in _bc._viewer_hand_cards:
+		if card.get_spawn_cost() <= points:
+			return true
+	return false
 
 func highlight_empty_player_slots() -> void:
 	var sel_card: TCGCardInstance = _bc._viewer_hand_cards[_bc._v_hand_index] if (_bc._v_hand_index >= 0 and _bc._v_hand_index < _bc._viewer_hand_cards.size()) else null
@@ -272,8 +514,8 @@ func all_creatures(is_player_side: bool) -> Array[TCGCardInstance]:
 		return empty
 	return _bc._game_board.board_state.get_all_creatures(is_player_side)
 
-## The guest's own creatures that can still attack this combat phase (display-board equivalent of
-## the host's _get_player_attackers). Display instances answer can_attack() from the host snapshot.
+## The guest's own creatures that can still attack this turn (display-board twin of the count the
+## host's unused-turn summary makes). Display instances answer can_attack() from the host snapshot.
 func get_attackers() -> Array[TCGCardInstance]:
 	var result: Array[TCGCardInstance] = []
 	for c: TCGCardInstance in all_creatures(true):
@@ -281,45 +523,30 @@ func get_attackers() -> Array[TCGCardInstance]:
 			result.append(c)
 	return result
 
-## Relays a single `skip_combat` when the guest has nothing left to do this combat turn — no
-## attackers remain, or no remaining attacker has an enemy creature target or a non-combat action.
-## With apply_remote_skip_combat's undefended-face auto-attack, an empty enemy board is handled by
-## the host. Returns true if it relayed (the caller then skips re-highlighting). Guarded to fire
-## once per combat turn. Mirrors single-player's _check_arrow_preview_transition auto-skip.
+## The SELECTABLE set — can_act_in_combat(), so a burrowed creature is included and painted as
+## selectable exactly as the host's _get_player_attackers paints it (right-click surfaces it).
+func get_selectable_attackers() -> Array[TCGCardInstance]:
+	var result: Array[TCGCardInstance] = []
+	for c: TCGCardInstance in all_creatures(true):
+		if c != null and c.can_act_in_combat():
+			result.append(c)
+	return result
+
+## Relays a single automatic end-of-turn when the guest's LAST RELAYED ACTION was an attack and the
+## turn now has nothing left to spend — the viewer twin of the host's _end_turn_or_return_to_idle,
+## which ends the turn by itself when the final attack resolves with no attacks or affordable plays
+## remaining. Never fires off a mere card play (the host doesn't either), and once per turn.
+## Returns true if it relayed (the caller then skips re-highlighting).
 func maybe_autoend_combat() -> bool:
-	if _bc._v_combat_autoend_sent or _bc._game_board == null or _bc._game_board.board_state == null:
+	if _bc._v_combat_autoend_sent or not _bc._v_last_action_combat:
 		return false
-	var remaining: Array[TCGCardInstance] = get_attackers()
-	var should_end: bool = true
-	if not remaining.is_empty():
-		for atk: TCGCardInstance in remaining:
-			if not _bc._game_board.board_state.get_valid_targets(atk, true).is_empty():
-				should_end = false
-				break
-			if attacker_has_noncombat_action(atk):
-				should_end = false
-				break
-	if not should_end:
+	if _bc._game_board == null or _bc._game_board.board_state == null:
+		return false
+	if turn_has_actions_left():
 		return false
 	_bc._v_combat_autoend_sent = true
-	submit({"type": "skip_combat"})
+	commit_end_turn()
 	return true
-
-## True if the attacker has a useful combat action that needs no enemy creature — a HEAL-ability
-## creature with an injured non-MECH ally. Mirrors the heal branch of the host's
-## _attacker_has_ally_or_graveyard_action; GRAVE_ROB/RECYCLE conjure verbs are intentionally not
-## covered for the remote client (already unwired per docs/MULTIPLAYER_LAN.md).
-func attacker_has_noncombat_action(attacker: TCGCardInstance) -> bool:
-	if attacker == null or not _bc._creature_has_heal_ability(attacker):
-		return false
-	for ally: TCGCardInstance in all_creatures(true):
-		if ally == attacker or ally == null or not ally.is_alive():
-			continue
-		if ally.definition.living_type == Constants.LivingType.MECH:
-			continue
-		if ally.current_hp < ally.max_hp:
-			return true
-	return false
 
 ## Finds the display-only board creature carrying the given stable net id (or null), used to
 ## re-anchor the guest's attacker selection after a snapshot rebuilds the board.

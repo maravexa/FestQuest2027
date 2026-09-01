@@ -14,6 +14,13 @@
 ## column than its neighbours, because an HBox pays every child's minimum size before it distributes
 ## what is left.
 ##
+## TABBED MODE (`build_frame(..., tabbed = true)`) swaps that row for ONE full-width panel with a
+## tab strip, where only the active body is visible and Q / E cycle them. It exists because a body
+## can outgrow a third of the screen: Icons TCG's post-game review carries charts and a dozen stat
+## sections, which a column could only show through a scrollbar. `column_bodies` is filled the same
+## way in both layouts, so a subclass never branches on which one it is in. Columns remain the
+## default — three short stat lists read better side by side than hidden behind tabs.
+##
 ## Subclasses supply CONTENT, never layout:
 ##   * Icons TCG — PostGameController: quick stats / Spoils of War slot machine / card rewards.
 ##   * Icons TD, Empire Icon, Icon Brawl — MatchResultOverlay: per-layer stat rows + reward lines.
@@ -89,11 +96,23 @@ const DEFAULT_ACCENTS: Array[Color] = [
 	Color("#8FB8FF"), Color("#FFD24A"), Color("#7BD983"), Color("#D89AFF"),
 ]
 
+## TABBED MODE — one full-width panel with a tab strip instead of side-by-side columns.
+## Authored px for a tab button's label, and the strip's height.
+const TAB_FONT_PX: int = 24
+const TAB_HEIGHT: int = 52
+## The inactive tab's plate; the active one takes its column accent instead.
+const TAB_IDLE_BG: Color = Color("#1B1B2A")
+const TAB_IDLE_FG: Color = Color(0.72, 0.72, 0.82)
+
 # ---------------------------------------------------------------------------
 # Frame nodes (read by subclasses; written only through the API below)
 # ---------------------------------------------------------------------------
 var title_label: Label = null
 var subtitle_label: Label = null
+## The BBCode form of the subtitle line, for a caller that needs more than one colour in it (Icons
+## TCG colours each faction name by its guild). Hidden until set_subtitle_rich() fills it, and
+## mutually exclusive with the plain label — exactly one of the two is ever visible.
+var subtitle_rich: RichTextLabel = null
 ## The third title-band line. Hidden until set_note() puts something in it.
 var note_label: Label = null
 ## One content VBox per column, in the order build_frame() was given.
@@ -109,6 +128,39 @@ var _title_band: PanelContainer = null
 var _action_band: PanelContainer = null
 ## Scale currently applied to the three title-band lines by _fit_title_band().
 var _title_scale: float = 1.0
+
+# --- Tabbed mode ------------------------------------------------------------
+## True when build_frame() was asked for tabs: the bodies share ONE full-width panel and only the
+## active one is visible, with a tab strip above them. False (the default) keeps the side-by-side
+## columns every other layer draws.
+var _tabbed: bool = false
+var _tab_buttons: Array[Button] = []
+## One per tab, parallel to _tab_buttons: the "something new in here" dot. Hidden until a subclass
+## raises it (PostGameController raises the Rewards one on a win), and lowered again the first time
+## that tab is opened.
+var _tab_markers: Array[Control] = []
+
+
+## The gold double ring that marks a tab holding something the player has not looked at.
+##
+## DRAWN rather than set as a text glyph: the shipped typeface carries none of the ring characters,
+## and the desktop build hides that by borrowing from a system font where the browser build cannot
+## (see docs/TEXT_LEGIBILITY_AUDIT.md → the symbol-glyph fallback). Two concentric strokes read as a
+## deliberate marker at any size and cost one _draw call.
+class TabMarker extends Control:
+	const GOLD: Color = Color("#FFD24A")
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(14, 14)
+
+	func _draw() -> void:
+		var c: Vector2 = size * 0.5
+		var r: float = minf(size.x, size.y) * 0.5 - 1.0
+		draw_arc(c, r, 0.0, TAU, 24, GOLD, 2.0, true)
+		draw_arc(c, r * 0.48, 0.0, TAU, 16, GOLD, 2.0, true)
+var _tab_accents: Array[Color] = []
+var _active_tab: int = 0
 
 
 func _ready() -> void:
@@ -146,12 +198,23 @@ func _on_frame_resized() -> void:
 ## Builds (or rebuilds) the five bands with one column per entry in `column_titles`. `accents`
 ## optionally names each column header's colour; missing entries fall back to DEFAULT_ACCENTS.
 ## Safe to call repeatedly — every previous child is dropped first.
-func build_frame(column_titles: PackedStringArray, accents: Array[Color] = []) -> void:
+##
+## `tabbed` swaps the side-by-side columns for ONE full-width panel with a tab strip, where only the
+## active body is visible and `cybergirl_tab_left/right` (Q / E, plus the pad shoulders) cycle them.
+## `column_bodies` is populated identically either way, so a subclass builds its content without
+## caring which layout it is in — the choice is purely how much room one body gets. Columns stay the
+## default: a layer with three short stat lists reads better side by side than behind tabs.
+func build_frame(column_titles: PackedStringArray, accents: Array[Color] = [],
+		tabbed: bool = false) -> void:
 	for child: Node in get_children():
 		remove_child(child)
 		child.queue_free()
 	column_bodies.clear()
 	column_headers.clear()
+	_tab_buttons.clear()
+	_tab_markers.clear()
+	_tab_accents.clear()
+	_tabbed = tabbed
 
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# Swallow input: a decided match must not be clickable through.
@@ -183,8 +246,12 @@ func build_frame(column_titles: PackedStringArray, accents: Array[Color] = []) -
 	_columns_row.add_theme_constant_override("separation", BAND_GAP)
 	root.add_child(_columns_row)
 	for i: int in range(column_titles.size()):
-		var accent: Color = accents[i] if i < accents.size() else DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.size()]
-		column_bodies.append(_build_column(column_titles[i], accent))
+		_tab_accents.append(accents[i] if i < accents.size() else DEFAULT_ACCENTS[i % DEFAULT_ACCENTS.size()])
+	if tabbed:
+		_build_tabbed_body(column_titles)
+	else:
+		for i: int in range(column_titles.size()):
+			column_bodies.append(_build_column(column_titles[i], _tab_accents[i]))
 
 	var band: PanelContainer = PanelContainer.new()
 	band.add_theme_stylebox_override("panel", band_style())
@@ -223,6 +290,14 @@ func _build_title_band(root: VBoxContainer) -> void:
 	subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UITextStandard.attach(subtitle_label, UITextStandard.Role.TITLE, {"base_size": SUBTITLE_PX})
 	vbox.add_child(subtitle_label)
+
+	subtitle_rich = UITextStandard.make_rich(UITextStandard.Role.TITLE, {"base_size": SUBTITLE_PX})
+	subtitle_rich.visible = false
+	subtitle_rich.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Centring is per-paragraph in BBCode, so callers wrap their text in [center]; this only has to
+	# make the control span the band for that to land where it should.
+	subtitle_rich.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(subtitle_rich)
 
 	note_label = Label.new()
 	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -268,6 +343,164 @@ func _build_column(title: String, accent: Color) -> VBoxContainer:
 	return body
 
 
+## TABBED MODE: one full-width panel holding a tab strip over a stack of bodies, only one visible.
+## The strip carries the same titles the column headers would have, in the same accents, so the two
+## layouts are the same screen wearing different clothes.
+func _build_tabbed_body(titles: PackedStringArray) -> void:
+	var cell: Control = Control.new()
+	cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_columns_row.add_child(cell)
+
+	var panel: PanelContainer = PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_theme_stylebox_override("panel", band_style())
+	panel.clip_contents = true
+	cell.add_child(panel)
+
+	var vbox: VBoxContainer = VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 8)
+	panel.add_child(vbox)
+
+	var strip: HBoxContainer = HBoxContainer.new()
+	strip.add_theme_constant_override("separation", 8)
+	vbox.add_child(strip)
+	for i: int in range(titles.size()):
+		var btn: Button = Button.new()
+		btn.text = titles[i]
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.custom_minimum_size = Vector2(0, UITouch.button_height(TAB_HEIGHT))
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.clip_text = true
+		# Bound per-button rather than through the loop variable: a lambda captures `i` by value in
+		# GDScript, but binding is the form the rest of this file uses for indexed handlers.
+		btn.pressed.connect(_on_tab_pressed.bind(i))
+		strip.add_child(btn)
+		_tab_buttons.append(btn)
+		# Rides INSIDE the button, pinned to its right edge, so it tracks the tab through every
+		# resize and restyle without the strip having to lay out a second child per tab.
+		var marker: TabMarker = TabMarker.new()
+		marker.set_anchors_preset(Control.PRESET_CENTER_RIGHT, true)
+		marker.anchor_left = 1.0
+		marker.anchor_right = 1.0
+		marker.anchor_top = 0.5
+		marker.anchor_bottom = 0.5
+		marker.offset_left = -20.0
+		marker.offset_right = -6.0
+		marker.offset_top = -7.0
+		marker.offset_bottom = 7.0
+		marker.visible = false
+		btn.add_child(marker)
+		_tab_markers.append(marker)
+
+	vbox.add_child(HSeparator.new())
+
+	# Every body is built and kept in the tree; only the active one is visible. Building them all up
+	# front is what lets a subclass populate all three in one pass at show_results() time, exactly as
+	# it does for columns.
+	var stack: Control = Control.new()
+	stack.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.add_child(stack)
+	for i: int in range(titles.size()):
+		var body: VBoxContainer = VBoxContainer.new()
+		body.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		body.add_theme_constant_override("separation", 8)
+		body.visible = i == _active_tab
+		stack.add_child(body)
+		column_bodies.append(body)
+	_restyle_tabs()
+
+
+func _on_tab_pressed(index: int) -> void:
+	set_active_tab(index)
+
+
+## Shows one tab's body (no-op outside tabbed mode, or for an out-of-range index). Wraps, so the
+## Q / E cycle can be driven with plain arithmetic.
+func set_active_tab(index: int) -> void:
+	if not _tabbed or column_bodies.is_empty():
+		return
+	var count: int = column_bodies.size()
+	var next: int = wrapi(index, 0, count)
+	_active_tab = next
+	for i: int in range(count):
+		column_bodies[i].visible = i == next
+	# Opening a tab is what "exploring it" means, so its marker is spent here rather than by the
+	# subclass — every tab that ever gains one clears it the same way.
+	set_tab_marker(next, false)
+	_restyle_tabs()
+	_on_tab_changed(next)
+
+
+## The tab currently showing (0 outside tabbed mode).
+func active_tab() -> int:
+	return _active_tab
+
+
+## Raises or lowers the gold "something in here" ring on one tab. Raising it on the tab that is
+## already open is a no-op — the player is looking straight at the thing it would advertise.
+func set_tab_marker(index: int, on: bool) -> void:
+	if index < 0 or index >= _tab_markers.size():
+		return
+	if on and index == _active_tab:
+		return
+	_tab_markers[index].visible = on
+
+
+## True while `index` is wearing its marker.
+func tab_has_marker(index: int) -> bool:
+	return index >= 0 and index < _tab_markers.size() and _tab_markers[index].visible
+
+
+## Override point: the visible tab changed. Subclasses that must react — refreshing a control whose
+## size was undefined while it was hidden — do it here.
+func _on_tab_changed(_index: int) -> void:
+	pass
+
+
+## Repaints the strip so the active tab wears its accent and the rest sit back.
+func _restyle_tabs() -> void:
+	for i: int in range(_tab_buttons.size()):
+		var btn: Button = _tab_buttons[i]
+		var accent: Color = _tab_accents[i] if i < _tab_accents.size() else DEFAULT_ACCENTS[0]
+		var is_active: bool = i == _active_tab
+		var style: StyleBoxFlat = StyleBoxFlat.new()
+		style.bg_color = accent.darkened(0.62) if is_active else TAB_IDLE_BG
+		style.set_border_width_all(2)
+		style.border_color = accent if is_active else PANEL_BORDER
+		# The active tab's bottom edge is dropped so it reads as joined to the body below it.
+		style.border_width_bottom = 0 if is_active else 2
+		style.set_corner_radius_all(6)
+		style.corner_radius_bottom_left = 0
+		style.corner_radius_bottom_right = 0
+		style.set_content_margin_all(6)
+		var hover: StyleBoxFlat = style.duplicate()
+		hover.bg_color = accent.darkened(0.5) if is_active else TAB_IDLE_BG.lightened(0.12)
+		btn.add_theme_stylebox_override("normal", style)
+		btn.add_theme_stylebox_override("pressed", style)
+		btn.add_theme_stylebox_override("hover", hover)
+		btn.add_theme_stylebox_override("focus", hover)
+		UITextStandard.attach(btn, UITextStandard.Role.SECTION, {
+			"context": text_context(), "base_size": TAB_FONT_PX,
+			"color": accent if is_active else TAB_IDLE_FG,
+		})
+
+
+## Q / E (and the pad shoulders) cycle tabs, reusing the project's canonical carousel actions so the
+## post-game screen answers the same keys the CyberGIRL and the Character Level menu do. Inert
+## outside tabbed mode, so the layers drawing columns are unaffected.
+func _unhandled_input(event: InputEvent) -> void:
+	if not _tabbed or not visible or column_bodies.size() < 2:
+		return
+	if event.is_action_pressed(&"cybergirl_tab_left"):
+		accept_event()
+		set_active_tab(_active_tab - 1)
+	elif event.is_action_pressed(&"cybergirl_tab_right"):
+		accept_event()
+		set_active_tab(_active_tab + 1)
+
+
 ## Override to route this screen's text through a per-layer UIThemeMgr context (&"tcg_play",
 ## &"td_play", …). The default is no context — the plain standard look.
 func text_context() -> StringName:
@@ -303,6 +536,21 @@ func set_result(won: bool, word: String = "") -> void:
 func set_subtitle(text: String) -> void:
 	subtitle_label.text = text
 	subtitle_label.visible = text != ""
+	if subtitle_rich != null and text != "":
+		subtitle_rich.visible = false
+
+
+## The same line, as BBCode — for a subtitle that needs more than one colour (wrap it in [center]
+## yourself; BBCode centring is per-paragraph). An empty string hides it and restores the plain
+## label as the visible one.
+func set_subtitle_rich(bbcode: String) -> void:
+	if subtitle_rich == null:
+		set_subtitle(bbcode)
+		return
+	subtitle_rich.text = bbcode
+	subtitle_rich.visible = bbcode != ""
+	if bbcode != "":
+		subtitle_label.visible = false
 
 
 ## The third title-band line. An empty string hides it.
@@ -325,7 +573,9 @@ func set_note(text: String, color: Color = Color(0, 0, 0, 0)) -> void:
 ## keep_height stretch the height is pinned at 1080 (the trap the text standard warns about) while
 ## the width genuinely tracks the window's aspect.
 func column_width() -> float:
-	var count: int = maxi(column_bodies.size(), 1)
+	# Tabbed mode: one body owns the whole row, so it is a single "column" however many tabs there
+	# are — art sized against a third of the screen would be needlessly small.
+	var count: int = 1 if _tabbed else maxi(column_bodies.size(), 1)
 	var logical_w: float = get_viewport_rect().size.x
 	if logical_w <= 0.0:
 		return 600.0
@@ -418,7 +668,22 @@ func add_action(text: String, primary: bool = true) -> Button:
 	UITextStandard.attach(btn, UITextStandard.Role.TITLE,
 		{"context": text_context(), "base_size": ACTION_FONT_PX, "keep_color": true})
 	button_row.add_child(btn)
+	# Seed keyboard / controller focus on the action the player is most likely to want: the primary
+	# button, or the first one added when there is no primary. Godot's directional focus walk only
+	# moves from an existing focus owner and ui_focus_next has no default pad binding, so a results
+	# screen that opened with nothing focused let a controller cycle the tabs (LB/RB) but never press
+	# CONTINUE — a dead end after every match. A later primary supersedes an earlier secondary,
+	# because the deferred calls run in the order they were queued.
+	if primary or button_row.get_child_count() == 1:
+		_focus_action.call_deferred(btn)
 	return btn
+
+
+## Focuses an action button after the layout pass that follows the build. Guarded: a frame may be
+## populated before it is added to the tree, and grab_focus outside the tree is an error.
+func _focus_action(btn: Button) -> void:
+	if is_instance_valid(btn) and btn.is_inside_tree():
+		btn.grab_focus()
 
 
 ## Drops every button from the action bar.
@@ -469,9 +734,11 @@ func column_content_height() -> float:
 		used += _title_band.get_combined_minimum_size().y
 	if _action_band != null:
 		used += _action_band.get_combined_minimum_size().y
-	# The column's own chrome above the body: panel padding top+bottom, the header line, the
-	# separator under it, and the two VBox gaps around them.
-	var chrome: float = float(PANEL_PADDING) * 2.0 + float(COLUMN_HEADER_PX) * 1.35 + 4.0 + 16.0
+	# The column's own chrome above the body: panel padding top+bottom, the header line (or, in
+	# tabbed mode, the taller touch-floored tab strip), the separator under it, and the two VBox
+	# gaps around them.
+	var head: float = float(UITouch.button_height(TAB_HEIGHT)) if _tabbed else float(COLUMN_HEADER_PX) * 1.35
+	var chrome: float = float(PANEL_PADDING) * 2.0 + head + 4.0 + 16.0
 	return maxf(160.0, total - used - chrome)
 
 
@@ -488,7 +755,9 @@ func _fit_title_band() -> void:
 		return
 	# Natural (unscaled) cost of the band: padding, the lines that are visible, and the gaps.
 	var natural: float = float(PANEL_PADDING) * 2.0 + float(TITLE_BASE_PX) * 1.3
-	if subtitle_label != null and subtitle_label.visible:
+	var sub_shown: bool = (subtitle_label != null and subtitle_label.visible) \
+		or (subtitle_rich != null and subtitle_rich.visible)
+	if sub_shown:
 		natural += float(SUBTITLE_PX) * 1.3 + 4.0
 	if note_label != null and note_label.visible:
 		natural += float(NOTE_PX) * 1.3 + 4.0
@@ -509,6 +778,9 @@ func _reattach_title_text() -> void:
 	})
 	if subtitle_label != null:
 		UITextStandard.attach(subtitle_label, UITextStandard.Role.TITLE,
+			{"context": ctx, "base_size": roundi(float(SUBTITLE_PX) * _title_scale)})
+	if subtitle_rich != null:
+		UITextStandard.attach(subtitle_rich, UITextStandard.Role.TITLE,
 			{"context": ctx, "base_size": roundi(float(SUBTITLE_PX) * _title_scale)})
 	if note_label != null:
 		var opts: Dictionary = {"context": ctx, "base_size": roundi(float(NOTE_PX) * _title_scale)}

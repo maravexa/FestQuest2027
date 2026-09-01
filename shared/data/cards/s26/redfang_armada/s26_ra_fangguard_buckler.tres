@@ -1,0 +1,36 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Fangguard"
+description = "+2 SHD to the bearer."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 2
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_ra_fangguard_buckler"
+card_name = "Fangguard Buckler"
+season = 1
+rarity = 1
+card_class = 2
+subclass = "Shield"
+faction = 6
+living_type = 0
+hp = 0
+attack = 0
+defense = 2
+speed = 0
+keywords = Array[StringName]([])
+gear_ability = SubResource("CardAbility_1")
+creature_tag = &"s26_ra_fangguard_buckler"
+flavor_text = "Small, fast, and bitten all the way round the rim."

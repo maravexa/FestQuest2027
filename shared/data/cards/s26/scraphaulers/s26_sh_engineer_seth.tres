@@ -13,15 +13,18 @@ damage_modifier = 2
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Salvage"
-description = "REGENERATE: heals 1 HP at the start of every turn. RECYCLE: attack a graveyard to return a GEAR card to hand."
-keyword = &"REGENERATE"
-damage_modifier = 1
+description = "RECYCLE: spend a turn attacking a graveyard to return a GEAR card to your hand."
+keyword = &"RECYCLE"
+damage_modifier = 0
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Field Repair"
-description = "+1 Shield to self."
+description = "REGENERATE: +1 Shield, and heals 1 HP at the start of every turn."
 shield_modifier = 1
+keyword = &"REGENERATE"
+element = 6
+keyword_value = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -35,7 +38,7 @@ faction = 10
 hp = 5
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"REGENERATE"])
+keywords = Array[StringName]([&"RECYCLE", &"REGENERATE"])
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

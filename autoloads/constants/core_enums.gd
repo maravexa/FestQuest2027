@@ -340,6 +340,54 @@ const MINION_PILLARS: Dictionary = {
 		"Pirate":    [&"sl_pirate_grunt", &"sl_pirate_corsair"],
 		"Undead":    [&"sl_skeleton_warrior", &"sl_giant_skeleton"],
 	},
+	# ── S26 (Vampirates) ────────────────────────────────────────────────────────────────────────
+	# Same three-pillar shape as S25, with one deliberate difference: a pillar here may hold MORE
+	# than one COMMON/ODD pair. The S26 wave authors exactly one pair per pillar, but Redfang,
+	# Crescent and the Sirens already shipped fuller minion benches, and squeezing those into two
+	# ids each would have meant deleting playable bodies to fit a table. Both readouts
+	# (MinionPillarBars, DeckPillarStrip) iterate these arrays at any length, so the wider pillars
+	# cost nothing — and the ORDER inside a pillar is rarity-descending-agnostic, since both widgets
+	# sort by rarity themselves.
+	GuildFaction.REDFANG_ARMADA: {
+		"Bleeder":   [&"s26_ra_bloodletter", &"s26_ra_veinseeker"],
+		"Blitzer":   [&"s26_ra_corsair_initiate", &"s26_ra_boarding_lancer",
+			&"s26_ra_storm_raider", &"s26_ra_venom_blade"],
+		"Parasite":  [&"s26_ra_night_raider", &"s26_ra_ironhull_sentinel",
+			&"s26_ra_crimson_fang", &"s26_ra_war_priestess"],
+	},
+	GuildFaction.CRESCENT_ACADEMY: {
+		"Offense":   [&"s26_ca_fire_scholar", &"s26_ca_frost_scholar", &"s26_ca_storm_scholar"],
+		"Defense":   [&"s26_ca_heal_scholar", &"s26_ca_magic_scholar", &"s26_ca_physical_scholar"],
+		"Control":   [&"s26_ca_poison_scholar", &"s26_ca_hex_scholar",
+			&"s26_ca_sanguine_scholar", &"s26_ca_shred_scholar"],
+	},
+	GuildFaction.SCRAPHAULERS: {
+		"Salvager":   [&"s26_sh_reef_comber", &"s26_sh_iron_dredger"],
+		"Rustcutter": [&"s26_sh_bilge_rat", &"s26_sh_torch_cutter"],
+		"Scrapper":   [&"s26_sh_barnacle_brawler", &"s26_sh_hull_stripper"],
+	},
+	GuildFaction.MOTLEY_FLOTILLA: {
+		"Flamesurf":   [&"s26_mf_flame_dancer", &"s26_mf_cannon_loader"],
+		"Entertainer": [&"s26_mf_blade_juggler", &"s26_mf_contortionist"],
+		"Musician":    [&"s26_mf_fog_machinist", &"s26_mf_prop_master"],
+	},
+	GuildFaction.GILDED_GALLEY: {
+		"Chef":       [&"s26_gg_sous_chef_carver", &"s26_gg_head_chef_render"],
+		"Rum Runner": [&"s26_gg_rum_runner", &"s26_gg_brewmaster_cork"],
+		"Baker":      [&"s26_gg_hardtack_baker", &"s26_gg_proofing_master"],
+	},
+	GuildFaction.PAINTED_SIRENS: {
+		"Tidecaller":   [&"s26_ps_coralline_striker", &"s26_ps_tidecaller_lancer",
+			&"s26_ps_luminous_medic", &"s26_ps_riptide_duelist"],
+		"Colorshifter": [&"s26_ps_pearlshield_warden", &"s26_ps_abyssal_hexvoice",
+			&"s26_ps_reefwall_guardian"],
+		"Bloodfin":     [&"s26_ps_gloomreef_whisperer", &"s26_ps_venomtide_bloodfin"],
+	},
+	GuildFaction.BLACK_BANNER: {
+		"Merc":      [&"s26_bb_sellsword", &"s26_bb_deserter"],
+		"Sea Witch": [&"s26_bb_shadow_broker", &"s26_bb_hexblade"],
+		"Pirate":    [&"s26_bb_cutpurse", &"s26_bb_contraband_runner"],
+	},
 }
 
 # ---------------------------------------------------------------------------

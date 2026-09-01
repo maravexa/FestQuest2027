@@ -74,6 +74,12 @@ var _card_frame: PanelContainer = null
 var _card_body: Control = null
 var _card_frame_style: StyleBoxFlat = null
 
+## When true, this slot scales its content off the PORTRAIT frame width in BOTH stances, so flipping
+## stance changes the card's shape without changing the size of anything drawn inside it. Off by
+## default: the live board wants the stance-dependent scale. Set by the Help screen's demo board —
+## see _sync_content_scale().
+var stance_locked_scale: bool = false
+
 ## Current font/icon scale (see REF_FRAME_WIDTH), driven by the card frame's live width.
 var _content_scale: float = 1.0
 
@@ -213,7 +219,19 @@ func _scaled(px: int) -> int:
 func _sync_content_scale() -> void:
 	if _frame_host == null or _frame_host.size.x <= 0.0:
 		return
-	var target: float = clampf(_frame_host.size.x / REF_FRAME_WIDTH, MIN_CONTENT_SCALE, 1.0)
+	# A slot in stance_locked_scale mode measures the PORTRAIT frame width for its square whatever
+	# stance it is actually in, so a stance flip does not resize the card's content.
+	#
+	# On the real board the stance-dependent scale is correct and deliberate (see the long note
+	# above): a landscape frame genuinely has more room, and shrinking it to portrait size would make
+	# every card visibly shrink on a stance flip. In a STATIC PREVIEW nothing is being played, the
+	# same card is shown in both stances to explain the difference between them, and content jumping
+	# ~40% between the two reads as the preview rescaling itself. So the Help screen's demo board
+	# opts in and the board does not. Portrait is the smaller of the two, so nothing can clip.
+	var frame_width: float = _frame_host.size.x
+	if stance_locked_scale:
+		frame_width = minf(size.x, size.y) * PORTRAIT_RATIO
+	var target: float = clampf(frame_width / REF_FRAME_WIDTH, MIN_CONTENT_SCALE, 1.0)
 	if absf(target - _content_scale) < CONTENT_SCALE_EPSILON:
 		return
 	_content_scale = target
@@ -660,7 +678,19 @@ func update_display(card_instance: TCGCardInstance) -> void:
 ## card reference itself stands in for them.
 func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 	return {
-		"card": card,
+		# WHICH card, by VALUE — never the instance reference.
+		#
+		# This used to be `card` itself, which works only while the same object stays in the slot.
+		# The viewer paths rebuild every creature from scratch on every board update
+		# (TCGBoardState.apply_display_side → TCGCardInstance.from_net_view), so the reference was
+		# different every time, the signature never matched, and the early-out below never fired:
+		# a REPLAY (and a LAN spectator) repainted all 18 slots in full on every single snapshot.
+		# Measured at 12.65 ms per step average and 44.8 ms at worst, headless, before any rendering
+		# — which is the replay "freeze". By value it early-outs the way live play always did.
+		#
+		# Two different creatures that share an id AND every stat below render identically, so
+		# collapsing them is correct rather than merely tolerable.
+		"card": card.definition.id if card.definition != null else &"",
 		"state": card.creature_state,
 		"stance": card.stance,
 		"hp": card.current_hp,
@@ -671,7 +701,10 @@ func _compute_display_sig(card: TCGCardInstance) -> Dictionary:
 		"lost_turns": card.lost_turn_count,
 		"frozen": card.is_frozen,
 		"untargetable": card.is_untargetable(),
-		"weapon": card.equipped_weapon,
+		# By value for the same reason as "card" above — a rebuilt board hands over a new gear
+		# instance every update, so an instance reference here defeated the early-out on its own.
+		"weapon": card.equipped_weapon.definition.id if card.equipped_weapon != null \
+			and card.equipped_weapon.definition != null else &"",
 		"stacks": card.element_stacks.duplicate(),
 		# The DERIVED maxima, not just the current values. SIMPLE mode sizes each bar's segment count
 		# from get_effective_max_hp() / get_effective_shield(), which fold in aura bonuses,
@@ -706,6 +739,12 @@ func _on_video_setting_changed(game: StringName, key: StringName) -> void:
 
 
 func clear_display() -> void:
+	# Already empty — nothing below would change a pixel. Worth the guard because
+	# refresh_full_board() clears every unoccupied slot on EVERY board update, and most of the 18
+	# are empty for most of a match: without it a replay repainted ~14 empty squares per snapshot
+	# (styleboxes, visibility flags and a full pip rebuild each) to no effect.
+	if _card == null and _last_display_sig.is_empty() and not _card_frame.visible:
+		return
 	_card = null
 	_last_display_sig = {}
 	_current_stance = Constants.Stance.DEFENSE
@@ -1189,12 +1228,15 @@ func _update_overlays(card_instance: TCGCardInstance) -> void:
 		_overlay_bg.color = STUN_OVERLAY
 		_overlay_label.text = "STUNNED (%d)" % card_instance.lost_turn_count
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
-	elif card_instance.creature_state == Constants.CreatureState.SLEEPING:
-		# Awakening creatures (summoning sickness) can't act this turn — surface that with
-		# the same stun overlay/visuals so it reads clearly as "can't act".
+	elif card_instance.is_spawning():
+		# SPAWNING: played this turn, cannot act yet — and, unlike a stun, cannot be touched by the
+		# ENEMY either (TCGCardInstance.is_targetable_by). It reads with the same plate BURROWED
+		# uses, because it is the same idea: the creature is on the board but out of reach. It used
+		# to say "STUNNED (1 turn)", which named the wrong mechanic — a stun is something done TO
+		# you by the opponent, summoning sickness is not, and the two now behave differently.
 		_overlay_container.visible = true
 		_overlay_bg.color = STUN_OVERLAY
-		_overlay_label.text = "STUNNED (1 turn)"
+		_overlay_label.text = "SPAWNING"
 		_overlay_label.add_theme_color_override("font_color", Color.WHITE)
 	elif card_instance.is_frozen:
 		_overlay_container.visible = true

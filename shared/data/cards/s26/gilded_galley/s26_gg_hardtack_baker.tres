@@ -1,0 +1,64 @@
+[gd_resource type="Resource" script_class="CardDefinition" load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+
+[sub_resource type="Resource" id="CardAbility_1"]
+script = ExtResource("2_ability")
+ability_name = "Hardtack Swing"
+description = "Melee PHYSICAL attack. VITAL GLUTEN sets the damage — half this creature's current HP."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Crust Guard"
+description = "+1 Shield to self."
+keyword = &""
+damage_modifier = 0
+shield_modifier = 1
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Vital Gluten"
+description = "VITAL GLUTEN: in ATTACK stance this creature's damage is half its current HP instead of its printed attack."
+keyword = &"VITAL_GLUTEN"
+damage_modifier = 0
+shield_modifier = 0
+speed_modifier = 0
+attack_type = 0
+element = 5
+elemental_chance = 0
+elemental_resistances = Array[int]([])
+
+[resource]
+script = ExtResource("1_carddef")
+id = &"s26_gg_hardtack_baker"
+card_name = "Hardtack Baker"
+season = 1
+rarity = 0
+card_class = 1
+subclass = "Baker"
+faction = 11
+living_type = 0
+hp = 4
+attack = 1
+defense = 1
+speed = 1
+keywords = Array[StringName]([&"VITAL_GLUTEN"])
+attack_ability = SubResource("CardAbility_1")
+defense_ability = SubResource("CardAbility_2")
+passive_ability = SubResource("CardAbility_3")
+creature_tag = &"s26_gg_hardtack_baker"
+flavor_text = "Bakes a biscuit that outlives the ship it was loaded onto."

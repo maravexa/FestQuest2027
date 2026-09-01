@@ -127,6 +127,12 @@ func on_match_ended(result: String) -> void:
 
 	# Fold the round's detail stats and outcome into the profile (damage by element, creatures
 	# slain, win streak) before routing to win/loss handling.
+	#
+	# Batched: these two records plus whatever _handle_win/_handle_loss add (a bracket clear reaches
+	# record_tournament_won) were one full profile write each. Both of this function's early returns
+	# sit ABOVE this point, and the match statement below cannot return past it, so the batch always
+	# closes.
+	_stats().begin_batch()
 	if _match_manager != null:
 		_stats().record_match_stats(_match_manager.get_match_stats())
 	_stats().record_match_result(result == "victory")
@@ -136,6 +142,7 @@ func on_match_ended(result: String) -> void:
 			_handle_win(challenge)
 		"defeat", "draw":
 			_handle_loss(challenge)
+	_stats().end_batch()
 
 ## Handles a round win: awards exotic on first clear, advances round, checks completion.
 func _handle_win(challenge: IconChallenge) -> void:

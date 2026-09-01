@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""Fold a merged sweep + the S25 card/deck sources into ONE json the HTML balance report reads.
+
+Everything the report shows is derived here rather than in the page, so the numbers in the
+report and the numbers in the audit doc cannot drift: regenerate this, and both are re-sourced.
+
+  python3 tools/tcg_sim/build_report_data.py \
+      --merged tools/tcg_sim/out/r060_std/merged.json \
+      --flow-dir tools/tcg_sim/out/r060_std \
+      --out tools/tcg_sim/out/r060_std/report_data.json
+"""
+import argparse, collections, glob, json, os, re
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+CARD_DIRS = [os.path.join(ROOT, "shared/data/cards/s25")]
+DECK_DIR = os.path.join(ROOT, "shared/data/decks/exotic")
+
+RARITY = {0: "COMMON", 1: "ODD", 2: "RARE", 3: "EXOTIC"}
+CLASS = {0: "ICON", 1: "MINION", 2: "GEAR", 3: "SPECIAL"}
+FACTION = {0: "Imperial Legion", 1: "Mages Guild", 2: "Trashfighters",
+           3: "Bards College", 4: "Gourmet Guild", 5: "Shadow Legion"}
+
+
+def _field(section, name, default=None):
+    m = re.search(r'^%s = (.+)$' % re.escape(name), section, re.M)
+    return m.group(1) if m else default
+
+
+def parse_card(path):
+    txt = open(path, encoding="utf-8").read()
+    res = txt.split("\n[resource]\n", 1)[1] if "\n[resource]\n" in txt else txt
+    cid = (_field(res, "id", '&"?"') or '&"?"').strip('&"')
+    name = (_field(res, "card_name", '""') or '""').strip('"')
+    rarity = int(_field(res, "rarity", "0"))
+    cclass = int(_field(res, "card_class", "1"))
+    faction = int(_field(res, "faction", "0"))
+    subclass = (_field(res, "subclass", '""') or '""').strip('"')
+
+    kw = re.search(r'^keywords = Array\[StringName\]\(\[(.*)\]\)$', res, re.M)
+    printed = re.findall(r'&"([A-Z_!0-9]+)"', kw.group(1)) if kw else []
+    ability_kw = sorted(set(re.findall(r'keyword = &"([A-Z_!0-9]+)"', txt)))
+
+    # Ability blocks live in the sub_resources above [resource].
+    abilities = []
+    head = txt.split("\n[resource]\n", 1)[0]
+    for blk in head.split("[sub_resource")[1:]:
+        an = _field(blk, "ability_name", None)
+        if an is None:
+            continue
+        abilities.append({
+            "name": an.strip('"'),
+            "desc": (_field(blk, "description", '""') or '""').strip('"'),
+            "keyword": (_field(blk, "keyword", '&""') or '&""').strip('&"'),
+        })
+    return {
+        "id": cid, "name": name, "rarity": RARITY.get(rarity, str(rarity)),
+        "cls": CLASS.get(cclass, str(cclass)), "guild": FACTION.get(faction, str(faction)),
+        "subclass": subclass,
+        "hp": int(_field(res, "hp", "0")), "atk": int(_field(res, "attack", "0")),
+        "def": int(_field(res, "defense", "0")),
+        "keywords": sorted(set(printed + ability_kw)),
+        "abilities": abilities,
+    }
+
+
+def parse_deck(path):
+    txt = open(path, encoding="utf-8").read()
+    res = txt.split("\n[resource]\n", 1)[1] if "\n[resource]\n" in txt else txt
+    m = re.search(r'^card_ids = Array\[StringName\]\(\[(.*)\]\)$', res, re.M)
+    ids = re.findall(r'&"([a-z0-9_]+)"', m.group(1)) if m else []
+    return {
+        "file": os.path.basename(path)[:-5],
+        "name": (_field(res, "deck_name", '""') or '""').strip('"'),
+        "cards": ids,
+    }
+
+
+def wilson(wins, n):
+    if n == 0:
+        return (0.0, 0.0)
+    z, p = 1.96, wins / n
+    d = 1 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5) / d
+    return (100 * (c - h), 100 * (c + h))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--merged", required=True)
+    ap.add_argument("--flow-dir", default=None)
+    ap.add_argument("--vs", default=None,
+                    help="a prior merged.json run at the SAME seed/tier — adds exact moved-cell "
+                         "attribution (per-deck / per-guild deltas + the moved-cell census).")
+    ap.add_argument("--out", required=True)
+    args = ap.parse_args()
+
+    cards = {}
+    for d in CARD_DIRS:
+        for p in sorted(glob.glob(d + "/*/*.tres")):
+            c = parse_card(p)
+            cards[c["id"]] = c
+
+    decks = {}
+    for p in sorted(glob.glob(DECK_DIR + "/*.tres")):
+        d = parse_deck(p)
+        decks[d["file"]] = d
+
+    merged = json.load(open(args.merged, encoding="utf-8"))
+
+    # merge_results has already folded both seat orders, so read its records rather than
+    # re-deriving them: the report must agree with merge_results.py cell for cell.
+    idx_name = {int(k): v for k, v in merged["deck_names"].items()}
+    idx_file = {i: f for i, f in enumerate(merged["meta"]["deck_files"])}
+    names = [idx_name[i] for i in sorted(idx_name)]
+
+    matrix = {a: {} for a in names}
+    for key, row in merged["matchups"].items():
+        i, j = (int(x) for x in key.split(":"))
+        matrix[idx_name[i]][idx_name[j]] = round(100 * row["win_rate"], 1)
+
+    per_deck = {}
+    for rec in merged["decks"]:
+        per_deck[rec["deck"]] = {
+            "win": round(100 * rec["win_rate"], 1),
+            "games": rec["decided"],
+            "ci": [round(100 * rec["ci_low"], 1), round(100 * rec["ci_high"], 1)],
+            "mirror": round(100 * rec["mirror_win_rate"], 1),
+            "mean_turns": round(rec["mean_turns"], 1),
+            "best": [rec["best"][1], round(100 * rec["best"][0], 1)],
+            "worst": [rec["worst"][1], round(100 * rec["worst"][0], 1)],
+            "guild": rec["faction"],
+        }
+
+    name_for_file = {idx_file[i]: idx_name[i] for i in sorted(idx_name)}
+
+    # ---- roster + uniqueness -------------------------------------------------
+    # A card is "unique" to a deck when no other deck in the tier runs it. That is the
+    # set a reseed can move without touching any other deck's measured result.
+    usage = collections.Counter()
+    for d in decks.values():
+        for cid in set(d["cards"]):
+            usage[cid] += 1
+
+    deck_out = {}
+    for key, d in decks.items():
+        counts = collections.Counter(d["cards"])
+        roster = []
+        for cid, n in counts.items():
+            c = cards.get(cid, {"id": cid, "name": cid, "rarity": "?", "cls": "?",
+                                "guild": "?", "subclass": "", "hp": 0, "atk": 0, "def": 0,
+                                "keywords": [], "abilities": []})
+            roster.append({**c, "count": n, "decks_using": usage[cid],
+                           "unique": usage[cid] == 1})
+        roster.sort(key=lambda r: (["ICON", "MINION", "GEAR", "SPECIAL", "?"].index(r["cls"])
+                                   if r["cls"] in ["ICON", "MINION", "GEAR", "SPECIAL", "?"] else 9,
+                                   -r["count"], r["name"]))
+        deck_out[key] = {
+            "name": d["name"] or key, "file": key,
+            "roster": roster,
+            "unique_cards": sorted([r["name"] for r in roster if r["unique"]]),
+            "size": sum(counts.values()),
+            "by_class": dict(collections.Counter(
+                r["cls"] for r in roster for _ in range(r["count"]))),
+            "by_rarity": dict(collections.Counter(
+                r["rarity"] for r in roster for _ in range(r["count"]))),
+            **per_deck.get(name_for_file.get(key, ""), {}),
+        }
+        deck_out[key]["name"] = name_for_file.get(key, d["name"] or key)
+
+    guilds_out = {f["faction"]: {"win": round(100 * f["win_rate"], 1),
+                                 "games": f["decided"],
+                                 "ci": [round(100 * f["ci_low"], 1),
+                                        round(100 * f["ci_high"], 1)]}
+                  for f in merged["factions"]}
+
+    # ---- flow + destroyed-gear/steal telemetry ------------------------------
+    flow, stats_tot = {}, collections.Counter()
+    if args.flow_dir:
+        for p in glob.glob(os.path.join(args.flow_dir, "results_*.json")):
+            for row in json.load(open(p, encoding="utf-8")).get("pairs", []):
+                for k, v in row.get("stats_totals", {}).items():
+                    if isinstance(v, (int, float)):
+                        stats_tot[k] += v
+                f = row.get("flow", {})
+                for side, deck in ((1, row.get("player_deck")), (2, row.get("opponent_deck"))):
+                    e = flow.setdefault(deck, collections.Counter())
+                    e["n"] += f.get("n", 0)
+                    e["atk_occ"] += f.get(f"p{side}_atk_occupancy_sum", 0)
+                    e["volley"] += f.get(f"p{side}_volley_turns_sum", 0)
+                    e["samples"] += f.get("samples_sum", 0)
+
+    # ---- attribution against a same-seed prior run ---------------------------
+    # Determinism (README "Determinism & subsets") means an UNCHANGED cell is bit-identical
+    # across runs, so a cell that differs was moved by the change, exactly. That makes this a
+    # census rather than an estimate — no significance test is needed to say what moved.
+    vs = None
+    if args.vs:
+        prior = json.load(open(args.vs, encoding="utf-8"))
+        pdecks = {r["deck"]: r["win_rate"] for r in prior["decks"]}
+        pfac = {f["faction"]: f["win_rate"] for f in prior["factions"]}
+        pcell = {k: v["win_rate"] for k, v in prior["matchups"].items()}
+        moved, involved, worst_cell = 0, collections.Counter(), (0.0, None, None)
+        for k, row in merged["matchups"].items():
+            if k not in pcell:
+                continue
+            d = 100 * (row["win_rate"] - pcell[k])
+            if abs(d) > 1e-9:
+                moved += 1
+                i, j = (int(x) for x in k.split(":"))
+                involved[idx_name[i]] += 1
+                involved[idx_name[j]] += 1
+                if abs(d) > abs(worst_cell[0]):
+                    worst_cell = (round(d, 2), idx_name[i], idx_name[j])
+        vs = {
+            "label": os.path.relpath(args.vs, ROOT),
+            "decks": {n: round(100 * (r["win_rate"] - pdecks[n]), 2)
+                      for n, r in ((x["deck"], x) for x in merged["decks"]) if n in pdecks},
+            "prior_decks": {n: round(100 * v, 1) for n, v in pdecks.items()},
+            "guilds": {f["faction"]: round(100 * (f["win_rate"] - pfac[f["faction"]]), 2)
+                       for f in merged["factions"] if f["faction"] in pfac},
+            "moved_cells": moved, "total_cells": len(merged["matchups"]),
+            "involved": involved.most_common(),
+            "worst_cell": worst_cell,
+        }
+
+    json.dump({
+        "vs": vs,
+        "meta": {"merged": os.path.relpath(args.merged, ROOT),
+                 "games": sum(r["games"] for r in merged["matchups"].values()) // 2,
+                 "seed": merged["meta"].get("base_seed"),
+                 "tier": merged["meta"].get("difficulty_tier"),
+                 "decks": len(deck_out)},
+        "matrix": matrix, "decks": deck_out, "guilds": guilds_out,
+        "cards": cards,
+        "stats_totals": dict(stats_tot),
+        "flow": {k: dict(v) for k, v in flow.items()},
+    }, open(args.out, "w", encoding="utf-8"), indent=1)
+    print(f"wrote {args.out}: {len(deck_out)} decks, {len(cards)} S25 cards, "
+          f"{len(matrix)}x{len(matrix)} matrix")
+
+
+if __name__ == "__main__":
+    main()

@@ -245,15 +245,13 @@ func _rebuild_building_content() -> void:
 	header.add_child(_portrait_rect(EIBuildingIcon.building_texture(b.def, b.faction), 52))
 	var title := Label.new()
 	title.text = b.display_name()
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_std_text(title, UITextStandard.Role.TITLE, 18, Color(1.0, 0.95, 0.7))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(title)
 
 	var hp := Label.new()
 	hp.text = "HP: %d/%d" % [maxi(b.current_hp, 0), b.max_hp]
-	hp.add_theme_font_size_override("font_size", 13)
-	hp.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_std_text(hp, UITextStandard.Role.BODY, 13, Color(0.85, 0.88, 0.92))
 	vb.add_child(hp)
 
 	# Rename: a temporary per-match alias the player can give this building (resets next skirmish).
@@ -262,8 +260,7 @@ func _rebuild_building_content() -> void:
 	if b.under_construction:
 		var c := Label.new()
 		c.text = "Under construction — %d%%" % int(round(b.build_fraction() * 100.0))
-		c.add_theme_font_size_override("font_size", 13)
-		c.add_theme_color_override("font_color", Color(0.7, 0.85, 1.0))
+		_std_text(c, UITextStandard.Role.BODY, 13, Color(0.7, 0.85, 1.0))
 		vb.add_child(c)
 		return
 
@@ -301,8 +298,7 @@ func _rebuild_building_content() -> void:
 func _build_dock_panel(vb: VBoxContainer, b) -> void:
 	var hint := Label.new()
 	hint.text = "Right-click the water to set rally"
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", Color(0.75, 0.85, 1.0))
+	_std_text(hint, UITextStandard.Role.CAPTION, 12, Color(0.75, 0.85, 1.0))
 	vb.add_child(hint)
 
 	var grid := GridContainer.new()
@@ -430,8 +426,7 @@ func _rebuild_ship_content() -> void:
 	header.add_child(_portrait_rect(ship_tex, 52))
 	var title := Label.new()
 	title.text = s.display_name()
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_std_text(title, UITextStandard.Role.TITLE, 18, Color(1.0, 0.95, 0.7))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(title)
 
@@ -442,15 +437,14 @@ func _rebuild_ship_content() -> void:
 
 	var cap := Label.new()
 	cap.text = "Garrison: %d/%d  (%d shots/2s)" % [s.garrison_count(), s.garrison_capacity(), 1 + s.garrison_count()]
-	cap.add_theme_font_size_override("font_size", 13)
-	cap.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	_std_text(cap, UITextStandard.Role.BODY, 13, Color(0.8, 0.9, 1.0))
 	vb.add_child(cap)
 
 	# Fishing (light boat only): a toggle button + a live count label. The button is refreshed live by
 	# _update_fish_button (greyed until the spot is free, then green) rather than only on rebuild.
 	if s.ship_def != null and s.ship_def.can_fish:
 		_ship_fish_btn = EIWidgets.make_button("Fish")
-		_ship_fish_btn.custom_minimum_size = Vector2(200, 30)
+		_ship_fish_btn.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 		_ship_fish_btn.pressed.connect(func():
 			if s.is_fishing():
 				s.stop_fishing()
@@ -461,16 +455,14 @@ func _rebuild_ship_content() -> void:
 		vb.add_child(_ship_fish_btn)
 		_update_fish_button(s)
 		_ship_fish_label = Label.new()
-		_ship_fish_label.add_theme_font_size_override("font_size", 12)
-		_ship_fish_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.6))
+		_std_text(_ship_fish_label, UITextStandard.Role.CAPTION, 12, Color(0.85, 0.85, 0.6))
 		vb.add_child(_ship_fish_label)
 
 	# Garrison roster: a portrait per boarded unit, click to release.
 	if s.hosted.is_empty():
 		var none := Label.new()
 		none.text = "No units aboard — right-click this ship with units selected to board them"
-		none.add_theme_font_size_override("font_size", 12)
-		none.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+		_std_role_text(none, UITextStandard.Role.CAPTION, 12)
 		none.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		none.custom_minimum_size = Vector2(210, 0)
 		vb.add_child(none)
@@ -488,8 +480,7 @@ func _rebuild_ship_content() -> void:
 			grid.add_child(p)
 		var hint := Label.new()
 		hint.text = "Click a portrait to release"
-		hint.add_theme_font_size_override("font_size", 12)
-		hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+		_std_role_text(hint, UITextStandard.Role.CAPTION, 12)
 		vb.add_child(hint)
 
 
@@ -524,8 +515,7 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	vb.add_child(sep)
 	var heading := Label.new()
 	heading.text = "Civilization"
-	heading.add_theme_font_size_override("font_size", 14)
-	heading.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	_std_text(heading, UITextStandard.Role.HEADER, 14, Color(0.8, 0.9, 1.0))
 	vb.add_child(heading)
 
 	var entry := VBoxContainer.new()
@@ -535,7 +525,7 @@ func _build_cc_levelup(vb: VBoxContainer) -> void:
 	# cleanly — a trailing arg after an inline lambda would get swallowed by it.
 	_cc_levelup_btn = EIWidgets.make_progress_button("Level Up",
 		func() -> float: return EICivCommands.levelup_fraction(world.player_state()))
-	_cc_levelup_btn.custom_minimum_size = Vector2(200, 30)
+	_cc_levelup_btn.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 	_cc_levelup_btn.pressed.connect(func():
 		EICivCommands.levelup_or_queue(world.player_state())
 		_notify()
@@ -555,7 +545,7 @@ func _build_cc_research(vb: VBoxContainer) -> void:
 	vb.add_child(entry)
 	_cc_research_btn = EIWidgets.make_progress_button("Research",
 		func() -> float: return EICivCommands.research_fraction(world.player_state()))
-	_cc_research_btn.custom_minimum_size = Vector2(200, 30)
+	_cc_research_btn.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 	_cc_research_btn.pressed.connect(func():
 		if _open_research.is_valid():
 			_open_research.call())
@@ -579,14 +569,13 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 
 	var lvl := Label.new()
 	lvl.text = "Level %d / %d" % [b.level, b.def.max_level]
-	lvl.add_theme_font_size_override("font_size", 14)
-	lvl.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	_std_text(lvl, UITextStandard.Role.HEADER, 14, Color(0.8, 0.9, 1.0))
 	vb.add_child(lvl)
 
 	if b.leveling:
 		var pb := EIWidgets.make_progress_button("Leveling…",
 			func() -> float: return b.level_up_fraction() if is_instance_valid(b) and b.leveling else 0.0)
-		pb.custom_minimum_size = Vector2(200, 30)
+		pb.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 		pb.disabled = true
 		vb.add_child(pb)
 		return
@@ -594,8 +583,7 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 	if b.at_max_level():
 		var maxed := Label.new()
 		maxed.text = "Fully upgraded"
-		maxed.add_theme_font_size_override("font_size", 12)
-		maxed.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+		_std_role_text(maxed, UITextStandard.Role.CAPTION, 12)
 		vb.add_child(maxed)
 		return
 
@@ -603,8 +591,7 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		# Capped by the civilization level — advance the civ (command center) to raise the cap.
 		var gated := Label.new()
 		gated.text = "Level up the Command Center to raise the cap"
-		gated.add_theme_font_size_override("font_size", 12)
-		gated.add_theme_color_override("font_color", Color(0.85, 0.75, 0.55))
+		_std_text(gated, UITextStandard.Role.CAPTION, 12, Color(0.85, 0.75, 0.55))
 		gated.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		gated.custom_minimum_size = Vector2(210, 0)
 		vb.add_child(gated)
@@ -616,7 +603,7 @@ func _build_building_levelup(vb: VBoxContainer, b) -> void:
 		var queued: bool = b.queued_task == &"level_up"
 		var qtext: String = "Queued ✓ Level Up (tap to cancel)" if queued else "Queue Level Up → Lv %d" % (b.level + 1)
 		var qb := EIWidgets.make_button(qtext)
-		qb.custom_minimum_size = Vector2(200, 30)
+		qb.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 		qb.pressed.connect(func() -> void:
 			if is_instance_valid(b):
 				b.queue_task(&"level_up")
@@ -643,7 +630,7 @@ func _build_camp_conversion(vb: VBoxContainer, b) -> void:
 		vb.add_child(HSeparator.new())
 		var pb := EIWidgets.make_progress_button("Upgrading to Command Center…",
 			func() -> float: return b.cc_conversion_fraction() if is_instance_valid(b) and b.converting_to_cc else 0.0)
-		pb.custom_minimum_size = Vector2(200, 30)
+		pb.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 		pb.disabled = true
 		vb.add_child(pb)
 		return
@@ -652,8 +639,7 @@ func _build_camp_conversion(vb: VBoxContainer, b) -> void:
 	vb.add_child(HSeparator.new())
 	var note := Label.new()
 	note.text = "Upgrade this camp into a Command Center (60s)."
-	note.add_theme_font_size_override("font_size", 12)
-	note.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	_std_text(note, UITextStandard.Role.CAPTION, 12, Color(0.8, 0.9, 1.0))
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.custom_minimum_size = Vector2(210, 0)
 	vb.add_child(note)
@@ -677,7 +663,7 @@ func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 		row.add_child(col)
 		var nm := Label.new()
 		nm.text = card.card_name if card != null else "Fighter"
-		nm.add_theme_font_size_override("font_size", 13)
+		_std_role_text(nm, UITextStandard.Role.BODY, 13)
 		col.add_child(nm)
 		if i < b.level:
 			var summon_btn := _add_action(col, "Summon", EILibrary.FIGHTER_COST, _summon_fighter.bind(card, b),
@@ -696,15 +682,15 @@ func _build_barracks_panel(vb: VBoxContainer, b) -> void:
 func _build_garrison_panel(vb: VBoxContainer, b) -> void:
 	var cap := Label.new()
 	cap.text = "Garrison: %d/%d" % [b.garrison_count(), b.garrison_capacity()]
-	cap.add_theme_font_size_override("font_size", 14)
-	cap.add_theme_color_override("font_color", Color(0.8, 0.9, 1.0))
+	_std_text(cap, UITextStandard.Role.HEADER, 14, Color(0.8, 0.9, 1.0))
 	vb.add_child(cap)
 
 	if b.garrisoned.is_empty():
 		var none := Label.new()
 		none.text = "No units garrisoned"
-		none.add_theme_font_size_override("font_size", 13)
-		none.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+		# CAPTION at the site's authored 13px: an empty state stays de-emphasised (the role's muted
+		# colour is the COLOR_MUTED this line set by hand).
+		_std_role_text(none, UITextStandard.Role.CAPTION, 13)
 		vb.add_child(none)
 		return
 
@@ -722,8 +708,7 @@ func _build_garrison_panel(vb: VBoxContainer, b) -> void:
 
 	var hint := Label.new()
 	hint.text = "Click a portrait to release"
-	hint.add_theme_font_size_override("font_size", 12)
-	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	_std_role_text(hint, UITextStandard.Role.CAPTION, 12)
 	vb.add_child(hint)
 
 
@@ -784,8 +769,7 @@ func _rebuild_unit_content() -> void:
 	header.add_child(_portrait_rect(_unit_portrait(u), 52))
 	var title := Label.new()
 	title.text = u.display_name()
-	title.add_theme_font_size_override("font_size", 18)
-	title.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_std_text(title, UITextStandard.Role.TITLE, 18, Color(1.0, 0.95, 0.7))
 	title.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(title)
 
@@ -810,8 +794,7 @@ func _unit_portrait(u) -> Texture2D:
 ## counters into `vb`, storing the live labels so _update_progression_live can refresh them each tick.
 func _build_progression_section(vb: VBoxContainer, unit) -> void:
 	_unit_hp_label = Label.new()
-	_unit_hp_label.add_theme_font_size_override("font_size", 13)
-	_unit_hp_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_std_text(_unit_hp_label, UITextStandard.Role.BODY, 13, Color(0.85, 0.88, 0.92))
 	vb.add_child(_unit_hp_label)
 
 	# The shared rarity-coloured level + XP bar (level + XP captions are built into the component).
@@ -819,8 +802,7 @@ func _build_progression_section(vb: VBoxContainer, unit) -> void:
 	vb.add_child(_xp_widget)
 
 	_unit_body_label = Label.new()
-	_unit_body_label.add_theme_font_size_override("font_size", 13)
-	_unit_body_label.add_theme_color_override("font_color", Color(0.85, 0.88, 0.92))
+	_std_text(_unit_body_label, UITextStandard.Role.BODY, 13, Color(0.85, 0.88, 0.92))
 	vb.add_child(_unit_body_label)
 
 	_update_progression_live(unit)
@@ -898,8 +880,7 @@ func _open_rename(entity, default_name: String) -> void:
 
 	var heading := Label.new()
 	heading.text = "Rename (this match only)"
-	heading.add_theme_font_size_override("font_size", 16)
-	heading.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_std_text(heading, UITextStandard.Role.HEADER, 16, Color(1.0, 0.95, 0.7))
 	box.add_child(heading)
 
 	var edit := LineEdit.new()
@@ -984,6 +965,32 @@ func _begin_camp_conversion(building) -> void:
 # Shared content helpers (actions, portraits, positioning)
 # ---------------------------------------------------------------------------
 
+## Routes one popup label through the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md).
+##
+## The panel's own sizes are kept as the role's `base_size` rather than snapped to the role default,
+## so the popup's authored hierarchy (18 title / 14 heading / 13 body / 12 hint) survives intact —
+## what it gains is the short-window compensation those raw overrides never had (a 12px hint is 8.5
+## PHYSICAL px on a 1366x768 panel) and the `empire_play` theme hook the Unified Theme Editor
+## advertises for this surface.
+##
+## `color` is passed through rather than left to the role because Empire's palette is semantic here
+## (gold names, blue readouts, amber gating, green affordable); apply() still lifts any of them that
+## fall under the luminance floor. Pass `keep_color` for Buttons, whose per-state colours must not be
+## flattened into one font_color, and for BBCode labels that colour their own spans.
+static func _std_text(ctrl: Control, role: UITextStandard.Role, base_px: int, color: Color) -> void:
+	UITextStandard.attach(ctrl, role, {
+		"base_size": base_px, "color": color, "outlined": false, "context": EIWidgets.TEXT_CONTEXT,
+	})
+
+
+## Same, but leaves the colour to the role — and therefore to the empire_play theme.
+static func _std_role_text(ctrl: Control, role: UITextStandard.Role, base_px: int, keep_color: bool = false) -> void:
+	UITextStandard.attach(ctrl, role, {
+		"base_size": base_px, "keep_color": keep_color, "outlined": false,
+		"context": EIWidgets.TEXT_CONTEXT,
+	})
+
+
 ## A [button + cost caption] action registered for live affordability tinting. A progress_getter
 ## (optional, LAST so an inline lambda closes cleanly) makes the button an EIProgressButton with a
 ## translucent task bar (spawn / summon / level-up). Pass on_press as a bound Callable (not a
@@ -994,7 +1001,7 @@ func _add_action(parent: Control, text: String, cost: Dictionary, on_press: Call
 	entry.add_theme_constant_override("separation", 0)
 	parent.add_child(entry)
 	var b: Button = EIWidgets.make_progress_button(text, progress_getter) if progress_getter.is_valid() else EIWidgets.make_button(text)
-	b.custom_minimum_size = Vector2(200, 30)
+	b.custom_minimum_size = Vector2(200, UITouch.button_height(30))
 	b.pressed.connect(on_press)
 	entry.add_child(b)
 	if not cost.is_empty():
@@ -1031,8 +1038,7 @@ func _tag_queue_count(btn: Button, count: int) -> void:
 	badge.offset_right = -3.0
 	badge.offset_bottom = 23.0
 	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	badge.add_theme_font_size_override("font_size", 15)
-	badge.add_theme_color_override("font_color", Color(1.0, 0.95, 0.7))
+	_std_text(badge, UITextStandard.Role.HEADER, 15, Color(1.0, 0.95, 0.7))
 	badge.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.95))
 	badge.add_theme_constant_override("outline_size", 4)
 	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1079,7 +1085,7 @@ func _garrison_portrait(unit) -> Button:
 	else:
 		b.text = unit.display_name()
 		b.clip_text = true
-		b.add_theme_font_size_override("font_size", 12)
+		_std_role_text(b, UITextStandard.Role.CAPTION, 12, true)
 	return b
 
 

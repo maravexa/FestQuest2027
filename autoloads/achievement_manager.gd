@@ -61,6 +61,10 @@ const ROSTER: Array[Dictionary] = [
 	{"id": &"bewitched", "title": "Bewitched", "description": "Inflict 1000 Hex pips", "icon": "achievement_bewitched.png"},
 	{"id": &"team_edward", "title": "Team Edward", "description": "Inflict 1000 Sanguine pips"},
 	{"id": &"five_finger_discount", "title": "Five Finger Discount", "description": "Steal 100 Gear cards", "icon": "achievement_five_finger_discount.png"},
+	# The wreck twin of Five Finger Discount above: that one counts gear you TOOK, this one gear you
+	# put beyond use. No bespoke art yet — the roster renders a placeholder for an entry with no
+	# `icon`, exactly as it does for Team Edward and Cannon Fodder.
+	{"id": &"trash_collector", "title": "Trash Collector", "description": "Destroy 1000 Gear cards"},
 	{"id": &"cant_touch_this", "title": "Can't Touch This", "description": "Dodge 100 attacks", "icon": "achievement_cant_touch_this.png"},
 	{"id": &"resistance_is_worthwhile", "title": "Resistance Is Worthwhile", "description": "Resist 1000 damage", "icon": "achievement_resistance_is_worthwhile.png"},
 	{"id": &"bring_out_your_dead", "title": "Bring Out Your Dead", "description": "Resurrect 500 creatures", "icon": "achievement_bring_out_your_dead.png"},
@@ -410,6 +414,10 @@ func _is_condition_met(id: StringName) -> bool:
 		&"five_finger_discount":
 			# steals_self = gear steals performed by the player's own creatures.
 			return _stats().get_steals_self() >= 100
+		&"trash_collector":
+			# gear_destroyed_self = pieces the player wrecked out of play: a DISABLE, a DISPEL, or
+			# gear worn by a creature the player slew. Steals are NOT counted — the card survives.
+			return _stats().get_gear_destroyed_self() >= 1000
 		&"cant_touch_this":
 			# dodges_self = attacks the player's own creatures evaded.
 			return _stats().get_dodges_self() >= 100

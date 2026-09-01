@@ -253,6 +253,10 @@ func _build_row(info: Dictionary) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	row.gui_input.connect(_on_row_input.bind(id))
+	# Selecting a profile was mouse-only: the row is a PanelContainer and _on_row_input reads only
+	# InputEventMouseButton. Focusing it also makes the keyboard walk land on a visible ring, so the
+	# player can see which profile they are about to pick.
+	PanelButtonFocus.attach(row, _select_row.bind(id))
 
 	var content: HBoxContainer = HBoxContainer.new()
 	content.add_theme_constant_override("separation", 18)
@@ -315,9 +319,14 @@ func _row_detail(info: Dictionary) -> String:
 
 func _on_row_input(event: InputEvent, profile_id: String) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_selected_id = profile_id
-		_refresh_row_styles()
-		_refresh_action_state()
+		_select_row(profile_id)
+
+## Selects a profile row. Split out of _on_row_input so the mouse path and the keyboard / pad path
+## (PanelButtonFocus, wired in _build_row) select through exactly the same code.
+func _select_row(profile_id: String) -> void:
+	_selected_id = profile_id
+	_refresh_row_styles()
+	_refresh_action_state()
 
 ## Repaints every row's frame for the current selection: the selected row wears a thick blue border,
 ## the rest their own banner colour so the list still reads as a shelf of that player's profiles.

@@ -6,10 +6,15 @@
 ##
 ## Read-only: it reads StatsMgr (via the same /root/ lookup the host uses — resolved in _ready, once
 ## the panel is in the tree) plus the CurrencyMgr / CardCollectionMgr autoloads, and builds Controls.
-## It owns no game state and emits no signals. Constructed by PlayerProfileController._build_page and
-## sized by its _layout_tab_pages like any other tab page.
+## It owns no game state. Its one signal, replay_requested, is forwarded up from the Match History
+## section that now LEADS the tab (see MatchHistoryPanel) — the host PlayerProfileController opens
+## the fullscreen replay overlay. Constructed by PlayerProfileController._build_page and sized by
+## its _layout_tab_pages like any other tab page.
 class_name ProfileStatsPanel
 extends Control
+
+## Forwarded from the Match History section: the player wants to watch a recorded match.
+signal replay_requested(entry_id: String)
 
 ## Campaign rarity tiers shown in the rarity donut, in order, with the bright tier colours used on
 ## the bounty posters (bronze / silver / gold / purple).
@@ -57,8 +62,17 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 24)
 	margin.add_child(column)
 
-	# Section order: Stats, Creatures, Damage, Elements — each a 3 : 2 split of a stat panel (left
-	# 60%) beside its donut charts (right 40%) — then the new full-width Special panel.
+	# Match History leads the tab: it is the only section about matches you actually played rather
+	# than lifetime totals, and the one with something to DO (Watch Replay). It buried itself at the
+	# bottom behind five sections of aggregates. Paginated at MatchHistoryPanel.PAGE_SIZE so putting
+	# it first cannot push the aggregates a screen down. The replay overlay is opened by the host
+	# profile controller.
+	var history: MatchHistoryPanel = MatchHistoryPanel.new()
+	history.replay_requested.connect(func(entry_id: String) -> void: replay_requested.emit(entry_id))
+	column.add_child(history)
+
+	# Then the lifetime aggregates: Stats, Creatures, Damage, Elements — each a 3 : 2 split of a
+	# stat panel (left 60%) beside its donut charts (right 40%) — and the full-width Special panel.
 	column.add_child(_build_stats_section())
 	column.add_child(_build_creatures_section())
 	column.add_child(_build_damage_section())
@@ -536,7 +550,8 @@ func _build_gear_table() -> Control:
 	_add_table_cell(grid, str(_stats().get_total_gear_equipped()), Color.WHITE, HORIZONTAL_ALIGNMENT_RIGHT, 24)
 	return grid
 
-## A 3-column table — category | Self | Enemies — for Dodges, Stuns (in turns), and Steals.
+## A 3-column table — category | Self | Enemies — for Dodges, Stuns (in turns), Steals and Gear
+## wrecked. The last two are the pair worth reading together: what you took vs. what you broke.
 func _build_self_enemy_table() -> Control:
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 3
@@ -553,6 +568,8 @@ func _build_self_enemy_table() -> Control:
 	_add_self_enemy_row(grid, "Dodges", _stats().get_dodges_self(), _stats().get_dodges_enemy(), muted)
 	_add_self_enemy_row(grid, "Stuns (turns)", _stats().get_stuns_self(), _stats().get_stuns_enemy(), muted)
 	_add_self_enemy_row(grid, "Steals", _stats().get_steals_self(), _stats().get_steals_enemy(), muted)
+	_add_self_enemy_row(grid, "Gear wrecked", _stats().get_gear_destroyed_self(),
+		_stats().get_gear_destroyed_enemy(), muted)
 	return grid
 
 ## Appends one category row of the self/enemy table.

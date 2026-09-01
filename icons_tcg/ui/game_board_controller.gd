@@ -642,8 +642,11 @@ func _on_timer_resized(is_player: bool) -> void:
 	var side: float = minf(panel.size.x, panel.size.y)
 	if side <= 0.0:
 		return
-	icon.add_theme_font_size_override("font_size", maxi(8, int(side * 0.40)))
-	value.add_theme_font_size_override("font_size", maxi(8, int(side * 0.34)))
+	# The floor is a guard for the frame's first, un-laid-out pass, not a size anything renders at:
+	# the square tracks the board slot, so `side` is tens of px and these resolve to ~20-40. Held at
+	# the text standard's 12px floor so even that transient state cannot paint sub-legible text.
+	icon.add_theme_font_size_override("font_size", maxi(12, int(side * 0.40)))
+	value.add_theme_font_size_override("font_size", maxi(12, int(side * 0.34)))
 
 ## Drives the turn-clock squares for all three views (host, guest, spectator). `seconds < 0`
 ## (single-player / untimed) hides both squares; otherwise only the active side's square is shown —

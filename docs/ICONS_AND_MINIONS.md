@@ -172,7 +172,12 @@ a heal potion damages an Undead holder and does nothing to a Mech (Invariant #1)
 the last healing path in the TCG that bypassed the matrix entirely.
 
 `MAX_HEAL` is the subtle one, because it has a branch a plain heal does not.
-`TCGCardInstance.resolve_max_heal(potency)` is the single implementation:
+`TCGCardInstance.resolve_max_heal(potency)` is the single implementation. Since 0.5.10 the CREATURE
+carriers (the Beasts' Multiply — Deer Herd, Trashcat Litter) also BANK their unspent combat
+sub-turns at the end of their own turn (`TCGUpkeepResolver.bank_multiply_turns`, the TAKE_ROOT
+read) and collect +1 growth per banked turn at the next upkeep on top of the usual payout — a
+Beast that grazes multiplies faster than one that fights. Gear MAX_HEAL (Hearty Mead) neither
+banks nor collects:
 
 | Holder | Result |
 |---|---|
@@ -186,7 +191,7 @@ cap with), while **gear and potions** heal a fixed amount. `CHEF_MASTERY` doubli
 caller, not inside — the gear/potion variants double, the upkeep keyword never has.
 
 This is a no-op for every card shipping today: all MAX_HEAL carriers are LIVING, whose matrix
-multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy / Grave Robbing,
+multiplier is 1.0. It only bites when a MAX_HEAL creature is converted by Necromancy,
 or when a future undead card carries it.
 
 **Still raw, and deliberately out of scope**: `AURA_FARM` in
@@ -391,7 +396,7 @@ total width recomputes from which are visible. The card column itself is sized t
     of that type and printed on *no* card: UNDEAD takes 50% less PHYSICAL damage, is immune to
     POISON damage and pips, and is DAMAGED by healing; MECH ignores healing entirely (only REPAIR
     restores it) and is immune to status. Read off `get_effective_living_type()`, so a creature
-    raised Undead by Grave Robbing reports the undead rules rather than its printed ones. ROTBORN
+    raised Undead by Necromancy reports the undead rules rather than its printed ones. ROTBORN
     and TWILIGHT_WARD amend the line they change. Living is the baseline and prints nothing.
   - **ABILITY** — the ability the creature's CURRENT stance has live, plus its passive, each tagged
     with why it is live (`(DEFENSE stance)` / `(passive)`). The *other* combat slot is deliberately
@@ -894,22 +899,24 @@ silent mismatch would change real damage, untestable here.
 
     This is a deliberately wide lever: between them MELEE/RANGED/SPELL cover every creature attack in the game, so the 2 PHYSICAL and 13 MAGIC resist carriers went from situational to always-on against half the board. RESIST_MELEE and RESIST_SPELL stay separate, narrower keywords rather than being folded in, and RESIST_ALL is still the only one that ignores type and element together.
 
-    The width cuts BOTH ways, which is what RESIST_SPELL is for. A MAGIC resist covers every spell — but it also still catches anything carrying the MAGIC *element*, including weapon blows: Baker Julie's MELEE Sweet Roll and Chef Ironhide's RANGED War Bark are both MAGIC-element, so a ward printed "half spell damage" was quietly blunting swords. The three Novice Mages moved to RESIST_SPELL, which covers the attack TYPE and nothing else. Arch Mage Mara's Greater Ward deliberately stays an element-matched RESIST — that is the difference between an apprentice's robes and an arch mage's.
+    The width cuts BOTH ways, which is what RESIST_SPELL is for. A MAGIC resist covers every spell — but it also still catches anything carrying the MAGIC *element*, including weapon blows: Baker Julie's MELEE Sweet Roll and Chef Ironhide's RANGED War Bark are both MAGIC-element, so a ward printed "half spell damage" was quietly blunting swords. The three Novice Mages moved to RESIST_SPELL, which covers the attack TYPE and nothing else. Arch Mage Mara's Greater Ward deliberately stays an element-matched RESIST — that is the difference between an apprentice's robes and an arch mage's. **Superseded in 0.6.1:** the Novices now carry TWO element RESISTs and no RESIST_SPELL — the ward resists MAGIC, the passive their own element — and a MAGIC-element weapon blow is halved again. That is not a regression to the bug above: the bug was the card SAYING "half spell damage" while covering weapon blows, and the ward now says "Half MAGIC DMG" and does exactly that. Guarded by `tools/verify_mages_guild.tscn`.
+8d-bis-pre. **Only ONE element RESIST applies per hit** (0.6.1): `DamagePipeline` walks every RESIST ability the creature and its gear carry and uses the FIRST that `resist_covers()` says matches, then stops. A creature may carry more than one (the Novice Mages ward MAGIC and are attuned to their own element); reading only the first would let one shadow the other, and applying both would compound two 50% resists into 75%. A card with a single RESIST behaves exactly as before.
 8d-ter. RESIST_ALL (e.g. Enchanted Earth Corset — "Grants 50% damage resist"): ×(1−resist_percent) on ANY element, regardless of attack type. Unlike the element-gated RESIST, this reduces every incoming hit — melee, ranged, spell, and specials/splash (mirrored in `resolve_incoming_damage`). Works from creature abilities and equipped gear.
 8d-bis. RESIST_MELEE (Tall Stage / DJ Booth — "Melee DMG halved"): ×(1−resist_percent) on **melee** attacks of ANY element only. Distinct from a physical-element RESIST — it never touches ranged/spell hits or specials/splash. (`resolve_incoming_damage` takes an `is_melee` flag so the hover preview matches; specials pass the default `false`.)
-8d-quinquies. RESIST_SPELL (the Novice Mages' "Mage Robes" — "Half spell DMG"): ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries, and untyped damage (specials, splash previews, the IconsTD reuse, which pass `-1`) is not a spell attack and passes through. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
+8d-quinquies. RESIST_SPELL — no shipped S25 card carries it since 0.6.1 (the Novice Mages moved to a MAGIC-element RESIST). The keyword and its pipeline step remain, and mods may use it: ×(1−resist_percent) on **spell** attacks of ANY element only. The exact mirror of RESIST_MELEE, and NOT the same thing as a MAGIC-element RESIST: it never touches a melee or ranged blow whatever element that blow carries, and untyped damage (specials, splash previews, the IconsTD reuse, which pass `-1`) is not a spell attack and passes through. Guarded by `godot --headless tools/verify_mages_guild.tscn`.
 8d-quater. DUELIST (the Duelist subclass — Blademaster Rio / Mercenary Charlie): ×0.5 on a **melee** hit when the target has **both** DUELIST and PARRY. The reduction is the parry itself, so it never applies to ranged/spell hits or specials, nor to a duelist that has lost its PARRY. The reflect half of the exchange still resolves normally at step 13.
 9. take_damage() — shields absorb first, then HP
 10. Element stack application. The chance and pip count come from `TCGCardInstance.get_active_proc()`, which takes the HIGHER of the active-stance ability's `elemental_chance` / `stack_count` and those of the ability that SUPPLIED the attack element — i.e. the equipped weapon, when its non-PHYSICAL element is overriding in ATTACK stance. Both rules have to hold at once: a Mages Guild staff supplies FIRE and leaves the roll to the mage holding it (no shipped staff authors a chance at all), while a weapon that does author one must be able to proc in the hands of a fighter who has none — Resonance Grenade's "100%" storm proc had never fired before this, because the engine rolled the *wielder's* chance against the *weapon's* element. Taking the max also means equipping gear can never make a creature's own proc worse than it was bare-handed.
-10b. DISPEL (Enchanter Luke's "Dispel" attack ability): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard; element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a LURE-stolen element are cleared; the BLOODLUST/BONEHUNTER accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
+10b. DISPEL (Enchanter Luke's "Dispel" and Spellweaver Jess's "Unweave" attack abilities): **resets the target to its SPAWN CONDITIONS.** All four gear slots plus the potion are stripped and sent to the OWNER's graveyard — since 0.6.1 the four permanent slots go through `TCGMatchManager.destroy_gear()`, the same chokepoint the DISABLE keyword uses, so a dispel pays SCRAPHUNTER, emits `gear_disabled`, records the destroyed-gear stat and writes the log line (it previously bypassed all four); element stacks, stat buffs, the dodge and damage-resist buffs, stun, freeze, lost turns and a LURE-stolen element are cleared; the BLOODLUST/BONEHUNTER accruals are wiped; DMG, SPD, DEF and max HP are reset to printed; and HP and SHIELD are clamped DOWN to their maximum if they sit above it (overheal / bone armour) and otherwise left alone. **It never heals** — a target at 2 of 6 HP stays at 2 of 6. Stance, summoning sickness, `turns_on_board` and aura bonuses are deliberately untouched (auras are re-derived every refresh anyway). Keyed on `get_active_ability().keyword` (like CLEANSE / RESEARCH), so it fires only while the creature is attacking with that ability, never from DEFENSE stance. Sits past the DODGE early-return, so a dodged swing dispels nothing — but a fully shielded hit still dispels, since landing the attack is what counts, not getting damage through. Full contract: `docs/ELEMENTAL_MATRIX.md` → "DISPEL — reset to spawn conditions".
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. TRANSMUTATION_WARD: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/REFLECT_MELEE: reflect creature's effective attack back (melee only, through shields)
-14. ELEMENTAL_PARRY: 1 elemental damage + 1 stack (melee only)
+14. ELEMENTAL_WARD: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
 13c. POISON_BLADES: applies 1 poison stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset — every Shadow Legion / Redfang carrier was authored before the parameter existed and stays guaranteed. The Trashfighters' rusted weapons (Rusted Knives, Rusty Axes) set it to **50**. Rolled as a keyword rather than as an elemental proc precisely so the weapon keeps dealing PHYSICAL damage: an element-based poison weapon would deal literally nothing to an undead target, since poison only harms the living.
-14b. PICKPOCKET: defender in DEFENSE stance has 50% chance to steal one random equipped gear from the attacker into its controller's hand
+14b. PICKPOCKET: an **attacker** in DEFENSE stance has a 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand. The carrier is the attacker, not the defender — see "PICKPOCKET" below.
+14b-bis. DISABLE: an attacker destroys **one** piece of the target's gear, 100%, chosen by the attacker — see "DISABLE" below.
 14c. MESMERIZE: the **attacker's** reaction, not the defender's. A carrier that lands a hit transfixes that one creature onto itself — see "TAUNT vs MESMERIZE" below.
-15. Kill check → LOOT → graveyard → MOMENTUM chain
+15. Kill check → LOOT → graveyard → MOMENTUM chain (DISABLE already fired at 14b-bis, so a looter takes what the scrapper left)
 16. Decrement combat_turns_remaining
 
 ## The hand cap (MAX_HAND_SIZE)
@@ -970,7 +977,7 @@ toward the board-wide TAUNT this was split out of.
 drives the attack/defense-cell glyph (`Constants.ATTACK_TYPE_ICON` → sword / bow / pentagram, loaded
 via `Constants.get_attack_type_icon`). A creature's live attack type is `get_active_attack_type()`
 (the active stance ability's type). Beyond the glyph and the melee-only pipeline hooks (PARRY /
-ELEMENTAL_PARRY / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
+ELEMENTAL_WARD / RESIST_MELEE), the type feeds **RESIST coverage** (step 8d — MAGIC resists cover
 SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-damage potions**:
 
 - **Magic Potion (Mages Guild)** — a consumable whose gear ability is SPELL-typed with a positive
@@ -1028,6 +1035,24 @@ Three reads, on `TCGCardInstance`, and picking the wrong one is how this regress
 `has_active_stance_keyword()` survives as an alias of `has_keyword()`; it was the only stance-aware
 read back when `has_keyword()` was blind. Prefer `has_keyword()` in new code.
 
+**Fetching the ability (0.6.2): there is exactly ONE lookup path, and it is stance-aware.** Asking
+*whether* a keyword is live and asking *which ability carries it* used to be answered by two different
+notions of "has": `has_keyword()` gated on stance while `find_ability_with_keyword()` did not. Those
+blind finders — and `TCGMatchManager._find_keyword_ability`, a forwarder to them — are **deleted**.
+Every runtime read now goes through `find_active_ability_with_keyword()` / its `find_all_` variant,
+which apply exactly the table above: passive always, gear always, and only the combat slot that owns
+the current stance. The last bypasses closed were `ANTIDOTE`, `POISON_BLADES`, `ELEMENTAL_WARD`,
+`STUN_MELEE` and the `GRACEFUL_TRANSITIONS` auto-brace. Use the definition-level
+`TCGDeckMetrics.find_ability()` when you mean "how is this card *authored*" — deck metrics, tooling
+and authoring assertions — and never to answer "is this live right now".
+
+**Authoring consequence.** A keyword reads true only in the stance whose slot prints it, so anything
+that must be read while the creature is ATTACKING cannot live on the defense slot. Put transition
+rules and standing immunities on the **passive** slot. `s26_mf_big_daddy_ghot` is the live casualty:
+its `GRACEFUL_TRANSITIONS` sits on `defense_ability`, and the auto-brace hook runs against attacking
+creatures, so it can no longer fire. Its passive slot is occupied by `VALOR`, so the fix is a design
+trade, not a mechanical one.
+
 **Activated actions are the deliberate exception and stay stance-BLIND**: `GRAVE_ROB`, `RECYCLE`,
 `REUSE`, `LAUNCHER`, `LAUNCHABLE`. The player selects the creature, *then* picks the stance to act in,
 and `TCGMatchManager.request_conjure_minion` / `request_recycle_gear` call `switch_stance()` as part
@@ -1043,6 +1068,21 @@ Bonehunter Squatch), the two Bards minstrels' `VALOR` (ATTACK only), and every `
 keywords are untouched: Royal General Daniel's and Royal Captain Tony's `INSPIRE` is on their passive
 ability and is **deliberately** on in both stances, as are the five S26 passive `VALOR` carriers,
 `BODY_DOUBLE`, `ROTBORN` and the Pirates' `RECYCLE`.
+
+**The parameterised reads were the last gap, and 0.6.1 closed it.** `has_keyword()` honoured the
+contract from the start, but the keywords whose *parameter* has to be fetched — a dodge percent, a
+stun percent, a resist fraction — reached it through `find_ability_with_keyword` /
+`find_all_abilities_with_keyword`, which scan all three slots regardless of stance. So for six reads
+(`get_dodge_chance`, `get_stun_chance` and the RESIST / RESIST_ALL / RESIST_MELEE / RESIST_SPELL arms
+of `DamagePipeline.defense_modifiers`) the table above was aspirational: a creature printing DODGE on
+its defense ability really did dodge while attacking, across 63 shipped cards. Those six now go
+through `find_active_ability_with_keyword` / `find_all_active_abilities_with_keyword`, and
+`ActiveEffectCollector` reads the same finders so the Active Effects panel cannot promise a resist the
+engine has switched off. Measurement and adoption rationale: `docs/0.6_BALANCE_AUDIT.md` §6b.
+
+Two reads deliberately stay stance-BLIND and are **not** covered by the table above: ANTIDOTE
+(`resists_element_via_antidote`) and `TCGMatchManager._find_keyword_ability`. Changing either is a
+separate decision needing its own measurement.
 
 The canonical keyword list is the `KEYWORD_REGISTRY` in `autoloads/constants/tcg_constants.gd`
 (one ordered table of `{id, status, group}`); the public `KEYWORDS` (authorable) and `ALL_KEYWORDS`
@@ -1060,6 +1100,37 @@ read the value through the `CardAbility` accessors — `get_dodge_pct()` / `get_
 `get_resist_pct()` (0-100) and `get_resist_fraction()` (0.0-1.0 for damage-multiplier math) — so the
 unit conversion lives in exactly one place. Mods can author either `keyword_value` or the legacy floats
 (`ModLoader._convert_ability` reads both).
+
+### Runtime keyword grants (`temp_keywords`)
+
+A keyword normally comes from one of three fixed places: the card definition, an equipped gear piece,
+or a TENURE-family aura. `TCGCardInstance.temp_keywords` is the fourth — a **run-time grant channel**
+for effects that hand a creature a keyword it does not print.
+
+```gdscript
+creature.grant_keyword(&"TAUNT", 2)   # two of this creature's turns
+creature.grant_keyword(&"DIRECT")     # no duration = permanent until revoked
+creature.revoke_keyword(&"TAUNT")
+creature.has_granted_keyword(&"TAUNT")  # granted specifically, ignoring printed/aura
+```
+
+- `has_keyword()` folds grants in automatically, so every downstream gate (targeting, the damage
+  pipeline, the melee-only hooks) honours a grant with no per-site change.
+- Duration is in **ticks, and a turn is two ticks** — `grant_keyword(kw, 2)` stores 4 — matching the
+  `turns * 2` convention `apply_dodge_buff()` and `apply_damage_resist_buff()` already use. They
+  expire in `tick_buffs()` alongside the stat buffs.
+- Grants are **deliberately not in the per-stance printed-keyword cache**. That cache means exactly
+  "printed on the card and its gear", is keyed by stance and is invalidated only by gear mutations;
+  grants are OR-ed in at query time instead, so granting or expiring one needs no invalidation and
+  cannot corrupt the cache.
+- `clear_all_buffs()` drops grants, so Mass Dispel and Feast of Champions strip them like any other
+  temporary effect. What a card **prints** is never touched — which is why DISABLE and DISPEL cannot
+  be built on this channel alone.
+- Nothing ships a grant yet. `apply_dodge_buff` / `apply_damage_resist_buff` are the intended first
+  customers but are **not** migrated: each carries a magnitude (a chance, a percentage) that this
+  channel does not model, so absorbing them is its own change. Before this existed, every temporary
+  keyword effect had to grow a parallel system — which is why TWILIGHT_WARD shipped as a broadcast
+  aura rather than a targeted grant.
 
 ## Element pips (board readout)
 
@@ -1364,12 +1435,20 @@ resolution sits at END-phase step 4b, *before* step 5 decrements `lost_turn_coun
 Both witches also dropped from 3 printed SHD to 2 in the same pass; the +2 `shield_modifier` on the
 ability is unchanged, so a bracing witch still reads 4 SHD.
 
-### Feral Guardian — an adjacency aura
+### Feral Guardian — an adjacency aura (implemented, currently uncarried)
 
-Mama Trash Cat's DEFENSE ability is **"Feral Guardian"** (`FERAL_GUARDIAN`): every friendly creature
-**standing next to her** gets **+2 SHD** (`AuraCalculator.FERAL_GUARDIAN_SHIELD`), and the ability
-also carries `shield_modifier = 1`, so she keeps **+1 SHD herself** while guarding. It replaced her
-old "Nightmist" 30% DODGE ability, so she no longer dodges at all.
+`FERAL_GUARDIAN` gives every friendly creature **standing next to its carrier** **+2 SHD**
+(`AuraCalculator.FERAL_GUARDIAN_SHIELD`).
+
+**No shipped card carries it today.** It was Mama Trash Cat's DEFENSE ability — replacing her older
+"Nightmist" 30% DODGE, and pairing the aura with `shield_modifier = 1` so she kept +1 SHD herself
+while guarding — until the **Trashfighter speed-identity pass** (commit `7cd67123`) rebuilt her
+around turns rather than static tanking: she now runs "Frenzy" on attack, a `FERAL_VENGEANCE`
+passive, and "Scavenger" (`RECYCLE`) on defense.
+
+The keyword, its aura maths and its `wants_adjacent_placement()` AI clustering hook are all still in
+the engine and reachable by mods — nothing was ripped out — so this section describes a live
+mechanic waiting for a carrier, not dead code. Check card data before naming a carrier for it.
 
 The two halves are independent: the `shield_modifier` is the ordinary defense-ability bonus every
 card can print (read by `get_effective_shield()` in DEFENSE stance), while the +2 aura is the
@@ -1427,7 +1506,11 @@ Both were authoring gaps in the `.tres` files, not UI bugs:
   row entirely (it hides a null ability rather than drawing an empty box, which is the right call).
   They were the **only** creature cards in the whole S25+S26 catalogue missing one. "Mage Robes" moved
   to the passive ability — where an always-on robe belongs, and matching the Elementals' "Elemental
-  Attunement" precedent — leaving the defense ability as "Novice Ward" (+2 SHD). Combat is unchanged:
+  Attunement" precedent — leaving the defense ability as "Novice Ward" (+2 SHD). **Superseded in
+  0.6.1:** the ward is now a MAGIC-element RESIST 50 on the defense ability, and the passive became a
+  real "Elemental Attunement" — RESIST 50 to the mage's own element, exactly the Elementals' passive.
+  The two elements are disjoint so they can never compound, and `DamagePipeline` applies only the
+  first RESIST that COVERS the hit. Combat is unchanged:
   `DamagePipeline` finds RESIST through `find_ability_with_keyword`, which searches attack, defense and
   passive abilities alike. The resist is now authored as `keyword_value = 50` rather than the deprecated
   `resist_percent` float.
@@ -1474,7 +1557,7 @@ playlist is **exactly three** archetype-appropriate faces at every tier.
 | Shadow Legion | **Dark Shadows** | Assassins — DIRECT backstabs, POISON_BLADES stacks, 30% dodge | Assassin Elite Jenna, Mushroom Spirit Taylor, Gray Fox Cadi |
 | Shadow Legion | **Death & Taxes** | Undead attrition — skeletons, BONEHUNTER stacking, Necromancy | Mushroom Spirit Taylor, Pirate Hudson, Assassin Elite Jenna |
 | Trashfighters | **Trashfighters Fury** | RECYCLE engine — scrap gear churned back out of both graveyards | Recycler Angie, Recycler Julia, Chef Ironhide |
-| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison ELEMENTAL_PARRY armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
+| Trashfighters | **Feral Pack** | Beast BLOODLUST — LIFESTEAL bites behind poison ELEMENTAL_WARD armour | Chef Ironhide, Recycler Angie, Earth Witch Kat |
 | Trashfighters | **Wild Growth** | HP as ammunition — HALF_VITALITY sliders, witch VITALITY, BODYWEIGHT + MAX_HEAL herds | Earth Witch Kat, Oak Witch Hannah, Recycler Julia |
 
 Archetypes inside a guild deliberately **overlap on filler Icons**. Some guilds have only
@@ -1713,6 +1796,154 @@ economy section is the only one that writes: it snapshots and restores the live 
 the gate never quietly credits a dev's own save. Run it after touching TutorialLevels, the tutorial
 scripts, the trainer decks, or the campaign board.
 
+## S26 Pillars, DISABLE and SCRAPHUNTER (the S26 card wave)
+
+Authored 2026-08-30. The wave gave every S26 guild the same three-pillar shape S25 has, filled in
+the classes the season had never printed, and added the one genuinely new mechanic of the set.
+
+**What the season looked like before it.** The seven guilds shipped 125 cards between them — Icons,
+some minions, two guilds' worth of gear, and **zero Specials** — while the 42 S26 deck files
+referenced a 251-card universe. 126 of those ids had no card file, so every S26 deck except the
+Redfang starter silently dropped cards at load (Black Banner's Common deck resolved 2 of 40).
+`SpecialResolver`, meanwhile, already implemented all 53 planned S26 special effects: the effects
+existed, the cards did not.
+
+### The pillar tables
+
+`Constants.MINION_PILLARS` now covers all thirteen authored guilds. **A pillar may hold more than
+one COMMON/ODD pair** — the wave authors exactly one pair per pillar, but Redfang, Crescent and the
+Sirens already shipped wider benches and squeezing those into two ids each would have meant deleting
+playable bodies to fit a table. `MinionPillarBars` and `DeckPillarStrip` both iterate the arrays at
+any length and sort by rarity themselves, so the wider pillars cost nothing.
+
+| Guild | Pillars | Mechanic per pillar |
+|---|---|---|
+| Redfang Armada | Bleeder · Blitzer · Parasite | SANGUINE stacks · HASTE + FURY speed · LIFESTEAL + BLOODLUST |
+| Crescent Academy | Offense · Defense · Control | FIRE/STORM/FROST · PHYSICAL/MAGIC/SHD · POISON/HEX/SHRED/SANGUINE |
+| ScrapHaulers | Salvager · Rustcutter · Scrapper | RECYCLE + SCRAPHUNTER · POISON + SHRED · SHRED + DISABLE |
+| Motley Flotilla | Flamesurf · Entertainer · Musician | FIRE + GRACEFUL_TRANSITIONS · DODGE · HEX + INSPIRE |
+| Gilded Galleon | Chef · Rum Runner · Baker | CHEF_MASTERY + HIGH_HEAT · ANTIDOTE + FIRE + HASTE · VITAL_GLUTEN |
+| Painted Sirens | Tidecaller · Colorshifter · Bloodfin | HASTE + RESIST · COLORSHIFT + LURE · SANGUINE + LIFESTEAL (undead) |
+| Black Banner | Merc · Sea Witch · Pirate | BOUNTY_HUNTER · HEX + TRANSMUTATION_WARD · LOOT/PICKPOCKET/RECYCLE |
+
+Icons sort into the same pillars, but **pillar membership for an Icon is a design mapping, not a
+schema field** — `MINION_PILLARS` is the twenty-slot minion chassis and nothing else. What ties an
+Icon to a pillar is its subclass's class ability, which is why the Scrap Captains had to change
+subclass to join the Scrapper pillar (see below).
+
+### PICKPOCKET — steal gear by attacking while braced
+
+**Changed in 0.6.0.** `PICKPOCKET` fires when its carrier **ATTACKS while in DEFENSE stance**: a 50%
+chance (`Constants.PICKPOCKET_STEAL_CHANCE`) to lift one random equipped gear off the creature it
+hit, into the thief's controller's hand. Resolved in `TCGMatchManager._resolve_pickpocket`.
+
+It used to be the mirror image — a reaction that robbed whoever struck a braced thief. That shape
+never paid, because a reaction is worth only what the OPPONENT elects to walk into: a board of
+bandits the enemy declined to attack did nothing, and the keyword paid its carrier most reliably
+when it was already losing the exchange. Attacking from DEFENSE keeps the cost (the swing lands at
+the defensive ability's lower numbers) while handing the thief the decision.
+
+The `attacker.stance == DEFENSE` test is written explicitly rather than left to the stance-aware
+keyword lookup, because two carriers are not stance-gated by their slot: Luna Starpaw carries it on
+her **passive**, and the Lockpick Set grants it as **gear** — both live in either stance.
+
+### DISABLE — destroy gear instead of stealing it
+
+**Changed in 0.6.0.** `DISABLE` is `LOOT`'s demolition twin in destination — where LOOT moves a
+victim's gear into the killer's HAND, DISABLE moves it into the victim's GRAVEYARD — but no longer
+in trigger. It fires **on every connecting hit**, destroys **exactly one** piece
+(`Constants.DISABLE_PIECES_PER_HIT`), at **100%**, and the **attacker chooses which**.
+
+That is deliberately not LOOT's shape. LOOT is a per-piece roll on a KILL, which makes it a bonus on
+an exchange you already won; DISABLE is the whole reason to swing, so it had to be something the
+attacker can plan a turn around. `DISABLE_DESTROY_CHANCE` is retired.
+
+- **Creature keyword** — `TCGMatchManager._resolve_disable`, at step 14b-bis of `_resolve_attack`.
+  Running on the hit rather than the kill is also what keeps "DISABLE before LOOT" true: the piece is
+  still equipped when a lethal hit reaches step 15, so the scrapper wrecks its one piece and a looter
+  on the same body pockets whatever survived.
+- **Whose choice** — `TCGCardInstance.disable_gear_choice` is honoured when a human sets it before
+  committing the swing. Everything that does not choose (the AI, the simulator, a relayed
+  multiplayer attack, a mod) falls through to `_pick_disable_gear`, which takes the highest-value
+  piece: stat grants ×2, +4 for carrying any keyword, spawn cost as the tie-break. It is a fixed
+  engine policy on purpose — no personality or difficulty tier in the loop — so every path wrecks
+  the piece the card text promises.
+- **Special** — `SpecialResolver._disable_gear` ("Scrap the Rig") did NOT change: it keeps its own
+  100/50/10 ladder. A Special pays spawn points for reach across a whole rig; the keyword pays a
+  creature's turn for one piece. Three things the steal path does that it deliberately does not:
+  flip gear ownership, consult the hand cap, and report a discard.
+
+Every destruction routes through `TCGMatchManager.destroy_gear()`, the single chokepoint, which
+strips the piece, graveyards it, emits `gear_disabled`, and pays SCRAPHUNTER. The special is the one
+exception to the chokepoint: the resolver is static and cannot reach the signals, so it records
+`disabled_gear_names` (plus `disabled_gear_owners`, so the destroyed-gear stat can be attributed)
+and `_resolve_special_play` pays out and emits from there.
+
+`destroy_gear()` also records the **destroyed-gear stat** (`TCGMatchStats.gear_destroyed_*`), which
+counts all three ways a piece is wrecked — a DISABLE, a DISPEL, and gear worn by a slain creature —
+attributed to the side that LOST it. Steals are excluded: the card survives in someone's hand. It
+feeds the Player Profile's "Gear wrecked" row and the **Trash Collector** achievement (1000 pieces).
+
+### SCRAPHUNTER — BONEHUNTER, counting wrecks instead of corpses
+
+`SCRAPHUNTER` grants +1 **overshield** to every living carrier on the board each time a piece of
+gear is destroyed, whoever owned it and whoever broke it. It is `BONEHUNTER` with the trigger
+swapped, and it uses the same `add_overshield` grant for the same reason (a raised maximum would be
+refilled every upkeep and grow without bound; an overshield erodes and is never regenerated).
+
+It is scoped to **destruction**, not to every gear that leaves play. Gear graveyarded because its
+holder died would fire this on any board wipe — that is BONEHUNTER's job, and it would pay a
+Salvager twice for one death.
+
+Together the two keywords close the guild loop that is the whole point of the ScrapHaulers:
+**Scrappers DISABLE the rig → the wreckage lands in a graveyard → Salvagers grow armour off it
+(SCRAPHUNTER) and RECYCLE it back out.**
+
+### Subclass moves the wave required
+
+The "one subclass = one class ability" rule means a pillar move IS a class-ability move:
+
+- **Scrap Capt. Julia / Maddi / Moose**: Salvager → **Scrapper**, class ability REUSE/RECYCLE →
+  **DISABLE**. The Scrapper pillar had no Icons at all before this.
+- **Scrap Capt. Katie → Rust Capt. Katie** (`s26_sh_rust_capt_katie`): Salvager → **Rustcutter**,
+  class ability → POISON_BLADES. Her poison decomposition run already pre-figured the pillar.
+- **Engineer Seth**: his class ability's text promised RECYCLE while its keyword was REGENERATE, so
+  the Salvager line's graveyard reach never actually worked on him. RECYCLE is now the class
+  ability; REGENERATE moved to the defense ability it was always describing.
+- **Prof. Mik**: FROST → **PHYSICAL**, HP 5 → 6, and she anchors the Defense pillar (her TENURE
+  broadcast was already +1 SHD). Knock-on: **FROST loses its professor.** The Frost Scholar keeps
+  the element alive at minion tier; a frost chair is open for the next character batch.
+- **Every Stinger → Bloodfin** (`s26_ps_bloodfin_*`, plus `s26_ps_venomtide_bloodfin` and
+  `s26_ps_gloomreef_whisperer`): the Sharks pillar. Now **UNDEAD**, class ability LIFESTEAL —
+  the only way a Bloodfin heals — with the shared "Bell Fold" defence bleeding melee attackers in
+  SANGUINE. Each Bloodfin keeps its own attack element, so the six-element spread survives the move.
+  The old id typo `s26_ps_venomtide_singer` was corrected on the way past.
+
+### Gear: one of each type, up to eight, with one named exception
+
+Every guild prints at least one Weapon, Shield, Armor, Amulet and Potion, capped at 8, with the
+surplus spent on the guild's identity type — Sirens tattoos, Black Banner contracts and cursed
+trinkets, Redfang weapons. **Crescent Academy is the exception and prints potions only**: seven of
+them, no weapon, shield, armour or amulet. That is the guild's gimmick, not an oversight.
+
+Two gear conventions worth knowing before authoring more:
+
+- **The CARD's stat fields are the grant.** `_apply_gear_stat_bonuses` adds `attack`/`defense`/
+  `hp`/`speed` off the CardDefinition; the gear ability's `damage_modifier`/`shield_modifier` are
+  display mirrors and are NOT added. (`health_modifier` is the one exception — it stacks on top.)
+- **A POISON-element gear ability with `damage_modifier > 0` poisons its own wearer**, and a
+  `MAX_HEAL` one heals on equip. Leave `damage_modifier` at 0 on any POISON gear that is not meant
+  to do that.
+
+### Specials: 2 shared + 2 per pillar
+
+All 56 S26 Special cards exist, laid onto §4b's locked 4 ODD / 3 RARE / 1 EXOTIC standard: the two
+shared slots are one ODD utility and the guild's EXOTIC capstone, and each pillar takes one ODD
+(repeatable at 3 copies) and one RARE (singleton). Their `SPECIAL_PREVIEW` mirrors are restored —
+44 of the 56, since a card is mirrored only when its whole effect is ONE previewable number. The
+structural specials (steal, DISABLE, resurrect), the stuns, and the vampire drains are deliberately
+unmirrored; a drain does two things at once and half a card is worse than none.
+
 ## S26 Vampirates Named Roster
 
 S26 ships **two layers** of creature card. The original set is *archetypal* — the chair, not the person
@@ -1818,11 +2049,12 @@ the ATTACK ability (its element and its name) distinguishes one character from a
 |---|---|---|---|
 | Tidecaller | "Haste" (HASTE) + shared "Salt Scale" DEF (RESIST 50% MAGIC) | HASTE, RESIST | 2/2/1/2 |
 | Painter | flavor-only (each Painter's own role in the studio) + "+1 Shield to self" DEF | — | 3/3/1/3 or 6/2/2/2 |
-| Stinger | "Sting" (ELEMENTAL_PARRY, POISON) + "Bell Fold" DEF (+1 Shield) | ELEMENTAL_PARRY | 5/2/2/2 |
+| Stinger | "Sting" (ELEMENTAL_WARD, POISON) + "Bell Fold" DEF (+1 Shield) | ELEMENTAL_WARD | 5/2/2/2 |
 
 **Stinger** is the newest subclass — the Cove's bell-sirens, a contact strain that punishes whoever
-closes on them. Their passive ability puts `ELEMENTAL_PARRY` (element POISON) on every Stinger, so a
-melee attacker takes 1 POISON damage plus a poison pip on the way in (`TCGMatchManager` step 14). It
+closes on them. Their passive ability puts `ELEMENTAL_WARD` (element POISON) on every Stinger, so a
+melee attacker takes a poison pip on the way in — one stack, unconditionally, with **no reflected
+damage** (`TCGMatchManager` step 14). It
 sits on the **class** ability rather than the defense ability deliberately: `has_keyword()` and
 `find_ability_with_keyword()` are both stance-independent, so the sting is live in ATTACK stance too.
 Their own attacks are MELEE (`attack_type` 0) — unlike the RANGED Tidecallers and Painters — which is
@@ -2008,22 +2240,163 @@ of accumulated match time. The host sets `time_mode` (and `game_context`) before
   tokens overriding that colour for their own span. The collapsed top-bar preview is a plain `Label`, so
   `add_event` strips BBCode from the text (`_strip_bbcode`, a lazily-compiled `RegEx`) and shows
   `prefix + plain text`.
+- **Filters.** The dropdown offers All / Combat / Elements / **Upkeep** / Specials / Errors / Keywords
+  over the event-type field (`EVENT_COLORS` holds the palette). "Combat" is the complement — everything
+  that is not elements/upkeep/specials/keywords — so plain lines (draws, chat, state) ride with it.
+- **Recording hooks (replay).** `event_sink` (a Callable) receives every appended line with its
+  captured prefix — the match-replay recorder sets it to capture the log verbatim — and
+  `add_event_prerendered(prefix, text, type)` appends a line WITHOUT restamping the prefix, which is
+  how replay playback reprints the original lines byte-identically.
 
-## Structured Combat Events (mod debugging / headless)
+### Square & card notation — THE naming standard
+
+Every log line, structured `CombatEvent` and replay names board positions through **`TCGNotation`**
+(`icons_tcg/scripts/match/tcg_notation.gd`) — chess-style coordinates fixed in ENGINE space:
+
+| | |
+|---|---|
+| **Rank** (digit) | the row line, counted from Player 1's table edge: `1` = P1 back, `2` = P1 front, `3` = P2 front, `4` = P2 back. P1 is the engine's `true` side (You in single-player; seat A / the host in LAN). Ranks never flip with the camera — a mirrored LAN guest still reads its own creatures on ranks 3–4, the way both chess players share one set of square names |
+| **File** (letter) | the slot index within the row, `a` = slot 0 counted from P1's left: a standard front row spans `a–i`, a back row `a–d`. Open-ended, so an XL board simply continues the alphabet |
+| **Faces** | the identity squares are `P1` / `P2`; decks and graveyards are prose ("P1's graveyard") — cards there have no square |
+| **Cards** | a card ON a square is `<display name> <square>` — "Trash Cat e2". The square is what disambiguates duplicate copies; names never carry counters |
+| **Glyphs** | `→` play/move, `×` attack, `✕` kill, `·` detail separator. All four are covered by the shipped symbol fonts (`assets/fonts/`; verified with `tools/probe_font_coverage.tscn`), so the web build renders them without system fonts |
+
+Example lines: `[03:P] [spawn] You play Trash Cat → e2` ·
+`[07:P] [attack] Trash Cat e2 × Rotfang e3 · 3 Fire damage (1 blocked by shield, 2 to HP) ✕ KILLED!` ·
+`[09:D] [upkeep] FORAGE: Forager c2 +2 HP`. The battle controller's `_cref(card)` builds the
+`name + square` reference (falling back to `TCGMatchManager.get_death_position()` for a card that
+just died, captured in `_handle_creature_death` before the corpse leaves the board);
+`_phase_letter` delegates to `TCGNotation.phase_letter` so the `[turn:phase]` codes cannot drift.
+
+### Coverage — what the log is guaranteed to report (0.5.6 audit)
+
+The 0.5.6 audit closed every "the board changed and the log couldn't explain it" gap. Newly
+surfaced engine signals (all additive; the old signal set is untouched): `cards_drawn` (the
+DRAW-phase refill — "You draw 2 cards (deck: 18)"), `upkeep_resolved` (every MAX_HEAL / REGENERATE
+/ FORAGE / SCAVENGER / AURA_FARM / MENDING payout, with undead burn and overheal amounts —
+`TCGUpkeepResolver` now returns an events array the manager re-emits), `take_root_banked`,
+`creature_status_cleared` (stun/freeze wear-off, so "why can it act again?" has an answer),
+`turn_time_expired` (the LAN clock). Special-card stuns — ten `SpecialResolver` `apply_stun` sites
+that never fired `creature_stunned` — are caught by bracketing the resolve with a
+`lost_turn_count` scan in `_resolve_special_play` (no per-site instrumentation, cannot double-fire
+attack-path stuns); the LAUNCHER recoil emits `creature_stunned` too (surfaced but deliberately
+NOT tallied into the stats table, which counts stuns inflicted by an opposing effect). The four
+kill/death triggers that had signals nothing rendered (`bloodlust_triggered`,
+`bonehunter_triggered`, `soul_reaper_triggered`, `gear_looted`) now log under Keywords, and
+`_on_special_played` prints a compact outcome tail ("Special: Chain Lightning · 3 targets ·
+7 dmg") instead of the bare card name. Deliberately still silent: mulligans (hidden information),
+`shield_reset` (per-creature-per-turn noise; the board shows it), and MESMERIZE release.
+
+## Structured Combat Events (match history, replay, mod debugging)
 
 Alongside the human-readable combat log there is a **machine-readable** event stream. `CombatEvent`
-(`icons_tcg/scripts/match/combat_event.gd`) is a typed record — `{kind, turn, phase, actor, actor_id,
-target, target_id, keyword, amount, element, data}` — and `CombatEventRecorder`
-(`.../combat_event_recorder.gd`) subscribes to the match manager's signals and builds one event per
-combat occurrence. `TCGMatchManager` owns a recorder (built in `setup_match`); read the stream with
+(`icons_tcg/scripts/match/combat_event.gd`) is a typed record — `{seq, t_ms, kind, turn, phase,
+actor, actor_id, actor_sq, actor_side, target, target_id, target_sq, target_side, keyword, amount,
+element, data}` — and `CombatEventRecorder` (`.../combat_event_recorder.gd`) subscribes to the match
+manager's signals and builds one event per combat occurrence. `seq` is the 0-based stream position,
+`t_ms` milliseconds since setup, `*_side` 1 = P1 / 0 = P2 / -1 = n/a, and `*_sq` the TCGNotation
+square captured AT RECORD TIME (a kill's square resolves through the manager's
+`get_death_position()` capture, since the corpse is already off the board when `creature_killed`
+fires). `TCGMatchManager` owns a recorder (built in `setup_match`); read the stream with
 `get_combat_events()` (Variant-safe dicts) or connect to `event_recorder.combat_event` for a live feed.
 
-This is **additive and UI-free**: the recorder only observes signals already emitted, never mutating the
-match, and the existing `CombatLogController` display path is unchanged. It exists so a mod author can
-debug effects against structured data (actor/target/keyword/amount/element) instead of re-parsing
-display strings. As part of this, three previously-silent stat mutations now emit signals —
-`bloodlust_triggered`, `bonehunter_triggered`, and `gear_looted` (LOOT gear theft) — so a creature's
-numbers never change without an observable event.
+The recorder covers the FULL signal set — including `creature_stance_changed`,
+`consumable_healed/expired`, `despawn_applied`, `coin_flip_resolved` and every 0.5.6 coverage signal
+(`cards_drawn`, `upkeep_resolved`, `take_root_banked`, `creature_status_cleared`,
+`turn_time_expired`) — so a creature's numbers never change without an observable event. It is
+**additive and UI-free**: it only observes signals already emitted, never mutating the match. It now
+has real consumers: the match-history summary and the replay record both ship the stream
+(see "Match History & Replays" below), and it remains the structured surface for mod debugging.
+
+## Match History & Replays
+
+Every real match is recorded and can be rewatched from **Player Profile → Stats → Match History**
+(the very bottom of the Stats tab). Three pieces, all riding seams that already existed:
+
+- **`MatchReplayRecorder`** (`icons_tcg/scripts/match/match_replay_recorder.gd`) — built by
+  `CardBattleController.setup_match` beside the engine. It is the LAN spectate seam pointed at a
+  file: on every state-changing engine signal it builds a SPECTATOR-perspective snapshot
+  (`TCGBoardState.build_side_view`, host orientation, both hands hidden — the same dictionaries
+  `apply_snapshot` consumes), buffers the board-relative damage tracers (`net_tracer_fired`) and
+  card flashes, and captures every rendered combat-log line verbatim through
+  `CombatLogController.event_sink`. Signals coalesce per frame exactly as the LAN host's do, but a
+  PRIMARY action signal (spawn / attack / special / equip / draw / tick / turn) force-flushes the
+  pending snapshot first — so a whole AI turn resolved inside one frame (Animation Speed: Instant)
+  still records one snapshot per action. Replay ids come from a private map, never
+  `TCGCardInstance.net_id`, so the recorder can run beside the LAN host's id registry without the
+  two counters colliding. **Excluded at the source:** tutorial lessons (never recorded),
+  sandbox-touched matches (`_sandbox_engaged`, the same exclusion rewards use), and LAN
+  guests/spectators (no local engine). Forfeits ARE recorded — chess logs keep resignations.
+  `finalize()` returns `{header, log, events, snapshots}`; the header
+  (`CardBattleController._build_history_header`) carries result / mode (quickplay · campaign+tier ·
+  tournament leg · lan) / names / guilds / decks / board theme / turns / final HP / duration /
+  the full `get_match_stats()` snapshot / seed-era build string.
+- **`MatchHistoryMgr`** (autoload, `autoloads/match_history_manager.gd`) — per-profile storage:
+  `user://profiles/<id>/match_history.json` (the index: header + stats per entry, newest first)
+  plus gzipped blobs in `user://profiles/<id>/match_history/<id>.replay`
+  (`FileAccess.open_compressed` + `store_var`), capped at `MAX_ENTRIES` (40) with blobs pruned
+  alongside entries. Registered in `ProfileMgr._resync_managers()` and both
+  `reset_for_new_profile` batches like every per-profile manager. **Deliberately NOT save-slot
+  serialized** (history is a chronicle — loading an older save must not un-play matches) and
+  **excluded from `.iconsprofile` exports** (`ProfileArchive.export_archive` filters
+  `match_history*`). A missing/corrupt blob degrades the entry to summary-only
+  (`has_replay = false`). The superseded, never-fed store in `IconsSaveManager` keeps its frozen
+  schema but stays unfed — its STATUS comment explains.
+- **UI** — `MatchHistoryPanel` (`icons_tcg/ui/match_history_panel.gd`), appended by
+  `ProfileStatsPanel` as the tab's last section: one row per match (W/L chip, opponent in guild
+  colour, mode, turns, `HP a–b` score, date), expanding to a summary table (damage / spawns /
+  specials / final HP, duration, decks) and **▶ WATCH REPLAY**. The button routes
+  `replay_requested` up through `ProfileStatsPanel` to `PlayerProfileController._open_replay`,
+  which hosts **`ReplayPlaybackScreen`** (`icons_tcg/ui/replay_playback_screen.gd`) as a
+  full-screen overlay in the About-screen shape. The playback screen is the LAN referee's trick
+  with a file instead of a wire: a spectator-mode `CardBattleController`
+  (`replay_mode = true`) fed the recorded snapshots through `apply_snapshot`, with the original
+  log lines reprinted in lockstep (`viewer_log_line` → `add_event_prerendered`, prefixes intact
+  and the filter dropdown fully live). Playback paces at a fixed per-action cadence
+  (`BASE_STEP_SECONDS` 1.1 s) scaled by the **speed control** (↻ restart · ▶/II play–pause ·
+  ×0.5/×1/×2/×4) — recorded thinking pauses are deliberately not reproduced — and the speed also
+  shortens replayed tracer lifetimes via `CardBattleController.viewer_tracer_scale` (1.0 for live
+  LAN, so spectating is untouched). Leaving (✕ → Leave, or Escape) frees the overlay back to the
+  Stats tab.
+
+  **The controls live in the HAND PANEL** (`ReplayControlBar`, `icons_tcg/ui/replay_control_bar.gd`),
+  mounted through the new `CardBattleController.mount_hand_panel()` seam. A watcher holds no cards,
+  so the slot is free — and taking it means the controls inherit the panel's slide: press **▼ HIDE**
+  to watch the board uncovered, **▲ REPLAY** to bring them back. They were previously a fixed bar
+  floating over the board, permanently covering the match they were controlling. The bar carries the
+  same two-layout pattern `HandAreaController` uses (`set_collapsed()`, driven by the panel's own
+  slide): expanded is card-shaped controls flanked by HIDE and the progress readout — the
+  `AdminControlBar` aesthetic, which plays the same trick for the tournament leader — and collapsed
+  is a slim bar that **keeps play/pause and the progress line**, because hiding the controls to watch
+  the board must not cost the ability to pause what you are watching.
+
+  `mount_hand_panel()` is deliberately generic rather than replay-specific: it hides the card strip,
+  makes the mounted control the panel's `_hand_occupant` (which is what every slide now calls
+  `set_collapsed()` on), and wires `expand_requested` / `collapse_requested` / `peek_requested` to
+  the same handlers the hand's own controls use. The spectator guard in `set_hand_expanded()` yields
+  when an occupant is mounted — a spectator has no *hand* to open, but it does have this.
+
+  **The screen is `top_level`, and must stay that way.** Its host, `PlayerProfileController`, is a
+  `PanelContainer` — and a Container lays every child into its own content rect. That squeezed this
+  full-screen match view into the profile panel's inset area (measured: 1269 px wide, with the
+  battle's bottom-anchored hand panel stranded at y=82 instead of y=756), so the board and its
+  controls rendered nowhere near where they belonged and the pause overlay opened inside that same
+  squeezed box. `top_level = true` exempts a child from container sorting and resolves its anchors
+  against the viewport instead, which is what makes this the full-screen overlay it is written to
+  be wherever it is parented. `tools/probe_replay_screen.tscn` asserts the resulting rects.
+
+  **Escape means "stop watching"** in a replay: it goes straight to the leave confirmation rather
+  than the PAUSED menu a live LAN viewer gets. Resume / Settings / Help over a match that already
+  ended is a menu with nothing to offer.
+
+Guarded end-to-end by **`godot --headless tools/probe_match_replay.tscn`**: upkeep-event surfacing
+and the notation standard directly, then a full seeded AI-vs-AI match through the REAL
+`CardBattleController` — event-kind coverage (draws/upkeep/kills with squares), monotonic `seq`,
+snapshot-stream integrity, a display-board rebuild of every snapshot, verbatim log capture, the
+gzip round-trip, the per-turn board timeline the post-game charts read, and the replay controls'
+hand-panel mounting (that they sit inside the panel, that a spectator can open and shut it, that
+closing shrinks it to bar height and frees the board, and that state reaches both layouts). Run it
+after touching the engine's signal surface, the recorder, or the snapshot schema.
 
 ## Match Audio
 
@@ -2104,6 +2477,32 @@ profile files written before the rename still load; see the compatibility note b
 
 ### Collectables (slot-machine gallery unlocks)
 
+**Concept art appears on the slot machine's reels for exactly one outcome: a gallery win.** The
+reels idle, blur, lose and pay jackpots on CARD art from the defeated deck; when a spin pays a
+collectable, all three reels land the piece it just unlocked, under the white border that means
+"gallery art" everywhere else in the game, captioned with its title.
+
+| Settle | Face | Border | Caption |
+|---|---|---|---|
+| primed, spinning | random card from the defeated deck | neutral | none |
+| losing settle | three different cards | rarity | card name |
+| **collectable win** | **the piece being unlocked**, on all three reels | **white** | its title |
+| jackpot win | three different cards | red flash | card name |
+| card win | the won card's art | rarity | card name |
+
+The rule is that **concept art on a reel means you won that piece, and nothing else** — so it cannot
+be mistaken for decoration, and a gallery win reads as a reveal rather than as a white flash over
+three unrelated creatures.
+
+**Picking and awarding a collectable are deliberately separate.** `_pick_collectable()` chooses a
+still-locked piece with no side effect, so the reels can reveal it; `StatsMgr.unlock_collectable()`
+runs only after the reveal, which is also what stops a spin that is never watched to the end from
+banking an unlock. When every collectable is already owned the pick comes back empty, the spin still
+pays "all found!", and the reels settle on cards because there is no piece to land.
+
+Verified by `tools/probe_slot_faces.tscn`, which drives every reveal path, reports the face kind,
+border and caption on each reel, and asserts that picking a collectable does not unlock it.
+
 Gallery art doubles as the campaign slot machine's **collectable** reward. Every item is always
 listed, but a locked one renders dimmed (`LOCKED_TINT`), captioned `? ? ?`, with no hover
 affordance, no click, and **its texture is never loaded** — the art itself is not revealed before
@@ -2119,6 +2518,42 @@ it is won.
   un-greys without reopening it.
 - A collectable win always lands something **still locked** (uniform over the locked pool), so a
   full gallery is reached in a predictable number of wins rather than an worsening duplicate grind.
+
+## SPAWNING — the turn a creature lands
+
+`CreatureState.SLEEPING` is the state a creature is in for the turn it was played. It renders as a
+**SPAWNING** plate (the same one `BURROWED` uses), and for both classes it means the same thing:
+the creature cannot act this turn. What differs is who can reach it.
+
+| spawning… | enemy — attacks, hostile specials, offensive potions | controller — gear, potions, heals, buffs |
+|---|---|---|
+| **ICON** | **no** | **yes** |
+| **MINION** | yes | yes |
+
+An **Icon** is the deck's centrepiece and costs a turn of tempo to land, so it gets the turn it needs
+to arrive: it is guaranteed to survive to swing at least once. A **minion** is not protected on
+purpose — a fresh front-rank body is still a meat shield, and taking that away would remove the
+cheapest answer in the game to an incoming swing.
+
+Either way, **gear goes on the moment the creature lands.** That used to work for minions and not
+for Icons, because the old rule hid a sleeping Icon from everything including its own side — so the
+one class that most wanted a weapon on arrival was the one class that could not be given one.
+
+**The predicate to use is `TCGCardInstance.is_targetable_by(by_is_player)`, and it takes the ACTOR's
+side.** Pass `true` from a player-initiated path, `false` from an AI one; it compares that against
+the target's `owner_is_player` and returns false only when the two differ AND
+`is_spawn_protected()` — which is `is_spawning() and card_class == ICON`. `is_spawning()` alone is
+the state predicate the SPAWNING plate is drawn from, and is true for both classes.
+`is_untargetable()` still exists and still means "hidden from the opponent" — it is defined in terms
+of `is_targetable_by()` and is for display code, not for gating a targeting decision.
+
+`UNTARGETABLE`, `BURROW` and an Icon still face-down in its portal are a different thing:
+`_has_hard_untargetable()` hides a creature from **everyone**, its own side included. Spawning does
+not stack with those — a burrowed creature is unreachable either way.
+
+Verified by `tools/probe_spawning.tscn`, which asserts the table above for both card classes —
+including that a spawning MINION stays hittable — and checks that `can_equip_gear` is satisfied on a
+spawning body of either class.
 
 ## Concept Art Gallery
 
@@ -2347,6 +2782,8 @@ therefore routes SHOP / DECK through `nav_requested`, the same path the bottom b
 the host ProfileBar turns back into `open_editor`.
 
 The deck builder + shop (`DeckBuilderController`) lays out three columns, with the filter bar on the far left. Deck Builder tab: filter bar (20%) | inventory (40%) | current deck (40%). Shop tab: filter bar (20%) | catalogue (50%) | Buy/Sell panel (30%). The filter bar is reparented out of the inventory browser into the left-hand column and switched to a vertical stack (`set_filter_bar_vertical`); its rows are `FlowContainer`s that wrap their buttons to the column width (horizontal scrolling is disabled, vertical only) so nothing is clipped or spills off the right edge. The inventory, deck, and shop catalogue grids all size cards to fit 4 across their panel via `CardBrowserController.set_target_columns(4)`, recomputed on resize. `set_target_columns` is honoured even when called before the grid enters the tree (the deck grid sets it at construction) — the resize hook is wired in `_build_ui`.
+
+**The tile size settles itself; it does not rely on `resized` alone.** The whole deck-builder / shop screen is built synchronously inside `_ready()`, before any layout pass, so the first `_recompute_card_size()` always finds a zero-width scroll container and bails, leaving `_card_size` at its authored 240×340 default. Correction used to rest entirely on the scroll container's `resized` firing later — a single-shot promise with two hysteresis latches behind it (`is_equal_approx` on the new size, and `HandCard`'s own `CONTENT_SCALE_EPSILON`). **On Android that promise was not kept**: the surface size settles on its own schedule after startup, so the shop opened with 240 px tiles scaled for a 240 px slot and only corrected once a card click forced a scroll + rebind — the "shop starts at the wrong scale until you click a card" bug. `_card_size_settled` now marks whether a measurement against a *real* width has landed, and `_process` retries until it has (the same loop that drains `_window_dirty`, switching itself off once both are quiet). `tools/probe_shop_scale.tscn` gates it, including a case that severs the `resized` signal outright to reproduce the Android failure mode.
 
 Neither tab uses the floating hover preview (`set_owns_hover_preview(false)`). The Shop tab's Buy/Sell panel embeds a static `CardDetailCreaturePanel` for the selected card, an "Owned: N" readout, and tall Buy/Sell buttons whose cost subtitle pairs the doubloon number with a gold-on-black coin (`MenuStyle.make_coin`).
 
@@ -2623,7 +3060,7 @@ MONO-TRIO / DUO / RAINBOW — and their shipped opponent pools are documented in
 
 ## Deck Editor (developer tool)
 
-Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — surfaced only once the Mods submenu's single **DEV TOOLS** toggle is on — the Deck Editor is a **third tab (`Tab.DECK_EDITOR`) of `DeckBuilderController`** (`deck_builder_controller.gd`), sitting beside SHOP and DECK BUILDER; there is no separate `DeckEditorController` class or `deck_editor.tscn` scene. The EditorNavBar's DECK EDITOR view routes to `_set_active_tab(Tab.DECK_EDITOR)`, which swaps in the editor's own deck grid in place (no reload — all three tabs share this scene's catalogue). It's a developer-mode editor for the game's *pre-authored* deck `.tres` files and shares the deck builder's three-column chrome (filters 20% | card catalogue 40% | current deck 40%), the relocated vertical filter bar, the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder tab is unchanged and still opens from the ProfileBar's Shop button.
+Reached from the deck builder's shared EditorNavBar **DECK EDITOR** button — surfaced only once the Mods submenu's single **DEV TOOLS** toggle is on — the Deck Editor is a **third tab (`Tab.DECK_EDITOR`) of `DeckBuilderController`** (`deck_builder_controller.gd`), sitting beside SHOP and DECK BUILDER; there is no separate `DeckEditorController` class or `deck_editor.tscn` scene. The EditorNavBar's DECK EDITOR view routes to `_set_active_tab(Tab.DECK_EDITOR)`, which swaps in the editor's own deck grid in place (no reload — all three tabs share this scene's catalogue). It's a developer-mode editor for the game's *pre-authored* deck `.tres` files and shares the deck builder's three-column chrome (left column 20% | card catalogue 40% | current deck 40%), the left column's tabbed **FILTERS | CONTROLS** pages (its relocated vertical filter bar, plus the CONTROLS page every deck action now lives in — see below), the right-click detail preview, and the TAB / arrow-key selection cursor. The player-facing Deck Builder tab is unchanged and still opens from the ProfileBar's Shop button.
 
 Differences from the Deck Builder tab:
 - **No buy/sell.** The Deck Editor tab is the full-screen editor; unlike the Shop tab it carries no Buy-Sell panel — just the catalogue and the editor's deck grid.
@@ -2640,11 +3077,29 @@ deck builder / deck editor, once the Mods submenu's DEV TOOLS toggle is on), fro
 which opens it as a full-screen overlay and wires its nav bar's BACK / Shop / Deck Builder / Deck Editor
 buttons (so none are dead) — mirroring the in-game `ProfileBar` host.
 
-**Two panels** (`card_editor_controller.gd`). The **LEFT** panel is the full card-detail preview
-(`CardDetailCreaturePanel`): it fills the body's full height and is only as wide as a 5:7 portrait card
-needs at that height (`_resize_preview_host` sets its `custom_minimum_size.x = height·5/7` on resize, so
-the editor panel claims the rest of the row). The **RIGHT** "dynamic" panel stacks a top bar (just the
-Load-card button), the swappable **live edit container**, and a bottom action bar.
+**Three columns** (`card_editor_controller.gd`). The **far-LEFT** panel is the **CONTROLS column**
+(`_setup_controls_panel`, fixed ~190 px): every button the screen has, one per line — the DECK EDITOR /
+CARD EDITOR nav chips, Load card, Summary, and the six card actions (Save to Core, Save Mod, Reload,
++ New, Clear All, Delete) — with the transient save-status line beneath. All of them are built at one
+height and fitted to **one shared font size** (`normalize_button_fonts` across the whole column,
+including the nav chips via `EditorNavBar.get_buttons()`), so only COLOUR distinguishes them: green dev
+chips, green Load card, gold Summary, green Save to Core, orange Save Mod (`MenuStyle.style_mod_button`
+— it writes mod content), red Clear All / Delete. They used to be split between a top bar shared with
+the nav chips and a wrapping bottom action bar.
+
+The **MIDDLE** panel is the full card-detail preview (`CardDetailCreaturePanel`): it fills the body's
+full height and is only as wide as a 5:7 portrait card needs at that height (`_resize_preview_host` sets
+its `custom_minimum_size.x = height·5/7` on resize, so the editor panel claims the rest of the row). The
+**RIGHT** "dynamic" panel is now the swappable **live edit container** alone, with the panel's full
+height.
+
+**Fullscreening a preview box.** The 2D crop editor and the 3D turntable each carry a fullscreen button
+that reparents the whole box into a `FullscreenReparentOverlay` (on a `CanvasLayer` above everything) and
+back, so their wiring survives. That overlay must set its anchors with
+`set_anchors_and_offsets_preset` — `set_anchors_preset` defaults to `keep_offsets = true` in Godot 4, and
+called from `_ready()` (already in-tree, still 0×0) it pins offsets that cancel the anchors, leaving a
+0×0 "fullscreen" panel in the top-left corner over the profile bar. Guarded by
+`tools/probe_editor_fullscreen.tscn`.
 
 **The dynamic panel is click-driven.** The preview runs in interactive mode
 (`CardDetailCreaturePanel.set_interactive(true)`, off for every other use of the panel) and emits
@@ -2945,6 +3400,12 @@ cycles `>` Slow → `>>` Fast → `>>>` Instant, because pacing is a thing you c
 modal is too far to reach for it. It writes the same setting through `set_video` and holds no state
 of its own, so it and the Settings row cannot disagree.
 
+The multi-part presentation delays follow the same knob: `BattleResultsPresenter._step_delay()`
+(momentum hops, splash spatter, the parry return tracer) is `animation_delay() * 0.6` — exactly the
+old hardcoded 0.3 s at the Fast default, 0.6 s on Slow, one frame on Instant. Replay playback
+(see "Match History & Replays") has its own ×0.5–×4 speed control and does not read this setting —
+a recording made at Instant replays at full per-action granularity regardless.
+
 ## Hotkeys
 
 SPACE: select / confirm (see "Keyboard & controller"). F: freeform navigation. TAB: toggle combat
@@ -3115,29 +3576,55 @@ which shows no slot machine anyway).
 **The victory screen is a full-screen five-band layout, shared with every other mini-game.**
 `PostGameController` is content only — the layout is `VictoryScreenFrame`
 (`shared/ui/victory_screen_frame.gd`), which Icons TD, Empire Icon and Icon Brawl also draw through
-`MatchResultOverlay`. It covers the whole viewport and is divided into a title band, a row of three
-columns, and an action bar:
+`MatchResultOverlay`. It covers the whole viewport and is divided into a title band, a body, and an
+action bar. Icons TCG runs the frame in **tabbed** mode (`build_frame(..., tabbed = true)`):
 
 ```
-┌──────────────── VICTORY / DEFEAT · matchup line · tournament progress ────────────────┐
-│   POST GAME REVIEW    │       SPOILS OF WAR        │            REWARDS               │
-│   quick-stats table   │       slot machine         │   doubloons + won-card grid      │
-└──────────────────────────────── CONTINUE (green bar) ─────────────────────────────────┘
+┌──────────── VICTORY / DEFEAT · <Faction> vs <Faction> · tournament progress ───────────┐
+│ [ POST GAME REVIEW ] [ SPOILS OF WAR ] [ REWARDS ]        ← Q / E cycle, Spoils default│
+│                     the active tab's body, full width                                  │
+└─────────────── SPIN ALL  →  CONTINUE  (one green bar, both jobs) ──────────────────────┘
 ```
 
-The three columns are **exact thirds**, and that is structural rather than incidental: each column
-panel sits inside a plain `Control` cell, which reports no minimum size for its child, so the
-`HBoxContainer` splits the row by stretch ratio alone. Parenting the panels straight into the HBox
-would hand the centre column extra width, because the slot machine's reel row is the widest content
-on the screen and an HBox pays every child's minimum size before distributing what is left.
+**Why tabs here and columns elsewhere.** The other layers put three short stat lists side by side,
+which reads better than hiding two of them. This screen's review outgrew a third of the screen the
+moment it carried charts, so it takes the full width one tab at a time. `column_bodies` is filled
+identically in both layouts, so the subclass never branches on which one it is in; only
+`column_width()` (one "column" when tabbed) and the body-height budget differ. Tab cycling reuses
+the project's canonical carousel actions `cybergirl_tab_left` / `cybergirl_tab_right` (Q / E plus
+the pad shoulders), the same keys the CyberGIRL and the Character Level menu answer.
+
+**One button, both jobs.** The action bar reads **SPIN ALL** while the slot machine still owes
+spins and **CONTINUE** once they are spent (**BACK TO MENU** for a LAN player-client). Pressing
+SPIN ALL switches to the Spoils tab first — spinning reels the player cannot see is worse than no
+animation — parks the button on SPINNING… for the duration, and the machine's `finished` signal
+releases it. The machine's own Spin button is suppressed (`show_spin_button = false`): with two
+controls, the one that ENDS the screen sat next to unspent spins and got pressed by accident,
+silently forfeiting the rewards. There is now no way to leave without having spun.
+
+In the non-tabbed layout the columns are **exact thirds**, and that is structural rather than
+incidental: each column panel sits inside a plain `Control` cell, which reports no minimum size for
+its child, so the `HBoxContainer` splits the row by stretch ratio alone. Parenting the panels
+straight into the HBox would hand the centre column extra width, because the slot machine's reel row
+is the widest content on the screen and an HBox pays every child's minimum size before distributing
+what is left.
 
 The two art grids are then sized from the width a third actually is, recomputed on every window
 resize by `_refresh_layout_scale()`:
 
 - the slot reels, via `SlotMachineController.set_reel_scale()` — one uniform scale over the reel
-  tiles, the Spin All button, and the machine's own text, capped at `REEL_SCALE_FULL`;
-- the reward tiles, sized so exactly `_REWARD_COLUMNS` of them span the column with no slack (less
+  tiles and the machine's own text, fitted to **both** axes (`minf(width_fit, height_fit)`; height
+  binds on any ordinary window) and capped at `REEL_SCALE_FULL`. Two things were leaving the machine
+  adrift in empty felt: that cap was tuned for a third of the screen and the tabbed body hands it
+  the whole width (so it rose from 1.7 to 3.2), and `natural_height()` counted a spin button this
+  screen suppresses — overstating the machine's height by a whole touch-floored button and
+  under-scaling the reels to match. It now takes `with_spin_button`, which must mirror the host's
+  `show_spin_button`. The machine fills ~97% of its tab's height at every window size the probe
+  covers;
+- the reward tiles, sized so a whole number of them spans the body with no slack (less
   `_SCROLLBAR_ALLOWANCE`, so the last tile in a row keeps its border when the scrollbar appears).
+  The column count is **derived** from `_REWARD_TILE_TARGET_W`, not fixed: tabbed mode hands this
+  body the full screen width, where a hardcoded four columns left the grid stranded in the middle.
 
 `_column_width()` reads `get_viewport_rect().size.x`. The **width** of that rect is the right source
 — under the project's `keep_height` stretch it genuinely tracks the window's aspect. Its *height* is
@@ -3150,11 +3637,76 @@ panel reserved its rewards footprint up front (`_reserve_rewards_space()`, now d
 cannot grow; the won-card grid is an `HFlowContainer` inside a `ScrollContainer`, so a long
 Tournament streak wraps and then scrolls instead of resizing anything.
 
-A match that pays **no spins** — a defeat, or any non-Campaign match — keeps all three columns and
+A match that pays **no spins** — a defeat, or any non-Campaign match — keeps all three tabs and
 says why they are empty (`_slot_placeholder`, `_rewards_empty_label`) rather than collapsing the
 layout, so the screen has one shape everywhere. The doubloon settlement always renders in the
-Rewards column: `Doubloons won: +N` after a Campaign win, a gold `+N Doubloons` for a Quickplay win,
+Rewards tab: `Doubloons won: +N` after a Campaign win, a gold `+N Doubloons` for a Quickplay win,
 or a red `-N Doubloons` for a Campaign loss penalty.
+
+### The matchup line
+
+The subtitle is `<Faction> vs <Faction>`, each name in **its own guild's ink** — rendered as BBCode
+through the frame's `subtitle_rich` (a `RichTextLabel` sibling of the plain subtitle; exactly one of
+the two is ever visible). Guild accents come from `GUILD_ALT_COLORS` but are lifted when the printed
+accent is too dark to read on the backdrop — Redfang Armada's is pure black — using the same
+luminance rule the combat log applies to creature names (`CombatLogController.fmt_creature`), so a
+faction reads identically everywhere. The turn count used to be tacked onto this line; it is a match
+statistic, so it now opens the review table instead.
+
+### POST GAME REVIEW
+
+**Numbers left (70%), pictures right (30%)** — two independently scrolling columns. Reading a table
+and reading a chart are different jobs, and interleaving them meant a full-width chart shoved the
+next table a screen down. Its content rule is "**everything this match folds into the profile's
+lifetime stats** (`StatsMgr.record_match_stats`) is shown for the match itself, in the same
+buckets" — so the two screens can never tell different stories:
+
+| Column | Section | Source |
+|---|---|---|
+| left | Headline table (turns, damage, spawns, specials, cards left, final HP) | the stats dict + board state |
+| left | Elemental effects inflicted vs suffered | `elements_inflicted` / `elements_taken` |
+| left | Creatures slain by class and by rarity; raised from the grave | the slain / resurrected buckets |
+| left | Combat detail — healing, damage resisted, dodges, stuns, steals; gear equipped | the remaining counters |
+| right | **Damage by element** — one donut per side, stacked, each with a legend | `player_/opponent_damage_by_element` |
+| right | **Kills by rarity** and **effects inflicted** — small horizontal bar charts | the slain / element buckets |
+| right | **Board over time** — player health, board attack, board health, creature count | `player_/opponent_board_timeline` |
+
+The charts are the existing shared chart family (`icons_tcg/ui/charts/`) — `DonutChart`,
+`HBarChart`, `LineChart`, `ChartLegend` — not new drawing code. Three rules govern them:
+
+- **One measure per chart.** Board attack and board HP live on different scales, so they get
+  separate charts rather than a shared axis that would flatten the smaller series.
+- **Identity is never colour alone.** Element hues are the game's fixed identity colours
+  (`Constants.ELEMENT_COLORS` — the same ones the pips and floating damage numbers wear), so every
+  donut carries a legend naming each slice and its total, and `DonutChart`'s hover prints a slice's
+  value in the hole. Every two-series line chart carries a legend for the same reason.
+- **Horizontal bars in the narrow column.** For a few named things on one measure, `HBarChart`'s
+  rows stack down the 30% width instead of crowding, and the labels stay upright.
+
+**Sizing: derived from width, BOUNDED BY THE WINDOW.** Two constraints pull against each other. A
+custom-drawn `Control` reports no minimum size of its own, so a chart with no height set collapses
+to nothing — and they are *built while their tab is hidden*, where the width is zero, which is why
+`_resize_review_charts()` runs from `_on_tab_changed()` as well as on every window resize (deferred,
+so it lands after the container sort the visibility flip queues; the same trap that made the
+multiplayer hand render as slivers — see `docs/MULTIPLAYER_LAN.md`). But height derived from width
+*alone* made every chart taller than the viewport on a wide window, so the review became a scroll
+through one chart at a time. So each entry in `_review_charts` carries an aspect, a floor and a
+width_ratio, and the result is clamped to `_CHART_MAX_HEIGHT_RATIO` (44%) of the body's own height —
+no chart can outgrow the screen it is read in, and at least two are always partly visible. Entries
+flagged `square` (the donuts) get **both** axes set and shrink-centre horizontally: a ring is drawn
+against the smaller axis, so a width-filling box would draw the same ring with dead space either
+side of it and swallow hover input across that empty band.
+
+### The board timeline
+
+`TCGMatchStats.record_board_sample()` takes one sample per side at the top of every turn (before the
+draw resolves, so it reads as "what stood at the start of turn N") plus a closing sample in
+`_end_match`, each `{turn, atk, hp, shield, count, face_hp}` over that side's living creatures using
+**effective** stats — gear and auras are part of what a side actually fielded. It is kept as two
+side-prefixed arrays (`player_board_timeline` / `opponent_board_timeline`) rather than one array of
+two-sided rows specifically so the LAN client's `player_`/`opponent_` key swap
+(`multiplayer_battle_view_controller._flip_stats_for_player`) reorients them for free — a prefix
+flip cannot reach inside an array of dictionaries.
 
 Every size on the screen comes from a `UITextStandard` role, with `base_size` overrides where the
 full-screen scale calls for something larger than the role's authored px (the 96 px result word, the
@@ -3317,7 +3869,8 @@ these classes is genuinely nothing.
 
 `PlayerProfileController` (`icons_tcg/scripts/player_profile_controller.gd`) is the Q/E wrap-around carousel opened from the ProfileBar, with six tabs: **Profile / Stats / Achievements / Gallery / Jukebox / Settings**. Tab index order is load-bearing — `_build_page` maps positions to pages — so inserting a tab means renumbering. The achievement-completion readout is no longer the host's business: it lives right-anchored on the Achievements tab's own filter row (`ProfileAchievementsPanel`), scoped to whichever mini-game filter is active. The **Jukebox** tab (`JukeboxPanel`) is the audio counterpart of the Gallery: a browser of every clip in `AudioMgr`'s registry, auditionable, over a pluggable live visualiser — see `docs/AUDIO.md` → "The Jukebox". Esc is offered to the active page first (`_active_page_handles_back`) before it backs out of the screen, which is how the Gallery tab's viewer closes on the first press. The **Stats** tab is a vertical `ScrollContainer`:
 
-- Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
+- **First: Match History** (`MatchHistoryPanel`) — recorded matches with per-match summaries and the WATCH REPLAY entry point into fullscreen spectator playback. It leads the tab because it is the only section about matches actually played rather than lifetime totals, and the only one with something to *do*; it used to sit at the very bottom behind five sections of aggregates. **Paginated at `PAGE_SIZE` (10)** so leading the tab cannot push the aggregates a screen down — a pager (‹ PREV · "Page 1 / 4 · 37 matches" · NEXT ›) appears only when there is more than one page, the page index is re-clamped on every rebuild (so a shrinking history from a profile switch can never strand a blank page), and paging collapses any expanded row rather than re-opening a different match's detail under the same index. See "Match History & Replays".
+- Then the lifetime aggregates. Top split: a "Stats" summary panel (headline totals + the campaign win/loss table) beside the win/loss **donut charts** (rarity + faction, for wins and losses).
 - Detail panels below: **Damage by Element**, **Creatures** (Slain by rarity/class as Enemy vs Ally + Resurrected by class), and **Elemental Effects** (Inflicted vs Taken). Element rows are tinted with `Constants.ELEMENT_COLORS` and rarity rows with `Constants.RARITY_COLORS`, lifted via `_readable_on_dark` so near-black colours (e.g. Poison) stay legible.
 
 The **Settings** tab carries, top to bottom: the Audio / Video stubs, **About**, and **Profile Manager**. About opens `AboutScreen` (`icons_tcg/ui/about_screen.gd`) as a full-screen overlay on top of the profile (Back / Escape emit `back_requested`, which frees it): a **Build Details** panel over a **Credits** panel and a **Licenses & Attribution** panel. Build Details' **Game** row is per-layer — the same overlay is opened from every mini-game's Player Profile, so it names whichever layer you are in: `ProfileBar.game_context` (a `DevCheats.Game`, the layer identity every shared screen already carries) travels bar → `PlayerProfileController` → `AboutScreen`, which resolves it through `DevCheats.GAME_NAMES`. A host that is *not* a mini-game layer sets `AboutScreen.game_title` outright instead; the title screen passes the project name (`application/config/name`, so the Icons TCG standalone names itself). The **Build** row is deliberately NOT per-layer — `Constants.BUILD_VERSION` is one number for the whole binary, because the layers ship as one binary. Credits are a classic centred roll grouped by department, driven entirely by the `AboutScreen.CREDITS` data table (every role currently filled by the solo author); appending a name to a role's `people` — or adding a new role/department — is all it takes to expand the roll. The same `AboutScreen` is re-used by the **title screen's Credits button** (`main_menu.gd` → mini-games column), anchored full-rect there since that menu's root is a plain `Control` (the profile host is a `PanelContainer`, which stretches it automatically).

@@ -86,6 +86,10 @@ func _setup_styling() -> void:
 		btn.clip_text = true
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	MenuStyle.style_exit_button(_exit_btn)
+	# MODS wears the shared orange mod badge — every route into mod content is orange the way every
+	# developer tool is green. Theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it stays in the themed
+	# button list without being repainted.
+	MenuStyle.style_mod_button(_mods_btn)
 	MenuStyle.normalize_button_fonts(buttons, 120, 16, 0.85)
 
 

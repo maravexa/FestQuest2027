@@ -103,7 +103,9 @@ func _build_ui() -> void:
 	row.add_child(right_spacer)
 
 	var title: Label = Label.new()
-	MenuStyle.style_heading(title, "MODS", 108)
+	# Orange, matching the MODS button that opened this screen and every other route into mod
+	# content (MenuStyle.MOD_ORANGE — see docs/modding/mod_json_schema.md).
+	MenuStyle.style_heading(title, "MODS", 108, MenuStyle.MOD_ORANGE)
 	column.add_child(title)
 
 	var scroll: ScrollContainer = ScrollContainer.new()

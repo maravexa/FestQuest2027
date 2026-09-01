@@ -274,6 +274,10 @@ func _setup_tcg_menu_styling() -> void:
 
 	# EXIT reads as the destructive/leave action: red fill, white border + text.
 	MenuStyle.style_exit_button(_exit_btn)
+	# MODS wears the shared orange mod badge — every route into mod content is orange the way
+	# every developer tool is green. It is theme-proof (MenuStyle.SEMANTIC_COLOR_META), so it can
+	# stay in the themed button list below without being repainted.
+	MenuStyle.style_mod_button(_mods_btn)
 
 	# Normalize the text to one responsive size shared by every button, scaled to 85%
 	# (15% smaller than the previous full-size fit).
