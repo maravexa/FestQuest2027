@@ -16,12 +16,23 @@ signal compare_requested
 signal closed
 
 ## Series colours. A single card charts ATTACK-stance vs DEFENSE-stance (red/blue, echoing the card's
-## ATK/DEF cells); a comparison charts card A vs card B (gold/cyan, distinct from any faction tint).
+## ATK/DEF cells). A COMPARISON charts each card in its own guild's colour, so the reader can tell at a
+## glance which faction each shape belongs to.
+##
+## The guild colour is taken from GUILD_FILL_COLORS (the saturated brand colours), NOT GUILD_COLORS —
+## those are the near-black card-fill tints (Mages Guild is 0.075/0.098/0.192) and would be invisible
+## as a series on this dark panel. Each is then lifted by readable_on_dark so the darkest guilds
+## (Shadow Legion, Black Banner) still read.
 const ATTACK_COLOR: Color = Color("#D85656")
 const DEFENSE_COLOR: Color = Color("#4488FF")
-const CARD_A_COLOR: Color = Color("#FFC23B")
-const CARD_B_COLOR: Color = Color("#4FC3F7")
+## Fallback series colour for a card with no guild (or an id missing from the palette).
+const NEUTRAL_SERIES_COLOR: Color = Color("#B8B8C4")
 const TITLE_GOLD: Color = Color("#FFC23B")
+
+## Minimum OKLab ΔE between the two comparison series before they need separating. ColorUtil's own
+## guidance: below ~15 two series are hard to tell apart, ~18+ reads as comfortably distinct. Two
+## cards of the SAME guild resolve to the same colour, which is exactly the case this guards.
+const SERIES_MIN_SEPARATION: float = 18.0
 
 const STAT_AXES: Array[String] = ["DMG", "SHD", "SPD", "HP"]
 
@@ -51,6 +62,17 @@ var _compare_btn: Button = null
 var _profile_a: CardSummaryProfile = null
 var _profile_b: CardSummaryProfile = null
 
+## Fullscreen state. Popup mode simply grows the framed panel from 82%×84% to the whole viewport.
+## Embedded mode has to ESCAPE its host container: a Container lays out even a FULL_RECT child into
+## its own content rect, and `top_level` is the one exemption — so the panel (and its own dim, which
+## popup mode already has) go top_level and take viewport coordinates while fullscreen.
+var _fullscreen: bool = false
+var _fs_btn: Button = null
+## Embedded-only backdrop; popup mode's dim already covers the screen.
+var _fs_dim: ColorRect = null
+## Focus is seeded on entry and handed back on exit, so a controller is never left with no owner.
+var _focus_before_fs: Control = null
+
 func _ready() -> void:
 	if embedded:
 		size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -59,6 +81,8 @@ func _ready() -> void:
 		set_anchors_preset(Control.PRESET_FULL_RECT)
 		mouse_filter = Control.MOUSE_FILTER_STOP
 	_build_chrome()
+	# The host may switch edit mode while we are expanded; drop fullscreen so we never restore into it.
+	visibility_changed.connect(_on_visibility_changed)
 	visible = false
 
 ## Builds the framed panel once. The content VBox is refilled per show. Popup mode adds a dim,
@@ -66,6 +90,18 @@ func _ready() -> void:
 ## the host slot (the dynamic settings area frames it).
 func _build_chrome() -> void:
 	if embedded:
+		# Added BEFORE the panel so it draws behind it. Hidden until the panel goes fullscreen, where
+		# it hides the editor underneath; clicking it collapses back, mirroring the popup's click-away.
+		_fs_dim = ColorRect.new()
+		_fs_dim.color = Color(0.0, 0.0, 0.0, 0.62)
+		_fs_dim.mouse_filter = Control.MOUSE_FILTER_STOP
+		_fs_dim.visible = false
+		_fs_dim.gui_input.connect(func(event: InputEvent) -> void:
+			if event is InputEventMouseButton and (event as InputEventMouseButton).pressed \
+					and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+				_set_fullscreen(false))
+		add_child(_fs_dim)
+
 		_panel = PanelContainer.new()
 		_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 		_panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -112,9 +148,7 @@ func _build_chrome() -> void:
 func show_profiles(a: CardSummaryProfile, b: CardSummaryProfile = null) -> void:
 	_profile_a = a
 	_profile_b = b
-	if not embedded:
-		var vp: Vector2 = get_viewport_rect().size
-		_panel.custom_minimum_size = Vector2(vp.x * 0.82, vp.y * 0.84)
+	_apply_fullscreen_layout()
 	_rebuild()
 	if not embedded:
 		visible = true
@@ -156,6 +190,15 @@ func _build_header() -> Control:
 		MenuStyle.style_menu_button(clear_btn, 15, 0, 36)
 		clear_btn.pressed.connect(func() -> void: show_profiles(_profile_a, null))
 		row.add_child(clear_btn)
+
+	# Fullscreen works in BOTH modes: the popup grows to the whole viewport, and the embedded panel
+	# escapes its host slot. Rebuilt with the header, so its label is derived from the live state.
+	_fs_btn = Button.new()
+	_fs_btn.text = "Exit Fullscreen" if _fullscreen else "Fullscreen"
+	_fs_btn.tooltip_text = "Expand the summary to fill the screen (Esc to collapse)"
+	MenuStyle.style_menu_button(_fs_btn, 15, 0, 36)
+	_fs_btn.pressed.connect(func() -> void: _set_fullscreen(not _fullscreen))
+	row.add_child(_fs_btn)
 
 	# Popup mode carries a Close button; embedded mode has no overlay to close (the host switches away
 	# from the summary edit mode by clicking another card region).
@@ -385,19 +428,23 @@ func _ramp_labels(p: CardSummaryProfile) -> Array:
 # ---------------------------------------------------------------------------
 
 func _build_comparison(a: CardSummaryProfile, b: CardSummaryProfile) -> void:
+	var pair: Array[Color] = _comparison_colors(a, b)
+	var color_a: Color = pair[0]
+	var color_b: Color = pair[1]
+
 	var ident := HBoxContainer.new()
 	ident.add_theme_constant_override("separation", 12)
 	ident.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ident.add_child(_compare_column(a, CARD_A_COLOR))
-	ident.add_child(_compare_column(b, CARD_B_COLOR))
+	ident.add_child(_compare_column(a, color_a))
+	ident.add_child(_compare_column(b, color_b))
 	_content.add_child(ident)
 
 	# Grouped bar comparison of the headline metrics.
 	var cats: Array = ["Damage", "Defense", "HP"]
 	var series: Array = [
-		{"label": a.card_name, "color": CARD_A_COLOR,
+		{"label": a.card_name, "color": color_a,
 			"values": [a.damage_potential, a.defense_rating, float(a.hp_value)]},
-		{"label": b.card_name, "color": CARD_B_COLOR,
+		{"label": b.card_name, "color": color_b,
 			"values": [b.damage_potential, b.defense_rating, float(b.hp_value)]},
 	]
 	var bar := BarChart.new()
@@ -406,16 +453,16 @@ func _build_comparison(a: CardSummaryProfile, b: CardSummaryProfile) -> void:
 
 	# Overlaid windrose (attack stance) — the two creatures' shapes on shared axes.
 	var rose_series: Array = [
-		{"label": a.card_name, "color": CARD_A_COLOR, "values": a.stance_values(a.attack_stance)},
-		{"label": b.card_name, "color": CARD_B_COLOR, "values": b.stance_values(b.attack_stance)},
+		{"label": a.card_name, "color": color_a, "values": a.stance_values(a.attack_stance)},
+		{"label": b.card_name, "color": color_b, "values": b.stance_values(b.attack_stance)},
 	]
 	_content.add_child(_chart_section("Stat Profile (attack stance)",
 		_make_windrose(STAT_AXES, rose_series, _axis_max(rose_series)), _legend(rose_series)))
 
 	# Survivability overlay: whose shape shrinks where (smaller = tougher against that element).
 	var survival_series: Array = [
-		{"label": a.card_name, "color": CARD_A_COLOR, "values": _survival_values(a.survival_vs_melee)},
-		{"label": b.card_name, "color": CARD_B_COLOR, "values": _survival_values(b.survival_vs_melee)},
+		{"label": a.card_name, "color": color_a, "values": _survival_values(a.survival_vs_melee)},
+		{"label": b.card_name, "color": color_b, "values": _survival_values(b.survival_vs_melee)},
 	]
 	_content.add_child(_chart_section(
 		"Incoming Damage Survival by Element (melee, % of hit that lands)",
@@ -430,7 +477,9 @@ func _compare_column(p: CardSummaryProfile, accent: Color) -> Control:
 	var name_lbl := Label.new()
 	name_lbl.text = p.card_name
 	name_lbl.add_theme_font_size_override("font_size", UITouch.font_px(20))
-	name_lbl.add_theme_color_override("font_color", accent)
+	# Lifted again for TEXT specifically: a chart shape reads fine at a mid tone, a heading does not,
+	# and the same-guild separation below can hand back a deliberately darker variant.
+	name_lbl.add_theme_color_override("font_color", ColorUtil.readable_on_dark(accent, 0.55, 0.35))
 	col.add_child(name_lbl)
 	col.add_child(_build_identity_row(p, accent))
 	var nums := Label.new()
@@ -440,6 +489,49 @@ func _compare_column(p: CardSummaryProfile, accent: Color) -> Control:
 	nums.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(nums)
 	return col
+
+# ---------------------------------------------------------------------------
+# Comparison series colours (faction-derived)
+# ---------------------------------------------------------------------------
+
+## One card's guild colour, lifted so it reads on the dark panel. Guild-less cards (and any id not in
+## the palette) fall back to a neutral grey rather than borrowing another faction's identity.
+func _faction_series_color(p: CardSummaryProfile) -> Color:
+	var base: Color = Constants.GUILD_FILL_COLORS.get(p.faction, NEUTRAL_SERIES_COLOR)
+	return ColorUtil.readable_on_dark(base, 0.45, 0.45)
+
+## The two comparison series colours, guaranteed to be tellable apart.
+##
+## Faction colours are chosen for brand identity, not for pairwise contrast, so they carry no promise
+## of separation — and two cards of the SAME guild resolve to the SAME colour, which would render both
+## shapes identically and make the chart useless. When the pair is too close, card B keeps its guild's
+## HUE (so it still reads as that faction) and is separated on saturation/value instead. A non-colour
+## channel — dashes, hatching, distinct markers — would be the more robust fix, but the shared chart
+## widgets take only {label, color, values} and they are outside this file's ownership.
+## Separation is needed far more often than "same guild": measured across GUILD_FILL_COLORS, 106 of
+## the 190 guild pairings sit below the threshold (Shadow Legion vs Black Banner is ΔE 3.1), because
+## the palette is built for brand identity rather than pairwise contrast.
+func _comparison_colors(a: CardSummaryProfile, b: CardSummaryProfile) -> Array[Color]:
+	var ca: Color = _faction_series_color(a)
+	var cb: Color = _faction_series_color(b)
+	if ColorUtil.perceptual_distance(ca, cb) >= SERIES_MIN_SEPARATION:
+		return [ca, cb]
+	return [ca, _separated_variant(cb, ca)]
+
+## A same-hue but clearly distinct partner for `c`, keeping B recognisably its own faction.
+##
+## Two candidates: a pale tint (preferred — it stays legible on the dark panel) and a deeper, more
+## saturated tone (for guilds already too light to lighten further, e.g. NourishCo). The winner is
+## whichever lands FURTHEST FROM `against` — card A's colour — because that is the distance the reader
+## actually cares about. Measuring against `c`'s own base instead is the obvious-looking mistake and is
+## not sufficient: it leaves 10 ordered guild pairs still colliding. Verified over every ordered pair
+## in the palette, this leaves none below the threshold (worst case ΔE 20.0).
+func _separated_variant(c: Color, against: Color) -> Color:
+	var lighter: Color = Color.from_hsv(c.h, c.s * 0.40, minf(c.v * 1.15 + 0.30, 1.0), c.a)
+	var deeper: Color = Color.from_hsv(c.h, minf(c.s * 1.4 + 0.15, 1.0), maxf(c.v * 0.55, 0.35), c.a)
+	if ColorUtil.perceptual_distance(against, lighter) >= ColorUtil.perceptual_distance(against, deeper):
+		return lighter
+	return deeper
 
 # ---------------------------------------------------------------------------
 # Identity row (living badge + faction + rarity + type + element pips + ranges)
@@ -612,21 +704,102 @@ func _legend(items: Array) -> Control:
 	return legend
 
 # ---------------------------------------------------------------------------
-# Helpers + close
+# Helpers
 # ---------------------------------------------------------------------------
 
 func _fmt(v: float) -> String:
 	return str(int(round(v))) if is_equal_approx(v, round(v)) else "%.1f" % v
 
+# ---------------------------------------------------------------------------
+# Fullscreen
+# ---------------------------------------------------------------------------
+
+## Expands the summary to the whole viewport, or collapses it back. Seeds focus on the toggle so a
+## controller always has an owner while expanded, and hands focus back to whatever held it before.
+func _set_fullscreen(on: bool) -> void:
+	if _fullscreen == on:
+		return
+	_fullscreen = on
+	var vp: Viewport = get_viewport()
+	if on:
+		_focus_before_fs = vp.gui_get_focus_owner() if vp != null else null
+	_apply_fullscreen_layout()
+	if _fs_btn != null:
+		_fs_btn.text = "Exit Fullscreen" if _fullscreen else "Fullscreen"
+	if vp == null:
+		return
+	if on:
+		if not vp.size_changed.is_connected(_apply_fullscreen_layout):
+			vp.size_changed.connect(_apply_fullscreen_layout)
+		if _fs_btn != null:
+			_fs_btn.grab_focus.call_deferred()
+	else:
+		if vp.size_changed.is_connected(_apply_fullscreen_layout):
+			vp.size_changed.disconnect(_apply_fullscreen_layout)
+		if _focus_before_fs != null and is_instance_valid(_focus_before_fs):
+			_focus_before_fs.grab_focus.call_deferred()
+		_focus_before_fs = null
+
+## Sizes the panel for the current mode + fullscreen state. Also re-run on viewport resize while
+## expanded, because the embedded path pins an explicit rect rather than relying on anchors.
+func _apply_fullscreen_layout() -> void:
+	if _panel == null:
+		return
+	var vp_size: Vector2 = get_viewport_rect().size
+	if not embedded:
+		# The CenterContainer keeps it centred; growing the minimum size is all fullscreen needs.
+		_panel.custom_minimum_size = vp_size if _fullscreen \
+			else Vector2(vp_size.x * 0.82, vp_size.y * 0.84)
+		return
+	if _fs_dim != null:
+		_fs_dim.visible = _fullscreen
+		_fs_dim.top_level = _fullscreen
+		if _fullscreen:
+			_fs_dim.position = Vector2.ZERO
+			_fs_dim.size = vp_size
+	_panel.top_level = _fullscreen
+	if _fullscreen:
+		# top_level is the exemption that lets a Container's child ignore the content rect it would
+		# otherwise be laid out into; without it the "fullscreen" panel is squeezed into the host slot.
+		_panel.position = Vector2.ZERO
+		_panel.size = vp_size
+		MenuStyle.apply_popup_panel(_panel)
+	else:
+		_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+		# Zero the offsets explicitly: the preset alone can leave the rect pinned at its old size.
+		_panel.offset_left = 0.0
+		_panel.offset_top = 0.0
+		_panel.offset_right = 0.0
+		_panel.offset_bottom = 0.0
+		_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+
+func _on_visibility_changed() -> void:
+	if not visible and _fullscreen:
+		_set_fullscreen(false)
+
+# ---------------------------------------------------------------------------
+# Helpers + close
+# ---------------------------------------------------------------------------
+
 func _unhandled_key_input(event: InputEvent) -> void:
-	# Embedded mode has no overlay to dismiss, so it never claims Escape (the card editor handles it).
-	if embedded or not visible:
+	if not visible:
 		return
 	var key: InputEventKey = event as InputEventKey
-	if key != null and key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
-		_close()
+	if key == null or not key.pressed or key.echo or key.keycode != KEY_ESCAPE:
+		return
+	# Escape collapses fullscreen first, in BOTH modes — otherwise an expanded embedded panel would
+	# have no keyboard way back, and an expanded popup would close outright instead of stepping down.
+	if _fullscreen:
+		_set_fullscreen(false)
 		get_viewport().set_input_as_handled()
+		return
+	# Otherwise embedded mode never claims Escape (the card editor handles it).
+	if embedded:
+		return
+	_close()
+	get_viewport().set_input_as_handled()
 
 func _close() -> void:
+	_set_fullscreen(false)
 	visible = false
 	closed.emit()

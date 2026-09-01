@@ -172,9 +172,26 @@ var _buy_button: PanelContainer = null
 ## is a locked Exotic Icon whose unlock is for sale. See _refresh_shop_info.
 var _buy_title_label: Label = null
 var _sell_button: PanelContainer = null
+## The Sell button's title label — the counterpart of _buy_title_label, kept so the pair can be
+## relabelled LOAD CARD / SAVE TO MOD in the Shop's CARD EDITOR mode. See _set_shop_editor_mode.
+var _sell_title_label: Label = null
 var _buy_cost_label: Label = null
 var _sell_cost_label: Label = null
 var _shop_status_label: Label = null
+
+# ---------------------------------------------------------------------------
+# Shop CARD EDITOR mode (dev tools only)
+# ---------------------------------------------------------------------------
+## The Shop doubles as the Card Editor when dev tools are on: the gear chip in the card-detail view's
+## top-right corner swaps the card picker grid for the editor's dynamic edit panel, turns itself into
+## a red ✕, and relabels BUY / SELL to LOAD CARD / SAVE TO MOD. The Shop keeps its own detail view
+## throughout — the editor runs in panel_only mode and mirrors its card into it.
+##
+## The editor is built LAZILY on first entry (it is a ~3,100-line screen; players who never open it
+## never pay for it) and then kept, so toggling back and forth preserves the card being edited.
+var _shop_editor: CardEditorController = null
+var _shop_editor_mode: bool = false
+var _shop_gear: ShopEditorToggle = null
 # Card-art SKIN scroller (◀ Skin ▶) under the shop preview — hidden unless the selected
 # card has more than one unlocked skin.
 var _skin_row: HBoxContainer = null
@@ -367,6 +384,16 @@ func _input(event: InputEvent) -> void:
 				reseed.grab_focus()
 			else:
 				_set_chrome_focus(false)
+		return
+
+	# CARD EDITOR mode replaces the card grid with the editor's form, so the grid cursor has nothing
+	# to drive and its arrow/ENTER capture would fight the form's own fields and buttons. Stand down
+	# entirely and let Godot's focus walk own the pane, exactly as CHROME mode does above. Escape
+	# still leaves, which is what the red ✕ does with the mouse.
+	if _shop_editor_mode:
+		if event.is_action_pressed(&"ui_cancel"):
+			get_viewport().set_input_as_handled()
+			_set_shop_editor_mode(false)
 		return
 
 	var is_key: bool = event is InputEventKey
@@ -1237,16 +1264,43 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 
 	# Card-detail preview — the same panel the hover preview used, now embedded here. Wrapped in
 	# an AspectRatioContainer so it keeps the 5:7 portrait shape while filling the spare space.
+	# A plain Control wrapper, because the corner chip below cannot live inside either the
+	# AspectRatioContainer or the CardDetailCreaturePanel: both are Containers, and a Container lays
+	# every child out into its own content rect regardless of the child's anchors. Inside a bare
+	# Control, anchors and explicit positions are honoured.
+	var preview_wrap: Control = Control.new()
+	preview_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	preview_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_shop_section.add_child(preview_wrap)
+
 	var preview_aspect: AspectRatioContainer = AspectRatioContainer.new()
 	preview_aspect.ratio = 5.0 / 7.0
 	preview_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
-	preview_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preview_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_shop_section.add_child(preview_aspect)
+	preview_aspect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	preview_wrap.add_child(preview_aspect)
 
 	_shop_preview = CardDetailCreaturePanel.new()
 	_shop_preview.visible = false
 	preview_aspect.add_child(_shop_preview)
+
+	# CARD EDITOR chip, pinned to the CARD's top-right corner — not the wrapper's. The card is
+	# aspect-fitted and so is letterboxed inside the wrapper; anchoring to the wrapper would float the
+	# chip off the card's edge on any window shape where the fit leaves a margin.
+	#
+	# Dev-tools only, gated on the GRANULAR Card Editor flag (the aggregate is_dev_tools_enabled()
+	# requires all three tools on, so a player who enabled only this one would never see the chip),
+	# and re-read live on card_editor_enabled_changed so it follows a toggle — including a profile
+	# switch, which reloads the flags — while the screen is open.
+	_shop_gear = ShopEditorToggle.new()
+	_shop_gear.toggled_editor.connect(_on_shop_gear_toggled)
+	preview_wrap.add_child(_shop_gear)
+	_shop_preview.resized.connect(_sync_shop_gear_position)
+	preview_wrap.resized.connect(_sync_shop_gear_position)
+	_shop_gear.resized.connect(_sync_shop_gear_position)
+	_sync_shop_gear_position()
+	_refresh_shop_gear_visibility()
+	DevTools.card_editor_enabled_changed.connect(
+		func(_enabled: bool) -> void: _refresh_shop_gear_visibility())
 
 	# Card-art SKIN scroller (◀ Skin ▶). Lets the player flip the preview between the Default art
 	# and any unlocked skin (Beach, Halloween, …). Skins change ART ONLY.
@@ -1300,6 +1354,7 @@ func _setup_shop_section(parent: VBoxContainer) -> void:
 	var sell: Array = _make_shop_action_button("SELL", Color("#A02323"), _on_sell_pressed)
 	_sell_button = sell[0]
 	_sell_cost_label = sell[1]
+	_sell_title_label = sell[2]
 	button_row.add_child(_sell_button)
 
 	_shop_section.add_child(button_row)
@@ -1326,6 +1381,9 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.set_meta("base_color", base_color)
 	panel.set_meta("enabled", false)
+	# Dispatched through meta rather than captured in the gui_input closure, so the Shop's CARD EDITOR
+	# mode can repoint BUY / SELL at LOAD CARD / SAVE TO MOD without rebuilding the buttons.
+	panel.set_meta("on_press", on_press)
 
 	var content: VBoxContainer = VBoxContainer.new()
 	content.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1364,8 +1422,11 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 	panel.gui_input.connect(func(event: InputEvent) -> void:
 		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 			return
-		if panel.get_meta("enabled", false):
-			on_press.call())
+		if not panel.get_meta("enabled", false):
+			return
+		var action: Callable = panel.get_meta("on_press", Callable())
+		if action.is_valid():
+			action.call())
 	panel.mouse_entered.connect(_paint_shop_button.bind(panel, true))
 	panel.mouse_exited.connect(_paint_shop_button.bind(panel, false))
 	_paint_shop_button(panel, false)
@@ -1397,6 +1458,184 @@ func _paint_shop_button(panel: PanelContainer, hovering: bool) -> void:
 func _set_shop_button_enabled(panel: PanelContainer, enabled: bool) -> void:
 	panel.set_meta("enabled", enabled)
 	_paint_shop_button(panel, false)
+
+# ---------------------------------------------------------------------------
+# Shop CARD EDITOR mode
+# ---------------------------------------------------------------------------
+
+## Inset of the CARD EDITOR chip from the detail view's top-right corner.
+const GEAR_CHIP_MARGIN: float = 8.0
+## LOAD CARD reuses the Buy green; SAVE TO MOD takes the project's established mod-content orange
+## (MenuStyle.MOD_ORANGE — the same colour the standalone Card Editor's "Save Mod" button carries),
+## deliberately NOT the Sell red, because it writes rather than destroys.
+const SHOP_LOAD_COLOR: Color = Color("#2E8B2E")
+
+## Shows the CARD EDITOR chip only while the Card Editor dev tool is enabled. Leaving editor mode is
+## forced when the tool is switched off underneath it, so the Shop can never be stranded in a mode
+## whose entry point has vanished.
+func _refresh_shop_gear_visibility() -> void:
+	if _shop_gear == null:
+		return
+	var allowed: bool = DevTools.is_card_editor_enabled()
+	_shop_gear.visible = allowed
+	if not allowed and _shop_editor_mode:
+		_set_shop_editor_mode(false)
+
+
+## Places the chip at the top-right of the CARD, following the aspect-fitted preview rather than the
+## wrapper it shares. Driven by the resize signals of every rect involved; the write is idempotent so
+## the resized it triggers on the chip settles instead of looping.
+func _sync_shop_gear_position() -> void:
+	if _shop_gear == null or _shop_preview == null:
+		return
+	var card: Rect2 = Rect2(_shop_preview.position, _shop_preview.size)
+	var aspect: Control = _shop_preview.get_parent() as Control
+	if aspect != null:
+		card.position += aspect.position
+	var chip: Vector2 = _shop_gear.size
+	var target: Vector2 = Vector2(
+		card.position.x + card.size.x - chip.x - GEAR_CHIP_MARGIN,
+		card.position.y + GEAR_CHIP_MARGIN)
+	if not _shop_gear.position.is_equal_approx(target):
+		_shop_gear.position = target
+
+
+func _on_shop_gear_toggled(want_editor: bool) -> void:
+	_set_shop_editor_mode(want_editor)
+
+
+## Swaps the Shop between browsing and CARD EDITOR mode.
+##
+## The card picker grid (left column) hides and the editor's dynamic edit panel takes its place; the
+## Shop's own detail view, skin scroller and status line stay exactly where they are. Nothing is
+## rebuilt on either crossing — the browser keeps its selection, filters and scroll position because
+## it is only hidden, and the editor keeps the card being edited because it is only hidden too.
+func _set_shop_editor_mode(enabled: bool) -> void:
+	if _shop_editor_mode == enabled:
+		return
+	_shop_editor_mode = enabled
+
+	if enabled and _shop_editor == null:
+		_shop_editor = CardEditorController.new()
+		# panel_only implies embedded: no ProfileBar, no nav bar, no controls column, no second card
+		# preview — just the dynamic edit panel, in the space the picker grid occupied.
+		_shop_editor.panel_only = true
+		_shop_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_shop_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_shop_editor.preview_card_changed.connect(_on_shop_editor_card_changed)
+		_left_col.add_child(_shop_editor)
+
+	if _inventory_browser != null:
+		_inventory_browser.visible = not enabled
+	if _shop_editor != null:
+		_shop_editor.visible = enabled
+	if _inventory_hint_label != null:
+		_inventory_hint_label.visible = not enabled
+	# The catalogue FILTERS belong to the picker grid that editor mode has just replaced, and they are
+	# a SIBLING of the browser (see _setup_filter_column) rather than a child, so hiding the browser
+	# leaves them behind. Left up, they filter a grid that is not on screen and sit alongside the Load
+	# Card popup's own filter column — the "double filters" the user hit. The tab-switch and
+	# dev-flag-off paths both route back through here with enabled = false, so this always restores.
+	if _filter_wrap != null:
+		_filter_wrap.visible = not enabled
+	if _shop_gear != null:
+		_shop_gear.editor_mode = enabled
+
+	_apply_shop_action_buttons()
+
+	if enabled:
+		# Open ON the card the player was already looking at — the gear reads as "edit THIS card", so
+		# landing on a blank form (or on whatever was loaded last session) loses their place. Seeded
+		# before the mirror below, so the mirror renders the newly loaded card rather than the old one.
+		# Null (nothing selected yet) is a no-op in the editor, which keeps today's blank-form start.
+		if _shop_editor != null and _selected_card_def != null:
+			_shop_editor.request_edit_card(_selected_card_def)
+		# Mirror whatever the editor is already holding, so the detail view is never blank on entry.
+		if _shop_editor != null:
+			_on_shop_editor_card_changed(_shop_editor.get_preview_definition())
+			# Hand the detail view to the editor as its LIVE EDIT SURFACE: clicking a card region now
+			# swaps the dynamic panel and highlights that region, and the base stats are inline-editable
+			# on the card face — the behaviour the centre preview provides when the editor runs
+			# standalone. Bound after the mirror so the deferred highlight measures a populated card.
+			if _shop_preview != null:
+				_shop_editor.bind_host_preview(_shop_preview)
+	else:
+		# Release it BEFORE the shop repaints, so the view goes back to being an ordinary read-only
+		# card: no region clicks, no inline editing, no golden border left behind.
+		if _shop_editor != null:
+			_shop_editor.unbind_host_preview()
+		# Back to the Shop's own reading of the selected card (price, owned count, button gating).
+		_refresh_shop_info()
+
+	# The chip is the one control guaranteed to exist in both modes, so focus lands there rather than
+	# on a control that just left the tree.
+	if _shop_gear != null and _shop_gear.visible:
+		_shop_gear.grab_focus.call_deferred()
+
+
+## Repoints the two action buttons at the active mode. In editor mode they are always pressable —
+## loading and saving do not depend on affordability — so both are force-enabled.
+func _apply_shop_action_buttons() -> void:
+	if _buy_button == null or _sell_button == null:
+		return
+	if _shop_editor_mode:
+		_buy_title_label.text = "LOAD CARD"
+		_sell_title_label.text = "SAVE TO MOD"
+		_buy_button.set_meta("base_color", SHOP_LOAD_COLOR)
+		_sell_button.set_meta("base_color", MenuStyle.MOD_ORANGE)
+		_buy_button.set_meta("on_press", _on_shop_editor_load_pressed)
+		_sell_button.set_meta("on_press", _on_shop_editor_save_pressed)
+		# The doubloon cost lines mean nothing here; the coin beside them is hidden with the row.
+		_set_shop_cost_row_visible(_buy_cost_label, false)
+		_set_shop_cost_row_visible(_sell_cost_label, false)
+		_set_shop_button_enabled(_buy_button, true)
+		_set_shop_button_enabled(_sell_button, true)
+	else:
+		_buy_title_label.text = "BUY"
+		_sell_title_label.text = "SELL"
+		_buy_button.set_meta("base_color", Color("#2E8B2E"))
+		_sell_button.set_meta("base_color", Color("#A02323"))
+		_buy_button.set_meta("on_press", _on_buy_pressed)
+		_sell_button.set_meta("on_press", _on_sell_pressed)
+		_set_shop_cost_row_visible(_buy_cost_label, true)
+		_set_shop_cost_row_visible(_sell_cost_label, true)
+	_paint_shop_button(_buy_button, false)
+	_paint_shop_button(_sell_button, false)
+
+
+## Hides/shows a cost label together with the coin beside it (they share a row).
+func _set_shop_cost_row_visible(cost_label: Label, shown: bool) -> void:
+	if cost_label == null:
+		return
+	var row: Control = cost_label.get_parent() as Control
+	if row != null:
+		row.visible = shown
+
+
+func _on_shop_editor_load_pressed() -> void:
+	if _shop_editor != null:
+		_shop_editor.request_load_card()
+
+
+func _on_shop_editor_save_pressed() -> void:
+	if _shop_editor != null:
+		_shop_editor.request_save_to_mod()
+
+
+## Renders the card the editor is editing into the Shop's own detail view — the panel_only editor has
+## no preview of its own. Mirrors _refresh_shop_info's rendering path so both modes paint the card the
+## same way.
+func _on_shop_editor_card_changed(definition: CardDefinition) -> void:
+	if not _shop_editor_mode or _shop_preview == null or definition == null:
+		return
+	var inst: TCGCardInstance = TCGCardInstance.create_from_definition(definition, true)
+	_shop_preview.update_card(inst)
+	_shop_preview.apply_guild_style(definition.faction)
+	_shop_preview.visible = true
+	if _shop_owned_label != null:
+		_shop_owned_label.text = "Editing: %s" % definition.card_name
+	if _skin_row != null:
+		_skin_row.visible = false
 
 ## Lifts the inventory browser's filter bar into the right-hand 20% filter column, switching it
 ## to a vertical stack (the column is narrow) inside that column's scroll container.
@@ -1532,6 +1771,10 @@ func _set_active_tab(tab: Tab) -> void:
 		_deck_section.visible = is_builder
 	if _shop_section != null:
 		_shop_section.visible = is_shop
+	# CARD EDITOR mode belongs to the Shop tab alone: the editor sits in the shared left column, so
+	# leaving the tab without dropping the mode would leave it covering another tab's card grid.
+	if not is_shop and _shop_editor_mode:
+		_set_shop_editor_mode(false)
 	if _editor_section != null:
 		_editor_section.visible = is_editor
 	# Swap the deck-management controls row to match the active editing tab (none on the Shop tab).
@@ -2404,6 +2647,10 @@ func _season_label(season: int) -> String:
 ## Updates the Shop tab's embedded card preview, "Owned: N" readout, Buy/Sell costs, and button
 ## enablement for the currently selected card. Safe to call regardless of the active tab.
 func _refresh_shop_info() -> void:
+	# In CARD EDITOR mode the detail view, the readout and both action buttons belong to the editor,
+	# not to the shop selection — a browser selection change must not repaint them back to BUY / SELL.
+	if _shop_editor_mode:
+		return
 	if _shop_owned_label == null:
 		return
 	if _selected_card_def == null:

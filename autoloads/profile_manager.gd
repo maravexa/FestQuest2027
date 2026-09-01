@@ -526,8 +526,11 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 
 	# The new profile has no custom cards yet; clear any previously-loaded ones.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_mod_prefs"):
+		mod_loader.reload_profile_mod_prefs()
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
+	_reload_dev_tools_for_profile()
 
 	profile_created.emit(_username)
 	profile_list_changed.emit()
@@ -673,8 +676,11 @@ func delete_profile(profile_id: String) -> bool:
 	_sibling("CardSkinMgr").reset_for_new_profile()
 	_sibling("MatchHistoryMgr").reset_for_new_profile()
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_mod_prefs"):
+		mod_loader.reload_profile_mod_prefs()
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
+	_reload_dev_tools_for_profile()
 
 	profile_deleted.emit()
 	profile_list_changed.emit()
@@ -720,10 +726,15 @@ func _resync_managers() -> void:
 	_sibling("AchievementMgr").reload_from_disk()
 	_sibling("CardSkinMgr").reload_from_disk()
 	_sibling("MatchHistoryMgr").reload_from_disk()
-	# Custom cards live inside the profile directory, so they belong to the profile too.
+	# Custom cards, mod toggles and developer-tool toggles all live inside the profile directory,
+	# so they belong to the profile too. Mod toggles are re-applied BEFORE the custom-card pack,
+	# which owns its own registration and must land last.
 	var mod_loader: Node = get_node_or_null("/root/ModLoader")
+	if mod_loader != null and mod_loader.has_method("reload_profile_mod_prefs"):
+		mod_loader.reload_profile_mod_prefs()
 	if mod_loader != null and mod_loader.has_method("reload_profile_custom_cards"):
 		mod_loader.reload_profile_custom_cards()
+	_reload_dev_tools_for_profile()
 	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner/colors.
 	profile_picture_changed.emit(_profile_picture)
 	banner_changed.emit(_banner)
@@ -1075,6 +1086,14 @@ func adopt_restored_profile(username: String, marker: Dictionary, staged_dir: St
 ## breaks the cycle (ModLoader is reached the same way, above).
 func _sibling(autoload_name: String) -> Node:
 	return get_node("/root/" + autoload_name)
+
+## Re-applies the active profile's developer-tool toggles. Reached by node path and guarded by
+## has_method for the same reason ModLoader is: DevTools registers AFTER ProfileMgr, so it may not
+## exist yet during an early call, and a headless tool can run without it entirely.
+func _reload_dev_tools_for_profile() -> void:
+	var dev_tools: Node = get_node_or_null("/root/DevTools")
+	if dev_tools != null and dev_tools.has_method("reload_for_profile"):
+		dev_tools.reload_for_profile()
 
 ## Parses a stored hex color string (e.g. "2e5c8a"), returning `fallback` when it isn't a valid
 ## HTML color so a corrupt or hand-edited marker can never crash the load.

@@ -171,6 +171,24 @@ var preselect_card_id: StringName = &""
 ## the chrome) and clears the top margin those needed. Set before add_child() so _ready() sees it.
 var embedded: bool = false
 
+## When true the editor renders ONLY its dynamic edit panel (_edit_host) — the Shop's in-place CARD
+## EDITOR mode, where the Shop keeps its own card-detail view and turns its BUY / SELL buttons into
+## LOAD CARD / SAVE TO MOD. Implies `embedded`. Set before add_child() so _ready() sees it.
+##
+## The controls column and the centre preview are BUILT AND HIDDEN rather than skipped, which is the
+## whole reason this mode is cheap: _ready() connects eight controls-column buttons unconditionally
+## (_save_btn, _load_card_btn, …), and every edit-mode section builder must run so _apply_all_fields()
+## can find its widgets. Skipping either would null-dereference or silently break the load/apply/save
+## pipeline; hiding costs one un-laid-out subtree and keeps every existing path working untouched.
+var panel_only: bool = false
+
+## Emitted after every live preview rebuild, carrying the definition being edited. Lets a host that
+## suppressed the centre preview (panel_only) mirror the card into its own detail view.
+signal preview_card_changed(definition: CardDefinition)
+
+## The far-left controls column, kept so panel_only can hide it. See panel_only.
+var _controls_panel: PanelContainer = null
+
 # -- Focus editor (authored crop) nodes --
 ## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the crop box drawn
 ## on the source art is the WYSIWYG (the redundant square preview was removed). Edits are STAGED in
@@ -192,6 +210,14 @@ var _focus_dragging: bool = false
 
 # -- Detail view (center column) — creature-only detail (no gear column) --
 var _card_preview: CardDetailCreaturePanel = null
+
+## A host-donated card preview that stands in for _card_preview as the LIVE EDIT SURFACE. A
+## panel_only host (the Shop) suppresses the centre preview and shows the card in its own detail view;
+## without this that view would be a display panel, so clicking a card region would open nothing.
+## While bound, region clicks and inline stat edits arrive from this panel instead, and the golden
+## region highlight is drawn on it. Null in standalone, where _card_preview plays the role itself.
+## See bind_host_preview / unbind_host_preview.
+var _host_preview: CardDetailCreaturePanel = null
 
 # -- Form inputs --
 var _name_input: LineEdit
@@ -233,7 +259,87 @@ var _flavor_input: TextEdit
 ## drives it from the live edit-host width.
 var _fonts := ResponsiveFontGroup.new(740.0, 0.74)
 
+## Opens the card-grid picker, exactly as the controls column's green "Load card" button does. Public
+## so a panel_only host can drive it from its own button without duplicating the picker wiring.
+func request_load_card() -> void:
+	_on_load_card_pressed()
+
+
+## Opens the modpack picker and writes the card, exactly as the controls column's orange "Save Mod"
+## button does. Public for the same reason as request_load_card.
+func request_save_to_mod() -> void:
+	_on_save_pressed()
+
+
+## Loads `card_def` for editing, exactly as picking it out of the Load Card grid would. Public so a
+## panel_only host can open straight onto the card the player already had selected (the Shop's gear
+## hands over its selected card) instead of dropping them on a blank form.
+##
+## Routes through the same loader the picker uses, so the custom-vs-shipped distinction is preserved:
+## a custom (mod) card loads from its cards.json entry and stays the Delete / Reload / Save Mod target,
+## while a shipped card loads its values as a starting point and saving forks your own copy. A null
+## def is a no-op, leaving whatever the editor already held.
+func request_edit_card(card_def: CardDefinition) -> void:
+	if card_def == null:
+		return
+	_load_card_from_browser(card_def)
+
+
+## The definition currently being edited — what a panel_only host mirrors into its own preview.
+func get_preview_definition() -> CardDefinition:
+	return _preview_definition
+
+
+## Adopts `panel` as the live edit surface, so a panel_only host's own card-detail view behaves
+## exactly like the standalone editor's centre preview: clicking a card region swaps the dynamic edit
+## panel and highlights that region, and the four base stats are inline-editable on the card face.
+##
+## The host donates its panel rather than the editor reaching into it, which keeps the panel_only
+## surface a handful of public calls (request_load_card / request_save_to_mod / get_preview_definition
+## / preview_card_changed / this pair) instead of the host touching private members.
+##
+## Idempotent: re-binding the same panel is a no-op, and binding a different one releases the old
+## first, so entering and leaving the host's editor mode repeatedly cannot stack connections.
+func bind_host_preview(panel: CardDetailCreaturePanel) -> void:
+	if panel == null or panel == _host_preview:
+		return
+	if _host_preview != null:
+		unbind_host_preview()
+	_host_preview = panel
+	# Both are idempotent inside the panel (it guards its own gui_input wiring), and neither is
+	# disturbed by update_card — the region controls are built once, not rebuilt per card.
+	panel.set_interactive(true)
+	panel.set_editable(true)
+	if not panel.region_clicked.is_connected(_on_preview_region_clicked):
+		panel.region_clicked.connect(_on_preview_region_clicked)
+	if not panel.edit_committed.is_connected(_on_inline_edit_committed):
+		panel.edit_committed.connect(_on_inline_edit_committed)
+	# The highlight is positioned from the region's on-screen rect, which is only valid once the host
+	# has laid the panel out — deferred for the same reason _ready() defers its first application.
+	_apply_region_highlight.call_deferred()
+
+
+## Releases a previously bound host preview, leaving it inert: no region clicks, no inline editing and
+## no highlight, so the host can go back to using it as an ordinary read-only card view.
+func unbind_host_preview() -> void:
+	if _host_preview == null:
+		return
+	var panel: CardDetailCreaturePanel = _host_preview
+	# Cleared through the panel directly: _host_preview is about to be null, so _apply_region_highlight
+	# would retarget to _card_preview and leave this one still wearing the border.
+	panel.set_highlighted_region(&"")
+	panel.set_interactive(false)
+	panel.set_editable(false)
+	if panel.region_clicked.is_connected(_on_preview_region_clicked):
+		panel.region_clicked.disconnect(_on_preview_region_clicked)
+	if panel.edit_committed.is_connected(_on_inline_edit_committed):
+		panel.edit_committed.disconnect(_on_inline_edit_committed)
+	_host_preview = null
+
+
 func _ready() -> void:
+	if panel_only:
+		embedded = true
 	_build_layout()
 	_save_btn.pressed.connect(_on_save_pressed)
 	_save_core_btn.pressed.connect(_on_save_to_core_pressed)
@@ -275,8 +381,14 @@ func _build_layout() -> void:
 	frame.add_theme_constant_override("margin_right", 16)
 	# Embedded in the EditorTabHost there is no ProfileBar overlay to clear, so the form starts near
 	# the top (just below the host's tab bar) instead of 150px down.
-	frame.add_theme_constant_override("margin_top", 12 if embedded else int(TOP_BAR_CLEARANCE))
-	frame.add_theme_constant_override("margin_bottom", 12)
+	# panel_only sits inside the Shop's own column, which already carries the screen's margins, so it
+	# takes none of its own — anything here would inset the form twice.
+	if panel_only:
+		for side: String in ["margin_left", "margin_right", "margin_top", "margin_bottom"]:
+			frame.add_theme_constant_override(side, 0)
+	else:
+		frame.add_theme_constant_override("margin_top", 12 if embedded else int(TOP_BAR_CLEARANCE))
+		frame.add_theme_constant_override("margin_bottom", 12)
 	add_child(frame)
 
 	var root_vbox := VBoxContainer.new()
@@ -289,12 +401,22 @@ func _build_layout() -> void:
 	# used to sit in a top strip now live in the far-left controls column (_setup_controls_panel).
 	_setup_main_content(root_vbox)
 
+	# panel_only: leave ONLY the dynamic edit panel showing. Both suppressed subtrees stay in the tree
+	# (see panel_only) — a hidden Control is not laid out, so the form gets the full column width, and
+	# the host drives the two hidden columns' jobs through request_load_card / request_save_to_mod and
+	# the preview_card_changed signal.
+	if panel_only:
+		if _controls_panel != null:
+			_controls_panel.visible = false
+		if _preview_host != null:
+			_preview_host.visible = false
+
 	# Identical top bar (profile left, Shop button right) overlaid on top of everything. SHOP and
 	# DECK route through nav_requested — the same path the bottom nav bar's SHOP / DECK BUILDER
 	# buttons used before they were removed as redundant, so this screen keeps its way back to them.
 	# Skipped when embedded: the EditorTabHost owns the top chrome (the tab bar), so a second top bar
-	# would only collide with it.
-	if not embedded:
+	# would only collide with it. panel_only implies embedded — the Shop owns the chrome there.
+	if not embedded and not panel_only:
 		var profile_bar := ProfileBar.new()
 		profile_bar.shop_navigation_enabled = false
 		profile_bar.shop_button_action = func() -> void: nav_requested.emit(EditorNavBar.View.SHOP)
@@ -328,6 +450,7 @@ const CONTROL_BUTTON_HEIGHT: int = 40
 ## MenuStyle.style_mod_button), red Clear All / Delete.
 func _setup_controls_panel(parent: HBoxContainer) -> void:
 	var panel := PanelContainer.new()
+	_controls_panel = panel
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.custom_minimum_size = Vector2(CONTROLS_PANEL_WIDTH, 0)
@@ -1055,10 +1178,13 @@ func _on_preview_region_clicked(region: StringName) -> void:
 
 ## Applies the desired region highlight unless something (a popup / overlay) is suppressing it, in
 ## which case the highlight is parked so it can never draw over the top of that popup/overlay.
+## A bound host preview IS the live edit surface (see bind_host_preview), so it wears the highlight;
+## the suppressed centre preview is hidden and would only park the border out of sight.
 func _apply_region_highlight() -> void:
-	if _card_preview == null:
+	var target: CardDetailCreaturePanel = _host_preview if _host_preview != null else _card_preview
+	if target == null:
 		return
-	_card_preview.set_highlighted_region(&"" if _highlight_suppress > 0 else _active_region)
+	target.set_highlighted_region(&"" if _highlight_suppress > 0 else _active_region)
 
 ## Begins suppressing the golden highlight (a dropdown popup opened, or an overlay shown). Reference-
 ## counted so overlapping suppressors each release cleanly.
@@ -1077,7 +1203,23 @@ func _ensure_overlay_layer() -> CanvasLayer:
 		_overlay_layer = CanvasLayer.new()
 		_overlay_layer.layer = 50
 		add_child(_overlay_layer)
+		# A CanvasLayer is not a CanvasItem, so hiding THIS control does not hide it: a panel_only host
+		# that hides the editor (the Shop leaving CARD EDITOR mode) would otherwise leave an open picker
+		# or asset overlay stranded on screen over the restored page. Mirror our visibility onto it.
+		if not visibility_changed.is_connected(_sync_overlay_layer_visibility):
+			visibility_changed.connect(_sync_overlay_layer_visibility)
+		_sync_overlay_layer_visibility()
 	return _overlay_layer
+
+## Keeps the transient-overlay layer in step with this control, and dismisses the picker outright when
+## the editor is hidden — reopening should start from a closed picker, not a stale one.
+func _sync_overlay_layer_visibility() -> void:
+	if _overlay_layer == null or not is_instance_valid(_overlay_layer):
+		return
+	var shown: bool = is_visible_in_tree()
+	_overlay_layer.visible = shown
+	if not shown:
+		_close_card_picker()
 
 # ===========================================================================
 # Summary panel (stat overview + card comparison)
@@ -1169,6 +1311,9 @@ func _refresh_all_previews() -> void:
 	# shape edit, changes the rendered model). Guarded to ASSETS so text edits in other modes stay cheap.
 	if _edit_mode == EditMode.ASSETS and _turntable_viewer != null:
 		_refresh_card3d_preview()
+
+	# A host that suppressed the centre preview (panel_only) renders the card itself.
+	preview_card_changed.emit(_preview_definition)
 
 func _update_detail_preview() -> void:
 	if _card_preview == null:
@@ -1462,9 +1607,9 @@ func _build_identity_section() -> VBoxContainer:
 	)
 	right_col.add_child(_make_labeled_row("Season:", _season_dropdown))
 
-	# Subclass — display label tied to passive ability (e.g. "Arch Mage", "Pit Fighter")
+	# Subclass — display label tied to passive ability (e.g. "Mage", "Pit Fighter")
 	_subclass_input = LineEdit.new()
-	_subclass_input.placeholder_text = "e.g. Arch Mage"
+	_subclass_input.placeholder_text = "e.g. Mage"
 	_reg_font(_subclass_input, 26)
 	_subclass_input.text_changed.connect(func(t: String):
 		_preview_definition.subclass = t
@@ -2763,7 +2908,15 @@ func _ensure_card_picker() -> void:
 	_card_picker = CardPickerPopup.new()
 	_card_picker.card_picked.connect(_on_picker_card_selected)
 	_card_picker.dismissed.connect(_close_card_picker)
-	add_child(_card_picker)
+	# Mounted on the transient-overlay CanvasLayer, NOT on this node. This controller is a
+	# PanelContainer, and a Container lays out even a PRESET_FULL_RECT child into its own content
+	# rect — so as a direct child the picker was confined to the editor's own box. Standalone that
+	# box is the whole screen and it looked right; hosted in the Shop's column (panel_only) it was
+	# clipped to that column and drawn inside the page instead of over it. The CanvasLayer is not a
+	# Container, so the picker's full-rect preset resolves against the viewport and its high layer
+	# puts it above the card preview. It is still added to the tree here, so the picker's _ready()
+	# still runs SideFilterLayout.install() with the browser in-tree (the lifted filter column).
+	_ensure_overlay_layer().add_child(_card_picker)
 	# The editor authors the shipped content, so its picker ignores the campaign season unlocks that
 	# hide S26/S27 from the player-facing grids — every card must be loadable here.
 	_card_picker.set_show_locked_seasons(true)

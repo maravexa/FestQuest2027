@@ -5,11 +5,17 @@ extends Node
 const MODS_DIR := "user://mods/"
 const DISABLED_DIR := "user://mods/_disabled/"
 
-## Persisted per-install mod toggles (the Mods screens' ON/OFF switches). Stores the ids of mods
-## the player has switched OFF; everything else loads as usual. Living in user://settings/ (like
-## keybinds/video/audio) rather than in the mod's folder is what lets bundled res:// packs be
-## toggled too — nothing on disk has to move.
-const MOD_PREFS_PATH := "user://settings/mods.json"
+## LEGACY install-wide mod toggles. Mod state is PER-PROFILE now (see _profile_prefs_path), so this
+## file is no longer the source of truth — it is kept as the migration SEED for any profile that has
+## not been opened since the upgrade, and as the fallback store when no profile is active at all
+## (first run, or a headless tool). It is never deleted: a player with several profiles needs it to
+## still be there when the second and third are opened for the first time.
+const LEGACY_MOD_PREFS_PATH := "user://settings/mods.json"
+
+## Filename holding ONE profile's mod toggles, inside that profile's own directory. Mod state
+## belongs to the profile for the same reason custom cards do (see CUSTOM_MOD_ID): two accounts on
+## one machine should not share a content set.
+const PROFILE_MOD_PREFS_FILE := "mods.json"
 
 ## Read-only mods bundled in the project (the shipped example/starter packs). Scanned alongside
 ## user://mods/ so the modding pipeline can be tested end-to-end without a manual install. These can
@@ -24,7 +30,8 @@ const CUSTOM_MOD_ID := "_custom_cards"
 var _loaded_mods: Array[Dictionary] = []
 var _mod_textures: Dictionary = {}  # StringName → ImageTexture
 
-## mod_id (String) → true for every mod the player has toggled OFF (mirrors MOD_PREFS_PATH).
+## mod_id (String) → true for every mod the player has toggled OFF (mirrors the active profile's
+## PROFILE_MOD_PREFS_FILE, or LEGACY_MOD_PREFS_PATH when no profile is active).
 var _disabled_ids: Dictionary = {}
 
 ## Set by the --no-mods command-line switch: nothing is scanned or registered for the whole
@@ -1448,25 +1455,88 @@ func _make_disabled_entry(manifest: Dictionary, mod_id: String, mod_path: String
 	}
 
 
-## Loads the persisted OFF-toggles (see MOD_PREFS_PATH). Missing/invalid file = everything on.
-func _load_mod_prefs() -> void:
-	_disabled_ids.clear()
-	if not FileAccess.file_exists(MOD_PREFS_PATH):
+## Absolute path to the ACTIVE profile's mod-toggle file, or "" when no profile is active.
+## ProfileMgr is reached through /root/ rather than its global identifier for the same
+## cyclic-autoload reason reload_profile_custom_cards documents.
+func _profile_prefs_path() -> String:
+	var profile_mgr: Node = get_node_or_null("/root/ProfileMgr")
+	if profile_mgr == null or not profile_mgr.has_profile():
+		return ""
+	return profile_mgr.get_profile_path(PROFILE_MOD_PREFS_FILE)
+
+
+## Reads one prefs file's OFF-list into _disabled_ids. Missing/invalid file adds nothing, so a
+## corrupt or hand-edited file degrades to "everything on" rather than crashing the load.
+func _read_prefs_into(path: String) -> void:
+	if path == "" or not FileAccess.file_exists(path):
 		return
-	var data: Variant = _read_json_file(MOD_PREFS_PATH)
+	var data: Variant = _read_json_file(path)
 	if data is Dictionary:
 		for id: Variant in (data as Dictionary).get("disabled", []):
 			_disabled_ids[String(id)] = true
 
 
+## Loads the persisted OFF-toggles for the active profile. Missing/invalid file = everything on.
+##
+## MIGRATION: a profile with no file of its own is seeded from LEGACY_MOD_PREFS_PATH and then
+## written out, so a player upgrading keeps exactly the mods they had switched off instead of
+## having them all silently switch back on. The legacy file is deliberately left in place — it is
+## still the seed for every OTHER profile that has not been opened since the upgrade.
+func _load_mod_prefs() -> void:
+	_disabled_ids.clear()
+	var path: String = _profile_prefs_path()
+	if path != "" and FileAccess.file_exists(path):
+		_read_prefs_into(path)
+		return
+	_read_prefs_into(LEGACY_MOD_PREFS_PATH)
+	if path != "":
+		_save_mod_prefs()
+
+
 func _save_mod_prefs() -> void:
-	DirAccess.make_dir_recursive_absolute("user://settings")
-	var file := FileAccess.open(MOD_PREFS_PATH, FileAccess.WRITE)
+	var path: String = _profile_prefs_path()
+	if path == "":
+		# No profile active (first run before one exists, or a headless tool): keep writing the
+		# legacy install-wide file rather than dropping the player's choice on the floor.
+		path = LEGACY_MOD_PREFS_PATH
+		DirAccess.make_dir_recursive_absolute("user://settings")
+	var file := FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
-		push_warning("ModLoader: could not write %s" % MOD_PREFS_PATH)
+		push_warning("ModLoader: could not write %s" % path)
 		return
 	file.store_string(JSON.stringify({"disabled": _disabled_ids.keys()}, "\t"))
 	file.close()
+
+
+## Re-applies the ACTIVE profile's mod toggles after a profile switch/create/delete. Every change
+## goes through set_mod_enabled, so the registries are actually loaded/unloaded and live Mods
+## screens repaint off mod_enabled_changed — reassigning _disabled_ids directly would leave the
+## flags and the registered content out of step.
+##
+## Called by ProfileMgr alongside reload_profile_custom_cards; the custom-card pack is skipped here
+## because that call owns it.
+func reload_profile_mod_prefs() -> void:
+	if mods_disabled:
+		return
+	var wanted: Dictionary = {}
+	var path: String = _profile_prefs_path()
+	var source: String = path if (path != "" and FileAccess.file_exists(path)) else LEGACY_MOD_PREFS_PATH
+	if FileAccess.file_exists(source):
+		var data: Variant = _read_json_file(source)
+		if data is Dictionary:
+			for id: Variant in (data as Dictionary).get("disabled", []):
+				wanted[String(id)] = true
+	for mod: Dictionary in _loaded_mods.duplicate():
+		var mod_id: String = String(mod.get("mod_id", ""))
+		if mod_id == "" or mod_id == CUSTOM_MOD_ID:
+			continue
+		set_mod_enabled(mod_id, not wanted.has(mod_id))
+	# A toggle for a mod that is not installed on THIS machine has to survive the round trip, or
+	# switching away and back would silently re-enable it once the pack is reinstalled.
+	for id: Variant in wanted.keys():
+		if _get_mod_by_id(String(id)) == null:
+			_disabled_ids[String(id)] = true
+	_save_mod_prefs()
 
 
 func _remove_mod_textures(mod_id: String) -> void:
