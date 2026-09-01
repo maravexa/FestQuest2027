@@ -56,7 +56,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 
 ## Precomputes the side-wide broadcast aura state ONCE for a whole refresh pass.
 ##
-## The broadcast half of every aura (VALOR/COMMAND, INSPIRE, RALLY, TENURE stats, TENURE/MAGNUM_OPUS
+## The broadcast half of every aura (VALOR/COMMAND, INSPIRE, TENURE stats, TENURE/MAGNUM_OPUS
 ## keyword grants) is identical for every receiver on the side except that a receiver never counts
 ## its OWN broadcast — so computing it per receiver made a full-board refresh O(creatures²) keyword
 ## scans. This computes the totals (and each broadcaster's own share, for that exclusion) once;
@@ -67,7 +67,7 @@ static func get_aura_bonuses(creature: TCGCardInstance, board_state: TCGBoardSta
 ## A corpse broadcasts nothing (the is_alive guard). Dead creatures are cleared by
 ## TCGMatchManager._cleanup_dead_creatures(), but that runs at phase boundaries, so a creature
 ## killed mid-combat is still sitting in its board slot when the death handler marks auras dirty
-## and refresh_all_auras() recomputes. Without the guard VALOR, INSPIRE and RALLY kept
+## and refresh_all_auras() recomputes. Without the guard VALOR and INSPIRE kept
 ## broadcasting from the corpse for the rest of the resolution — and because refresh_all_auras()
 ## commits a grown effective shield to current_shield, a dead INSPIRE carrier handed out real
 ## armour that outlived it.
@@ -79,7 +79,6 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 	var own: Dictionary = {}
 	var valor_total: int = 0
 	var inspire_total: int = 0
-	var rally_total: int = 0
 	var tenure_damage: int = 0
 	var tenure_shield: int = 0
 	var tenure_speed: int = 0
@@ -94,12 +93,9 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		# the same +1 and the keyword stops rewarding going wide on top of the bodies themselves.
 		var valor: int = 1 if (ally.has_printed_stance_keyword(&"VALOR") or ally.has_printed_stance_keyword(&"COMMAND")) else 0
 
-		# INSPIRE / INSPIRATION — all friendly creatures get +1 shield
-		# Card data uses &"INSPIRE"; check both for compatibility.
-		var inspire: int = 1 if (ally.has_printed_stance_keyword(&"INSPIRATION") or ally.has_printed_stance_keyword(&"INSPIRE")) else 0
-
-		# RALLY — friendly front-row MINIONS get +1 damage (receiver-conditional, applied batched)
-		var rally: int = 1 if ally.has_printed_stance_keyword(&"RALLY") else 0
+		# INSPIRE — all friendly creatures get +1 shield. (INSPIRATION, the spelling one shipped card
+		# still used, is a retired alias mapped to INSPIRE at load.)
+		var inspire: int = 1 if ally.has_printed_stance_keyword(&"INSPIRE") else 0
 
 		# NOTE: FERAL_GUARDIAN is deliberately NOT precomputed here. Every aura in this dict is
 		# side-wide — the same total for every receiver bar its own share — but Feral Guardian is
@@ -129,13 +125,11 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 
 		valor_total += valor
 		inspire_total += inspire
-		rally_total += rally
 		tenure_damage += td
 		tenure_shield += ts
 		tenure_speed += tsp
-		if valor != 0 or inspire != 0 or rally != 0 or td != 0 or ts != 0 or tsp != 0:
-			own[ally] = {"valor": valor, "inspire": inspire, "rally": rally,
-				"td": td, "ts": ts, "tsp": tsp}
+		if valor != 0 or inspire != 0 or td != 0 or ts != 0 or tsp != 0:
+			own[ally] = {"valor": valor, "inspire": inspire, "td": td, "ts": ts, "tsp": tsp}
 
 		# Keyword grants (mirrors get_aura_keyword_entries' broadcaster filter, in board order so the
 		# receiver-side dedup keeps the same first-occurrence order).
@@ -152,7 +146,6 @@ static func compute_broadcasts(board_state: TCGBoardState, is_player: bool) -> D
 		"own": own,
 		"valor_total": valor_total,
 		"inspire_total": inspire_total,
-		"rally_total": rally_total,
 		"tenure_damage": tenure_damage,
 		"tenure_shield": tenure_shield,
 		"tenure_speed": tenure_speed,
@@ -177,12 +170,6 @@ static func get_aura_bonuses_batched(
 	bonuses["damage"] += int(pre["valor_total"]) - int(own.get("valor", 0))
 	bonuses["shield"] += int(pre["inspire_total"]) - int(own.get("inspire", 0))
 
-	# RALLY — friendly front-row MINIONS get +1 damage per carrier
-	if creature.definition.card_class == Constants.CardClass.MINION:
-		var rally: int = int(pre["rally_total"]) - int(own.get("rally", 0))
-		if rally > 0 and _is_in_front_row(creature, board_state, is_player):
-			bonuses["damage"] += rally
-
 	# FERAL_GUARDIAN — every friendly creature STANDING NEXT TO a carrier gets FERAL_GUARDIAN_SHIELD.
 	# No subclass or card-class test: the guardian shields whoever is beside her. Self-exclusion is
 	# structural rather than bookkeeping — a creature is never adjacent to itself — so unlike the
@@ -202,8 +189,6 @@ static func get_aura_bonuses_batched(
 	#
 	# Raised from +2 in round 10: the bonus needs BOTH named bodies alive simultaneously, and in a
 	# 20-25 turn format that pairing lands rarely enough that +2 was not worth building toward.
-	# PACK_LEADER below still grants +2 per companion creature — it stacks across every companion
-	# on the board rather than requiring one specific partner, so it is not the same trade.
 	if creature.has_printed_stance_keyword(&"COMPANION"):
 		for ally: TCGCardInstance in allies:
 			if ally == creature:
@@ -211,17 +196,6 @@ static func get_aura_bonuses_batched(
 			if _is_companion_target(creature, ally):
 				bonuses["damage"] += 3
 				break  # only one partner needed
-
-	# PACK_LEADER (the beast-tamer archetype; no shipped card carries it yet) — self-buff:
-	# +2 damage per OTHER friendly companion creature.
-	# A "companion creature" is any creature whose passive ability carries COMPANION, so new
-	# companion cards are counted automatically without hardcoding specific card IDs.
-	if creature.has_printed_stance_keyword(&"PACK_LEADER"):
-		for ally: TCGCardInstance in allies:
-			if ally == creature:
-				continue
-			if ally.is_alive() and _is_companion_creature(ally):
-				bonuses["damage"] += 2
 
 	# FORMATION — self-referential: +1 shield per adjacent ally, max +2
 	if creature.has_printed_stance_keyword(&"FORMATION"):
@@ -369,10 +343,8 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 			entries.append(_ally_entry("VALOR", "+1 DMG", ally_name))
 		if ally.has_printed_stance_keyword(&"COMMAND"):
 			entries.append(_ally_entry("COMMAND", "+1 DMG", ally_name))
-		if ally.has_printed_stance_keyword(&"INSPIRATION") or ally.has_printed_stance_keyword(&"INSPIRE"):
+		if ally.has_printed_stance_keyword(&"INSPIRE"):
 			entries.append(_ally_entry("INSPIRE", "+1 SHD", ally_name))
-		if ally.has_printed_stance_keyword(&"RALLY") and creature.definition.card_class == Constants.CardClass.MINION and _is_in_front_row(creature, board_state, is_player):
-			entries.append(_ally_entry("RALLY", "+1 DMG", ally_name))
 		if ally.has_printed_stance_keyword(&"FERAL_GUARDIAN") and _are_adjacent(creature, ally, board_state, is_player):
 			entries.append(_ally_entry("FERAL GUARDIAN", "+%d SHD" % FERAL_GUARDIAN_SHIELD, ally_name))
 		if ally.has_printed_stance_keyword(&"TENURE"):
@@ -403,17 +375,6 @@ static func get_aura_entries(creature: TCGCardInstance, board_state: TCGBoardSta
 					"(partner %s is present)" % ally.definition.card_name,
 					ally.definition.card_name, EffectSource.ALLY))
 				break
-
-	if creature.has_printed_stance_keyword(&"PACK_LEADER"):
-		var companion_count: int = 0
-		for ally: TCGCardInstance in allies:
-			if ally == creature:
-				continue
-			if ally.is_alive() and _is_companion_creature(ally):
-				companion_count += 1
-		if companion_count > 0:
-			entries.append(_self_entry("PACK LEADER", "+%d DMG" % (companion_count * 2),
-				"from %d companion creatures" % companion_count, &"PACK_LEADER"))
 
 	if creature.has_printed_stance_keyword(&"FORMATION"):
 		var adj: int = _count_adjacent(creature, board_state, is_player)
@@ -470,7 +431,7 @@ static func _ally_entry(label: String, detail: String, ally_name: String) -> Dic
 	return _entry(label, detail, "from %s" % ally_name, ally_name, EffectSource.ALLY)
 
 ## A self-referential aura (the creature's own keyword counting the board). Attributed to the
-## keyword itself, prettified: &"PACK_LEADER" -> "Pack Leader".
+## keyword itself, prettified: &"MAGIC_CIRCLE" -> "Magic Circle".
 static func _self_entry(label: String, detail: String, context: String, keyword: StringName) -> Dictionary:
 	return _entry(label, detail, context, EffectSource.keyword_label(keyword), EffectSource.SELF)
 
@@ -511,12 +472,6 @@ static func wants_adjacent_placement(card: TCGCardInstance) -> bool:
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-static func _is_in_front_row(creature: TCGCardInstance, board_state: TCGBoardState, _is_player: bool) -> bool:
-	var pos: Dictionary = board_state.find_card_position(creature)
-	if pos.is_empty():
-		return false
-	return pos["row"] == Constants.BoardRow.FRONT
-
 static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardState, is_player: bool) -> int:
 	var pos: Dictionary = board_state.find_card_position(creature)
 	if pos.is_empty():
@@ -545,14 +500,6 @@ static func _count_adjacent(creature: TCGCardInstance, board_state: TCGBoardStat
 ## making COMPANION fully data-driven and moddable.
 static func _is_companion_target(companion_creature: TCGCardInstance, potential_partner: TCGCardInstance) -> bool:
 	return potential_partner.definition.id in companion_creature.definition.companion_partner_ids
-
-## True if a creature is a "companion creature" — i.e. its passive ability carries the
-## COMPANION keyword. Used by PACK_LEADER to dynamically count companions
-## (Lucy Furr, Stormy Darkcloud, Luna Starpaw, Appa Goldfang, Luna Bloodhound, …) without hardcoding IDs,
-## so future companion cards are picked up automatically.
-static func _is_companion_creature(creature: TCGCardInstance) -> bool:
-	var passive_ability: CardAbility = creature.definition.passive_ability
-	return passive_ability != null and passive_ability.keyword == &"COMPANION"
 
 ## Every living creature on the board, BOTH sides. ENERGY_SIPHON is the only aura that reaches
 ## across the table, so this is deliberately not folded into the `allies` list every other rule uses.

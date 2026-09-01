@@ -421,25 +421,24 @@ const TCG_MAX_TURNS: int = 50
 # so they can never drift out of sync again:
 #   KEYWORDS      — authorable keywords (status AUTHORABLE). Card/sandbox editors.
 #   ALL_KEYWORDS  — every registered id (superset). Mod validation / card editor.
-# Use the helpers (is_keyword_known / is_keyword_authorable / keyword_status)
-# rather than testing membership directly — they also accept the parametric
-# REFLECT_MELEE_<N> family the combat engine parses at runtime.
+# Use the helpers (is_keyword_known / is_keyword_authorable / keyword_status /
+# canonical_keyword) rather than testing membership directly — they also resolve
+# the retired ids in KEYWORD_ALIASES below.
 #
 # status:
 #   AUTHORABLE — shipped on cards and offered in the authoring dropdowns (default).
-#   CODE_ONLY  — honoured by the engine but not hand-authored (e.g. RANGED, the
-#                REFLECT_MELEE / ARMOR_BREAK / AOE_HEAL combat hooks). Valid for mods.
-#   DEPRECATED — alias kept for back-compat / mod validation; do not author new cards with it.
+#   CODE_ONLY  — honoured by the engine but not hand-authored. Valid for mods.
+# Retired ids are NOT registry entries: they live in KEYWORD_ALIASES and are mapped to
+# their replacement at the read boundary (CardDefinition.canonicalize_keywords), so
+# no combat read ever tests two spellings of one keyword.
 # group is a free-form tag (guild / season / category) for future editor grouping.
 #
-# ORDER MATTERS: the editor dropdowns are index-parallel over these derived arrays,
-# so append new entries; do not reorder existing ones.
+# The editor dropdowns rebuild from the derived arrays every session and store the
+# id, not the index, so entries may be removed or reordered freely.
 # ---------------------------------------------------------------------------
 const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Spec keywords
 	{"id": &"FURY", "group": &"SPEC"},
-	{"id": &"ACROBAT", "group": &"SPEC"},
-	{"id": &"RALLY", "group": &"SPEC"},
 	{"id": &"LOOT", "group": &"SPEC"},
 	{"id": &"BODY_DOUBLE", "group": &"SPEC"},
 	{"id": &"DIRECT", "group": &"SPEC"},
@@ -461,7 +460,6 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"RECRUIT", "group": &"SPEC"},
 	# Imperial Legion
 	{"id": &"COMPANION", "group": &"IMPERIAL_LEGION"},
-	{"id": &"PACK_LEADER", "group": &"IMPERIAL_LEGION"},
 	{"id": &"FORMATION", "group": &"IMPERIAL_LEGION"},
 	{"id": &"BOUNTY_HUNTER", "group": &"IMPERIAL_LEGION"},
 	{"id": &"LAUNCHER", "group": &"IMPERIAL_LEGION"},
@@ -579,7 +577,6 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# like LIFESTEAL it bypasses the undead heal restriction: this is the reaper taking the soul, not
 	# a heal being cast on it.
 	{"id": &"SOUL_REAPER", "group": &"SHADOW_LEGION"},
-	{"id": &"STEALTH_100", "group": &"SHADOW_LEGION"},
 	# BONEHUNTER — +1 permanent shield to the carrier every time ANY creature on the board dies,
 	# friendly or foe, whatever killed it. Resolved in TCGMatchManager._handle_creature_death, the
 	# single chokepoint every death routes through, so splash / momentum / specials / ticks all feed
@@ -611,10 +608,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# EXECUTE / SACRIFICE_DAMAGE / MASS_DISPEL) were removed in the keyword audit cleanup. GRAVE_ROB
 	# is a real creature-action keyword (read via has_keyword).
 	{"id": &"GRAVE_ROB", "group": &"SPECIAL_EFFECT"},
-	# Graveyard recycle — like GRAVE_ROB but returns a card from a graveyard to hand instead of
-	# raising a creature. RECYCLE pulls GEAR only; REUSE is the stronger variant (GEAR + SPECIAL).
+	# Graveyard recycle — like GRAVE_ROB but returns a GEAR card from either graveyard to hand instead
+	# of raising a creature. (REUSE, the GEAR + SPECIAL variant, lost its last carrier when Recycler
+	# Julia moved to SCRAPHUNTER and was retired in the 2026-09 audit; it aliases to RECYCLE.)
 	{"id": &"RECYCLE", "group": &"SPECIAL_EFFECT"},
-	{"id": &"REUSE", "group": &"SPECIAL_EFFECT"},
 	# Gear-borne keywords. These were filed CODE_ONLY ("not hand-authored") long after shipped gear
 	# started authoring them — the Salvaged Harpoon (RANGED), the Trick Mirror (REFLECT_MELEE) and
 	# the Grill Fork (ARMOR_BREAK) all print one — so the status was wrong and the editor hid them.
@@ -623,13 +620,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# to double the SHRED penalty on the CARRIER's own shield, the inverse of its printed rule.)
 	{"id": &"RANGED", "group": &"CODE_ONLY"},
 	{"id": &"REFLECT_MELEE", "group": &"CODE_ONLY"},
-	# The parametric REFLECT_MELEE_<N> family is accepted by is_keyword_known() at runtime.
-	{"id": &"REFLECT_MELEE_2", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
 	{"id": &"ARMOR_BREAK", "group": &"CODE_ONLY"},
-	{"id": &"AOE_HEAL", "status": &"CODE_ONLY", "group": &"CODE_ONLY"},
-	# Deprecated — LOOT! retired (Pirates migrated to RECYCLE, Luna Starpaw to PICKPOCKET);
-	# combat still treats it as a LOOT alias, kept for mod validation only.
-	{"id": &"LOOT!", "status": &"DEPRECATED", "group": &"DEPRECATED"},
 	# S26 — Redfang Armada. HASTE is the only implemented keyword (read in TCGCardInstance and used
 	# by live cards); the BLOODLUST_*/RAID_* siblings were never wired into the engine and were
 	# removed in the keyword audit cleanup.
@@ -664,10 +655,9 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# (STEAL_GEAR, STEAL_STATS, STEAL_ABILITY) were keyword stubs for unfinished S26-guild mechanics.
 	# No engine path ever read them; they were stripped from their cards and removed in the keyword
 	# audit cleanup.
-	# Deprecated alias — INSPIRATION is still honored as an INSPIRE alias (read by AuraCalculator),
-	# so it stays. The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by
-	# the HEAL element, not a keyword) were removed in the keyword audit cleanup.
-	{"id": &"INSPIRATION", "status": &"DEPRECATED", "group": &"DEPRECATED"},
+	# The dead HEAL / FORAGER aliases (no engine path read them; healing is driven by the HEAL
+	# element, not a keyword) were removed in the keyword audit cleanup; INSPIRATION followed in the
+	# 2026-09 audit (KEYWORD_ALIASES maps it to INSPIRE).
 	# S25 — Imperial Legion's Duelist subclass (Blademaster Rio / Mercenary Charlie). A duelist
 	# takes 50% less damage from the melee attack it parries; engine-implemented in
 	# DamagePipeline.defense_modifiers, which requires PARRY alongside it. Appended last because
@@ -770,6 +760,26 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"SCRAPHUNTER", "group": &"SCRAPHAULERS"},
 ]
 
+## Retired ids → the canonical id that replaced them. Consulted at the READ boundary only —
+## CardDefinition.canonicalize_keywords(), which CardDatabase and ModLoader run on every card they
+## register — so the engine never sees an alias and no combat read tests two spellings. Like
+## CardDatabase.LEGACY_CARD_IDS: add an entry whenever a shipped id is renamed, never remove one.
+## Ids retired WITHOUT a replacement (PACK_LEADER, STEALTH_100 — no card ever carried them) are
+## simply unknown now; ModLoader warns and drops them.
+const KEYWORD_ALIASES: Dictionary = {
+	&"LOOT!": &"LOOT",
+	&"INSPIRATION": &"INSPIRE",
+	&"ACROBAT": &"GRACEFUL_TRANSITIONS",
+	&"AOE_HEAL": &"SPLASH",           # the heal path already treated the two identically
+	&"REUSE": &"RECYCLE",             # loses the SPECIAL scope; no shipped card had it
+	&"REFLECT_MELEE_2": &"REFLECT_MELEE",  # the name-encoded parameter family is gone
+	&"RALLY": &"VALOR",               # front-row-Minion-only VALOR; never authored
+}
+
+## The canonical form of `kw`: itself, or the id that replaced it.
+static func canonical_keyword(kw: StringName) -> StringName:
+	return KEYWORD_ALIASES.get(kw, kw)
+
 ## Authorable keywords (status AUTHORABLE) — offered in the card / sandbox editor dropdowns.
 ## Derived from KEYWORD_REGISTRY; never hand-edit. Order matches the registry.
 static var KEYWORDS: Array[StringName] = _derive_keyword_ids(false)
@@ -788,23 +798,21 @@ static func _derive_keyword_ids(include_all: bool) -> Array[StringName]:
 			out.append(entry["id"])
 	return out
 
-## True if the engine recognises this keyword: any registered id, OR a member of the parametric
-## REFLECT_MELEE_<N> family (e.g. REFLECT_MELEE_3) the combat code parses at runtime. Mod validation
-## should call this rather than testing `kw in ALL_KEYWORDS` directly.
+## True if the engine recognises this keyword: any registered id, or a retired alias of one (which
+## canonicalize_keywords will map before the engine reads it). Mod validation should call this
+## rather than testing `kw in ALL_KEYWORDS` directly.
 static func is_keyword_known(kw: StringName) -> bool:
-	if kw in ALL_KEYWORDS:
-		return true
-	var s: String = String(kw)
-	if s.begins_with("REFLECT_MELEE_") and s.substr(14).is_valid_int():
-		return true
-	return false
+	return canonical_keyword(kw) in ALL_KEYWORDS
 
 ## True if this keyword is meant to be hand-authored on cards (status AUTHORABLE).
 static func is_keyword_authorable(kw: StringName) -> bool:
 	return kw in KEYWORDS
 
-## Returns the registry status of a keyword (AUTHORABLE / CODE_ONLY / DEPRECATED), or &"" if unknown.
+## Returns the registry status of a keyword (AUTHORABLE / CODE_ONLY), DEPRECATED for a retired
+## alias, or &"" if unknown.
 static func keyword_status(kw: StringName) -> StringName:
+	if KEYWORD_ALIASES.has(kw):
+		return &"DEPRECATED"
 	for entry: Dictionary in KEYWORD_REGISTRY:
 		if entry["id"] == kw:
 			return entry.get("status", &"AUTHORABLE")

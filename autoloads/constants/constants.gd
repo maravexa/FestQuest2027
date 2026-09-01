@@ -178,10 +178,15 @@ const KEYWORD_REGISTRY          = _TCG.KEYWORD_REGISTRY
 var KEYWORDS: Array[StringName]     = _TCG.KEYWORDS
 var ALL_KEYWORDS: Array[StringName] = _TCG.ALL_KEYWORDS
 
+const KEYWORD_ALIASES          = _TCG.KEYWORD_ALIASES
+
 ## Keyword validation helpers — prefer these over raw membership tests. They delegate to
-## tcg_constants.gd and additionally accept the parametric REFLECT_MELEE_<N> family.
+## tcg_constants.gd and resolve the retired ids in KEYWORD_ALIASES.
 func is_keyword_known(kw: StringName) -> bool:
 	return _TCG.is_keyword_known(kw)
+
+func canonical_keyword(kw: StringName) -> StringName:
+	return _TCG.canonical_keyword(kw)
 
 func is_keyword_authorable(kw: StringName) -> bool:
 	return _TCG.is_keyword_authorable(kw)

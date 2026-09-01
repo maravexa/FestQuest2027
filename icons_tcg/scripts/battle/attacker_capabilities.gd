@@ -21,10 +21,9 @@ extends RefCounted
 ## to go stale.
 
 
-## True if the attacker carries a graveyard-recycle keyword: RECYCLE (gear only) or the stronger
-## REUSE (gear + special). Both let the creature "attack" a graveyard to return a card to hand.
+## True if the attacker carries RECYCLE — it may "attack" a graveyard to return a GEAR card to hand.
 static func attacker_has_recycle(attacker: TCGCardInstance) -> bool:
-	return attacker.has_intrinsic_keyword(&"RECYCLE") or attacker.has_intrinsic_keyword(&"REUSE")
+	return attacker.has_intrinsic_keyword(&"RECYCLE")
 
 
 ## True if the creature would attack with the HEAL element in EITHER stance right now — the
@@ -116,7 +115,7 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 		return true
 	# Recycle / Re-use — return a card from either graveyard to hand (needs hand space to land).
 	if attacker_has_recycle(attacker) \
-			and GraveyardResolver.can_recycle_from_graveyard(board_state, attacker.has_intrinsic_keyword(&"REUSE")) \
+			and GraveyardResolver.can_recycle_from_graveyard(board_state, false) \
 			and GraveyardResolver.can_receive_recycled_card(board_state, true):
 		return true
 	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.

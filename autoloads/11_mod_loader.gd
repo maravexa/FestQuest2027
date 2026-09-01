@@ -1055,7 +1055,10 @@ func _convert_mod_card(json_data: Dictionary, mod_id: String) -> CardDefinition:
 	for kw in json_data.get("keywords", []):
 		var kw_name := StringName(kw)
 		if Constants.is_keyword_known(kw_name):
-			card.keywords.append(kw_name)
+			# Retired ids (Constants.KEYWORD_ALIASES) load under their replacement.
+			var canon: StringName = Constants.canonical_keyword(kw_name)
+			if canon not in card.keywords:
+				card.keywords.append(canon)
 		else:
 			push_warning("ModLoader: Unknown keyword '%s' on card '%s' in mod '%s'" % [kw, raw_id, mod_id])
 
@@ -1120,7 +1123,7 @@ func _convert_ability(json_ability: Dictionary) -> CardAbility:
 	var ability := CardAbility.new()
 	ability.ability_name = json_ability.get("name", "")
 	ability.description = json_ability.get("description", "")
-	ability.keyword = StringName(json_ability.get("keyword", ""))
+	ability.keyword = Constants.canonical_keyword(StringName(json_ability.get("keyword", "")))
 	ability.damage_modifier = json_ability.get("damage_modifier", 0)
 	ability.shield_modifier = json_ability.get("shield_modifier", 0)
 	ability.speed_modifier = json_ability.get("speed_modifier", 0)

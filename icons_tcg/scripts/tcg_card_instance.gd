@@ -1808,9 +1808,6 @@ func can_be_targeted_by(by_is_player: bool) -> bool:
 	# STEALTH_100 / BODY_DOUBLE hide a creature from the enemy only; its controller can always aim
 	# its own gear and buffs at it.
 	if by_is_player != owner_is_player:
-		# STEALTH_100: untargetable on first turn after spawning
-		if has_keyword(&"STEALTH_100") and turns_on_board <= 1:
-			return false
 		# BODY_DOUBLE: untargetable while any other friendly creature exists
 		if has_keyword(&"BODY_DOUBLE") and _has_friendly_allies:
 			return false

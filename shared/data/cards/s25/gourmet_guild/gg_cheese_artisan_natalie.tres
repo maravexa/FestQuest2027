@@ -7,7 +7,7 @@
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Cheese Wheel"
-description = "DMG equals half current HP, 50% chance to STUN"
+description = "VITAL GLUTEN: DMG equals half current HP. 50% chance to STUN"
 keyword = &"STUN"
 damage_modifier = 2
 keyword_value = 50

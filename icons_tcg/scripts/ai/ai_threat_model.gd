@@ -108,8 +108,7 @@ static func burst_is_live(burst: Dictionary) -> bool:
 ## the effect off for the whole opponent turn — a trade the post-combat AoE brace must not make on
 ## its own (the standing value is a judgment call, not a shield count).
 const ATTACK_STANCE_STANDING_KEYWORDS: Array[StringName] = [
-	&"DESPAWN", &"VALOR", &"COMMAND", &"INSPIRATION", &"INSPIRE", &"RALLY",
-	&"TENURE", &"MAGNUM_OPUS",
+	&"DESPAWN", &"VALOR", &"COMMAND", &"INSPIRE", &"TENURE", &"MAGNUM_OPUS",
 ]
 
 

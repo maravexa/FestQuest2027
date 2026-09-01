@@ -74,12 +74,6 @@ static func resolve_chain(
 				chain_results.append(_dodge_result(chain_target))
 				return chain_results  # Chain ends on dodge
 
-			# Check REFLECT
-			var reflect_result: Dictionary = _check_reflect(attacker, chain_target, remaining_damage)
-			if not reflect_result.is_empty():
-				chain_results.append(reflect_result)
-				return chain_results  # Chain ends on reflect
-
 			# Check PARRY
 			var parried: int = _check_parry(chain_target, remaining_damage)
 			remaining_damage -= parried
@@ -115,11 +109,6 @@ static func resolve_chain(
 
 			if _check_dodge(chain_target):
 				chain_results.append(_dodge_result(chain_target))
-				return chain_results
-
-			var reflect_result: Dictionary = _check_reflect(attacker, chain_target, remaining_damage)
-			if not reflect_result.is_empty():
-				chain_results.append(reflect_result)
 				return chain_results
 
 			var parried: int = _check_parry(chain_target, remaining_damage)
@@ -170,9 +159,6 @@ static func preview_chain(
 			var chain_target: TCGCardInstance = front[i]
 			if chain_target == null or not chain_target.is_alive():
 				break
-			if chain_target.has_keyword(&"REFLECT_MELEE_2"):
-				results.append({"target": chain_target, "damage": 0})
-				return results
 			if chain_target.has_keyword(&"PARRY"):
 				remaining -= 2
 			if remaining <= 0:
@@ -201,9 +187,6 @@ static func preview_chain(
 					continue
 				break
 			entered_rank = true
-			if chain_target.has_keyword(&"REFLECT_MELEE_2"):
-				results.append({"target": chain_target, "damage": 0})
-				return results
 			if chain_target.has_keyword(&"PARRY"):
 				remaining -= 2
 			if remaining <= 0:
@@ -301,22 +284,6 @@ static func _row_has_alive(row: Array) -> bool:
 static func _check_dodge(target: TCGCardInstance) -> bool:
 	var chance: float = target.get_dodge_chance()
 	return chance > 0.0 and randf() < chance
-
-## Checks REFLECT_MELEE_2 keyword. Returns result dict or empty if no reflect.
-static func _check_reflect(attacker: TCGCardInstance, target: TCGCardInstance, damage: int) -> Dictionary:
-	if target.has_keyword(&"REFLECT_MELEE_2"):
-		var reflected: int = mini(2, damage)
-		var reflect_result: Dictionary = attacker.take_damage(reflected)
-		return {
-			"target": target,
-			"damage": 0,
-			"hp_lost": 0,
-			"shield_absorbed": 0,
-			"killed": false,
-			"type": "reflected",
-			"reflected_damage": reflect_result["hp_lost"],
-		}
-	return {}
 
 ## Checks PARRY keyword. Returns amount parried (0 if no parry).
 static func _check_parry(target: TCGCardInstance, _damage: int) -> int:

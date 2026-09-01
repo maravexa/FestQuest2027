@@ -35,7 +35,7 @@ const DEFENSIVE_KEYWORDS: Array[StringName] = [
 	&"ANTIDOTE", &"CLEANSE", &"RESIST", &"RESIST_ALL", &"RESIST_MELEE", &"RESIST_SPELL", &"DODGE",
 	&"PARRY", &"DUELIST", &"FIRE_IMMUNE", &"TRANSMUTATION_WARD", &"HIGH_HEAT",
 	&"REFLECT_MELEE", &"ELEMENTAL_WARD", &"BODY_DOUBLE", &"TAUNT", &"MESMERIZE", &"BURROW",
-	&"UNTARGETABLE", &"STEALTH_100", &"COLORSHIFT",
+	&"UNTARGETABLE", &"COLORSHIFT",
 ]
 
 ## Keywords that add damage, reach, or extra swings.
@@ -67,7 +67,7 @@ const SUSTAIN_KEYWORDS: Array[StringName] = [
 
 ## Board-wide stat auras resolved by AuraCalculator.
 const AURA_KEYWORDS: Array[StringName] = [
-	&"VALOR", &"INSPIRE", &"INSPIRATION", &"RALLY", &"COMPANION", &"PACK_LEADER",
+	&"VALOR", &"INSPIRE", &"COMPANION",
 	&"FORMATION", &"MAGIC_CIRCLE", &"ENERGY_SIPHON", &"COMMAND", &"FERAL_GUARDIAN",
 ]
 

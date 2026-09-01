@@ -220,6 +220,9 @@ func _register_card(res: Resource, source_path: String) -> bool:
 		if card.id == &"":
 			push_warning("CardDatabase: card at '%s' has no id, skipping" % source_path)
 			return false
+		# The read boundary for retired keyword ids (Constants.KEYWORD_ALIASES): from here on the
+		# engine only ever sees canonical ids.
+		card.canonicalize_keywords()
 		_cards[card.id] = card
 		return true
 	return false
@@ -310,6 +313,7 @@ func register_mod_card(card_def: CardDefinition) -> void:
 	if existing != null and not str(card_def.id).begins_with("mod_"):
 		push_warning("CardDatabase: mod card '%s' refused — that id belongs to a shipped card. Mod card ids must start with 'mod_'." % card_def.id)
 		return
+	card_def.canonicalize_keywords()
 	_cards[card_def.id] = card_def
 	_missing_id_resolutions.clear()
 

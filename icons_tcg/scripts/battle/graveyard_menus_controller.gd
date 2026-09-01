@@ -105,7 +105,7 @@ func on_graveyard_clicked(is_player: bool) -> void:
 			and _bc._attacker_has_recycle(_bc.selected_attacker)
 			and _bc.selected_attacker.can_attack()
 			and _bc.match_manager != null and _bc.match_manager.board_state != null
-			and GraveyardResolver.graveyard_has_recyclable_card(_bc.match_manager.board_state, is_player, _bc.selected_attacker.has_intrinsic_keyword(&"REUSE"))):
+			and GraveyardResolver.graveyard_has_recyclable_card(_bc.match_manager.board_state, is_player, false)):
 		# Hand full — there's nowhere to put a returned card. Gracefully abort so the click doesn't
 		# waste the attack; the player can still switch and attack normally.
 		if not GraveyardResolver.can_receive_recycled_card(_bc.match_manager.board_state, true):
@@ -154,7 +154,7 @@ func open_special_pick_menu(hand_index: int) -> bool:
 func _open_recycle_select_menu(source_is_player: bool) -> void:
 	_conjure_source_is_player = source_is_player
 	_graveyard_action_is_recycle = true
-	_recycle_include_special = _bc.selected_attacker.has_intrinsic_keyword(&"REUSE")
+	_recycle_include_special = false  # RECYCLE is GEAR only (REUSE retired)
 	var card_defs: Array[CardDefinition] = []
 	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(source_is_player):
 		var cc: Constants.CardClass = card.definition.card_class

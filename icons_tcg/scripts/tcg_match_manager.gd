@@ -1305,9 +1305,11 @@ func request_recycle_gear(attacker: TCGCardInstance, chosen_stance: Constants.St
 		return false
 	if not attacker.can_attack() or not board_state.get_all_creatures(true).has(attacker):
 		return false
-	if not (attacker.has_intrinsic_keyword(&"RECYCLE") or attacker.has_intrinsic_keyword(&"REUSE")):
+	if not attacker.has_intrinsic_keyword(&"RECYCLE"):
 		return false
-	var include_special: bool = attacker.has_intrinsic_keyword(&"REUSE")
+	# RECYCLE returns GEAR only. (REUSE, the GEAR + SPECIAL variant, is retired; the resolver keeps
+	# its include_special parameter for a future carrier.)
+	var include_special: bool = false
 	# Nothing to recycle from the chosen graveyard — don't consume the turn; let the player retry.
 	if not GraveyardResolver.graveyard_has_recyclable_card(board_state, source_is_player, include_special):
 		return false
@@ -1750,8 +1752,8 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				# RECYCLE / REUSE: with no enemies to hit, return a card from a graveyard to hand (a
 				# recycler's utility action) instead of poking the player's face. Prefer the player's
 				# graveyard, fall back to its own. Self-limits as graveyards empty / its hand fills.
-				if attacker.has_intrinsic_keyword(&"RECYCLE") or attacker.has_intrinsic_keyword(&"REUSE"):
-					var ai_inc_special: bool = attacker.has_intrinsic_keyword(&"REUSE")
+				if attacker.has_intrinsic_keyword(&"RECYCLE"):
+					var ai_inc_special: bool = false
 					if GraveyardResolver.can_receive_recycled_card(board_state, side) \
 							and GraveyardResolver.can_recycle_from_graveyard(board_state, ai_inc_special):
 						attacker.commit_combat_turns()
@@ -2524,7 +2526,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		# same body pockets whatever the scrapper left standing.
 
 		# LOOT check before graveyard
-		if attacker.has_keyword(&"LOOT") or attacker.has_keyword(&"LOOT!"):
+		if attacker.has_keyword(&"LOOT"):
 			_resolve_loot(attacker, target)
 
 		# Capture killed target's board position BEFORE death removes it from the board.
@@ -2884,33 +2886,12 @@ static func _ai_select_launch_target(candidates: Dictionary) -> TCGCardInstance:
 			worst = c
 	return worst
 
-## Returns the reflect damage value for a creature with REFLECT_MELEE, PARRY, or REFLECT_MELEE_X keyword.
-## PARRY and REFLECT_MELEE reflect the creature's current effective attack stat (stance + gear aware).
-## REFLECT_MELEE_X hardcoded keywords override with a fixed value.
+## Returns the reflect damage value for a creature with REFLECT_MELEE or PARRY: its current
+## effective attack (stance + gear aware). The REFLECT_MELEE_<N> name-encoded family — a fixed
+## reflect parsed out of the keyword id — was retired in the 2026-09 audit with no carrier.
 func _get_reflect_value(creature: TCGCardInstance) -> int:
-	# Pattern 1: REFLECT_MELEE or PARRY — reflects the creature's current effective attack.
-	# Stance and gear affect this value, creating interesting tactical choices for PARRY creatures.
 	if creature.has_keyword(&"REFLECT_MELEE") or creature.has_keyword(&"PARRY"):
 		return creature.get_effective_attack()
-
-	# Pattern 2: REFLECT_MELEE_X — hardcoded value override encoded in the keyword name.
-	var def: CardDefinition = creature.definition
-	var all_keywords: Array[String] = []
-	for kw: StringName in def.keywords:
-		all_keywords.append(str(kw))
-	if def.attack_ability and str(def.attack_ability.keyword) != "":
-		all_keywords.append(str(def.attack_ability.keyword))
-	if def.defense_ability and str(def.defense_ability.keyword) != "":
-		all_keywords.append(str(def.defense_ability.keyword))
-	if def.passive_ability and str(def.passive_ability.keyword) != "":
-		all_keywords.append(str(def.passive_ability.keyword))
-
-	for kw_str: String in all_keywords:
-		if kw_str.begins_with("REFLECT_MELEE_"):
-			var value_str: String = kw_str.substr("REFLECT_MELEE_".length())
-			if value_str.is_valid_int():
-				return value_str.to_int()
-
 	return 0
 
 ## Resolves PICKPOCKET — a DEFENSE-stance ATTACK trigger. A thief that swings while braced has a
@@ -3078,10 +3059,10 @@ func _resolve_heal_attack(attacker: TCGCardInstance, target: TCGCardInstance, he
 	}
 	attack_resolved.emit(attacker, target, heal_result)
 
-	# SPLASH heal — heal adjacent allies for floor(heal_amount/2).
-	# AOE_HEAL is the per-ability keyword used by cards like Heal Mage Misha; SPLASH is the
-	# generic board keyword. Both trigger the same splash heal behaviour.
-	if (attacker.has_keyword(&"SPLASH") or attacker.has_keyword(&"AOE_HEAL")) and heal_amount > 0:
+	# SPLASH heal — heal adjacent allies for floor(heal_amount/2). One area keyword serves both
+	# heals and damage: the ability's element decides which. (AOE_HEAL, which this branch used to
+	# read as a synonym, is retired and aliases to SPLASH.)
+	if attacker.has_keyword(&"SPLASH") and heal_amount > 0:
 		_resolve_splash_heal(attacker, target, heal_amount)
 
 ## Resolves a Cleanse "attack": removes up to `count` negative element-token stacks from the
@@ -3145,7 +3126,8 @@ func _resolve_research_attack(attacker: TCGCardInstance, target: TCGCardInstance
 	}
 	attack_resolved.emit(attacker, target, research_result)
 
-## Auto-switches ACROBAT / GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat.
+## Auto-switches GRACEFUL_TRANSITIONS creatures to DEFENSE stance after combat. (ACROBAT was an
+## alias of it; retired, it maps to GRACEFUL_TRANSITIONS at load.)
 ## Called at the start of _execute_end_phase() so the stance is set before the opponent's turn.
 func _post_combat_graceful_transitions(is_current: bool) -> void:
 	for creature: TCGCardInstance in board_state.get_all_creatures(is_current):
@@ -3161,9 +3143,7 @@ func _post_combat_graceful_transitions(is_current: bool) -> void:
 		# Ghot therefore no longer auto-braces. That is an authoring mismatch, not an engine one: the
 		# fix is to move the keyword to a slot that is live when it needs to read, which is a
 		# designer's call about what Ghot gives up.
-		var graceful: bool = (creature.has_keyword(&"ACROBAT")
-			or creature.has_keyword(&"GRACEFUL_TRANSITIONS"))
-		if graceful:
+		if creature.has_keyword(&"GRACEFUL_TRANSITIONS"):
 			if creature.stance != Constants.Stance.DEFENSE:
 				creature.switch_stance(Constants.Stance.DEFENSE)
 				board_state.mark_auras_dirty()
@@ -3174,7 +3154,7 @@ func _post_combat_graceful_transitions(is_current: bool) -> void:
 # ---------------------------------------------------------------------------
 
 func _execute_end_phase() -> void:
-	# ACROBAT / GRACEFUL_TRANSITIONS: auto-switch to DEFENSE after the current player's
+	# GRACEFUL_TRANSITIONS: auto-switch to DEFENSE after the current player's
 	# combat phase ends. Happens before END phase effects so the creature is in DEFENSE
 	# stance when the opponent's combat phase begins next turn.
 	_post_combat_graceful_transitions(is_player_turn)

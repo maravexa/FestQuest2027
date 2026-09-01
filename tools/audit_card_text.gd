@@ -273,9 +273,7 @@ const KEYWORD_CONSTANTS: Dictionary = {
 	&"COMPANION":   {"stat": "DMG", "amount": 3},
 	&"VALOR":       {"stat": "DMG", "amount": 1},
 	&"COMMAND":     {"stat": "DMG", "amount": 1},
-	&"RALLY":       {"stat": "DMG", "amount": 1},
 	&"INSPIRE":     {"stat": "SHD", "amount": 1},
-	&"INSPIRATION": {"stat": "SHD", "amount": 1},
 	# Mirrors AuraCalculator.FERAL_GUARDIAN_SHIELD — keep the two in step.
 	&"FERAL_GUARDIAN": {"stat": "SHD", "amount": 2},
 }

@@ -2701,7 +2701,7 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 	# only while there's hand space to receive it, so a full hand doesn't invite a wasted attack.
 	if AttackerCapabilities.attacker_has_recycle(attacker) and match_manager.board_state != null:
 		var rbs: TCGBoardState = match_manager.board_state
-		var inc_special: bool = attacker.has_intrinsic_keyword(&"REUSE")
+		var inc_special: bool = false  # RECYCLE is GEAR only (REUSE retired)
 		if GraveyardResolver.can_receive_recycled_card(rbs, true):
 			var r_own: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, true, inc_special)
 			var r_opp: bool = GraveyardResolver.graveyard_has_recyclable_card(rbs, false, inc_special)

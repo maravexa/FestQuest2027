@@ -402,8 +402,6 @@ static func _untargetable_reason(creature: TCGCardInstance) -> String:
 		return "BURROW (flip to ATTACK stance to surface)"
 	if creature.has_keyword(&"UNTARGETABLE"):
 		return "UNTARGETABLE"
-	if creature.has_keyword(&"STEALTH_100"):
-		return "STEALTH_100, for its first turn on the board"
 	if creature.has_keyword(&"BODY_DOUBLE"):
 		return "BODY_DOUBLE, while any other friendly creature stands"
 	return "an active keyword"

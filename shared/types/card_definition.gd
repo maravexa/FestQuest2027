@@ -176,3 +176,23 @@ func get_defense_element() -> Constants.ElementType:
 	if defense_ability:
 		return defense_ability.element
 	return Constants.ElementType.PHYSICAL
+
+
+## Maps every keyword this card prints — the three combat slots, the gear and special abilities and
+## the top-level `keywords` array — through the registry's KEYWORD_ALIASES, so a definition loaded
+## from a stale .tres or a mod authored under a retired id reaches the engine under the canonical
+## one. CardDatabase and ModLoader call this on every card they register; the engine's keyword reads
+## assume it has run and never test an alias themselves. Idempotent.
+func canonicalize_keywords() -> void:
+	for ability: Variant in [attack_ability, defense_ability, passive_ability, gear_ability, special_ability]:
+		var ab: CardAbility = ability as CardAbility
+		if ab != null and ab.keyword != &"":
+			ab.keyword = _TCGConst.canonical_keyword(ab.keyword)
+	if keywords.is_empty():
+		return
+	var out: Array[StringName] = []
+	for kw: StringName in keywords:
+		var canon: StringName = _TCGConst.canonical_keyword(kw)
+		if canon not in out:
+			out.append(canon)
+	keywords = out
