@@ -36,9 +36,6 @@ var _attack_toggles: Dictionary = {}  ## TCGCardInstance → bool (true = attack
 var _arrow_preview_suspended: bool = false
 var _launch_attacker: TCGCardInstance = null  ## LAUNCHER: the creature that is launching
 var _launch_sacrifice: TCGCardInstance = null  ## LAUNCHER: selected sacrifice/launchable
-## Blood Ritual's two-step aim (0.5.10): the ally clicked as the sacrifice, held while the player
-## picks the enemy the true damage lands on. Null outside that half-completed aim.
-var _ritual_sacrifice: TCGCardInstance = null
 var _is_processing_input: bool = false
 var _special_target_type: Constants.SpecialTarget = Constants.SpecialTarget.ALL_ENEMIES  ## Target type of the special being aimed while in PLAY_CHOOSING_TARGET
 
@@ -1072,7 +1069,6 @@ func _cancel_current_selection() -> void:
 		InteractionState.PLAY_CHOOSING_TARGET:
 			selected_hand_index = -1
 			_selected_card = null
-			_ritual_sacrifice = null
 			_hand_area.deselect_all()
 			_game_board.clear_all_highlights()
 			interaction_state = InteractionState.PLAY_IDLE
@@ -2073,30 +2069,6 @@ func _handle_play_target_click(slot_index: int, is_front_row: bool, is_player: b
 		var clicked: TCGCardInstance = special_row[slot_index] as TCGCardInstance
 		if clicked == null:
 			return  # Empty slot — don't cancel, let the player try another target
-		# Blood Ritual (0.5.10) is a TWO-step aim — the launcher's sacrifice-then-target pattern as
-		# a special. First click: the ally to sacrifice (held, the aim switches to the enemy board).
-		# Second click: the enemy the sacrifice's HP lands on as true damage. Escape cancels both.
-		if _selected_card.definition.id == &"sl_special_blood_ritual":
-			if _ritual_sacrifice == null:
-				if not is_player or not clicked.is_targetable_by(true):
-					return  # The sacrifice must be one of the player's own targetable bodies.
-				_ritual_sacrifice = clicked
-				_game_board.clear_all_highlights()
-				var ritual_enemies: Array[TCGCardInstance] = \
-					_targetable(match_manager.board_state.get_all_creatures(false))
-				_game_board.highlight_valid_targets(ritual_enemies, "valid_target")
-				_combat_log.add_event("Blood Ritual: %s offered — choose the enemy the blood strikes"
-					% _cname(clicked), "keywords", "special")
-				return
-			if is_player or not clicked.is_targetable_by(true):
-				return  # The strike must land on a targetable enemy — keep aiming.
-			if match_manager.request_play_special(selected_hand_index, _ritual_sacrifice, clicked):
-				_cancel_current_selection()
-				_refresh_after_action()
-			else:
-				_combat_log.add_event("Cannot play that special", "warning", "warn")
-				_cancel_current_selection()
-			return
 		# The clicked creature must sit on a side this special accepts.
 		var side_ok: bool = (is_player and SpecialResolver.highlights_ally_creatures(tt)) \
 			or (not is_player and SpecialResolver.highlights_enemy_creatures(tt))

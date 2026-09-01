@@ -189,6 +189,15 @@ signal preview_card_changed(definition: CardDefinition)
 ## The far-left controls column, kept so panel_only can hide it. See panel_only.
 var _controls_panel: PanelContainer = null
 
+## panel_only's replacement for the hidden controls column. The host (the Shop) surfaces only two of
+## the column's nine controls as its own big buttons — Load card and Save Mod, the repointed BUY /
+## SELL — which left the other seven unreachable, Save to Core most of all: it has no second route.
+## This bar carries those seven. Load card and Save Mod are deliberately NOT repeated in it; the
+## asymmetry is the host's design, not an oversight.
+##
+## It lives inside the editor's own column, so it cannot disturb the host's column split.
+var _panel_only_actions: GridContainer = null
+
 # -- Focus editor (authored crop) nodes --
 ## Sits atop the art column. Drag the focal point over the full art and adjust zoom; the crop box drawn
 ## on the source art is the WYSIWYG (the redundant square preview was removed). Edits are STAGED in
@@ -255,9 +264,51 @@ var _flavor_input: TextEdit
 ## Form-column controls' fonts scale with the column's live width via the reusable ResponsiveFontGroup.
 ## Reference width 740 = the form's width at 1920×1080 (registered controls show their base size there);
 ## the 0.74 flat shrink makes the rows (dropdowns, stat spinners, labels) fit inside the 40% form column
-## without clipping off its right edge. _reg_font / _reg_option register into it; _apply_responsive_fonts
-## drives it from the live edit-host width.
+## without clipping off its right edge. _reg_font registers into it; _apply_responsive_fonts drives it
+## from the live edit-host width.
 var _fonts := ResponsiveFontGroup.new(740.0, 0.74)
+
+## Every ThemedDropdown in the form, collected by _field. A dropdown derives its face padding and icon
+## cap from the size its face draws at, but this screen OWNS that size (manage_font_size = false, so
+## _fonts rewrites it as the column resizes). Without telling the dropdown afterwards, the face keeps
+## padding computed for the previous size — which is what left the faces at mismatched heights while
+## their popup lists, sized independently, looked correct.
+var _form_dropdowns: Array[ThemedDropdown] = []
+
+## The multi-line text boxes and the line count each should show, so their height can be re-derived
+## from the live font size whenever the form re-scales. See _multiline_field.
+var _form_text_boxes: Array[Dictionary] = []   # {node: TextEdit, lines: int}
+
+# -- Dynamic edit panel: the ONE set of field metrics ------------------------------------------------
+## Every input and field label in the dynamic edit panel is built through _field() / _field_label() at
+## these numbers, and nothing in the form sets its own. They previously diverged — the registered base
+## sizes ran 18 / 22 / 24 / 26 across fields that sit in the same column, and the spinners drew smaller
+## still because a SpinBox's font override never reaches its inner LineEdit (see _field_text_node). The
+## sizes are the base at the responsive group's reference width; the group scales them together, so the
+## whole form stays proportional in the Shop's narrow column as well as the standalone editor's wide one.
+const FIELD_FONT_SIZE: int = 24
+## Field-name column. One width for every labelled row keeps the controls left-aligned down the form.
+const FIELD_LABEL_WIDTH: float = 96.0
+## Minimum control height, floored to the touch target on touch devices by UITouch.min_target.
+const FIELD_MIN_HEIGHT: float = 34.0
+## Gap between a field's label and its control.
+const FIELD_ROW_SEPARATION: int = 8
+## Field-name colour — quieter than the value it labels.
+const FIELD_LABEL_COLOR: Color = Color(0.7, 0.7, 0.7)
+## Marks a control already normalised by _field, so the call is idempotent.
+const FIELD_STYLED_META: StringName = &"card_editor_field_styled"
+## Section captions ("Card Identity", "Base Stats", "ATK"). Deliberately above the field size — they
+## separate the form into blocks rather than sitting in it.
+const SECTION_HEADER_FONT_SIZE: int = 28
+## Muted explanatory text in the 3D asset pane. Not a form field; it labels nothing and takes no input.
+const HINT_FONT_SIZE: int = 18
+## Lines a multi-line text box (description / flavour) shows before it scrolls.
+const DESCRIPTION_LINES: int = 3
+## Line-height factor and vertical inset used to turn a line count into a pixel height. Derived from
+## the live field font rather than authored in pixels, so a text box keeps showing the same number of
+## LINES when the font or the responsive scale changes, instead of silently becoming two or four.
+const FIELD_LINE_HEIGHT_FACTOR: float = 1.35
+const FIELD_TEXT_BOX_PADDING: float = 10.0
 
 ## Opens the card-grid picker, exactly as the controls column's green "Load card" button does. Public
 ## so a panel_only host can drive it from its own button without duplicating the picker wiring.
@@ -647,6 +698,88 @@ func _setup_editor_panel(parent: HBoxContainer) -> void:
 	# Re-fit every registered form font whenever the container's width changes (responsive text).
 	_edit_host.resized.connect(_apply_responsive_fonts)
 	_editor_panel.add_child(_edit_host)
+
+	# panel_only: the controls column is hidden, so its actions need a home here or they are gone.
+	# Added AFTER _edit_host, which expands — so the bar sits at the bottom and the form keeps the
+	# rest of the height.
+	if panel_only:
+		_build_panel_only_action_bar(_editor_panel)
+
+## Builds panel_only's compact action bar — see _panel_only_actions.
+##
+## A 3x2 grid rather than one row: six full-width buttons do not fit a line in the host's editor
+## column, and wrapping them keeps every target at the shared control height (touch-floored via
+## _style_control_button → MenuStyle.style_menu_button → UITouch.button_height) instead of shrinking
+## them to fit. clip_text keeps a long label from driving the column's width, and each button carries
+## its full label as a tooltip so a clipped one is still identifiable.
+##
+## These are SEPARATE Button instances driving the same handlers, not the column's buttons
+## reparented. MenuStyle.normalize_button_fonts connects `resized` on every button it fits and
+## re-fits the whole set from the tightest one, so moving these into the bar would tie their font to
+## the hidden column's zero-width siblings and collapse it to the minimum. The bar runs its own fit
+## over its own six. The save-status Label IS moved rather than duplicated, because the save handlers
+## write to that node by reference.
+func _build_panel_only_action_bar(parent: VBoxContainer) -> void:
+	_panel_only_actions = GridContainer.new()
+	_panel_only_actions.columns = 3
+	_panel_only_actions.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_panel_only_actions.add_theme_constant_override("h_separation", 6)
+	_panel_only_actions.add_theme_constant_override("v_separation", 6)
+	parent.add_child(_panel_only_actions)
+
+	var summary_btn: Button = _make_panel_only_action("Summary", _on_summary_pressed,
+		"Stat overview — damage / defense potential, stance profile, and card comparison.")
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		summary_btn.add_theme_color_override(state, Color("#FFC23B"))
+
+	# Mirrors the column's build-time gate: builds that cannot commit to res:// hide this entirely,
+	# and Save Mod is the only save path there.
+	var core_btn: Button = _make_panel_only_action("Save to Core", _on_save_to_core_pressed,
+		"Write this card back to the shipped core .tres.")
+	MenuStyle.apply_button_palette(core_btn, Color("#2E8B2E"), Color("#36A336"), Color("#236B23"), Color("#2A4A2A"))
+	if not BuildProfile.allow_save_to_core():
+		core_btn.visible = false
+		core_btn.disabled = true
+
+	_make_panel_only_action("Reload", _on_reload_pressed,
+		"Reload the loaded card from disk, discarding unsaved edits.")
+	_make_panel_only_action("+ New", _on_new_pressed, "Start a new blank card.")
+
+	# Clear All and Delete keep the column's red palette — the destructive signal is the safeguard
+	# these two carry (neither handler prompts; Delete additionally no-ops with no card loaded).
+	var clear_btn: Button = _make_panel_only_action("Clear All", _on_clear_pressed,
+		"Blank every field on the card being edited.")
+	MenuStyle.apply_button_palette(clear_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+	var delete_btn: Button = _make_panel_only_action("Delete", _on_delete_pressed,
+		"Delete the loaded custom card from its modpack.")
+	MenuStyle.apply_button_palette(delete_btn, Color("#A02323"), Color("#C62F2F"), Color("#7A1A1A"), Color("#5A2A2A"))
+
+	# Move the save-status line under the actions it reports on. Reparented, not rebuilt: the save /
+	# delete handlers write to this exact node.
+	if _save_status_label != null:
+		var old_parent: Node = _save_status_label.get_parent()
+		if old_parent != null:
+			old_parent.remove_child(_save_status_label)
+		parent.add_child(_save_status_label)
+
+	# One fitted size across the bar's own six, independent of the hidden column's fit.
+	var bar_buttons: Array = []
+	for child: Node in _panel_only_actions.get_children():
+		var btn: Button = child as Button
+		if btn != null:
+			bar_buttons.append(btn)
+	MenuStyle.normalize_button_fonts(bar_buttons, 14, 12)
+
+## One compact action-bar button: shared control geometry, clipped text, full label as tooltip.
+## Colour is applied by the caller afterwards so this never fights it.
+func _make_panel_only_action(label: String, handler: Callable, tip: String) -> Button:
+	var button := Button.new()
+	button.text = label
+	button.tooltip_text = tip
+	_style_control_button(button)
+	button.pressed.connect(handler)
+	_panel_only_actions.add_child(button)
+	return button
 
 ## ASSETS panel — the static 2D/3D selector that replaced the old card-click mode switching. Row 1 is
 ## two side-by-side selectable boxes: the Crop Framing editor (labelled "2D") on the left and the 3D
@@ -1401,7 +1534,7 @@ func _build_name_row() -> HBoxContainer:
 	_name_input.placeholder_text = "Card name"
 	_name_input.text = "New Card"
 	_name_input.select_all_on_focus = true
-	_reg_font(_name_input, 26)
+	_field(_name_input)
 	_name_input.text_changed.connect(func(text: String) -> void:
 		_preview_definition.card_name = text
 		_refresh_all_previews())
@@ -1453,7 +1586,7 @@ func _build_card3d_viewer(parent: Control) -> void:
 		var unavailable := Label.new()
 		unavailable.text = "3D object preview is not part of this build."
 		unavailable.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-		_reg_font(unavailable, 18)
+		_reg_font(unavailable, HINT_FONT_SIZE)
 		parent.add_child(unavailable)
 		return
 
@@ -1469,7 +1602,7 @@ func _build_card3d_viewer(parent: Control) -> void:
 	var hint := Label.new()
 	hint.text = "Drag to orbit · wheel to zoom · double-click to reset"
 	hint.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
-	_reg_font(hint, 18)
+	_reg_font(hint, HINT_FONT_SIZE)
 	parent.add_child(hint)
 
 ## (Re)builds the previewed model from the current card definition and hands it to the turntable
@@ -1520,7 +1653,7 @@ func _build_identity_section() -> VBoxContainer:
 		_guild_dropdown.add_icon_item(
 			DropdownBadgeFactory.color_swatch(Constants.GUILD_FILL_COLORS.get(guild, Color.GRAY)),
 			Constants.GUILD_DISPLAY_NAMES.get(guild, "Unknown"), guild)
-	_reg_option(_guild_dropdown, 26)
+	_field(_guild_dropdown)
 	_guild_dropdown.use_custom_popup = true
 	for i: int in range(_guild_dropdown.get_item_count()):
 		_guild_dropdown.set_item_text_color(i,
@@ -1546,7 +1679,7 @@ func _build_identity_section() -> VBoxContainer:
 	_type_dropdown.add_item("Icon", Constants.CardClass.ICON)
 	_type_dropdown.add_item("Gear", Constants.CardClass.GEAR)
 	_type_dropdown.add_item("Special", Constants.CardClass.SPECIAL)
-	_reg_option(_type_dropdown, 26)
+	_field(_type_dropdown)
 	_type_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.card_class = _type_dropdown.get_item_id(idx)
 		# The primary ability form now drives a different field — retitle it and reload it from the
@@ -1565,7 +1698,7 @@ func _build_identity_section() -> VBoxContainer:
 		_rarity_dropdown.add_icon_item(
 			DropdownBadgeFactory.color_swatch(Constants.RARITY_COLORS.get(rarity, Color.GRAY)),
 			Constants.Rarity.keys()[rarity].capitalize(), rarity)
-	_reg_option(_rarity_dropdown, 26)
+	_field(_rarity_dropdown)
 	_rarity_dropdown.use_custom_popup = true
 	for i: int in range(_rarity_dropdown.get_item_count()):
 		_rarity_dropdown.set_item_text_color(i,
@@ -1583,7 +1716,7 @@ func _build_identity_section() -> VBoxContainer:
 	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.UNDEAD)), "Undead", Constants.LivingType.UNDEAD)
 	# Mech is S27-exclusive but core S27 cards use it, so the editor must be able to represent it.
 	_living_dropdown.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_living_type_icon(Constants.LivingType.MECH)), "Mech", Constants.LivingType.MECH)
-	_reg_option(_living_dropdown, 26)
+	_field(_living_dropdown)
 	_living_dropdown.item_selected.connect(func(idx: int):
 		_preview_definition.living_type = _living_dropdown.get_item_id(idx)
 		_refresh_all_previews()
@@ -1595,7 +1728,7 @@ func _build_identity_section() -> VBoxContainer:
 	_season_dropdown = ThemedDropdown.new()
 	for s: int in Constants.Season.values():
 		_season_dropdown.add_item(Constants.Season.keys()[s], s)
-	_reg_option(_season_dropdown, 26)
+	_field(_season_dropdown)
 	# Default to MOD
 	for i: int in range(_season_dropdown.get_item_count()):
 		if _season_dropdown.get_item_id(i) == Constants.Season.MOD:
@@ -1610,7 +1743,7 @@ func _build_identity_section() -> VBoxContainer:
 	# Subclass — display label tied to passive ability (e.g. "Mage", "Pit Fighter")
 	_subclass_input = LineEdit.new()
 	_subclass_input.placeholder_text = "e.g. Mage"
-	_reg_font(_subclass_input, 26)
+	_field(_subclass_input)
 	_subclass_input.text_changed.connect(func(t: String):
 		_preview_definition.subclass = t
 		_refresh_all_previews()
@@ -1620,7 +1753,7 @@ func _build_identity_section() -> VBoxContainer:
 	# Creature tag — StringName used for loot table matching
 	_creature_tag_input = LineEdit.new()
 	_creature_tag_input.placeholder_text = "e.g. scraphopper"
-	_reg_font(_creature_tag_input, 26)
+	_field(_creature_tag_input)
 	_creature_tag_input.text_changed.connect(func(t: String):
 		_preview_definition.creature_tag = StringName(t)
 		_refresh_all_previews()
@@ -1664,20 +1797,18 @@ func _make_stat_spin(label_text: String, color: Color, min_val: int, max_val: in
 	var container := HBoxContainer.new()
 	container.add_theme_constant_override("separation", 4)
 
-	var label := Label.new()
-	label.text = label_text + ":"
-	label.add_theme_color_override("font_color", color)
-	_reg_font(label, 26)
-	container.add_child(label)
+	# Label width 0: a stat label sits tight against its value inside a wrapping FlowContainer, not in
+	# the labelled-row name column.
+	container.add_child(_field_label(label_text + ":", color, 0.0))
 
 	var spin := SpinBox.new()
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
 	spin.custom_minimum_size.x = 74
-	# The value text reads in the stat's color too (not just the label).
-	spin.add_theme_color_override("font_color", color)
-	_reg_font(spin, 24)
+	# expand = false: these wrap in a FlowContainer, where filling would stretch each onto its own line.
+	# The colour goes through _field so it lands on the inner LineEdit that draws the number.
+	_field(spin, false, color)
 	spin.value_changed.connect(func(_val: float):
 		_apply_stats()
 		_refresh_all_previews()
@@ -1704,7 +1835,7 @@ func _build_keywords_display_section() -> VBoxContainer:
 	_keywords_display.text = "(none)"
 	_keywords_display.add_theme_color_override("font_color", Color(0.6, 0.6, 0.7))
 	_keywords_display.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reg_font(_keywords_display, 22)
+	_reg_font(_keywords_display, FIELD_FONT_SIZE)
 	section.add_child(_keywords_display)
 	return section
 
@@ -1744,7 +1875,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ability_name_input = LineEdit.new()
 	data.ability_name_input.placeholder_text = "Basic Attack" if is_attack else "Basic Defense"
 	data.ability_name_input.text = "Basic Attack" if is_attack else "Basic Defense"
-	_reg_font(data.ability_name_input, 24)
+	_field(data.ability_name_input)
 	data.ability_name_input.text_changed.connect(func(_t: String): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Name:", data.ability_name_input))
 
@@ -1752,11 +1883,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.description_input = TextEdit.new()
 	data.description_input.placeholder_text = "Ability description..."
 	data.description_input.text = "A standard attack." if is_attack else "A standard defense."
-	data.description_input.custom_minimum_size.y = 56
-	# Wrap at the field's edge so a long description stays inside the narrow stance panel rather than
-	# scrolling sideways or clipping off its right edge.
-	data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_reg_font(data.description_input, 22)
+	_multiline_field(data.description_input)
 	data.description_input.text_changed.connect(func(): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(data.description_input)
 
@@ -1764,7 +1891,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_option(data.element, 24)
+	_field(data.element)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", data.element))
 
@@ -1774,7 +1901,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.ele_chance.max_value = 100
 	data.ele_chance.suffix = "%"
 	data.ele_chance.custom_minimum_size.x = 78
-	_reg_font(data.ele_chance, 24)
+	_field(data.ele_chance)
 	data.ele_chance.value_changed.connect(func(_val: float): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", data.ele_chance))
 
@@ -1784,7 +1911,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
 	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
 	data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
-	_reg_option(data.atk_type, 24)
+	_field(data.atk_type)
 	data.atk_type.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", data.atk_type))
 
@@ -1813,10 +1940,8 @@ func _build_ability_section(is_attack: bool) -> Control:
 
 	# Keyword
 	data.keyword = ThemedDropdown.new()
-	data.keyword.add_item("(none)", 0)
-	for i: int in range(Constants.ALL_KEYWORDS.size()):
-		data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_option(data.keyword, 24)
+	_populate_keyword_dropdown(data.keyword)
+	_field(data.keyword)
 	data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(data); _apply_ability(is_attack, data); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", data.keyword))
 
@@ -1827,7 +1952,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.kw_value.max_value = 100
 	data.kw_value.suffix = "%"
 	data.kw_value.custom_minimum_size.x = 78
-	_reg_font(data.kw_value, 24)
+	_field(data.kw_value)
 	data.kw_value.value_changed.connect(func(_v: float): _apply_ability(is_attack, data); _refresh_all_previews())
 	data.kw_value_row = _make_labeled_row("Dodge %:", data.kw_value)
 	data.kw_value_label = data.kw_value_row.get_child(0) as Label
@@ -1835,12 +1960,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 	section.add_child(data.kw_value_row)
 
 	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
-	var resist_label := Label.new()
-	resist_label.text = "Resistances:"
-	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	resist_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reg_font(resist_label, 22)
-	section.add_child(resist_label)
+	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
+	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
+	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
 
 	var resist_flow := FlowContainer.new()
 	resist_flow.add_theme_constant_override("h_separation", 4)
@@ -1851,7 +1973,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
 		_apply_element_text_style(cb, elem)
-		_reg_font(cb, 22)
+		_field(cb, false)
 		cb.toggled.connect(func(_on: bool): _apply_ability(is_attack, data); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		data.resist_checks.append(cb)
@@ -1878,7 +2000,7 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.projectile.add_item("Beam", ProjectileShape.Kind.BEAM)
 	data.projectile.add_item("Burst", ProjectileShape.Kind.BURST)
 	data.projectile.add_item("None", ProjectileShape.Kind.NONE)
-	_reg_option(data.projectile, 24)
+	_field(data.projectile)
 	data.projectile.item_selected.connect(func(_idx: int): on_change.call())
 	section.add_child(_make_labeled_row("Projectile:", data.projectile))
 
@@ -1888,7 +2010,7 @@ func _add_projectile_controls(section: VBoxContainer, data: Dictionary, on_chang
 	data.vfx_scale.step = 0.25
 	data.vfx_scale.value = 1.0
 	data.vfx_scale.custom_minimum_size.x = 78
-	_reg_font(data.vfx_scale, 24)
+	_field(data.vfx_scale)
 	data.vfx_scale.value_changed.connect(func(_v: float): on_change.call())
 	section.add_child(_make_labeled_row("VFX Size:", data.vfx_scale))
 
@@ -1942,7 +2064,7 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	ability.shield_modifier = int(data.shd_mod.spin.value)
 	ability.speed_modifier = int(data.spd_mod.spin.value)
 	ability.elemental_chance = int(data.ele_chance.value)
-	var kw_idx: int = data.keyword.selected
+	var kw_idx: int = data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	# Standardized keyword parameter (0-100), only for parametric keywords; -1 (unset) otherwise so a
 	# non-parametric keyword never carries a stray value.
@@ -1972,7 +2094,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.ability_name_input = LineEdit.new()
 	_passive_data.ability_name_input.placeholder_text = "Passive Ability"
 	_passive_data.ability_name_input.text = "Passive Ability"
-	_reg_font(_passive_data.ability_name_input, 24)
+	_field(_passive_data.ability_name_input)
 	_passive_data.ability_name_input.text_changed.connect(func(_t: String): _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Name:", _passive_data.ability_name_input))
 
@@ -1980,10 +2102,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.description_input = TextEdit.new()
 	_passive_data.description_input.placeholder_text = "Ability description..."
 	_passive_data.description_input.text = "A passive ability unique to this creature."
-	_passive_data.description_input.custom_minimum_size.y = 56
-	# Wrap at the field's edge so a long description stays inside the form column.
-	_passive_data.description_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_reg_font(_passive_data.description_input, 22)
+	_multiline_field(_passive_data.description_input)
 	_passive_data.description_input.text_changed.connect(func(): _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_passive_data.description_input)
 
@@ -1991,7 +2110,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.element = ThemedDropdown.new()
 	for element: int in Constants.ElementType.values():
 		_passive_data.element.add_item(Constants.ElementType.keys()[element], element)
-	_reg_option(_passive_data.element, 24)
+	_field(_passive_data.element)
 	_passive_data.element.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Element:", _passive_data.element))
 
@@ -2001,7 +2120,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.ele_chance.max_value = 100
 	_passive_data.ele_chance.suffix = "%"
 	_passive_data.ele_chance.custom_minimum_size.x = 78
-	_reg_font(_passive_data.ele_chance, 24)
+	_field(_passive_data.ele_chance)
 	_passive_data.ele_chance.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Ele %:", _passive_data.ele_chance))
 
@@ -2011,7 +2130,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.MELEE)), "Melee", Constants.AttackType.MELEE)
 	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.RANGED)), "Ranged", Constants.AttackType.RANGED)
 	_passive_data.atk_type.add_icon_item(DropdownBadgeFactory.badge_thumbnail(Constants.get_attack_type_icon(Constants.AttackType.SPELL)), "Spell", Constants.AttackType.SPELL)
-	_reg_option(_passive_data.atk_type, 24)
+	_field(_passive_data.atk_type)
 	_passive_data.atk_type.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Type:", _passive_data.atk_type))
 
@@ -2036,10 +2155,8 @@ func _build_passive_ability_section() -> VBoxContainer:
 
 	# Keyword
 	_passive_data.keyword = ThemedDropdown.new()
-	_passive_data.keyword.add_item("(none)", 0)
-	for i: int in range(Constants.ALL_KEYWORDS.size()):
-		_passive_data.keyword.add_item(str(Constants.ALL_KEYWORDS[i]), i + 1)
-	_reg_option(_passive_data.keyword, 24)
+	_populate_keyword_dropdown(_passive_data.keyword)
+	_field(_passive_data.keyword)
 	_passive_data.keyword.item_selected.connect(func(_idx: int): _update_keyword_param_row(_passive_data); _apply_passive_ability(); _refresh_all_previews())
 	section.add_child(_make_labeled_row("Keyword:", _passive_data.keyword))
 
@@ -2050,7 +2167,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.kw_value.max_value = 100
 	_passive_data.kw_value.suffix = "%"
 	_passive_data.kw_value.custom_minimum_size.x = 78
-	_reg_font(_passive_data.kw_value, 24)
+	_field(_passive_data.kw_value)
 	_passive_data.kw_value.value_changed.connect(func(_v: float): _apply_passive_ability(); _refresh_all_previews())
 	_passive_data.kw_value_row = _make_labeled_row("Dodge %:", _passive_data.kw_value)
 	_passive_data.kw_value_label = _passive_data.kw_value_row.get_child(0) as Label
@@ -2058,12 +2175,9 @@ func _build_passive_ability_section() -> VBoxContainer:
 	section.add_child(_passive_data.kw_value_row)
 
 	# Elemental resistances — each CheckBox labelled in its element's color.
-	var resist_label := Label.new()
-	resist_label.text = "Resistances:"
-	resist_label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	resist_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reg_font(resist_label, 22)
-	section.add_child(resist_label)
+	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
+	# name column, because the checkboxes it labels wrap on the line beneath instead of beside it.
+	section.add_child(_field_label("Resistances:", FIELD_LABEL_COLOR, 0.0))
 
 	var resist_flow := FlowContainer.new()
 	resist_flow.add_theme_constant_override("h_separation", 4)
@@ -2074,7 +2188,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 		cb.text = Constants.ElementType.keys()[elem].capitalize()
 		# Element-coloured label with a white outline so dark element colours (POISON = black, …) read.
 		_apply_element_text_style(cb, elem)
-		_reg_font(cb, 22)
+		_field(cb, false)
 		cb.toggled.connect(func(_on: bool): _apply_passive_ability(); _refresh_all_previews())
 		resist_flow.add_child(cb)
 		_passive_data.resist_checks.append(cb)
@@ -2098,7 +2212,7 @@ func _apply_passive_ability() -> void:
 	ability.shield_modifier = int(_passive_data.shd_mod.spin.value)
 	ability.speed_modifier = int(_passive_data.spd_mod.spin.value)
 	ability.elemental_chance = int(_passive_data.ele_chance.value)
-	var kw_idx: int = _passive_data.keyword.selected
+	var kw_idx: int = _passive_data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	ability.keyword_value = int(_passive_data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and _passive_data.has("kw_value")) else -1
 	ability.elemental_resistances.clear()
@@ -2118,10 +2232,7 @@ func _build_flavor_section() -> VBoxContainer:
 
 	_flavor_input = TextEdit.new()
 	_flavor_input.placeholder_text = "Enter flavor text..."
-	_flavor_input.custom_minimum_size.y = 70
-	# Wrap at the field's edge so long flavor text stays inside the form column.
-	_flavor_input.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	_reg_font(_flavor_input, 22)
+	_multiline_field(_flavor_input)
 	_flavor_input.text_changed.connect(func():
 		_preview_definition.flavor_text = _flavor_input.text
 		_refresh_all_previews()
@@ -2171,7 +2282,7 @@ func _keyword_param_label(kw: StringName) -> String:
 func _update_keyword_param_row(data: Dictionary) -> void:
 	if not data.has("kw_value_row") or data["kw_value_row"] == null:
 		return
-	var kw_idx: int = data.keyword.selected
+	var kw_idx: int = data.keyword.get_selected_id()
 	var kw: StringName = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	var parametric: bool = _keyword_is_parametric(kw)
 	data.kw_value_row.visible = parametric
@@ -2244,7 +2355,7 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Wrap (never clip) so a header always reads in full inside the narrow form column.
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_reg_font(label, 28)
+	_reg_font(label, SECTION_HEADER_FONT_SIZE)
 	return label
 
 # ---------------------------------------------------------------------------
@@ -2257,24 +2368,103 @@ func _make_section_header(text: String, color: Color = Color(0.78, 0.80, 0.92)) 
 func _reg_font(node: Control, base_size: int) -> Control:
 	return _fonts.register(node, base_size)
 
-## Registers a form OptionButton for responsive sizing AND makes it shrink to its column instead of
-## reserving the width of its longest item. By default an OptionButton sizes itself to fit_to_longest_item,
-## so a dropdown of long guild / element / keyword names forces the whole form wider than the 40% column;
-## with horizontal scrolling disabled that overflow is simply clipped off the panel's right edge. Turning
-## that off and clipping the button text lets the dropdown fill the width it is given and shrink with the
-## column, so the selected value stays inside the panel rather than pushing content past its edge.
-func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
+## The text node a form control actually DRAWS its value in.
+##
+## A SpinBox is the reason this exists. It renders its number in an internal LineEdit, and a Control's
+## theme overrides are strictly per-node — the inner LineEdit does its own lookups and never sees an
+## override set on the SpinBox. So `add_theme_font_size_override` on a SpinBox silently does nothing to
+## the number the user reads, which is exactly why Ele % / VFX Size / the stat and modifier spinners
+## drifted small while the dropdowns beside them scaled: same registered size, different node drawing it.
+## Every other control draws its own text and is returned unchanged.
+func _field_text_node(control: Control) -> Control:
+	if control is SpinBox:
+		return (control as SpinBox).get_line_edit()
+	return control
+
+## THE single path every input in the dynamic edit panel is built through. Nothing in the form sets its
+## own font size, control height or expand behaviour — they all come from here, so the fields cannot
+## drift apart again. Adding a field means calling this; there is deliberately no second way.
+##
+## `expand` is the one variant: a field sitting in a labelled row fills the width it is given, while the
+## stat / modifier spinners and the resistance checkboxes live in FlowContainers that wrap them, where
+## filling would stretch each one across its own line. They keep their authored widths instead.
+## `color` tints the value text (the stat spinners read in their stat's colour) and is applied to the
+## drawing node, so it reaches a SpinBox's number rather than stopping at the wrapper.
+## Idempotent: a field is normally passed here at its construction site, and _make_labeled_row calls it
+## again on whatever it is handed. The second call is a no-op rather than a second registration, which
+## would otherwise put the same node in the responsive group twice.
+func _field(control: Control, expand: bool = true, color: Color = Color(0, 0, 0, 0)) -> Control:
+	if control.has_meta(FIELD_STYLED_META):
+		return control
+	control.set_meta(FIELD_STYLED_META, true)
+	if expand:
+		control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# maxf so a taller authored field (the multi-line description / flavor boxes) keeps its own height.
+	control.custom_minimum_size.y = maxf(control.custom_minimum_size.y, UITouch.min_target(FIELD_MIN_HEIGHT))
+	var text_node: Control = _field_text_node(control)
+	_reg_font(text_node, FIELD_FONT_SIZE)
+	if color.a > 0.0:
+		text_node.add_theme_color_override("font_color", color)
+	if control is OptionButton:
+		_configure_option_field(control as OptionButton)
+	return control
+
+## Fills a keyword dropdown: "(none)" pinned first, then every registered keyword A→Z.
+##
+## The ITEM ID is the keyword's index in Constants.ALL_KEYWORDS + 1, deliberately independent of the
+## row order. Readers must therefore use get_selected_id(), never `selected` — the form used to read
+## the item INDEX and look it up positionally, which worked only while the rows happened to be in
+## registry order. Sorting them under that scheme would have silently rewritten every card's keyword
+## to whichever one now sits at that row.
+func _populate_keyword_dropdown(dropdown: OptionButton) -> void:
+	dropdown.clear()
+	dropdown.add_item("(none)", 0)
+	var entries: Array[Dictionary] = []
+	for i: int in range(Constants.ALL_KEYWORDS.size()):
+		entries.append({"text": str(Constants.ALL_KEYWORDS[i]), "id": i + 1})
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return String(a["text"]).naturalnocasecmp_to(String(b["text"])) < 0)
+	for entry: Dictionary in entries:
+		dropdown.add_item(String(entry["text"]), int(entry["id"]))
+
+## A multi-line text box, normalised like any other field and then given a height of `lines` lines of
+## the shared field font. Goes through _field first so it inherits the one path's font, colour and
+## expand behaviour; only the height is special, and it is derived rather than authored so the box
+## keeps showing the same number of lines when FIELD_FONT_SIZE or the responsive scale moves.
+func _multiline_field(box: TextEdit, lines: int = DESCRIPTION_LINES) -> TextEdit:
+	# Wrap at the field's edge so long text stays inside the form column instead of scrolling sideways.
+	box.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_field(box)
+	_form_text_boxes.append({"node": box, "lines": lines})
+	_apply_text_box_height(box, lines)
+	return box
+
+## Sets a text box's height from the size its font is CURRENTLY drawing at, so the line count survives
+## the responsive re-scale rather than being fixed at build time.
+func _apply_text_box_height(box: TextEdit, lines: int) -> void:
+	var fs: int = box.get_theme_font_size(&"font_size")
+	if fs <= 0:
+		fs = FIELD_FONT_SIZE
+	box.custom_minimum_size.y = float(lines) * float(fs) * FIELD_LINE_HEIGHT_FACTOR + FIELD_TEXT_BOX_PADDING
+
+## Dropdown-specific setup, folded under _field so a dropdown is still built by the one call.
+## An OptionButton defaults to fit_to_longest_item, so a list of long guild / element / keyword names
+## forces the whole form wider than its column and the overflow is clipped off the panel's right edge.
+## Turning that off and clipping the face lets the dropdown shrink with the column instead.
+func _configure_option_field(ob: OptionButton) -> void:
 	ob.fit_to_longest_item = false
 	ob.clip_text = true
-	ob.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ob.custom_minimum_size.x = 0
 	# The form dropdowns are ThemedDropdowns: bind them to the Icons TCG menu theme, but let the card
 	# editor's own responsive font system (_reg_font / _apply_responsive_fonts) own the FACE font size.
 	# list_scale = 2 makes the popup LINES twice as tall with twice-as-large text + thumbnails.
 	if ob is ThemedDropdown:
-		(ob as ThemedDropdown).manage_font_size = false
-		(ob as ThemedDropdown).theme_context = &"tcg_menu"
-		(ob as ThemedDropdown).list_scale = 2.0
+		var td := ob as ThemedDropdown
+		td.manage_font_size = false
+		td.theme_context = &"tcg_menu"
+		td.list_scale = 2.0
+		if not _form_dropdowns.has(td):
+			_form_dropdowns.append(td)
 		# Park the golden region highlight while this dropdown's popup is open, so the popup (which can
 		# otherwise sit under the top_level highlight) always draws on top. has_signal guards keep this
 		# from hard-failing if a signal name ever changes.
@@ -2284,8 +2474,6 @@ func _reg_option(ob: OptionButton, base_size: int) -> OptionButton:
 				pop.about_to_popup.connect(_push_highlight_suppress)
 			if pop.has_signal("popup_hide") and not pop.popup_hide.is_connected(_pop_highlight_suppress):
 				pop.popup_hide.connect(_pop_highlight_suppress)
-	_reg_font(ob, base_size)
-	return ob
 
 ## Re-scales every registered control's font to the live edit container's current width, so all form
 ## text stays proportional as the window resizes. Guarded on the scale so the relayout it triggers
@@ -2294,6 +2482,20 @@ func _apply_responsive_fonts() -> void:
 	if _edit_host == null:
 		return
 	_fonts.apply(_edit_host.size.x)
+	# The group only writes font sizes. A dropdown's face padding and icon cap are derived from that
+	# size, so they have to be re-derived here or the faces keep the previous size's metrics and end up
+	# at different heights from each other. Both re-derivations below are deterministic from the font,
+	# so once the size settles they produce identical metrics, no further resize, and the chain stops —
+	# the same way the scale guard above lets the taller-text relayout settle.
+	for dropdown: ThemedDropdown in _form_dropdowns:
+		if is_instance_valid(dropdown) and dropdown.is_inside_tree():
+			dropdown.refresh_face_metrics()
+	# Same reason for the text boxes: their height is a line COUNT, so it has to be re-derived from the
+	# font the group just rewrote or a three-line box becomes four lines tall in a wide column.
+	for entry: Dictionary in _form_text_boxes:
+		var box: TextEdit = entry["node"] as TextEdit
+		if is_instance_valid(box):
+			_apply_text_box_height(box, int(entry["lines"]))
 
 ## Pixel thickness of the white legibility border drawn around element-coloured text. Several element
 ## colours are very dark (POISON is pure black, plus HEX / SANGUINE / SHRED), so without an outline they
@@ -2326,39 +2528,44 @@ func _refresh_dynamic_colors() -> void:
 			var ob: OptionButton = d["element"]
 			_apply_element_text_style(ob, ob.get_selected_id())
 
+## A field name, at the one label size. `min_width` is the labelled-row column by default; the stat and
+## modifier spinners pass 0 because their label sits tight against the value rather than in a column.
+func _field_label(text: String, color: Color = FIELD_LABEL_COLOR, min_width: float = FIELD_LABEL_WIDTH) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_color_override("font_color", color)
+	label.custom_minimum_size.x = min_width
+	# Wrap ONLY inside a real name column. A wrapping Label reports a near-zero horizontal minimum, so
+	# the tight labels (min_width 0 — the stat and modifier spinners, whose name sits against the value
+	# inside a FlowContainer) collapsed to roughly one word per line and dragged their whole row several
+	# times taller: the "quadruple tall, illegible" stat modifiers. With no column to wrap into they
+	# size to their text instead, which is what a tight label wants anyway.
+	if min_width > 0.0:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_reg_font(label, FIELD_FONT_SIZE)
+	return label
+
+## A labelled field row — the shape most of the form is built from. Both halves go through the shared
+## path, so the label and the control it names are always the same size as every other row.
 func _make_labeled_row(label_text: String, control: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	var label := Label.new()
-	label.text = label_text
-	label.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
-	label.custom_minimum_size.x = 88
-	# Wrap within the label's column (never clip) so a long field name reads in full; the row grows
-	# taller rather than cutting the text off on the right.
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_reg_font(label, 26)
-	row.add_child(label)
-	control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(control)
+	row.add_theme_constant_override("separation", FIELD_ROW_SEPARATION)
+	row.add_child(_field_label(label_text))
+	row.add_child(_field(control))
 	return row
 
 func _make_small_spin(label_text: String, color: Color, min_val: int, max_val: int, default_val: int) -> Dictionary:
 	var container := HBoxContainer.new()
 	container.add_theme_constant_override("separation", 2)
-	var label := Label.new()
-	label.text = label_text
-	label.add_theme_color_override("font_color", color)
-	_reg_font(label, 22)
-	container.add_child(label)
+	container.add_child(_field_label(label_text, color, 0.0))
 	var spin := SpinBox.new()
 	spin.min_value = min_val
 	spin.max_value = max_val
 	spin.value = default_val
 	spin.custom_minimum_size.x = 64
-	# The value text reads in the stat's color too (not just the label).
-	spin.add_theme_color_override("font_color", color)
-	_reg_font(spin, 22)
+	# Same shape as the base-stat spinners: wrapping FlowContainer, colour applied to the drawing node.
+	_field(spin, false, color)
 	container.add_child(spin)
 	return {container = container, spin = spin}
 
@@ -3209,7 +3416,7 @@ func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardA
 	a.shield_modifier = int(ui_data.shd_mod.spin.value)
 	a.speed_modifier = int(ui_data.spd_mod.spin.value)
 	a.elemental_chance = int(ui_data.ele_chance.value)
-	var kw_idx: int = ui_data.keyword.selected
+	var kw_idx: int = ui_data.keyword.get_selected_id()
 	a.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	a.keyword_value = int(ui_data.kw_value.value) if (_keyword_is_parametric(a.keyword) and ui_data.has("kw_value")) else -1
 	a.elemental_resistances.clear()
@@ -3230,7 +3437,7 @@ func _ui_ability_is_empty(ui_data: Dictionary) -> bool:
 		return false
 	if int(ui_data.spd_mod.spin.value) != 0 or int(ui_data.ele_chance.value) != 0:
 		return false
-	if ui_data.keyword.selected != 0:
+	if ui_data.keyword.get_selected_id() != 0:
 		return false
 	for cb: CheckBox in ui_data.resist_checks:
 		if cb.button_pressed:

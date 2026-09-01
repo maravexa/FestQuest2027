@@ -144,7 +144,14 @@ func _apply_dropdown_theme() -> void:
 	var radius: int = ds.corner_radius
 	var border_w: int = ds.border_width
 	var pad_h: int = maxi(6, int(round(8.0 * scale)))
-	var pad_v: int = _row_pad_v(font_size, maxi(3, int(round(4.0 * scale))))
+	# The face's metrics must follow the font the face ACTUALLY draws with, which is not always the one
+	# computed above: a host that sets manage_font_size = false owns the face size itself (the card
+	# editor's ResponsiveFontGroup rewrites it as its column resizes). Deriving padding and the icon cap
+	# from the theme's base size while the face renders at a host-owned size is what made the editor's
+	# dropdowns disagree in height — the icon-bearing ones (guild / rarity / living / attack type) sized
+	# off one number while their text-only neighbours sized off another.
+	var face_fs: int = _effective_face_font_size(font_size)
+	var pad_v: int = _row_pad_v(face_fs, maxi(3, int(round(4.0 * scale))))
 	var hover_border: Color = ds.border_hover_color if ds.border_hover_color.a > 0.0 \
 		else ds.border_color.lightened(0.25)
 
@@ -181,7 +188,11 @@ func _apply_dropdown_theme() -> void:
 		# re-applied on about_to_popup, because a host-owned face size can change after this runs.
 		_sync_native_popup_metrics(scale)
 		if enforce_icon_thumbnails:
-			var icon_max: int = t.dropdown_icon_max if t.dropdown_icon_max > 0 else int(round(float(font_size) * 1.4))
+			# The face icon tracks the FACE font and is capped to it, so an icon-bearing dropdown is
+			# never taller than the text-only one beside it. The theme's dropdown_icon_max still sets
+			# the ceiling where it is configured, but it cannot push the face past its own line height.
+			var icon_ceiling: int = t.dropdown_icon_max if t.dropdown_icon_max > 0 else int(round(float(face_fs) * 1.4))
+			var icon_max: int = mini(icon_ceiling, int(round(float(face_fs) * 1.4)))
 			# The button face icon keeps the compact cap; the LIST thumbnails are sized in the sync above.
 			add_theme_constant_override("icon_max_width", maxi(8, icon_max))
 		if not pop.about_to_popup.is_connected(_on_native_popup_about_to_show):
@@ -190,6 +201,25 @@ func _apply_dropdown_theme() -> void:
 	# In custom-popup mode keep the face tinted to the selected item's colour (theming would otherwise
 	# reset it to the theme text colour).
 	_refresh_custom_face_color()
+
+
+## The size the FACE actually draws its text at. When this component manages the font that is the size
+## it just computed; when a host owns it (manage_font_size = false) it is whatever override the host
+## last wrote, which get_theme_font_size resolves for us. `fallback` covers the case where no host has
+## written one yet, so an unmanaged dropdown still lays out sensibly on its first paint.
+func _effective_face_font_size(fallback: int) -> int:
+	if manage_font_size:
+		return fallback
+	var owned: int = get_theme_font_size(&"font_size")
+	return owned if owned > 0 else fallback
+
+
+## Re-derives the face's padding and icon cap from the font size a HOST has since written. A host that
+## owns the face font (manage_font_size = false) must call this after changing it, otherwise the face
+## keeps the padding computed for the previous size and dropdowns drift out of alignment with each
+## other. Cheap: it is the same theme pass the component already runs on theme change and resize.
+func refresh_face_metrics() -> void:
+	_apply_dropdown_theme()
 
 
 ## Builds a StyleBoxFlat from explicit fill/border/width/radius + padding (the one box shape this

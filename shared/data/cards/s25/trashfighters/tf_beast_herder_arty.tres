@@ -3,31 +3,28 @@
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_cbo7y"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_e6272"]
 script = ExtResource("1_cbo7y")
 focal_point = Vector2(0.39561236, 0.2755703)
 zoom = 1.3
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l8fbt"]
 script = ExtResource("2_ability")
 ability_name = "Adrenaline"
-description = "+2 SPD, 50% to stun"
-keyword = &"STUN"
 speed_modifier = 2
-stun_chance = 0.5
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Hide Armor"
+shield_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Beast Whisperer"
 description = "Deal 50% more damage to Beasts"
 keyword = &"BEAST_WHISPERER"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Hide Armor"
-shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -40,8 +37,8 @@ faction = 2
 hp = 6
 attack = 2
 defense = 2
-keywords = Array[StringName]([&"BEAST_WHISPERER", &"STUN"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"BEAST_WHISPERER"])
+attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"tf_beast_herder_arty"

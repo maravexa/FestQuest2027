@@ -4,7 +4,7 @@
 ## durability and damage interactions reuse the Icons & Minions combat model:
 ##   * HP / shield / living-type come from the card (via create_from_definition)
 ##   * incoming tower hits run through TCGCardInstance.resolve_incoming_damage (RESIST,
-##     undead physical resist, ANTIDOTE, immunities) then take_damage (shield → HP)
+##     ANTIDOTE, immunities) then take_damage (shield → HP)
 ##   * element procs/stacks use EffectElements.apply_element_on_hit
 ##   * damage-over-time (burn/poison/sanguine), freeze, and shock reuse
 ##     EffectElements.resolve_element_ticks / resolve_poison_tick on a real-time tick

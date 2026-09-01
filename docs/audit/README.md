@@ -1,4 +1,28 @@
+# `docs/audit/` — audit reports
+
+## Convention (current)
+
+One fresh doc per audit, filename starting with the build number from `Constants.BUILD_VERSION`
+with the `-Alpha` suffix stripped — e.g. `0.5.7-aoe-reseed-shadow-legion.md`. Audits do not append
+to a running document; each one starts clean and carries forward only the prior context its reader
+actually needs.
+
+**Describe, don't prescribe.** Report what the numbers show and leave the design conclusions open.
+Guild win rates are guidelines to look at, not absolutes to defend — the AI is not a biased human
+player and will not play like one, so a spread is information rather than a defect.
+
+**Quick sweeps by default**: S25, standard deck mode, one campaign pool, stated explicitly in the
+doc so the run reproduces. Anything bigger is by request.
+
+| Balance audit | Build |
+|---|---|
+| [0.5.7-aoe-reseed-shadow-legion.md](0.5.7-aoe-reseed-shadow-legion.md) — AoE reseed across the S25 pools, Shadow Legion specials | 0.5.7 |
+
+---
+
 # Icons TCG 0.4.2-Alpha — Pre-Launch Audit
+
+*(Historical. The seven-stream code audit below predates the convention above and is kept as-is.)*
 
 Comprehensive audit of the `tcg_only` standalone shipping surface, run against baseline commit
 `0e2401e7` on 2026-08-11 (Godot 4.7.1).

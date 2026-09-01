@@ -312,7 +312,7 @@ const STAT_COLORS: Dictionary = {
 const MINION_PILLARS: Dictionary = {
 	GuildFaction.IMPERIAL_LEGION: {
 		"Merc":      [&"il_huntress", &"il_sellsword"],
-		"Soldier":   [&"il_recruit", &"il_royal_guard"],
+		"Soldier":   [&"il_legion_recruit", &"il_royal_guard"],
 		"Slayer":    [&"il_vampire_hunter", &"il_vampire_slayer"],
 	},
 	GuildFaction.MAGES_GUILD: {
@@ -331,9 +331,9 @@ const MINION_PILLARS: Dictionary = {
 		"Minstrel":  [&"bc_common_bard", &"bc_skydancer"],
 	},
 	GuildFaction.GOURMET_GUILD: {
-		"Griller":   [&"gg_griller", &"gg_pit_boss"],
+		"Griller":   [&"gg_griller_apprentice", &"gg_pit_boss"],
 		"Chef":      [&"gg_line_cook", &"gg_sous_chef"],
-		"Forager":   [&"gg_forager", &"gg_barista"],
+		"Forager":   [&"gg_gourmet_forager", &"gg_barkeep"],
 	},
 	GuildFaction.SHADOW_LEGION: {
 		"Assassin":  [&"sl_minor_vampire", &"sl_shadow_assassin"],

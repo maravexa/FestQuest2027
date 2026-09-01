@@ -20,6 +20,19 @@ const NO_TARGET_PENALTY: float = -8.0
 const DAMAGE_PER_POINT: float = 0.5
 ## Per point of previewed healing, already trimmed for over-heal.
 const HEAL_PER_POINT: float = 0.4
+## Per spawn point a special grants into the CURRENT pool (Blood Ritual). Sits between healing and
+## damage on the same per-point scale: a point of SP buys board, but only if there is a card in hand
+## worth spending it on, so it is not priced above a point of face damage.
+const SP_PER_POINT: float = 0.45
+## What giving a body away costs, priced off its OFFENCE only — its HP is the payout, so charging for
+## HP as well would bill the same stat twice and make every healthy body look expensive.
+## Weighted above SP_PER_POINT on purpose: attack and HP correlate, so a lighter weight let the
+## biggest Icon outrank an ordinary trader simply by paying more SP — the exact misplay this pick
+## exists to prevent. At this weight only genuinely low-attack bodies price out as worth cashing in.
+const SACRIFICE_ATTACK_WEIGHT: float = 1.2
+## Flat cost of losing a body at all, whatever its stats: a board presence, a blocker and a future
+## swing. Without it the AI trades a spare wall for a trickle of SP it may not even spend.
+const SACRIFICE_BODY_COST: float = 1.0
 ## Per friendly body a stat buff would actually land on.
 const BUFF_PER_BODY: float = 1.2
 ## Per point of enemy effective attack on the board, for damage-RESISTANCE buffs only — their value
@@ -211,11 +224,8 @@ static func score_play_actions(
 	var actions: Array[Dictionary] = []
 	var f: AIFeatures = features if features != null else AIFeatures.all_on()
 
-	# RECRUIT: while a live carrier holds the discount, ONE Common/Odd Minion this turn costs a
-	# point less. Mirrored from TCGMatchManager.spawn_cost_for so the plan is budgeted at the same
-	# prices the apply loop will actually charge (the scorer used to budget every minion at its
-	# printed cost and leave the discounted point unspent — docs/0.5_BALANCE_AUDIT.md §6 A4).
-	var recruit_live: bool = AuraCalculator.side_has_recruit(board_state, side)
+	# RECRUIT no longer discounts a card (0.5.7) — it pays a point into the refresh, so it is already
+	# inside `spawn_points` by the time the plan is scored and needs no mirroring here.
 
 	# Incoming-AoE model (feature "aoe_threat"), computed once per plan: what the opponent's
 	# unspent sweepers could do to this side in one turn. Feeds the overextension dampener below.
@@ -227,7 +237,7 @@ static func score_play_actions(
 		var card: TCGCardInstance = hand[i]
 		match card.definition.card_class:
 			Constants.CardClass.ICON, Constants.CardClass.MINION:
-				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode, recruit_live)
+				var action: Dictionary = _score_spawn(card, i, board_state, spawn_points, mode)
 				if not action.is_empty():
 					if f.aoe_threat:
 						action["score"] = float(action["score"]) \
@@ -284,7 +294,7 @@ static func score_play_actions(
 			actions[0] = actions[swap_idx]
 			actions[swap_idx] = temp
 
-	return _fit_to_budget(actions, spawn_points, recruit_live)
+	return _fit_to_budget(actions, spawn_points)
 
 ## Trims a scored, ordered plan to what the turn's spawn points can actually pay for.
 ##
@@ -302,16 +312,11 @@ static func score_play_actions(
 ## looks it up by identity in the hand, and after it resolves it is gone.
 static func _fit_to_budget(
 	actions: Array[Dictionary],
-	spawn_points: int,
-	recruit_live: bool = false
+	spawn_points: int
 ) -> Array[Dictionary]:
 	var affordable: Array[Dictionary] = []
 	var budget: int = spawn_points
 	var charged: Array[TCGCardInstance] = []
-	# RECRUIT prices the plan the way the apply loop will pay it: the first eligible Common/Odd
-	# Minion in plan order takes the once-per-turn discount (TCGMatchManager.spawn_cost_for /
-	# recruit_discount_used follow exactly this order when the plan executes).
-	var discount_left: bool = recruit_live
 	for action: Dictionary in actions:
 		var card: TCGCardInstance = action.get("card")
 		if card == null:
@@ -320,13 +325,8 @@ static func _fit_to_budget(
 			affordable.append(action)  # A fallback target for a card already paid for.
 			continue
 		var cost: int = card.get_spawn_cost()
-		var takes_discount: bool = discount_left and TCGDeckMetrics.recruit_discount_applies(card.definition)
-		if takes_discount:
-			cost = maxi(0, cost - Constants.RECRUIT_DISCOUNT)
 		if cost > budget:
 			continue
-		if takes_discount:
-			discount_left = false
 		budget -= cost
 		charged.append(card)
 		affordable.append(action)
@@ -338,16 +338,12 @@ static func _score_spawn(
 	hand_index: int,
 	board_state: TCGBoardState,
 	spawn_points: int,
-	mode: Constants.AIPersonalityMode,
-	recruit_live: bool = false
+	mode: Constants.AIPersonalityMode
 ) -> Dictionary:
 	var cost: int = card.get_spawn_cost()
-	# The affordability gate admits the card at its potentially-discounted price; _fit_to_budget
-	# does the real once-per-turn accounting, so over-admitting here is trimmed there.
-	var gate_cost: int = cost
-	if recruit_live and TCGDeckMetrics.recruit_discount_applies(card.definition):
-		gate_cost = maxi(0, cost - Constants.RECRUIT_DISCOUNT)
-	if gate_cost > spawn_points:
+	# One price now. RECRUIT stopped discounting cards in 0.5.7 and pays into the refresh instead,
+	# so `spawn_points` already carries its point and the gate is a plain comparison again.
+	if cost > spawn_points:
 		return {}
 
 	# Determine row: Icons → back, Minions → front
@@ -661,8 +657,10 @@ static func _score_special(
 	# Determine best target for targeted specials
 	var target_type: Constants.SpecialTarget = SpecialResolver.get_target_type(card.definition)
 	var best_target: TCGCardInstance = null
-	# The optional SECOND pick a few specials carry (Blood Ritual's damage target) — threaded to
-	# the plan as "aux_target" and passed through to the resolver by the apply loop.
+	# The optional SECOND pick the resolver still accepts, threaded to the plan as "aux_target" and
+	# passed through by the apply loop. No shipped special sets one: Blood Ritual took an enemy here
+	# until its payload became spawn points, and Regrowth leaves it null to take the resolver's own
+	# automatic pick. Kept because the resolver's aux contract is unchanged.
 	var aux_target: TCGCardInstance = null
 
 	# Board-awareness for NON-targeted specials (ALL_ALLIES / ALL_ENEMIES). Without this every
@@ -740,14 +738,13 @@ static func _score_special(
 					if threat > best_threat:
 						best_threat = threat
 						best_target = candidate
-			# Sacrifice specials (Blood Ritual): the "target" is the AI's OWN body being traded away,
-			# so the pick runs at EVERY tier — a low tier is allowed to misplay its priorities, but
-			# feeding its best creature to its own card is self-harm, not an execution tell
-			# (docs/0.5_BALANCE_AUDIT.md §6 A3). The tier gate below stays for ordinary targeting.
+			# Sacrifice specials (Blood Ritual): the "target" is the AI's OWN body being traded away
+			# for spawn points, so the pick runs at EVERY tier — a low tier is allowed to misplay its
+			# priorities, but feeding its best creature to its own card is self-harm, not an execution
+			# tell (docs/0.5_BALANCE_AUDIT.md §6 A3). The tier gate below stays for ordinary targeting.
 			elif _is_sacrifice_special(card.definition):
-				var sac: Dictionary = _pick_sacrifice_target(card.definition, candidates, board_state, own_side)
+				var sac: Dictionary = _pick_sacrifice_target(candidates)
 				best_target = sac["target"]
-				aux_target = sac.get("aux")
 				score += float(sac["bonus"])
 			# Single-target specials: evaluate the board instead of firing at whoever stands in
 			# slot 0. Gated by tier — a low-tier AI keeps the naive, readable pick.
@@ -1032,57 +1029,34 @@ const _SACRIFICE_SPECIAL_IDS: Array[StringName] = [&"sl_special_blood_ritual"]
 static func _is_sacrifice_special(card_def: CardDefinition) -> bool:
 	return card_def.id in _SACRIFICE_SPECIAL_IDS
 
-## Picks the friendly body a sacrifice special (Blood Ritual) should feed on, at EVERY tier —
-## and, since 0.5.10, the ENEMY the true damage should land on (the card's second pick):
-##   {"target": TCGCardInstance, "bonus": float, "aux": TCGCardInstance}
+## Picks the friendly body a sacrifice special (Blood Ritual) should feed on, at EVERY tier:
+##   {"target": TCGCardInstance, "bonus": float}
 ##
-## Blood Ritual deals the sacrifice's CURRENT HP as true damage to a chosen enemy, so the payoff
-## scales with the sacrifice's remaining HP and the cost is the body itself — the exact OPPOSITE
-## of the heal-flavoured "most damaged ally first" rule _pick_single_target applies, which fed the
-## ritual the least-HP ally and minimized its output (docs/0.5_BALANCE_AUDIT.md §6 A3). The pair
-## is picked JOINTLY: for each candidate sacrifice, the best enemy is the killable one (true
-## damage ignores shields, so killable = current HP within the sacrifice's HP) of highest threat,
-## falling back to the highest-threat body when nothing dies. Rank = damage payoff (+ kill bonus)
-## − what the board loses by giving the body up. With no targetable living enemy the damage hits
-## nothing and the cast is pure self-harm: unplayable.
-static func _pick_sacrifice_target(
-	_card_def: CardDefinition,
-	candidates: Array[TCGCardInstance],
-	board_state: TCGBoardState,
-	own_side: bool
-) -> Dictionary:
-	var enemies: Array[TCGCardInstance] = []
-	for enemy: TCGCardInstance in board_state.get_all_creatures(not own_side):
-		if enemy.is_alive() and not enemy.is_untargetable():
-			enemies.append(enemy)
-	if enemies.is_empty():
-		return {"target": candidates[0], "bonus": NO_TARGET_PENALTY, "aux": null}
-
+## Blood Ritual converts the sacrifice's CURRENT HP into spawn points for THIS turn, so the payoff
+## scales with the body's remaining HP — the opposite of the heal-flavoured "most damaged ally first"
+## rule _pick_single_target applies, which would feed the ritual a dying body and bank almost nothing.
+##
+## The body is priced by its OFFENCE, not its HP. HP is the payout, so billing it again as the loss
+## would make every healthy body look expensive and push the pick back onto near-dead ones. Charging
+## attack instead is what stops the obvious misplay: an 8 HP Icon pays the most SP on paper, but it is
+## also the board's best swing, and trading it for one turn of tempo is a loss. A chunky low-attack
+## body that has already done its work is the card's intended fuel, and the flat body cost keeps the
+## AI from cashing in a spare wall for SP it has nothing to spend on.
+##
+## No enemy is involved any more, so an empty enemy board no longer makes the card unplayable.
+static func _pick_sacrifice_target(candidates: Array[TCGCardInstance]) -> Dictionary:
 	var best: TCGCardInstance = candidates[0]
 	var best_rank: float = -INF
-	var best_bonus: float = 0.0
-	var best_aux: TCGCardInstance = null
 	for candidate: TCGCardInstance in candidates:
-		# The enemy THIS sacrifice would be aimed at: a guaranteed kill dominates, threat breaks ties.
-		var aux_pick: TCGCardInstance = null
-		var aux_rank: float = -INF
-		for enemy: TCGCardInstance in enemies:
-			var kills: bool = candidate.current_hp >= enemy.current_hp
-			var enemy_rank: float = (1000.0 if kills else 0.0) + AIEvaluator.calculate_threat_score(enemy)
-			if enemy_rank > aux_rank:
-				aux_rank = enemy_rank
-				aux_pick = enemy
-		var payoff: float = float(candidate.current_hp) * DAMAGE_PER_POINT
-		if aux_pick != null and candidate.current_hp >= aux_pick.current_hp:
-			payoff += SINGLE_TARGET_KILL_BONUS
-		var loss: float = AIEvaluator.calculate_threat_score(candidate) * THREAT_TIEBREAK_WEIGHT
+		var payoff: float = float(candidate.current_hp) * SP_PER_POINT
+		# hp_weight 0.0: price the body by what it hits for, never by the HP it is about to cash in.
+		var loss: float = AIEvaluator.calculate_threat_score(candidate, SACRIFICE_ATTACK_WEIGHT, 0.0) \
+			+ SACRIFICE_BODY_COST
 		var rank: float = payoff - loss
 		if rank > best_rank:
 			best_rank = rank
 			best = candidate
-			best_bonus = rank
-			best_aux = aux_pick
-	return {"target": best, "bonus": best_bonus, "aux": best_aux}
+	return {"target": best, "bonus": best_rank}
 
 ## True when a resurrection special would be re-buried for a guaranteed no-op: the body the
 ## resolver's value-pick would raise belongs to a row (Minions → front, Icons → back) that is

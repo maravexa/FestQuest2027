@@ -393,7 +393,7 @@ total width recomputes from which are visible. The card column itself is sized t
   DMG aura.
 
   - **TYPE** — the intrinsic Living-type rules, which are applied by the engine to *every* creature
-    of that type and printed on *no* card: UNDEAD takes 50% less PHYSICAL damage, is immune to
+    of that type and printed on *no* card: UNDEAD is immune to
     POISON damage and pips, and is DAMAGED by healing; MECH ignores healing entirely (only REPAIR
     restores it) and is immune to status. Read off `get_effective_living_type()`, so a creature
     raised Undead by Necromancy reports the undead rules rather than its printed ones. ROTBORN
@@ -892,7 +892,6 @@ silent mismatch would change real damage, untestable here.
 5. BOUNTY_HUNTER: +1 if target is Icon
 6. HIGH_HEAT: ×0.5 if target has HIGH_HEAT and element is FIRE
 7. POISON: ROTBORN transmutes the hit into healing (heals by the effective damage); other UNDEAD are immune (0 damage). Poison only affects the living.
-8. UNDEAD physical resistance: ×0.5 if target undead and element PHYSICAL
 8b. HEAL vs living = healing (CHEF_MASTERY doubles)
 8c. HEAL vs undead = ×1.5 true damage (CHEF_MASTERY doubles base first)
 8d. RESIST: ×(1−resist_percent) when the hit falls inside the creature's resist. The base rule is an ELEMENT match (e.g. "Resist Storm"). On top of it, two elements also cover an ATTACK TYPE, because that is how players read them — **MAGIC also covers every SPELL-type attack, and PHYSICAL also covers every MELEE or RANGED attack**, whatever element the blow itself carries. So a Mage's "Barrier" blunts a fire *spell*, and a "50% Physical Resistance" blunts an arrow that happens to be on fire. The other eight elements stay strictly elemental (there is no attack type that means "frost"). The coverage rule is `DamagePipeline.resist_covers()`, and damage with no attack behind it — specials, splash previews, the IconsTD reuse — passes `-1` and matches on element alone.
@@ -1976,7 +1975,7 @@ The one remaining bible/game divergence is **Gilded Galleon** ↔ `GILDED_GALLEY
   the character's own name.
 - **Species → `living_type`:** Vampire → `UNDEAD`, Human and Siren → `LIVING`. The mixed-composition
   guilds (Scraphaulers, Motley Flotilla, Black Banner) therefore carry both, which is new for them —
-  heal, poison immunity and undead physical resistance now split within a guild deck.
+  heal and poison immunity now split within a guild deck.
 - **Rarity** is assigned from the bible's own structure: guild head or boss-tier outsider → EXOTIC
   (`Scrap Capt. Julia`, `Jenna, The Blade`), a character with a written bio (`status: canon`) → RARE,
   a stub with a titled specialist role → ODD, rank-and-file stub → COMMON.

@@ -3,9 +3,14 @@
 ## The balance sweep cannot see most of these (few copies, or edge behavior the AI never reaches),
 ## so per the audit's round-7 rule each is exercised DIRECTLY on a built match: the SP-bonus
 ## economy (Conscription / War Drums), Necromancy's either-graveyard raise, Grave Robbing's gear
-## steal (including the full-hand self-slot discount), Blood Ritual's chosen damage target,
-## Regrowth's chosen raise, Health Potion overheal, the Stamina Potion mid-combat recommit,
-## Multiply's unspent-turn banking, and the Mage Robes 25% figure.
+## steal (including the full-hand self-slot discount), Blood Ritual's SP payout, Regrowth's chosen
+## raise, Health Potion overheal, the Stamina Potion mid-combat recommit, Multiply's unspent-turn
+## banking, and a few authored data values.
+##
+## Three assertions were corrected on 2026-09-01 after they had drifted away from the shipped cards:
+## Blood Ritual banks SP rather than dealing damage, Blizzard is authored at 2 frost pips, and the
+## Novice Ward is a 50% MAGIC element resist rather than a 25% RESIST_SPELL. A probe that asserts a
+## retired tuning fails forever and trains people to ignore it, so it tracks the data.
 ##
 ##   godot --headless --script tools/probe_r55.gd
 ##
@@ -91,7 +96,7 @@ func _run() -> void:
 	_probe_sp_bonus()
 	_probe_necromancy_union()
 	_probe_grave_robbing()
-	_probe_blood_ritual_aux()
+	_probe_blood_ritual_sp()
 	_probe_regrowth_chosen()
 	_probe_health_potion_overheal()
 	_probe_stamina_recommit()
@@ -179,19 +184,29 @@ func _probe_grave_robbing() -> void:
 	mm.free()
 
 
-func _probe_blood_ritual_aux() -> void:
+## Blood Ritual pays SP, not damage. It used to sacrifice an ally and deal that ally's HP as TRUE DMG
+## to a chosen enemy, so this probe asserted the aux enemy pick. The card now banks the sacrificed
+## HP as SP for the current turn and takes no enemy target at all, so the enemy board must be left
+## untouched — that is the half most worth guarding, since a stray damage path would be invisible in
+## aggregate sweep stats.
+func _probe_blood_ritual_sp() -> void:
 	var mm: Node = _fresh_match()
 	var sacrifice: Variant = _place(mm, _mk(&"sl_minor_vampire", true), true)
 	var big: Variant = _place(mm, _mk(&"mg_arch_mage_mara", false), false)
 	var small: Variant = _place(mm, _mk(&"mg_novice_flame_mage", false), false)
 	var big_hp: int = big.current_hp
+	var small_hp: int = small.current_hp
+	var sacrifice_hp: int = sacrifice.current_hp
 	var ritual: Variant = _mk(&"sl_special_blood_ritual", true)
-	var res: Dictionary = _resolver.resolve_special(ritual, sacrifice, mm.board_state, true, small)
+	var res: Dictionary = _resolver.resolve_special(ritual, sacrifice, mm.board_state, true, null)
 	_ck("blood ritual killed the sacrifice", sacrifice.current_hp == 0)
-	_ck("chosen (aux) enemy took the true damage, not the auto-pick",
-		small.current_hp <= 0 and big.current_hp == big_hp,
-		"small %d big %d/%d" % [small.current_hp, big.current_hp, big_hp])
-	_ck("ritual reports its damage", int(res.get("total_damage", 0)) > 0)
+	_ck("ritual banks the sacrifice's HP as SP",
+		int(res.get("ally_sp_bonus", 0)) == sacrifice_hp,
+		"sp %d for a %d HP body" % [int(res.get("ally_sp_bonus", 0)), sacrifice_hp])
+	_ck("the SP lands this turn", int(res.get("ally_sp_bonus_turns", 0)) == 1)
+	_ck("no enemy is touched",
+		small.current_hp == small_hp and big.current_hp == big_hp,
+		"small %d/%d big %d/%d" % [small.current_hp, small_hp, big.current_hp, big_hp])
 	mm.free()
 
 
@@ -280,24 +295,31 @@ func _probe_multiply_banking() -> void:
 
 
 func _probe_data_values() -> void:
+	# The Novice Ward is an ELEMENT resist (MAGIC) at 50%, not a spell-type resist. This probe used to
+	# look for RESIST_SPELL at 25% — an expectation from an older balance round that the shipped card
+	# has not matched for some time. Since the 0.6.1 ward split the two keywords are no longer
+	# interchangeable at all: RESIST covers its element only, RESIST_SPELL covers spell attacks of any
+	# element, and Greater Ward is the one shipped carrier of the latter.
 	var novice: Resource = _card_db.get_card(&"mg_novice_frost_mage")
-	var robes: Resource = null
+	var ward: Resource = null
 	for ability: Variant in [novice.attack_ability, novice.defense_ability, novice.passive_ability]:
-		if ability != null and ability.keyword == &"RESIST_SPELL":
-			robes = ability
-	_ck("mage robes resist is 25%%",
-		robes != null and robes.get_resist_pct() == 25,
-		"pct %s" % (str(robes.get_resist_pct()) if robes != null else "no RESIST_SPELL ability"))
+		if ability != null and ability.keyword == &"RESIST":
+			ward = ability
+	_ck("novice ward is a 50%% MAGIC element resist",
+		ward != null and ward.get_resist_pct() == 50,
+		"pct %s" % (str(ward.get_resist_pct()) if ward != null else "no RESIST ability"))
 	_ck("huntress hp is 2", _card_db.get_card(&"il_huntress").hp == 2)
 	_ck("minor vampire hp is 3", _card_db.get_card(&"sl_minor_vampire").hp == 3)
 	var blizzard_mirror: Dictionary = _resolver.SPECIAL_PREVIEW.get(&"mg_special_blizzard", {})
-	_ck("blizzard mirror stacks 1", int(blizzard_mirror.get("stacks", 0)) == 1)
-	# And the resolver actually applies 1 pip now: cast Blizzard into one enemy and count.
+	# Blizzard is authored at stack_count = 2 ("2 FROST DMG + 2 frost to all enemies"); the
+	# preview mirror must agree with the card, not with the older 1-pip tuning.
+	_ck("blizzard mirror stacks 2", int(blizzard_mirror.get("stacks", 0)) == 2)
+	# And the resolver actually applies 2 pips: cast Blizzard into one enemy and count.
 	var mm: Node = _fresh_match()
 	var victim: Variant = _place(mm, _mk(&"il_royal_guard", false), false)
 	var blizzard: Variant = _mk(&"mg_special_blizzard", true)
 	_resolver.resolve_special(blizzard, null, mm.board_state, true)
-	_ck("blizzard applies exactly 1 frost pip",
-		int(victim.element_stacks.get(CoreEnums.ElementType.FROST, 0)) == 1,
+	_ck("blizzard applies exactly 2 frost pips",
+		int(victim.element_stacks.get(CoreEnums.ElementType.FROST, 0)) == 2,
 		"pips %d" % int(victim.element_stacks.get(CoreEnums.ElementType.FROST, 0)))
 	mm.free()

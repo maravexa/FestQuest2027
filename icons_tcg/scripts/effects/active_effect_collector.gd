@@ -108,9 +108,10 @@ static func collect(creature: TCGCardInstance, board_state: TCGBoardState, is_pl
 # ---------------------------------------------------------------------------
 
 ## Intrinsic Living-type rules. These are applied by the engine to EVERY creature of the type —
-## DamagePipeline's undead-physical step, resolve_incoming_damage's poison immunity, the shared
-## HealEffMatrix — and are printed on no card anywhere, so a player watching an Undead minion eat
-## half a sword blow had no way to find out why. Stated here instead.
+## resolve_incoming_damage's poison immunity and the shared HealEffMatrix — and are printed on no
+## card anywhere, so a player watching an Undead minion burn on a heal had no way to find out why.
+## Stated here instead. (UNDEAD's 50% physical resist was removed in 0.5.7: the type now carries the
+## heal inversion and poison immunity, nothing more.)
 ##
 ## Reads the LIVE type (get_effective_living_type), so a creature raised as Undead by Grave Robbing
 ## reports the undead rules rather than the ones its card was printed with.
@@ -120,9 +121,6 @@ static func _collect_living_type(creature: TCGCardInstance, out: Array[Dictionar
 	var parts: Array[String] = []
 	match creature.get_effective_living_type():
 		Constants.LivingType.UNDEAD:
-			parts.append("takes %d%% less %s damage" % [
-				roundi((1.0 - Constants.RESIST_MULT_UNDEAD_PHYSICAL) * 100.0),
-				Constants.ElementType.keys()[Constants.ElementType.PHYSICAL]])
 			# ROTBORN overrides the blanket immunity — it accrues poison and heals from every tick.
 			if creature.transmutes_poison():
 				parts.append("ROTBORN turns POISON into healing")
@@ -182,8 +180,14 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 		stat_parts.append(StatDisplay.bbcode(str(labels[1]), "%+d %s" % [amount, str(labels[0])]))
 
 	var parts: Array[String] = stat_parts.duplicate()
-	var text: String = ability.description.strip_edges()
-	var upper_text: String = text.to_upper()
+	# Same path the card face uses (AbilityText.describe): an ability with no authored description
+	# states its own keyword parameter, and " xN" stack shorthand becomes pips. Routing both through
+	# one helper is what stops this column and the card disagreeing about the same ability — the
+	# failure this file's own header warns about.
+	var text: String = AbilityText.describe(ability)
+	# Keyword matching downstream works on the words, so the pip markup is stripped for comparison
+	# only — _restates() and the element-token check would otherwise never match a piped line.
+	var upper_text: String = _plain(text).to_upper()
 	# The element is only worth a token when this ability actually DELIVERS it — a swing or a pip
 	# roll. On a pure keyword passive it is an authoring default (PHYSICAL, or the flavour element
 	# of a resist) that says nothing about what the creature does, and it is dropped when the
@@ -229,13 +233,29 @@ static func _append_ability(creature: TCGCardInstance, ability: CardAbility, con
 	var detail: String = head if body.is_empty() else head + "\n" + "\n".join(body)
 	out.append(_entry(CAT_ABILITY, name, detail, NO_DURATION, name, EffectSource.SELF))
 
+## `text` with its BBCode tags removed, for comparisons that read the WORDS.
+##
+## Descriptions now arrive from AbilityText.describe(), which may carry pip markup, and every
+## downstream check here (keyword matching, the element-token drop, _restates) reasons about the
+## prose. Matching against raw markup would silently stop finding words it used to find.
+static func _plain(text: String) -> String:
+	if text == "":
+		return text
+	var re := RegEx.new()
+	if re.compile("\\[/?[^\\]]+\\]") != OK:
+		return text
+	return re.sub(text, "", true)
+
+
 ## True when `text` says nothing the stat tokens have not already said — "+2 SHD" beside a +2 shield
 ## modifier. Compared with whitespace stripped so spacing differences do not defeat it.
 static func _restates(text: String, stat_parts: Array[String]) -> bool:
 	if stat_parts.is_empty():
 		return false
-	var needle: String = text.to_upper().replace(" ", "")
-	var haystack: String = " ".join(stat_parts).to_upper().replace(" ", "")
+	# Both sides stripped of markup: the description may now carry pip tags and the stat tokens are
+	# always BBCode-wrapped, so comparing raw strings would never match.
+	var needle: String = _plain(text).to_upper().replace(" ", "")
+	var haystack: String = _plain(" ".join(stat_parts)).to_upper().replace(" ", "")
 	return needle != "" and haystack.contains(needle)
 
 ## Every damage-reduction currently live on the creature, stated with the coverage the ENGINE

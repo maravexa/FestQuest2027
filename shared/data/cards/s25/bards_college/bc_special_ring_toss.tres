@@ -1,45 +1,34 @@
-[gd_resource type="Resource" script_class="CardDefinition" load_steps=4 format=3]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 
+[sub_resource type="Resource" id="Resource_qo4he"]
+script = ExtResource("2_ability")
+ability_name = "Club Bash"
+damage_modifier = 4
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = ""
-description = "3 DMG to 1 enemy and its neighbours. Stun the target 1 turn."
-keyword = &""
+description = "3 DMG to 1 enemy and its neighbours. 
+Stun the target(s) for 1 turn."
 damage_modifier = 3
-shield_modifier = 0
-speed_modifier = 0
-attack_type = 0
-element = 5
-elemental_chance = 0
-elemental_resistances = Array[int]([])
 
 [resource]
 script = ExtResource("1_carddef")
 id = &"bc_special_ring_toss"
 card_name = "Ring Toss"
-season = 0
 rarity = 1
 card_class = 3
 subclass = "Scroll"
 faction = 3
-living_type = 0
 hp = 0
 attack = 0
 defense = 0
 speed = 0
-keywords = Array[StringName]([])
+attack_ability = SubResource("Resource_qo4he")
 special_ability = SubResource("CardAbility_1")
-defense_ability = null
-passive_ability = null
-unlock_source = &""
 creature_tag = &"bc_special_ring_toss"
 special_target_type = 4
 splash_radius = 1
-splash_decay = 0
-art_battle = null
-art_thumbnail = null
 flavor_text = "Step right up. Nobody escapes the ring."
-original_csv_id = ""

@@ -20,7 +20,7 @@ element = 0
 script = ExtResource("2_ability")
 ability_name = "PotionWine"
 keyword = &"STUN"
-description = "+50% to stun"
+description = ""
 keyword_value = 50
 
 [resource]

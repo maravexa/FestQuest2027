@@ -3,29 +3,32 @@
 [ext_resource type="Script" path="res://shared/art/art_focus.gd" id="1_8ancv"]
 [ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
 [sub_resource type="Resource" id="Resource_vu7jl"]
 script = ExtResource("1_8ancv")
 focal_point = Vector2(0.4458873, 0.49802536)
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l8fbt"]
 script = ExtResource("2_ability")
 ability_name = "Spin Kick"
 description = "MOMENTUM"
 keyword = &"MOMENTUM"
 damage_modifier = 2
 
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Silk Climb"
+description = "Dodge +20%"
+keyword = &"DODGE"
+shield_modifier = 2
+keyword_value = 20
+
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Graceful Transitions"
 description = "Auto-switch to DEF stance each turn"
 keyword = &"GRACEFUL_TRANSITIONS"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Climb"
-shield_modifier = 2
 
 [resource]
 script = ExtResource("1_carddef")
@@ -36,11 +39,11 @@ subclass = "Acrobat"
 faction = 3
 hp = 4
 attack = 2
-keywords = Array[StringName]([&"MOMENTUM", &"GRACEFUL_TRANSITIONS"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"MOMENTUM", &"DODGE", &"GRACEFUL_TRANSITIONS"])
+attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"bc_skydancer"
 art_focus = SubResource("Resource_vu7jl")
-original_csv_id = "133"
 model_scene = ExtResource("3_superhero_model")
+original_csv_id = "133"

@@ -20,7 +20,7 @@ element = 0
 script = ExtResource("2_ability")
 ability_name = "AmuletMurkwater"
 keyword = &"STUN"
-description = "+50% to stun"
+description = ""
 damage_modifier = 2
 keyword_value = 50
 

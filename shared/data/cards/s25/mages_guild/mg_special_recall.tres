@@ -9,9 +9,16 @@ script = ExtResource("1_wjhxp")
 focal_point = Vector2(0.4961623, 0.4496656)
 zoom = 1.15
 
+[sub_resource type="Resource" id="Resource_qo4he"]
+script = ExtResource("2_ability")
+ability_name = "Club Bash"
+damage_modifier = 4
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "Return 1 creature to hand. Gear returns; potions are discarded."
+description = "Return 1 creature to hand. 
+Gear returns; 
+potions are discarded."
 attack_type = 2
 element = 4
 
@@ -27,6 +34,7 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_qo4he")
 special_ability = SubResource("CardAbility_1")
 unlock_source = &"mg_special_recall"
 creature_tag = &"mg_special_recall"

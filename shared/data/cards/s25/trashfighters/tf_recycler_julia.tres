@@ -4,20 +4,19 @@
 [ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
 [ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l8fbt"]
 script = ExtResource("2_ability")
 ability_name = "Reduce"
-description = "Shreds x2. DISABLE: wrecks one piece of the target's gear, your pick."
+description = "Scrap 1 GEAR on target"
 keyword = &"DISABLE"
 damage_modifier = 2
 element = 9
 elemental_chance = 100
-stack_count = 2
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Scraphunter"
-description = "SCRAPHUNTER: +1 SHD whenever gear is wrecked into either graveyard."
+ability_name = "Re-Use"
+description = "+1 SHD whenever GEAR is destroyed"
 keyword = &"SCRAPHUNTER"
 shield_modifier = 2
 
@@ -39,7 +38,7 @@ hp = 7
 attack = 2
 defense = 2
 keywords = Array[StringName]([&"DISABLE", &"SCRAPHUNTER", &"RECYCLE"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"tf_recycler_julia"

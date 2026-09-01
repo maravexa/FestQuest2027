@@ -1,4 +1,4 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://fjetusrbtpa0"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://5soc2o3rtt01"]
 
 [ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
 [ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
@@ -6,34 +6,32 @@
 
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-ability_name = "Red Hot"
-damage_modifier = 3
-element = 0
-elemental_chance = 33
+ability_name = "Stab"
+damage_modifier = 2
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
-ability_name = "High Heat"
-description = "Half FIRE DMG. Burn still applies."
-keyword = &"HIGH_HEAT"
-elemental_resistances = Array[int]([0])
+ability_name = "Forage"
+description = "+2 HP per turn"
+keyword = &"FORAGE"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
-ability_name = "Grill Lid"
+ability_name = "Healing Herbs"
 shield_modifier = 1
+element = 6
 
 [resource]
 script = ExtResource("1_carddef")
-id = &"gg_griller"
-card_name = "Griller"
-subclass = "Griller"
+id = &"gg_gourmet_forager"
+card_name = "Gourmet Forager"
+subclass = "Forager"
 faction = 4
 hp = 4
 defense = 0
 attack_ability = SubResource("CardAbility_1")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
-creature_tag = &"gg_griller"
-original_csv_id = "105"
+creature_tag = &"gg_gourmet_forager"
+original_csv_id = "102"
 model_scene = ExtResource("3_superhero_model")

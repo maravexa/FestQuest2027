@@ -58,8 +58,8 @@ func _check_deck_rules() -> void:
 
 	# Six guilds is legal XL — a rainbow build is one of DeckXL's five styles.
 	var rainbow: DeckDefinition = _deck([
-		["mg_novice_flame_mage", 1], ["il_recruit", 1], ["tf_deer_herd", 1],
-		["bc_jester", 1], ["gg_griller", 1], ["sl_pirate_grunt", 1]])
+		["mg_novice_flame_mage", 1], ["il_legion_recruit", 1], ["tf_deer_herd", 1],
+		["bc_jester", 1], ["gg_griller_apprentice", 1], ["sl_pirate_grunt", 1]])
 	_ok("XL allows a six-guild deck",
 		not _has_error(rainbow.validate(Constants.DeckMode.XL, db)["errors"], "guilds"),
 		str(rainbow.validate(Constants.DeckMode.XL, db)["errors"]))
@@ -126,14 +126,14 @@ func _check_pillar_strip() -> void:
 	_ok("mono deck uses one faction colour", int(mono_trio["colors"]) == 1, str(mono_trio))
 
 	# Duo (2 guilds, 1 pillar each): 2 in play, so one blank is kept to reach 3 slots.
-	var duo: Dictionary = _strip_shape(_ids([["il_recruit", 8], ["tf_scraphopper", 8]]))
+	var duo: Dictionary = _strip_shape(_ids([["il_legion_recruit", 8], ["tf_scraphopper", 8]]))
 	_ok("duo 2-pillar deck keeps a blank (3 cells)", int(duo["cells"]) == 3, str(duo))
 	_ok("duo deck shows 2 faction colours", int(duo["colors"]) == 2, str(duo))
 
 	# Six guilds, one pillar each: 6 in play, every blank dropped, wrapped 5 per line.
 	var rainbow: Dictionary = _strip_shape(_ids([
-		["mg_novice_flame_mage", 4], ["il_recruit", 4], ["tf_deer_herd", 4],
-		["bc_jester", 4], ["gg_griller", 4], ["sl_pirate_grunt", 4]]))
+		["mg_novice_flame_mage", 4], ["il_legion_recruit", 4], ["tf_deer_herd", 4],
+		["bc_jester", 4], ["gg_griller_apprentice", 4], ["sl_pirate_grunt", 4]]))
 	_ok("rainbow deck drops blanks (6 cells)", int(rainbow["cells"]) == 6, str(rainbow))
 	_ok("rainbow deck wraps onto 2 lines", int(rainbow["lines"]) == 2, str(rainbow))
 	_ok("no line exceeds 5 pillars", int(rainbow["widest"]) <= 5, str(rainbow))
@@ -168,7 +168,7 @@ func _check_pillar_bars() -> void:
 	var bars := MinionPillarBars.new()
 	bars.fixed_order = true
 	add_child(bars)
-	bars.update_from_ids(_ids([["il_recruit", 8], ["tf_scraphopper", 8]]), db)
+	bars.update_from_ids(_ids([["il_legion_recruit", 8], ["tf_scraphopper", 8]]), db)
 	_ok("duo deck keeps 3 fixed-order rows", bars.get_child_count() == 3,
 		str(bars.get_child_count()))
 	bars.queue_free()
@@ -177,8 +177,8 @@ func _check_pillar_bars() -> void:
 	wide.fixed_order = true
 	add_child(wide)
 	wide.update_from_ids(_ids([
-		["mg_novice_flame_mage", 4], ["il_recruit", 4], ["tf_deer_herd", 4],
-		["bc_jester", 4], ["gg_griller", 4], ["sl_pirate_grunt", 4]]), db)
+		["mg_novice_flame_mage", 4], ["il_legion_recruit", 4], ["tf_deer_herd", 4],
+		["bc_jester", 4], ["gg_griller_apprentice", 4], ["sl_pirate_grunt", 4]]), db)
 	_ok("rainbow deck drops blanks (6 rows)", wide.get_child_count() == 6,
 		str(wide.get_child_count()))
 	wide.queue_free()

@@ -13,7 +13,7 @@ zoom = 1.15
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Thunder Yowl"
-description = "50% to stun"
+description = ""
 keyword = &"STUN"
 damage_modifier = 4
 attack_type = 2

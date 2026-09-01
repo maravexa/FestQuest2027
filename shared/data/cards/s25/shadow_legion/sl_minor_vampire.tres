@@ -20,7 +20,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Shadowblend"
-description = "+2 SHD, 20% to dodge, deals SANGUINE"
+description = "+2 SHD, 20% chance to DODGE, deals SANGUINE"
 keyword = &"DODGE"
 keyword_value = 20
 damage_modifier = 0

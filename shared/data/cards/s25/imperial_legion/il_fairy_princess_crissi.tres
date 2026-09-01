@@ -26,7 +26,7 @@ keyword = &"INSPIRATION"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Pixie Dust"
-description = "30% to dodge"
+description = ""
 keyword = &"DODGE"
 attack_type = 2
 dodge_chance = 0.3

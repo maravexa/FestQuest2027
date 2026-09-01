@@ -196,14 +196,20 @@ const SPAWN_COST_SPECIAL_ODD: int    = 1
 const SPAWN_COST_SPECIAL_RARE: int   = 1
 
 ## DESPAWN — spawn points knocked OFF THE OPPONENT's refresh, per live enemy carrier holding the
-## keyword in its active stance. The mirror image of RECRUIT below: RECRUIT discounts one card on
-## your own side, DESPAWN shrinks the other side's whole pool.
+## keyword in its active stance. The exact mirror of RECRUIT below: RECRUIT adds to your own pool,
+## DESPAWN shrinks the other side's.
 const DESPAWN_SP_PENALTY: int = 1
 
-## RECRUIT — spawn points knocked off ONE Common-or-Odd Minion per turn, per side, while a friendly
-## carrier is alive. Deliberately capped at a flat 1 rather than waiving the whole cost: at 2 it
-## would be worth double on an Odd minion and turn a 4-point turn into a 6-point one.
-const RECRUIT_DISCOUNT: int = 1
+## RECRUIT — spawn points ADDED to the carrier's side at the start of its turn, while a friendly
+## carrier is holding DEFENSE stance. Once per side per turn, not per carrier: two RECRUIT bodies do
+## not stack.
+##
+## Was a spawn-cost discount on one Common-or-Odd Minion per turn until 0.5.7. The discount was worth
+## a flat point of tempo but only if the side happened to be holding a Minion cheap enough to spend
+## it on, so its value swung on hand contents rather than on board position. Paying the point
+## directly makes it unconditional tempo and puts it on the same book as DESPAWN, Conscription and
+## War Drums instead of in the pricing path.
+const RECRUIT_SP_BONUS: int = 1
 
 ## DEPRECATED — no longer read by anything. Resurrection is priced by TCGDeckMetrics.resurrect_cost,
 ## which now charges a body's SPAWN COST MINUS ONE (Common free, Odd 1, Icon 2) instead of a flat
@@ -287,8 +293,6 @@ const HEAL_VS_UNDEAD_MULT: float = 1.5
 const CHEF_MASTERY_HEAL_MULT: int = 2
 ## HIGH_HEAT — fraction of fire damage that still lands (50% resist, floored).
 const RESIST_MULT_HIGH_HEAT: float = 0.5
-## Undead innate physical resistance — fraction of physical damage that lands.
-const RESIST_MULT_UNDEAD_PHYSICAL: float = 0.5
 ## ANTIDOTE — fraction of Fire/Poison/Frost damage that lands.
 const RESIST_MULT_ANTIDOTE: float = 0.5
 ## DUELIST — fraction of a MELEE hit that lands on a parrying duelist (needs PARRY too).
@@ -449,10 +453,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"MESMERIZE", "group": &"SPEC"},
 	{"id": &"MOMENTUM", "group": &"SPEC"},
 	{"id": &"UNTARGETABLE", "group": &"SPEC"},
-	# RECRUIT — while a friendly carrier is alive, ONE Common-or-Odd Minion spawned this turn costs
-	# RECRUIT_DISCOUNT less (a Common becomes free, an Odd drops to 1). Once per turn per side, not
-	# per carrier: two RECRUIT bodies do not stack, so the keyword is a flat +1 SP of tempo rather
-	# than a scaling engine. Filed under SPEC rather than a guild because both carriers
+	# RECRUIT — while a friendly carrier holds DEFENSE stance, the side's refresh gains
+	# RECRUIT_SP_BONUS at the start of its turn. Once per turn per side, not per carrier: two RECRUIT
+	# bodies do not stack, so the keyword is a flat +1 SP of tempo rather than a scaling engine.
+	# Was a Minion spawn-cost discount until 0.5.7. Filed under SPEC rather than a guild because both carriers
 	# (Empress Rachel / Imperial Legion, Bonehunter Squatch / Shadow Legion) sit in different guilds.
 	{"id": &"RECRUIT", "group": &"SPEC"},
 	# Imperial Legion

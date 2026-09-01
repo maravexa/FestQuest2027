@@ -103,7 +103,7 @@ const SPECIAL_PREVIEW: Dictionary = {
 	&"mg_special_magic_surge": {"buffs": [{"stat": "attack", "amount": 3}], "turns": 2},
 	&"bc_special_encore": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 1},
 	&"bc_special_war_drums": {"buffs": [{"stat": "attack", "amount": 1}, {"stat": "defense", "amount": 1}, {"stat": "hp", "amount": 1}], "turns": 2},
-	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}], "turns": 2},
+	&"sl_special_fog_of_war": {"buffs": [{"stat": "dodge", "amount": 25, "is_percent": true}, {"stat": "defense", "amount": 1}], "turns": 2},
 	&"sl_special_eclipse": {"buffs": [{"stat": "attack", "amount": 2}, {"stat": "defense", "amount": 2}], "shadow_or_undead_only": true, "both_sides": true, "turns": 1},
 	&"tf_special_feral_rage": {"buffs": [{"stat": "speed", "amount": 2}], "turns": 1},
 	&"tf_special_horn_of_fury": {"buffs": [{"stat": "speed", "amount": 1}], "turns": 2},
@@ -214,9 +214,9 @@ static func validate_preview_coverage() -> PackedStringArray:
 ## `aux` is the OPTIONAL second pick a few specials take on top of `target`; null always falls back
 ## to the card's automatic pick, so every legacy caller (and a LAN peer that never sends one)
 ## resolves exactly as before:
-##   • Blood Ritual — `target` is the sacrificed ally, `aux` the enemy the true damage lands on
-##     (auto: the strongest enemy);
 ##   • Regrowth — `aux` is the exact graveyard creature to raise (auto: the most valuable).
+## Blood Ritual used to be the second member of this family; since its payload became spawn points
+## rather than true damage to a chosen enemy it takes ONE pick (the sacrifice) and ignores `aux`.
 static func resolve_special(
 	card: TCGCardInstance,
 	target: TCGCardInstance,
@@ -524,8 +524,13 @@ static func resolve_special(
 			# printed DODGE (30% → 40%) and it bought nothing: Shadow Legion's dodges more than
 			# doubled while the damage it took was unchanged. Round 3 reverted both — evasion is a
 			# spent lever for this guild (docs/S25_EXOTIC_BALANCE_AUDIT.md §2).
+			#
+			# The fog now also thickens the line: +1 SHD alongside the dodge, on the same 2-turn
+			# window, so the card does something on the swings that DO connect instead of riding
+			# entirely on a 25% roll.
 			for creature: TCGCardInstance in friendly:
 				creature.apply_dodge_buff(0.25, 2, card_def.card_name, EffectSource.SPECIAL)
+				creature.apply_buff("defense", 1, 2, card_def.card_name, EffectSource.SPECIAL)
 				results["targets_hit"].append({"creature": creature})
 			results["special_effect"] = "buff"
 
@@ -564,9 +569,17 @@ static func resolve_special(
 				_steal_gear(target, is_player, board_state, results)
 
 		&"sl_special_blood_ritual":
-			# Sacrifice friendly creature (target) → deal its current HP as true damage to one enemy.
-			# The enemy is the caster's own pick (`aux`, the launcher-style second selection); with no
-			# valid pick it falls back to the historical auto-target, the highest-value enemy.
+			# Sacrifice friendly creature (target) → the caster gains its current HP as SPAWN
+			# POINTS this turn. A 4 HP body funds 4 SP.
+			#
+			# This replaces the old payload (the same HP dealt as true damage to a second, aux-picked
+			# enemy). The card is now an economy card rather than a removal card: it converts a body
+			# that has already served into tempo, which is what the sacrifice flavour always implied.
+			# One pick only — the ally — so there is no aux selection any more.
+			#
+			# ally_sp_bonus_turns is 1, so the whole grant lands in the CURRENT pool and nothing
+			# queues against later refreshes. The manager applies it BEFORE deducting this card's
+			# own cost, so the ritual nets (HP − cost) spendable in the same phase.
 			if target and target.is_alive():
 				var sacrifice_hp: int = target.current_hp
 				target.current_hp = 0
@@ -577,24 +590,8 @@ static func resolve_special(
 						"overkill": 0, "total_damage": sacrifice_hp,
 					},
 				})
-				var ritual_target: TCGCardInstance = null
-				if aux != null and aux.is_alive() and enemies.has(aux):
-					ritual_target = aux
-				else:
-					# Auto-target the highest-value enemy for the true damage
-					var best_val: int = -1
-					for enemy: TCGCardInstance in enemies:
-						if enemy.is_alive():
-							var val: int = enemy.get_effective_attack() + enemy.current_hp
-							if val > best_val:
-								best_val = val
-								ritual_target = enemy
-				if ritual_target:
-					var td: Dictionary = ritual_target.take_true_damage(sacrifice_hp)
-					results["targets_hit"].append({
-						"creature": ritual_target, "damage": sacrifice_hp, "result": td,
-					})
-					results["total_damage"] = sacrifice_hp
+				results["ally_sp_bonus"] = sacrifice_hp
+				results["ally_sp_bonus_turns"] = 1
 			results["special_effect"] = "blood_ritual"
 
 		&"sl_special_necromancy":
@@ -1464,7 +1461,7 @@ static func get_splash_preview(
 
 ## Applies a single damage instance to a target through its elemental resistances.
 ## Specials deal element-typed damage, so — like a direct attack — the target's
-## RESIST / HIGH_HEAT / undead-physical / ANTIDOTE reductions and ROTBORN /
+## RESIST / HIGH_HEAT / ANTIDOTE reductions and ROTBORN /
 ## FIRE_IMMUNE immunities must be honoured (previously specials bypassed them).
 ## Returns {"result": take_damage dict, "damage": int (post-resistance), "immune": bool}.
 static func _apply_resisted_damage(

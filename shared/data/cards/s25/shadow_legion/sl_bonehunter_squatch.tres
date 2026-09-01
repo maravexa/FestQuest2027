@@ -1,26 +1,26 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cyfy5vexpao0h"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_qo4he"]
 script = ExtResource("2_ability")
 ability_name = "Club Bash"
 damage_modifier = 4
+
+[sub_resource type="Resource" id="CardAbility_2"]
+script = ExtResource("2_ability")
+ability_name = "Recruit"
+description = "+1 SP per turn"
+keyword = &"RECRUIT"
+attack_type = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Bonehunter"
 description = "+1 temp SHD whenever any creature dies"
 keyword = &"BONEHUNTER"
-
-[sub_resource type="Resource" id="CardAbility_2"]
-script = ExtResource("2_ability")
-ability_name = "Recruit"
-description = "1 Common/Odd Minion costs 1 less SP"
-keyword = &"RECRUIT"
-attack_type = 1
 
 [resource]
 script = ExtResource("1_carddef")
@@ -33,11 +33,11 @@ faction = 5
 hp = 9
 attack = 3
 defense = 3
-keywords = Array[StringName]([&"MOMENTUM", &"RECRUIT"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"RECRUIT", &"BONEHUNTER"])
+attack_ability = SubResource("Resource_qo4he")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"sl_bonehunter_squatch"
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "A mythical creature of death"
 original_csv_id = "156"
-model_scene = ExtResource("3_superhero_model")

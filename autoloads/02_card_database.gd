@@ -244,6 +244,13 @@ const LEGACY_CARD_IDS: Dictionary = {
 	# the old `mass_dispel -> mass_reset` row would now point at a card that no longer exists.
 	&"mg_special_mass_reset": &"mg_special_mass_dispel",
 	&"sl_assassin": &"sl_minor_vampire",  # Assassin retired; its slot is the Minor Vampire
+	# 0.5.7 display-name pass: four cards were given fuller names and their ids follow the names.
+	# Same card, same stats — only the label and the id changed, so every old save resolves straight
+	# through to the renamed definition.
+	&"il_recruit": &"il_legion_recruit",      # Recruit  -> Legion Recruit
+	&"gg_griller": &"gg_griller_apprentice",  # Griller  -> Griller Apprentice
+	&"gg_forager": &"gg_gourmet_forager",     # Forager  -> Gourmet Forager (NOT gg_forager_jerren)
+	&"gg_barista": &"gg_barkeep",             # Barista  -> Barkeep
 }
 
 func get_card(id: StringName) -> CardDefinition:

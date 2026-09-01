@@ -252,9 +252,9 @@ func _check_keyword_constant(def: CardDefinition, slot: String, ab: CardAbility,
 func _audit_living_type(def: CardDefinition, core: GDScript) -> void:
 	var all_text: String = _all_text(def).to_upper()
 	if int(def.living_type) == int(core.LivingType.UNDEAD):
-		if all_text.find("UNDEAD") < 0 and all_text.find("POISON") < 0 and all_text.find("PHYSICAL") < 0:
+		if all_text.find("UNDEAD") < 0 and all_text.find("POISON") < 0 and all_text.find("HEAL") < 0:
 			_flag(def, "CARD", "UNDOC_TYPE",
-				"UNDEAD: takes 50% less PHYSICAL damage, is wholly immune to POISON damage and stacks, and is DAMAGED by healing — none of it printed anywhere on the card")
+				"UNDEAD: is wholly immune to POISON damage and stacks, and is DAMAGED by healing — none of it printed anywhere on the card")
 	elif int(def.living_type) == int(core.LivingType.MECH):
 		if all_text.find("MECH") < 0 and all_text.find("REPAIR") < 0:
 			_flag(def, "CARD", "UNDOC_TYPE",

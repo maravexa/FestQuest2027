@@ -1,28 +1,29 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://cdty0a0jqlihq"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l8fbt"]
 script = ExtResource("2_ability")
 ability_name = "Bone Club"
-description = "50% to stun"
+description = "100% chance to STUN"
 keyword = &"STUN"
-keyword_value = 50
 damage_modifier = 4
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Bonehunter"
-description = "+1 temp SHD whenever any creature dies"
-keyword = &"BONEHUNTER"
+elemental_chance = 100
+keyword_value = 100
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Bone Rattle"
 description = "+1 SHD"
 shield_modifier = 1
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Bonehunter"
+description = "+1 over SHD whenever any creature dies"
+keyword = &"BONEHUNTER"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -33,13 +34,12 @@ subclass = "Bonehunter"
 faction = 5
 living_type = 1
 hp = 5
-attack = 3
-defense = 2
-keywords = Array[StringName]([&"MOMENTUM"])
-attack_ability = SubResource("CardAbility_1")
+attack = 2
+keywords = Array[StringName]([&"STUN", &"BONEHUNTER"])
+attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"sl_giant_skeleton"
+model_scene = ExtResource("3_superhero_model")
 flavor_text = "The elusive skeleton boss"
 original_csv_id = "161"
-model_scene = ExtResource("3_superhero_model")

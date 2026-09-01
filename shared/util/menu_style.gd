@@ -118,8 +118,15 @@ static func style_dev_tool_button(button: Button) -> void:
 ## MODS orange — the game's one "this is modded content" signal, the sibling of DEV_TOOL_GREEN.
 ## Every route into mod content wears it: the MODS button on all five title screens, the card
 ## browser's Mods / per-pack Source filters, and the Card Editor's Save Mod (which writes one).
-const MOD_ORANGE: Color = Color("#FF9A3C")
-const MOD_ORANGE_BRIGHT: Color = Color("#FFC078")
+## Pumpkin, deliberately deeper than a signal amber. The earlier #FF9A3C read as orange in the places
+## it is thin — border and text on a black mod button — but the Shop's SAVE TO MOD paints base_color
+## as a SOLID fill (see _paint_shop_button), and a large flat area of that value reads almost yellow.
+## The badge has to survive both uses, so the canonical value is the one that still says "orange" at
+## full-panel size; it stays legible as text because it is highly saturated with a near-peak red.
+const MOD_ORANGE: Color = Color("#E2701A")
+## Hover partner. Lightened pumpkin rather than the old pale peach, so hover reads as the same colour
+## brightening instead of a hue change.
+const MOD_ORANGE_BRIGHT: Color = Color("#FF9440")
 
 ## Marker meta set on a button whose colour carries MEANING (mod orange today) rather than taste.
 ## apply_button_theme refuses to repaint such a button, so a screen can hand its whole button list

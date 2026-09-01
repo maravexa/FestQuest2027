@@ -109,7 +109,7 @@ static func offense_modifiers(
 
 
 ## Target-side resistance chain, applied in pipeline order with step-wise
-## int truncation: HIGH_HEAT → undead physical → RESIST (element-matched) →
+## int truncation: HIGH_HEAT → RESIST (element-matched) →
 ## RESIST_ALL → RESIST_MELEE (melee + ranged) → RESIST_SPELL → ANTIDOTE → temporary resist
 ## buff. Full immunities (poison vs ROTBORN/undead, FIRE_IMMUNE) must be
 ## handled by the caller BEFORE this — they pre-empt the pipeline entirely.
@@ -133,11 +133,10 @@ static func defense_modifiers(
 		resisted_total += before_high_heat - dmg
 		events.append({"keyword": "HIGH_HEAT", "text": "HIGH_HEAT: %s resists fire damage!" % target.definition.card_name})
 
-	# Undead physical resistance — 50% damage from PHYSICAL (no floated event)
-	if target.is_undead() and attack_element == Constants.ElementType.PHYSICAL:
-		var before_undead_phys: int = dmg
-		dmg = _reduce(dmg, Constants.RESIST_MULT_UNDEAD_PHYSICAL)
-		resisted_total += before_undead_phys - dmg
+	# UNDEAD carries no innate physical resistance. Being undead means exactly one thing — the HEAL
+	# interaction inverts (see HEAL_VS_UNDEAD_MULT above) — and nothing else. The blanket 50% cut
+	# against PHYSICAL was removed in 0.5.7 because it made the type quietly tanky against the
+	# commonest damage in the game on top of its printed stats.
 
 	# RESIST — reduce incoming damage when the hit falls inside the creature's resist (see
 	# resist_covers: the authored element, plus MELEE/RANGED for a PHYSICAL resist). Works for RESIST

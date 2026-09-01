@@ -7,7 +7,7 @@
 ##
 ## Chain rules:
 ## - Each hop: normal damage pipeline — the carried damage goes through the hop target's own
-##   resistance chain (TCGCardInstance.resolve_incoming_damage: HIGH_HEAT, undead-physical, RESIST,
+##   resistance chain (TCGCardInstance.resolve_incoming_damage: HIGH_HEAT, RESIST,
 ##   RESIST_ALL, ANTIDOTE, COLORSHIFT, the full immunities) before shields absorb it, and the
 ##   overkill that travels onward is what SURVIVED that chain. Before the S25 Exotic balance pass
 ##   every hop called take_damage() raw and ignored all of it

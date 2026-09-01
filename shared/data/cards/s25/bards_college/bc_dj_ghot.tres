@@ -10,10 +10,9 @@ script = ExtResource("1_md2fh")
 focal_point = Vector2(0.60702497, 0.56959784)
 zoom = 1.1
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_l8fbt"]
 script = ExtResource("2_ability")
 ability_name = "Cursed Sub"
-description = "HEX damage + 1 hex pip."
 damage_modifier = 3
 attack_type = 2
 element = 8
@@ -46,7 +45,7 @@ hp = 7
 attack = 3
 defense = 2
 keywords = Array[StringName]([&"RESIST_MELEE"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_l8fbt")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"bc_dj_ghot"

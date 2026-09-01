@@ -13,13 +13,13 @@ zoom = 1.1
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Frostbolt"
-description = "Freeze x2, Deals splash DMG"
+description = "Freeze x1, Deals splash DMG"
 keyword = &"SPLASH"
 damage_modifier = 3
 attack_type = 2
 element = 2
 elemental_chance = 100
-stack_count = 2
+stack_count = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")

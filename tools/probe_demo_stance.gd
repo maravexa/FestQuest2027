@@ -23,7 +23,7 @@ func _run() -> void:
 	demo.setup({
 		"caption": "probe",
 		"enemy": [{"slot": 1, "card": &"il_huntress"}],
-		"ally": [{"slot": 1, "card": &"il_recruit"}],
+		"ally": [{"slot": 1, "card": &"il_legion_recruit"}],
 		"steps": [],
 	})
 	for i in range(12):

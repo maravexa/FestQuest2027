@@ -33,7 +33,7 @@ elemental_resistances = Array[int]([])
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
 ability_name = "Poison Blades"
-description = "POISON_BLADES: every hit adds an extra poison pip."
+description = ""
 keyword = &"POISON_BLADES"
 [resource]
 script = ExtResource("1_carddef")

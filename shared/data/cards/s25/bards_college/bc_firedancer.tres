@@ -26,7 +26,7 @@ keyword = &"GRACEFUL_TRANSITIONS"
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Smokescreen"
-description = "30% to dodge"
+description = ""
 keyword = &"DODGE"
 shield_modifier = 2
 dodge_chance = 0.3

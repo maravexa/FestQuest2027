@@ -119,18 +119,18 @@ func _process(_d: float) -> bool:
 	_check("6 storm vs 1 shield -> hp lost (no HP affinity)", r3["storm"]["hp_lost"], 2)
 
 	print("--- HIGH_HEAT: halves the burn tick, floored ---")
-	# gg_griller prints High Heat on its PASSIVE ability, so it is live in both stances by design.
-	var hh: Object = _mk(db, &"gg_griller", 40, 0, C.Stance.DEFENSE)
+	# gg_griller_apprentice prints High Heat on its PASSIVE ability, so it is live in both stances by design.
+	var hh: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.DEFENSE)
 	_check("griller carries HIGH_HEAT", hh.has_keyword(&"HIGH_HEAT"), true)
 	hh.element_stacks[C.ElementType.FIRE] = 5
 	var rhh: Dictionary = EE.resolve_element_ticks(hh)
 	# ceil(5 * 0.5) = 3 raw, HIGH_HEAT halves to int(1.5) = 1, then affinity ceil(1 * 1.5) = 2.
 	_check("5 burn on HIGH_HEAT -> hp lost (halved, then affinity)", rhh["fire"]["hp_lost"], 2)
 
-	var hh_atk: Object = _mk(db, &"gg_griller", 40, 0, C.Stance.ATTACK)
+	var hh_atk: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.ATTACK)
 	_check("passive HIGH_HEAT stays on in attack stance", hh_atk.has_keyword(&"HIGH_HEAT"), true)
 
-	var hh1: Object = _mk(db, &"gg_griller", 40, 0, C.Stance.DEFENSE)
+	var hh1: Object = _mk(db, &"gg_griller_apprentice", 40, 0, C.Stance.DEFENSE)
 	hh1.element_stacks[C.ElementType.FIRE] = 1
 	var rhh1: Dictionary = EE.resolve_element_ticks(hh1)
 	# int(1 * 0.5) floors to 0 — a single pip still does nothing to a creature that lives in the fire.

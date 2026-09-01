@@ -1246,36 +1246,56 @@ func _style_ability_cell(cell: PanelContainer, text_label: RichTextLabel, attack
 		lines = "[b]%s[/b]: %s\n" % [label_prefix, ability.ability_name]
 	else:
 		lines = "[b]%s[/b]\n" % label_prefix
-	if ability.damage_modifier != 0:
-		lines += StatDisplay.bbcode("dmg", "%s DMG" % _format_modifier(ability.damage_modifier)) + " "
-	if ability.shield_modifier != 0:
-		lines += StatDisplay.bbcode("shd", "%s SHD" % _format_modifier(ability.shield_modifier)) + " "
-	if ability.speed_modifier != 0:
-		lines += StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(ability.speed_modifier)) + " "
+	# ORDER: name, then ELEMENT + pip chance, then the stat modifiers, then the description. The
+	# element leads because it is what the pips qualify — reading "HEX ●100% ●●50%" as one phrase
+	# only works if the element name is next to it rather than parked after a run of stat tokens.
 	lines += "%s" % elem_name
 	# The ELEMENT PROC STANDARD number, not the authored one — this is what the engine will roll.
+	# Shown as PIPS rather than "[100%] [50% x2]": a stack is a dot everywhere else in the game, so
+	# the card face states the outcome in the same currency the board does. The base proc applies
+	# stack_count stacks and the double applies twice that, matching "one pip per stack".
 	var proc_pct: int = card_def.proc_chance_for(ability) if card_def != null else ability.elemental_chance
 	if proc_pct > 0:
-		lines += " [%d%%]" % proc_pct
+		var stacks: int = maxi(1, ability.stack_count)
+		lines += " %s %d%%" % [AbilityText.pips(ability.element, stacks), proc_pct]
 		var dbl_pct: int = card_def.proc_double_chance_for(ability) if card_def != null else 0
 		if dbl_pct > 0:
-			lines += " [%d%% x2]" % dbl_pct
+			lines += " %s %d%%" % [AbilityText.pips(ability.element, stacks * 2), dbl_pct]
 	# A SPECIAL's buff has a lifetime, and without it the card reads as a permanent grant. Sourced
 	# from SpecialResolver.SPECIAL_PREVIEW, the same mirror the hover tracers price the card from,
 	# so the number on the card and the number in the preview cannot drift apart. -1 means the card
 	# grants no timed buff (a damage or heal special) and says nothing; 0 means the effect is
-	# permanent and says so.
+	# permanent and says so. It stays on the ELEMENT line because that is what it qualifies — alone
+	# on the modifier line a bare "for 2 turns" reads as a fragment.
 	if card_def != null and card_def.card_class == Constants.CardClass.SPECIAL:
 		var buff_turns: int = SpecialResolver.buff_duration(card_def)
 		if buff_turns == 0:
 			lines += " (permanent)"
 		elif buff_turns > 0:
 			lines += " for %d turn%s" % [buff_turns, "" if buff_turns == 1 else "s"]
+	# The stat modifiers take their own line, but ONLY when the ability has any. An unconditional
+	# newline here left a blank row under every ability that carries none — which is most of them,
+	# Silk Climb included.
+	var mods: String = ""
+	if ability.damage_modifier != 0:
+		mods += StatDisplay.bbcode("dmg", "%s DMG" % _format_modifier(ability.damage_modifier)) + " "
+	if ability.shield_modifier != 0:
+		mods += StatDisplay.bbcode("shd", "%s SHD" % _format_modifier(ability.shield_modifier)) + " "
+	if ability.speed_modifier != 0:
+		mods += StatDisplay.bbcode("spd", "%s SPD" % _format_modifier(ability.speed_modifier)) + " "
+	if mods != "":
+		lines += "\n" + mods.strip_edges()
+	# The description is DERIVED when the author left it blank — AbilityText.describe() states the
+	# keyword's own parameter ("20% chance to DODGE" for Silk Climb, which prints no description of
+	# its own) and rewrites any " xN" stack shorthand into pips. Authored text always wins, so this
+	# adds a sentence where there was none rather than overriding anyone's wording.
+	var described: String = AbilityText.describe(ability)
 	if editable_slot:
-		var desc_shown: String = ability.description if ability.description != "" else "(add description…)"
-		lines += "\n%s" % desc_shown
-	elif ability.description != "" and ability.description != ability.ability_name:
-		lines += "\n%s" % ability.description
+		# The editor still distinguishes "nothing to say" from "nothing authored": a derived sentence
+		# shows as the real text, and only a slot with neither keeps the click-to-edit placeholder.
+		lines += "\n%s" % (described if described != "" else "(add description…)")
+	elif described != "" and described != ability.ability_name:
+		lines += "\n%s" % described
 	# One colouring pass over the WHOLE assembled cell, so the authored description gets exactly the
 	# same palette the derived stat tokens above already use. This is what fixed the inconsistency
 	# the panel used to show: the DEF stance line drew a blue "+1 SHD" from shield_modifier while a

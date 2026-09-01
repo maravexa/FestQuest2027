@@ -153,10 +153,6 @@ var active_spawn_points: int = 0
 ## Specials cast by the active side this turn. A TALLY, not a limit — spawn points are the only
 ## brake on Specials now. Kept because the AI scorer and the stats screen both read it.
 var active_specials_played: int = 0
-## RECRUIT: true once this turn's single discounted Minion has been spawned. Per SIDE per turn, so
-## it is reset in _start_turn alongside the spawn points rather than tracked per carrier.
-var recruit_discount_used: bool = false
-
 ## One-shot spawn-point debts owed by each side at its NEXT draw, keyed by side (`true` = player).
 ##
 ## The ONE-SHOT twin of the DESPAWN keyword. DESPAWN is a standing aura — it taxes the refresh for
@@ -300,7 +296,6 @@ func setup_match(
 	is_player_turn = player_goes_first
 	active_spawn_points = 0
 	active_specials_played = 0
-	recruit_discount_used = false
 	# Manager-scoped, so it must be cleared per match or a debt outlives the game that booked it
 	# (the simulator reuses nothing, but a rematch through the same manager would inherit it).
 	pending_sp_penalty = {true: 0, false: 0}
@@ -449,7 +444,6 @@ func _begin_turn() -> void:
 		is_player_turn = (current_turn % 2 == 0)
 	active_spawn_points = 0
 	active_specials_played = 0
-	recruit_discount_used = false
 	# (Re)arm the multiplayer turn clock for the side about to play.
 	_turn_time_left = turn_time_limit
 	_turn_timing_active = turn_time_limit > 0.0
@@ -621,6 +615,12 @@ func _execute_draw_phase() -> void:
 	var sp_queue: Array = sp_bonus_upcoming.get(is_player_turn, [])
 	if not sp_queue.is_empty():
 		active_spawn_points += int(sp_queue.pop_front())
+	# 6c. RECRUIT — a friendly carrier holding DEFENSE stance pays a flat point into this refresh.
+	# Read once for the whole side, not per carrier: two RECRUIT bodies do not stack. Stance is
+	# judged HERE, at the start of the turn, so bracing after the refresh does not pay retroactively
+	# and un-bracing later in the turn does not claw the point back.
+	if AuraCalculator.side_has_recruit(board_state, is_player_turn):
+		active_spawn_points += Constants.RECRUIT_SP_BONUS
 
 	# Auto-transition to PLAY phase
 	_execute_play_phase()
@@ -684,26 +684,17 @@ func _execute_play_phase() -> void:
 	else:
 		_run_ai_play_phase()
 
-## Spawn-point cost to play `card` for `side` RIGHT NOW, including RECRUIT's once-per-turn discount.
+## Spawn-point cost to play `card` for `side` RIGHT NOW.
 ##
 ## This is the ONLY price any caller should quote: every affordability gate, the deduction in
 ## _do_spawn, the hand's dimming and the "not enough spawn points" warning all read it, so a card
-## can never be refused at one price and charged at another. The undiscounted printed cost stays
-## available as TCGCardInstance.get_spawn_cost() for card text and deck metrics.
-func spawn_cost_for(card: TCGCardInstance, side: bool) -> int:
-	var cost: int = card.get_spawn_cost()
-	if not recruit_discount_available(card, side):
-		return cost
-	return maxi(0, cost - Constants.RECRUIT_DISCOUNT)
-
-## True when RECRUIT would discount THIS card for THIS side right now: the side still has its
-## once-per-turn discount, the card is a Common/Odd Minion, and a carrier is alive on the board.
-func recruit_discount_available(card: TCGCardInstance, side: bool) -> bool:
-	if recruit_discount_used or card == null or card.definition == null:
-		return false
-	if not TCGDeckMetrics.recruit_discount_applies(card.definition):
-		return false
-	return AuraCalculator.side_has_recruit(board_state, side)
+## can never be refused at one price and charged at another.
+##
+## `side` is unused since 0.5.7 — RECRUIT stopped discounting cards and now pays its point into the
+## refresh instead (see step 6c of _execute_draw_phase). The parameter is kept because every caller
+## passes it and a side-dependent price is exactly the kind of thing that comes back.
+func spawn_cost_for(card: TCGCardInstance, _side: bool) -> int:
+	return card.get_spawn_cost()
 
 ## Player request: spawn a creature from hand.
 func request_spawn(hand_index: int, row: Constants.BoardRow, slot: int) -> bool:
@@ -805,13 +796,9 @@ func _do_spawn(
 	if not board_state.place_creature(card, target_row, slot, side):
 		return false
 	hand.remove_at(hand_index)
-	# Priced and charged through the one helper, and the RECRUIT charge is spent HERE — in the
-	# shared tail every spawn path funnels through — so the discount can never be quoted to a
-	# caller and then not consumed, or consumed twice in one turn.
-	var recruit_applied: bool = recruit_discount_available(card, side)
+	# Priced and charged through the one helper, in the shared tail every spawn path funnels through,
+	# so a card can never be quoted one price and charged another.
 	active_spawn_points -= spawn_cost_for(card, side)
-	if recruit_applied:
-		recruit_discount_used = true
 	# The turn's combat window is already open (see _execute_play_phase), so a body arriving mid
 	# phase has to be made combat-ready on arrival or it could never act. Summoning sickness still
 	# applies — prepare_for_combat only grants turns to a creature that is actually AWAKE — so this
@@ -2073,7 +2060,7 @@ func preview_attack(attacker: TCGCardInstance, target: TCGCardInstance) -> Attac
 	if element == Constants.ElementType.HEAL and target.is_undead():
 		raw = 0 if target.has_keyword(&"TWILIGHT_WARD") else DamagePipeline.heal_vs_undead_damage(attacker, raw)
 
-	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, undead physical, RESIST,
+	# Steps 6-8f: target resistances/immunities (HIGH_HEAT, RESIST,
 	# ANTIDOTE, resist buff) plus full immunities (ROTBORN/FIRE_IMMUNE) — shared helper.
 	# Pass the attacker's melee-ness so a melee-type RESIST (Tall Stage) previews exactly as it lands.
 	var is_melee: bool = attacker.get_active_attack_type() == Constants.AttackType.MELEE
@@ -2173,7 +2160,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		+ board_state.get_element_attack_bonus(attacker.controller_is_player, int(attack_element))
 	var keyword_events: Array[Dictionary] = []
 	# Running total of damage prevented by the target's defensive resistances
-	# (HIGH_HEAT, undead physical, RESIST, ANTIDOTE, resist buff). Surfaced in the
+	# (HIGH_HEAT, RESIST, ANTIDOTE, resist buff). Surfaced in the
 	# result so the UI can float "resist" text alongside the damage number.
 	var resisted_total: int = 0
 
@@ -2586,7 +2573,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 ## Resolves SPLASH damage to creatures adjacent to the primary target.
 ## Deals floor(effective_damage/2) to each alive adjacent creature in the same row, THEN puts that
 ## through the adjacent creature's own resistance chain (resolve_incoming_damage) — the splash is a
-## real hit of the attack's element, so HIGH_HEAT, undead-physical, RESIST, ANTIDOTE, COLORSHIFT and
+## real hit of the attack's element, so HIGH_HEAT, RESIST, ANTIDOTE, COLORSHIFT and
 ## the full immunities (poison vs undead, ROTBORN's transmute, FIRE_IMMUNE) all answer it exactly as
 ## they answer the primary blow. Before the S25 Exotic balance pass this called take_damage() raw and
 ## every one of those was bypassed (docs/S25_EXOTIC_BALANCE_AUDIT.md §2, systemic finding 4).

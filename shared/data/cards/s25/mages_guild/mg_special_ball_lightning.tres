@@ -8,13 +8,21 @@
 script = ExtResource("1_gvicj")
 focal_point = Vector2(0.27056956, 0.5212381)
 
+[sub_resource type="Resource" id="Resource_qo4he"]
+script = ExtResource("2_ability")
+ability_name = "Club Bash"
+damage_modifier = 4
+
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
-description = "STORM DMG across 5 cells: 6 to the target, 4 to its neighbours, 2 to the pair beyond."
+description = "STORM DMG across 5 cells: 
+6 to the target, 
+4 to its neighbours, 
+2 to the pair beyond."
 damage_modifier = 6
 attack_type = 2
 element = 1
-elemental_chance = 100
+elemental_chance = 50
 
 [resource]
 script = ExtResource("1_carddef")
@@ -28,10 +36,10 @@ hp = 0
 attack = 0
 defense = 0
 speed = 0
+attack_ability = SubResource("Resource_qo4he")
 special_ability = SubResource("CardAbility_1")
 creature_tag = &"mg_special_ball_lightning"
 special_target_type = 4
 splash_radius = 2
-splash_decay = 0
 art_focus = SubResource("Resource_8o00m")
 flavor_text = "Lightning never strikes once when Mara is casting."

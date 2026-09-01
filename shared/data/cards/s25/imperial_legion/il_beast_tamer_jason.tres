@@ -13,7 +13,7 @@ zoom = 1.25
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Imperial Whip"
-description = "50% to stun"
+description = ""
 keyword = &"STUN"
 damage_modifier = 3
 stun_chance = 0.5

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://d2226oiv5lh1w"
-path="res://.godot/imported/gg_griller.png-00b8e46344e072e4d26834b65a1dc71a.ctex"
+uid="uid://nxw4egmcpdeh"
+path="res://.godot/imported/gg_gourmet_forager.png-512c59cb740562f3ce9bfdf22ad4a4c9.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/card_art/s25/gg_griller.png"
-dest_files=["res://.godot/imported/gg_griller.png-00b8e46344e072e4d26834b65a1dc71a.ctex"]
+source_file="res://assets/card_art/s25/gg_gourmet_forager.png"
+dest_files=["res://.godot/imported/gg_gourmet_forager.png-512c59cb740562f3ce9bfdf22ad4a4c9.ctex"]
 
 [params]
 

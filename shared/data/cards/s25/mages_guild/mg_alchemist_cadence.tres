@@ -12,7 +12,7 @@ focal_point = Vector2(0.49745136, 0.4786815)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Hexbolt"
-description = "30% to dodge"
+description = ""
 keyword = &"DODGE"
 damage_modifier = 3
 attack_type = 2

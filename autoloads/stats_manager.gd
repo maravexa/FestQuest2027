@@ -164,7 +164,7 @@ var _ally_resurrected_by_rarity: Dictionary = {}
 var _ally_resurrected_by_class: Dictionary = {}
 
 ## Total lifetime HP damage prevented by the player's own creatures' resistances (HIGH_HEAT,
-## undead physical resistance, RESIST, ANTIDOTE, resist buffs, and full immunities).
+## RESIST, ANTIDOTE, resist buffs, and full immunities).
 var _total_damage_resisted: int = 0
 
 ## Total special cards the player has played across all competitive matches.

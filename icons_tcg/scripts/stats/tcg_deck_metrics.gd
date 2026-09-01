@@ -449,14 +449,6 @@ static func special_spawn_cost(rarity: int) -> int:
 		_:
 			return TCGConst.SPAWN_COST_SPECIAL_RARE
 
-## True when RECRUIT's once-per-turn discount may be spent on this card: Common and Odd MINIONS
-## only. Rare/Exotic minions and every Icon pay full price, so RECRUIT accelerates a wide board
-## rather than cheapening the expensive bodies.
-static func recruit_discount_applies(card: CardDefinition) -> bool:
-	if card == null or card.card_class != TCGConst.CardClass.MINION:
-		return false
-	return card.rarity == CoreEnums.Rarity.COMMON or card.rarity == CoreEnums.Rarity.ODD
-
 ## Spawn points to raise `card` from the graveyard: **its spawn cost minus one**, floored at zero.
 ##
 ## Raising a body is now cheaper than casting it, not dearer. Against the spawn ladder that lands on

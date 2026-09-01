@@ -1,21 +1,16 @@
-[gd_resource type="Resource" script_class="CardDefinition" format=3 uid="uid://bjvhquiyd5yi5"]
+[gd_resource type="Resource" script_class="CardDefinition" format=3]
 
-[ext_resource type="Script" uid="uid://curg8w1le7gak" path="res://shared/types/card_definition.gd" id="1_carddef"]
-[ext_resource type="Script" uid="uid://r3onabi8eb3n" path="res://shared/types/card_ability.gd" id="2_ability"]
-[ext_resource type="PackedScene" uid="uid://bosfl0u8bcav3" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
+[ext_resource type="Script" path="res://shared/types/card_definition.gd" id="1_carddef"]
+[ext_resource type="Script" path="res://shared/types/card_ability.gd" id="2_ability"]
+[ext_resource type="PackedScene" path="res://ff27/assets/characters/Universal Base Characters[Standard]/Base Characters/Godot - UE/Superhero_Female_FullBody.gltf" id="3_superhero_model"]
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_swvte"]
 script = ExtResource("2_ability")
-ability_name = "Cursed Cutlass"
-damage_modifier = 2
-element = 9
-elemental_chance = 50
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Loot"
-description = "Spend a turn to recycle graveyard gear"
-keyword = &"RECYCLE"
+ability_name = "Bone Club"
+description = ""
+keyword = &"STUN"
+damage_modifier = 4
+keyword_value = 50
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -24,6 +19,12 @@ shield_modifier = 1
 attack_type = 1
 element = 9
 elemental_chance = 50
+
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Loot"
+description = "Spend a turn to recycle graveyard gear"
+keyword = &"RECYCLE"
 
 [resource]
 script = ExtResource("1_carddef")
@@ -34,11 +35,10 @@ subclass = "Pirate"
 faction = 5
 hp = 4
 attack = 3
-defense = 3
-keywords = Array[StringName]([&"MOMENTUM"])
-attack_ability = SubResource("CardAbility_1")
+keywords = Array[StringName]([&"STUN", &"RECYCLE"])
+attack_ability = SubResource("Resource_swvte")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 creature_tag = &"sl_pirate_corsair"
-flavor_text = "Sails fast, swings faster, takes everything."
 model_scene = ExtResource("3_superhero_model")
+flavor_text = "Sails fast, swings faster, takes everything."

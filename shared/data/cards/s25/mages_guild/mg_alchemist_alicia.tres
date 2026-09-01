@@ -27,7 +27,7 @@ elemental_resistances = Array[int]([3])
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Landstrider"
-description = "30% to dodge"
+description = ""
 keyword = &"DODGE"
 shield_modifier = 2
 attack_type = 2

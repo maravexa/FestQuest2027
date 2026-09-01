@@ -96,6 +96,12 @@ func _max_minions_limit() -> int:
 const SHOP_SELL_RATIO: float = 0.3
 ## Shared size for a Buy/Sell button's title AND its doubloon cost — the two are a matched pair.
 const SHOP_ACTION_FONT_SIZE: int = 24
+## Title size while the Shop is in CARD EDITOR mode. LOAD CARD / SAVE TO MOD are roughly three times
+## the character count of BUY / SELL in the same width, so they are set a step smaller to read
+## comfortably rather than sitting on the clip threshold. Purely cosmetic: clip_text (see
+## _make_shop_action_button) is what actually keeps the column width fixed, so this size can be
+## re-tuned freely without any layout consequence.
+const SHOP_ACTION_EDITOR_FONT_SIZE: int = 18
 
 ## Deck Editor tab: the shipped DeckDefinition .tres directories it browses and writes back to,
 ## each paired with the label heading its group in the deck picker. Order drives grouping (season
@@ -1398,6 +1404,15 @@ func _make_shop_action_button(title: String, base_color: Color, on_press: Callab
 	title_label.text = title
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# This row must never widen its column. A Label reports its full text width as a horizontal
+	# minimum, and that minimum propagates PanelContainer -> HBox -> shop section -> right column, so
+	# swapping BUY / SELL for the much longer LOAD CARD / SAVE TO MOD would push the card detail panel
+	# to a different width in editor mode. clip_text drops the label's horizontal minimum to zero, so
+	# the row is sized by the column it sits in rather than by whichever label happens to be longest —
+	# a structural guarantee, not a font size that merely fits today. The ellipsis is the graceful
+	# failure if a window is ever narrow enough to need it.
+	title_label.clip_text = true
+	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	UITextStandard.attach(title_label, UITextStandard.Role.TITLE,
 		{"base_size": SHOP_ACTION_FONT_SIZE, "color": Color.WHITE})
 	content.add_child(title_label)
@@ -1517,8 +1532,11 @@ func _set_shop_editor_mode(enabled: bool) -> void:
 
 	if enabled and _shop_editor == null:
 		_shop_editor = CardEditorController.new()
-		# panel_only implies embedded: no ProfileBar, no nav bar, no controls column, no second card
-		# preview — just the dynamic edit panel, in the space the picker grid occupied.
+		# panel_only implies embedded: no ProfileBar, no nav bar, no controls COLUMN, no second card
+		# preview — just the dynamic edit panel, in the space the picker grid occupied. The column's
+		# actions are not lost: panel_only builds a compact action bar under the form carrying the
+		# seven the Shop does not surface itself (Save to Core, Summary, Reload, + New, Clear All,
+		# Delete, and the save-status line). Load card / Save Mod stay the Shop's own two buttons.
 		_shop_editor.panel_only = true
 		_shop_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_shop_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -1531,13 +1549,15 @@ func _set_shop_editor_mode(enabled: bool) -> void:
 		_shop_editor.visible = enabled
 	if _inventory_hint_label != null:
 		_inventory_hint_label.visible = not enabled
-	# The catalogue FILTERS belong to the picker grid that editor mode has just replaced, and they are
-	# a SIBLING of the browser (see _setup_filter_column) rather than a child, so hiding the browser
-	# leaves them behind. Left up, they filter a grid that is not on screen and sit alongside the Load
-	# Card popup's own filter column — the "double filters" the user hit. The tab-switch and
-	# dev-flag-off paths both route back through here with enabled = false, so this always restores.
-	if _filter_wrap != null:
-		_filter_wrap.visible = not enabled
+	# The catalogue FILTERS column stays up in BOTH modes, deliberately.
+	#
+	# It was briefly hidden here to answer a "double filters" report, but that report was a symptom of
+	# a different bug: the Load Card popup was being laid out into the editor's column instead of
+	# covering the screen, so its filter column appeared BESIDE this one. The popup now mounts on a
+	# CanvasLayer and dims the whole viewport, so only one filter column is ever readable at a time —
+	# this one while the Shop is browsing, the popup's own while its modal is up, with this one behind
+	# the dim. Hiding it also removed a whole column from _main_content, which re-split the HBox and
+	# moved the card detail panel between modes; the layout must not shift when the mode does.
 	if _shop_gear != null:
 		_shop_gear.editor_mode = enabled
 
@@ -1588,6 +1608,7 @@ func _apply_shop_action_buttons() -> void:
 		# The doubloon cost lines mean nothing here; the coin beside them is hidden with the row.
 		_set_shop_cost_row_visible(_buy_cost_label, false)
 		_set_shop_cost_row_visible(_sell_cost_label, false)
+		_apply_shop_title_size(SHOP_ACTION_EDITOR_FONT_SIZE)
 		_set_shop_button_enabled(_buy_button, true)
 		_set_shop_button_enabled(_sell_button, true)
 	else:
@@ -1599,8 +1620,20 @@ func _apply_shop_action_buttons() -> void:
 		_sell_button.set_meta("on_press", _on_sell_pressed)
 		_set_shop_cost_row_visible(_buy_cost_label, true)
 		_set_shop_cost_row_visible(_sell_cost_label, true)
+		_apply_shop_title_size(SHOP_ACTION_FONT_SIZE)
 	_paint_shop_button(_buy_button, false)
 	_paint_shop_button(_sell_button, false)
+
+
+## Re-styles both action-button titles at `size`. UITextStandard.attach reuses the control's existing
+## UITextResponder when there is one, so calling it again on a mode switch updates the role opts in
+## place rather than stacking a second responder.
+func _apply_shop_title_size(size: int) -> void:
+	for label: Label in [_buy_title_label, _sell_title_label]:
+		if label == null:
+			continue
+		UITextStandard.attach(label, UITextStandard.Role.TITLE,
+			{"base_size": size, "color": Color.WHITE})
 
 
 ## Hides/shows a cost label together with the coin beside it (they share a row).

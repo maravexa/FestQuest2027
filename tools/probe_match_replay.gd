@@ -35,8 +35,8 @@ func _run() -> void:
 
 func _part_a_upkeep_and_notation() -> void:
 	var db: Node = get_node("/root/CardDatabase")
-	var forager: CardDefinition = db.get_card(&"gg_forager")
-	_check("A1 gg_forager exists", forager != null)
+	var forager: CardDefinition = db.get_card(&"gg_gourmet_forager")
+	_check("A1 gg_gourmet_forager exists", forager != null)
 	if forager == null:
 		return
 	var board: TCGBoardState = TCGBoardState.new()
@@ -344,7 +344,7 @@ func _upkeep_wiring_records() -> bool:
 	var rec: CombatEventRecorder = CombatEventRecorder.new()
 	rec.setup(mm)
 	var subject: TCGCardInstance = TCGCardInstance.create_from_definition(
-		CardDatabase.get_card(&"gg_forager"), true)
+		CardDatabase.get_card(&"gg_gourmet_forager"), true)
 	if subject == null:
 		mm.queue_free()
 		return false

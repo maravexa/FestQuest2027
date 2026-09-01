@@ -12,7 +12,7 @@ focal_point = Vector2(0.35436112, 0.7649715)
 [sub_resource type="Resource" id="CardAbility_1"]
 script = ExtResource("2_ability")
 ability_name = "Zweihander"
-description = "50% to stun"
+description = ""
 keyword = &"STUN"
 damage_modifier = 2
 stun_chance = 0.5

@@ -81,7 +81,7 @@ const LEVELS: Array[Dictionary] = [
 		"blurb": "Spawn minions, trade blows, strike the enemy player",
 		"deck_path": DECK_DIR + "tutorial_1_basic_training.tres",
 		"guild": Constants.GuildFaction.IMPERIAL_LEGION,
-		"profile_card_id": &"il_recruit",
+		"profile_card_id": &"il_legion_recruit",
 		"ai_mode": Constants.AIPersonalityMode.ALL_IN,
 		"ai_max_spawns_per_turn": 2,
 		"hints": [
@@ -95,7 +95,7 @@ const LEVELS: Array[Dictionary] = [
 					"enemy": [{"slot": 1, "card": &"il_huntress"}],
 					"ally": [],
 					"steps": [
-						{"do": "spawn", "at": "a1", "card": &"il_recruit", "t": 1.2},
+						{"do": "spawn", "at": "a1", "card": &"il_legion_recruit", "t": 1.2},
 						{"do": "float", "at": "a1", "text": "-1 SP", "color": "#FFC23B"},
 						{"do": "spawn", "at": "a3", "card": &"il_huntress", "t": 1.2},
 						{"do": "float", "at": "a3", "text": "-1 SP", "color": "#FFC23B"},
@@ -117,7 +117,7 @@ const LEVELS: Array[Dictionary] = [
 					# here is a full click-cycle — pick up an attacker (yellow), choose a target (red),
 					# strike, put it down — so the demo teaches the INTERACTION, not just the damage.
 					"caption": "Click an attacker — it lights up yellow.",
-					"enemy": [{"slot": 2, "card": &"il_recruit", "hp": 6}],
+					"enemy": [{"slot": 2, "card": &"il_legion_recruit", "hp": 6}],
 					"ally": [
 						{"slot": 1, "card": &"il_huntress"},
 						{"slot": 2, "card": &"il_huntress"},
@@ -157,12 +157,12 @@ const LEVELS: Array[Dictionary] = [
 					# the right-hand end of the enemy row, which is nowhere on the real board.
 					"caption": "Their line is gone — the square behind it is open.",
 					"enemy": [],
-					"ally": [{"slot": 1, "card": &"il_recruit"}, {"slot": 3, "card": &"il_huntress"}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit"}, {"slot": 3, "card": &"il_huntress"}],
 					"enemy_face": true,
 					"face_hp": 20,
 					"face_max_hp": 20,
 					"face_guild": Constants.GuildFaction.IMPERIAL_LEGION,
-					"face_profile": &"il_recruit",
+					"face_profile": &"il_legion_recruit",
 					"steps": [
 						{"do": "highlight", "at": "a1", "kind": "selected", "t": 0.9},
 						{"do": "attack", "from": "a1", "to": "eface", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.2},
@@ -201,7 +201,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Click the gear, then the creature that should wear it.",
 					"enemy": [],
-					"ally": [{"slot": 2, "card": &"il_recruit", "stance": Constants.Stance.DEFENSE}],
+					"ally": [{"slot": 2, "card": &"il_legion_recruit", "stance": Constants.Stance.DEFENSE}],
 					"steps": [
 						{"do": "highlight", "at": "a2", "kind": "gear_valid", "t": 1.0},
 						{"do": "float", "at": "a2", "text": "IMPERIAL ARMOR", "color": "#CCCCCC", "t": 1.0},
@@ -260,7 +260,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Fire keeps burning after the hit lands.",
 					"enemy": [{"slot": 2, "card": &"mg_flame_elemental"}],
-					"ally": [{"slot": 1, "card": &"il_recruit"}, {"slot": 3, "card": &"mg_heal_mage_misha"}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit"}, {"slot": 3, "card": &"mg_heal_mage_misha"}],
 					"steps": [
 						{"do": "attack", "from": "e2", "to": "a1", "dmg": 3, "element": Constants.ElementType.FIRE, "attack_type": Constants.AttackType.SPELL, "t": 1.3},
 						{"do": "stacks", "at": "a1", "element": Constants.ElementType.FIRE, "count": 2, "t": 1.2},
@@ -386,7 +386,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Underground: untargetable. Surfacing: fair game.",
 					"enemy": [{"slot": 2, "card": &"tf_scraphopper", "stance": Constants.Stance.DEFENSE}],
-					"ally": [{"slot": 2, "card": &"il_recruit"}],
+					"ally": [{"slot": 2, "card": &"il_legion_recruit"}],
 					"steps": [
 						{"do": "float", "at": "e2", "text": "UNTARGETABLE", "color": "#AAB2BD", "t": 1.4},
 						{"do": "stance", "at": "e2", "stance": Constants.Stance.ATTACK, "t": 1.0},
@@ -404,7 +404,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Graze to grow, then trample for current HP.",
 					"enemy": [{"slot": 2, "card": &"tf_deer_herd", "stance": Constants.Stance.DEFENSE}],
-					"ally": [{"slot": 2, "card": &"il_recruit"}],
+					"ally": [{"slot": 2, "card": &"il_legion_recruit"}],
 					"steps": [
 						{"do": "hp", "at": "e2", "delta": 1, "max": true, "float": "+1 HP", "t": 1.1},
 						{"do": "hp", "at": "e2", "delta": 1, "max": true, "float": "+1 HP", "t": 1.1},
@@ -421,7 +421,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "2 SPD = two swings every turn.",
 					"enemy": [{"slot": 2, "card": &"tf_mama_trash_cat", "stance": Constants.Stance.ATTACK}],
-					"ally": [{"slot": 1, "card": &"il_recruit"}, {"slot": 3, "card": &"il_huntress"}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit"}, {"slot": 3, "card": &"il_huntress"}],
 					"steps": [
 						{"do": "attack", "from": "e2", "to": "a1", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.2},
 						{"do": "attack", "from": "e2", "to": "a3", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.2},
@@ -437,7 +437,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Melee into jagged armor hurts the attacker too.",
 					"enemy": [{"slot": 2, "card": &"tf_armored_wolf", "stance": Constants.Stance.DEFENSE}],
-					"ally": [{"slot": 2, "card": &"il_recruit"}],
+					"ally": [{"slot": 2, "card": &"il_legion_recruit"}],
 					"steps": [
 						{"do": "attack", "from": "a2", "to": "e2", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.2},
 						{"do": "attack", "from": "e2", "to": "a2", "dmg": 1, "element": Constants.ElementType.POISON, "attack_type": Constants.AttackType.MELEE, "t": 1.1},
@@ -472,7 +472,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Overkill damage slides into the neighbour.",
 					"enemy": [{"slot": 2, "card": &"tf_sliding_christian", "stance": Constants.Stance.ATTACK, "hp": 9}],
-					"ally": [{"slot": 1, "card": &"il_recruit", "hp": 3}, {"slot": 2, "card": &"il_huntress", "hp": 3}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit", "hp": 3}, {"slot": 2, "card": &"il_huntress", "hp": 3}],
 					"steps": [
 						{"do": "attack", "from": "e2", "to": "a1", "dmg": 7, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 1.3},
 						{"do": "kill", "at": "a1", "t": 0.9},
@@ -492,9 +492,9 @@ const LEVELS: Array[Dictionary] = [
 					"caption": "Packed together: the chain runs the whole row.",
 					"enemy": [{"slot": 0, "card": &"tf_sliding_christian", "stance": Constants.Stance.ATTACK, "hp": 9}],
 					"ally": [
-						{"slot": 1, "card": &"il_recruit", "hp": 2},
-						{"slot": 2, "card": &"il_recruit", "hp": 2},
-						{"slot": 3, "card": &"il_recruit", "hp": 2},
+						{"slot": 1, "card": &"il_legion_recruit", "hp": 2},
+						{"slot": 2, "card": &"il_legion_recruit", "hp": 2},
+						{"slot": 3, "card": &"il_legion_recruit", "hp": 2},
 					],
 					"steps": [
 						{"do": "attack", "from": "e0", "to": "a1", "dmg": 6, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 0.8},
@@ -504,9 +504,9 @@ const LEVELS: Array[Dictionary] = [
 						{"do": "attack", "from": "e0", "to": "a3", "dmg": 2, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 0.8},
 						{"do": "kill", "at": "a3", "t": 1.4},
 						{"do": "caption", "text": "One swing, three bodies. Now leave a gap.", "t": 1.4},
-						{"do": "spawn", "at": "a0", "card": &"il_recruit", "hp": 2, "awake": true, "t": 0.5},
-						{"do": "spawn", "at": "a2", "card": &"il_recruit", "hp": 2, "awake": true, "t": 0.5},
-						{"do": "spawn", "at": "a4", "card": &"il_recruit", "hp": 2, "awake": true, "t": 1.0},
+						{"do": "spawn", "at": "a0", "card": &"il_legion_recruit", "hp": 2, "awake": true, "t": 0.5},
+						{"do": "spawn", "at": "a2", "card": &"il_legion_recruit", "hp": 2, "awake": true, "t": 0.5},
+						{"do": "spawn", "at": "a4", "card": &"il_legion_recruit", "hp": 2, "awake": true, "t": 1.0},
 						{"do": "attack", "from": "e0", "to": "a0", "dmg": 6, "element": Constants.ElementType.PHYSICAL, "attack_type": Constants.AttackType.MELEE, "t": 0.8},
 						{"do": "kill", "at": "a0", "t": 0.7},
 						{"do": "float", "at": "a1", "text": "EMPTY — CHAIN STOPS", "color": "#AAB2BD", "t": 1.8},
@@ -651,7 +651,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "Steel glances off bone — healing burns it.",
 					"enemy": [{"slot": 2, "card": &"sl_skeleton_warrior", "hp": 4}],
-					"ally": [{"slot": 1, "card": &"il_recruit"}, {"slot": 3, "card": &"mg_heal_mage_misha"}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit"}, {"slot": 3, "card": &"mg_heal_mage_misha"}],
 					"steps": [
 						# The two floats are the whole point of this demo: a bare "-1" and a bare "-3"
 						# look like two ordinary hits of different sizes. RESIST and WEAK name WHY the
@@ -740,7 +740,7 @@ const LEVELS: Array[Dictionary] = [
 				"demo": {
 					"caption": "A pip on everyone — and your next turn is taxed.",
 					"enemy": [{"slot": 2, "card": &"sl_giant_skeleton"}],
-					"ally": [{"slot": 1, "card": &"il_recruit"}, {"slot": 2, "card": &"il_huntress"}, {"slot": 3, "card": &"il_royal_guard"}],
+					"ally": [{"slot": 1, "card": &"il_legion_recruit"}, {"slot": 2, "card": &"il_huntress"}, {"slot": 3, "card": &"il_royal_guard"}],
 					"steps": [
 						{"do": "stacks", "at": "a1", "element": Constants.ElementType.POISON, "count": 1, "t": 0.6},
 						{"do": "stacks", "at": "a2", "element": Constants.ElementType.POISON, "count": 1, "t": 0.6},

@@ -9,7 +9,7 @@ script = ExtResource("1_yh05w")
 focal_point = Vector2(0.30279708, 0.3664868)
 zoom = 1.1
 
-[sub_resource type="Resource" id="CardAbility_1"]
+[sub_resource type="Resource" id="Resource_swvte"]
 script = ExtResource("2_ability")
 ability_name = "Stormbolt"
 description = "Deals splash DMG"
@@ -18,13 +18,6 @@ damage_modifier = 4
 attack_type = 2
 element = 1
 elemental_chance = 100
-stack_count = 2
-
-[sub_resource type="Resource" id="CardAbility_3"]
-script = ExtResource("2_ability")
-ability_name = "Energy Siphon"
-description = "+1 DMG per allied Icon, +0.5 per Minion"
-keyword = &"ENERGY_SIPHON"
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
@@ -36,18 +29,24 @@ attack_type = 2
 element = 4
 keyword_value = 50
 
+[sub_resource type="Resource" id="CardAbility_3"]
+script = ExtResource("2_ability")
+ability_name = "Energy Siphon"
+description = "+1 DMG per allied Icon, +0.5 per Minion"
+keyword = &"ENERGY_SIPHON"
+
 [resource]
 script = ExtResource("1_carddef")
 id = &"mg_arch_mage_mara"
 card_name = "Arch Mage Mara"
 rarity = 3
 card_class = 0
-subclass = "Arch Mage"
+subclass = "Mage"
 faction = 1
 hp = 6
 attack = 2
 keywords = Array[StringName]([&"SPLASH", &"RESIST_SPELL", &"ENERGY_SIPHON"])
-attack_ability = SubResource("CardAbility_1")
+attack_ability = SubResource("Resource_swvte")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")
 unlock_source = &"mg_arch_mage_mara"
