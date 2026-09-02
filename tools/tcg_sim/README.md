@@ -7,6 +7,7 @@ balanced, and if not, which lever moves it" with numbers instead of impressions.
 |------|--------------|
 | `deck_stats.gd` | Static analysis. Resolves a folder of `DeckDefinition` decks through the real `CardDatabase` and emits every extractable per-deck metric plus cross-deck ranks and z-scores. The per-deck formulas (and the keyword-tech bucket lists) live in the shared in-game engine `icons_tcg/scripts/stats/tcg_deck_metrics.gd` (`TCGDeckMetrics`) — the same class the deck builder's pillar strip, Deck Stats tab, and card summary compute from — so edit formulas THERE, and the audit + live UI stay in lockstep. |
 | `sim_matches.gd` | Empirical analysis. Plays real AI-vs-AI matches through the shipped `TCGMatchManager` and records outcomes plus full `TCGMatchStats` telemetry — and, per pair, a `flow` block of game-flow aggregates (decisive turn, lead changes, comebacks, AoE volley/wipe counters, ATTACK-stance occupancy) derived from the per-turn board timeline. Seats are configurable independently: `--tier-p1/--tier-p2` and `--features-p1/--features-p2` (AIFeatures — `all`, `none`, or a comma list), which is what makes asymmetric AI A/B sweeps possible. `--match-log=` writes a per-match JSONL corpus (flow + compact timelines); `--events-out= --events-sample=K` dumps full structured `CombatEvent` streams for the first K games of each pair (the deep-mining dataset). |
+| `../bench_tcg_phase_timing.gd` | CPU timing probe. Replays one deterministic TCG matchup headlessly and reports setup, full-match, and DRAW / PLAY / END wall-clock timings through the manager's existing `phase_changed` signal. PLAY intentionally remains combined: splitting AI scoring, action application, and combat requires production instrumentation or a script-profiler capture. |
 | `merge_results.py` | Folds the sharded sim output into seat-combined matchups, per-deck and per-faction win rates with Wilson intervals. |
 | `analyze_flow.py` | The game-flow report over a sweep's `flow` blocks: per-deck steamroll/comeback/collapse profiles, volley usage, stance occupancy, matchup texture (earliest-decided and grindiest cells), wipe-victim stance. `--ab` reads an asymmetric sweep as a candidate-vs-baseline AI comparison (P1 = candidate): overall + mirror head-to-head strength with CIs, per-deck deltas, and behavioral deltas (did the candidate actually volley/brace more). |
 | `run_experiment.py` | Hypothesis runner: sweeps a baseline plus N variants in one session. Each variant is a set of guarded find/replace patches (constants, keyword code, card `.tres`, deck lists) applied to the tree, swept at the shared seed, and ALWAYS restored. `experiments/example_experiment.json` is the spec template. |
@@ -31,6 +32,10 @@ godot --headless --script tools/tcg_sim/deck_stats.gd
 # 2. Validate the simulator BEFORE trusting any sweep (see "Validation" below)
 godot --headless --script tools/tcg_sim/sim_matches.gd -- \
     --selftest --games=400 --out=res://tools/tcg_sim/out/selftest.json
+
+# Optional: CPU phase attribution for one repeatable representative matchup.
+godot --headless --script tools/bench_tcg_phase_timing.gd -- \
+    --no-mods --games=10 --seed=20250 --out=user://profiling/tcg_phase_timing.json
 
 # 3. Full 18x18 sweep, 16 parallel shards (write each round into its own out/ subdirectory)
 for i in $(seq 0 15); do

@@ -2,7 +2,7 @@
 ##
 ##     godot --headless tools/verify_shared_widgets.tscn
 ##
-## Covers the four components the mini-game layers were collapsed onto (docs/TEXT_LEGIBILITY_AUDIT.md
+## Covers the four components the mini-game layers were collapsed onto (docs/systems/ui/text.md
 ## Phase D): PauseOverlay's extras hook, MatchResultOverlay's two shapes, HoverInfoCard's
 ## refresh-safety contract, and the EditorWidgets kit. A SCENE rather than a `--script` tool because
 ## Godot 4.7 cannot dispatch GDScript static functions under `--script`.

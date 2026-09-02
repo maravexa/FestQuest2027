@@ -109,7 +109,7 @@ cd "$SRC"
 # DELIBERATELY KEPT, and why — each of these is a tempting few hundred KB that would break something:
 #   enet      MultiplayerSession names ENetMultiplayerPeer, and a bare type annotation is resolved
 #             at PARSE time; removing the module takes the whole boot down exactly like a missing
-#             3D class does (see docs/STANDALONE_TCG_BUILD.md -> "The rule this imposes on the code")
+#             3D class does (see docs/systems/build/icons-tcg.md -> "The rule this imposes on the code")
 #   regex     card_text_markup.gd and combat_log_controller.gd use RegEx
 #   zip       profile_archive.gd uses ZIPReader/ZIPPacker
 #   svg       Godot rasterises its own default theme icons from compiled-in SVG at run time

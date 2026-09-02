@@ -4,7 +4,7 @@
 #
 # The stock Godot 4.7.1 templates are 70 MiB (Linux) and 104 MiB (Windows), which is most of the
 # shipped standalone. Icons & Minions is a 2D card game, so it is built against templates compiled
-# with `disable_3d=yes` instead: 41 MiB and 44 MiB. See docs/STANDALONE_TCG_BUILD.md.
+# with `disable_3d=yes` instead: 41 MiB and 44 MiB. See docs/systems/build/icons-tcg.md.
 #
 # Output lands in build/templates/, which is git-ignored and is exactly where the
 # "Icons TCG — Linux/Windows" presets' custom_template/release paths point. Re-run this after

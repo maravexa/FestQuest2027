@@ -16,7 +16,7 @@
 class_name TDPreviewPopup
 extends PanelContainer
 
-## Text roles (docs/TEXT_LEGIBILITY_AUDIT.md). This popup floats over the live play surface, so
+## Text roles (docs/systems/ui/text.md). This popup floats over the live play surface, so
 ## every string in it is outlined — the field behind it is bright, animated and arbitrary.
 ## TITLE keeps its authored 22 px (the 320 px popup is laid out around it) and gains the
 ## size-proportional outline; the rest take their role's base directly.

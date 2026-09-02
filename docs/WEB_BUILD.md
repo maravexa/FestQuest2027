@@ -13,7 +13,7 @@ start: the Icons & Minions card game running in a browser tab, hosted on Cloudfl
 | Output | `build/iconstcg_web/` (raw export) → `build/iconstcg_web_dist/` (what gets deployed) |
 
 It is the same product as the desktop micro build — same layers, same season gate, same content.
-Read `docs/STANDALONE_TCG_BUILD.md` first; this file only covers what the browser changes.
+Read `docs/systems/build/icons-tcg.md` first; this file only covers what the browser changes.
 
 ## The constraint everything else follows from
 
@@ -86,7 +86,7 @@ each one at the call site — including the ones deliberately **kept**, which is
 half of the list. `enet` is the sharpest: `MultiplayerSession` names `ENetMultiplayerPeer`, GDScript
 resolves class names at parse time, and a bare type annotation in a reachable script is enough to
 take the whole boot down if the module is gone. That is the same rule `disable_3d` already imposes
-(see `docs/STANDALONE_TCG_BUILD.md` → "The rule this imposes on the code") — it applies to **any**
+(see `docs/systems/build/icons-tcg.md` → "The rule this imposes on the code") — it applies to **any**
 module you remove, not just the 3D ones.
 
 The template is a **build prerequisite**: without it the web preset fails to export.

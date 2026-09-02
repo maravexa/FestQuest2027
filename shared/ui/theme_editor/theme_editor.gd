@@ -409,7 +409,7 @@ func _build_general_fields() -> void:
 	_add_int_field("Item Icon Max (0 = auto)", _working.dropdown_icon_max, 0, 128, func(v: int) -> void: _working.dropdown_icon_max = v)
 
 	# Text roles — the eight tiers every screen's text is built from (UITextStandard; see
-	# docs/TEXT_LEGIBILITY_AUDIT.md). Editing one restyles every widget in this context that took
+	# docs/systems/ui/text.md). Editing one restyles every widget in this context that took
 	# its text from that role. Size and outline default to 0 = "leave it to the role", which keeps
 	# the responsive sizing; committing a non-zero size pins it instead.
 	_add_section("Text Roles")

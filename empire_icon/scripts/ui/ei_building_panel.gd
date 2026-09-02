@@ -965,7 +965,7 @@ func _begin_camp_conversion(building) -> void:
 # Shared content helpers (actions, portraits, positioning)
 # ---------------------------------------------------------------------------
 
-## Routes one popup label through the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md).
+## Routes one popup label through the shared text standard (docs/systems/ui/text.md).
 ##
 ## The panel's own sizes are kept as the role's `base_size` rather than snapped to the role default,
 ## so the popup's authored hierarchy (18 title / 14 heading / 13 body / 12 hint) survives intact —

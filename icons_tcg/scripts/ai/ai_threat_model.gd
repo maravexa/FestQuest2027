@@ -14,7 +14,7 @@
 ## What counts as "knowable": the opponent's DECK LIST and their public graveyard. Copies are
 ## counted over deck + hand POOLED — mathematically identical to (starting list − graveyard − board),
 ## so no draw-order or hand information leaks. Full-deck-list knowledge is the standard the AI
-## design already grants (docs/AI_LOGIC.md, AIDeckAnalyzer runs over the whole deck at match start).
+## design already grants (docs/games/icons-tcg/ai.md, AIDeckAnalyzer runs over the whole deck at match start).
 class_name AIThreatModel
 extends RefCounted
 

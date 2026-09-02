@@ -14,7 +14,7 @@
 ## LIVE MATCH: during PHASE_MATCH every non-leader peer mounts a `MultiplayerBattleViewController`
 ## from the leader's broadcast match config. The two seated contestants get a playable board (input
 ## relayed to the leader over NetMatchBridge); every other contestant watches the same board as a
-## spectator. The view reads its own seat from the config's seat→peer map. See docs/MULTIPLAYER_LAN.md.
+## spectator. The view reads its own seat from the config's seat→peer map. See docs/games/icons-tcg/networking.md.
 class_name TournamentClientController
 extends Control
 

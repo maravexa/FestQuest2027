@@ -1,6 +1,6 @@
 ## MiniMainController — the Icons Mini title screen, the ROOT scene of the Icons Mini build
 ## (the unified mini-games product; see BuildProfile.is_icons_mini and
-## docs/STANDALONE_TCG_BUILD.md → "The Icons Mini build"). Attached to
+## docs/systems/build/icons-tcg.md → "The Icons Mini build"). Attached to
 ## icons_mini/scenes/mini_main.tscn.
 ##
 ## Mirrors the other layers' title screens (TDMainController et al): the shared ProfileBar on

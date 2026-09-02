@@ -19,7 +19,7 @@
 ##
 ## DEPRECATION NOTE: the previous behaviour — scaling clavicle / chest / pelvis bones to fake a gender
 ## silhouette — is REMOVED. Surface shape (gender, weight, muscle, chest, hips, and all face shape) is morph
-## territory now (see docs/CHARACTER_ANIMATION.md → §14 and plugin_api/character/). The old cosmetics keys
+## territory now (see docs/systems/character/animation.md → §14 and plugin_api/character/). The old cosmetics keys
 ## are NOT deleted: they still feed morphs through the compat shim and read back losslessly.
 ##
 ## Reusable + autoload-free like the other shared/3d/humanoid_* components. Bones resolve by name with

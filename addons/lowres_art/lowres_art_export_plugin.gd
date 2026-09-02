@@ -30,7 +30,7 @@ extends EditorExportPlugin
 ##   card art     768 px q0.90  15.1 MiB  ->  448 px q0.75   3.4 MiB
 ##   concept art  768 px q0.90  11.0 MiB  ->  448 px q0.75   2.6 MiB
 ##
-## which is most of what takes the web pack from 39.2 MiB to under 18. See docs/WEB_BUILD.md.
+## which is most of what takes the web pack from 39.2 MiB to under 18. See docs/systems/build/web.md.
 
 ## The custom feature tag that turns this on. Declared by the web preset; mirrors the idiom used by
 ## `tcg_only` / `icons_mini` / `season_sXX`. Duplicated as a literal here rather than read from

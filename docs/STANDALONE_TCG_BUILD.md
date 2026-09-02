@@ -7,7 +7,7 @@ One project, four shipping products.
 | **FestQuest 2027** | `ff27/scenes/main_menu.tscn` | Everything: FQ meta layer, VR RPG overworlds, the CyberGIRL, all five mini-games | "Windows Desktop", "Linux", "macOS" |
 | **Icons TCG** | `icons_tcg/scenes/tcg_main.tscn` | The Icons & Minions card game alone | "Icons TCG — Linux", "Icons TCG — Windows", "Icons TCG — Android" |
 | **Icons Mini** | `icons_mini/scenes/mini_main.tscn` | The unified mini-games build — see "The Icons Mini build" below | "Icons Mini 2D — Linux/Windows/Android", "Icons Mini 3D — Linux/Windows/Android" |
-| **Icons TCG (web)** | `icons_tcg/scenes/tcg_main.tscn` | The same card game, in a browser tab — see `docs/WEB_BUILD.md` | "Icons TCG — Web" |
+| **Icons TCG (web)** | `icons_tcg/scenes/tcg_main.tscn` | The same card game, in a browser tab — see `docs/systems/build/web.md` | "Icons TCG — Web" |
 
 The standalone is meant to be released on its own now, and to be liftable into other projects
 later. Nothing in `icons_tcg/` references another layer's scenes, which is what makes this possible.
@@ -94,7 +94,7 @@ custom_features="season_s25,season_s26"           # full FestQuest — S25 + S26
 ```
 
 `lowres_art` is a third, orthogonal axis: not which layers and not which seasons, but at what
-quality the art in this pack is encoded. Only the web preset declares it. See `docs/WEB_BUILD.md`.
+quality the art in this pack is encoded. Only the web preset declares it. See `docs/systems/build/web.md`.
 
 **No season tag at all means every season.** Nothing declares that today — all five presets name
 their seasons — but it is what keeps editor runs, `--script` tools and an untagged `--export-pack`
@@ -504,7 +504,7 @@ tools/build_web.sh              # export + package for Cloudflare Pages (adds --
 ```
 
 The web build has its own script because it is more than an export: it also assembles the deploy
-directory and checks the host's hard per-file size limit. See `docs/WEB_BUILD.md`.
+directory and checks the host's hard per-file size limit. See `docs/systems/build/web.md`.
 
 **The Android presets take `--export-debug`, not `--export-release`.** No release keystore exists
 for this project — only the debug one at `~/.local/share/godot/keystores/debug.keystore` — so a

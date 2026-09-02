@@ -14,7 +14,7 @@
 ##      plus a mute flag, mapped onto the bus graph in shared/data/audio_bus_layout.tres and
 ##      persisted to user://settings/audio.json. These are GLOBAL, deliberately: a player who
 ##      turns the music down means it everywhere, not per mini-game. (Contrast MiniGameSettings,
-##      whose controls/video ARE per-game — see docs/MINIGAME_SETTINGS.md.)
+##      whose controls/video ARE per-game — see docs/systems/settings.md.)
 ##   4. THE UI CLICK HOOK — every Button in the game clicks when pressed, wired once here by
 ##      watching SceneTree.node_added, instead of several hundred call sites each remembering to.
 ##
@@ -25,7 +25,7 @@
 ## Scope note: Icons TCG is the only layer that plays match audio today (see
 ## icons_tcg/scripts/battle/battle_audio_presenter.gd). The manager itself is layer-agnostic —
 ## the overworld and the other mini-games get button clicks from the global hook and can adopt
-## music/SFX by calling in. See docs/AUDIO.md.
+## music/SFX by calling in. See docs/systems/audio.md.
 extends Node
 
 ## Emitted after any channel's volume or mute flag changes (including a reset), so an open audio

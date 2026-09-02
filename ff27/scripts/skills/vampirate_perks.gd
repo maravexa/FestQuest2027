@@ -9,7 +9,7 @@
 ##
 ## Layout rules honoured by every table (so SkillTreeCanvas renders them unchanged): tiers 0..≤5 (0 =
 ## bottom, unlocked first), columns 0..≤5, every non-root node lists ≥1 lower-tier prerequisite, the graph
-## stays connected. Magnitudes are first-pass tuning values (see docs/CHARACTER_SKILLS.md).
+## stays connected. Magnitudes are first-pass tuning values (see docs/games/festquest-overworld/skills.md).
 class_name VampiratePerks
 extends RefCounted
 

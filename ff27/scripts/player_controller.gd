@@ -2372,7 +2372,7 @@ func is_mounted() -> bool:
 
 ## True while sailing a boat. The OceanRenderer reads this to switch OFF the wave-Doppler softening while
 ## aboard: a boat samples the true (un-drifted) buoyant surface, so the drawn swell must match it exactly
-## (its own gentler BOAT_SPRINT_MULT already tames the traversal Doppler — see docs/WATER.md).
+## (its own gentler BOAT_SPRINT_MULT already tames the traversal Doppler — see docs/games/festquest-overworld/water.md).
 func is_boating() -> bool:
 	return _mounted_boat != null
 

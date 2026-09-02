@@ -256,7 +256,7 @@ func _server_list() -> Array:
 ## every socket call fails at creation, which surfaces here as a bind error on a port that is
 ## demonstrably free. That is a packaging fault, not a network one, and it is worth naming
 ## explicitly — it is exactly what shipped in 0.5.2 and earlier (the APKs carried no permissions at
-## all; see docs/MULTIPLAYER_LAN.md -> "Android").
+## all; see docs/games/icons-tcg/networking.md -> "Android").
 static func bind_failure_hint(err: int) -> String:
 	if err == ERR_ALREADY_IN_USE:
 		return "Another copy of the game (or another app) is already browsing on this device."

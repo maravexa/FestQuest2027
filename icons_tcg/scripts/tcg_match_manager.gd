@@ -1386,7 +1386,7 @@ func request_advance_to_end_phase() -> void:
 # (awaiting_remote_*, current_phase, is_player_turn, board_state); extracting them into an adapter
 # was evaluated during the 0.6 refactor audit and REJECTED — it would reach back into ~10 private
 # manager verbs (_do_spawn, _resolve_attack, _end_match, …) and split a network peer's input
-# validation away from the state it checks, for ~200 lines. See docs/MULTIPLAYER_LAN.md.
+# validation away from the state it checks, for ~200 lines. See docs/games/icons-tcg/networking.md.
 # ---------------------------------------------------------------------------
 
 ## True while the side whose turn it is is remote-driven and the match is live. In 1v1 this is only

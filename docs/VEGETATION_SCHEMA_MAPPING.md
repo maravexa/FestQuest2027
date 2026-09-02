@@ -191,7 +191,7 @@ per-instance growth/wind params).
 
 1. **`.tres` export safety.** In exported builds, `.tres` ship as binary with `.tres.remap` stubs, and
    raw `DirAccess` directory scans of `.tres` break unless handled. Precedent + warning:
-   `docs/SCRIPTS_AND_HACKING.md:101-103` — `SnippetDatabase` directory-scans and "handles
+   `docs/games/festquest-overworld/script-forge.md:101-103` — `SnippetDatabase` directory-scans and "handles
    `.tres.remap`; add a path manifest if a packed build ever ships." So when Phase-2 consumers start
    **loading** `VegetationSpecies`/`VegetationProfile` from `ff27/data/vegetation/`, they must either
    `load()` by known/manifested path or replicate a `.remap`-aware scan, branching on

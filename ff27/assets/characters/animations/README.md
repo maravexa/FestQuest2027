@@ -74,4 +74,4 @@ several files or different names? Add their `res://…` paths to that const arra
 Until a matching pack is present, missing states degrade gracefully: the character keeps showing its
 locomotion/idle pose and still moves (movement is code-driven, not root-motion). Nothing breaks.
 
-See **`docs/CHARACTER_ANIMATION.md`** for the full architecture, the logical-state list, and IK.
+See **`docs/systems/character/animation.md`** for the full architecture, the logical-state list, and IK.

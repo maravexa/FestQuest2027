@@ -23,6 +23,7 @@ const TD_MAIN_SCENE: String = "res://icons_td/scenes/td_main.tscn"
 const EMPIRE_MAIN_SCENE: String = "res://empire_icon/scenes/ei_main.tscn"
 const BRAWL_MAIN_SCENE: String = "res://icon_brawl/scenes/ib_main.tscn"
 const ARENA_MAIN_SCENE: String = "res://icon_arena/scenes/ia_main.tscn"
+const PROFILING_SCENE: String = "res://ff27/scenes/profiling.tscn"
 
 ## The Icons & Minions card-tooling scenes the title-screen Card Editor button opens as an overlay.
 ## The Card Editor is its own scene; Shop / Deck Builder / Deck Editor are three tabs of the deck
@@ -216,6 +217,11 @@ func _build_minigames_column(column: VBoxContainer) -> void:
 	var arena_btn: Button = _add_button(column, "Icon Arena")
 	arena_btn.pressed.connect(_on_minigame_pressed.bind(ARENA_MAIN_SCENE))
 	_plain_buttons.append(arena_btn)
+
+	var profiling_btn: Button = _add_button(column, "Profiling")
+	profiling_btn.tooltip_text = "Developer: run bounded runtime captures into user://profiling/"
+	profiling_btn.pressed.connect(func() -> void: get_tree().change_scene_to_file(PROFILING_SCENE))
+	_plain_buttons.append(profiling_btn)
 
 	# Beneath the mini-games: the CyberGIRL layer manager (in its signature cyan) and the Credits
 	# button (which re-uses the Icons & Minions credits screen).

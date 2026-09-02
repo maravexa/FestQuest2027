@@ -71,7 +71,7 @@ entry: `main_menu.gd` → Editors column → **Script Forge** instantiates `Scri
 a self-freeing overlay (freed on its `closed` signal).
 
 It is also reachable as the **Scripting** tab of the CyberGIRL Crafting hub
-(`CyberGirlCraftingHub`; see `docs/CRAFTING_AND_COOKING.md`), which reuses this same menu via
+(`CyberGirlCraftingHub`; see `docs/games/festquest-overworld/crafting.md`), which reuses this same menu via
 `ScriptForgeMenu.set_embedded(true)` (hides the catcher + Close button, lets the panel fill the
 device screen, and leaves Back/ESC to the hub). The forge keeps its in-progress build across tab
 switches.

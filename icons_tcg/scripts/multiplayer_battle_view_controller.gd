@@ -1,7 +1,7 @@
 ## MultiplayerBattleViewController — the destination screen a LAN match transitions into once the
 ## host presses START. It runs the live, server-authoritative match.
 ##
-## Role-driven (see docs/MULTIPLAYER_LAN.md). Every role renders the SAME battle scene
+## Role-driven (see docs/games/icons-tcg/networking.md). Every role renders the SAME battle scene
 ## (CardBattleController) so the view is identical to single-player / quickplay:
 ##   - HOST: stands up a real CardBattleController/TCGMatchManager. Player 1 plays on the normal
 ##     local UI; the opponent (the engine's `false` side) is driven NOT by the AI but by the

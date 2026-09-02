@@ -34,7 +34,7 @@ synthesises a code default (mirroring the hardcoded look) for any key not yet co
 A **third** consumer now shares the schema: the eight **text roles** keyed `text_display`,
 `text_title`, `text_subtitle`, `text_header`, `text_section`, `text_body`, `text_caption`,
 `text_stat` — the tiers every screen's ordinary text is built from (`UITextStandard`; see
-`docs/TEXT_LEGIBILITY_AUDIT.md`). These behave differently from the title-word / branded-button
+`docs/systems/ui/text.md`). These behave differently from the title-word / branded-button
 keys in two ways worth knowing:
 
 - **Zero means "defer to the role", not "none".** `font_size = 0` keeps the role's responsive
@@ -162,7 +162,7 @@ A full-screen overlay (`process_mode = ALWAYS`, so it works over a paused game).
    `UITextStandard.attach(label, UITextStandard.Role.BODY, {"context": MY_CONTEXT})`. That one call
    gives the label its size tier, contrast floor, outline policy, live re-styling on window resize
    **and** on `theme_changed` for this context. Prefer this over hand-rolling a size + colour; see
-   `docs/TEXT_LEGIBILITY_AUDIT.md` for the role table. A layer usually declares its context once as
+   `docs/systems/ui/text.md` for the role table. A layer usually declares its context once as
    a `TEXT_CONTEXT` const and passes it from its text-building helper.
 8. **Fidelity rule**: a context's code default (or `default.tres`, if it carries the token) MUST equal
    the screen's current hardcoded values for every element you theme, or the look changes at boot.

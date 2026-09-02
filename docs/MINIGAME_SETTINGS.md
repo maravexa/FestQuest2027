@@ -5,7 +5,7 @@ Per-mini-game **Controls / Video** settings, opened from the shared mini-game pa
 game's hotkeys or graphics never touches another's.
 
 The popup's third tab, **Audio**, is the exception: it is global, owned by `AudioMgr`, and merely
-*shown* here. See "Audio — the one tab that is not per-game" below and `docs/AUDIO.md`.
+*shown* here. See "Audio — the one tab that is not per-game" below and `docs/systems/audio.md`.
 
 ## Pieces
 
@@ -13,7 +13,7 @@ The popup's third tab, **Audio**, is the exception: it is global, owned by `Audi
 |-------|------|------|
 | `MiniGameSettings` (autoload) | `autoloads/mini_game_settings.gd` | The per-game registry + persistence for controls and video. Owns the InputMap seeding/rebinding and the video values. Single source of truth. |
 | `MiniGameSettingsPopup` | `shared/ui/mini_game_settings_popup.gd` | The tabbed popup — tabs on the left (Controls / Audio / Video), settings on the right. A pure view/editor over the manager, except the Audio tab, which views `AudioMgr`. |
-| `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The Audio tab's contents: the global master / music / sfx mixer rows. Owned by the audio system, not this one — see `docs/AUDIO.md`. |
+| `AudioSettingsPanel` | `shared/ui/audio_settings_panel.gd` | The Audio tab's contents: the global master / music / sfx mixer rows. Owned by the audio system, not this one — see `docs/systems/audio.md`. |
 | `PauseOverlay` | `shared/ui/pause_overlay.gd` | The shared pause menu. Its **Settings** button opens the popup, scoped to the pause context's game. |
 
 The pause menu's rows are **Resume → (host extras) → Settings → Help → Dev Settings → Quit**.
@@ -138,7 +138,7 @@ pacing key has anything to cycle, and today only `tcg` does.
 
 `MiniGameSettings` owns no audio state, and deliberately never will. The Audio tab embeds the shared
 `AudioSettingsPanel` (`shared/ui/audio_settings_panel.gd`), which edits **`AudioMgr`'s global**
-master / music / sfx mix. See `docs/AUDIO.md`.
+master / music / sfx mix. See `docs/systems/audio.md`.
 
 This is the one intentional exception to the isolation invariant above, and it is an exception
 because the invariant does not apply: hotkeys and graphics are properties *of a game*, but volume is

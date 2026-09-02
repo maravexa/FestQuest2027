@@ -85,7 +85,7 @@ static func make_panel(title: String, accent: Color, suffix: String = "") -> Pan
 	dot.color = accent
 	hbox.add_child(dot)
 
-	# BODY / CAPTION roles (docs/TEXT_LEGIBILITY_AUDIT.md). The accent is a caller-supplied item
+	# BODY / CAPTION roles (docs/systems/ui/text.md). The accent is a caller-supplied item
 	# colour — rarity tints and guild colours both land here — so it passes through the role's
 	# legibility floor rather than being trusted as-is.
 	var name_label: Label = Label.new()

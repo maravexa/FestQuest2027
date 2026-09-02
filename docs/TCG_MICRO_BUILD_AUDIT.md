@@ -7,7 +7,7 @@ Second-pass audit of the `tcg_only` standalone, measured against **0.4.2-Alpha**
 2. **What has to be built to toggle exported content by season?** — S25-only now, S25+S26 next,
    S27 never, with the micro build maintained alongside the full game forever.
 
-Companion to `docs/STANDALONE_TCG_BUILD.md`, which documents the mechanism that exists today.
+Companion to `docs/systems/build/icons-tcg.md`, which documents the mechanism that exists today.
 This one documents what it costs and what is missing.
 
 ## Method
@@ -72,7 +72,7 @@ Two numbers worth holding onto:
 >
 > Verified in a real export: the manifest injects **196 card paths, not 489**, the binary loads 196
 > S25 cards and zero S26/S27, and the export is error-free. `tools/season_probe.gd` reports the same
-> from an editor run via `--seasons=s25`. Full mechanism in `docs/STANDALONE_TCG_BUILD.md` →
+> from an editor run via `--seasons=s25`. Full mechanism in `docs/systems/build/icons-tcg.md` →
 > "Which seasons a build ships".
 >
 > The section below is the original analysis, kept because the reasoning still explains *why* the
@@ -206,7 +206,7 @@ subsystem sitting in the pack was harmless.
 
 Measured with `tools/reach3d.py`, the load path reached **59 3D-naming scripts from 6 roots** —
 which collapsed to **0** after twelve small seams were rewritten to `load()` their 3D half by path
-at run time (see `docs/STANDALONE_TCG_BUILD.md` → "The rule this imposes on the code"). No layer
+at run time (see `docs/systems/build/icons-tcg.md` → "The rule this imposes on the code"). No layer
 was excluded and no feature was dropped; only the Card Editor's 3D turntable tab is absent from the
 standalone, where it had nothing to render anyway.
 
@@ -314,7 +314,7 @@ plus one shorter `exclude_filter` per preset.
 
 ## Addendum — second pruning pass, 0.5.3-Alpha (web build)
 
-Re-measured on 0.5.3-Alpha while adding the browser build (`docs/WEB_BUILD.md`). The original
+Re-measured on 0.5.3-Alpha while adding the browser build (`docs/systems/build/web.md`). The original
 audit's central finding held up exactly: **the code is still noise and the art is still the build.**
 Two new levers were found, one of which applies to every product.
 

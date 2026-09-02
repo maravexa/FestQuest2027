@@ -225,7 +225,7 @@ static func allow_save_to_core() -> bool:
 ## Whether this binary has the engine's 3D half at all.
 ##
 ## The Icons TCG standalone ships on a CUSTOM export template compiled with `disable_3d=yes`
-## (see docs/STANDALONE_TCG_BUILD.md → "The custom engine template"), which removes Node3D and
+## (see docs/systems/build/icons-tcg.md → "The custom engine template"), which removes Node3D and
 ## everything under it — 29 MiB of engine, 41% of the stock template. In such a binary a script
 ## that so much as NAMES a 3D class fails to compile, and GDScript resolves those names at PARSE
 ## time: one `var x: CharacterBody3D` in an autoload takes the whole boot down.
@@ -256,7 +256,7 @@ static func is_web() -> bool:
 ## Whether LAN multiplayer is reachable from this build.
 ##
 ## The Icons TCG LAN flow is built on ENet plus a UDP broadcast for the server browser
-## (docs/MULTIPLAYER_LAN.md). A browser tab has neither: it cannot open a UDP socket, cannot accept
+## (docs/games/icons-tcg/networking.md). A browser tab has neither: it cannot open a UDP socket, cannot accept
 ## an inbound connection, and cannot see a local network at all. The flow would not fail with an
 ## error, it would simply advertise nothing and find nothing — so the web build hides the entry
 ## point rather than offering a menu item that can never succeed.
@@ -330,7 +330,7 @@ static func allow_builtin_modpacks() -> bool:
 ## terrain/ and characters/ are not reachable from any mini-game, yet Godot's exclude_filter cannot
 ## state a whitelist (exclude is applied after include, so exclude always wins). Cutting those means
 ## an export plugin that walks the reachable set and calls skip() on the rest — the same shape as
-## addons/tcg_only_strip. See docs/STANDALONE_TCG_BUILD.md → "Pruning the 3D branch".
+## addons/tcg_only_strip. See docs/systems/build/icons-tcg.md → "Pruning the 3D branch".
 ##
 ## **This list and the "Icons Mini 3D" presets' exclude_filter must move together**, the same rule the
 ## season tags and the strip plugin follow: this list is what the asset manifest prunes itself by, the

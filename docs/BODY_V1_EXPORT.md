@@ -225,6 +225,6 @@ tools/check_body_v1_glb.py            # headless contract gate (run in the Sessi
 
 ---
 
-*See also: `docs/CHARACTER_SYSTEM.md` (§5 the bone map, §10 the Blender export + morph channels),
+*See also: `docs/systems/character/README.md` (§5 the bone map, §10 the Blender export + morph channels),
 `plugin_api/character/morph_registry.gd` (the name contract), and `tools/blender/export_body_v1.py`
 (the recipe).*

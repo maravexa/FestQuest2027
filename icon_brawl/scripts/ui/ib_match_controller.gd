@@ -330,7 +330,7 @@ func _build_hud() -> void:
 
 
 ## HUD text sits over the lit 3D stage — the standard outline keeps it readable against bright
-## geometry (docs/TEXT_LEGIBILITY_AUDIT.md, STAT role rule).
+## geometry (docs/systems/ui/text.md, STAT role rule).
 func _outline_hud(label: Label, font_size: int) -> void:
 	UITextStandard.attach(label, UITextStandard.Role.STAT, {
 		"base_size": font_size, "keep_color": true, "context": TEXT_CONTEXT,

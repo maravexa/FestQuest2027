@@ -13,7 +13,7 @@
 ## materials, eye → the eye material, skin → the body material). Index 0 is always "Natural"
 ## (Color.WHITE), which multiplies the texture by white, i.e. leaves the artist's colour unchanged.
 ## The tint is a MULTIPLY, so the palette can only darken/shade the base texture — bright recolours
-## want a texture-set swap, a follow-up noted in docs/CHARACTER_ANIMATION.md.
+## want a texture-set swap, a follow-up noted in docs/systems/character/animation.md.
 class_name CosmeticsCatalog
 
 ## Folder holding the cosmetic GLTF meshes — the "Rigged to Head Bone" variant (skinned to the head

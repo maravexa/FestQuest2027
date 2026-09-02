@@ -590,7 +590,7 @@ static func apply_popup_panel(panel: Control, border_color: Color = POPUP_BORDER
 
 ## Styles a heading label (large, centered, with outline).
 ##
-## Delegates to the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md): `font_size` stays the
+## Delegates to the shared text standard (docs/systems/ui/text.md): `font_size` stays the
 ## authored size at the 1080p reference, but the label now also gets short-window compensation
 ## and the standard's size-proportional outline instead of the flat 3 px this used to stamp on
 ## everything from a 22 px sub-heading to a 72 px title. Every existing caller keeps its size

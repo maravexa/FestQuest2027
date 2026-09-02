@@ -18,7 +18,7 @@
 ## that runs the authoritative engine with BOTH seats driven by relayed client input (or the AI for
 ## an Exotic-bot seat). The leader watches it as a spectator and referees via the admin bar; the
 ## engine declares the winner (`referee_concluded`), which auto-advances to the post-match screen.
-## See docs/MULTIPLAYER_LAN.md.
+## See docs/games/icons-tcg/networking.md.
 class_name TournamentLeaderController
 extends Control
 

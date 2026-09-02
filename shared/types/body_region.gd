@@ -4,7 +4,7 @@
 ## the mod loader and the avatar all speak one vocabulary. An OutfitDefinition.hides mask says which
 ## regions of the BASE body an outfit's parts replace, so the avatar can SUPPRESS that body skin (no
 ## inner surface left to poke through the cloth) instead of inflating the cloth outward by a magic
-## constant. See docs/CHARACTER_ANIMATION.md → "Worn-outfit cloth fit".
+## constant. See docs/systems/character/animation.md → "Worn-outfit cloth fit".
 class_name BodyRegion
 
 const NONE: int = 0

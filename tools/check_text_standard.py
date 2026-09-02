@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_text_standard.py — lint UI text against docs/TEXT_LEGIBILITY_AUDIT.md.
+"""check_text_standard.py — lint UI text against docs/systems/ui/text.md.
 
 Scans BOTH `.gd` scripts and `.tscn` scenes. Flags, per file:
   SIZE   a literal font-size override below the floor (12px logical) on a gameplay surface.
@@ -172,7 +172,7 @@ def main() -> int:
     for w in warnings:
         print(f"WARNING {w}")
     print(f"\n{len(errors)} errors, {len(warnings)} warnings "
-          f"(floors: {MIN_SIZE}px, luminance {MIN_LUMINANCE}, alpha 0.85; see docs/TEXT_LEGIBILITY_AUDIT.md)")
+          f"(floors: {MIN_SIZE}px, luminance {MIN_LUMINANCE}, alpha 0.85; see docs/systems/ui/text.md)")
     return 1 if (args.strict and errors) else 0
 
 

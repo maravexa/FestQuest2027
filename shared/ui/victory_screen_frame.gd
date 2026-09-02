@@ -25,7 +25,7 @@
 ##   * Icons TCG — PostGameController: quick stats / Spoils of War slot machine / card rewards.
 ##   * Icons TD, Empire Icon, Icon Brawl — MatchResultOverlay: per-layer stat rows + reward lines.
 ##
-## Every text size comes from a UITextStandard role (docs/TEXT_LEGIBILITY_AUDIT.md), with base_size
+## Every text size comes from a UITextStandard role (docs/systems/ui/text.md), with base_size
 ## overrides where the full-screen scale wants something larger than the role's authored px. Nothing
 ## here scales by viewport HEIGHT — under the project's keep_height stretch that is pinned at 1080
 ## and any factor derived from it is inert. Widths are the only thing measured.
@@ -36,7 +36,7 @@ extends Control
 # The shared visual language
 # ---------------------------------------------------------------------------
 ## One canonical win/lose pair for every mini-game. Both clear the text contrast floor
-## (docs/TEXT_LEGIBILITY_AUDIT.md) on the dark backdrop this draws them against.
+## (docs/systems/ui/text.md) on the dark backdrop this draws them against.
 const WIN_COLOR: Color = Color("#5CE65C")
 const LOSE_COLOR: Color = Color("#FF6B6B")
 
@@ -145,7 +145,7 @@ var _tab_markers: Array[Control] = []
 ##
 ## DRAWN rather than set as a text glyph: the shipped typeface carries none of the ring characters,
 ## and the desktop build hides that by borrowing from a system font where the browser build cannot
-## (see docs/TEXT_LEGIBILITY_AUDIT.md → the symbol-glyph fallback). Two concentric strokes read as a
+## (see docs/systems/ui/text.md → the symbol-glyph fallback). Two concentric strokes read as a
 ## deliberate marker at any size and cost one _draw call.
 class TabMarker extends Control:
 	const GOLD: Color = Color("#FFD24A")

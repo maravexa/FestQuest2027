@@ -5,7 +5,7 @@ of the public contract that all future body / face / clothing / tattoo / animati
 **additive-only, deprecate-don't-delete** — exactly like the rest of `plugin_api/`. Implementation details
 (the Character Creator UI, the sculpted body mesh, the avatar pipeline) live **outside** this folder.
 
-Read `docs/CHARACTER_SYSTEM.md` for the full narrative. This README is the quick map.
+Read `docs/systems/character/README.md` for the full narrative. This README is the quick map.
 
 ## Frozen invariants (Phase 0 — never break these)
 

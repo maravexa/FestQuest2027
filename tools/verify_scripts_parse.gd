@@ -24,11 +24,9 @@ const SKIP_DIRS: PackedStringArray = ["res://.godot", "res://build", "res://shar
 ## the debt stays visible. Fix one -> delete its line; the check then guards it like everything else.
 ##   bracket_selector.gd        BracketProgress.get_progress() / .create_for() no longer exist
 ##   character_phase0_demo.gd   assemble() arg 2 is Node3D, a SubViewport is passed
-##   tcg_test_match.gd          TCGCardInstance.from_definition() renamed create_from_definition()
 ##   veg_promotion_test.gd      API drift in the vegetation promotion test
 const KNOWN_BROKEN: PackedStringArray = [
 	"res://plugin_api/character/demo/character_phase0_demo.gd",
-	"res://icons_tcg/scenes/tcg_test_match.gd",
 	"res://ff27/dev/veg_promotion_test.gd",
 ]
 

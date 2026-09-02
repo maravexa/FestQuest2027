@@ -69,7 +69,7 @@ var _player_ref: CharacterBody3D = null
 
 func _ready() -> void:
 	# The key prompts render over the live 3D world with no backing plate — SUBTITLE role gives
-	# them the standard outline and a responsive size (docs/TEXT_LEGIBILITY_AUDIT.md).
+	# them the standard outline and a responsive size (docs/systems/ui/text.md).
 	UITextStandard.attach(_interaction_prompt, UITextStandard.Role.SUBTITLE)
 	UITextStandard.attach(_build_prompt, UITextStandard.Role.SUBTITLE)
 	_build_vitals_hud()

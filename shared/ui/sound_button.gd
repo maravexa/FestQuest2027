@@ -8,7 +8,7 @@
 ## serves both the 48 px bar button and the 22 px in-match one.
 ##
 ## Pressing it opens AudioSettingsPopup — the SAME modal every other audio entry point uses, over the
-## same global mix (see docs/AUDIO.md). This button adds no audio state of its own; it only shows
+## same global mix (see docs/systems/audio.md). This button adds no audio state of its own; it only shows
 ## whether the game is currently silenced and offers the mixer.
 ##
 ## The crossed-out state tracks the MASTER channel (muted, or turned all the way down), because that

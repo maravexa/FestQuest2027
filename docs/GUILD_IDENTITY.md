@@ -2,11 +2,11 @@
 
 **Status: authoritative for card AUTHORING and BALANCE LEVERS. Written 2026-08-18.**
 
-This document is the **design constraint** that balance tuning works inside. `docs/0.6_BALANCE_AUDIT.md`
+This document is the **design constraint** that balance tuning works inside. `docs/games/icons-tcg/balance/0.6.md`
 owns the *measurement* (win rates, sweeps, lever pricing); this file owns the *shape* every guild is
 allowed to have. When a lever would move a guild outside its band, the lever is wrong, not the band.
 
-Read alongside `docs/0.6_BALANCE_AUDIT.md` (method + round log; the 0.5 doc is a frozen archive) and `docs/ELEMENTAL_MATRIX.md`
+Read alongside `docs/games/icons-tcg/balance/0.6.md` (method + round log; the 0.5 doc is a frozen archive) and `docs/systems/combat/elements.md`
 (element rules).
 
 ---
@@ -110,7 +110,7 @@ a balance round may turn on a creature.** The levers that remain for an elementa
 element a card carries, its `stack_count`, and the ordinary stat chassis.
 
 STUN abilities and GEAR are exempt and keep their authored numbers. Full rule:
-`docs/ELEMENTAL_MATRIX.md` → "THE ELEMENT PROC STANDARD".
+`docs/systems/combat/elements.md` → "THE ELEMENT PROC STANDARD".
 
 ## 4. The intended counterplay meta
 

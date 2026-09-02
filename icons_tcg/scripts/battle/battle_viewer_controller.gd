@@ -16,7 +16,7 @@
 ## State stays on CardBattleController (the _v_* selection vars, _viewer_hand_cards, and the ViewerSel
 ## enum) because the snapshot ingestion (apply_snapshot) and the hover-preview layer also read it; this
 ## class reaches it — and the shared UI components / helpers — back through _bc. Built once in
-## CardBattleController._ready as _viewer (inert outside viewer mode). See docs/MULTIPLAYER_LAN.md.
+## CardBattleController._ready as _viewer (inert outside viewer mode). See docs/games/icons-tcg/networking.md.
 class_name BattleViewerController
 extends RefCounted
 
@@ -268,7 +268,7 @@ func on_board_slot_clicked(slot_index: int, is_front_row: bool, is_player_side: 
 
 ## A board click while this seat already has an attacker selected — mirrors the host's
 ## _handle_combat_attacker_click, minus the niche verbs (LAUNCHER / RAISE_DEAD / RECYCLE / AMPLIFY)
-## that are not wired for a remote client (see docs/MULTIPLAYER_LAN.md → known limitations).
+## that are not wired for a remote client (see docs/games/icons-tcg/networking.md → known limitations).
 func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player_side: bool) -> void:
 	var clicked: TCGCardInstance = creature_at(is_player_side, is_front_row, slot_index)
 	var selected: TCGCardInstance = find_creature_by_net_id(true, _bc._v_attacker_inst)

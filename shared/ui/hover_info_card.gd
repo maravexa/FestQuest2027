@@ -12,7 +12,7 @@
 ## stance columns through a generic card would trade real duplication for a worse abstraction.
 ##
 ## Text sizing/colour comes from UITextStandard roles, so every adopter inherits the legibility
-## floors (docs/TEXT_LEGIBILITY_AUDIT.md) rather than restating them.
+## floors (docs/systems/ui/text.md) rather than restating them.
 ##
 ## Usage:
 ##     var card := HoverInfoCard.new()

@@ -79,7 +79,7 @@ each frame (the new `HumanoidClipMap.CARRY` logical state; falls back to the ord
 without it), so a worker hauling resources back to a drop-off plays the carry-walk. The clips come from
 the auto-merged UAL packs the Universal Base rig matches; primitive units (null animator) are unaffected.
 > Note: this makes every unit a skinned humanoid (4 `MeshInstance3D` + a `Skeleton3D` each) — see
-> `docs/CHARACTER_ANIMATION.md` §8 on the draw-call budget for mass RTS units; LOD-to-primitive at
+> `docs/systems/character/animation.md` §8 on the draw-call budget for mass RTS units; LOD-to-primitive at
 > distance is the documented mitigation if a large battle gets tight. Re-run Pause → Measure Scene Costs.
 
 ## Card → RTS role translation

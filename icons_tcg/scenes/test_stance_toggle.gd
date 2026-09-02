@@ -1,5 +1,5 @@
 ## test_stance_toggle.gd — Phase 6 minimal reproduction test for stance toggle crash.
-## Attach to a plain Node2D scene (or run via tcg_test_match.tscn with substitution).
+## Attach to a plain Node2D scene when manually testing stance behavior.
 ## Tests whether switch_stance() itself is safe, isolated from all UI/display code.
 ## If this test CRASHES, the bug is in TCGCardInstance.switch_stance() itself.
 ## If this test PASSES, the crash is in the visual update chain (CardSlot, tweens, layout).

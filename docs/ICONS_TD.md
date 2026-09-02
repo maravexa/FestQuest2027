@@ -177,7 +177,7 @@ impact. Two IconsTD-specific derivations:
 Battle music is started by the presenter and handed back to the menu loop by
 `TDBattleController._exit_tree()` (the presenter is a `RefCounted` with no tree notifications, and
 `_exit_tree` covers forfeits and the CyberGIRL popping the layer as well as a decided result).
-`TDMainController._ready()` starts the menu loop, matching `TCGMainController`. See `docs/AUDIO.md`.
+`TDMainController._ready()` starts the menu loop, matching `TCGMainController`. See `docs/systems/audio.md`.
 
 ## Engine (`td_engine.gd`, `td_enemy.gd`, `td_field.gd`)
 

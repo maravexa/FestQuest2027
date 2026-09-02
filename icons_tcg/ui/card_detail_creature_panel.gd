@@ -920,7 +920,7 @@ func _scale_fonts(explicit_height: float = -1.0) -> void:
 			# living badge (side = lt_box), and the text has to fit inside it. "MOD" at the 12px floor is
 			# ~24px wide against a 21px square on a small preview, so the floor would overflow the badge
 			# it labels. Identifying micro-text inside fixed card composition — the same class as
-			# card_slot's _scaled() sizes, which docs/TEXT_LEGIBILITY_AUDIT.md exempts by name.
+			# card_slot's _scaled() sizes, which docs/systems/ui/text.md exempts by name.
 			_season_label.add_theme_font_size_override("font_size", maxi(7, int(float(name_size) * 0.46)))  # text-standard: allow
 		if _season_spacer:
 			_season_spacer.custom_minimum_size = Vector2(season_w, 0.0)

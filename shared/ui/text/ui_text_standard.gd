@@ -1,4 +1,4 @@
-## UITextStandard — the project-wide text legibility standard (see docs/TEXT_LEGIBILITY_AUDIT.md).
+## UITextStandard — the project-wide text legibility standard (see docs/systems/ui/text.md).
 ## All methods are static so this can be used without instantiation, exactly like MenuStyle.
 ##
 ## One role table replaces the ~20 distinct hardcoded font sizes the 2026 text audit found across
@@ -326,7 +326,7 @@ static func make_rich(role: Role, opts: Dictionary = {}) -> RichTextLabel:
 ## UIThemeMgr.default_text_styles() folds into every context so the Unified Theme Editor lists the
 ## eight text roles as editable tokens.
 ##
-## Fidelity rule (docs/UNIFIED_THEME_EDITOR.md): a default must reproduce the current look exactly.
+## Fidelity rule (docs/systems/ui/themes.md): a default must reproduce the current look exactly.
 ## So `font_size` and `outline_width` are left at **0**, which for these keys means "defer to the
 ## role" — NOT "no text" / "no outline". A committed non-zero value pins that dimension and takes
 ## the text off the responsive path, which is the intended opt-out for a theme that wants a fixed

@@ -990,7 +990,7 @@ SPELL attacks, PHYSICAL resists cover MELEE and RANGED ones) and gates **spell-d
 
 ## Keyword Reference
 
-See docs/AI_LOGIC.md for the full keyword list with synergy groups.
+See docs/games/icons-tcg/ai.md for the full keyword list with synergy groups.
 
 ### Naming grammar (2026-09 audit)
 
@@ -1076,7 +1076,7 @@ its array is stance-gated to the engine and unshakeable to the planner, which th
 it for the entire match. One redundant array entry on `tf_scraphopper` cost Trashfighters Fury 30
 points of win rate in the r061 sweep before anyone looked at the planner. Same trap, different shape:
 `surfaced_speed` read the authored `speed_modifier` field and could not see HERDSTRIKE (or FURY, since retired), which
-are stance-gated *keywords*. See docs/AI_LOGIC.md → "Two projection traps this code has now hit twice".
+are stance-gated *keywords*. See docs/games/icons-tcg/ai.md → "Two projection traps this code has now hit twice".
 
 Three reads, on `TCGCardInstance`, and picking the wrong one is how this regressed:
 

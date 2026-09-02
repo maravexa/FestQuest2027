@@ -10,7 +10,7 @@ You are implementing the live, server-authoritative match for the Icons & Minion
 multiplayer mode. The LAN **foundation is already done and merged** — server browser, UDP LAN
 discovery, ENet host/join/spectate connection, the lobby (roles, roster, ready, deck handshake),
 and the transition that moves all peers into the battle scene together. Your job is to make the
-match actually play over the network. **Read `docs/MULTIPLAYER_LAN.md` first**, then
+match actually play over the network. **Read `docs/games/icons-tcg/networking.md` first**, then
 `icons_tcg/scripts/net/net_match_bridge.gd` (it documents the full snapshot + action schema and
 is the seam you will fill in).
 

@@ -142,7 +142,7 @@ func set_open_research(cb: Callable) -> void:
 # Text (the shared legibility standard)
 # ---------------------------------------------------------------------------
 
-## Routes one command-bar label through the shared text standard (docs/TEXT_LEGIBILITY_AUDIT.md),
+## Routes one command-bar label through the shared text standard (docs/systems/ui/text.md),
 ## keeping the bar's authored size as the role's `base_size` so the HUD's hierarchy is unchanged.
 ## What it gains is the short-window compensation these raw overrides never had — a 12px cost line
 ## is 8.5 PHYSICAL px on a 1366x768 panel — and the `empire_play` theme hook.
@@ -934,7 +934,7 @@ func hide_build_detail() -> void:
 ## therefore unreachable. The global TouchTooltip autoload serves any Control with tooltip_text on
 ## press-and-hold, so this needs no per-button wiring.
 ##
-## Set on touch devices ONLY (docs/TEXT_LEGIBILITY_AUDIT.md's gating rule): a mouse already gets the
+## Set on touch devices ONLY (docs/systems/ui/text.md's gating rule): a mouse already gets the
 ## richer hover card, and adding tooltip_text there would pop Godot's native tooltip on top of it.
 func _build_tooltip_text(def: EIBuildingDef) -> String:
 	var lines: PackedStringArray = PackedStringArray()

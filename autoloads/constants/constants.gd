@@ -17,7 +17,7 @@ extends Node
 # ─────────────────────────────────────────────────────────────────────────────
 
 ## Single source of truth for the build number.
-const BUILD_VERSION: String = "0.5.7-Alpha"
+const BUILD_VERSION: String = "0.6.0-Alpha"
 
 ## Season 26 release switch — the one line that decides whether S26 is a shipped season.
 ##

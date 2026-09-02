@@ -37,7 +37,7 @@ static func field_row(label_text: String, min_label_width: int = 180) -> HBoxCon
 
 
 ## A gold, upper-cased section header label. Returned UNPARENTED — add it to the
-## target container yourself. SECTION role (docs/TEXT_LEGIBILITY_AUDIT.md) keeps the accent gold
+## target container yourself. SECTION role (docs/systems/ui/text.md) keeps the accent gold
 ## while picking up the size floor and short-window compensation.
 static func section(title: String) -> Label:
 	var lbl := Label.new()

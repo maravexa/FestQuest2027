@@ -7,7 +7,7 @@
 ## few new ones added for the guilds (DAMAGE_TAKEN/BLOCK_MITIGATION armor, HEALTH_REGEN, MAX_STAMINA,
 ## DETECTION stealth, POISON). Layout rules (so SkillTreeCanvas renders unchanged): tiers 0..≤5, cols 0..≤5,
 ## every non-root node lists ≥1 lower-tier prerequisite, the graph stays connected. Magnitudes are
-## first-pass tuning values (see docs/CHARACTER_SKILLS.md).
+## first-pass tuning values (see docs/games/festquest-overworld/skills.md).
 class_name GuildPerks
 extends RefCounted
 

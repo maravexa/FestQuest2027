@@ -10,7 +10,7 @@
 ## The editor mutates the cached EIFactionDef.research_items in place (so edits are live), and
 ## Save-to-Core writes the faction's .tres via ResourceSaver + EILibrary.reload(), exactly like the
 ## Faction Editor. In-match application of these buffs is a deliberate follow-up (the data + authoring
-## ships first); see docs/EMPIRE_ICON.md.
+## ships first); see docs/games/empire-icon/README.md.
 class_name EIResearchTreeEditor
 extends Control
 

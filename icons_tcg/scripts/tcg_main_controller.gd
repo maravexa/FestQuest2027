@@ -39,7 +39,7 @@ const MULTIPLAYER_BATTLE_VIEW_PATH: String = "res://icons_tcg/scenes/multiplayer
 #
 # Naming their classes here would resolve them at PARSE time and make the files impossible to leave
 # out of the pack no matter what the preset says. That is the same rule the disable_3d seams follow
-# (docs/STANDALONE_TCG_BUILD.md -> "The rule this imposes on the code"), applied to a PRODUCT axis
+# (docs/systems/build/icons-tcg.md -> "The rule this imposes on the code"), applied to a PRODUCT axis
 # instead of an engine one — and it is why the vars below are typed Node/Control rather than by class.
 const MULTIPLAYER_SESSION_PATH: String = "res://icons_tcg/scripts/net/multiplayer_session.gd"
 const NET_TOURNAMENT_BRIDGE_PATH: String = "res://icons_tcg/scripts/net/net_tournament_bridge.gd"

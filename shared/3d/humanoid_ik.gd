@@ -17,7 +17,7 @@
 ##
 ## This is scaffolding: the solver wiring and bone resolution are complete and reusable, but the
 ## per-rig fine-tuning (magnet/knee poles, look limits, foot offset) wants a pass in the editor once a
-## Godot binary is available. See docs/CHARACTER_ANIMATION.md.
+## Godot binary is available. See docs/systems/character/animation.md.
 class_name HumanoidIK
 extends Node
 

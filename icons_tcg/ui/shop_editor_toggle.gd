@@ -8,7 +8,7 @@
 ## BOTH GLYPHS ARE DRAWN, NOT TYPESET, and that is deliberate on two counts:
 ##   - Coverage. The packaged symbol subsets (tools/build_symbol_fonts.py) carry ✕ but NOT ⚙
 ##     (U+2699). A typeset gear renders as a hex box in the web build, which is exactly the class of
-##     bug docs/TEXT_LEGIBILITY_AUDIT.md's symbol-font rule exists to prevent. Drawing needs no font.
+##     bug docs/systems/ui/text.md's symbol-font rule exists to prevent. Drawing needs no font.
 ##   - Centring. A font glyph sits on a baseline inside a line box, so it reads off-centre in a
 ##     square chip and can never fill it — the same reasoning shared/ui/exit_button.gd records for
 ##     drawing its ✕ rather than setting it as text.

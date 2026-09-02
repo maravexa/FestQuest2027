@@ -24,7 +24,7 @@
 ## Mixamo (mixamorig:*) all work.
 ##
 ## NOTE: the model-space OFFSETS below are conservative starting values; a held item's exact grip
-## position/scale still wants a quick per-rig editor pass (see docs/CHARACTER_ANIMATION.md). The
+## position/scale still wants a quick per-rig editor pass (see docs/systems/character/animation.md). The
 ## ORIENTATION, however, is derived from the rest pose at runtime (+ the +Z front flip), so gear faces
 ## the right way on any rig.
 class_name HumanoidAttachments

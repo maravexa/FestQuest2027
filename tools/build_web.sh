@@ -18,7 +18,7 @@
 #
 # THE HARD LIMIT. Cloudflare Pages refuses any single asset over 25 MiB, on every plan, and allows
 # 20,000 files per deployment on the free plan. Both are checked below and both FAIL the build
-# rather than failing the upload — see docs/WEB_BUILD.md for what to prune when one trips.
+# rather than failing the upload — see docs/systems/build/web.md for what to prune when one trips.
 #
 #   Usage:  tools/build_web.sh [--deploy] [--project-name NAME]
 #

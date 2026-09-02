@@ -48,7 +48,7 @@ const WOOD_CHOP_FLOOR: float = 0.1
 ## Maximum harvest multiplier (caps burst-chopping from very high chop_power weapons).
 const WOOD_CHOP_CEILING: float = 1.8
 
-# --- Stone/ore harvest gate (Phase 1I — COMBAT_DAMAGE_MATRIX.md §9) ---
+# --- Stone/ore harvest gate (Phase 1I — docs/systems/combat/damage.md §9) ---
 ## Symmetric to the wood/chop formula but driven by blunt_power: a maul mines stone fast, a blade barely.
 ## Reference blunt_power that maps to a 1.0× multiplier (tune so a baseline maul ≈ 1.0×).
 const BLUNT_REFERENCE: float = 11.2

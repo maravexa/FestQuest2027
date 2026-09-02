@@ -8,13 +8,13 @@ extends RefCounted
 
 ## Theme context these widgets take their text roles from, so the Unified Theme Editor's
 ## "Empire Icon — In-Match" page drives the HUD, the build bar and the action popups.
-## See docs/TEXT_LEGIBILITY_AUDIT.md and docs/UNIFIED_THEME_EDITOR.md.
+## See docs/systems/ui/text.md and docs/systems/ui/themes.md.
 const TEXT_CONTEXT: StringName = &"empire_play"
 
 
 ## A plain body label that ignores the mouse (captions, headers). Sized/coloured by the shared
 ## text standard (HEADER role: 16px at the 1080p reference, floor-clamped and short-window
-## compensated), so every EI surface tracks docs/TEXT_LEGIBILITY_AUDIT.md automatically.
+## compensated), so every EI surface tracks docs/systems/ui/text.md automatically.
 static func make_label(text: String) -> Label:
 	var l := Label.new()
 	l.text = text

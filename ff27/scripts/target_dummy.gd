@@ -21,7 +21,7 @@ const GRAVITY: float = 18.0
 const BODY_RADIUS: float = 0.4
 const BODY_HEIGHT: float = 1.8
 
-# --- Combat matrix (COMBAT_DAMAGE_MATRIX.md §11 — starting values) -------------------------------------
+# --- Combat matrix (docs/systems/combat/damage.md §11 — starting values) -------------------------------------
 ## true = full per-portion matrix resolution (shield → armor → flesh, bleed, stagger, regen).
 ## false = Phase 1H naive sum (flesh = packet.total()), byte-identical to pre-1I.
 const WEAPON_MATRIX: bool = true
@@ -79,7 +79,7 @@ var _mesh: MeshInstance3D = null
 var _mat: StandardMaterial3D = null
 var _bar: WorldHealthBar = null
 
-# --- Damageable defensive block (COMBAT_DAMAGE_MATRIX.md §2) -------------------------------------------
+# --- Damageable defensive block (docs/systems/combat/damage.md §2) -------------------------------------------
 # All fields default to a FLESH-ONLY target: no shield, no armor, no stagger threshold consumed yet, so
 # existing dummies are unchanged. The layered resolver (shield → armor → flesh, bleed, stagger) and the
 # regen timers arrive in Phase 1I; this phase only declares the block and sums portions to flesh.
@@ -211,7 +211,7 @@ func apply_damage_packet(packet: DamagePacket, source: Node = null) -> Dictionar
 	return _resolve_matrix(packet, source)
 
 
-## Full per-portion resolution (COMBAT_DAMAGE_MATRIX.md §8). Resolves each of the four portions
+## Full per-portion resolution (docs/systems/combat/damage.md §8). Resolves each of the four portions
 ## independently through the target's own layers — this is what makes hybrid component builds feel hybrid.
 func _resolve_matrix(packet: DamagePacket, source: Node) -> Dictionary:
 	_time_since_hit = 0.0

@@ -12,7 +12,7 @@
 ## SCOPE: this bridge carries the tournament's *screen + bracket* state, the active pairing, and the
 ## active match's Variant-safe config (so each contestant/spectator mounts its own battle view). The
 ## live board itself flows over NetMatchBridge snapshots, with the leader running a both-seats-remote
-## refereed match (see docs/MULTIPLAYER_LAN.md).
+## refereed match (see docs/games/icons-tcg/networking.md).
 class_name NetTournamentBridge
 extends Node
 

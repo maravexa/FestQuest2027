@@ -163,7 +163,7 @@ static func _collect_abilities(creature: TCGCardInstance, out: Array[Dictionary]
 static func _append_ability(creature: TCGCardInstance, ability: CardAbility, context: String, out: Array[Dictionary]) -> void:
 	if ability == null:
 		return
-	# A HEAL-element ability spends its damage_modifier on HEALING, not damage (EffectHeal reads the
+	# A HEAL-element ability spends its damage_modifier on HEALING, not damage (the healing resolver reads the
 	# same number), so labelling it "+3 DMG" told the player the opposite of what the swing does.
 	var heals: bool = ability.element == Constants.ElementType.HEAL
 	var stat_parts: Array[String] = []

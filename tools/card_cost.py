@@ -2,7 +2,7 @@
 """What one more card costs, and how many more the web build can take.
 
 The Icons TCG web build is hosted on Cloudflare Pages, which refuses any single asset over 25 MiB
-(docs/WEB_BUILD.md). `index.pck` is the file that grows with content, so "can we add a season" is a
+(docs/systems/build/web.md). `index.pck` is the file that grows with content, so "can we add a season" is a
 question with a numeric answer — this computes it, from the real packs rather than from estimates.
 
 It attributes pack bytes to individual cards three ways:

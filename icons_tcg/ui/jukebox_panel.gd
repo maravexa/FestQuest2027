@@ -9,7 +9,7 @@
 ## clicking one plays it.
 ##
 ## What it browses is AudioMgr's REGISTRY, not the assets/audio/ folder tree. The registry is the set
-## of clips the game can actually address (see docs/AUDIO.md — everything is played by StringName id,
+## of clips the game can actually address (see docs/systems/audio.md — everything is played by StringName id,
 ## never by path), so a stray file on disk that nothing points at is unreachable in play and has no
 ## business appearing in a browser that claims to show the game's audio. A newly registered sound
 ## appears here with no change to this file.
@@ -612,7 +612,7 @@ func _make_group_header(group: String) -> Control:
 
 
 ## One clip row. The tooltip carries the id and the source path, so the browser doubles as the answer
-## to "which file is this?" when a placeholder needs replacing (see docs/AUDIO.md).
+## to "which file is this?" when a placeholder needs replacing (see docs/systems/audio.md).
 func _make_entry_button(entry: Dictionary) -> Button:
 	var btn: Button = Button.new()
 	btn.text = String(entry["title"])

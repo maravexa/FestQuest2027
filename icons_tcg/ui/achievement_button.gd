@@ -17,7 +17,7 @@
 ##
 ## The locked text is DIMMED TO THE FLOOR, not past it. A locked row's description is the one thing
 ## the player actually has to read — it says how to unlock it — and dimming locked-state text below
-## docs/TEXT_LEGIBILITY_AUDIT.md's 0.60 luminance floor is a defect that audit already found and
+## docs/systems/ui/text.md's 0.60 luminance floor is a defect that audit already found and
 ## fixed once (its "alpha-dimmed information" class, and the campaign / DataShard locked-name greys
 ## it lifted). So the text goes to the floor (LOCKED_TITLE 0.63, LOCKED_DESC 0.62) and the rest of
 ## the contrast is spent where no floor applies: the plate is darker than the page behind it, the

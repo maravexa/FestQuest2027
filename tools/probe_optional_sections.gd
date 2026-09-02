@@ -3,7 +3,7 @@ extends Node
 ## Regression probe for the path-loaded optional sections of the Icons TCG title screen.
 ##
 ## TCGMainController reaches LAN multiplayer and the Mods screen through path constants rather than
-## by class name, so a product can leave those files out of the pack (see docs/WEB_BUILD.md). That
+## by class name, so a product can leave those files out of the pack (see docs/systems/build/web.md). That
 ## indirection is exactly the kind of change that compiles, parses and ships broken: nothing in
 ## verify_scripts_parse.tscn or a headless boot ever opens either screen. This does.
 

@@ -42,7 +42,7 @@ extends RefCounted
 ##
 ## PHYSICAL deliberately keeps its widening. It is the same shape of over-reach, but it was not part
 ## of the 0.6.1 ward split and retyping it is its own design decision — see the analysis recorded in
-## docs/0.6_BALANCE_AUDIT.md. It is also what RESIST_MELEE's ranged coverage below is balanced
+## docs/games/icons-tcg/balance/0.6.md. It is also what RESIST_MELEE's ranged coverage below is balanced
 ## against: at equal percentages a melee-only resist would otherwise be strictly dominated.
 static func resist_covers(resist_element: Constants.ElementType, attack_element: Constants.ElementType, attack_type: int) -> bool:
 	if resist_element == attack_element:

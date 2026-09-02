@@ -3,7 +3,7 @@
 ## The four physical portions (slash / pierce / chop / blunt) are the equipped weapon's `combat_damage`
 ## already split across the blade's damage profile percentages by the attacker (see OverworldMelee). The
 ## per-portion split is what lets hybrid component builds resolve as hybrids — the layered resolution in
-## Phase 1I reads each portion independently against shield / armor / flesh (COMBAT_DAMAGE_MATRIX.md §8).
+## Phase 1I reads each portion independently against shield / armor / flesh (docs/systems/combat/damage.md §8).
 ##
 ## This phase (1H) is plumbing only: the Damageable sums the four portions to flesh with no layers and no
 ## multipliers, so damage numbers are unchanged. `stagger_power` and `hit_dir` are carried now but unused

@@ -961,7 +961,7 @@ horse) so one key press can't do both; the horse just registers itself as the pl
 via its Area3D (`set_nearby_horse`). On mount the horse **reparents onto the persistent shell**, so
 riding it out of the streaming chunk it spawned in doesn't free it mid-gallop.
 
-The GLB rig is **animated** by the shared `HumanoidAnimator` (see `docs/CHARACTER_ANIMATION.md` →
+The GLB rig is **animated** by the shared `HumanoidAnimator` (see `docs/systems/character/animation.md` →
 "Quadruped creatures"): the horse drives it each physics frame from its own measured planar speed, so
 it plays **Idle** standing, **Walk** strolling, and **Gallop** while ridden at speed. The rig is
 dressed with `model_yaw = 180` so its head leads the node's +Z (the way `WanderMover` steers it);

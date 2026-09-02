@@ -18,7 +18,7 @@ Five autoloads load **before** Constants (in order): JobSystem, SignalBus, Plugi
 - ModLoader — scans res://mods/ + user://mods/, loads custom cards and art
 
 (There is **no** autoload for UI scaling: Godot's stretch mode handles resolution, and text size is a
-role decision owned by `UITextStandard` — see `docs/TEXT_LEGIBILITY_AUDIT.md`.)
+role decision owned by `UITextStandard` — see `docs/systems/ui/text.md`.)
 
 ## Key Constants
 
@@ -28,7 +28,7 @@ role decision owned by `UITextStandard` — see `docs/TEXT_LEGIBILITY_AUDIT.md`.
 - TCG_OPENING_HAND_SIZE: 5 (combat-tuning section of tcg_constants.gd, with the damage multipliers / proc chances)
 - CARDS_DRAWN_PER_TURN: 3
 - MAX_HAND_SIZE: 7
-- BUILD_VERSION — the single source of truth, in `autoloads/constants/constants.gd`; shared by the overworld + every minigame and surfaced in the shared About screen. Deliberately not quoted here — see `docs/STANDALONE_TCG_BUILD.md` → "Versioning" for the bump checklist.
+- BUILD_VERSION — the single source of truth, in `autoloads/constants/constants.gd`; shared by the overworld + every minigame and surfaced in the shared About screen. Deliberately not quoted here — see `docs/systems/build/icons-tcg.md` → "Versioning" for the bump checklist.
 
 ## Enums (in Constants)
 

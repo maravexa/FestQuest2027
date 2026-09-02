@@ -4,7 +4,7 @@
 ## snapshots host → viewers, relayed actions viewer → host, match conclusion, and a late-join /
 ## rejoin snapshot pull. It serves both the 1v1 mode (one local + one remote seat) and the
 ## tournament refereed mode (both seats remote — the relayed action carries its `sender_id` so the
-## host can gate it by seat). See docs/MULTIPLAYER_LAN.md.
+## host can gate it by seat). See docs/games/icons-tcg/networking.md.
 ##
 ## WHY A SEPARATE BRIDGE: the existing match engine (tcg_match_manager.gd) is hardwired so the
 ## LOCAL player drives one side via UI `request_*` calls while the opponent side is driven

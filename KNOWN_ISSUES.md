@@ -1,4 +1,4 @@
-# Known Issues — 0.4.3-Alpha
+# Known Issues — 0.6.0-Alpha
 
 Things that are wrong, that we know are wrong. Please don't file bugs for these; do file anything
 not on this list.

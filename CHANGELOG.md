@@ -8,6 +8,8 @@ Player Profile → Settings → About.
 
 ## Unreleased
 
+## 0.6.0-Alpha — keyword pass, Mages Guild overhaul, and optimization audit
+
 ### Mages Guild wave — Mass Dispel returns, elemental surge, Novice overhaul
 
 - **Mass Reset is Mass Dispel again**, and it does what its name says: it **DISABLEs every piece of
@@ -36,7 +38,7 @@ Player Profile → Settings → About.
 - **Ball Lightning hits harder and wider**: **6** to the target, **4** to each neighbour, **2** to the
   pair beyond — five cells, three damage bands (was 5 / 5 / 2).
 - Verified end to end by `tools/probe_r2_mages.tscn` (43 checks against the live engine, not the card
-  files). Balance measurement: `docs/0.6_BALANCE_AUDIT.md` round 2.
+  files). Balance measurement: `docs/games/icons-tcg/balance/0.6.md` round 2.
 
 ### Gear-warfare pass — PICKPOCKET and DISABLE reworked, destroyed-gear tracking
 
@@ -72,7 +74,7 @@ Player Profile → Settings → About.
   work from a scroll's. DISABLE already had its event; the thief's twin now does too.
 - **Balance:** measured win-rate-neutral across the whole S25 Exotic tier — every deck inside ±0.3
   points against the immediately preceding sweep, largest single matchup move 1.5 points. See
-  `docs/0.6_BALANCE_AUDIT.md` §4.0, which also records why that is *not* evidence the PICKPOCKET
+  `docs/games/icons-tcg/balance/0.6.md` §4.0, which also records why that is *not* evidence the PICKPOCKET
   rework is balanced (the AI is stance-blind, so it fires 21 times in 44,173 attacks).
 
 ### Season 26 card wave — pillars, DISABLE, and 126 new cards
@@ -427,7 +429,7 @@ engine no longer enters. This pass re-audits every seat against single-player an
   snapshot ingestion uses, so an incoming snapshot can never yank the hand around mid-aim.
 - Engine tidy-ups: `apply_remote_skip_combat` clears `awaiting_remote_play` like its end-play
   twin, and the MP turn-clock phase check lost a duplicated condition.
-- Still open (documented in `docs/MULTIPLAYER_LAN.md`): full combat-log lines are not relayed to
+- Still open (documented in `docs/games/icons-tcg/networking.md`): full combat-log lines are not relayed to
   viewers (tracers only — the lines are host-perspective and need per-seat rewriting), and the
   niche combat verbs (LAUNCHER launch, GRAVE_ROB conjure, RECYCLE/REUSE, RESEARCH) remain
   host-side only.
@@ -625,7 +627,7 @@ engine no longer enters. This pass re-audits every seat against single-player an
   `Icons TCG — Web` preset (`tcg_only,season_s25,lowres_art`), a custom web engine template
   (`tools/build_web_template.sh`), and `tools/build_web.sh`, which exports, assembles the deploy
   directory and enforces the host's limits locally instead of letting the upload fail. Full
-  mechanism, ledger and deployment notes in the new `docs/WEB_BUILD.md`.
+  mechanism, ledger and deployment notes in the new `docs/systems/build/web.md`.
 - **Everything about the web build is shaped by one hard constraint**: Cloudflare Pages refuses any
   single asset over 25 MiB, on every plan. A stock Godot web export puts both of its large files
   over it — `index.wasm` at 37.0 MiB and `index.pck` at 39.7 MiB — so neither "make it smaller if
@@ -945,7 +947,7 @@ describe 0.4.3 and are updated when the release is actually cut.
   usual username + starter-deck prompt before anything launches. Two branches selected by custom
   feature tags — `icons_mini,mini_2d` (Icons TCG + Icons TD, on the `disable_3d` engine template)
   and `icons_mini` (all five mini-games) — across Linux, Windows and Android.
-  See `docs/STANDALONE_TCG_BUILD.md` → "The Icons Mini build".
+  See `docs/systems/build/icons-tcg.md` → "The Icons Mini build".
 - **The Icons Mini 3D branch ships 637 MB instead of ~1.1 GB.** The FF27 ModularOutfitsFantasy
   clothing pack (~531 MB) and the overworld-only dungeon / props / building prop sets are dropped:
   nothing references them — `OutfitRegistry` finds the clothing by a runtime directory scan, which
@@ -980,7 +982,7 @@ describe 0.4.3 and are updated when the release is actually cut.
   - **Icons TD** — waves survived, enemies killed, base HP left, towers standing, essence unspent;
     the star row at display size in Spoils; level cleared + stars banked in Rewards. Keeps its
     RETRY button beside CONTINUE. The stale "promote `TDResultOverlay` to a shared overlay" note in
-    `docs/ICONS_TD.md` is retired — this is that promotion, finished.
+    `docs/games/icons-td/README.md` is retired — this is that promotion, finished.
   - **Empire Icon** — units standing, buildings held and population against the enemy's; which
     side's command center was razed; what was left in the four resource stores.
   - **Icon Brawl** — stocks left, KOs landed and damage taken per fighter; stocks taken in Spoils.
@@ -1063,7 +1065,7 @@ describe 0.4.3 and are updated when the release is actually cut.
   the shared menu-button fill cannot quietly close the gap.
   - **The text is dimmed to the legibility floor and no further**, and the remaining contrast is
     spent on the plate/border/icon instead. Dimming locked-state text past
-    `docs/TEXT_LEGIBILITY_AUDIT.md`'s 0.60 luminance floor is a defect that audit already found and
+    `docs/systems/ui/text.md`'s 0.60 luminance floor is a defect that audit already found and
     fixed once — its "alpha-dimmed information" class, plus the campaign and DataShard locked-name
     greys it had to lift. A locked row is precisely the row whose text the player still needs to
     read: it says how to unlock it. Recorded as a standing rule in the audit doc.

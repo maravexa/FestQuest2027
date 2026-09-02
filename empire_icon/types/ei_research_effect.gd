@@ -9,7 +9,7 @@
 ## SPELL/ELEMENT damage, MAX_HP, DEFENSE→armor, MOVE_SPEED, ATTACK_RANGE, CARRY_CAPACITY, GATHER_RATE,
 ## BUILD_SPEED) and by EIFactionState (POP_CAP, faction-wide). ELEMENT_RESIST / VISION_RANGE /
 ## ATTACK_SPEED / GRANT_KEYWORD are stored + scoped but their combat consumption is a follow-up (a unit
-## has no element-resist / vision / attack-speed / keyword hook yet). See docs/EMPIRE_ICON.md.
+## has no element-resist / vision / attack-speed / keyword hook yet). See docs/games/empire-icon/README.md.
 class_name EIResearchEffect
 extends Resource
 

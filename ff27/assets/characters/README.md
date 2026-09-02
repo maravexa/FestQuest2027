@@ -29,7 +29,7 @@ ten characters to these files:
 > Characters 11–12 are the Quaternius **"Universal Base Characters"** — a **different (UE-Mannequin)
 > rig** from the first ten, and they ship with **no baked clips**. The animation driver synthesises an
 > `AnimationPlayer` for them and animates them from the **Universal Animation Library** packs in
-> `animations/` (rig-aware merge). See `animations/README.md` and `docs/CHARACTER_ANIMATION.md`.
+> `animations/` (rig-aware merge). See `animations/README.md` and `docs/systems/character/animation.md`.
 
 Rename / re-theme freely by editing `CharacterRoster.CHARACTERS`: point an entry's `file` at any
 `.glb` here and edit its `display_name` / `description`; keep `id` stable (it's the saved-selection
@@ -75,4 +75,4 @@ These models are the **Quaternius "Ultimate Animated Characters"** — every one
 
 The 24-clip set has no **jump / fall / crouch / swim / sit** — drop a supplemental animation `.glb`
 on the same rig into **`animations/`** to fill them (see `animations/README.md`). Full architecture
-and the open-source download guide: **`docs/CHARACTER_ANIMATION.md`**.
+and the open-source download guide: **`docs/systems/character/animation.md`**.

@@ -17,7 +17,7 @@
 ## Authority model: the host (peer 1) is authoritative. Clients REGISTER (name, deck, role)
 ## with the host; the host owns the canonical roster and re-broadcasts it. Only the host may
 ## start the match. This file is the lobby/handshake layer; the in-match state sync lives in
-## net_match_bridge.gd (scaffolded — see that file and docs/MULTIPLAYER_LAN.md).
+## net_match_bridge.gd (scaffolded — see that file and docs/games/icons-tcg/networking.md).
 class_name MultiplayerSession
 extends Node
 

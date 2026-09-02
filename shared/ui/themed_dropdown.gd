@@ -12,7 +12,7 @@
 ##     UITextStandard.growth_for when the keep_height canvas would shrink it below the physical floor,
 ##     re-fitting on window resize. It is 1.0 at the 1080 reference and above, so the authored look is
 ##     unchanged there. This used to be a viewport-height ratio, which under keep_height is constantly
-##     1080 and therefore inert — see docs/TEXT_LEGIBILITY_AUDIT.md, which names this file as the trap.
+##     1080 and therefore inert — see docs/systems/ui/text.md, which names this file as the trap.
 ##
 ## Theming: the look comes from the active theme's &"dropdown" UITextStyle (popup/face fill + border +
 ## hover-border + corner radius + text colour + outline + font size) plus the theme's dropdown_icon_max

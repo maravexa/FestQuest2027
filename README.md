@@ -2,7 +2,7 @@
 
 **A tactical card game about festival performers, cooks, pirates and the undead.**
 
-`0.4.3-Alpha` · Godot 4.7 · Windows & Linux · single-player and LAN multiplayer
+`0.6.0-Alpha` · Godot 4.7 · Windows & Linux · single-player and LAN multiplayer
 
 ---
 
@@ -42,8 +42,8 @@ Grab the latest build from the [Releases page](../../releases).
 
 | Platform | File |
 |---|---|
-| Linux | `IconsTCG_0.4.3-Alpha.x86_64` |
-| Windows | `IconsTCG_0.4.3-Alpha.exe` |
+| Linux | `IconsTCG_0.6.0-Alpha.x86_64` |
+| Windows | `IconsTCG_0.6.0-Alpha.exe` |
 
 Single self-contained executable — no installer, no runtime to fetch. Saves live in your user
 data directory, not next to the binary.
@@ -84,7 +84,7 @@ godot --headless --export-release "Icons TCG — Linux"    # or "Icons TCG — W
 
 The standalone is selected by the `tcg_only` export feature tag; every runtime difference runs
 through `shared/util/build_profile.gd`. See
-[docs/STANDALONE_TCG_BUILD.md](docs/STANDALONE_TCG_BUILD.md) — read it before touching either
+[docs/systems/build/icons-tcg.md](docs/systems/build/icons-tcg.md) — read it before touching either
 export preset.
 
 ## Repository layout

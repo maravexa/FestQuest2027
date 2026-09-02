@@ -20,7 +20,7 @@
 ## resolution, and a mis-wired tree fails *silently* (animates nothing). Crossfading the importer's
 ## AnimationPlayer is path-unambiguous, never pops, and matches foot speed per-clip. Upgrading the
 ## ground locomotion sub-state to an AnimationNodeBlendSpace1D for true walk⇄run blending is an
-## isolated future enhancement (see docs/CHARACTER_ANIMATION.md) that does not change this API.
+## isolated future enhancement (see docs/systems/character/animation.md) that does not change this API.
 ##
 ## Graceful degradation: a logical state the rig has no clip for (e.g. JUMP on the shipped 24-clip
 ## pack) simply doesn't play — locomotion keeps showing and the body still moves, because movement is

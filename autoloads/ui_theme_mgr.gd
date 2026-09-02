@@ -375,7 +375,7 @@ func default_text_styles(context_id: StringName) -> Dictionary:
 	# tools/tcg_sim/README.md). The role defaults live with the roles instead —
 	# UITextStandard.default_role_styles() — and each consumer applies them:
 	# UITextStandard.apply() when get_text_style returns null here, and the Theme Editor when it
-	# seeds an editable field group. See docs/TEXT_LEGIBILITY_AUDIT.md.
+	# seeds an editable field group. See docs/systems/ui/text.md.
 	if TITLE_WORDS.has(context_id):
 		var words: Array = TITLE_WORDS[context_id]
 		for i: int in words.size():

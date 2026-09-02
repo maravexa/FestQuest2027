@@ -69,7 +69,7 @@ func _build_ui() -> void:
 	grid.add_theme_constant_override("v_separation", 1)
 	panel.add_child(grid)
 
-	# Shared stat rows (UIStatRow / docs/TEXT_LEGIBILITY_AUDIT.md). Outlined: this overlay sits on
+	# Shared stat rows (UIStatRow / docs/systems/ui/text.md). Outlined: this overlay sits on
 	# top of the live 3D world with only a translucent plate behind it.
 	for row: Dictionary in _ROWS:
 		_value_labels[StringName(row["id"])] = UIStatRow.add_to_grid(

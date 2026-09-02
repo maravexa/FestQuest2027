@@ -3,7 +3,7 @@
 # assets, convert them to body_v1-conforming GLBs, and register them so they appear in the
 # Character Creator (hair/eyebrow cyclers + Clothing tab).
 #
-# Pipeline (see docs/CHARACTER_SYSTEM.md → "Sourced wardrobe assets"):
+# Pipeline (see docs/systems/character/README.md → "Sourced wardrobe assets"):
 #   1. fetch_makehuman_assets.py  — download <pack>_cc0.zip packs -> mh_assets_staging/ + manifest.json
 #   2. mhclo_to_glb.py (Blender)  — .mhclo -> plain GLB at body_v1 scale -> _converted/ + convert_report.json
 #   3. wardrobe_register.py       — autofit each -> hair_fitted/ + shared/data/{cosmetics,outfits}/  (+ CREDITS)
