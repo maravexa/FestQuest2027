@@ -46,6 +46,7 @@ var _local_grave_btn: Button = null
 var _opponent_grave_btn: Button = null
 var _grave_rob_mode: bool = false
 var _necromancy_mode: bool = false
+var _restless_mode: bool = false
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -149,6 +150,7 @@ func open_for_graveyard(defs: Array[CardDefinition], _source_is_player: bool) ->
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
 	_necromancy_mode = false
+	_restless_mode = false
 	_title_label.text = "Conjure Minion — choose a creature to raise"
 	_empty_label.text = "No minions to raise."
 	_back_btn.text = "← Back (keep attack)"
@@ -162,6 +164,7 @@ func open_for_recycle(defs: Array[CardDefinition], _source_is_player: bool, incl
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
 	_necromancy_mode = false
+	_restless_mode = false
 	var verb: String = "Re-use" if include_special else "Recycle"
 	_title_label.text = "%s — choose a card to return to hand" % verb
 	_empty_label.text = "No cards to %s." % verb.to_lower()
@@ -175,6 +178,7 @@ func open_for_view(defs: Array[CardDefinition], _source_is_player: bool) -> void
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
 	_necromancy_mode = false
+	_restless_mode = false
 	_title_label.text = "Graveyard — %d card%s" % [defs.size(), "" if defs.size() == 1 else "s"]
 	_empty_label.text = "Graveyard is empty."
 	_back_btn.text = "← Close"
@@ -187,6 +191,7 @@ func open_for_sandbox(defs: Array[CardDefinition], _source_is_player: bool) -> v
 	_sandbox_mode_view = true
 	_grave_rob_mode = false
 	_necromancy_mode = false
+	_restless_mode = false
 	_selected_def = null
 	_title_label.text = "Graveyard (Sandbox) — pick a card, then resurrect it"
 	_empty_label.text = "Graveyard is empty."
@@ -207,6 +212,7 @@ func open_for_grave_robbing(
 	_sandbox_mode_view = false
 	_grave_rob_mode = true
 	_necromancy_mode = false
+	_restless_mode = false
 	_title_label.text = "Grave Robbing — choose GEAR (%d/%d)" % [selected, capacity]
 	_empty_label.text = "No GEAR in this graveyard."
 	_back_btn.text = "← Cancel"
@@ -227,11 +233,26 @@ func open_for_necromancy(
 	_sandbox_mode_view = false
 	_grave_rob_mode = false
 	_necromancy_mode = true
+	_restless_mode = false
 	_title_label.text = "Necromancy — choose Common Minions (%d/%d)" % [selected, capacity]
 	_empty_label.text = "No Common Minions in this graveyard."
 	_back_btn.text = "← Cancel"
 	_local_grave_btn.disabled = source_is_player
 	_opponent_grave_btn.disabled = not source_is_player
+	_show_with_defs(defs)
+
+## RESTLESS BONES mode: affordable self-respawning Skeletons from the local graveyard. The live
+## discounted SP price is validated authoritatively when selected; the title makes clear that this
+## is an activated purchase rather than ordinary graveyard inspection.
+func open_for_restless_bones(defs: Array[CardDefinition]) -> void:
+	_view_only = false
+	_sandbox_mode_view = false
+	_grave_rob_mode = false
+	_necromancy_mode = false
+	_restless_mode = true
+	_title_label.text = "Restless Bones — choose a Skeleton to respawn"
+	_empty_label.text = "No affordable Restless Bones."
+	_back_btn.text = "← Close"
 	_show_with_defs(defs)
 
 ## Shared open path: seeds the browser with defs and centers the menu over the viewport.

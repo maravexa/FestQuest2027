@@ -180,6 +180,9 @@ var _hand_slide_tween: Tween = null
 
 # Quit confirmation dialog — built lazily when the player presses X during an active match.
 var _quit_confirm: StyledConfirmDialog = null
+## Tap/clicking a selected HEAL caster is normally the deselect gesture, so self-targeting uses a
+## shared in-scene confirmation with explicit buttons that work equally well on touch and mouse.
+var _self_heal_confirm: StyledConfirmDialog = null
 
 ## True when this match is paced by the network rather than by the animation-speed setting (a remote
 ## human on either seat). Such a match never inserts pacing delays — see _apply_animation_speed.
@@ -883,6 +886,7 @@ func _connect_signals() -> void:
 	match_manager.special_played.connect(_on_special_played)
 	match_manager.conjure_resolved.connect(_on_conjure_resolved)
 	match_manager.recycle_resolved.connect(_on_recycle_resolved)
+	match_manager.restless_bones_resolved.connect(_on_restless_bones_resolved)
 
 	# Combat phase
 	match_manager.player_combat_action_needed.connect(_on_combat_action_needed)
@@ -1165,6 +1169,9 @@ func _is_popup_open() -> bool:
 	# otherwise still fire behind it — block them while it's up. (Escape is handled ahead of this.)
 	if _quit_confirm != null and _quit_confirm.visible:
 		return true
+	if _self_heal_confirm != null and is_instance_valid(_self_heal_confirm) \
+			and _self_heal_confirm.visible:
+		return true
 	return false
 
 ## Handles the battle hotkeys (the rebindable tcg_* actions seeded by MiniGameSettings — default
@@ -1240,6 +1247,9 @@ func _input(event: InputEvent) -> void:
 func _handle_escape() -> bool:
 	# Let an open confirmation dialog manage its own Escape (cancel button).
 	if _quit_confirm != null and _quit_confirm.visible:
+		return false
+	if _self_heal_confirm != null and is_instance_valid(_self_heal_confirm) \
+			and _self_heal_confirm.visible:
 		return false
 	# The pause overlay closes first when it's open.
 	if _pause_overlay != null and is_instance_valid(_pause_overlay):
@@ -1801,6 +1811,11 @@ func _on_recycle_resolved(attacker: TCGCardInstance, result: Dictionary) -> void
 		var card: TCGCardInstance = hits[0].get("creature")
 		var card_name: String = _cname(card) if card != null else "a card"
 		_combat_log.add_event("RECYCLE: %s returns %s to hand!" % [_cname(attacker), card_name], "keywords", "recycle")
+	_refresh_all()
+
+func _on_restless_bones_resolved(creature: TCGCardInstance, cost: int) -> void:
+	_combat_log.add_event("RESTLESS BONES: %s respawns for %d SP" % [_cname(creature), cost],
+		"keywords", "conjure")
 	_refresh_all()
 
 func _on_combat_action_needed(creature: TCGCardInstance, _valid_targets: Array[TCGCardInstance]) -> void:
@@ -2383,8 +2398,14 @@ func _handle_combat_idle_click(slot_index: int, is_front_row: bool, is_player: b
 func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	var creature: TCGCardInstance = _get_creature_at(slot_index, is_front_row, is_player)
 
-	# Clicking the selected attacker → deselect it (no attack consumed)
+	# Clicking the selected HEAL caster is ambiguous: historically this deselected it, but it is also
+	# the only natural self-target gesture. Ask explicitly so mouse, controller, and touchscreen users
+	# can heal the caster without losing the safe deselect path.
 	if creature == selected_attacker:
+		if creature != null and creature.can_attack() \
+				and creature.get_active_element() == Constants.ElementType.HEAL:
+			_confirm_self_heal(creature)
+			return
 		_cancel_current_selection()
 		return
 
@@ -2398,6 +2419,14 @@ func _handle_combat_attacker_click(slot_index: int, is_front_row: bool, is_playe
 			_cancel_current_selection()
 			_select_attacker(creature)
 			_arrow_preview_suspended = carry_burrow
+		return
+
+	# Giant Skeleton's DEF action consumes a friendly Skeleton instead of attacking. Like Tutelage,
+	# route this before the ordinary "switch attacker" branch and commit the authored stance.
+	if is_player and AttackerCapabilities.is_cannibalize_target(selected_attacker, creature):
+		selected_attacker.switch_stance(Constants.Stance.DEFENSE)
+		match_manager.board_state.mark_auras_dirty()
+		_execute_player_attack(creature)
 		return
 
 	# HEAL element: friendly creature is a valid target — check BEFORE the "switch attacker"
@@ -2573,6 +2602,52 @@ func _execute_player_attack(target: TCGCardInstance) -> void:
 		# field still hands off correctly to direct-attack mode afterward.)
 		_deselect_attacker()
 		_check_arrow_preview_transition()
+
+## Resolves the selected HEAL action against its caster only after an explicit shared-popup
+## confirmation. `commit` lets the LAN viewer relay the same action; the local board uses the normal
+## request_attack path. Cancel leaves the attacker selected so the player can choose another target.
+func _confirm_self_heal(attacker: TCGCardInstance, commit: Callable = Callable(), chosen_stance: int = -1) -> void:
+	if attacker == null or not attacker.is_alive():
+		return
+	var heal_stance: Constants.Stance = attacker.stance
+	if chosen_stance >= 0:
+		heal_stance = chosen_stance as Constants.Stance
+	if attacker.get_element_for_stance(heal_stance) != Constants.ElementType.HEAL:
+		return
+	if _self_heal_confirm != null and is_instance_valid(_self_heal_confirm):
+		if _self_heal_confirm.visible:
+			return
+		_self_heal_confirm.queue_free()
+
+	var ability: CardAbility = attacker.get_ability_for_stance(heal_stance)
+	var action_name: String = "heal"
+	var title: String = "Heal Self?"
+	var button_text: String = "Heal Self"
+	if ability != null and ability.keyword == &"CLEANSE":
+		action_name = "cleanse"
+		title = "Cleanse Self?"
+		button_text = "Cleanse Self"
+	# StyledConfirmDialog uses a plain Label, so do not feed it the combat log's BBCode name.
+	var card_name: String = attacker.definition.card_name if attacker.definition != null else "This creature"
+	var dialog := StyledConfirmDialog.new()
+	_self_heal_confirm = dialog
+	dialog.setup(title, "Use %s's %s on itself?" % [card_name, action_name],
+		button_text, "Keep Targeting")
+	dialog.set_confirm_destructive(false)
+	add_child(dialog)
+	dialog.z_index = 4096
+	dialog.move_to_front()
+	dialog.confirmed.connect(func() -> void:
+		_self_heal_confirm = null
+		if commit.is_valid():
+			commit.call()
+		elif selected_attacker == attacker and attacker.is_alive() and attacker.can_attack():
+			_execute_player_attack(attacker)
+	)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(func() -> void: _self_heal_confirm = null)
+	dialog.canceled.connect(dialog.queue_free)
+	dialog.popup()
 
 func _on_board_slot_right_clicked(slot_index: int, is_front_row: bool, is_player: bool) -> void:
 	if is_viewer:
@@ -2760,6 +2835,13 @@ func _highlight_attacker_and_targets(attacker: TCGCardInstance) -> void:
 			if not ally.is_targetable_by(true):
 				continue
 			_game_board.highlight_valid_targets([ally], "heal_living")  # Green — beneficial
+
+	# Cannabilize fuel is deliberately destructive, so friendly Skeletons paint red rather than the
+	# green used for heals/research. Clicking one commits the Giant to DEF and sacrifices it.
+	if AttackerCapabilities.creature_has_cannibalize_ability(attacker):
+		for ally: TCGCardInstance in match_manager.board_state.get_all_creatures(true):
+			if AttackerCapabilities.is_cannibalize_target(attacker, ally):
+				_game_board.highlight_valid_targets([ally], "valid_target")
 
 	# Conjure Minion: a RAISE_DEAD attacker may "attack" EITHER graveyard to raise a minion.
 	# Highlight each graveyard (undead-purple) that holds a conjurable minion — but only while

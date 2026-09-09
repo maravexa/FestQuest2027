@@ -436,6 +436,8 @@ func _on_remote_action(action: Dictionary, sender_id: int) -> void:
 			mm.apply_remote_purchase_draw()
 		"spawn":
 			mm.apply_remote_spawn(int(action.get("hand_index", -1)), int(action.get("slot", -1)))
+		"restless_bones":
+			mm.apply_remote_restless_bones(_resolve_inst(int(action.get("grave_inst", 0))))
 		"equip":
 			mm.apply_remote_equip(int(action.get("hand_index", -1)), _resolve_inst(int(action.get("target_inst", 0))))
 		"special":

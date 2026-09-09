@@ -606,7 +606,7 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	{"id": &"MAX_HEAL", "family": &"SUSTAIN", "param": &"none", "grantable": true,
 		"rule": "Ordinarily heals to full each turn and grows 1 HP while full. Deer Herd's Multiply instead grants exactly +1 HP after a turn in which it did not attack."},
 	{"id": &"PIP_MELEE", "family": &"MITIGATION", "param": &"none", "grantable": true,
-		"rule": "A melee attacker that connects takes 1 pip of the ability's element."},
+		"rule": "A melee attacker that connects takes stack_count pips of the ability's element (default 1)."},
 	{"id": &"ATTACK_PLUS_HP", "family": &"SCALING", "param": &"none", "grantable": true,
 		"rule": "ATTACK stance: adds its current HP to its attack."},
 	# RESIST_ALL — halves damage of every element from every source; the widest of the three ward
@@ -690,6 +690,10 @@ const KEYWORD_REGISTRY: Array[Dictionary] = [
 	# Julia left that mechanic and was retired in the 2026-09 audit; it aliases to RECYCLE.)
 	{"id": &"RECYCLE", "family": &"ACTION", "param": &"none", "grantable": true,
 		"rule": "Spend a combat turn to return a GEAR card from either graveyard to hand."},
+	{"id": &"RESTLESS_BONES", "family": &"ACTION", "param": &"none", "grantable": false,
+		"rule": "Pay the live spawn-point cost to respawn this creature from its own graveyard."},
+	{"id": &"CANNIBALIZE", "family": &"ACTION", "param": &"none", "grantable": false,
+		"rule": "In DEF, sacrifice a friendly Skeleton instead of attacking and gain its current HP as overhealth."},
 	# EMPOWER_ICON — the "Tutelage" attack: attacking a FRIENDLY Icon permanently adds this ability's
 	# stat modifiers to it instead of dealing damage (TCGMatchManager._resolve_research_attack). It
 	# used to share the RESEARCH id with the Scholars' passive aura amplifier (now AMPLIFY), which

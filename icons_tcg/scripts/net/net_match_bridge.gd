@@ -108,6 +108,7 @@ var build_snapshot_callable: Callable = Callable()
 # ACTION SCHEMA (player -> authoritative host). Mirrors the match manager's request_* API:
 #
 #   { "type": "spawn",   "hand_index": int, "slot": int }
+#   { "type": "restless_bones", "grave_inst": int }  # paid self-respawn from own graveyard
 #   { "type": "equip",   "hand_index": int, "target_inst": int }
 #   { "type": "special", "hand_index": int, "target_inst": int (or -1 for untargeted),
 #     "grave_rob_insts": [int, ...] (optional Grave Robbing picks),

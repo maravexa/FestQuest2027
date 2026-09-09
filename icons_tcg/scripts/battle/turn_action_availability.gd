@@ -11,7 +11,14 @@ static func has_actions(board_state: TCGBoardState, hand: Array,
 		side: bool, spawn_points: int, paid_draw_available: bool = false) -> bool:
 	return combat_action_count(board_state, side, spawn_points) > 0 \
 		or playable_card_count(board_state, hand, side, spawn_points) > 0 \
+		or restless_bones_count(board_state, side, spawn_points) > 0 \
 		or paid_draw_available
+
+
+static func restless_bones_count(
+	board_state: TCGBoardState, side: bool, spawn_points: int
+) -> int:
+	return GraveyardResolver.restless_bones_candidates(board_state, side, spawn_points).size()
 
 
 static func combat_action_count(board_state: TCGBoardState, side: bool,
@@ -129,8 +136,8 @@ static func _has_nondamage_action(creature: TCGCardInstance, board_state: TCGBoa
 		return true
 	if creature.can_heal_in_any_stance():
 		for ally: TCGCardInstance in board_state.get_all_creatures(side):
-			if ally != creature and ally.is_alive() \
-					and ally.definition.living_type != Constants.LivingType.MECH \
+			if ally.is_alive() \
+					and Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) > 0.0 \
 					and ally.current_hp < ally.max_hp:
 				return true
 	if AttackerCapabilities.creature_has_research_ability(creature):
@@ -138,5 +145,9 @@ static func _has_nondamage_action(creature: TCGCardInstance, board_state: TCGBoa
 			if ally != creature and ally.is_alive() \
 					and ally.definition.card_class == Constants.CardClass.ICON \
 					and ally.is_targetable_by(side):
+				return true
+	if AttackerCapabilities.creature_has_cannibalize_ability(creature):
+		for ally: TCGCardInstance in board_state.get_all_creatures(side):
+			if AttackerCapabilities.is_cannibalize_target(creature, ally):
 				return true
 	return false

@@ -8,11 +8,12 @@
 script = ExtResource("2_ability")
 ability_name = "Stab"
 damage_modifier = 2
+element = 9
 
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Healing Herbs"
-shield_modifier = 2
+shield_modifier = 1
 element = 6
 
 [sub_resource type="Resource" id="CardAbility_3"]

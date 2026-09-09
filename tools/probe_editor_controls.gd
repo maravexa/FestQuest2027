@@ -254,6 +254,29 @@ func _probe_card_editor() -> void:
 		"editing the preview cannot mutate a previously loaded core card",
 		"source became '%s'" % source_ability.ability_name)
 
+	# PIP_MELEE reuses the ability's Element picker and adds an explicit stack_count control. Both
+	# must load from core data, write to editor-owned state, and survive the custom-card JSON codec.
+	editor.select_core_card(&"gg_barkeep")
+	await get_tree().process_frame
+	var pip_data: Dictionary = editor._def_data
+	_check(editor._preview_definition.defense_ability.keyword == &"PIP_MELEE",
+		"Barkeep loads PIP_MELEE into the DEF editor")
+	_check(pip_data.stack_count_row.visible, "PIP_MELEE reveals its pip-count control")
+	_check(pip_data.element_label.text == "Pip Element:",
+		"PIP_MELEE identifies the shared element picker as Pip Element")
+	_check(pip_data.element.get_selected_id() == Constants.ElementType.FROST,
+		"PIP_MELEE element control loads FROST")
+	_check(int(pip_data.stack_count.value) == 1,
+		"PIP_MELEE pip-count control loads exactly one")
+	pip_data.stack_count.value = 2
+	editor._apply_ability(false, pip_data)
+	var edited_pip: CardAbility = editor._preview_definition.defense_ability
+	_check(edited_pip.stack_count == 2, "pip-count control writes CardAbility.stack_count")
+	var pip_json: Dictionary = CustomCardCodec.ability_to_json(edited_pip)
+	var decoded_pip: CardAbility = CustomCardCodec.ability_from_json(pip_json)
+	_check(int(pip_json.get("stack_count", -1)) == 2 and decoded_pip.stack_count == 2,
+		"custom-card JSON round-trips the authored pip count")
+
 	var adrenaline_cards: Array[StringName] = []
 	for card: CardDefinition in CardDatabase.get_all_cards():
 		# Include common misspellings too: the stale editor session that exposed the aliasing bug

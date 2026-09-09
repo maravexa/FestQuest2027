@@ -14,9 +14,12 @@ element = 9
 [sub_resource type="Resource" id="CardAbility_2"]
 script = ExtResource("2_ability")
 ability_name = "Flash Freeze"
+description = "Melee attackers freeze x1"
 shield_modifier = 3
 element = 2
 elemental_chance = 50
+keyword = &"PIP_MELEE"
+stack_count = 1
 
 [sub_resource type="Resource" id="CardAbility_3"]
 script = ExtResource("2_ability")
@@ -34,7 +37,7 @@ faction = 4
 hp = 6
 attack = 2
 defense = 0
-keywords = Array[StringName]([&"DOUBLE_HEALING"])
+keywords = Array[StringName]([&"PIP_MELEE", &"DOUBLE_HEALING"])
 attack_ability = SubResource("Resource_ythx6")
 defense_ability = SubResource("CardAbility_2")
 passive_ability = SubResource("CardAbility_3")

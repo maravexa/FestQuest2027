@@ -631,7 +631,8 @@ Persistent arrows for end-of-combat preview (no animation, no fade).
 **Return preview.** A melee attack hovered over an active PARRY or PIP_MELEE defender also draws a
 parallel reverse tracer from defender to attacker. PARRY previews the defender's effective physical
 counter damage (and prints the proc percentage beside chance-based counters); PIP_MELEE draws a
-zero-damage tracer in the returned pip's element. `preview_attack()` reports these consequences
+zero-damage tracer in the returned pip's element and reports the ability's authored `stack_count`.
+`preview_attack()` reports these consequences
 without rolling, so inspecting a target never advances combat RNG. Ranged and spell attacks show no
 melee-only return.
 
@@ -701,6 +702,12 @@ it so the player can direct the heal/conjure/recycle (or send it at the face), r
 its attack; clicking a plain attacker toggles its face attack as before. After the ability resolves the
 preview rebuilds via `_check_arrow_preview_transition`. The only thing that still holds the state in
 `COMBAT_IDLE` is a burrowed creature that must surface first (`can_surface_to_attack`).
+
+A HEAL caster is itself a legal friendly target. Because tapping the selected caster was already the
+deselect gesture, that tap now opens the shared `StyledConfirmDialog` with explicit **Heal Self** and
+**Keep Targeting** buttons; confirming spends the attack through the same request path as any other
+heal. The LAN guest uses the same popup and relays the caster as both attacker and target. AI healing
+includes the caster in its most-injured-friendly comparison, so a wounded lone healer can mend itself.
 
 ### "Healer" is the LIVE element, not the printed card
 
@@ -955,7 +962,7 @@ silent mismatch would change real damage, untestable here.
 11. LIFESTEAL: heal attacker 1 HP if HP damage dealt (bypasses undead restriction)
 12. HEAL_ON_DMG: **converts 1 point of every incoming damage source into 1 HP**. Applied inside `TCGCardInstance.take_damage()` / `take_true_damage()` rather than as a step here, because "every damage source" has to include the ones that never reach this pipeline — poison and element ticks, specials, splash, and every hop of a MOMENTUM chain. The converted point goes through `resolve_max_heal()`, so at full HP it raises **max** HP instead of being wasted (the growth mechanic) and it obeys the Living-type matrix — a creature healing cannot help (Mech) or actively harms (Undead) converts nothing. `preview_attack` subtracts it explicitly so the hover number matches the swing.
 13. PARRY/PARRY: reflect creature's effective attack back (melee only, through shields)
-14. PIP_MELEE: 1 stack of the ward ability's element to the attacker (melee only). **No damage is reflected** and the stack is unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit.
+14. PIP_MELEE: the ward ability's authored `stack_count` (default 1) of its element to the attacker (melee only). **No damage is reflected** and the stacks are unconditional — `elemental_chance` is not consulted. Fires even if the carrier died to the hit. Sous Chef and Barkeep author 1 FROST pip on their DEF abilities.
 13c. BURN_ON_HIT / POISON_BLADES / SANGUINE_BLADES: applies 1 fire / poison / sanguine stack to the target on a hit. The chance is the carrying ability's `keyword_value`, defaulting to **100** when unset. Rolled as a keyword rather than as an elemental proc so the weapon's hit remains PHYSICAL. The three knives share **+1 DMG, ranged, physical, 100% pip**: Flaming Knives add fire, Poison Knives add poison, and Rusted Knives add sanguine (bleed). Flame Baton is the melee fire counterpart. Rusty Axes and Broken Sword are the melee poison and sanguine counterparts, also at 100%.
 14b. PICKPOCKET: an **attacker** in DEFENSE stance has a 50% chance to lift one random equipped gear off the creature it hit, into its controller's hand. The carrier is the attacker, not the defender — see "PICKPOCKET" below.
 14b-bis. DISABLE_GEAR: an attacker destroys **one** piece of the target's gear, 100%, chosen by the attacker — see "DISABLE_GEAR" below.
@@ -1421,12 +1428,15 @@ one-subclass-one-passive-ability rule: every member carries the same passive abi
 | **Bonehunter** | "Bonehunter" (`OVERSHIELD_ON_DEATH`) — +1 SHD per kill, permanent | Bonehunter Squatch | (already Bonehunter) |
 | **Duelist** | "Duelist" (`DUELIST`) — take 50% less damage when parrying | Blademaster Rio, Mercenary Charlie | Legion, Merc |
 | **Beast Tamer** | "Beast Whisperer" (`RESIST_BEAST`) — take 50% less damage from Beast attacks | Beast Tamer Jason, Beast Tamer Sky | Legion, Merc |
-| **Skeleton** | "Restless Bones" (`HASTE`) — may attack on its spawn turn | Skeleton Warrior, Giant Skeleton | (already Skeleton) |
+| **Skeleton** | "Restless Bones" (`RESTLESS_BONES`) — pay its live SP cost to respawn it from your graveyard | Skeleton Warrior, Giant Skeleton | (already Skeleton) |
 
 These cards changed ability as part of the move, since a subclass carries one passive ability:
 
-- **Skeleton Warrior** — "Formation" (`FORMATION`) → "Restless Bones" (`HASTE`).
-- **Giant Skeleton** — "Bonehunter" (`OVERSHIELD_ON_DEATH`) → "Restless Bones" (`HASTE`).
+- **Skeleton Warrior** — "Formation" (`FORMATION`) → "Restless Bones" (`RESTLESS_BONES`).
+- **Giant Skeleton** — "Bonehunter" (`OVERSHIELD_ON_DEATH`) → "Restless Bones"
+  (`RESTLESS_BONES`); its DEF ability is now "Cannabilize" (`CANNIBALIZE`). Cannabilize sacrifices
+  another friendly Skeleton instead of attacking and adds that Skeleton's current HP to the Giant
+  as overhealth.
 - **Blademaster Rio / Mercenary Charlie** — "Bounty Hunter" (`BOUNTY_HUNTER`, +1 DMG to Icons) →
   "Duelist" (`DUELIST`). Both keep `PARRY`, which DUELIST requires.
 
@@ -1438,10 +1448,18 @@ previews, and committed attacks agree; gear, healing, and Specials are unaffecte
 **Legion** (Royal Captain Tony, Royal General Daniel) and **Merc**
 (Huntress, Sellsword) still carry mixed passive abilities and are the next audit's problem.
 
-`DUELIST` is the only new keyword here: appended to `KEYWORD_REGISTRY` (order matters — the editor
+`DUELIST`, `RESTLESS_BONES`, and `CANNIBALIZE` are registered in `KEYWORD_REGISTRY` (order matters — the editor
 dropdowns are index-parallel over the derived arrays) and implemented in
 `DamagePipeline.defense_modifiers` as step 8d-quater, so the hover preview shows the same reduced number
 the commit path deals.
+
+Restless Bones is a PLAY-phase graveyard purchase, not HASTE and not a combat-turn resurrection.
+Clicking the local graveyard lists affordable Restless Skeletons; the paid body returns fresh and
+Sleeping. Its price goes through the board's live `spawn_cost_for`, so Bonehunter Squatch's captured
+Recruit Skeleton discount applies. Cannabilize routes its sacrifice through the ordinary death
+chokepoint, which means the Squatch also gains its Bonehunter overshield from the corpse. The AI
+buys affordable Restless bodies before planning its hand and prefers Sleeping/renewable Skeletons
+as Cannabilize fuel, preserving the same SP and death-trigger rules as a player.
 
 ### Beastmaster Jason → Beast Tamer Jason
 
@@ -3360,12 +3378,15 @@ charts always reflect the current unsaved edits — edit, press Summary, see the
 - **Save to Core** (`_on_save_to_core_pressed`) writes the card back to the shipped `.tres` files via
   `ResourceSaver`. Editing an existing core card overwrites only the editor-managed fields on its loaded
   resource — `_merge_ability_from_ui` merges ability edits onto the existing `CardAbility` resources (or
-  nulls a blank section) so fields the editor doesn't expose (`stack_count`, gear/special abilities,
+  nulls a blank section) so fields the editor doesn't expose (gear/special abilities,
   companion ids, doubloon cost, targeting, splash) are preserved. A brand-new core card derives its id
   from the name and its folder from `Season`/`GuildFaction` enum keys (which lowercase exactly to
   `shared/data/cards/<season>/<guild>/`). After saving it upserts the card into `CardDatabase._cards` (and
   points `_texture_cache` at any selected art) so the edit is live in-session without a reload. A
   transient status line in the bottom bar reports both saves.
+  Selecting `PIP_MELEE` in any ability form relabels its existing Element dropdown to **Pip Element**
+  and reveals a **Pip count** spinner. The count writes `CardAbility.stack_count` and is included in
+  custom-card JSON, so preview, core-save, mod-save, and reload all retain the authored ward payload.
 
 ### Card3D — the per-card 3D-object editor
 

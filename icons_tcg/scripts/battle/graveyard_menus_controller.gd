@@ -16,6 +16,7 @@ var _conjure_menu: Control = null
 var _conjure_bg_catcher: ColorRect = null
 var _conjure_source_is_player: bool = true  # which graveyard the pending conjure/recycle draws from
 var _graveyard_action_is_recycle: bool = false  # true while the open menu is a RECYCLE / REUSE pick
+var _graveyard_action_is_restless: bool = false  # paid self-respawn pick from the local graveyard
 var _recycle_include_special: bool = false  # REUSE pulls SPECIAL too; plain RECYCLE is GEAR-only
 ## >= 0 while the open menu is a SPECIAL's own graveyard pick (Regrowth or Grave Robbing): the
 ## hand index of the special being cast. -1 otherwise.
@@ -117,6 +118,14 @@ func on_graveyard_clicked(is_player: bool) -> void:
 		_bc._sandbox.show_sandbox_graveyard_menu(is_player)
 		return
 	if _bc.is_viewer:
+		if not _bc.is_spectator and _bc._v_your_turn \
+				and _bc._v_phase == Constants.TurnPhase.PLAY and is_player:
+			var viewer_board: TCGBoardState = _active_board()
+			if GraveyardResolver.can_respawn_restless_bones(
+					viewer_board, true, _bc._v_spawn_points):
+				_open_restless_bones_menu(true, _bc._v_spawn_points)
+				return
+		_open_graveyard_view_menu(is_player)
 		return
 	if (_bc.interaction_state == CardBattleController.InteractionState.COMBAT_ATTACKER_SELECTED
 			and _bc.selected_attacker != null
@@ -145,6 +154,17 @@ func on_graveyard_clicked(is_player: bool) -> void:
 			_bc._combat_log.add_event("Hand is full — %s can't Recycle right now" % _bc._cname(_bc.selected_attacker), "warning", "warn")
 			return
 		_open_recycle_select_menu(is_player)
+		return
+	# With no graveyard-attacking creature selected, the active player's own pile exposes its dead
+	# Restless Skeletons as paid PLAY actions. Opponent piles and unaffordable/full-row states remain
+	# ordinary read-only inspection.
+	if is_player and _bc.match_manager != null \
+			and _bc.match_manager.is_player_turn \
+			and _bc.match_manager.current_phase == Constants.TurnPhase.PLAY \
+			and GraveyardResolver.can_respawn_restless_bones(
+				_bc.match_manager.board_state, true, _bc.match_manager.active_spawn_points):
+		_bc._cancel_current_selection()
+		_open_restless_bones_menu(true, _bc.match_manager.active_spawn_points)
 		return
 	# Not a conjure attack — open the clicked graveyard in read-only VIEW mode so the player can
 	# inspect what's been destroyed (clicking cards there does nothing). Cancel any pending
@@ -309,14 +329,31 @@ func _open_recycle_select_menu(source_is_player: bool) -> void:
 	_conjure_bg_catcher.visible = true
 	_conjure_menu.open_for_recycle(card_defs, source_is_player, _recycle_include_special)
 
+func _open_restless_bones_menu(source_is_player: bool, spawn_points: int) -> void:
+	var board: TCGBoardState = _active_board()
+	if board == null:
+		return
+	_conjure_source_is_player = source_is_player
+	_graveyard_action_is_recycle = false
+	_graveyard_action_is_restless = true
+	var card_defs: Array[CardDefinition] = []
+	for card: TCGCardInstance in GraveyardResolver.restless_bones_candidates(
+			board, source_is_player, spawn_points):
+		card_defs.append(card.definition)
+	if card_defs.is_empty():
+		return
+	_conjure_bg_catcher.visible = true
+	_conjure_menu.open_for_restless_bones(card_defs)
+
 ## Opens the graveyard popup in read-only VIEW mode, showing every card in the clicked graveyard.
 ## Tapping a card opens its detail preview but never changes match state. Does nothing if the
 ## graveyard is empty.
 func _open_graveyard_view_menu(is_player: bool) -> void:
-	if _bc.match_manager == null or _bc.match_manager.board_state == null:
+	var board: TCGBoardState = _active_board()
+	if board == null:
 		return
 	var card_defs: Array[CardDefinition] = []
-	for card: TCGCardInstance in _bc.match_manager.board_state.get_graveyard(is_player):
+	for card: TCGCardInstance in board.get_graveyard(is_player):
 		card_defs.append(card.definition)
 	if card_defs.is_empty():
 		return
@@ -342,6 +379,7 @@ func close_conjure_menu() -> void:
 	_grave_rob_capacity = 0
 	_necromancy_choices.clear()
 	_necromancy_capacity = 0
+	_graveyard_action_is_restless = false
 	_graveyard_preview_pinned = false
 	if _bc._card_preview != null:
 		_bc._card_preview.hide_preview()
@@ -358,6 +396,22 @@ func _on_conjure_bg_catcher_input(event: InputEvent) -> void:
 ## The player picked a graveyard card. Resolve a conjure (raise a minion) or a recycle (return a
 ## card to hand) with that exact instance, depending on which mode the menu was opened in.
 func _on_conjure_card_chosen(card_def: CardDefinition) -> void:
+	if _graveyard_action_is_restless:
+		var board: TCGBoardState = _active_board()
+		if board == null:
+			return
+		var budget: int = _bc._v_spawn_points if _bc.is_viewer \
+			else _bc.match_manager.active_spawn_points
+		var to_respawn: TCGCardInstance = _find_restless_bones_instance(
+			board, _conjure_source_is_player, card_def, budget)
+		if to_respawn == null:
+			return
+		close_conjure_menu()
+		if _bc.is_viewer:
+			_bc._viewer.submit({"type": "restless_bones", "grave_inst": to_respawn.net_id})
+		elif _bc.match_manager.request_restless_bones(to_respawn):
+			_bc._refresh_after_action()
+		return
 	if _special_pick_card_id == &"sl_special_necromancy":
 		var board: TCGBoardState = _active_board()
 		if board == null:
@@ -513,6 +567,19 @@ static func _find_necromancy_instance(
 				and card.definition.card_class == Constants.CardClass.MINION \
 				and card.definition.rarity == Constants.Rarity.COMMON \
 				and not excluded.has(card):
+			return card
+	return null
+
+static func _find_restless_bones_instance(
+	board: TCGBoardState,
+	source_is_player: bool,
+	card_def: CardDefinition,
+	sp_budget: int
+) -> TCGCardInstance:
+	for card: TCGCardInstance in board.get_graveyard(source_is_player):
+		if card.definition.id == card_def.id \
+				and GraveyardResolver.can_respawn_restless_bones(
+					board, source_is_player, sp_budget, card):
 			return card
 	return null
 

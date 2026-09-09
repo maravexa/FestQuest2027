@@ -290,9 +290,26 @@ func _handle_attacker_state_click(slot_index: int, is_front_row: bool, is_player
 		if clicked == null:
 			cancel_selection()
 			return
-		# Clicking the selected attacker again deselects it (no attack consumed).
+		# A selected HEAL caster may target itself. Use the same explicit confirmation as the host so
+		# the tap is not mistaken for the historical deselect gesture on touchscreens.
 		if clicked.net_id == _bc._v_attacker_inst:
+			if selected != null and selected.can_attack() \
+					and selected.get_element_for_stance(_bc._v_stance) == Constants.ElementType.HEAL:
+				var self_heal_action: Dictionary = {
+					"type": "attack", "attacker_inst": _bc._v_attacker_inst,
+					"stance": int(_bc._v_stance), "target_inst": clicked.net_id,
+				}
+				_bc._confirm_self_heal(selected, submit.bind(self_heal_action), int(_bc._v_stance))
+				return
 			cancel_selection()
+			return
+		# Cannabilize is a DEF action against a friendly Skeleton. Relay it as the existing attack
+		# verb with DEF committed; the host revalidates both the ability and the sacrifice family.
+		if selected != null and selected.can_attack() \
+				and AttackerCapabilities.is_cannibalize_target(selected, clicked):
+			_bc._v_stance = Constants.Stance.DEFENSE
+			submit({"type": "attack", "attacker_inst": _bc._v_attacker_inst,
+				"stance": int(Constants.Stance.DEFENSE), "target_inst": clicked.net_id})
 			return
 		# HEAL: clicking a living ally with a healer selected directs the heal at them rather than
 		# switching the selection — checked first, exactly as the host does. A burrowed healer
@@ -366,6 +383,10 @@ func highlight_attacker_selection(atk: TCGCardInstance) -> void:
 				_bc._game_board.highlight_valid_targets([ally], "valid_target")
 			else:
 				_bc._game_board.highlight_valid_targets([ally], "heal_living")
+	if AttackerCapabilities.creature_has_cannibalize_ability(atk):
+		for ally: TCGCardInstance in all_creatures(true):
+			if AttackerCapabilities.is_cannibalize_target(atk, ally):
+				_bc._game_board.highlight_valid_targets([ally], "valid_target")
 	# No face blocker: light the enemy face even when a protected spawning Icon occupies the back row.
 	if not _bc._game_board.board_state.has_face_blocker(false):
 		_bc._game_board.highlight_identity(false, "valid_target")

@@ -71,6 +71,22 @@ static func creature_has_research_ability(creature: TCGCardInstance) -> bool:
 	return ab != null and ab.keyword == &"EMPOWER_ICON"
 
 
+## Giant Skeleton's Cannabilize is authored in DEF but presented as a selectable combat action in
+## either pose; choosing Skeleton fuel commits the Giant to DEF before resolution.
+static func creature_has_cannibalize_ability(creature: TCGCardInstance) -> bool:
+	if creature == null or creature.definition == null:
+		return false
+	var ability: CardAbility = creature.definition.defense_ability
+	return ability != null and ability.keyword == &"CANNIBALIZE"
+
+
+static func is_cannibalize_target(attacker: TCGCardInstance, target: TCGCardInstance) -> bool:
+	return creature_has_cannibalize_ability(attacker) and target != null and target != attacker \
+		and target.is_alive() and target.definition != null \
+		and target.controller_is_player == attacker.controller_is_player \
+		and target.definition.subclass.to_lower() == "skeleton"
+
+
 ## True if the creature has any non-damage combat action available to it — the question that decides
 ## whether it paints as an "ability" attacker rather than a plain one.
 static func creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
@@ -78,6 +94,7 @@ static func creature_has_nondamage_ability(creature: TCGCardInstance) -> bool:
 		return false
 	return creature_has_heal_ability(creature) \
 		or creature_has_research_ability(creature) \
+		or creature_has_cannibalize_ability(creature) \
 		or creature.has_intrinsic_keyword(&"RAISE_DEAD") \
 		or attacker_has_recycle(creature)
 
@@ -116,12 +133,12 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 			and GraveyardResolver.can_recycle_from_graveyard(board_state, false) \
 			and GraveyardResolver.can_receive_recycled_card(board_state, true):
 		return true
-	# Heal — only relevant if this creature actually has a HEAL ability and an injured ally exists.
+	# Heal — the caster is a legal target too, so a lone injured healer still has a useful action.
 	if creature_has_heal_ability(attacker):
 		for ally: TCGCardInstance in board_state.get_all_creatures(true):
-			if ally == attacker or not ally.is_alive():
+			if not ally.is_alive():
 				continue
-			if ally.definition.living_type == Constants.LivingType.MECH:
+			if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
 				continue
 			if ally.current_hp < ally.max_hp:
 				return true
@@ -129,6 +146,10 @@ static func attacker_has_ally_or_graveyard_action(attacker: TCGCardInstance, boa
 	# is available to empower.
 	if attacker_has_research_target(attacker, board_state):
 		return true
+	if creature_has_cannibalize_ability(attacker):
+		for ally: TCGCardInstance in board_state.get_all_creatures(true):
+			if is_cannibalize_target(attacker, ally):
+				return true
 	return false
 
 

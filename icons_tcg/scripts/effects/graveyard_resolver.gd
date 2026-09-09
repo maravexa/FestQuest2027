@@ -91,6 +91,71 @@ static func can_place_conjured_creature(
 	return false
 
 
+## RESTLESS_BONES is a dead card's own activated ability: during its controller's PLAY phase the
+## Skeleton may be paid for again and respawned from that controller's graveyard. Unlike generic
+## resurrection it pays the board's live spawn price (including Recruit Skeleton) and never steals
+## from the opposing graveyard. The returned body is its printed living type (the shipped Skeletons
+## are already Undead).
+static func restless_bones_cost(
+	board_state: TCGBoardState, card: TCGCardInstance, side: bool
+) -> int:
+	return board_state.spawn_cost_for(card, side) \
+		if board_state != null and card != null and card.definition != null else 0
+
+
+static func can_respawn_restless_bones(
+	board_state: TCGBoardState, side: bool, sp_budget: int, chosen: TCGCardInstance = null
+) -> bool:
+	if board_state == null or board_state.get_first_empty_slot(side, Constants.BoardRow.FRONT) < 0:
+		return false
+	for card: TCGCardInstance in board_state.get_graveyard(side):
+		if chosen != null and card != chosen:
+			continue
+		if card.definition.card_class != Constants.CardClass.MINION \
+				or not card.has_intrinsic_keyword(&"RESTLESS_BONES"):
+			continue
+		if restless_bones_cost(board_state, card, side) <= sp_budget:
+			return true
+	return false
+
+
+static func restless_bones_candidates(
+	board_state: TCGBoardState, side: bool, sp_budget: int
+) -> Array[TCGCardInstance]:
+	var out: Array[TCGCardInstance] = []
+	if board_state == null or board_state.get_first_empty_slot(side, Constants.BoardRow.FRONT) < 0:
+		return out
+	for card: TCGCardInstance in board_state.get_graveyard(side):
+		if card.definition.card_class == Constants.CardClass.MINION \
+				and card.has_intrinsic_keyword(&"RESTLESS_BONES") \
+				and restless_bones_cost(board_state, card, side) <= sp_budget:
+			out.append(card)
+	return out
+
+
+## Resolves one exact Restless Bones respawn. The caller owns SP deduction and event emission; this
+## helper owns the graveyard/space/keyword validation and shared fresh-body reset transaction.
+static func resolve_restless_bones(
+	board_state: TCGBoardState, side: bool, chosen: TCGCardInstance, sp_budget: int
+) -> Dictionary:
+	var results: Dictionary = {
+		"targets_hit": [] as Array[Dictionary],
+		"total_damage": 0,
+		"total_healed": 0,
+		"special_effect": "no_target",
+		"splash_pattern": [] as Array[Dictionary],
+	}
+	if not can_respawn_restless_bones(board_state, side, sp_budget, chosen):
+		return results
+	var full_cost: int = restless_bones_cost(board_state, chosen, side)
+	SpecialResolver.resurrect_from_graveyard(
+		side, side, false, board_state, results, false, true, chosen, -1)
+	if not results.get("targets_hit", []).is_empty():
+		results["resurrect_cost"] = full_cost
+		results["special_effect"] = "restless_bones"
+	return results
+
+
 ## Resolves a "graveyard recycle" — a RECYCLE / REUSE creature (e.g. Enchanter Luke's Recharge or a
 ## Recycler's passive ability) spends a combat action to pull a card out of a chosen graveyard and
 ## return it to the recycler's HAND. Unlike RAISE_DEAD (which raises creatures onto the board), this

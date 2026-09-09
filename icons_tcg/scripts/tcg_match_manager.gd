@@ -61,6 +61,7 @@ signal consumable_healed(creature: TCGCardInstance, healed: int, damaged: int)
 signal special_played(card: TCGCardInstance, result: Dictionary)
 signal conjure_resolved(attacker: TCGCardInstance, result: Dictionary)
 signal recycle_resolved(attacker: TCGCardInstance, result: Dictionary)
+signal restless_bones_resolved(creature: TCGCardInstance, cost: int)
 
 signal direct_damage_dealt(attacker: TCGCardInstance, target_is_player: bool, damage: int, element: Constants.ElementType)
 
@@ -1286,6 +1287,11 @@ func request_end_play_phase() -> void:
 ## shipped match ever runs the AI on — so every existing call is unchanged. `true` is used by the
 ## headless AI-vs-AI simulator when player_ai is set.
 func _run_ai_play_phase(side: bool = false) -> void:
+	# A Restless body is another live SP purchase, so resolve it before planning the hand. The hand
+	# scorer then sees the reduced pool and the occupied front slot instead of producing a stale plan.
+	# Freshly returned Skeletons stay Sleeping, making them the preferred Cannabilize fuel below;
+	# with Bonehunter present that one loop pays both overhealth and bone armour.
+	_run_ai_restless_bones(side)
 	var hand: Array[TCGCardInstance] = board_state.get_hand(side)
 	var actions: Array = await _decide_ai_play(hand, side)
 
@@ -1385,6 +1391,31 @@ func _run_ai_play_phase(side: bool = false) -> void:
 	# here as well: a second call advances the turn twice, which silently consumes the player's
 	# turn and hands the AI back-to-back turns until it wins.
 	_run_ai_combat(_get_ordered_attackers(side), side)
+
+## Buys the best affordable Restless Bones bodies until the front row or SP pool is exhausted.
+## Recruit Skeleton is already captured in board_state.spawn_cost_for(), so a live Bonehunter can
+## make its recurring Skeleton fuel cheaper here without any AI-only discount.
+func _run_ai_restless_bones(side: bool) -> void:
+	while true:
+		var candidates: Array[TCGCardInstance] = GraveyardResolver.restless_bones_candidates(
+			board_state, side, active_spawn_points)
+		if candidates.is_empty():
+			return
+		var best: TCGCardInstance = candidates[0]
+		var best_score: int = -999999
+		for card: TCGCardInstance in candidates:
+			var cost: int = GraveyardResolver.restless_bones_cost(board_state, card, side)
+			var score: int = card.max_hp + card.get_effective_attack() * 2 - cost * 2
+			# Cheap Skeleton Warriors are ideal renewable Cannabilize fuel; when stats tie, buy the
+			# lower-cost body first so another Restless card can still fit in the pool.
+			if card.definition.subclass.to_lower() == "skeleton":
+				score += 2
+			if score > best_score or (score == best_score \
+					and cost < GraveyardResolver.restless_bones_cost(board_state, best, side)):
+				best_score = score
+				best = card
+		if not _resolve_restless_bones(best, side):
+			return
 
 ## TUTORIAL: parks the calling AI loop while the action gate reports held. Loops rather than
 ## awaiting once so a gate re-closed by a second queued popup keeps holding. Completes
@@ -1589,6 +1620,28 @@ func _resolve_recycle_gear(attacker: TCGCardInstance, is_player: bool, source_is
 	var results: Dictionary = GraveyardResolver.resolve_graveyard_recycle(board_state, is_player, source_is_player, include_special, chosen)
 	recycle_resolved.emit(attacker, results)
 
+## Restless Bones is paid from the live turn economy, including Recruit Skeleton's captured
+## turn-start discount. It is a PLAY action, not an attack: the fresh body returns Sleeping and
+## consumes no existing creature's combat turn.
+func request_restless_bones(creature: TCGCardInstance) -> bool:
+	if not is_player_turn or current_phase != Constants.TurnPhase.PLAY or not _waiting_for_player_combat:
+		return false
+	return _resolve_restless_bones(creature, true)
+
+func _resolve_restless_bones(creature: TCGCardInstance, side: bool) -> bool:
+	var results: Dictionary = GraveyardResolver.resolve_restless_bones(
+		board_state, side, creature, active_spawn_points)
+	if results.get("targets_hit", []).is_empty():
+		return false
+	var cost: int = int(results.get("resurrect_cost", 0))
+	active_spawn_points -= cost
+	_count_resurrections(results)
+	var pos: Dictionary = board_state.find_card_position(creature)
+	if not pos.is_empty():
+		creature_spawned.emit(creature, pos["row"], pos["slot"])
+	restless_bones_resolved.emit(creature, cost)
+	return true
+
 ## Resolves a single direct-damage hit from one creature to the opponent player.
 ## Returns {"damage": int, "dead": bool}. The caller is responsible for looping
 ## over selected attackers and inserting delays between hits.
@@ -1671,6 +1724,14 @@ func apply_remote_spawn(hand_index: int, slot: int) -> bool:
 		target_row = Constants.BoardRow.BACK
 	return _do_spawn(card, hand, hand_index, target_row, slot, side)
 
+## Remote Restless Bones purchase. The stable instance id resolves to the actual graveyard card on
+## the host; _resolve_restless_bones then performs the same ownership, keyword, space, and live-SP
+## checks as the local path.
+func apply_remote_restless_bones(creature: TCGCardInstance) -> bool:
+	if not _remote_turn_active() or current_phase != Constants.TurnPhase.PLAY or not awaiting_remote_play:
+		return false
+	return _resolve_restless_bones(creature, is_player_turn)
+
 ## Remote player's paid draw request. The shared mutation rechecks SP, deck, hand cap, and turn.
 func apply_remote_purchase_draw() -> bool:
 	if not _remote_turn_active() or not awaiting_remote_play:
@@ -1751,9 +1812,11 @@ func apply_remote_attack(attacker: TCGCardInstance, chosen_stance: Constants.Sta
 		# could never mend its own side. The element is read against the stance being committed,
 		# exactly what the swing below will attack with.
 		var heals_ally: bool = attacker.get_element_for_stance(chosen_stance) == Constants.ElementType.HEAL \
-			and target != attacker and target.is_alive() \
+			and target.is_alive() \
 			and board_state.get_all_creatures(side).has(target)
-		if not heals_ally:
+		var cannibalizes_ally: bool = chosen_stance == Constants.Stance.DEFENSE \
+			and _is_valid_cannibalize_target(attacker, target, side)
+		if not heals_ally and not cannibalizes_ally:
 			return false
 	attacker.switch_stance(chosen_stance)
 	board_state.mark_auras_dirty()
@@ -1956,6 +2019,23 @@ func _run_ai_combat(attackers: Array[TCGCardInstance], side: bool = false) -> vo
 				board_state.mark_auras_dirty()
 				creature_stance_changed.emit(attacker, attacker.stance)
 				break
+
+			# Giant Skeleton turns a friendly Skeleton into overhealth from DEF stance. Freshly
+			# Restless-respawned bodies are Sleeping and therefore ideal fuel; _handle_creature_death
+			# also pays a live Bonehunter its corpse trigger, completing the intended engine loop.
+			var cannibalize_ability: CardAbility = attacker.definition.defense_ability
+			if cannibalize_ability != null and cannibalize_ability.keyword == &"CANNIBALIZE":
+				var cannibalize_target: TCGCardInstance = _ai_select_cannibalize_target(attacker, side)
+				if cannibalize_target != null:
+					attacker.switch_stance(Constants.Stance.DEFENSE)
+					board_state.mark_auras_dirty()
+					attacker.commit_combat_turns()
+					_resolve_attack(attacker, cannibalize_target)
+					attacker.combat_turns_remaining -= 1
+					_cleanup_dead_creatures()
+					if _check_hp_death():
+						return
+					continue
 
 			# RAISE_DEAD: "attack the graveyard" — spend this combat action to raise a random minion
 			# from either graveyard. Prefer the player's graveyard, fall back to its own.
@@ -2170,16 +2250,16 @@ func _brace_against_aoe(side: bool, controller: AIController) -> void:
 		board_state.mark_auras_dirty()
 		creature_stance_changed.emit(creature, creature.stance)
 
-## Returns the most-injured friendly creature that a HEAL would actually heal.
+## Returns the most-injured friendly creature that a HEAL would actually heal, including the caster.
 ## HEAL helps only Living creatures (the matrix damages Undead and no-ops on Mech), so
 ## Undead/Mech allies are skipped. Returns null when no ally would benefit from a heal.
 func _best_heal_ally(attacker: TCGCardInstance) -> TCGCardInstance:
 	var best: TCGCardInstance = null
 	var most_missing: int = 0
 	for ally: TCGCardInstance in board_state.get_all_creatures(attacker.controller_is_player):
-		if ally == attacker or not ally.is_alive():
+		if not ally.is_alive():
 			continue
-		if not ally.is_targetable_by(false):
+		if ally != attacker and not ally.is_targetable_by(false):
 			continue  # sleeping Icons / UNTARGETABLE allies can't receive a heal-attack
 		if Constants.resolve_heal_multiplier("heal", ally.get_effective_living_type()) <= 0.0:
 			continue
@@ -2387,7 +2467,7 @@ static func _add_return_attack_preview(preview: AttackPreview, attacker: TCGCard
 	var ward: CardAbility = target.find_active_ability_with_keyword(&"PIP_MELEE")
 	if ward != null and ward.element in Constants.STACKING_ELEMENTS:
 		preview.return_pip_element = int(ward.element)
-		preview.return_pip_count = 1
+		preview.return_pip_count = maxi(1, ward.stack_count)
 
 ## Builds an AttackPreview (positional field assignment helper for preview_attack).
 static func _make_preview(
@@ -2424,6 +2504,15 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	board_state.refresh_all_auras()
 
 	var attack_element: Constants.ElementType = attacker.get_active_element()
+	var action_ability: CardAbility = attacker.get_active_ability()
+
+	# Cannabilize is Giant Skeleton's DEF action: the friendly Skeleton is deliberately sacrificed,
+	# paying every ordinary death trigger (especially Bonehunter), then its CURRENT HP becomes an
+	# eroding overhealth buffer on the Giant. It replaces the swing entirely.
+	if action_ability != null and action_ability.keyword == &"CANNIBALIZE" \
+			and _is_valid_cannibalize_target(attacker, target, attacker.controller_is_player):
+		_resolve_cannibalize(attacker, target, action_ability)
+		return
 
 	# Step 1b: AMPLIFY (Tutelage) — a Scholar may "attack" a FRIENDLY creature to permanently
 	# empower it instead of dealing damage. Intercepts before the whole damage pipeline (no dodge,
@@ -2432,7 +2521,7 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 	# target falls through to the normal damage path (the Scholar attacks for its base attack).
 	# No internal combat_turns_remaining decrement — the caller (request_attack / _run_ai_combat)
 	# decrements once, matching the normal-attack turn economy.
-	var research_ability: CardAbility = attacker.get_active_ability()
+	var research_ability: CardAbility = action_ability
 	if research_ability != null and research_ability.keyword == &"EMPOWER_ICON" \
 			and target != attacker and target.controller_is_player == attacker.controller_is_player:
 		_resolve_research_attack(attacker, target, research_ability)
@@ -2754,7 +2843,8 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 			if reflect_result["killed"]:
 				_handle_creature_death(attacker)
 
-	# Step 14: PIP_MELEE — applies 1 element stack to a melee attacker. NO damage is reflected.
+	# Step 14: PIP_MELEE — applies the authored element-stack count to a melee attacker. NO damage
+	# is reflected. Legacy/unset counts retain the original one-stack behavior.
 	# Triggers even if the target died (simultaneous reaction to being hit).
 	# attacker.is_alive() checked here — step 13 (PARRY/REFLECT) may have killed the attacker.
 	# A creature with both PARRY and PIP_MELEE triggers step 13 first (full reflect damage),
@@ -2771,13 +2861,14 @@ func _resolve_attack(attacker: TCGCardInstance, target: TCGCardInstance, bonus_d
 		var ward_ability: CardAbility = target.find_active_ability_with_keyword(&"PIP_MELEE")
 		if ward_ability:
 			var ward_element: Constants.ElementType = ward_ability.element
+			var ward_pips: int = maxi(1, ward_ability.stack_count)
 			var elem_name: String = Constants.ElementType.keys()[ward_element]
 			if ward_element in Constants.STACKING_ELEMENTS:
-				attacker.apply_element_stack(ward_element, 1)
+				attacker.apply_element_stack(ward_element, ward_pips)
 				var ward_count: int = attacker.element_stacks.get(ward_element, 0)
 				_emit_element_stack(attacker, ward_element, ward_count)
 				parry_resolved.emit(target, attacker, 0, ward_element)
-				keyword_events.append({"keyword": "PIP_MELEE", "text": "PIP_MELEE: %s applies 1 %s stack to %s (now %d)" % [target.definition.card_name, elem_name, attacker.definition.card_name, ward_count]})
+				keyword_events.append({"keyword": "PIP_MELEE", "text": "PIP_MELEE: %s applies %d %s %s to %s (now %d)" % [target.definition.card_name, ward_pips, elem_name, "stack" if ward_pips == 1 else "stacks", attacker.definition.card_name, ward_count]})
 
 	# Step 14a-bis: STUN_MELEE (Ranger Matt's "Beacon") — the STUN twin of the ward above. A melee
 	# attacker that connects is stunned outright, no roll: the payload is turns, not damage. Placed
@@ -3459,6 +3550,70 @@ func _resolve_research_attack(attacker: TCGCardInstance, target: TCGCardInstance
 		"keyword_events": events,
 	}
 	attack_resolved.emit(attacker, target, research_result)
+
+## Core legality for Cannabilize, shared by local resolution, remote validation, and the AI pick.
+## Subclass is the authored Skeleton family contract; the Giant cannot eat itself.
+func _is_valid_cannibalize_target(
+	attacker: TCGCardInstance, target: TCGCardInstance, side: bool
+) -> bool:
+	return attacker != null and target != null and target != attacker and target.is_alive() \
+		and target.definition != null and target.definition.subclass.to_lower() == "skeleton" \
+		and board_state.get_all_creatures(side).has(attacker) \
+		and board_state.get_all_creatures(side).has(target)
+
+
+## Picks renewable / already-unavailable Skeletons before live attackers. A Bonehunter makes the
+## sacrifice still more valuable, but Restless Bones alone is enough to enable the loop next turn.
+func _ai_select_cannibalize_target(
+	attacker: TCGCardInstance, side: bool
+) -> TCGCardInstance:
+	var has_bonehunter: bool = false
+	for ally: TCGCardInstance in board_state.get_all_creatures(side):
+		if ally != attacker and ally.is_alive() and ally.has_keyword(&"OVERSHIELD_ON_DEATH"):
+			has_bonehunter = true
+			break
+	var best: TCGCardInstance = null
+	var best_score: int = -999999
+	for candidate: TCGCardInstance in board_state.get_all_creatures(side):
+		if not _is_valid_cannibalize_target(attacker, candidate, side):
+			continue
+		var renewable: bool = candidate.has_intrinsic_keyword(&"RESTLESS_BONES")
+		if not renewable and not has_bonehunter:
+			continue
+		var score: int = candidate.current_hp - candidate.get_effective_attack() * 3
+		if not candidate.can_act_in_combat():
+			score += 100
+		if renewable:
+			score += 30
+		if has_bonehunter:
+			score += 20
+		if score > best_score:
+			best_score = score
+			best = candidate
+	return best
+
+
+func _resolve_cannibalize(
+	attacker: TCGCardInstance, sacrifice: TCGCardInstance, ability: CardAbility
+) -> void:
+	var hp_taken: int = sacrifice.current_hp
+	_handle_creature_death(sacrifice)
+	attacker.add_overheal(hp_taken, ability.ability_name, EffectSource.SELF)
+	var cannibalize_result: Dictionary = {
+		"shield_absorbed": 0,
+		"hp_lost": 0,
+		"killed": true,
+		"overkill": 0,
+		"total_damage": 0,
+		"sacrificed": true,
+		"overheal": hp_taken,
+		"keyword_events": [{
+			"keyword": "CANNIBALIZE",
+			"text": "CANNIBALIZE: %s sacrifices %s for +%d overhealth" % [
+				attacker.definition.card_name, sacrifice.definition.card_name, hp_taken],
+		}],
+	}
+	attack_resolved.emit(attacker, sacrifice, cannibalize_result)
 
 ## Auto-switches AUTO_BRACE creatures to DEFENSE stance after combat. (ACROBAT was an
 ## alias of it; retired, it maps to AUTO_BRACE at load.)

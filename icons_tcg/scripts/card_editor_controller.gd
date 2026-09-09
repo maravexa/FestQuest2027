@@ -1899,7 +1899,9 @@ func _build_ability_section(is_attack: bool) -> Control:
 		data.element.add_item(Constants.ElementType.keys()[element], element)
 	_field(data.element)
 	data.element.item_selected.connect(func(_idx: int): _apply_ability(is_attack, data); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Element:", data.element))
+	data.element_row = _make_labeled_row("Element:", data.element)
+	data.element_label = data.element_row.get_child(0) as Label
+	section.add_child(data.element_row)
 
 	# Elemental chance — sits directly below the element line.
 	data.ele_chance = SpinBox.new()
@@ -1964,6 +1966,7 @@ func _build_ability_section(is_attack: bool) -> Control:
 	data.kw_value_label = data.kw_value_row.get_child(0) as Label
 	data.kw_value_row.visible = false
 	section.add_child(data.kw_value_row)
+	_add_pip_melee_controls(section, data, func(): _apply_ability(is_attack, data); _refresh_all_previews())
 
 	# Elemental resistances — one CheckBox per ElementType, each labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
@@ -2072,6 +2075,7 @@ func _apply_ability(is_attack: bool, data: Dictionary) -> void:
 	ability.shield_modifier = int(data.shd_mod.spin.value)
 	ability.speed_modifier = int(data.spd_mod.spin.value)
 	ability.elemental_chance = int(data.ele_chance.value)
+	ability.stack_count = maxi(1, int(data.stack_count.value)) if data.has("stack_count") else 1
 	var kw_idx: int = data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	# Standardized keyword parameter (0-100), only for parametric keywords; -1 (unset) otherwise so a
@@ -2120,7 +2124,9 @@ func _build_passive_ability_section() -> VBoxContainer:
 		_passive_data.element.add_item(Constants.ElementType.keys()[element], element)
 	_field(_passive_data.element)
 	_passive_data.element.item_selected.connect(func(_idx: int): _apply_passive_ability(); _refresh_all_previews())
-	section.add_child(_make_labeled_row("Element:", _passive_data.element))
+	_passive_data.element_row = _make_labeled_row("Element:", _passive_data.element)
+	_passive_data.element_label = _passive_data.element_row.get_child(0) as Label
+	section.add_child(_passive_data.element_row)
 
 	# Elemental chance — sits directly below the element line.
 	_passive_data.ele_chance = SpinBox.new()
@@ -2181,6 +2187,7 @@ func _build_passive_ability_section() -> VBoxContainer:
 	_passive_data.kw_value_label = _passive_data.kw_value_row.get_child(0) as Label
 	_passive_data.kw_value_row.visible = false
 	section.add_child(_passive_data.kw_value_row)
+	_add_pip_melee_controls(section, _passive_data, func(): _apply_passive_ability(); _refresh_all_previews())
 
 	# Elemental resistances — each CheckBox labelled in its element's color.
 	# A field name like any other, so it matches the labelled rows above it. Full width rather than the
@@ -2222,6 +2229,7 @@ func _apply_passive_ability() -> void:
 	ability.shield_modifier = int(_passive_data.shd_mod.spin.value)
 	ability.speed_modifier = int(_passive_data.spd_mod.spin.value)
 	ability.elemental_chance = int(_passive_data.ele_chance.value)
+	ability.stack_count = maxi(1, int(_passive_data.stack_count.value)) if _passive_data.has("stack_count") else 1
 	var kw_idx: int = _passive_data.keyword.get_selected_id()
 	ability.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	ability.keyword_value = int(_passive_data.kw_value.value) if (_keyword_is_parametric(ability.keyword) and _passive_data.has("kw_value")) else -1
@@ -2286,6 +2294,21 @@ func _keyword_param_label(kw: StringName) -> String:
 	var label: String = str(kw).capitalize()
 	return "%s %s:" % [label, "%" if Constants.keyword_param(kw) == &"pct" else "count"]
 
+## Adds the PIP_MELEE-specific pip-count authoring field. Element already belongs to every ability;
+## selecting this keyword relabels that existing field and reveals this row, avoiding a second source
+## of truth for the returned element.
+func _add_pip_melee_controls(section: VBoxContainer, data: Dictionary, on_change: Callable) -> void:
+	data.stack_count = SpinBox.new()
+	data.stack_count.min_value = 1
+	data.stack_count.max_value = 10
+	data.stack_count.value = 1
+	data.stack_count.custom_minimum_size.x = 78
+	_field(data.stack_count)
+	data.stack_count.value_changed.connect(func(_v: float): on_change.call())
+	data.stack_count_row = _make_labeled_row("Pip count:", data.stack_count)
+	data.stack_count_row.visible = false
+	section.add_child(data.stack_count_row)
+
 ## Shows / hides an ability section's keyword-parameter row based on whether the selected keyword takes
 ## a value, and updates both its label and unit. `data` is an ability-section dictionary.
 func _update_keyword_param_row(data: Dictionary) -> void:
@@ -2299,6 +2322,11 @@ func _update_keyword_param_row(data: Dictionary) -> void:
 		(data["kw_value_label"] as Label).text = _keyword_param_label(kw)
 	if parametric and data.has("kw_value") and data["kw_value"] != null:
 		(data["kw_value"] as SpinBox).suffix = "%" if Constants.keyword_param(kw) == &"pct" else ""
+	var pip_melee: bool = kw == &"PIP_MELEE"
+	if data.has("stack_count_row") and data["stack_count_row"] != null:
+		(data["stack_count_row"] as Control).visible = pip_melee
+	if data.has("element_label") and data["element_label"] != null:
+		(data["element_label"] as Label).text = "Pip Element:" if pip_melee else "Element:"
 
 ## The value to seed the keyword-parameter spin when loading an ability (0 when unset).
 func _display_keyword_value(ability: CardAbility) -> int:
@@ -2837,6 +2865,8 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 		ui_data.shd_mod.spin.value = 0
 		ui_data.spd_mod.spin.value = 0
 		ui_data.ele_chance.value = 0
+		if ui_data.has("stack_count"):
+			ui_data.stack_count.value = 1
 		_select_keyword_in_dropdown(ui_data.keyword, "")
 		ui_data.kw_value.value = 0
 		_update_keyword_param_row(ui_data)
@@ -2873,6 +2903,8 @@ func _load_ability_data(ability_data: Dictionary, ui_data: Dictionary) -> void:
 	ui_data.shd_mod.spin.value = ability_data.get("shield_modifier", 0)
 	ui_data.spd_mod.spin.value = ability_data.get("speed_modifier", 0)
 	ui_data.ele_chance.value = ability_data.get("elemental_chance", 0)
+	if ui_data.has("stack_count"):
+		ui_data.stack_count.value = maxi(1, int(ability_data.get("stack_count", 1)))
 	_select_keyword_in_dropdown(ui_data.keyword, ability_data.get("keyword", ""))
 
 	# Keyword parameter: prefer the standardized keyword_value, else fall back to the legacy floats an
@@ -3294,6 +3326,8 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 		ui_data.shd_mod.spin.value = 0
 		ui_data.spd_mod.spin.value = 0
 		ui_data.ele_chance.value = 0
+		if ui_data.has("stack_count"):
+			ui_data.stack_count.value = 1
 		_select_keyword_in_dropdown(ui_data.keyword, "")
 		ui_data.kw_value.value = 0
 		_update_keyword_param_row(ui_data)
@@ -3310,6 +3344,8 @@ func _load_ability_from_resource(ability: CardAbility, ui_data: Dictionary) -> v
 	ui_data.shd_mod.spin.value = ability.shield_modifier
 	ui_data.spd_mod.spin.value = ability.speed_modifier
 	ui_data.ele_chance.value = ability.elemental_chance
+	if ui_data.has("stack_count"):
+		ui_data.stack_count.value = maxi(1, ability.stack_count)
 	_select_keyword_in_dropdown(ui_data.keyword, str(ability.keyword) if ability.keyword != &"" else "")
 	ui_data.kw_value.value = _display_keyword_value(ability)
 	_update_keyword_param_row(ui_data)
@@ -3451,6 +3487,7 @@ func _merge_ability_from_ui(existing: CardAbility, ui_data: Dictionary) -> CardA
 	a.shield_modifier = int(ui_data.shd_mod.spin.value)
 	a.speed_modifier = int(ui_data.spd_mod.spin.value)
 	a.elemental_chance = int(ui_data.ele_chance.value)
+	a.stack_count = maxi(1, int(ui_data.stack_count.value)) if ui_data.has("stack_count") else 1
 	var kw_idx: int = ui_data.keyword.get_selected_id()
 	a.keyword = Constants.ALL_KEYWORDS[kw_idx - 1] if kw_idx > 0 else &""
 	a.keyword_value = int(ui_data.kw_value.value) if (_keyword_is_parametric(a.keyword) and ui_data.has("kw_value")) else -1

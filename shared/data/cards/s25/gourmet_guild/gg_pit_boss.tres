@@ -16,7 +16,7 @@ script = ExtResource("2_ability")
 ability_name = "Hot Coals"
 description = "Melee attackers burn x1"
 keyword = &"PIP_MELEE"
-shield_modifier = 3
+shield_modifier = 1
 element = 0
 
 [sub_resource type="Resource" id="CardAbility_3"]

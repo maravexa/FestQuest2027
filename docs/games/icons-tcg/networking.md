@@ -351,7 +351,10 @@ snapshot. (Reconnection of an *active player* mid-match is still out of scope â€
 
 ### Known limitations / next steps
 
-- Remote interaction covers spawn / equip / special / stance / end-turn / attack / direct / heal-ally.
+- Remote interaction covers spawn / equip / special / stance / end-turn / attack / direct, ally- or
+  self-heal, Restless Bones graveyard respawns, and Cannabilize's friendly-Skeleton targeting. The
+  host resolves graveyard cards by stable instance ID and revalidates ownership, phase, board space,
+  live SP cost, stance, and target legality before applying either new action.
   Equip targeting mirrors local play: empty matching slots are green, occupied matching slots are
   yellow, and the guest confirms replacement against a full detail preview of the discarded card
   before relaying the ordinary `equip` action. The host's `_do_equip` remains authoritative and

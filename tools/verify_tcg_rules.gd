@@ -386,18 +386,24 @@ func _test_stance_keywords() -> void:
 		var skeleton_def: Object = db.get_card(skeleton_id)
 		_ok("%s passive is Restless Bones" % skeleton_id,
 			skeleton_def.passive_ability.ability_name, "Restless Bones")
-		_ok("%s passive grants HASTE" % skeleton_id,
-			skeleton_def.passive_ability.keyword, &"HASTE")
-		_ok("%s HASTE remains live in both stances" % skeleton_id,
-			_both(String(skeleton_id), &"HASTE"), [true, true])
-		_ok("%s PHYSICAL RESIST is DEF-stance only" % skeleton_id,
-			_both(String(skeleton_id), &"RESIST"), [false, true])
-		_ok("%s spawns awake through HASTE" % skeleton_id,
-			_make(String(skeleton_id)).creature_state, Constants.CreatureState.AWAKE)
+		_ok("%s passive grants RESTLESS_BONES" % skeleton_id,
+			skeleton_def.passive_ability.keyword, &"RESTLESS_BONES")
+		_ok("%s no longer carries HASTE" % skeleton_id,
+			_both(String(skeleton_id), &"HASTE"), [false, false])
+		_ok("%s now spawns sleeping" % skeleton_id,
+			_make(String(skeleton_id)).creature_state, Constants.CreatureState.SLEEPING)
+	_ok("Skeleton Warrior PHYSICAL RESIST is DEF-stance only",
+		_both("sl_skeleton_warrior", &"RESIST"), [false, true])
 	_ok("Skeleton Warrior no longer carries FORMATION",
 		_both("sl_skeleton_warrior", &"FORMATION"), [false, false])
 	_ok("Giant Skeleton no longer carries OVERSHIELD_ON_DEATH",
 		_both("sl_giant_skeleton", &"OVERSHIELD_ON_DEATH"), [false, false])
+	var giant_def: Object = db.get_card(&"sl_giant_skeleton")
+	_ok("Giant Skeleton DEF is Cannabilize", giant_def.defense_ability.ability_name, "Cannabilize")
+	_ok("Giant Skeleton Cannabilize is DEF-only",
+		_both("sl_giant_skeleton", &"CANNIBALIZE"), [false, true])
+	_ok("Giant Skeleton no longer carries RESIST",
+		_both("sl_giant_skeleton", &"RESIST"), [false, false])
 	_ok("Bonehunter Squatch remains the Bonehunter passive carrier",
 		_both("sl_bonehunter_squatch", &"OVERSHIELD_ON_DEATH"), [true, true])
 
@@ -474,6 +480,28 @@ func _test_despawn() -> void:
 func _test_turn_actions() -> void:
 	print("\n=== Shared turn action availability ===")
 	var availability: GDScript = load("res://icons_tcg/scripts/battle/turn_action_availability.gd")
+	var capabilities: GDScript = load("res://icons_tcg/scripts/battle/attacker_capabilities.gd")
+	# A lone wounded healer can use its HEAL attack on itself. This must count as a real action for
+	# turn-transition logic, be selected by the AI's heal targeter, and resolve through request_attack.
+	var heal_board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
+	var self_healer: Object = _make("mg_heal_mage_misha")
+	self_healer.creature_state = Constants.CreatureState.AWAKE
+	self_healer.stance = Constants.Stance.ATTACK
+	self_healer.current_hp = 1
+	self_healer.prepare_for_combat()
+	heal_board.get_back_row(true)[0] = self_healer
+	_ok("lone injured healer has a self-heal action",
+		capabilities.attacker_has_ally_or_graveyard_action(self_healer, heal_board), true)
+	var heal_mm: Node = load("res://icons_tcg/scripts/tcg_match_manager.gd").new()
+	heal_mm.board_state = heal_board
+	heal_mm.is_player_turn = true
+	heal_mm.current_phase = Constants.TurnPhase.PLAY
+	heal_mm._waiting_for_player_combat = true
+	_ok("AI heal targeter may choose the caster", heal_mm._best_heal_ally(self_healer), self_healer)
+	heal_mm.request_attack(self_healer, Constants.Stance.ATTACK, self_healer)
+	_ok("self-target HEAL restores the caster", self_healer.current_hp, self_healer.max_hp)
+	heal_mm.free()
+
 	var board: Object = load("res://icons_tcg/scripts/tcg_board_state.gd").new()
 	_ok("empty board + empty hand has no action",
 		availability.has_actions(board, [], true, 4), false)
@@ -907,6 +935,35 @@ func _test_trashfighter_weapons_and_return_preview() -> void:
 	_ok("melee preview shows returned elemental pip", pip_preview.return_pip_element,
 		int(Constants.ElementType.POISON))
 	_ok("melee preview shows one returned pip", pip_preview.return_pip_count, 1)
+
+	# Gourmet Guild's two frost wards are authored on DEF, so they are inactive while attacking and
+	# return exactly the resource's stack_count in both hover preview and committed combat.
+	for ward_id: String in ["gg_sous_chef", "gg_barkeep"]:
+		var ward_def: Object = root.get_node("CardDatabase").get_card(StringName(ward_id))
+		_ok("%s authors PIP_MELEE on DEF" % ward_id,
+			ward_def.defense_ability.keyword, &"PIP_MELEE")
+		_ok("%s authors a FROST ward" % ward_id,
+			ward_def.defense_ability.element, Constants.ElementType.FROST)
+		_ok("%s authors exactly one frost pip" % ward_id,
+			ward_def.defense_ability.stack_count, 1)
+		_ok("%s PIP_MELEE is DEF-gated" % ward_id,
+			_both(ward_id, &"PIP_MELEE"), [false, true])
+		var frost_ward: Object = _make_for_side(ward_id, false)
+		frost_ward.creature_state = Constants.CreatureState.AWAKE
+		frost_ward.stance = Constants.Stance.DEFENSE
+		var fresh_melee: Object = _make("tf_deer_herd")
+		fresh_melee.creature_state = Constants.CreatureState.AWAKE
+		fresh_melee.stance = Constants.Stance.ATTACK
+		fresh_melee.max_hp = 100
+		fresh_melee.current_hp = 100
+		var frost_preview: Object = mm.preview_attack(fresh_melee, frost_ward)
+		_ok("%s preview returns FROST" % ward_id,
+			frost_preview.return_pip_element, int(Constants.ElementType.FROST))
+		_ok("%s preview returns exactly one pip" % ward_id,
+			frost_preview.return_pip_count, 1)
+		mm._resolve_attack(fresh_melee, frost_ward)
+		_ok("%s committed melee returns exactly one frost pip" % ward_id,
+			fresh_melee.element_stacks.get(Constants.ElementType.FROST, 0), 1)
 
 	# The ranged mirror bypasses melee-only PARRY and PIP_MELEE exactly like committed combat.
 	var knives: Object = _make("tf_rusted_knives")

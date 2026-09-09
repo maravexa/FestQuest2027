@@ -156,8 +156,8 @@ func _update_hover_damage_preview(target: TCGCardInstance) -> void:
 	var valid_targets: Array[TCGCardInstance] = _bc.match_manager.board_state.get_valid_targets(attacker, true)
 	var is_valid: bool = target in valid_targets
 	if not is_valid and atk_element == Constants.ElementType.HEAL \
-			and target != attacker and target.controller_is_player == attacker.controller_is_player:
-		# HEAL attackers may also target friendly creatures (mirrors the click handler).
+			and target.controller_is_player == attacker.controller_is_player:
+		# HEAL attackers may target friendly creatures, including themselves (mirrors the click handler).
 		is_valid = true
 	# AMPLIFY (Tutelage) attackers may "attack" a friendly Icon to empower it — preview the buff
 	# tokens (green) instead of a damage number and return early (mirrors the click/highlight handlers).
