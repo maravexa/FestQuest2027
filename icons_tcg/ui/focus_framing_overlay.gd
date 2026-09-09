@@ -8,6 +8,14 @@ class_name FocusFramingOverlay
 extends Control
 
 signal focus_changed(focal_point: Vector2)
+## Emitted when the pointer wheel changes the crop zoom while it is over the art. Controllers keep
+## owning/persisting the ArtFocus; this shared overlay only turns the wheel into the same value the
+## existing slider would have produced.
+signal zoom_changed(value: float)
+
+const ZOOM_MIN: float = 1.0
+const ZOOM_MAX: float = 3.0
+const ZOOM_STEP: float = 0.05
 
 ## Source image dimensions (pixels). Set on card load so the crop box matches the resolver exactly.
 var source_size: Vector2 = Vector2(1.0, 1.0)
@@ -24,10 +32,19 @@ func set_framing(p_source_size: Vector2, p_focal: Vector2, p_zoom: float) -> voi
 	queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		_dragging = event.pressed
-		if event.pressed:
-			_apply(event.position)
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_dragging = event.pressed
+			if event.pressed:
+				_apply(event.position)
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var direction: float = 1.0 if event.button_index == MOUSE_BUTTON_WHEEL_UP else -1.0
+			var next_zoom: float = clampf(zoom + direction * ZOOM_STEP, ZOOM_MIN, ZOOM_MAX)
+			if not is_equal_approx(next_zoom, zoom):
+				zoom = next_zoom
+				zoom_changed.emit(zoom)
+				queue_redraw()
+		accept_event()
 	elif event is InputEventMouseMotion and _dragging:
 		_apply(event.position)
 

@@ -8,7 +8,8 @@
 ##                       Cancel button is offered, since backing out simply leaves the roster as is.
 ##
 ## Set `allow_cancel` before adding it to the tree. It emits exactly one of
-## `created(username, starter_deck_path)` / `canceled` and then leaves itself on screen — the host
+## `created(username, starter_deck_path, start_tutorial)` / `canceled` and then leaves itself on
+## screen — the host
 ## frees it, because only the host knows what should be showing afterwards.
 ##
 ## Creating the profile itself is the HOST's job (ProfileMgr.create_profile), not this overlay's.
@@ -26,9 +27,9 @@
 class_name ProfileCreatorOverlay
 extends Control
 
-## The player confirmed. Carries the trimmed username and the starter deck they picked; the host
-## passes both straight to ProfileMgr.create_profile.
-signal created(username: String, starter_deck_path: String)
+## The player answered both onboarding screens. Carries the trimmed username, starter deck, and
+## whether the host should route the new profile directly into Icons 101.
+signal created(username: String, starter_deck_path: String, start_tutorial: bool)
 ## The player backed out (only reachable while allow_cancel is true).
 signal canceled
 
@@ -101,6 +102,9 @@ var blurb: String = ("Create your profile. Your username saves your unlocked car
 var _name_edit: LineEdit = null
 var _status: Label = null
 var _confirm: Button = null
+var _pending_username: String = ""
+var _pending_starter_deck_path: String = ""
+var _choosing_tutorial: bool = false
 
 ## Faction pages, in enum order, and where the carousel currently sits.
 var _guilds: Array[int] = []
@@ -155,6 +159,13 @@ func _ready() -> void:
 ## Left/right turn the carousel, which is why they are consumed here rather than left to focus
 ## navigation: the pages ARE the primary choice on this screen.
 func _unhandled_input(event: InputEvent) -> void:
+	# The tutorial decision is a required second onboarding screen.  Swallow navigation that would
+	# otherwise turn the now-hidden deck carousel or cancel a profile the player already confirmed.
+	if _choosing_tutorial:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("ui_left") \
+				or event.is_action_pressed("ui_right"):
+			get_viewport().set_input_as_handled()
+		return
 	if event.is_action_pressed("ui_left"):
 		get_viewport().set_input_as_handled()
 		_show_page(_page - 1)
@@ -823,9 +834,80 @@ func _on_confirm() -> void:
 			return
 		# Nothing to pick from — see _no_starter_decks. An empty path is a supported argument all the
 		# way down (CardCollectionMgr.reset_for_new_profile skips the grant), so the profile is real.
-		created.emit(uname, "")
+		_show_tutorial_choice(uname, "")
 		return
-	created.emit(uname, "%s%s.tres" % [STARTER_DECK_DIR, _selected_stem])
+	_show_tutorial_choice(uname, "%s%s.tres" % [STARTER_DECK_DIR, _selected_stem])
+
+
+## Second onboarding screen, reached only after name + starter deck have been committed.  The host
+## creates the profile after either answer, and uses start_tutorial to decide whether Campaign opens
+## directly on Icons 101 or returns to the ordinary menu.
+func _show_tutorial_choice(username: String, starter_deck_path: String) -> void:
+	_pending_username = username
+	_pending_starter_deck_path = starter_deck_path
+	_choosing_tutorial = true
+	for child: Node in get_children():
+		child.queue_free()
+
+	var bg := ColorRect.new()
+	bg.color = Color(0.05, 0.05, 0.08, 1.0)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(bg)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(720, 360)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	MenuStyle.apply_popup_panel(panel)
+	center.add_child(panel)
+
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 30)
+	panel.add_child(column)
+
+	var title := Label.new()
+	title.text = "START WITH THE TUTORIAL?"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", UITouch.font_px(34))
+	title.add_theme_color_override("font_color", MenuStyle.POPUP_BORDER_GOLD)
+	column.add_child(title)
+
+	var explanation := Label.new()
+	explanation.text = "Icons 101 teaches the game in five lessons, unlocked from left to right."
+	explanation.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	explanation.add_theme_font_size_override("font_size", UITouch.font_px(20))
+	explanation.add_theme_color_override("font_color", Color(0.88, 0.88, 0.92))
+	column.add_child(explanation)
+
+	var buttons := HBoxContainer.new()
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("separation", 20)
+	column.add_child(buttons)
+
+	var yes := Button.new()
+	yes.text = "YES"
+	MenuStyle.style_menu_button(yes, 26, 260, 62)
+	MenuStyle.style_start_button(yes)
+	yes.pressed.connect(func() -> void: _finish_creation(true))
+	buttons.add_child(yes)
+
+	var skip := Button.new()
+	skip.text = "SKIP TUTORIAL"
+	MenuStyle.style_menu_button(skip, 24, 260, 62)
+	skip.pressed.connect(func() -> void: _finish_creation(false))
+	buttons.add_child(skip)
+	yes.grab_focus.call_deferred()
+
+
+func _finish_creation(start_tutorial: bool) -> void:
+	created.emit(_pending_username, _pending_starter_deck_path, start_tutorial)
 
 ## Returns the six S25 guilds, in enum order, for the faction carousel.
 func _s25_guilds() -> Array[int]:

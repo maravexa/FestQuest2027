@@ -174,8 +174,8 @@ func _build_shell() -> void:
 # ---------------------------------------------------------------------------
 
 ## Opens the popup for a mini-game id (the pause context's prefix, e.g. "tcg"). Rebuilds the per-game
-## content and shows the Controls tab. A no-op for an unmanaged game id.
-func open(game: StringName) -> void:
+## content and shows `start_tab` (Controls by default). A no-op for an unmanaged game id.
+func open(game: StringName, start_tab: StringName = &"controls") -> void:
 	if not MiniGameSettings.has_game(game):
 		push_warning("MiniGameSettingsPopup: no settings for game '%s'" % game)
 		return
@@ -184,7 +184,7 @@ func open(game: StringName) -> void:
 	_status_label.text = ""
 	var game_label: String = MiniGameSettings.game_name(game)
 	_title_label.text = ("%s — Settings" % game_label) if game_label != "" else "Settings"
-	_select_tab(&"controls")
+	_select_tab(start_tab if _tab_buttons.has(start_tab) else &"controls")
 	visible = true
 	# Seed keyboard / controller focus on the tab list. Without a focus owner Godot's directional
 	# walk has nowhere to start, and ui_focus_next has no default pad binding — so the popup opened

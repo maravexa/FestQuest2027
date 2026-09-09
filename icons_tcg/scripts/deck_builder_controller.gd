@@ -2368,10 +2368,6 @@ func _on_save_pressed() -> void:
 	deck.card_ids = _deck_card_ids.duplicate()
 	if _xl_mode:
 		DeckMgr.save_xl_deck(deck)
-		# Writing the first XL deck earns "Supersized"; re-check so the unlock and its popup fire
-		# here rather than on whatever screen the player opens next. Scoped to the XL branch
-		# because that is the only deck-save achievement — move it out if another is added.
-		get_node("/root/AchievementMgr").check_all()
 	else:
 		DeckMgr.save_deck(deck)
 	# DeckMgr.save_deck replaces by name, so re-saving the loaded deck overwrites it in place; typing

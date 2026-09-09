@@ -86,6 +86,12 @@ Each side enters the flow with their saved **active deck** (`DeckMgr.get_active_
 card-ids and representative guild ride along in the register RPC, and the host assembles the match
 config (both decks, a shared `seed`, board theme) and broadcasts it on START.
 
+The browser's left action rail ends with the active deck's square profile art and name. Pressing it
+opens the in-game `SavedDeckPickerPopup`, an art-first three-column grid matching Quickplay's deck
+tiles. Normal profiles see only their saved Standard decks (no Random tile or shipped Exotic
+catalogue); developer profiles also see the Exotic copies that `DeckMgr` seeds into their roster.
+A browser pick updates the global active deck before hosting or joining.
+
 **DECK SELECT (0.5.7).** The lobby's left action column ends with a **DECK SELECT** button (every
 peer gets it — a tournament contestant sits in the lobby as a SPECTATOR yet plays with the deck it
 registered, so the picker is not role-gated). It opens a small framed popup listing the profile's

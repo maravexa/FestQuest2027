@@ -28,6 +28,9 @@ signal back_requested
 ## import, a deletion that handed play to another profile. The host rebuilds its data-driven tabs on
 ## this, since they are all showing the old profile's cards and stats.
 signal active_profile_changed
+## A newly-created profile chose YES on the onboarding screen. Forwarded through the Player
+## Profile and ProfileBar so the Icons & Minions root can replace the profile UI with Campaign.
+signal tutorial_requested
 
 ## Gold shared with the rest of the profile screens for headings and accents.
 const HIGHLIGHT_GOLD: Color = Color("#FFD24A")
@@ -405,11 +408,13 @@ func _on_new_profile() -> void:
 	_creator.canceled.connect(_close_creator)
 	add_child(_creator)
 
-func _on_creator_confirmed(username: String, starter_deck_path: String) -> void:
+func _on_creator_confirmed(username: String, starter_deck_path: String, start_tutorial: bool) -> void:
 	_close_creator()
 	_profile().create_profile(username, starter_deck_path)
 	# The new profile is now active and empty; whatever the host is showing describes the old one.
 	active_profile_changed.emit()
+	if start_tutorial:
+		tutorial_requested.emit()
 	_flash("Created '%s' and switched to it." % username)
 
 func _close_creator() -> void:

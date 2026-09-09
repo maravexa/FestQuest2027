@@ -44,12 +44,14 @@ signal profile_list_changed
 ## way, so one signal covers both and no consumer can repaint for a new picture but miss a re-crop.
 signal profile_picture_changed(card_id: StringName)
 signal banner_changed(banner_id: StringName)
+## Emitted whenever the profile-name typography drawn over the banner changes.
+signal banner_text_style_changed(style: Dictionary)
 ## Emitted once per banner the moment it newly satisfies its unlock condition (see
 ## check_banner_unlocks). The in-game unlock popup listens for this to showcase the new banner.
 signal banner_unlocked(banner_id: StringName, label: String, color: Color)
 ## Emitted whenever the custom player-board colors change — either color is repicked, or the override
-## is toggled on/off (Profile → Colors tab). Carries the current primary/alt and whether the override
-## is active so any open Colors UI (and, in principle, a live board) can re-sync.
+## is toggled on/off (Profile → Board tab). Carries the current primary/alt and whether the override
+## is active so any open Board UI (and, in principle, a live board) can re-sync.
 signal board_colors_changed(primary: Color, alt: Color, enabled: bool)
 
 const PROFILES_ROOT: String = "user://profiles/"
@@ -131,6 +133,17 @@ var _marker_save_queued: bool = false
 ## "common" banner so a fresh profile already wears one.
 var _banner: StringName = DEFAULT_BANNER
 
+## Per-profile formatting for the username rendered over the banner in every ProfileBar. These
+## defaults reproduce the historical bar exactly; older profiles simply inherit them.
+const DEFAULT_BANNER_TEXT_COLOR: Color = Color(0.8, 0.8, 0.82)
+const DEFAULT_BANNER_TEXT_BORDER_COLOR: Color = Color(0, 0, 0, 0.8)
+var _banner_text_font: StringName = &"default"
+var _banner_text_color: Color = DEFAULT_BANNER_TEXT_COLOR
+var _banner_text_weight: float = 0.0
+var _banner_text_border_enabled: bool = true
+var _banner_text_border_color: Color = DEFAULT_BANNER_TEXT_BORDER_COLOR
+var _banner_text_border_thickness: int = 12
+
 ## Banner ids already announced via banner_unlocked this run, stored as a set { id_string: true }.
 ## In-memory only: each launch the first check_banner_unlocks seeds it from the already-unlocked
 ## banners silently, so earned banners announce exactly once — in the session they unlock — and
@@ -146,7 +159,7 @@ var _banner_announce_seeded: bool = false
 ## available across relaunches.
 var _forced_banners: Dictionary = {}
 
-## Custom player-board colors (Profile → Colors tab). When _use_custom_board_colors is true, the
+## Custom player-board colors (Profile → Board tab). When _use_custom_board_colors is true, the
 ## player's half of the board in Icons & Minions matches is painted with _board_primary_color (the
 ## fill/primary) and _board_alt_color (the accent/alt) instead of inheriting the active deck's guild
 ## palette. The opponent's half always keeps its deck-derived guild colors. Off by default so existing
@@ -482,6 +495,7 @@ func create_profile(username: String, starter_deck_path: String) -> void:
 	_profile_picture = &""
 	_picture_focus_override = null
 	_banner = DEFAULT_BANNER
+	_reset_banner_text_style()
 	_announced_banners.clear()
 	_banner_announce_seeded = false
 	_forced_banners.clear()
@@ -694,6 +708,7 @@ func _clear_active_state() -> void:
 	_profile_picture = &""
 	_picture_focus_override = null
 	_banner = DEFAULT_BANNER
+	_reset_banner_text_style()
 	_announced_banners.clear()
 	_banner_announce_seeded = false
 	_forced_banners.clear()
@@ -738,6 +753,7 @@ func _resync_managers() -> void:
 	# Re-broadcast the marker-derived visuals so any open profile UI re-syncs its picture/banner/colors.
 	profile_picture_changed.emit(_profile_picture)
 	banner_changed.emit(_banner)
+	banner_text_style_changed.emit(get_banner_text_style())
 	board_colors_changed.emit(_board_primary_color, _board_alt_color, _use_custom_board_colors)
 
 ## Sets the profile picture to a card_id (any card image is allowed). Persists it.
@@ -765,11 +781,49 @@ func set_banner(banner_id: StringName) -> void:
 	banner_changed.emit(banner_id)
 
 # ---------------------------------------------------------------------------
+# Profile banner name text
+# ---------------------------------------------------------------------------
+
+func get_banner_text_style() -> Dictionary:
+	return {
+		"font": _banner_text_font,
+		"font_color": _banner_text_color,
+		"font_weight": _banner_text_weight,
+		"font_border_enabled": _banner_text_border_enabled,
+		"font_border_color": _banner_text_border_color,
+		"font_border_thickness": _banner_text_border_thickness,
+	}
+
+## Stores a complete banner-name style. UI changes can arrive continuously from a ColorPicker, so
+## use the same coalesced marker write as crop dragging instead of writing once per mouse movement.
+func set_banner_text_style(style: Dictionary) -> void:
+	if not has_profile():
+		return
+	_banner_text_font = StringName(str(style.get("font", _banner_text_font)))
+	if _banner_text_font not in [&"default", &"sans", &"serif", &"mono"]:
+		_banner_text_font = &"default"
+	_banner_text_color = style.get("font_color", _banner_text_color)
+	_banner_text_weight = clampf(float(style.get("font_weight", _banner_text_weight)), 0.0, 1.0)
+	_banner_text_border_enabled = bool(style.get("font_border_enabled", _banner_text_border_enabled))
+	_banner_text_border_color = style.get("font_border_color", _banner_text_border_color)
+	_banner_text_border_thickness = clampi(int(style.get("font_border_thickness", _banner_text_border_thickness)), 0, 32)
+	_queue_marker_save()
+	banner_text_style_changed.emit(get_banner_text_style())
+
+func _reset_banner_text_style() -> void:
+	_banner_text_font = &"default"
+	_banner_text_color = DEFAULT_BANNER_TEXT_COLOR
+	_banner_text_weight = 0.0
+	_banner_text_border_enabled = true
+	_banner_text_border_color = DEFAULT_BANNER_TEXT_BORDER_COLOR
+	_banner_text_border_thickness = 12
+
+# ---------------------------------------------------------------------------
 # Custom board colors
 # ---------------------------------------------------------------------------
 
 ## The player's chosen primary (fill) board color. Only painted onto the board while the override is
-## enabled (use_custom_board_colors); otherwise it is just the value the Colors tab remembers.
+## enabled (use_custom_board_colors); otherwise it is just the value the Board tab remembers.
 func get_board_primary_color() -> Color:
 	return _board_primary_color
 
@@ -946,6 +1000,14 @@ func get_marker_snapshot() -> Dictionary:
 	var snapshot: Dictionary = {
 		"picture": str(_profile_picture),
 		"banner": str(_banner),
+		"banner_text": {
+			"font": str(_banner_text_font),
+			"font_color": _banner_text_color.to_html(true),
+			"font_weight": _banner_text_weight,
+			"font_border_enabled": _banner_text_border_enabled,
+			"font_border_color": _banner_text_border_color.to_html(true),
+			"font_border_thickness": _banner_text_border_thickness,
+		},
 		"forced_banners": _forced_banners.keys(),
 		"board_primary": _board_primary_color.to_html(false),
 		"board_alt": _board_alt_color.to_html(false),
@@ -964,11 +1026,21 @@ func get_marker_snapshot() -> Dictionary:
 
 ## Applies a marker dictionary (get_marker_snapshot's shape) onto the live fields. Every key is
 ## optional so an older or hand-edited marker degrades to the documented defaults rather than
-## failing: profiles predating banners get the default bronze, profiles predating the Colors tab
+## failing: profiles predating banners get the default bronze, profiles predating the Board tab
 ## get the default board with the override off.
 func _apply_marker_fields(data: Dictionary) -> void:
 	_profile_picture = _migrate_picture_id(StringName(str(data.get("picture", ""))))
 	_banner = StringName(str(data.get("banner", str(DEFAULT_BANNER))))
+	_reset_banner_text_style()
+	var text_style: Dictionary = data.get("banner_text", {}) as Dictionary
+	_banner_text_font = StringName(str(text_style.get("font", "default")))
+	if _banner_text_font not in [&"default", &"sans", &"serif", &"mono"]:
+		_banner_text_font = &"default"
+	_banner_text_color = _parse_color(str(text_style.get("font_color", DEFAULT_BANNER_TEXT_COLOR.to_html(true))), DEFAULT_BANNER_TEXT_COLOR)
+	_banner_text_weight = clampf(float(text_style.get("font_weight", 0.0)), 0.0, 1.0)
+	_banner_text_border_enabled = bool(text_style.get("font_border_enabled", true))
+	_banner_text_border_color = _parse_color(str(text_style.get("font_border_color", DEFAULT_BANNER_TEXT_BORDER_COLOR.to_html(true))), DEFAULT_BANNER_TEXT_BORDER_COLOR)
+	_banner_text_border_thickness = clampi(int(text_style.get("font_border_thickness", 12)), 0, 32)
 	_forced_banners.clear()
 	for fid: Variant in data.get("forced_banners", []):
 		_forced_banners[str(fid)] = true

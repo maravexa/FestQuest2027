@@ -12,6 +12,8 @@
 class_name MultiplayerBrowserController
 extends PanelContainer
 
+const SAVED_DECK_PICKER_SCRIPT: GDScript = preload("res://icons_tcg/ui/saved_deck_picker_popup.gd")
+
 ## Step back to the Icons & Minions main menu.
 signal back_requested
 
@@ -33,6 +35,10 @@ var _host_btn: Button = null
 var _join_btn: Button = null
 var _spectate_btn: Button = null
 var _refresh_btn: Button = null
+## Bottom-left loadout control: an art-first square plus the active saved deck's name.
+var _deck_profile_btn: Button = null
+var _deck_profile_label: Label = null
+var _deck_popup: Control = null
 
 ## Esc-to-back confirmation, driven from _unhandled_input.
 
@@ -57,6 +63,7 @@ func _ready() -> void:
 	if session != null:
 		session.connection_succeeded.connect(_on_connection_succeeded)
 		session.connection_failed.connect(_on_connection_failed)
+	DeckMgr.active_deck_changed.connect(_on_active_deck_changed)
 
 	_start_scan()
 	_refresh_action_state()
@@ -126,6 +133,37 @@ func _build_ui() -> void:
 	_refresh_btn.pressed.connect(_on_refresh_pressed)
 	actions.add_child(_refresh_btn)
 
+	# Loadout lives at the foot of the control rail instead of competing with the session verbs.
+	# Its square art treatment mirrors the deck tiles in Quickplay; opening it uses an in-game
+	# framed popup, never an OS/system dialog.
+	var action_spacer := Control.new()
+	action_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	action_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	actions.add_child(action_spacer)
+
+	var deck_aspect := AspectRatioContainer.new()
+	deck_aspect.ratio = 1.0
+	deck_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	deck_aspect.alignment_horizontal = AspectRatioContainer.ALIGNMENT_BEGIN
+	deck_aspect.custom_minimum_size = Vector2(0, 150)
+	deck_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions.add_child(deck_aspect)
+
+	_deck_profile_btn = Button.new()
+	_deck_profile_btn.text = ""
+	_deck_profile_btn.clip_contents = true
+	_deck_profile_btn.tooltip_text = "Choose equipped deck"
+	_deck_profile_btn.pressed.connect(_open_deck_popup)
+	deck_aspect.add_child(_deck_profile_btn)
+
+	_deck_profile_label = Label.new()
+	_deck_profile_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_deck_profile_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_deck_profile_label.add_theme_font_size_override("font_size", UITouch.font_px(16))
+	_deck_profile_label.add_theme_color_override("font_color", UITextStandard.COLOR_MUTED)
+	actions.add_child(_deck_profile_label)
+	_refresh_deck_profile()
+
 	# --- Right 80%: the server list and its status line. BACK is the top bar's red ✕. ---
 	var content: VBoxContainer = VBoxContainer.new()
 	content.add_theme_constant_override("separation", 10)
@@ -180,6 +218,10 @@ func _build_ui() -> void:
 ## any overlay opened above gets the press first.
 func _unhandled_input(event: InputEvent) -> void:
 	if not event.is_action_pressed(&"ui_cancel"):
+		return
+	if _deck_popup != null and is_instance_valid(_deck_popup):
+		get_viewport().set_input_as_handled()
+		_close_deck_popup()
 		return
 	# Consumed before leaving: backing out frees this screen, after which get_viewport() is null.
 	get_viewport().set_input_as_handled()
@@ -289,6 +331,84 @@ func _on_refresh_pressed() -> void:
 	_discovery.clear_servers()
 	_start_scan()
 
+
+# ---------------------------------------------------------------------------
+# Equipped-deck profile + saved-deck picker
+# ---------------------------------------------------------------------------
+
+func _on_active_deck_changed(_deck_name: StringName) -> void:
+	_refresh_deck_profile()
+	_refresh_action_state()
+
+
+func _refresh_deck_profile() -> void:
+	if _deck_profile_btn == null or _deck_profile_label == null:
+		return
+	for child: Node in _deck_profile_btn.get_children():
+		child.queue_free()
+	var deck: DeckDefinition = _active_deck()
+	# If dev tools were turned off while a seeded Exotic deck was active, move the persisted active
+	# marker to the first player deck this picker is allowed to expose.
+	if deck != null and DeckMgr.get_active_deck_name() != StringName(deck.deck_name):
+		DeckMgr.set_active_deck(StringName(deck.deck_name))
+		return
+	_deck_profile_label.text = "EQUIPPED\n%s" % (String(deck.deck_name) if deck != null else "No saved deck")
+	_deck_profile_btn.disabled = _available_decks().is_empty()
+	if deck == null:
+		_deck_profile_btn.add_theme_stylebox_override("normal", _deck_profile_style(Color(0.08, 0.08, 0.1), Color(0.35, 0.35, 0.4), 2))
+		return
+	var guild: int = MultiplayerSession.deck_guild_of(deck)
+	var fill: Color = Constants.GUILD_COLORS.get(guild, Color(0.1, 0.1, 0.1))
+	var alt: Color = Constants.GUILD_ALT_COLORS.get(guild, Color.WHITE)
+	_deck_profile_btn.add_theme_stylebox_override("normal", _deck_profile_style(fill, alt, 3))
+	_deck_profile_btn.add_theme_stylebox_override("hover", _deck_profile_style(fill.lightened(0.1), Color.WHITE, 5))
+	_deck_profile_btn.add_theme_stylebox_override("focus", _deck_profile_style(fill.lightened(0.08), Color.WHITE, 6))
+	var art := TextureRect.new()
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.offset_left = 4
+	art.offset_top = 4
+	art.offset_right = -4
+	art.offset_bottom = -4
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var card_id: StringName = deck.get_profile_card_id(CardDatabase)
+	art.texture = CardDatabase.get_card_texture(card_id) if card_id != &"" else null
+	_deck_profile_btn.add_child(art)
+
+
+func _deck_profile_style(fill: Color, border: Color, width: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = border
+	style.set_border_width_all(width)
+	style.set_corner_radius_all(6)
+	return style
+
+
+func _open_deck_popup() -> void:
+	_close_deck_popup()
+	_deck_popup = SAVED_DECK_PICKER_SCRIPT.new()
+	_deck_popup.current_deck_name = DeckMgr.get_active_deck_name()
+	_deck_popup.deck_picked.connect(_on_deck_picked)
+	_deck_popup.dismissed.connect(_close_deck_popup)
+	add_child(_deck_popup)
+
+
+func _on_deck_picked(deck: DeckDefinition) -> void:
+	if deck == null:
+		return
+	DeckMgr.set_active_deck(deck.deck_name)
+	_close_deck_popup()
+
+
+func _close_deck_popup() -> void:
+	if _deck_popup != null and is_instance_valid(_deck_popup):
+		_deck_popup.queue_free()
+	_deck_popup = null
+	if _deck_profile_btn != null:
+		_deck_profile_btn.grab_focus.call_deferred()
+
 func _on_back_pressed() -> void:
 	back_requested.emit()
 
@@ -334,11 +454,16 @@ func _set_actions_enabled(enabled: bool) -> void:
 		_refresh_action_state()
 
 func _active_deck() -> DeckDefinition:
+	var allowed: Array[DeckDefinition] = _available_decks()
 	var deck: DeckDefinition = DeckMgr.get_active_deck()
-	if deck != null:
+	if deck != null and allowed.any(func(candidate: DeckDefinition) -> bool:
+		return candidate.deck_name == deck.deck_name):
 		return deck
-	var all_decks: Array[DeckDefinition] = DeckMgr.get_all_decks()
-	return all_decks[0] if not all_decks.is_empty() else null
+	return allowed[0] if not allowed.is_empty() else null
+
+
+func _available_decks() -> Array[DeckDefinition]:
+	return SAVED_DECK_PICKER_SCRIPT.available_decks()
 
 ## Wire payload derivations live on MultiplayerSession now, shared with the lobby's DECK SELECT
 ## popup so a deck picked mid-lobby produces exactly the payload hosting/joining with it would.

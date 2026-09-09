@@ -136,8 +136,8 @@ static func _is_xl_page(season_index: int) -> bool:
 	return bool(SEASONS[season_index].get("xl", false))
 
 ## Whether a SEASONS page is the Tutorial (Icons 101) board. Its five posters are the
-## TutorialLevels lessons — fixed decks, always unlocked, no rewards, no bounty track — so every
-## tier-track question (_is_tier_unlocked, _storage_tier_id, TIER_PREREQS) is bypassed for it.
+## TutorialLevels lessons — fixed decks, sequentially unlocked, no bounty track — so every
+## rarity-tier question (_is_tier_unlocked, _storage_tier_id, TIER_PREREQS) is bypassed for it.
 static func _is_tutorial_page(season_index: int) -> bool:
 	return bool(SEASONS[season_index].get("tutorial", false))
 
@@ -149,6 +149,15 @@ func _default_page_index() -> int:
 		if not _is_tutorial_page(_visible_seasons[i]):
 			return i
 	return 0
+
+
+## Index into _visible_seasons for Icons 101. It is shipped as an available page, but the fallback
+## keeps onboarding recoverable if a future product intentionally omits tutorial content.
+func _tutorial_page_index() -> int:
+	for i: int in _visible_seasons.size():
+		if _is_tutorial_page(_visible_seasons[i]):
+			return i
+	return _default_page_index()
 
 ## The tier id a page's tier is RECORDED under: the bare tier id everywhere except an XL page,
 ## which namespaces it ("common" -> "xl_common") so the XL board runs its own doubled win track
@@ -322,6 +331,10 @@ var _season_pages: Array[Control] = []
 ## _visible_seasons to get the SEASONS index everything else is keyed by.
 var _active_page: int = 0
 
+## Set before entering the tree by the new-profile onboarding route. Returning players still land
+## on the first season board; a player who answered YES lands directly on Icons 101.
+var start_on_tutorial_page: bool = false
+
 ## True while a season slide tween is running, to swallow further Q/E until it settles.
 var _season_sliding: bool = false
 
@@ -336,9 +349,8 @@ func _ready() -> void:
 	MenuStyle.apply_black_background(self)
 	# Decide which seasons get a page before anything builds one — _build_ui pages over this list.
 	_compute_visible_seasons()
-	# Land on the first non-tutorial page: the Tutorial board is reached by pressing Q, never
-	# arrived at (players who need it are told so by the Q hint; players who don't never see it).
-	_active_page = _default_page_index()
+	# Onboarding can opt into Icons 101; ordinary visits retain the established Season 25 landing.
+	_active_page = _tutorial_page_index() if start_on_tutorial_page else _default_page_index()
 	# Roll each bounty's opponent deck before building the posters so they can show the
 	# matching deck-preview art.
 	_roll_bounties()
@@ -859,9 +871,9 @@ const TUTORIAL_PENDING_COLOR: Color = Color(0.62, 0.62, 0.68)
 const TUTORIAL_BLURB_HEIGHT: int = 58
 const TUTORIAL_BLURB_FONT: int = 15
 
-## One poster per TutorialLevels lesson. Every lesson is always playable — the tutorial gates
-## nothing and pays nothing; its poster foot carries what the lesson teaches and whether this
-## profile has beaten it, in place of the bounty posters' reward lines.
+## One poster per TutorialLevels lesson. Lesson one is always playable; every later lesson unlocks
+## only after its immediate predecessor is complete, enforcing the left-to-right teaching order.
+## The poster foot carries what the lesson teaches and whether this profile has beaten it.
 func _fill_tutorial_tiers(box: HBoxContainer, season_index: int) -> void:
 	var title_labels: Array = []
 	for i: int in TutorialLevels.LEVELS.size():
@@ -880,22 +892,28 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	# legibility — Shadow Legion's near-black paints an unreadable title on a dark poster.
 	var title_color: Color = ColorUtil.readable_on_dark(color)
 	var completed: bool = _stats().is_tutorial_completed(level_id)
+	var unlocked: bool = lesson_index == 0
+	if lesson_index > 0:
+		var previous_id: String = str((TutorialLevels.LEVELS[lesson_index - 1] as Dictionary)["id"])
+		unlocked = _stats().is_tutorial_completed(previous_id)
 
 	var poster: Button = Button.new()
 	poster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	poster.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	poster.custom_minimum_size = Vector2(0, 300)
 	poster.clip_text = true
-	_style_poster(poster, color, true)
+	poster.disabled = not unlocked
+	poster.focus_mode = Control.FOCUS_NONE if not unlocked else Control.FOCUS_ALL
+	_style_poster(poster, color, unlocked)
 
 	var opponent_deck: DeckDefinition = _tier_decks.get(_key(season_index, level_id), null)
 	var profile_card_id: StringName = _tier_card_ids.get(_key(season_index, level_id), &"")
-	poster.pressed.connect(func() -> void:
-		_active_match_season = season_index
-		# multiplier 0.0: a lesson's purse is the FLAT TutorialLevels.COMPLETION_DOUBLOONS, paid by
-		# the host's tutorial branch, which never reads this multiplier. A 0 keeps any generic
-		# reward math honest rather than quietly scaling something.
-		tier_selected.emit(level_id, 0.0, opponent_deck, profile_card_id, _season_of(season_index)))
+	if unlocked:
+		poster.pressed.connect(func() -> void:
+			_active_match_season = season_index
+			# multiplier 0.0: a lesson's purse is the FLAT TutorialLevels.COMPLETION_DOUBLOONS,
+			# paid by the host's tutorial branch, which never reads this multiplier.
+			tier_selected.emit(level_id, 0.0, opponent_deck, profile_card_id, _season_of(season_index)))
 
 	var overlay: MarginContainer = MarginContainer.new()
 	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -966,7 +984,7 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	foot.add_child(purse)
 
 	var status: Label = Label.new()
-	status.text = "✓ COMPLETE" if completed else "LESSON %d" % (lesson_index + 1)
+	status.text = "✓ COMPLETE" if completed else ("LESSON %d" % (lesson_index + 1) if unlocked else "LOCKED")
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	status.clip_text = true
@@ -977,6 +995,9 @@ func _build_tutorial_poster(level: Dictionary, lesson_index: int, season_index: 
 	status.add_theme_color_override("font_outline_color", Color.BLACK)
 	_ignore_mouse(status)
 	foot.add_child(status)
+	if not unlocked:
+		poster.add_child(_build_status_bar(
+			"LOCKED", "Complete Lesson %d first" % lesson_index, Color(0.8, 0.8, 0.84)))
 
 	return poster
 

@@ -639,7 +639,7 @@ func _on_mp_tournament_exit() -> void:
 # Campaign flow
 # ---------------------------------------------------------------------------
 
-func _show_campaign() -> void:
+func _show_campaign(open_tutorial: bool = false) -> void:
 	_menu_container.visible = false
 
 	var camp_scene: PackedScene = load(CAMPAIGN_PATH)
@@ -649,9 +649,35 @@ func _show_campaign() -> void:
 		return
 
 	_campaign_instance = camp_scene.instantiate()
+	# Set before add_child(): CampaignMainController chooses and builds its starting page in _ready.
+	_campaign_instance.set("start_on_tutorial_page", open_tutorial)
 	add_child(_campaign_instance)
 	_campaign_instance.back_requested.connect(_on_campaign_back)
 	_campaign_instance.tier_selected.connect(_on_campaign_tier_selected)
+
+
+func show_tutorial_onboarding() -> void:
+	# Profile creation can be initiated from the title or from a ProfileBar on any submenu. Clear the
+	# current menu surface so opening Icons 101 never stacks a second Campaign/browser/select screen.
+	if _campaign_instance != null:
+		_campaign_instance.queue_free()
+		_campaign_instance = null
+	if _guild_select_instance != null:
+		_guild_select_instance.queue_free()
+		_guild_select_instance = null
+	if _mp_browser_instance != null:
+		_mp_browser_instance.queue_free()
+		_mp_browser_instance = null
+	if _mp_lobby_instance != null:
+		_mp_lobby_instance.queue_free()
+		_mp_lobby_instance = null
+	if _mods_instance != null:
+		_mods_instance.queue_free()
+		_mods_instance = null
+	_teardown_mp_session()
+	if _profile_bar != null:
+		_profile_bar.visible = true
+	_show_campaign(true)
 
 func _on_campaign_back() -> void:
 	if _campaign_instance:

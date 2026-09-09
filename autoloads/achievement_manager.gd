@@ -144,8 +144,15 @@ var _unlocked: Dictionary = {}
 # ---------------------------------------------------------------------------
 
 func _ready() -> void:
+	_decks().xl_deck_saved.connect(_on_xl_deck_saved)
 	if _profile().has_profile():
 		_load_from_disk()
+
+## XL saves are achievement progress regardless of which UI initiated them. Keeping the trigger
+## beside the persisted deck mutation prevents another save surface from bypassing Supersized;
+## check_all() is idempotent when the achievement was already earned.
+func _on_xl_deck_saved(_deck: DeckDefinition) -> void:
+	check_all()
 
 ## Reaches the sibling profile-cluster autoloads through the scene tree rather than their
 ## global autoload identifiers. Those managers form a cyclic dependency cluster whose
@@ -431,11 +438,9 @@ func _is_condition_met(id: StringName) -> bool:
 		&"jango_unchained":
 			return _enemy_slain_of_class(Constants.CardClass.ICON) >= 500
 		&"supersized":
-			# Derived from the saved XL list rather than a "have they ever saved one" flag: the
-			# roster's conditions are all evaluated against live state, and check_all() only ever
-			# ADDS to the unlocked set — so deleting the deck afterwards cannot take the
-			# achievement back.
-			return not _decks().get_all_xl_decks().is_empty()
+			# Player-save provenance matters: developer tooling can seed shipped XL resources into
+			# the roster, and those must not earn player progression.
+			return _decks().has_saved_xl_deck()
 		&"potion_master":
 			return _gear_equipped_of_subclass("potion") >= 1000
 		&"amulet_afficianado":

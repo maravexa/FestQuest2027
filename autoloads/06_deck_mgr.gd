@@ -4,6 +4,9 @@
 extends Node
 
 signal deck_saved(deck: DeckDefinition)
+## Emitted only when an XL deck is saved through the player deck API. Consumers with XL-specific
+## behavior do not have to infer which of the two independent deck stores changed.
+signal xl_deck_saved(deck: DeckDefinition)
 signal deck_deleted(deck_id: StringName)
 ## Emitted whenever the active deck changes (set explicitly, auto-adopted, or
 ## reassigned after the active deck is deleted). Carries the new active deck name
@@ -34,6 +37,9 @@ var _xl_decks: Array[DeckDefinition] = []
 ## _active_deck_name but over _xl_decks; the two actives are independent, so switching the Deck
 ## Builder between Standard and XL never disturbs the other mode's selection.
 var _active_xl_deck_name: StringName = &""
+## True once the player has explicitly saved an XL deck. This provenance bit keeps developer-seeded
+## XL resources from satisfying player progression, and remains true if the earned deck is deleted.
+var _has_saved_xl_deck: bool = false
 
 func _ready() -> void:
 	if _profile().has_profile():
@@ -55,6 +61,7 @@ func reload_for_profile() -> void:
 	_active_deck_name = &""
 	_xl_decks.clear()
 	_active_xl_deck_name = &""
+	_has_saved_xl_deck = false
 	if _profile().has_profile():
 		_load_from_disk()
 
@@ -185,8 +192,10 @@ func save_xl_deck(deck: DeckDefinition) -> void:
 	if _active_xl_deck_name == &"":
 		_active_xl_deck_name = StringName(deck.deck_name)
 		adopted = true
+	_has_saved_xl_deck = true
 	_save_to_disk()
 	deck_saved.emit(deck)
+	xl_deck_saved.emit(deck)
 	if adopted:
 		active_deck_changed.emit(_active_xl_deck_name)
 
@@ -241,6 +250,11 @@ func get_xl_deck(deck_name: StringName) -> DeckDefinition:
 func get_all_xl_decks() -> Array[DeckDefinition]:
 	return _xl_decks.duplicate()
 
+## Whether the player has ever explicitly saved an XL deck on this profile. Unlike testing whether
+## the XL roster is non-empty, this excludes decks inserted by developer tooling.
+func has_saved_xl_deck() -> bool:
+	return _has_saved_xl_deck
+
 # ---------------------------------------------------------------------------
 # Serialization (called by SaveManager)
 # ---------------------------------------------------------------------------
@@ -261,6 +275,7 @@ func serialize() -> Dictionary:
 	return {
 		"player_decks": decks_data, "active_deck": str(_active_deck_name),
 		"xl_decks": xl_data, "active_xl_deck": str(_active_xl_deck_name),
+		"has_saved_xl_deck": _has_saved_xl_deck,
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -279,6 +294,9 @@ func deserialize(data: Dictionary) -> void:
 		for cid: String in deck_data.get("card_ids", []):
 			deck.card_ids.append(StringName(cid))
 		_xl_decks.append(deck)
+	# Profiles written before this provenance field existed can only contain player-saved XL decks;
+	# developer seeding writes the explicit false value on its first save.
+	_has_saved_xl_deck = bool(data.get("has_saved_xl_deck", not _xl_decks.is_empty()))
 	_active_xl_deck_name = StringName(str(data.get("active_xl_deck", "")))
 	if _active_xl_deck_name != &"" and get_xl_deck(_active_xl_deck_name) == null:
 		_active_xl_deck_name = StringName(_xl_decks[0].deck_name) if not _xl_decks.is_empty() else &""

@@ -1070,6 +1070,7 @@ func _setup_focus_editor(parent: Control) -> void:
 	_focus_overlay = FocusFramingOverlay.new()
 	_focus_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_focus_overlay.focus_changed.connect(_on_focus_point_changed)
+	_focus_overlay.zoom_changed.connect(func(value: float) -> void: _focus_zoom_slider.value = value)
 	_focus_source_rect.add_child(_focus_overlay)
 
 	var zoom_row := HBoxContainer.new()

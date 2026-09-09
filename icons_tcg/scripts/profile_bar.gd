@@ -10,6 +10,11 @@
 class_name ProfileBar
 extends Control
 
+## Emitted when either first-run creation or Profile Manager creation chooses the tutorial route.
+## The owning Icons & Minions root performs navigation; the reusable bar never reaches sideways
+## into its host's menu controller.
+signal tutorial_requested
+
 ## Reaches ProfileMgr through the scene tree rather than its global autoload identifier.
 ## ProfileMgr anchors an autoload cluster whose cyclic dependency makes its compile-time
 ## global identifier resolve non-deterministically as "Identifier not found" (see
@@ -202,6 +207,10 @@ func configure_roster(get_cb: Callable, set_cb: Callable, limit: int, title: Str
 var _first_run_overlay: Control = null
 ## The Player Profile screen opened by the profile row (full-screen overlay above the menu).
 var _player_profile_overlay: Control = null
+## Lightweight shell shown synchronously when the profile banner is pressed.  The profile screen
+## builds several data-backed tabs, so give the input an immediate visual response and one rendered
+## frame before loading/instantiating that heavier tree.
+var _player_profile_loading: Control = null
 ## The card-tooling screen opened by the Shop button / EditorNavBar (full-screen overlay above the
 ## menu). One of the four views — Shop, Deck Builder, Deck Editor, Card Editor — swapped in place
 ## as the nav bar requests another. This ProfileBar is the host that owns and swaps it.
@@ -220,6 +229,7 @@ func _ready() -> void:
 	_profile().profile_switched.connect(_on_profile_switched)
 	_profile().profile_picture_changed.connect(_on_profile_picture_changed)
 	_profile().banner_changed.connect(_on_banner_changed)
+	_profile().banner_text_style_changed.connect(_on_banner_text_style_changed)
 
 	# The dev-console button mirrors the global DevTools toggle (set from the Mods submenu),
 	# so flipping it there shows/hides the button on every live ProfileBar at once.
@@ -657,7 +667,7 @@ func _pic_frame_style(border: Color) -> StyleBoxFlat:
 func _on_profile_row_hover(hovering: bool) -> void:
 	if _profile_name_label != null:
 		_profile_name_label.add_theme_color_override(
-			"font_color", HIGHLIGHT_GOLD if hovering else USERNAME_COLOR)
+			"font_color", HIGHLIGHT_GOLD if hovering else _profile().get_banner_text_style()["font_color"])
 	if _profile_pic_frame != null:
 		_profile_pic_frame.add_theme_stylebox_override(
 			"panel", _pic_frame_style(HIGHLIGHT_GOLD if hovering else _pic_border_color()))
@@ -876,6 +886,7 @@ func _refresh_profile_display() -> void:
 	if _profile_name_label == null:
 		return
 	_profile_name_label.text = _profile().get_username() if _profile().has_profile() else "—"
+	_apply_banner_text_style()
 	var pic_id: StringName = _profile().get_profile_picture()
 	if pic_id != &"":
 		# Resolve through ProfileMgr so both card pictures and achievement-photo pictures render.
@@ -902,6 +913,15 @@ func _on_profile_picture_changed(_card_id: StringName) -> void:
 
 func _on_banner_changed(_banner_id: StringName) -> void:
 	_refresh_banner()
+
+func _on_banner_text_style_changed(_style: Dictionary) -> void:
+	_apply_banner_text_style()
+
+## Uses the same formatter as the Banner Text tab's live sample, so what the player edits is exactly
+## what every profile bar renders.
+func _apply_banner_text_style() -> void:
+	if _profile_name_label != null:
+		ProfileBannerTextFormatter.apply_to(_profile_name_label, _profile().get_banner_text_style())
 
 ## Repaints the banner panel from the active profile's selected banner, mirroring the Campaign
 ## bounty poster (tinted fill + thick tier-coloured border). Hidden until a profile exists.
@@ -953,9 +973,11 @@ func _show_first_run() -> void:
 	add_child(overlay)
 	_first_run_overlay = overlay
 
-func _on_first_run_created(username: String, starter_deck_path: String) -> void:
+func _on_first_run_created(username: String, starter_deck_path: String, start_tutorial: bool) -> void:
 	_profile().create_profile(username, starter_deck_path)
 	_close_first_run()
+	if start_tutorial:
+		_route_tutorial_request()
 
 func _close_first_run() -> void:
 	if _first_run_overlay != null:
@@ -983,11 +1005,23 @@ func _open_player_profile() -> void:
 	if not _profile().has_profile():
 		_show_first_run()
 		return
-	if _player_profile_overlay != null:
+	if _player_profile_overlay != null or _player_profile_loading != null:
+		return
+	_show_player_profile_loading()
+	_finish_open_player_profile()
+
+## Finishes the profile transition after the lightweight shell has had a chance to render.  Keeping
+## this asynchronous boundary here means every ProfileBar host benefits without coupling the
+## PlayerProfileController to whichever menu opened it.
+func _finish_open_player_profile() -> void:
+	await RenderingServer.frame_post_draw
+	# The host may have been freed while the frame was yielded (for example during layer travel).
+	if not is_inside_tree() or _player_profile_loading == null:
 		return
 	var scene: PackedScene = load(PLAYER_PROFILE_PATH)
 	if scene == null:
 		push_warning("ProfileBar: could not load player_profile.tscn")
+		_hide_player_profile_loading()
 		return
 	var screen: Control = scene.instantiate()
 	# Hand the profile screen this bar's layer identity, so its Settings → About overlay names the
@@ -996,8 +1030,59 @@ func _open_player_profile() -> void:
 	add_child(screen)
 	_player_profile_overlay = screen
 	screen.back_requested.connect(_close_player_profile)
+	screen.tutorial_requested.connect(_on_profile_tutorial_requested)
+	_hide_player_profile_loading()
+
+
+func _on_profile_tutorial_requested() -> void:
+	_close_player_profile()
+	_route_tutorial_request()
+
+
+## Every submenu owns its own ProfileBar, so a signal connection on only the title bar would miss a
+## profile created from Campaign, Quickplay, or Multiplayer. Bubble the request for reusable hosts,
+## then ask the nearest Icons & Minions root to perform the actual menu transition.
+func _route_tutorial_request() -> void:
+	tutorial_requested.emit()
+	var ancestor: Node = get_parent()
+	while ancestor != null:
+		if ancestor.has_method("show_tutorial_onboarding"):
+			ancestor.call_deferred("show_tutorial_onboarding")
+			return
+		ancestor = ancestor.get_parent()
+
+## Immediate, intentionally inexpensive transition surface.  It is built from core Controls only,
+## so no profile art or tab data has to resolve before the click is acknowledged on screen.
+func _show_player_profile_loading() -> void:
+	if _player_profile_loading != null:
+		return
+	var shell: ColorRect = ColorRect.new()
+	shell.set_anchors_preset(Control.PRESET_FULL_RECT)
+	shell.color = Color.BLACK
+	shell.mouse_filter = Control.MOUSE_FILTER_STOP
+	shell.z_index = 100
+
+	var label: Label = Label.new()
+	label.set_anchors_preset(Control.PRESET_CENTER)
+	label.position = Vector2(-180.0, -36.0)
+	label.size = Vector2(360.0, 72.0)
+	label.text = "PLAYER PROFILE\nLoading…"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_size_override("font_size", UITouch.font_px(24))
+	label.add_theme_color_override("font_color", HIGHLIGHT_GOLD)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	shell.add_child(label)
+	add_child(shell)
+	_player_profile_loading = shell
+
+func _hide_player_profile_loading() -> void:
+	if _player_profile_loading != null:
+		_player_profile_loading.queue_free()
+		_player_profile_loading = null
 
 func _close_player_profile() -> void:
+	_hide_player_profile_loading()
 	if _player_profile_overlay != null:
 		_player_profile_overlay.queue_free()
 		_player_profile_overlay = null
